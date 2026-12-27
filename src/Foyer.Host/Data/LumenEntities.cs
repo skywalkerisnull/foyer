@@ -43,7 +43,11 @@ public sealed class LumenDraftEntity
     public required string Tool { get; set; }
     /// <summary>What the tool is called with, as JSON; gone once it isn't waiting.</summary>
     public string? Arguments { get; set; }
+    /// <summary>The calls that named what it's about, as JSON, to make again before it's done; gone with the arguments.</summary>
+    public string? Lookups { get; set; }
     public required string Says { get; set; }
+    /// <summary>For one that's out of date because what it's about has changed: the draft that took its place.</summary>
+    public Guid? Instead { get; set; }
     public short State { get; set; } = Waiting;
     public string? Problem { get; set; }
     public DateTimeOffset RunsOutAt { get; set; }

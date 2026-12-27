@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
@@ -26,7 +27,7 @@ internal sealed class NoAnswerException(string message) : Exception(message);
 internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configuration, TimeProvider clock)
 {
     public const string Client = "lumen-gateway";
-    private const int MostLetters = 4_000_000;
+    private const int MostBytes = 8_000_000, MostInALine = 1_000_000;
 
     /// <summary>Answers as it's written. The last piece has the ending; without one it throws <see cref="NoAnswerException"/>.</summary>
     public async IAsyncEnumerable<Piece> AskAsync(Outgoing going, JsonArray tools, bool mayUseTools, int longest, [EnumeratorCancellation] CancellationToken ct)
@@ -77,17 +78,39 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
             });
         }
 
-        using var lines = new StreamReader(await InTimeAsync(c => response.Content.ReadAsStreamAsync(c)));
+        await using var stream = await InTimeAsync(c => response.Content.ReadAsStreamAsync(c));
+        var (block, line) = (new byte[8192], new ArrayBufferWriter<byte>());
+        var (at, had, all) = (0, 0, 0L);
+        // By hand, as a reader would hold a line however long it got. Everything it sends counts, whether or not it's anything.
+        async Task<string?> NextLineAsync()
+        {
+            line.ResetWrittenCount();
+            while (true)
+            {
+                if (at == had)
+                {
+                    (at, had) = (0, await InTimeAsync(c => stream.ReadAsync(block, c).AsTask()));
+                    if (had == 0) return line.WrittenCount == 0 ? null : Encoding.UTF8.GetString(line.WrittenSpan);
+                    if ((all += had) > MostBytes) throw new NoAnswerException("The model wouldn't stop.");
+                }
+
+                var end = Array.IndexOf(block, (byte)'\n', at, had - at);
+                line.Write(block.AsSpan(at, (end < 0 ? had : end) - at));
+                at = end < 0 ? had : end + 1;
+                if (line.WrittenCount > MostInALine) throw new NoAnswerException("The model wouldn't stop.");
+                if (end >= 0) return Encoding.UTF8.GetString(line.WrittenSpan);
+            }
+        }
+
         var asks = new SortedDictionary<int, (string Id, string Name, StringBuilder Arguments)>();
         var thinking = new StringBuilder();
         string? finish = null;
-        var (letters, sent, written, done) = (0, 0L, 0L, false);
-        while (!done && await InTimeAsync(c => lines.ReadLineAsync(c).AsTask()) is { } line)
+        var (sent, written, begun) = (0L, 0L, false);
+        while (await NextLineAsync() is { } said)
         {
-            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
-            var data = line[5..].Trim();
+            if (!said.StartsWith("data:", StringComparison.Ordinal)) continue;
+            var data = said[5..].Trim();
             if (data == "[DONE]") break;
-            if ((letters += data.Length) > MostLetters) throw new NoAnswerException("The model wouldn't stop.");
             var text = "";
             try
             {
@@ -112,7 +135,9 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
                 throw new NoAnswerException("The model stopped part way.");
             }
 
-            if (text.Length > 0) yield return new(text);
+            // The first of anything says it has begun, even if it's only thinking.
+            if (text.Length > 0 || !begun) yield return new(text);
+            begun = true;
         }
 
         // It hung up in the middle: what there is may leave out the part that mattered.

@@ -178,7 +178,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         // Lumen's: what was used on a day long past, and what a draft that waited too long would have been called with.
         var day = DateOnly.FromDateTime(acts.UtcDateTime);
         await db.LumenUse.Where(u => u.Day < day).ExecuteDeleteAsync(ct);
-        await db.LumenDrafts.Where(d => d.RunsOutAt < asks && d.Arguments != null).ExecuteUpdateAsync(d => d.SetProperty(x => x.Arguments, (string?)null).SetProperty(x => x.State, x => x.State == LumenDraftEntity.Waiting ? LumenDraftEntity.OutOfDate : x.State), ct);
+        await db.LumenDrafts.Where(d => d.RunsOutAt < asks && d.Arguments != null).ExecuteUpdateAsync(d => d.SetProperty(x => x.Arguments, (string?)null).SetProperty(x => x.Lookups, (string?)null).SetProperty(x => x.State, x => x.State == LumenDraftEntity.Waiting ? LumenDraftEntity.OutOfDate : x.State), ct);
     }
 
     private string? Open(string? closed)

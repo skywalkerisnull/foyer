@@ -97,7 +97,7 @@ internal sealed class PeopleTools(MiseApiClient api)
     [Description("Takes the sign-in off a person.")]
     public async Task<string> Unlink([Description(PersonId)] string personId, CancellationToken ct) => McpJson.Of(await api.UnlinkPersonAsync(personId, ct));
 
-    [Rpc("ClaimMyPerson")]
+    [Rpc("ClaimMyPerson"), ForItsAnswer]
     [McpServerTool(Name = "who_am_i", Title = "Who's signed in", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("The person signed in. The first time, links the sign-in to the person with the same first name, or adds them.")]
     public async Task<string> Me(CancellationToken ct) => McpJson.Of(await api.ClaimMyPersonAsync(ct));

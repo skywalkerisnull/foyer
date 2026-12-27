@@ -25,9 +25,13 @@ internal static class LumenSetup
     public static void MapLumenEndpoints(this WebApplication app)
     {
         app.MapGet("/lumen/{id:guid}/answer", (Guid id) => new RazorComponentResult<LumenAnswer>(new { Id = id.ToString() })).RequireAuthorization(Policies.Member);
-        app.MapPost("/lumen/again", ([FromForm] string id, HomeClient api, CancellationToken ct) => ThenAsync(id, () => api.AskLumenAsync(new() { ConversationId = id, Again = true }, ct))).RequireAuthorization(Policies.Member);
+        app.MapPost("/lumen/again", ([FromForm] string id, HomeClient api, CancellationToken ct) => ThenAsync(id, async () =>
+        {
+            await api.AskLumenAsync(new() { ConversationId = id, Again = true }, ct);
+            return "";
+        })).RequireAuthorization(Policies.Member);
         app.MapPost("/lumen/draft", ([FromForm] string id, [FromForm] string draft, [FromForm] string? answer, HomeClient api, CancellationToken ct) =>
-            ThenAsync(id, () => api.AnswerLumenDraftAsync(draft, answer == "yes", ct), "&draft=" + Uri.EscapeDataString(draft))).RequireAuthorization(Policies.Member);
+            ThenAsync(id, async () => (await api.AnswerLumenDraftAsync(draft, answer == "yes", ct)).Instead?.Id ?? draft, draft)).RequireAuthorization(Policies.Member);
         app.MapPost("/lumen/delete", async ([FromForm] string id, HomeClient api, CancellationToken ct) =>
         {
             try
@@ -43,20 +47,20 @@ internal static class LumenSetup
         }).RequireAuthorization(Policies.Member);
     }
 
-    private static async Task<IResult> ThenAsync(string id, Func<Task> act, string and = "")
+    /// <param name="act">Does it, and says which draft the page should open at.</param>
+    private static async Task<IResult> ThenAsync(string id, Func<Task<string>> act, string draft = "")
     {
         if (!Guid.TryParse(id, out var talk)) return Results.NotFound();
         var said = "";
         try
         {
-            await act();
+            draft = await act();
         }
         catch (ApiValidationException e)
         {
-            // Foyer's own words, with nothing of the question in them.
-            said = "&said=" + Uri.EscapeDataString(e.Message);
+            said = "&said=" + LumenSays.CodeOf(e.Message);
         }
 
-        return Results.LocalRedirect($"/lumen/{talk}?then=1{and}{said}");
+        return Results.LocalRedirect($"/lumen/{talk}?then=1{(draft.Length > 0 ? "&draft=" + Uri.EscapeDataString(draft) : "")}{said}");
     }
 }

@@ -1,0 +1,181 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using ModelContextProtocol.Protocol;
+
+namespace Foyer.Host.Assistants;
+
+/// <summary>A tool that only looks, and what it was asked for.</summary>
+internal sealed record Lookup(string Tool, JsonObject Arguments);
+
+/// <summary>
+/// All a call would be given, for the person who says yes to it: under its part's own words, which may be about one thing in it. Each has the name the tool gives it,
+/// so there's nowhere for a model to put words of its own. An id says nothing to anyone, so it's shown as what the parts' answers called it.
+/// </summary>
+/// <param name="unnamed">Whether an id nobody has named is shown as it is. Otherwise the call isn't suggested at all.</param>
+internal sealed partial class DraftWords(bool unnamed = false, int longest = 6000)
+{
+    private readonly Dictionary<string, (string Name, int From)> names = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<Lookup> lookups = [];
+    private readonly SortedSet<int> used = [];
+
+    /// <summary>What was looked up to name the things in the last call asked about, to be looked up again before it's made.</summary>
+    public IReadOnlyList<Lookup> Used => [.. used.Select(u => lookups[u])];
+
+    /// <summary>Takes in the names of what a tool found.</summary>
+    public void Learn(Lookup from, JsonNode? found)
+    {
+        lookups.Add(from);
+        Learn(found);
+    }
+
+    private void Learn(JsonNode? found)
+    {
+        if (found is JsonArray many) foreach (var one in many) Learn(one);
+        if (found is not JsonObject thing) return;
+        if (Word(thing, "id") is { Length: > 0 } id && NameOf(thing) is { } name) names[id] = (name, lookups.Count - 1);
+        foreach (var (_, inner) in thing) Learn(inner);
+    }
+
+    private static string? NameOf(JsonObject thing)
+    {
+        var called = ((string[])["name", "title", "label"]).Select(k => Word(thing, k)).FirstOrDefault(n => n.Length > 0)
+            ?? thing.Where(p => p.Key.EndsWith("Title", StringComparison.Ordinal) || p.Key.EndsWith("Name", StringComparison.Ordinal)).Select(p => Word(thing, p.Key)).FirstOrDefault(n => n.Length > 0);
+        // Two meals of one dish are told apart by their days.
+        return called is null ? null : string.Join(", ", ((string[])[called, Word(thing, "date"), Word(thing, "slot").ToLowerInvariant()]).Where(w => w.Length > 0));
+    }
+
+    private static string Word(JsonObject of, string name) => of.TryGetPropertyValue(name, out var value) && value?.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : "";
+
+    /// <summary>The words, or null with what to tell the model.</summary>
+    /// <param name="theirs">The part's own, if it has some.</param>
+    public string? For(Tool tool, JsonObject arguments, string? theirs, out string wrong)
+    {
+        used.Clear();
+        // One that sets something as a whole may clear what it isn't given. One that adds has nothing to clear.
+        var sets = tool.Annotations is { DestructiveHint: true } or { IdempotentHint: true };
+        try
+        {
+            var all = string.Join('\n', Lines(new(tool.InputSchema, tool.InputSchema), arguments, sets, null).Prepend(theirs).Where(l => !string.IsNullOrEmpty(l)));
+            wrong = all.Length > longest ? "Not suggested: it's too much to check at a glance. Suggest less at once, or say how to do it in Foyer." : "";
+            return all.Length > longest ? null : all;
+        }
+        catch (CantSayException e)
+        {
+            wrong = e.Message;
+            return null;
+        }
+    }
+
+    private sealed class CantSayException(string message) : Exception(message);
+
+    /// <summary>What a tool says of a value it takes.</summary>
+    private readonly record struct Shape(JsonElement Whole, JsonElement Here)
+    {
+        public Shape? At(string name)
+        {
+            if (Here.ValueKind != JsonValueKind.Object || !Here.TryGetProperty(name, out var there)) return null;
+            for (var i = 0; i < 10 && there.ValueKind == JsonValueKind.Object && there.TryGetProperty("$ref", out var to) && to.GetString() is ['#', ..] path; i++)
+            {
+                there = Whole;
+                foreach (var step in path.Split('/').Skip(1).Select(s => s.Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal)))
+                {
+                    if (there.ValueKind == JsonValueKind.Array && int.TryParse(step, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n < there.GetArrayLength()) there = there[n];
+                    else if (there.ValueKind != JsonValueKind.Object || !there.TryGetProperty(step, out there)) return null;
+                }
+            }
+
+            return this with { Here = there };
+        }
+
+        public string About => At("description") is { Here.ValueKind: JsonValueKind.String } about ? about.Here.GetString()! : "";
+        public bool Lists(string value) => At("enum") is { Here.ValueKind: JsonValueKind.Array } all && all.Here.EnumerateArray().Any(v => v.ValueKind == JsonValueKind.String && v.GetString() == value);
+    }
+
+    private IEnumerable<string> Lines(Shape shape, JsonObject given, bool sets, string? within)
+    {
+        var known = shape.At("properties");
+        foreach (var (key, value) in given)
+        {
+            if (known?.At(key) is not { } its) throw new CantSayException(within is null ? $"It doesn't take {key}." : $"It doesn't take something in {within}.");
+            if (value is null) continue;
+            var said = Say(key, value, its, sets);
+            yield return $"{Spaced(key)}: {said}{(sets && within is null && IsNothing(value) ? Clue(its, Clears()) : "")}";
+        }
+
+        if (known is not { } all) yield break;
+        foreach (var left in all.Here.EnumerateObject().Where(p => !given.TryGetPropertyValue(p.Name, out var value) || value is null))
+        {
+            var its = all.At(left.Name)!.Value;
+            var usual = its.At("default") is { Here.ValueKind: not JsonValueKind.Null } d ? JsonNode.Parse(d.Here.GetRawText()) : null;
+            if (usual is not null && (sets || !IsNothing(usual))) yield return $"{Spaced(left.Name)}: {Say(left.Name, usual, its, sets)}{(within is null && IsNothing(usual) ? Clue(its, LeftOut()) : "")}";
+            else if (usual is null && sets && within is null && Clue(its, LeftOut()) is { Length: > 0 } clue) yield return $"{Spaced(left.Name)}: left out{clue}";
+        }
+    }
+
+    private static bool IsNothing(JsonNode value) => value is JsonArray { Count: 0 } || (value is JsonValue v && v.ToJsonString() is "\"\"" or "0" or "false");
+
+    /// <summary>What the tool itself says of leaving it out, or of nothing.</summary>
+    private static string Clue(Shape its, Regex about) => Sentences().Split(its.About).FirstOrDefault(s => about.IsMatch(s)) is { } clue ? $" ({Quoted(clue)})" : "";
+
+    private string Say(string key, JsonNode value, Shape its, bool sets)
+    {
+        switch (value)
+        {
+            case JsonArray many:
+                var each = its.At("items") ?? new Shape(its.Whole, default);
+                return many.Count == 0 ? "none" : string.Join(", ", many.Select(m => m is null ? "nothing" : Say(key, m, each, sets)));
+            case JsonObject inner: return $"({string.Join("; ", Lines(its, inner, sets, key))})";
+        }
+
+        if (value.GetValueKind() is JsonValueKind.True or JsonValueKind.False) return value.GetValue<bool>() ? "yes" : "no";
+        if (value.GetValueKind() != JsonValueKind.String) return value.ToJsonString();
+        var text = value.GetValue<string>();
+        if (text.Length == 0) return "nothing";
+        if (its.Lists(text)) return Spaced(text);
+        if (names.TryGetValue(text, out var name))
+        {
+            used.Add(name.From);
+            // Where a tool takes words, the id itself is what it would write.
+            return AnId().IsMatch(key) ? Quoted(name.Name) : $"{Quoted(text)} ({Quoted(name.Name)})";
+        }
+
+        if (!AnId().IsMatch(key) && !Guid.TryParse(text, out _)) return Quoted(text);
+        return unnamed ? Quoted(text) + " (an id)" : throw new CantSayException($"Not suggested: {key} has an id that nothing you've looked up in this answer has with a name. Look it up first.");
+    }
+
+    /// <summary>As written, on one line and with nothing unseen in it, so it can't pass for Foyer's own words. Not cut: what isn't shown can't be agreed to.</summary>
+    private static string Quoted(string text)
+    {
+        var plain = new StringBuilder();
+        foreach (var c in text.Replace('“', '\'').Replace('”', '\'').Replace('"', '\''))
+        {
+            if (char.IsWhiteSpace(c)) plain.Append(' ');
+            else if (char.GetUnicodeCategory(c) is not (UnicodeCategory.Format or UnicodeCategory.Control)) plain.Append(c);
+        }
+
+        return $"“{Spaces().Replace(plain.ToString(), " ").Trim()}”";
+    }
+
+    /// <summary>"recipeId" is "Recipe", "AirFryer" is "Air fryer".</summary>
+    private static string Spaced(string key)
+    {
+        var words = Capitals().Replace(AnId().Replace(key, ""), " $1").Replace('_', ' ').Trim().ToLowerInvariant();
+        return words.Length == 0 ? "It" : char.ToUpperInvariant(words[0]) + words[1..];
+    }
+
+    [GeneratedRegex("(?:(?<=[a-z])Ids?|_ids?|^ids?)$")]
+    private static partial Regex AnId();
+    [GeneratedRegex("(?<![A-Z_]|^)([A-Z])")]
+    private static partial Regex Capitals();
+    [GeneratedRegex(" {2,}")]
+    private static partial Regex Spaces();
+    [GeneratedRegex(@"(?<=[.!?;])\s+")]
+    private static partial Regex Sentences();
+    [GeneratedRegex(@"\b(?:leave|left) out\b", RegexOptions.IgnoreCase)]
+    private static partial Regex LeftOut();
+    [GeneratedRegex(@"\b(?:empty|clears?|0 for|0 means|none)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Clears();
+}

@@ -48,8 +48,8 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
     public IReadOnlyList<string> Questions => ["What's for dinner this week?", "What can we make with what's in the pantry?", "What needs thawing for the next few days?"];
 
     /// <summary>The children's names. Who's allergic to what is still said, of child-1.</summary>
-    public async Task<IHiding?> HidingAsync(IServiceProvider services, CancellationToken ct) =>
-        new NameHiding("child", (await services.GetRequiredService<MiseApiClient>().ListPeopleAsync(ct)).Where(p => p.Role == HouseholdRole.Child).SelectMany(p => new[] { p.Name, p.SignInName }).SelectMany(n => new[] { n, n.Split(' ')[0] }));
+    public async Task<Hidden?> HidingAsync(IServiceProvider services, CancellationToken ct) =>
+        new("child", [.. (await services.GetRequiredService<MiseApiClient>().ListPeopleAsync(ct)).Where(p => p.Role == HouseholdRole.Child).SelectMany(p => new[] { p.Name, p.SignInName }).SelectMany(n => new[] { n, n.Split(' ')[0] })]);
 
     public void AddClient(IServiceCollection services, IConfiguration configuration) =>
         services.AddHttpClient<MiseApiClient>(c => c.BaseAddress = configuration.SelfAddress()).AddHttpMessageHandler<AccessTokenHandler>();

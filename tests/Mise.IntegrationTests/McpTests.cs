@@ -219,18 +219,23 @@ public class McpTests(MiseFixture fixture)
     {
         await using var client = await ConnectAsync("parent");
         using var person = await fixture.ApiClientAsync("parent");
-        async Task<string> AskedAsync(string tool, Dictionary<string, object?> with)
+        // The part's own words, which are first.
+        async Task<string> AskedAsync(string tool, Dictionary<string, object?> with) => (await AllAsync(tool, with)).Split('\n')[0];
+        async Task<string> AllAsync(string tool, Dictionary<string, object?> with)
         {
             var text = string.Concat((await client.CallToolAsync(tool, with, cancellationToken: Ct)).Content.OfType<TextContentBlock>().Select(c => c.Text));
             if (!text.StartsWith("Held:", StringComparison.Ordinal)) return text;
             var ask = JsonNode.Parse(await person.GetStringAsync("/v1/assistant-asks", Ct))!["asks"]!.AsArray().Last()!;
-            (await person.PostAsync($"/v1/assistant-asks/{ask["id"]}:answer", new StringContent("{}", Encoding.UTF8, "application/json"), Ct)).EnsureSuccessStatusCode();
+            (await person.PostAsync($"/v1/assistant-asks/{ask["id"]}:answer", new StringContent(tool == "update_person" && with.Count == 4 ? "{\"yes\":true}" : "{}", Encoding.UTF8, "application/json"), Ct)).EnsureSuccessStatusCode();
             return (string)ask["says"]!;
         }
 
         var name = "Vic" + Tag();
         var id = (string)(await ReadAsync(client, "add_person", new { name }))["id"]!;
         Assert.Equal($"Remove “{name}” from the household.", await AskedAsync("remove_person", new() { ["personId"] = id.ToUpperInvariant() }));
+        // All of it, under the words for the part of it that has some.
+        Assert.Equal($"Change “{name}”'s allergies from none to “nuts”.\nPerson: “{id}” (an id)\nAllergies: “nuts”\nName: “Someone else {name}”\nIs child: yes",
+            await AllAsync("update_person", new() { ["personId"] = id, ["allergies"] = new[] { "nuts" }, ["name"] = "Someone else " + name, ["isChild"] = true }));
         Assert.StartsWith("Not found", await AskedAsync("remove_person", new() { ["personId"] = Guid.NewGuid().ToString() }));
         Assert.Equal($"Change “{name}”'s allergies from none to “nuts”.", await AskedAsync("update_person", new() { ["personId"] = id, ["allergies"] = new[] { "nuts" } }));
         var title = "Cake" + Tag();

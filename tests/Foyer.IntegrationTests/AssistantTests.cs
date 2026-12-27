@@ -160,7 +160,7 @@ public class AssistantTests(Services services)
         async Task<string> CheckAsync(string id, McpClient? by = null) => (await CallAsync(by ?? helper, "check_on_call", new() { ["callId"] = id })).Text;
 
         var call = await HoldAsync("dinner");
-        Assert.Equal("Shout “dinner” after 0 notes.", (await ReadAsync(person, "/v1/assistant-asks")).GetProperty("asks")[0].GetProperty("says").GetString());
+        Assert.Equal("Shout “dinner” after 0 notes.\nText: “dinner”", (await ReadAsync(person, "/v1/assistant-asks")).GetProperty("asks")[0].GetProperty("says").GetString());
         Assert.StartsWith("Still waiting", await CheckAsync(call));
         Assert.Equal("[]", await person.GetStringAsync("/alpha/v1/notes", Ct));
         // Nobody else's to answer or to ask after.

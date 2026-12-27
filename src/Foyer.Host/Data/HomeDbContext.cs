@@ -167,6 +167,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(d => d.Part).HasColumnName("part").HasMaxLength(40);
             e.Property(d => d.Tool).HasColumnName("tool").HasMaxLength(100);
             e.Property(d => d.Arguments).HasColumnName("arguments");
+            e.Property(d => d.Lookups).HasColumnName("lookups");
+            e.Property(d => d.Instead).HasColumnName("instead");
             e.Property(d => d.Says).HasColumnName("says");
             e.Property(d => d.State).HasColumnName("state");
             e.Property(d => d.Problem).HasColumnName("problem").HasMaxLength(300);

@@ -8,7 +8,7 @@
 {
     <div class="wrap narrow lumen" data-talk="@talk?.Id">
         <div class="head"><h1>@(talk?.Title ?? "Lumen")</h1>@if (talk is null) { <p class="lead">Ask about what's in Foyer.</p> }</div>
-        @if (Said is { Length: > 0 }) { <p class="note wrong" role="alert">@(Said.Length > 300 ? Said[..300] : Said)</p> }
+        @if (LumenSays.Of(Said, about.AnswersADay) is { } said) { <p class="note wrong" role="alert">@said</p> }
         @if (talk is not null)
         {
             @foreach (var m in before) { <LumenSaid Of="m" In="@talk.Id" Pressed="@Draft" Land="@(Draft is null && m == before[^1])" /> }

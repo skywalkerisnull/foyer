@@ -7,14 +7,18 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Lumen;
 
 /// <summary>An answer being written, as far as it has got.</summary>
-internal sealed class Answering(Guid person)
+internal sealed class Answering(Guid person, string? subject)
 {
+    /// <summary>Their sign-in.</summary>
+    public string? Subject { get; } = subject;
     private readonly Lock held = new();
     private readonly StringBuilder text = new();
     private readonly List<string> lookedAt = [];
     private Func<string, string> back = t => t;
 
     public Guid Person { get; } = person;
+    /// <summary>The model has said something, if only to itself: this answer has been had.</summary>
+    public bool Begun { get; private set; }
     public CancellationTokenSource Stop { get; } = new();
 
     /// <summary>What it says between one look and the next is for the meantime: only the last is the answer.</summary>
@@ -27,6 +31,7 @@ internal sealed class Answering(Guid person)
     {
         lock (held)
         {
+            Begun = true;
             text.Append(piece);
             back = names;
         }
@@ -63,12 +68,18 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextA
     public Answering? Of(Guid talk) => underWay.GetValueOrDefault(talk);
 
     /// <summary>Takes the conversation, for <see cref="Start"/> or <see cref="Release"/>. False when it's being answered.</summary>
-    public bool Take(Guid talk, Guid person) => underWay.TryAdd(talk, new(person));
+    public bool Take(Guid talk, Guid person, string? subject) => underWay.TryAdd(talk, new(person, subject));
 
     public void Release(Guid talk) => underWay.TryRemove(talk, out _);
 
     /// <summary>The conversation has been deleted: nobody wants the answer.</summary>
     public void Stop(Guid talk) => Of(talk)?.Stop.Cancel();
+
+    /// <summary>They've signed out: their sign-in isn't used any more, and nobody is there to read it.</summary>
+    public void StopAll(string? subject)
+    {
+        foreach (var live in underWay.Values.Where(a => subject is not null && a.Subject == subject)) live.Stop.Cancel();
+    }
 
     public void Start(Asking asking)
     {
@@ -105,18 +116,16 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextA
         http.Request.Headers.Authorization = "Bearer " + asking.Token;
         accessor.HttpContext = http;
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
-        var spent = false;
         string? problem = null;
         try
         {
             var written = await scope.ServiceProvider.GetRequiredService<LumenWriter>().WriteAsync(asking.Talk, asking.Question, live, async end =>
             {
-                spent = true;
                 await db.LumenUse.Where(u => u.PersonId == asking.Person && u.Day == asking.Day)
                     .ExecuteUpdateAsync(u => u.SetProperty(x => x.TokensSent, x => x.TokensSent + end.Sent).SetProperty(x => x.TokensWritten, x => x.TokensWritten + end.Written), CancellationToken.None);
             }, ct);
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var answer = new LumenMessageEntity { ConversationId = asking.Talk.Id, Text = written.Text, LookedAt = [.. live.LookedAt], Kept = written.Kept, CutShort = written.CutShort, At = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow() };
+            var answer = new LumenMessageEntity { ConversationId = asking.Talk.Id, Text = LumenText.Clean(written.Text), LookedAt = [.. live.LookedAt], Kept = written.Kept, CutShort = written.CutShort, At = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow() };
             db.LumenMessages.Add(answer);
             await db.SaveChangesAsync(ct);
             foreach (var draft in written.Drafts) draft.MessageId = answer.Id;
@@ -135,8 +144,8 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextA
         }
         finally
         {
-            // A model that never answered cost nothing.
-            if (!spent) await db.LumenUse.Where(u => u.PersonId == asking.Person && u.Day == asking.Day && u.Answers > 0).ExecuteUpdateAsync(u => u.SetProperty(x => x.Answers, x => x.Answers - 1), CancellationToken.None);
+            // A model that never answered cost nothing. One that was stopped by whoever asked is had, or stopping each in time would be a way to have any number.
+            if (!live.Begun && !live.Stop.IsCancellationRequested) await db.LumenUse.Where(u => u.PersonId == asking.Person && u.Day == asking.Day && u.Answers > 0).ExecuteUpdateAsync(u => u.SetProperty(x => x.Answers, x => x.Answers - 1), CancellationToken.None);
             accessor.HttpContext = null;
         }
 

@@ -12,22 +12,27 @@ internal sealed class Outgoing
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
     private static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-    private readonly IReadOnlyList<(ModuleInfo Part, IHiding? Hiding)> all;
+    private readonly IReadOnlyList<(ModuleInfo Part, Hidden? Hidden)> all;
+    private readonly NameHiding hiding;
     private readonly JsonArray messages = [];
 
-    private Outgoing(IReadOnlyList<(ModuleInfo, IHiding?)> all) => this.all = all;
+    private Outgoing(IReadOnlyList<(ModuleInfo Part, Hidden? Hidden)> all)
+    {
+        this.all = all;
+        hiding = new(all.Where(a => a.Hidden is not null).Select(a => (a.Part.Id, a.Hidden!)));
+    }
 
     /// <summary>The parts whose names it can keep back, and so the only ones anything may come from.</summary>
     public IReadOnlyList<ModuleInfo> Parts => [.. all.Select(a => a.Part)];
 
     /// <summary>What's kept back, by part, as a message said under it remembers it.</summary>
-    public string[] Kept => [.. all.Select(a => $"{a.Part.Id}:{a.Hiding?.Key}")];
+    public string[] Kept => [.. all.Select(a => $"{a.Part.Id}:{NameHiding.KeyOf(a.Hidden)}")];
 
     /// <summary>Asks each part what to keep back, as the person asking. One that can't say means there's no answer.</summary>
     public static async Task<Outgoing> OpenAsync(IReadOnlyList<ModuleInfo> parts, Func<ModuleInfo, ILumen> of, IServiceProvider services, CancellationToken ct)
     {
         if (parts.Count == 0) throw new NoAnswerException("Lumen can't look in any part for you just now.");
-        var all = new List<(ModuleInfo, IHiding?)>();
+        var all = new List<(ModuleInfo, Hidden?)>();
         foreach (var part in parts)
         {
             try
@@ -47,12 +52,12 @@ internal sealed class Outgoing
 
     /// <summary>
     /// Whether something said before may go: every part Lumen could look in then is one it can now, keeping back the same names. Otherwise there may be a name in it that
-    /// nothing here would take out. One that doesn't say what it was under may not.
+    /// nothing here would take out. One that never got as far as being hidden has only the parts' names: the question being asked may go, and nothing said before it.
     /// </summary>
-    public bool Covers(string[] kept) => kept.Length > 0 && kept.All(k => k.Contains(':', StringComparison.Ordinal) ? Kept.Contains(k) : Has(k));
+    public bool Covers(string[] kept, bool asking) => kept.Length > 0 && kept.All(k => Kept.Contains(k) || (asking && !k.Contains(':', StringComparison.Ordinal) && Has(k)));
 
-    public string Out(string text) => all.Aggregate(text, (t, a) => a.Hiding?.Out(t) ?? t);
-    public string Back(string text) => all.Reverse().Aggregate(text, (t, a) => a.Hiding?.Back(t) ?? t);
+    public string Out(string text) => hiding.Out(text);
+    public string Back(string text) => hiding.Back(text);
 
     public void Say(string role, string text) => messages.Add(new JsonObject { ["role"] = role, ["content"] = Out(text) });
 
@@ -68,7 +73,7 @@ internal sealed class Outgoing
     public void Found(ToolAsk ask, string answer, int most)
     {
         var text = Each(answer, Out, out _);
-        messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = ask.Id, ["content"] = text.Length <= most ? text : text[..most] + "… (the rest is left out: ask for less)" });
+        messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = ask.Id, ["content"] = text.Length <= most ? text : LumenText.Cut(text, most) + "… (the rest is left out: ask for less)" });
     }
 
     /// <summary>A copy, for one request.</summary>

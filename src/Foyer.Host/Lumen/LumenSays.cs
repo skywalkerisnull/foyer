@@ -1,0 +1,21 @@
+namespace Foyer.Host.Lumen;
+
+/// <summary>Why something wasn't done, in words for the person. An address has only the code, so a link can't put words of its own on Lumen's page.</summary>
+internal static class LumenSays
+{
+    public const string Off = "Lumen isn't turned on in any part you can open.", Busy = "Lumen is still answering your last question.", Answered = "That has been answered already.",
+        PartOff = "Lumen isn't on there any more, so this can't be done from here.", CantCheck = "What this is about can't be looked up just now, so nothing was changed. Try again in a minute.";
+
+    public static string Enough(int aDay) => $"You've had today's {aDay} answers. There are more tomorrow.";
+
+    private static readonly Dictionary<string, string> Codes = new() { ["off"] = Off, ["busy"] = Busy, ["answered"] = Answered, ["part-off"] = PartOff, ["cant-check"] = CantCheck };
+
+    public static string CodeOf(string words) => Codes.FirstOrDefault(c => c.Value == words).Key ?? (words.StartsWith("You've had", StringComparison.Ordinal) ? "enough" : "no");
+
+    public static string? Of(string? code, int aDay) => code switch
+    {
+        null or "" => null,
+        "enough" => Enough(aDay),
+        _ => Codes.GetValueOrDefault(code) ?? "That couldn't be done just now.",
+    };
+}

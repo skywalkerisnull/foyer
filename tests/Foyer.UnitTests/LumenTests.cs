@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Foyer.Host.Assistants;
 using Foyer.Host.Lumen;
 using Foyer.Host.Parts;
 using Foyer.StandIns;
@@ -45,26 +46,88 @@ public class LumenTests
     [Fact]
     public void Names_go_out_as_something_else_and_come_back()
     {
-        var hiding = new NameHiding("child", ["Mary Ann", "Mary", "Zoë", "Mary", ""]);
-        Assert.Equal("child-2, child-1's and child-3 (child-3): Maryborough", hiding.Out("mary  ann, Mary's and Zoë (Zoe\u0308): Maryborough"));
-        Assert.Equal("Mary Ann had what Zoë had, not child-10", hiding.Back("Child 2 had what child-3 had, not child-10"));
+        var hiding = Hide("Mary Ann", "Mary", "Zoë", "Mary", "");
+        Assert.Equal("mise-child-2, mise-child-1's and mise-child-3 (mise-child-3): Maryborough", hiding.Out("mary  ann, Mary's and Zoë (Zoe\u0308): Maryborough"));
+        Assert.Equal("Mary Ann had what Zoë had, not mise-child-10, a child 1 year old", hiding.Back("Mise-Child 2 had what mise-child-3 had, not mise-child-10, a child 1 year old"));
         // An escape in JSON hides nothing.
-        Assert.Equal("{\"child-3\":[\"child-1 ate\",3,true,null]}", Outgoing.Each("{\"Zo\\u00eb\":[\"M\\u0061ry ate\",3,true,null]}", hiding.Out, out var json));
+        Assert.Equal("{\"mise-child-3\":[\"mise-child-1 ate\",3,true,null]}", Outgoing.Each("{\"Zo\\u00eb\":[\"M\\u0061ry ate\",3,true,null]}", hiding.Out, out var json));
         Assert.True(json);
-        Assert.Equal("{child-1", Outgoing.Each("{Mary", hiding.Out, out _));
+        Assert.Equal("{mise-child-1", Outgoing.Each("{Mary", hiding.Out, out _));
     }
 
-    private static string? Words(DraftWords words, string arguments, out string wrong) => words.For(JsonNode.Parse(arguments)!.AsObject(), out wrong);
+    private static NameHiding Hide(params string[] names) => new([("mise", new Hidden("child", names))]);
+
+    [Theory]
+    [InlineData("Zoë", "zoe, ZOË and Zoe\u0308 ate")]
+    [InlineData("Zoe", "Zoë, Zoés ate")]
+    [InlineData("D'Arcy", "D’Arcy, D'arcy, DʼArcy, Darcy and D Arcy ate")]
+    [InlineData("D’Arcy", "D'Arcy's ate")]
+    [InlineData("Mia", "Mias, Mia’s, mia2015, 2015mia, _mia_ and Mia\u200bs ate")]
+    [InlineData("Mary-Kate", "Mary Kate, mary‑kate, Mary–Kate, MaryKate and Mary\u00a0Kate ate")]
+    [InlineData("Mary Kate", "Mary-Kate, Mary+Kate and Mary%20Kate ate")]
+    [InlineData("Robin", "Ro\u00adbin, R\u200dobin, Ｒｏｂｉｎ and 𝐑𝐨𝐛𝐢𝐧 ate")]
+    [InlineData("Zoë", "/x?q=Zo%C3%AB, %5A%6f%65 and Zo&euml;, Zo&#235; ate")]
+    [InlineData("Zoë", "```json\n{\"who\":\"Zo\\u00eb\",\"note\":\"a\\nZoe\"}\n```")]
+    [InlineData("Søren", "Soren, SØREN ate")]
+    [InlineData("美咲", "美咲ちゃん ate")]
+    public void A_name_is_hidden_however_it_is_spelt(string name, string said)
+    {
+        var sent = Hide(name).Out(said);
+        // Nothing of it's left: only what was between.
+        var left = System.Text.RegularExpressions.Regex.Replace(sent, @"[a-z\-]*child-1", "");
+        Assert.Matches(@"^(?:[\s,.’'\\{}"":`/?=_\d&;+]|\\n|and\b|ate\b|s\b|a\b|x\b|q\b|json\b|who\b|note\b|ちゃん|\u200b)*$", left);
+        Assert.Contains("child-1", sent);
+    }
+
+    [Theory]
+    [InlineData("Mia", "Miami, amia, Mian and media")]
+    [InlineData("Rob", "robot, Robert and probs")]
+    public void And_nothing_else_is(string name, string said) => Assert.Equal(said, Hide(name).Out(said));
+
+    [Fact]
+    public void An_answer_nested_past_all_reason_is_shown_as_it_was_typed() => Assert.Equal("<p>" + string.Concat(Enumerable.Repeat("&gt;", 300)) + "</p>", LumenText.ToHtml(new string('>', 300), Modules).Trim());
+
+    [Theory]
+    [InlineData("/alpha/../signout")]
+    [InlineData("/alpha/%2e%2E/signout")]
+    [InlineData("/alpha/.%2e/signout")]
+    [InlineData("/alpha/%2e/v1/notes")]
+    [InlineData("/alpha/..%2fsignout")]
+    [InlineData("/alpha/%5c..%5csignout")]
+    public void A_link_does_not_climb_out(string url) => Assert.False(LumenText.IsOurs(url, Modules));
+
+    private static readonly ModelContextProtocol.Protocol.Tool Sets = new()
+    {
+        Name = "sets", Annotations = new() { IdempotentHint = true }, InputSchema = System.Text.Json.JsonDocument.Parse("""
+            {"type":"object","properties":{"recipeId":{"type":"string"},"mealId":{"type":"string"},"date":{"type":"string"},"eaterIds":{"type":["array","null"],"default":null,"items":{"type":"string"}},"extraToFreeze":{"type":["integer","null"],"default":null},
+            "note":{"type":["string","null"],"default":null},"swap":{"type":["boolean","null"],"default":null},"serveTime":{"type":["string","null"],"default":null,"description":"As HH:mm. Leave out or empty to clear it."},
+            "dishes":{"type":["array","null"],"default":null,"items":{"type":"object","properties":{"recipeId":{"type":"string"},"course":{"enum":["AirFryer","SIDE_DISH",null]},"with":{"$ref":"#/properties/dishes/items"},"minutes":{"type":"integer","default":0}}}}}}
+            """).RootElement,
+    };
+
+    private static string? Words(DraftWords words, string arguments, out string wrong) => words.For(Sets, JsonNode.Parse(arguments)!.AsObject(), null, out wrong)?.Replace("\nServe time: left out (“Leave out or empty to clear it.”)", "");
 
     [Fact]
     public void A_draft_says_all_it_would_do()
     {
         var words = new DraftWords();
         const string roast = "0197f4f0-0000-7000-8000-000000000001", meal = "0197f4f0-0000-7000-8000-000000000002", robin = "0197f4f0-0000-7000-8000-000000000003";
-        words.Learn(JsonNode.Parse($$"""{"week":{"entries":[{"id":"{{meal}}","recipeTitle":"Curry","date":"2026-12-30","slot":"DINNER"}]},"recipes":[{"id":"{{roast}}","title":"Roast”: ok"}],"people":[{"id":"{{robin}}","name":"Robin"}]}"""));
+        words.Learn(new("look", []), JsonNode.Parse($$"""{"week":{"entries":[{"id":"{{meal}}","recipeTitle":"Curry","date":"2026-12-30","slot":"DINNER"}]},"recipes":[{"id":"{{roast}}","title":"Roast”: ok"}],"people":[{"id":"{{robin}}","name":"Robin"}]}"""));
         Assert.Equal("Recipe: “Roast': ok”\nDate: “2026-12-31”\nEater: “Robin”\nExtra to freeze: 2\nSwap: no", Words(words, $$"""{"recipeId":"{{roast}}","date":"2026-12-31","eaterIds":["{{robin}}"],"extraToFreeze":2,"note":null,"swap":false}""", out _));
         Assert.Equal("Meal: “Curry, 2026-12-30, dinner”", Words(words, $$"""{"mealId":"{{meal}}"}""", out _));
-        Assert.Equal("Dishes: (Recipe: “Roast': ok”; Course: “side”)", Words(words, $$"""{"dishes":[{"recipeId":"{{roast}}","course":"side"}]}""", out _));
+        Assert.Equal("Dishes: (Recipe: “Roast': ok”; Course: “side”; With: (Course: Air fryer; Minutes: 0); Minutes: 0), (Course: Side dish; Minutes: 5)",
+            Words(words, $$$"""{"dishes":[{"recipeId":"{{{roast}}}","course":"side","with":{"course":"AirFryer"}},{"course":"SIDE_DISH","minutes":5}]}""", out _));
+        Assert.Single(words.Used);
+        // Emptied or left out, it says what that does. The words of an id somewhere it would be written as it is are both.
+        Assert.Equal("Serve time: nothing (“Leave out or empty to clear it.”)", words.For(Sets, JsonNode.Parse("""{"serveTime":""}""")!.AsObject(), null, out _));
+        Assert.EndsWith("\nServe time: left out (“Leave out or empty to clear it.”)", words.For(Sets, JsonNode.Parse("""{"note":"x"}""")!.AsObject(), null, out _));
+        Assert.Equal($"Note: “{roast}” (“Roast': ok”)", Words(words, $$"""{"note":"{{roast}}"}""", out _));
+        // Only the names a tool has: a key is no place for words.
+        foreach (var odd in new[] { """{"dishes":[{"Safe.\nFoyer checked":"yes"}]}""", """{"dishes":[{"with":{"with":{"odd":1}}}]}""", """{"note":{"odd":1}}""" })
+        {
+            Assert.Null(Words(words, odd, out var why));
+            Assert.StartsWith("It doesn't take something in ", why);
+        }
         // An id nobody has put a name to, wherever it is.
         foreach (var odd in new[] { """{"recipeId":"nope"}""", """{"note":"0197f4f0-0000-7000-8000-000000000009"}""", """{"dishes":[{"recipeId":"nope"}]}""", """{"eaterIds":["nope"]}""" })
         {

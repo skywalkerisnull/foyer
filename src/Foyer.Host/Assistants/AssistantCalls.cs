@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Foyer.Host.Data;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
@@ -42,7 +43,7 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
     private async Task<CallToolResult> RunAsync(RequestContext<CallToolRequestParams> context, string name, IDictionary<string, JsonElement> arguments, CancellationToken ct)
     {
         var (tool, runs, person, assistant) = await AllowedAsync(name, ct);
-        if (tool.AsksFirst is not null && await SaysAsync(tool, arguments, ct) is { } says) return await HoldAsync(person, assistant, tool, arguments, says, ct);
+        if (tool.AsksFirst is not null && await SaysAsync(tool, runs, arguments, ct) is { } says) return await HoldAsync(person, assistant, tool, arguments, says, ct);
         return await DoAsync(context, tool, runs, person, assistant, arguments, ct);
     }
 
@@ -99,7 +100,7 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
         // Everything that could stop it comes before their yes is used up.
         var (tool, runs, person, assistant) = await AllowedAsync(name, ct);
         var arguments = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(store.ArgumentsOf(ask) ?? throw new McpException("Foyer can't read that call any more. Make it again.")) ?? [];
-        var says = tool.AsksFirst is null ? null : await SaysAsync(tool, arguments, ct);
+        var says = tool.AsksFirst is null ? null : await SaysAsync(tool, runs, arguments, ct);
         if (says is not null && says != store.SaysOf(ask))
         {
             // They said yes to something else: a thing renamed since, a list that has grown.
@@ -122,12 +123,19 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
         }
     }
 
-    /// <summary>What the person is asked, in the part's own words when it has some; null when it needn't ask. Never the assistant's.</summary>
-    private async Task<string?> SaysAsync(ToolFacts tool, IDictionary<string, JsonElement> arguments, CancellationToken ct)
+    /// <summary>What the person is asked: the part's own words when it has some, and under them all the call was given. Null when it needn't ask. Never the assistant's words for it.</summary>
+    private async Task<string?> SaysAsync(ToolFacts tool, McpServerTool runs, IDictionary<string, JsonElement> arguments, CancellationToken ct)
     {
-        if (tool.AsksFirst!.Says is null) return string.Join("\n", arguments.Select(a => $"{AsksFirstAttribute.Named(a.Key)}: {AsksFirstAttribute.Named(a.Value.ToString())}"));
-        var (methods, ask) = ToolSet.Says(Http.RequestServices, tool, arguments.AsReadOnly(), ct);
-        return await AsAllowedAsync(tool.Part, methods, ask);
+        string? theirs = null;
+        if (tool.AsksFirst!.Says is not null)
+        {
+            var (methods, ask) = ToolSet.Says(Http.RequestServices, tool, arguments.AsReadOnly(), ct);
+            theirs = await AsAllowedAsync(tool.Part, methods, ask);
+            if (theirs is null) return null;
+        }
+
+        var given = new JsonObject(arguments.Select(a => KeyValuePair.Create(a.Key, JsonNode.Parse(a.Value.GetRawText()))));
+        return new DraftWords(unnamed: true, longest: 20_000).For(runs.ProtocolTool, given, theirs, out var wrong) ?? throw new McpException(wrong);
     }
 
     private async Task<T> AsAllowedAsync<T>(string part, IReadOnlyList<string> methods, Func<Task<T>> act)

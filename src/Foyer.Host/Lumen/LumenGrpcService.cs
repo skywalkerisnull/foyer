@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Assistants;
@@ -51,7 +52,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         var live = answers.Of(talk.Id);
         var messages = await db.LumenMessages.AsNoTracking().Where(m => m.ConversationId == talk.Id).OrderBy(m => m.Id).ToListAsync(context.CancellationToken);
         var ids = messages.Select(m => m.Id).ToList();
-        var drafts = (await db.LumenDrafts.AsNoTracking().Where(d => ids.Contains(d.MessageId)).OrderBy(d => d.Place).ToListAsync(context.CancellationToken)).ToLookup(d => d.MessageId);
+        var drafts = (await db.LumenDrafts.AsNoTracking().Where(d => ids.Contains(d.MessageId)).OrderBy(d => d.Place).ThenBy(d => d.RunsOutAt).ToListAsync(context.CancellationToken)).ToLookup(d => d.MessageId);
         var conversation = new LumenConversation
         {
             Id = talk.Id.ToString(), Title = talk.Title,
@@ -74,27 +75,27 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
     public override async Task<AskLumenResponse> AskLumen(AskLumenRequest request, ServerCallContext context)
     {
         var (me, ct, user) = (await MeAsync(context), context.CancellationToken, context.GetHttpContext().User);
-        var text = request.Text.Trim();
+        var text = LumenText.Clean(request.Text).Trim();
         if (!request.Again && text.Length == 0) throw RpcErrors.Invalid("text", "Ask something.");
         if (text.Length > LongestQuestion) throw RpcErrors.Invalid("text", $"Keep it to {LongestQuestion} characters.");
         if (request.Again && request.ConversationId.Length == 0) throw RpcErrors.Invalid("conversation_id", "Say which conversation.");
         var open = await parts.ForAsync(user, ct);
-        if (open.Count == 0) throw RpcErrors.FailedPrecondition("Lumen isn't turned on in any part you can open.");
+        if (open.Count == 0) throw RpcErrors.FailedPrecondition(LumenSays.Off);
         var talk = request.ConversationId.Length > 0 ? await TheirsAsync(request.ConversationId, me, ct)
             : new LumenConversationEntity { Id = Guid.CreateVersion7(), PersonId = me, Title = Title(text), Part = open.FirstOrDefault(p => p.Id == request.Part)?.Id };
-        if (!answers.Take(talk.Id, me)) throw RpcErrors.FailedPrecondition("Lumen is still answering your last question.");
+        if (!answers.Take(talk.Id, me, PeopleRules.Read(user)?.Subject)) throw RpcErrors.FailedPrecondition(LumenSays.Busy);
         var started = false;
         try
         {
             var question = request.Again ? await db.LumenMessages.Where(m => m.ConversationId == talk.Id).OrderByDescending(m => m.Id).FirstOrDefaultAsync(ct) : null;
-            if (request.Again && question is not { Question: true }) throw RpcErrors.FailedPrecondition("That has been answered already.");
+            if (request.Again && question is not { Question: true }) throw RpcErrors.FailedPrecondition(LumenSays.Answered);
             var (day, now) = (await TodayAsync(context), clock.GetUtcNow());
             await using (var transaction = await db.Database.BeginTransactionAsync(ct))
             {
                 // Counted as it's asked, in one go, so several at once can't all be the last.
                 if (await db.Database.ExecuteSqlAsync($"INSERT INTO home.lumen_use AS u (person_id, day, answers, tokens_sent, tokens_written) VALUES ({me}, {day}, 1, 0, 0) ON CONFLICT (person_id, day) DO UPDATE SET answers = u.answers + 1 WHERE u.answers < {ADay}", ct) == 0)
                 {
-                    throw RpcErrors.FailedPrecondition($"You've had today's {ADay} answers. There are more tomorrow.");
+                    throw RpcErrors.FailedPrecondition(LumenSays.Enough(ADay));
                 }
 
                 if (request.ConversationId.Length == 0) db.LumenConversations.Add(talk);
@@ -130,11 +131,11 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         if (!Guid.TryParse(request.Id, out var id)) throw RpcErrors.NotFound("Draft");
         var mine = db.LumenDrafts.Where(d => d.Id == id && db.LumenMessages.Any(m => m.Id == d.MessageId && db.LumenConversations.Any(c => c.Id == m.ConversationId && c.PersonId == me)));
         var draft = await mine.AsNoTracking().FirstOrDefaultAsync(ct) ?? throw RpcErrors.NotFound("Draft");
-        if (draft.State != LumenDraftEntity.Waiting) return new() { Draft = ToContract(await SettledAsync()) };
+        if (draft.State != LumenDraftEntity.Waiting) return new() { Draft = await AnswerAsync() };
         if (!request.Yes) await EndAsync(LumenDraftEntity.Waiting, LumenDraftEntity.PutAside, null);
         else if (draft.RunsOutAt <= clock.GetUtcNow()) await EndAsync(LumenDraftEntity.Waiting, LumenDraftEntity.OutOfDate, null);
         else await DoAsync();
-        return new() { Draft = ToContract(await SettledAsync()) };
+        return new() { Draft = await AnswerAsync() };
 
         // The second of two presses is told what came of the first.
         async Task<LumenDraftEntity> SettledAsync()
@@ -150,32 +151,51 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         async Task DoAsync()
         {
             // Everything that could stop it comes before it's taken.
-            if (await calls.FindAsync(draft.Tool, ct) is not var (facts, tool)) throw RpcErrors.FailedPrecondition("Lumen isn't on there any more, so this can't be done from here.");
+            if (await calls.FindAsync(draft.Tool, ct) is not var (facts, tool)) throw RpcErrors.FailedPrecondition(LumenSays.PartOff);
             var arguments = JsonNode.Parse(draft.Arguments!)!.AsObject();
-            try
+            var (says, reached) = await calls.NowAsync(me, facts, tool, arguments, JsonSerializer.Deserialize<List<Lookup>>(draft.Lookups ?? "[]")!, ct);
+            if (!reached) throw RpcErrors.FailedPrecondition(LumenSays.CantCheck);
+            if (says != draft.Says)
             {
-                if (await calls.TheirsAsync(facts, arguments, ct) is { } says && says != draft.Says)
-                {
-                    // They'd be saying yes to something else: a thing renamed since, a list that has grown.
-                    await EndAsync(LumenDraftEntity.Waiting, LumenDraftEntity.OutOfDate, null);
-                    return;
-                }
-            }
-            catch (Exception e) when (e is not OperationCanceledException && McpSetup.Explain(e) is not null)
-            {
-                await EndAsync(LumenDraftEntity.Waiting, LumenDraftEntity.OutOfDate, null);
+                // They'd be saying yes to something else: a thing renamed since, a list that has grown.
+                await ReplaceAsync(says);
                 return;
             }
 
             // Pressed twice, one of them gets it.
             if (await mine.Where(d => d.State == LumenDraftEntity.Waiting).ExecuteUpdateAsync(d => d.SetProperty(x => x.State, LumenDraftEntity.Running), ct) == 0) return;
             // From here it isn't theirs to stop by going away: it's done, and what came of it is kept.
-            var (worked, said) = await calls.RunAsync(me, facts, tool, arguments, CancellationToken.None);
-            await EndAsync(LumenDraftEntity.Running, worked ? LumenDraftEntity.Done : LumenDraftEntity.Failed, worked ? null : said.Length > 300 ? said[..299] + "…" : said);
+            var (worked, said, _) = await calls.RunAsync(me, facts, tool, arguments, CancellationToken.None);
+            await EndAsync(LumenDraftEntity.Running, worked ? LumenDraftEntity.Done : LumenDraftEntity.Failed, worked ? null : said.Length > 300 ? LumenText.Cut(LumenText.Clean(said), 299) + "…" : LumenText.Clean(said));
+        }
+
+        // What it would do now is a draft of its own, so a second press of this one can't be a yes to it.
+        async Task ReplaceAsync(string? says)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            Guid? instead = says is null ? null : Guid.CreateVersion7();
+            if (await mine.Where(d => d.State == LumenDraftEntity.Waiting).ExecuteUpdateAsync(d => d.SetProperty(x => x.State, LumenDraftEntity.OutOfDate).SetProperty(x => x.Instead, instead)
+                .SetProperty(x => x.Arguments, (string?)null).SetProperty(x => x.Lookups, (string?)null), ct) == 0) return;
+            if (instead is { } key)
+            {
+                db.LumenDrafts.Add(new() { Id = key, MessageId = draft.MessageId, Place = draft.Place, Part = draft.Part, Tool = draft.Tool, Arguments = draft.Arguments, Lookups = draft.Lookups, Says = says!, RunsOutAt = clock.GetUtcNow().AddDays(1) });
+                await db.SaveChangesAsync(ct);
+            }
+
+            await transaction.CommitAsync(ct);
+        }
+
+        // The draft as it is now, with what took its place.
+        async Task<LumenDraft> AnswerAsync()
+        {
+            var now = await SettledAsync();
+            var answer = ToContract(now);
+            if (now.Instead is { } next && await db.LumenDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.Id == next, ct) is { } it) answer.Instead = ToContract(it);
+            return answer;
         }
 
         Task EndAsync(short from, short state, string? problem) => mine.Where(d => d.State == from)
-            .ExecuteUpdateAsync(d => d.SetProperty(x => x.State, state).SetProperty(x => x.Problem, problem).SetProperty(x => x.Arguments, (string?)null), CancellationToken.None);
+            .ExecuteUpdateAsync(d => d.SetProperty(x => x.State, state).SetProperty(x => x.Problem, problem).SetProperty(x => x.Arguments, (string?)null).SetProperty(x => x.Lookups, (string?)null), CancellationToken.None);
     }
 
     private int ADay => configuration.GetValue(LumenSettings.DailyKey, 30);
@@ -208,6 +228,6 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
     private static string Title(string text)
     {
         var line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return line.Length <= 80 ? line : line[..79].TrimEnd() + "…";
+        return line.Length <= 80 ? line : LumenText.Cut(line, 79).TrimEnd() + "…";
     }
 }

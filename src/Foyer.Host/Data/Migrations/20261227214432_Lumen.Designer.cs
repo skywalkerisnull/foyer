@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20261227210357_Lumen")]
-partial class _20261227210357_Lumen
+[Migration("20261227214432_Lumen")]
+partial class _20261227214432_Lumen
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -416,6 +416,14 @@ partial class _20261227210357_Lumen
                 b.Property<string>("Arguments")
                     .HasColumnType("text")
                     .HasColumnName("arguments");
+
+                b.Property<Guid?>("Instead")
+                    .HasColumnType("uuid")
+                    .HasColumnName("instead");
+
+                b.Property<string>("Lookups")
+                    .HasColumnType("text")
+                    .HasColumnName("lookups");
 
                 b.Property<long>("MessageId")
                     .HasColumnType("bigint")

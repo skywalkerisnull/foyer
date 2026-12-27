@@ -44,7 +44,7 @@ service LumenService {
     option (google.api.http) = {delete: "/v1/lumen/conversations/{id}"};
   }
 
-  // Does what a draft says, as the caller, or puts it aside. It's done once: a draft answered already comes back as it is.
+  // Does what a draft says, as the caller, or puts it aside. What it's about is looked up again first: when that has changed nothing is done, and there's a new draft instead. It's done once: a draft answered already comes back as it is.
   rpc AnswerLumenDraft(AnswerLumenDraftRequest) returns (AnswerLumenDraftResponse) {
     option (google.api.http) = {
       post: "/v1/lumen/drafts/{id}:answer"
@@ -119,6 +119,8 @@ message LumenDraft {
   LumenDraftState state = 5;
   // For one that didn't work: why.
   string problem = 6;
+  // Only in the answer to a yes, for one that's OUT_OF_DATE because what it's about has changed: what it would do now, for them to say yes or no to.
+  LumenDraft instead = 7;
 }
 
 enum LumenDraftState {

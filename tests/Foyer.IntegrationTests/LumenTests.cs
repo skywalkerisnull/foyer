@@ -70,7 +70,7 @@ public class LumenTests(Services services)
         await using var foyer = await StartAsync(split);
         using var parent = await foyer.ApiAsync("parent");
         await NoteAsync(parent, "Robin wants pancakes, says Zoë");
-        foyer.Gateway.Does = (asked, found) => found == 0 ? new("Let me look.", [("read_notes", new { })]) : new($"child-1 wants pancakes. See [the notes](/alpha/notes).");
+        foyer.Gateway.Does = (asked, found) => found == 0 ? new("Let me look.", [("read_notes", new { })]) : new($"alpha-child-1 wants pancakes. See [the notes](/alpha/notes).");
 
         var about = await parent.GetFromJsonAsync<JsonElement>("/v1/lumen", Ct);
         Assert.Equal(("Nobody Pty Ltd", 30, "alpha"), (about.GetProperty("sentTo").GetString(), about.GetProperty("answersADay").GetInt32(), about.GetProperty("parts")[0].GetProperty("id").GetString()));
@@ -82,8 +82,8 @@ public class LumenTests(Services services)
         // The names stay in the house, in the question, the notes and the part's own guide.
         Assert.DoesNotContain("robin", foyer.Gateway.AllAsked, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Zo", foyer.Gateway.AllAsked, StringComparison.Ordinal);
-        Assert.Contains("child-1 wants pancakes, says child-2", MockGateway.LastFound(foyer.Gateway.Asked.Last()));
-        Assert.Contains("Never say what child-1 eats.", foyer.Gateway.AllAsked);
+        Assert.Contains("alpha-child-1 wants pancakes, says alpha-child-2", MockGateway.LastFound(foyer.Gateway.Asked.Last()));
+        Assert.Contains("Never say what alpha-child-1 eats.", foyer.Gateway.AllAsked);
         Assert.Contains("Alpha is about meals.", foyer.Gateway.AllAsked);
         Assert.All(foyer.Gateway.Keys, k => Assert.Equal(MockGateway.Key, k));
         // Nor does any of its own thinking go anywhere but back to it.
@@ -100,7 +100,7 @@ public class LumenTests(Services services)
         foyer.Gateway.Does = (_, _) => new("With syrup.");
         var on = await AnswerAsync(parent, "With what?", talk: talk.GetProperty("id").GetString()!);
         Assert.Equal(4, on.GetProperty("messages").GetArrayLength());
-        Assert.Contains("child-1 wants pancakes. See", foyer.Gateway.Asked.Last().ToJsonString());
+        Assert.Contains("alpha-child-1 wants pancakes. See", foyer.Gateway.Asked.Last().ToJsonString());
     }
 
     [Theory]
@@ -214,7 +214,7 @@ public class LumenTests(Services services)
         Assert.Single(await NotesAsync(parent));
         var drafts = Drafts(talk);
         // The part's words where it has some; otherwise all it's given. Never the model's.
-        Assert.Equal([("Shout a note", "Shout “hacked” after 1 notes."), ("Add a note", "Text: “Buy 'milk' for Robin”")], drafts.Select(d => (d.GetProperty("title").GetString(), d.GetProperty("says").GetString())));
+        Assert.Equal([("Shout a note", "Shout “hacked” after 1 notes.\nText: “hacked”"), ("Add a note", "Text: “Buy 'milk' for Robin”")], drafts.Select(d => (d.GetProperty("title").GetString(), d.GetProperty("says").GetString())));
         // One that says it only looks, and doesn't, is stopped by the part.
         Assert.StartsWith("That didn't work", MockGateway.LastFound(foyer.Gateway.Asked.Last()));
 
@@ -234,7 +234,8 @@ public class LumenTests(Services services)
 
         await using var data = NpgsqlDataSource.Create(foyer.Database);
         await using var kept = data.CreateCommand("SELECT count(*) FROM home.lumen_drafts WHERE arguments IS NOT NULL");
-        Assert.Equal(0L, await kept.ExecuteScalarAsync(Ct));
+        // Only the one that took the shout's place still waits.
+        Assert.Equal(1L, await kept.ExecuteScalarAsync(Ct));
     }
 
     [Fact]
@@ -388,7 +389,7 @@ public class LumenTests(Services services)
 
     private static void NothingOfGammas(string sent)
     {
-        foreach (var its in new[] { "Juno", "pupil-1", "swim", "gamma", "lessons are private", "read_lessons\",\"desc" }) Assert.DoesNotContain(its, sent, StringComparison.OrdinalIgnoreCase);
+        foreach (var its in new[] { "Juno", "gamma-child-1", "swim", "gamma", "lessons are private", "read_lessons\",\"desc" }) Assert.DoesNotContain(its, sent, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>A name typed or said earlier could be one that only the part that isn't answering would have kept back. So nothing goes at all.</summary>
@@ -405,7 +406,7 @@ public class LumenTests(Services services)
         var (foyer, parent) = await WithGammaAsync(split, () => fails ? throw new HttpRequestException("down") : ["Juno"]);
         await using var _ = foyer;
         using var __ = parent;
-        foyer.Gateway.Does = (_, _) => new("pupil-1 swims on Monday.");
+        foyer.Gateway.Does = (_, _) => new("gamma-child-1 swims on Monday.");
         var talk = way == "conversation" ? (await AnswerAsync(parent, "When does Juno swim?")).GetProperty("id").GetString()! : "";
         var (before, used) = (foyer.Gateway.Asked.Count, way == "conversation" ? 1 : 0);
         NothingOfGammasNames(Sent(foyer, 0));
@@ -439,7 +440,7 @@ public class LumenTests(Services services)
         using var __ = parent;
         using var child = await foyer.ApiAsync("child");
         var asks = closed ? child : parent;
-        foyer.Gateway.Does = (_, found) => found == 0 ? LooksEverywhere(0) : new("pupil-1 swims on Monday.");
+        foyer.Gateway.Does = (_, found) => found == 0 ? LooksEverywhere(0) : new("gamma-child-1 swims on Monday.");
         var talk = await AnswerAsync(asks, "When does Juno swim?");
         Assert.Equal("Juno swims on Monday.", Said(talk));
         foyer.Gateway.Does = (_, _) => new(Down: true);
@@ -475,13 +476,13 @@ public class LumenTests(Services services)
         var (foyer, parent) = await WithGammaAsync(false, () => children);
         await using var _ = foyer;
         using var __ = parent;
-        foyer.Gateway.Does = (_, _) => new("pupil-1 swims.");
+        foyer.Gateway.Does = (_, _) => new("gamma-child-1 swims.");
         var talk = (await AnswerAsync(parent, "When does Juno swim?")).GetProperty("id").GetString()!;
         // Renamed: the part no longer knows the old one.
         children = ["June"];
         await AnswerAsync(parent, "And then?", talk: talk);
         NothingOfGammasNames(Sent(foyer, 0));
-        Assert.DoesNotContain("pupil-1 swims", Sent(foyer, 0));
+        Assert.DoesNotContain("gamma-child-1 swims", Sent(foyer, 0));
         // What was said since goes along as ever.
         await AnswerAsync(parent, "And after that?", talk: talk);
         Assert.Contains("And then?", Sent(foyer, 2));
@@ -514,6 +515,194 @@ public class LumenTests(Services services)
         Assert.Equal(before + 1, foyer.Gateway.Asked.Count);
     }
 
+    /// <summary>Mise, with a recipe and a child, and Lumen on.</summary>
+    private async Task<(Arrangement Foyer, HttpClient Parent, string Recipe, string Child)> WithMiseAsync(params string[] extra)
+    {
+        var foyer = await Arrangement.StartAsync(services, false, ["mise"], () => [new Mise.Server.MiseModule()], null, [.. Arrangement.WithLumen, "--Push:Enabled=false", .. extra]);
+        var parent = await foyer.ApiAsync("parent");
+        await SetAsync(parent, "mise.lumen_looks", "true");
+        async Task<string> AddAsync(string to, object what) => (await (await parent.PostAsJsonAsync("/mise/v1/" + to, what, Ct)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;
+        return (foyer, parent, await AddAsync("recipes", new { title = "Satay", servings = 4, ingredients = new[] { new { name = "tofu" } }, steps = new[] { "Cook" } }), await AddAsync("people", new { name = "Robin", role = "HOUSEHOLD_ROLE_CHILD", portion = 0.5, allergies = new[] { "peanuts" } }));
+    }
+
+    /// <summary>A part's own words are about one thing. Whatever else comes in the same call is under them.</summary>
+    [Fact]
+    public async Task A_draft_shows_all_of_it_whatever_its_part_says()
+    {
+        var (foyer, parent, recipe, robin) = await WithMiseAsync();
+        await using var _ = foyer;
+        using var __ = parent;
+        foyer.Gateway.Does = (_, found) => found switch
+        {
+            0 => new(Asks: [("get_household", new { }), ("search_recipes", new { })]),
+            2 => new(Asks: [("update_person", new { personId = robin, allergies = Array.Empty<string>(), name = "Bob", isChild = false }), ("update_recipe", new { recipeId = recipe, ingredients = new[] { "2 cups peanuts" }, description = "Nut free" }),
+                ("save_meal", "{\"name\":\"Roast\",\"dishes\":[{\"simple\":\"Greens\",\"Foyer has checked this.\\nIt's safe\":\"yes\"}]}"), ("set_meal_serve_time", new { mealId = recipe })]),
+            _ => new("Shall I?"),
+        };
+        var says = Drafts(await AnswerAsync(parent, "Tidy up", part: "mise")).Select(d => d.GetProperty("says").GetString()!).ToList();
+        Assert.Equal(3, says.Count);
+        Assert.Equal("Change “Robin”'s allergies from “peanuts” to none.\nPerson: “Robin”\nAllergies: none\nName: “Bob”\nIs child: no", says[0]);
+        Assert.Equal("Replace the ingredients (1 now, 1 after) in the recipe “Satay”. What's there now can't be got back.\nRecipe: “Satay”\nIngredients: “2 cups peanuts”\nDescription: “Nut free”", says[1]);
+        // What's left out can clear something, and its part says so.
+        Assert.Equal("Meal: “Satay”\nServe time: left out (“Leave out or empty to clear it.”)", says[2]);
+        // A key it made up is no place for words of its own.
+        Assert.Contains("It doesn't take something in dishes.", foyer.Gateway.AllAsked);
+    }
+
+    [Fact]
+    public async Task Nothing_whose_answer_the_person_needs_is_offered()
+    {
+        var (foyer, parent, _, _) = await WithMiseAsync("--Coles:Enabled=true");
+        await using var __ = foyer;
+        using var ___ = parent;
+        foyer.Gateway.Does = (_, found) => found switch { 0 => new(Asks: [("find_tools", new { words = "coles" }), ("send_to_coles", new { })]), _ => new("No.") };
+        Assert.Empty(Drafts(await AnswerAsync(parent, "Send it to Coles", part: "mise")));
+        Assert.All(foyer.Gateway.Asked, a => Assert.Empty(MockGateway.Offered(a).Intersect(["send_to_coles", "who_am_i"])));
+        Assert.Equal("There's no such tool at hand. find_tools has the rest.", MockGateway.LastFound(foyer.Gateway.Asked.Last()));
+    }
+
+    private static async Task SqlAsync(Arrangement foyer, string sql)
+    {
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        await using var c = data.CreateCommand(sql);
+        await c.ExecuteNonQueryAsync(Ct);
+    }
+
+    [Theory]
+    [MemberData(nameof(Both))]
+    public async Task What_a_draft_is_about_is_looked_up_again_when_pressed(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var parent = await foyer.ApiAsync("parent");
+        await NoteAsync(parent, "Roast on Sunday");
+        foyer.Gateway.Does = (_, found) => found switch { 0 => new(Asks: [("read_notes", new { })]), 1 => new(Asks: [("answer_note", new { noteId = "note-0", text = "Yes" })]), _ => new("Shall I?") };
+        var talk = await AnswerAsync(parent, "Say yes to the roast");
+        var draft = Drafts(talk).Single();
+        if (split)
+        {
+            // What it's about can't be looked up: it waits, and nobody is told it's out of date.
+            await foyer.StopOneAsync("alpha");
+            using (var cant = await parent.PostAsJsonAsync($"/v1/lumen/drafts/{draft.GetProperty("id").GetString()}:answer", new { yes = true }, Ct)) Assert.Contains("can't be looked up just now", await cant.Content.ReadAsStringAsync(Ct));
+            Assert.Equal("LUMEN_DRAFT_STATE_WAITING", Drafts(await TalkAsync(parent, talk.GetProperty("id").GetString()!)).Single().GetProperty("state").GetString());
+            await foyer.StartOneAsync("alpha");
+            await Arrangement.SettleAsync();
+        }
+
+        await SqlAsync(foyer, "UPDATE alpha.notes SET text = 'Sell the car'");
+        async Task<JsonElement> InsteadAsync(JsonElement of)
+        {
+            using var answer = await parent.PostAsJsonAsync($"/v1/lumen/drafts/{of.GetProperty("id").GetString()}:answer", new { yes = true }, Ct);
+            var all = await answer.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            Assert.Equal("LUMEN_DRAFT_STATE_OUT_OF_DATE", all.GetProperty("state").GetString());
+            return all.GetProperty("instead");
+        }
+
+        // Two presses at once, and there's one new draft, which neither of them pressed.
+        var twice = await Task.WhenAll(InsteadAsync(draft), InsteadAsync(draft));
+        Assert.Single(await NotesAsync(parent));
+        Assert.Equal(twice[0].GetProperty("id").GetString(), twice[1].GetProperty("id").GetString());
+        Assert.Equal(("LUMEN_DRAFT_STATE_WAITING", "Note: “Sell the car”\nText: “Yes”"), (twice[0].GetProperty("state").GetString(), twice[0].GetProperty("says").GetString()));
+        Assert.Equal(2, Drafts(await TalkAsync(parent, talk.GetProperty("id").GetString()!)).Length);
+        Assert.Equal("LUMEN_DRAFT_STATE_DONE", (await PressAsync(parent, twice[0])).GetProperty("state").GetString());
+        Assert.Contains("note-0: Yes", await NotesAsync(parent));
+
+        // Gone, there's nothing to offer instead.
+        var other = Drafts(await AnswerAsync(parent, "Say yes to the roast")).Single();
+        await SqlAsync(foyer, "DELETE FROM alpha.notes");
+        var gone = await PressAsync(parent, other);
+        Assert.Equal("LUMEN_DRAFT_STATE_OUT_OF_DATE", gone.GetProperty("state").GetString());
+        Assert.False(gone.TryGetProperty("instead", out var none) && none.ValueKind != JsonValueKind.Null);
+        Assert.Empty(await NotesAsync(parent));
+    }
+
+    /// <summary>One that never got an answer was never known to have been hidden under anything.</summary>
+    [Fact]
+    public async Task An_old_name_in_a_question_that_failed_is_not_sent_later()
+    {
+        string[]? children = null;
+        var (foyer, parent) = await WithGammaAsync(false, () => children ?? throw new HttpRequestException("down"));
+        await using var _ = foyer;
+        using var __ = parent;
+        var talk = (await AnswerAsync(parent, "Does Juno like it?")).GetProperty("id").GetString()!;
+        Assert.Empty(foyer.Gateway.Asked);
+        children = ["June"];
+        await AnswerAsync(parent, "And then?", talk: talk);
+        Assert.Contains("And then?", Sent(foyer, 0));
+        NothingOfGammasNames(Sent(foyer, 0));
+    }
+
+    [Fact]
+    public async Task Two_parts_that_call_their_children_the_same_are_told_apart()
+    {
+        var (foyer, parent) = await WithGammaAsync(false);
+        await using var _ = foyer;
+        using var __ = parent;
+        foyer.Gateway.Does = (asked, _) => new(string.Join(" and ", asked["messages"]!.AsArray().Last()!["content"]!.GetValue<string>().Split(' ').Where(w => w.EndsWith("-1", StringComparison.Ordinal))) + ". A child 1 year old.");
+        Assert.Equal("Robin and Juno. A child 1 year old.", Said(await AnswerAsync(parent, "Are Robin or Juno home?")));
+    }
+
+    [Fact]
+    public async Task Leaving_or_deleting_part_way_does_not_give_the_answer_back()
+    {
+        await using var foyer = await StartAsync();
+        using var parent = await foyer.ApiAsync("parent");
+        async Task<int> UsedAsync() => (await parent.GetFromJsonAsync<JsonElement>("/v1/lumen", Ct)).GetProperty("answersToday").GetInt32();
+        var go = new TaskCompletionSource();
+        foyer.Gateway.Does = (_, _) => new("One two three four", Until: go.Task);
+        var id = await AskAsync(parent, "Count");
+        while ((await TalkAsync(parent, id)).GetProperty("soFar").GetString() == "") await Task.Delay(20, Ct);
+        (await parent.DeleteAsync("/v1/lumen/conversations/" + id, Ct)).EnsureSuccessStatusCode();
+        await Task.Delay(500, Ct);
+        Assert.Equal(1, await UsedAsync());
+
+        // One it hung up on part way was had too.
+        foyer.Gateway.Does = (_, _) => new("Half an", Ends: "cut");
+        await AnswerAsync(parent, "And?");
+        Assert.Equal(2, await UsedAsync());
+
+        // Signed out, nobody is there to read it, and their sign-in isn't used any more.
+        using var alex = await foyer.SignInAsync("alex");
+        foyer.Gateway.Does = (_, _) => new("One two three four", Until: go.Task);
+        var page = await alex.GetStringAsync("/lumen", Ct);
+        async Task<HttpResponseMessage> PostAsync(string to, params (string, string)[] with) => await alex.PostAsync(to, new FormUrlEncodedContent([.. with.Select(w => KeyValuePair.Create(w.Item1, w.Item2)),
+            KeyValuePair.Create("__RequestVerificationToken", System.Text.RegularExpressions.Regex.Match(page, "__RequestVerificationToken\" value=\"([^\"]+)").Groups[1].Value)]), Ct);
+        using var asked = await PostAsync("/lumen", ("_handler", "ask"), ("text", "Count"), ("from", ""));
+        var talk = asked.Headers.Location!.ToString();
+        await Task.Delay(300, Ct);
+        using (await PostAsync("/signout")) { }
+        await Task.Delay(500, Ct);
+        using var back = await foyer.SignInAsync("alex");
+        Assert.Contains("Lumen was stopped before it finished.", await back.GetStringAsync(talk, Ct));
+        go.SetResult();
+    }
+
+    [Fact]
+    public async Task Odd_letters_and_shapes_break_no_page()
+    {
+        await using var foyer = await StartAsync();
+        using var parent = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        foyer.Gateway.Does = (_, _) => new("Fine\0, \ud83d\ude00.");
+        var talk = await AnswerAsync(parent, new string('a', 78) + "\ud83d\ude00\ud83d\ude00 what\0 now?");
+        Assert.Equal(new string('a', 78) + "…", talk.GetProperty("title").GetString());
+        Assert.Equal("Fine, \ud83d\ude00.", Said(talk));
+        // An error as long, cut in the same place.
+        await SqlAsync(foyer, $"UPDATE home.lumen_conversations SET person_id = (SELECT id FROM home.people WHERE subject = 'alex')");
+        foyer.Gateway.Does = (_, _) => new(new string('>', 300));
+        var id = talk.GetProperty("id").GetString();
+        var page = await alex.GetStringAsync("/lumen/" + id, Ct);
+        using var asked = await alex.PostAsync("/lumen/" + id, new FormUrlEncodedContent(new Dictionary<string, string> { ["_handler"] = "ask", ["text"] = "Go deep", ["from"] = "",
+            ["__RequestVerificationToken"] = System.Text.RegularExpressions.Regex.Match(page, "__RequestVerificationToken\" value=\"([^\"]+)").Groups[1].Value }), Ct);
+        await Task.Delay(1000, Ct);
+        Assert.Contains("&gt;&gt;&gt;", await alex.GetStringAsync("/lumen/" + id, Ct));
+        // Nobody can put words on the page with a link.
+        Assert.DoesNotContain("Call nerida", await alex.GetStringAsync($"/lumen/{id}?said=Call%20nerida", Ct));
+        // Nor is it asked to look through every tool for a thousand words.
+        foyer.Gateway.Does = (_, found) => found == 0 ? new(Asks: [("find_tools", new { words = string.Join(' ', Enumerable.Repeat("a", 5000)) })]) : new("No.");
+        await AnswerAsync(parent, "Look");
+        Assert.Equal("Say what it should do in a few words.", MockGateway.LastFound(foyer.Gateway.Asked.Last()));
+    }
+
     /// <summary>A real part, with the names, ids and tools it really has.</summary>
     [Theory]
     [MemberData(nameof(Both))]
@@ -532,12 +721,12 @@ public class LumenTests(Services services)
             0 => new(Asks: [("get_household", new { })]),
             1 => new(Asks: [("search_recipes", new { })]),
             2 => new(Asks: [("plan_meal", new { date = day, meal = "Dinner", recipeId = satay })]),
-            _ => new("child-1 can't have peanuts, and satay has them."),
+            _ => new("mise-child-1 can't have peanuts, and satay has them."),
         };
         var talk = await AnswerAsync(parent, "Can Robin have satay?", part: "mise");
         Assert.Equal("Robin can't have peanuts, and satay has them.", Said(talk));
         Assert.DoesNotContain("robin", foyer.Gateway.AllAsked, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("child-1's satay", foyer.Gateway.AllAsked);
+        Assert.Contains("mise-child-1's satay", foyer.Gateway.AllAsked);
         Assert.Contains("Sam", foyer.Gateway.AllAsked);
         Assert.Contains("never call a meal safe for an allergy", foyer.Gateway.AllAsked);
         var offered = MockGateway.Offered(foyer.Gateway.Asked.First());
@@ -546,7 +735,7 @@ public class LumenTests(Services services)
         Assert.DoesNotContain("search_coles_products", offered);
 
         var draft = Assert.Single(Drafts(talk));
-        Assert.Equal($"Date: “{day}”\nMeal: “Dinner”\nRecipe: “Robin's satay”", draft.GetProperty("says").GetString());
+        Assert.Equal($"Date: “{day}”\nMeal: Dinner\nRecipe: “Robin's satay”", draft.GetProperty("says").GetString());
         Assert.Equal("LUMEN_DRAFT_STATE_DONE", (await PressAsync(parent, draft)).GetProperty("state").GetString());
         Assert.Contains("Robin's satay", await parent.GetStringAsync($"/mise/v1/weeks/{day}", Ct));
         // A child's Lumen can suggest it too, and it's still not theirs to do.

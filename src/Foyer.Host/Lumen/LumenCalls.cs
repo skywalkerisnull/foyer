@@ -17,15 +17,16 @@ internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offer
 {
     private HttpContext Http => accessor.HttpContext!;
 
-    /// <summary>What it may use in these parts: none that reaches outside Foyer, which could carry something out.</summary>
+    /// <summary>What it may use in these parts: none that reaches outside Foyer, which could carry something out, and none a draft would lose the answer of.</summary>
     public IReadOnlyList<McpServerTool> In(IReadOnlyList<ModuleInfo> open) =>
-        [.. offered.Where(t => tools.Find(t.ProtocolTool.Name) is { Outside: false } facts && open.Any(p => p.Id == facts.Part))];
+        [.. offered.Where(t => tools.Find(t.ProtocolTool.Name) is { Outside: false, ForItsAnswer: false } facts && open.Any(p => p.Id == facts.Part))];
 
     /// <summary>One it may use now, asked afresh: a part can be turned off or closed to them while an answer is written, or a draft waits.</summary>
     public async Task<(ToolFacts Facts, McpServerTool Tool)?> FindAsync(string name, CancellationToken ct) =>
         In(await parts.ForAsync(Http.User, ct)).FirstOrDefault(t => t.ProtocolTool.Name == name) is { } tool ? (tools.Find(name)!, tool) : null;
 
-    public async Task<(bool Worked, string Text)> RunAsync(Guid person, ToolFacts facts, McpServerTool tool, JsonObject arguments, CancellationToken ct)
+    /// <returns>Whether it worked, what it said, and whether the part answered at all.</returns>
+    public async Task<(bool Worked, string Text, bool Reached)> RunAsync(Guid person, ToolFacts facts, McpServerTool tool, JsonObject arguments, CancellationToken ct)
     {
         var outcome = AssistantActEntity.Failed;
         try
@@ -36,11 +37,11 @@ internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offer
             var context = new RequestContext<CallToolRequestParams>(server, new JsonRpcRequest { Method = RequestMethods.ToolsCall }, call) { Services = Http.RequestServices };
             var result = await AsAllowedAsync(facts.Part, facts.Methods, async () => await tool.InvokeAsync(context, ct));
             if (result.IsError != true) outcome = AssistantActEntity.Done;
-            return (result.IsError != true, string.Concat(result.Content.OfType<TextContentBlock>().Select(c => c.Text)));
+            return (result.IsError != true, string.Concat(result.Content.OfType<TextContentBlock>().Select(c => c.Text)), true);
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            return (false, Explain(e));
+            return (false, Explain(e, out var reached), reached);
         }
         finally
         {
@@ -49,23 +50,38 @@ internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offer
         }
     }
 
-    /// <summary>What a change would do, in its part's words when it has some.</summary>
-    public async Task<(string? Says, string Wrong)> SaysAsync(ToolFacts facts, JsonObject arguments, DraftWords words, CancellationToken ct)
+    /// <summary>What a change would do: its part's words when it has some, and under them all it's given.</summary>
+    public async Task<(string? Says, string Wrong, bool Reached)> SaysAsync(ToolFacts facts, McpServerTool tool, JsonObject arguments, DraftWords words, CancellationToken ct)
     {
         try
         {
-            if (await TheirsAsync(facts, arguments, ct) is { } theirs) return (theirs, "");
+            var says = words.For(tool.ProtocolTool, arguments, await TheirsAsync(facts, arguments, ct), out var wrong);
+            return (says, wrong, true);
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            return (null, "Not suggested. " + Explain(e));
+            return (null, "Not suggested. " + Explain(e, out var reached), reached);
+        }
+    }
+
+    /// <summary>What a draft would do now, with everything it's about looked up again. Null when it can't be done any more; not reached when that can't be told.</summary>
+    public async Task<(string? Says, bool Reached)> NowAsync(Guid person, ToolFacts facts, McpServerTool tool, JsonObject arguments, IReadOnlyList<Lookup> lookups, CancellationToken ct)
+    {
+        var words = new DraftWords();
+        foreach (var lookup in lookups)
+        {
+            if (await FindAsync(lookup.Tool, ct) is not var (looks, runs) || looks.Changes) return (null, false);
+            var (worked, found, reached) = await RunAsync(person, looks, runs, lookup.Arguments, ct);
+            if (!reached) return (null, false);
+            if (worked) words.Learn(lookup, Outgoing.Json(found));
         }
 
-        return (words.For(arguments, out var wrong), wrong);
+        var (says, _, answered) = await SaysAsync(facts, tool, arguments, words, ct);
+        return (says, answered);
     }
 
     /// <summary>The part's own words for this call, or null when it has none.</summary>
-    public async Task<string?> TheirsAsync(ToolFacts facts, JsonObject arguments, CancellationToken ct)
+    private async Task<string?> TheirsAsync(ToolFacts facts, JsonObject arguments, CancellationToken ct)
     {
         if (facts.AsksFirst?.Says is null) return null;
         var (methods, ask) = ToolSet.Says(Http.RequestServices, facts, Elements(arguments).AsReadOnly(), ct);
@@ -91,11 +107,16 @@ internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offer
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            return Explain(e);
+            return Explain(e, out _);
         }
     }
 
-    private static string Explain(Exception e) => McpSetup.Explain(e is System.Reflection.TargetInvocationException { InnerException: { } inner } ? inner : e) ?? "That didn't work: the part may not be answering just now.";
+    private static string Explain(Exception e, out bool reached)
+    {
+        var known = McpSetup.Explain(e is System.Reflection.TargetInvocationException { InnerException: { } inner } ? inner : e);
+        reached = known is not null;
+        return known ?? "That didn't work: the part may not be answering just now.";
+    }
 
     private static Dictionary<string, JsonElement> Elements(JsonObject arguments) => arguments.ToDictionary(a => a.Key, a => JsonSerializer.SerializeToElement(a.Value));
 

@@ -42,10 +42,10 @@ public sealed class Alpha : IModule, IHasCard, ILumen
     public string LumenGuide => "Never say what Robin eats.";
     public IReadOnlyList<string> Questions => ["What's for dinner?", "Who wrote the notes?"];
     /// <summary>Robin is a child here. Asking the API is what a real part does, and fails when the part does.</summary>
-    public async Task<IHiding?> HidingAsync(IServiceProvider services, CancellationToken ct)
+    public async Task<Hidden?> HidingAsync(IServiceProvider services, CancellationToken ct)
     {
         await services.GetRequiredService<AlphaClient>().NotesAsync();
-        return new NameHiding("child", ["Robin", "Zoë"]);
+        return new("child", ["Robin", "Zoë"]);
     }
 
     public Type Card => typeof(AlphaCard);
@@ -234,7 +234,7 @@ public sealed class Gamma : IModule, ILumen
     public Func<string[]> Children { get; init; } = () => ["Juno"];
     public IReadOnlyList<Type> Tools => [typeof(GammaTools)];
     public string LumenGuide => "Lessons are private.";
-    public Task<IHiding?> HidingAsync(IServiceProvider services, CancellationToken ct) => Task.FromResult<IHiding?>(new NameHiding("pupil", Children()));
+    public Task<Hidden?> HidingAsync(IServiceProvider services, CancellationToken ct) => Task.FromResult<Hidden?>(new("child", Children()));
     public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<ISearch, Lessons>().AddSingleton<IAttention, Forms>();
     public void Map(IEndpointRouteBuilder routes) => routes.MapGet("/v1/lessons", () => "Juno swims on Monday").WithName("ListLessons");
 

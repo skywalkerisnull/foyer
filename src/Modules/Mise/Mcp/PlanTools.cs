@@ -204,7 +204,7 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
     [McpServerTool(Name = "set_meal_cooks", Title = "Who's cooking", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Sets who's cooking a planned meal (person ids from get_household); an empty list clears it. Start-by and thaw reminders go to the cooks, or to everyone when nobody's named. On a dish it sets its meal's cooks. Anyone in the household may, until it's cooked.")]
     public async Task<string> Cooks([Description(MealId)] string mealId,
-        [Description("Who's cooking: person ids from get_household. Empty for nobody yet.")] string[]? personIds = null,
+        [Description("Who's cooking: person ids from get_household. Leave out or empty for nobody yet.")] string[]? personIds = null,
         CancellationToken ct = default) =>
         McpJson.Of(await api.SetMealEntryCooksAsync(mealId, personIds ?? [], ct));
 

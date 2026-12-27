@@ -101,6 +101,22 @@ public class LumenJourneyTests(Services services, Browser browser)
         await page.GotoAsync(foyer.Address + "assistants");
         await Expect(page.Locator("#done")).ToContainTextAsync("Lumen, Alpha");
 
+        // One whose part has words of its own for some of it still shows the rest under them. Changed since, it's shown again and not done.
+        foyer.Gateway.Does = (_, found) => found == 0 ? new(Asks: [("shout", new { text = "come and eat" })]) : new("Shall I?");
+        await page.GotoAsync(talk);
+        await page.GetByLabel("Ask something else").FillAsync("Call them");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Ask", Exact = true }).ClickAsync();
+        await SeeAsync("Shout “come and eat” after 1 notes.\nText: “come and eat”");
+        await using (var data = Npgsql.NpgsqlDataSource.Create(foyer.Database))
+        await using (var more = data.CreateCommand("INSERT INTO alpha.notes (text) VALUES ('Another')")) await more.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Do it" }).ClickAsync();
+        await Expect(page.Locator("#answer .draft").First.Locator(".came")).ToContainTextAsync("If there's a new one below");
+        await Expect(page.Locator("#answer .draft").Last).ToContainTextAsync("after 2 notes.");
+        if (script) await Expect(page.Locator("#answer .draft").Last).ToBeInViewportAsync();
+        if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is { } shots && script && !split) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "draft-again.png"), FullPage = true });
+        await page.GetByRole(AriaRole.Button, new() { Name = "Do it" }).ClickAsync();
+        await Expect(page.Locator("#answer .draft").Last.Locator(".came")).ToHaveTextAsync("Done.");
+
         // The gateway goes: it says so, and can be asked again.
         await page.GotoAsync(talk);
         foyer.Gateway.Does = (_, _) => new(Down: true);
