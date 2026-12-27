@@ -24,6 +24,12 @@ service MealPlanService {
     };
   }
 
+  // A planned meal or option with the dishes served with it, by its id; or every entry of any date planned from a
+  // recipe. Deleting either takes them all along. One that isn't there gives none.
+  rpc ListMealEntries(ListMealEntriesRequest) returns (ListMealEntriesResponse) {
+    option (google.api.http) = {get: "/v1/meal-entries"};
+  }
+
   // Adds a meal to a day's slot, either as planned or as a candidate to vote on. The meal
   // has a kind, and exactly one id matching it is set: a recipe (recipe_id), a pre-made
   // freezer meal (freezer_batch_id), leftovers of an earlier meal (leftovers_of_entry_id) or
@@ -626,6 +632,17 @@ message GetWeekResponse {
   // The week.
   Week week = 1;
 }
+message ListMealEntriesRequest {
+  // An entry's id. Give this or recipe_id.
+  string id = 1;
+  string recipe_id = 2;
+}
+
+message ListMealEntriesResponse {
+  // By date, then slot, a meal before its dishes.
+  repeated MealEntry entries = 1;
+}
+
 
 message CreateMealEntryRequest {
   // The entry to add: date, slot, the id for its kind (recipe_id, freezer_batch_id,
