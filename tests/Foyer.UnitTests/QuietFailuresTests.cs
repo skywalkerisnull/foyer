@@ -33,6 +33,24 @@ public sealed class QuietFailuresTests
         Assert.DoesNotContain("SMITH", said, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void One_already_written_into_the_line_is_left_out_too()
+    {
+        var heard = new Listener();
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.AddProvider(heard));
+        QuietFailures.Use(services);
+        using var provider = services.BuildServiceProvider();
+        var failure = new InvalidOperationException("The save failed.", new FormatException("line 3: SAM SMITH"));
+
+        // As Entity Framework does.
+        provider.GetRequiredService<ILogger<QuietFailuresTests>>().LogError(failure, "An error occurred for '{Context}'. {Error}", "Home", failure.ToString());
+
+        var said = Assert.Single(heard.Said);
+        Assert.Contains("System.FormatException", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("SMITH", said, StringComparison.Ordinal);
+    }
+
     private sealed class Listener : ILoggerProvider, ILogger
     {
         public List<string> Said { get; } = [];

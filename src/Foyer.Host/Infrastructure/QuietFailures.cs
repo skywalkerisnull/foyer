@@ -27,8 +27,22 @@ internal sealed class QuietFailures(LoggerFactory inner) : ILoggerFactory
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             if (exception is null) inner.Log(logLevel, eventId, state, null, formatter);
+            // Some, like Entity Framework, have already put it in what they log.
+            else if (Repeats(state, formatter(state, null), exception)) inner.Log(logLevel, eventId, "It failed. What was logged repeated the failure, so it's left out.", new Failure(exception), (s, _) => s);
             else inner.Log(logLevel, eventId, state, new Failure(exception), (s, _) => formatter(s, null));
         }
+    }
+
+    private static bool Repeats<TState>(TState state, string text, Exception exception)
+    {
+        for (var e = exception; e is not null; e = e.InnerException)
+        {
+            if (e.Message is not { Length: > 0 } said) continue;
+            if (text.Contains(said, StringComparison.Ordinal)) return true;
+            if (state is IEnumerable<KeyValuePair<string, object?>> values && values.Any(v => v.Value?.ToString()?.Contains(said, StringComparison.Ordinal) == true)) return true;
+        }
+
+        return false;
     }
 
     /// <summary>What failed and where, and the same for what caused it.</summary>

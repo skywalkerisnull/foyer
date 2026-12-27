@@ -37,6 +37,9 @@
 
   let shell = app()?.dataset.shell;
   const arrived = () => {
+    // Said once: loading the page again doesn't say it again.
+    const here = new URL(location.href);
+    if (here.searchParams.has('unsaved')) { here.searchParams.delete('unsaved'); history.replaceState(history.state, '', here); }
     if (app()) {
       // The parts this person can open have changed, or their files have: this page has the wrong ones for it.
       if (app().dataset.shell !== shell) { location.reload(); return; }

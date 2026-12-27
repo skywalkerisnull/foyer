@@ -13,6 +13,18 @@ internal static class ComeBack
         string? FromPage(string? said) => Uri.TryCreate(said, UriKind.Absolute, out var from) && from.Authority == request.Host.Value ? Ours(from.PathAndQuery) : null;
     }
 
+    /// <summary>In the address come back to when a form was sent after the session had ended: the page then says it wasn't saved.</summary>
+    public const string Unsaved = "unsaved";
+
+    /// <summary>The same, saying so when what they sent is lost. A change sent from a phone's queue isn't: it waits there.</summary>
+    public static string AfterSignIn(HttpContext context)
+    {
+        var back = To(context);
+        var lost = HttpMethods.IsPost(context.Request.Method) && !context.Request.Headers.ContainsKey(Infrastructure.SentChanges.Header)
+            && context.Request.Path.Value is not ("/signout" or "/theme" or "/search");
+        return lost ? Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(back, Unsaved, "1") : back;
+    }
+
     /// <summary>A browser reads "//elsewhere" and "/\\elsewhere" as another site.</summary>
     public static bool IsOurs(string path) => path.StartsWith('/') && (path.Length == 1 || path[1] is not ('/' or '\\'));
 
