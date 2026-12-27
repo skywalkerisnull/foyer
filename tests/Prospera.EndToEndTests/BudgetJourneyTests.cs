@@ -83,7 +83,8 @@ public sealed partial class BudgetJourneyTests(E2eFixture fixture)
         await Assertions.Expect(move.GetByLabel("Amount")).ToHaveValueAsync("300.00");
         await move.GetByLabel("From").SelectOptionAsync(new SelectOptionValue { Index = await move.GetByLabel("From").Locator("option").CountAsync() - 1 });
         await move.GetByRole(AriaRole.Button, new() { Name = "Move money" }).ClickAsync();
-        await page.GotoAsync(week);
+        // With scripts the panel closes and the page under it has the new figure already.
+        if (!javaScript) await page.GotoAsync(week);
         await Assertions.Expect(groceries.Locator(".row-end")).ToContainTextAsync("$0.00 left");
     }
 
