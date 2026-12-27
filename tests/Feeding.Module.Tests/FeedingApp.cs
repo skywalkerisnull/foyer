@@ -1,8 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Sockets;
 using System.Text.Json;
 using Foyer.Host;
+using Foyer.Tests;
 using Microsoft.AspNetCore.Builder;
 
 namespace Feeding.Module.Tests;
@@ -12,7 +12,7 @@ public sealed class FeedingApp : IAsyncDisposable
 {
     private readonly Containers containers;
     private readonly string keys = Directory.CreateTempSubdirectory("feeding-keys-").FullName;
-    private readonly int port = FreePort();
+    private readonly int port = Ports.Free();
     private WebApplication app = null!;
     private WebApplication? own; // Feeding's own server, when split
 
@@ -38,7 +38,7 @@ public sealed class FeedingApp : IAsyncDisposable
         }
 
         // Together, as containers start.
-        var port = FreePort();
+        var port = Ports.Free();
         var (front, own) = (f.ServeAsync(f.port, ["--Modules=foyer", $"--Remote:feeding=http://127.0.0.1:{port}", .. extra]), f.ServeAsync(port, ["--Modules=feeding", .. extra]));
         (f.app, f.own) = (await front, await own);
         // Longer than each keeps what it knows of the parts.
@@ -115,27 +115,6 @@ public sealed class FeedingApp : IAsyncDisposable
         }
 
         Directory.Delete(keys, true);
-    }
-
-    private static int lastPort = Random.Shared.Next(15_000, 30_000);
-
-    /// <summary>One no other test here is given, below those the system uses for outgoing connections: one of those could be taken before the server starts.</summary>
-    private static int FreePort()
-    {
-        while (true)
-        {
-            var port = 15_000 + (Interlocked.Increment(ref lastPort) % 15_000);
-            try
-            {
-                using var l = new TcpListener(IPAddress.Loopback, port);
-                l.Start();
-                return port;
-            }
-            catch (SocketException)
-            {
-                // In use: the next one.
-            }
-        }
     }
 
     /// <summary>Keeps every cookie and sends them all. .NET's own jar won't send a Secure one over http, as a browser does to localhost.</summary>
