@@ -8,8 +8,10 @@
 @code {
     [Parameter, EditorRequired] public string Kind { get; set; } = "";
     [Parameter] public int? Medicine { get; set; }
+    /// <summary>What was eaten and on which day, yyyy-MM-dd.</summary>
+    [Parameter] public (int Food, string Date)? Ate { get; set; }
     [Parameter] public string? Class { get; set; }
     [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? More { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
-    private string Asked => Medicine is { } id ? $"?medicine={id}" : "";
+    private string Asked => Medicine is { } id ? $"?medicine={id}" : Ate is { } ate ? $"?food={ate.Food}&date={ate.Date}" : "";
 }

@@ -15,6 +15,7 @@
         {
             <a class="btn" href="/feeding/log/reaction">Record a reaction</a>
         }<LumenLink Label="Solids" Range="LumenRange.Month" Text="How are solids going, and what could we offer next?" /></div>
+        <SolidsWeek Foods="foods" Servings="servings" />
         <section id="live-allergens" data-fresh>
             <div class="sh"><h2>Allergens</h2></div>
             <p class="n">Once your baby has had one with no reaction, ASCIA suggests at least once a week.</p>
@@ -60,6 +61,7 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyList<Allergen>? allergens;
     private IReadOnlyList<Serving> servings = [];
+    private IReadOnlyList<Food> foods = [];
     private string version = "";
     private string Day(string date) => Home.Day(DateOnly.ParseExact(date, "yyyy-MM-dd")) is { Length: > 0 } day ? day : "today";
     private string Named(string date) => Day(date) is var day ? char.ToUpperInvariant(day[0]) + day[1..] : "";
@@ -68,6 +70,7 @@
     {
         version = Live.Version;
         servings = await Api.ServingsAsync(Home.Today.AddDays(-6), Home.Today, Context.RequestAborted);
+        foods = await Api.FoodsAsync(Home.Zone.Id, Context.RequestAborted);
         // What wants doing first.
         allergens = [.. (await Api.AllergensAsync(Home.Zone.Id, Context.RequestAborted)).OrderBy(a => a.State switch { FoodState.Overdue => 0, FoodState.Due => 1, FoodState.DueSoon => 2, FoodState.NotYet => 3, FoodState.Fine => 4, _ => 5 }).ThenBy(a => a.Name)];
     }

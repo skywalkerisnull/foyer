@@ -25,10 +25,10 @@ internal static class FeedingEndpoints
             rights.Need("feed");
             return new RazorComponentResult<LogMenu>();
         });
-        routes.MapGet("/log/{kind}/panel", (string kind, int? medicine, Logbook book, Rights rights) =>
+        routes.MapGet("/log/{kind}/panel", (string kind, int? medicine, int? food, string? date, Logbook book, Rights rights) =>
         {
             rights.Need(kind);
-            return Panel(kind, book.Fresh(), Logbook.NoErrors, medicine);
+            return Panel(kind, book.Fresh(food, date), Logbook.NoErrors, medicine);
         });
 
         // Saved: said, and the page it was opened over sees to itself (feeding.js, live.js). Not saved: the form again, where it was.
