@@ -1,0 +1,142 @@
+syntax = "proto3";
+
+package tablinum.things.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Tablinum.Contracts.Things.V1";
+
+// The things in the house. Things that aren't objects count too: the gutters, the smoke alarms, the lawn. Anyone who can open
+// Tablinum can read them; changing them needs the permission tablinum.things. Dates are YYYY-MM-DD, empty when not known.
+service ThingService {
+  // Lists every thing, by place and then by name. Papers aren't included.
+  rpc ListThings(ListThingsRequest) returns (ListThingsResponse) {
+    option (google.api.http) = {get: "/v1/things"};
+  }
+
+  // Gets one thing with its papers.
+  rpc GetThing(GetThingRequest) returns (GetThingResponse) {
+    option (google.api.http) = {
+      get: "/v1/things/{id}"
+      response_body: "thing"
+    };
+  }
+
+  // Adds a thing.
+  rpc CreateThing(CreateThingRequest) returns (CreateThingResponse) {
+    option (google.api.http) = {
+      post: "/v1/things"
+      body: "thing"
+      response_body: "thing"
+    };
+  }
+
+  // Replaces what's said of a thing. Its papers and upkeep are unchanged.
+  rpc UpdateThing(UpdateThingRequest) returns (UpdateThingResponse) {
+    option (google.api.http) = {
+      put: "/v1/things/{thing.id}"
+      body: "thing"
+      response_body: "thing"
+    };
+  }
+
+  // Removes a thing with its papers, its upkeep and the record of what was done to it. It can't be undone.
+  rpc DeleteThing(DeleteThingRequest) returns (DeleteThingResponse) {
+    option (google.api.http) = {delete: "/v1/things/{id}"};
+  }
+}
+
+enum ThingKind {
+  THING_KIND_UNSPECIFIED = 0;
+  THING_KIND_APPLIANCE = 1;
+  // Part of the building: gutters, smoke alarms, hot water.
+  THING_KIND_BUILDING = 2;
+  // Outdoors: the lawn, a pool, a fence.
+  THING_KIND_OUTDOORS = 3;
+  THING_KIND_TOOL = 4;
+  THING_KIND_FURNITURE = 5;
+  THING_KIND_VEHICLE = 6;
+  THING_KIND_OTHER = 7;
+}
+
+message Thing {
+  // Set by the server.
+  string id = 1;
+  // 1 to 80 characters.
+  string name = 2;
+  // The room or place, in the household's own words: up to 60 characters. Empty is allowed.
+  string place = 3;
+  // Unspecified is kept as other.
+  ThingKind kind = 4;
+  string make = 5;
+  string model = 6;
+  string serial = 7;
+  string bought_on = 8;
+  string bought_from = 9;
+  // The last day the warranty covers.
+  string warranty_until = 10;
+  // Up to 2000 characters.
+  string notes = 11;
+  // Newest first, and only from GetThing. Set by the server.
+  repeated Paper papers = 12;
+}
+
+enum PaperKind {
+  PAPER_KIND_UNSPECIFIED = 0;
+  PAPER_KIND_MANUAL = 1;
+  // Seen only with the permission tablinum.costs: to anyone else it isn't there.
+  PAPER_KIND_RECEIPT = 2;
+  PAPER_KIND_WARRANTY = 3;
+  PAPER_KIND_PHOTO = 4;
+  PAPER_KIND_OTHER = 5;
+}
+
+// A file kept with a thing. What's in it comes from PaperService.GetPaperFile.
+message Paper {
+  string id = 1;
+  string thing_id = 2;
+  string thing_name = 3;
+  PaperKind kind = 4;
+  string name = 5;
+  // Worked out from the file itself: application/pdf, image/jpeg, image/png or image/webp.
+  string content_type = 6;
+  int32 size_bytes = 7;
+  // The day it was added.
+  string added_on = 8;
+}
+
+message ListThingsRequest {}
+
+message ListThingsResponse {
+  repeated Thing things = 1;
+}
+
+message GetThingRequest {
+  string id = 1;
+}
+
+message GetThingResponse {
+  Thing thing = 1;
+}
+
+message CreateThingRequest {
+  Thing thing = 1;
+}
+
+message CreateThingResponse {
+  Thing thing = 1;
+}
+
+message UpdateThingRequest {
+  Thing thing = 1;
+}
+
+message UpdateThingResponse {
+  Thing thing = 1;
+}
+
+message DeleteThingRequest {
+  string id = 1;
+}
+
+message DeleteThingResponse {}

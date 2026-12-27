@@ -1,0 +1,144 @@
+@page "/tablinum/upkeep/new"
+@page "/tablinum/upkeep/{Id:guid}/edit"
+@attribute [Authorize(Policy = TablinumPermissions.Upkeep)]
+@inject TablinumClient Api
+@inject NavigationManager Nav
+<PageTitle>@title</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow tablinum">
+        <div class="head">@if (job is not null) { <p>@job.ThingName: @job.Name</p> }<h1>@title</h1></div>
+        @if (things.Count == 0)
+        {
+            <section><h2>Add a thing first</h2><p class="n">A job belongs to something in the house, such as the dishwasher or the gutters.</p><div class="btns">@if (Context.User.May(TablinumPermissions.Things)) { <a class="btn p" href="/tablinum/things/new">Add a thing</a> }</div></section>
+        }
+        else
+        {
+            <section>
+                <form method="post" @onsubmit="SaveAsync" @formname="job" novalidate>
+                    <AntiforgeryToken />
+                    <TextField Label="Job" Name="Form.Name" Value="@Form.Name" Max="80" Hint="Such as: Clean the filter" Error="@Wrong("name")" />
+                    @if (job is null) { <ChoiceField Label="What it's for" Name="Form.Thing" Value="@Form.Thing" Options="things" Error="@Wrong("thingId")" /> }
+                    <fieldset aria-describedby="often-error">
+                        <legend>How often</legend>
+                        <label class="pick"><input type="radio" name="Form.How" value="every" checked="@(Form.How != "yearly")" />Counted from when it was last done</label>
+                        <div class="often">
+                            <input class="box" type="number" name="Form.Count" value="@Form.Count" min="1" max="520" aria-label="Every how many" />
+                            <select class="box" name="Form.Unit" aria-label="Weeks or months"><option value="weeks" selected="@(Form.Unit == "weeks")">weeks</option><option value="months" selected="@(Form.Unit != "weeks")">months</option></select>
+                        </div>
+                        <label class="pick"><input type="radio" name="Form.How" value="yearly" checked="@(Form.How == "yearly")" />The same time every year</label>
+                        <div class="often">
+                            <input class="box" type="number" name="Form.Day" value="@Form.Day" min="1" max="31" aria-label="Day of the month" />
+                            <select class="box" name="Form.Month" aria-label="Month">@for (var m = 1; m <= 12; m++) { <option value="@m" selected="@(Form.Month == m)">@CultureInfo.GetCultureInfo("en-AU").DateTimeFormat.GetMonthName(m)</option> }</select>
+                        </div>
+                        <p class="wrong" id="often-error">@Wrong("schedule")</p>
+                    </fieldset>
+                    <div class="pair">
+                        <TextField Label="Next due" Name="Form.NextDue" Type="date" Value="@Form.NextDue" Hint="@(job is null ? "Leave it empty to count from today." : "Change it to put the job off.")" Error="@Wrong("nextDue")" />
+                        <ChoiceField Label="Whose job" Name="Form.Person" Value="@Form.Person" Options="people" Error="@Wrong("personId")" />
+                    </div>
+                    <TextField Label="Steps, one on each line" Name="Form.Steps" Rows="6" Value="@Form.Steps" Error="@Wrong("steps")" />
+                    <TextField Label="Tools" Name="Form.Tools" Value="@Form.Tools" Max="300" Error="@Wrong("tools")" />
+                    <div class="pair">
+                        <TextField Label="Minutes it takes" Name="Form.Minutes" Type="number" Least="0" Most="6000" Value="@Form.Minutes" Error="@Wrong("minutes")" />
+                        <TextField Label="Page of the manual" Name="Form.Page" Type="number" Least="0" Most="9999" Value="@Form.Page" Error="@Wrong("manualPage")" />
+                    </div>
+                    <div class="btns"><button class="btn p">Save</button><a class="btn" href="@Back">Cancel</a></div>
+                </form>
+            </section>
+        }
+        @if (job is not null)
+        {
+            <section>
+                <h2>Delete this job</h2>
+                <p class="n">When it was done stays in the history of what it's for.</p>
+                <form method="post" action="/tablinum/upkeep/@job.Id/delete"><AntiforgeryToken /><input type="hidden" name="thing" value="@job.ThingId" /><div class="btns"><button class="btn danger">Delete</button></div></form>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        public string? Name { get; set; }
+        public string? Thing { get; set; }
+        public string? How { get; set; } = "every";
+        public string? Count { get; set; } = "3";
+        public string? Unit { get; set; } = "months";
+        public string? Day { get; set; } = "1";
+        public int Month { get; set; } = 1;
+        public string? NextDue { get; set; }
+        public string? Person { get; set; }
+        public string? Steps { get; set; }
+        public string? Tools { get; set; }
+        public string? Minutes { get; set; }
+        public string? Page { get; set; }
+    }
+
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "thing")] private string? For { get; set; }
+    [SupplyParameterFromForm(FormName = "job")] private Input? Form { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Job? job;
+    private IReadOnlyList<(string, string)> things = [], people = [];
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string title = "Add a job";
+    private string Back => Id is not null ? $"/tablinum/upkeep/{Id}" : Guid.TryParse(For, out var t) ? $"/tablinum/things/{t}" : "/tablinum/upkeep";
+    private string? Wrong(string field) => errors.GetValueOrDefault(field);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        if (Id is { } id)
+        {
+            job = await Api.JobAsync(id.ToString(), ct);
+            title = "Edit job";
+        }
+
+        things = [.. (await Api.ThingsAsync(ct)).Select(t => (t.Id, t.Place.Length > 0 ? $"{t.Name}, {Text.InSentence(t.Place)}" : t.Name))];
+        people = [("", "Anyone's"), .. (await Api.PeopleAsync(ct)).Select(p => (p.Id, p.IsMe ? $"{p.Name} (you)" : p.Name))];
+        Form ??= job is null ? new Input { Thing = For } : From(job);
+    }
+
+    private static Input From(Job job)
+    {
+        var form = new Input
+        {
+            Name = job.Name, NextDue = job.NextDue, Person = job.PersonId, Steps = string.Join('\n', job.Steps), Tools = job.Tools,
+            Minutes = job.Minutes > 0 ? job.Minutes.ToString(CultureInfo.InvariantCulture) : "", Page = job.ManualPage > 0 ? job.ManualPage.ToString(CultureInfo.InvariantCulture) : "",
+        };
+        if (job.Schedule.Yearly is { } y) (form.How, form.Day, form.Month) = ("yearly", y.Day.ToString(CultureInfo.InvariantCulture), y.Month);
+        else if (job.Schedule.Every is { } e) (form.Count, form.Unit) = (e.Count.ToString(CultureInfo.InvariantCulture), e.Unit == Unit.Weeks ? "weeks" : "months");
+        return form;
+    }
+
+    private async Task SaveAsync()
+    {
+        // What isn't a number is one the API refuses, with its own words for it. Nothing is none.
+        static int Number(string? typed) => string.IsNullOrWhiteSpace(typed) ? 0 : int.TryParse(typed, CultureInfo.InvariantCulture, out var n) ? n : -1;
+        Job saved;
+        try
+        {
+            // The rest of it, what it uses, stays.
+            var said = job?.Clone() ?? new Job { ThingId = Form!.Thing ?? "" };
+            said.Name = Form!.Name ?? "";
+            said.Schedule = Form.How == "yearly" ? new Schedule { Yearly = new Yearly { Month = Form.Month, Day = Number(Form.Day) } } : new Schedule { Every = new Every { Count = Number(Form.Count), Unit = Form.Unit == "weeks" ? Unit.Weeks : Unit.Months } };
+            said.NextDue = Form.NextDue ?? "";
+            said.PersonId = Form.Person ?? "";
+            said.Steps.Clear();
+            said.Steps.AddRange((Form.Steps ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            said.Tools = Form.Tools ?? "";
+            said.Minutes = Number(Form.Minutes);
+            said.ManualPage = Number(Form.Page);
+            saved = await Api.SaveAsync(said, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo($"/tablinum/upkeep/{saved.Id}");
+    }
+}

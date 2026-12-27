@@ -1,0 +1,33 @@
+@* One labelled box, with its hint and what's wrong with it. *@
+<div class="field">
+    <label for="@At">@Label</label>
+    @if (Rows > 0)
+    {
+        <textarea class="box" id="@At" name="@Name" rows="@Rows" maxlength="@Max" aria-invalid="@Invalid" aria-describedby="@Says">@Value</textarea>
+    }
+    else
+    {
+        <input class="box" id="@At" name="@Name" value="@Value" type="@Type" maxlength="@Max" min="@Least" max="@Most" inputmode="@Mode" list="@List" autocomplete="off" aria-invalid="@Invalid" aria-describedby="@Says" />
+    }
+    @if (Hint is not null) { <p class="n" id="@(At)-hint">@Hint</p> }
+    <p class="wrong" id="@(At)-error">@Error</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public string Type { get; set; } = "text";
+    [Parameter] public string? Mode { get; set; }
+    [Parameter] public string? List { get; set; }
+    [Parameter] public string? Least { get; set; }
+    [Parameter] public string? Most { get; set; }
+    [Parameter] public int? Max { get; set; }
+    /// <summary>More than none: a box of several lines.</summary>
+    [Parameter] public int Rows { get; set; }
+    private string At => Name.Replace('.', '-').ToLowerInvariant();
+    private string? Invalid => string.IsNullOrEmpty(Error) ? null : "true";
+    private string Says => Hint is null ? $"{At}-error" : $"{At}-hint {At}-error";
+}

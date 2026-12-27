@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package tablinum.things.v1;
+
+import "google/api/annotations.proto";
+import "google/api/httpbody.proto";
+import "tablinum/things/v1/things.proto";
+
+option csharp_namespace = "Tablinum.Contracts.Things.V1";
+
+// The papers of the things in the house: manuals, receipts, warranties and photos. Anyone who can open Tablinum can read them,
+// except receipts, which need the permission tablinum.costs. Adding and removing them needs tablinum.things.
+service PaperService {
+  // Lists every paper, by its thing's name and then newest first.
+  rpc ListPapers(ListPapersRequest) returns (ListPapersResponse) {
+    option (google.api.http) = {get: "/v1/papers"};
+  }
+
+  // Keeps a file with a thing: a PDF, JPEG, PNG or WebP of up to 10 MB, and up to 50 for each thing. What it is comes from the
+  // file itself, whatever it's called.
+  rpc AddPaper(AddPaperRequest) returns (AddPaperResponse) {
+    option (google.api.http) = {
+      post: "/v1/things/{thing_id}/papers"
+      body: "*"
+      response_body: "paper"
+    };
+  }
+
+  // The file itself, as it was given. Over HTTP the answer is the file, not JSON.
+  // Only an answer that is an HttpBody is sent as it is, so this one has no message of its own.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetPaperFile(GetPaperFileRequest) returns (google.api.HttpBody) {
+    option (google.api.http) = {get: "/v1/papers/{id}/file"};
+  }
+
+  // Removes a paper and its file. It can't be undone.
+  rpc DeletePaper(DeletePaperRequest) returns (DeletePaperResponse) {
+    option (google.api.http) = {delete: "/v1/papers/{id}"};
+  }
+}
+
+message ListPapersRequest {}
+
+message ListPapersResponse {
+  repeated Paper papers = 1;
+}
+
+message AddPaperRequest {
+  string thing_id = 1;
+  // Unspecified is kept as other.
+  PaperKind kind = 2;
+  // Up to 120 characters. Empty is called after its kind.
+  string name = 3;
+  // Base64 in JSON.
+  bytes content = 4;
+}
+
+message AddPaperResponse {
+  Paper paper = 1;
+}
+
+message GetPaperFileRequest {
+  string id = 1;
+}
+
+message DeletePaperRequest {
+  string id = 1;
+}
+
+message DeletePaperResponse {}

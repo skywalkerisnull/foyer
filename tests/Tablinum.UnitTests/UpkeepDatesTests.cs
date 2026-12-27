@@ -1,0 +1,85 @@
+using System.Globalization;
+using Tablinum.Upkeep;
+
+namespace Tablinum.UnitTests;
+
+public class UpkeepDatesTests
+{
+    private static DateOnly D(string iso) => DateOnly.ParseExact(iso, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    [Theory]
+    [InlineData(1, "2026-12-27", "2027-01-03")]
+    [InlineData(6, "2026-12-27", "2027-02-07")]
+    [InlineData(1, "2028-02-26", "2028-03-04")] // over a leap day
+    public void Weeks_count_from_the_day_it_was_done(int weeks, string done, string next) => Assert.Equal(D(next), UpkeepDates.Next(new Rhythm.Weeks(weeks), D(done), D("2026-01-01")));
+
+    [Theory]
+    [InlineData(3, "2026-12-27", "2027-03-27")]
+    [InlineData(1, "2027-01-31", "2027-02-28")]
+    [InlineData(1, "2028-01-31", "2028-02-29")]
+    [InlineData(1, "2028-02-29", "2028-03-29")] // not pulled back to the end of the month
+    [InlineData(12, "2028-02-29", "2029-02-28")]
+    [InlineData(48, "2028-02-29", "2032-02-29")]
+    [InlineData(6, "2026-08-31", "2027-02-28")]
+    [InlineData(3, "2026-11-30", "2027-02-28")]
+    public void Months_end_when_the_month_does(int months, string done, string next) => Assert.Equal(D(next), UpkeepDates.Next(new Rhythm.Months(months), D(done), D(done)));
+
+    [Theory]
+    [InlineData("2026-09-10", "2026-12-10")] // three weeks early
+    [InlineData("2026-10-01", "2027-01-01")]
+    [InlineData("2026-12-24", "2027-03-24")] // nearly three months late
+    public void Counted_from_the_day_done_whenever_it_was_due(string done, string next) => Assert.Equal(D(next), UpkeepDates.Next(new Rhythm.Months(3), D(done), D("2026-10-01")));
+
+    [Theory]
+    [InlineData("2026-10-01", "2027-10-01")]
+    [InlineData("2026-09-15", "2027-10-01")] // early: this year's is done
+    [InlineData("2026-03-15", "2027-10-01")] // very early, but it was this year's that was said to be done
+    [InlineData("2026-11-10", "2027-10-01")] // late
+    [InlineData("2027-01-20", "2027-10-01")] // late, over the new year
+    [InlineData("2027-07-01", "2027-10-01")] // nine months late: still three to go
+    [InlineData("2027-08-01", "2027-10-01")] // sixty-one days before the next
+    [InlineData("2027-08-02", "2028-10-01")] // sixty: that's the next one's done
+    [InlineData("2027-09-28", "2028-10-01")]
+    public void A_day_of_the_year_stays_put(string done, string next) => Assert.Equal(D(next), UpkeepDates.Next(new Rhythm.Yearly(10, 1), D(done), D("2026-10-01")));
+
+    [Theory]
+    [InlineData("2028-02-29", "2029-02-28")]
+    [InlineData("2027-02-28", "2028-02-29")]
+    public void The_last_of_february(string due, string next) => Assert.Equal(D(next), UpkeepDates.Next(new Rhythm.Yearly(2, 29), D(due), D(due)));
+
+    [Fact]
+    public void New_years_eve_and_new_years_day()
+    {
+        Assert.Equal(D("2027-12-31"), UpkeepDates.Next(new Rhythm.Yearly(12, 31), D("2027-01-02"), D("2026-12-31")));
+        Assert.Equal(D("2028-01-01"), UpkeepDates.Next(new Rhythm.Yearly(1, 1), D("2026-12-30"), D("2027-01-01")));
+    }
+
+    [Theory]
+    [InlineData("2026-12-27", "2027-03-27")]
+    [InlineData("2026-11-30", "2027-02-28")]
+    public void One_never_done_starts_from_today(string today, string next) => Assert.Equal(D(next), UpkeepDates.First(new Rhythm.Months(3), null, D(today)));
+
+    [Fact]
+    public void One_last_done_long_ago_is_overdue_not_forgiven() => Assert.Equal(D("2026-04-01"), UpkeepDates.First(new Rhythm.Months(3), D("2026-01-01"), D("2026-12-27")));
+
+    [Theory]
+    [InlineData(null, "2026-10-01", "2026-10-01")] // today is the day
+    [InlineData(null, "2026-10-02", "2027-10-01")]
+    [InlineData("2026-09-20", "2026-09-25", "2027-10-01")] // done days ago: not again next week
+    [InlineData("2024-10-01", "2026-12-27", "2027-10-01")]
+    public void A_day_of_the_year_newly_set(string? last, string today, string next) => Assert.Equal(D(next), UpkeepDates.First(new Rhythm.Yearly(10, 1), last is null ? null : D(last), D(today)));
+
+    [Fact]
+    public void Always_moves_on()
+    {
+        Rhythm[] all = [new Rhythm.Weeks(1), new Rhythm.Months(1), new Rhythm.Yearly(2, 29), new Rhythm.Yearly(7, 15)];
+        foreach (var rhythm in all)
+        {
+            for (var done = D("2027-01-01"); done < D("2029-01-01"); done = done.AddDays(1))
+            {
+                Assert.True(UpkeepDates.Next(rhythm, done, D("2027-02-28")) > done, $"{rhythm} done {done:O}");
+                Assert.True(UpkeepDates.First(rhythm, done, done) > done, $"{rhythm} set {done:O}");
+            }
+        }
+    }
+}

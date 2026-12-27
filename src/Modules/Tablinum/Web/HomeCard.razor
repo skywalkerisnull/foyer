@@ -1,0 +1,37 @@
+@inject TablinumClient Api
+@* The house, on Foyer's Home. *@
+<section>
+    <div class="sh"><h2>The house</h2><a href="/tablinum/upkeep">Upkeep</a></div>
+    @if (now.Jobs == 0)
+    {
+        <p class="n">@(now.Things == 0 ? "Keep the manual, the receipt and the upkeep of each thing in the house together." : "No upkeep set up yet.")</p>
+        @if (now.Things == 0 && Context.User.May(TablinumPermissions.Things))
+        {
+            <div class="btns"><a class="btn" href="/tablinum/things/new"><Icon Name="plus" />Add a thing</a></div>
+        }
+    }
+    else if (now.Due.Count == 0)
+    {
+        <div class="li"><span class="grow"><strong>Nothing due</strong><small>@(now.Next is { } n ? $"Next: {Text.InSentence(n.Name)}, {Text.Day(n.NextDue, today)}" : "Nothing coming up for you")</small></span></div>
+    }
+    @foreach (var job in now.Due.Take(3))
+    {
+        <a class="li" href="/tablinum/upkeep/@job.Id"><span class="grow"><strong>@job.Name</strong><small>@job.ThingName. @Text.Due(job.NextDue, today)</small></span><Icon Name="right" /></a>
+    }
+    @if (now.Due.Count > 3)
+    {
+        <p class="n">and @(now.Due.Count - 3) more</p>
+    }
+</section>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private GetOverviewResponse now = new();
+    private DateOnly today;
+
+    protected override async Task OnInitializedAsync()
+    {
+        now = await Api.OverviewAsync(Context.RequestAborted);
+        today = Text.Date(now.Today)!.Value;
+    }
+}

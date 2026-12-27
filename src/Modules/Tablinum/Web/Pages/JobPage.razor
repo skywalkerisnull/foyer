@@ -1,0 +1,160 @@
+@page "/tablinum/upkeep/{Id:guid}"
+@inject TablinumClient Api
+@inject HomeClock Clock
+@inject NavigationManager Nav
+<PageTitle>@(job?.Name)</PageTitle>
+@if (job is not null)
+{
+    <div class="wrap two tablinum">
+        <div class="head act"><div><p><a href="/tablinum/things/@job.ThingId">@job.ThingName</a></p><h1>@job.Name</h1></div>@if (MayUpkeep) { <a class="btn" href="/tablinum/upkeep/@job.Id/edit">Edit</a> }</div>
+        <div class="col">
+            <section>
+                <p class="n">@string.Join(", ", ((string[])[Text.Due(job.NextDue, today), Text.Minutes(job.Minutes)]).Where(s => s.Length > 0))</p>
+                @if (job.Steps.Count == 0 && job.Tools.Length == 0 && job.Uses.Count == 0) { <p class="empty-line">No steps written down yet.</p> }
+                <JobHow Job="job" />
+                @if (manual is not null)
+                {
+                    <a class="link" href="/tablinum/papers/@manual.Id/file" target="_blank" rel="noopener"><Icon Name="book" /><span class="grow"><strong>@(job.ManualPage > 0 ? $"{manual.Name}, page {job.ManualPage}" : manual.Name)</strong></span><Icon Name="right" /></a>
+                }
+                @if (MayDone)
+                {
+                    @if (errors.ContainsKey("due")) { <p class="wrong" role="alert">Somebody has already said this is done. This is how things are now.</p> }
+                    <div class="btns"><DoneButton Job="job" Main="true" /></div>
+                    <details class="more" open="@(errors.Count > 0 && !errors.ContainsKey("due"))">
+                        <summary><Icon Name="down" />Done another day, by somebody else, or with a cost</summary>
+                        <form method="post" @onsubmit="FinishAsync" @formname="finish" novalidate>
+                            <AntiforgeryToken />
+                            <input type="hidden" name="Finish.Due" value="@job.NextDue" />
+                            <DoneFields Prefix="Finish" Said="Finish!" Errors="errors" Who="who" Costs="MayCosts" Today="today" />
+                            <button class="btn p">Save as done</button>
+                        </form>
+                    </details>
+                }
+            </section>
+            <section>
+                <div class="sh"><h2>Done</h2></div>
+                @if (work.Count == 0) { <p class="n">Not done yet.</p> }
+                <WorkList Work="work" Today="today" Back="@(("job", job.Id))" />
+            </section>
+        </div>
+        <div class="col">
+            <section>
+                <h2>When</h2>
+                <dl class="facts">
+                    <dt>How often</dt><dd>@Text.Often(job.Schedule)</dd>
+                    <dt>Next due</dt><dd>@Text.Capital(Text.Day(job.NextDue, today))</dd>
+                    <dt>Whose job</dt><dd>@(job.PersonId.Length == 0 ? "Anyone's" : job.IsMine ? "Yours" : job.PersonName)</dd>
+                </dl>
+            </section>
+            <section id="uses">
+                <h2>What it uses</h2>
+                @if (job.Uses.Count == 0) { <p class="n">Nothing. Add a filter, a battery or the like, and Foyer says when to buy more.</p> }
+                @foreach (var u in job.Uses)
+                {
+                    <div class="li"><span class="grow"><strong>@u.Amount × @Text.Sized(u.Name, u.Size)</strong><small class="@(u.Left < u.Amount ? "short" : null)">@(u.Left == 0 ? "None left" : $"{u.Left} left")</small></span>
+                        @if (MayUpkeep) { <form method="post" action="/tablinum/upkeep/@job.Id/uses/@u.ConsumableId/remove"><AntiforgeryToken /><button class="words" aria-label="Remove @u.Name">Remove</button></form> }
+                    </div>
+                }
+                @if (MayUpkeep)
+                {
+                    <details class="more" open="@(useErrors.Count > 0)">
+                        <summary><Icon Name="down" />Add something it uses</summary>
+                        <form method="post" @onsubmit="UseAsync" @formname="use" novalidate>
+                            <AntiforgeryToken />
+                            @if (others.Count > 0)
+                            {
+                                <ChoiceField Label="One you keep already" Name="Uses.Id" Value="@Uses!.Id" Options="others" />
+                            }
+                            <TextField Label="@(others.Count > 0 ? "Or a new one" : "What")" Name="Uses.Name" Value="@Uses!.Name" Max="80" Error="@useErrors.GetValueOrDefault("name")" />
+                            <TextField Label="Exact size or part number" Name="Uses.Size" Value="@Uses.Size" Max="80" Hint="For a new one." Error="@useErrors.GetValueOrDefault("size")" />
+                            <div class="pair">
+                                <TextField Label="Each time it uses" Name="Uses.Amount" Type="number" Least="1" Most="999" Value="@Uses.Amount" Error="@useErrors.GetValueOrDefault("uses")" />
+                                <TextField Label="How many you have" Name="Uses.Left" Type="number" Least="0" Most="9999" Value="@Uses.Left" Hint="For a new one." Error="@useErrors.GetValueOrDefault("left")" />
+                            </div>
+                            <button class="btn p">Add</button>
+                        </form>
+                    </details>
+                }
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    public sealed class UseInput
+    {
+        public string? Id { get; set; }
+        public string? Name { get; set; }
+        public string? Size { get; set; }
+        public string? Amount { get; set; } = "1";
+        public string? Left { get; set; } = "0";
+    }
+
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromForm(FormName = "finish")] private DoneInput? Finish { get; set; }
+    [SupplyParameterFromForm(FormName = "use")] private UseInput? Uses { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Job? job;
+    private Paper? manual;
+    private IReadOnlyList<Work> work = [];
+    private IReadOnlyList<(string, string)> who = [], others = [];
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>(), useErrors = new Dictionary<string, string>();
+    private DateOnly today;
+    private bool MayUpkeep => Context.User.May(TablinumPermissions.Upkeep);
+    private bool MayDone => Context.User.May(TablinumPermissions.Done);
+    private bool MayCosts => Context.User.May(TablinumPermissions.Costs);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        today = Clock.Today;
+        Finish ??= new DoneInput();
+        Uses ??= new UseInput();
+        var found = await Api.JobAsync(Id.ToString(), ct);
+        manual = (await Api.ThingAsync(found.ThingId, ct)).Papers.FirstOrDefault(p => p.Kind == PaperKind.Manual);
+        work = await Api.WorkAsync(ct, job: found.Id, limit: 20);
+        if (MayDone) who = await DoneInput.WhoAsync(Api, ct);
+        if (MayUpkeep && (await Api.ConsumablesAsync(ct)).Where(c => found.Uses.All(u => u.ConsumableId != c.Id)).Select(c => (c.Id, Text.Sized(c.Name, c.Size))).ToList() is { Count: > 0 } kept) others = [("", "Choose"), .. kept];
+        job = found;
+    }
+
+    private async Task FinishAsync()
+    {
+        try
+        {
+            var said = Finish!.Read(MayCosts);
+            var done = await Api.FinishAsync(new FinishJobRequest { Id = job!.Id, Due = Finish.Due ?? "", DoneOn = said.DoneOn, PersonId = said.PersonId, TradeId = said.TradeId, Note = said.Note, CostCents = said.CostCents }, Context.RequestAborted);
+            Nav.NavigateTo($"/tablinum/upkeep?done={done.Work.Id}");
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+        }
+    }
+
+    private async Task UseAsync()
+    {
+        var wrong = new Dictionary<string, string>();
+        if (!int.TryParse(Uses!.Amount, CultureInfo.InvariantCulture, out var amount)) wrong["uses"] = "Enter a number.";
+        if (!int.TryParse(Uses.Left ?? "0", CultureInfo.InvariantCulture, out var left) && string.IsNullOrEmpty(Uses.Id)) wrong["left"] = "Enter a number.";
+        if (string.IsNullOrEmpty(Uses.Id) && string.IsNullOrWhiteSpace(Uses.Name)) wrong["name"] = others.Count > 0 ? "Choose one, or enter a new one's name." : "Enter a name.";
+        // Before a new one is made, so putting the number right doesn't find it there already.
+        if (amount is < 1 or > 999) wrong.TryAdd("uses", "Enter a number from 1 to 999.");
+        useErrors = wrong;
+        if (wrong.Count > 0) return;
+        try
+        {
+            var id = string.IsNullOrEmpty(Uses.Id) ? (await Api.SaveAsync(new Consumable { Name = Uses.Name ?? "", Size = Uses.Size ?? "", Left = left }, Context.RequestAborted)).Id : Uses.Id;
+            var changed = job!.Clone();
+            changed.Uses.Add(new Use { ConsumableId = id, Amount = amount });
+            await Api.SaveAsync(changed, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            useErrors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo($"/tablinum/upkeep/{job.Id}");
+    }
+}

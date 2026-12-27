@@ -26,6 +26,9 @@ public sealed class Arrangement : IAsyncDisposable
     private readonly Dictionary<string, WebApplication> running = [];
     private readonly string[] parts;
 
+    /// <summary>A real part, for its own tests: it runs when it's named among the parts to start.</summary>
+    public static IReadOnlyList<IModule> More { get; set; } = [];
+
     /// <summary>What Beta publishes: empty for what it does today.</summary>
     public string[] BetaFeatures { get; set; } = [];
     public Uri Address => new($"http://localhost:{ports["foyer"]}/");
@@ -64,7 +67,7 @@ public sealed class Arrangement : IAsyncDisposable
             .. split && name == "foyer" ? parts.Select(p => $"--Remote:{p}=http://127.0.0.1:{ports[p]}") : [],
             $"--ConnectionStrings:foyer={database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={services.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Microsoft365:Offered=true", "--Auth:Assistants:helper=Helper", "--Auth:Assistants:other=Other",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
-        ], [new Alpha(), new Beta(BetaFeatures)], s =>
+        ], [new Alpha(), new Beta(BetaFeatures), .. More], s =>
         {
             s.AddSingleton<IPushTransport>(Pushes);
             foreach (var client in (string[])["home-assistant", "microsoft-365"]) s.AddHttpClient(client).ConfigurePrimaryHttpMessageHandler(() => Outside).SetHandlerLifetime(Timeout.InfiniteTimeSpan);

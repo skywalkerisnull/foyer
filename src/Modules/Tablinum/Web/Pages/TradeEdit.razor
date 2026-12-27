@@ -1,0 +1,82 @@
+@page "/tablinum/trades/new"
+@page "/tablinum/trades/{Id:guid}"
+@attribute [Authorize(Policy = TablinumPermissions.Upkeep)]
+@inject TablinumClient Api
+@inject HomeClock Clock
+@inject NavigationManager Nav
+<PageTitle>@title</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow tablinum">
+        <div class="head"><h1>@title</h1></div>
+        <section>
+            <form method="post" @onsubmit="SaveAsync" @formname="trade" novalidate>
+                <AntiforgeryToken />
+                <TextField Label="Name" Name="Form.Name" Value="@Form.Name" Max="80" Error="@Wrong("name")" />
+                <TextField Label="What they do" Name="Form.Does" Value="@Form.Does" Max="60" Error="@Wrong("does")" />
+                <TextField Label="Phone" Name="Form.Phone" Type="tel" Value="@Form.Phone" Max="30" Error="@Wrong("phone")" />
+                <TextField Label="Note" Name="Form.Note" Rows="3" Value="@Form.Note" Max="1000" Error="@Wrong("note")" />
+                <div class="btns"><button class="btn p">Save</button><a class="btn" href="/tablinum/trades">Cancel</a></div>
+            </form>
+        </section>
+        @if (one is not null)
+        {
+            <section>
+                <h2>What they've done</h2>
+                @if (work.Count == 0) { <p class="n">Nothing recorded yet. Choose them under "Who did it" when a job is done.</p> }
+                @foreach (var w in work)
+                {
+                    <a class="li" href="/tablinum/things/@w.ThingId"><span class="grow"><strong>@w.What</strong><small>@w.ThingName, @Text.Day(w.DoneOn, Clock.Today)@(w.CostCents > 0 ? $", {Text.Money(w.CostCents)}" : "")</small></span><Icon Name="right" /></a>
+                }
+            </section>
+            <section><h2>Delete @one.Name</h2><p class="n">What they've done stays in each thing's history, with their name.</p>
+                <form method="post" action="/tablinum/trades/@one.Id/delete"><AntiforgeryToken /><div class="btns"><button class="btn danger">Delete</button></div></form></section>
+        }
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        public string? Name { get; set; }
+        public string? Does { get; set; }
+        public string? Phone { get; set; }
+        public string? Note { get; set; }
+    }
+
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromForm(FormName = "trade")] private Input? Form { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Trade? one;
+    private IReadOnlyList<Work> work = [];
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string title = "Add a trade";
+    private string? Wrong(string field) => errors.GetValueOrDefault(field);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id is { } id)
+        {
+            one = (await Api.TradesAsync(Context.RequestAborted)).FirstOrDefault(t => t.Id == id.ToString()) ?? throw new ApiNotFoundException();
+            work = await Api.WorkAsync(Context.RequestAborted, trade: one.Id);
+            title = one.Name;
+        }
+
+        Form ??= one is null ? new Input() : new Input { Name = one.Name, Does = one.Does, Phone = one.Phone, Note = one.Note };
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await Api.SaveAsync(new Trade { Id = Id?.ToString() ?? "", Name = Form!.Name ?? "", Does = Form.Does ?? "", Phone = Form.Phone ?? "", Note = Form.Note ?? "" }, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo("/tablinum/trades");
+    }
+}

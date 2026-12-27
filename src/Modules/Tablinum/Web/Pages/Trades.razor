@@ -1,0 +1,42 @@
+@page "/tablinum/trades"
+@inject TablinumClient Api
+@inject HomeClock Clock
+<PageTitle>Trades</PageTitle>
+@if (trades is not null)
+{
+    <div class="wrap narrow tablinum">
+        <div class="head act"><h1>Trades</h1>@if (May && trades.Count > 0) { <a class="btn" href="/tablinum/trades/new"><Icon Name="plus" />Add</a> }</div>
+        @if (trades.Count == 0)
+        {
+            <section class="empty"><span class="tile" style="--k:var(--t-tablinum)"><Icon Name="people" /></span><h2>Nobody here yet</h2><p>The plumber, the roofer: their number, what they did last and what they charged.</p>
+                @if (May) { <div class="btns"><a class="btn p" href="/tablinum/trades/new"><Icon Name="plus" />Add one</a></div> }</section>
+        }
+        else
+        {
+            <section>
+                @foreach (var t in trades)
+                {
+                    <div class="li wraps"><span class="grow"><strong>@t.Name</strong><small>@t.Does</small>
+                        @if (t.LastWork.Length > 0) { <small>Last: @Text.InSentence(t.LastWork), @t.LastThing, @Text.Day(t.LastOn, today)@(t.LastCostCents > 0 ? $", {Text.Money(t.LastCostCents)}" : "")</small> }
+                        @if (t.Note.Length > 0) { <p class="words-of">@t.Note</p> }</span>
+                        @if (t.Phone.Length > 0) { <a class="ring" href="tel:@UpkeepPage.Ring(t.Phone)" aria-label="Ring @t.Name, @t.Phone">@t.Phone</a> }
+                        @if (May) { <a href="/tablinum/trades/@t.Id" aria-label="Edit @t.Name">Edit</a> }
+                    </div>
+                }
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Trade>? trades;
+    private DateOnly today;
+    private bool May => Context.User.May(TablinumPermissions.Upkeep);
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Clock.Today;
+        trades = await Api.TradesAsync(Context.RequestAborted);
+    }
+}

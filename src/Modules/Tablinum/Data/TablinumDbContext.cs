@@ -1,0 +1,112 @@
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+
+namespace Tablinum.Data;
+
+/// <summary>Tablinum's own schema. People are Foyer's: a row here points at <c>home.people</c>, which the migration says, not this model.</summary>
+public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext> options) : DbContext(options)
+{
+    public DbSet<ThingEntity> Things => Set<ThingEntity>();
+    public DbSet<PaperEntity> Papers => Set<PaperEntity>();
+    public DbSet<PaperFileEntity> PaperFiles => Set<PaperFileEntity>();
+    public DbSet<JobEntity> Jobs => Set<JobEntity>();
+    public DbSet<JobUseEntity> JobUses => Set<JobUseEntity>();
+    public DbSet<ConsumableEntity> Consumables => Set<ConsumableEntity>();
+    public DbSet<WorkEntity> Work => Set<WorkEntity>();
+    public DbSet<WorkUseEntity> WorkUses => Set<WorkUseEntity>();
+    public DbSet<TradeEntity> Trades => Set<TradeEntity>();
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.HasDefaultSchema(TablinumModule.Id);
+        model.Entity<ThingEntity>(e =>
+        {
+            e.ToTable("things");
+            e.Property(t => t.Name).HasMaxLength(80);
+            e.Property(t => t.Place).HasMaxLength(60);
+            foreach (var p in (string[])[nameof(ThingEntity.Make), nameof(ThingEntity.Model), nameof(ThingEntity.Serial), nameof(ThingEntity.BoughtFrom)]) e.Property(p).HasMaxLength(80);
+            e.Property(t => t.Notes).HasMaxLength(2000);
+        });
+        model.Entity<PaperEntity>(e =>
+        {
+            e.ToTable("papers");
+            e.Property(p => p.Name).HasMaxLength(120);
+            e.Property(p => p.ContentType).HasMaxLength(40);
+            e.HasOne(p => p.Thing).WithMany(t => t.Papers).HasForeignKey(p => p.ThingId);
+        });
+        // Apart from the paper, so listing papers never reads a file.
+        model.Entity<PaperFileEntity>(e =>
+        {
+            e.ToTable("paper_files");
+            e.HasKey(f => f.PaperId);
+            e.HasOne<PaperEntity>().WithOne().HasForeignKey<PaperFileEntity>(f => f.PaperId);
+        });
+        model.Entity<JobEntity>(e =>
+        {
+            e.ToTable("jobs", t => t.HasCheckConstraint("ck_jobs_schedule", "(every_weeks IS NOT NULL)::int + (every_months IS NOT NULL)::int + (year_month IS NOT NULL AND year_day IS NOT NULL)::int = 1"));
+            e.Ignore(j => j.Rhythm);
+            e.Property(j => j.Name).HasMaxLength(80);
+            e.Property(j => j.Tools).HasMaxLength(300);
+            e.HasOne(j => j.Thing).WithMany(t => t.Jobs).HasForeignKey(j => j.ThingId);
+            e.HasIndex(j => j.NextDue);
+            e.HasIndex(j => j.PersonId);
+        });
+        model.Entity<JobUseEntity>(e =>
+        {
+            e.ToTable("job_uses", t => t.HasCheckConstraint("ck_job_uses_amount", "amount > 0"));
+            e.HasKey(u => new { u.JobId, u.ConsumableId });
+            e.HasOne(u => u.Job).WithMany(j => j.Uses).HasForeignKey(u => u.JobId);
+            e.HasOne(u => u.Consumable).WithMany(c => c.Uses).HasForeignKey(u => u.ConsumableId);
+        });
+        model.Entity<ConsumableEntity>(e =>
+        {
+            e.ToTable("consumables", t => t.HasCheckConstraint("ck_consumables_remaining", "remaining >= 0"));
+            e.Property(c => c.Name).HasMaxLength(80);
+            e.Property(c => c.Size).HasMaxLength(80);
+            e.Property(c => c.NameKey).HasMaxLength(200);
+            e.Property(c => c.Note).HasMaxLength(300);
+            e.HasIndex(c => c.NameKey).IsUnique();
+        });
+        model.Entity<WorkEntity>(e =>
+        {
+            e.ToTable("work", t => t.HasCheckConstraint("ck_work_cost", "cost_cents >= 0"));
+            e.Property(w => w.What).HasMaxLength(80);
+            e.Property(w => w.PersonName).HasMaxLength(40);
+            e.Property(w => w.TradeName).HasMaxLength(80);
+            e.Property(w => w.Note).HasMaxLength(1000);
+            e.HasOne(w => w.Thing).WithMany().HasForeignKey(w => w.ThingId);
+            e.HasOne<JobEntity>().WithMany(j => j.Work).HasForeignKey(w => w.JobId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<TradeEntity>().WithMany(t => t.Work).HasForeignKey(w => w.TradeId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(w => w.DoneOn);
+            e.HasIndex(w => w.PersonId);
+            e.HasIndex(w => w.RecordedBy);
+        });
+        model.Entity<WorkUseEntity>(e =>
+        {
+            e.ToTable("work_uses");
+            e.HasKey(u => new { u.WorkId, u.ConsumableId });
+            e.HasOne<WorkEntity>().WithMany(w => w.Uses).HasForeignKey(u => u.WorkId);
+            e.HasOne<ConsumableEntity>().WithMany().HasForeignKey(u => u.ConsumableId);
+        });
+        model.Entity<TradeEntity>(e =>
+        {
+            e.ToTable("trades");
+            e.Property(t => t.Name).HasMaxLength(80);
+            e.Property(t => t.Does).HasMaxLength(60);
+            e.Property(t => t.Phone).HasMaxLength(30);
+            e.Property(t => t.Note).HasMaxLength(1000);
+        });
+        foreach (var property in model.Model.GetEntityTypes().SelectMany(e => e.GetProperties())) property.SetColumnName(Humps().Replace(property.Name, "$1_$2").ToLowerInvariant());
+    }
+
+    [GeneratedRegex("([a-z])([A-Z])")]
+    private static partial Regex Humps();
+}
+
+/// <summary>For <c>dotnet ef</c> only: it writes migrations and never connects.</summary>
+internal sealed class DesignTime : IDesignTimeDbContextFactory<TablinumDbContext>
+{
+    public TablinumDbContext CreateDbContext(string[] args) =>
+        new(new DbContextOptionsBuilder<TablinumDbContext>().UseNpgsql("Host=unused", n => n.MigrationsHistoryTable("__migrations", TablinumModule.Id)).Options);
+}

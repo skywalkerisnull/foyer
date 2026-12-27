@@ -1,0 +1,110 @@
+syntax = "proto3";
+
+package tablinum.upkeep.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Tablinum.Contracts.Upkeep.V1";
+
+// What jobs use up: filters, batteries, descaler. Anyone who can open Tablinum can read them. Setting them up needs the permission
+// tablinum.upkeep; counting how many are left needs tablinum.done.
+service ConsumableService {
+  // Lists them by name, each with whether to buy more.
+  rpc ListConsumables(ListConsumablesRequest) returns (ListConsumablesResponse) {
+    option (google.api.http) = {get: "/v1/consumables"};
+  }
+
+  // Adds one. A name and size together are unique, ignoring case.
+  rpc CreateConsumable(CreateConsumableRequest) returns (CreateConsumableResponse) {
+    option (google.api.http) = {
+      post: "/v1/consumables"
+      body: "consumable"
+      response_body: "consumable"
+    };
+  }
+
+  // Replaces what's said of one, how many are left included.
+  rpc UpdateConsumable(UpdateConsumableRequest) returns (UpdateConsumableResponse) {
+    option (google.api.http) = {
+      put: "/v1/consumables/{consumable.id}"
+      body: "consumable"
+      response_body: "consumable"
+    };
+  }
+
+  // Says how many are left, or how many were bought.
+  rpc CountConsumable(CountConsumableRequest) returns (CountConsumableResponse) {
+    option (google.api.http) = {
+      post: "/v1/consumables/{id}:count"
+      body: "*"
+      response_body: "consumable"
+    };
+  }
+
+  // Removes one, from the jobs that use it too.
+  rpc DeleteConsumable(DeleteConsumableRequest) returns (DeleteConsumableResponse) {
+    option (google.api.http) = {delete: "/v1/consumables/{id}"};
+  }
+}
+
+message Consumable {
+  // Set by the server.
+  string id = 1;
+  // 1 to 80 characters.
+  string name = 2;
+  // The exact size or part number, up to 80 characters.
+  string size = 3;
+  // 0 to 9999.
+  int32 left = 4;
+  // Up to 300 characters: where it's bought, say.
+  string note = 5;
+  // Set by the server from here on. The jobs that use it, the soonest due first.
+  repeated string used_for = 6;
+  // How many more are needed for every job that uses it to be done once; 0 when there are enough.
+  int32 short_by = 7;
+  // When there first won't be enough, and the job then; empty when there are enough.
+  string needed_by = 8;
+  string needed_for = 9;
+}
+
+message ListConsumablesRequest {}
+
+message ListConsumablesResponse {
+  repeated Consumable consumables = 1;
+}
+
+message CreateConsumableRequest {
+  Consumable consumable = 1;
+}
+
+message CreateConsumableResponse {
+  Consumable consumable = 1;
+}
+
+message UpdateConsumableRequest {
+  Consumable consumable = 1;
+}
+
+message UpdateConsumableResponse {
+  Consumable consumable = 1;
+}
+
+message CountConsumableRequest {
+  string id = 1;
+  oneof change {
+    // How many there are now.
+    int32 left = 2;
+    // How many to add to what's there.
+    int32 bought = 3;
+  }
+}
+
+message CountConsumableResponse {
+  Consumable consumable = 1;
+}
+
+message DeleteConsumableRequest {
+  string id = 1;
+}
+
+message DeleteConsumableResponse {}

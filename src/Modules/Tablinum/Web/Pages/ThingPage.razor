@@ -1,0 +1,168 @@
+@page "/tablinum/things/{Id:guid}"
+@inject TablinumClient Api
+@inject HomeClock Clock
+@inject NavigationManager Nav
+<PageTitle>@(thing?.Name)</PageTitle>
+@if (thing is not null)
+{
+    <div class="wrap two tablinum">
+        <div class="head act"><div>@if (thing.Place.Length > 0) { <p>@thing.Place</p> }<h1>@thing.Name</h1></div>@if (MayThings) { <a class="btn" href="/tablinum/things/@thing.Id/edit">Edit</a> }</div>
+        @if (Done is not null || Error is not null) { <JustDone Of="@Done" Error="@Error" Thing="@thing.Id" /> }
+        <div class="col">
+            <section>
+                <div class="sh"><h2>Upkeep</h2></div>
+                @if (jobs.Count == 0) { <p class="n">No jobs set up for it.</p> }
+                @foreach (var job in jobs)
+                {
+                    <div class="li"><span class="grow"><a href="/tablinum/upkeep/@job.Id">@job.Name</a><small>@Text.Often(job.Schedule). @Text.Due(job.NextDue, today)</small></span>@if (MayDone) { <DoneButton Job="job" OnThing="true" /> }</div>
+                }
+                @if (MayUpkeep) { <div class="btns"><a class="btn" href="/tablinum/upkeep/new?thing=@thing.Id"><Icon Name="plus" />Add a job</a></div> }
+            </section>
+            <section>
+                <div class="sh"><h2>Done</h2></div>
+                @if (work.Count == 0) { <p class="n">Nothing recorded yet.</p> }
+                <WorkList Work="work" Today="today" Back="@(("thing", thing.Id))" />
+                @if (MayDone)
+                {
+                    <details class="more" open="@(workErrors.Count > 0)">
+                        <summary><Icon Name="down" />Record a repair or a visit</summary>
+                        <form method="post" @onsubmit="RecordAsync" @formname="work" novalidate>
+                            <AntiforgeryToken />
+                            <TextField Label="What was done" Name="Record.What" Value="@Record!.What" Max="80" Error="@workErrors.GetValueOrDefault("what")" />
+                            <DoneFields Prefix="Record" Said="Record" Errors="workErrors" Who="who" Costs="MayCosts" Today="today" />
+                            <button class="btn p">Save</button>
+                        </form>
+                    </details>
+                }
+            </section>
+        </div>
+        <div class="col">
+            <section id="papers">
+                <div class="sh"><h2>Papers</h2></div>
+                @if (thing.Papers.Count == 0) { <p class="n">No manual, receipt or warranty kept yet.</p> }
+                @foreach (var p in thing.Papers)
+                {
+                    <div class="li"><span class="tile s" style="--k:var(--t-tablinum)"><Icon Name="book" /></span>
+                        <span class="grow"><a href="/tablinum/papers/@p.Id/file" target="_blank" rel="noopener">@p.Name</a><small>@(p.Name == Text.Of(p.Kind) ? "" : Text.Of(p.Kind) + ". ")@Text.TypeOf(p)</small></span>
+                        @if (MayThings) { <form method="post" action="/tablinum/papers/@p.Id/delete"><AntiforgeryToken /><input type="hidden" name="thing" value="@thing.Id" /><button class="words" aria-label="Remove @p.Name">Remove</button></form> }
+                    </div>
+                }
+                @if (MayThings)
+                {
+                    <details class="more" open="@(paperErrors.Count > 0)">
+                        <summary><Icon Name="down" />Add a paper</summary>
+                        <form method="post" enctype="multipart/form-data" @onsubmit="AddPaperAsync" @formname="paper" novalidate>
+                            <AntiforgeryToken />
+                            <div class="field">
+                                <label for="paper-file">File</label>
+                                <input class="box" id="paper-file" type="file" name="file" accept="application/pdf,image/jpeg,image/png,image/webp" aria-describedby="paper-hint paper-error" />
+                                <p class="n" id="paper-hint">A PDF or a photo, up to 10 MB.</p>
+                                <p class="wrong" id="paper-error">@paperErrors.GetValueOrDefault("content")</p>
+                            </div>
+                            <ChoiceField Label="What it is" Name="Paper.Kind" Value="@Paper!.Kind.ToString(CultureInfo.InvariantCulture)" Error="@paperErrors.GetValueOrDefault("kind")" Options="PaperKinds" />
+                            <TextField Label="Name, if it needs one" Name="Paper.Name" Value="@Paper.Name" Max="120" Error="@paperErrors.GetValueOrDefault("name")" />
+                            <button class="btn p">Add</button>
+                        </form>
+                    </details>
+                }
+            </section>
+            <section>
+                <div class="sh"><h2>About it</h2></div>
+                <dl class="facts">
+                    @foreach (var (name, value) in Facts.Where(f => f.Value.Length > 0)) { <dt>@name</dt><dd>@value</dd> }
+                </dl>
+                @if (thing.Notes.Length > 0) { <p class="words-of">@thing.Notes</p> }
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    public sealed class PaperInput
+    {
+        public int Kind { get; set; } = (int)PaperKind.Manual;
+        public string? Name { get; set; }
+    }
+
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "done")] private string? Done { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] private string? Error { get; set; }
+    [SupplyParameterFromForm(FormName = "work")] private DoneInput? Record { get; set; }
+    [SupplyParameterFromForm(FormName = "paper")] private PaperInput? Paper { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Thing? thing;
+    private IReadOnlyList<Job> jobs = [];
+    private IReadOnlyList<Work> work = [];
+    private IReadOnlyList<(string, string)> who = [];
+    private IReadOnlyDictionary<string, string> workErrors = new Dictionary<string, string>(), paperErrors = new Dictionary<string, string>();
+    private DateOnly today;
+
+    private bool MayThings => Context.User.May(TablinumPermissions.Things);
+    private bool MayUpkeep => Context.User.May(TablinumPermissions.Upkeep);
+    private bool MayDone => Context.User.May(TablinumPermissions.Done);
+    private bool MayCosts => Context.User.May(TablinumPermissions.Costs);
+    private IEnumerable<(string, string)> PaperKinds => Enum.GetValues<PaperKind>().Where(k => k != PaperKind.Unspecified && (k != PaperKind.Receipt || MayCosts)).Select(k => (((int)k).ToString(CultureInfo.InvariantCulture), Text.Of(k)));
+
+    private IEnumerable<(string Name, string Value)> Facts =>
+    [
+        ("Kind", Text.Of(thing!.Kind)), ("Make", thing.Make), ("Model", thing.Model), ("Serial number", thing.Serial),
+        ("Bought", string.Join(", ", ((string[])[Text.Full(thing.BoughtOn), thing.BoughtFrom]).Where(s => s.Length > 0))),
+        ("Warranty", Text.Date(thing.WarrantyUntil) is { } until ? $"{(until < today ? "Ended" : "Until")} {Text.Full(thing.WarrantyUntil)}" : ""),
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        today = Clock.Today;
+        Record ??= new DoneInput();
+        Paper ??= new PaperInput();
+        var id = Id.ToString();
+        var found = await Api.ThingAsync(id, ct);
+        jobs = await Api.JobsAsync(ct, id);
+        work = await Api.WorkAsync(ct, id, limit: 20);
+        if (MayDone) who = await DoneInput.WhoAsync(Api, ct);
+        thing = found;
+    }
+
+    private async Task RecordAsync()
+    {
+        try
+        {
+            var said = Record!.Read(MayCosts);
+            said.What = Record.What ?? "";
+            said.ThingId = thing!.Id;
+            await Api.RecordAsync(said, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            workErrors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo($"/tablinum/things/{thing.Id}");
+    }
+
+    private async Task AddPaperAsync()
+    {
+        var file = Context.Request.Form.Files["file"];
+        // Before it's read into memory. What it is, the API says.
+        if (file?.Length > PaperFiles.MaxBytes)
+        {
+            paperErrors = new Dictionary<string, string> { ["content"] = "That file is bigger than 10 MB." };
+            return;
+        }
+
+        try
+        {
+            await using var from = file?.OpenReadStream() ?? Stream.Null;
+            await Api.AddPaperAsync(new AddPaperRequest { ThingId = thing!.Id, Kind = (PaperKind)Paper!.Kind, Name = Paper.Name ?? "", Content = await Google.Protobuf.ByteString.FromStreamAsync(from, Context.RequestAborted) }, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            paperErrors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo($"/tablinum/things/{thing.Id}");
+    }
+}
