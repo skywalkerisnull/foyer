@@ -182,7 +182,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
 
     [Rpc("CreateServings")]
     [McpServerTool(Name = "log_solids", Title = "Log solids", Destructive = false, OpenWorld = false)]
-    [Description("Logs everything eaten at one sitting: foods from list_foods, meals from list_meals, and new foods by name. All of it is recorded, or none.")]
+    [Description("Logs everything eaten at one sitting: foods from list_foods, meals from list_baby_meals, and new foods by name. All of it is recorded, or none.")]
     public async Task<string> Solids(int[]? foodIds = null, int[]? mealIds = null, [Description("Only what isn't in list_foods. Say if it's a common allergen.")] NewFoodToLog[]? newFoods = null,
         [Description("Leave out to go by the time of day.")] DayMeal? meal = null, string? notes = null, [Description(When)] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) =>
         tell.List("servings", await api.AddAsync(new CreateServingsRequest

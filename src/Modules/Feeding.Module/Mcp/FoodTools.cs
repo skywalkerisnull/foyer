@@ -16,7 +16,7 @@ public sealed record FoodInMeal(int FoodId, string? Amount = null);
 internal sealed class FoodTools(FeedingClient api, Telling tell)
 {
     private const string FoodId = "From list_foods.";
-    private const string MealId = "From list_meals.";
+    private const string MealId = "From list_baby_meals.";
     private const string Every = "How often to give it, in days. 0 for once only, -1 to go by its kinds.";
     private const string MadeFrom = "The foods it's made from, or is a kind of: ids from list_foods.";
 
@@ -115,22 +115,22 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     }
 
     [Rpc("ListMeals")]
-    [McpServerTool(Name = "list_meals", Title = "Meals", ReadOnly = true, OpenWorld = false)]
+    [McpServerTool(Name = "list_baby_meals", Title = "Meals", ReadOnly = true, OpenWorld = false)]
     [Description("The meals there are and what's in each. reacted means something in it is suspected of a reaction: never suggest it.")]
     public async Task<string> Meals([Description("With what's been deleted.")] bool deleted = false, CancellationToken ct = default) => tell.List("meals", await api.MealsAsync(ct, deleted));
 
     [Rpc("GetMeal")]
-    [McpServerTool(Name = "get_meal", Title = "One meal", ReadOnly = true, OpenWorld = false)]
+    [McpServerTool(Name = "get_baby_meal", Title = "One meal", ReadOnly = true, OpenWorld = false)]
     [Description("Everything about one meal.")]
     public async Task<string> OneMeal([Description(MealId)] int id, CancellationToken ct) => tell.Of(await api.GetAsync<Meal>("recipe", id, ct));
 
     [Rpc("CreateMeal")]
-    [McpServerTool(Name = "add_meal", Title = "Add a meal", Destructive = false, OpenWorld = false)]
+    [McpServerTool(Name = "add_baby_meal", Title = "Add a meal", Destructive = false, OpenWorld = false)]
     [Description("Adds a meal made of foods there already are.")]
     public async Task<string> AddMeal(string name, FoodInMeal[] foods, string? notes = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) => tell.Of(await api.AddAsync(Fill(new() { ClientId = Telling.IdOr(clientId) }, name, foods, notes), ct));
 
     [Rpc("GetMeal", "UpdateMeal")]
-    [McpServerTool(Name = "change_meal", Title = "Change a meal", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "change_baby_meal", Title = "Change a meal", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a meal. A given list of foods replaces the whole list. Only what's given changes, and nothing about when it was given.")]
     public async Task<string> ChangeMeal([Description(MealId)] int id, string? name = null, FoodInMeal[]? foods = null, [Description("Leave out to keep them; empty takes them away.")] string? notes = null, CancellationToken ct = default) =>
         tell.Of(await tell.ChangeAsync<Meal>("recipe", id, m => Fill(m, name, foods, notes), ct));
@@ -146,12 +146,12 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
 
     [Rpc("DeleteMeal")]
     [AsksFirst(Says = nameof(SaysDeleteMeal))]
-    [McpServerTool(Name = "delete_meal", Title = "Delete a meal", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Deletes a meal from those there are to give. When it was given stays. restore_meal brings it back.")]
+    [McpServerTool(Name = "delete_baby_meal", Title = "Delete a meal", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Deletes a meal from those there are to give. When it was given stays. restore_baby_meal brings it back.")]
     public async Task<string> DeleteMeal([Description(MealId)] int id, CancellationToken ct)
     {
         await api.DeleteAsync("recipe", id, ct);
-        return "Deleted. restore_meal brings it back.";
+        return "Deleted. restore_baby_meal brings it back.";
     }
 
     [Rpc("GetMeal")]
@@ -159,23 +159,23 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
         $"Delete the meal {AsksFirstAttribute.Named((await api.GetAsync<Meal>("recipe", Telling.Held<int>(call, "id"), ct)).Name)}. When it was given stays.";
 
     [Rpc("RestoreMeal", "GetMeal")]
-    [McpServerTool(Name = "restore_meal", Title = "Restore a meal", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(Name = "restore_baby_meal", Title = "Restore a meal", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Brings back a meal that was deleted.")]
-    public async Task<string> RestoreMeal([Description("From list_meals with deleted.")] int id, CancellationToken ct)
+    public async Task<string> RestoreMeal([Description("From list_baby_meals with deleted.")] int id, CancellationToken ct)
     {
         await api.RestoreAsync("recipe", id, ct);
         return tell.Of(await api.GetAsync<Meal>("recipe", id, ct));
     }
 
     [Rpc("ListPlannedMeals")]
-    [McpServerTool(Name = "get_plan", Title = "The plan for solids", ReadOnly = true, OpenWorld = false)]
+    [McpServerTool(Name = "get_solids_plan", Title = "The plan for solids", ReadOnly = true, OpenWorld = false)]
     [Description("What solids are planned, by day and meal, and what of it has been given. At most 92 days.")]
     public async Task<string> Plan([Description("The first day, YYYY-MM-DD.")] string from, [Description("The last day, YYYY-MM-DD.")] string to, CancellationToken ct) =>
         tell.List("plannedMeals", await api.PlanAsync(Telling.Date(from), Telling.Date(to), ct));
 
     [Rpc("ListPlannedMeals", "SetPlannedMeal", "ListFoods", "ListMeals")]
-    [McpServerTool(Name = "plan_meal", Title = "Plan solids", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Says what's planned for one meal of one day, in place of anything planned for it before: read get_plan first. Nothing in either list means nothing is planned. What's suspected of a reaction can't be added here.")]
+    [McpServerTool(Name = "plan_solids", Title = "Plan solids", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Says what's planned for one meal of one day, in place of anything planned for it before: read get_solids_plan first. Nothing in either list means nothing is planned. What's suspected of a reaction can't be added here.")]
     public async Task<string> SetPlan([Description("YYYY-MM-DD.")] string date, DayMeal meal, [Description(FoodId)] int[] foodIds, [Description(MealId)] int[] mealIds, CancellationToken ct = default)
     {
         var day = Telling.Date(date);

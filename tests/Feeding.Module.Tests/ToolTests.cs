@@ -131,7 +131,8 @@ public class ToolTests(Containers containers)
         Assert.Null(start["endTime"]);
         var read = await helper.ReadAsync("get_today");
         Assert.StartsWith(today, (string)read["now"]!);
-        Assert.Equal((60, true), ((int)read["today"]!["lastFeed"]!["formulaMl"]!, (bool)read["today"]!["vitaminD"]!));
+        // Just after midnight an hour ago was yesterday, and so was its vitamin D.
+        Assert.Equal((60, hourAgo.Date == now.Date), ((int)read["today"]!["lastFeed"]!["formulaMl"]!, (bool)read["today"]!["vitaminD"]!));
         Assert.NotNull(read["today"]!["currentSleep"]);
         Assert.NotNull((await helper.ReadAsync("end_sleep"))["endTime"]);
         Assert.Contains("No sleep", (await helper.TryAsync("end_sleep")).Text);
@@ -193,7 +194,7 @@ public class ToolTests(Containers containers)
         var toast = (int)(await helper.ReadAsync("add_food", new { name = "Eggy toast", madeFrom = new[] { egg } }))["id"]!;
         var reaction = await helper.ReadAsync("log_reaction", new { description = "Hives", severity = "Mild", foodIds = new[] { egg } });
         // Nothing it may be in is planned by an assistant.
-        var (failed, why) = await helper.TryAsync("plan_meal", new { date = "2031-05-04", meal = "Lunch", foodIds = new[] { toast }, mealIds = Array.Empty<int>() });
+        var (failed, why) = await helper.TryAsync("plan_solids", new { date = "2031-05-04", meal = "Lunch", foodIds = new[] { toast }, mealIds = Array.Empty<int>() });
         Assert.True(failed);
         Assert.Contains("Eggy toast", why);
         Assert.Contains("reaction", why);
@@ -219,7 +220,7 @@ public class ToolTests(Containers containers)
             ("log_sleep", new { start = $"{past}-05-01 10:00", end = $"{past}-05-01 11:00", clientId = New() }), ("log_dose", new { medicineId = medicine, clientId = New() }),
             ("log_measurement", new { weightKg = 6.4, clientId = New() }), ("log_event", new { title = "First laugh", category = "Milestone", clientId = New() }),
             ("log_solids", new { foodIds = new[] { egg }, clientId = New() }), ("log_reaction", new { description = "Hives", severity = "Mild", clientId = New() }),
-            ("add_food", new { name = "Pear", clientId = New() }), ("add_meal", new { name = "Brunch", foods, clientId = New() }),
+            ("add_food", new { name = "Pear", clientId = New() }), ("add_baby_meal", new { name = "Brunch", foods, clientId = New() }),
         })
         {
             static string Id(JsonNode of) => ((of["dose"] ?? of["servings"]?[0] ?? of)["id"]!).ToString();
@@ -237,14 +238,14 @@ public class ToolTests(Containers containers)
         await using var helper = await ConnectAsync(app);
         var oats = (int)(await helper.ReadAsync("add_food", new { name = "Oats", everyDays = 7 }))["id"]!;
         Assert.True((bool)(await helper.ReadAsync("change_food", new { id = oats, allergen = true }))["allergen"]!);
-        var porridge = await helper.ReadAsync("add_meal", new { name = "Porridge", foods = new[] { new { foodId = oats, amount = "2 tbsp" } } });
+        var porridge = await helper.ReadAsync("add_baby_meal", new { name = "Porridge", foods = new[] { new { foodId = oats, amount = "2 tbsp" } } });
         var id = (int)porridge["id"]!;
-        Assert.Equal("2 tbsp", (string)(await helper.ReadAsync("change_meal", new { id, notes = "Warm" }))["foods"]![0]!["amount"]!);
-        var planned = await helper.ReadAsync("plan_meal", new { date = "2031-05-04", meal = "Breakfast", foodIds = Array.Empty<int>(), mealIds = new[] { id } });
+        Assert.Equal("2 tbsp", (string)(await helper.ReadAsync("change_baby_meal", new { id, notes = "Warm" }))["foods"]![0]!["amount"]!);
+        var planned = await helper.ReadAsync("plan_solids", new { date = "2031-05-04", meal = "Breakfast", foodIds = Array.Empty<int>(), mealIds = new[] { id } });
         Assert.Equal("Porridge", (string)planned["items"]![0]!["name"]!);
-        Assert.Single((await helper.ReadAsync("get_plan", new { from = "2031-05-01", to = "2031-05-07" }))["plannedMeals"]!.AsArray());
+        Assert.Single((await helper.ReadAsync("get_solids_plan", new { from = "2031-05-01", to = "2031-05-07" }))["plannedMeals"]!.AsArray());
         // Again, over what's there: the version is the tool's to know.
-        await helper.ReadAsync("plan_meal", new { date = "2031-05-04", meal = "Breakfast", foodIds = new[] { oats }, mealIds = Array.Empty<int>() });
+        await helper.ReadAsync("plan_solids", new { date = "2031-05-04", meal = "Breakfast", foodIds = new[] { oats }, mealIds = Array.Empty<int>() });
 
         var eaten = (await helper.ReadAsync("log_solids", new { mealIds = new[] { id }, newFoods = new[] { new { name = "Kiwi", allergen = false } }, meal = "Breakfast" }))["servings"]!.AsArray();
         Assert.Equal(2, eaten.Count);
@@ -252,11 +253,11 @@ public class ToolTests(Containers containers)
         Assert.Equal("Loved it", (string)(await helper.ReadAsync("change_solids", new { id = (string)kiwi["id"]!, notes = "Loved it" }))["notes"]!);
         Assert.Contains((await helper.ReadAsync("list_foods", new { name = "kiw" }))["foods"]!.AsArray(), f => (int)f!["timesGiven"]! == 1);
         Assert.Contains((await helper.ReadAsync("list_allergens"))["allergens"]!.AsArray(), a => (string)a!["name"]! == "Oats");
-        Assert.Single((await helper.ReadAsync("list_meals"))["meals"]!.AsArray());
-        await helper.AskAsync("delete_meal", new { id });
-        await helper.ReadAsync("restore_meal", new { id });
+        Assert.Single((await helper.ReadAsync("list_baby_meals"))["meals"]!.AsArray());
+        await helper.AskAsync("delete_baby_meal", new { id });
+        await helper.ReadAsync("restore_baby_meal", new { id });
         await helper.ReadAsync("get_food", new { id = oats });
-        await helper.ReadAsync("get_meal", new { id });
+        await helper.ReadAsync("get_baby_meal", new { id });
         await helper.ReadAsync("list_food_kinds");
     }
 
