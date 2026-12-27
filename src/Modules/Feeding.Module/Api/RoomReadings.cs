@@ -14,12 +14,24 @@ namespace Feeding.Module.Api;
 /// <summary>Takes the house's room temperatures from its sensors' gateway, every few minutes. With several servers one takes each round.</summary>
 internal sealed class RoomReadings(IServiceScopeFactory scopes, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IOptions<EcowittOptions> options, TimeProvider clock, ILogger<RoomReadings> log) : BackgroundService
 {
-    private readonly TimeSpan every = TimeSpan.FromMinutes(Math.Max(1, options.Value.PollMinutes));
+    private TimeSpan Every => TimeSpan.FromMinutes(Math.Max(1, options.Value.PollMinutes));
     private bool lost;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.Value.Enabled) return;
+        TimeSpan every;
+        try
+        {
+            if (!options.Value.Enabled) return;
+            every = Every;
+        }
+        catch (InvalidOperationException e)
+        {
+            // Thrown from here, it would stop every part in this server.
+            log.LogError(e, "The room sensors' settings can't be read, so no readings are taken");
+            return;
+        }
+
         using var timer = new PeriodicTimer(every, clock);
         do await TakeAsync(stoppingToken);
         while (await timer.WaitForNextTickAsync(stoppingToken));
@@ -50,7 +62,7 @@ internal sealed class RoomReadings(IServiceScopeFactory scopes, IDbContextFactor
         await using var turn = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.room'))", ct);
         var now = clock.GetUtcNow().UtcDateTime;
-        var since = now - every + TimeSpan.FromSeconds(30);
+        var since = now - Every + TimeSpan.FromSeconds(30);
         if (await db.EnvironmentReadings.AnyAsync(r => r.RecordedAt > since, ct)) return;
         db.EnvironmentReadings.AddRange(readings.Select(r => new EnvironmentReading { RecordedAt = now, Source = "ecowitt", Channel = r.Channel, SensorName = r.Name, TemperatureCelsius = r.TemperatureCelsius, HumidityPercent = r.HumidityPercent }));
         await db.SaveChangesAsync(ct);

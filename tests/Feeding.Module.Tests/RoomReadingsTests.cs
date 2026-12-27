@@ -68,4 +68,16 @@ public class RoomReadingsTests(Containers containers)
         Assert.Equal(RoomState.NoReading, (await api.GetAsync<GetRoomResponse>("room")).State);
         await api.PostAsync<Feed>("feeds", new Feed { Time = Rest.Ago(5), Ebm = true, EbmMl = 90 });
     }
+
+    /// <summary>One bad line in feeding.env mustn't stop the house's other parts.</summary>
+    [Fact]
+    public async Task A_setting_that_cant_be_read_stops_the_room_and_nothing_else()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Ecowitt:Enabled=true", "--Ecowitt:PollMinutes=five");
+        await Task.Delay(500, Ct);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Feed>("feeds", new Feed { Time = Rest.Ago(5), Ebm = true, EbmMl = 90 });
+        using var nobody = new HttpClient { BaseAddress = app.Address };
+        Assert.True((await nobody.GetAsync("/health/ready", Ct)).IsSuccessStatusCode);
+    }
 }

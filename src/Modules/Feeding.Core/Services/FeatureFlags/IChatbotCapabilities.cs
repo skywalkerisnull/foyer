@@ -16,6 +16,9 @@ public interface IChatbotCapabilities
     /// <summary>History/logs readable whenever the master is on (incl. logs-only).</summary>
     Task<bool> CanViewLogsAsync();
 
+    /// <summary>Whether the language model is told the baby's name, or only "the baby".</summary>
+    bool NamesTheBaby => true;
+
     Task<bool> CanChatAsync();
     Task<bool> CanExplainAsync();
     Task<bool> CanProactiveFlagsAsync();

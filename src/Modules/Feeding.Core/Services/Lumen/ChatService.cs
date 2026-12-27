@@ -600,12 +600,12 @@ public sealed class ChatService
     private async Task<string> BuildSystemPromptAsync(ChatConversation convo, LumenContext seed, bool toolCapable)
     {
         var localNow = _tz.ConvertUtcToUserLocal(DateTime.UtcNow);
-        string babyName = BabyProfile.Name;
+        string babyName = "the baby";
         string? age = null;
         try
         {
             var profile = await _baby.GetAsync();
-            if (!string.IsNullOrWhiteSpace(profile.Name)) babyName = profile.Name;
+            if (_caps.NamesTheBaby && !string.IsNullOrWhiteSpace(profile.Name)) babyName = profile.Name;
             if (profile.DateOfBirth is { } dob)
             {
                 age = AgeFormatter.FmtAge(dob, DateOnly.FromDateTime(localNow));

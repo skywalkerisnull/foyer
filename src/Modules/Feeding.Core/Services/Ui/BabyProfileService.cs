@@ -101,8 +101,8 @@ public class BabyProfileService
 
     private static BabyProfileData Defaults() => new()
     {
-        Name = BabyProfile.Name,
-        Initial = BabyProfile.Initial,
+        Name = "Baby",
+        Initial = "B",
         // Deprecated free-text fields, kept for backwards compatibility with
         // anything still reading them; new code derives stats from real
         // measurements / DOB. Stop populating them with the static defaults

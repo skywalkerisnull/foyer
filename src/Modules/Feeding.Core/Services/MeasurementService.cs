@@ -273,6 +273,43 @@ public class MeasurementService
 
     #endregion
 
+    #region Every weight, length and head, those taken together too
+
+    /// <summary>Newest first. A weight taken with a length is one row of its own kind, so <see cref="GetWeightMeasurementsAsync"/> leaves it out. To read, not to change.</summary>
+    public async Task<List<WeightMeasurement>> GetEveryWeightAsync()
+    {
+        using var context = _contextFactory.CreateDbContext();
+        var alone = await context.WeightMeasurements.AsNoTracking().ToListAsync();
+        var together = await context.GrowthMeasurements.AsNoTracking().ToListAsync();
+        return [.. alone.Concat(together.Select(g => new WeightMeasurement
+        {
+            Id = g.Id, DateTime = g.DateTime, Notes = g.Notes, WeightGrams = g.WeightGrams, IsClothed = g.IsClothed, ClothingWeightGrams = g.ClothingWeightGrams, ScaleType = g.ScaleType,
+        })).OrderByDescending(w => w.DateTime)];
+    }
+
+    /// <inheritdoc cref="GetEveryWeightAsync"/>
+    public async Task<List<HeightMeasurement>> GetEveryHeightAsync()
+    {
+        using var context = _contextFactory.CreateDbContext();
+        var alone = await context.HeightMeasurements.AsNoTracking().ToListAsync();
+        var together = await context.GrowthMeasurements.AsNoTracking().ToListAsync();
+        return [.. alone.Concat(together.Select(g => new HeightMeasurement
+        {
+            Id = g.Id, DateTime = g.DateTime, Notes = g.Notes, HeightCentimetres = g.HeightCentimetres, IsMeasuredLyingDown = g.IsMeasuredLyingDown, Method = g.HeightMethod,
+        })).OrderByDescending(h => h.DateTime)];
+    }
+
+    /// <inheritdoc cref="GetEveryWeightAsync"/>
+    public async Task<List<HeadCircumferenceMeasurement>> GetEveryHeadAsync()
+    {
+        using var context = _contextFactory.CreateDbContext();
+        var alone = await context.HeadCircumferenceMeasurements.AsNoTracking().ToListAsync();
+        var together = await context.GrowthMeasurements.AsNoTracking().Where(g => g.HeadCircumferenceCm != null).ToListAsync();
+        return [.. alone.Concat(together.Select(g => new HeadCircumferenceMeasurement { Id = g.Id, DateTime = g.DateTime, Notes = g.Notes, HeadCircumferenceCm = g.HeadCircumferenceCm!.Value })).OrderByDescending(h => h.DateTime)];
+    }
+
+    #endregion
+
     #region Growth Measurements (Combined Weight & Height)
 
     /// <summary>

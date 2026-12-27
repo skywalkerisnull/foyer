@@ -90,21 +90,21 @@ public sealed class LumenAnalyticsService
 
         object? weight = null, height = null, head = null;
 
-        var w = await _meas.GetLatestWeightMeasurementAsync();
+        var w = (await _meas.GetEveryWeightAsync()).FirstOrDefault();
         if (w is not null)
         {
             var am = AgeMonthsAt(w.DateTime);
             var a = _who.AssessWeight(w.NetWeightKilograms, am);
             weight = new { kg = Math.Round(w.NetWeightKilograms, 2), recorded = LocalDateStr(w.DateTime), ageMonths = am, percentile = a.IsOutOfRange ? (double?)null : Math.Round(a.Percentile), display = a.PercentileDisplay };
         }
-        var h = await _meas.GetLatestHeightMeasurementAsync();
+        var h = (await _meas.GetEveryHeightAsync()).FirstOrDefault();
         if (h is not null)
         {
             var am = AgeMonthsAt(h.DateTime);
             var a = _who.AssessHeight(h.HeightCentimetres, am);
             height = new { cm = Math.Round(h.HeightCentimetres, 1), recorded = LocalDateStr(h.DateTime), ageMonths = am, percentile = a.IsOutOfRange ? (double?)null : Math.Round(a.Percentile), display = a.PercentileDisplay };
         }
-        var hc = await _meas.GetLatestHeadCircumferenceMeasurementAsync();
+        var hc = (await _meas.GetEveryHeadAsync()).FirstOrDefault();
         if (hc is not null)
             head = new { cm = Math.Round(hc.HeadCircumferenceCm, 1), recorded = LocalDateStr(hc.DateTime) };
 

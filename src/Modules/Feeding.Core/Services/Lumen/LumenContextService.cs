@@ -37,6 +37,7 @@ public sealed class LumenContextService
     private readonly EventService _events;
     private readonly ITimezoneSessionService _tz;
     private readonly BabyProfileService _baby;
+    private readonly FeatureFlags.IChatbotCapabilities _caps;
 
     public LumenContextService(
         FeedingService feeds,
@@ -47,7 +48,8 @@ public sealed class LumenContextService
         FoodReactionService reactions,
         EventService events,
         ITimezoneSessionService tz,
-        BabyProfileService baby)
+        BabyProfileService baby,
+        FeatureFlags.IChatbotCapabilities caps)
     {
         _feeds = feeds;
         _sleep = sleep;
@@ -58,6 +60,7 @@ public sealed class LumenContextService
         _events = events;
         _tz = tz;
         _baby = baby;
+        _caps = caps;
     }
 
     /// <summary>Resolve a (sourceKind, rangeKey) into a UTC window + human label.</summary>
@@ -99,9 +102,9 @@ public sealed class LumenContextService
         var sleeps = await _sleep.GetSleepSessionsInRangeAsync(fromUtc, toUtc);
         var doses = await _meds.GetDosesInRangeAsync(fromUtc, toUtc);
         var temps = await _meas.GetTemperatureMeasurementsAsync(fromUtc, toUtc);
-        var weights = (await _meas.GetWeightMeasurementsAsync())
+        var weights = (await _meas.GetEveryWeightAsync())
             .Where(m => m.DateTime >= fromUtc && m.DateTime <= toUtc).ToList();
-        var heights = (await _meas.GetHeightMeasurementsAsync())
+        var heights = (await _meas.GetEveryHeightAsync())
             .Where(m => m.DateTime >= fromUtc && m.DateTime <= toUtc).ToList();
         var fromDate = DateOnly.FromDateTime(_tz.ConvertUtcToUserLocal(fromUtc));
         var toDate = DateOnly.FromDateTime(_tz.ConvertUtcToUserLocal(toUtc));
@@ -240,11 +243,11 @@ public sealed class LumenContextService
     {
         var parts = new List<string>();
 
-        var name = BabyProfile.Name;
+        var name = "the baby";
         try
         {
             var p = await _baby.GetAsync();
-            if (!string.IsNullOrWhiteSpace(p.Name)) name = p.Name;
+            if (_caps.NamesTheBaby && !string.IsNullOrWhiteSpace(p.Name)) name = p.Name;
             var localNow = _tz.ConvertUtcToUserLocal(DateTime.UtcNow);
             var age = p.DateOfBirth is { } dob ? AgeFormatter.FmtAge(dob, DateOnly.FromDateTime(localNow)) : null;
             parts.Add(age is null ? $"{name}." : $"{name} is {age}.");
@@ -253,7 +256,7 @@ public sealed class LumenContextService
 
         try
         {
-            var w = await _meas.GetLatestWeightMeasurementAsync();
+            var w = (await _meas.GetEveryWeightAsync()).FirstOrDefault();
             if (w is not null)
                 parts.Add($"Current weight {Math.Round(w.NetWeightKilograms, 2)} kg (recorded {LocalDate(w.DateTime)}).");
         }

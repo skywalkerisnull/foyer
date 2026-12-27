@@ -169,8 +169,8 @@ public sealed class GetMeasurementsTool : LumenToolBase
     {
         var (f, t) = ParseRange(args);
         var temps = await _meas.GetTemperatureMeasurementsAsync(f, t);
-        var weights = (await _meas.GetWeightMeasurementsAsync()).Where(m => m.DateTime >= f && m.DateTime <= t);
-        var heights = (await _meas.GetHeightMeasurementsAsync()).Where(m => m.DateTime >= f && m.DateTime <= t);
+        var weights = (await _meas.GetEveryWeightAsync()).Where(m => m.DateTime >= f && m.DateTime <= t);
+        var heights = (await _meas.GetEveryHeightAsync()).Where(m => m.DateTime >= f && m.DateTime <= t);
         return J(new
         {
             window = new { from = Local(f), to = Local(t) },

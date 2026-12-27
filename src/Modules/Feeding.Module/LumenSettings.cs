@@ -11,7 +11,7 @@ public sealed class LumenSettings(IConfiguration configuration) : IChatbotCapabi
 
     public static IReadOnlyList<Setting> All { get; } =
     [
-        Setting.Flag("feeding.lumen", Section + "Enabled", "Lumen", "Answers questions about the baby's records. Asking sends some of them to the language model's provider.", on: false),
+        Setting.Flag("feeding.lumen", Section + "Enabled", "Lumen", "Answers questions about the baby's records. Asking sends the question and what it looks up, with the baby's age, weight, medicines and notes, to the company that runs the language model.", on: false),
         Setting.Flag("feeding.lumen.patterns", Section + "Patterns", "Lumen points out patterns", "Says what it notices, such as a long gap between feeds, without being asked.", on: true),
         Setting.Flag("feeding.lumen.foods", Section + "Foods", "Lumen suggests foods", "New foods and meals to try, as general guidance.", on: true),
         Setting.Flag("feeding.lumen.events", Section + "Events", "Lumen drafts events", "Firsts, falls and appointments. Nothing is saved until someone confirms it.", on: true),
@@ -22,6 +22,8 @@ public sealed class LumenSettings(IConfiguration configuration) : IChatbotCapabi
     /// <summary>Why it can't be asked, or null when it can.</summary>
     public string? Off => !Is("Enabled", false) ? "Lumen is turned off. An adult can turn it on in Settings." : string.IsNullOrWhiteSpace(configuration["Lumen:LiteLlm:BaseUrl"]) ? "Lumen has no language model to ask yet." : null;
     public bool On => Off is null;
+    /// <summary>It answers as well without it. A name someone typed in a note still goes with the note.</summary>
+    public bool NamesTheBaby => false;
     public bool Events => On && Is("Events", true);
     public bool Food => On && (Is("Foods", true) || Is("Catalog", true));
 

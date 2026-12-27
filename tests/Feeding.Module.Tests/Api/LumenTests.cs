@@ -1,5 +1,6 @@
 using Feeding.Module.Tests.Web;
 using System.Net;
+using System.Net.Http.Json;
 using Feeding.Contracts.V1;
 using Npgsql;
 
@@ -67,6 +68,41 @@ public class LumenTests(Containers containers)
         Assert.Contains("How many feeds?", model.Asked[^1]!["messages"]!.ToJsonString());
         Assert.Equal("How many feeds?", Assert.Single((await api.GetAsync<ListConversationsResponse>("lumen/conversations?query=bottle")).Conversations.Concat((await api.GetAsync<ListConversationsResponse>("lumen/conversations?query=90")).Conversations).DistinctBy(c => c.Id)).Title);
         Assert.Empty((await api.GetAsync<ListConversationsResponse>("lumen/conversations?query=zebra")).Conversations);
+    }
+
+    [Fact]
+    public async Task The_baby_isnt_named_to_the_model()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        using var named = await api.PutAsJsonAsync("/feeding/v1/baby", new { name = "Wilhelmina", birthDate = DateTime.UtcNow.AddMonths(-7).ToString("yyyy-MM-dd") }, Ct);
+        Assert.True(named.IsSuccessStatusCode, await named.Content.ReadAsStringAsync(Ct));
+        model.Uses("get_status", new { }).Says("Seven months.").Says("Seven months old.");
+        await AnsweredAsync(api, Question("How old?"));
+        var sent = string.Concat(model.Asked.Select(a => a.ToJsonString()));
+        Assert.Contains("the baby is 7", sent);
+        Assert.Contains("Profile", sent);
+        Assert.DoesNotContain("Wilhelmina", sent);
+    }
+
+    [Fact]
+    public async Task A_weight_and_length_taken_together_are_the_latest_it_is_told()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 6.11, Time = Rest.Ago(5) });
+        await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 7.25, LengthCm = 66.5, HeadCm = 43.2, Time = Rest.Ago(1) });
+        model.Uses("get_growth_percentiles", new { }).Uses("get_measurements", new { }).Uses("get_status", new { }).Says("7.25 kg.").Says("7.25 kg.");
+        await AnsweredAsync(api, Question("What's the latest weight?"));
+        var results = model.Asked[^1]!["messages"]!.AsArray().Where(m => (string?)m!["role"] == "tool").Select(m => (string)m!["content"]!).ToList();
+        Assert.Equal(3, results.Count);
+        Assert.All(results, r => Assert.Contains("7.25", r));
+        Assert.All(results.Take(2), r => Assert.Contains("66.5", r));
+        Assert.Contains("43.2", results[0]);
+        Assert.Contains("6.11", results[1]);
+        Assert.DoesNotContain("6.11", results[0]);
     }
 
     [Fact]

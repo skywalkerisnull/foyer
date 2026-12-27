@@ -19,7 +19,7 @@ public static class FeedingPolicies
         new(Medicines, "Change medicines", "Which there are and how often they may be given, and the formula guide's settings."),
         new(Food, "Look after foods and the plan", "Foods, meals, and what's planned."),
         new(Baby, "Change the baby's details", "The name, date of birth and sex, which the formula guide and the growth curves go by, and notes on allergies and conditions."),
-        new(Lumen, "Ask Lumen", "Asking sends some of the baby's records to the language model's provider. Saving what it drafts needs the permission for that too."),
+        new(Lumen, "Ask Lumen", "Asking sends some of the baby's records to the company that runs the language model. Saving what it drafts needs the permission for that too."),
     ];
 }
 

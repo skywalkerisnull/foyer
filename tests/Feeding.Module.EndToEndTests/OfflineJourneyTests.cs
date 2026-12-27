@@ -71,6 +71,39 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     }
 
     [Fact]
+    public async Task Signing_out_leaves_nothing_of_the_baby_on_the_phone()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using (var api = await app.ApiAsync()) await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 85 });
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        // Something is waiting to be sent, and is let go of.
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/nappy");
+        await page.GetByRole(AriaRole.Radio, new() { Name = "Small" }).First.CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
+        Assert.NotEmpty(await LeftAsync());
+        page.Dialog += (_, asked) => _ = asked.AcceptAsync();
+        await page.EvaluateAsync("() => document.querySelector('form[action=\"/signout\"]').requestSubmit()");
+        await Task.Delay(1500, TestContext.Current.CancellationToken);
+        // An address that says nothing of anyone, to look at what's kept from.
+        await app.ReturnAsync();
+        await page.GotoAsync(app.Address + "health/live");
+        Assert.Empty(await LeftAsync());
+
+        Task<string[]> LeftAsync() => page.EvaluateAsync<string[]>("""
+            async () => {
+              const left = Object.entries(localStorage).filter(([k, v]) => /feeding/.test(k + v)).map(([k]) => 'stored ' + k);
+              for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) if (/^\/feeding\/(?!_assets)/.test(new URL(r.url).pathname)) left.push(name + ' ' + r.url);
+              for (const d of await indexedDB.databases()) left.push('database ' + d.name);
+              return left;
+            }
+            """);
+    }
+
+    [Fact]
     public async Task A_medicine_given_offline_is_no_longer_said_to_be_free_to_give()
     {
         await using var app = await FeedingApp.StartAsync(Containers);
