@@ -1,0 +1,126 @@
+@page "/transactions/{id:guid}"
+@attribute [Panel]
+@inherits TransactionPanelBase
+@inject HouseholdClock Clock
+@using Prospera.Server.Infrastructure
+@if (Row is null) { return; } @* still loading *@
+@* Everything about one transaction. What is most often changed is the form; the rest opens a panel of its own. *@
+<PanelPage Title="@Row.Description" Subtitle="@($"{DayText.Heading(Row.Date.ToDay(), DateOnly.MinValue)}, {Names.AccountName(Row.AccountId)}")" Back="@Page">
+    <div class="tx-figure">
+        <p class="big"><Money Cents="Row.AmountCents" Flow="true" /></p>
+        @if (Row.ReconciledOn is { } on) { <span class="badge badge--in"><Icon Name="check" />Reconciled to @DayText.Short(on)</span> }
+        @if (IsTransfer) { <span class="badge"><Icon Name="transfer" />Transfer</span> }
+        @if (!IsOpen) { <span class="badge">Closed account</span> }
+    </div>
+    @if (IsTransfer)
+    {
+        <div class="stack stack--tight">
+            <p>@(Row.AmountCents < 0 ? "To" : "From") <strong>@Names.AccountName(Row.TransferAccountId)</strong>@(IsWaiting ? $", {TransferText.NotInRecords}" : ""). It has no category, as it is neither spending nor income.</p>
+            @if (IsWaiting) { <p class="small soft">Prospera links the two when that account's file brings the same amount, dated within 10 days.</p> }
+            @if (TransferText.ByProspera(Row) is { } why) { <p class="small soft">@why</p> }
+        </div>
+    }
+    @if (IsSplit)
+    {
+        <dl class="sums">
+            @foreach (var part in Row.Parts)
+            {
+                <dt><span>@(Names.Category(part.CategoryId)?.Name ?? "Unknown category")@if (part.Note.Length > 0 || part.CountsForBudgetId.Length > 0) { <small class="tx-under">@string.Join(", ", new[] { part.Note, part.CountsForBudgetId.Length > 0 ? "for " + SharingText.For(part.CountsForBudgetId, Names) : "" }.Where(w => w.Length > 0))</small> }</span></dt>
+                <dd><Money Cents="part.AmountCents" /></dd>
+            }
+        </dl>
+    }
+    @if (IsOpen)
+    {
+        <div class="actions">
+            @if (!IsTransfer) { <PanelLink Href="@(Self + "/split")" Class="btn"><Icon Name="branch" />@(IsSplit ? "Change the split" : "Split")</PanelLink> }
+            @if (!IsSplit && (!IsTransfer || IsWaiting)) { <PanelLink Href="@(Self + "/transfer")" Class="btn"><Icon Name="transfer" />@(IsTransfer ? "Find its other side" : "Transfer")</PanelLink> }
+            @if (IsTransfer) { <PanelLink Href="@(Self + "/unlink")" Class="btn"><Icon Name="close" />@(Row.LinkedBy == TransferLinker.Prospera ? "Undo" : "Unlink")</PanelLink> }
+            @if (Row.CategoryId.Length > 0) { <PanelLink Href="@(Self + "/rule")" Class="btn"><Icon Name="rule" />Rule</PanelLink> }
+            @if (!Row.Imported) { <PanelLink Href="@(Self + "/delete")" Class="btn btn--danger"><Icon Name="bin" />Delete</PanelLink> }
+        </div>
+    }
+    <ul class="tx-facts">
+        @if (Row.ForReason == ForReason.Payment && SettlingText.PaidFrom(Row, Names) is { } paid) { <li>@paid</li> }
+        @if (IsLinked) { <li><PanelLink Href="@($"{Page}/{Row.TransferTransactionId}")" Class="tap">Its other side in @Names.AccountName(Row.TransferAccountId)</PanelLink></li> }
+        @if (from is not null) { <li><a class="tap" href="@($"/import/{from.Id}")">From @from.FileName, imported @DayText.Short(DateOnly.FromDateTime(Clock.Local(from.CreatedAt.ToDateTimeOffset())))</a></li> }
+        @if (changes.Count > 0)
+        {
+            <li>
+                <details class="tx-history">
+                    <summary>History<Icon Name="down" /></summary>
+                    <ul>
+                        @foreach (var change in changes.Take(Few))
+                        {
+                            var (text, lines) = ChangeText.Describe(change, NamesById);
+                            <li>
+                                <OwnerLabel Name="@change.PersonName" Order="Names.OrderOf(change.PersonId)" /> @text
+                                @foreach (var line in lines)
+                                {
+                                    <span class="tx-under">@line.Label: @if (line is { Old: not null, New: not null }) { <del><span class="visually-hidden">was </span>@line.Old</del> @(" to " + line.New) } else { @(line.New ?? line.Old) }</span>
+                                }
+                                <span class="tx-under">@DayText.Time(Clock.Local(change.At.ToDateTimeOffset()))</span>
+                            </li>
+                        }
+                    </ul>
+                    @if (changes.Count > Few) { <a class="more" href="@($"/changes?record_id={Row.Id}")">All its changes</a> }
+                </details>
+            </li>
+        }
+    </ul>
+    @if (IsOpen)
+    {
+        <PostForm Action="@Self" Submit="Save" Said="Saved">
+            <input type="hidden" name="version" value="@Row.Version" />
+            @if (!Row.Imported)
+            {
+                <Field Name="description" Label="Description" Value="@Row.Description" autocomplete="off" />
+                <div class="form-grid">
+                    <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(Row.Date.ToDay())" />
+                    @if (!IsLinked && !IsSplit)
+                    {
+                        <Field Name="amount_cents" Label="Amount" Money="true" Value="@MoneyText.ForInput(Math.Abs(Row.AmountCents))" autocomplete="off" />
+                        <DirectionField IsIn="Row.AmountCents > 0" />
+                    }
+                </div>
+                @if (IsLinked) { <p class="hint">Its amount has to match the other side. Unlink it to change the amount.</p> }
+                @if (IsSplit) { <p class="hint">Its parts total its amount. Remove the split to change the amount.</p> }
+                @if (Row.ReconciledOn is not null) { <p class="hint">The reconciled statement won't agree any more if you change the date or amount.</p> }
+            }
+            @if (!IsTransfer && !IsSplit)
+            {
+                <Field Name="category_id" Label="Category" Value="@Row.CategoryId" Hint="@(Row.CategorisedByRule ? "Given by a rule." : null)" Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        <option value="">No category</option>
+                        <CategoryOptions Categories="Names.Categories" Selected="@f.Value" />
+                    </select>
+                </Field>
+            }
+            @if (Row.CountsForBudgetId.Length > 0)
+            {
+                <Field Name="for_budget_id" Label="Who it was for" Value="@Row.ForBudgetId" Hint="@($"Counted for {SharingText.For(Row.CountsForBudgetId, Names)}, {SharingText.Why(Row.ForReason)}.")" Context="f">
+                    <select class="select" @attributes="f.Attributes"><ForOptions Names="Names" None="Go by its category and account" Selected="@f.Value" /></select>
+                </Field>
+            }
+            <Field Name="note" Label="Note (optional)" Value="@Row.Note" autocomplete="off" />
+            @if (Row.Imported) { <p class="hint">Its date, amount and description are the bank's, so they can't be changed.</p> }
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    private const int Few = 5;
+
+    private Import? from;
+    private IReadOnlyList<Change> changes = [];
+
+    /// <summary>What a change names by its id.</summary>
+    private Dictionary<string, string> NamesById => Names.Accounts.Select(a => (a.Id, a.Name)).Concat(Names.Categories.Select(c => (c.Id, c.Name))).Concat(Names.People.Select(p => (p.Id, Name: p.DisplayName))).ToDictionary(n => n.Id, n => n.Name);
+
+    protected override async Task LoadAsync(Transaction row, CancellationToken ct)
+    {
+        var history = Api.ListChangesAsync(new() { RecordId = row.Id }, ct);
+        if (row.ImportId.Length > 0) from = (await Api.ListImportsAsync(row.AccountId, ct)).FirstOrDefault(i => i.Id == row.ImportId);
+        changes = (await history).Changes;
+    }
+}

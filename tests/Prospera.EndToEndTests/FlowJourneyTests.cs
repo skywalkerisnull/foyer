@@ -23,32 +23,23 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         await page.Locator(".nav-link", new() { HasText = "Activity" }).ClickAsync();
         await page.GetByRole(AriaRole.Navigation).GetByRole(AriaRole.Link, new() { Name = "Money flow" }).Locator("visible=true").ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "December 2026, so far" })).ToBeVisibleAsync();
-        var (picture, route) = (page.Locator(".flow-picture > svg"), page.Locator(".flow-route"));
-        if (phone)
-        {
-            await Assertions.Expect(picture).ToBeHiddenAsync();
-            // The whole way in short, each line leading to its card.
-            await Assertions.Expect(route.GetByRole(AriaRole.Listitem)).ToHaveCountAsync(3);
-            await route.GetByRole(AriaRole.Link, new() { Name = "Loan holding" }).ClickAsync();
-            await Assertions.Expect(Card(holding)).ToBeInViewportAsync();
-        }
+        var picture = page.Locator(".flow-picture > svg");
+        // The whole way, an account a line.
+        await Assertions.Expect(page.Locator(".flow-line")).ToHaveCountAsync(3);
+        if (phone) await Assertions.Expect(picture).ToBeHiddenAsync();
         else
         {
             await Assertions.Expect(picture).ToBeVisibleAsync();
-            await Assertions.Expect(route).ToBeHiddenAsync();
             await Assertions.Expect(picture.Locator("a", new() { HasText = "Everyday to Loan holding: $2,100.00, 1 transfer, 19 Dec" })).ToHaveAttributeAsync("href", new System.Text.RegularExpressions.Regex($"account_id={scene.Everyday.Id}"));
         }
 
-        // From card to card, down the page.
+        // From account to account, down the page. Each opens as it is reached.
+        await Card(scene.Everyday).Locator("summary").ClickAsync();
         await Card(scene.Everyday).GetByRole(AriaRole.Link, new() { Name = "to Loan holding" }).ClickAsync();
-        await page.WaitForURLAsync($"**/flow#flow-{holding.Id}");
+        await page.WaitForURLAsync($"**/flow#flow-{holding.Id}-sums");
         await Assertions.Expect(Card(holding)).ToBeInViewportAsync();
         await Assertions.Expect(Card(holding).Locator(".flow-ended td")).ToContainTextAsync("$150.00");
         await Card(holding).GetByRole(AriaRole.Link, new() { Name = "to Home loan" }).ClickAsync();
-        // It only received money, so it is one line that opens.
-        await Assertions.Expect(Card(scene.Loan).Locator("summary")).ToBeInViewportAsync();
-        await Assertions.Expect(Card(scene.Loan).Locator(".flow-ended")).ToBeHiddenAsync();
-        await Card(scene.Loan).Locator("summary").ClickAsync();
         await Assertions.Expect(Card(scene.Loan).Locator(".flow-ended")).ToBeVisibleAsync();
 
         // The same money from one pay to the next.

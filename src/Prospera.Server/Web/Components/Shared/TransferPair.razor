@@ -1,14 +1,18 @@
-@* Two transactions that look like one transfer, to confirm. *@
-<li class="pair">
-    <div class="pair-legs">
-        @Leg("From", Pair.Outgoing)
-        @Leg("To", Pair.Incoming)
-        @if (Why is not null) { <p class="small soft">@Why</p> }
+@* Two transactions that look like one transfer, to confirm. The row opens the one that left, where it can be seen in full. *@
+<li>
+    <div class="row-main">
+        <PanelLink Href="@($"/transactions/{Pair.Outgoing.Id}")" Query="false" Class="row-name">@Names.AccountName(Pair.Outgoing.AccountId) to @Names.AccountName(Pair.Incoming.AccountId)</PanelLink>
+        <span class="row-meta">@DayText.Short(Pair.Outgoing.Date), @Pair.Outgoing.Description</span>
+        <span class="row-meta">@DayText.Short(Pair.Incoming.Date), @Pair.Incoming.Description</span>
+        @if (Why is not null) { <span class="row-meta tr-why">@Why</span> }
     </div>
-    <form method="post" action="@Address" hx-post="@Address" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
-        <AntiforgeryToken />
-        <button class="btn" type="submit"><Icon Name="check" />Confirm transfer<span class="visually-hidden"> of @MoneyText.Format(Pair.Incoming.AmountCents) from @Names.AccountName(Pair.Outgoing.AccountId) to @Names.AccountName(Pair.Incoming.AccountId)</span></button>
-    </form>
+    <div class="row-end tr-end">
+        <span class="amount"><Money Cents="Pair.Incoming.AmountCents" /></span>
+        <form method="post" action="@Address" hx-post="@Address" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+            <AntiforgeryToken />
+            <button class="btn btn--quiet" type="submit">Confirm<span class="visually-hidden"> @MoneyText.Format(Pair.Incoming.AmountCents) from @Names.AccountName(Pair.Outgoing.AccountId) to @Names.AccountName(Pair.Incoming.AccountId)</span></button>
+        </form>
+    </div>
 </li>
 
 @code {
@@ -20,11 +24,4 @@
     [Parameter] public string? Why { get; set; }
 
     private string Address => $"/transfers/link/{Pair.Outgoing.Id}/{Pair.Incoming.Id}{Context.Request.QueryString}";
-
-    private RenderFragment Leg(string side, Transaction row) =>
-        @<div class="pair-leg">
-            <span class="soft">@side</span>
-            <span>@Names.AccountName(row.AccountId)<br /><span class="soft small">@DayText.Short(row.Date.ToDay()), @row.Description</span></span>
-            <Money Cents="row.AmountCents" Flow="true" />
-        </div>;
 }

@@ -1,0 +1,36 @@
+@page "/transactions/{id:guid}/rule"
+@attribute [Panel]
+@inherits TransactionPanelBase
+@if (Row is null) { return; } @* still loading *@
+<PanelPage Title="Make a rule" Subtitle="@(offer is null ? What : $"Others like {Row.Description} become {offer.CategoryName}.")" Back="@Page">
+    @if (offer is null)
+    {
+        <p>@(Row.CategoryId.Length == 0 ? "Give it a category first." : "A rule does this already.")</p>
+        <a class="more" href="/categories">Categories and rules</a>
+    }
+    else
+    {
+        <PostForm Action="@(Self + "/rule")" Submit="Add rule">
+            <input type="hidden" name="category_id" value="@Row.CategoryId" />
+            <Field Name="text" Label="Description contains" Value="@offer.Text" Hint="Keep the part that is the same each time." autocomplete="off" />
+            <Field Name="account_id" Label="Only in this account" Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    <option value="">Any account</option>
+                    <option value="@Row.AccountId" selected="@(f.Value == Row.AccountId)">@offer.AccountName</option>
+                </select>
+            </Field>
+            <div>
+                <label class="check"><input type="checkbox" name="run" value="true" checked="@Run" /> Run all rules now on transactions without a category</label>
+                @if (offer.Matches > 0) { <p class="hint">"@offer.Text" is in @offer.Matches other @(offer.Matches == 1 ? "transaction" : "transactions") without a category.</p> }
+            </div>
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    private RuleSuggestion? offer;
+
+    private bool Run => State.Refused is { } refused ? refused.Values.ContainsKey("run") : offer!.Matches > 0;
+
+    protected override async Task LoadAsync(Transaction row, CancellationToken ct) => offer = await RuleSuggestion.ForAsync(Api, row, Names, ct);
+}

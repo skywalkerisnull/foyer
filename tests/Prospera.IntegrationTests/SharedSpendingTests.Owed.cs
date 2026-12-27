@@ -131,10 +131,10 @@ public partial class SharedSpendingTests
 
         // The form starts with what was tapped in every part.
         using var browser = await BrowserAsync(month);
-        var form = await browser.ReadPageAsync($"/transactions?split={bought.Id}");
+        var form = await browser.ReadPageAsync($"/transactions/{bought.Id}/split");
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(form[..form.IndexOf("Part 3", StringComparison.Ordinal)], "<option value=\"" + BudgetScene.Joint + "\" selected"));
 
-        using var saved = await browser.SendFormAsync($"/transactions?split={bought.Id}", $"/transactions/{bought.Id}/split",
+        using var saved = await browser.SendFormAsync($"/transactions/{bought.Id}/split", $"/transactions/{bought.Id}/split",
             ("parts[0].amount_cents", "60"), ("parts[0].category_id", month.Groceries.Id), ("parts[0].for_budget_id", BudgetScene.Joint),
             ("parts[1].amount_cents", "40"), ("parts[1].category_id", hobbies.Id), ("parts[1].for_budget_id", ""));
         Assert.Equal(HttpStatusCode.Found, saved.StatusCode);

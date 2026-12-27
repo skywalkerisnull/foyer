@@ -1,10 +1,8 @@
 @page "/"
 @using System.Globalization
-@using Prospera.Server.Web.Components.Budgets
-@using Prospera.Server.Web.Components.Charts
-@using Prospera.Server.Web.Components.Goals
-@using Prospera.Server.Web.Components.Holdings
+@using Prospera.Server.Web.Components.Home
 @inject ProsperaApiClient Api
+@inject Attention Attention
 @{
     // Rendered before everything is read, too.
     if (worth is null) return;
@@ -18,275 +16,125 @@
     </EmptyState>
     return;
 }
-<PageHead Title="Home" Subtitle="@today.ToString("dddd d MMMM yyyy", CultureInfo.InvariantCulture)" />
-
-@if (budgets.Count > 0)
+@if (at is null) { <PageHead Title="Home" Subtitle="@SafeText.LongDay(today)" /> }
+else
 {
-    <section class="panel" aria-labelledby="safe">
-        <div class="panel-head"><h2 id="safe">Safe to spend</h2><a href="/week">This week's budget</a></div>
-        <div class="glances">
-            @foreach (var (budget, week) in budgets) { <BudgetGlance At="new(budget, BudgetView.Week, today, today)" Week="week" Budgets="@([.. budgets.Select(b => b.Budget)])" Unlinked="unlinked.GetValueOrDefault(budget.Id)" /> }
-        </div>
-        <p class="small soft">An estimate from your bills, pays and envelopes. The line on each bar is today.</p>
-    </section>
+    <PageTitle>Home · Prospera</PageTitle>
+    <SafeLead At="at" All="budgets" People="@([.. worth.People.Select(p => p.PersonId)])" />
 }
-
-@if (coming > 0) { <LaterWords /> }
-<section class="panel" aria-labelledby="goals">
-    <div class="panel-head"><h2 id="goals">Goals</h2><a href="/goals">@(goals.Count + coming == 0 ? "Set a goal" : "See every goal")</a></div>
-    <LaterPart Id="goals" Waits="coming > 0">
-    <Shape>
-        <ul aria-hidden="true">@for (var i = 0; i < Math.Min(coming, 4); i++) { <li class="env"><span class="shape shape--goal"></span></li> }</ul>
-        <ShapeLines />
-    </Shape>
-    <ChildContent>
-    @if (goals.Count == 0) { <p class="soft">Save up for something or pay off a debt, and see when you'll get there.</p> }
-    else
-    {
-        <ul>@foreach (var goal in goals.OrderBy(g => g.Status == GoalStatus.Reached).Take(4)) { <GoalGlance Goal="goal" Today="today" /> }</ul>
-        <p class="small soft">Dates are estimates from your forecast@(goals.Any(GoalText.IsEnvelope) ? ", or for an envelope from its weekly amounts" : "").</p>
-    }
-    </ChildContent>
-    </LaterPart>
-</section>
-
-<section class="panel" aria-labelledby="money">
-    <div class="panel-head"><h2 id="money">Money in and out, household</h2><a href="@Transactions(lastStart, today)">See transactions</a></div>
-    <p class="soft small">@(today.Day == 1 ? "1" : $"1 to {today.Day}") @today.ToString("MMMM", CultureInfo.InvariantCulture) against all of @ThenName. Transfers between your own accounts are left out.</p>
-    <div class="columns columns--2">
-        @Flow("Money in", now.Income, then.Income, now.IncomeCents, then.IncomeCents, now.UncategorisedInCents, then.UncategorisedInCents, 1)
-        @Flow("Money out", now.Spending, then.Spending, now.SpendingCents, then.SpendingCents, now.UncategorisedOutCents, then.UncategorisedOutCents, -1)
-    </div>
-</section>
-
-@if (shares is not null) { <SharesGlance All="shares" /> }
-
-<section class="panel" aria-labelledby="net-worth">
-    <h2 class="networth-label" id="net-worth">Household net worth</h2>
-    <a class="networth-total money" href="/accounts"><Money Cents="worth.Household.NetCents" /></a>
-    @if (before is not null) { <p>@Since(worth.Household.NetCents - before.HouseholdCents, null)</p> }
-    @if (worth.People.Count(p => p.Totals.NetCents > 0) > 1 && worth.People.All(p => p.Totals.NetCents >= 0))
-    {
-        <div class="split" aria-hidden="true">
-            @foreach (var (index, person) in worth.People.Index().Where(p => p.Item.Totals.NetCents > 0))
-            {
-                <span class="fill-@(index < 3 ? $"p{index + 1}" : "other")" style="flex:@person.Totals.NetCents.ToString(CultureInfo.InvariantCulture)"></span>
-            }
-        </div>
-    }
-    <div class="people-split">
-        @foreach (var (index, person) in worth.People.Index())
+<div class="cols">
+    <div class="sheet">
+        <section class="part" aria-labelledby="look">
+            <div class="part-head"><h2 id="look">Needs a look</h2><PanelLink Href="@AttentionEndpoints.Page" Query="false">@(look.Count > 0 ? $"All {look.Count}" : "Further ahead")</PanelLink></div>
+            @if (look.Count == 0) { <p class="soft">All clear.</p> } else { <AttentionRows Items="@([.. look.Take(MostLooks)])" /> }
+        </section>
+        @if (at is not null)
         {
-            var id = person.PersonId;
-            <section class="person-figure" aria-labelledby="person-@id">
-                <div class="row"><Avatar Name="@person.DisplayName" Order="index + 1" /><h2 id="person-@id">@person.DisplayName</h2></div>
-                <a class="big money" href="/accounts?person=@id"><Money Cents="person.Totals.NetCents" /></a>
-                @if (before?.People.FirstOrDefault(p => p.PersonId == id) is { } then) { <p class="small">@Since(person.Totals.NetCents - then.AmountCents, id)</p> }
-                <dl class="sums">
-                    <dt>Assets</dt><dd><a href="/accounts?person=@id&show=assets"><Money Cents="person.Totals.AssetsCents" /></a></dd>
-                    <dt>Debts</dt><dd><a href="/accounts?person=@id&show=debts"><Money Cents="person.Totals.DebtsCents" Debt="@(person.Totals.DebtsCents < 0)" /></a></dd>
-                    @if (months.TryGetValue(id, out var money))
-                    {
-                        <dt>Money in, @NowShort</dt><dd><a href="@Transactions(monthStart, today, id)"><Money Cents="money.Now.IncomeCents" /></a></dd>
-                        <dt>Money out, @NowShort</dt><dd><a href="@Transactions(monthStart, today, id)"><Money Cents="-money.Now.SpendingCents" /></a></dd>
-                        <dt>Money in, @ThenName</dt><dd><a href="@Transactions(lastStart, lastEnd, id)"><Money Cents="money.Then.IncomeCents" /></a></dd>
-                        <dt>Money out, @ThenName</dt><dd><a href="@Transactions(lastStart, lastEnd, id)"><Money Cents="-money.Then.SpendingCents" /></a></dd>
-                    }
-                </dl>
-                @if (money.Now is not null && (Uncategorised(money.Now) || Uncategorised(money.Then)))
-                {
-                    <p class="small soft">Transactions with no category aren't counted in money in and out. <a class="tap tap--after" href="@Transactions(lastStart, today, id, TransactionFilter.NoCategory)">See them</a></p>
-                }
-            </section>
+            <LowEnvelopes At="at" Week="week" />
+            <NextDue At="at" Week="week" Budgets="@([.. budgets.Select(b => b.Budget)])" />
         }
     </div>
-</section>
-
-<section class="panel" aria-labelledby="history">
-    <div class="panel-head">
-        <h2 id="history">Net worth over time</h2>
-        <nav class="segmented" aria-label="Period">
-            <a href="/#history" aria-current="@(range == HistoryRange.OneYear ? "true" : null)">1 year</a>
-            <a href="/?range=5-years#history" aria-current="@(range == HistoryRange.FiveYears ? "true" : null)">5 years</a>
-            <a href="/?range=all#history" aria-current="@(range == HistoryRange.All ? "true" : null)">All time</a>
-        </nav>
+    <div class="sheet">
+        <section class="part" aria-labelledby="goals">
+            <div class="part-head">
+                <h2 id="goals">Goals <Explain Label="Where a goal's date comes from">Dates and weekly amounts are estimates from your forecast, or for an envelope from its weekly amounts. Not financial advice.</Explain></h2>
+                <a href="/goals">@(goals.Count + coming is > 0 and var count ? $"All {count}" : "Set a goal")</a>
+            </div>
+            <LaterPart Id="goals" Waits="coming > 0">
+                <Shape>
+                    <ul class="gauges" aria-hidden="true">@for (var i = 0; i < Math.Min(coming, MostGoals); i++) { <li class="gauge gauge--goal"><span class="shape shape--name"></span><span class="shape shape--bar"></span><span class="shape shape--meta"></span></li> }</ul>
+                </Shape>
+                <ChildContent>
+                    @if (goals.Count == 0) { <p class="soft">Save up for something or pay off a debt, and see when you'll get there.</p> }
+                    else { <ul class="gauges">@foreach (var goal in goals.OrderBy(g => g.Status == GoalStatus.Reached).Take(MostGoals)) { <GoalRow Goal="goal" Today="today" /> }</ul> }
+                </ChildContent>
+            </LaterPart>
+        </section>
+        <section class="part" aria-labelledby="net-worth">
+            <div class="part-head"><h2 id="net-worth">Net worth</h2><a href="/accounts">Accounts</a></div>
+            <PanelLink Href="@NetWorthPage.Address" Class="home-worth big num" Query="false" aria-label="@($"Net worth, {MoneyText.Dollars(worth.Household.NetCents)}: over time and for each of you")">@MoneyText.Dollars(worth.Household.NetCents)<Icon Name="right" /></PanelLink>
+            @if (last is { } then) { <p class="row-meta"><WorthSince Cents="worth.Household.NetCents - then.Before.HouseholdCents" From="then.Before.Date.ToDay()" Added="WorthSince.AddedAt(then.Now, accounts)" Whole="true" /></p> }
+            <WorthSplit People="worth.People" />
+            @if (worth.People.Count > 1)
+            {
+                <p class="home-people">@foreach (var (index, person) in worth.People.Index()) { <span class="@($"who {(index < 3 ? $"who--p{index + 1}" : "")}".TrimEnd())">@person.DisplayName @MoneyText.Dollars(person.Totals.NetCents)</span> }</p>
+            }
+        </section>
+        <section class="part" aria-labelledby="money">
+            <div class="part-head"><h2 id="money">@BudgetText.MonthName(today) so far</h2><a href="/flow">Money flow</a></div>
+            <dl class="home-month">
+                <div><dt>Money in</dt><dd><PanelLink Href="@MoneyInOut.Address" Query="false" aria-label="@($"Money in, {MoneyText.Format(month.IncomeCents)}, by category")"><Money Cents="month.IncomeCents" /></PanelLink></dd></div>
+                <div><dt>Money out</dt><dd><PanelLink Href="@MoneyInOut.Address" Query="false" aria-label="@($"Money out, {MoneyText.Format(-month.SpendingCents)}, by category")"><Money Cents="-month.SpendingCents" /></PanelLink></dd></div>
+            </dl>
+        </section>
     </div>
-    @if (points.Count < 2)
-    {
-        <p class="soft">The chart starts once there is a month's end to compare with today.</p>
-    }
-    else
-    {
-        <HistoryChart Points="points" Earlier="earlier" People="names">
-            <Notes>@if (points.Any(p => p.AddedAccountIds.Count > 0)) { <text>Accounts added: @string.Join("; ", points.Where(p => p.AddedAccountIds.Count > 0).Select(Added)).</text> }</Notes>
-            <Table>
-                <DataTable Columns="@([new("Date"), .. worth.People.Select(p => new StackedTable.Column(p.DisplayName, Right: true)), new("Household", Right: true)])">
-                    @foreach (var point in points.Reverse())
-                    {
-                        <tr>
-                            <th scope="row">@(point == points[^1] ? "Today" : DayText.Short(point.Date))</th>
-                            @foreach (var (person, part) in worth.People.Zip(point.People)) { <Cell Label="@person.DisplayName" Right="true"><Money Cents="part.AmountCents" /></Cell> }
-                            <Cell Label="Household" Right="true"><Money Cents="point.HouseholdCents" /></Cell>
-                        </tr>
-                    }
-                </DataTable>
-            </Table>
-        </HistoryChart>
-        <div><ExportLink Page="@("/net-worth" + (range switch { HistoryRange.FiveYears => "?range=5-years", HistoryRange.All => "?range=all", _ => "" }))" /></div>
-    }
-</section>
-
-<section class="panel" aria-labelledby="assets-debts">
-    <div class="panel-head"><h2 id="assets-debts">Assets and debts</h2>@if (accounts.Any(a => a.ClosedOn is null && a.IsLoan())) { <a href="/loans">See loans</a> }<a href="/accounts">See every account</a></div>
-    <div class="columns columns--2">
-        <div class="stack stack--tight">
-            <div class="row"><span>Assets</span><strong><a href="/accounts?show=assets"><Money Cents="worth.Household.AssetsCents" /></a></strong></div>
-            @if (worth.Household.AssetsCents > 0) { <div class="meter owned-bar" style="width:@Width(worth.Household.AssetsCents, Larger)" aria-hidden="true"></div> }
-        </div>
-        <div class="stack stack--tight">
-            <div class="row"><span>Debts</span><strong><a href="/accounts?show=debts"><Money Cents="worth.Household.DebtsCents" Debt="@(worth.Household.DebtsCents < 0)" /></a></strong></div>
-            @if (worth.Household.DebtsCents < 0) { <div class="meter hatch" style="width:@Width(-worth.Household.DebtsCents, Larger)" aria-hidden="true"></div> }
-        </div>
-    </div>
-    @foreach (var account in worth.Accounts.Where(a => a.ValueIsOld))
-    {
-        <p class="small soft">@account.Name was last valued on @DayText.Short(account.ValueDate), more than @AccountText.OldValueDays days ago. @if (accounts.FirstOrDefault(a => a.Id == account.AccountId)?.Source == BalanceSource.Holdings) { <a class="tap tap--after" href="/shares/prices">Enter new prices</a> } else { <a class="tap tap--after" href="/accounts/@account.AccountId">Record a new value</a> }</p>
-    }
-    @foreach (var account in accounts.Where(a => a.ClosedOn is null && !a.HasBalanceCents))
-    {
-        <p class="small soft">@account.Name has no value yet, so it isn't counted. <a class="tap tap--after" href="/accounts/@account.Id">Record its value</a></p>
-    }
-</section>
+</div>
+@if (coming > 0) { <LaterWords /> } @* last, so that nothing moves once it has gone *@
 
 @code {
-    private readonly Dictionary<string, GetUnlinkedPaymentsResponse> unlinked = [];
-    /// <summary>"5-years" or "all"; otherwise one year.</summary>
+    private const int MostLooks = 3, MostGoals = 3;
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    /// <summary>Whose budget leads: "joint" or a person's id. Otherwise the first that has accounts.</summary>
+    [SupplyParameterFromQuery] private string? Budget { get; set; }
+    /// <summary>Net worth over time was on this page, for "5-years" or "all".</summary>
     [SupplyParameterFromQuery] private string? Range { get; set; }
 
     private GetNetWorthResponse? worth;
     private IReadOnlyList<Account> accounts = [];
-    private IReadOnlyList<NetWorthHistoryPoint> points = [], earlier = [];
-    /// <summary>The month end before today.</summary>
-    private NetWorthHistoryPoint? before;
-    private HistoryRange range;
-    /// <summary>Each budget that has accounts, with this week's figures.</summary>
+    /// <summary>Net worth at the month's end before today, and today.</summary>
+    private (NetWorthHistoryPoint Before, NetWorthHistoryPoint Now)? last;
     private IReadOnlyList<(Budget Budget, BudgetPeriod Week)> budgets = [];
-    private GetMoneyInOutResponse now = new(), then = new();
-    private readonly Dictionary<string, (GetMoneyInOutResponse Now, GetMoneyInOutResponse Then)> months = [];
-    private List<string> names = [];
+    /// <summary>The budget that leads. Null while none has accounts.</summary>
+    private BudgetAddress? at;
+    private BudgetPeriod week = new();
+    private GetMoneyInOutResponse month = new();
+    private IReadOnlyList<AttentionItem> look = [];
     private IReadOnlyList<GoalProgress> goals = [];
     /// <summary>How many goals' figures come after the page.</summary>
     private int coming;
-    [CascadingParameter] private HttpContext Context { get; set; } = null!;
-    /// <summary>What is held; null when nothing is.</summary>
-    private ListHoldingsResponse? shares;
-    private DateOnly today, monthStart, lastStart, lastEnd;
-
-    private string NowShort => today.ToString("MMM", CultureInfo.InvariantCulture) + " so far";
-    private string ThenName => lastStart.ToString("MMMM", CultureInfo.InvariantCulture);
-    private long Larger => Math.Max(worth!.Household.AssetsCents, -worth.Household.DebtsCents);
+    private DateOnly today;
 
     protected override async Task OnInitializedAsync()
     {
-        range = Range switch { "5-years" => HistoryRange.FiveYears, "all" => HistoryRange.All, _ => HistoryRange.OneYear };
-        var (worthRead, accountsRead, pointsRead) = (Api.GetNetWorthAsync(), Api.ListAccountsAsync(includeClosed: true), Api.GetNetWorthHistoryAsync(HistoryRange.All));
-        await Task.WhenAll(worthRead, accountsRead, pointsRead);
-        // The chart opens on the period chosen, and the window under it reaches the rest.
-        var all = await pointsRead;
-        points = [.. all.TakeLast(range switch { HistoryRange.OneYear => 13, HistoryRange.FiveYears => 61, _ => all.Count })];
-        (accounts, earlier) = (await accountsRead, [.. all.SkipLast(points.Count)]);
-        before = points.Count > 1 ? points[^2] : null;
+        if (Range is not null)
+        {
+            Context.Response.Redirect($"{NetWorthPage.Address}?period={Uri.EscapeDataString(Range)}");
+            return;
+        }
 
+        var ct = Context.RequestAborted;
+        var (worthRead, accountsRead, pointsRead) = (Api.GetNetWorthAsync(ct), Api.ListAccountsAsync(includeClosed: true, ct), Api.GetNetWorthHistoryAsync(HistoryRange.OneYear, ct));
+        await Task.WhenAll(worthRead, accountsRead, pointsRead);
+        accounts = await accountsRead;
+        if (await pointsRead is [.., var before, var now]) last = (before, now);
         var read = await worthRead;
         today = read.Date.ToDay();
-        monthStart = today.AddDays(1 - today.Day);
-        (lastStart, lastEnd) = (monthStart.AddMonths(-1), monthStart.AddDays(-1));
         if (accounts.Count > 0)
         {
-            Api.OnlyRemembered = Later.MayBe(Context.Request);
-            var goalsRead = Api.ListGoalProgressAsync();
-            if (accounts.Any(a => a.ClosedOn is null && a.Source == BalanceSource.Holdings) && await Api.ListHoldingsAsync() is var held && held.Holdings.Any(h => h.UnitsE8 > 0)) shares = held;
-            (now, then) = await MonthsAsync("");
-            var owners = accounts.SelectMany(a => a.Owners).Select(o => o.PersonId).ToHashSet();
-            budgets = await Task.WhenAll((await Api.ListBudgetsAsync()).Where(b => b.AccountIds.Count > 0)
-                .Select(async b => (b, await Api.GetBudgetPeriodAsync(new() { BudgetId = b.Id, View = BudgetView.Week }))));
-            foreach (var (budget, _) in budgets) unlinked[budget.Id] = await Api.GetUnlinkedPaymentsAsync(budget.Id);
+            Api.OnlyRemembered = Later.MayBe(Context.Request); // only goals need a forecast
+            var goalsRead = Api.ListGoalProgressAsync(ct: ct);
+            var lookRead = Attention.ListAsync(ct);
+            var monthRead = Api.GetMoneyInOutAsync(today.Year, today.Month, "", ct);
+            budgets = await Task.WhenAll((await Api.ListBudgetsAsync(ct)).Where(b => b.AccountIds.Count > 0)
+                .Select(async b => (b, await Api.GetBudgetPeriodAsync(new() { BudgetId = b.Id, View = BudgetView.Week }, ct))));
+            if (budgets.Count > 0)
+            {
+                (var budget, week) = budgets.FirstOrDefault(b => Budget is not null && (Budget == "joint" ? b.Budget.PersonId.Length == 0 : b.Budget.PersonId == Budget), budgets[0]);
+                at = new(budget, BudgetView.Week, today, today);
+            }
+
+            (look, month) = (await lookRead, await monthRead);
             try
             {
                 goals = (await goalsRead).Goals;
             }
             catch (ApiNotReadyException)
             {
-                coming = (await Api.ListGoalsAsync()).Count;
+                coming = (await Api.ListGoalsAsync(ct)).Count;
             }
-
-            foreach (var person in read.People.Where(p => owners.Contains(p.PersonId))) months[person.PersonId] = await MonthsAsync(person.PersonId);
         }
 
-        names = [.. read.People.Select(p => p.DisplayName)];
         worth = read;
-    }
-
-    private async Task<(GetMoneyInOutResponse Now, GetMoneyInOutResponse Then)> MonthsAsync(string personId)
-    {
-        var (current, last) = (Api.GetMoneyInOutAsync(today.Year, today.Month, personId), Api.GetMoneyInOutAsync(lastStart.Year, lastStart.Month, personId));
-        await Task.WhenAll(current, last);
-        return (await current, await last);
-    }
-
-    private static bool Uncategorised(GetMoneyInOutResponse month) => month.UncategorisedInCents != 0 || month.UncategorisedOutCents != 0;
-
-    private static string Transactions(DateOnly from, DateOnly to, string personId = "", string categoryId = "") => new TransactionFilter
-    {
-        From = DayText.ForInput(from), To = DayText.ForInput(to), PersonId = personId,
-        CategoryId = categoryId == TransactionFilter.NoCategory ? "" : categoryId, Uncategorised = categoryId == TransactionFilter.NoCategory,
-    }.Url();
-
-    /// <summary>A bar's width. Amounts are cents; only the width is a fraction.</summary>
-    private static string Width(long cents, long largest) => (100d * cents / largest).ToString("0.#", CultureInfo.InvariantCulture) + "%";
-
-    /// <summary>The step an account makes when it is added isn't a gain, so it's named beside the change.</summary>
-    private RenderFragment Since(long cents, string? personId)
-    {
-        var added = points[^1].AddedAccountIds.Select(id => accounts.FirstOrDefault(a => a.Id == id)).OfType<Account>()
-            .Where(a => personId is null || a.Owners.Any(o => o.PersonId == personId)).Select(a => a.Name).ToList();
-        return @<text>
-            @if (cents == 0) { <span>No change</span> }
-            else { <span class="delta @(cents > 0 ? "delta--up" : "delta--down")">@(cents > 0 ? "Up" : "Down") <Money Cents="Math.Abs(cents)" /></span> }
-            <span class="soft"> since @before!.Date.ToDay().ToString("d MMM", CultureInfo.InvariantCulture)@(added.Count > 0 ? $", counting {AccountText.List(added)}, added since" : "")</span>
-        </text>;
-    }
-
-    private string Added(NetWorthHistoryPoint point) =>
-        $"{AccountText.List([.. point.AddedAccountIds.Select(id => accounts.FirstOrDefault(a => a.Id == id)?.Name ?? "a deleted account")])} in {point.Date.ToDay().ToString("MMMM yyyy", CultureInfo.InvariantCulture)}";
-
-    /// <param name="sign">-1 shows money out as a plain amount; a refund larger than the spending is then below zero.</param>
-    private RenderFragment Flow(string title, IReadOnlyList<CategoryAmount> current, IReadOnlyList<CategoryAmount> last, long total, long lastTotal, long loose, long lastLoose, int sign)
-    {
-        // This month's order, then what only last month had.
-        var rows = current.Concat(last.Where(l => current.All(c => c.CategoryId != l.CategoryId)))
-            .Select(c => (c.CategoryId, c.Name, Now: AmountOf(current, c.CategoryId), Then: AmountOf(last, c.CategoryId))).ToList();
-        var largest = rows.SelectMany(r => new[] { r.Now, r.Then }).DefaultIfEmpty().Max();
-        long AmountOf(IReadOnlyList<CategoryAmount> month, string id) => sign * (month.FirstOrDefault(c => c.CategoryId == id)?.AmountCents ?? 0);
-        RenderFragment Amount(long cents, string bar) =>
-            @<td class="r"><Money Cents="cents" />@if (cents > 0) { <span class="bar @bar" style="width:@Width(cents, largest)" aria-hidden="true"></span> }</td>;
-
-        return @<table class="table flow">
-            <thead><tr><th scope="col">@title</th><th scope="col" class="r">@NowShort</th><th scope="col" class="r">@ThenName</th></tr></thead>
-            <tbody>
-                @foreach (var row in rows)
-                {
-                    <tr><th scope="row"><a href="@Transactions(lastStart, today, categoryId: row.CategoryId)">@row.Name</a></th>@Amount(row.Now, "bar--now")@Amount(row.Then, "bar--then")</tr>
-                }
-                @if (rows.Count == 0) { <tr><td colspan="3" class="soft">Nothing with a category yet.</td></tr> }
-            </tbody>
-            <tfoot>
-                <tr><th scope="row">Total @title.ToLowerInvariant()</th><td class="r"><Money Cents="sign * total" /></td><td class="r"><Money Cents="sign * lastTotal" /></td></tr>
-                @if (loose != 0 || lastLoose != 0)
-                {
-                    <tr class="flow-loose"><th scope="row"><a href="@Transactions(lastStart, today, categoryId: TransactionFilter.NoCategory)">Not counted: no category</a></th><td class="r"><Money Cents="sign * loose" /></td><td class="r"><Money Cents="sign * lastLoose" /></td></tr>
-                }
-            </tfoot>
-        </table>;
     }
 }

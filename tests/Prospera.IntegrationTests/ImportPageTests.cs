@@ -283,8 +283,9 @@ public partial class ImportPageTests(ProsperaFixture fixture)
         var saved = await home.TransactionsAsync(account);
         await home.PostAsync<CategoriseTransactionsResponse>("/v1/transactions:categorise", new CategoriseTransactionsRequest { CategoryId = category.Id, Ids = { saved.Take(2).Select(t => t.Id) } });
 
-        Assert.Contains($"href=\"{page}?remove=true#remove\"", await browser.ReadPageAsync("/import"));
-        var html = await browser.ReadPageAsync(page);
+        foreach (var from in new[] { "/import", page }) Assert.Contains($"href=\"{page}/undo\"", await browser.ReadPageAsync(from));
+        using (var older = await browser.GetAsync(page + "?remove=true", Ct)) Assert.Equal(page + "/undo", AddressOf(older));
+        var html = await browser.ReadPageAsync(page + "/undo");
         Assert.Contains("3 transactions will be removed", html);
         Assert.Contains("Of those, 2 have been sorted into categories", html);
         Assert.Equal(page, AddressOf(await browser.SendFormAsync(page, page + "/undo")));

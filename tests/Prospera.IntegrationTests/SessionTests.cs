@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Prospera.Server.Web;
@@ -73,6 +74,48 @@ public class SessionTests(ProsperaFixture fixture)
         Assert.DoesNotContain(tooLate, back);
         Assert.DoesNotContain("You were signed out", next);
         answer.Dispose();
+    }
+
+    [Fact]
+    public async Task A_sign_in_that_comes_back_without_its_cookie_can_be_started_again()
+    {
+        var username = ProsperaFixture.NewSubject();
+        await fixture.LinkAsync(username);
+        var options = new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") };
+        using var left = fixture.Factory.CreateClient(options);
+        using var other = fixture.Factory.CreateClient(options);
+        using var challenge = await left.GetAsync("/", Ct);
+
+        using var answer = await ProsperaFixture.CompleteSignInAsync(other, challenge, username);
+        Assert.Equal("/signin-again", answer.Headers.Location!.OriginalString);
+        var html = await other.ReadPageAsync("/signin-again");
+        Assert.Contains("Sign-in didn't finish", html);
+        Assert.DoesNotContain("weren't saved", html);
+
+        using var signedIn = await ProsperaFixture.CompleteSignInAsync(other, await other.GetAsync("/", Ct), username);
+        Assert.Equal("/", signedIn.Headers.Location!.OriginalString);
+
+        // Coming back once more with an old sign-in page, somebody signed in goes to Home.
+        using var again = await ProsperaFixture.CompleteSignInAsync(other, challenge, username);
+        Assert.Equal("/", again.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task The_cookies_a_sign_in_goes_by_are_lax_and_last_an_hour()
+    {
+        using var client = fixture.Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        using var challenge = await client.GetAsync("/", Ct);
+
+        var cookies = challenge.Headers.GetValues("Set-Cookie").Select(c => Microsoft.Net.Http.Headers.SetCookieHeaderValue.Parse(c))
+            .Where(c => c.Name.StartsWith(".AspNetCore.", StringComparison.Ordinal)).ToList();
+
+        Assert.Equal(2, cookies.Count);
+        Assert.All(cookies, c =>
+        {
+            Assert.Equal(Microsoft.Net.Http.Headers.SameSiteMode.Lax, c.SameSite);
+            Assert.True(c.Secure && c.HttpOnly);
+            Assert.InRange(c.Expires!.Value, DateTimeOffset.UtcNow.AddMinutes(55), DateTimeOffset.UtcNow.AddMinutes(65));
+        });
     }
 
     [Fact]
