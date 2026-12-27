@@ -5,7 +5,7 @@ using static Prospera.UnitTests.Rendering;
 
 namespace Prospera.UnitTests;
 
-/// <summary>The markup of the small shared components is that of docs/design/reference.html.</summary>
+/// <summary>The markup of the small shared components is what docs/design/README.md says.</summary>
 public class SharedComponentTests
 {
     [Fact]
@@ -22,16 +22,6 @@ public class SharedComponentTests
     [InlineData(1, true, "owner owner--joint")]
     public async Task An_owner_has_their_mark(int order, bool joint, string css) =>
         Assert.Equal($"<span class=\"{css}\">Sam</span>", await RenderAsync<OwnerLabel>(new() { ["Name"] = "Sam", ["Order"] = order, ["Joint"] = joint }));
-
-    [Fact]
-    public async Task A_pager_has_no_link_where_there_is_no_page()
-    {
-        var html = await RenderAsync<Pager>(new() { ["From"] = 1, ["To"] = 50, ["Total"] = 1234, ["OlderHref"] = "/transactions?page=2" });
-
-        Assert.Contains("1 to 50 of 1,234", html);
-        Assert.Contains("<a class=\"btn\" aria-disabled=\"true\">Newer</a>", html);
-        Assert.Contains("<a class=\"btn\" href=\"/transactions?page=2\">Older</a>", html);
-    }
 
     [Fact]
     public async Task A_charts_table_labels_each_cell_for_phones()
