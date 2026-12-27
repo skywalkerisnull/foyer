@@ -34,7 +34,7 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
     [Fact]
     public async Task An_empty_household_leads_to_adding_an_account()
     {
-        var page = await browser.ReadPageAsync("/");
+        var page = await browser.ReadPageAsync("/prospera/overview");
 
         Assert.Contains("Add your first account", page);
         Assert.Contains("""href="/prospera/accounts">""", page);
@@ -53,7 +53,7 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
         await home.SpendAsync(account, Today.ToProto(), -17_77);
 
         var worth = await home.GetAsync<GetNetWorthResponse>("/prospera/v1/net-worth");
-        var overview = Pages.Words(await browser.ReadPageAsync("/"));
+        var overview = Pages.Words(await browser.ReadPageAsync("/prospera/overview"));
         var page = await browser.ReadPageAsync("/prospera/net-worth");
 
         Assert.Contains($"Net worth Accounts {MoneyText.Dollars(worth.Household.NetCents)}", overview);
@@ -116,9 +116,9 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
     }
 
     [Theory]
-    [InlineData("/?range=5-years", "/prospera/net-worth?period=5-years")]
-    [InlineData("/?range=all", "/prospera/net-worth?period=all")]
-    [InlineData("/?range=//elsewhere.example", "/prospera/net-worth?period=%2F%2Felsewhere.example")]
+    [InlineData("/prospera/overview?range=5-years", "/prospera/net-worth?period=5-years")]
+    [InlineData("/prospera/overview?range=all", "/prospera/net-worth?period=all")]
+    [InlineData("/prospera/overview?range=//elsewhere.example", "/prospera/net-worth?period=%2F%2Felsewhere.example")]
     public async Task An_old_address_of_net_worth_over_time_leads_to_it(string old, string now)
     {
         using var answer = await browser.GetAsync(old, TestContext.Current.CancellationToken);
@@ -135,7 +135,7 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
         await AddAsync(debt, MonthStart.AddMonths(-3));
 
         // A bar can't be split between them either.
-        Assert.DoesNotContain("class=\"split\"", await browser.ReadPageAsync("/"));
+        Assert.DoesNotContain("class=\"split\"", await browser.ReadPageAsync("/prospera/overview"));
         var page = await browser.ReadPageAsync("/prospera/net-worth");
 
         // Once in each size of the chart, and once in the legend.
@@ -165,8 +165,8 @@ public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncL
         Assert.DoesNotContain("Fresh fund</a>", page);
         Assert.Contains("Unvalued shares No value yet, so it isn't counted", Pages.Words(page));
         // Home says so once, in what needs a look.
-        Assert.Contains("Beach <b>house</b> has an old value", await browser.ReadPageAsync("/"));
-        foreach (var address in new[] { "/", "/prospera/net-worth" }) Assert.DoesNotContain("<b>house</b>", await browser.GetStringAsync(address, TestContext.Current.CancellationToken));
+        Assert.Contains("Beach <b>house</b> has an old value", await browser.ReadPageAsync("/prospera/overview"));
+        foreach (var address in new[] { "/prospera/overview", "/prospera/net-worth" }) Assert.DoesNotContain("<b>house</b>", await browser.GetStringAsync(address, TestContext.Current.CancellationToken));
     }
 
     /// <summary>Adds an account that opens long enough ago to count last month, or on the day given.</summary>

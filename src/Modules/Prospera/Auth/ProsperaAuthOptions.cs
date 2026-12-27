@@ -10,9 +10,9 @@ public sealed class ProsperaAuthOptions
 
     /// <summary>The OIDC issuer, e.g. https://login.microsoftonline.com/{tenant}/v2.0.</summary>
     public string Authority { get; set; } = "";
-    public string ClientId { get; set; } = "prospera-web";
+    public string ClientId { get; set; } = "foyer-web";
     /// <summary>The audience API bearer tokens must carry.</summary>
-    public string Audience { get; set; } = "prospera-api";
+    public string Audience { get; set; } = "foyer-api";
     /// <summary>
     /// Says that the provider is the mock one, which signs anyone in and gives no scopes.
     /// </summary>
@@ -37,10 +37,10 @@ public sealed class ProsperaAuthOptions
     public bool HasAssistant => !string.IsNullOrWhiteSpace(AssistantAudience);
     public string AssistantScopeName => AssistantScope.Trim()[(AssistantScope.Trim().LastIndexOf('/') + 1)..];
     public bool RequireHttpsMetadata { get; set; } = true;
-    /// <summary>The token claim whose values are mapped to Prospera's roles (IDN-030).</summary>
+    /// <summary>The token claim whose values are mapped to Foyer's roles (IDN-030).</summary>
     public string RoleClaimType { get; set; } = "roles";
-    /// <summary>Prospera role → the claim values that grant it.</summary>
-    public Dictionary<string, string[]> RoleMap { get; set; } = new() { [ProsperaRoles.Member] = ["member"] };
+    /// <summary>Foyer role → the claim values that grant it.</summary>
+    public Dictionary<string, string[]> RoleMap { get; set; } = new() { [ProsperaRoles.Member] = ["parent"] };
 }
 
 /// <summary>Prospera's names for Foyer's roles. It is for adults, and both may do everything.</summary>

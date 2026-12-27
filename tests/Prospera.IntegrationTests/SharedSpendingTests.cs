@@ -299,7 +299,7 @@ public partial class SharedSpendingTests(ProsperaFixture fixture)
         var settled = Pages.Words(await browser.ReadPageAsync("/prospera/settle"));
         Assert.Contains($"The household owes {month.Home.Alex.DisplayName} $20.00", settled);
         Assert.Contains($"{month.Home.Sam.DisplayName} and the household are square", settled);
-        Assert.Contains($"The household owes {month.Home.Alex.DisplayName} $20.00", Pages.Words(await browser.ReadPageAsync("/")));
+        Assert.Contains($"The household owes {month.Home.Alex.DisplayName} $20.00", Pages.Words(await browser.ReadPageAsync("/prospera/overview")));
         Assert.Contains($"The household owes {month.Home.Alex.DisplayName} $20.00", Pages.Words(await browser.ReadPageAsync("/prospera/week/safe")));
         using var before = await browser.GetAsync("/prospera/settle?from=2026-11-25", Ct);
         Assert.EndsWith("/prospera/settle/start?from=2026-11-25", before.Headers.Location!.OriginalString);

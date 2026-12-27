@@ -569,7 +569,7 @@ public class ForecastTermsApiTests(ProsperaFixture fixture)
         var pay = await api.SetPayDetailAsync(new() { ItemId = item, GrossYearlyCents = 11800000 }, ct);
         Assert.Equal(pay, await api.GetPayDetailAsync(item, ct));
         await api.ClearPayDetailAsync(item, pay.Version, ct);
-        await Assert.ThrowsAsync<ApiNotFoundException>(() => api.GetPayDetailAsync(item, ct));
+        await Assert.ThrowsAsync<Foyer.ApiNotFoundException>(() => api.GetPayDetailAsync(item, ct));
         var assumptions = (await api.GetAssumptionsAsync(ct)).Assumptions;
         assumptions.InflationBp = 300;
         assumptions = await api.SetAssumptionsAsync(assumptions, ct);

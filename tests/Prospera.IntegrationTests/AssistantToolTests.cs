@@ -626,7 +626,7 @@ public class AssistantToolTests(ProsperaFixture fixture)
         {
             scene.Host.Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
             {
-                User = new(new System.Security.Claims.ClaimsIdentity([new(Server.Auth.ProsperaRoles.ClaimType, Server.Auth.ProsperaRoles.Assistant)], "test")),
+                User = new(new System.Security.Claims.ClaimsIdentity([new(Server.Auth.AssistantAuth.ClaimType, Server.Auth.ProsperaRoles.Assistant)], "test")),
             };
             return fixture.WithDatabaseAsync(db => memory.AskAsync<string>(db, new object(), async (_, _) =>
             {

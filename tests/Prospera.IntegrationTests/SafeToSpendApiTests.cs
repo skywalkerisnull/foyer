@@ -280,7 +280,7 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
 
         Assert.Equal((OccurrenceState.Paid, arrived.Id, -150000L, false, true), (paid.State, paid.TransactionId, paid.ActualCents, paid.InAccount, paid.InOtherAccount));
         Assert.Empty((await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct)).Awaited);
-        await Assert.ThrowsAsync<ApiValidationException>(() => scene.Api.MatchOccurrenceAsync(new() { Id = item.Id, Due = Day(2027, 1, 24), TransactionId = wrongWay.Id }, Ct));
+        await Assert.ThrowsAsync<Foyer.ApiValidationException>(() => scene.Api.MatchOccurrenceAsync(new() { Id = item.Id, Due = Day(2027, 1, 24), TransactionId = wrongWay.Id }, Ct));
     }
 
     [Fact]

@@ -127,7 +127,7 @@ internal static class Preflight
                 ["grant_type"] = "client_credentials",
                 ["client_id"] = name,
                 ["client_secret"] = Guid.NewGuid().ToString("N"),
-                ["scope"] = "openid member",
+                ["scope"] = "openid person",
             }),
         };
         using var response = await SendAsync(provider, request, options.Authority, ct);

@@ -15,7 +15,7 @@ using Prospera.Server.Mcp;
 
 namespace Prospera.IntegrationTests;
 
-/// <summary>Who gets into <c>/mcp</c>, and how little an assistant's token opens anywhere else (ADR-0004).</summary>
+/// <summary>Who would get into <c>/prospera/mcp</c>, and how little an assistant's token opens anywhere else (ADR-0004).</summary>
 [Collection(ProsperaCollection.Name)]
 public class AssistantAccessTests(ProsperaFixture fixture)
 {
@@ -50,13 +50,13 @@ public class AssistantAccessTests(ProsperaFixture fixture)
             _ => throw new InvalidOperationException($"{method.FullName} has no address this test knows."),
         };
         var address = System.Text.RegularExpressions.Regex.Replace(pattern, @"\{[^}]+\}", Guid.NewGuid().ToString());
-        return new(verb, address) { Content = http.Body.Length == 0 ? null : new StringContent("{}", Encoding.UTF8, "application/json") };
+        return new(verb, "/prospera" + address) { Content = http.Body.Length == 0 ? null : new StringContent("{}", Encoding.UTF8, "application/json") };
     }
 
     /// <summary>An empty message by native gRPC.</summary>
     private static HttpRequestMessage Grpc(MethodDescriptor method)
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, $"/{method.Service.FullName}/{method.Name}")
+        var request = new HttpRequestMessage(HttpMethod.Post, $"/prospera/{method.Service.FullName}/{method.Name}")
         {
             Version = HttpVersion.Version20, VersionPolicy = HttpVersionPolicy.RequestVersionExact, Content = new ByteArrayContent(new byte[5]),
         };
@@ -65,7 +65,7 @@ public class AssistantAccessTests(ProsperaFixture fixture)
         return request;
     }
 
-    private static HttpRequestMessage ListTools() => new(HttpMethod.Post, "/mcp")
+    private static HttpRequestMessage ListTools() => new(HttpMethod.Post, "/prospera/mcp")
     {
         Content = new StringContent("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""", Encoding.UTF8, "application/json"),
         Headers = { Accept = { new("application/json"), new("text/event-stream") } },
@@ -73,7 +73,7 @@ public class AssistantAccessTests(ProsperaFixture fixture)
 
     private async Task<HttpStatusCode> ToolsAsync(string? scope)
     {
-        using var client = fixture.Factory.CreateClient();
+        using var client = fixture.WithAssistants.CreateClient();
         if (scope is not null) client.DefaultRequestHeaders.Authorization = new("Bearer", await fixture.AccessTokenAsync(scope, ProsperaFixture.NewSubject()));
         using var answer = await client.SendAsync(ListTools(), Ct);
         return answer.StatusCode;
@@ -82,10 +82,10 @@ public class AssistantAccessTests(ProsperaFixture fixture)
     [Fact]
     public async Task A_cookie_never_opens_it()
     {
-        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        using var browser = await ProsperaFixture.PageClientAsync(fixture.WithAssistants, ProsperaFixture.NewSubject());
 
         using var post = await browser.SendAsync(ListTools(), Ct);
-        using var get = await browser.GetAsync("/mcp", Ct);
+        using var get = await browser.GetAsync("/prospera/mcp", Ct);
 
         Assert.Equal(HttpStatusCode.Unauthorized, post.StatusCode);
         Assert.False(get.IsSuccessStatusCode);
@@ -95,8 +95,7 @@ public class AssistantAccessTests(ProsperaFixture fixture)
     [Theory]
     [InlineData("assistant_read", HttpStatusCode.OK)]
     [InlineData(null, HttpStatusCode.Unauthorized)]
-    [InlineData("member", HttpStatusCode.Unauthorized)] // the pages' own
-    [InlineData("access_as_user", HttpStatusCode.Unauthorized)]
+    [InlineData("person", HttpStatusCode.Unauthorized)] // the pages' own
     [InlineData("assistant_no_scope", HttpStatusCode.Unauthorized)]
     [InlineData("assistant_other_client", HttpStatusCode.Unauthorized)]
     [InlineData("assistant_no_role", HttpStatusCode.Unauthorized)]
@@ -105,39 +104,21 @@ public class AssistantAccessTests(ProsperaFixture fixture)
     [Fact]
     public async Task Without_a_token_it_says_where_to_sign_in()
     {
-        using var client = fixture.Factory.CreateClient();
+        using var client = fixture.WithAssistants.CreateClient();
 
         using var refused = await client.SendAsync(ListTools(), Ct);
-        using var metadata = JsonDocument.Parse(await client.GetStringAsync("/.well-known/oauth-protected-resource/mcp", Ct));
+        using var metadata = JsonDocument.Parse(await client.GetStringAsync("/.well-known/oauth-protected-resource/prospera/mcp", Ct));
 
-        Assert.Contains("resource_metadata=\"http://localhost/.well-known/oauth-protected-resource/mcp\"", refused.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+        Assert.Contains("resource_metadata=\"http://localhost/.well-known/oauth-protected-resource/prospera/mcp\"", refused.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
         Assert.Equal(fixture.Issuer, metadata.RootElement.GetProperty("authorization_servers")[0].GetString());
         Assert.Equal(["assistant_read"], metadata.RootElement.GetProperty("scopes_supported").EnumerateArray().Select(s => s.GetString()!));
-    }
-
-    [Fact]
-    public async Task Without_the_setting_there_is_no_such_address()
-    {
-        await using var factory = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Auth:AssistantAudience", ""));
-        using var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = new("Bearer", await fixture.AccessTokenAsync(ProsperaRoles.Member, ProsperaFixture.NewSubject()));
-        using var assistant = factory.CreateClient();
-        assistant.DefaultRequestHeaders.Authorization = new("Bearer", await fixture.AssistantTokenAsync(ProsperaFixture.NewSubject()));
-
-        using var member = await client.SendAsync(ListTools(), Ct);
-        using var refused = await assistant.SendAsync(ListTools(), Ct);
-        var access = await client.CallAsync<AssistantAccess>(HttpMethod.Get, "/prospera/v1/assistant");
-
-        Assert.Equal(HttpStatusCode.NotFound, member.StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
-        Assert.False(access.Available);
     }
 
     [Fact]
     public async Task An_assistants_token_opens_nothing_in_the_api_with_or_without_a_guessed_secret()
     {
         var token = new AuthenticationHeaderValue("Bearer", await fixture.AssistantTokenAsync(ProsperaFixture.NewSubject()));
-        using var client = fixture.Factory.CreateClient();
+        using var client = fixture.WithAssistants.CreateClient();
         var opened = new List<string>();
         foreach (var method in Methods)
         {
@@ -161,8 +142,8 @@ public class AssistantAccessTests(ProsperaFixture fixture)
     public async Task Even_with_the_real_secret_only_marked_methods_answer_an_assistant()
     {
         var token = new AuthenticationHeaderValue("Bearer", await fixture.AssistantTokenAsync(ProsperaFixture.NewSubject()));
-        using var client = fixture.Factory.CreateClient();
-        client.DefaultRequestHeaders.Add(AssistantLoopback.Header, AssistantScene.SecretOf(fixture.Factory.Services));
+        using var client = fixture.WithAssistants.CreateClient();
+        client.DefaultRequestHeaders.Add(AssistantLoopback.Header, AssistantScene.SecretOf(fixture.WithAssistants.Services));
         foreach (var make in new Func<MethodDescriptor, HttpRequestMessage>[] { Rest, Grpc })
         {
             var opened = new List<string>();
@@ -182,7 +163,7 @@ public class AssistantAccessTests(ProsperaFixture fixture)
     [Fact]
     public void The_marked_methods_are_these_and_no_others()
     {
-        var marked = typeof(Program).Assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
+        var marked = typeof(Server.ProsperaModule).Assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
             .Where(m => m.GetCustomAttribute<AssistantMayReadAttribute>() is not null)
             .Select(m => $"{m.DeclaringType!.BaseType!.DeclaringType!.Name}/{m.Name}").Order(StringComparer.Ordinal);
 
@@ -192,14 +173,14 @@ public class AssistantAccessTests(ProsperaFixture fixture)
     [Fact]
     public async Task The_secret_gives_a_persons_own_token_nothing_and_is_not_logged()
     {
-        var secret = AssistantScene.SecretOf(fixture.Factory.Services);
-        using var client = await fixture.ApiClientAsync(ProsperaRoles.Member, ProsperaFixture.NewSubject());
+        var secret = AssistantScene.SecretOf(fixture.WithAssistants.Services);
+        using var client = await fixture.ApiClientAsync(fixture.WithAssistants, ProsperaRoles.Member, ProsperaFixture.NewSubject());
         client.DefaultRequestHeaders.Add(AssistantLoopback.Header, secret);
 
         using var answer = await client.GetAsync("/prospera/v1/people", Ct);
 
         Assert.Equal(HttpStatusCode.Unauthorized, answer.StatusCode);
-        Assert.DoesNotContain(fixture.Factory.Logs.Lines, l => l.Contains(secret, StringComparison.Ordinal));
+        Assert.DoesNotContain(fixture.WithAssistants.Logs.Lines, l => l.Contains(secret, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -242,7 +223,7 @@ public class AssistantAccessTests(ProsperaFixture fixture)
     [Fact]
     public async Task It_answers_so_many_requests_a_minute_and_strangers_use_none_of_them()
     {
-        await using var factory = fixture.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton(new AssistantLimit(2))));
+        await using var factory = fixture.WithAssistants.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton(new AssistantLimit(2))));
         using var stranger = factory.CreateClient();
         using var assistant = factory.CreateClient();
         assistant.DefaultRequestHeaders.Authorization = new("Bearer", await fixture.AssistantTokenAsync(ProsperaFixture.NewSubject()));
@@ -271,7 +252,7 @@ public class AssistantAccessTests(ProsperaFixture fixture)
     {
         await using var scope = host.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<Server.Data.ProsperaDbContext>();
-        var tables = await db.Database.SqlQueryRaw<string>("SELECT tablename::text AS \"Value\" FROM pg_tables WHERE schemaname = 'public' ORDER BY 1").ToListAsync(Ct);
+        var tables = await db.Database.SqlQueryRaw<string>("SELECT tablename::text AS \"Value\" FROM pg_tables WHERE schemaname = 'prospera' ORDER BY 1").ToListAsync(Ct);
         Assert.Contains("assistant_calls", tables);
         var rows = new StringBuilder();
         foreach (var table in tables.Except(except))

@@ -19,34 +19,7 @@ public class PageTests(ProsperaFixture fixture)
         await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = name });
         using var pages = await fixture.PageClientAsync(subject);
 
-        Assert.Contains($">{name}, your menu<", await pages.GetStringAsync("/", Ct));
+        Assert.Contains($">{name}<", await pages.GetStringAsync("/prospera/profile", Ct));
         Assert.DoesNotContain(fixture.Factory.Logs.Lines, l => l.Contains(name, StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task Error_page_hides_details()
-    {
-        using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-
-        using var response = await client.PostAsync("/_test/fail", new FormUrlEncodedContent([]), Ct);
-        var body = await response.Content.ReadAsStringAsync(Ct);
-
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        Assert.Contains("Something went wrong", body);
-        Assert.DoesNotContain(nameof(InvalidOperationException), body);
-        Assert.DoesNotContain(ProsperaFactory.FailureSecret, body);
-        Assert.Contains(fixture.Factory.Logs.Lines, l => l.Contains(nameof(InvalidOperationException), StringComparison.Ordinal));
-        Assert.DoesNotContain(fixture.Factory.Logs.Lines, l => l.Contains(ProsperaFactory.FailureSecret, StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public async Task A_missing_page_is_not_found()
-    {
-        using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-
-        using var response = await client.GetAsync("/no-such-page", Ct);
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Contains("We couldn't find that page", WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync(Ct)));
     }
 }

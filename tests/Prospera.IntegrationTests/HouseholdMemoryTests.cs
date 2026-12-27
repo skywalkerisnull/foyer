@@ -171,7 +171,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
         using var page = await ProsperaFixture.PageClientAsync(host, alex);
         var addresses = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.Parameters.Count == 0 && e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") != false)
-            .Select(e => "/" + e.RoutePattern.RawText!.TrimStart('/')).Where(a => !a.StartsWith("/_test", StringComparison.Ordinal)).Distinct().Order().ToList();
+            .Select(e => "/prospera/overview" + e.RoutePattern.RawText!.TrimStart('/')).Where(a => !a.StartsWith("/_test", StringComparison.Ordinal)).Distinct().Order().ToList();
         Assert.Contains("/prospera/whatif", addresses);
         Assert.Contains("/prospera/v1/transactions", addresses);
         foreach (var address in addresses)
@@ -481,7 +481,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
     }
 
     private static DefaultHttpContext By(bool assistant) =>
-        new() { User = new(new ClaimsIdentity([new(ProsperaRoles.ClaimType, assistant ? ProsperaRoles.Assistant : ProsperaRoles.Member)], "test")) };
+        new() { User = new(new ClaimsIdentity([new(assistant ? AssistantAuth.ClaimType : ProsperaRoles.ClaimType, assistant ? ProsperaRoles.Assistant : ProsperaRoles.Member)], "test")) };
 
     private sealed class SetTime : TimeProvider
     {

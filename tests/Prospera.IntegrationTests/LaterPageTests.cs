@@ -38,7 +38,7 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("/", "New roof")]
+    [InlineData("/prospera/overview", "New roof")]
     [InlineData("/prospera/goals", "id=\"goal-")]
     [InlineData("/prospera/forecast", "id=\"cash-flow-narrow\"")]
     [InlineData("/prospera/whatif", "id=\"cash-compare-narrow\"")]
@@ -127,8 +127,8 @@ public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
 
     [Theory]
     [InlineData("/prospera/forecast?years=5", "/prospera/forecast?years=5")]
-    [InlineData("https://elsewhere.example/", "/")]
-    [InlineData("//elsewhere.example/", "/")]
+    [InlineData("https://elsewhere.example/", "/prospera/overview")]
+    [InlineData("//elsewhere.example/", "/prospera/overview")]
     public async Task Without_scripts_the_whole_page_is_a_step_away(string asked, string shown)
     {
         using var answer = await browser.GetAsync("/prospera/whole?page=" + Uri.EscapeDataString(asked), Ct);

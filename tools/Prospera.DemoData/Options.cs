@@ -9,7 +9,7 @@ internal sealed record Options
 {
     public required string Command { get; init; }
     public Uri Server { get; init; } = new("http://localhost:8093");
-    public Uri Authority { get; init; } = new("http://localhost:8092/prospera");
+    public Uri Authority { get; init; } = new("http://localhost:8092/foyer");
     /// <summary>The name typed at the mock sign-in.</summary>
     public string As { get; init; } = "";
     public ulong Seed { get; init; } = 20261225;
@@ -28,7 +28,7 @@ internal sealed record Options
 
           --as NAME        the name you sign in with (needed by all but plan)
           --server URL     Prospera; http://localhost:8093 when left out
-          --authority URL  its mock sign-in; http://localhost:8092/prospera when left out
+          --authority URL  its mock sign-in; http://localhost:8092/foyer when left out
           --yes            agrees to write to a server that isn't on this machine
           --seed NUMBER    another number gives another household; 20261225 when left out
           --today DATE     the last day of the history, yyyy-MM-dd; today in Sydney when left out

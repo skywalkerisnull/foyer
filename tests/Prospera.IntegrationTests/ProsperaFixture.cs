@@ -26,18 +26,26 @@ public sealed class ProsperaFixture : IAsyncLifetime
     /// <summary>A role for <see cref="ApiClientAsync"/>: a valid token that carries no role.</summary>
     public const string NoRole = "nobody";
 
+    /// <summary>A role for <see cref="ApiClientAsync"/>: one of the household's children.</summary>
+    public const string Child = "child";
+
     private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
 
     private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
         .WithPortBinding(8080, true)
-        .WithResourceMapping(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "mock-oidc.json")), FilePath.Of("/config/mock-oidc.json"))
+        .WithResourceMapping(AssistantDoor.ProviderWithAssistants(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "mock-oidc.json"))), FilePath.Of("/config/mock-oidc.json"))
         .WithEnvironment("JSON_CONFIG_PATH", "/config/mock-oidc.json")
         .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPath("/isalive").ForPort(8080)))
         .Build();
 
     private readonly Dictionary<string, string> tokens = [];
+    private ProsperaFactory? withAssistants;
+
     public ProsperaFactory Factory { get; private set; } = null!;
-    public string Issuer => $"http://{oidc.Hostname}:{oidc.GetMappedPublicPort(8080)}/prospera";
+
+    /// <summary>The same household, with a way in for AI assistants that Foyer doesn't have (<see cref="AssistantDoor"/>).</summary>
+    public ProsperaFactory WithAssistants => withAssistants ??= new(postgres.GetConnectionString(), Issuer, assistants: true);
+    public string Issuer => $"http://{oidc.Hostname}:{oidc.GetMappedPublicPort(8080)}/foyer";
 
     public async ValueTask InitializeAsync()
     {
@@ -48,6 +56,7 @@ public sealed class ProsperaFixture : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
+        if (withAssistants is not null) await withAssistants.DisposeAsync();
         if (Factory is not null) await Factory.DisposeAsync();
         await postgres.DisposeAsync();
         await oidc.DisposeAsync();
@@ -62,7 +71,8 @@ public sealed class ProsperaFixture : IAsyncLifetime
 
     /// <summary>The server on a new database of its own, for what depends on everything that is in it. Dispose it.</summary>
     /// <param name="today">The household's date there; the real one when left out.</param>
-    public ProsperaFactory OnNewDatabase(DateOnly? today = null) => new(NewDatabase(), Issuer, today);
+    /// <param name="assistants">Whether AI assistants get in, which Foyer has no way for.</param>
+    public ProsperaFactory OnNewDatabase(DateOnly? today = null, bool assistants = false) => new(NewDatabase(), Issuer, today, assistants);
 
     /// <summary>How to connect to a database that isn't there yet. The first migration makes it.</summary>
     public string NewDatabase() => new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = $"own_{Guid.NewGuid():N}" }.ConnectionString;
@@ -96,7 +106,7 @@ public sealed class ProsperaFixture : IAsyncLifetime
 
     /// <summary>
     /// A browser-like client signed in to the pages (cookie session) as <paramref name="username"/>, through the real
-    /// code + PKCE sign-in against the mock provider. A username starting "norole-" gets no role. The same name given to
+    /// code + PKCE sign-in against the mock provider. A username starting "norole-" gets no role, and "child-" a child's. The same name given to
     /// <see cref="ApiClientAsync"/> is the same sign-in. Redirects aren't followed. The sign-in is linked to a person of its own
     /// name, unless it already has one, has no role, or <paramref name="link"/> is false.
     /// </summary>
@@ -119,7 +129,7 @@ public sealed class ProsperaFixture : IAsyncLifetime
     {
         // https, so the Secure session and correlation cookies are kept and sent back.
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
-        await CompleteSignInAsync(client, await client.GetAsync("/"), username);
+        await CompleteSignInAsync(client, await client.GetAsync("/prospera/overview"), username);
         return client;
     }
 
@@ -135,9 +145,11 @@ public sealed class ProsperaFixture : IAsyncLifetime
         return signedIn;
     }
 
-    // The mock provider maps the scope to a role; sub and name come from the client id.
+    // The mock provider maps the scope to a role; for these, sub and name come from the client id.
     private async Task<string> TokenAsync(string scope, string subject)
     {
+        if (scope == ProsperaRoles.Member) scope = "person";
+        else if (scope == Child) scope = "kidperson";
         var cacheKey = $"{scope}|{subject}";
         if (tokens.TryGetValue(cacheKey, out var cached)) return cached;
         using var http = new HttpClient();
@@ -155,7 +167,7 @@ public sealed class ProsperaFixture : IAsyncLifetime
 }
 
 /// <param name="today">The household's date; the real one when left out. Sign-ins always go by the real time.</param>
-public sealed class ProsperaFactory(string connectionString, string issuer, DateOnly? today = null) : WebApplicationFactory<Program>
+public sealed class ProsperaFactory(string connectionString, string issuer, DateOnly? today = null, bool assistants = false) : WebApplicationFactory<Program>
 {
     /// <summary>The message of the failure <c>/_test/fail</c> throws: it must never reach a page or a log.</summary>
     public const string FailureSecret = "kaboom-internal-detail";
@@ -166,23 +178,17 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:prospera", connectionString);
+        builder.UseSetting("ConnectionStrings:foyer", connectionString);
         builder.UseSetting("Auth:Authority", issuer);
-        builder.UseSetting("Auth:MockSignIn", "true");
-        builder.UseSetting("Auth:InventedData", "true");
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
-        builder.UseSetting("Auth:AssistantAudience", "prospera-assistant-api");
-        builder.UseSetting("Auth:AssistantScope", "assistant_read");
-        builder.UseSetting("Auth:AssistantClientId", "prospera-assistant");
         builder.ConfigureLogging(l => l.AddProvider(Logs));
         builder.ConfigureTestServices(services =>
         {
             // The web front end reaches the API over HTTP; in-process, that's the test server.
-            services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri("http://localhost/"))
+            services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri("http://localhost/prospera/"))
                 .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()).CreateHandler());
             services.AddSingleton<IStartupFilter, FailingRouteFilter>();
-            // Tests ask more in a minute than an assistant may. One of them puts the limit back.
-            services.AddSingleton(new Server.Mcp.AssistantLimit(100_000));
+            if (assistants) services.AddAssistantDoor(issuer);
             if (today is { } day)
             {
                 services.AddSingleton(sp => new Server.Infrastructure.HouseholdClock(new Noon(day), sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()));

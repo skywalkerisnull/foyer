@@ -151,6 +151,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         _ = services.GetRequiredService<HouseholdClock>().Today();
         await ProsperaDatabase.PrepareAsync(services, ct);
         await ModuleDatabase.MigrateItsOwnAsync<ProsperaDbContext>(services, Id, ct);
+        await ProsperaDatabase.WatchAsync(services, ct);
         await services.AddStarterCategoriesAsync();
         await services.AddMissingBudgetsAsync();
     }

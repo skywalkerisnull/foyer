@@ -41,11 +41,11 @@ public class WebTextTests
     [Theory]
     [InlineData("/prospera/people?a=1#b", "/prospera/people?a=1#b")]
     [InlineData("/", "/")]
-    [InlineData(null, "/")]
-    [InlineData("people", "/")]
-    [InlineData("//evil.example", "/")]
-    [InlineData("/\\evil.example", "/")]
-    [InlineData("/\n/evil.example", "/")]
-    [InlineData("https://evil.example", "/")]
+    [InlineData(null, "/prospera/overview")]
+    [InlineData("people", "/prospera/overview")]
+    [InlineData("//evil.example", "/prospera/overview")]
+    [InlineData("/\\evil.example", "/prospera/overview")]
+    [InlineData("/\n/evil.example", "/prospera/overview")]
+    [InlineData("https://evil.example", "/prospera/overview")]
     public void Only_a_path_on_this_site_is_gone_back_to(string? url, string safe) => Assert.Equal(safe, LocalUrl.Safe(url));
 }

@@ -249,7 +249,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("The joint budget has $200.00 a week that isn't given a job.", words);
         Assert.Contains("Goal: $3,000.00 by 31 Mar 2027", await browser.ReadPageAsync("/prospera/week"));
         Assert.Contains("$38 more a week to make it", await browser.ReadPageAsync(own));
-        Assert.Contains("$1,325 of $3,000. $38 more a week makes it", Pages.Words(await browser.ReadPageAsync("/")));
+        Assert.Contains("$1,325 of $3,000. $38 more a week makes it", Pages.Words(await browser.ReadPageAsync("/prospera/overview")));
         Assert.Contains("the goal Cupboards", await browser.ReadPageAsync("/prospera/changes"));
 
         Assert.Contains("value=\"138.00\"", await browser.ReadPageAsync($"/prospera/goals/{goal.Id}/amount"));
@@ -334,7 +334,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         var progress = await ProgressAsync(await AddAsync("Bike", 2_000_00, Day(2027, 6, 30)));
         Assert.Equal((GoalStatus.Behind, 300_00), (progress.Status, progress.ShortCents));
         Assert.Contains("It gets there in February 2027, but what is due after that takes it below again.", await browser.ReadPageAsync($"/prospera/goals/{progress.Goal.Id}"));
-        var overview = await browser.ReadPageAsync("/");
+        var overview = await browser.ReadPageAsync("/prospera/overview");
         Assert.Contains("more a week makes it", overview);
         Assert.DoesNotContain("Feb 2027", overview);
     }
@@ -468,7 +468,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
     public async Task The_pages_add_a_goal_and_show_how_it_is_going()
     {
         Assert.Contains("No goals yet", await browser.ReadPageAsync("/prospera/goals"));
-        Assert.Contains("Set a goal", await browser.ReadPageAsync("/"));
+        Assert.Contains("Set a goal", await browser.ReadPageAsync("/prospera/overview"));
 
         using var wrong = await browser.SendFormAsync("/prospera/goals/add", "/prospera/goals/add", ("name", "Trip <b>"), ("account_id", savings.Id), ("target_cents", "lots"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
@@ -486,7 +486,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("Lately the account grows by about $301 a month. At that pace it gets there in February 2027.", page);
         Assert.Contains("Show these figures as a table", page);
         foreach (var shown in new[] { "/prospera/goals", address }) Assert.DoesNotContain("Trip <b>", await browser.GetStringAsync(shown, TestContext.Current.CancellationToken));
-        Assert.Contains("$1,900 of $2,500. $12 more a week makes it", Pages.Words(await browser.ReadPageAsync("/")));
+        Assert.Contains("$1,900 of $2,500. $12 more a week makes it", Pages.Words(await browser.ReadPageAsync("/prospera/overview")));
         Assert.Contains("the goal Trip <b>", await browser.ReadPageAsync("/prospera/changes"));
     }
 }

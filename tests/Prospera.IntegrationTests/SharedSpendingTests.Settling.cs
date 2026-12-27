@@ -160,7 +160,7 @@ public partial class SharedSpendingTests
         await SettleAsync(bill, bill.Purchases[2].Id);
         await home.PostAsync<Transaction>($"/prospera/v1/transactions/{bill.Payment.Id}:unlinkTransfer", new UnlinkTransferRequest());
         Assert.Empty((await home.ReadAsync(bill.Purchases[2])).SettledById);
-        await Assert.ThrowsAsync<ApiNotFoundException>(() => bill.ReadAsync());
+        await Assert.ThrowsAsync<Foyer.ApiNotFoundException>(() => bill.ReadAsync());
     }
 
     /// <summary>The card's file comes first, and the joint account's a day later. $100.00 of a purchase was refunded, so $230.00 less $100.00 and $12.34 was paid.</summary>
@@ -508,7 +508,7 @@ public partial class SharedSpendingTests
 
         Assert.Empty((await month.Home.ReadAsync(bought)).SettledById);
         Assert.Equal(0, (await month.Api.ListCardPaymentsAsync(ct: Ct)).WaitingCount);
-        await Assert.ThrowsAsync<ApiNotFoundException>(() => month.Api.GetCardPaymentAsync(gave.Id, false, Ct));
+        await Assert.ThrowsAsync<Foyer.ApiNotFoundException>(() => month.Api.GetCardPaymentAsync(gave.Id, false, Ct));
         Assert.Equal(0, await OwedToAsync(month, month.Sam));
     }
 

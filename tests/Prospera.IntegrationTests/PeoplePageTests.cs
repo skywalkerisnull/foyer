@@ -43,8 +43,8 @@ public class PeoplePageTests(ProsperaFixture fixture)
         using var chosen = await client.SendFormAsync(page, "/prospera/choose/link", ("person_id", "new"), ("new_display_name", subject));
         using var linked = await client.GetAsync(page, TestContext.Current.CancellationToken);
 
-        Assert.Equal("/", chosen.Headers.Location!.OriginalString);
-        Assert.Equal("/", linked.Headers.Location!.OriginalString);
+        Assert.Equal("/prospera/overview", chosen.Headers.Location!.OriginalString);
+        Assert.Equal("/prospera/overview", linked.Headers.Location!.OriginalString);
     }
 
     [Fact]

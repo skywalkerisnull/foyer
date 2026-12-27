@@ -430,7 +430,7 @@ public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLif
             Assert.Matches($"<tspan x=\"[0-9.]+\" dy=\"12\">{Regex.Escape(name)}</tspan>", html);
         }
 
-        var css = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Prospera.Server/wwwroot/css/app.css"), Ct);
+        var css = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Modules/Prospera/assets/css/app.css"), Ct);
         var dashes = new[] { "s-base", "s-1", "s-2", "s-3" }.Select(s => Regex.Match(css, $@"\.chart \.line\.{s}, [^{{]*\{{([^}}]*)\}}").Groups[1].Value).Select(r => string.Join(';', r.Split(';').Where(p => !p.Contains("stroke:", StringComparison.Ordinal))).Trim()).ToList();
         Assert.Equal(4, dashes.Distinct().Count());
     }

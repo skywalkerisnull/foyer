@@ -40,7 +40,7 @@ internal sealed class AssistantScene : IAsyncDisposable
     /// <summary>Two people, no figures.</summary>
     public static async Task<AssistantScene> EmptyAsync(ProsperaFixture fixture)
     {
-        var host = fixture.OnNewDatabase(Today);
+        var host = fixture.OnNewDatabase(Today, assistants: true);
         var (alex, sam) = (ProsperaFixture.NewSubject(), ProsperaFixture.NewSubject("sam"));
         var home = await Household.CreateAsync(fixture, host, alex);
         var samClient = await fixture.ApiClientAsync(host, ProsperaRoles.Member, sam);
@@ -95,7 +95,7 @@ internal sealed class AssistantScene : IAsyncDisposable
         var client = Host.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await fixture.AssistantTokenAsync(subject ?? AlexSubject));
         return await McpClient.CreateAsync(
-            new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri("http://localhost/mcp"), TransportMode = HttpTransportMode.StreamableHttp }, client, ownsHttpClient: true),
+            new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri("http://localhost/prospera/mcp"), TransportMode = HttpTransportMode.StreamableHttp }, client, ownsHttpClient: true),
             cancellationToken: TestContext.Current.CancellationToken);
     }
 

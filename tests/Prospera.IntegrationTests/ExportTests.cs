@@ -492,6 +492,6 @@ public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
         var page = await Api.ListTransactionsAsync(new() { PageSize = size }, Ct);
 
         Assert.Equal((given, 5, given < 5), (page.Transactions.Count, page.TotalCount, page.NextPageToken.Length > 0));
-        foreach (var wrong in new[] { -1, 1001 }) Assert.Contains("page_size", (await Assert.ThrowsAsync<ApiValidationException>(() => Api.ListTransactionsAsync(new() { PageSize = wrong }, Ct))).Fields.Keys);
+        foreach (var wrong in new[] { -1, 1001 }) Assert.Contains("page_size", (await Assert.ThrowsAsync<Foyer.ApiValidationException>(() => Api.ListTransactionsAsync(new() { PageSize = wrong }, Ct))).Fields.Keys);
     }
 }

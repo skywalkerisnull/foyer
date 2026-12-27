@@ -15,4 +15,11 @@ internal static class ProsperaDatabase
         await using var command = services.GetRequiredService<NpgsqlDataSource>().CreateCommand("CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public");
         await command.ExecuteNonQueryAsync(ct);
     }, ct);
+
+    /// <summary>After the migrations: what is remembered goes by a trigger on every one of Prospera's tables, and on nobody else's.</summary>
+    public static Task WatchAsync(IServiceProvider services, CancellationToken ct) => ModuleDatabase.InTurnAsync(services, async () =>
+    {
+        await using var scope = services.CreateAsyncScope();
+        await HouseholdVersion.WatchEveryTableAsync(scope.ServiceProvider.GetRequiredService<ProsperaDbContext>(), ct);
+    }, ct);
 }

@@ -16,15 +16,15 @@ public class AssistantTests
     private static ClaimsPrincipal Token(params (string Type, string Value)[] claims) => new(new ClaimsIdentity(claims.Select(c => new Claim(c.Type, c.Value)), "test"));
 
     [Theory]
-    [InlineData(true, "assistant-api", "assistant_read", "assistant", "member")]
-    [InlineData(true, "assistant-api", "other assistant_read", "assistant", "member")]
-    [InlineData(false, "assistant-api", "assistant_read_too", "assistant", "member")]
-    [InlineData(false, "assistant-api", "assistant_read", "web", "member")]
-    [InlineData(false, "assistant-api", "assistant_read", null, "member")]
+    [InlineData(true, "assistant-api", "assistant_read", "assistant", "parent")]
+    [InlineData(true, "assistant-api", "other assistant_read", "assistant", "parent")]
+    [InlineData(false, "assistant-api", "assistant_read_too", "assistant", "parent")]
+    [InlineData(false, "assistant-api", "assistant_read", "web", "parent")]
+    [InlineData(false, "assistant-api", "assistant_read", null, "parent")]
     [InlineData(false, "assistant-api", "assistant_read", "assistant", "assistant")]
     [InlineData(false, "assistant-api", "assistant_read", "assistant", null)]
-    [InlineData(false, "api", "assistant_read", "assistant", "member")]
-    [InlineData(false, "web", "assistant_read", "assistant", "member")]
+    [InlineData(false, "api", "assistant_read", "assistant", "parent")]
+    [InlineData(false, "web", "assistant_read", "assistant", "parent")]
     public void A_token_needs_the_scope_the_client_and_the_role_and_is_for_nothing_else(bool accepted, string audience, string scope, string? client, string? role)
     {
         var claims = new List<(string, string)> { ("aud", "assistant-api"), ("aud", audience), ("scp", scope) };
@@ -37,7 +37,7 @@ public class AssistantTests
     [Theory]
     [InlineData(null, null, null, "http://prospera:8080/", null)] // off, so nothing else matters
     [InlineData("assistant-api", "assistant_read", "assistant", "http://127.0.0.1:8080/", null)]
-    [InlineData("assistant-api", "assistant_read", "assistant", "http://prospera:8080/", "Api:BaseUrl")]
+    [InlineData("assistant-api", "assistant_read", "assistant", "http://prospera:8080/", "Self:BaseUrl")]
     [InlineData("assistant-api", null, "assistant", "http://127.0.0.1:8080/", "Auth:AssistantScope")]
     [InlineData("assistant-api", "assistant_read", " ", "http://127.0.0.1:8080/", "Auth:AssistantClientId")]
     [InlineData("api", "assistant_read", "assistant", "http://127.0.0.1:8080/", "must not be those")]
@@ -47,11 +47,11 @@ public class AssistantTests
     {
         var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Auth:Authority"] = "https://issuer", ["Auth:MockSignIn"] = "true", ["Auth:InventedData"] = "true", ["Auth:ClientId"] = "web", ["Auth:Audience"] = "api", ["Api:BaseUrl"] = api,
+            ["Auth:Authority"] = "https://issuer", ["Auth:MockSignIn"] = "true", ["Auth:InventedData"] = "true", ["Auth:ClientId"] = "web", ["Auth:Audience"] = "api", ["Self:BaseUrl"] = api,
             ["Auth:AssistantAudience"] = audience, ["Auth:AssistantScope"] = scope, ["Auth:AssistantClientId"] = client,
         }).Build();
 
-        var failure = Record.Exception(() => new ServiceCollection().AddProsperaAuth(settings));
+        var failure = Record.Exception(() => new ServiceCollection().AddAssistants(settings));
 
         if (refusal is null) Assert.Null(failure);
         else Assert.Contains(refusal, Assert.IsType<InvalidOperationException>(failure).Message, StringComparison.Ordinal);
@@ -68,11 +68,11 @@ public class AssistantTests
     {
         var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Auth:Authority"] = "https://issuer", ["Auth:MockSignIn"] = mock, ["Auth:RequiredScope"] = mock == "true" ? null : "access_as_user", ["Auth:ClientId"] = "web", ["Auth:Audience"] = "api",
-            ["Api:BaseUrl"] = "http://127.0.0.1:8080/", ["Auth:AssistantAudience"] = "assistant-api", ["Auth:AssistantScope"] = "assistant_read", ["Auth:AssistantClientId"] = "assistant", ["Auth:InventedData"] = invented,
+            ["Auth:Authority"] = "https://issuer", ["Auth:MockSignIn"] = mock, ["Auth:ClientId"] = "web", ["Auth:Audience"] = "api",
+            ["Self:BaseUrl"] = "http://127.0.0.1:8080/", ["Auth:AssistantAudience"] = "assistant-api", ["Auth:AssistantScope"] = "assistant_read", ["Auth:AssistantClientId"] = "assistant", ["Auth:InventedData"] = invented,
         }).Build();
 
-        var failure = Record.Exception(() => new ServiceCollection().AddProsperaAuth(settings));
+        var failure = Record.Exception(() => new ServiceCollection().AddAssistants(settings));
 
         if (refusal is null) Assert.Null(failure);
         else Assert.Contains(refusal, Assert.IsType<InvalidOperationException>(failure).Message, StringComparison.Ordinal);

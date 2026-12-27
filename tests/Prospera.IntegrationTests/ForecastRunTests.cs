@@ -900,7 +900,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         await home.SpendAsync(await home.AddAsync(opening: 900_000), Day(2026, 12, 20), -100_000);
         Task<long> RowsAsync() => fixture.WithDatabaseAsync(db => db.Database.SqlQueryRaw<long>("""
             SELECT sum((xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I', tablename), false, true, '')))[1]::text::bigint)::bigint AS "Value"
-            FROM pg_tables WHERE schemaname = 'public'
+            FROM pg_tables WHERE schemaname = 'prospera'
             """).SingleAsync(Ct), host);
         var before = await RowsAsync();
 

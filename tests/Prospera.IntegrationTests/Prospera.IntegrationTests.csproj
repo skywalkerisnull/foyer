@@ -14,13 +14,16 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Prospera.Server/Prospera.Server.csproj" />
+    <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
+    <ProjectReference Include="../../src/Modules/Prospera/Prospera.Server.csproj" />
+    <ProjectReference Include="../Foyer.StandIns/Foyer.StandIns.csproj" />
     <ProjectReference Include="../../tools/Prospera.DemoData/Prospera.DemoData.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Support/*.cs" LinkBase="Support" />
     <Compile Include="../Prospera.UnitTests/Excel/ExcelFile.cs" Link="ExcelFile.cs" />
   </ItemGroup>
   <ItemGroup>

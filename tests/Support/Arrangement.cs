@@ -22,6 +22,7 @@ public sealed class Arrangement : IAsyncDisposable
     private readonly Dictionary<string, int> ports = [];
     private readonly Dictionary<string, WebApplication> running = [];
     private readonly string[] parts;
+    private Func<IModule[]>? catalogue;
 
     /// <summary>What Beta publishes: empty for what it does today.</summary>
     public string[] BetaFeatures { get; set; } = [];
@@ -33,9 +34,12 @@ public sealed class Arrangement : IAsyncDisposable
 
     private Arrangement(Services services, bool split, string database, string[] parts, string[] extra) => (this.services, this.split, this.database, this.parts, this.extra) = (services, split, database, parts, extra);
 
-    public static async Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra)
+    public static Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra) => StartAsync(services, split, parts, null, extra);
+
+    /// <param name="catalogue">Real parts instead of the stand-ins. Each server is given parts of its own.</param>
+    public static async Task<Arrangement> StartAsync(Services services, bool split, string[]? parts, Func<IModule[]>? catalogue, params string[] extra)
     {
-        var a = new Arrangement(services, split, await services.NewDatabaseAsync(), parts ?? ["alpha", "beta"], extra);
+        var a = new Arrangement(services, split, await services.NewDatabaseAsync(), parts ?? ["alpha", "beta"], extra) { catalogue = catalogue };
         foreach (var name in (string[])["foyer", .. a.parts]) a.ports[name] = FreePort();
         // All at once, on an empty database, as containers would.
         await Task.WhenAll((split ? (string[])["foyer", .. a.parts] : ["foyer"]).Select(a.StartOneAsync));
@@ -52,7 +56,7 @@ public sealed class Arrangement : IAsyncDisposable
             .. split && name == "foyer" ? parts.Select(p => $"--Remote:{p}=http://127.0.0.1:{ports[p]}") : [],
             $"--ConnectionStrings:foyer={database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={services.Issuer}", "--Auth:RequireHttpsMetadata=false",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
-        ], [new Alpha(), new Beta(BetaFeatures)]);
+        ], catalogue?.Invoke() ?? [new Alpha(), new Beta(BetaFeatures)]);
         await app.StartFoyerAsync();
         lock (running) running[name] = app;
     }

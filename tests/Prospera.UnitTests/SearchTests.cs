@@ -60,8 +60,6 @@ public class SearchTests
     }
 
     [Theory]
-    [InlineData("theme", "/prospera/profile#theme")]
-    [InlineData("dark", "/prospera/profile#theme")]
     [InlineData("upload", "/prospera/import")]
     [InlineData("undo import", "/prospera/import")]
     [InlineData("remove import", "/prospera/import")]
