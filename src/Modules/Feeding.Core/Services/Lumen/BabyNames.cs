@@ -11,7 +11,7 @@ namespace Feeding.Services.Lumen;
 /// the values and not to their escapes. A food called after the baby loses the name too, and gets it back in what the model asks for, or
 /// it wouldn't be known as the one that was reacted to. "Olive oil" stays that, though the baby is Olive.
 /// </summary>
-public sealed class BabyNames
+public sealed partial class BabyNames
 {
     private const string Instead = "the baby", Before = @"(?<![\p{L}\p{N}\p{M}])", After = @"(?![\p{L}\p{N}\p{M}])";
 
@@ -38,10 +38,12 @@ public sealed class BabyNames
 
     private BabyNames(List<string> parts, IEnumerable<string> known)
     {
-        var one = "(?:" + string.Join('|', parts.SelectMany(p => new[] { p, Plain(p) }.Distinct()).Select(p => Words.Contains(p) || Foods.Contains(p)
-            ? $"{Regex.Escape(Capital(p))}|{Regex.Escape(p.ToUpperInvariant())}" : $"(?i:{Regex.Escape(p)})")) + ")";
+        var one = "(?:" + string.Join('|', parts.SelectMany(p => new[] { p, Plain(p) }.Distinct()).Select(p => Words.Contains(p) || Foods.Contains(p) || Small.Contains(p)
+            ? $"{Written(Capital(p))}|{Written(p.ToUpperInvariant())}" : $"(?i:{Written(p)})")) + ")";
         var names = $@"{Before}{one}(?:[\s\-]+{one})*{After}";
-        var all = known.Select(k => k.Trim().Normalize()).Where(k => k.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Written without spaces, the next word follows straight on.
+        if (parts.Where(p => Unspaced().IsMatch(p)).Select(Regex.Escape).ToList() is { Count: > 0 } unspaced) names = $"(?:{string.Join('|', unspaced)})|{names}";
+        var all = known.Select(k => Whole(k.Trim())).Where(k => k.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var only = new Regex(names, RegexOptions.CultureInvariant);
         foreach (var k in all.Where(k => only.IsMatch(k)))
         {
@@ -58,18 +60,20 @@ public sealed class BabyNames
     /// <summary>Null when there's no name to take out. <paramref name="known"/> is what the family's foods, meals and medicines are called.</summary>
     public static BabyNames? Of(string? name, IEnumerable<string> known)
     {
-        var parts = (name ?? "").Normalize().Split([' ', '\t', '-', ',', '.', '"', '(', ')'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(p => p.Length > 1 && !Small.Contains(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var all = Whole(name ?? "").Split([' ', '\t', '-', ',', '.', '"', '(', ')'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(p => p.Length > 1 || !char.IsAscii(p[0])).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // "Al" is somebody's whole name.
+        var parts = all.Where(p => !Small.Contains(p)).ToList() is { Count: > 0 } some ? some : all;
         return parts.Count == 0 ? null : new(parts, known);
     }
 
     /// <summary>Words, or JSON, without it.</summary>
-    public string? Without(string? text) => text is null ? null : Json(text, value => kept.Contains(value.Trim().Normalize()) ? value : Take(value)) ?? Take(text);
+    public string? Without(string? text) => text is null ? null : Json(text, value => kept.Contains(Whole(value.Trim())) ? value : Take(value)) ?? Take(text);
 
     /// <summary>What a model asks a tool for, with the foods called what they are here.</summary>
-    public string Back(string arguments) => Json(arguments, value => back.GetValueOrDefault(value.Trim().Normalize().Replace('’', '\''), value)) ?? arguments;
+    public string Back(string arguments) => Json(arguments, value => back.GetValueOrDefault(Whole(value.Trim()).Replace('’', '\''), value)) ?? arguments;
 
-    private string Take(string text) => name.Replace(text.Normalize(), m => m.Groups["kept"].Success ? m.Value : Instead);
+    private string Take(string text) => name.Replace(Whole(text), m => m.Groups["kept"].Success ? m.Value : Instead);
 
     private static string? Json(string text, Func<string, string> change)
     {
@@ -78,7 +82,7 @@ public sealed class BabyNames
         {
             return Each(JsonNode.Parse(text), change)?.ToJsonString();
         }
-        catch (Exception e) when (e is JsonException or ArgumentException)
+        catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException)
         {
             return null;
         }
@@ -98,6 +102,16 @@ public sealed class BabyNames
                 return node?.GetValueKind() == JsonValueKind.String ? JsonValue.Create(change(node.GetValue<string>())) : node?.DeepClone();
         }
     }
+
+    /// <summary>One way of writing each letter. Half an emoji, from words cut short, can't be: it's dropped for a mark.</summary>
+    private static string Whole(string text) => Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(text)).Normalize();
+
+    /// <summary>With any apostrophe: phones type a curly one.</summary>
+    private static string Written(string word) => Regex.Replace(Regex.Escape(word), "['’‘ʼ]", "['’‘ʼ]");
+
+    /// <summary>Thai, Lao, Burmese, Khmer, Japanese and Chinese.</summary>
+    [GeneratedRegex(@"[\u0E00-\u0EFF\u1000-\u109F\u1780-\u17FF\u3040-\u30FF\u3400-\u9FFF]")]
+    private static partial Regex Unspaced();
 
     private static string Capital(string word) => word[..1].ToUpperInvariant() + word[1..].ToLowerInvariant();
 

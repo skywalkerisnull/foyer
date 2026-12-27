@@ -369,5 +369,5 @@ public sealed class LumenContextService
     }
 
     private static string ClampText(string? s, int max = 40)
-        => string.IsNullOrEmpty(s) ? "" : (s.Length <= max ? s : s[..max] + "…");
+        => string.IsNullOrEmpty(s) ? "" : (s.Length <= max ? s : s[..(char.IsHighSurrogate(s[max - 1]) ? max - 1 : max)] + "…");
 }

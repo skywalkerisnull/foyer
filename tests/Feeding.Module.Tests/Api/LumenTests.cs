@@ -153,6 +153,31 @@ public class LumenTests(Containers containers)
         Assert.DoesNotContain("the baby the baby", sent);
     }
 
+    [Theory]
+    [InlineData("Al", "Al had al dente pasta", "the baby had al dente pasta")]
+    [InlineData("Van", "VAN slept in the van", "the baby slept in the van")]
+    [InlineData("D'Arcy", "D’Arcy slept, D'Arcy's nap", "the baby slept, the baby's nap")]
+    [InlineData("小美", "小美今天吐了", "the baby今天吐了")]
+    [InlineData("美", "美吐了", "the baby吐了")]
+    [InlineData("Mia van Dyk", "Mia van Dyk and the van", "the baby van the baby and the van")]
+    public void The_name_goes_however_its_written(string name, string said, string sent) =>
+        Assert.Equal(sent, Feeding.Services.Lumen.BabyNames.Of(name, [])!.Without(said));
+
+    /// <summary>What's shown to Lumen is cut short, and the cut may fall in the middle of an emoji.</summary>
+    [Fact]
+    public async Task A_note_cut_in_the_middle_of_an_emoji_doesnt_stop_the_answer()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        await NamedAsync(api, "Mia");
+        await api.PostAsync<Reaction>($"reactions?time_zone={Sydney}", new Reaction { Description = new string('a', 39) + "😀 Mia", Severity = ReactionSeverity.Mild });
+        model.Says("Fine.").Says("Fine.");
+        await AnsweredAsync(api, Question("How is Mia?"));
+        Assert.Contains(new string('a', 39), Read(model));
+        Assert.DoesNotContain("Mia", Read(model));
+    }
+
     [Fact]
     public async Task Olive_oil_is_still_olive_oil()
     {
