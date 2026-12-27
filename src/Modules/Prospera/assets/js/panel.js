@@ -94,7 +94,7 @@
   function open(href, kind) {
     var mine = ++asked, now = state(), url = new URL(href, location.href);
     pages().stay();
-    var next = { panel: true, under: now && over.open ? now.under : pages().shown(), trail: [], top: pages().top() };
+    var next = { htmx: true, panel: true, under: now && over.open ? now.under : pages().shown(), trail: [], top: pages().top() };
     if (now && over.open) next.trail = (now.trail || []).concat({ path: here(), title: panel().querySelector('h1').textContent });
     history.pushState(next, '', url.href);
     load(mine, kind);
@@ -225,7 +225,7 @@
     over.replaceChildren();
     pages().go(new URL(href, location.href).href, 'push');
   }
-  function record() { history.replaceState(Object.assign({}, history.state, { top: pages().top() }), ''); }
+  function record() { history.replaceState(Object.assign({}, history.state, { htmx: true, top: pages().top() }), ''); }
 
   document.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape' || !over.open || event.defaultPrevented || popped()) return; // the browser closes a popover itself
@@ -247,7 +247,7 @@
     var to = state();
     closing = false;
     if (!over.isConnected || !document.querySelector('main.prospera')) return;
-    if (to && pages().shown() === here()) return; // it is shown as a page
+    if (to && pages().shown() === here()) return; // it is shown as a page: pages.js's
     if (to) {
       event.stopImmediatePropagation();
       var mine = ++asked, then = after;

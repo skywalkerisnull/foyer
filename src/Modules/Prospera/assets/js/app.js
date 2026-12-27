@@ -11,8 +11,26 @@
   // A request nobody made by hand, such as for the count on the bell, neither says anything nor takes away what another said.
   function isQuiet(event) { return !!(event.detail && event.detail.elt && event.detail.elt.closest('[data-quiet]')); }
 
+  // One of Prospera's own requests, from its page or from the panel over it.
+  function isOurs(event) {
+    var by = event.detail && (event.detail.requestConfig && event.detail.requestConfig.elt || event.detail.elt);
+    return document.querySelector('main.prospera') !== null && !!(by && by.closest && by.closest('.prospera'));
+  }
+
+  // The shell shows no answer that is an error inside a page. A refused form's is the form again, with what is wrong.
+  document.addEventListener('htmx:beforeSwap', function (event) {
+    var xhr = event.detail.xhr;
+    if (!isOurs(event) || !xhr.getResponseHeader('X-Foyer') || (xhr.status !== 409 && xhr.status !== 422)) return;
+    event.detail.shouldSwap = true;
+    event.detail.isError = false;
+  });
+
   function show(event) {
-    if (isQuiet(event) || !document.querySelector('main.prospera')) return;
+    if (!isOurs(event)) return;
+    // The shell has said its own words at the bottom, which can't be reached from a panel, and are about saving even if this only asked.
+    var said = document.getElementById('said');
+    if (said && said.matches(':popover-open')) said.hidePopover();
+    if (isQuiet(event)) return;
     // A search changes nothing, so it can't have failed to save.
     var status = event.detail && event.detail.elt && event.detail.elt.closest('[data-changes-nothing]') && document.getElementById('search-status');
     if (status) {

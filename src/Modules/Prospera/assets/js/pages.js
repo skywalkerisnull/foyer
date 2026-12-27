@@ -1,24 +1,24 @@
-// Pages swapped in place, within Prospera's own. The shell's foyer.js has most links; this has filters, what a panel leads to, and the
-// figures that come after a page. It is loaded with every page of Foyer's, and does nothing but on one of Prospera's (main.prospera).
-// Each page the shell puts in place is told by its foyer:page. Without this script they are ordinary links and forms.
-// - A page is fetched from the moment a finger lands on its link. The [data-ahead] links are fetched once a page has been left alone,
-//   and a tap within FRESH shows one at once. They are held in memory only, never in the browser's storage, and any change made here
-//   throws them away.
+// What Prospera's pages need besides the shell's foyer.js, which has the links: filters, going back to a page as it was left, a link
+// pressed while something is being saved, and the figures that come after a page. It is loaded with every page of Foyer's, and does nothing
+// but on one of Prospera's (main.prospera). Without it they are ordinary links and forms.
+// - Each page the shell puts in place is told by its foyer:page. Those this puts in place are told by prospera:shown, and the shell by told().
 // - Anything but a good page from this same version of Foyer loads the ordinary way. So a session that has ended
 //   signs in again, an error shows its page, and a new version brings its own styles and scripts.
+// - Pages are held in memory only, never in the browser's storage, and any change made here throws them away.
 // - A link to a panel ([data-panel]) is js/panel.js's, which opens it over the page with window.prosperaPages. The address is then the
 //   panel's, so the page shown is known by "shown" here and never by the address.
 // - A form with data-changes-nothing posts without any of that: it only asks.
-// - X-Prospera-Page tells the server that the page may never be looked at (FormPage.IsFetchedPage). "whole" asks for one with
-//   every figure in it. Otherwise figures that take a moment have grey shapes in their place (Later), and are fetched here.
+// - X-Prospera-Page tells the server that this asks for a page (FormPage.IsFetchedPage). "whole" is one with every figure in it.
+//   Otherwise figures that take a moment have grey shapes in their place (Later), and are fetched here.
+// - An entry of the browser's history has { htmx: true }, as the shell's do: going back to it from another part, htmx loads it.
 (function () {
   'use strict';
 
   if (!window.htmx || !window.fetch) return;
 
-  var FRESH = 30000, AHEAD_AFTER = 2000, SLOW = 500, STUCK = 3000, LATE = 30000;
+  var FRESH = 30000, SLOW = 500, STUCK = 3000, LATE = 30000;
   var OURS = /^\/prospera(\/(?!(whole$|export\/|v1\/|_))|$)/i, FILE = /\.[a-z0-9]+$/i;
-  var kept = {}, asked = 0, timer = null, scrolled = null, going = '', leaving = false;
+  var kept = {}, asked = 0, slow = null, scrolled = null, going = '', leaving = false, held = false;
   var shown = location.pathname + location.search;
   // The part of the shell that scrolls.
   function main() { return document.getElementById('main'); }
@@ -26,24 +26,26 @@
   function top() { return main() ? main().scrollTop : 0; }
   function scrollTo(to) { if (main()) main().scrollTo({ top: to, behavior: 'instant' }); }
   function pathOf(href) { var url = new URL(href, location.href); return url.pathname + url.search; }
+  if (window.foyer) window.foyer.loadsWhole(/^\/prospera\/(export\/|whole$)/); // files, and the way in for a browser that lost its scripts
+
   // What js/panel.js keeps with an address stays.
-  function record(state) { history.replaceState(Object.assign({}, history.state, state), ''); }
+  function record(state) { history.replaceState(Object.assign({}, history.state, { htmx: true }, state), ''); }
 
   // The server may leave slow figures for later only for a browser that runs this (Later.CookieName).
   document.cookie = 'prospera.script=1; path=/prospera; max-age=31536000; samesite=lax' + (location.protocol === 'https:' ? '; secure' : '');
 
   function isPage(url) { return url.origin === location.origin && OURS.test(url.pathname) && !FILE.test(url.pathname); }
 
+  // A link that opens a page: one of Prospera's, or one in the shell around it.
   function linkOf(event) {
-    var a = event.target instanceof Element ? event.target.closest('main.prospera a[href]') : null;
+    var a = event.target instanceof Element && isHere() ? event.target.closest('#app a[href]') : null;
     if (!a || a.target || a.hasAttribute('download') || a.hasAttribute('hx-get') || a.getAttribute('hx-boost') === 'false') return null;
-    // On a panel's own page there is nothing to open one over.
-    if (a.hasAttribute('data-panel') && !document.querySelector('#app #panel')) return null;
     var url = new URL(a.href);
     // The browser moves within a page by itself.
-    if (!isPage(url) || (url.hash && url.pathname + url.search === shown)) return null;
-    return a;
+    return url.origin !== location.origin || (url.hash && url.pathname + url.search === shown) ? null : a;
   }
+  // The shell leaves every link to a panel alone, but on a panel's own page there is nothing to open one over.
+  function isOwn(link) { return link.hasAttribute('data-panel') && isPage(new URL(link.href)) && document.querySelector('#app #panel') !== null; }
   function isPlain(event) { return !event.defaultPrevented && !(event.button > 0) && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey; }
 
   // ---- Fetching ----
@@ -53,11 +55,11 @@
     return page && Date.now() - page.at < FRESH ? page : null;
   }
   // As htmx asks for a whole page: signed out, that is answered 401 and not with a sign-in on another site, which can't be followed here.
-  function asking(how) { return { 'X-Prospera-Page': how, 'HX-Request': 'true', 'HX-Boosted': 'true' }; }
+  function asking(how) { return { 'X-Prospera-Page': how, 'HX-Request': 'true', 'HX-Boosted': 'true', 'X-Foyer-Live': '1' }; }
 
   // Whole when nobody waits for it, and when it is to open at a place in it, which has to be there.
   function ask(href, whole) {
-    var key = keyOf(href), page = { at: Date.now(), ahead: whole === 'ahead' };
+    var key = keyOf(href), page = { at: Date.now() };
     page.html = fetch(key, { credentials: 'same-origin', cache: 'no-store', headers: asking(whole || href !== key ? 'whole' : '1') }).then(function (r) {
       if (!r.ok || r.redirected || !/^text\/html/.test(r.headers.get('Content-Type') || '')) throw new Error('not a page');
       return r.text();
@@ -68,19 +70,6 @@
   }
   function forget() { kept = {}; }
 
-  // One after another, so looking ahead never crowds out what was asked for.
-  function lookAhead() {
-    clearTimeout(timer);
-    timer = setTimeout(function () {
-      var mine = asked, left = Array.prototype.filter.call(document.querySelectorAll('main.prospera a[data-ahead]'), function (a) { return a.offsetParent !== null && pathOf(a.href) !== shown; });
-      (function next() {
-        var a = left.shift();
-        if (!a || mine !== asked || document.hidden) return;
-        if (fresh(a.href)) next(); else ask(a.href, 'ahead').html.then(next, function () { /* no session, or no connection */ });
-      })();
-    }, AHEAD_AFTER);
-  }
-
   // ---- Showing ----
   function isOurs(html) {
     return html.indexOf('id="app"') > 0 && Array.prototype.every.call(document.querySelectorAll('head link[rel=stylesheet], head script[src]'), function (file) {
@@ -90,7 +79,7 @@
   // The pressed tab or choice is the current one straight away, and the old one again if the page stays after all.
   var lit = null;
   function light(link) {
-    var group = link.closest('nav, .segmented, .switch');
+    var group = link.closest('nav.tabs, .subtabs, .segmented, .switch');
     if (!group) return;
     unlight();
     var old = group.querySelector('a[aria-current]'), says = group.matches('nav') ? 'page' : 'true';
@@ -98,13 +87,23 @@
     if (old) old.removeAttribute('aria-current');
     link.setAttribute('aria-current', says);
   }
+  // The shell's page.
+  function told() { document.dispatchEvent(new CustomEvent('htmx:afterSwap', { detail: { boosted: true, target: document.getElementById('app') } })); }
   function unlight() {
     if (!lit) return;
     lit.link.removeAttribute('aria-current');
     if (lit.old) lit.old.setAttribute('aria-current', lit.says);
     lit = null;
   }
-  function busy(on) { document.documentElement.classList.toggle('is-loading', on); }
+  function busy(on) {
+    clearTimeout(slow);
+    document.documentElement.classList.toggle('is-loading', on);
+  }
+  // The old page fades once the next one is slow to come.
+  function wait() {
+    clearTimeout(slow);
+    slow = setTimeout(function () { busy(true); }, SLOW);
+  }
   function focusOn(el) {
     if (el.tabIndex < 0 && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
     el.focus({ preventScroll: true });
@@ -114,7 +113,7 @@
   // back to a panel, js/panel.js asks for the page under it: the address is the panel's already.
   function go(href, how, to, then) {
     var mine = ++asked, keepsPlace = how === 'push' && going !== 'back', lost = false;
-    var slow = setTimeout(function () { if (mine === asked) busy(true); }, SLOW);
+    wait();
     going = how;
     written().then(function (saved) {
       if (mine !== asked) return null;
@@ -122,22 +121,21 @@
       if (saved === 'redirected') throw new Error('the answer opens another page');
       lost = saved === 'refused';
       var page = how === 'push' && fresh(href);
-      // One that is still on its way because it was looked ahead for is whole, so it may take longer than one with shapes.
-      return (page && (page.done || (!page.ahead && Date.now() - page.at < STUCK)) ? page : ask(href, how === 'back' && 'back')).html;
+      return (page && (page.done || Date.now() - page.at < STUCK) ? page : ask(href, how === 'back' && 'back')).html;
     }).then(function (html) {
-      clearTimeout(slow);
       if (html === null || mine !== asked) return; // something else was pressed meanwhile
       if (!isOurs(html)) throw new Error('not a page to swap in');
       delete kept[keyOf(href)]; // coming back to it asks again
       if (keepsPlace) record({ top: top() });
       if (how === 'push') {
-        if (href === location.href) history.replaceState({ top: 0 }, '');
-        else history.pushState({ top: 0 }, '', href);
+        if (href === location.href) history.replaceState({ htmx: true, top: 0 }, '');
+        else history.pushState({ htmx: true, top: 0 }, '', href);
       }
       shown = pathOf(href);
       lit = null;
       window.htmx.swap('#app', html, { swapStyle: 'outerHTML', settleDelay: 0 }, { select: '#app' });
       busy(false);
+      told();
       var at = place();
       if (how === 'back') scrollTo(to);
       else if (at) at.scrollIntoView({ behavior: 'instant' });
@@ -145,13 +143,10 @@
       // What a new page does for a keyboard or a screen reader: start at its content, or at the part that was asked for.
       if (!document.querySelector('#app [autofocus]')) focusOn(at || document.getElementById('main'));
       going = '';
-      if (lost) document.dispatchEvent(new CustomEvent('htmx:sendError')); // app.js says so
+      if (lost) document.dispatchEvent(new CustomEvent('htmx:sendError', { detail: { elt: document.getElementById('main'), requestConfig: { verb: 'post' } } })); // app.js says so
       document.dispatchEvent(new CustomEvent('prospera:shown', { detail: { back: how === 'back' } }));
-      fill();
-      lookAhead();
       if (then) then();
     }).catch(function () {
-      clearTimeout(slow);
       if (mine === asked) leave(href, how);
     });
   }
@@ -167,18 +162,40 @@
     else location.assign(href);
   }
 
-  document.addEventListener('pointerdown', function (event) {
+  // Before the shell hears of it.
+  window.addEventListener('click', function (event) {
     var link = linkOf(event);
-    if (link && isPlain(event) && !fresh(link.href)) ask(link.href);
-  }, { passive: true });
-
-  document.addEventListener('click', function (event) {
-    var link = linkOf(event);
-    if (!link || !isPlain(event) || leaving) return;
+    if (!link || !isPlain(event) || held) return;
+    if (!going) record({ top: top() });
+    // A form's answer is on its way as a page. What is pressed has to take its place, as only an ordinary load does.
+    if (leaving) { event.stopImmediatePropagation(); return; }
+    if (link.hasAttribute('data-panel') && !isOwn(link)) return;
+    if (!writes.length && !isOwn(link)) return;
     event.preventDefault();
+    event.stopImmediatePropagation();
     light(link);
-    go(link.href, 'push');
-  });
+    if (isOwn(link)) { go(link.href, 'push'); return; }
+    // Something is being saved: the page may have figures from before it, and the answer may be that nothing was saved.
+    var mine = ++asked;
+    written().then(function (saved) {
+      if (mine !== asked || saved === 'redirected') return;
+      if (saved === 'refused') { stay(); return; }
+      unlight();
+      if (!link.isConnected) { location.assign(link.href); return; }
+      held = true;
+      link.click();
+      held = false;
+    });
+  }, true);
+  // After the shell, which has taken it: what was pressed shows at once.
+  document.addEventListener('click', function (event) {
+    var link = event.defaultPrevented && linkOf(event);
+    if (!link || link.hasAttribute('data-panel')) return;
+    asked++; // what this was fetching is no longer wanted
+    going = '';
+    light(link);
+    wait();
+  }, true);
 
   document.addEventListener('submit', function (event) {
     var form = event.target;
@@ -286,12 +303,14 @@
     clearTimeout(scrolled);
     scrolled = setTimeout(function () { if (!going && isHere()) record({ top: top() }); }, 200);
   }, { passive: true, capture: true });
+  // The browser would do it for a page that scrolls by itself. htmx would load the page again, and what was held for it.
   window.addEventListener('popstate', function (event) {
     clearTimeout(scrolled);
-    // A page the shell put in place, or one that isn't Prospera's, is the shell's to go back to.
-    if (event.state && event.state.htmx || !isPage(new URL(location.href)) || !isHere()) return;
-    if (location.pathname + location.search === shown && !going) return; // only moved within the page
-    if (leaving) { leave(location.href, 'back'); return; }
+    if (!isHere()) return;
+    event.stopImmediatePropagation();
+    var url = new URL(location.href);
+    if (isPage(url) && location.pathname + location.search === shown && !going) return; // only moved within the page
+    if (leaving || !isPage(url)) { leave(location.href, 'back'); return; }
     go(location.href, 'back', event.state && event.state.top || 0);
   });
 
@@ -317,9 +336,8 @@
       scrollTo(to);
       if (find) focusOn(find() || document.getElementById('main'));
       going = '';
+      told();
       document.dispatchEvent(new CustomEvent('prospera:shown', { detail: { back: true, same: true } }));
-      fill();
-      lookAhead();
     }).catch(function () { if (mine === asked) location.replace(pathOf(location.href)); });
   }
   window.prosperaPages = {
@@ -344,9 +362,11 @@
 
   function start() {
     if (!isHere()) return;
+    var tab = document.querySelector('.subtabs [aria-current]');
+    if (tab) tab.parentNode.scrollLeft = tab.offsetLeft - (tab.parentNode.clientWidth - tab.offsetWidth) / 2;
     fill();
-    lookAhead();
   }
+  document.addEventListener('prospera:shown', start);
   // The shell has put a page in place: Prospera's or not, what was held for the one before it is no use now.
   document.addEventListener('foyer:page', function () {
     asked++;
@@ -358,10 +378,20 @@
     if (filling) filling.abort();
     filling = null;
     shown = pathOf(location.href);
-    if (isHere()) document.dispatchEvent(new CustomEvent('prospera:shown', { detail: { back: false } }));
-    start();
+    if (!isHere()) return;
+    document.dispatchEvent(new CustomEvent('prospera:shown', { detail: { back: false } }));
+    // The shell is about to put the focus at the start of the page.
+    var at = place();
+    if (at) Promise.resolve().then(function () { at.scrollIntoView({ behavior: 'instant' }); focusOn(at); });
   });
   // After the shell's, which may take something out of the address. A deferred script runs before this.
-  function load() { shown = location.pathname + location.search; start(); }
+  function load() {
+    shown = location.pathname + location.search;
+    if (!isHere()) return;
+    var to = history.state && history.state.top;
+    record({});
+    start();
+    if (to) scrollTo(to);
+  }
   if (document.readyState === 'complete') load(); else document.addEventListener('DOMContentLoaded', load);
 })();
