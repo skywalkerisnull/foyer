@@ -168,9 +168,18 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
     /// <summary>What is only checked at the end of a transaction is checked now, while it can still be answered in words.</summary>
     private Task CheckAsync(CancellationToken ct) => RunAsync("SET CONSTRAINTS ALL IMMEDIATE", ct);
 
-    /// <summary>The tables to copy and clear, each after those it refers to.</summary>
+    /// <summary>The tables to copy and clear, each after those it refers to. Every one of Foyer's parts shares the database, so it first makes sure whose they are.</summary>
     private async Task<IReadOnlyList<string>> TablesAsync(CancellationToken ct)
     {
+        if ((await ReadAsync("SELECT coalesce(current_schema()::text, ''), '', ''", ct))[0].Item1 != ProsperaModule.Id) throw new InvalidOperationException("This connection isn't on Prospera's own tables.");
+        // Clearing could take another part's rows with it, or be stopped half way by them.
+        var across = await ReadAsync(
+            """
+            SELECT c.conname::text, '', '' FROM pg_constraint c JOIN pg_class a ON a.oid = c.conrelid JOIN pg_class b ON b.oid = c.confrelid
+            WHERE c.contype = 'f' AND (a.relnamespace = current_schema()::regnamespace) <> (b.relnamespace = current_schema()::regnamespace)
+            """, ct);
+        if (across.Count > 0) throw new InvalidOperationException("A table of another part refers to one of Prospera's, or the other way round.");
+
         var left = (await ReadAsync("SELECT relname::text, '', '' FROM pg_class WHERE relkind IN ('r', 'p') AND NOT relispartition AND relnamespace = current_schema()::regnamespace", ct))
             .Select(r => r.Item1).Except(LeftAlone).Order(StringComparer.Ordinal).ToList();
         var refers = (await ReadAsync(

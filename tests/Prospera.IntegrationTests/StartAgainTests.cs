@@ -6,6 +6,7 @@ using Npgsql;
 using Prospera.Contracts.V1;
 using Prospera.DemoData;
 using Prospera.Server.Auth;
+using Prospera.Server.Data;
 using Prospera.Server.StartAgain;
 using Prospera.Tests.Excel;
 
@@ -386,6 +387,55 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal(["Everyday"], await NamesAsync());
         Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM prospera.accounts WHERE extra = 7"));
         Assert.Equal(0L, await ScalarAsync("SELECT count(*) FROM prospera.added"));
+    }
+
+    /// <summary>Every part shares the database and its login. Were a connection on another's tables, or tied to them, nothing of anybody's would go.</summary>
+    [Fact]
+    public async Task Another_parts_tables_are_never_touched()
+    {
+        await LinkAsync("Alex");
+        await AccountAsync("Everyday");
+        var cleared = Guid.Parse((await ClearAsync()).LatestId);
+        await LinkAsync("Alex");
+        await AccountAsync("Since");
+        await RunAsync("CREATE SCHEMA other; CREATE TABLE other.precious (id int PRIMARY KEY); INSERT INTO other.precious VALUES (1)");
+        var before = await RowsAsync();
+
+        foreach (var path in new[] { "other", "other, prospera", "nowhere" })
+        {
+            foreach (var act in new Func<KeptCopies, Task>[] { c => c.ClearAsync(Guid.NewGuid(), Ct), c => c.PutBackAsync(cleared, Guid.NewGuid(), Ct) })
+            {
+                await using var scope = host.Services.CreateAsyncScope();
+                var data = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+                await using var transaction = await data.Database.BeginTransactionAsync(Ct);
+                await data.Database.ExecuteSqlAsync($"SELECT set_config('search_path', {path}, true)", Ct);
+                await Assert.ThrowsAsync<InvalidOperationException>(() => act(scope.ServiceProvider.GetRequiredService<KeptCopies>()));
+                await transaction.CommitAsync(Ct); // whatever it had done by then would stay
+            }
+        }
+
+        await SameAsync();
+
+        // Deleting the account would take this row too.
+        await RunAsync("CREATE TABLE other.points (account uuid REFERENCES prospera.accounts ON DELETE CASCADE); INSERT INTO other.points SELECT id FROM prospera.accounts");
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var data = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+            await using var transaction = await data.Database.BeginTransactionAsync(Ct);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => scope.ServiceProvider.GetRequiredService<KeptCopies>().ClearAsync(Guid.NewGuid(), Ct));
+            await transaction.CommitAsync(Ct);
+        }
+
+        Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM other.points"));
+        await SameAsync();
+
+        async Task SameAsync()
+        {
+            var after = await RowsAsync();
+            foreach (var table in Gone) Assert.Equal(before[table], after[table]);
+            Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM other.precious"));
+            Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'prospera_kept_%'"));
+        }
     }
 
     [Fact]
