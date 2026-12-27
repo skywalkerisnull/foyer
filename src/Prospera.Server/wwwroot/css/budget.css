@@ -59,3 +59,6 @@ h3.group-head, h2.group-head { display: flex; justify-content: space-between; al
 /* The running sum stays above the button while the list is ticked. */
 .over-body [data-pick-left] { position: sticky; bottom: calc(4.5rem - var(--s-5)); z-index: 1; width: 100%; margin: 0; padding-block: var(--s-2); background: var(--c-raised, var(--c-surface)); }
 .main--panel .over-body [data-pick-left] { background: var(--c-surface); }
+
+/* A long name wraps in its row, rather than widening the page. */
+.row-name .who { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
