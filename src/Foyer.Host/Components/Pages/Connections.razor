@@ -41,6 +41,7 @@
                 @if (connected)
                 {
                     <div class="btns">
+                        @if (c.Id == "microsoft-365") { <a class="btn p" href="/calendar">See your calendar</a> }
                         <form method="post" action="/connections/test"><AntiforgeryToken /><input type="hidden" name="id" value="@c.Id" /><button class="btn" aria-label="Test @c.Name">Test</button></form>
                         <form method="post" action="/connections/disconnect"><AntiforgeryToken /><input type="hidden" name="id" value="@c.Id" /><button class="btn danger" aria-label="Disconnect @c.Name">Disconnect</button></form>
                     </div>

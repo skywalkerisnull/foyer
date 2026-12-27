@@ -15,6 +15,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<AssistantAskEntity> AssistantAsks => Set<AssistantAskEntity>();
     public DbSet<AssistantActEntity> AssistantActs => Set<AssistantActEntity>();
     public DbSet<ConnectionEntity> Connections => Set<ConnectionEntity>();
+    public DbSet<CalendarEntity> Calendars => Set<CalendarEntity>();
+    public DbSet<CalendarEventEntity> CalendarEvents => Set<CalendarEventEntity>();
     public DbSet<PushDeviceEntity> PushDevices => Set<PushDeviceEntity>();
     public DbSet<NotificationChoiceEntity> NotificationChoices => Set<NotificationChoiceEntity>();
     public DbSet<NotificationSentEntity> NotificationsSent => Set<NotificationSentEntity>();
@@ -65,6 +67,35 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             // One of each for the household, and for each person.
             e.HasIndex(c => new { c.Service, c.PersonId }).IsUnique().AreNullsDistinct(false);
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<CalendarEntity>(e =>
+        {
+            e.ToTable("calendars", t => t.HasCheckConstraint("ck_calendars_sharing", "sharing BETWEEN 1 AND 3"));
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(c => c.PersonId).HasColumnName("person_id");
+            e.Property(c => c.SourceId).HasColumnName("source_id").HasMaxLength(500);
+            e.Property(c => c.Name).HasColumnName("name").HasMaxLength(200);
+            e.Property(c => c.IsMain).HasColumnName("is_main");
+            e.Property(c => c.Sharing).HasColumnName("sharing");
+            e.Property(c => c.IsListed).HasColumnName("is_listed");
+            e.Property(c => c.ReadAt).HasColumnName("read_at");
+            e.HasIndex(c => new { c.PersonId, c.SourceId }).IsUnique();
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<CalendarEventEntity>(e =>
+        {
+            e.ToTable("calendar_events");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(c => c.CalendarId).HasColumnName("calendar_id");
+            e.Property(c => c.StartsAt).HasColumnName("starts_at");
+            e.Property(c => c.EndsAt).HasColumnName("ends_at");
+            e.Property(c => c.AllDay).HasColumnName("all_day");
+            e.Property(c => c.Title).HasColumnName("title").HasMaxLength(300);
+            e.Property(c => c.Place).HasColumnName("place").HasMaxLength(300);
+            e.HasIndex(c => c.StartsAt);
+            e.HasOne<CalendarEntity>().WithMany().HasForeignKey(c => c.CalendarId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<SettingEntity>(e =>
         {
