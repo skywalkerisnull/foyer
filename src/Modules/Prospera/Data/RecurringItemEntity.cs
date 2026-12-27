@@ -11,6 +11,7 @@ public sealed class RecurringItemEntity
 {
     public const int NameMax = 100;
     public const int TextMax = 200;
+    public const int ZoneMax = 64;
 
     public Guid Id { get; set; }
     public required string Name { get; set; }
@@ -34,6 +35,8 @@ public sealed class RecurringItemEntity
     public DateOnly? LastDue { get; set; }
     /// <summary>What its transactions contain, in the form <see cref="Transactions.MatchText"/> gives.</summary>
     public required string MatchText { get; set; }
+    /// <summary>The zone its dates are in, by name, when a person said so. It decides only the words about a due date; null when they go by whoever is looking.</summary>
+    public string? TimeZone { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
 
@@ -101,6 +104,7 @@ internal sealed class RecurringItemConfiguration : IEntityTypeConfiguration<Recu
         e.Property(i => i.FirstDue).HasColumnName("first_due");
         e.Property(i => i.LastDue).HasColumnName("last_due");
         e.Property(i => i.MatchText).HasColumnName("match_text").HasMaxLength(RecurringItemEntity.TextMax);
+        e.Property(i => i.TimeZone).HasColumnName("time_zone").HasMaxLength(RecurringItemEntity.ZoneMax);
         e.Property(i => i.Version).IsRowVersion();
         e.Ignore(i => i.Schedule);
         e.HasOne(i => i.Account).WithMany().HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Restrict);

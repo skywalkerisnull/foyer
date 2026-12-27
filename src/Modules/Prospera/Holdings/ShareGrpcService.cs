@@ -16,7 +16,7 @@ namespace Prospera.Server.Holdings;
 /// that can't be right nothing is kept.
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock) : ShareService.ShareServiceBase
+public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs) : ShareService.ShareServiceBase
 {
     public override async Task<ListEntriesResponse> ListEntries(ListEntriesRequest request, ServerCallContext context)
     {
@@ -42,7 +42,7 @@ public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson
         if (request.Kind == HoldingEntryKind.Unspecified || !Enum.IsDefined(request.Kind)) read.Wrong("kind", "Choose what happened.");
         if (otherId is not null && request.Kind != HoldingEntryKind.TransferOut) read.Wrong("other_account_id", "Only units that are transferred out go to another account.");
         else if (otherId is not null && otherId == accountId) read.Wrong("other_account_id", "Choose another account than the one the units are in.");
-        var details = EntryDetails.Read(read, request.Kind, EntryDetails.AsUpdate(request), clock.Today());
+        var details = EntryDetails.Read(read, request.Kind, EntryDetails.AsUpdate(request), await theirs.LatestAsync(ct));
         var (securityId, wanted) = request.NewSecurity is null ? (read.Id("security_id", request.SecurityId), null) : ((Guid?)null, ReadSecurity(read, request.NewSecurity));
         if (request.HasPriceMicros)
         {
@@ -87,7 +87,7 @@ public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson
         var (entry, account, security) = await LockEntryAsync(id, ct);
         if (entry.Version != request.Version) throw RpcErrors.Stale();
         var read = new Fields();
-        var details = EntryDetails.Read(read, entry.Kind, request, clock.Today());
+        var details = EntryDetails.Read(read, entry.Kind, request, await theirs.LatestAsync(ct));
         read.ThrowIfInvalid();
         var before = Describe(entry);
         details.Apply(entry);

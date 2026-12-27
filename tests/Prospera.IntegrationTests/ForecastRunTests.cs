@@ -322,7 +322,7 @@ public class ForecastRunTests(ProsperaFixture fixture)
         home.PutAsync<RecurringItem>($"/prospera/v1/recurring/{item.Id}", new UpdateRecurringItemRequest
         {
             Name = item.Name, Kind = item.Kind, AccountId = item.AccountId, OtherAccountId = item.OtherAccountId, PersonId = item.PersonId, CategoryId = item.CategoryId, AmountCents = cents, AmountFrom = from,
-            Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = last, MatchText = item.MatchText, Version = item.Version,
+            Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = last, MatchText = item.MatchText, TimeZone = item.TimeZone, Version = item.Version,
         });
 
     /// <summary>

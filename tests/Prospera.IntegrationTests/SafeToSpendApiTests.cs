@@ -319,7 +319,7 @@ public class SafeToSpendApiTests(ProsperaFixture fixture)
     private static Task<RecurringItem> SetAmountAsync(BudgetScene scene, RecurringItem item, long cents, Date? from = null) => scene.Api.UpdateRecurringItemAsync(new()
     {
         Id = item.Id, Version = item.Version, Name = item.Name, Kind = item.Kind, AccountId = item.AccountId, OtherAccountId = item.OtherAccountId, CategoryId = item.CategoryId, AmountCents = cents,
-        Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = item.LastDue, MatchText = item.MatchText, AmountFrom = from,
+        Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = item.LastDue, MatchText = item.MatchText, TimeZone = item.TimeZone, AmountFrom = from,
     }, Ct);
 
     [Fact]

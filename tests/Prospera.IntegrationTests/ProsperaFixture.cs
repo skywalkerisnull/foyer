@@ -73,7 +73,8 @@ public sealed class ProsperaFixture : IAsyncLifetime
     /// <summary>The server on a new database of its own, for what depends on everything that is in it. Dispose it.</summary>
     /// <param name="today">The household's date there; the real one when left out.</param>
     /// <param name="assistants">Whether AI assistants get in, which Foyer has no way for.</param>
-    public ProsperaFactory OnNewDatabase(DateOnly? today = null, bool assistants = false) => new(NewDatabase(), Issuer, today, assistants);
+    /// <param name="now">The moment it is there, for what depends on where people are, in place of <paramref name="today"/>.</param>
+    public ProsperaFactory OnNewDatabase(DateOnly? today = null, bool assistants = false, SetClock? now = null) => new(NewDatabase(), Issuer, today, assistants, now);
 
     /// <summary>How to connect to a new, empty database.</summary>
     public string NewDatabase()
@@ -189,8 +190,15 @@ public sealed class ProsperaFixture : IAsyncLifetime
     }
 }
 
+/// <summary>A clock that is wherever a test puts it.</summary>
+public sealed class SetClock(string now) : TimeProvider
+{
+    public DateTimeOffset Now { get; set; } = DateTimeOffset.Parse(now, global::System.Globalization.CultureInfo.InvariantCulture);
+    public override DateTimeOffset GetUtcNow() => Now;
+}
+
 /// <param name="today">The household's date; the real one when left out. Sign-ins always go by the real time.</param>
-public sealed class ProsperaFactory(string connectionString, string issuer, DateOnly? today = null, bool assistants = false) : WebApplicationFactory<Program>
+public sealed class ProsperaFactory(string connectionString, string issuer, DateOnly? today = null, bool assistants = false, SetClock? now = null) : WebApplicationFactory<Program>
 {
     /// <summary>The message of the failure <c>/_test/fail</c> throws: it must never reach a page or a log.</summary>
     public const string FailureSecret = "kaboom-internal-detail";
@@ -214,9 +222,10 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
                 .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()).CreateHandler());
             services.AddSingleton<IStartupFilter, FailingRouteFilter>();
             if (assistants) services.AddAssistantDoor();
-            if (today is { } day)
+            if (now is not null) services.AddSingleton(sp => new Server.Infrastructure.HouseholdClock(now, sp.GetRequiredService<Foyer.IZones>()));
+            else if (today is { } day)
             {
-                services.AddSingleton(sp => new Server.Infrastructure.HouseholdClock(new Noon(day), sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()));
+                services.AddSingleton(sp => new Server.Infrastructure.HouseholdClock(new Noon(day), sp.GetRequiredService<Foyer.IZones>()));
             }
         });
     }

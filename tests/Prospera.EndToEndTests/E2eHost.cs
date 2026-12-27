@@ -42,7 +42,7 @@ public sealed class E2eHost : IAsyncDisposable
             foreach (var (key, value) in AssistantDoor.Settings) b.UseSetting(key, value);
             b.ConfigureTestServices(s =>
             {
-                s.AddSingleton(sp => new HouseholdClock(new Noon(day), sp.GetRequiredService<IConfiguration>()));
+                s.AddSingleton(sp => new HouseholdClock(new Noon(day), sp.GetRequiredService<Foyer.IZones>()));
                 s.AddAssistantDoor();
             });
         });

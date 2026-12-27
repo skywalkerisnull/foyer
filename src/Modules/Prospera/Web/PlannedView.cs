@@ -56,11 +56,27 @@ internal static class PlannedView
         return $"{FlowText.End(movement.From, true)} to {FlowText.End(movement.To, false)}{(asPlanned ? "" : $". Planned {MoneyText.Format(Math.Abs(due.PlannedCents))}")}";
     }
 
-    public static (string Css, string Icon, string Words) State(Occurrence due, DateOnly today) => due.State switch
+    /// <summary>The planned route as it reads for whoever is looking, so that the picture, its words and the list under it agree.</summary>
+    public static GetFlowResponse For(GetFlowResponse flow, PersonClock clock)
+    {
+        var read = flow.Clone();
+        foreach (var movement in read.Planned.Movements)
+        {
+            var dues = movement.Dues.Select(d => d.For(clock)).ToList();
+            movement.Dues.Clear();
+            movement.Dues.AddRange(dues);
+        }
+
+        return read;
+    }
+
+    /// <param name="due">As <see cref="DueText"/> reads it.</param>
+    /// <param name="clock">The date of whoever is looking.</param>
+    public static (string Css, string Icon, string Words) State(Occurrence due, PersonClock clock) => due.State switch
     {
         OccurrenceState.Paid => ("state--new", "check", $"Seen {due.PaidOn.ToDay().ToString("d MMM", CultureInfo.InvariantCulture)}"),
-        OccurrenceState.Late => ("state--maybe", "alert", today.DayNumber - due.Due.ToDay().DayNumber is var days && days == 1 ? "Not seen, 1 day late" : $"Not seen, {days} days late"),
+        OccurrenceState.Late => ("state--maybe", "alert", $"Not seen, {DueText.DaysLate(due.Due, due.TimeZone, clock)} late"),
         OccurrenceState.Missed => ("state--problem", "alert", "Not seen"),
-        _ => ("state--seen", "history", due.Due.ToDay() == today ? "Due today" : "Still to come"),
+        _ => ("state--seen", "history", DueText.Entered(due.EnteredOn, clock) ?? (DueText.IsToday(due.Due, due.TimeZone, clock) ? "Due today" : "Still to come")),
     };
 }

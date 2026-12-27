@@ -1,5 +1,6 @@
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
+using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
 
@@ -9,7 +10,7 @@ internal sealed class ChoosesPersonAttribute : Attribute;
 
 /// <summary>
 /// Finds who is signed in before a page, form or export runs (<see cref="PageState.Me"/>). A sign-in linked to nobody is sent to
-/// "Which of these is you?", and from there to the page it wanted.
+/// "Which of these is you?", and from there to the page it wanted. Their date is found too (<see cref="PersonClock"/>).
 /// </summary>
 internal static class LinkedPerson
 {
@@ -22,6 +23,7 @@ internal static class LinkedPerson
         var state = context.RequestServices.GetRequiredService<PageState>();
         // A refused form's page has it from the form.
         if (state.Me is not null) return true;
+        await context.RequestServices.GetRequiredService<PersonClock>().FindAsync(context.RequestAborted);
         state.MayChange = context.User.May(ProsperaPolicies.Change);
         var api = context.RequestServices.GetRequiredService<ProsperaApiClient>();
         // Your name shows in the colour that goes by your place among everyone.

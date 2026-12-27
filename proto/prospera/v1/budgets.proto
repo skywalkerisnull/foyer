@@ -389,6 +389,11 @@ message BudgetDue {
   int64 expected_back_cents = 15;
   // Whether there aren't four full weeks yet to say so for money out, so that safe to spend may be too low.
   bool expected_back_unknown = 16;
+  // The date of a transaction in the budget's account that will pay it, entered already by someone whose day began before the
+  // household's. It counts from that date, and until then this is still due or late. Not set otherwise.
+  google.type.Date entered_on = 17;
+  // The item's zone, by name; empty for none.
+  string time_zone = 18;
 }
 
 // A budget for a week or a month.
@@ -749,6 +754,9 @@ message AccountDueLine {
   bool late = 6;
   // Whether the account at the other end has shown it already.
   bool other_account_has_it = 7;
+  // The date of a transaction in this account that will pay it, entered already by someone whose day began before the household's. It counts
+  // from that date. Not set otherwise.
+  google.type.Date entered_on = 8;
 }
 
 // Asks for a week or a month of a budget.

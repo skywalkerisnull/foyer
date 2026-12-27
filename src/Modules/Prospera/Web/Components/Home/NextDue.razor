@@ -1,4 +1,6 @@
 @using System.Globalization
+@using Prospera.Server.Infrastructure
+@inject PersonClock Clock
 @* A budget's next bills, pays and transfers, what is late first, and what budgets owe each other. *@
 <section class="part" aria-labelledby="due">
     <div class="part-head"><h2 id="due">Coming up</h2><a href="/prospera/recurring">All bills and income</a></div>
@@ -12,7 +14,7 @@
                 <li>
                     <span class="row-date"><b>@day.Day</b>@day.ToString("MMM", CultureInfo.InvariantCulture)</span>
                     <span class="row-main"><a class="row-name" href="@RecurringForms.Url(null, ("item", due.ItemId), ("due", DayText.ForInput(day)))">@due.Name</a><span class="row-meta">@SafeText.Kind(due.Kind)@From(due)</span></span>
-                    <span class="row-end"><span class="@(due.AmountCents > 0 ? "amount amount--in" : "amount")">@MoneyText.Format(due.AmountCents, plus: true)</span>@State(due, day)</span>
+                    <span class="row-end"><span class="@(due.AmountCents > 0 ? "amount amount--in" : "amount")">@MoneyText.Format(due.AmountCents, plus: true)</span>@State(due)</span>
                 </li>
             }
             @foreach (var each in owed)
@@ -40,18 +42,17 @@
 
     protected override void OnParametersSet()
     {
-        all = [.. Week.SafeToSpend.Awaited.Concat(Week.SafeToSpend.Scheduled).OrderBy(d => d.Due.ToDay())];
+        all = [.. Week.SafeToSpend.Awaited.Concat(Week.SafeToSpend.Scheduled).OrderBy(d => d.Due.ToDay()).Select(d => d.For(Clock))];
         owed = [.. Week.SafeToSpend.Owed];
         called = Week.Envelopes.ToDictionary(e => e.EnvelopeId, e => e.Name);
     }
 
     private string From(BudgetDue due) => due.AmountCents < 0 && called.TryGetValue(due.EnvelopeId, out var envelope) ? $", from {envelope}" : "";
 
-    private RenderFragment State(BudgetDue due, DateOnly day) => @<text>
-        @if (due.OtherAccountHasIt) { <span class="badge badge--warn"><Icon Name="alert" />@(due.AmountCents > 0 ? "Sent, not here yet" : "Not seen leaving")</span> }
-        else if (due.Late) { <span class="badge badge--warn"><Icon Name="alert" />Late, @Days(At.Today.DayNumber - day.DayNumber)</span> }
-        else { <span class="badge"><Icon Name="clock" />@(day == At.Today ? "Due today" : "Due")</span> }
+    private RenderFragment State(BudgetDue due) => @<text>
+        @if (DueText.Entered(due.EnteredOn, Clock) is { } entered) { <span class="badge"><Icon Name="clock" />@entered</span> }
+        else if (due.OtherAccountHasIt) { <span class="badge badge--warn"><Icon Name="alert" />@(due.AmountCents > 0 ? "Sent, not here yet" : "Not seen leaving")</span> }
+        else if (due.Late) { <span class="badge badge--warn"><Icon Name="alert" />Late, @DueText.DaysLate(due.Due, due.TimeZone, Clock)</span> }
+        else { <span class="badge"><Icon Name="clock" />@(DueText.IsToday(due.Due, due.TimeZone, Clock) ? "Due today" : "Due")</span> }
     </text>;
-
-    private static string Days(int days) => days == 1 ? "1 day" : $"{days} days";
 }

@@ -1,5 +1,6 @@
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Charts
+@inject PersonClock Clock
 @* The usual route: what recurring pays, transfers and bills say should move in the period, and whether each was seen. *@
 @if (Flow.Planned.Movements.Count == 0)
 {
@@ -33,9 +34,9 @@ else
 }
 
 @code {
+    /// <summary>As <see cref="PlannedView.For"/> reads it.</summary>
     [Parameter, EditorRequired] public GetFlowResponse Flow { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
-    [Parameter, EditorRequired] public DateOnly Today { get; set; }
 
     private FlowPicture? picture;
 
@@ -54,7 +55,7 @@ else
         @<ul class="rows">
             @foreach (var (movement, due) in dues)
             {
-                var (css, icon, words) = PlannedView.State(due, Today);
+                var (css, icon, words) = PlannedView.State(due, Clock);
                 var day = due.Due.ToDay();
                 <li>
                     <span class="row-date"><b>@day.Day</b>@day.ToString("MMM", System.Globalization.CultureInfo.InvariantCulture)</span>

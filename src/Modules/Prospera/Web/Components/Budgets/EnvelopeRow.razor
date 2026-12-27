@@ -1,3 +1,5 @@
+@using Prospera.Server.Infrastructure
+@inject PersonClock Clock
 @* An envelope in the list: what is left, and a bar of what was spent. The row opens the envelope. One that is set aside for bills has
    no pace to keep, so it says what comes next instead. *@
 <li id="env-@Line.EnvelopeId">
@@ -15,8 +17,9 @@
     {
         <span class="row-meta env-short"><Icon Name="alert" />Short by @MoneyText.Format(shortfall.Cents) for @shortfall.Bill.Name on @BudgetText.Day(shortfall.Bill.Due.ToDay())</span>
     }
-    else if (Line.NextBills is [var next, ..])
+    else if (Line.NextBills is [var first, ..])
     {
+        var next = first.For(Clock);
         <span class="row-meta">Next: @next.Name <Money Cents="Math.Abs(next.AmountCents)" /> @(next.Late ? "late from" : "on") @BudgetText.Day(next.Due.ToDay())</span>
     }
     @if (Goals.Count > 0)

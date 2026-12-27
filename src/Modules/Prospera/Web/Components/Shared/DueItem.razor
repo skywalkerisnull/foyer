@@ -1,4 +1,6 @@
+@using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets
+@inject PersonClock Clock
 @* One date something recurring is due, and whether it happened. It opens what paid it; what can be done at once is in its menu. *@
 <li>
     <DateMark Day="Day" />
@@ -17,9 +19,9 @@
 </li>
 
 @code {
+    /// <summary>As <see cref="DueText"/> reads it.</summary>
     [Parameter, EditorRequired] public Occurrence Due { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
-    [Parameter, EditorRequired] public DateOnly Today { get; set; }
 
     private DateOnly Day => Due.Due.ToDay();
     private string Address => RecurringForms.OccurrencePage(Due.ItemId, Day);
@@ -33,10 +35,11 @@
     private (string Css, string Icon, string Words)? Look => Due.State switch
     {
         OccurrenceState.Paid => ("badge--in", "check", $"Paid {BudgetText.Day(Due.PaidOn.ToDay())}"),
-        OccurrenceState.Late => ("badge--warn", "alert", Today.DayNumber - Day.DayNumber is var days && days == 1 ? "Late, 1 day" : $"Late, {days} days"),
+        OccurrenceState.Late => ("badge--warn", "alert", $"Late, {DueText.DaysLate(Due.Due, Due.TimeZone, Clock)}"),
         OccurrenceState.Missed => ("badge--warn", "alert", "Missed"),
         OccurrenceState.Skipped => ("", "equal", "Skipped"),
-        _ when Day == Today => ("", "clock", "Due today"),
+        _ when DueText.Entered(Due.EnteredOn, Clock) is { } entered => ("", "clock", entered),
+        _ when DueText.IsToday(Due.Due, Due.TimeZone, Clock) => ("", "clock", "Due today"),
         _ => null,
     };
 }

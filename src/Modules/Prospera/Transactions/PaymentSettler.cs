@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Budgets;
 using Prospera.Server.Data;
+using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Transactions;
 
@@ -30,7 +31,7 @@ public enum SettleDoubt { None, BetweenPeople, Undone, NotAllSearched, UnsureRef
 /// Finds which purchases a payment to a card was for, and says so on them. It is only a label: they then count for the budget that paid. It moves no money
 /// and changes no amount. The card's account must be locked for anything that changes one, so a purchase is never settled twice.
 /// </summary>
-public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes, BudgetLines lines)
+public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes, BudgetLines lines, HouseholdClock clock)
 {
     /// <summary>How many days before a payment its purchases are looked for.</summary>
     public const int Days = 14;
@@ -42,12 +43,14 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
 
     /// <summary>
     /// Settles the household's payments on these cards between two dates that one set of purchases comes to, when nothing speaks against it
-    /// (<see cref="DoubtOf"/>). Not when a person undid it or said what it was for.
+    /// (<see cref="DoubtOf"/>). Not when a person undid it or said what it was for, nor before the household reaches its date: its purchases would count for
+    /// the budget that paid before the payment did. What arrives next has it looked at again.
     /// </summary>
     public async Task SettleCertainAsync(IReadOnlyCollection<Guid> accountIds, DateOnly first, DateOnly last, CancellationToken ct)
     {
         var sharing = await lines.SharingAsync(ct);
         if (!sharing.IsOn) return;
+        if (clock.Today() is var today && last > today) last = today;
         var payments = (await PaymentsAsync(sharing, db.Transactions.Where(t => accountIds.Contains(t.AccountId) && t.Date >= first && t.Date <= last && t.Settling == Settling.None), ct))
             .Where(p => p.Payer == BudgetEntity.JointId).OrderBy(p => p.Row.Date).ThenBy(p => p.Row.Id).ToList();
         if (payments.Count == 0) return;

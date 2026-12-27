@@ -2,7 +2,7 @@
 @attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel]
 @inject ProsperaApiClient Api
-@inject Prospera.Server.Infrastructure.HouseholdClock Clock
+@inject Prospera.Server.Infrastructure.PersonClock Clock
 @if (names is null) { return; } @* still loading *@
 <PanelPage Title="Add a transaction" Back="/prospera/transactions">
     <PostForm Action="/prospera/transactions/add" Submit="Add transaction" Said="Added">
@@ -10,7 +10,7 @@
         <DirectionField />
         <div class="form-grid">
             <Field Name="amount_cents" Label="Amount" Money="true" autocomplete="off" />
-            <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(Clock.Today())" />
+            <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(Clock.Today)" />
         </div>
         <Field Name="account_id" Label="Account" Value="@AccountId" Context="f">
             <select class="select" @attributes="f.Attributes">

@@ -14,7 +14,7 @@ namespace Prospera.Server.Transactions;
 
 /// <summary>Transactions and what the household says about them. Every write locks the accounts it touches first.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed partial class TransactionGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PaymentLinker linker, PaymentSettler settler)
+public sealed partial class TransactionGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs, PaymentLinker linker, PaymentSettler settler)
     : TransactionService.TransactionServiceBase
 {
     private const int PageSize = 50, LargestPage = 1000;
@@ -76,7 +76,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var ct = context.CancellationToken;
         var read = new Fields();
         var accountId = read.Id("account_id", request.AccountId);
-        var date = read.PastDay("date", request.Date, clock.Today(), "Enter a date.");
+        var date = read.PastDay("date", request.Date, await theirs.LatestAsync(ct), "Enter a date.");
         var cents = ReadAmount(read, request.AmountCents);
         var description = ReadDescription(read, request.Description);
         var categoryId = read.OptionalId("category_id", request.CategoryId);
@@ -129,7 +129,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var ct = context.CancellationToken;
         var id = RpcErrors.ParseId("id", request.Id);
         var read = new Fields();
-        var newDate = read.PastDay("date", request.Date, clock.Today());
+        var newDate = read.PastDay("date", request.Date, await theirs.LatestAsync(ct));
         long? newCents = request.HasAmountCents ? ReadAmount(read, request.AmountCents) : null;
         var newDescription = request.HasDescription ? ReadDescription(read, request.Description) : null;
         var newCategoryId = request.HasCategoryId ? read.OptionalId("category_id", request.CategoryId) : null;

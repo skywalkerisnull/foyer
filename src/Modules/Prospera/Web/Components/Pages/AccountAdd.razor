@@ -4,12 +4,12 @@
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Accounts
 @inject ProsperaApiClient Api
-@inject HouseholdClock Clock
+@inject PersonClock Clock
 @if (people is null) { return; } @* still loading *@
 <PanelPage Title="Add account" Back="/prospera/accounts">
     <PostForm Action="/prospera/accounts/add" Submit="Add account" Said="Added">
         <p class="small">For a loan, <PanelLink Href="/prospera/loans/new" Query="false" Class="tap tap--after">add it with its rate and repayment</PanelLink>. For shares you want to follow, <PanelLink Href="/prospera/shares/account/add" Query="false" Class="tap tap--after">add a shares account</PanelLink>.</p>
-        <AccountFields People="people" Today="Clock.Today()" />
+        <AccountFields People="people" Today="Clock.Today" />
     </PostForm>
 </PanelPage>
 

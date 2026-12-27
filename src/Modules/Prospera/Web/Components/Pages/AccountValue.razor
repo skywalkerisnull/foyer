@@ -13,7 +13,7 @@
         <PostForm Action="@($"{Page}/value")" Submit="@(FromValues ? "Record value" : "Record balance")" Said="Recorded">
             @if (!FromValues) { <p>Type what the bank's statement says. It is only compared with the transactions here: it never changes the balance.</p> }
             <BalanceField Name="amount_cents" Label="@(FromValues ? "Value" : "Statement balance")" DebtLabel="How much is owed?" Debt="Account.IsDebt" />
-            <Field Name="date" Label="@(FromValues ? "Date" : "Statement date")" Type="date" Value="@DayText.ForInput(Today)" Hint="The same date again replaces it." />
+            <Field Name="date" Label="@(FromValues ? "Date" : "Statement date")" Type="date" Value="@DayText.ForInput(Mine.Today)" Hint="The same date again replaces it." />
         </PostForm>
     }
 </PanelPage>

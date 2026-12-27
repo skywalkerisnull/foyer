@@ -5,6 +5,7 @@
 @using Prospera.Server.Web.Components.Holdings
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject PersonClock Mine
 @inject PageState State
 @if (names is null) { return; } @* still loading *@
 <PanelPage Title="@Title" Back="/prospera/shares">
@@ -58,7 +59,7 @@
             </Field>
         }
         @if (CanBeNew) { <div class="for-new-security"><SecurityFields /></div> }
-        <EntryFields Kind="kind" Today="Clock.Today()" PriceHint="@LastPrice" />
+        <EntryFields Kind="kind" Today="Mine.Today" PriceHint="@LastPrice" />
     </PostForm>
 </PanelPage>
 

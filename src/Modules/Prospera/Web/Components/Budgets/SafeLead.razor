@@ -1,3 +1,5 @@
+@using Prospera.Server.Infrastructure
+@inject PersonClock Clock
 @* What leads a budget: what is safe to spend, until when, and a word beside it when that may be out. /week/safe works it out. *@
 @if (view == SafeView.NotSetUp)
 {
@@ -26,7 +28,7 @@ else if (payday is not null) { <p class="soft">@payday</p> }
     private SafeView view;
     private string? payday;
 
-    protected override void OnParametersSet() => (view, payday) = (SafeText.View(Safe), SafeText.Payday(Safe, IsOwn));
+    protected override void OnParametersSet() => (view, payday) = (SafeText.View(Safe), SafeText.Payday(Safe, IsOwn, Clock));
 
     private static RenderFragment How => @<PanelLink Class="explain" Href="/prospera/week/safe" aria-label="How safe to spend is worked out"><Icon Name="info" /></PanelLink>;
 }

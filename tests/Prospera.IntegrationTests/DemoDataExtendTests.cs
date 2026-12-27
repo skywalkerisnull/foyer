@@ -55,7 +55,7 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetim
     private async Task GoToAsync(DateOnly day)
     {
         later = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
-            s.AddSingleton(sp => new HouseholdClock(new Fixed(day), sp.GetRequiredService<IConfiguration>()))));
+            s.AddSingleton(sp => new HouseholdClock(new Fixed(day), sp.GetRequiredService<Foyer.IZones>()))));
         api.Dispose();
         api = await fixture.ApiClientAsync(later, ProsperaRoles.Member, alex);
     }

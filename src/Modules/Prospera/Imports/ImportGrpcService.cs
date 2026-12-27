@@ -24,7 +24,7 @@ namespace Prospera.Server.Imports;
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class ImportGrpcService(
-    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, ImportSecrets secrets, HouseholdClock clock, TimeProvider time,
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, ImportSecrets secrets, PersonClock theirs, TimeProvider time,
     PaymentLinker linker)
     : ImportService.ImportServiceBase
 {
@@ -62,10 +62,10 @@ public sealed class ImportGrpcService(
             if (format == ImportFormat.Csv)
             {
                 if (!ImportReader.HasRecords(content)) throw ImportText.NoRows();
-                mapping = ImportReader.ChooseMapping(content, await RememberedAsync(aimedAt, ct), clock.Today());
+                mapping = ImportReader.ChooseMapping(content, await RememberedAsync(aimedAt, ct), await theirs.LatestAsync(ct));
             }
 
-            files = ImportReader.ReadAll(format, content, mapping, clock.Today());
+            files = ImportReader.ReadAll(format, content, mapping, await theirs.LatestAsync(ct));
         }
         catch (ImportFileException ex)
         {
@@ -121,7 +121,7 @@ public sealed class ImportGrpcService(
             var columns = mapping;
             if (format == ImportFormat.Csv && accountId != aimedAt && await RememberedAsync(accountId, ct) is { } remembered)
             {
-                columns = ImportReader.ChooseMapping(content, remembered, clock.Today());
+                columns = ImportReader.ChooseMapping(content, remembered, await theirs.LatestAsync(ct));
             }
 
             imports.Add(new ImportEntity
@@ -177,7 +177,7 @@ public sealed class ImportGrpcService(
         import.MismatchAccepted = mismatch.Length > 0;
         if (import.Format == ImportFormat.Csv && !import.MappingChosen)
         {
-            import.Mapping = ToColumns(ImportReader.ChooseMapping(await ContentAsync(import, ct), await RememberedAsync(accountId, ct), clock.Today()));
+            import.Mapping = ToColumns(ImportReader.ChooseMapping(await ContentAsync(import, ct), await RememberedAsync(accountId, ct), await theirs.LatestAsync(ct)));
         }
 
         await db.SaveChangesAsync(ct);
@@ -207,7 +207,7 @@ public sealed class ImportGrpcService(
         if (import.Format != ImportFormat.Csv) throw RpcErrors.Precondition("Only a CSV file has columns to choose.");
         try
         {
-            ImportReader.Read(import.Format, await ContentAsync(import, ct), mapping, clock.Today());
+            ImportReader.Read(import.Format, await ContentAsync(import, ct), mapping, await theirs.LatestAsync(ct));
         }
         catch (ImportFileException ex)
         {
@@ -228,7 +228,7 @@ public sealed class ImportGrpcService(
         var ct = context.CancellationToken;
         var id = RpcErrors.ParseId("id", request.Id);
         var read = new Fields();
-        var newOpening = ReadOpening(read, request.NewOpening);
+        var newOpening = ReadOpening(read, request.NewOpening, await theirs.LatestAsync(ct));
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
 
@@ -244,7 +244,7 @@ public sealed class ImportGrpcService(
         if ((await MismatchAsync(import, account, ct)).Length > 0) throw RpcErrors.Precondition(Disagrees);
 
         // Planned again under the lock: the account may have changed since the preview.
-        var file = ImportReader.Read(import.Format, await ContentAsync(import, ct), ToMapping(import.Mapping), clock.Today(), import.Section);
+        var file = ImportReader.Read(import.Format, await ContentAsync(import, ct), ToMapping(import.Mapping), await theirs.LatestAsync(ct), import.Section);
         var reading = await ImportReader.PlanAsync(db, account.Id, file, ct);
         if (request.PlanToken.Length > 0 && request.PlanToken != PlanToken(reading)) throw RpcErrors.Stale();
         var included = request.IncludeLines.ToHashSet();
@@ -1018,7 +1018,7 @@ public sealed class ImportGrpcService(
     {
         var mapping = ToMapping(import.Mapping);
         var content = await ContentAsync(import, ct);
-        var file = ImportReader.Read(import.Format, content, mapping, clock.Today(), import.Section);
+        var file = ImportReader.Read(import.Format, content, mapping, await theirs.LatestAsync(ct), import.Section);
         var preview = new ImportPreview { Import = ToMessage(import, 0), Summary = Summarise(file) };
         if (import.Format == ImportFormat.Csv)
         {
@@ -1196,10 +1196,10 @@ public sealed class ImportGrpcService(
         return check;
     }
 
-    private (DateOnly Date, long Cents)? ReadOpening(Fields read, OpeningBalance? opening)
+    private (DateOnly Date, long Cents)? ReadOpening(Fields read, OpeningBalance? opening, DateOnly latest)
     {
         if (opening is null) return null;
-        var date = read.PastDay("new_opening", opening.Date, clock.Today(), "Enter the opening date.");
+        var date = read.PastDay("new_opening", opening.Date, latest, "Enter the opening date.");
         var cents = read.Cents("new_opening", opening.BalanceCents);
         return date is null ? null : (date.Value, cents);
     }

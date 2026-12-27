@@ -4,7 +4,7 @@
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Holdings
 @inject ProsperaApiClient Api
-@inject HouseholdClock Clock
+@inject PersonClock Clock
 @inject IHttpContextAccessor Accessor
 @if (securities is null) { return; } @* still loading *@
 @* Prices for many holdings, as they were copied. What was read is shown first, and nothing is saved until its own form is sent. *@
@@ -65,13 +65,13 @@
 
     protected override async Task OnInitializedAsync()
     {
-        today = Clock.Today();
+        today = Clock.Today;
         var all = await Api.ListSecuritiesAsync();
         // Shown from the form's post: what was pasted is never in an address.
         if (Accessor.HttpContext!.Request is { HasFormContentType: true } request && (await request.ReadFormAsync()).ContainsKey("lines"))
         {
             pasted = (await request.ReadFormAsync())["lines"].ToString();
-            read = PriceLines.Read(pasted, all, today);
+            read = PriceLines.Read(pasted, all, today, await Clock.LatestAsync(request.HttpContext.RequestAborted));
             var good = read.Index().Where(l => l.Item.Problem is null).ToList();
             var asked = new CheckPricesRequest { Prices = { good.Select(l => new RecordPriceRequest { SecurityId = l.Item.Security!.Id, Date = l.Item.Date.ToProto(), PriceMicros = l.Item.Micros }) } };
             if (good.Count > 0) checks = good.Select(l => l.Index).Zip(await Api.CheckPricesAsync(asked)).ToDictionary(c => c.First, c => c.Second);

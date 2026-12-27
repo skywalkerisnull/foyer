@@ -107,10 +107,10 @@ internal static class ShareForms
         // Saves nothing: the page shows what was read, with a form that does.
         app.MapForm("/prospera/shares/prices/preview", PastePage, (HttpContext _) => FormEndpoints.ShowPage());
 
-        app.MapForm(PastePage, PastePage, async (HttpContext context, IFormCollection form, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
+        app.MapForm(PastePage, PastePage, async (HttpContext context, IFormCollection form, ProsperaApiClient api, PersonClock clock, CancellationToken ct) =>
         {
             // Read again, as the lines were, so what is saved is what the page said it would be.
-            var lines = PriceLines.Read(form["lines"], await api.ListSecuritiesAsync(ct), clock.Today());
+            var lines = PriceLines.Read(form["lines"], await api.ListSecuritiesAsync(ct), clock.Today, await clock.LatestAsync(ct));
             var prices = lines.Where(l => l.Problem is null).Select(l => new RecordPriceRequest { SecurityId = l.Security!.Id, Date = l.Date.ToProto(), PriceMicros = l.Micros, FarIsRight = IsRight(form) }).ToList();
             if (prices.Count == 0) throw new ApiPreconditionException("None of those lines could be read as a price.");
             try

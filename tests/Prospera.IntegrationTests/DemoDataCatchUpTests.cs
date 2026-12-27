@@ -42,7 +42,7 @@ public sealed class DemoDataCatchUpTests(ProsperaFixture fixture) : IAsyncLifeti
 
     private async Task GoToAsync(DateOnly day)
     {
-        now = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton(sp => new HouseholdClock(new Fixed(day), sp.GetRequiredService<IConfiguration>()))));
+        now = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton(sp => new HouseholdClock(new Fixed(day), sp.GetRequiredService<Foyer.IZones>()))));
         later.Add(now);
         api.Dispose();
         api = await fixture.ApiClientAsync(now, ProsperaRoles.Member, alex);

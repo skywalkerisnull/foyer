@@ -176,6 +176,9 @@ message RecurringItem {
   // The first date that is still waited for: one that is late, up to 14 days ago, otherwise the next one that isn't
   // paid or skipped already. Not set when there is none.
   google.type.Date next_unpaid = 19;
+  // The zone its dates are in, by name ("America/New_York"); empty when nobody said. It decides only how a page words a
+  // due date, never a figure.
+  string time_zone = 20;
 }
 
 // What a recurring item comes to from a date on.
@@ -221,6 +224,11 @@ message Occurrence {
   bool in_account = 14;
   // Whether the account at the other end of a transfer has shown it.
   bool in_other_account = 15;
+  // The date of a transaction that will pay it, entered already by someone whose day began before the household's. It counts
+  // from that date, and until then the occurrence is still due or late. Not set otherwise.
+  google.type.Date entered_on = 16;
+  // The item's zone; empty for none.
+  string time_zone = 17;
 }
 
 // Asks for recurring items.
@@ -262,6 +270,9 @@ message CreateRecurringItemRequest {
   google.type.Date last_due = 11;
   // The text its transactions contain, 1 to 200 characters, ignoring case and repeated spaces.
   string match_text = 12;
+  // The zone its dates are in, by name ("America/New_York"), or empty. It decides only how a page words a due date, never a
+  // figure. A name that isn't known is refused.
+  string time_zone = 13;
 }
 
 // The recurring item added.
@@ -305,6 +316,9 @@ message UpdateRecurringItemRequest {
   // earlier dates keep what they had, and later amounts are replaced. Not set for next_unpaid, and then nothing
   // changes when the amount is already in force on that date. A date that was paid stays paid.
   google.type.Date amount_from = 15;
+  // The zone its dates are in, by name ("America/New_York"), or empty. It decides only how a page words a due date, never a
+  // figure. A name that isn't known is refused.
+  string time_zone = 16;
 }
 
 // The recurring item after the change.

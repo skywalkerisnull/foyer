@@ -14,7 +14,7 @@ namespace Prospera.Server.Reconciliations;
 /// transactions still holds when it commits.
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock,
+public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, PersonClock theirs,
     TransactionGrpcService transactions, PaymentLinker linker)
     : ReconciliationService.ReconciliationServiceBase
 {
@@ -26,7 +26,7 @@ public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, Curr
         var ct = context.CancellationToken;
         var read = new Fields();
         var accountId = read.Id("account_id", request.AccountId);
-        var day = read.PastDay("statement_date", request.StatementDate, clock.Today(), "Enter the statement's date.");
+        var day = read.PastDay("statement_date", request.StatementDate, await theirs.LatestAsync(ct), "Enter the statement's date.");
         var cents = read.Cents("closing_cents", request.ClosingCents);
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
@@ -53,7 +53,7 @@ public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, Curr
         var ct = context.CancellationToken;
         var id = RpcErrors.ParseId("id", request.Id);
         var read = new Fields();
-        var day = read.PastDay("statement_date", request.StatementDate, clock.Today(), "Enter the statement's date.");
+        var day = read.PastDay("statement_date", request.StatementDate, await theirs.LatestAsync(ct), "Enter the statement's date.");
         var cents = read.Cents("closing_cents", request.ClosingCents);
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
@@ -119,7 +119,7 @@ public sealed partial class ReconciliationGrpcService(ProsperaDbContext db, Curr
         var id = RpcErrors.ParseId("id", request.Id);
         var read = new Fields();
         var transactionId = read.Id("transaction_id", request.TransactionId);
-        var date = read.PastDay("date", request.Date, clock.Today(), "Enter a date.");
+        var date = read.PastDay("date", request.Date, await theirs.LatestAsync(ct), "Enter a date.");
         var cents = TransactionGrpcService.ReadAmount(read, request.AmountCents);
         var description = TransactionGrpcService.ReadDescription(read, request.Description);
         var categoryId = read.OptionalId("category_id", request.CategoryId);

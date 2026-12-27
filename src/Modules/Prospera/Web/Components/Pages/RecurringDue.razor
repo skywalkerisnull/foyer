@@ -3,11 +3,13 @@
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject PersonClock Mine
 @if (names is null || choosing is null) { return; } @* still loading *@
 <PanelPage Title="@choosing.Name" Subtitle="@($"Due {DayText.Short(choosing.Due)}")" Back="/prospera/recurring">
     <ChildContent>
         @if (choosing.State == OccurrenceState.Paid) { <p>Paid by the transaction of @DayText.Short(choosing.PaidOn), <Money Cents="choosing.ActualCents" Flow="true" />.@if (OneSided is { } oneSided) { @($" {oneSided}") }</p> }
         else if (choosing.State == OccurrenceState.Skipped) { <p>It was skipped, so it isn't counted as due.</p> }
+        else if (choosing.EnteredOn is { } entered) { <p>What pays it is entered for @DayText.Short(entered), and counts from @DueText.CountsFrom(entered, Mine). <Money Cents="choosing.PlannedCents" Flow="true" /> is expected.</p> }
         else { <p>No transaction has paid it yet. <Money Cents="choosing.PlannedCents" Flow="true" /> is expected.</p> }
         <section aria-labelledby="paid">
             <h2 id="paid">@(choosing.State == OccurrenceState.Paid ? "Something else paid it?" : "What paid it?")</h2>
