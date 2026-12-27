@@ -9,6 +9,9 @@ services:
       # Which assistants may connect, a line each: Auth__Assistants__<client id>=<the name people see>
       - path: assistants.env
         required: false
+      # Feeding's camera, language model and room sensors: the names are in src/Modules/Feeding.Module/CLAUDE.md. Without it, it has none of the three.
+      - path: feeding.env
+        required: false
     container_name: foyer
     restart: unless-stopped
     # Nothing is written but its keys. Uploads too big for memory go to /tmp, which is memory too: a bank's file never reaches the disk.
@@ -25,7 +28,7 @@ services:
       - "0.0.0.0:5620:8080"
     environment:
       DOTNET_GCHeapHardLimitPercent: "3C"
-      Modules: foyer,mise,prospera,potager
+      Modules: foyer,mise,prospera,potager,feeding
       ConnectionStrings__foyer: "Host=postgres;Port=5432;Database=foyer;Username=foyer;Password=${FOYER_DB_PASSWORD:?set FOYER_DB_PASSWORD}"
       Auth__Authority: ${FOYER_AUTH_AUTHORITY:?set FOYER_AUTH_AUTHORITY}
       Auth__ClientId: ${FOYER_AUTH_CLIENT_ID:?set FOYER_AUTH_CLIENT_ID}

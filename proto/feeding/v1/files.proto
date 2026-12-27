@@ -10,6 +10,7 @@ option csharp_namespace = "Feeding.Contracts.V1";
 // The records as files, to keep, to give to a clinic, or to bring back.
 service FileService {
   // The file itself. Over gRPC it can be more than the 4 MB a client takes by default.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   rpc GetExport(GetExportRequest) returns (google.api.HttpBody) {
     option (google.api.http) = {get: "/v1/files/export"};
   }
