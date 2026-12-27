@@ -1,0 +1,36 @@
+@inject TablinumClient Api
+@inject HomeClock Clock
+@* After "Done": what was recorded, when it's next due, and a way back. Nothing when the record has gone. *@
+@if (Error is not null)
+{
+    <section role="alert"><p class="note">Somebody has already said this is done. This is how things are now.</p></section>
+}
+else if (work is not null)
+{
+    <section role="status" class="said-done">
+        <span class="grow"><strong>@work.What: done</strong><small>@next</small></span>
+        @if (work.CanUndo)
+        {
+            <form method="post" action="/tablinum/work/@work.Id/undo"><AntiforgeryToken />@if (Thing is not null) { <input type="hidden" name="thing" value="@Thing" /> }<button class="btn">Undo</button></form>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>The record's id, from the address.</summary>
+    [Parameter] public string? Of { get; set; }
+    [Parameter] public string? Error { get; set; }
+    /// <summary>The thing whose page this is.</summary>
+    [Parameter] public string? Thing { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Work? work;
+    private string next = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Guid.TryParse(Of, out var id)) return;
+        var found = (await Api.WorkAsync(Context.RequestAborted, Thing, limit: 50)).FirstOrDefault(w => w.Id == id.ToString());
+        if (found is { JobId.Length: > 0 }) next = $"Next due {Text.Day((await Api.JobAsync(found.JobId, Context.RequestAborted)).NextDue, Clock.Today)}";
+        work = found;
+    }
+}

@@ -1,0 +1,19 @@
+@* When, who, what it cost and a note. *@
+<div class="pair">
+    <TextField Label="When" Name="@(Prefix + ".On")" Type="date" Value="@(Said.On ?? Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))" Most="@Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" Error="@Errors.GetValueOrDefault("doneOn")" />
+    <ChoiceField Label="Who did it" Name="@(Prefix + ".Who")" Value="@Said.Who" Options="Who" Error="@(Errors.GetValueOrDefault("personId") ?? Errors.GetValueOrDefault("tradeId"))" />
+</div>
+@if (Costs)
+{
+    <TextField Label="Cost, if any" Name="@(Prefix + ".Cost")" Mode="decimal" Value="@Said.Cost" Max="14" Error="@Errors.GetValueOrDefault("costCents")" />
+}
+<TextField Label="Note" Name="@(Prefix + ".Note")" Rows="2" Value="@Said.Note" Max="1000" Error="@Errors.GetValueOrDefault("note")" />
+
+@code {
+    [Parameter, EditorRequired] public string Prefix { get; set; } = "";
+    [Parameter, EditorRequired] public DoneInput Said { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, string> Errors { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<(string, string)> Who { get; set; } = [];
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    [Parameter] public bool Costs { get; set; }
+}
