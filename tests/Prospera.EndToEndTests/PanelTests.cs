@@ -228,7 +228,7 @@ public class PanelTests(E2eFixture fixture)
 
         await page.ClickAsync("#over button[type=submit]");
         await Expect(page.Locator("#over")).ToBeHiddenAsync();
-        await Expect(page.Locator("#prospera-said")).ToHaveTextAsync("Added Robin");
+        await Expect(page.Locator("#prospera-said")).ToHaveTextAsync("This was saved already");
         await Expect(page.Locator("main strong", new() { HasText = "Robin" })).ToHaveCountAsync(1);
         Assert.Single((await scene.Api.CallAsync<ListPeopleResponse>(HttpMethod.Get, "/prospera/v1/people")).People, p => p.DisplayName == "Robin");
     }

@@ -48,4 +48,13 @@ public class WebTextTests
     [InlineData("/\n/evil.example", "/prospera/overview")]
     [InlineData("https://evil.example", "/prospera/overview")]
     public void Only_a_path_on_this_site_is_gone_back_to(string? url, string safe) => Assert.Equal(safe, LocalUrl.Safe(url));
+
+    [Theory]
+    [InlineData("/prospera/people", "/prospera/people")]
+    [InlineData("/prospera/recurring?who=joint&done=added", "/prospera/recurring?who=joint")]
+    [InlineData("/prospera/transactions?saved=1&offer=7&text=a%20b%26c#tx-7", "/prospera/transactions?offer=7&text=a%20b%26c#tx-7")]
+    [InlineData("/prospera/transfers?linked=1", "/prospera/transfers")]
+    [InlineData("/prospera/transfers?show=linked", "/prospera/transfers?show=linked")]
+    [InlineData("/prospera/accounts/7#a?done=1", "/prospera/accounts/7#a?done=1")]
+    public void A_repeats_address_no_longer_says_what_was_done(string url, string without) => Assert.Equal(without, SavedAlready.Without(url));
 }

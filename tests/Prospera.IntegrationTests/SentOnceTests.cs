@@ -71,12 +71,12 @@ public partial class SentOnceTests(Services services)
 
         Assert.Equal(1, await CountAsync(foyer, "Robin"));
 
-        // In a panel, what is said once it is saved comes too.
+        // In a panel, the first says what was done and the next that it was done already.
         form = await alex.ReadPageAsync(Add);
         for (var i = 0; i < 2; i++)
         {
             using var answer = await SendAsync(alex, form, "Kit", panel: true);
-            Assert.Equal((HttpStatusCode.NoContent, "/prospera/people", "Added%20Kit"),
+            Assert.Equal((HttpStatusCode.NoContent, "/prospera/people", i == 0 ? "Added%20Kit" : "This%20was%20saved%20already"),
                 (answer.StatusCode, answer.Headers.GetValues("X-Prospera-Then").Single(), answer.Headers.GetValues("X-Prospera-Said").Single()));
         }
 
@@ -85,6 +85,32 @@ public partial class SentOnceTests(Services services)
         // The form opened again is another.
         using var again = await alex.SendFormAsync(Add, Add, ("display_name", "Kit"));
         Assert.Equal(2, await CountAsync(foyer, "Kit"));
+    }
+
+    /// <summary>Someone may have meant to add a second one just like it, so the page says that it wasn't added.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Without_scripts_the_page_says_once_that_it_was_saved_already(bool split)
+    {
+        const string Already = "This was saved already.";
+        await using var foyer = await StartAsync(split);
+        using var alex = await SignInAsync(foyer, "alex");
+        var form = await alex.ReadPageAsync(Add);
+
+        (await SendAsync(alex, form, "Robin")).Dispose();
+        Assert.DoesNotContain(Already, await alex.ReadPageAsync("/prospera/people"));
+
+        (await SendAsync(alex, form, "Robin")).Dispose();
+        // One that is only fetched in case it is wanted neither says it nor uses it up.
+        using var ahead = new HttpRequestMessage(HttpMethod.Get, "/prospera/people");
+        ahead.Headers.Add("X-Prospera-Page", "1");
+        using var fetched = await alex.SendAsync(ahead, Ct);
+        Assert.DoesNotContain(Already, await fetched.ReadHtmlAsync());
+        Assert.Contains(Already, await alex.ReadPageAsync("/prospera/people"));
+        Assert.DoesNotContain(Already, await alex.ReadPageAsync("/prospera/people"));
+
+        // Another is saved as ever.
+        (await SendAsync(alex, form, "Kit")).Dispose();
+        Assert.DoesNotContain(Already, await alex.ReadPageAsync("/prospera/people"));
     }
 
     [Theory, MemberData(nameof(Both))]
