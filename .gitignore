@@ -8,4 +8,5 @@ TestResults/
 artifacts/
 deploy/.env
 deploy/assistants.env
+deploy/feeding.env
 .claude-offload/

@@ -7,6 +7,14 @@ rtmp: no
 hls: no
 srt: no
 
+# Foyer alone, which asks who's watching first. The password is FEEDING_CAMERA_PASSWORD in .env; without one it lets nobody in.
+authInternalUsers:
+  - user: foyer
+    pass: sha256:unset
+    permissions:
+      - action: read
+        path: nursery
+
 webrtc: yes
 webrtcAddress: :8889
 # The port for a picture. 3478 is the usual one: a router may stop the same traffic on another.
