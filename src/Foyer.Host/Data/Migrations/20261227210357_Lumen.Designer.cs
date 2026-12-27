@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20261227205544_Lumen")]
-partial class _20261227205544_Lumen
+[Migration("20261227210357_Lumen")]
+partial class _20261227210357_Lumen
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -486,7 +486,12 @@ partial class _20261227205544_Lumen
                     .HasColumnType("boolean")
                     .HasColumnName("cut_short");
 
-                b.Property<string[]>("LookedAt")
+                b.PrimitiveCollection<string[]>("Kept")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("kept");
+
+                b.PrimitiveCollection<string[]>("LookedAt")
                     .IsRequired()
                     .HasColumnType("text[]")
                     .HasColumnName("looked_at");

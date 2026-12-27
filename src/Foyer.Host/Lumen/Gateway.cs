@@ -29,12 +29,12 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
     private const int MostLetters = 4_000_000;
 
     /// <summary>Answers as it's written. The last piece has the ending; without one it throws <see cref="NoAnswerException"/>.</summary>
-    public async IAsyncEnumerable<Piece> AskAsync(JsonArray messages, JsonArray tools, bool mayUseTools, int longest, [EnumeratorCancellation] CancellationToken ct)
+    public async IAsyncEnumerable<Piece> AskAsync(Outgoing going, JsonArray tools, bool mayUseTools, int longest, [EnumeratorCancellation] CancellationToken ct)
     {
         var options = LumenOptions.Of(configuration);
         var body = new JsonObject
         {
-            ["model"] = options.DefaultModel, ["messages"] = messages.DeepClone(), ["max_tokens"] = longest, ["stream"] = true, ["stream_options"] = new JsonObject { ["include_usage"] = true },
+            ["model"] = options.DefaultModel, ["messages"] = going.Messages(), ["max_tokens"] = longest, ["stream"] = true, ["stream_options"] = new JsonObject { ["include_usage"] = true },
         };
         if (tools.Count > 0) (body["tools"], body["tool_choice"]) = (tools.DeepClone(), mayUseTools ? "auto" : "none");
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(options.BaseUrl.TrimEnd('/') + "/"), "v1/chat/completions")) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };

@@ -150,6 +150,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(m => m.Question).HasColumnName("question");
             e.Property(m => m.Text).HasColumnName("text");
             e.PrimitiveCollection(m => m.LookedAt).HasColumnName("looked_at");
+            e.PrimitiveCollection(m => m.Kept).HasColumnName("kept");
             e.Property(m => m.CutShort).HasColumnName("cut_short");
             e.Property(m => m.Problem).HasColumnName("problem").HasMaxLength(300);
             e.Property(m => m.At).HasColumnName("at");

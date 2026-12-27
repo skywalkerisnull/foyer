@@ -29,7 +29,13 @@ Every part already has tools for outside assistants (ADR-0005, 0006), each a cli
 - **An answer goes on when its page is left**, and is in memory until it's finished. One cut short by a restart is a question without an answer, which can be asked again. The person's token is
   held in memory only while it's being written. One that fails says why and can be asked again, and counts only if the model said something.
 - **Names go out as something else and come back.** A part gives what to hide as something that takes it out and puts it back (`IHiding`). Mise hides children's names: the model reads "child-1 can't have peanuts" and
-  the person reads the name. If a part can't say what to hide, it's left out of that answer.
+  the person reads the name.
+- **Hiding fails closed.** If any part Lumen may look in can't say what to hide, nothing is sent and the answer says which part isn't answering, rather than going on without that part: the question itself, or something
+  said earlier, may have a name in it that only that part knows to hide. All that goes to the gateway is an `Outgoing`, which can't be made without every part's hiding. Only parts in it are looked in, by tools,
+  search and "Needs a look" alike, and each is checked again before every request, so one turned off or closed while an answer is written ends that answer.
+- **What was said earlier goes only under the hiding it was said under.** Each message remembers which parts Lumen could look in and a key for what each hid. If one has since been turned off, closed to them, or hides
+  other names, that message stays in the conversation for its owner and isn't sent. A question with no answer that was asked then has to be asked as something new.
+- What Foyer can't do is hide a name no part that's on would: with Mise off for Lumen, a child's name typed in a question about something else is sent as it's typed.
 - **Logs and traces never hold what was asked, looked up or answered.** The record of what assistants did (ADR-0006) has Lumen's too: which tool, when and how it went.
 
 ## Moving Feeding's in

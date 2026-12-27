@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261227205544_Lumen : Migration
+public partial class _20261227210357_Lumen : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -69,6 +69,7 @@ public partial class _20261227205544_Lumen : Migration
                 question = table.Column<bool>(type: "boolean", nullable: false),
                 text = table.Column<string>(type: "text", nullable: false),
                 looked_at = table.Column<string[]>(type: "text[]", nullable: false),
+                kept = table.Column<string[]>(type: "text[]", nullable: false),
                 cut_short = table.Column<bool>(type: "boolean", nullable: false),
                 problem = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
                 at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)

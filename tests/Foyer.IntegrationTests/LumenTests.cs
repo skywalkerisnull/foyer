@@ -366,6 +366,154 @@ public class LumenTests(Services services)
         Assert.Equal("One two three four", Said(await DoneAsync(parent, id)));
     }
 
+    /// <summary>Alpha, and Gamma, which alone knows that Juno's name is kept back.</summary>
+    private async Task<(Arrangement Foyer, HttpClient Parent)> WithGammaAsync(bool split, Func<string[]>? children = null, bool on = true)
+    {
+        var foyer = await Arrangement.StartAsync(services, split, ["alpha", "gamma"], () => [new Foyer.StandIns.Alpha(), new Foyer.StandIns.Gamma { Children = children ?? (() => ["Juno"]) }], null, Arrangement.WithLumen);
+        var parent = await foyer.ApiAsync("parent");
+        await SetAsync(parent, "alpha.lumen_looks", "true");
+        if (on) await SetAsync(parent, "gamma.lumen_looks", "true");
+        return (foyer, parent);
+    }
+
+    private static readonly Func<int, Turn> LooksEverywhere = found => found switch
+    {
+        0 => new(Asks: [("read_lessons", new { }), ("search_foyer", new { words = "swimming" }), ("needs_a_look", new { }), ("find_tools", new { words = "lessons" })]),
+        4 => new(Asks: [("read_lessons", new { })]),
+        _ => new("There."),
+    };
+
+    /// <summary>Everything in the requests from the one at <paramref name="from"/> on.</summary>
+    private static string Sent(Arrangement foyer, int from) => string.Join('\n', foyer.Gateway.Asked.Skip(from).Select(a => a.ToJsonString()));
+
+    private static void NothingOfGammas(string sent)
+    {
+        foreach (var its in new[] { "Juno", "pupil-1", "swim", "gamma", "lessons are private", "read_lessons\",\"desc" }) Assert.DoesNotContain(its, sent, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A name typed or said earlier could be one that only the part that isn't answering would have kept back. So nothing goes at all.</summary>
+    [Theory]
+    [InlineData("tool", false)]
+    [InlineData("search_foyer", false)]
+    [InlineData("needs_a_look", false)]
+    [InlineData("conversation", false)]
+    [InlineData("question", false)]
+    [InlineData("conversation", true)]
+    public async Task Nothing_goes_when_a_part_cannot_say_what_to_keep_back(string way, bool split)
+    {
+        var fails = false;
+        var (foyer, parent) = await WithGammaAsync(split, () => fails ? throw new HttpRequestException("down") : ["Juno"]);
+        await using var _ = foyer;
+        using var __ = parent;
+        foyer.Gateway.Does = (_, _) => new("pupil-1 swims on Monday.");
+        var talk = way == "conversation" ? (await AnswerAsync(parent, "When does Juno swim?")).GetProperty("id").GetString()! : "";
+        var (before, used) = (foyer.Gateway.Asked.Count, way == "conversation" ? 1 : 0);
+        NothingOfGammasNames(Sent(foyer, 0));
+
+        fails = true;
+        foyer.Gateway.Does = (_, found) => found > 0 || way is "conversation" or "question" ? new("There.") : new(Asks: [(way == "tool" ? "read_lessons" : way, new { words = "swimming" })]);
+        var answer = await AnswerAsync(parent, way == "question" ? "And Juno?" : "And then?", talk: talk);
+        // Nothing of its own, by any way there is.
+        Assert.DoesNotContain("Juno", Sent(foyer, before));
+        Assert.Equal(before, foyer.Gateway.Asked.Count);
+        Assert.Equal(("LUMEN_STATE_UNFINISHED", "Gamma isn't answering, so Lumen can't tell which names to keep back. Nothing was sent. Try again in a minute."), (answer.GetProperty("state").GetString(), answer.GetProperty("problem").GetString()));
+        Assert.Equal(used, (await parent.GetFromJsonAsync<JsonElement>("/v1/lumen", Ct)).GetProperty("answersToday").GetInt32());
+
+        // Back, it can be asked again.
+        fails = false;
+        (await parent.PostAsJsonAsync("/v1/lumen/questions", new { conversationId = answer.GetProperty("id").GetString(), again = true }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal("LUMEN_STATE_ANSWERED", (await DoneAsync(parent, answer.GetProperty("id").GetString()!)).GetProperty("state").GetString());
+        NothingOfGammasNames(Sent(foyer, 0));
+    }
+
+    private static void NothingOfGammasNames(string sent) => Assert.DoesNotContain("Juno", sent, StringComparison.OrdinalIgnoreCase);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_part_switched_off_or_closed_takes_what_was_said_of_it_along(bool split, bool closed)
+    {
+        var (foyer, parent) = await WithGammaAsync(split);
+        await using var _ = foyer;
+        using var __ = parent;
+        using var child = await foyer.ApiAsync("child");
+        var asks = closed ? child : parent;
+        foyer.Gateway.Does = (_, found) => found == 0 ? LooksEverywhere(0) : new("pupil-1 swims on Monday.");
+        var talk = await AnswerAsync(asks, "When does Juno swim?");
+        Assert.Equal("Juno swims on Monday.", Said(talk));
+        foyer.Gateway.Does = (_, _) => new(Down: true);
+        var unanswered = (await AnswerAsync(asks, "Does Juno like it?")).GetProperty("id").GetString()!;
+
+        if (closed) (await parent.PutAsJsonAsync("/v1/parts/gamma", new { on = true, adultsOnly = true }, Ct)).EnsureSuccessStatusCode();
+        else await SetAsync(parent, "gamma.lumen_looks", "false");
+        await Arrangement.SettleAsync();
+        var before = foyer.Gateway.Asked.Count;
+        foyer.Gateway.Does = (_, found) => LooksEverywhere(found);
+        var on = await AnswerAsync(asks, "And then?", talk: talk.GetProperty("id").GetString()!);
+        Assert.Equal("There.", Said(on));
+        // They still have all of it themselves.
+        Assert.Equal(4, on.GetProperty("messages").GetArrayLength());
+        var sent = foyer.Gateway.Asked.Skip(before).ToList();
+        Assert.Equal(3, sent.Count);
+        // What it asked for by name is its own; what came back, and all else, has nothing.
+        Assert.Equal(["system", "user"], sent[0]["messages"]!.AsArray().Select(m => m!["role"]!.GetValue<string>()));
+        NothingOfGammas(sent[0].ToJsonString());
+        foreach (var found in sent[^1]["messages"]!.AsArray().Where(m => m!["role"]!.GetValue<string>() == "tool")) NothingOfGammas(found!["content"]!.GetValue<string>());
+
+        // One asked while it was on has its names in it, and nothing to take them out with now.
+        before = foyer.Gateway.Asked.Count;
+        (await asks.PostAsJsonAsync("/v1/lumen/questions", new { conversationId = unanswered, again = true }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal("What Lumen may look in, or keeps back, has changed since that was asked. Ask it as something new.", (await DoneAsync(asks, unanswered)).GetProperty("problem").GetString());
+        Assert.Equal(before, foyer.Gateway.Asked.Count);
+    }
+
+    [Fact]
+    public async Task A_name_no_longer_kept_back_does_not_go_with_what_was_said_before()
+    {
+        string[] children = ["Juno"];
+        var (foyer, parent) = await WithGammaAsync(false, () => children);
+        await using var _ = foyer;
+        using var __ = parent;
+        foyer.Gateway.Does = (_, _) => new("pupil-1 swims.");
+        var talk = (await AnswerAsync(parent, "When does Juno swim?")).GetProperty("id").GetString()!;
+        // Renamed: the part no longer knows the old one.
+        children = ["June"];
+        await AnswerAsync(parent, "And then?", talk: talk);
+        NothingOfGammasNames(Sent(foyer, 0));
+        Assert.DoesNotContain("pupil-1 swims", Sent(foyer, 0));
+        // What was said since goes along as ever.
+        await AnswerAsync(parent, "And after that?", talk: talk);
+        Assert.Contains("And then?", Sent(foyer, 2));
+    }
+
+    [Fact]
+    public async Task A_part_switched_on_or_off_while_it_answers_is_not_in_that_answer()
+    {
+        var (foyer, parent) = await WithGammaAsync(false, on: false);
+        await using var _ = foyer;
+        using var __ = parent;
+        var go = new TaskCompletionSource();
+        foyer.Gateway.Does = (_, found) => LooksEverywhere(found) with { Says = "Let me have a look.", Until = found == 0 ? go.Task : null };
+        var id = await AskAsync(parent, "What's on?");
+        while (foyer.Gateway.Asked.IsEmpty) await Task.Delay(20, Ct);
+        await SetAsync(parent, "gamma.lumen_looks", "true");
+        go.SetResult();
+        Assert.Equal("LUMEN_STATE_ANSWERED", (await DoneAsync(parent, id)).GetProperty("state").GetString());
+        NothingOfGammasNames(Sent(foyer, 0));
+        foreach (var found in foyer.Gateway.Asked.Last()["messages"]!.AsArray().Where(m => m!["role"]!.GetValue<string>() == "tool")) NothingOfGammas(found!["content"]!.GetValue<string>());
+
+        // Off again half way, what was read of it isn't sent another time.
+        var before = foyer.Gateway.Asked.Count;
+        go = new();
+        id = await AskAsync(parent, "What's on?");
+        while (foyer.Gateway.Asked.Count == before) await Task.Delay(20, Ct);
+        await SetAsync(parent, "gamma.lumen_looks", "false");
+        go.SetResult();
+        Assert.Equal("A part Lumen was looking in has been turned off or closed. Ask again.", (await DoneAsync(parent, id)).GetProperty("problem").GetString());
+        Assert.Equal(before + 1, foyer.Gateway.Asked.Count);
+    }
+
     /// <summary>A real part, with the names, ids and tools it really has.</summary>
     [Theory]
     [MemberData(nameof(Both))]

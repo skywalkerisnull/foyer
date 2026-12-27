@@ -49,9 +49,9 @@ public class LumenTests
         Assert.Equal("child-2, child-1's and child-3 (child-3): Maryborough", hiding.Out("mary  ann, Mary's and Zoë (Zoe\u0308): Maryborough"));
         Assert.Equal("Mary Ann had what Zoë had, not child-10", hiding.Back("Child 2 had what child-3 had, not child-10"));
         // An escape in JSON hides nothing.
-        Assert.Equal("{\"child-3\":[\"child-1 ate\",3,true,null]}", LumenWriter.Each("{\"Zo\\u00eb\":[\"M\\u0061ry ate\",3,true,null]}", hiding.Out, out var json));
+        Assert.Equal("{\"child-3\":[\"child-1 ate\",3,true,null]}", Outgoing.Each("{\"Zo\\u00eb\":[\"M\\u0061ry ate\",3,true,null]}", hiding.Out, out var json));
         Assert.True(json);
-        Assert.Equal("{child-1", LumenWriter.Each("{Mary", hiding.Out, out _));
+        Assert.Equal("{child-1", Outgoing.Each("{Mary", hiding.Out, out _));
     }
 
     private static string? Words(DraftWords words, string arguments, out string wrong) => words.For(JsonNode.Parse(arguments)!.AsObject(), out wrong);

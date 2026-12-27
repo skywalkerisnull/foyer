@@ -31,20 +31,21 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
         Something like child-1 stands for a name you aren't given. Write it as it is.
         """;
 
-    public sealed record Written(string Text, bool CutShort, IReadOnlyList<LumenDraftEntity> Drafts);
+    public sealed record Written(string Text, bool CutShort, IReadOnlyList<LumenDraftEntity> Drafts, string[] Kept);
 
     /// <param name="used">Told of each round's tokens as it ends, so an answer that fails part way still counts.</param>
     public async Task<Written> WriteAsync(LumenConversationEntity talk, long question, Answering live, Func<Ending, Task> used, CancellationToken ct)
     {
         var user = accessor.HttpContext!.User;
-        var (open, hiding) = await OpenAsync(await parts.ForAsync(user, ct), ct);
-        if (open.Count == 0) throw new NoAnswerException("Lumen can't look in any part for you just now.");
+        var going = await Outgoing.OpenAsync(await parts.ForAsync(user, ct), Of, accessor.HttpContext!.RequestServices, ct);
+        var open = going.Parts;
         var usable = calls.In(open);
         var here = open.FirstOrDefault(p => p.Id == talk.Part);
         var atHand = usable.Where(t => tools.Find(t.ProtocolTool.Name)!.Part == here?.Id).OrderBy(t => tools.Find(t.ProtocolTool.Name)!.Changes).Take(MostTools).ToDictionary(t => t.ProtocolTool.Name);
 
-        var messages = new JsonArray(Message("system", hiding.Out(Told(open, here, await zones.OfAsync(user, ct)))));
-        foreach (var said in await HistoryAsync(talk.Id, question, ct)) messages.Add(Message(said.Question ? "user" : "assistant", hiding.Out(said.Text)));
+        var before = await HistoryAsync(talk.Id, question, going, ct);
+        going.Say("system", Told(open, here, await zones.OfAsync(user, ct), before.LeftOut));
+        foreach (var said in before.Said) going.Say(said.Question ? "user" : "assistant", said.Text);
 
         var (words, drafts) = (new DraftWords(), new List<LumenDraftEntity>());
         var (rounds, longest) = (configuration.GetValue(LumenSettings.RoundsKey, 6), configuration.GetValue(LumenSettings.LengthKey, 8000));
@@ -53,9 +54,12 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
             live.Begin();
             Ending? end = null;
             var last = round == rounds;
-            await foreach (var piece in gateway.AskAsync(messages, Offer(atHand.Values), !last, longest, ct))
+            // What was read of a part goes again each time, so not once it has been turned off or closed to them.
+            var still = await parts.ForAsync(user, ct);
+            if (!open.All(p => still.Any(t => t.Id == p.Id))) throw new NoAnswerException("A part Lumen was looking in has been turned off or closed. Ask again.");
+            await foreach (var piece in gateway.AskAsync(going, Offer(atHand.Values), !last, longest, ct))
             {
-                live.Add(piece.Text, hiding.Back);
+                live.Add(piece.Text, going.Back);
                 end = piece.End ?? end;
             }
 
@@ -64,19 +68,16 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
             if (end!.Tools.Count == 0 || last)
             {
                 if (string.IsNullOrWhiteSpace(text) && drafts.Count == 0) throw new NoAnswerException(end.CutShort ? "Lumen ran out of room before it had an answer. A smaller question may do." : "The model gave no answer.");
-                return new(string.IsNullOrWhiteSpace(text) ? "Here's what I'd change." : text, end.CutShort, drafts);
+                return new(string.IsNullOrWhiteSpace(text) ? "Here's what I'd change." : text, end.CutShort, drafts, going.Kept);
             }
 
             // Its call may have lost its end.
             if (end.CutShort) throw new NoAnswerException("Lumen ran out of room before it had an answer. A smaller question may do.");
-            var asked = new JsonObject { ["role"] = "assistant", ["content"] = text.Length > 0 ? hiding.Out(text) : null };
-            if (end.Thinking.Length > 0) asked["reasoning_content"] = end.Thinking;
-            asked["tool_calls"] = new JsonArray([.. end.Tools.Select(t => new JsonObject { ["id"] = t.Id, ["type"] = "function", ["function"] = new JsonObject { ["name"] = t.Name, ["arguments"] = t.Arguments } })]);
-            messages.Add(asked);
+            going.Asked(text, end);
             foreach (var (ask, i) in end.Tools.Select((t, i) => (t, i)))
             {
                 var answer = i >= MostAtOnce ? "Not done: too many at once. Ask again for this one." : await DoAsync(ask);
-                messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = ask.Id, ["content"] = Short(Each(answer, hiding.Out, out _)) });
+                going.Found(ask, answer, MostFound);
             }
         }
 
@@ -85,7 +86,7 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
             JsonObject arguments;
             try
             {
-                arguments = ask.Arguments.Trim().Length == 0 ? [] : JsonNode.Parse(Each(ask.Arguments, hiding.Back, out var json)) as JsonObject is { } o && json ? o : throw new JsonException();
+                arguments = ask.Arguments.Trim().Length == 0 ? [] : JsonNode.Parse(Outgoing.Each(ask.Arguments, going.Back, out var json)) as JsonObject is { } o && json ? o : throw new JsonException();
             }
             catch (JsonException)
             {
@@ -104,18 +105,18 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
                         : "You can use these now: " + string.Join("; ", fits.Select(f => $"{f.Name} ({f.Title})"));
                 case Search or Waiting:
                     live.Looked(ask.Name == Search ? "Searched Foyer" : "Looked at what's waiting");
-                    return ask.Name == Search && Word("words") is not { Length: > 0 and <= 100 } ? "Say what to look for, in a word or two." : await calls.AcrossAsync(ask.Name == Search ? Word("words") : null, ct);
+                    return ask.Name == Search && Word("words") is not { Length: > 0 and <= 100 } ? "Say what to look for, in a word or two." : await calls.AcrossAsync(ask.Name == Search ? Word("words") : null, going, ct);
             }
 
             // Found afresh, and as good as unknown unless it was given: a name it made up, or read somewhere, gets it nothing.
-            if (!atHand.ContainsKey(ask.Name) || await calls.FindAsync(ask.Name, ct) is not var (facts, tool)) return "There's no such tool at hand. find_tools has the rest.";
+            if (!atHand.ContainsKey(ask.Name) || await calls.FindAsync(ask.Name, ct) is not var (facts, tool) || !going.Has(facts.Part)) return "There's no such tool at hand. find_tools has the rest.";
             var known = tool.ProtocolTool.InputSchema.TryGetProperty("properties", out var takes) ? takes.EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal) : [];
             if (arguments.FirstOrDefault(a => !known.Contains(a.Key)) is { Key: { } odd }) return $"It doesn't take {odd}.";
             if (!facts.Changes)
             {
                 live.Looked(facts.Title);
                 var (worked, found) = await calls.RunAsync(live.Person, facts, tool, arguments, ct);
-                if (worked) words.Learn(Json(found));
+                if (worked) words.Learn(Outgoing.Json(found));
                 return found;
             }
 
@@ -130,46 +131,24 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
         }
     }
 
-    /// <summary>The parts this answer may use, and all that's to be kept back. One that can't say what to keep back isn't used.</summary>
-    private async Task<(IReadOnlyList<ModuleInfo> Open, Together Hiding)> OpenAsync(IReadOnlyList<ModuleInfo> theirs, CancellationToken ct)
-    {
-        var (open, hiding) = (new List<ModuleInfo>(), new List<IHiding>());
-        foreach (var part in theirs)
-        {
-            try
-            {
-                if (await Of(part).HidingAsync(accessor.HttpContext!.RequestServices, ct) is { } its) hiding.Add(its);
-                open.Add(part);
-            }
-            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                // Not answering, most likely. The others can still be asked.
-            }
-        }
-
-        return (open, new(hiding));
-    }
-
     private ILumen Of(ModuleInfo part) => (ILumen)catalogue.First(m => m.Info.Id == part.Id);
 
-    private sealed class Together(IReadOnlyList<IHiding> all) : IHiding
-    {
-        public string Out(string text) => all.Aggregate(text, (t, h) => h.Out(t));
-        public string Back(string text) => all.Reverse().Aggregate(text, (t, h) => h.Back(t));
-    }
-
-    private string Told(IReadOnlyList<ModuleInfo> open, ModuleInfo? here, TimeZoneInfo zone) => string.Join("\n\n", ((string[])
+    private string Told(IReadOnlyList<ModuleInfo> open, ModuleInfo? here, TimeZoneInfo zone, bool leftOut) => string.Join("\n\n", ((string[])
     [
         Rules,
         $"It's {TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture)} where they are ({zone.Id}).",
         $"You may look in: {string.Join(", ", open.Select(p => $"{p.Name} ({p.About}; {p.Id})"))}. {(here is null ? "They asked from Home." : $"They asked from {here.Name}.")}",
+        .. leftOut ? (string[])["Some of what was said earlier in this conversation can't be given to you. If they mean something you don't have, say so."] : [],
         .. open.SelectMany(p => (string?[])[catalogue.First(m => m.Info.Id == p.Id).ToolsGuide, Of(p).LumenGuide]).OfType<string>(),
     ]).Select(t => t.Trim()));
 
-    /// <summary>The conversation up to this question, the oldest left out when it's long. What came of a draft is said, or the model would think it still waiting.</summary>
-    private async Task<IReadOnlyList<(bool Question, string Text)>> HistoryAsync(Guid talk, long question, CancellationToken ct)
+    /// <summary>The conversation up to this question, without what can't go (<see cref="Outgoing.Covers"/>), the oldest left out when it's long. What came of a draft is said, or the model would think it still waiting.</summary>
+    private async Task<(IReadOnlyList<(bool Question, string Text)> Said, bool LeftOut)> HistoryAsync(Guid talk, long question, Outgoing going, CancellationToken ct)
     {
         var all = await db.LumenMessages.AsNoTracking().Where(m => m.ConversationId == talk && m.Id <= question).OrderByDescending(m => m.Id).Take(MostHistory).ToListAsync(ct);
+        if (!going.Covers(all[0].Kept)) throw new NoAnswerException("What Lumen may look in, or keeps back, has changed since that was asked. Ask it as something new.");
+        await db.LumenMessages.Where(m => m.Id == question).ExecuteUpdateAsync(m => m.SetProperty(x => x.Kept, going.Kept), ct);
+        var leftOut = all.RemoveAll(m => m.Id != question && !going.Covers(m.Kept)) > 0;
         var ids = all.Select(m => m.Id).ToList();
         var drafts = (await db.LumenDrafts.AsNoTracking().Where(d => ids.Contains(d.MessageId)).OrderBy(d => d.Place).ToListAsync(ct)).ToLookup(d => d.MessageId);
         var (kept, letters) = (new List<(bool, string)>(), 0);
@@ -181,10 +160,8 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
         }
 
         while (kept.Count > 1 && !kept[0].Item1) kept.RemoveAt(0);
-        return kept;
+        return (kept, leftOut);
     }
-
-    private static JsonObject Message(string role, string text) => new() { ["role"] = role, ["content"] = text };
 
     private static JsonArray Offer(IEnumerable<McpServerTool> atHand) =>
     [
@@ -197,42 +174,4 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
     private static JsonObject Tool(string name, string about, string takes) =>
         new() { ["type"] = "function", ["function"] = new JsonObject { ["name"] = name, ["description"] = about, ["parameters"] = JsonNode.Parse(takes) } };
 
-    private static string Short(string text) => text.Length <= MostFound ? text : text[..MostFound] + "… (the rest is left out: ask for less)";
-
-    /// <summary>Does something to a text, or to each value in it when it's JSON, where an escape could hide a name.</summary>
-    internal static string Each(string text, Func<string, string> change, out bool json)
-    {
-        var node = Json(text);
-        json = node is not null;
-        return node is null ? change(text) : Walk(node)!.ToJsonString(Plain);
-
-        JsonNode? Walk(JsonNode? of)
-        {
-            switch (of)
-            {
-                case JsonObject o:
-                    var made = new JsonObject();
-                    foreach (var (key, value) in o) made[change(key)] = Walk(value);
-                    return made;
-                case JsonArray a: return new JsonArray([.. a.Select(Walk)]);
-                default: return of?.GetValueKind() == JsonValueKind.String ? JsonValue.Create(change(of.GetValue<string>())) : of?.DeepClone();
-            }
-        }
-    }
-
-    private static JsonNode? Json(string text)
-    {
-        if (text.AsSpan().TrimStart() is not ['{' or '[', ..]) return null;
-        try
-        {
-            var node = JsonNode.Parse(text);
-            // Reads it through: a key given twice is only noticed then.
-            _ = node?.ToJsonString();
-            return node is JsonObject o && o.Count >= 0 ? o : node;
-        }
-        catch (Exception e) when (e is JsonException or ArgumentException)
-        {
-            return null;
-        }
-    }
 }

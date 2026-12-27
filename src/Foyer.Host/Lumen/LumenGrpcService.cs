@@ -100,7 +100,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
                 if (request.ConversationId.Length == 0) db.LumenConversations.Add(talk);
                 else db.LumenConversations.Attach(talk);
                 talk.AskedAt = now;
-                if (question is null) db.LumenMessages.Add(question = new() { ConversationId = talk.Id, Question = true, Text = text, At = now });
+                if (question is null) db.LumenMessages.Add(question = new() { ConversationId = talk.Id, Question = true, Text = text, Kept = [.. open.Select(p => p.Id)], At = now });
                 else question.Problem = null;
                 await db.SaveChangesAsync(ct);
                 await transaction.CommitAsync(ct);

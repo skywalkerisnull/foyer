@@ -20,6 +20,8 @@ public sealed class LumenMessageEntity
     public required string Text { get; set; }
     /// <summary>For an answer, the names of the tools it used.</summary>
     public string[] LookedAt { get; set; } = [];
+    /// <summary>The parts Lumen could look in when it was said, each with what was kept back for it ("mise:3F2A…"; only "mise" until that's known). It goes to a model again only under the same.</summary>
+    public string[] Kept { get; set; } = [];
     /// <summary>For an answer, that it stopped at the longest it may be.</summary>
     public bool CutShort { get; set; }
     /// <summary>For a question that got no answer, why, in words for the person.</summary>

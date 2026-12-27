@@ -116,7 +116,7 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextA
                     .ExecuteUpdateAsync(u => u.SetProperty(x => x.TokensSent, x => x.TokensSent + end.Sent).SetProperty(x => x.TokensWritten, x => x.TokensWritten + end.Written), CancellationToken.None);
             }, ct);
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var answer = new LumenMessageEntity { ConversationId = asking.Talk.Id, Text = written.Text, LookedAt = [.. live.LookedAt], CutShort = written.CutShort, At = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow() };
+            var answer = new LumenMessageEntity { ConversationId = asking.Talk.Id, Text = written.Text, LookedAt = [.. live.LookedAt], Kept = written.Kept, CutShort = written.CutShort, At = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow() };
             db.LumenMessages.Add(answer);
             await db.SaveChangesAsync(ct);
             foreach (var draft in written.Drafts) draft.MessageId = answer.Id;

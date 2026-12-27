@@ -226,6 +226,40 @@ public sealed class Beta(params string[] features) : IModule, IHasCard
     }
 }
 
+/// <summary>Lessons: a part ready for Lumen whose hiding can be made to fail, with something of Juno's everywhere Lumen looks. Only in tests that ask for it.</summary>
+public sealed class Gamma : IModule, ILumen
+{
+    public ModuleInfo Info { get; } = new("gamma", "Gamma", "Lessons", "mise", "#cbb7f5", [new("/gamma/week", "Week", "week")], []);
+    /// <summary>The children, or a failure.</summary>
+    public Func<string[]> Children { get; init; } = () => ["Juno"];
+    public IReadOnlyList<Type> Tools => [typeof(GammaTools)];
+    public string LumenGuide => "Lessons are private.";
+    public Task<IHiding?> HidingAsync(IServiceProvider services, CancellationToken ct) => Task.FromResult<IHiding?>(new NameHiding("pupil", Children()));
+    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<ISearch, Lessons>().AddSingleton<IAttention, Forms>();
+    public void Map(IEndpointRouteBuilder routes) => routes.MapGet("/v1/lessons", () => "Juno swims on Monday").WithName("ListLessons");
+
+    private sealed class Lessons : ISearch
+    {
+        public string Module => "gamma";
+        [Rpc("ListLessons")]
+        public Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) => Task.FromResult<IReadOnlyList<SearchHit>>([new("Juno's swimming", "Monday", "/gamma/week")]);
+    }
+
+    private sealed class Forms : IAttention
+    {
+        public string Module => "gamma";
+        public Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) => Task.FromResult<IReadOnlyList<AttentionItem>>([new("Juno's swimming form is due", "Tomorrow", "/gamma/week")]);
+    }
+}
+
+[McpServerToolType]
+public sealed class GammaTools
+{
+    [Rpc("ListLessons")]
+    [McpServerTool(Name = "read_lessons", Title = "Read the lessons", ReadOnly = true, OpenWorld = false), Description("Reads the lessons.")]
+    public string Read() => "Juno swims on Monday";
+}
+
 internal static class Sql
 {
     public static async Task RunAsync(IServiceProvider services, string sql, CancellationToken ct)

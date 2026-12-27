@@ -74,10 +74,10 @@ internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offer
 
     public Task HeldAsync(Guid person, ToolFacts facts, CancellationToken ct) => record.RecordAsync(person, AssistantStore.Lumen, facts, AssistantActEntity.Held, ct);
 
-    /// <summary>Search, or what's waiting, in the parts it may look in and no others.</summary>
-    public async Task<string> AcrossAsync(string? words, CancellationToken ct)
+    /// <summary>Search, or what's waiting, in the parts it may look in, now and when the answer began, and no others.</summary>
+    public async Task<string> AcrossAsync(string? words, Outgoing going, CancellationToken ct)
     {
-        var open = (await parts.ForAsync(Http.User, ct)).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
+        var open = (await parts.ForAsync(Http.User, ct)).Select(p => p.Id).Where(going.Has).ToHashSet(StringComparer.Ordinal);
         try
         {
             var (found, missing) = words is null
