@@ -140,6 +140,31 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         }
     }
 
+    /// <summary>No amount is kept on a device (ADR-0003), not even as Foyer's Home, which the service worker saves.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_home_a_phone_keeps_has_nothing_of_it(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        await SetUpAsync(foyer);
+        var page = await SignInAsync(foyer, "parent", workers: ServiceWorkerPolicy.Allow);
+        await page.EvaluateAsync("async () => { await navigator.serviceWorker.ready; }");
+        await page.GotoAsync(foyer.Address.ToString());
+        await Expect(page.Locator("#main")).ToContainTextAsync("Net worth $1,");
+        await Expect(page.Locator("#main")).ToContainTextAsync("no category");
+        for (var i = 0; i < 100 && !await page.EvaluateAsync<bool>("async () => !!(await (await caches.open('foyer-pages-v1')).match('/'))"); i++) await page.WaitForTimeoutAsync(100);
+
+        await page.Context.ClearCookiesAsync();
+        await page.Context.SetOfflineAsync(true);
+        await page.GotoAsync(foyer.Address.ToString());
+        await Expect(page.Locator("html[data-saved]")).ToHaveCountAsync(1);
+        await Expect(page.Locator("#main h1")).ToBeVisibleAsync();
+        await Expect(page.Locator("#main")).Not.ToContainTextAsync("$");
+        await Expect(page.Locator("#main")).Not.ToContainTextAsync("no category");
+        await Expect(page.Locator("#main")).Not.ToContainTextAsync(Gone);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -219,9 +244,9 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         await api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Scene.Day(new(2026, 12, 1)), AmountCents = -12_00, Description = "Corner Grocer" });
     }
 
-    private async Task<IPage> SignInAsync(Arrangement foyer, string username, bool javaScript = true, string at = "")
+    private async Task<IPage> SignInAsync(Arrangement foyer, string username, bool javaScript = true, string at = "", ServiceWorkerPolicy workers = ServiceWorkerPolicy.Block)
     {
-        var page = await (await fixture.Browser.NewContextAsync(new() { JavaScriptEnabled = javaScript, ServiceWorkers = ServiceWorkerPolicy.Block })).NewPageAsync();
+        var page = await (await fixture.Browser.NewContextAsync(new() { JavaScriptEnabled = javaScript, ServiceWorkers = workers })).NewPageAsync();
         await page.GotoAsync(foyer.Address + at);
         await page.FillAsync("input[name=username]", username);
         await page.ClickAsync("input[type=submit]");

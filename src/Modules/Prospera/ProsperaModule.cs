@@ -45,7 +45,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         Stylesheets: [.. ((string[])["tokens", "app", "home", "budget", "accounts", "plan", "activity", "setup"]).Select(n => $"{Files}css/{n}.css")],
         // In this order: a panel's links are its own before pages.js looks at them.
         Scripts: [.. ((string[])["app", "panel", "pages", "charts", "drop"]).Select(n => $"{Files}js/{n}.js")],
-        OwnStyles: true, Permissions: ProsperaPolicies.Permissions);
+        OwnStyles: true, Permissions: ProsperaPolicies.Permissions, KeepsNothing: true);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(ProsperaModule).Assembly, "assets");
 
