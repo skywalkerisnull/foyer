@@ -10,13 +10,16 @@ internal static class FlowText
 {
     public const string Page = "/flow";
 
+    /// <summary>The view by category, in the page's address.</summary>
+    public const string Categories = "categories";
+
     /// <summary>The page for a day in a period; for a pay cycle, with the income it goes by.</summary>
-    public static string Url(string payItemId, Google.Type.Date? date, bool planned = false)
+    public static string Url(string payItemId, Google.Type.Date? date, bool planned = false, bool categories = false)
     {
         var query = new QueryBuilder();
         if (payItemId.Length > 0) query.Add("pay", payItemId);
         if (date is not null) query.Add("date", DayText.ForInput(date.ToDay()));
-        if (planned) query.Add("view", PlannedView.Name);
+        if (planned || categories) query.Add("view", planned ? PlannedView.Name : Categories);
         return Page + query.ToQueryString();
     }
 
