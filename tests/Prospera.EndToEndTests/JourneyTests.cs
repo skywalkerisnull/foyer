@@ -131,7 +131,7 @@ public class JourneyTests(E2eFixture fixture)
         var transaction = (await page.GetAttributeAsync(".tx-desc", "href"))!.Split('?')[0];
         await page.GotoAsync(fixture.BaseUrl + "/accounts");
         await page.Locator("main .row-name", new() { HasText = account }).First.ClickAsync();
-        await page.WaitForURLAsync("**/accounts/*");
+        await page.WaitForURLAsync("**/accounts/*-*");
 
         var accountPage = page.Url;
         await page.GotoAsync(fixture.BaseUrl + "/week");
