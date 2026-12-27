@@ -73,6 +73,8 @@ public sealed class AccountTermsEntity
 public sealed class AccountRateStepEntity
 {
     public const int MaxBp = 5000;
+    /// <summary>More than a change every month for 40 years. Each is compared with every other, so there has to be a limit.</summary>
+    public const int MaxSteps = 500;
 
     public Guid AccountId { get; set; }
     public DateOnly From { get; set; }
@@ -85,6 +87,9 @@ public sealed class AccountRateStepEntity
 /// </summary>
 public sealed class AccountOffsetEntity
 {
+    /// <summary>The most one loan has. Each is compared with every other, so there has to be a limit.</summary>
+    public const int MaxPeriods = 500;
+
     public Guid Id { get; set; }
     public Guid LoanId { get; set; }
     public Guid OffsetId { get; set; }

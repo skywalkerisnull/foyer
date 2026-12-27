@@ -50,7 +50,7 @@ internal static class OffsetForms
         catch (ApiValidationException e)
         {
             var prefix = $"offset_periods.periods[{at}].";
-            throw LoanForms.Renamed(e, field => field == prefix + "from" ? "first_day" : field == prefix + "to" ? "last_day" : field);
+            throw LoanForms.Renamed(e, field => field == prefix + "from" || field == "offset_periods.periods" ? "first_day" : field == prefix + "to" ? "last_day" : field);
         }
 
         // One opened from the interest check goes back to see what it changed.

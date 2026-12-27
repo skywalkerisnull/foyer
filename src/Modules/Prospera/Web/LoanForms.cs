@@ -47,7 +47,7 @@ internal static class LoanForms
             }
             catch (ApiValidationException e)
             {
-                throw Renamed(e, field => field == $"rates[{at}].rate_bp" ? "rate" : field == $"rates[{at}].from" ? "rate_from" : field);
+                throw Renamed(e, field => field == $"rates[{at}].rate_bp" || field == "rates" ? "rate" : field == $"rates[{at}].from" ? "rate_from" : field);
             }
 
             return Results.Redirect($"/prospera/accounts/{id}");

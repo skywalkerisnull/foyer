@@ -38,6 +38,7 @@ internal static class OffsetText
     /// <summary>The input that something the API says is wrong was typed in, for <see cref="Read"/>'s periods.</summary>
     public static string Input(string field, IReadOnlyList<OffsetPeriod>? asked, int ticked)
     {
+        if (field == "offset_periods.periods") return "offset_account_ids"; // too many of them
         for (var i = 0; i < asked?.Count; i++)
         {
             var at = $"offset_periods.periods[{i}].";
