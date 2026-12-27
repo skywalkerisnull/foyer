@@ -1,0 +1,19 @@
+@page "/import/{id:guid}/mapping"
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@if (preview is null) { return; } @* still loading *@
+<PanelPage Title="@(preview.Mapping is null ? "What do the columns hold?" : "Change columns")" Subtitle="@preview.Import.FileName" Back="@($"/import/{Id}")">
+    @if (preview.Columns.Count == 0) { <p>This kind of file says itself what each part is.</p> }
+    else
+    {
+        <PostForm Action="@($"/import/{Id}/mapping")" Submit="@(preview.Mapping is null ? "Show the rows" : "Update preview")"><ImportColumns Preview="preview" /></PostForm>
+    }
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private ImportPreview? preview;
+
+    protected override async Task OnInitializedAsync() => preview = await Api.DraftAsync(Id);
+}
