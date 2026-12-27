@@ -6,6 +6,8 @@ namespace Prospera.Server.Web;
 /// <summary>The forms of /settle, and the tap that says whom a purchase was for.</summary>
 internal static class SharingForms
 {
+    private const string UsualPage = "/settle/usual";
+
     public static void MapSharingForms(this WebApplication app)
     {
         app.MapForm("/transactions/{id}/for", "/transactions", async Task<IResult> (HttpContext context, string id, [FromForm] uint version, [FromForm(Name = "for_budget_id")] string? budgetId,
@@ -18,7 +20,7 @@ internal static class SharingForms
             return new Microsoft.AspNetCore.Http.HttpResults.RazorComponentResult<Components.Shared.TransactionRow>(new { Row = await row, Names = await names, Filter = TransactionFilter.Of(context.Request.Query) });
         });
 
-        app.MapForm("/settle/on", SharingText.Page, async (IFormCollection form, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/settle/on", "/settle/start", async (IFormCollection form, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             var choice = ChoiceOf(form);
             if (HasOther(form)) return FormEndpoints.ShowPage();
@@ -26,7 +28,7 @@ internal static class SharingForms
             return Results.Redirect(SharingText.Page);
         });
 
-        app.MapForm("/settle/change", SharingText.Page, async (IFormCollection form, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/settle/change", "/settle/start", async (IFormCollection form, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {
             var choice = ChoiceOf(form);
             if (HasOther(form)) return FormEndpoints.ShowPage();
@@ -37,7 +39,7 @@ internal static class SharingForms
         app.MapForm("/settle/off", SharingText.Page, ([FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
             (Task)api.SetSharingAsync(new() { Version = version, Choice = new() }, ct));
 
-        app.MapForm("/settle/category", SharingText.Page, ([FromForm(Name = "category_id")] string? categoryId, [FromForm(Name = "for_budget_id")] string? budgetId, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/settle/category", UsualPage, ([FromForm(Name = "category_id")] string? categoryId, [FromForm(Name = "for_budget_id")] string? budgetId, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             if (string.IsNullOrEmpty(categoryId)) typed.Wrong("category_id", "Choose a category.");
@@ -45,10 +47,10 @@ internal static class SharingForms
             return api.SetUsualForAsync(new() { CategoryId = categoryId, ForBudgetId = budgetId ?? "" }, ct);
         });
 
-        app.MapForm("/settle/categories/{id:guid}/clear", SharingText.Page, (Guid id, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/settle/categories/{id:guid}/clear", UsualPage, (Guid id, ProsperaApiClient api, CancellationToken ct) =>
             api.SetUsualForAsync(new() { CategoryId = id.ToString() }, ct));
 
-        app.MapForm("/settle/accounts/{id:guid}", SharingText.Page, (Guid id, [FromForm(Name = "for_budget_id")] string? budgetId, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/settle/accounts/{id:guid}", UsualPage, (Guid id, [FromForm(Name = "for_budget_id")] string? budgetId, ProsperaApiClient api, CancellationToken ct) =>
             api.SetUsualForAsync(new() { AccountId = id.ToString(), ForBudgetId = budgetId ?? "" }, ct));
     }
 

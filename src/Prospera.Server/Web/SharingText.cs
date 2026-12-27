@@ -24,6 +24,16 @@ public static class SharingText
         return $"{owing} owes {(IsJoint(creditor) ? "the household" : name(creditor))} {MoneyText.Format(Math.Abs(cents))}";
     }
 
+    /// <summary>The sentence of <see cref="Owes(string, string, long, HouseholdNames)"/> without its amount, which stands beside it.</summary>
+    public static string WhoOwes(Owed owed, HouseholdNames names)
+    {
+        var all = Owes(owed.OtherBudgetId, owed.BudgetId, owed.Cents, names);
+        return all[..all.LastIndexOf(' ')];
+    }
+
+    /// <summary>The other one, in a sentence about a person's budget.</summary>
+    public static string Them(Owed owed, HouseholdNames names) => IsJoint(owed.OtherBudgetId) ? "the household" : names.BudgetName(owed.OtherBudgetId);
+
     /// <summary>What decided whom it is for, in a few words.</summary>
     public static string Why(ForReason reason) => reason switch
     {

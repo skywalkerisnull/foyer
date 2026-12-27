@@ -1,57 +1,59 @@
 @page "/week/settings/accounts/{id:guid}"
+@attribute [Panel]
 @inject ProsperaApiClient Api
 @{
     // Rendered before everything is read, too.
     if (account is null || preview is null) return;
     var (now, then) = (HoldingText.Counts(account.Name, isIn), HoldingText.Counts(account.Name, !isIn));
 }
-<a class="back" href="/week/settings">Back to budget settings</a>
-<PageHead Title="@account.Name" Subtitle="@(isIn ? $"Counted in {budgetName}." : "Counted in no budget.")" />
-<section class="panel" aria-labelledby="counts">
-    <h2 id="counts">@(isIn ? "Its money counts for what it pays" : "Does money pass through this account?")</h2>
+<PanelPage Title="@account.Name" Subtitle="@(isIn ? $"Counted in {budgetName}." : "Counted in no budget.")" Back="/week/settings">
     @if (!isIn) { <p>If @account.Name only holds money on its way to a loan, bills or savings, count it in the budget. Then each dollar counts once, for what it paid.</p> }
-    <dl class="form-grid fixed">
-        <div><dt>As it is</dt><dd>@now.In</dd><dd>@now.Out</dd></div>
-        <div><dt>@(isIn ? "If you leave it out" : "If you count it")</dt><dd>@then.In</dd><dd>@then.Out</dd></div>
-    </dl>
-</section>
-<section class="panel" aria-labelledby="changes">
-    <h2 id="changes">@(isIn ? "What leaving it out changes" : $"What counting it in {budgetName} changes")</h2>
-    @if (preview.Changes.Count == 0) { <p>No figure so far would change.</p> }
-    else
-    {
-        <p>These are totals since each budget started, so earlier weeks change too. No transaction does.</p>
-        <StackedTable Columns="@([new("Counts as"), new("Now", Right: true), new("After", Right: true)])">
-            @foreach (var change in preview.Changes)
-            {
-                <tr>
-                    <th scope="row">@if (change.EnvelopeId.Length > 0) { <a class="env-name" href="/week/envelopes/@change.EnvelopeId">@HoldingText.Figure(change, envelopes)</a> } else { @HoldingText.Figure(change, envelopes) }<small class="soft"> in @BudgetOf(change.BudgetId)</small></th>
-                    <Cell Label="Now" Right="true"><span class="money">@HoldingText.Amount(change.Kind, change.BeforeCents)</span></Cell>
-                    <Cell Label="After" Right="true"><span class="money">@HoldingText.Amount(change.Kind, change.AfterCents)</span></Cell>
-                </tr>
-            }
-        </StackedTable>
-    }
-    @if (preview.NamingEnvelopeIds.Count > 0)
-    {
-        <Notice Tone="@(isIn ? Notice.NoticeTone.Info : Notice.NoticeTone.Warn)">
-            <div>
-                <p>@(isIn ? $"Moving money to {account.Name} will count again in the envelope that names it:" : $"An envelope names {account.Name}. It will see no more of its money. Give it the loan, or the bills' categories, instead:")</p>
-                <ul>@foreach (var id in preview.NamingEnvelopeIds) { <li><a class="tap" href="/week/envelopes/@id">@envelopes.GetValueOrDefault(id, "An envelope")</a></li> }</ul>
-            </div>
-        </Notice>
-    }
-    <div class="row">
-        @if (!isIn) { <PostForm Action="@($"{HoldingText.Page(account.Id)}/count")" Submit="@($"Count it in {budgetName}")" /> }
-        @if (offered)
+    <section aria-labelledby="changes">
+        <h2 id="changes">@(isIn ? "What leaving it out changes" : $"What counting it in {budgetName} changes")</h2>
+        @if (preview.Changes.Count == 0) { <p>No figure so far would change.</p> }
+        else
         {
-            <RevealForm Action="@($"{HoldingText.Page(account.Id)}/leave")" Label="Leave it out" Submit="Leave it out">
-                <p>Nothing changes, and Prospera won't ask about @account.Name again. You can still count it later.</p>
-            </RevealForm>
+            <p class="soft small">Totals since each budget started, so earlier weeks change too. No transaction does.</p>
+            <table class="table flow">
+                <thead><tr><th scope="col">Counts as</th><th scope="col" class="r">Now</th><th scope="col" class="r">After</th></tr></thead>
+                <tbody>
+                    @foreach (var change in preview.Changes)
+                    {
+                        <tr>
+                            <th scope="row">@if (change.EnvelopeId.Length > 0) { <PanelLink Href="@($"/week/envelopes/{change.EnvelopeId}")">@HoldingText.Figure(change, envelopes)</PanelLink> } else { @HoldingText.Figure(change, envelopes) }<small class="soft"> in @BudgetOf(change.BudgetId)</small></th>
+                            <td class="r"><span class="money">@HoldingText.Amount(change.Kind, change.BeforeCents)</span></td>
+                            <td class="r"><span class="money">@HoldingText.Amount(change.Kind, change.AfterCents)</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
         }
-        @if (isIn) { <PostForm Action="@($"{HoldingText.Page(account.Id)}/leave")" Submit="Leave it out of the budgets" /> }
-    </div>
-</section>
+        @if (preview.NamingEnvelopeIds.Count > 0)
+        {
+            <Notice Tone="@(isIn ? Notice.NoticeTone.Info : Notice.NoticeTone.Warn)">
+                <div>
+                    <p>@(isIn ? $"Moving money to {account.Name} will count again in the envelope that names it:" : $"An envelope names {account.Name}. It will see no more of its money. Give it the loan, or the bills' categories, instead:")</p>
+                    <ul>@foreach (var id in preview.NamingEnvelopeIds) { <li><PanelLink Class="tap" Href="@($"/week/envelopes/{id}")">@envelopes.GetValueOrDefault(id, "An envelope")</PanelLink></li> }</ul>
+                </div>
+            </Notice>
+        }
+    </section>
+    <details class="fold">
+        <summary>How its money counts</summary>
+        <dl class="fixed counts">
+            <div><dt>As it is</dt><dd>@now.In</dd><dd>@now.Out</dd></div>
+            <div><dt>@(isIn ? "If you leave it out" : "If you count it")</dt><dd>@then.In</dd><dd>@then.Out</dd></div>
+        </dl>
+    </details>
+    @if (offered)
+    {
+        <RevealForm Action="@($"{HoldingText.Page(account.Id)}/leave")" Label="Leave it out" Submit="Leave it out">
+            <p>Nothing changes, and Prospera won't ask about @account.Name again. You can still count it later.</p>
+        </RevealForm>
+    }
+    @if (isIn) { <PostForm Action="@($"{HoldingText.Page(account.Id)}/leave")" Submit="Leave it out of the budgets" Cancel="true" Said="@($"{account.Name} isn't counted now")" /> }
+    else { <PostForm Action="@($"{HoldingText.Page(account.Id)}/count")" Submit="@($"Count it in {budgetName}")" Cancel="true" Said="@($"{account.Name} is counted now")" /> }
+</PanelPage>
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;

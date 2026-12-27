@@ -55,7 +55,9 @@ internal static class BudgetForms
             }
         });
 
-        app.MapForm("/week/move/{envelopeId:guid}", WeekPage, MoveAsync);
+        app.MapForm("/week/move", WeekPage, MoveAsync);
+        // Where the form on each row was.
+        app.MapGet("/week/move/{envelopeId:guid}", (Guid envelopeId, HttpContext context) => Results.Redirect($"/week/envelopes/{envelopeId}/move{context.Request.QueryString}"));
         app.MapForm("/week/envelopes/{id:guid}/move", EnvelopePage, MoveAsync);
 
         app.MapForm("/week/envelopes/{id:guid}/moves/{moveId:guid}/delete", EnvelopePage, (Guid id, Guid moveId, ProsperaApiClient api, CancellationToken ct) =>
@@ -121,7 +123,7 @@ internal static class BudgetForms
         }
     }
 
-    private static async Task MoveAsync(IFormCollection form, ProsperaApiClient api, CancellationToken ct)
+    private static async Task MoveAsync(HttpContext context, IFormCollection form, ProsperaApiClient api, CancellationToken ct)
     {
         var typed = new TypedFields();
         var request = new MoveMoneyRequest
@@ -135,6 +137,11 @@ internal static class BudgetForms
         };
         typed.ThrowIfWrong();
         await api.MoveMoneyAsync(request, ct);
+        if (context.Request.IsFromPanel())
+        {
+            var to = (await api.ListEnvelopesAsync(request.BudgetId, ct: ct)).FirstOrDefault(e => e.Id == request.ToEnvelopeId)?.Name;
+            context.Say(to is null ? $"Moved {MoneyText.Format(request.AmountCents)} out" : $"Moved {MoneyText.Format(request.AmountCents)} to {to}");
+        }
 
         string Side(string field, string missing)
         {

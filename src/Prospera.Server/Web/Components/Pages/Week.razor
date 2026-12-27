@@ -4,282 +4,139 @@
 @inject ProsperaApiClient Api
 @inject PageState State
 @inject HouseholdClock Clock
+@inject NavigationManager Navigation
 @{
     // Rendered before everything is read, too.
-    if (at is null || names is null) return;
+    if (read is null) return;
+    var (at, names, period) = (read.At, read.Names, read.Period);
 }
-<PageHead Title="@BudgetText.Title(at)" Subtitle="@BudgetText.Days(at)">
-    @if (at.Budget.AccountIds.Count > 0) { @AddEnvelope }
-</PageHead>
-<BudgetSwitches At="at" Budgets="budgets" To="a => a.Url" />
-@if (at.Budget.AccountIds.Count == 0)
+<PageTitle>@BudgetText.Title(at) · Prospera</PageTitle>
+@if (!read.HasAccounts)
 {
+    <BudgetWhose At="at" Budgets="names.Budgets" />
     <EmptyState Title="@($"No accounts in {BudgetText.Budget(at.Budget.Name)} yet")">
         <p>@(at.Budget.PersonId.Length == 0
             ? "The joint budget spends from everyday accounts and credit cards you own together."
             : $"This budget spends from everyday accounts and credit cards that only {at.Budget.Name} owns.")</p>
-        <div class="actions"><a class="btn btn--primary" href="/accounts">Go to accounts</a><a class="btn" href="/week/settings">Budget settings</a></div>
+        <div class="actions"><a class="btn btn--primary" href="/accounts">Go to accounts</a><PanelLink Class="btn" Href="/week/settings">Budget settings</PanelLink></div>
     </EmptyState>
     return;
 }
-<UnlinkedNotice Unlinked="unlinked" Budget="@at.Budget.Name" />
-@if (Now is { SafeToSpend.Owed.Count: > 0 } owing) { <div><OwedLines Safe="owing.SafeToSpend" BudgetId="@at.Budget.Id" Budgets="budgets" /></div> }
-@if (waiting > 0)
-{
-    <Notice Icon="question">
-        <p>@(waiting == 1 ? "1 card payment waits for you to say what it paid for." : $"{waiting} card payments wait for you to say what they paid for.")</p>
-        <a class="btn" href="@SharingText.Page">Settle @(waiting == 1 ? "it" : "them")</a>
-    </Notice>
-}
-@if (period.UnsortedCount > 0)
-{
-    <Notice Icon="question">
-        <p>@(period.UnsortedCount == 1 ? "1 transaction" : $"{period.UnsortedCount} transactions") @BudgetText.Within(at) @(period.UnsortedCount == 1 ? "is" : "are") not sorted yet: <Money Cents="Math.Abs(period.UnsortedCents)" /> @(period.UnsortedCents < 0 ? "more in than out" : "in all"). @(period.UnsortedCount == 1 ? "It counts" : "They count") in no envelope until then.</p>
-        @foreach (var (account, count) in unsorted)
-        {
-            <a class="btn" href="@Unsorted(account)">@(unsorted.Count == 1 ? "Sort them" : $"Sort {count} in {names.AccountName(account)}")</a>
-        }
-    </Notice>
-}
-<CoverPanel Shortfalls="shortfalls" Names="names" />
-<HoldingOffers Offers="holding" Budgets="budgets" Names="names" />
-@if (Now is { } now) { <SafePanel At="at" Week="now" Names="names" Offered="offers.Count > 0" /> }
-@if (offers.Count > 0)
-{
-    <EnvelopeOffers Budget="at.Budget" Title="@(envelopes.Count == 0 ? "Start from what you spend" : "More envelopes from what you spend")" Offers="offers" From="offeredFrom" To="offeredTo" />
-}
-<div class="columns columns--aside">
-    <section class="panel" aria-labelledby="envelopes">
-        <div class="panel-head">
-            <h2 id="envelopes">Envelopes</h2>
-            @if (pace is not null && period.Envelopes.Count > 0) { <span class="pace-key">Today, @DaysIn(at.Today) of @DaysIn(at.To) days</span> }
+<header class="lead lead--two">
+    <div class="lead-top">
+        <BudgetWhose At="at" Budgets="names.Budgets" />
+        <div class="actions lead-acts">
+            @if (envelopes.Count > 0) { <PanelLink Class="btn" Href="/week/move"><Icon Name="move" />Move money</PanelLink> }
+            <PanelLink Class="btn btn--primary" Href="/week/add"><Icon Name="plus" />Add envelope</PanelLink>
         </div>
-        @if (envelopes.Count == 0)
+        <PanelLink Class="btn btn--icon lead-set" Href="/week/settings" aria-label="Budget settings"><Icon Name="gear" /></PanelLink>
+    </div>
+    <div class="lead-what">
+        @if (read.Now is { } now) { <SafeLead Safe="now.SafeToSpend" Title="@BudgetText.Title(at)" IsOwn="@(at.Budget.PersonId.Length > 0 && at.Budget.PersonId == State.Me?.Person?.Id)" /> }
+        else if (period.Envelopes.Count > 0)
         {
-            <p>An envelope is a weekly amount for one kind of spending, such as groceries. What you don't spend carries over to the next week, and so does going over.</p>
-            <p>@(offers.Count > 0 ? "There are none in this budget yet. Start from the ones above." : "There are none in this budget yet. Start with what changes from week to week, then add one Set aside envelope for bills and big costs.")</p>
+            <h1 class="lead-figure"><span class="visually-hidden">@BudgetText.Title(at). </span>@MoneyText.Format(period.Envelopes.Sum(e => e.LeftCents))</h1>
+            <p class="lead-says">left in the envelopes, @(at.IsMonth ? BudgetText.Title(at) : BudgetText.Title(at).ToLowerInvariant()[..1] + BudgetText.Title(at)[1..])</p>
         }
-        else if (period.Envelopes.Count == 0) { <p>No envelope was running then.</p> }
-        @foreach (var kind in new[] { EnvelopeKind.Spending, EnvelopeKind.SetAside })
-        {
-            var lines = period.Envelopes.Where(e => e.Kind == kind).ToList();
-            if (lines.Count == 0) continue;
-            <div class="group-head"><h3>@BudgetText.Name(kind)</h3><span class="soft small"><Money Cents="lines.Sum(e => e.BudgetCents)" /> @(at.IsMonth ? $"for {BudgetText.MonthName(at.From)}" : "a week")</span></div>
-            <ul>
-                @foreach (var line in lines)
-                {
-                    <EnvelopeRow Line="line" At="at" Names="choices" Moved="@BudgetText.Moved(line, moves, called)" Pace="pace" Date="period.AsAt.ToDay()"
-                                 Goals="@([.. goals.Where(g => g.EnvelopeId == line.EnvelopeId)])" />
-                }
-            </ul>
-        }
-        @if (period.Envelopes.Count > 0)
-        {
-            <dl class="sums">
-                <dt>Carried in</dt><dd><Money Cents="period.Envelopes.Sum(e => e.CarriedInCents)" /></dd>
-                <dt>Budget</dt><dd><Money Cents="period.Envelopes.Sum(e => e.BudgetCents)" /></dd>
-                <dt>Spent</dt><dd><a href="@at.Lines(LineKind.Envelope)"><Money Cents="period.Envelopes.Sum(e => e.SpentCents)" /></a></dd>
-                @if (period.Envelopes.Sum(e => e.MovedCents) is not 0 and var moved) { <dt>Moved @(moved > 0 ? "in" : "out")</dt><dd><Money Cents="moved" /></dd> }
-                <dt class="sums-total">Left in all envelopes</dt><dd class="sums-total"><Money Cents="period.Envelopes.Sum(e => e.LeftCents)" /></dd>
-            </dl>
-        }
-        @if (envelopes.Count > 0 && offers.Count == 0)
-        {
-            <p>@if (Offers is null) { <a class="env-name" href="@(BudgetAddress.Page + at.Query(("offers", "more")))">Suggest more from what you spend</a> } else { <text>Everything this budget spent on in the last 13 weeks is in an envelope.</text> }</p>
-        }
-        @if (AgainstTheWeek() is { } words) { <p class="small soft">@words</p> }
+        else { <h1 class="page-title">@BudgetText.Title(at)</h1> }
+    </div>
+    <div class="lead-when">
+        <BudgetWhen At="at" />
+        @if (!at.IsMonth) { <WeekStrip At="at" Due="@([.. (read.Now?.SafeToSpend.Scheduled ?? []).Where(d => !d.Late)])" /> }
+    </div>
+</header>
+@Nudge
+<div class="cols">
+    <section class="sheet" aria-labelledby="envelopes">
+        <div class="part">
+            <div class="part-head">
+                <h2 id="envelopes">Envelopes</h2>
+                @if (read.Pace is not null && period.Envelopes.Count > 0) { <span class="bar-key">Today, day @(at.Today.DayNumber - at.From.DayNumber + 1) of @(at.To.DayNumber - at.From.DayNumber + 1)</span> }
+            </div>
+            @if (envelopes.Count == 0)
+            {
+                <p>An envelope is a weekly amount for one kind of spending, such as groceries. What you don't spend carries over, and so does going over.</p>
+                <div class="actions env-start"><PanelLink Class="btn" Href="/week/setup">Start from what you spend</PanelLink></div>
+            }
+            else if (period.Envelopes.Count == 0) { <p>No envelope was running then.</p> }
+            @foreach (var kind in new[] { EnvelopeKind.Spending, EnvelopeKind.SetAside })
+            {
+                var lines = period.Envelopes.Where(e => e.Kind == kind).ToList();
+                if (lines.Count == 0) continue;
+                <h3 class="group-head">@BudgetText.Name(kind)<span><Money Cents="lines.Sum(e => e.BudgetCents)" /> @(at.IsMonth ? $"for {BudgetText.MonthName(at.From)}" : "a week")</span></h3>
+                <ul class="rows envs">
+                    @foreach (var line in lines) { <EnvelopeRow Line="line" At="at" Pace="read.Pace" Goals="@([.. goals.Where(g => g.EnvelopeId == line.EnvelopeId)])" /> }
+                </ul>
+            }
+        </div>
     </section>
-    <div class="stack">
-    @if (period.Weeks.Count > 0 && period.Envelopes.Any(e => e.Kind == EnvelopeKind.Spending))
-    {
-        <section class="panel" aria-labelledby="by-week">
-            <h2 id="by-week">Spending envelopes by week</h2>
-            <table class="table flow">
-                <thead><tr><th scope="col">Week</th><th scope="col" class="r">Budget</th><th scope="col" class="r">Spent</th></tr></thead>
-                <tbody>
-                    @foreach (var part in period.Weeks)
-                    {
-                        <tr>
-                            <th scope="row"><a href="@((at with { View = BudgetView.Week, Date = part.From.ToDay() }).Url)">@WeekName(part)</a></th>
-                            <td class="r"><Money Cents="part.BudgetCents" /></td>
-                            <td class="r"><Money Cents="part.SpentCents" />@if (part.SpentCents > 0) { <span class="bar bar--now" style="width:@BudgetText.Percent((double)part.SpentCents / period.Weeks.Max(w => w.SpentCents))" aria-hidden="true"></span> }</td>
-                        </tr>
-                    }
-                </tbody>
-                <tfoot><tr><th scope="row">@BudgetText.MonthName(at.From)</th><td class="r"><Money Cents="period.Weeks.Sum(w => w.BudgetCents)" /></td><td class="r"><Money Cents="period.Weeks.Sum(w => w.SpentCents)" /></td></tr></tfoot>
-            </table>
+    <div class="sheet">
+        @if (read.Now is { } current) { <ComingUp Due="current.SafeToSpend.Scheduled" Awaited="current.SafeToSpend.Awaited" Names="names" Today="at.Today" Called="envelopes.ToDictionary(e => e.Id, e => e.Name)" /> }
+        <section class="part" aria-labelledby="plan">
+            <div class="part-head"><h2 id="plan">The plan</h2><PanelLink Href="/week/plan">See it add up</PanelLink></div>
+            <PlanSums Plan="period.WeeklyPlan" />
         </section>
-    }
-    @if (Now is { } current) { <ComingUp Due="current.SafeToSpend.Scheduled" Awaited="current.SafeToSpend.Awaited" Names="names" Today="at.Today" Called="called" /> }
-    <section class="panel" aria-labelledby="actual">
-        <h2 id="actual">Planned against actual</h2>
-        <table class="table flow">
-            <thead><tr><th scope="col"><span class="visually-hidden">What</span></th><th scope="col" class="r">Planned</th><th scope="col" class="r">Actual</th></tr></thead>
-            <tbody>
-                @foreach (var (kind, planned, cents) in BudgetText.Actual(period))
-                {
-                    <tr>
-                        <th scope="row">@BudgetText.Row(kind)</th>
-                        <td class="r">@if (planned is { } amount) { <Money Cents="amount" /> }</td>
-                        <td class="r"><a href="@at.Lines(kind)"><Money Cents="cents" /></a></td>
-                    </tr>
-                }
-                @if (period.BillsPlannedCents != 0 || period.BillsActualCents != 0)
-                {
-                    <tr>
-                        <th scope="row"><a href="/recurring">Bills due</a><small class="soft"> counted above too</small></th>
-                        <td class="r"><Money Cents="period.BillsPlannedCents" /></td><td class="r"><Money Cents="period.BillsActualCents" /></td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-        @if (NextPay is { } pay) { <p class="small soft">No pay or contribution is due @BudgetText.Within(at). The next is on @SafeText.LongDay(pay).</p> }
-        <p class="small soft">Up to @DayText.Short(period.AsAt). Transfers between this budget's own accounts, such as paying off its card, count as nothing.</p>
-    </section>
+        <div class="part"><ExportLink Page="@at.Url" /></div>
     </div>
 </div>
-<PlanPanel Plan="period.WeeklyPlan" Budget="at.Budget" Names="names" NoEnvelope="@([.. (Now?.SafeToSpend.Scheduled ?? []).Where(d => d.AmountCents < 0 && !d.Late && d.CountsAs is LineKind.NoEnvelope or LineKind.Unsorted).Select(d => d.Name).Distinct()])" />
-<div><ExportLink Page="@at.Url" /></div>
 
 @code {
-    private GetUnlinkedPaymentsResponse? unlinked;
-    /// <summary>How many card payments wait for a person to say what they were for.</summary>
-    private int waiting;
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
-    private BudgetAddress? at;
-    private HouseholdNames? names;
-    private IReadOnlyList<Budget> budgets = [];
-    private BudgetPeriod period = new();
-    /// <summary>For a month with today in it: the week with today in it.</summary>
-    private BudgetPeriod? week;
+    private BudgetRead? read;
     /// <summary>Every envelope of the budget, stopped ones too.</summary>
     private IReadOnlyList<Envelope> envelopes = [];
-    private IReadOnlyList<EnvelopeMove> moves = [];
     /// <summary>For this week only: a goal is about what is there now.</summary>
     private IReadOnlyList<Goal> goals = [];
-    private IReadOnlyList<(string AccountId, int Count)> unsorted = [];
-    private HashSet<string> budgetAccounts = [];
-    private Dictionary<string, string> called = [];
-    /// <summary>What money can be moved between: what hasn't stopped.</summary>
-    private IReadOnlyList<(string Id, string Name)> choices = [];
-    private double? pace;
-    /// <summary>Envelopes to add, while there are none or when asked for.</summary>
-    private IReadOnlyList<OfferedEnvelope> offers = [];
-    private DateOnly offeredFrom, offeredTo;
     /// <summary>Accounts that money only passes through, for this budget and only about now.</summary>
     private IReadOnlyList<BudgetAccountSuggestion> holding = [];
     /// <summary>Accounts of this budget's owners that won't cover what is due from them.</summary>
     private IReadOnlyList<AccountShortfall> shortfalls = [];
 
-    /// <summary>Set to offer more envelopes when there are some already.</summary>
+    /// <summary>In an old address: the envelopes to start from, which have a panel now.</summary>
     [SupplyParameterFromQuery(Name = "offers")] private string? Offers { get; set; }
-
-    /// <summary>The week shown, but not one before the budget starts.</summary>
-    private DateOnly FirstWeek => new[] { (at!.IsMonth ? at with { View = BudgetView.Week, Date = at.IsNow ? at.Today : at.From } : at).From, at.Budget.StartWeek.ToDay() }.Max();
-
-    /// <summary>The week with today in it, when today is in the period shown.</summary>
-    private BudgetPeriod? Now => !at!.IsNow ? null : at.IsMonth ? week : period;
-
-    /// <summary>The next pay, when none is due in the period and none came.</summary>
-    private DateOnly? NextPay => Now is { SafeToSpend.NextPayKnown: true } now
-        && period.IncomePlannedCents == 0 && period.IncomeActualCents == 0 && period.ContributionsInPlannedCents == 0 && period.ContributionsInActualCents == 0 ? now.SafeToSpend.NextPay.ToDay() : null;
 
     protected override async Task OnInitializedAsync()
     {
         var ct = Context.RequestAborted;
-        budgets = await Api.ListBudgetsAsync(ct);
-        var address = BudgetAddress.Of(Context.Request.Query, budgets, Clock.Today());
-        budgetAccounts = [.. budgets.SelectMany(b => b.AccountIds)];
-        if (address.Budget.AccountIds.Count > 0)
+        var found = await BudgetRead.OfAsync(Api, Context.Request, Clock.Today(), ct);
+        if (Offers is not null && HttpMethods.IsGet(Context.Request.Method))
         {
-            var (id, date) = (address.Budget.Id, address.Date.ToProto());
-            var (periodRead, envelopesRead, movesRead) = (
-                Api.GetBudgetPeriodAsync(new() { BudgetId = id, View = address.View, Date = date }, ct),
-                Api.ListEnvelopesAsync(id, includeArchived: true, ct),
-                Api.ListMovesAsync(new() { BudgetId = id, From = address.From.ToProto(), To = address.To.ToProto() }, ct));
-            var unlinkedRead = Api.GetUnlinkedPaymentsAsync(id, ct);
-            await Task.WhenAll(periodRead, envelopesRead, movesRead, unlinkedRead);
-            unlinked = await unlinkedRead;
-            if (address.IsNow) waiting = (await Api.ListCardPaymentsAsync(countOnly: true, ct)).WaitingCount;
-            (period, envelopes, moves) = (await periodRead, await envelopesRead, await movesRead);
-            if (address is { IsMonth: true, IsNow: true }) week = await Api.GetBudgetPeriodAsync(new() { BudgetId = id, View = BudgetView.Week }, ct);
-            if (address is { IsMonth: false, IsNow: true }) goals = await Api.ListGoalsAsync(ct);
-            if (period.UnsortedCount > 0)
+            Navigation.NavigateTo("/week/setup" + found.At.Query());
+            return;
+        }
+
+        if (found.HasAccounts)
+        {
+            var id = found.At.Budget.Id;
+            var envelopesRead = Api.ListEnvelopesAsync(id, includeArchived: true, ct);
+            if (found.At.IsNow)
             {
-                var lines = await Api.ListBudgetLinesAsync(new() { BudgetId = id, View = address.View, Date = date, Kind = LineKind.Unsorted }, ct);
-                unsorted = [.. lines.GroupBy(l => l.AccountId).Select(g => (g.Key, g.Count())).OrderByDescending(g => g.Item2)];
+                // They get their money from a budget, whichever one would count them.
+                var (offering, asking) = (Api.SuggestBudgetAccountsAsync(ct), Api.ListAccountShortfallsAsync(ct));
+                await Task.WhenAll(offering, asking);
+                holding = [.. (await offering).Where(s => s.BudgetId == id)];
+                shortfalls = [.. (await asking).Where(s => s.BudgetId == id)];
+                if (!found.At.IsMonth) goals = await Api.ListGoalsAsync(ct);
             }
 
-            called = envelopes.ToDictionary(e => e.Id, e => e.Name);
-            choices = [.. envelopes.Where(e => !(e.ArchivedFrom?.ToDay() <= address.Today)).Select(e => (e.Id, e.Name))];
-            if (address.IsNow) pace = (double)(address.Today.DayNumber - address.From.DayNumber + 1) / (address.To.DayNumber - address.From.DayNumber + 1);
+            envelopes = await envelopesRead;
         }
 
-        // They get their money from a budget, whichever one would count them.
-        if (address.IsNow && address.Budget.AccountIds.Count > 0)
-        {
-            var (offering, asking) = (Api.SuggestBudgetAccountsAsync(ct), Api.ListAccountShortfallsAsync(ct));
-            await Task.WhenAll(offering, asking);
-            holding = [.. (await offering).Where(s => s.BudgetId == address.Budget.Id)];
-            shortfalls = [.. (await asking).Where(s => s.BudgetId == address.Budget.Id)];
-        }
-
-        var known = await HouseholdNames.LoadAsync(Api, ct);
-        if (address.Budget.AccountIds.Count > 0 && (envelopes.Count == 0 || Offers is not null || State.Refused?.Action == "/week/setup")) await OfferAsync(address.Budget, known, ct);
-        (names, at) = (known, address);
+        read = found;
     }
 
-    private async Task OfferAsync(Budget budget, HouseholdNames known, CancellationToken ct)
+    /// <summary>One line about this budget, the most pressing. Everything else that waits is in Needs a look.</summary>
+    private RenderFragment? Nudge => read switch
     {
-        var suggested = await Api.SuggestEnvelopesAsync(budget.Id, ct);
-        if (suggested.From is null || suggested.To is null) return; // No whole week to look at yet.
-        (offeredFrom, offeredTo) = (suggested.From.ToDay(), suggested.To.ToDay());
-        offers = [.. suggested.Suggestions.Select(s => s.AccountId.Length > 0
-            ? new OfferedEnvelope(s.AccountId, true, known.AccountName(s.AccountId), s.Kind, s.WeeklyCents, s.SpentCents, s.TransactionCount)
-            : new OfferedEnvelope(s.CategoryId, false, known.Category(s.CategoryId)?.Name ?? "Another category", s.Kind, s.WeeklyCents, s.SpentCents, s.TransactionCount))];
-    }
+        _ when shortfalls is [var one] => Line("alert", CoverText.Short(one, read!.Names.AccountName(one.AccountId)), @<PanelLink Href="/week/safe">See how</PanelLink>),
+        _ when shortfalls.Count > 1 => Line("alert", $"{shortfalls.Count} accounts don't hold enough for what is due.", @<PanelLink Href="/week/safe">See which</PanelLink>),
+        { Period.UnsortedCents: var cents, Period.UnsortedCount: > 0 and var count } => Line("question",
+            $"{(count == 1 ? "1 transaction isn't" : $"{count} transactions aren't")} sorted, {MoneyText.Format(Math.Abs(cents))}{(cents < 0 ? " more in than out" : "")}.", @<PanelLink Href="@read!.At.Lines(LineKind.Unsorted)">Sort @(count == 1 ? "it" : "them")</PanelLink>),
+        _ when holding is [var first, ..] => Line("flow", $"Money passes through {AccountText.List([.. holding.Select(h => read!.Names.AccountName(h.AccountId))])}. Count {(holding.Count == 1 ? "it" : "them")}?",
+            @<PanelLink Href="@(holding.Count == 1 ? HoldingText.Page(first.AccountId) : "/week/settings")">See what changes</PanelLink>),
+        _ => null,
+    };
 
-    /// <summary>"1 to 6 Dec", for the days of a week that are in the month.</summary>
-    private string WeekName(PeriodWeek part)
-    {
-        var (from, to) = (part.From.ToDay(), part.To.ToDay());
-        return (from == to ? BudgetText.Day(to) : $"{from.Day} to {BudgetText.Day(to)}") + (from <= at!.Today && at.Today < to ? ", so far" : "");
-    }
-
-    private RenderFragment AddEnvelope =>
-        @<RevealForm Action="/week/add" Label="Add envelope" Title="@($"Add an envelope to {BudgetText.Budget(at!.Budget.Name)}")" Icon="plus" Primary="@(offers.Count == 0)">
-            <input type="hidden" name="budget_id" value="@at.Budget.Id" />
-            <EnvelopeFields All="envelopes" Names="names!" BudgetAccounts="budgetAccounts">
-                <Field Name="weekly_cents" Label="Each week" Money="true" Hint="You can change it from any week on." autocomplete="off" />
-                <Field Name="opening_cents" Label="Already set aside (optional)" Money="true" autocomplete="off" />
-                <Field Name="start_week" Label="First week" Type="date" Value="@DayText.ForInput(FirstWeek)" Hint="Any day in it. Weeks start on Monday." />
-            </EnvelopeFields>
-        </RevealForm>;
-
-    private int DaysIn(DateOnly day) => day.DayNumber - at!.From.DayNumber + 1;
-
-    /// <summary>Exactly an account's unsorted transactions in the period, where they can be sorted.</summary>
-    private string Unsorted(string accountId)
-    {
-        var start = at!.Budget.StartWeek.ToDay();
-        return new TransactionFilter
-        {
-            AccountId = accountId, Uncategorised = true, From = DayText.ForInput(at.From < start ? start : at.From), To = DayText.ForInput(period.AsAt.ToDay()),
-        }.Url();
-    }
-
-    /// <summary>Why this month and this week have different amounts left. Null when they don't, or another reason is mixed in.</summary>
-    private string? AgainstTheWeek()
-    {
-        if (week is null || period.Envelopes.Count == 0 || !week.Envelopes.Select(e => e.EnvelopeId).SequenceEqual(period.Envelopes.Select(e => e.EnvelopeId))) return null;
-        var (more, sunday, last) = (period.Envelopes.Sum(e => e.LeftCents) - week.Envelopes.Sum(e => e.LeftCents), week.To.ToDay(), at!.To);
-        if (more == 0 || sunday == last) return null;
-        return more > 0 && sunday < last
-            ? $"The month view counts each day of {BudgetText.MonthName(last)}. It is {MoneyText.Format(more)} more than the week view, which is the budget for {Span(sunday.AddDays(1), last)}."
-            : more < 0 && sunday > last ? $"The month view stops at {BudgetText.Day(last)}. It is {MoneyText.Format(-more)} less than the week view, which is the budget for {Span(last.AddDays(1), sunday)}."
-            : null;
-
-        static string Span(DateOnly from, DateOnly to) => from == to ? BudgetText.Day(from) : $"{BudgetText.Day(from)} to {BudgetText.Day(to)}";
-    }
+    private static RenderFragment Line(string icon, string words, RenderFragment link) => @<div class="nudge"><Icon Name="@icon" /><p>@words</p>@link</div>;
 }

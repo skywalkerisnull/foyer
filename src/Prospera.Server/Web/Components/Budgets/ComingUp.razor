@@ -1,28 +1,28 @@
-@* A budget's bills, pays and transfers that are late or due in the next five weeks, and the money in that isn't here yet. *@
-<section class="panel" aria-labelledby="due">
-    <div class="panel-head"><h2 id="due">Coming up</h2><a href="/recurring">All bills and income</a></div>
-    @if (all.Count == 0) { <p>No bill, pay or transfer is known for the next five weeks. Add them under <a href="/recurring">bills and income</a>.</p> }
-    <ul>
+@* The first few of a budget's bills, pays and transfers that are late or due in the next five weeks, and the money in that isn't here
+   yet. Each opens what can be done about it. *@
+<section class="part" aria-labelledby="due">
+    <div class="part-head"><h2 id="due">Coming up</h2><a href="/recurring">All<span class="visually-hidden"> bills and income</span></a></div>
+    @if (all.Count == 0) { <p class="soft">Nothing is due in the next five weeks. <a class="tap tap--after" href="/recurring">Add bills and pay</a></p> }
+    <ul class="rows">
         @foreach (var each in all.Take(Most))
         {
             var day = each.Due.ToDay();
-            <li class="due">
-                <span class="due-date">@day.ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture)</span>
-                <span class="list-main">@each.Name<small>@SafeText.Kind(each.Kind)@Pays(each)</small></span>
-                <Money Cents="each.AmountCents" Flow="true" />
-                <span class="due-state">
-                    @if (each.OtherAccountHasIt) { <span class="state state--maybe state--long"><Icon Name="alert" />@(each.AmountCents > 0 ? $"Sent from {Names.AccountName(each.OtherAccountId)}; not in {Names.AccountName(each.AccountId)} yet" : $"Arrived in {Names.AccountName(each.OtherAccountId)}; not seen leaving {Names.AccountName(each.AccountId)} yet")</span> }
-                    else if (each.Late) { <span class="state state--maybe"><Icon Name="alert" />@(each.AmountCents > 0 ? $"Not here yet, {Days(day)} late" : $"Late, {Days(day)}")</span> }
-                    else { <span class="state state--seen"><Icon Name="info" />@(day == Today ? "Due today" : "Due")</span> }
+            <li>
+                <DateMark Day="day" />
+                <span class="row-main"><PanelLink Class="row-name" Href="@RecurringForms.OccurrencePage(each.ItemId, day)">@each.Name</PanelLink><span class="row-meta">@About(each)</span></span>
+                <span class="row-end">
+                    <span class="@($"amount {(each.AmountCents > 0 ? "amount--in" : "")}".TrimEnd())">@MoneyText.Format(each.AmountCents, plus: true)</span>
+                    @if (each.OtherAccountHasIt) { <span class="badge badge--warn"><Icon Name="alert" />@(each.AmountCents > 0 ? "Not here yet" : "Not seen leaving")</span> }
+                    else if (each.Late) { <span class="badge badge--warn"><Icon Name="alert" />@(each.AmountCents > 0 ? $"Not here yet, {Days(day)} late" : $"Late, {Days(day)}")</span> }
+                    else if (day == Today) { <span class="badge">Due today</span> }
                 </span>
             </li>
         }
     </ul>
-    @if (all.Count > Most) { <p class="small soft">And @(all.Count - Most) more by @BudgetText.Day(all[^1].Due.ToDay()).</p> }
 </section>
 
 @code {
-    private const int Most = 8;
+    private const int Most = 3;
 
     [Parameter, EditorRequired] public IReadOnlyList<BudgetDue> Due { get; set; } = [];
     /// <summary>Money in that is late, or was sent and isn't in this budget's account.</summary>
@@ -30,7 +30,6 @@
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
     /// <summary>What the budget's envelopes are called, by id.</summary>
     [Parameter, EditorRequired] public IReadOnlyDictionary<string, string> Called { get; set; } = null!;
-
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
 
     private List<BudgetDue> all = [];
@@ -39,6 +38,7 @@
 
     private string Days(DateOnly due) => Today.DayNumber - due.DayNumber == 1 ? "1 day" : $"{Today.DayNumber - due.DayNumber} days";
 
-    private string Pays(BudgetDue due) => due.AmountCents > 0 || due.CountsAs == LineKind.ContributionOut ? ""
-        : Called.TryGetValue(due.EnvelopeId, out var envelope) ? $", from {envelope}" : ", in no envelope";
+    private string About(BudgetDue due) => due.OtherAccountHasIt
+        ? due.AmountCents > 0 ? $"Sent from {Names.AccountName(due.OtherAccountId)}; not in {Names.AccountName(due.AccountId)} yet" : $"Arrived in {Names.AccountName(due.OtherAccountId)}; not seen leaving {Names.AccountName(due.AccountId)} yet"
+        : SafeText.Kind(due.Kind) + (due.AmountCents > 0 || due.CountsAs == LineKind.ContributionOut ? "" : Called.TryGetValue(due.EnvelopeId, out var envelope) ? $", from {envelope}" : ", in no envelope");
 }

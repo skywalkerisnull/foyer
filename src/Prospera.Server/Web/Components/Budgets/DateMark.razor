@@ -1,0 +1,8 @@
+@* A row's date: the day, large, over its month or weekday. *@
+<span class="row-date"><b>@Day.Day</b>@Day.ToString(Weekday ? "ddd" : "MMM", System.Globalization.CultureInfo.InvariantCulture)</span>
+
+@code {
+    [Parameter, EditorRequired] public DateOnly Day { get; set; }
+    /// <summary>Its weekday, where the month is plain.</summary>
+    [Parameter] public bool Weekday { get; set; }
+}
