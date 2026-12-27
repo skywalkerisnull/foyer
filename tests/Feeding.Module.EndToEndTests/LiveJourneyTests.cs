@@ -25,7 +25,7 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await OpenAsync(one.Page, "Feed");
         await one.Page.GetByRole(AriaRole.Checkbox, new() { Name = "Breast" }).UncheckAsync();
         await one.Page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).CheckAsync();
-        await one.Page.GetByLabel("Formula, mL").FillAsync("95");
+        await one.Page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync("95");
         await Button(one.Page, "Save").ClickAsync();
         await Expect(two.Page.Locator("#today .head")).ToContainTextAsync("Formula 95 mL", Soon);
         await Expect(two.Page.Locator("#today")).ToContainTextAsync("95 mL formula", Soon);
@@ -90,11 +90,11 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
         await visit.ListeningAsync();
         await visit.Page.Locator(".over-row").First.ClickAsync();
-        await visit.Page.GetByLabel("Formula, mL").FillAsync("95");
+        await visit.Page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync("95");
         feed.FormulaMl = 140;
         await api.PutAsync<Feed>($"feeds/{feed.Id}", feed);
         await Task.Delay(1_000, TestContext.Current.CancellationToken);
-        await Expect(visit.Page.GetByLabel("Formula, mL")).ToHaveValueAsync("95");
+        await Expect(visit.Page.GetByLabel("Formula, mL", new() { Exact = true })).ToHaveValueAsync("95");
     }
 
     [Fact]

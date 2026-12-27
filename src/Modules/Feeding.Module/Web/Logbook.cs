@@ -22,7 +22,7 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         {
             ["date"] = date, ["time"] = time, ["start_date"] = date, ["end_date"] = date, ["end_time"] = time,
             ["category"] = "1", ["meal_of_day"] = "0", ["breast"] = "true", ["ebm_ml"] = "60", ["formula_ml"] = "110",
-            ["wet"] = "0", ["dirty"] = "0", ["bowels"] = "1", ["colour"] = ((int)NappyColour.Brown).ToString(CultureInfo.InvariantCulture),
+            ["clothing_grams"] = "0", ["temperature_site"] = "1", ["wet"] = "0", ["dirty"] = "0", ["bowels"] = "1", ["colour"] = ((int)NappyColour.Brown).ToString(CultureInfo.InvariantCulture),
         });
     }
 

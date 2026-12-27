@@ -81,7 +81,8 @@ nav.tabs{grid-area:1/1/2/2;align-self:center;margin-left:var(--after-switcher,23
  main{padding:12px 24px 48px}.two{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start}.two>.col{display:grid;gap:16px}section{padding:24px}.head{padding:20px 6px 6px}h1{font-size:34px}
 }
 @container app (max-width:799px){.col{display:grid;gap:16px}
-nav.tabs:has(>:nth-child(6)) .gives-way{display:none}nav.tabs:has(>:nth-child(6)) .gives-way[aria-current]~:last-child{color:var(--ink);font-weight:720}nav.tabs:has(>:nth-child(6)) .gives-way[aria-current]~:last-child span{background:var(--k);color:var(--on-tile)}}
+nav.tabs:has(>:nth-child(6)) .gives-way{display:none}}
+@container app (min-width:800px){.stands-in{display:none}}
 }
 /* Only once installed: in Safari the bottom inset can be its toolbar's height. On its side, the page keeps clear of the notch. */
 @media(display-mode:standalone){nav.tabs{padding-bottom:max(6px,env(safe-area-inset-bottom))}}
