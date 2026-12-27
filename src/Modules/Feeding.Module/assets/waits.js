@@ -81,7 +81,7 @@
       sent = null;
       const panel = form.closest('#log');
       if (!panel) { location.assign('/feeding/today'); return; }
-      panel.replaceChildren();
+      document.dispatchEvent(new CustomEvent('feeding:kept'));
       // Noted now: the signal may be back before another page is opened.
       setTimeout(() => { waiting(); late(); });
     },
@@ -149,20 +149,23 @@
       box.setAttribute('role', 'status');
       box.append(Object.assign(document.createElement('p'), { textContent: 'Kept on this phone, not sent yet' }), list);
       for (const change of mine) list.append(Object.assign(document.createElement('li'), { textContent: change.label }));
-      today.querySelector('.head').append(box);
+      today.querySelector('.head').prepend(box);
     }
 
     const [date] = at(new Date()).split(' '), vitaminD = document.querySelector('[data-vitamin-d]');
     if (vitaminD && mine.some(change => foyer.field(change, 'vitamin_d') === 'true' && foyer.field(change, 'date') === date)) vitaminD.textContent = 'Given, not sent yet';
 
     for (const state of document.querySelectorAll('[data-medicine]')) {
+      const dosed = state.parentElement.querySelector('.dosed');
       const words = state.querySelector('span'), given = mine.filter(change => foyer.field(change, 'medicine_id') === state.dataset.medicine).pop();
       if (given) {
+        dosed?.remove();
         words.textContent = `Given at ${foyer.field(given, 'time')} on this phone. Check how long to wait before giving more.`;
         // Not a tick beside it.
         state.querySelector('svg')?.remove();
       } else if (((foyer.saved && foyer.offline()) || unanswered) && words && !state.dataset.asOf) {
         state.dataset.asOf = state.dataset.at;
+        dosed?.remove();
         words.textContent = `As of ${time(new Date(state.dataset.at))}: ${words.textContent[0].toLowerCase()}${words.textContent.slice(1)}. A dose given since may not show.`;
       }
     }
@@ -188,7 +191,7 @@
   document.addEventListener('foyer:back', () => { waiting(); late(); });
 
   // A panel has to be fetched; its page is kept.
-  const panel = link => link?.matches?.('a[data-panel][href^="/feeding/log/"]') && link;
+  const panel = link => link?.matches?.('a[data-panel][href^="/feeding/log"]') && link;
   window.addEventListener('click', event => {
     const link = foyer.offline() && panel(event.target.closest?.('a'));
     if (!link || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

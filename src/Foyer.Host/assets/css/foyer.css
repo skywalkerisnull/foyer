@@ -32,6 +32,7 @@ nav.tabs{display:flex;background:var(--surface);border-top:1px solid var(--line)
 nav.tabs:empty{display:none}
 .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:14px;font-weight:560;color:var(--soft);min-height:52px;justify-content:center}.tab{position:relative}.tab span{padding:3px 16px;border-radius:10px;display:grid}.tab em{display:contents;font-style:normal}.tab b{position:absolute;top:0;left:calc(50% + 15px);min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--ink);color:var(--on-ink);font-size:13px;line-height:20px;text-align:center;box-shadow:0 0 0 2px var(--surface)}.tab b.now{background:var(--bad)}.tab b .unseen{padding:0}
 .tab[aria-current]{color:var(--ink);font-weight:720}.tab[aria-current] span{background:var(--k);color:var(--on-tile)}
+.tab.plus{color:var(--ink)}.tab.plus span{width:46px;height:46px;margin-top:-20px;padding:0;place-items:center;border-radius:15px;background:var(--k);color:var(--on-tile);box-shadow:0 0 0 4px var(--surface),0 8px 18px color-mix(in srgb,var(--k) 45%,transparent)}
 main{overflow:auto;padding:8px 12px 32px;overscroll-behavior:contain}
 .wrap{max-width:1120px;margin:auto;display:grid;gap:16px}
 .pop{position:absolute;z-index:5;background:var(--raised);border-radius:20px;box-shadow:var(--shadow);border:1px solid var(--line);padding:8px;width:min(330px,calc(100% - 24px))}
@@ -76,6 +77,7 @@ section>.n+form{margin-top:16px}.field .n{margin:6px 0 0}
 .empty .btns{justify-content:center}.htmx-request.btn{opacity:.6}
 @container app (min-width:800px){header>.menu,header>a.sw{margin-left:24px}.tools{padding-right:24px;gap:14px}
 nav.tabs{grid-area:1/1/2/2;align-self:center;margin-left:var(--after-switcher,232px);border:0;background:none;padding:0;gap:4px;justify-self:start;z-index:3}.tab{flex:none;flex-direction:row;min-height:44px;font-size:16px;padding:0 14px;border-radius:12px}.tab>span{display:none}.tab b{position:static;box-shadow:none}.tab:hover{background:var(--sunken)}.tab[aria-current]{background:var(--k);color:var(--on-tile)}
+.tab.plus{gap:6px;background:var(--k);color:var(--on-tile);font-weight:680}.tab.plus>span{display:grid;width:auto;height:auto;margin:0;box-shadow:none;background:none}
  main{padding:12px 24px 48px}.two{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start}.two>.col{display:grid;gap:16px}section{padding:24px}.head{padding:20px 6px 6px}h1{font-size:34px}
 }
 @container app (max-width:799px){.col{display:grid;gap:16px}}

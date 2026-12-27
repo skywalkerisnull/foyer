@@ -1,0 +1,13 @@
+@inject FeedingClient Api
+@inject Household Home
+@* Behind the plus, as a sheet over whatever page it was. *@
+@if (today is not null)
+{
+    <h2 tabindex="-1">Log something</h2>
+    <LogTiles Asleep="today.CurrentSleep is not null" />
+}
+
+@code {
+    private GetTodayResponse? today;
+    protected override async Task OnInitializedAsync() => today = await Api.TodayAsync(Home.Zone.Id, default);
+}

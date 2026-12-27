@@ -1,0 +1,15 @@
+@inject Rights Rights
+@* How it stands with one thing, and the way to log the next. *@
+@if (Rights.Log)
+{
+    <LogLink Kind="@Kind" Class="nt" style="@Marks.Colour(Kind)">@ChildContent</LogLink>
+}
+else
+{
+    <div class="nt" style="@Marks.Colour(Kind)">@ChildContent</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Kind { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

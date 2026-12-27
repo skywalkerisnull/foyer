@@ -51,7 +51,7 @@ public class SolidsPagesTests(Containers containers)
         using var piece = await browser.PieceAsync(HttpMethod.Get, "/feeding/log/solids/panel", "/feeding/today");
         var (_, fields) = Browsing.Form(await piece.Content.ReadAsStringAsync(Ct), "log-solids", ("food_ids", $"{pear.Id}"));
         using var again = await browser.PieceAsync(HttpMethod.Post, "/feeding/log/solids/panel", "/feeding/today", fields);
-        Assert.Contains("Pear recorded", Browsing.Words(await again.Content.ReadAsStringAsync(Ct)));
+        Assert.Contains("Pear recorded", again.Headers.GetValues("HX-Trigger").Single());
     }
 
     [Fact]
@@ -69,8 +69,14 @@ public class SolidsPagesTests(Containers containers)
         {
             var words = Browsing.Words(await browser.PageAsync("/feeding/" + at));
             Assert.Matches("Milk.{0,40}Overdue", words);
-            Assert.DoesNotMatch("Egg.{0,40}(Overdue|Due)", words);
+            if (at == "solids") Assert.DoesNotMatch("Egg.{0,40}(Overdue|Due)", words);
         }
+
+        // Every allergen is on Today, so each is asked of its own.
+        var today = await browser.PageAsync("/feeding/today");
+        Assert.Matches($"id=\"allergen-{egg.Id}\"[^>]*data-state=\"reacted\"", today);
+        Assert.Matches($"id=\"allergen-{milk.Id}\"[^>]*data-state=\"overdue\"", today);
+        Assert.DoesNotMatch("Overdue(?: |, |and )*[^.]*Egg", Browsing.Words(System.Text.RegularExpressions.Regex.Match(today, "class=\"late-foods\".*?</p>", System.Text.RegularExpressions.RegexOptions.Singleline).Value));
 
         Assert.Contains("Reaction recorded. Ask your doctor before giving it again", Browsing.Words(await browser.PageAsync("/feeding/solids")));
         Assert.Contains("ASCIA suggests at least once a week", Browsing.Words(await browser.PageAsync("/feeding/solids")));
@@ -195,7 +201,7 @@ public class SolidsPagesTests(Containers containers)
         var page = await browser.PageAsync(at);
         using var saved = await browser.SubmitAsync(page, "plan", ("food_ids", $"{egg.Id}"));
         Assert.EndsWith("/feeding/solids/plan?done=saved", saved.Headers.Location!.OriginalString, StringComparison.Ordinal);
-        Assert.Matches("Planned for dinner.{0,20}Egg", Browsing.Words(await browser.PageAsync("/feeding/today")));
+        Assert.Matches("today, dinner.{0,20}Egg", Browsing.Words(await browser.PageAsync("/feeding/today")));
 
         // Someone else had it open from before there was anything.
         using var clash = await browser.SubmitAsync(page, "plan", ("food_ids", $"{pear.Id}"));
@@ -206,7 +212,7 @@ public class SolidsPagesTests(Containers containers)
         Assert.Equal(["Egg", "Pear"], planned.Items.Select(i => i.Name));
 
         await ServeAsync(api, 0, egg.Id, pear.Id);
-        Assert.DoesNotContain("Planned for", Browsing.Words(await browser.PageAsync("/feeding/today")));
+        Assert.DoesNotContain("today, dinner", Browsing.Words(await browser.PageAsync("/feeding/today")));
         foreach (var bad in (string[])[$"/feeding/solids/plan/{Today:yyyy-MM-dd}/brunch", "/feeding/solids/plan/2026-13-01/lunch", "/feeding/foods/999", "/feeding/meals/999"])
         {
             using var answer = await browser.GetAsync(bad, Ct);

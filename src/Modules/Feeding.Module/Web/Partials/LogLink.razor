@@ -2,13 +2,14 @@
 @* To the form for logging something: a page, or with JavaScript a panel here. *@
 @if (Rights.Log)
 {
-    <a class="@Class" href="@($"/feeding/log/{Kind}{Asked}")" hx-get="@($"/feeding/log/{Kind}/panel{Asked}")" hx-target="#log" hx-select="unset" hx-swap="innerHTML show:#log:top" data-panel>@ChildContent</a>
+    <a class="@Class" href="@($"/feeding/log/{Kind}{Asked}")" hx-get="@($"/feeding/log/{Kind}/panel{Asked}")" hx-target="#log" hx-select="unset" hx-swap="innerHTML" data-panel @attributes="More">@ChildContent</a>
 }
 
 @code {
     [Parameter, EditorRequired] public string Kind { get; set; } = "";
     [Parameter] public int? Medicine { get; set; }
     [Parameter] public string? Class { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? More { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     private string Asked => Medicine is { } id ? $"?medicine={id}" : "";
 }

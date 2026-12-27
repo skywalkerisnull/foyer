@@ -19,22 +19,34 @@ internal static class FeedingEndpoints
         routes.MapGet("/medicines/states", () => new RazorComponentResult<MedicineStates>());
         // What was given with no connection and has now been sent (waits.js).
         routes.MapGet("/doses/late", ([FromQuery] Guid[] id) => new RazorComponentResult<LateDoses>(new { Ids = id.Take(50).ToArray() }));
-        routes.MapGet("/room", () => new RazorComponentResult<RoomNow>());
+        routes.MapGet("/room", (bool? tile) => new RazorComponentResult<RoomNow>(new { Tile = tile ?? false }));
+        routes.MapGet("/log/panel", (Rights rights) =>
+        {
+            rights.Need("feed");
+            return new RazorComponentResult<LogMenu>();
+        });
         routes.MapGet("/log/{kind}/panel", (string kind, int? medicine, Logbook book, Rights rights) =>
         {
             rights.Need(kind);
             return Panel(kind, book.Fresh(), Logbook.NoErrors, medicine);
         });
 
-        // Saved: today again, with what was saved. Not saved: the form again, where it was.
+        // Saved: said, and the page it was opened over sees to itself (feeding.js, live.js). Not saved: the form again, where it was.
         routes.MapPost("/log/{kind}/panel", async Task<IResult> (string kind, [FromForm] IFormCollection form, Logbook book, Rights rights, HttpContext http, CancellationToken ct) =>
         {
             var posted = Posted.From(form);
             // Taken away with the form open: said in it, as the shell would blame the connection.
             var outcome = rights.Change(kind) ? await book.SaveAsync(posted.With("ended", "").With("later", ""), ct) : new(null, new Dictionary<string, string> { [""] = "This isn't yours to change any more. Ask an adult to do it, or to let you." });
-            if (outcome.Said is { } said) return new RazorComponentResult<TodayBody>(new { Said = said });
+            if (outcome.Said is { } said)
+            {
+                http.Response.Headers["HX-Reswap"] = "none";
+                // A header is ASCII, which is how this writes any other letter.
+                http.Response.Headers["HX-Trigger"] = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["feeding:logged"] = new { said } });
+                return Results.Text("");
+            }
+
             http.Response.Headers["HX-Retarget"] = "#log";
-            http.Response.Headers["HX-Reswap"] = "innerHTML show:#log:top";
+            http.Response.Headers["HX-Reswap"] = "innerHTML";
             return Panel(kind, posted, outcome.Errors, null);
         });
     }

@@ -3,11 +3,12 @@
 (() => {
   'use strict';
   const root = () => document.querySelector('.fd[data-version]');
-  let latest = '', busy = false, hub;
+  let latest = '', busy = false, owed = false, hub;
 
   const swap = (old, fresh) => {
     // Where each strip was scrolled to, and what had the focus.
     const strips = [...old.querySelectorAll('.over')].map(s => [s.closest('[data-day]')?.dataset.day, s.scrollLeft]);
+    const opened = [...old.querySelectorAll('details[open][id]')].map(d => d.id);
     const at = old.contains(document.activeElement) && document.activeElement.getAttribute('href');
     const focused = document.activeElement;
     old.replaceWith(fresh);
@@ -17,6 +18,7 @@
       if (strip) { strip.dataset.at = 'kept'; strip.scrollLeft = left; }
     }
     if (at) [...fresh.querySelectorAll('a')].find(a => a.getAttribute('href') === at)?.focus({ preventScroll: true });
+    for (const id of opened) { const d = fresh.querySelector('#' + id); if (d) d.open = true; }
     window.htmx?.process(fresh);
   };
 
@@ -34,8 +36,9 @@
   const refresh = async () => {
     const page = root();
     if (busy || !page) return;
-    if (!over(page) && (!latest || page.dataset.version === latest) || document.hidden) return;
+    if (!owed && !over(page) && (!latest || page.dataset.version === latest) || document.hidden) return;
     busy = true;
+    owed = false;
     const asked = latest, address = location.href;
     try {
       // As a boosted link asks, so a session that has ended is a plain refusal here and not another site's page.
@@ -54,7 +57,7 @@
       page.ends = Date.now() + 1000 * next.dataset.left;
     } catch { /* no connection: it's looked at again when there is */ } finally {
       busy = false;
-      if (latest !== asked) refresh();
+      if (latest !== asked || owed) refresh();
     }
   };
 
@@ -92,6 +95,9 @@
       document.documentElement.dataset.feedingLive = 'on';
     } catch { setTimeout(listen, 15000); }
   };
+
+  // Something was saved from the sheet over this page: shown without waiting to be told.
+  document.addEventListener('feeding:logged', () => { owed = true; refresh(); });
 
   listen();
   refresh();

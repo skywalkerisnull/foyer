@@ -1,0 +1,107 @@
+using Feeding.Contracts.V1;
+using Feeding.Module.Tests;
+using Feeding.Module.Tests.Api;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace Feeding.Module.EndToEndTests;
+
+public class PlusJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
+{
+    [Theory, MemberData(nameof(Ways))]
+    public async Task Logging_from_any_page(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/charts");
+        if (script) await page.EvaluateAsync("window.same = true");
+        var plus = page.Locator("nav.tabs").GetByRole(AriaRole.Link, new() { Name = "Log" });
+        await plus.ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Log something" })).ToBeVisibleAsync();
+        await visit.LooksRightAsync(Named("plus", script, width));
+        await page.Locator(".quick:visible").GetByRole(AriaRole.Link, new() { Name = "Nappy" }).ClickAsync();
+        await page.Locator("input[name=wet][value='2']").CheckAsync(new() { Force = true });
+        await visit.LooksRightAsync(Named("plus-nappy", script, width));
+        await Button(page, "Save").ClickAsync();
+        if (script)
+        {
+            // Still on the page it was opened over.
+            await Expect(page.GetByText("Nappy recorded")).ToBeVisibleAsync();
+            await Expect(page.Locator("dialog.sheet")).ToBeHiddenAsync();
+            await Expect(page).ToHaveURLAsync(app.Address + "feeding/charts");
+            Assert.True(await page.EvaluateAsync<bool>("window.same === true"));
+        }
+        else await Expect(page.Locator("#today")).ToContainTextAsync("Wet M");
+
+        using var api = await app.ApiAsync();
+        Assert.Single((await api.GetAsync<ListNappiesResponse>("nappies")).Nappies);
+    }
+
+    [Fact]
+    public async Task The_sheet_closes_and_opens_again_afresh_and_its_boxes_are_its_own()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90, Notes = "Before" });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        // Over a page with a form of its own, whose boxes have the same names.
+        await page.GotoAsync($"{app.Address}feeding/timeline/feed/{feed.Id}");
+        var (plus, sheet) = (page.Locator("nav.tabs .plus"), page.Locator("dialog.sheet"));
+        await plus.ClickAsync();
+        await sheet.GetByRole(AriaRole.Link, new() { Name = "Feed" }).ClickAsync();
+        await sheet.GetByText("Notes", new() { Exact = true }).ClickAsync();
+        await page.Keyboard.TypeAsync("In the sheet");
+        await Expect(sheet.GetByLabel("Notes")).ToHaveValueAsync("In the sheet");
+        // A tap beside it doesn't throw away what was typed. Close does, and Cancel.
+        await page.Mouse.ClickAsync(195, 20);
+        await Expect(sheet).ToBeVisibleAsync();
+        // Nor does Escape, however often.
+        for (var n = 0; n < 3; n++) await page.Keyboard.PressAsync("Escape");
+        await Expect(sheet.GetByLabel("Notes")).ToHaveValueAsync("In the sheet");
+        await sheet.GetByRole(AriaRole.Link, new() { Name = "Cancel" }).ClickAsync();
+        await Expect(sheet).ToBeHiddenAsync();
+        // Cancel goes nowhere: long enough for a page to have come.
+        await Task.Delay(1_000, TestContext.Current.CancellationToken);
+        await Expect(page).ToHaveURLAsync($"{app.Address}feeding/timeline/feed/{feed.Id}");
+        await Expect(page.GetByLabel("Notes")).ToHaveValueAsync("Before");
+        await plus.ClickAsync();
+        await Expect(sheet.GetByRole(AriaRole.Heading)).ToHaveTextAsync("Log something");
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(sheet).ToBeHiddenAsync();
+        await plus.ClickAsync();
+        await Expect(sheet).ToBeVisibleAsync();
+        await page.Mouse.ClickAsync(195, 20);
+        await Expect(sheet).ToBeHiddenAsync();
+    }
+
+    [Fact]
+    public async Task The_main_screen_filled_in()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, BreastMinutes = 12, Formula = true, FormulaMl = 110, Time = Rest.Ago(3.5) });
+        await api.PostAsync<Nappy>("nappies", new Nappy { Wet = NappySize.Small, Time = Rest.Ago(6.5) });
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(3), EndTime = Rest.Ago(1.2) });
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Active = true });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(1) });
+        var egg = await api.FoodAsync("Egg", allergen: true);
+        var pear = await api.FoodAsync("Pear");
+        foreach (var name in (string[])["Sesame", "Wheat", "Peanut", "Shellfish"]) await api.FoodAsync(name, allergen: true);
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { FoodIds = { egg.Id, pear.Id }, MealOfDay = MealOfDay.Lunch, TimeZone = "Australia/Brisbane" });
+        foreach (var (width, dark) in new[] { (390, true), (390, false), (1280, true) })
+        {
+            await using var visit = await Visit.StartAsync(Browsers, app, true, width, dark);
+            await visit.LooksRightAsync($"main-{width}-{(dark ? "dark" : "light")}");
+            var cell = visit.Page.Locator("details.al", new() { HasText = "Egg" });
+            await cell.Locator("summary").ClickAsync();
+            await Expect(cell).ToContainTextAsync("Last had today");
+            await visit.LooksRightAsync($"main-open-{width}-{(dark ? "dark" : "light")}");
+            if (width == 390) continue;
+            // One tap from what it's been since to logging the next.
+            await visit.Page.Locator("#live-last").GetByRole(AriaRole.Link, new() { Name = "Last feed" }).ClickAsync();
+            await Expect(visit.Page.GetByRole(AriaRole.Heading, new() { Name = "Log a feed" })).ToBeVisibleAsync();
+        }
+    }
+}
