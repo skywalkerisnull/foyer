@@ -66,7 +66,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         return new UpdatePersonResponse { Person = ToContract(entity, Me(context)) };
     }
 
-    [Authorize(Policy = MisePolicies.Kitchen)]
+    [Authorize(Policy = MisePolicies.Adult)]
     public override async Task<DeletePersonResponse> DeletePerson(DeletePersonRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -86,7 +86,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         return new ClaimMyPersonResponse { Person = ToContract(person, person.Subject) };
     }
 
-    [Authorize(Policy = MisePolicies.Kitchen)]
+    [Authorize(Policy = MisePolicies.Adult)]
     public override async Task<UnlinkPersonResponse> UnlinkPerson(UnlinkPersonRequest request, ServerCallContext context)
     {
         var entity = await FindAsync(request.Id, context.CancellationToken, track: true);
@@ -98,7 +98,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         return new UnlinkPersonResponse { Person = ToContract(entity, Me(context)) };
     }
 
-    [Authorize(Policy = MisePolicies.Kitchen)]
+    [Authorize(Policy = MisePolicies.Adult)]
     public override async Task<LinkPersonResponse> LinkPerson(LinkPersonRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -127,7 +127,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         return new LinkPersonResponse { Person = ToContract(target, Me(context)) };
     }
 
-    [Authorize(Policy = MisePolicies.Kitchen)]
+    [Authorize(Policy = MisePolicies.Adult)]
     public override async Task<MergePeopleResponse> MergePeople(MergePeopleRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

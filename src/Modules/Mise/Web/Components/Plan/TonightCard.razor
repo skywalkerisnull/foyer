@@ -37,6 +37,11 @@
                 <Button Href="@Model.AddUrl(Day.Date)" Variant="ButtonVariant.Secondary" Icon="IconName.Plus"
                         data-panel hx-get="@Model.AddFragmentUrl(Day.Date)" hx-target="#panel-host" hx-swap="innerHTML">Add another</Button>
             }
+            else if (Model.CanMarkCooked && dinners.Any(d => !d.Cooked))
+            {
+                <Button Href="@Model.DayUrl(Day.Date)" Variant="ButtonVariant.Secondary" Icon="IconName.Check"
+                        data-panel hx-get="@Model.DayFragmentUrl(Day.Date)" hx-target="#panel-host" hx-swap="innerHTML">Mark cooked</Button>
+            }
         </div>
     }
     else if (options.Count > 0)

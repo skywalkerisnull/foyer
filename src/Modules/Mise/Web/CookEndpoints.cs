@@ -125,8 +125,10 @@ internal static class CookEndpoints
         // answer is the Cook tab, which says it's finished (ActAsync).
         app.MapPost("/cook/sessions/{id}/finish", (string id, IFormCollection form, HttpContext http) =>
         {
-            var cooked = form["cooked"].FirstOrDefault() == "on";
-            var freeze = int.TryParse(form["freeze"].FirstOrDefault(), out var f) ? f : 0;
+            // Let do it when the page was drawn, or when it was queued offline, and not now: it still finishes, and the Cook tab says to ask for the rest.
+            var may = http.User.May(MisePolicies.Freezer);
+            var cooked = may && form["cooked"].FirstOrDefault() == "on";
+            var freeze = may && int.TryParse(form["freeze"].FirstOrDefault(), out var f) ? f : 0;
             var perContainer = int.TryParse(form["perContainer"].FirstOrDefault(), out var each) ? each : 0;
             var part = form["part"].FirstOrDefault() ?? "";
             var note = form["note"].FirstOrDefault() ?? "";

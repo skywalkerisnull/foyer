@@ -1,11 +1,11 @@
 @* Add or edit a person: a Panel (sheet on phone, drawer on desktop). Rendered Open inside #panel-host by the
    /people/new and /people/{id}/edit pages (no JS), and closed as the /people/_edit fragment that panel.js opens.
-   The sign-in section shows for parents on edit only. *@
+   The sign-in section shows for adults on edit only. *@
 <Overlay Kind="OverlayKind.Panel" Id="person-panel" Title="@(IsNew ? "Add person" : $"Edit {Stored.Name}")" Open="Open">
     <div class="panel-body">
         @if (Error is not null) { <Alert Tone="AlertTone.Error">@Error</Alert> }
         <PersonForm Person="Person" StoredName="@Stored.Name" Errors="Errors" Open="Open" />
-        @if (CanEdit && !IsNew)
+        @if (CanManage && !IsNew)
         {
             <PersonSignIn Person="Stored" People="People" />
         }
@@ -23,7 +23,8 @@
     /// <summary>An error that belongs to no one field (a refused link, merge or remove).</summary>
     [Parameter] public string? Error { get; set; }
     [Parameter] public bool Open { get; set; }
-    [Parameter] public bool CanEdit { get; set; } = true;
+    /// <summary>Whether they may move sign-ins, merge and remove: adults only.</summary>
+    [Parameter] public bool CanManage { get; set; } = true;
 
     private bool IsNew => string.IsNullOrEmpty(Person.Id);
 

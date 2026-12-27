@@ -168,7 +168,7 @@ public class McpTests(MiseFixture fixture)
     {
         await using var parent = await ConnectAsync("parent");
         await using var child = await ConnectAsync("child");
-        Assert.Equal((true, "Only an adult can do that."), await CallAsync(child, "create_recipe", new { title = "No", servings = 2, ingredients = new[] { "1 egg" }, steps = Array.Empty<object>() }));
+        Assert.Equal((true, "They can't do that in Foyer. An adult can let them, on their page under People."), await CallAsync(child, "create_recipe", new { title = "No", servings = 2, ingredients = new[] { "1 egg" }, steps = Array.Empty<object>() }));
         Assert.NotNull((await ReadAsync(child, "get_household"))["today"]);
 
         var (failed, text) = await CallAsync(parent, "plan_meal", new { date = "soon", meal = "Dinner", recipeId = Guid.NewGuid().ToString() });

@@ -24,11 +24,20 @@ internal static class HomeEndpoints
             return Results.LocalRedirect("/people");
         }).RequireAuthorization(Policies.Adult);
 
-        // Every switch the page showed is said, on or off, so one that wasn't there isn't taken as off.
-        app.MapPost("/people/access", async ([FromForm] string id, [FromForm] string[]? shown, [FromForm] string[]? on, HomeClient api, CancellationToken ct) =>
+        // The form says which switches it showed and which were on, so only those moved are changed: not another adult's change since.
+        app.MapPost("/people/access", async ([FromForm] string id, [FromForm] string[]? shown, [FromForm] string[]? was, [FromForm] string[]? on, HomeClient api, CancellationToken ct) =>
         {
-            await api.SetAccessAsync(id, (shown ?? []).Distinct().ToDictionary(s => s, s => on?.Contains(s) == true), ct);
-            return Results.LocalRedirect($"/people/{Uri.EscapeDataString(id)}?saved=1");
+            var said = "saved=1";
+            try
+            {
+                await api.SetAccessAsync(id, (shown ?? []).Distinct().Where(s => (was?.Contains(s) == true) != (on?.Contains(s) == true)).ToDictionary(s => s, s => on?.Contains(s) == true), ct);
+            }
+            catch (ApiValidationException)
+            {
+                said = "changed=1";
+            }
+
+            return Results.LocalRedirect($"/people/{Uri.EscapeDataString(id)}?{said}#access");
         }).RequireAuthorization(Policies.Adult);
 
         app.MapPost("/settings/part", async ([FromForm] string id, [FromForm] bool? on, [FromForm] string? who, HomeClient api, CancellationToken ct) =>

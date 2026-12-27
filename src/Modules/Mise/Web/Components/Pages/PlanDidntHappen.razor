@@ -16,6 +16,7 @@
 }
 
 @code {
+    [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
     [Parameter] public string? Id { get; set; }
     [SupplyParameterFromQuery] public string? Week { get; set; }
     [SupplyParameterFromQuery] public string? What { get; set; }
@@ -26,7 +27,7 @@
     protected override async Task OnInitializedAsync()
     {
         var today = Weeks.Today(Clock, Configuration);
-        model = await DidntHappenModel.LoadAsync(Api, Id ?? "", Week, What, To, today, default);
+        model = await DidntHappenModel.LoadAsync(Api, Id ?? "", Week, What, To, today, HttpContext.User.May(MisePolicies.Freezer), default);
         if (model is null) Nav.NavigateTo(PlanPanels.Gone(Week, today));
     }
 }

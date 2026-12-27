@@ -182,7 +182,8 @@ internal static class AuthSetup
                 {
                     OnTokenValidated = context =>
                     {
-                        if (!ApiScope.IsMet(context.Principal!, scopes)) context.Fail("The token isn't for the API: it has none of Foyer's scopes.");
+                        if (scopes.Length > 0 && !ApiScope.IsFrom(context.Principal!, o.ApiClients.Length > 0 ? o.ApiClients : [o.ClientId])) context.Fail("The token was given to a program that isn't one of Foyer's.");
+                        else if (!ApiScope.IsMet(context.Principal!, scopes)) context.Fail("The token isn't for the API: it has none of Foyer's scopes.");
                         return Task.CompletedTask;
                     },
                     OnChallenge = async context =>

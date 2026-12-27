@@ -391,6 +391,9 @@ public sealed record AddMealModel(
     string? Note,
     string? Error)
 {
+    /// <summary>Whether to offer adding a takeaway place.</summary>
+    public bool CanAddPlaces { get; init; } = true;
+
     public IReadOnlyList<DateOnly> Days => Weeks.TryParse(WeekStart, out var start) ? Weeks.Days(start).ToList() : [];
 
     /// <summary>The planned meal a dish is being added to (its day, slot and eaters go with it); null when adding a meal.</summary>

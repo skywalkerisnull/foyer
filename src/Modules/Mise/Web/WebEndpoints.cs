@@ -107,7 +107,7 @@ internal static class WebEndpoints
         app.MapGet("/plan/{week}/_add", async (string week, [AsParameters] AddMealQuery query, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
             var model = await AddMealModel.LoadAsync(api, week, query.ToRequest(), Today(http), ct);
-            return new RazorComponentResult<AddMealPanel>(new { Model = model, Open = false });
+            return new RazorComponentResult<AddMealPanel>(new { Model = model with { CanAddPlaces = http.User.May(MisePolicies.Kitchen) }, Open = false });
         }).RequireAuthorization(MisePolicies.Plan);
 
         // The add panel's form (pick = r:/f:/l:/t: + id, repeated when several recipes or freezer meals are ticked: one
@@ -317,11 +317,7 @@ internal static class WebEndpoints
         // extra: what was really made for the freezer, when a cook finished offline says so (js/offline-cook.js).
         app.MapPost("/plan/entries/{id}/cook", async (string id, [FromForm] DayForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
-            return await PlanActionAsync(http, api, form.Date, async () =>
-            {
-                if (form.Extra is { } extra) await api.SetMealEntryExtraToFreezeAsync(id, extra, ct);
-                await api.CookMealEntryAsync(id, ct);
-            }, ct);
+            return await PlanActionAsync(http, api, form.Date, () => api.CookMealEntryAsync(id, ct, form.Extra), ct);
         }).RequireAuthorization(MisePolicies.Freezer);
 
         // The morning prompt's "Yes, we did": last night's meal happened (any kind).
@@ -334,7 +330,7 @@ internal static class WebEndpoints
         app.MapGet("/plan/entries/_didnt-happen", async Task<IResult> (string? id, string? week, string? what, string? to, HttpContext http, MiseApiClient api,
             CancellationToken ct) =>
         {
-            var model = await DidntHappenModel.LoadAsync(api, id ?? "", week, what, to, Today(http), ct);
+            var model = await DidntHappenModel.LoadAsync(api, id ?? "", week, what, to, Today(http), http.User.May(MisePolicies.Freezer), ct);
             return model is null ? Results.NotFound() : new RazorComponentResult<DidntHappenPanel>(new { Model = model, Open = false });
         }).RequireAuthorization(MisePolicies.Plan);
 
@@ -418,7 +414,7 @@ internal static class WebEndpoints
                     Servings = form.Servings ?? 0,
                 }, ct);
             }, ct);
-        }).RequireAuthorization(MisePolicies.Plan);
+        }).RequireAuthorization(MisePolicies.Plan, MisePolicies.Freezer); // It marks the meal cooked as well.
 
         app.MapGet("/plan/{week}/_day/{date}",async Task<IResult> (string week, string date, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
@@ -846,12 +842,12 @@ internal static class WebEndpoints
     /// </summary>
     private static void MapPeopleEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/people/_edit", async Task<IResult> (string? id, MiseApiClient api, CancellationToken ct) =>
+        app.MapGet("/people/_edit", async Task<IResult> (string? id, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
             var people = await api.ListPeopleAsync(ct);
             var person = string.IsNullOrEmpty(id) ? new Person() : people.FirstOrDefault(p => p.Id == id);
             if (person is null) return Results.NotFound();
-            return new RazorComponentResult<PersonEditPanel>(new { Person = person, People = people });
+            return new RazorComponentResult<PersonEditPanel>(new { Person = person, People = people, CanManage = http.User.IsAdult() });
         }).RequireAuthorization(MisePolicies.Kitchen);
 
         app.MapPost("/people/save", async Task<IResult> ([FromForm] PersonSaveForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
@@ -889,7 +885,7 @@ internal static class WebEndpoints
                 CopyOutputs(saved, person);
                 http.Response.Headers["HX-Retarget"] = "#panel-host";
                 http.Response.Headers["HX-Reswap"] = "innerHTML";
-                return new RazorComponentResult<PersonEditPanel>(new { Person = person, Saved = saved, People = people, Errors = fields, Error = error });
+                return new RazorComponentResult<PersonEditPanel>(new { Person = person, Saved = saved, People = people, Errors = fields, Error = error, CanManage = http.User.IsAdult() });
             }
 
             var query = new List<string>();
@@ -914,11 +910,11 @@ internal static class WebEndpoints
         {
             var error = await TryAsync(() => api.DeletePersonAsync(id, ct));
             return error is null ? await PeopleListAsync(http, api, null, ct) : await PersonPanelAsync(http, api, id, error, ct);
-        }).RequireAuthorization(MisePolicies.Kitchen);
+        }).RequireAuthorization(MisePolicies.Adult);
 
         app.MapPost("/people/{id}/unlink", async (string id, HttpContext http, MiseApiClient api, CancellationToken ct) =>
             await PersonPanelAsync(http, api, id, await TryAsync(() => api.UnlinkPersonAsync(id, ct)), ct))
-            .RequireAuthorization(MisePolicies.Kitchen);
+            .RequireAuthorization(MisePolicies.Adult);
 
         app.MapPost("/people/{id}/link", async (string id, [FromForm] LinkForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
@@ -926,7 +922,7 @@ internal static class WebEndpoints
                 ? "Choose who to move the sign-in from."
                 : await TryAsync(() => api.LinkPersonAsync(id, form.From, ct));
             return await PersonPanelAsync(http, api, id, error, ct);
-        }).RequireAuthorization(MisePolicies.Kitchen);
+        }).RequireAuthorization(MisePolicies.Adult);
 
         // "Merge into…": the person whose panel this is ({id}) is removed and folded into Other, which is kept.
         app.MapPost("/people/{id}/merge", async (string id, [FromForm] MergeForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
@@ -935,7 +931,7 @@ internal static class WebEndpoints
                 : string.IsNullOrEmpty(form.Other) ? "Choose who to merge them into."
                 : await TryAsync(() => api.MergePeopleAsync(form.Other, id, ct));
             return error is null ? await PeopleListAsync(http, api, null, ct) : await PersonPanelAsync(http, api, id, error, ct);
-        }).RequireAuthorization(MisePolicies.Kitchen);
+        }).RequireAuthorization(MisePolicies.Adult);
     }
 
     private const string NobodyTicked = "Tick who's eating.";
@@ -1071,7 +1067,7 @@ internal static class WebEndpoints
         if (person is null) return await PeopleListAsync(http, api, NoLongerThere, ct);
         http.Response.Headers["HX-Retarget"] = "#panel-host";
         http.Response.Headers["HX-Reswap"] = "innerHTML";
-        return new RazorComponentResult<PersonEditPanel>(new { Person = person, People = people, Error = error });
+        return new RazorComponentResult<PersonEditPanel>(new { Person = person, People = people, Error = error, CanManage = http.User.IsAdult() });
     }
 
     private static async Task<IResult> TakeawayListAsync(HttpContext http, MiseApiClient api, string? error, CancellationToken ct)
@@ -1100,7 +1096,7 @@ internal static class WebEndpoints
             var model = await AddMealModel.LoadAsync(api, week, AddRequest(form, error), Today(http), ct);
             http.Response.Headers["HX-Retarget"] = "#panel-host";
             http.Response.Headers["HX-Reswap"] = "innerHTML";
-            return new RazorComponentResult<AddMealPanel>(new { Model = model, Open = false });
+            return new RazorComponentResult<AddMealPanel>(new { Model = model with { CanAddPlaces = http.User.May(MisePolicies.Kitchen) }, Open = false });
         }
 
         var back = new List<string>();

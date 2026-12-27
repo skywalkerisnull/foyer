@@ -450,7 +450,7 @@ message StopCookTimerResponse {
 message FinishCookSessionRequest {
   // The session's id.
   string id = 1;
-  // Mark the meal cooked. Parents only. Ignored for a session with no meal entry.
+  // Mark the meal cooked. Needs its permission. Ignored for a session with no meal entry.
   bool mark_cooked = 2;
   // Portions to freeze as a new batch, 0 to 100 (freeze_portions: "Freeze between 0 and 100
   // portions."). More than 0 needs a parent.

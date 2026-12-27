@@ -527,6 +527,11 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         if (entry.Status == Skipped) throw RpcErrors.FailedPrecondition("That meal was skipped.");
         if (entry.Status != Planned) throw RpcErrors.FailedPrecondition("Pick an option before cooking it.");
         if (entry.Cooked) throw RpcErrors.FailedPrecondition("That meal is already marked cooked.");
+        if (request.HasExtraToFreeze)
+        {
+            if (request.ExtraToFreeze is < 0 or > 100) throw RpcErrors.Invalid("extra_to_freeze", "Extra to freeze must be between 0 and 100.");
+            if (entry.Kind == (short)MealKind.Recipe) entry.ExtraToFreeze = request.ExtraToFreeze;
+        }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await cooking.MarkCookedAsync(entry, entry.ExtraToFreeze, entry.Date, ct);

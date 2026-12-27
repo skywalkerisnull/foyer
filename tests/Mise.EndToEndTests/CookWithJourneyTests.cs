@@ -125,7 +125,8 @@ public class CookWithJourneyTests(E2eFixture fixture)
         if (!javaScript) await ChangeAsync(() => sheet.GetByRole(AriaRole.Button, new() { Name = "Update the times" }).ClickAsync(), submits: true);
 
         // Now, not at the usual time: from late afternoon it's too late for that.
-        await ChangeAsync(() => sheet.Locator("label:has(#when-now)").ClickAsync());
+        // After 6:30 pm the sheet starts on it, and choosing it again changes nothing.
+        if (!await sheet.Locator("#when-now").IsCheckedAsync()) await ChangeAsync(() => sheet.Locator("label:has(#when-now)").ClickAsync());
         if (!javaScript) await ChangeAsync(() => sheet.GetByRole(AriaRole.Button, new() { Name = "Update the times" }).ClickAsync(), submits: true);
         var preview = sheet.Locator("#prep-preview");
         await Expect(preview).ToContainTextAsync("4 dishes, ready together");

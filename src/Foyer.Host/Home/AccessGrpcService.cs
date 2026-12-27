@@ -20,17 +20,28 @@ public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, 
     {
         var ct = context.CancellationToken;
         var person = await FindAsync(request.PersonId, context);
-        var now = (await ReadAsync(person, ct)).Parts.SelectMany(p => p.Permissions.Select(m => (m.Id, On: m.Allowed, Fixed: false)).Prepend((p.Id, On: p.Open, Fixed: p.AdultsOnly))).ToDictionary(x => x.Id);
+        var all = await parts.AllAsync(ct);
+        var adult = IsAdult(person);
+        // What each is without anything said.
+        var usual = modules.Known.Where(m => all.ContainsKey(m.Id)).SelectMany(m => (m.Permissions ?? []).Select(p => (p.Id, On: PartRules.Has(p, adult, null))).Prepend((m.Id, On: true))).ToDictionary(x => x.Id, x => x.On);
+        var closed = await db.PersonAccess.AsNoTracking().Where(a => a.PersonId == person.Id && !a.Allowed).Select(a => a.What).ToListAsync(ct);
         foreach (var (what, allowed) in request.Changes)
         {
-            if (!now.TryGetValue(what, out var current)) throw RpcErrors.Invalid("changes", $"There's nothing called '{what}' to allow.");
-            if (current.Fixed && allowed) throw RpcErrors.Invalid("changes", $"'{what}' is for adults only. Open it to children in Settings first.");
+            if (!usual.ContainsKey(what)) throw RpcErrors.Invalid("changes", $"There's nothing called '{what}' to allow.");
+            if (allowed && !adult && all.GetValueOrDefault(what) is { AdultsOnly: true } && !closed.Contains(what)) throw RpcErrors.Invalid("changes", $"'{what}' is for adults only. Open it to children in Settings first.");
         }
 
-        // Only what changes is kept: the rest goes on following the part's own starting point.
+        // Only what differs is kept: the rest goes on following the part's own starting point, and them if they grow up.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        foreach (var (what, allowed) in request.Changes.Where(c => now[c.Key].On != c.Value && !now[c.Key].Fixed))
+        foreach (var (what, allowed) in request.Changes)
         {
+            // Not seen signing in, what's usual for them is only a guess: what was said is kept.
+            if (person.SignedInAsAdult is not null && usual[what] == allowed)
+            {
+                await db.PersonAccess.Where(a => a.PersonId == person.Id && a.What == what).ExecuteDeleteAsync(ct);
+                continue;
+            }
+
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO home.person_access (person_id, what, allowed, updated_at) VALUES ({person.Id}, {what}, {allowed}, {clock.GetUtcNow()})
                 ON CONFLICT (person_id, what) DO UPDATE SET allowed = excluded.allowed, updated_at = excluded.updated_at
@@ -51,20 +62,22 @@ public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, 
         return person ?? throw RpcErrors.NotFound("Person");
     }
 
+    /// <summary>Someone who hasn't signed in yet: as they're described.</summary>
+    private static bool IsAdult(PersonEntity person) => person.SignedInAsAdult ?? person.Role == (short)HouseholdRole.Adult;
+
     private async Task<PersonAccess> ReadAsync(PersonEntity person, CancellationToken ct)
     {
         var said = await db.PersonAccess.AsNoTracking().Where(a => a.PersonId == person.Id).ToDictionaryAsync(a => a.What, a => a.Allowed, ct);
-        // Someone who hasn't signed in yet: as they're described.
-        var adult = person.SignedInAsAdult ?? person.Role == (short)HouseholdRole.Adult;
+        var adult = IsAdult(person);
         var all = await parts.AllAsync(ct);
         return new PersonAccess
         {
-            PersonId = person.Id.ToString(),
+            PersonId = person.Id.ToString(), Seen = person.SignedInAsAdult is not null,
             Parts =
             {
                 modules.Known.Where(m => all.TryGetValue(m.Id, out var p) && p.On).Select(m => new PartAccess
                 {
-                    Id = m.Id, Name = m.Name, Open = PartRules.MayOpen(all[m.Id], true, adult, said), AdultsOnly = all[m.Id].AdultsOnly && !adult,
+                    Id = m.Id, Name = m.Name, Open = PartRules.MayOpen(all[m.Id], true, adult, said), AdultsOnly = all[m.Id].AdultsOnly && !adult, Closed = !said.GetValueOrDefault(m.Id, true),
                     Permissions = { (m.Permissions ?? []).Select(p => new PermissionAccess { Id = p.Id, Title = p.Title, Description = p.Description, Allowed = PartRules.Has(p, adult, said) }) },
                 }),
             },

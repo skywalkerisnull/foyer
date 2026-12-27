@@ -39,33 +39,33 @@
         </section>
         @if (access is { Parts.Count: > 0 })
         {
-            <section id="access">
-                <h2>What @person!.Name can do</h2>
-                @if (Saved is not null) { <p class="note" role="status">Saved.</p> }
-                <form class="access" method="post" action="/people/access">
+            <section id="access" tabindex="-1" aria-labelledby="access-title">
+                <h2 id="access-title">What @person!.Name can do</h2>
+                @if (Saved is not null) { <p class="note">Saved.</p> }
+                @if (Changed is not null) { <p class="wrong">That didn't save: Foyer's parts have changed since. This is how things are now.</p> }
+                @if (!access.Seen) { <p class="n">@person.Name hasn't signed in lately, so this is what @(person.Role == HouseholdRole.Adult ? "an adult" : "a child") starts with.</p> }
+                @* A whole page load, so it comes back to here. *@
+                <form class="access" method="post" action="/people/access" hx-boost="false">
                     <AntiforgeryToken />
                     <input type="hidden" name="id" value="@person.Id" />
                     @foreach (var p in access.Parts)
                     {
                         <fieldset>
                             <legend class="unseen">@p.Name</legend>
-                            <label class="li"><AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" /><span class="grow"><strong>@p.Name</strong><small>@(p.AdultsOnly ? "For adults only, in Settings" : "Can open it")</small></span>
-                                @if (!p.AdultsOnly) { <input type="hidden" name="shown" value="@p.Id" /> }
-                                <input class="sw2" type="checkbox" role="switch" name="on" value="@p.Id" checked="@p.Open" disabled="@p.AdultsOnly" /></label>
+                            <label class="li"><AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" /><span class="grow"><strong>@p.Name</strong><small>@(p.AdultsOnly ? "Only adults can open it now. Off keeps it closed to them even if Settings opens it to everyone." : "Can open it")</small></span>
+                                @Switch(p.Id, !p.Closed)</label>
                             @if (!p.AdultsOnly && p.Permissions.Count > 0)
                             {
                                 <div class="may">
                                     @foreach (var may in p.Permissions)
                                     {
-                                        <label class="li"><span class="grow"><strong>@may.Title</strong><small>@may.Description</small></span>
-                                            <input type="hidden" name="shown" value="@may.Id" />
-                                            <input class="sw2" type="checkbox" role="switch" name="on" value="@may.Id" checked="@may.Allowed" /></label>
+                                        <label class="li"><span class="grow"><strong>@may.Title</strong><small>@may.Description</small></span>@Switch(may.Id, may.Allowed)</label>
                                     }
                                 </div>
                             }
                         </fieldset>
                     }
-                    <div class="btns"><button class="btn p">Save</button></div>
+                    <div class="btns"><button class="btn p">Save what they can do</button></div>
                 </form>
                 <p class="n">People, parts and what each person can do are for adults to change, always.</p>
             </section>
@@ -95,10 +95,18 @@
     [SupplyParameterFromForm(FormName = "person")] private Input? Form { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery(Name = "saved")] private string? Saved { get; set; }
+    [SupplyParameterFromQuery(Name = "changed")] private string? Changed { get; set; }
     private Person? person;
     private PersonAccess? access;
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private string title = "Add someone";
+
+    private static RenderFragment Switch(string id, bool on) => __builder =>
+    {
+        <input type="hidden" name="shown" value="@id" />
+        if (on) { <input type="hidden" name="was" value="@id" /> }
+        <input class="sw2" type="checkbox" role="switch" name="on" value="@id" checked="@on" />
+    };
 
     private string? Error(string field) => errors.GetValueOrDefault(field);
 

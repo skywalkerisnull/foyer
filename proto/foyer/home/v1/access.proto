@@ -34,6 +34,8 @@ message PersonAccess {
   string person_id = 1;
   // The installed parts that are turned on, in the switcher's order.
   repeated PartAccess parts = 2;
+  // Whether Foyer has seen them sign in. Until then this shows what their role here suggests; what holds is what their sign-in says.
+  bool seen = 3;
 }
 
 message PartAccess {
@@ -45,6 +47,8 @@ message PartAccess {
   bool adults_only = 4;
   // What they may do in it, while it's open to them.
   repeated PermissionAccess permissions = 5;
+  // An adult has closed it to them. For a part open to adults only, it says what happens if it's opened to children.
+  bool closed = 6;
 }
 
 message PermissionAccess {

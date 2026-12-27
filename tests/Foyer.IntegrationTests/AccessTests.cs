@@ -72,6 +72,39 @@ public sealed class AccessTests(Services services)
         Assert.Equal(HttpStatusCode.NotFound, (await child.GetAsync("/beta/v1/costs", Ct)).StatusCode);
     }
 
+    /// <summary>Put back to what's usual, nothing is kept: someone whose sign-in changes from adult to child has what a child has.</summary>
+    [Fact]
+    public async Task A_choice_put_back_is_no_choice_and_a_no_waits_for_the_part_to_open()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var parent = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        Task<HttpResponseMessage> Say(string id, string what, bool on) => parent.PatchAsJsonAsync($"/v1/people/{id}/access", new { changes = new Dictionary<string, bool> { [what] = on } }, Ct);
+        async Task<string> Me(HttpClient api) => (await api.GetFromJsonAsync<JsonElement>("/v1/people/me/access", Ct)).GetProperty("personId").GetString()!;
+        async Task<long> Rows()
+        {
+            await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+            await using var c = data.CreateCommand("SELECT count(*) FROM home.person_access");
+            return (long)(await c.ExecuteScalarAsync(Ct))!;
+        }
+
+        var (adult, robin) = (await Me(parent), await Me(child));
+        await Say(adult, "alpha.menu", false);
+        Assert.Equal(1, await Rows());
+        await Say(adult, "alpha.menu", true);
+        Assert.Equal(0, await Rows());
+
+        // Beta is for adults only. No said to one child holds when it's opened to children.
+        Assert.Equal(HttpStatusCode.BadRequest, (await Say(robin, "beta", true)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Say(robin, "beta", false)).StatusCode);
+        (await parent.PutAsJsonAsync("/v1/parts/beta", new { adultsOnly = false }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await child.GetAsync("/beta/v1/costs", Ct)).StatusCode);
+        await Say(robin, "beta", true);
+        await Arrangement.SettleAsync();
+        Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/beta/v1/costs", Ct)).StatusCode);
+    }
+
     [Fact]
     public async Task The_persons_page_has_a_switch_for_each_and_pages_follow_it()
     {
@@ -83,12 +116,16 @@ public sealed class AccessTests(Services services)
         var id = (await api.GetFromJsonAsync<JsonElement>("/v1/people", Ct)).GetProperty("people").EnumerateArray().First(p => p.GetProperty("name").GetString()!.StartsWith("child", StringComparison.Ordinal)).GetProperty("id").GetString()!;
         var page = await alex.GetStringAsync("/people/" + id, Ct);
         Assert.Contains("Change the menu", page);
-        Assert.Contains("For adults only, in Settings", page);
+        Assert.Contains("Only adults can open it now.", page);
 
         var token = System.Text.RegularExpressions.Regex.Match(page, "__RequestVerificationToken\" value=\"([^\"]+)").Groups[1].Value;
-        var saved = await alex.PostAsync("/people/access", new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("id", id), new("shown", "alpha"), new("on", "alpha"), new("shown", "alpha.menu"), new("on", "alpha.menu"), new("shown", "alpha.notes")]), Ct);
+        var saved = await alex.PostAsync("/people/access", new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("id", id), new("shown", "alpha"), new("was", "alpha"), new("on", "alpha"), new("shown", "alpha.menu"), new("on", "alpha.menu"), new("shown", "alpha.notes")]), Ct);
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         await Arrangement.SettleAsync();
         Assert.Contains("Change the menu", await robin.GetStringAsync("/alpha/notes", Ct));
+        // Notes were off when that page was drawn, and off when it was sent: whatever's been said since stays.
+        Assert.EndsWith("?saved=1#access", saved.Headers.Location!.OriginalString);
+        var notes = (await api.GetFromJsonAsync<JsonElement>($"/v1/people/{id}/access", Ct)).GetProperty("parts")[0].GetProperty("permissions")[0];
+        Assert.True(notes.GetProperty("allowed").GetBoolean());
     }
 }

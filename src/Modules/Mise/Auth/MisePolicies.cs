@@ -11,6 +11,8 @@ public static class MiseRoles
 public static class MisePolicies
 {
     public const string Member = Foyer.Policies.Member;
+    /// <summary>For who the household is (removing, merging and moving sign-ins): never something to give away.</summary>
+    public const string Adult = Foyer.Policies.Adult;
     public const string Plan = "mise.plan";
     public const string Recipes = "mise.recipes";
     public const string Shopping = "mise.shopping";

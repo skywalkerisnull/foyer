@@ -26,7 +26,10 @@ look at the garden and nothing else", or "this assistant may read the plan". ADR
 - Mise's single "adults only" rule becomes a few permissions. Its API's rules stay where they are; only the policy's name changes.
 - Notifications, search, Home's cards, links between parts and `/mcp` all ask the same question, so they follow without work of their own.
 - Mise has five: `mise.plan`, `mise.recipes`, `mise.shopping`, `mise.freezer` (which marks meals cooked) and `mise.kitchen`. Adults have them all to begin with.
-- What was said is kept in `home.person_access`, only where it differs. Whether someone counts as an adult is still asked of the sign-in in front of us; `people.signed_in_as_adult`
+- Who the household is (removing and merging people, moving sign-ins) is no permission: it stays with adults, in Mise too.
+- Closing a part to one child holds from before it's opened to children: said while it's for adults only, it waits.
+- The API takes only tokens given to Foyer's own programs (`Auth:ApiClients`, Foyer itself unless said), so another program's can't arrive as someone nobody has set anything for.
+- What was said is kept in `home.person_access`, only where it differs; for someone not yet seen signing in, always. Whether someone counts as an adult is still asked of the sign-in in front of us; `people.signed_in_as_adult`
   only lets their page show it.
 - A sign-in no person is linked to has what anyone new has. An assistant with a registration of its own must therefore carry the same subject as its person, or be refused (ADR-0006).
 - A person has to be known in `home` before anything is changed for them, which signing in once does.

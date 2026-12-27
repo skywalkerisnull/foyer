@@ -11,10 +11,11 @@
 @if (people is not null && person is not null)
 {
     <PeopleView People="people" CanEdit="true" EditingId="@Id" />
-    <div id="panel-host"><PersonEditPanel Person="person" Saved="saved" People="people" Errors="errors" Error="@Error" Open="true" /></div>
+    <div id="panel-host"><PersonEditPanel Person="person" Saved="saved" People="people" Errors="errors" Error="@Error" Open="true" CanManage="Context.User.IsAdult()" /></div>
 }
 
 @code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [Parameter] public string? Id { get; set; }
     [SupplyParameterFromQuery] public string? Error { get; set; }
     [SupplyParameterFromQuery] public string? Name { get; set; }

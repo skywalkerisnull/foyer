@@ -234,6 +234,8 @@ async function saveOnce() {
   const get = async (key, stamp) => {
     const started = Date.now(), response = await fetch(key, { credentials: 'same-origin' });
     if (!isOurs(response)) throw new Error('not Foyer');
+    // Not there, or not theirs to open any more.
+    if (response.status === 403 || response.status === 404) keep.delete(key);
     return store(key, response, generation, started, stamp);
   };
 
