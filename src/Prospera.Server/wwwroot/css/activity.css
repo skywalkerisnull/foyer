@@ -59,7 +59,8 @@ button.tx-cat { display: inline-grid; align-items: center; min-height: var(--tap
 .tx-cat > span:not(.visually-hidden)::after { content: ""; width: .4rem; height: .4rem; margin: -.2rem .15rem 0 .1rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
 .tx-cat:hover > span { box-shadow: inset 0 0 0 1.5px var(--c-ink); }
 .tx-cat--none > span:not(.visually-hidden) { background: var(--c-warn-wash); color: var(--c-warn); font-weight: var(--fw-bold); }
-.tx-list .tx:has(.tx-desc:hover, .tx-pick input:checked) .tx-cat:not(.tx-cat--none) > span { background: var(--c-surface); }
+.tx-list .tx:has(.tx-pick input:checked) .tx-cat:not(.tx-cat--none) > span { background: var(--c-surface); }
+@media (hover: hover) { .tx-list .tx:has(.tx-desc:hover) .tx-cat:not(.tx-cat--none) > span { background: var(--c-surface); } }
 .tx-rule { display: inline-flex; align-items: center; gap: var(--s-1); min-height: var(--tap); font-size: var(--fs-s); font-weight: var(--fw-bold); }
 .tx-rule .icon { width: 1rem; height: 1rem; }
 @media (max-width: 47.99rem) { .tx--offer .tx-meta { display: none; } }   /* the offer takes its line, so the list under it stays where it was */
