@@ -92,7 +92,7 @@
   --c-accent-hover:light-dark(#175f3e, #7fd3a6);
   --c-on-accent:   light-dark(#ffffff, #0f1211);
 
-  /* the mark's two leaves. scripts/brand-icons.mjs reads these for the icons, which are on --c-mark-ground. */
+  /* the mark's two leaves. */
   --c-mark-1:      light-dark(#13211b, #f2f8f4);
   --c-mark-2:      light-dark(#3f9a6c, #63c492);
   --c-mark-ground: light-dark(#13211b, #13211b);

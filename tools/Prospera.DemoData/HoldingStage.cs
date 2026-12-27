@@ -193,7 +193,7 @@ internal sealed class HoldingStage(Ready ready, TextWriter output)
         Current = "checking its money flow";
         var month = van.BusiestMonth;
         var flow = await api.GetAsync<GetFlowResponse>($"/prospera/v1/flow?date.year={month.Year}&date.month={month.Month}&date.day=1", ct);
-        output.WriteLine($"  Money flow of {month:yyyy-MM}, with money that went round and a top-up on its way at the end: /flow?date={month:yyyy-MM-dd}");
+        output.WriteLine($"  Money flow of {month:yyyy-MM}, with money that went round and a top-up on its way at the end: /prospera/flow?date={month:yyyy-MM-dd}");
         return [.. VanMoney.All.Where(a => flow.Accounts.SingleOrDefault(f => f.AccountId == ids[a]) is not { } shown
                 || (shown.StartedCents, shown.EndedCents) != (van.BalanceOn(a, month.AddDays(-1)), van.BalanceOn(a, month.AddMonths(1).AddDays(-1))))
             .Select(a => $"\"{a.Name}\" doesn't start and end {month:yyyy-MM} with what was meant.")];
