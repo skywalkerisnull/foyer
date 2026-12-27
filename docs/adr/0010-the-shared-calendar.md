@@ -22,6 +22,7 @@ Meals, bills and jobs belong beside appointments, school and work, in one place.
 
 ## What follows
 
+- The page isn't kept on a device. If it ever is, or goes out as a feed, parts that keep nothing on a device (`KeepsNothing`) are left out.
 - Foyer copies what's shared into its database, so the page is quick and works when Microsoft doesn't.
 - Assistants can't see the calendar yet: no tool names its API. It needs a yes of its own first.
 - Next: calendars by subscription address (Google, Apple, school), the way out to phones, and what the parts offer from what's on.
