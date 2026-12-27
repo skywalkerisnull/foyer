@@ -17,17 +17,32 @@ public static class ApiClients
 
     /// <summary>
     /// Where every part answers, wherever it runs: Foyer's front. That's this container, unless it runs parts by itself; then its settings say
-    /// (<c>Self:FrontUrl</c>, "http://foyer:8080/").
+    /// (<c>Self:FrontUrl</c>, "http://foyer:8080/"), and without that it doesn't start: calling itself, it would find no other part and never say why.
     /// </summary>
-    public static Uri FrontAddress(this IConfiguration configuration) => configuration["Self:FrontUrl"] is { Length: > 0 } said ? new(said) : configuration.SelfAddress();
+    public static Uri FrontAddress(this IConfiguration configuration)
+    {
+        if (!string.IsNullOrWhiteSpace(configuration["Self:FrontUrl"])) return new(configuration["Self:FrontUrl"]!);
+        if (configuration["Modules"] is { Length: > 0 } here && !here.Split(',', StringSplitOptions.TrimEntries).Contains("foyer", StringComparer.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"This container runs {here} without Foyer's front, and part of it calls other parts there. Set Self:FrontUrl to the front's address, such as http://foyer:8080/.");
+        }
+
+        return configuration.SelfAddress();
+    }
 
     /// <summary>
     /// For a link that changes something in another part: a client that calls that part's REST API as whoever is asking, so its rules decide.
     /// Write its JSON out in the client; never use the other part's classes. Ask <see cref="IParts"/> first whether the part is there for them, and
     /// save what's this part's own before calling. It gives up after <paramref name="limit"/>. An assistant's call isn't allowed through: it has the other part's own tools.
     /// </summary>
-    public static IHttpClientBuilder AddOtherPartClient<TClient>(this IServiceCollection services, IConfiguration configuration, TimeSpan limit) where TClient : class =>
-        services.AddHttpClient<TClient>(c => (c.BaseAddress, c.Timeout) = (configuration.FrontAddress(), limit)).AddHttpMessageHandler<AccessTokenHandler>();
+    public static IHttpClientBuilder AddOtherPartClient<TClient>(this IServiceCollection services, IConfiguration configuration, TimeSpan limit) where TClient : class
+    {
+        var front = configuration.FrontAddress();
+        // The person's token is for the front alone: nothing is followed elsewhere, goes through a proxy, or is remembered for the next person.
+        return services.AddHttpClient<TClient>(c => (c.BaseAddress, c.Timeout) = (front, limit))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false, ConnectTimeout = limit })
+            .AddHttpMessageHandler<AccessTokenHandler>();
+    }
 }
 
 /// <summary>Calls the API as whoever is asking: the signed-in session's access token, or the one an app sent.</summary>
