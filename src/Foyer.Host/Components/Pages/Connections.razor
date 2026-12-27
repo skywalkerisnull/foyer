@@ -1,0 +1,88 @@
+@page "/connections"
+@inject HomeClient Api
+@inject IConfiguration Configuration
+<PageTitle>Connections</PageTitle>
+@if (all is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Connections</h1></div>
+        @if (Error is { Length: > 0 })
+        {
+            <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p>
+        }
+        else if (Said is { } said)
+        {
+            <p class="note" role="status">@said</p>
+        }
+        @foreach (var c in all)
+        {
+            var connected = c.State != ConnectionState.NotConnected;
+            <section aria-labelledby="@c.Id">
+                <h2 id="@c.Id">@c.Name</h2>
+                <p class="n">@c.About</p>
+                @if (connected)
+                {
+                    <div class="li"><span class="grow"><strong>@c.Account</strong><small>@How(c)</small></span></div>
+                }
+                @if (c.Id == "home-assistant" && c.State is ConnectionState.NotConnected or ConnectionState.NeedsAgain)
+                {
+                    <form method="post" action="/connections/home-assistant">
+                        <AntiforgeryToken />
+                        <div class="field"><label for="ha-address">Its address at home</label><input class="box" id="ha-address" name="address" value="@c.Address" placeholder="http://192.168.1.20:8123" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="200" required /></div>
+                        <div class="field"><label for="ha-token">Access token</label><input class="box" id="ha-token" name="token" type="password" autocomplete="off" maxlength="1000" required aria-describedby="ha-how" /><p class="n" id="ha-how">In Home Assistant, open your profile, then Security, and create a long-lived access token. Foyer keeps it encrypted and never shows it again.</p></div>
+                        <div class="btns"><button class="btn p">Connect</button></div>
+                    </form>
+                }
+                @if (c.Id == "microsoft-365" && c.State is ConnectionState.NotConnected or ConnectionState.NeedsAgain)
+                {
+                    <form method="post" action="/connections/microsoft-365" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn p">@(connected ? "Connect again" : "Connect")</button></div></form>
+                }
+                @if (connected)
+                {
+                    <div class="btns">
+                        <form method="post" action="/connections/test"><AntiforgeryToken /><input type="hidden" name="id" value="@c.Id" /><button class="btn" aria-label="Test @c.Name">Test</button></form>
+                        <form method="post" action="/connections/disconnect"><AntiforgeryToken /><input type="hidden" name="id" value="@c.Id" /><button class="btn danger" aria-label="Disconnect @c.Name">Disconnect</button></form>
+                    </div>
+                }
+            </section>
+        }
+        @if (all.Count == 0)
+        {
+            <section><p class="n">There's nothing for you to connect.</p></section>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Done { get; set; }
+    [SupplyParameterFromQuery] public string? Which { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    private IReadOnlyList<Connection>? all;
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
+
+    protected override async Task OnInitializedAsync()
+    {
+        zone = TimeZoneInfo.FindSystemTimeZoneById(Configuration["Home:TimeZone"] ?? "Australia/Brisbane");
+        all = await Api.ConnectionsAsync(Context.RequestAborted);
+    }
+
+    private string? Said => all!.FirstOrDefault(c => c.Id == Which) is not { } c ? null : Done switch
+    {
+        "connected" when c.State == ConnectionState.Working => $"{c.Name} is connected.",
+        "tested" => c.State == ConnectionState.Working ? $"{c.Name} is working." : $"{c.Name} didn't work just now.",
+        "gone" => $"{c.Name} is disconnected, and its token is forgotten.",
+        _ => null,
+    };
+
+    private string How(Connection c)
+    {
+        var worked = c.WorkedAt is null ? "" : TimeZoneInfo.ConvertTime(c.WorkedAt.ToDateTimeOffset(), zone).ToString("h:mm tt, d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
+        return c.State switch
+        {
+            ConnectionState.Working => $"Working. Last used {worked}",
+            ConnectionState.NotAnswering => $"Not answering. It last worked {worked}",
+            _ => $"Needs connecting again. It last worked {worked}",
+        };
+    }
+}

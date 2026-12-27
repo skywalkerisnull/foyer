@@ -11,6 +11,13 @@ services:
         required: false
     container_name: foyer
     restart: unless-stopped
+    # Nothing is written but its keys. Uploads too big for memory go to /tmp, which is memory too: a bank's file never reaches the disk.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1536m
     ports:
       # IPv4 only: a [::] publish goes round the firewall on the server.
       - "0.0.0.0:5620:8080"

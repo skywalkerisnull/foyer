@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227091442_Settings";
+    public override string LastMigrationId => "20261227092612_Connections";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -175,6 +175,65 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("PersonId", "Assistant", "Part");
 
                 b.ToTable("assistant_grants", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.ConnectionEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Account")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("account");
+
+                b.Property<string>("Address")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("address");
+
+                b.Property<DateTimeOffset>("ConnectedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("connected_at");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Secret")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("secret");
+
+                b.Property<string>("Service")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("service");
+
+                b.Property<short>("State")
+                    .HasColumnType("smallint")
+                    .HasColumnName("state");
+
+                b.Property<DateTimeOffset?>("WorkedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("worked_at");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PersonId");
+
+                var index = b.HasIndex("Service", "PersonId")
+                    .IsUnique();
+
+                NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
+
+                b.ToTable("connections", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_connections_state", "state BETWEEN 1 AND 3");
+                    });
             });
 
         modelBuilder.Entity("Foyer.Host.Data.NotificationChoiceEntity", b =>
@@ -549,6 +608,14 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("PersonId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.ConnectionEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
         modelBuilder.Entity("Foyer.Host.Data.NotificationChoiceEntity", b =>

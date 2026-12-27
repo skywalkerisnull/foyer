@@ -37,6 +37,9 @@ public sealed class Arrangement : IAsyncDisposable
     /// <summary>The server a part runs in: the front when whole.</summary>
     public WebApplication Of(string part) => running[split ? part : "foyer"];
 
+    /// <summary>Home Assistant and Microsoft Graph, as far as Foyer can tell.</summary>
+    public Outside Outside { get; } = new();
+
     /// <summary>What would have gone to the push services.</summary>
     public Recorded Pushes { get; } = new();
 
@@ -59,9 +62,13 @@ public sealed class Arrangement : IAsyncDisposable
         [
             "--environment=Testing", $"--urls=http://127.0.0.1:{ports[name]};http://[::1]:{ports[name]}", $"--Self:BaseUrl=http://127.0.0.1:{ports[name]}/", $"--Modules={modules}",
             .. split && name == "foyer" ? parts.Select(p => $"--Remote:{p}=http://127.0.0.1:{ports[p]}") : [],
-            $"--ConnectionStrings:foyer={database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={services.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Auth:Assistants:helper=Helper", "--Auth:Assistants:other=Other",
+            $"--ConnectionStrings:foyer={database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={services.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Microsoft365:Offered=true", "--Auth:Assistants:helper=Helper", "--Auth:Assistants:other=Other",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
-        ], [new Alpha(), new Beta(BetaFeatures)], s => s.AddSingleton<IPushTransport>(Pushes));
+        ], [new Alpha(), new Beta(BetaFeatures)], s =>
+        {
+            s.AddSingleton<IPushTransport>(Pushes);
+            foreach (var client in (string[])["home-assistant", "microsoft-365"]) s.AddHttpClient(client).ConfigurePrimaryHttpMessageHandler(() => Outside).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+        });
         await app.StartFoyerAsync();
         lock (running) running[name] = app;
     }
