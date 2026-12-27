@@ -41,12 +41,21 @@ public sealed class SearchJourneyTests(E2eFixture fixture)
 
         await page.GoBackAsync();
         await Expect(page.Locator("#search-q")).ToHaveValueAsync("grocer");
-        await first.ClickAsync();
-        await Expect(page.Locator("h1")).ToHaveTextAsync("Transactions");
-        await Expect(page.Locator("li.tx form").First).ToBeVisibleAsync();
-        await page.GoBackAsync();
-        await Expect(page.Locator("#search-q")).ToHaveValueAsync("grocer");
-        await Expect(first).ToBeVisibleAsync();
+
+        // A transaction opens over the results, which are there as they were after Back and after Close.
+        foreach (var back in new[] { true, false })
+        {
+            await first.ClickAsync();
+            await Expect(page.Locator("#over[open] #panel h1")).ToHaveTextAsync("Corner Grocer");
+            await Expect(page).ToHaveURLAsync(new Regex("/transactions/[0-9a-f-]{36}$"));
+            await Expect(page.Locator("#app h1")).ToHaveTextAsync("Search");
+            if (back) await page.GoBackAsync();
+            else await page.Locator("#over [data-panel-close]").ClickAsync();
+            await Expect(page.Locator("#over[open]")).ToHaveCountAsync(0);
+            await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/search");
+            await Expect(page.Locator("#search-q")).ToHaveValueAsync("grocer");
+            await Expect(first).ToBeFocusedAsync();
+        }
 
         Assert.Equal(1, await page.EvaluateAsync<int>("window.kept"));
         Assert.DoesNotContain(addresses, a => a.Contains("grocer", StringComparison.OrdinalIgnoreCase));

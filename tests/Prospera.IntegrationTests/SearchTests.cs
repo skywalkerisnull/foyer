@@ -164,7 +164,7 @@ public sealed class SearchTests(ProsperaFixture fixture) : IAsyncLifetime
 
         foreach (var html in new[] { await browser.ReadPageAsync("/search?q=grocer"), await (await browser.SendFormAsync("/accounts", "/search/show", ("q", "grocer"))).ReadHtmlAsync() })
         {
-            Assert.Contains($"href=\"/transactions?edit={row.Id}#tx-{row.Id}\"", html);
+            Assert.Contains($"href=\"/transactions/{row.Id}\"", html);
             Assert.Contains("value=\"grocer\"", html);
         }
 

@@ -90,13 +90,43 @@ public sealed class PageCheckTests(E2eFixture fixture)
         async Task<List<string>> CheckAsync(IPage page, string on, IEnumerable<string> urls)
         {
             var wrong = new List<string>();
-            var url = "";
+            var (url, opening, isCut) = ("", "", false);
+            // The browser is on this machine's network, and drops what it is asking for when that changes, as it does whenever any
+            // container here starts or stops. A page is then without a part of it, and a panel opens as a page.
+            page.RequestFailed += (_, request) => isCut |= request.Failure == "net::ERR_NETWORK_CHANGED";
             // A page that is itself an error page, as some of these are, is reported too. Anything a page can't load is wrong.
             page.Console += (_, message) => { if (message.Type is "error" or "warning" && !(message.Text.StartsWith("Failed to load resource", StringComparison.Ordinal) && message.Location.StartsWith(scene.Host.BaseUrl + url, StringComparison.Ordinal))) wrong.Add($"{on} {url}: console: {message.Text}"); };
             page.PageError += (_, error) => wrong.Add($"{on} {url}: script: {error}");
             foreach (var each in urls)
             {
                 url = each;
+                for (var left = 5; ; left--)
+                {
+                    var (before, tried) = (wrong.Count, new List<string>());
+                    (opening, isCut) = ("", false);
+                    try
+                    {
+                        await AddressAsync(tried);
+                        if (!isCut || left == 0) break;
+                    }
+                    catch (Exception e) when (!isCut || left == 0)
+                    {
+                        throw new InvalidOperationException($"{on} {url}{opening}, at {page.Url}: {e.Message}", e);
+                    }
+                    catch (Exception) when (isCut)
+                    {
+                        // Looked at again from the start, as below.
+                    }
+
+                    wrong.RemoveRange(before, wrong.Count - before);
+                    foreach (var key in tried) opened.TryRemove(key, out _);
+                }
+            }
+
+            return wrong;
+
+            async Task AddressAsync(List<string> tried)
+            {
                 await page.GotoAsync(scene.Host.BaseUrl + url);
                 await page.FiguresAsync(); // LaterFiguresTests looks at the shapes
                 wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{on} {url}: {p}"));
@@ -115,6 +145,8 @@ public sealed class PageCheckTests(E2eFixture fixture)
                 foreach (var href in (await page.EvaluateAsync<string[]>("[...document.querySelectorAll('#app:not(:has(#panel)) a[data-panel]')].map(a => a.getAttribute('href'))"))
                     .DistinctBy(ShapeOf).Where(h => ShapeOf(url) != "/attention" && !page.Url.EndsWith(h, StringComparison.Ordinal) && opened.TryAdd($"{on} {ShapeOf(h)}", true)))
                 {
+                    tried.Add($"{on} {ShapeOf(href)}");
+                    var over = opening = $", panel {ShapeOf(href)}";
                     var link = page.Locator($"#app a[data-panel][href='{href}']").First;
                     if (await link.EvaluateAsync<string?>("a => a.closest('[popover]')?.id") is { } menu) await page.ClickAsync($"[popovertarget='{menu}']");
                     await link.ClickAsync();
@@ -122,7 +154,6 @@ public sealed class PageCheckTests(E2eFixture fixture)
                     await Assertions.Expect(page.Locator("#look-ahead [data-quiet]")).ToHaveCountAsync(0);
                     // A tooltip is placed on the screen, so not while the panel is still sliding in.
                     await page.EvaluateAsync("Promise.all(document.getElementById('over').getAnimations().map(a => a.finished))");
-                    var over = $", panel {ShapeOf(href)}";
                     await page.EvaluateAsync(Checks.OpenEverything);
                     wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{on} {url}{over}: {p}"));
                     wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.NoTooltip)).Select(p => $"{on} {url}{over}: {p}"));
@@ -135,8 +166,6 @@ public sealed class PageCheckTests(E2eFixture fixture)
                     if (await page.EvaluateAsync<bool>("document.activeElement === document.body")) wrong.Add($"{on} {url}{over}: focus isn't back on its link");
                 }
             }
-
-            return wrong;
 
             async Task LookAsync(string over)
             {
