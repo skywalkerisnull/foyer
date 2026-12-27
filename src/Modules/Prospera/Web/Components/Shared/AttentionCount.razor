@@ -1,0 +1,6 @@
+@* On the bell. Nothing when nothing needs a look, or nobody has asked yet. *@
+@if (Count is > 0) { <span class="count"><span class="visually-hidden">, </span>@(Count > 99 ? "99+" : Count)</span> }
+
+@code {
+    [Parameter] public int? Count { get; set; }
+}

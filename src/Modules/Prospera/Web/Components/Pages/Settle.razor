@@ -1,0 +1,134 @@
+@page "/prospera/settle"
+@inject ProsperaApiClient Api
+@inject NavigationManager Navigation
+@if (names is null) { return; } @* still loading *@
+@if (!sharing.On)
+{
+    <PageHead Title="Settling up" />
+    <section class="sheet"><div class="part settle-off">
+        <h2>Buy on your own card, count it once, for the right person</h2>
+        <p>Today, what is bought on one person's card is that person's spending, even groceries for you both. With shared spending on:</p>
+        <ul class="points">
+            <li>What was for the household counts in the joint budget, whoever's card paid.</li>
+            <li>When the joint account pays the card, that pays the person back. It isn't spending again.</li>
+            <li>This page says who owes whom.</li>
+        </ul>
+        <div class="actions"><PanelLink Class="btn btn--primary" Href="/prospera/settle/start">Choose how it starts</PanelLink></div>
+    </div></section>
+    return;
+}
+<PageTitle>Settling up · Prospera</PageTitle>
+<PageTop />
+<header class="lead">
+    <h1 class="visually-hidden">Settling up</h1>
+    <div class="owings">
+        @foreach (var owed in sharing.Owed)
+        {
+            <div class="lead-what">
+                @if (owed.Cents == 0) { <p class="lead-says">@names.BudgetName(owed.BudgetId) and @SharingText.Them(owed, names) are square</p> }
+                else
+                {
+                    <p class="lead-says">@SharingText.WhoOwes(owed, names)</p>
+                    <p class="@(sharing.Owed.Count(o => o.Cents != 0) == 1 ? "lead-figure" : "big")">@MoneyText.Format(Math.Abs(owed.Cents))</p>
+                    <p class="soft">Pay it back with a transfer <Explain Label="How to pay it back">Transfer it at your bank from @(SharingText.IsJoint(owed.OtherBudgetId) == owed.Cents > 0 ? "a joint account" : "an account of their own"). Once the transfer is linked, this goes back to nothing.</Explain></p>
+                }
+            </div>
+        }
+    </div>
+    @if (sharing.Owed.Count > 0) { <p><PanelLink Class="more" Href="/prospera/settle/months">Month by month</PanelLink></p> }
+</header>
+<div class="sheet">
+    @if (payments.WaitingCount > 0)
+    {
+        <section class="part" aria-labelledby="waiting">
+            <div class="part-head"><h2 id="waiting">@(payments.WaitingCount == 1 ? "1 card payment waits" : $"{payments.WaitingCount} card payments wait") for you to say what @(payments.WaitingCount == 1 ? "it" : "they") paid for</h2>
+                <Explain Label="Why Prospera asks">The purchases then count for whoever paid. Prospera only settles a payment by itself when one set of purchases comes to it and that is hardly by chance. It asks about the last 90 days.</Explain></div>
+            <ul class="rows pays">@foreach (var payment in payments.Waiting.Take(AtOnce)) { @Waiting(payment) }</ul>
+            @if (payments.Waiting.Count > AtOnce) { <details class="fold"><summary>Show @(payments.Waiting.Count - AtOnce) more</summary><ul class="rows pays">@foreach (var payment in payments.Waiting.Skip(AtOnce)) { @Waiting(payment) }</ul></details> }
+            @if (payments.WaitingCount > payments.Waiting.Count) { <p class="small soft">And @(payments.WaitingCount - payments.Waiting.Count) older.</p> }
+        </section>
+    }
+    @if (payments.SettledCount > 0)
+    {
+        <section class="part" aria-labelledby="settled">
+            <div class="part-head"><h2 id="settled">What card payments paid for</h2></div>
+            <ul class="rows pays">@foreach (var payment in payments.Settled.Take(SettledAtOnce)) { @Settled(payment) }</ul>
+            @if (payments.Settled.Count > SettledAtOnce) { <details class="fold"><summary>Show @(payments.Settled.Count - SettledAtOnce) more</summary><ul class="rows pays">@foreach (var payment in payments.Settled.Skip(SettledAtOnce)) { @Settled(payment) }</ul></details> }
+            @if (payments.SettledCount > payments.Settled.Count) { <p class="small soft">And @(payments.SettledCount - payments.Settled.Count) older.</p> }
+        </section>
+    }
+    <section class="part" aria-labelledby="set">
+        <div class="part-head"><h2 id="set">How it is set up</h2></div>
+        <ul class="rows">
+            <li><span class="row-main"><PanelLink Class="row-name" Href="/prospera/settle/usual">What is usually for whom</PanelLink></span><Icon Name="right" /></li>
+            <li><span class="row-main"><PanelLink Class="row-name" Href="/prospera/settle/start">When it starts</PanelLink></span><span class="soft">@DayText.Short(sharing.From)</span></li>
+        </ul>
+        <div class="actions"><ExportLink Page="@SharingText.Page" /><PanelLink Class="btn btn--quiet" Href="/prospera/settle/off">Turn it off</PanelLink></div>
+    </section>
+</div>
+
+@code {
+    private const int AtOnce = 10;
+    private const int SettledAtOnce = 5;
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private HouseholdNames? names;
+    private SharedSpending sharing = new();
+    private ListCardPaymentsResponse payments = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Where a start was tried before it had a panel.
+        if (HttpMethods.IsGet(Context.Request.Method) && Context.Request.Query.ContainsKey("from"))
+        {
+            Navigation.NavigateTo("/prospera/settle/start" + Context.Request.QueryString);
+            return;
+        }
+
+        var ct = Context.RequestAborted;
+        var (known, read) = (HouseholdNames.LoadAsync(Api, ct), Api.GetSharingAsync(ct));
+        await Task.WhenAll(known, read);
+        sharing = await read;
+        if (sharing.On) payments = await Api.ListCardPaymentsAsync(ct: ct);
+        names = await known;
+    }
+
+    /// <summary>One payment to say something about: what fits it when only one set does, with the one tap that agrees. The row opens the rest.</summary>
+    private RenderFragment Waiting(CardPayment payment)
+    {
+        var one = payment.SetCount == 1 ? payment.Sets[0].TransactionIds : null;
+        return @<li>
+            <span class="row-main">
+                <PanelLink Class="row-name" Href="@SettlingText.Link(payment)" aria-label="@($"Choose what {MoneyText.Format(payment.AmountCents)} from {SettlingText.Route(payment, names!)} paid for")">@MoneyText.Format(payment.AmountCents) to @names!.AccountName(payment.AccountId)</PanelLink>
+                <span class="row-meta">From @names!.AccountName(payment.FromAccountId) on @BudgetText.Day(payment.Date.ToDay())</span>
+                @if (one is not null)
+                {
+                    foreach (var purchase in payment.Purchases.Where(p => one.Contains(p.TransactionId))) { <span class="row-meta bought">@Bought(purchase)</span> }
+                }
+                <span class="row-meta">@(payment.SetCount switch { 0 => "Nothing comes to exactly this", 1 => SettlingText.WhyAsk(payment), >= 100 => "Many sets of purchases fit", var n => $"{n} sets of purchases fit" })</span>
+            </span>
+            @if (one is not null)
+            {
+                <span class="row-end--acts pay-tap"><PostButton Action="@(SettlingText.Link(payment) + "/suggestion")" Label="@(one.Count == 1 ? "It was this" : "It was these")" Says="@($"{(one.Count == 1 ? "It was this" : "It was these")}: what {MoneyText.Format(payment.AmountCents)} from {SettlingText.Route(payment, names!)} paid for")">
+                    <input type="hidden" name="version" value="@payment.Version" />
+                    @foreach (var id in one) { <input type="hidden" name="ids" value="@id" /> }
+                </PostButton></span>
+            }
+            else { <span class="row-act" aria-hidden="true">Choose</span> }
+        </li>;
+    }
+
+    private RenderFragment Settled(CardPayment payment) =>
+        @<li>
+            <span class="row-main">
+                <PanelLink Class="row-name" Href="@SettlingText.Link(payment)">@MoneyText.Format(payment.AmountCents) to @names!.AccountName(payment.AccountId)</PanelLink>
+                <span class="row-meta">From @names!.AccountName(payment.FromAccountId) on @BudgetText.Day(payment.Date.ToDay())</span>
+                @foreach (var purchase in payment.Purchases) { <span class="row-meta bought">@Bought(purchase)</span> }
+                <span class="row-meta">@SettlingText.Why(payment)@(payment.AmountCents - payment.Purchases.Sum(p => p.Cents) is > 0 and var over && payment.How != SettledHow.None ? $" {MoneyText.Format(over)} of it isn't for a purchase here." : "")</span>
+            </span>
+            <span class="row-end--acts"><PostButton Action="@(SettlingText.Link(payment) + "/undo")" Label="Undo" Says="@($"Undo what {MoneyText.Format(payment.AmountCents)} from {SettlingText.Route(payment, names!)} paid for")" Quiet="true" /></span>
+        </li>;
+
+    private static string Bought(SettledPurchase purchase) => $"{MoneyText.Format(purchase.Cents)} {purchase.Description}, {BudgetText.Day(purchase.Date.ToDay())}";
+}

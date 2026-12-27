@@ -1,0 +1,116 @@
+using System.Globalization;
+using Google.Protobuf.WellKnownTypes;
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
+using Prospera.Server.Data;
+using Prospera.Server.Infrastructure;
+using AssistantCall = Prospera.Contracts.V1.AssistantCall;
+
+namespace Prospera.Server.Assistant;
+
+/// <summary>Whether AI assistants may read, and what they asked for (ADR-0004). For people only: no method here is open to an assistant.</summary>
+[Authorize(Policy = ProsperaPolicies.Member)]
+public sealed class AssistantGrpcService(
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock, HouseholdClock household, IOptions<AssistantOptions> options) : AssistantService.AssistantServiceBase
+{
+    private const int PageSize = 50;
+
+    public override async Task<GetAssistantAccessResponse> GetAssistantAccess(GetAssistantAccessRequest request, ServerCallContext context) =>
+        new() { Access = await ReadAsync(context.CancellationToken) };
+
+    public override async Task<AllowAssistantResponse> AllowAssistant(AllowAssistantRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        if (!options.Value.Offered) throw RpcErrors.Precondition("This Prospera isn't set up for AI assistants.");
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.LockPeopleAsync(ct);
+        // Read once the rows are held: someone unlinked a moment ago has no say any more.
+        var me = await current.RequireAsync(ct);
+        if (await db.People.AnyAsync(p => p.Subject == null, ct)) throw RpcErrors.Precondition("Someone in the household has no sign-in linked, so they can't allow it themselves. It can't be turned on without them.");
+        var now = clock.GetUtcNow();
+        var agreement = await db.AssistantAgreements.SingleOrDefaultAsync(a => a.PersonId == me.Id, ct);
+        var before = agreement?.EndsAt;
+        if (agreement is null) db.AssistantAgreements.Add(agreement = new() { PersonId = me.Id });
+        (agreement.AgreedAt, agreement.EndsAt) = (now, now + AssistantAgreementEntity.Lasts);
+        changes.Record(RecordTypes.Assistant, me.Id, "allowed", [new("until_date", before is { } was ? Day(was) : null, Day(agreement.EndsAt))]);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new() { Access = await ReadAsync(ct) };
+    }
+
+    public override async Task<StopAssistantResponse> StopAssistant(StopAssistantRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.LockPeopleAsync(ct);
+        var me = await current.RequireAsync(ct);
+        if (await db.AssistantAgreements.SingleOrDefaultAsync(a => a.PersonId == me.Id, ct) is { } agreement)
+        {
+            db.AssistantAgreements.Remove(agreement);
+            changes.Record(RecordTypes.Assistant, me.Id, "stopped", [new("until_date", Day(agreement.EndsAt), null)]);
+            await db.SaveChangesAsync(ct);
+        }
+
+        await transaction.CommitAsync(ct);
+        return new() { Access = await ReadAsync(ct) };
+    }
+
+    public override async Task<ListAssistantCallsResponse> ListAssistantCalls(ListAssistantCallsRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var since = clock.GetUtcNow() - AssistantCallEntity.KeptFor;
+        var after = long.MaxValue;
+        if (request.PageToken.Length > 0 && !long.TryParse(request.PageToken, NumberStyles.None, CultureInfo.InvariantCulture, out after))
+            throw RpcErrors.Invalid("page_token", "This page doesn't exist. Start from the first one.");
+
+        var kept = db.AssistantCalls.AsNoTracking().Where(c => c.At > since);
+        // One more than a page, to know whether there is another.
+        var calls = await kept.Where(c => c.Id < after).OrderByDescending(c => c.Id).Take(PageSize + 1).ToListAsync(ct);
+        var page = calls.Take(PageSize).ToList();
+        var zone = household.ZoneId;
+        var days = await kept.GroupBy(c => new { Day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(c.At.UtcDateTime, zone)), c.Tool })
+            .Select(g => new { g.Key.Day, g.Key.Tool, Calls = g.Count(), Refused = g.Count(c => c.Refused) }).ToListAsync(ct);
+        return new()
+        {
+            Calls =
+            {
+                page.Select(c => new AssistantCall
+                {
+                    At = c.At.ToTimestamp(), PersonName = c.PersonName, Tool = c.Tool, From = c.From.ToProto(), To = c.To.ToProto(), Rows = c.Rows, Refused = c.Refused,
+                }),
+            },
+            NextPageToken = calls.Count > PageSize ? page[^1].Id.ToString(CultureInfo.InvariantCulture) : "",
+            Days =
+            {
+                days.OrderByDescending(d => d.Day).ThenByDescending(d => d.Calls).ThenBy(d => d.Tool, StringComparer.Ordinal)
+                    .Select(d => new AssistantCallCount { Day = d.Day.ToProto(), Tool = d.Tool, Calls = d.Calls, Refused = d.Refused }),
+            },
+        };
+    }
+
+    private async Task<AssistantAccess> ReadAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var agreements = await db.AgreementsAsync(ct);
+        return new()
+        {
+            Available = options.Value.Offered,
+            On = options.Value.Offered && agreements.Allow(now),
+            People =
+            {
+                agreements.Select(a => new AssistantAgreement
+                {
+                    PersonId = a.PersonId.ToString(), DisplayName = a.Name, Agreed = a.Holds(now), SignsIn = a.SignsIn, Until = a.EndsAt is { } ends ? Local(ends).ToProto() : null,
+                }),
+            },
+        };
+    }
+
+    private DateOnly Local(DateTimeOffset moment) => DateOnly.FromDateTime(household.Local(moment));
+
+    private string? Day(DateTimeOffset moment) => RecordedField.Date("until_date", Local(moment)).Value;
+}

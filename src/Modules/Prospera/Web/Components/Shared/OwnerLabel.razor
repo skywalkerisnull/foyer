@@ -1,0 +1,12 @@
+@* A person's name with their colour and shape: <OwnerLabel Name="Alex" Order="1" />. *@
+<span class="@($"owner {(Joint ? "owner--joint" : Order is >= 1 and <= 3 ? $"owner--p{Order}" : "")}".TrimEnd())">@Name</span>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    /// <summary>The person's place, from 1, in the order ListPeopleAsync gives. The fourth and later look neutral.</summary>
+    [Parameter] public int Order { get; set; }
+
+    /// <summary>More than one owner. The name says who, such as "Joint" or "Alex and Sam, 50/50".</summary>
+    [Parameter] public bool Joint { get; set; }
+}

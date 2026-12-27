@@ -1,0 +1,41 @@
+@using Prospera.Server.Web.Components.Loans
+@* A loan's terms, in a PostForm. *@
+<p>Most of this is on a statement or in the bank's app. The balance here is taken to be what you owe today, with the interest charged so far already in it.</p>
+@if (Found is not null) { <p class="small soft">The repayments are filled in from your transactions. Check them.</p> }
+<RateFieldset Rates="Loan.Rates" Today="Today">
+    <Field Name="fixed_until" Label="Fixed until (optional)" Type="date" Value="@DayOf(Loan.FixedUntil)" Hint="Leave empty if the rate is variable." />
+</RateFieldset>
+<div class="form-grid">
+    <Field Name="repayment_type" Label="Each repayment covers" Value="@Loan.RepaymentType.ToString()" Context="f">
+        <select class="select" @attributes="f.Attributes">
+            <option value="PrincipalAndInterest" selected="@(f.Value != "InterestOnly")">Interest and part of the loan</option>
+            <option value="InterestOnly" selected="@(f.Value == "InterestOnly")">Only the interest</option>
+        </select>
+    </Field>
+    <Field Name="interest_only_until" Label="Interest only until" Type="date" Value="@DayOf(Loan.InterestOnlyUntil)" Hint="Only for an interest-only loan." />
+    <Field Name="term_ends" Label="Must be paid off by" Type="date" Value="@DayOf(Loan.TermEnds)" Hint="The end of the loan's term. Near enough will do." />
+    <Field Name="set_repayment_cents" Label="What you repay each time (optional)" Money="true" Value="@(Loan.SetRepaymentCents == 0 ? "" : MoneyText.ForInput(Loan.SetRepaymentCents))" Hint="Leave empty to repay the minimum, which is worked out for you." autocomplete="off" />
+    <Field Name="repayment_frequency" Label="How often" Value="@((Loan.RepaymentFrequency == Frequency.Unspecified ? Frequency.Monthly : Loan.RepaymentFrequency).ToString())" Context="f">
+        <select class="select" @attributes="f.Attributes">
+            @foreach (var often in Enum.GetValues<Frequency>().Where(o => o > Frequency.Once)) { <option value="@often" selected="@(often.ToString() == f.Value)">@often.Words()</option> }
+        </select>
+    </Field>
+    <Field Name="first_repayment" Label="Next repayment" Type="date" Value="@DayOf(Loan.FirstRepayment)" Hint="The date of any one repayment will do." />
+    <CashAccountField Name="paid_from_account_id" Label="Repaid from" Names="Names" Value="@Loan.PaidFromAccountId" />
+    <Field Name="charge_day" Label="Day of the month interest is charged" Value="@(Loan.ChargeDay == 0 ? "" : $"{Loan.ChargeDay}")" Hint="The 1st when left empty." inputmode="numeric" autocomplete="off" />
+</div>
+<OffsetChoices Names="Names" Today="Today" Saved="@(Loan.OffsetPeriods?.Periods ?? [])" WithEnd="true" />
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    /// <summary>The terms saved; null when there are none.</summary>
+    [Parameter] public LoanTerms? Saved { get; set; }
+    /// <summary>What the household's transactions say about its repayments.</summary>
+    [Parameter] public LoanTerms? Found { get; set; }
+
+    private LoanTerms Loan => Saved ?? Found ?? new();
+    private static string DayOf(Google.Type.Date? date) => date is null ? "" : DayText.ForInput(date.ToDay());
+}

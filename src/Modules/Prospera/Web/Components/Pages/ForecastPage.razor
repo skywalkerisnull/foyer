@@ -1,0 +1,130 @@
+@page "/prospera/forecast"
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (names is null) { return; } @* still loading *@
+@if (names.Accounts.All(a => a.ClosedOn is not null))
+{
+    <PageHead Title="Forecast" />
+    <EmptyState Title="Nothing to look ahead from yet">
+        <p>The forecast starts from your accounts, so add those first. Then import transactions, so it knows what comes in and goes out.</p>
+        <a class="btn btn--primary" href="/prospera/accounts">Go to Accounts</a>
+    </EmptyState>
+    return;
+}
+<PageTitle>Forecast · Prospera</PageTitle>
+<PageTop />
+<header class="lead">
+    <div class="lead-top"><h1 class="page-title">Forecast</h1><EachPerson Ask="ask" Names="names" /></div>
+    <ForecastSwitches Ask="ask" Years="@years" Names="names" Address="a => a.Page" />
+</header>
+<LaterPart Id="ahead" Waits="waits">
+<Shape>
+    <div class="cols cols--graph">
+        <div class="sheet">
+            @Views
+            <div class="part"><ShapePanel Title="@(ask.Show switch { "balances" => "Account balances", "worth" => "Net worth", "debts" => "Debts", _ => "Cash flow, next 12 months" })" Lines="1" Chart="@(ask.Show switch { "" => "columns", "balances" => null, _ => "lines" })" Rows="@(ask.Show == "balances" ? 6 : 0)" /></div>
+        </div>
+        <div class="sheet"><div class="part"><div class="part-head"><h2>Worth a look</h2></div><div class="shape-rows" aria-hidden="true">@for (var i = 0; i < 6; i++) { <span class="shape shape--row"></span> }</div></div></div>
+    </div>
+</Shape>
+<ChildContent>
+@if (run is null || shown is null)
+{
+    <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice>
+    <p><PanelLink Class="tap" Href="@ForecastForms.AssumptionsPage">See the assumptions</PanelLink></p>
+}
+else
+{
+<div class="cols cols--graph">
+    <div class="sheet">
+        @Views
+        <div class="whose @look">
+            @switch (ask.Show)
+            {
+                case "balances": <BalancesAhead Ask="ask" Run="run" Shown="shown" People="people" /> break;
+                case "worth": <NetWorthAhead Ask="ask" Shown="shown" People="people" Whose="@Whose" Rough="@NextSteps.Steps(run.Gaps, names).Count" /> break;
+                case "debts": <DebtsAhead Ask="ask" Run="run" Shown="shown" People="people" /> break;
+                default: <CashAhead Ask="ask" Run="run" Shown="shown" People="people" /> break;
+            }
+        </div>
+    </div>
+    <div class="sheet">
+        <WorthALook Ask="ask" Run="run" CapConfirmed="@(tables.Count > 0 && tables[0].ConcessionalCapSource?.Standing == FigureStanding.Confirmed)" />
+        <section class="part" aria-labelledby="behind">
+            <div class="part-head"><h2 id="behind">Behind it</h2><a href="@ask.Events()">Every event</a></div>
+            <ul class="rows">
+                @if (run.Gaps.Count > 0) { @To("next", "/prospera/forecast/details", NextSteps.Title(run.Gaps, names), NextSteps.Brief(run.Gaps, names)) }
+                @To("assumed", ForecastForms.AssumptionsPage, "Assumptions", $"Inflation {RateText.Format(run.Assumptions.InflationBp)}, wages {RateText.Format(run.Assumptions.WageGrowthBp)}")
+                @To("tax", "/prospera/forecast/tax", "Tax", TaxAhead.Brief(run, names.People))
+            </ul>
+            <ExportLink Page="@((ask with { Show = "" }).Page)" />
+        </section>
+    </div>
+</div>
+}
+</ChildContent>
+</LaterPart>
+@if (waits) { <LaterWords /> }
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private HouseholdNames? names;
+    private ForecastAsk ask = null!;
+    private RunForecastResponse? run;
+    private ForecastShown? shown;
+    /// <summary>Each person's part, when the graphs show them.</summary>
+    private IReadOnlyList<PersonAhead> people = [];
+    private IReadOnlyList<TaxTable> tables = [];
+    private string? refused;
+    /// <summary>Whether the figures come after the page.</summary>
+    private bool waits;
+    /// <summary>The years shown, which may be the assumptions' own.</summary>
+    private int years;
+
+    /// <summary>One person's graphs are in their own colour.</summary>
+    private string look => ask.PersonId.Length == 0 ? "" : PersonAhead.LookOf(names!.OrderOf(ask.PersonId));
+
+    private string Whose => names!.People.FirstOrDefault(p => p.Id == ask.PersonId) is { } person ? $"{person.DisplayName}'s" : "Household";
+
+    private RenderFragment Views => @<nav class="switch ahead-views" aria-label="Graph">
+        @foreach (var (slug, name) in ForecastAsk.Views) { <a href="@((ask with { Show = slug }).Page)" aria-current="@(slug == ask.Show ? "true" : null)">@name</a> }
+    </nav>;
+
+    private static RenderFragment To(string id, string href, string name, string about) => @<li id="@id">
+        <span class="row-main"><PanelLink Href="@href" Class="row-name">@name</PanelLink><span class="row-meta">@about</span></span>
+        <span class="row-act" aria-hidden="true"><Icon Name="right" /></span>
+    </li>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var known = await HouseholdNames.LoadAsync(Api, ct);
+        ask = ForecastAsk.Of(Context.Request, known);
+        years = ask.Years;
+        if (known.Accounts.Any(a => a.ClosedOn is null))
+        {
+            Api.OnlyRemembered = Later.MayBe(Context.Request);
+            try
+            {
+                var (whole, rates) = (Api.RunForecastAsync(ask.ToRequest(known), ct), Api.ListTaxTablesAsync(ct));
+                await Task.WhenAll(whole, rates);
+                (run, tables) = (await whole, await rates);
+                (shown, people) = (new(run), PersonAhead.Of(run, known));
+                if (years == 0) years = run.Assumptions.Years;
+            }
+            catch (ApiNotReadyException)
+            {
+                waits = true;
+                if (years == 0) years = (await Api.GetAssumptionsAsync(ct)).Assumptions.Years;
+            }
+            catch (ApiPreconditionException e)
+            {
+                refused = e.Message;
+            }
+        }
+
+        names = known;
+    }
+}

@@ -1,0 +1,23 @@
+@page "/prospera/recurring/{id:guid}/end"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (item is null) { return; } @* still loading *@
+<PanelPage Title="End it" Subtitle="@item.Name" Back="@RecurringForms.Item(item.Id)">
+    <PostForm Action="@($"/prospera/recurring/{item.Id}/end")" Submit="End it" Keep="@($"Keep {item.Name}")">
+        <input type="hidden" name="version" value="@item.Version" />
+        <p>Earlier dates stay as they were.</p>
+        <Field Name="last_due" Label="Last date it is due" Type="date" Value="@DayText.ForInput(Clock.Today())" />
+    </PostForm>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public Guid Id { get; set; }
+
+    private RecurringItem? item;
+
+    protected override async Task OnInitializedAsync() => item = await RecurringRead.ItemAsync(Api, Id.ToString(), Context.RequestAborted);
+}

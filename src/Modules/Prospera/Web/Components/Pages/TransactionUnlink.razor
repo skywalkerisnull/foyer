@@ -1,0 +1,20 @@
+@page "/prospera/transactions/{id:guid}/unlink"
+@page "/prospera/transfers/{id:guid}/unlink"
+@page "/prospera/transfers/{id:guid}/undo-missing"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inherits TransactionPanelBase
+@if (Row is null) { return; } @* still loading *@
+<PanelPage Title="Not a transfer?" Subtitle="@What" Back="@Behind">
+    @if (IsTransfer)
+    {
+        <p>@TransferText.Undoing(IsLinked)</p>
+        <PostForm Action="@Context.Request.Path" Submit="Unlink transfer" Danger="true" Keep="Keep it linked" Said="Unlinked" />
+    }
+    else { <p>It isn't a transfer any more.</p> }
+</PanelPage>
+
+@code {
+    // The same question on both pages, and each form goes back to its own.
+    private string Behind => Context.Request.Path.StartsWithSegments(TransfersAsked.Page) ? TransfersAsked.Page : Page;
+}

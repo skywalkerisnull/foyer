@@ -1,0 +1,14 @@
+@* An account's recorded values over time: a step line, as each holds until the next. *@
+<LineChart Id="value" Title="@($"Recorded value of {Name} over time. Each value holds until the next. The list of values has every figure.")" Series="@([new(Name, "", Points)])"
+           Values="true" Stepped="true" Exact="true" LastLabel="@(Values[^1].Date < End ? EndLabel : null)" Table="@(_ => { })" />
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    /// <summary>At least two, oldest first.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(DateOnly Date, long Cents)> Values { get; set; } = [];
+    /// <summary>Where the line ends: today, or the day the account closed.</summary>
+    [Parameter, EditorRequired] public DateOnly End { get; set; }
+    [Parameter] public string EndLabel { get; set; } = "Today";
+
+    private IReadOnlyList<(DateOnly Date, long Cents)> Points => Values[^1].Date < End ? [.. Values, (End, Values[^1].Cents)] : Values;
+}

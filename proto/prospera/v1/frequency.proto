@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// How often something happens. Weekly kinds step by days from the first date. Monthly and longer kinds keep
+// its day of the month, moved back to the last day of a shorter month.
+enum Frequency {
+  // Not given.
+  FREQUENCY_UNSPECIFIED = 0;
+  // On one date only.
+  FREQUENCY_ONCE = 1;
+  // Every 7 days, 52 times a year.
+  FREQUENCY_WEEKLY = 2;
+  // Every 14 days, 26 times a year.
+  FREQUENCY_FORTNIGHTLY = 3;
+  // Every 28 days, 13 times a year.
+  FREQUENCY_FOUR_WEEKLY = 4;
+  // 12 times a year.
+  FREQUENCY_MONTHLY = 5;
+  // Every three months.
+  FREQUENCY_QUARTERLY = 6;
+  // Every six months.
+  FREQUENCY_HALF_YEARLY = 7;
+  // Once a year.
+  FREQUENCY_YEARLY = 8;
+}

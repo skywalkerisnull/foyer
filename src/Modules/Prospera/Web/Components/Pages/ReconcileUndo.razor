@@ -1,0 +1,25 @@
+@page "/prospera/accounts/{id:guid}/reconcile/undo"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inherits ReconcilePanelBase
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Accounts
+@if (Account is null) { return; } @* still loading *@
+@{ var last = View.Finished[0]; }
+<PanelPage Title="Undo this reconciliation?" Subtitle="@($"{Account.Name}, statement of {DayText.Short(last.StatementDate)}")" Back="@Back">
+    <PostForm Action="@($"{Back}/undo")" Submit="Undo it" Danger="true" Keep="Keep it" Said="Under way again">
+        <input type="hidden" name="reconciliation" value="@last.Id" />
+        <input type="hidden" name="version" value="@last.Version" />
+        <p>It goes back to being under way, with its ticks. Its transactions are no longer marked reconciled.</p>
+    </PostForm>
+</PanelPage>
+
+@code {
+    protected override bool NeedsOpen => false;
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct)
+    {
+        await base.LoadAsync(account, ct);
+        if (View.Finished.Count == 0) throw new ApiNotFoundException();
+    }
+}

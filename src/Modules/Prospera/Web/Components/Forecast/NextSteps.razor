@@ -1,0 +1,146 @@
+@* What the forecast had to do without: the most useful detail first, then the rest, then what it took from the past. *@
+@if (Gaps.Count == 0) { return; }
+<div class="stack">
+    @if (steps.Count > 0)
+    {
+        var first = steps[0];
+        <p class="soft">This one matters most.</p>
+        <h2>@Heading(first)</h2>
+        @if (first.HistoryFrom is not null) { <p><strong>@Weekly(first)</strong>, over @DayText.Short(first.HistoryFrom) to @DayText.Short(first.HistoryTo).</p> }
+        <p>@first.Message</p>
+        <div class="actions"><PanelLink Class="btn btn--primary" Href="@Link(first).Href" Query="@ComesBack(Link(first).Href)">@Link(first).Text</PanelLink></div>
+    }
+    @if (steps.Count > 1)
+    {
+        <h2>After that</h2>
+        <ul class="list list--steps">@foreach (var gap in steps.Skip(1).Take(FewSteps)) { @Row(gap) }</ul>
+        if (steps.Count - 1 > FewSteps)
+        {
+            <details class="data-table"><summary>Show @(steps.Count - 1 - FewSteps) more</summary><ul class="list list--steps">@foreach (var gap in steps.Skip(1 + FewSteps)) { @Row(gap) }</ul></details>
+        }
+    }
+    @if (assumed.Count > 0)
+    {
+        if (steps.Count > 0) { <h2>What it is based on</h2> }
+        <p>@Based</p>
+        <details class="data-table"><summary>@(assumed.Count == 1 ? "Show what was assumed" : $"Show all {assumed.Count}")</summary><ul class="list list--steps">@foreach (var gap in assumed) { @Row(gap) }</ul></details>
+    }
+</div>
+
+@code {
+    private const int FewSteps = 3;
+    /// <summary>Spending without a category that comes to this much a week, $50, can make the forecast too hopeful.</summary>
+    private const long WorthSorting = 50_00;
+
+    /// <summary>As the forecast gave them.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<ForecastGap> Gaps { get; set; } = [];
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+
+    private List<ForecastGap> steps = [];
+    private List<ForecastGap> assumed = [];
+
+    protected override void OnParametersSet()
+    {
+        steps = Steps(Gaps, Names);
+        assumed = [.. Gaps.Except(steps)];
+    }
+
+    /// <summary>The gaps that a detail fills, by how much each is likely to change the forecast.</summary>
+    public static List<ForecastGap> Steps(IEnumerable<ForecastGap> gaps, HouseholdNames names) =>
+        [.. gaps.Select(g => (Gap: g, Order: Order(g, names))).Where(g => g.Order is not null).OrderBy(g => g.Order).ThenByDescending(g => Size(g.Gap, names)).Select(g => g.Gap)];
+
+    /// <summary>What this is called: there may be nothing left to add.</summary>
+    public static string Title(IEnumerable<ForecastGap> gaps, HouseholdNames names) => Steps(gaps, names).Count > 0 ? "Make this more accurate" : "What this is based on";
+
+    /// <summary>In a line: how many details are missing, and the first.</summary>
+    public static string Brief(IEnumerable<ForecastGap> gaps, HouseholdNames names) =>
+        Steps(gaps, names) is { Count: > 0 } steps ? $"{(steps.Count == 1 ? "One detail" : $"{steps.Count} details, first")}: {Heading(steps[0])}" : "Averages of your past weeks";
+
+    private static int? Order(ForecastGap gap, HouseholdNames names) => gap.Kind switch
+    {
+        ForecastGapKind.NoTerms or ForecastGapKind.NoPayingAccount when IsLoan(gap, names) => 0,
+        ForecastGapKind.SpendingFromHistory when gap.TransferSuggestions > 0 => 1,
+        ForecastGapKind.UnsortedSpending when gap.WeeklyCents >= WorthSorting => 1,
+        ForecastGapKind.OldRecords => 1,
+        ForecastGapKind.IncomeFromHistory => 2,
+        ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed or ForecastGapKind.PayWithoutPerson => 3,
+        ForecastGapKind.SuperLeftOut or ForecastGapKind.DividendsReinvested => 3,
+        ForecastGapKind.NoHistory => 4,
+        ForecastGapKind.NoBalance => 5,
+        ForecastGapKind.NoTerms or ForecastGapKind.NoPayingAccount => 6,
+        _ => null,
+    };
+
+    private static bool IsLoan(ForecastGap gap, HouseholdNames names) => names.Account(gap.AccountId)?.Kind is AccountKind.Mortgage or AccountKind.CarLoan or AccountKind.OtherLoan;
+
+    private static long Size(ForecastGap gap, HouseholdNames names) => Math.Max(Math.Abs(names.Account(gap.AccountId)?.BalanceCents ?? 0), Math.Abs(gap.WeeklyCents));
+
+    private string Based
+    {
+        get
+        {
+            var spending = Gaps.Where(g => g.Kind == ForecastGapKind.SpendingFromHistory).Sum(g => g.WeeklyCents);
+            var transfers = assumed.Any(g => g.Kind == ForecastGapKind.TransfersFromHistory);
+            var replaced = assumed.Count(g => g.Kind == ForecastGapKind.RepaidByTerms);
+            return string.Join(" ", new[]
+            {
+                spending > 0 ? $"Spending goes on at {MoneyText.Dollars(spending)} a week, the average of recent weeks, rising with inflation."
+                    : Gaps.All(g => g.Kind != ForecastGapKind.NoHistory) ? "Spending follows your envelopes, rising with inflation." : "",
+                transfers ? "Some transfers go on at their recent average too." : "",
+                replaced > 0 ? $"{(replaced == 1 ? "One recurring repayment is" : $"{replaced} recurring repayments are")} left out, because the loan's or card's own details already repay it." : "",
+            }.Where(s => s.Length > 0));
+        }
+    }
+
+    private static string Heading(ForecastGap gap) => gap.Kind switch
+    {
+        ForecastGapKind.SpendingFromHistory => $"Spending, {gap.Name}",
+        ForecastGapKind.IncomeFromHistory => $"Income, {gap.Name}",
+        ForecastGapKind.TransfersFromHistory => $"Transfers, {gap.Name}",
+        ForecastGapKind.NoHistory => $"Spending, {gap.Name}",
+        ForecastGapKind.SpendingOutsideEnvelopes => $"Spending outside the envelopes, {gap.Name}",
+        ForecastGapKind.UnsortedSpending => $"Not sorted yet, {gap.Name}",
+        ForecastGapKind.EarnedBeforeLeftOut => $"Tax, {gap.Name}",
+        ForecastGapKind.EnvelopeTransfer => $"Transfers, {gap.Name}",
+        ForecastGapKind.SetAsideSpent => $"Money set aside, {gap.Name}",
+        ForecastGapKind.RentalInterestLeftOut or ForecastGapKind.RentalInterestFromHistory => $"Interest, {gap.Name}",
+        _ => gap.Name,
+    };
+
+    /// <summary>Whether saving there comes back to the forecast, which then has the same graph and years.</summary>
+    private static bool ComesBack(string href) => href.Contains(ForecastForms.FromForecast, StringComparison.Ordinal);
+
+    /// <summary>Where the detail is entered. From there, saving comes back.</summary>
+    private (string Href, string Text) Link(ForecastGap gap) => gap.Kind switch
+    {
+        ForecastGapKind.NoTerms or ForecastGapKind.NoPayingAccount => ($"/prospera/accounts/{gap.AccountId}/terms?{ForecastForms.FromForecast}",
+            gap.Kind == ForecastGapKind.NoPayingAccount ? "Choose what pays it" : IsLoan(gap, Names) ? "Add its rate and term" : Names.Account(gap.AccountId)?.Kind == AccountKind.CreditCard ? "Add how it is paid" : "Add its rate"),
+        ForecastGapKind.NoBalance => ($"/prospera/accounts/{gap.AccountId}", "Record a value"),
+        ForecastGapKind.RentalInterestLeftOut or ForecastGapKind.RentalInterestFromHistory => ($"/prospera/accounts/{gap.AccountId}/terms?{ForecastForms.FromForecast}", "See its details"),
+        ForecastGapKind.SpendingOutsideEnvelopes or ForecastGapKind.SetAsideSpent or ForecastGapKind.EnvelopeFreed => ("/prospera/week/settings", "See the envelopes"),
+        ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed or ForecastGapKind.PayWithoutPerson => ($"/prospera/recurring/{gap.ItemId}?{ForecastForms.FromForecast}{(gap.Kind is ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed ? "#pay" : "")}", gap.Kind == ForecastGapKind.PayAmountNotUsed ? "Change pay details" : gap.Kind == ForecastGapKind.NoPayDetails ? "Add pay details" : "Say whose it is"),
+        ForecastGapKind.RepaidByTerms => ($"/prospera/accounts/{gap.AccountId}#forecast", "See its terms"),
+        ForecastGapKind.IncomeFromHistory => ("/prospera/recurring/add?kind=income", "Add a pay"),
+        ForecastGapKind.TransfersFromHistory or ForecastGapKind.EnvelopeTransfer => ("/prospera/recurring/add?kind=transfer", "Add a transfer"),
+        ForecastGapKind.SpendingFromHistory when gap.TransferSuggestions > 0 => ("/prospera/transfers", "Link transfers"),
+        ForecastGapKind.UnsortedSpending => ("/prospera/transactions?uncategorised=true", "Sort them"),
+        ForecastGapKind.SuperLeftOut => ($"/prospera/recurring/{gap.ItemId}?{ForecastForms.FromForecast}#pay", "Choose a super account"),
+        ForecastGapKind.DividendsReinvested => ($"/prospera/accounts/{gap.AccountId}/terms?{ForecastForms.FromForecast}", "Choose an account"),
+        ForecastGapKind.DueLeftOut when gap.ItemId.Length == 0 => ($"/prospera/transactions?account_id={gap.AccountId}", "See its transactions"),
+        ForecastGapKind.LateIncome or ForecastGapKind.LatePaidFirst or ForecastGapKind.DueLeftOut => ("/prospera/recurring", "See it"),
+        ForecastGapKind.EarnedBeforeLeftOut => ($"/prospera/transactions?account_id={gap.AccountId}", "See its transactions"),
+        ForecastGapKind.NoHistory or ForecastGapKind.OldRecords => ("/prospera/import", "Import transactions"),
+        _ => ("/prospera/week", "Go to This week"),
+    };
+
+    private RenderFragment Row(ForecastGap gap) =>
+        @<li>
+            <span class="list-main">@Heading(gap)
+                @if (gap.HistoryFrom is not null) { <small>@Weekly(gap), over @DayText.Short(gap.HistoryFrom) to @DayText.Short(gap.HistoryTo)</small> }
+                <small>@gap.Message</small>
+            </span>
+            <PanelLink Href="@Link(gap).Href" Query="@ComesBack(Link(gap).Href)">@Link(gap).Text</PanelLink>
+        </li>;
+
+    private string Weekly(ForecastGap gap) => Math.Abs(gap.WeeklyCents) < 50 && IsLoan(gap, Names) ? "About the same owed each week" : MoneyText.Dollars(Math.Abs(gap.WeeklyCents)) + (!IsLoan(gap, Names) || gap.Kind == ForecastGapKind.TransfersFromHistory ? " a week" : gap.WeeklyCents < 0 ? " more owed each week" : " less owed each week");
+}

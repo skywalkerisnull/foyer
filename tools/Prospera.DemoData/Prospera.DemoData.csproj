@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The contract's messages and nothing else of Prospera: the tool is an ordinary API client. -->
+    <ProjectReference Include="../../src/Modules/Prospera.Contracts/Prospera.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Prospera.UnitTests" />
+    <InternalsVisibleTo Include="Prospera.IntegrationTests" />
+  </ItemGroup>
+</Project>

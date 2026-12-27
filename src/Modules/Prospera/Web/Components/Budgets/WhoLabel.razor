@@ -1,0 +1,9 @@
+@* Whose something is: a name with that person's colour and shape. Joint is half of each. *@
+<span class="@($"who {(Joint ? "who--joint" : Order is >= 1 and <= 3 ? $"who--p{Order}" : "")}".TrimEnd())">@Name</span>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    /// <summary>The person's place, from 1. The fourth and later look neutral.</summary>
+    [Parameter] public int Order { get; set; }
+    [Parameter] public bool Joint { get; set; }
+}

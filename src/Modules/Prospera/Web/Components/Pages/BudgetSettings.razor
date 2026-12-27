@@ -1,0 +1,67 @@
+@page "/prospera/week/settings"
+@attribute [Panel]
+@using Prospera.Server.Web.Components.Budgets
+@inject ProsperaApiClient Api
+@if (names is null) { return; } @* still loading *@
+<PanelPage Title="Budget settings" Back="/prospera/week">
+    <HoldingOffers Offers="holding" Budgets="names.Budgets" Names="names" />
+    <section aria-labelledby="starts">
+        <h2 id="starts">When each budget starts</h2>
+        <p class="soft small">Transactions before then are ignored.</p>
+        <ul class="rows">
+            @foreach (var (index, budget) in names.Budgets.Index())
+            {
+                <li>
+                    <span class="row-main"><PanelLink Class="row-name" Href="@($"/prospera/week/settings/{budget.Id}/start")"><WhoLabel Name="@budget.Name" Order="index" Joint="@(budget.PersonId.Length == 0)" /></PanelLink></span>
+                    <span class="soft">@DayText.Short(budget.StartWeek)</span>
+                </li>
+            }
+        </ul>
+    </section>
+    <section aria-labelledby="accounts">
+        <div class="part-head"><h2 id="accounts">Accounts the budgets spend from</h2>
+            <Explain Label="Which accounts a budget spends from">An account with one owner is in that person's budget. One with more is in the joint budget. Everyday accounts and credit cards are in unless you take them out. If money only passes through an account, count it too: then each dollar counts for what it paid.</Explain></div>
+        @if (accounts.Count == 0) { <p>There are no accounts with transactions yet. <a class="tap tap--after" href="/prospera/accounts">Go to accounts</a></p> }
+        <ul class="rows">
+            @foreach (var account in accounts)
+            {
+                var budget = names.Budgets.FirstOrDefault(b => b.AccountIds.Contains(account.Id));
+                <li>
+                    <span class="row-main"><PanelLink Class="row-name" Href="@HoldingText.Page(account.Id)">@account.Name</PanelLink><span class="row-meta">@AccountText.Name(account.Kind)</span></span>
+                    <span class="@(budget is null ? "soft" : null)">@(budget is null ? "Not counted" : budget.Name)</span>
+                </li>
+            }
+        </ul>
+    </section>
+    @if (stopped.Count > 0)
+    {
+        <section aria-labelledby="stopped">
+            <h2 id="stopped">Envelopes that have stopped</h2>
+            <ul class="rows">
+                @foreach (var (budget, envelope) in stopped)
+                {
+                    <li><span class="row-main"><PanelLink Class="row-name" Href="@($"/prospera/week/envelopes/{envelope.Id}")">@envelope.Name</PanelLink><span class="row-meta">In @BudgetText.Budget(budget.Name). Stops on @DayText.Short(envelope.ArchivedFrom)</span></span></li>
+                }
+            </ul>
+        </section>
+    }
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private HouseholdNames? names;
+    private IReadOnlyList<Account> accounts = [];
+    private IReadOnlyList<BudgetAccountSuggestion> holding = [];
+    private readonly List<(Budget Budget, Envelope Envelope)> stopped = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var read = await HouseholdNames.LoadAsync(Api, ct);
+        foreach (var budget in read.Budgets) stopped.AddRange((await Api.ListEnvelopesAsync(budget.Id, includeArchived: true, ct)).Where(e => e.ArchivedFrom is not null).Select(e => (budget, e)));
+        accounts = [.. read.TransactionAccounts];
+        holding = await Api.SuggestBudgetAccountsAsync(ct);
+        names = read;
+    }
+}

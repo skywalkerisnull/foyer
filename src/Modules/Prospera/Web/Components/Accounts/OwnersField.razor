@@ -1,0 +1,61 @@
+@* Who owns an account: one person or both equally at a touch, or exact shares. AccountFormReader reads it. *@
+<fieldset class="@($"field {(Errors.Count == 0 ? "" : "field--error")}".TrimEnd())" aria-describedby="@(Errors.Count == 0 ? null : Form.IdOf("owners") + "-err")">
+    <legend>Who owns it</legend>
+    @foreach (var (order, choice) in Choices.Index())
+    {
+        <label class="check"><input type="radio" name="owners" value="@choice.Value" id="@(order == 0 ? Form.IdOf("owners") : null)" checked="@(choice.Value == Chosen)" />@choice.Label</label>
+    }
+    <div class="stack stack--tight for-shares">
+        @foreach (var (order, person) in People.Index())
+        {
+            var name = AccountFormReader.ShareName(person.Id);
+            <div class="share-row">
+                <label for="@Form.IdOf(name)"><OwnerLabel Name="@($"{person.DisplayName}'s share, %")" Order="order + 1" /></label>
+                <input class="input input--money" type="text" inputmode="decimal" autocomplete="off" id="@Form.IdOf(name)" name="@name" value="@ShareOf(person.Id)" aria-invalid="@(Error(name) is null ? null : "true")" />
+            </div>
+        }
+        <p class="hint">Shares total 100%. Leave a share at 0 for someone who doesn't own any of it.</p>
+    </div>
+    @if (Errors.Count > 0) { <div id="@(Form.IdOf("owners") + "-err")">@foreach (var error in Errors) { <p class="field-error"><Icon Name="alert" />@error</p> }</div> }
+    @if (Hint is not null) { <p class="hint">@Hint</p> }
+</fieldset>
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public IReadOnlyList<Person> People { get; set; } = [];
+    /// <summary>The owners now; none for a new account, which starts as joint.</summary>
+    [Parameter] public IReadOnlyList<AccountOwner> Owners { get; set; } = [];
+    [Parameter] public string? Hint { get; set; }
+
+    private IReadOnlyList<(string Value, RenderFragment Label)> Choices
+    {
+        get
+        {
+            var choices = People.Select((p, i) => (p.Id, (RenderFragment)(@<OwnerLabel Name="@p.DisplayName" Order="i + 1" />))).ToList();
+            if (People.Count == 2) choices.Add((AccountFormReader.EqualShares, @<OwnerLabel Name="@($"{People[0].DisplayName} and {People[1].DisplayName}, 50/50")" Joint="true" />));
+            if (People.Count > 1) choices.Add((AccountFormReader.OtherShares, @<text>Other shares</text>));
+            return choices;
+        }
+    }
+
+    private string? Chosen
+    {
+        get
+        {
+            if (Form.Refused is { } refused) return refused.Values["owners"];
+            if (Owners.Count == 0) return People.Count switch { 1 => People[0].Id, 2 => AccountFormReader.EqualShares, _ => null };
+            if (Owners.Count == 1) return Owners[0].PersonId;
+            return People.Count == 2 && Owners[0].BasisPoints == Owners[1].BasisPoints ? AccountFormReader.EqualShares : AccountFormReader.OtherShares;
+        }
+    }
+
+    private string ShareOf(string personId) =>
+        Form.Refused is { } refused && refused.Values.TryGetValue(AccountFormReader.ShareName(personId), out var typed) ? typed.ToString()
+        : Owners.Count == 0 && People.Count == 2 ? "50"
+        : AccountText.Percent(Owners.FirstOrDefault(o => o.PersonId == personId)?.BasisPoints ?? 0);
+
+    private string? Error(string name) => Form.Refused?.Errors.GetValueOrDefault(name);
+
+    private List<string> Errors => [.. People.Select(p => AccountFormReader.ShareName(p.Id)).Append("owners").Select(Error).OfType<string>().Distinct()];
+}

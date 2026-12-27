@@ -1,0 +1,86 @@
+@scope (.prospera) {
+/* Under the avatar: profile, categories and rules, people, export, changes. And choosing who you are. Only what no other area uses; what two use is in app.css. Tokens only: no colour values here. */
+
+/* ---------- categories: a group's names in columns, each the button to its panel ---------- */
+.cat-group { display: grid; gap: 0 var(--s-4); }
+.cat-group h2 { font-size: var(--fs-s); color: var(--c-ink-soft); overflow-wrap: anywhere; }
+.cat-names { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr)); gap: 0 var(--s-3); }
+.cat-names a { display: grid; align-content: start; min-height: var(--tap); padding: .625rem var(--s-2) var(--s-1); margin-inline: calc(-1 * var(--s-2)); border-radius: var(--r-control); font-size: var(--fs-row); font-weight: var(--fw-medium); line-height: 1.25; text-decoration: none; overflow-wrap: anywhere; }
+.cat-names a:hover { background: var(--c-sunken); }
+.cat-names small { font-size: var(--fs-s); font-weight: var(--fw); color: var(--c-ink-soft); }
+.cat-group.part { padding-block: var(--s-3); }
+@media (min-width: 48rem) {
+  .cat-group { grid-template-columns: 11rem minmax(0, 1fr); align-items: start; }
+  .cat-group h2 { padding-top: .75rem; }
+}
+.fold-list > summary { display: flex; align-items: center; gap: var(--s-2); min-height: var(--tap); cursor: pointer; list-style: none; }
+.fold-list > summary::-webkit-details-marker { display: none; }
+.fold-list > summary .icon { margin-left: auto; }
+.fold-list[open] > summary .icon { rotate: 180deg; }
+
+/* ---------- rules: in the order they are tried ---------- */
+.rule-tools { display: flex; align-items: center; gap: var(--s-2); }
+.rule-tools form { margin: 0; }
+.rule-find { flex: 1; display: flex; gap: var(--s-2); min-width: 0; max-width: 28rem; }
+.rule-find .input { flex: 1; min-width: 0; }
+.rule-find .btn { flex: none; }
+.rule-tools > form:last-child { flex: none; margin-left: auto; }
+.rule-tools + .part-note { margin-top: var(--s-2); }
+.rule-tools + .part-note .explain { vertical-align: middle; margin-block: -.75rem; }
+.rule-rows > li { grid-template-columns: 1.75rem minmax(0, 1fr) auto; gap: 0 var(--s-2); scroll-margin-block: 5rem; }
+.rule-rows > li:first-child { border-top: 1px solid var(--c-line); }
+.rule-place { font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; color: var(--c-ink-soft); }
+.rule-rows .row-meta strong { font-weight: var(--fw-medium); color: var(--c-ink); }
+.rule-off { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); padding-top: 2px; }
+@media (min-width: 48rem) {   /* what it does in a column of its own */
+  .rule-rows .row-main { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: baseline; gap: 0 var(--s-4); }
+  .rule-off { grid-column: 2; }
+}
+.rule-rows .row-more { margin-right: calc(-1 * var(--s-3)); }
+.rule-rows .menu [value="down"] .icon { rotate: 180deg; }
+.menu button:disabled { opacity: .45; cursor: default; }
+.more.is-danger { color: var(--c-debt); }
+
+/* ---------- changes: a day, then a sentence for each. One with more to say opens ---------- */
+.only { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); overflow-wrap: anywhere; }
+.only a { font-weight: var(--fw-medium); }
+.change-list h2 { padding: var(--s-4) 0 var(--s-2); font-size: var(--fs-s); color: var(--c-ink-soft); }
+.change-list ul { border-top: 1px solid var(--c-line); }
+.change-list li { padding: var(--s-2) 0; scroll-margin-block: 5rem; }
+.change-list li + li { border-top: 1px solid var(--c-line); }
+.change { display: grid; grid-template-columns: minmax(0, 1fr) auto 1.25rem; align-items: baseline; gap: 0 var(--s-2); min-height: var(--tap); align-content: center; }
+summary.change { cursor: pointer; list-style: none; }
+summary.change::-webkit-details-marker { display: none; }
+.change > .icon { grid-column: 3; grid-row: 1; align-self: center; width: 1.25rem; height: 1.25rem; color: var(--c-ink-soft); }
+[open] > .change > .icon { rotate: 180deg; }
+.change > .from-to, .change-peek { grid-column: 1 / -1; font-size: var(--fs-s); }
+.change-peek { overflow: hidden; color: var(--c-ink-soft); white-space: nowrap; text-overflow: ellipsis; }
+[open] > .change > .change-peek { display: none; }
+.change-list details > .from-to { padding-left: var(--s-3); border-left: 2px solid var(--c-line-strong); font-size: var(--fs-s); }
+.change-list .from-to > * { min-width: 0; overflow-wrap: anywhere; }
+.change-what { min-width: 0; overflow-wrap: anywhere; }
+.change-what .owner { font-weight: var(--fw-medium); white-space: normal; overflow-wrap: anywhere; }
+.change time { font-size: var(--fs-s); color: var(--c-ink-soft); white-space: nowrap; }
+
+/* ---------- profile, and the panel about AI assistants ---------- */
+.profile-theme { display: grid; gap: var(--s-2); justify-items: start; }
+.rows > li > .icon:last-child { color: var(--c-ink-soft); }
+.assistant { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+.assistant > h2 { margin-top: var(--s-4); }
+.assistant .bullets { display: grid; gap: var(--s-1); }
+/* Its table is as narrow as a phone's wherever it opens. */
+.assistant .table--stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.assistant .table--stack, .assistant .table--stack :is(tbody, tr, th) { display: block; }
+.assistant .table--stack tr { padding-block: var(--s-2); border-bottom: 1px solid var(--c-line); }
+.assistant .table--stack :is(th, td) { border: 0; padding: 2px 0; text-align: left; }
+.assistant .table--stack td { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); }
+.assistant .table--stack td::before { content: attr(data-label); min-width: 4rem; color: var(--c-ink-soft); }
+.assistant .table--stack td > div { min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- search ---------- */
+.search-group li:last-child .search-hit { border-bottom: 0; }
+.search-group .search-hit { min-height: 3.5rem; }
+.search-group .search-name { font-size: var(--fs-row); font-weight: var(--fw-medium); }
+.search-group .search-amount { font-weight: var(--fw-bold); }
+.search-group .search-amount small { font-weight: var(--fw); }
+}

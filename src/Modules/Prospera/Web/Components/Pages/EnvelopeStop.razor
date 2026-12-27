@@ -1,0 +1,30 @@
+@page "/prospera/week/envelopes/{id:guid}/stop"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (read is null) { return; } @* still loading *@
+<PanelPage Title="Stop envelope" Subtitle="@read.Envelope.Name" Back="@($"/prospera/week/envelopes/{Id}")">
+    <PostForm Action="@($"/prospera/week/envelopes/{Id}/stop")" Submit="Stop envelope" Danger="true" Keep="@($"Keep {read.Envelope.Name}")" Said="@($"{read.Envelope.Name} stops")">
+        <input type="hidden" name="version" value="@read.Envelope.Version" />
+        <p>Its history stays. What it holds then, or owes, goes back to @BudgetText.NoJob.ToLowerInvariant(), and later spending is in no envelope.</p>
+        @if (goals > 0) { <p>@(goals == 1 ? "Its goal stays" : "Its goals stay") too, but without anything to follow.</p> }
+        <Field Name="from_week" Label="First week without it" Type="date" Value="@DayText.ForInput(read.NextStart)" Hint="Any day in it." />
+    </PostForm>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public Guid Id { get; set; }
+
+    private EnvelopeRead? read;
+    private int goals;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var found = await EnvelopeRead.OfAsync(Api, Context.Request, Id, Clock.Today(), Context.RequestAborted);
+        goals = (await Api.ListGoalProgressAsync(found.Envelope.Id, Context.RequestAborted)).Goals.Count;
+        read = found;
+    }
+}

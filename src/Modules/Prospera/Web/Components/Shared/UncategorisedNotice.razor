@@ -1,0 +1,19 @@
+@* How many transactions still need a category. Saving a row sends it again, so it counts down. *@
+<div id="uncategorised" hidden="@(Count == 0)" hx-swap-oob="@(Again ? "true" : null)">
+    @if (Count > 0)
+    {
+        <p class="nudge"><Icon Name="question" /><span>@Words</span>@if (!Filter.Uncategorised) { <a href="@OnlyThese(Filter).Url()">Show only these</a> }</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int Count { get; set; }
+    [Parameter, EditorRequired] public TransactionFilter Filter { get; set; } = null!;
+    /// <summary>With an answer to htmx, to replace the one on the page.</summary>
+    [Parameter] public bool Again { get; set; }
+
+    /// <summary>The same filters, for those without a category.</summary>
+    public static TransactionFilter OnlyThese(TransactionFilter filter) => filter with { CategoryId = "", Uncategorised = true, PageToken = "", Show = TransactionFilter.PageSize };
+
+    private string Words => Count == 1 ? "1 has no category" : FormattableString.Invariant($"{Count:N0} have no category");
+}

@@ -1,0 +1,46 @@
+@page "/prospera/import/{id:guid}/new-account"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@inject Prospera.Server.Infrastructure.HouseholdClock Clock
+@using Prospera.Server.Web.Components.Accounts
+@if (preview is null) { return; } @* still loading *@
+<PanelPage Title="Add the account" Subtitle="@($"For {preview.Import.FileName}")" Back="@($"/prospera/import/{Id}")">
+    <PostForm Action="@($"/prospera/import/{Id}/new-account")" Submit="Add it and carry on" Said="Account added">
+        <input type="hidden" name="draft_version" value="@preview.Import.Version" />
+        <AccountFields People="people" Today="Clock.Today()" Start="FromFile" StartBalance="@(preview.Summary.HasOpeningBalanceCents ? preview.Summary.OpeningBalanceCents : null)" />
+    </PostForm>
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private ImportPreview? preview;
+    private IReadOnlyList<Person> people = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        people = await Api.ListPeopleAsync();
+        preview = await Api.DraftAsync(Id);
+    }
+
+    /// <summary>A new account as far as the file describes it.</summary>
+    private Account FromFile
+    {
+        get
+        {
+            var file = preview!.Import.FileAccount;
+            var kind = file.Kind == AccountKind.Unspecified ? AccountKind.Transaction : file.Kind;
+            return new Account
+            {
+                Name = file.Name.Length > 0 ? file.Name : file.Bank.Length > 0 ? $"{file.Bank} {AccountText.Name(kind).ToLowerInvariant()}" : "",
+                Institution = file.Bank,
+                Kind = kind,
+                IsDebt = kind is AccountKind.CreditCard or AccountKind.Mortgage or AccountKind.CarLoan or AccountKind.OtherLoan,
+                LastFour = file.LastFour,
+                OpeningDate = preview.Summary.From,
+                Source = BalanceSource.Transactions,
+            };
+        }
+    }
+}

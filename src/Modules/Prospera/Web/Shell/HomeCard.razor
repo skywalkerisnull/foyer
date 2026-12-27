@@ -1,0 +1,52 @@
+@using Prospera.Contracts.V1
+@using Prospera.Server.Web
+@inject ProsperaApiClient Api
+@* On Foyer's Home, in the shell's own styles: what can be spent this week, then net worth. Nothing in it needs a forecast, so it is never slow. *@
+<section>
+    @if (accounts == 0)
+    {
+        <h2>Money</h2>
+        @if (MayChange)
+        {
+            <p>Add an account to see what is safe to spend.</p>
+            <div class="btns"><a class="btn p" href="/prospera/accounts">Add account</a></div>
+        }
+        else { <p>There are no accounts yet.</p> }
+    }
+    else
+    {
+        <p class="n">Money</p>
+        @foreach (var (at, (budget, safe)) in budgets.Index())
+        {
+            @if (at == 0) { <h2>@Figure(safe)</h2><p>in @Where(budget, safe)</p> }
+            else { <p><strong>@Figure(safe)</strong> in @Where(budget, safe)</p> }
+        }
+        @if (budgets.Count > 0 && SafeText.Doubts(budgets[0].Safe) is { Length: > 0 } doubts) { <p class="n">@doubts</p> }
+        <p>Net worth <strong>@MoneyText.Dollars(worth)</strong></p>
+        <div class="btns"><a class="btn p" href="/prospera/week">This week</a><a class="btn" href="@ProsperaAddress.Home">Overview</a></div>
+    }
+</section>
+
+@code {
+    [Inject] private IHttpContextAccessor Accessor { get; set; } = null!;
+    private bool MayChange => Accessor.HttpContext!.User.May(Auth.ProsperaPolicies.Change);
+    private int accounts;
+    private long worth;
+    /// <summary>Each budget that has accounts, in the overview's order.</summary>
+    private IReadOnlyList<(Budget Budget, SafeToSpend Safe)> budgets = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (net, all, list) = (Api.GetNetWorthAsync(), Api.ListAccountsAsync(includeClosed: true), Api.ListBudgetsAsync());
+        await Task.WhenAll(net, all, list);
+        budgets = await Task.WhenAll((await list).Where(b => b.AccountIds.Count > 0)
+            .Select(async b => (b, (await Api.GetBudgetPeriodAsync(new() { BudgetId = b.Id, View = BudgetView.Week })).SafeToSpend)));
+        (worth, accounts) = ((await net).Household.NetCents, (await all).Count);
+    }
+
+    private static string Figure(SafeToSpend safe) => SafeText.View(safe) == SafeView.NotSetUp ? MoneyText.Format(safe.CashCents) : $"{MoneyText.Format(Math.Abs(safe.SafeCents))} {SafeText.Is(safe)}";
+
+    private static string Where(Budget budget, SafeToSpend safe) => SafeText.View(safe) == SafeView.NotSetUp
+        ? $"{(budget.PersonId.Length == 0 ? "the joint" : $"{budget.Name}'s")} accounts. Add a pay, bills and envelopes to see what is safe to spend."
+        : $"{BudgetText.Budget(budget.Name)} {SafeText.When(safe)}";
+}

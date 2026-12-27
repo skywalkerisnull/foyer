@@ -1,0 +1,266 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// Goals: an amount to have in an account or a set aside envelope, or to bring a debt down to, and whether the
+// household is getting there.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. Money is in whole
+// cents. Goals that save in the same account or envelope fill in the goals' order: the money goes to the first until
+// it is reached, then to the next. A goal on an account and one on an envelope whose money is held in that account do
+// count the same money: set_aside_cents says when that can be. A debt's goals are each measured on what is owed.
+//
+// A goal on an account is held against the forecast. One on an envelope isn't, because the forecast takes an
+// envelope's money as spent week by week. It is held against the envelope's plan: its weekly amounts going on, with
+// the changes already entered for later weeks, less its unpaid bills as they fall due.
+service GoalService {
+  // Lists the goals in order.
+  rpc ListGoals(ListGoalsRequest) returns (ListGoalsResponse) {
+    option (google.api.http) = {get: "/v1/goals"};
+  }
+
+  // Works out how each goal is going: what is there, the recent pace, and the forecast or the plan.
+  // Nothing is stored.
+  rpc ListGoalProgress(ListGoalProgressRequest) returns (ListGoalProgressResponse) {
+    option (google.api.http) = {get: "/v1/goals:progress"};
+  }
+
+  // Adds a goal after the others. FAILED_PRECONDITION when there are 50 already.
+  rpc CreateGoal(CreateGoalRequest) returns (CreateGoalResponse) {
+    option (google.api.http) = {
+      post: "/v1/goals"
+      body: "*"
+      response_body: "goal"
+    };
+  }
+
+  // Changes a goal's name, amount and date. ABORTED when it changed since the version given.
+  rpc UpdateGoal(UpdateGoalRequest) returns (UpdateGoalResponse) {
+    option (google.api.http) = {
+      put: "/v1/goals/{id}"
+      body: "*"
+      response_body: "goal"
+    };
+  }
+
+  // Moves a goal to another place in the order.
+  rpc MoveGoal(MoveGoalRequest) returns (MoveGoalResponse) {
+    option (google.api.http) = {
+      post: "/v1/goals/{id}:move"
+      body: "*"
+      response_body: "goal"
+    };
+  }
+
+  // Removes a goal. The account or envelope and its money aren't affected.
+  rpc DeleteGoal(DeleteGoalRequest) returns (DeleteGoalResponse) {
+    option (google.api.http) = {delete: "/v1/goals/{id}"};
+  }
+}
+
+// An amount to reach.
+message Goal {
+  // The goal's id.
+  string id = 1;
+  // What it is for.
+  string name = 2;
+  // The id of the account it is measured on. A debt's makes it a goal to pay down. Empty when it is on an envelope.
+  string account_id = 3;
+  // How much to save, or how much may still be owed: zero to clear a debt.
+  int64 target_cents = 4;
+  // The day to reach it by. Not set when there is none.
+  google.type.Date target_date = 5;
+  // Its place among the goals, from 1.
+  int32 position = 6;
+  // For saving changes: send it back with an update. It changes only with the name, amount and date, not when this or
+  // another goal is moved.
+  uint32 version = 7;
+  // The id of the set aside envelope it is measured on. Empty when it is on an account.
+  string envelope_id = 8;
+}
+
+// How a goal is going.
+enum GoalStatus {
+  // Not given.
+  GOAL_STATUS_UNSPECIFIED = 0;
+  // The amount is there now, and there is no later date or it is there then too as far as can be told.
+  GOAL_STATUS_REACHED = 1;
+  // The forecast, or an envelope's plan, has the amount there on its date.
+  GOAL_STATUS_ON_TRACK = 2;
+  // It doesn't, though it may be there now, or the date has come.
+  GOAL_STATUS_BEHIND = 3;
+  // It has no date to be measured against.
+  GOAL_STATUS_NO_DATE = 4;
+  // Its account is closed, its envelope has stopped, or the forecast can't be worked out.
+  GOAL_STATUS_UNKNOWN = 5;
+}
+
+// A goal's amount on a day: saved towards it, or still owed.
+message GoalPoint {
+  // The day.
+  google.type.Date date = 1;
+  // How much.
+  int64 amount_cents = 2;
+}
+
+// A goal with its past, its recent pace, and its forecast or plan. Amounts are what is saved towards it, or what is still
+// owed when it is a debt.
+message GoalProgress {
+  // The goal.
+  Goal goal = 1;
+  // Whether it is to pay a debt down.
+  bool is_debt = 2;
+  // How it is going.
+  GoalStatus status = 3;
+  // The amount now. An envelope's is what it has left this week, as GetEnvelope says, and zero while it is over.
+  int64 now_cents = 4;
+  // The amount it began from: zero for savings, and the most that was ever owed for a debt.
+  int64 start_cents = 5;
+  // How much of the way it is, in hundredths of a percent from 0 to 10000.
+  int32 progress_bp = 6;
+  // The amount at up to twelve month ends, or at all there are when asked for, then today. Without today when its account is closed or its envelope has
+  // stopped.
+  repeated GoalPoint history = 7;
+  // What the account gained a month over the last three months, or since the end of the first day with money in it. One
+  // with recorded values is measured from pace_from to pace_to. Negative when it fell.
+  // It is the whole account's, whichever of its goals the money goes to. An envelope's is over thirteen of its weeks,
+  // or all since it started, up to the end of this one.
+  int64 pace_monthly_cents = 8;
+  // Whether there are at least four weeks, or recorded values three months apart, to tell a pace from.
+  bool pace_known = 9;
+  // The day it is reached if that pace goes on. Not set when it isn't within ten years.
+  google.type.Date pace_date = 10;
+  // The amount at coming month ends if that pace goes on. Empty when it isn't known.
+  repeated GoalPoint pace = 11;
+  // The amount at the same month ends in the forecast. Empty when there is none, and for an envelope.
+  repeated GoalPoint forecast = 12;
+  // The first month end at which the forecast has it reached. Not set when that isn't within ten years, and for an
+  // envelope.
+  google.type.Date forecast_date = 13;
+  // How far short it is on its date: by the forecast or the plan at the end of that day, or now when it has come.
+  int64 short_cents = 14;
+  // What more a week would make up for that, without interest on it, rounded up. Zero when the date has come. For an
+  // envelope it is on top of every weekly amount from this week on, and zero when it isn't running on that date.
+  int64 extra_weekly_cents = 15;
+  // For an envelope, the amount at the same month ends in its plan. Empty for an account.
+  repeated GoalPoint plan = 16;
+  // The first day on which the plan has it reached. Not set when that isn't within ten years, and for an account.
+  google.type.Date plan_date = 17;
+  // By how much its envelope is over; zero when it isn't, and for an account.
+  int64 over_cents = 18;
+  // The day its envelope stops, or stopped. Not set when it goes on, and for an account.
+  google.type.Date envelope_stops = 19;
+  // What the envelope's budget has a week that isn't given a job; negative when it plans more than comes in.
+  int64 not_given_a_job_cents = 20;
+  // Whether that is known: it needs a regular pay or contribution.
+  bool not_given_a_job_known = 21;
+  // The first day on which it is reached, in the forecast or the plan: today when it is now. Not set when there isn't one
+  // within ten years.
+  google.type.Date reached_date = 22;
+  // The first day after that on which there isn't enough any more. Not set when there isn't one within ten years.
+  google.type.Date short_again_date = 23;
+  // Whether its account's balance comes from recorded values.
+  bool recorded_values = 24;
+  // The dates of the recorded values that its pace is between. Set only for such an account, when the pace is known.
+  google.type.Date pace_from = 25;
+  // The later of them: the latest value.
+  google.type.Date pace_to = 26;
+  // For a goal that saves in an account that a budget spends from, what is left in that budget's set aside envelopes that
+  // aren't over. That money is held in the budget's accounts, so a goal on an envelope counts it too.
+  int64 set_aside_cents = 27;
+  // The id of that budget. Empty when set_aside_cents is zero.
+  string set_aside_budget_id = 28;
+}
+
+// Asks for the goals.
+message ListGoalsRequest {}
+
+// The goals.
+message ListGoalsResponse {
+  // In order.
+  repeated Goal goals = 1;
+}
+
+// Asks how the goals are going.
+message ListGoalProgressRequest {
+  // For only the goals on this envelope. Empty for all of them.
+  string envelope_id = 1;
+  // Whether each goal's history goes back to the first thing recorded, instead of twelve month ends.
+  bool whole_history = 2;
+}
+
+// How the goals are going.
+message ListGoalProgressResponse {
+  // In order.
+  repeated GoalProgress goals = 1;
+  // Why there is no forecast for the goals on accounts. Empty when there is one, or no such goals.
+  string forecast_refused = 2;
+}
+
+// A goal to add.
+message CreateGoalRequest {
+  // What it is for, up to 60 characters.
+  string name = 1;
+  // An open account's id, unless envelope_id is given. Property and vehicles can't have goals.
+  string account_id = 2;
+  // How much to save, more than zero; or for a debt, how much may still be owed.
+  int64 target_cents = 3;
+  // The day to reach it by, from tomorrow to ten years ahead. It can be left out.
+  google.type.Date target_date = 4;
+  // The id of a set aside envelope that hasn't stopped, instead of account_id. Exactly one of them is needed.
+  string envelope_id = 5;
+}
+
+// The goal added.
+message CreateGoalResponse {
+  // As it was saved.
+  Goal goal = 1;
+}
+
+// A goal's new details. All of them are replaced.
+message UpdateGoalRequest {
+  // The goal's id.
+  string id = 1;
+  // The version the change was made from.
+  uint32 version = 2;
+  // What it is for, up to 60 characters.
+  string name = 3;
+  // How much to save, more than zero; or for a debt, how much may still be owed.
+  int64 target_cents = 4;
+  // The day to reach it by, at most ten years ahead. One that has passed is allowed only when it doesn't change.
+  google.type.Date target_date = 5;
+}
+
+// The goal changed.
+message UpdateGoalResponse {
+  // As it was saved.
+  Goal goal = 1;
+}
+
+// Where to move a goal.
+message MoveGoalRequest {
+  // The goal's id.
+  string id = 1;
+  // Its new place, from 1. One past the end is the end.
+  int32 position = 2;
+}
+
+// The goal moved.
+message MoveGoalResponse {
+  // As it was saved.
+  Goal goal = 1;
+}
+
+// A goal to remove.
+message DeleteGoalRequest {
+  // The goal's id.
+  string id = 1;
+}
+
+// Nothing to say.
+message DeleteGoalResponse {}

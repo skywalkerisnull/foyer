@@ -1,0 +1,23 @@
+@page "/prospera/shares/{account:guid}/{security:guid}/entries/{entry:guid}/edit"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inherits HoldingPanelBase
+@using Prospera.Server.Web.Components.Holdings
+@if (All is null) { return; } @* still loading *@
+<PanelPage Title="@($"{ShareText.Name(found!.Kind)}, {DayText.Short(found.Date)}")" Subtitle="@What" Back="@Page">
+    <div class="actions"><PanelLink Href="@($"{Page}/entries/{Entry}/delete")" Class="btn btn--danger"><Icon Name="bin" />Delete</PanelLink></div>
+    <PostForm Action="@($"{Page}/entries/{Entry}/edit")" Submit="Save changes" Said="Saved">
+        <input type="hidden" name="version" value="@found.Version" />
+        <EntryFields Kind="found.Kind" Entry="found" Today="Today" />
+    </PostForm>
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Entry { get; set; }
+
+    private HoldingEntry? found;
+
+    // One moved here from another account belongs to that account's holding.
+    protected override async Task LoadAsync(GetHoldingResponse all, CancellationToken ct) =>
+        found = (await Api.ListEntriesAsync($"{Account}", $"{Security}", ct)).FirstOrDefault(e => e.Id == $"{Entry}" && e.AccountId == $"{Account}") ?? throw new ApiNotFoundException();
+}

@@ -1,0 +1,74 @@
+@page "/prospera/forecast/assumptions"
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@if (names is null || assumed is null) { return; } @* still loading *@
+<PanelPage Title="Assumptions" Subtitle="Starting points, not predictions." Back="/prospera/forecast">
+    <ChildContent>
+    <dl class="sums">
+        @foreach (var line in Assumed.Rates(assumed, usual)) { <dt>@line.Label</dt><dd>@RateText.Format(line.Now) a year@(line.Now == line.Default ? "" : $", not the usual {RateText.Format(line.Default)}")</dd> }
+        <dt>Interest rates</dt><dd>Stay as they are</dd>
+        <dt>Tax settled each year on</dt><dd>@assumed.SettlementDay @Assumed.Month(assumed.SettlementMonth)</dd>
+        <dt>Years ahead to begin with</dt><dd>@assumed.Years</dd>
+    </dl>
+    <p class="small soft">An account with a rate of its own uses that instead. Bills, rent and spending rise with inflation on 1 July each year, and pay with wages.</p>
+    <section class="part" id="deductions" aria-labelledby="deductions-head">
+        <div class="part-head"><h2 id="deductions-head">Tax deductions</h2></div>
+        @if (names.People.Count == 0) { <p>Nobody is in the household yet.</p> }
+        <ul class="rows">
+            @foreach (var (person, tax) in taxes)
+            {
+                <li>
+                    <span class="row-main"><PanelLink Href="@Assumed.Deductions(person.Id)" Class="row-name" aria-label="@($"{(tax.OtherDeductionsYearlyCents == 0 ? "Enter" : "Change")} {person.DisplayName}'s deductions")"><OwnerLabel Name="@person.DisplayName" Order="names.OrderOf(person.Id)" /></PanelLink><span class="row-meta">@Claim(tax)</span></span>
+                    <span class="row-act" aria-hidden="true"><Icon Name="right" /></span>
+                </li>
+            }
+        </ul>
+    </section>
+    <section class="part" id="tax" aria-labelledby="tax-head">
+        <div class="part-head"><h2 id="tax-head">Tax and super rates</h2></div>
+        <p class="small soft">For someone living in Australia for tax. Figures marked "Not confirmed" were read second-hand, not on the tax office's own page or in an Act, so check them before relying on them.</p>
+        @foreach (var table in tables)
+        {
+            <details class="data-table">
+                <summary>@TaxFigures.YearName(table.EndsIn)@(table.Assumed ? ", partly assumed" : "")</summary>
+                @if (table.Assumed) { <p class="small soft">Not everything is published for this year, so some of the figures are the year before's.</p> }
+                <TaxFigures Table="table" />
+            </details>
+        }
+        @if (tables.Count > 0)
+        {
+            <p class="small soft">Later years use the @TaxFigures.YearName(tables[^1].EndsIn) figures. Tax brackets and super limits are held still while pay rises, so tax in later years is probably overstated.</p>
+        }
+    </section>
+    </ChildContent>
+    <Foot>
+        <PanelLink Href="/prospera/forecast/assumptions/change" Class="btn btn--primary">Change</PanelLink>
+        @if (assumed.Version != 0) { <PanelLink Href="/prospera/forecast/assumptions/reset" Class="btn">Put them all back</PanelLink> }
+    </Foot>
+</PanelPage>
+
+@code {
+    private HouseholdNames? names;
+    private Assumptions? assumed;
+    private Assumptions usual = new();
+    private List<(Person Person, PersonTax Tax)> taxes = [];
+    private IReadOnlyList<TaxTable> tables = [];
+    private long standard;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (loading, all, figures) = (HouseholdNames.LoadAsync(Api), Api.GetAssumptionsAsync(), Api.ListTaxTablesAsync());
+        await Task.WhenAll(loading, all, figures);
+        var known = await loading;
+        taxes = [.. known.People.Zip(await Task.WhenAll(known.People.Select(p => Api.GetPersonTaxAsync(p.Id))))];
+        tables = await figures;
+        standard = tables.Count == 0 ? 0 : tables[0].StandardDeductionCents;
+        usual = (await all).Defaults;
+        assumed = (await all).Assumptions;
+        names = known;
+    }
+
+    private string Claim(PersonTax tax) => tax.OtherDeductionsYearlyCents > standard ? $"{MoneyText.Format(tax.OtherDeductionsYearlyCents)} a year, instead of the {MoneyText.Dollars(standard)}"
+        : tax.OtherDeductionsYearlyCents == 0 ? $"The {MoneyText.Dollars(standard)} for work expenses"
+        : $"{MoneyText.Format(tax.OtherDeductionsYearlyCents)} entered, so the {MoneyText.Dollars(standard)} is used";
+}

@@ -1,0 +1,190 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Text.Json;
+using Foyer.Tests;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using Prospera.Contracts.V1;
+using Prospera.Server;
+using Prospera.Server.Auth;
+
+namespace Prospera.IntegrationTests;
+
+/// <summary>
+/// Foyer's own assistants (ADR-0006) and Prospera. They have no tools of it yet, and search and "Needs a look" tell them nothing. What a tool could
+/// call is held in Prospera's own API: a marked method, while everyone in the household agrees, and nothing else.
+/// </summary>
+[Collection(ArrangementCollection.Name)]
+public class FoyerAssistantTests(Services services)
+{
+    private const string Word = "ZQGROC";
+    private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
+
+    /// <summary>Marked, so a tool may call them.</summary>
+    private static readonly (HttpMethod Verb, string Path, string Rpc)[] Marked =
+        [(HttpMethod.Get, "people", "ListPeople"), (HttpMethod.Get, "accounts", "ListAccounts"), (HttpMethod.Get, "net-worth", "GetNetWorth"), (HttpMethod.Get, "scenarios", "ListScenarios")];
+
+    /// <summary>Never for an assistant, whatever its tool names.</summary>
+    private static readonly (HttpMethod Verb, string Path, string Rpc)[] Unmarked =
+    [
+        (HttpMethod.Get, "me", "GetMe"), (HttpMethod.Post, "me:link", "LinkMe"), (HttpMethod.Post, "people", "CreatePerson"), (HttpMethod.Get, "assistant", "GetAssistantAccess"),
+        (HttpMethod.Post, "assistant:allow", "AllowAssistant"), (HttpMethod.Post, "assistant:stop", "StopAssistant"), (HttpMethod.Get, "transactions", "ListTransactions"),
+        (HttpMethod.Post, "search", "Search"), (HttpMethod.Get, "changes", "ListChanges"), (HttpMethod.Get, "imports", "ListImports"),
+    ];
+
+    [Fact]
+    public void It_gives_them_no_tools_no_right_to_change_and_nothing_to_find()
+    {
+        Foyer.IModule module = new ProsperaModule();
+        Assert.Empty(module.Tools);
+        Assert.Null(module.ToolsGuide);
+        Assert.All(module.Info.Permissions!, p => Assert.False(p.Assistants));
+        Assert.DoesNotContain(typeof(ProsperaModule).Assembly.GetTypes().SelectMany(t => t.GetMethods()), m => m.GetCustomAttribute<Foyer.RpcAttribute>() is not null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Search_and_needs_a_look_tell_one_nothing_approved_or_not(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var person = await SetUpAsync(foyer);
+        await AgreeAsync(person);
+        await using var helper = await ConnectAsync(foyer);
+
+        Assert.DoesNotContain("Prospera", helper.ServerInstructions, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(await helper.ListToolsAsync(cancellationToken: Ct), t => (t.Name + t.Description).Contains("prospera", StringComparison.OrdinalIgnoreCase));
+        await ToldNothingAsync(helper);
+        await RefusedOutsideToolsAsync(foyer);
+
+        await LetAsync(helper, person);
+        await ToldNothingAsync(helper);
+        await RefusedOutsideToolsAsync(foyer);
+        // Which is not because there is nothing.
+        using var found = await person.PostAsJsonAsync("/prospera/_parts/search", new { q = Word }, Ct);
+        Assert.Contains(Word, await found.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_api_answers_one_only_on_marked_methods_and_only_while_everyone_agrees(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var person = await SetUpAsync(foyer);
+        await using (var helper = await ConnectAsync(foyer)) await LetAsync(helper, person);
+        using var token = await foyer.AssistantAsync("parent");
+
+        await AnswersAsync("nobody has agreed", HttpStatusCode.Forbidden);
+        await AgreeAsync(person);
+        await AnswersAsync("everyone agrees", HttpStatusCode.OK);
+        // The proof is for the one method.
+        Assert.Equal(HttpStatusCode.Unauthorized, await CallAsync(foyer, token, HttpMethod.Get, "accounts", "ListPeople"));
+
+        var sam = await person.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
+        await AnswersAsync("someone more hasn't", HttpStatusCode.Forbidden);
+        await person.CallAsync<DeletePersonResponse>(HttpMethod.Delete, $"/prospera/v1/people/{sam.Id}");
+        await AnswersAsync("everyone agrees again", HttpStatusCode.OK);
+        using var stopped = await person.PostAsJsonAsync("/prospera/v1/assistant:stop", new { }, Ct);
+        stopped.EnsureSuccessStatusCode();
+        await AnswersAsync("it was withdrawn", HttpStatusCode.Forbidden);
+
+        async Task AnswersAsync(string when, HttpStatusCode marked)
+        {
+            var wrong = new List<string>();
+            foreach (var (calls, expected) in new[] { (Marked, marked), (Unmarked, HttpStatusCode.Forbidden) })
+            {
+                foreach (var (verb, path, rpc) in calls)
+                {
+                    var got = await CallAsync(foyer, token, verb, path, rpc);
+                    if (got != expected) wrong.Add($"{when}: {rpc} {(int)got}");
+                }
+            }
+
+            Assert.Empty(wrong);
+        }
+    }
+
+    /// <summary>With somewhere to agree, which nobody has yet.</summary>
+    private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()],
+        s => s.Configure<AssistantOptions>(o => o.Offered = true));
+
+    /// <summary>One person, with an account and a purchase that has no category.</summary>
+    private static async Task<HttpClient> SetUpAsync(Arrangement foyer)
+    {
+        var api = await foyer.ApiAsync("parent");
+        (await api.GetAsync("/v1/assistants", Ct)).EnsureSuccessStatusCode();
+        var alex = await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex" });
+        var home = new Household { Client = api, Alex = alex, Sam = alex };
+        var request = home.NewAccount(opening: 100_00);
+        (request.Name, request.Institution, request.LastFour) = ("ZQGROC Everyday", "Harbour Bank", "4821");
+        var account = await home.AddAsync(request);
+        await home.SpendAsync(account, Household.Day(2026, 12, 1), -12_00, "ZQGROC CORNER");
+        return api;
+    }
+
+    private static async Task AgreeAsync(HttpClient person)
+    {
+        using var agreed = await person.PostAsJsonAsync("/prospera/v1/assistant:allow", new { }, Ct);
+        Assert.Equal(HttpStatusCode.OK, agreed.StatusCode);
+    }
+
+    private static async Task<McpClient> ConnectAsync(Arrangement foyer, string client = "helper") => await McpClient.CreateAsync(new HttpClientTransport(
+        new HttpClientTransportOptions { Endpoint = new Uri(foyer.Address, "mcp"), TransportMode = HttpTransportMode.StreamableHttp }, await foyer.AssistantAsync("parent", client), ownsHttpClient: true), cancellationToken: Ct);
+
+    /// <summary>It asks for as much as there is, and its person says yes.</summary>
+    private static async Task LetAsync(McpClient assistant, HttpClient person)
+    {
+        await SayAsync(assistant, "ask_for_access", new() { ["part"] = "prospera", ["change"] = true });
+        var asks = await person.GetFromJsonAsync<JsonElement>("/v1/assistant-asks", Ct);
+        var id = Assert.Single(asks.GetProperty("asks").EnumerateArray()).GetProperty("id").GetString();
+        using var yes = await person.PostAsJsonAsync($"/v1/assistant-asks/{id}:answer", new { yes = true, lookOnly = false, hours = 1 }, Ct);
+        yes.EnsureSuccessStatusCode();
+    }
+
+    private static async Task<string> SayAsync(McpClient assistant, string tool, Dictionary<string, object?>? with = null)
+    {
+        var said = await assistant.CallToolAsync(tool, with, cancellationToken: Ct);
+        var text = string.Concat(said.Content.OfType<TextContentBlock>().Select(c => c.Text));
+        Assert.False(said.IsError == true, text);
+        return text;
+    }
+
+    private static Task<string> SearchAsync(McpClient assistant, string words) => SayAsync(assistant, "search_foyer", new() { ["words"] = words });
+
+    private static async Task<(string Found, string Look)> AskAsync(McpClient assistant) => (await SearchAsync(assistant, Word), await SayAsync(assistant, "needs_a_look"));
+
+    private static async Task ToldNothingAsync(McpClient assistant)
+    {
+        var (found, look) = await AskAsync(assistant);
+        foreach (var text in (string[])[found, look])
+        {
+            Assert.DoesNotContain("/prospera/", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(Word, text, StringComparison.Ordinal);
+        }
+    }
+
+    private static async Task RefusedOutsideToolsAsync(Arrangement foyer)
+    {
+        using var token = await foyer.AssistantAsync("parent");
+        foreach (var path in (string[])["/prospera/v1/people", "/prospera/v1/accounts", "/prospera/v1/net-worth", "/prospera/_parts/attention"])
+        {
+            using var answer = await token.GetAsync(path, Ct);
+            Assert.Equal((path, HttpStatusCode.Unauthorized), (path, answer.StatusCode));
+        }
+
+        using var change = await token.PostAsJsonAsync("/prospera/v1/people", new { display_name = "Robin" }, Ct);
+        Assert.Equal(HttpStatusCode.Unauthorized, change.StatusCode);
+    }
+
+    private static async Task<HttpStatusCode> CallAsync(Arrangement foyer, HttpClient token, HttpMethod method, string path, string rpc)
+    {
+        using var request = new HttpRequestMessage(method, "/prospera/v1/" + path);
+        request.Headers.Add(Foyer.AssistantCall.Header, AssistantDoor.Proof(foyer.Front.Services, token.DefaultRequestHeaders.Authorization!.Parameter!, rpc));
+        if (method == HttpMethod.Post) request.Content = JsonContent.Create(new { });
+        using var answer = await token.SendAsync(request, Ct);
+        return answer.StatusCode;
+    }
+}

@@ -1,0 +1,51 @@
+@page "/prospera/settle/months"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (names is null) { return; } @* still loading *@
+<PanelPage Title="Month by month" Subtitle="What was bought for whom, and paid back" Back="/prospera/settle">
+    @foreach (var owed in sharing.Owed)
+    {
+        <section aria-labelledby="@("owed-" + owed.BudgetId + owed.OtherBudgetId)">
+            <h2 id="@("owed-" + owed.BudgetId + owed.OtherBudgetId)">@(owed.Cents == 0 ? $"{names.BudgetName(owed.BudgetId)} and {SharingText.Them(owed, names)} are square" : SharingText.Owes(owed.OtherBudgetId, owed.BudgetId, owed.Cents, names))</h2>
+            @if (owed.Months.Count > 0)
+            {
+                <StackedTable Columns="@([new("Month"), new($"Bought for {SharingText.Them(owed, names)}", Right: true), new($"Bought for {names.BudgetName(owed.BudgetId)}", Right: true), new("Paid back", Right: true), new($"Owed to {names.BudgetName(owed.BudgetId)}", Right: true)])">
+                    @foreach (var month in owed.Months)
+                    {
+                        <tr>
+                            <th scope="row">@month.Month.ToDay().ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)</th>
+                            <Cell Label="@($"Bought for {SharingText.Them(owed, names)}")" Right="true"><PanelLink Query="false" Href="@Lines(owed.BudgetId, month, LineKind.PaidFor)"><Money Cents="month.BoughtCents" /></PanelLink></Cell>
+                            <Cell Label="@($"Bought for {names.BudgetName(owed.BudgetId)}")" Right="true"><PanelLink Query="false" Href="@Lines(owed.BudgetId, month, LineKind.PaidBy)"><Money Cents="month.BoughtForCents" /></PanelLink></Cell>
+                            <Cell Label="Paid back" Right="true">
+                                @if (month.PaidBackBudgetId.Length > 0) { <PanelLink Query="false" Href="@Lines(month.PaidBackBudgetId, month, LineKind.PaidBack)"><Money Cents="month.PaidBackCents" /></PanelLink> } else { <Money Cents="month.PaidBackCents" /> }
+                            </Cell>
+                            <Cell Label="@($"Owed to {names.BudgetName(owed.BudgetId)}")" Right="true"><Money Cents="month.OwedCents" /></Cell>
+                        </tr>
+                    }
+                </StackedTable>
+            }
+            @if (owed.OpeningCents != 0) { <p class="small soft">@SharingText.Owes(owed.OtherBudgetId, owed.BudgetId, owed.OpeningCents, names) when this started, on @DayText.Short(sharing.From).</p> }
+        </section>
+    }
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private HouseholdNames? names;
+    private SharedSpending sharing = new();
+
+    private string Lines(string budgetId, OwedMonth month, LineKind kind) =>
+        new BudgetAddress(names!.Budgets.First(b => b.Id == budgetId), BudgetView.Month, month.Month.ToDay(), Clock.Today()).Lines(kind);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (known, read) = (HouseholdNames.LoadAsync(Api, Context.RequestAborted), Api.GetSharingAsync(Context.RequestAborted));
+        await Task.WhenAll(known, read);
+        sharing = await read;
+        if (!sharing.On) throw new ApiNotFoundException();
+        names = await known;
+    }
+}

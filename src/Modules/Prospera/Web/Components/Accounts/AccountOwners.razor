@@ -1,0 +1,17 @@
+@* Who owns an account, with their mark: "Alex", or "Alex and Sam, 50/50". Short, in a list, that is "Joint" to look at. *@
+@if (Short && Account.Owners.Count > 1)
+{
+    <span class="who who--joint"><span class="visually-hidden">@AccountText.Owners(Account, People)</span><span aria-hidden="true">Joint</span></span>
+    return;
+}
+<OwnerLabel Name="@AccountText.Owners(Account, People)" Joint="@(Account.Owners.Count > 1)" Order="@Order" />
+
+@code {
+    [Parameter, EditorRequired] public Account Account { get; set; } = null!;
+    /// <summary>Everyone, in the order ListPeopleAsync gives.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<Person> People { get; set; } = [];
+
+    [Parameter] public bool Short { get; set; }
+
+    private int Order => People.Index().FirstOrDefault(p => p.Item.Id == Account.Owners[0].PersonId, (-1, null!)).Index + 1;
+}

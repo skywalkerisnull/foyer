@@ -1,0 +1,77 @@
+@page "/prospera/week/transactions"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Budgets
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@{
+    // Rendered before everything is read, too.
+    if (at is null || names is null) return;
+}
+<PanelPage Title="@(envelope ?? BudgetText.Name(kind))" Subtitle="@($"{at.Budget.Name}, {BudgetText.Title(at).ToLowerInvariant()[..1]}{BudgetText.Title(at)[1..]}")" Back="/prospera/week">
+    <div class="part-head"><h2 id="lines">@(lines.Count == 1 ? "1 transaction" : $"{lines.Count} transactions")</h2><strong class="amount">@MoneyText.Format(lines.Sum(l => l.AmountCents), plus: true)</strong></div>
+    @if (Why is { } why) { <p class="soft small">@why</p> }
+    @if (kind == LineKind.Unsorted && lines.Count > 0)
+    {
+        var accounts = lines.GroupBy(l => l.AccountId).Select(g => (Id: g.Key, Count: g.Count())).OrderByDescending(a => a.Count).ToList();
+        <div class="actions">@foreach (var (account, count) in accounts) { <a class="btn" href="@Unsorted(account)">@(accounts.Count == 1 ? "Sort them" : $"Sort {count} in {names.AccountName(account)}")</a> }</div>
+    }
+    <BudgetLineList Lines="@([.. lines.Take(shown)])" Names="names" Weekday="@(!at.IsMonth)" />
+    @if (lines.Count > shown) { <PanelLink Class="btn" Href="@($"/prospera/week/transactions?show={shown + AtOnce}")">Show @Math.Min(AtOnce, lines.Count - shown) more</PanelLink> }
+</PanelPage>
+
+@code {
+    private const int AtOnce = 25;
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    /// <summary>With <c>kind=envelopes</c>, the one envelope to show.</summary>
+    [SupplyParameterFromQuery(Name = "envelope")] private string? Envelope { get; set; }
+    [SupplyParameterFromQuery(Name = "show")] private string? Show { get; set; }
+
+    private BudgetAddress? at;
+    private HouseholdNames? names;
+    private IReadOnlyList<BudgetLine> lines = [];
+    private LineKind kind;
+    private int shown;
+    /// <summary>The envelope's name, when only one is shown.</summary>
+    private string? envelope;
+
+    private string? Why => kind switch
+    {
+        LineKind.NoEnvelope => "Spending in categories, and transfers to accounts, that no envelope of this budget covers.",
+        LineKind.Unsorted => "Open one to choose its category. Then it counts in that category's envelope.",
+        LineKind.ContributionIn => "Transfers from another budget, less what went back.",
+        LineKind.ContributionOut => "Transfers to another budget, less what came back.",
+        LineKind.PaidBy => "Bought for this budget on another one's accounts. The same purchases are in its spending, so these are the other way round.",
+        LineKind.PaidFor => "Bought on this budget's accounts for another one. They are that one's spending, not this one's.",
+        LineKind.PaidBack => "The part of each transfer that settled what was owed. The rest of it is a contribution.",
+        _ => null,
+    };
+
+    /// <summary>Exactly an account's unsorted transactions in the period, where they can be sorted.</summary>
+    private string Unsorted(string accountId)
+    {
+        var start = at!.Budget.StartWeek.ToDay();
+        return new TransactionFilter
+        {
+            AccountId = accountId, Uncategorised = true, From = DayText.ForInput(at.From < start ? start : at.From), To = DayText.ForInput(at.To < at.Today ? at.To : at.Today),
+        }.Url();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var known = await HouseholdNames.LoadAsync(Api, ct);
+        var address = BudgetAddress.Of(Context.Request.Query, known.Budgets, Clock.Today());
+        kind = BudgetText.KindOf(Context.Request.Query["kind"]);
+        shown = int.TryParse(Show, out var asked) && asked > 0 ? asked : AtOnce;
+        lines = await Api.ListBudgetLinesAsync(new() { BudgetId = address.Budget.Id, View = address.View, Date = address.Date.ToProto(), Kind = kind }, ct);
+        if (Envelope is { Length: > 0 })
+        {
+            envelope = (await Api.ListEnvelopesAsync(address.Budget.Id, includeArchived: true, ct)).FirstOrDefault(e => e.Id == Envelope)?.Name ?? throw new ApiNotFoundException();
+            lines = [.. lines.Where(l => l.EnvelopeId == Envelope)];
+        }
+
+        (names, at) = (known, address);
+    }
+}

@@ -1,0 +1,15 @@
+@* The tick that says a price far from the last one is right. In a form that takes prices; it shows once one has been refused for that. *@
+@if (Always || WasFar) { <label class="check"><input type="checkbox" name="@ShareForms.FarIsRight" value="true" checked="@Ticked" />@(Many ? "They are right, even those far from the last price" : "It is right, though far from the last price")</label> }
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    /// <summary>Known before posting that one is far.</summary>
+    [Parameter] public bool Always { get; set; }
+    [Parameter] public bool Many { get; set; }
+
+    private bool Ticked => Form.Refused?.Values.ContainsKey(ShareForms.FarIsRight) == true;
+
+    // Kept once ticked, when something else is wrong.
+    private bool WasFar => Ticked || Form.Refused?.Errors.Values.Contains(ShareText.FarPrice) == true;
+}

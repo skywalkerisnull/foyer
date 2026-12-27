@@ -1,0 +1,88 @@
+@using Prospera.Server.Forecasts
+@using Prospera.Server.Web.Components.Charts
+@* A scenario beside today's plan, month by month, one graph at a time: cash first, then net worth, then loans. Cash and loans only when they differ. *@
+@if (views.Count > 1)
+{
+    <nav class="switch ahead-views" aria-label="Graph">@foreach (var (slug, name) in views) { <a href="@Address(slug == views[0].Slug ? "" : slug)" aria-current="@(slug == show ? "true" : null)">@name</a> }</nav>
+}
+@switch (show)
+{
+    case "cash":
+        <section class="part" aria-labelledby="cash">
+            <h2 class="ahead-what" id="cash">Your cash <Explain Label="Which cash this is">@AboutCash</Explain></h2>
+            <LineChart Id="cash-chart" Title="Everyday, offset and savings accounts together at each month's end" Series="@Two(Line(shown, Outcome.Result.Forecast, ForecastShown.Cash), Line(plan, Outcome.Plan.Forecast, ForecastShown.Cash))" LastLabel="@last" />
+            <EstimateNote />
+        </section>
+        break;
+    case "owed":
+        <section class="part" aria-labelledby="owed">
+            <h2 class="ahead-what" id="owed">What you owe on loans</h2>
+            <LineChart Id="owed-chart" Title="Amount owed on loans at each month's end" Series="@Two(Line(shown, Outcome.Result.Forecast, Owed), Line(plan, Outcome.Plan.Forecast, Owed))" LastLabel="@last" />
+            <EstimateNote />
+        </section>
+        break;
+    default:
+        <section class="part" aria-labelledby="worth">
+            <h2 class="ahead-what" id="worth">Net worth against today's plan <Explain Label="How to read this">@AboutWorth</Explain></h2>
+            <LineChart Id="worth-chart" Title="How far net worth is from today's plan at each month's end" Series="@Two(Difference, plan: _ => 0)" LastLabel="@last">
+                <Table>
+                    <DataTable Columns="@([new("Month end"), new("Today's plan", true), new("This what-if", true), new("Difference", true)])">
+                        @for (var i = 0; i < plan.Dates.Count; i++)
+                        {
+                            var (then, now) = (shown.Point(i).NetWorthCents, plan.Point(i).NetWorthCents);
+                            <tr>
+                                <th scope="row">@plan.RowName(i)</th>
+                                <Cell Label="Today's plan" Right="true"><span class="money">@MoneyText.Dollars(now)</span></Cell>
+                                <Cell Label="This what-if" Right="true"><span class="money">@MoneyText.Dollars(then)</span></Cell>
+                                <Cell Label="Difference" Right="true"><span class="money">@MoneyText.Dollars(then - now)</span></Cell>
+                            </tr>
+                        }
+                    </DataTable>
+                </Table>
+            </LineChart>
+            <EstimateNote />
+        </section>
+        break;
+}
+
+@code {
+    public const string AboutCash = "Your everyday, offset and savings accounts together. All that comes in and goes out is in it, what moves once and tax included.";
+    public const string AboutWorth = "The line for today's plan is flat, at zero. The other is how far ahead or behind it you'd be.";
+    /// <summary>The two lines of every chart here.</summary>
+    public static readonly IReadOnlyList<(string Line, string Name)> Keys = [("s-base", "Today's plan"), ("s-2", "This what-if")];
+
+    [Parameter, EditorRequired] public ScenarioOutcome Outcome { get; set; } = null!;
+    /// <summary>The graph asked for: "cash", "worth" or "owed". The first there is when it isn't one of them.</summary>
+    [Parameter] public string? Show { get; set; }
+    /// <summary>The address of each graph; of the first for "".</summary>
+    [Parameter, EditorRequired] public Func<string, string> Address { get; set; } = null!;
+
+    private List<(string Slug, string Name)> views = [];
+    private string show = "";
+
+    private ForecastShown plan = null!, shown = null!;
+    private string last = "";
+
+    protected override void OnParametersSet()
+    {
+        (plan, shown) = (new(Outcome.Plan.Forecast), new(Outcome.Result.Forecast));
+        last = plan.RowName(plan.Dates.Count - 1);
+        views = [("worth", "Net worth")];
+        if (Differ(ForecastShown.Cash, Outcome.Plan.Forecast, Outcome.Result.Forecast)) views.Insert(0, ("cash", "Cash"));
+        if (Differ(Owed, Outcome.Plan.Forecast, Outcome.Result.Forecast)) views.Add(("owed", "Loans"));
+        show = views.Exists(v => v.Slug == Show) ? Show! : views[0].Slug;
+    }
+
+    private IReadOnlyList<(DateOnly, long)> Difference => [.. plan.Dates.Select((d, i) => (d, shown.Point(i).NetWorthCents - plan.Point(i).NetWorthCents))];
+
+    private IReadOnlyList<ChartSeries> Two(IReadOnlyList<(DateOnly, long)> scenario, Func<int, long> plan) => Two(scenario, [.. this.plan.Dates.Select((d, i) => (d, plan(i)))]);
+
+    private static IReadOnlyList<ChartSeries> Two(IReadOnlyList<(DateOnly, long)> scenario, IReadOnlyList<(DateOnly, long)> plan) => [new("Today's plan", "s-base", plan), new("This what-if", "s-2", scenario)];
+
+    private static IReadOnlyList<(DateOnly, long)> Line(ForecastShown shown, RunForecastResponse run, Func<RunForecastResponse, ForecastPoint, long> figure) => shown.Line(p => figure(run, p));
+
+    private static bool Differ(Func<RunForecastResponse, ForecastPoint, long> figure, RunForecastResponse plan, RunForecastResponse then) =>
+        plan.Points.Zip(then.Points).Any(p => ScenarioOutcome.ToTheDollar(figure(plan, p.First) - figure(then, p.Second)) != 0);
+
+    private static long Owed(RunForecastResponse run, ForecastPoint point) => -ForecastShown.Total(run, point, k => k is AccountKind.Mortgage or AccountKind.CarLoan or AccountKind.OtherLoan);
+}

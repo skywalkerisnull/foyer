@@ -1,0 +1,31 @@
+@page "/prospera/forecast/assumptions/change"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@if (assumed is null) { return; } @* still loading *@
+<PanelPage Title="Change assumptions" Back="@ForecastForms.AssumptionsPage">
+    <PostForm Action="/prospera/forecast/assumptions/change" Submit="Save assumptions" Cancel="true" Said="Saved">
+        <input type="hidden" name="version" value="@assumed.Version" />
+        <div class="form-grid">
+            @foreach (var line in Assumed.Rates(assumed, usual)) { <Field Name="@line.Name" Label="@($"{line.Label}, % a year")" Value="@RateText.ForInput(line.Now)" Hint="@line.Hint" autocomplete="off" /> }
+            <Field Name="years" Label="Years ahead to begin with" Value="@($"{assumed.Years}")" Context="f">
+                <select class="select" @attributes="f.Attributes">@foreach (var years in new[] { "1", "5", "10", "30" }) { <option value="@years" selected="@(years == f.Value)">@years</option> }</select>
+            </Field>
+            <Field Name="settlement_day" Label="Day tax is settled" Value="@($"{assumed.SettlementDay}")" Hint="When a refund usually arrives, or a bill is paid." inputmode="numeric" autocomplete="off" />
+            <Field Name="settlement_month" Label="Month tax is settled" Value="@($"{assumed.SettlementMonth}")" Context="f">
+                <select class="select" @attributes="f.Attributes">@for (var month = 1; month <= 12; month++) { <option value="@month" selected="@($"{month}" == f.Value)">@Assumed.Month(month)</option> }</select>
+            </Field>
+        </div>
+    </PostForm>
+</PanelPage>
+
+@code {
+    private Assumptions? assumed;
+    private Assumptions usual = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var all = await Api.GetAssumptionsAsync();
+        (assumed, usual) = (all.Assumptions, all.Defaults);
+    }
+}

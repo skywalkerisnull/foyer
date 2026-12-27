@@ -1,0 +1,1266 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+import "prospera/v1/recurring.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// The joint budget, one budget for each person, and their envelopes, by week or by month.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. Amounts are in
+// whole cents. Weeks start on Monday: wherever a week is asked for, any day in it will do. Nothing is stored
+// for a week or a month, so changing an old transaction changes every figure after it.
+//
+// A budget spends the money of its accounts: transaction accounts and credit cards, unless someone switched
+// one out or another in. One with a single owner is in that person's budget, and one with more is in the joint
+// budget.
+service BudgetService {
+  // Lists the budgets: the joint one, then each person's. Any that doesn't exist yet is made, starting this
+  // week.
+  rpc ListBudgets(ListBudgetsRequest) returns (ListBudgetsResponse) {
+    option (google.api.http) = {get: "/v1/budgets"};
+  }
+
+  // Changes when a budget starts. Earlier transactions and moves are ignored. ABORTED when it changed since the
+  // version given.
+  rpc UpdateBudget(UpdateBudgetRequest) returns (UpdateBudgetResponse) {
+    option (google.api.http) = {
+      put: "/v1/budgets/{id}"
+      body: "*"
+      response_body: "budget"
+    };
+  }
+
+  // Switches an account into its owners' budget, or out of every budget. One that is out already and is said to stay
+  // out isn't suggested again. FAILED_PRECONDITION when its balance comes from values, or it is closed.
+  rpc SetBudgetAccount(SetBudgetAccountRequest) returns (SetBudgetAccountResponse) {
+    option (google.api.http) = {
+      put: "/v1/budgets/accounts/{account_id}"
+      body: "*"
+    };
+  }
+
+  // Works out what SetBudgetAccount would change in every budget's figures, and changes nothing. Refused as it is.
+  rpc PreviewBudgetAccount(PreviewBudgetAccountRequest) returns (PreviewBudgetAccountResponse) {
+    option (google.api.http) = {get: "/v1/budgets/accounts/{account_id}/preview"};
+  }
+
+  // Lists the accounts that money only passes through, such as one that a loan is paid from, and that no budget
+  // counts. An account that SetBudgetAccount was used for isn't in it.
+  rpc SuggestBudgetAccounts(SuggestBudgetAccountsRequest) returns (SuggestBudgetAccountsResponse) {
+    option (google.api.http) = {get: "/v1/budgets/accounts:suggest"};
+  }
+
+  // Lists the everyday, savings and offset accounts that won't hold enough for the recurring money due out of them
+  // before their next top-up, or in the 35 days from today when none is planned. Whether a budget counts them makes no
+  // difference. It is an estimate: only recurring items are in it.
+  rpc ListAccountShortfalls(ListAccountShortfallsRequest) returns (ListAccountShortfallsResponse) {
+    option (google.api.http) = {get: "/v1/budgets/accounts:shortfalls"};
+  }
+
+  // Lists what was marked as a transfer on both accounts since shared spending started and is taken for one payment. Empty while it is off.
+  rpc ListJoinedPayments(ListJoinedPaymentsRequest) returns (ListJoinedPaymentsResponse) {
+    option (google.api.http) = {get: "/v1/sharing/joinedPayments"};
+  }
+
+  // Shared spending: whether it is on, what is usually for whom, and what each budget owes another, month by month.
+  rpc GetSharing(GetSharingRequest) returns (GetSharingResponse) {
+    option (google.api.http) = {
+      get: "/v1/sharing"
+      response_body: "sharing"
+    };
+  }
+
+  // Says what turning shared spending on, off or changing it would do to every budget up to today, without saving anything.
+  rpc PreviewSharing(PreviewSharingRequest) returns (PreviewSharingResponse) {
+    option (google.api.http) = {
+      post: "/v1/sharing:preview"
+      body: "*"
+    };
+  }
+
+  // Turns shared spending on or off, or changes from when. ABORTED when it was changed since. Turned off, every figure is as it was
+  // before it was turned on, and what was said of purchases, categories and accounts is kept.
+  rpc SetSharing(SetSharingRequest) returns (SetSharingResponse) {
+    option (google.api.http) = {
+      put: "/v1/sharing"
+      body: "*"
+      response_body: "sharing"
+    };
+  }
+
+  // Says what is bought on an account, or spent in a category, is usually for. It counts from the start of shared spending.
+  rpc SetUsualFor(SetUsualForRequest) returns (SetUsualForResponse) {
+    option (google.api.http) = {
+      post: "/v1/sharing:usualFor"
+      body: "*"
+    };
+  }
+
+  // Reads a budget for the week or month a date is in.
+  rpc GetBudgetPeriod(GetBudgetPeriodRequest) returns (GetBudgetPeriodResponse) {
+    option (google.api.http) = {
+      get: "/v1/budgets/{budget_id}/period"
+      response_body: "period"
+    };
+  }
+
+  // Works out how much can be spent until the next pay without the budget's accounts running short in the five
+  // weeks from today, if the plan is otherwise followed. An estimate, from recurring items and envelopes.
+  rpc GetSafeToSpend(GetSafeToSpendRequest) returns (GetSafeToSpendResponse) {
+    option (google.api.http) = {
+      get: "/v1/budgets/{budget_id}/safeToSpend"
+      response_body: "safe_to_spend"
+    };
+  }
+
+  // Lists the transactions behind a budget's figures for the week or month a date is in, newest first.
+  // Transfers inside the budget are left out: they count as nothing.
+  rpc ListBudgetLines(ListBudgetLinesRequest) returns (ListBudgetLinesResponse) {
+    option (google.api.http) = {get: "/v1/budgets/{budget_id}/lines"};
+  }
+
+  // Lists a budget's envelopes by position and name.
+  rpc ListEnvelopes(ListEnvelopesRequest) returns (ListEnvelopesResponse) {
+    option (google.api.http) = {get: "/v1/budgets/{budget_id}/envelopes"};
+  }
+
+  // Suggests envelopes from what the budget really spent in the last 13 whole weeks, also before it started.
+  // Categories and accounts that one of its envelopes has from this week on are left out.
+  rpc SuggestEnvelopes(SuggestEnvelopesRequest) returns (SuggestEnvelopesResponse) {
+    option (google.api.http) = {get: "/v1/budgets/{budget_id}/envelopes:suggest"};
+  }
+
+  // Adds an envelope after the others.
+  rpc CreateEnvelope(CreateEnvelopeRequest) returns (CreateEnvelopeResponse) {
+    option (google.api.http) = {
+      post: "/v1/budgets/{budget_id}/envelopes"
+      body: "*"
+      response_body: "envelope"
+    };
+  }
+
+  // Changes what an envelope is and covers, for its past too. One with a goal stays set aside. ABORTED when it
+  // changed since the version given.
+  rpc UpdateEnvelope(UpdateEnvelopeRequest) returns (UpdateEnvelopeResponse) {
+    option (google.api.http) = {
+      put: "/v1/envelopes/{id}"
+      body: "*"
+      response_body: "envelope"
+    };
+  }
+
+  // Sets an envelope's weekly amount from a week until the next week an amount is set for. Earlier weeks keep
+  // theirs.
+  rpc SetEnvelopeAmount(SetEnvelopeAmountRequest) returns (SetEnvelopeAmountResponse) {
+    option (google.api.http) = {
+      post: "/v1/envelopes/{id}:setAmount"
+      body: "*"
+      response_body: "envelope"
+    };
+  }
+
+  // Stops an envelope from a week on. Its history stays, and what it held goes out that week. Its spending
+  // after that is in no envelope, unless another one covers it from then on. Its goals stay, with nothing to follow
+  // from then until it is restored. FAILED_PRECONDITION when this is a
+  // later week than before and such a one is in the way. ABORTED when it changed since the version given.
+  rpc ArchiveEnvelope(ArchiveEnvelopeRequest) returns (ArchiveEnvelopeResponse) {
+    option (google.api.http) = {
+      post: "/v1/envelopes/{id}:archive"
+      body: "*"
+      response_body: "envelope"
+    };
+  }
+
+  // Brings an archived envelope back as though it had never stopped. FAILED_PRECONDITION when another envelope
+  // covers some of the same since. ABORTED when it changed since the version given.
+  rpc RestoreEnvelope(RestoreEnvelopeRequest) returns (RestoreEnvelopeResponse) {
+    option (google.api.http) = {
+      post: "/v1/envelopes/{id}:restore"
+      body: "*"
+      response_body: "envelope"
+    };
+  }
+
+  // Reads one envelope for the week or month a date is in, with its last weeks and the transactions behind it.
+  rpc GetEnvelope(GetEnvelopeRequest) returns (GetEnvelopeResponse) {
+    option (google.api.http) = {get: "/v1/envelopes/{id}"};
+  }
+
+  // Moves money between two envelopes of a budget. With only one, it comes from or goes to money that isn't
+  // given a job.
+  rpc MoveMoney(MoveMoneyRequest) returns (MoveMoneyResponse) {
+    option (google.api.http) = {
+      post: "/v1/budgets/{budget_id}/moves"
+      body: "*"
+      response_body: "move"
+    };
+  }
+
+  // Lists the money moved in a period, newest first.
+  rpc ListMoves(ListMovesRequest) returns (ListMovesResponse) {
+    option (google.api.http) = {get: "/v1/budgets/{budget_id}/moves"};
+  }
+
+  // Takes a move back.
+  rpc DeleteMove(DeleteMoveRequest) returns (DeleteMoveResponse) {
+    option (google.api.http) = {delete: "/v1/moves/{id}"};
+  }
+}
+
+// How long a period is.
+enum BudgetView {
+  // A week.
+  BUDGET_VIEW_UNSPECIFIED = 0;
+  // Monday to Sunday.
+  BUDGET_VIEW_WEEK = 1;
+  // A calendar month.
+  BUDGET_VIEW_MONTH = 2;
+}
+
+// What an envelope is for.
+enum EnvelopeKind {
+  // Not given.
+  ENVELOPE_KIND_UNSPECIFIED = 0;
+  // Living costs from week to week, such as groceries.
+  ENVELOPE_KIND_SPENDING = 1;
+  // Bills and irregular costs that build up and are paid in lumps.
+  ENVELOPE_KIND_SET_ASIDE = 2;
+}
+
+// What a transaction counts as in a budget.
+enum LineKind {
+  // Not given.
+  LINE_KIND_UNSPECIFIED = 0;
+  // Money earned; a negative amount reduces it.
+  LINE_KIND_INCOME = 1;
+  // A transfer from another budget. In the joint budget, one back to a person reduces it.
+  LINE_KIND_CONTRIBUTION_IN = 2;
+  // A transfer to another budget. In a person's budget, one back from the joint budget reduces it.
+  LINE_KIND_CONTRIBUTION_OUT = 3;
+  // Spending from an envelope; money in reduces it.
+  LINE_KIND_ENVELOPE = 4;
+  // Spending that no envelope covers.
+  LINE_KIND_NO_ENVELOPE = 5;
+  // Not in a category yet, so nobody knows.
+  LINE_KIND_UNSORTED = 6;
+  // What this budget's accounts paid for another budget: spending there, never here. A refund reduces it.
+  LINE_KIND_PAID_FOR = 7;
+  // The other side of what another budget's accounts paid for this one, which is among this one's spending: the same amount the other way.
+  LINE_KIND_PAID_BY = 8;
+  // The part of a transfer between two budgets that pays back what one owed the other. Never a contribution.
+  LINE_KIND_PAID_BACK = 9;
+}
+
+// A budget.
+message Budget {
+  // The budget's id, a UUID. A person's budget has the person's id.
+  string id = 1;
+  // The id of the person whose it is; empty for the joint budget.
+  string person_id = 2;
+  // "Joint", or what the person is called.
+  string name = 3;
+  // The Monday it starts on.
+  google.type.Date start_week = 4;
+  // The ids of the accounts whose money it spends, closed ones included.
+  repeated string account_ids = 5;
+  // Changes each time the budget is saved. Send it back when changing it.
+  uint32 version = 6;
+}
+
+// An envelope.
+message Envelope {
+  // The envelope's id, a UUID.
+  string id = 1;
+  // The budget's id.
+  string budget_id = 2;
+  // What it is called, 1 to 60 characters.
+  string name = 3;
+  // What it is for.
+  EnvelopeKind kind = 4;
+  // What was already set aside when it started.
+  int64 opening_cents = 5;
+  // The Monday it starts on.
+  google.type.Date start_week = 6;
+  // The Monday it stops on; not set while it goes on.
+  google.type.Date archived_from = 7;
+  // Its place among the budget's envelopes.
+  int32 position = 8;
+  // The ids of the spending categories it covers while it runs. After it stops, another envelope may cover them.
+  repeated string category_ids = 9;
+  // The ids of the accounts outside the budgets whose transfers it covers, such as a loan.
+  repeated string account_ids = 10;
+  // Its weekly amounts, earliest first, each until the next one.
+  repeated EnvelopeAmount amounts = 11;
+  // Its weekly amount this week; zero before it starts and once it is archived.
+  int64 weekly_cents = 12;
+  // What its recurring bills and transfers come to a week, as an amount to suggest for it.
+  int64 bills_weekly_cents = 13;
+  // Changes each time the envelope is saved, though not for a new amount. Send it back when changing it.
+  uint32 version = 14;
+}
+
+// A weekly amount from one week on.
+message EnvelopeAmount {
+  // The first Monday it is for.
+  google.type.Date from_week = 1;
+  // How much a week.
+  int64 weekly_cents = 2;
+}
+
+// An envelope's figures for a week or a month. Left is carried in plus budget, less spent, plus moved.
+message EnvelopeLine {
+  // The envelope's id.
+  string envelope_id = 1;
+  // What it is called.
+  string name = 2;
+  // What it is for.
+  EnvelopeKind kind = 3;
+  // What was left when the period began; negative when it was over.
+  int64 carried_in_cents = 4;
+  // Its amount for the whole period.
+  int64 budget_cents = 5;
+  // What was spent, less refunds, up to the period's as_at.
+  int64 spent_cents = 6;
+  // Money moved in less money moved out, up to the period's as_at. What an archived envelope held counts as
+  // moved out in the week it stops.
+  int64 moved_cents = 7;
+  // What is left.
+  int64 left_cents = 8;
+  // By how much it is over; zero when it isn't.
+  int64 over_cents = 9;
+  // The most it will fall short of its bills in the next 12 months, for a set aside envelope in the period that
+  // holds today. Not set when it keeps up. Only in GetBudgetPeriod.
+  EnvelopeShortfall shortfall = 10;
+  // Its unpaid bills due in the five weeks from today, or the next one after that when there are none. Given
+  // when shortfall can be.
+  repeated BudgetDue next_bills = 11;
+}
+
+// How far an envelope will fall short of its bills.
+message EnvelopeShortfall {
+  // By how much, more than zero: what its unpaid bills up to that day need, less what is left now and the
+  // amount set for each week that starts until then. Its bills paid by transactions without a category are
+  // taken off what is left.
+  int64 cents = 1;
+  // The bill it is for, the largest when several are due that day.
+  BudgetDue bill = 2;
+}
+
+// An unpaid occurrence of a recurring item, as a budget counts it.
+message BudgetDue {
+  // The item's id.
+  string item_id = 1;
+  // What the item is called.
+  string name = 2;
+  // What the item is.
+  RecurringKind kind = 3;
+  // The date it is due.
+  google.type.Date due = 4;
+  // Whether that has passed. Not when other_account_has_it, because it clearly happened.
+  bool late = 5;
+  // How much, from the side of the budget's accounts: positive for money in, negative for money out.
+  int64 amount_cents = 6;
+  // What it counts as.
+  LineKind counts_as = 7;
+  // The id of the envelope that pays it; empty when none does.
+  string envelope_id = 8;
+  // Whether the amount reserved for its spending envelope pays it, so that only what it is beyond that amount
+  // comes off as well. Only in SafeToSpend.scheduled.
+  bool from_reserve = 9;
+  // Whether the account at the other end of the transfer has shown it, and this budget's hasn't yet. Each budget goes
+  // by its own accounts: money out still counts as owing, and money in isn't counted.
+  bool other_account_has_it = 10;
+  // The day it counts from in SafeToSpend.days, and only set in SafeToSpend.scheduled: its due date, today when
+  // it is late, and tomorrow when it is money in that is due today and isn't here yet.
+  google.type.Date counted_on = 11;
+  // The id of the budget's account it is paid from or into.
+  string account_id = 12;
+  // The id of the account at the other end of a transfer; empty for the other kinds.
+  string other_account_id = 13;
+  // How much of a transfer between budgets will pay back what is owed today, which safe to spend counts already. 0 otherwise.
+  int64 pays_back_cents = 14;
+  // How much more of it is taken to pay back what will be bought by then, going by the last four full weeks: for money out what the
+  // envelopes will have put on the other budget's accounts, by the week with the least of it, and for money in what this budget's
+  // accounts will have paid for the other, by the week with the most. Safe to spend leaves it out, or counts it in the envelopes.
+  int64 expected_back_cents = 15;
+  // Whether there aren't four full weeks yet to say so for money out, so that safe to spend may be too low.
+  bool expected_back_unknown = 16;
+}
+
+// A budget for a week or a month.
+message BudgetPeriod {
+  // The budget's id.
+  string budget_id = 1;
+  // The first day.
+  google.type.Date from = 2;
+  // The last day.
+  google.type.Date to = 3;
+  // The day the figures are up to: today, or the last day of an earlier period.
+  google.type.Date as_at = 4;
+  // Its envelopes by position and name, leaving out those that hadn't started or had already stopped.
+  repeated EnvelopeLine envelopes = 5;
+  // Money earned.
+  int64 income_actual_cents = 6;
+  // Money that came from other budgets, less what went back.
+  int64 contributions_in_actual_cents = 7;
+  // Money that went to other budgets, less what came back.
+  int64 contributions_out_actual_cents = 8;
+  // What was spent, less refunds, that no envelope covers.
+  int64 no_envelope_cents = 9;
+  // What went out, less what came in, without a category yet.
+  int64 unsorted_cents = 10;
+  // How many transactions that is.
+  int32 unsorted_count = 11;
+  // For a month, its weeks in order. Their amounts total the month's for its spending envelopes. Empty for a
+  // week.
+  repeated PeriodWeek weeks = 12;
+  // Income due in the period, paid or not, leaving out what was skipped.
+  int64 income_planned_cents = 13;
+  // The same for transfers from other budgets, less those that go back.
+  int64 contributions_in_planned_cents = 14;
+  // The same for transfers to other budgets, less those that come back.
+  int64 contributions_out_planned_cents = 15;
+  // The same for bills, and for transfers out to accounts outside the budgets.
+  int64 bills_planned_cents = 16;
+  // What was paid for those, at the real amounts, whenever it was paid.
+  int64 bills_actual_cents = 17;
+  // How the plan adds up a week as things stand today, whatever the period.
+  WeeklyPlan weekly_plan = 18;
+  // How much can be spent until the next pay. Only set for the period that holds today.
+  SafeToSpend safe_to_spend = 19;
+  // What passed between this budget and each other one because of shared spending. Empty when nothing did.
+  repeated BudgetBetween between = 20;
+}
+
+// Whether the plan adds up, as weekly amounts. Money in is rounded down and money out up.
+message WeeklyPlan {
+  // Recurring income.
+  int64 income_cents = 1;
+  // Recurring transfers from other budgets, less those that go back.
+  int64 contributions_in_cents = 2;
+  // Recurring transfers to other budgets, less those that come back.
+  int64 contributions_out_cents = 3;
+  // The envelopes' amounts for this week.
+  int64 envelopes_cents = 4;
+  // What comes in and isn't given a job; negative when more is planned to be spent than comes in.
+  int64 not_given_a_job_cents = 5;
+}
+
+// What a safe to spend figure stands on, and so what it can be called.
+enum SafeToSpendBasis {
+  // Not given.
+  SAFE_TO_SPEND_BASIS_UNSPECIFIED = 0;
+  // The next pay is known: this much is safe to spend until then.
+  SAFE_TO_SPEND_BASIS_NEXT_PAY = 1;
+  // No pay is due in the five weeks: this is what they leave spare, and isn't to be called safe to spend.
+  SAFE_TO_SPEND_BASIS_NO_PAY = 2;
+  // No pay, nothing due and no envelopes: there is only the cash, and no figure to show.
+  SAFE_TO_SPEND_BASIS_NOTHING_SET_UP = 3;
+}
+
+// How much can be spent until the next pay, and the working behind it.
+message SafeToSpend {
+  // The low point less what is held. Negative when the accounts would run short. Read basis first: it says what
+  // this is, and zero is given when there is nothing to work it out from.
+  int64 safe_cents = 1;
+  // The day it was worked out for: today.
+  google.type.Date as_at = 2;
+  // The next day a pay or a transfer from outside the budget is due, after today and within the 35 days. Not set
+  // when there is none. One due today that isn't here yet counts from tomorrow, so this is tomorrow then.
+  google.type.Date next_pay = 3;
+  // Whether there is one.
+  bool next_pay_known = 4;
+  // What the budget's accounts hold today, a card's debt being negative.
+  int64 cash_cents = 5;
+  // The same for each account.
+  repeated AccountCash accounts = 6;
+  // The least the accounts would hold on any of the days.
+  int64 low_point_cents = 7;
+  // The first day they would.
+  google.type.Date low_point_on = 8;
+  // What is kept for bills after these days.
+  int64 held_cents = 9;
+  // The set aside envelopes that hold it.
+  repeated HeldEnvelope held = 10;
+  // What the accounts would hold at the end of each of the 35 days from today.
+  repeated CashDay days = 11;
+  // What is still due in those days and the money out that is late, by date.
+  repeated BudgetDue scheduled = 12;
+  // What is left in the spending envelopes this week, leaving out those that are over.
+  int64 left_in_envelopes_cents = 13;
+  // What the figure stands on.
+  SafeToSpendBasis basis = 14;
+  // The day from which the spending envelopes' amounts are reserved: the next pay, or tomorrow without one.
+  google.type.Date reserved_from = 15;
+  // Money out that was due in the 35 days before today and is too late to count, because no transaction was found
+  // for it. The figure is too high if it was paid. By date.
+  repeated BudgetDue missed = 16;
+  // The next date of each item that isn't counted only because an account it uses is closed. By date.
+  repeated BudgetDue on_closed_accounts = 17;
+  // Money in that isn't here yet and isn't counted, by date: what is late, and what another account shows as sent.
+  repeated BudgetDue awaited = 18;
+  // What other budgets owe this one less what it owes them. It counts with what the accounts hold, though cash_cents is without it.
+  int64 owed_cents = 19;
+  // The same for each other budget, those owing nothing either way left out.
+  repeated OwedAmount owed = 20;
+}
+
+// What an account holds.
+message AccountCash {
+  // The account's id.
+  string account_id = 1;
+  // Its balance today; negative for a debt.
+  int64 balance_cents = 2;
+  // The date of its latest transaction up to today; not set when it has none.
+  google.type.Date latest_transaction = 3;
+  // Whether that is so long ago for this account that something may be missing: more than 7 days, and longer than
+  // the longest gap between days with transactions in the 13 weeks before it. The gap is taken as 35 days when
+  // fewer than three days have any. Counted from the opening date when there is no transaction. Never for a
+  // closed account.
+  bool records_old = 4;
+}
+
+// What a set aside envelope keeps for later bills.
+message HeldEnvelope {
+  // The envelope's id.
+  string envelope_id = 1;
+  // What it is called.
+  string name = 2;
+  // What is left in it this week, less its bills paid by transactions that have no category yet.
+  int64 left_cents = 3;
+  // Its unpaid bills in the five weeks from today.
+  int64 due_cents = 4;
+  // What is left beyond those, more than zero.
+  int64 held_cents = 5;
+}
+
+// What the accounts would hold at the end of a day.
+message CashDay {
+  // The day.
+  google.type.Date date = 1;
+  // How much.
+  int64 cents = 2;
+}
+
+// The part of a week that is in a month, for the spending envelopes together.
+message PeriodWeek {
+  // The first day of it in the month.
+  google.type.Date from = 1;
+  // The last day of it in the month.
+  google.type.Date to = 2;
+  // Their amounts for those days.
+  int64 budget_cents = 3;
+  // What was spent, less refunds, up to the period's as_at.
+  int64 spent_cents = 4;
+}
+
+// A transaction, or one part of a split one, as a budget counts it.
+message BudgetLine {
+  // The transaction's id.
+  string transaction_id = 1;
+  // The part's number; 0 for a whole transaction.
+  int32 part = 2;
+  // The bank's date for it.
+  google.type.Date date = 3;
+  // How much: positive for money in, negative for money out.
+  int64 amount_cents = 4;
+  // What it counts as.
+  LineKind kind = 5;
+  // The envelope's id; empty unless it counts in one.
+  string envelope_id = 6;
+  // The category's id; empty for a transfer and when it has none.
+  string category_id = 7;
+  // The account's id.
+  string account_id = 8;
+  // What the bank or the person who added it says it is.
+  string description = 9;
+  // The id of the other budget, when the purchase was for one and paid by the other, or the transfer paid something back.
+  string other_budget_id = 10;
+}
+
+// Money moved between envelopes.
+message EnvelopeMove {
+  // The move's id, a UUID.
+  string id = 1;
+  // The budget's id.
+  string budget_id = 2;
+  // The day it counts from.
+  google.type.Date date = 3;
+  // The id of the envelope it came from; empty when it came from money not given a job.
+  string from_envelope_id = 4;
+  // The id of the envelope it went to; empty when it went back to money not given a job.
+  string to_envelope_id = 5;
+  // How much, more than zero.
+  int64 amount_cents = 6;
+  // Why. May be empty.
+  string note = 7;
+}
+
+// Asks for the budgets.
+message ListBudgetsRequest {}
+
+// The budgets.
+message ListBudgetsResponse {
+  // The joint budget, then each person's in the order they were added.
+  repeated Budget budgets = 1;
+}
+
+// Changes a budget.
+message UpdateBudgetRequest {
+  // The budget's id.
+  string id = 1;
+  // The week it starts in, at most ten years from now.
+  google.type.Date start_week = 2;
+  // The version of the budget this change was made from.
+  uint32 version = 3;
+}
+
+// The budget after the change.
+message UpdateBudgetResponse {
+  // The changed budget.
+  Budget budget = 1;
+}
+
+// Switches an account into or out of the budgets.
+message SetBudgetAccountRequest {
+  // The account's id.
+  string account_id = 1;
+  // Whether a budget spends its money.
+  bool in_budget = 2;
+}
+
+// Where the account is now.
+message SetBudgetAccountResponse {
+  // The id of the budget that spends its money; empty when none does.
+  string budget_id = 1;
+}
+
+// Asks what switching an account into or out of the budgets would do.
+message PreviewBudgetAccountRequest {
+  // The account's id.
+  string account_id = 1;
+  // Whether a budget would spend its money.
+  bool in_budget = 2;
+}
+
+// What would change.
+message PreviewBudgetAccountResponse {
+  // The id of the budget that would spend its money; empty when none would.
+  string budget_id = 1;
+  // Every figure that would be different, in the order of the budgets.
+  repeated BudgetAccountChange changes = 2;
+  // The ids of the running envelopes that name the account. While it is in a budget they see no transfer to it.
+  repeated string naming_envelope_ids = 3;
+}
+
+// One figure of a budget, from when it started up to today, before and after.
+message BudgetAccountChange {
+  // The budget's id.
+  string budget_id = 1;
+  // What the money counts as.
+  LineKind kind = 2;
+  // The envelope's id; empty unless it counts in one.
+  string envelope_id = 3;
+  // What it comes to as it is: negative for money out.
+  int64 before_cents = 4;
+  // What it would come to.
+  int64 after_cents = 5;
+}
+
+// Asks for the accounts that money only passes through.
+message SuggestBudgetAccountsRequest {}
+
+// The accounts, by name.
+message SuggestBudgetAccountsResponse {
+  // The first day that was looked at.
+  google.type.Date from = 1;
+  // The last day, which is today.
+  google.type.Date to = 2;
+  // At least 80% of what came into each was from accounts the budgets spend from, and at least half went on.
+  repeated BudgetAccountSuggestion suggestions = 3;
+}
+
+// An account that money only passes through.
+message BudgetAccountSuggestion {
+  // The account's id.
+  string account_id = 1;
+  // The id of the budget that would count it.
+  string budget_id = 2;
+  // Everything that came in.
+  int64 in_cents = 3;
+  // The part of that from accounts the budgets spend from.
+  int64 from_budgets_cents = 4;
+  // What went out again, but not back to such an account.
+  int64 passed_on_cents = 5;
+}
+
+// Asks which accounts won't cover what is due from them.
+message ListAccountShortfallsRequest {}
+
+// The accounts, by name.
+message ListAccountShortfallsResponse {
+  // One for each account.
+  repeated AccountShortfall shortfalls = 1;
+}
+
+// An account that won't cover what is due from it.
+message AccountShortfall {
+  // The account's id.
+  string account_id = 1;
+  // The id of its owners' budget, whether or not that counts the account.
+  string budget_id = 2;
+  // What it holds today.
+  int64 balance_cents = 3;
+  // How much is missing at the lowest, above zero.
+  int64 short_cents = 4;
+  // The first day it would hold less than nothing.
+  google.type.Date short_from = 5;
+  // The day it would hold the least.
+  google.type.Date lowest_on = 6;
+  // Everything counted up to that day, in order. With what it holds today it comes to minus short_cents.
+  repeated AccountDueLine counted = 7;
+  // The next money in; not set when none is planned in the 35 days.
+  AccountDueLine next_top_up = 8;
+  // Money in that was due, or was sent, and isn't here. It isn't counted.
+  repeated AccountDueLine awaited = 9;
+  // The date of its latest transaction; not set when it has none.
+  google.type.Date latest_transaction = 10;
+  // Whether that is older than usual for it, so the balance may be wrong.
+  bool records_old = 11;
+}
+
+// One date of a recurring item, from one account's side.
+message AccountDueLine {
+  // The item's id.
+  string item_id = 1;
+  // What the item is called.
+  string name = 2;
+  // The date it is due.
+  google.type.Date due = 3;
+  // The day it is counted from: today when it is late, and tomorrow for money due in today.
+  google.type.Date counted_on = 4;
+  // How much: positive for money in.
+  int64 amount_cents = 5;
+  // Whether it is past its day and not seen.
+  bool late = 6;
+  // Whether the account at the other end has shown it already.
+  bool other_account_has_it = 7;
+}
+
+// Asks for a week or a month of a budget.
+message GetBudgetPeriodRequest {
+  // The budget's id.
+  string budget_id = 1;
+  // A week, or a month.
+  BudgetView view = 2;
+  // Any day in it, at most ten years from now; not set for today.
+  google.type.Date date = 3;
+}
+
+// A week or a month of a budget.
+message GetBudgetPeriodResponse {
+  // The figures.
+  BudgetPeriod period = 1;
+}
+
+// Asks how much can be spent.
+message GetSafeToSpendRequest {
+  // The budget's id.
+  string budget_id = 1;
+}
+
+// How much can be spent.
+message GetSafeToSpendResponse {
+  // The figure and its working.
+  SafeToSpend safe_to_spend = 1;
+}
+
+// Asks for the transactions behind a budget's figures.
+message ListBudgetLinesRequest {
+  // The budget's id.
+  string budget_id = 1;
+  // A week, or a month.
+  BudgetView view = 2;
+  // Any day in it, at most ten years from now; not set for today.
+  google.type.Date date = 3;
+  // Only those that count as this; not given for all.
+  LineKind kind = 4;
+}
+
+// The transactions behind a budget's figures.
+message ListBudgetLinesResponse {
+  // The lines, newest first.
+  repeated BudgetLine lines = 1;
+}
+
+// Asks for a budget's envelopes.
+message ListEnvelopesRequest {
+  // The budget's id.
+  string budget_id = 1;
+  // Whether to include those that have stopped.
+  bool include_archived = 2;
+}
+
+// A budget's envelopes.
+message ListEnvelopesResponse {
+  // The envelopes, by position and name.
+  repeated Envelope envelopes = 1;
+}
+
+// Asks for envelopes to start from.
+message SuggestEnvelopesRequest {
+  // The budget's id.
+  string budget_id = 1;
+}
+
+// Envelopes to start from.
+message SuggestEnvelopesResponse {
+  // The first day looked at, a Monday: 13 weeks back, or the week of the budget's first transaction when that is
+  // later. Not set when there is no whole week to look at.
+  google.type.Date from = 1;
+  // The last day looked at, the Sunday before this week. Not set when there is no whole week to look at.
+  google.type.Date to = 2;
+  // The suggestions, the largest weekly amount first.
+  repeated EnvelopeSuggestion suggestions = 3;
+}
+
+// An envelope for one category, or for the transfers to one account outside the budgets.
+message EnvelopeSuggestion {
+  // The spending category's id; empty for an account.
+  string category_id = 1;
+  // The account's id, such as a loan or savings; empty for a category.
+  string account_id = 2;
+  // Set aside when a recurring item pays it or it was spent on in fewer than one week in three, otherwise
+  // spending.
+  EnvelopeKind kind = 3;
+  // What it came to a week, rounded up to a whole dollar.
+  int64 weekly_cents = 4;
+  // What was spent in all those weeks, less refunds.
+  int64 spent_cents = 5;
+  // How many transactions that is, refunds included.
+  int32 transaction_count = 6;
+}
+
+// Adds an envelope.
+message CreateEnvelopeRequest {
+  // The budget's id.
+  string budget_id = 1;
+  // What to call it, 1 to 60 characters.
+  string name = 2;
+  // What it is for.
+  EnvelopeKind kind = 3;
+  // How much a week, zero or more.
+  int64 weekly_cents = 4;
+  // What is already set aside for it, zero or more.
+  int64 opening_cents = 5;
+  // The week it starts in: not before the budget does, and at most ten years from now. Not set for this week, or
+  // for the budget's first when that is later.
+  google.type.Date start_week = 6;
+  // The ids of the spending categories it covers. None is in another envelope of this
+  // budget that runs in any of the same weeks.
+  repeated string category_ids = 7;
+  // The ids of the accounts outside the budgets whose transfers it covers, under the same rule.
+  repeated string account_ids = 8;
+}
+
+// The envelope added.
+message CreateEnvelopeResponse {
+  // The new envelope.
+  Envelope envelope = 1;
+}
+
+// Changes an envelope. Every field is set, under the same limits as a new one.
+message UpdateEnvelopeRequest {
+  // The envelope's id.
+  string id = 1;
+  // The version of the envelope this change was made from.
+  uint32 version = 2;
+  // What to call it.
+  string name = 3;
+  // What it is for.
+  EnvelopeKind kind = 4;
+  // The ids of the spending categories it covers. One it already has may be archived.
+  repeated string category_ids = 5;
+  // The ids of the accounts outside the budgets whose transfers it covers. One it already has may be closed.
+  repeated string account_ids = 6;
+  // Its place among the budget's envelopes, 0 to 10000. Two in the same place go by name.
+  int32 position = 7;
+}
+
+// The envelope after the change.
+message UpdateEnvelopeResponse {
+  // The changed envelope.
+  Envelope envelope = 1;
+}
+
+// Sets an envelope's weekly amount.
+message SetEnvelopeAmountRequest {
+  // The envelope's id.
+  string id = 1;
+  // How much a week, zero or more.
+  int64 weekly_cents = 2;
+  // The first week it is for: not before the envelope starts, and at most ten years from now. Not set for this
+  // week.
+  google.type.Date from_week = 3;
+}
+
+// The envelope after the change.
+message SetEnvelopeAmountResponse {
+  // The changed envelope.
+  Envelope envelope = 1;
+}
+
+// Stops an envelope.
+message ArchiveEnvelopeRequest {
+  // The envelope's id.
+  string id = 1;
+  // The first week it no longer runs: not before it starts, and at most ten years from now. Not set for this
+  // week.
+  google.type.Date from_week = 2;
+  // The version of the envelope this change was made from.
+  uint32 version = 3;
+}
+
+// The envelope after the change.
+message ArchiveEnvelopeResponse {
+  // The archived envelope.
+  Envelope envelope = 1;
+}
+
+// Brings an envelope back.
+message RestoreEnvelopeRequest {
+  // The envelope's id.
+  string id = 1;
+  // The version of the envelope this change was made from.
+  uint32 version = 2;
+}
+
+// The envelope after the change.
+message RestoreEnvelopeResponse {
+  // The restored envelope.
+  Envelope envelope = 1;
+}
+
+// Asks for one envelope.
+message GetEnvelopeRequest {
+  // The envelope's id.
+  string id = 1;
+  // A week, or a month.
+  BudgetView view = 2;
+  // Any day in it, at most ten years from now; not set for today.
+  google.type.Date date = 3;
+}
+
+// One envelope in full.
+message GetEnvelopeResponse {
+  // The envelope.
+  Envelope envelope = 1;
+  // The first day of the period.
+  google.type.Date from = 2;
+  // The last day of the period.
+  google.type.Date to = 3;
+  // Its figures for the period; all zero before it starts and after it stops.
+  EnvelopeLine figures = 4;
+  // Its weeks up to this one, newest first, at most 53.
+  repeated EnvelopeWeek weeks = 5;
+  // The transactions behind the period's spending, newest first.
+  repeated BudgetLine lines = 6;
+}
+
+// An envelope's figures for one week.
+message EnvelopeWeek {
+  // The week's Monday.
+  google.type.Date week = 1;
+  // The figures.
+  EnvelopeLine figures = 2;
+}
+
+// Moves money between envelopes.
+message MoveMoneyRequest {
+  // The budget's id.
+  string budget_id = 1;
+  // The day it counts from: not in the future, and not before either envelope starts. Not set for today.
+  google.type.Date date = 2;
+  // The id of the envelope to take it from; empty for money not given a job.
+  string from_envelope_id = 3;
+  // The id of the envelope to put it in; empty for money not given a job. Not both empty.
+  string to_envelope_id = 4;
+  // How much, more than zero.
+  int64 amount_cents = 5;
+  // Why, up to 200 characters. May be empty.
+  string note = 6;
+}
+
+// The money moved.
+message MoveMoneyResponse {
+  // The new move.
+  EnvelopeMove move = 1;
+}
+
+// Asks for the money moved in a period.
+message ListMovesRequest {
+  // The budget's id.
+  string budget_id = 1;
+  // Only those on or after this date.
+  google.type.Date from = 2;
+  // Only those on or before this date.
+  google.type.Date to = 3;
+}
+
+// The money moved in a period.
+message ListMovesResponse {
+  // The moves, newest first.
+  repeated EnvelopeMove moves = 1;
+}
+
+// Takes a move back.
+message DeleteMoveRequest {
+  // The move's id.
+  string id = 1;
+}
+
+// The move was taken back.
+message DeleteMoveResponse {}
+
+// What passed between a budget and another because of shared spending, in a period.
+message BudgetBetween {
+  // The other budget's id.
+  string budget_id = 1;
+  // What the other's accounts paid for this budget, less refunds. It is in this budget's spending.
+  int64 paid_by_cents = 2;
+  // What this budget's accounts paid for the other, less refunds.
+  int64 paid_for_cents = 3;
+  // What the other paid back to this budget, less what this one paid back to it.
+  int64 paid_back_cents = 4;
+  // What the other owes this budget at the end of the day the figures are up to; negative when this one owes it.
+  int64 owed_cents = 5;
+}
+
+// What is owed between a budget and another.
+message OwedAmount {
+  // The other budget's id.
+  string budget_id = 1;
+  // What it owes this budget; negative when this one owes it.
+  int64 cents = 2;
+}
+
+// Shared spending as it is set up, and what is owed today.
+message SharedSpending {
+  // Whether it is on.
+  bool on = 1;
+  // The Monday it starts on. Not set while it is off.
+  google.type.Date from = 2;
+  // The earliest Monday it can start on: the joint budget's first.
+  google.type.Date earliest = 3;
+  // Changes each time it is saved. Send it back when changing it.
+  uint32 version = 4;
+  // The accounts that someone has said are usually for a budget.
+  repeated UsualFor accounts = 5;
+  // The categories.
+  repeated UsualFor categories = 6;
+  // Each person's figure with the household, everyone's while it is on, then those between two people that aren't zero. Empty while it is off.
+  repeated Owed owed = 7;
+}
+
+// What something is usually for.
+message UsualFor {
+  // The account's or category's id.
+  string id = 1;
+  // The budget's id; empty for whoever owns the account.
+  string for_budget_id = 2;
+}
+
+// What is owed between two budgets.
+message Owed {
+  // The id of the budget that is owed when the figure is positive: a person's.
+  string budget_id = 1;
+  // The id of the other: the joint one, or another person's.
+  string other_budget_id = 2;
+  // What the other owes it today; negative when it owes the other.
+  int64 cents = 3;
+  // What the other owed it on the day shared spending started.
+  int64 opening_cents = 4;
+  // Each month since, the newest first, those with nothing left out.
+  repeated OwedMonth months = 5;
+}
+
+// What changed the figure between two budgets in a month.
+message OwedMonth {
+  // The month's first day.
+  google.type.Date month = 1;
+  // What the budget's accounts paid for the other.
+  int64 bought_cents = 2;
+  // What the other's accounts paid for the budget.
+  int64 bought_for_cents = 3;
+  // What the other paid back, less what the budget paid back to it.
+  int64 paid_back_cents = 4;
+  // What the other owed it at the end of the month, or today.
+  int64 owed_cents = 5;
+  // The id of a budget whose lines of kind PAID_BACK in this month are just what paid_back_cents is of. Empty when neither's are, as when a
+  // payment left in one month and arrived in the next.
+  string paid_back_budget_id = 6;
+}
+
+// What someone wants shared spending to be.
+message SharingChoice {
+  // Whether it is on. The rest is ignored when it isn't.
+  bool on = 1;
+  // The Monday it starts on.
+  google.type.Date from = 2;
+  // What accounts are usually for. Those that aren't here stay as they are.
+  repeated UsualFor accounts = 3;
+  // What categories are for. Those that aren't here stay as they are.
+  repeated UsualFor categories = 4;
+  // What the household owed people on that day. For those that aren't here it is worked out again when the day changes, and stays as it
+  // is when it doesn't. What two people owed each other always is.
+  repeated OwedAmount opening = 5;
+}
+
+// Asks what shared spending is.
+message GetSharingRequest {}
+
+// What shared spending is.
+message GetSharingResponse {
+  // It.
+  SharedSpending sharing = 1;
+}
+
+// Asks what a choice would do.
+message PreviewSharingRequest {
+  // The choice.
+  SharingChoice choice = 1;
+}
+
+// What a choice would do.
+message PreviewSharingResponse {
+  // What would change, by budget. Empty when nothing would.
+  repeated SharingChange changes = 1;
+  // Categories that a joint envelope covers and that people bought in on their own accounts from that day, most first.
+  repeated SharingOffer offers = 2;
+  // What the household seems to have owed each person that day: by the last day it started on or before that one, when there is one
+  // (opening_from), and otherwise what was bought for it on their cards and not yet paid, or on its way. The changes go by what the choice
+  // says instead, where it does.
+  repeated OwedAmount opening = 3;
+  // Accounts in no budget that pass money from one budget's accounts to another's. What they pay a card for would count twice.
+  repeated PassingAccount passing = 4;
+  // The day whose saved figures opening goes by. Not set when it goes by the cards.
+  google.type.Date opening_from = 5;
+  // What people owed each other that day, those with nothing left out.
+  repeated OwedBetween opening_between = 6;
+  // What the cards say the household owed each person that day, for those it differs for, when opening goes by what was saved for that very day.
+  // Older purchases may have come in since.
+  repeated OwedAmount opening_by_cards = 7;
+}
+
+// What one budget owed another.
+message OwedBetween {
+  // The id of the budget that owed it.
+  string from_budget_id = 1;
+  // The id of the budget that was owed it.
+  string to_budget_id = 2;
+  // How much; positive.
+  int64 cents = 3;
+}
+
+// An account in no budget that money passes through between two budgets.
+message PassingAccount {
+  // The account's id.
+  string account_id = 1;
+  // What came in from the budgets' accounts in the last thirteen weeks.
+  int64 in_cents = 2;
+  // What went on to accounts of another budget than it came from.
+  int64 out_cents = 3;
+}
+
+// Asks for payments that were marked as transfers on both accounts.
+message ListJoinedPaymentsRequest {}
+
+// The answer.
+message ListJoinedPaymentsResponse {
+  // The payments, newest first.
+  repeated JoinedPayment payments = 1;
+}
+
+// Transactions marked as transfers on two accounts that are taken for one payment, so that it pays back what is owed once.
+message JoinedPayment {
+  // The transactions where it left.
+  repeated JoinedSide left = 1;
+  // The transactions where it arrived.
+  repeated JoinedSide arrived = 2;
+  // What didn't arrive and is taken for a fee, so it pays nothing back.
+  int64 fee_cents = 3;
+  // What left and isn't marked as arrived on any account. More than a fee.
+  int64 missing_cents = 4;
+}
+
+// A transaction of a joined payment.
+message JoinedSide {
+  // The transaction's id.
+  string transaction_id = 1;
+  // The id of the account it is on.
+  string account_id = 2;
+  // The bank's date for it.
+  google.type.Date date = 3;
+  // How much: positive for money in, negative for money out.
+  int64 amount_cents = 4;
+}
+
+// A figure that would change, from the budget's start to today.
+message SharingChange {
+  // The budget's id.
+  string budget_id = 1;
+  // What the money counts as.
+  LineKind kind = 2;
+  // The envelope's id; empty unless it counts in one.
+  string envelope_id = 3;
+  // What it comes to now: negative for money out.
+  int64 before_cents = 4;
+  // What it would come to.
+  int64 after_cents = 5;
+  // What is left in the envelope now. 0 for anything else.
+  int64 left_before_cents = 6;
+  // What would be left in it.
+  int64 left_after_cents = 7;
+}
+
+// A category that could count as the household's.
+message SharingOffer {
+  // The category's id.
+  string category_id = 1;
+  // What was spent in it on people's own accounts, less refunds.
+  int64 spent_cents = 2;
+}
+
+// Changes shared spending.
+message SetSharingRequest {
+  // The version it was read with.
+  uint32 version = 1;
+  // What it should be.
+  SharingChoice choice = 2;
+}
+
+// Shared spending after the change.
+message SetSharingResponse {
+  // It.
+  SharedSpending sharing = 1;
+}
+
+// Says what an account or a category is usually for.
+message SetUsualForRequest {
+  // Which it is.
+  oneof what {
+    // An account's id.
+    string account_id = 1;
+    // A category's id.
+    string category_id = 2;
+  }
+  // The budget's id; empty for whoever owns the account.
+  string for_budget_id = 3;
+}
+
+// The account or category has it now.
+message SetUsualForResponse {}

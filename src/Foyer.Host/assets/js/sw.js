@@ -20,6 +20,8 @@ const SHELL = 'foyer-shell-' + VERSION + PARTS.map((part) => '-' + part.files).j
 const WAITS = 'foyer-waits';
 const PAGES = 'foyer-pages-v1';
 const SLOW = 5000;
+// The Home that's saved is asked for as one to keep, which leaves out the parts that keep nothing on a device. This marks it: one without is from before that.
+const HOME = 'to-keep';
 const OFFLINE = '/_foyer/offline.html';
 
 // A part's rules: { files, data, keyOf(url), standIn(url), always(now), asData(url) }
@@ -66,6 +68,9 @@ self.addEventListener('activate', (event) => {
     await self.registration.navigationPreload?.enable().catch(() => { /* not supported */ });
     await self.clients.claim();
     for (const client of await self.clients.matchAll({ type: 'window' })) client.postMessage({ version: VERSION });
+    // Last, so that nothing puts off taking the pages: one that opens meanwhile isn't taken.
+    const pages = await caches.open(PAGES), home = await pages.match('/');
+    if (home && home.headers.get('X-Stamp') !== HOME) await pages.delete('/');
   })());
 });
 
@@ -171,7 +176,7 @@ async function page(event, url) {
     // A redirect (to sign in) can't be read here: the browser follows it.
     if (response.type === 'opaqueredirect') return response;
     if (!isOurs(response)) return null;
-    if (key && plain(url) && always(new Date()).includes(key)) event.waitUntil(store(key, response.clone(), generation, started));
+    if (key && plain(url) && always(new Date()).includes(key)) event.waitUntil(key === '/' ? keepHome(response, generation) : store(key, response.clone(), generation, started));
     return response;
   }, () => null);
 
@@ -180,6 +185,14 @@ async function page(event, url) {
   const slow = saved ? new Promise((resolve) => setTimeout(resolve, SLOW, null)) : network;
   if (saved) event.waitUntil(network);
   return (await Promise.race([network, slow])) || saved || shell(OFFLINE);
+}
+
+// The Home on the screen isn't the one to keep.
+const ask = (key) => fetch(key, { credentials: 'same-origin', headers: key === '/' ? { 'X-Foyer-Kept': '1' } : {} });
+async function keepHome(shown, generation) {
+  if (!shown.ok || shown.redirected) return;
+  const started = Date.now(), response = await ask('/').catch(() => null);
+  if (response && isOurs(response)) await store('/', response, generation, started, HOME);
 }
 
 // A page with no data of its own, told that it stands in for another.
@@ -206,7 +219,7 @@ async function store(key, response, generation, started, stamp) {
 // A saved page says so on <html>, which js/offline.js turns into the "You're offline" bar.
 async function load(key) {
   const saved = await (await caches.open(PAGES)).match(key);
-  if (!saved) return null;
+  if (!saved || (key === '/' && saved.headers.get('X-Stamp') !== HOME)) return null;
   return new Response((await saved.text()).replace('<html ', `<html data-saved="${saved.headers.get('X-Saved')}" `), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
@@ -232,14 +245,14 @@ function saveAll() {
 async function saveOnce() {
   const generation = signedOut, cache = await caches.open(PAGES), queue = [], keep = new Set(always(new Date()));
   const get = async (key, stamp) => {
-    const started = Date.now(), response = await fetch(key, { credentials: 'same-origin' });
+    const started = Date.now(), response = await ask(key);
     if (!isOurs(response)) throw new Error('not Foyer');
     // Not there, or not theirs to open any more.
     if (response.status === 403 || response.status === 404) keep.delete(key);
     return store(key, response, generation, started, stamp);
   };
 
-  await Promise.all([...keep].map((key) => get(key)));
+  await Promise.all([...keep].map((key) => get(key, key === '/' ? HOME : '')));
   for (const part of parts) {
     if (!part.data) continue;
     const text = await get(part.data);

@@ -1,0 +1,14 @@
+@* Once on a page that has parts still to come: what js/pages.js says of them. *@
+<HeadContent><noscript><meta http-equiv="refresh" content="@($"0;url={Later.WholeUrl(Context.Request)}")" /></noscript></HeadContent>
+<p class="visually-hidden" role="status" id="later-status" data-says="Working this out"></p>
+<template id="later-failed">
+    <div class="notice notice--error" role="alert">
+        <Icon Name="alert" />
+        <p>These figures didn't load. Check your connection, then try again.</p>
+        <button class="btn" type="button" data-later-again>Try again</button>
+    </div>
+</template>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+}

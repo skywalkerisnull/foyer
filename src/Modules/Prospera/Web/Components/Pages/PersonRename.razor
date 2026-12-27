@@ -1,0 +1,18 @@
+@page "/prospera/people/{Id}/rename"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inject PageState State
+<PanelPage Title="@($"Rename {person.DisplayName}")" Back="/prospera/people">
+    <PostForm Action="@($"/prospera/people/{person.Id}/rename")" Submit="Save name" Cancel="true" Said="Saved the name">
+        <input type="hidden" name="version" value="@person.Version" />
+        <Field Name="display_name" Label="Name" Value="@person.DisplayName" autocomplete="off" />
+    </PostForm>
+</PanelPage>
+
+@code {
+    [Parameter] public string Id { get; set; } = "";
+
+    private Person person = null!;
+
+    protected override void OnInitialized() => person = State.People.FirstOrDefault(p => p.Id == Id) ?? throw new ApiNotFoundException();
+}

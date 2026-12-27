@@ -1,0 +1,15 @@
+@page "/prospera/accounts/{id:guid}/reconcile/change"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inherits ReconcilePanelBase
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Accounts
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="Change the statement" Subtitle="@Account.Name" Back="@Back">
+    <PostForm Action="@($"{Back}/change")" Submit="Save statement" Said="Saved">
+        <input type="hidden" name="reconciliation" value="@Open.Id" />
+        <input type="hidden" name="version" value="@Open.Version" />
+        <Field Name="statement_date" Label="Statement closing date" Type="date" Value="@DayText.ForInput(Open.StatementDate.ToDay())" />
+        <div class="stack stack--tight"><BalanceField Name="closing_cents" Label="Closing balance" DebtLabel="Amount owed at closing" Debt="Account.IsDebt" Cents="Open.ClosingCents" SavedAsDebt="Account.IsDebt" /></div>
+    </PostForm>
+</PanelPage>

@@ -1,0 +1,17 @@
+@page "/prospera/categories/{Id}/delete"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inherits CategoryPanelBase
+@if (Category is null) { return; } @* still loading *@
+<PanelPage Title="@($"Delete {Category.Name}?")" Back="/prospera/categories">
+    @if (Category.InUse)
+    {
+        <p>@Category.Name is in use, so it can't be deleted.</p>
+        @if (!Category.Archived) { <p><PanelLink Href="@(Self + "/archive")" Class="more">Archive it instead</PanelLink></p> }
+    }
+    else
+    {
+        <p>Nothing uses @Category.Name, so it can be deleted.</p>
+        <PostForm Action="@(Self + "/delete")" Submit="Delete category" Danger="true" Keep="@($"Keep {Category.Name}")" Said="Deleted" />
+    }
+</PanelPage>
