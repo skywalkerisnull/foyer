@@ -1,0 +1,767 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// Money that moved in or out of the accounts whose balance comes from transactions.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. Amounts are in
+// whole cents; money in is positive and money out is negative. Nothing on a closed account can be changed:
+// such a change is FAILED_PRECONDITION.
+service TransactionService {
+  // Lists transactions, newest first, a page at a time. Filters that are left out don't limit the list.
+  rpc ListTransactions(ListTransactionsRequest) returns (ListTransactionsResponse) {
+    option (google.api.http) = {get: "/v1/transactions"};
+  }
+
+  // Gets one transaction.
+  rpc GetTransaction(GetTransactionRequest) returns (GetTransactionResponse) {
+    option (google.api.http) = {
+      get: "/v1/transactions/{id}"
+      response_body: "transaction"
+    };
+  }
+
+  // Adds a transaction by hand. FAILED_PRECONDITION when the account's balance comes from values.
+  rpc CreateTransaction(CreateTransactionRequest) returns (CreateTransactionResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions"
+      body: "*"
+      response_body: "transaction"
+    };
+  }
+
+  // Changes the fields given and leaves the others. ABORTED when it changed since the version given.
+  // FAILED_PRECONDITION when an imported transaction's date, amount or description would change, or a
+  // transfer would get a category.
+  rpc UpdateTransaction(UpdateTransactionRequest) returns (UpdateTransactionResponse) {
+    option (google.api.http) = {
+      patch: "/v1/transactions/{id}"
+      body: "*"
+      response_body: "transaction"
+    };
+  }
+
+  // Removes a transaction added by hand. FAILED_PRECONDITION for an imported one: remove its import instead.
+  rpc DeleteTransaction(DeleteTransactionRequest) returns (DeleteTransactionResponse) {
+    option (google.api.http) = {delete: "/v1/transactions/{id}"};
+  }
+
+  // Puts transactions in a category, or in none: all of them or, when one is refused, none.
+  // FAILED_PRECONDITION when one of them is a transfer or on a closed account.
+  rpc CategoriseTransactions(CategoriseTransactionsRequest) returns (CategoriseTransactionsResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions:categorise"
+      body: "*"
+    };
+  }
+
+  // Splits a transaction between categories, in place of its category or the parts it had. The parts have its sign and
+  // total its amount. FAILED_PRECONDITION when it is a transfer or its account is closed.
+  rpc SplitTransaction(SplitTransactionRequest) returns (SplitTransactionResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions/{id}:split"
+      body: "*"
+      response_body: "transaction"
+    };
+  }
+
+  // Removes a transaction's split, which leaves it without a category. FAILED_PRECONDITION when it isn't split.
+  rpc UnsplitTransaction(UnsplitTransactionRequest) returns (UnsplitTransactionResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions/{id}:unsplit"
+      body: "*"
+      response_body: "transaction"
+    };
+  }
+
+  // Lists the transfers there are, of both forms, newest first, 50 to a page.
+  rpc ListTransfers(ListTransfersRequest) returns (ListTransfersResponse) {
+    option (google.api.http) = {get: "/v1/transfers"};
+  }
+
+  // Lists what could be the other half of a transaction: the opposite amount in another open account, at
+  // most 45 days away, not a transfer already. Nearest first, at most 50. LinkTransfer links the right one.
+  // FAILED_PRECONDITION when the transaction is a transfer already or on a closed account.
+  rpc ListOtherHalves(ListOtherHalvesRequest) returns (ListOtherHalvesResponse) {
+    option (google.api.http) = {get: "/v1/transactions/{transaction_id}/otherHalves"};
+  }
+
+  // Lists pairs that look like transfers: opposite amounts in different open accounts, at most three days
+  // apart. Newest first. Nothing is linked until it is confirmed.
+  rpc ListTransferSuggestions(ListTransferSuggestionsRequest) returns (ListTransferSuggestionsResponse) {
+    option (google.api.http) = {get: "/v1/transfers:suggest"};
+  }
+
+  // Links two transactions as a transfer and takes their categories off. FAILED_PRECONDITION unless they are
+  // in different accounts with opposite amounts, and neither is a transfer already.
+  rpc LinkTransfer(LinkTransferRequest) returns (LinkTransferResponse) {
+    option (google.api.http) = {
+      post: "/v1/transfers"
+      body: "*"
+    };
+  }
+
+  // Links every suggested pair in which neither transaction could belong to another pair.
+  rpc LinkUnambiguousTransfers(LinkUnambiguousTransfersRequest) returns (LinkUnambiguousTransfersResponse) {
+    option (google.api.http) = {
+      post: "/v1/transfers:linkUnambiguous"
+      body: "*"
+    };
+  }
+
+  // Marks one transaction as a transfer to or from another account, and takes its category off. That account's
+  // balance doesn't change. For an account with transactions of its own, the other side is waited for: it is
+  // linked when it is there, or arrives within ten days of this one's date, unless two could be it. FAILED_PRECONDITION when this is a
+  // transfer already.
+  rpc MarkTransferToAccount(MarkTransferToAccountRequest) returns (MarkTransferToAccountResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions/{transaction_id}:markTransfer"
+      body: "*"
+      response_body: "transaction"
+    };
+  }
+
+  // Says how much of a budget may be wrong because a payment between accounts isn't linked: money into a card or
+  // loan that isn't a transfer and that no person gave a category, and either side of a suggestion.
+  rpc GetUnlinkedPayments(GetUnlinkedPaymentsRequest) returns (GetUnlinkedPaymentsResponse) {
+    option (google.api.http) = {get: "/v1/transfers:unlinked"};
+  }
+
+  // Lists the transfers whose other side should be here by now and isn't, newest first: the other account has records from
+  // more than three days later, or is closed, or ten days have gone by. They count as transfers, whether or not they are.
+  rpc ListMissingSides(ListMissingSidesRequest) returns (ListMissingSidesResponse) {
+    option (google.api.http) = {get: "/v1/transfers:missing"};
+  }
+
+  // Lists payments that reached one person's card from another budget's account since shared spending started: those nobody has said the
+  // purchases of yet, and those that settled purchases. Empty while shared spending is off.
+  rpc ListCardPayments(ListCardPaymentsRequest) returns (ListCardPaymentsResponse) {
+    option (google.api.http) = {get: "/v1/cardPayments"};
+  }
+
+  // Gives one of them with the purchases it could be for.
+  rpc GetCardPayment(GetCardPaymentRequest) returns (GetCardPaymentResponse) {
+    option (google.api.http) = {
+      get: "/v1/cardPayments/{id}"
+      response_body: "payment"
+    };
+  }
+
+  // Says which purchases a payment was for, or that it was for none in particular. They then count for the budget that paid. It moves no
+  // money and changes no amount.
+  rpc SettlePurchases(SettlePurchasesRequest) returns (SettlePurchasesResponse) {
+    option (google.api.http) = {
+      post: "/v1/cardPayments/{id}:settle"
+      body: "*"
+    };
+  }
+
+  // Takes that back, whoever said it. The purchases are for whom they were before, and Prospera doesn't choose for this payment again.
+  rpc UndoSettling(UndoSettlingRequest) returns (UndoSettlingResponse) {
+    option (google.api.http) = {
+      post: "/v1/cardPayments/{id}:undo"
+      body: "*"
+    };
+  }
+
+  // Says which budget purchases are for, wherever they were paid: several at once, or one part of a split one. It counts while shared
+  // spending is on. Leaves out what can't be for another budget: income, transfers between budget accounts, and what is on no budget's account.
+  rpc SetFor(SetForRequest) returns (SetForResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions:setFor"
+      body: "*"
+    };
+  }
+
+  // Undoes a transfer of either form, given any transaction in it. A category that linking or marking it took off comes back.
+  // FAILED_PRECONDITION when it isn't a transfer.
+  rpc UnlinkTransfer(UnlinkTransferRequest) returns (UnlinkTransferResponse) {
+    option (google.api.http) = {
+      post: "/v1/transactions/{transaction_id}:unlinkTransfer"
+      body: "*"
+      response_body: "transaction"
+    };
+  }
+}
+
+// Money that moved in or out of an account.
+message Transaction {
+  // The transaction's id, a UUID.
+  string id = 1;
+  // The account's id.
+  string account_id = 2;
+  // The bank's date for it.
+  google.type.Date date = 3;
+  // How much: positive for money in, negative for money out.
+  int64 amount_cents = 4;
+  // What the bank or the person who added it says it is.
+  string description = 5;
+  // The category's id; empty when it has none, or is split between several.
+  string category_id = 6;
+  // Whether a rule chose the category, not a person.
+  bool categorised_by_rule = 7;
+  // The household's own note. May be empty.
+  string note = 8;
+  // Whether it came from a bank file, so its date, amount and description are fixed.
+  bool imported = 9;
+  // Changes each time the transaction is saved. Send it back when changing it.
+  uint32 version = 10;
+  // The id of the account at the other end; empty when this isn't a transfer.
+  string transfer_account_id = 11;
+  // The id of the transaction at the other end; empty when there is none, because that account's balance
+  // comes from values.
+  string transfer_transaction_id = 12;
+  // Its parts when it is split between categories, otherwise empty.
+  repeated SplitPart parts = 13;
+  // The date of the reconciled bank statement it is on; unset when it is on none.
+  google.type.Date reconciled_on = 14;
+  // The id of the import it came from; empty when it was added by hand.
+  string import_id = 15;
+  // Who made it a transfer; unspecified when it isn't one, or was made one before this was kept.
+  TransferLinker linked_by = 20;
+  // Why Prospera linked or marked it, in words to show; empty when a person did.
+  string linked_reason = 21;
+  // The id of the budget it was itself said to be for; empty when nobody has.
+  string for_budget_id = 22;
+  // The id of the budget it counts for. Empty while shared spending is off, before it starts, for income, for a transfer between budget
+  // accounts, on an account in no budget, and for a split one, whose parts each have their own.
+  string counts_for_budget_id = 23;
+  // What decided that.
+  ForReason for_reason = 24;
+  // The id of the payment to its card that settled it; empty when none did.
+  string settled_by_id = 25;
+  // The bank's date for that payment, on the card.
+  google.type.Date settled_on = 26;
+  // The id of the account that payment came from.
+  string settled_from_account_id = 27;
+}
+
+// What decided which budget a purchase is for.
+enum ForReason {
+  // Nothing: it is for no budget, or shared spending is off.
+  FOR_REASON_UNSPECIFIED = 0;
+  // A person said it of the purchase itself.
+  FOR_REASON_PURCHASE = 1;
+  // A rule did.
+  FOR_REASON_RULE = 2;
+  // The payment that settled it came from that budget.
+  FOR_REASON_PAYMENT = 3;
+  // Its category is for that budget.
+  FOR_REASON_CATEGORY = 4;
+  // What is bought on its account is usually for that budget.
+  FOR_REASON_ACCOUNT = 5;
+  // Its account belongs to that budget, and nothing says otherwise.
+  FOR_REASON_OWNER = 6;
+}
+
+// Says which budget purchases are for.
+message SetForRequest {
+  // The transactions' ids: 1 to 1000.
+  repeated string ids = 1;
+  // The budget's id; empty to go by the category and the account again.
+  string for_budget_id = 2;
+  // The number of the part it is about, from 1, when there is one transaction and it is split. 0 for all of each.
+  int32 part = 3;
+  // The version of each transaction as it was read, in the order of the ids: refused when one has changed since. Leave it out to change
+  // them whatever happened in between.
+  repeated uint32 versions = 4;
+}
+
+// How many it was said of.
+message SetForResponse {
+  // How many now say so themselves, those that did already included.
+  int32 count = 1;
+  // How many were left out, because they can't be for another budget.
+  int32 left_count = 2;
+}
+
+// Who made a transaction a transfer.
+enum TransferLinker {
+  // Not said.
+  TRANSFER_LINKER_UNSPECIFIED = 0;
+  // A person.
+  TRANSFER_LINKER_PERSON = 1;
+  // Prospera, when it was certain.
+  TRANSFER_LINKER_PROSPERA = 2;
+}
+
+// Asks how much of a budget unlinked payments may have wrong.
+message GetUnlinkedPaymentsRequest {
+  // The budget's id.
+  string budget_id = 1;
+}
+
+// The payments that aren't linked and touch the budget's accounts, from the day it started. All zero when none do.
+message GetUnlinkedPaymentsResponse {
+  // How many payments.
+  int32 count = 1;
+  // What they come to, each counted once.
+  int64 total_cents = 2;
+  // How much of that the budget counts as spending now.
+  int64 spending_cents = 3;
+  // How much it counts as money back or money in now.
+  int64 money_in_cents = 4;
+  // How much is only not yet sorted.
+  int64 unsorted_cents = 5;
+  // The transfers on the budget's accounts whose other side should be here by now and isn't. They aren't in the figures above.
+  repeated MissingSide missing = 6;
+}
+
+// Asks for the transfers whose other side is missing.
+message ListMissingSidesRequest {}
+
+// The transfers whose other side is missing.
+message ListMissingSidesResponse {
+  // Newest first.
+  repeated MissingSide missing = 1;
+}
+
+// A transaction that counts as a transfer, though the account at the other end doesn't show it.
+message MissingSide {
+  // The transaction's id.
+  string transaction_id = 1;
+  // The bank's date for it.
+  google.type.Date date = 2;
+  // How much: positive for money in, negative for money out.
+  int64 amount_cents = 3;
+  // What the bank or the person who added it says it is.
+  string description = 4;
+  // The id of the account it is on.
+  string account_id = 5;
+  // What that account is called.
+  string account_name = 6;
+  // The id of the account it is said to go to or come from.
+  string other_account_id = 7;
+  // What that account is called.
+  string other_account_name = 8;
+}
+
+// One part of a transaction that is split between categories.
+message SplitPart {
+  // How much of it: the same sign as the transaction, not zero.
+  int64 amount_cents = 1;
+  // The part's category.
+  string category_id = 2;
+  // The household's own note. May be empty.
+  string note = 3;
+  // The id of the budget this part was said to be for; empty to go by its category and account. What the whole transaction was said to be
+  // for ends when it is split, so give it to each part it still holds for.
+  string for_budget_id = 4;
+  // The id of the budget it counts for, as for a whole transaction. Ignored when splitting.
+  string counts_for_budget_id = 5;
+  // What decided that. Ignored when splitting.
+  ForReason for_reason = 6;
+}
+
+// Splits a transaction.
+message SplitTransactionRequest {
+  // The transaction's id.
+  string id = 1;
+  // The version last read. ABORTED when it has changed since.
+  uint32 version = 2;
+  // From 2 to 20 parts that total its amount.
+  repeated SplitPart parts = 3;
+}
+
+// The transaction after the change.
+message SplitTransactionResponse {
+  // The transaction, with its parts.
+  Transaction transaction = 1;
+}
+
+// Removes a transaction's split.
+message UnsplitTransactionRequest {
+  // The transaction's id.
+  string id = 1;
+  // The version last read. ABORTED when it has changed since.
+  uint32 version = 2;
+}
+
+// The transaction after the change.
+message UnsplitTransactionResponse {
+  // The transaction, without a category.
+  Transaction transaction = 1;
+}
+
+// Asks for transactions.
+message ListTransactionsRequest {
+  // Only those in accounts this person owns, alone or with others. Amounts are still shown in full.
+  string person_id = 1;
+  // Only those in this account.
+  string account_id = 2;
+  // Only those in this category. Not together with uncategorised.
+  string category_id = 3;
+  // Only those without a category, leaving out transfers, which never have one.
+  bool uncategorised = 4;
+  // Only those on or after this date.
+  google.type.Date from = 5;
+  // Only those on or before this date.
+  google.type.Date to = 6;
+  // Only those whose description or note contains this text, ignoring case and repeated spaces.
+  string text = 7;
+  // Where to go on from: the last answer's next_page_token, or empty for the newest. Keep the filters the same.
+  string page_token = 8;
+  // Only those a rule with this text would match: their description contains it, ignoring case and repeated
+  // spaces, and their account is open.
+  string rule_text = 9;
+  // How many to a page, up to 1000; 50 when zero.
+  int32 page_size = 10;
+  // Only those that match a search as SearchService reads it: every word in the description or note, or an amount
+  // of that size. At most 100 characters.
+  string search = 11;
+}
+
+// A page of transactions.
+message ListTransactionsResponse {
+  // The transactions, newest first.
+  repeated Transaction transactions = 1;
+  // Asks for the next page; empty on the last one.
+  string next_page_token = 2;
+  // How many the filters find, on all pages.
+  int32 total_count = 3;
+  // How many the filters other than the category find that have no category, leaving out transfers.
+  int32 uncategorised_count = 4;
+}
+
+// Asks for one transaction.
+message GetTransactionRequest {
+  // The transaction's id.
+  string id = 1;
+}
+
+// The transaction asked for.
+message GetTransactionResponse {
+  // The transaction.
+  Transaction transaction = 1;
+}
+
+// Adds a transaction by hand.
+message CreateTransactionRequest {
+  // The account's id.
+  string account_id = 1;
+  // Its date: not in the future, and not before the account's opening date.
+  google.type.Date date = 2;
+  // How much, not zero: positive for money in, negative for money out.
+  int64 amount_cents = 3;
+  // What it is, 1 to 500 characters.
+  string description = 4;
+  // The category's id, or empty for none.
+  string category_id = 5;
+  // A note, up to 1000 characters. May be empty.
+  string note = 6;
+}
+
+// The transaction added.
+message CreateTransactionResponse {
+  // The new transaction.
+  Transaction transaction = 1;
+}
+
+// Changes a transaction.
+message UpdateTransactionRequest {
+  // The transaction's id.
+  string id = 1;
+  // The version of the transaction this change was made from.
+  uint32 version = 2;
+  // Its date, under the same limits as a new one; not set to leave it. Fixed when it was imported.
+  google.type.Date date = 3;
+  // How much, not zero; not set to leave it. Fixed when it was imported, and while it is linked to another
+  // transaction.
+  optional int64 amount_cents = 4;
+  // What it is, 1 to 500 characters; not set to leave it. Fixed when it was imported.
+  optional string description = 5;
+  // The category's id, or empty for none; not set to leave it.
+  optional string category_id = 6;
+  // A note, up to 1000 characters; not set to leave it.
+  optional string note = 7;
+}
+
+// The transaction after the change.
+message UpdateTransactionResponse {
+  // The changed transaction.
+  Transaction transaction = 1;
+}
+
+// Removes a transaction added by hand.
+message DeleteTransactionRequest {
+  // The transaction's id.
+  string id = 1;
+}
+
+// The transaction was removed.
+message DeleteTransactionResponse {}
+
+// Puts transactions in a category.
+message CategoriseTransactionsRequest {
+  // The transactions' ids, 1 to 1000.
+  repeated string ids = 1;
+  // The category's id, or empty to take their category off.
+  string category_id = 2;
+}
+
+// The transactions were put in the category.
+message CategoriseTransactionsResponse {
+  // How many there were.
+  int32 count = 1;
+}
+
+// Asks for the transfers there are.
+message ListTransfersRequest {
+  // Where to go on from: the last answer's next_page_token, or empty for the newest.
+  string page_token = 1;
+  // Only those made by this; unspecified for all. Person also has those from before this was kept.
+  TransferLinker linked_by = 2;
+}
+
+// Money moved between two of the household's accounts.
+message Transfer {
+  // The transaction that took money out; not set when it came from an account whose balance comes from values.
+  Transaction outgoing = 1;
+  // The transaction that put it in; not set when it went to an account whose balance comes from values.
+  Transaction incoming = 2;
+}
+
+// A page of transfers.
+message ListTransfersResponse {
+  // The transfers, newest first by the date the money went out, or came in when that is all there is.
+  repeated Transfer transfers = 1;
+  // Asks for the next page; empty on the last one.
+  string next_page_token = 2;
+  // How many there are, on all pages.
+  int32 total_count = 3;
+}
+
+// Asks for what could be the other half of a transaction.
+message ListOtherHalvesRequest {
+  // The transaction's id.
+  string transaction_id = 1;
+}
+
+// What could be the other half of a transaction.
+message ListOtherHalvesResponse {
+  // The transactions, nearest in date first.
+  repeated Transaction transactions = 1;
+}
+
+// Asks for pairs that look like transfers.
+message ListTransferSuggestionsRequest {}
+
+// Two transactions that look like one transfer.
+message TransferSuggestion {
+  // The one that took money out.
+  Transaction outgoing = 1;
+  // The one that put it in.
+  Transaction incoming = 2;
+  // Whether neither could belong to another pair, so LinkUnambiguousTransfers links it.
+  bool unambiguous = 3;
+  // Whether a person undid a link of either, so Prospera leaves it to a person.
+  bool undone = 4;
+}
+
+// Pairs that look like transfers.
+message ListTransferSuggestionsResponse {
+  // The pairs, newest first.
+  repeated TransferSuggestion suggestions = 1;
+}
+
+// Links two transactions as a transfer.
+message LinkTransferRequest {
+  // The id of the transaction that took money out.
+  string out_id = 1;
+  // The id of the transaction that put it in.
+  string in_id = 2;
+}
+
+// The transactions linked.
+message LinkTransferResponse {
+  // The one that took money out.
+  Transaction outgoing = 1;
+  // The one that put it in.
+  Transaction incoming = 2;
+}
+
+// Links every pair that is in no doubt.
+message LinkUnambiguousTransfersRequest {}
+
+// The pairs were linked.
+message LinkUnambiguousTransfersResponse {
+  // How many pairs there were.
+  int32 count = 1;
+}
+
+// Marks a transaction as a transfer to or from a value-based account.
+message MarkTransferToAccountRequest {
+  // The transaction's id.
+  string transaction_id = 1;
+  // The id of the account at the other end, not the transaction's own. It may be closed.
+  string account_id = 2;
+}
+
+// The transaction after the change.
+message MarkTransferToAccountResponse {
+  // The transaction, now a transfer.
+  Transaction transaction = 1;
+}
+
+// Undoes a transfer.
+message UnlinkTransferRequest {
+  // The id of a transaction in it.
+  string transaction_id = 1;
+}
+
+// The transaction after the change.
+message UnlinkTransferResponse {
+  // The transaction asked about, no longer a transfer.
+  Transaction transaction = 1;
+}
+
+// Asks for the payments to cards.
+message ListCardPaymentsRequest {
+  // Whether to give only how many there are.
+  bool count_only = 1;
+}
+
+// The answer.
+message ListCardPaymentsResponse {
+  // Those of the last 90 days that wait for someone to say what they were for, newest first: 20 at most, and none when only counting.
+  repeated CardPayment waiting = 1;
+  // How many wait in all.
+  int32 waiting_count = 2;
+  // Those that settled purchases or were said to be for none in particular, newest first: 50 at most.
+  repeated CardPayment settled = 3;
+  // How many of those there are in all.
+  int32 settled_count = 4;
+}
+
+// How the purchases of a payment were chosen.
+enum SettledHow {
+  // They weren't.
+  SETTLED_HOW_UNSPECIFIED = 0;
+  // Prospera did, because only one set of purchases came to it.
+  SETTLED_HOW_PROSPERA = 1;
+  // A person did.
+  SETTLED_HOW_PERSON = 2;
+  // A person said it wasn't for particular purchases.
+  SETTLED_HOW_NONE = 3;
+}
+
+// A payment to a card from an account of another budget.
+message CardPayment {
+  // The id of its transaction on the card.
+  string id = 1;
+  // Send it back when saying what it was for.
+  uint32 version = 2;
+  // The bank's date for it, on the card.
+  google.type.Date date = 3;
+  // How much; positive.
+  int64 amount_cents = 4;
+  // The id of the card's account.
+  string account_id = 5;
+  // The id of the account it came from.
+  string from_account_id = 6;
+  // The id of the budget that paid, which its purchases count for.
+  string for_budget_id = 7;
+  // How its purchases were chosen.
+  SettledHow how = 8;
+  // The purchases it settled, or those it could be for while it waits, oldest first. A refund takes some off.
+  repeated SettledPurchase purchases = 9;
+  // Sets of them that come to it exactly, likeliest first: 5 at most.
+  repeated PurchaseSet sets = 10;
+  // How many sets do; 100 stands for that many or more.
+  int32 set_count = 11;
+  // Whether every purchase was looked at. When it isn't, there may be more sets.
+  bool all_searched = 12;
+  // Why Prospera asks about the one set that fits instead of settling it. Unspecified when more or fewer fit, or when it only hasn't looked at it since.
+  SettleDoubt doubt = 13;
+  // Nothing bought before this day is offered, though the days that are looked at go back further: shared spending started then, and what was bought before
+  // it stays whose card it was on. Absent when nothing was left out.
+  google.type.Date nothing_before = 14;
+}
+
+// Why the one set of purchases that comes to a payment is left for a person to confirm.
+enum SettleDoubt {
+  // Nothing speaks against it.
+  SETTLE_DOUBT_UNSPECIFIED = 0;
+  // One person paid the other's card.
+  SETTLE_DOUBT_BETWEEN_PEOPLE = 1;
+  // A person took back what it was for.
+  SETTLE_DOUBT_UNDONE = 2;
+  // There were too many purchases to try them all.
+  SETTLE_DOUBT_NOT_ALL_SEARCHED = 3;
+  // Money that came in is in the set, and nothing says it is a refund.
+  SETTLE_DOUBT_UNSURE_REFUND = 4;
+  // Something was bought in those days before shared spending started.
+  SETTLE_DOUBT_BEFORE_START = 5;
+  // The payment is a whole number of ten dollars.
+  SETTLE_DOUBT_ROUND_AMOUNT = 6;
+  // So many totals can be made near the payment that a set fits by chance.
+  SETTLE_DOUBT_CHANCE = 7;
+  // The payment was exactly all that was owed.
+  SETTLE_DOUBT_WAS_OWED = 8;
+}
+
+// A purchase or refund on the card, as far as the paying budget can have paid for it.
+message SettledPurchase {
+  // The transaction's id.
+  string transaction_id = 1;
+  // The bank's date for it.
+  google.type.Date date = 2;
+  // What the bank or the person who added it says it is.
+  string description = 3;
+  // What it takes of the payment: negative for a refund. Parts that someone said were for others aren't in it.
+  int64 cents = 4;
+  // Whether it counts for the budget that paid already, apart from the payment.
+  bool already_theirs = 5;
+  // Whether it is money that came in and that nothing says is a refund, so it may be a payment that isn't linked yet.
+  bool may_be_payment = 6;
+}
+
+// Purchases that come to a payment together.
+message PurchaseSet {
+  // Their transactions' ids.
+  repeated string transaction_ids = 1;
+}
+
+// Asks for one payment.
+message GetCardPaymentRequest {
+  // Its id.
+  string id = 1;
+  // Whether to give purchases from 60 days before it to 3 days after, not only the 14 days up to it.
+  bool older = 2;
+}
+
+// The answer.
+message GetCardPaymentResponse {
+  // The payment.
+  CardPayment payment = 1;
+}
+
+// Says which purchases a payment was for.
+message SettlePurchasesRequest {
+  // The payment's id.
+  string id = 1;
+  // The version it was read at.
+  uint32 version = 2;
+  // The purchases' ids. They can come to less than the payment, not to more. Empty when it wasn't for particular ones.
+  repeated string transaction_ids = 3;
+}
+
+// The answer.
+message SettlePurchasesResponse {
+  // How many purchases it settled.
+  int32 count = 1;
+}
+
+// Takes back what a payment was for.
+message UndoSettlingRequest {
+  // The payment's id.
+  string id = 1;
+}
+
+// The answer.
+message UndoSettlingResponse {}

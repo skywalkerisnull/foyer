@@ -1,0 +1,10 @@
+@* The questions to start a scenario from, each filled in from the household's own accounts. *@
+<ul class="rows">
+    @foreach (var start in ScenarioKinds.Starts)
+    {
+        <li>
+            <span class="row-main"><PanelLink Href="@(ScenarioForms.StartPage + ScenarioForms.Query(("start", start.Slug)))" Class="row-name" Query="false">@start.Question</PanelLink><span class="row-meta">@start.About</span></span>
+            <span class="row-act" aria-hidden="true"><Icon Name="right" /></span>
+        </li>
+    }
+</ul>

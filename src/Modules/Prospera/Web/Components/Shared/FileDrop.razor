@@ -1,0 +1,23 @@
+@* The file of an upload form marked data-drop. js/drop.js sends it as soon as one is chosen or dropped anywhere on the page;
+   without it this is an ordinary file field beside the form's button. *@
+<div class="drop">
+    <label class="drop-area" for="@Form.IdOf("content")">
+        <Icon Name="import" />
+        <strong class="drop-title drop-idle"><span class="drop-wide">Drop a bank file here, or choose one</span><span class="drop-narrow">Choose a bank file</span></strong>
+        <strong class="drop-title drop-over">Drop to upload</strong>
+        <input class="drop-input" type="file" id="@Form.IdOf("content")" name="content" accept=".csv,.ofx,.qfx,.qif,.txt,.tsv" />
+    </label>
+    <div class="drop-busy" data-drop-busy hidden>
+        <p class="drop-name" data-drop-name></p>
+        <progress max="100" value="0" aria-label="Upload progress"></progress>
+        <p data-drop-step></p>
+        <button class="btn" type="button" data-drop-cancel>Cancel</button>
+    </div>
+    <p class="field-error" data-drop-error hidden><Icon Name="alert" /><span></span></p>
+    @if (Form.Refused?.Errors.GetValueOrDefault("content") is { } error) { <p class="field-error"><Icon Name="alert" />@error</p> }
+    <p class="visually-hidden" role="status" data-drop-status></p>
+</div>
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+}

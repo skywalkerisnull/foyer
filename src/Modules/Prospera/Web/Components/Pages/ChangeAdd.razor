@@ -1,0 +1,62 @@
+@page "/prospera/whatif/{id:guid}/changes/add"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Scenarios
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (view is null) { return; } @* still loading *@
+@if (kind is null)
+{
+    <PanelPage Title="Add a change" Subtitle="@view.Scenario.Name" Back="@($"/prospera/whatif/{Id}")">
+        @if (view.Home is null) { <Notice Tone="Notice.NoticeTone.Error"><p>@view.Refused</p></Notice> }
+        else
+        {
+            <ul class="rows">
+                @foreach (var group in ScenarioKinds.All.GroupBy(k => k.Group))
+                {
+                    <li>
+                        <span class="row-main"><PanelLink Href="@At(group.First())" Class="row-name">@group.Key</PanelLink>@if (group.Count() > 1) { <span class="row-meta">@string.Join(", ", group.Select(k => k.Label))</span> }</span>
+                        <span class="row-act" aria-hidden="true"><Icon Name="right" /></span>
+                    </li>
+                }
+            </ul>
+        }
+    </PanelPage>
+    return;
+}
+<PanelPage Title="@kind.Group" Subtitle="@view.Scenario.Name" Back="@($"/prospera/whatif/{Id}")">
+    @if (Ways.Count > 1)
+    {
+        <nav class="kinds" aria-label="@kind.Group">@foreach (var way in Ways) { <PanelLink Href="@At(way)" aria-current="@(way == kind ? "true" : null)">@way.Label</PanelLink> }</nav>
+    }
+    @if (view.Home is null) { <Notice Tone="Notice.NoticeTone.Error"><p>@view.Refused</p></Notice> }
+    else if (view.Home.Missing(kind) is { } needed) { <NeededFirst Needed="needed" /> }
+    else
+    {
+        <PostForm Action="@($"/prospera/whatif/{Id}/changes/add")" Submit="Add change" Cancel="true" Said="Added">
+            <ScenarioFields Kind="kind" Change="ScenarioDefaults.For(kind, view.Home)" Home="view.Home" New="true" />
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    /// <summary>The kind of change; without one, they are there to choose from.</summary>
+    [SupplyParameterFromQuery(Name = "add")] private string? Add { get; set; }
+    [SupplyParameterFromQuery(Name = "years")] private string? Years { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private ScenarioView? view;
+    private ScenarioKind? kind;
+
+    private List<ScenarioKind> Ways => [.. ScenarioKinds.All.Where(k => k.Group == kind!.Group)];
+
+    private string At(ScenarioKind to) => $"/prospera/whatif/{Id}/changes/add?add={to.Slug}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        kind = ScenarioKinds.Of(Add);
+        view = await ScenarioView.LoadAsync(Api, Clock, Id, Years, Context.RequestAborted);
+    }
+}

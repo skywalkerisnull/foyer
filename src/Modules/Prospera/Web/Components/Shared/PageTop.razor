@@ -1,0 +1,59 @@
+@inject PageState State
+@* Once at the top of every page, by PageHead or PanelPage or by the page itself: the area's pages, what is wrong when a form was refused,
+   and what the scripts need. The rest around a page is Foyer's. *@
+<AntiforgeryToken />
+<IconSprite />
+@if (Tabs && Links is { Count: > 1 } links)
+{
+    <nav class="subtabs" aria-label="@(Area?.Label ?? "Set up")">
+        @foreach (var link in links.Where(l => State.MayChange || !AppPages.Changes(l.Href)))
+        {
+            <a href="@link.Href" aria-current="@(AppPages.IsCurrent(link, Path) ? "page" : null)">@(link.Tab ?? link.Label)</a>
+        }
+    </nav>
+}
+@* A panel says it itself, as js/panel.js shows nothing but the panel. *@
+@if (Context.GetEndpoint()?.Metadata.GetMetadata<PanelAttribute>() is null && State.Refused is { Errors.Count: 0 } refused)
+{
+    <Notice Tone="Notice.NoticeTone.Error" Focus="true"><p>@refused.Message</p></Notice>
+}
+@* What js/panel.js opens over the page: one, so never a panel on a panel. Then what it says once something is saved. *@
+<dialog class="over" id="over" aria-labelledby="panel-title"></dialog>
+<p class="toast" id="prospera-said" role="status"></p>
+<template id="over-waiting">
+    <section id="panel">
+        <div class="over-head">
+            <div class="over-title"><h1 id="panel-title" tabindex="-1">Opening</h1></div>
+            <button class="round-btn" type="button" data-panel-close aria-label="Close"><Icon Name="close" /></button>
+        </div>
+        <div class="over-body"><ShapeLines Count="3" /></div>
+    </section>
+</template>
+<template id="over-discard">
+    <div class="over-foot over-ask" role="group" aria-labelledby="over-ask-words">
+        <p id="over-ask-words">Discard what you typed?</p>
+        <button class="btn btn--danger" type="button" data-panel-discard>Discard</button>
+        <button class="btn" type="button" data-panel-keep>Keep editing</button>
+    </div>
+</template>
+@* app.js shows it when an htmx request fails. *@
+<template id="request-failed-template">
+    <div class="notice notice--error" role="alert" id="request-failed" tabindex="-1">
+        <Icon Name="alert" />
+        <p>That didn't work. Check whether it was saved before trying again.</p>
+    </div>
+</template>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    /// <summary>Not for a panel, nor before a person is chosen.</summary>
+    [Parameter] public bool Tabs { get; set; } = true;
+
+    private PathString Path => Context.Request.Path;
+
+    private AppArea? Area => AppPages.AreaOf(Path);
+
+    // What is seldom changed is beside Overview.
+    private IReadOnlyList<MenuLink> Links => Area is { } area && area.Href != ProsperaAddress.Home ? area.Links : [.. AppPages.Areas[0].Links, .. AppPages.SetUp];
+}

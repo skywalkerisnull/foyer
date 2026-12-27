@@ -1,0 +1,30 @@
+@* Tick boxes for what an envelope covers, in a PostForm. Each ticked one is sent under the same name. *@
+<fieldset class="@($"field {(Error is null ? "" : "field--error")}".TrimEnd())" id="@Form.IdOf(Name)" tabindex="-1" aria-describedby="@(Error is null ? null : Form.IdOf(Name) + "-err")">
+    <legend>@Label</legend>
+    @if (Error is not null) { <p class="field-error" id="@(Form.IdOf(Name) + "-err")"><Icon Name="alert" />@Error</p> }
+    @if (Groups.All(g => g.Items.Count == 0)) { <p class="hint">@None</p> }
+    @foreach (var (group, items) in Groups)
+    {
+        @if (group.Length > 0) { <p class="soft small">@group</p> }
+        <div class="form-grid cover">
+            @foreach (var (id, name) in items) { <label class="check"><input type="checkbox" name="@Name" value="@id" checked="@Ticked.Contains(id)" />@name</label> }
+        </div>
+    }
+</fieldset>
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    /// <summary>What can be chosen, by a group's name. An empty name has no heading.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(string Group, IReadOnlyList<(string Id, string Name)> Items)> Groups { get; set; } = [];
+    /// <summary>The ids of those chosen now.</summary>
+    [Parameter] public IEnumerable<string> Chosen { get; set; } = [];
+    /// <summary>What to say when there is nothing to choose.</summary>
+    [Parameter] public string? None { get; set; }
+
+    private string? Error => Form.Refused?.Errors.GetValueOrDefault(Name);
+
+    private HashSet<string> Ticked => Form.Refused is { } refused ? [.. refused.Values[Name].OfType<string>()] : [.. Chosen];
+}

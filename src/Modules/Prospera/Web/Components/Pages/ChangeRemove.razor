@@ -1,0 +1,19 @@
+@page "/prospera/whatif/{id:guid}/changes/{change:guid}/remove"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inject ProsperaApiClient Api
+@if (change is null) { return; } @* still loading *@
+<PanelPage Title="Delete this change?" Back="@($"/prospera/whatif/{Id}")">
+    <p>@change.Summary</p>
+    <PostForm Action="@($"/prospera/whatif/{Id}/changes/{Change}/remove")" Submit="Delete change" Danger="true" Keep="Keep it" Said="Deleted" />
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [Parameter] public Guid Change { get; set; }
+
+    private ScenarioChange? change;
+
+    protected override async Task OnInitializedAsync() =>
+        change = (await Api.GetScenarioAsync(Id.ToString())).Changes.FirstOrDefault(c => c.Id == Change.ToString()) ?? throw new ApiNotFoundException();
+}

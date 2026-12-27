@@ -1,0 +1,11 @@
+@* How a goal is going: a word and an icon, not colour alone. *@
+<span class="state @Class"><Icon Name="@Sign" />@GoalText.Status(Goal, Today)</span>
+
+@code {
+    [Parameter, EditorRequired] public GoalProgress Goal { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    private string Class => Goal.Status switch { GoalStatus.Reached or GoalStatus.OnTrack => "state--new", GoalStatus.Behind => "state--maybe", _ => "state--seen" };
+
+    private string Sign => Goal.Status switch { GoalStatus.Reached or GoalStatus.OnTrack => "check", GoalStatus.Behind => "alert", _ => "info" };
+}

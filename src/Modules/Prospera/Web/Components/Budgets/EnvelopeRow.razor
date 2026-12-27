@@ -1,0 +1,36 @@
+@* An envelope in the list: what is left, and a bar of what was spent. The row opens the envelope. One that is set aside for bills has
+   no pace to keep, so it says what comes next instead. *@
+<li id="env-@Line.EnvelopeId">
+    <PanelLink Class="row-name" Href="@At.Envelope(Line.EnvelopeId)">@Line.Name</PanelLink>
+    <span class="row-end">
+        @if (Line.OverCents > 0) { <span class="badge badge--debt"><Icon Name="alert" />Over by @MoneyText.Format(Line.OverCents)</span> }
+        else { <span class="amount">@MoneyText.Format(Line.LeftCents) <small>left</small></span> }
+    </span>
+    @if (Line.Kind != EnvelopeKind.SetAside)
+    {
+        <EnvelopeBar Line="Line" Pace="Pace" />
+        <span class="visually-hidden">Spent @MoneyText.Format(Line.SpentCents)@(EnvelopeBar.Held(Line) is >= 0 and var held ? $" of {MoneyText.Format(held)}" : "")</span>
+    }
+    @if (Line.Shortfall is { } shortfall)
+    {
+        <span class="row-meta env-short"><Icon Name="alert" />Short by @MoneyText.Format(shortfall.Cents) for @shortfall.Bill.Name on @BudgetText.Day(shortfall.Bill.Due.ToDay())</span>
+    }
+    else if (Line.NextBills is [var next, ..])
+    {
+        <span class="row-meta">Next: @next.Name <Money Cents="Math.Abs(next.AmountCents)" /> @(next.Late ? "late from" : "on") @BudgetText.Day(next.Due.ToDay())</span>
+    }
+    @if (Goals.Count > 0)
+    {
+        var goal = GoalText.Filling(Goals, Line.LeftCents);
+        <span class="row-meta">@(goal is null ? "Goal reached" : $"Goal: {MoneyText.Format(goal.TargetCents)}{(goal.TargetDate is { } by ? $" by {DayText.Short(by)}" : "")}")</span>
+    }
+</li>
+
+@code {
+    [Parameter, EditorRequired] public EnvelopeLine Line { get; set; } = null!;
+    [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
+    /// <summary>How far through the period today is, from 0 to 1; null when today isn't in it.</summary>
+    [Parameter] public double? Pace { get; set; }
+    /// <summary>The goals on it, in the order it fills them.</summary>
+    [Parameter] public IReadOnlyList<Goal> Goals { get; set; } = [];
+}

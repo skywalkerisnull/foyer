@@ -1,0 +1,15 @@
+@page "/prospera/accounts/{id:guid}/reopen"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inherits AccountPanelBase
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="Reopen account" Subtitle="@Account.Name" Back="@Page">
+    @if (IsOpen) { <p>It is open.</p> }
+    else
+    {
+        <PostForm Action="@($"{Page}/reopen")" Submit="Reopen account" Keep="Keep it closed" Said="Reopened">
+            <input type="hidden" name="version" value="@Account.Version" />
+            <p>It will count in net worth again, and can be changed.</p>
+        </PostForm>
+    }
+</PanelPage>

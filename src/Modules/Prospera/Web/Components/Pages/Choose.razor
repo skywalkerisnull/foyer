@@ -1,0 +1,37 @@
+@page "/prospera/choose"
+@attribute [ChoosesPerson]
+@inject ProsperaApiClient Api
+@inject PageState State
+<PageTitle>Which of these is you? · Prospera</PageTitle>
+<PageTop Tabs="false" />
+<div class="stack">
+    <h1>Which of these is you?</h1>
+    <p>You're signed in. Pick your name so your accounts show as yours.</p>
+</div>
+<PostForm Asks="true" Action="/prospera/choose/link" Submit="Continue">
+    <fieldset class="choices">
+        <legend class="visually-hidden">Which of these is you?</legend>
+        @foreach (var (order, person) in people.Index())
+        {
+            @if (!person.HasSignIn)
+            {
+                <label class="choice"><input type="radio" name="person_id" value="@person.Id" checked="@(chosen == person.Id)" required /><Avatar Name="@person.DisplayName" Order="order + 1" /><span>@person.DisplayName</span></label>
+            }
+        }
+        <label class="choice"><input type="radio" name="person_id" value="new" checked="@(chosen == "new")" required /><Avatar Name="+" /><span>I'm new</span></label>
+    </fieldset>
+    <Field Name="new_display_name" Label="Your name, if you're new" Value="@State.Me?.SuggestedDisplayName" autocomplete="off" />
+</PostForm>
+
+@code {
+    private IReadOnlyList<Person> people = [];
+
+    // Nobody is chosen for them, unless being new is the only choice.
+    private string? chosen;
+
+    protected override async Task OnInitializedAsync()
+    {
+        people = await Api.ListPeopleAsync();
+        chosen = State.Refused?.Values["person_id"].ToString() ?? (people.All(p => p.HasSignIn) ? "new" : null);
+    }
+}

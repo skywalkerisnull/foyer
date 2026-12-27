@@ -1,0 +1,15 @@
+@using System.Globalization
+@* Net worth as each person's share of one bar. Not when only one has any, or someone's is below zero. *@
+@if (People.Count(p => p.Totals.NetCents > 0) > 1 && People.All(p => p.Totals.NetCents >= 0))
+{
+    <div class="split" aria-hidden="true">
+        @foreach (var (index, person) in People.Index().Where(p => p.Item.Totals.NetCents > 0))
+        {
+            <span class="fill-@(index < 3 ? $"p{index + 1}" : "other")" style="flex:@person.Totals.NetCents.ToString(CultureInfo.InvariantCulture)"></span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<PersonWorth> People { get; set; } = [];
+}

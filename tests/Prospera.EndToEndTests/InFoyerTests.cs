@@ -1,0 +1,256 @@
+using Foyer.Tests;
+using Microsoft.Playwright;
+using Prospera.Contracts.V1;
+using Prospera.IntegrationTests;
+using Prospera.Server;
+using static Microsoft.Playwright.Assertions;
+
+namespace Prospera.EndToEndTests;
+
+/// <summary>Prospera as a part of Foyer: in the same server or in one of its own, stopped, turned off, and to a child, who finds nothing of it.</summary>
+public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClassFixture<Services>
+{
+    private const string Gone = "Prospera isn't available just now";
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task It_works_whole_and_split_and_a_stopped_one_takes_only_itself(bool split, bool javaScript)
+    {
+        await using var foyer = await StartAsync(split);
+        var page = await SignInAsync(foyer, "alex", javaScript, "prospera/overview");
+        await page.GetByLabel("I'm new").CheckAsync();
+        await page.ClickAsync("button:text-is('Continue')");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Home");
+        await page.ClickAsync("nav.tabs a[href='/prospera/accounts']");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Accounts");
+        await SetUpAsync(foyer);
+
+        // Home and its search have it.
+        await page.GotoAsync(foyer.Address.ToString());
+        await Expect(page.Locator("#main")).ToContainTextAsync("Net worth $1,");
+        await page.ClickAsync("main a:text-is('Choose')");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Transactions");
+        await page.ClickAsync("a[aria-label=Search]");
+        await page.Locator("input[name=q]").FillAsync("Corner");
+        await page.Locator("input[name=q]").PressAsync("Enter");
+        await page.Locator("a.li", new() { HasText = "Corner Grocer" }).ClickAsync();
+        await Expect(page.Locator("#panel h1")).ToHaveTextAsync("Corner Grocer");
+
+        // A panel, saved, and a file.
+        await page.GotoAsync(foyer.Address + "prospera/people");
+        await page.OpenPanelAsync("Add person", javaScript);
+        await page.FillAsync("#panel [name=display_name]", "Sam");
+        await page.ClickAsync("#panel button[type=submit]");
+        await Expect(page.Locator("main strong", new() { HasText = "Sam" })).ToBeVisibleAsync();
+        await page.GotoAsync(foyer.Address + "prospera/transactions");
+        await page.GetByRole(AriaRole.Button, new() { Name = "More for these transactions" }).ClickAsync();
+        var file = await page.RunAndWaitForDownloadAsync(() => page.Locator("main a[href^='/prospera/export/']").First.ClickAsync());
+        Assert.EndsWith(".xlsx", file.SuggestedFilename, StringComparison.Ordinal);
+        if (!split) return;
+
+        await foyer.StopOneAsync("prospera");
+        await page.GotoAsync(foyer.Address.ToString());
+        await Expect(page.GetByText(Gone).First).ToBeVisibleAsync();
+        var answer = await page.GotoAsync(foyer.Address + "prospera/week");
+        Assert.True(answer!.Status >= 500);
+        await Expect(page.Locator("#switcher")).ToBeVisibleAsync(); // still Foyer's page
+
+        await foyer.StartOneAsync("prospera");
+        await Arrangement.SettleAsync();
+        await page.GotoAsync(foyer.Address + "prospera/people");
+        await Expect(page.Locator("main strong", new() { HasText = "Sam" })).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task On_home_what_is_safe_to_spend_comes_first_then_net_worth()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        await scene.AddPayAsync();
+        var page = await scene.SignInAsync(phone: true);
+        await page.GotoAsync(scene.Host.BaseUrl);
+
+        var card = page.Locator("section", new() { HasText = "Net worth" });
+        await Expect(card.Locator("h2")).ToHaveTextAsync(new System.Text.RegularExpressions.Regex(@"^\$[\d,]+\.\d\d safe to spend$"));
+        await Expect(card).ToContainTextAsync("in Alex's budget until Fri 1 Jan");
+        await card.GetByRole(AriaRole.Link, new() { Name = "This week" }).ClickAsync();
+        await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/prospera/week");
+    }
+
+    /// <summary>A panel is at the end of the body, where the shell's styles reach. app.css takes them back: here each is held against the same panel where they don't.</summary>
+    [Fact]
+    public async Task The_shells_styles_change_nothing_in_an_open_panel()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var page = await scene.SignInAsync();
+        var found = new List<string>();
+        foreach (var address in (string[])["/prospera/accounts/add", "/prospera/week/add", "/prospera/recurring/add", "/prospera/transactions/add", "/prospera/transactions/filter", "/prospera/goals/add",
+            "/prospera/loans/new", "/prospera/shares/add", "/prospera/people/add", "/prospera/attention", "/prospera/net-worth", "/prospera/forecast/assumptions", "/prospera/week/plan"])
+        {
+            await page.GotoAsync(scene.Host.BaseUrl + "/prospera/people");
+            await page.EvaluateAsync("""
+                address => { const a = Object.assign(document.createElement('a'), { href: address, textContent: 'Open' }); a.dataset.panel = ''; document.getElementById('main').append(a); a.click(); }
+                """, address);
+            await Expect(page.Locator("#over[open] #panel[data-kind]")).ToBeVisibleAsync();
+            await Expect(page.Locator("#over [data-later]")).ToHaveCountAsync(0);
+            found.AddRange(await page.EvaluateAsync<string[]>("""
+                address => {
+                    const all = document.querySelector('body > div.prospera'), els = [...all.querySelectorAll('*')], own = document.createElement('main');
+                    const looks = () => els.map(e => Object.fromEntries([...getComputedStyle(e)].map(name => [name, getComputedStyle(e)[name]])));
+                    own.dataset.own = ''; own.style.display = 'contents'; document.body.append(own);
+                    own.append(all); const alone = looks();
+                    document.body.append(all); const here = looks();
+                    own.remove();
+                    return els.flatMap((e, i) => Object.keys(here[i]).filter(name => here[i][name] !== alone[i][name]).slice(0, 3)
+                        .map(name => `${address}: ${e.tagName}.${e.getAttribute('class')} ${name} is ${here[i][name]}, not ${alone[i][name]}`)).slice(0, 5);
+                }
+                """, address));
+        }
+
+        Assert.True(found.Count == 0, string.Join('\n', found));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Turned_off_nothing_is_left_of_it_until_it_is_turned_on(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        await SetUpAsync(foyer);
+        var page = await SignInAsync(foyer, "alex");
+        await Expect(page.Locator("#main")).ToContainTextAsync("Net worth");
+
+        await TurnAsync(false);
+        await page.GotoAsync(foyer.Address.ToString());
+        Assert.DoesNotContain("prospera", await WrittenAsync(page), StringComparison.OrdinalIgnoreCase);
+        await page.GotoAsync(foyer.Address + "prospera/week");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("There's nothing here");
+
+        await TurnAsync(true);
+        await page.GotoAsync(foyer.Address.ToString());
+        await Expect(page.Locator("#main")).ToContainTextAsync("Net worth");
+
+        async Task TurnAsync(bool on)
+        {
+            await page.GotoAsync(foyer.Address + "settings");
+            await page.GetByRole(AriaRole.Switch, new() { Name = "Prospera on" }).ClickAsync();
+            await Expect(page.Locator("#switcher nav a", new() { HasText = "Prospera" })).ToHaveCountAsync(on ? 1 : 0);
+            await Arrangement.SettleAsync();
+        }
+    }
+
+    /// <summary>No amount is kept on a device (ADR-0003), not even as Foyer's Home, which the service worker saves.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_home_a_phone_keeps_has_nothing_of_it(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        await SetUpAsync(foyer);
+        var page = await SignInAsync(foyer, "parent", workers: ServiceWorkerPolicy.Allow);
+        await page.EvaluateAsync("async () => { await navigator.serviceWorker.ready; }");
+        await page.GotoAsync(foyer.Address.ToString());
+        await Expect(page.Locator("#main")).ToContainTextAsync("Net worth $1,");
+        await Expect(page.Locator("#main")).ToContainTextAsync("no category");
+        for (var i = 0; i < 100 && !await page.EvaluateAsync<bool>("async () => !!(await (await caches.open('foyer-pages-v1')).match('/'))"); i++) await page.WaitForTimeoutAsync(100);
+
+        await page.Context.ClearCookiesAsync();
+        await page.Context.SetOfflineAsync(true);
+        await page.GotoAsync(foyer.Address.ToString());
+        await Expect(page.Locator("html[data-saved]")).ToHaveCountAsync(1);
+        await Expect(page.Locator("#main h1")).ToBeVisibleAsync();
+        await Expect(page.Locator("#main")).Not.ToContainTextAsync("$");
+        await Expect(page.Locator("#main")).Not.ToContainTextAsync("no category");
+        await Expect(page.Locator("#main")).Not.ToContainTextAsync(Gone);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_child_finds_no_trace_of_it(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        await SetUpAsync(foyer);
+        var page = await SignInAsync(foyer, "child-robin");
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        page.Request += (_, r) => { if (r.Url.Contains("prospera", StringComparison.OrdinalIgnoreCase)) asked.Enqueue(r.Url); };
+        foreach (var address in (string[])["", "search", "attention", "people", "notifications"])
+        {
+            await page.GotoAsync(foyer.Address + address);
+            Assert.DoesNotContain("prospera", await WrittenAsync(page), StringComparison.OrdinalIgnoreCase);
+        }
+
+        await page.GotoAsync(foyer.Address + "search");
+        await page.Locator("input[name=q]").FillAsync("Corner");
+        await page.Locator("input[name=q]").PressAsync("Enter");
+        await Expect(page.Locator("#main")).ToContainTextAsync("Nothing found");
+        Assert.Empty(asked);
+        await page.GotoAsync(foyer.Address + "prospera/week");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("There's nothing here");
+        await Expect(page.Locator("#main")).Not.ToContainTextAsync("Prospera");
+    }
+
+    /// <summary>Every part's stylesheets and scripts are on every page. Without another part's, each page is exactly what it is with them.</summary>
+    [Fact]
+    public async Task Its_styles_change_nothing_of_the_other_pages_and_theirs_nothing_of_its()
+    {
+        var page = await fixture.SignInAsync("alex-styles");
+        var found = new List<string>();
+        foreach (var (address, other) in (IEnumerable<(string, string)>)
+        [
+            ("/", "prospera"), ("/search", "prospera"), ("/attention", "prospera"), ("/people", "prospera"), ("/settings", "prospera"), ("/mise/plan", "prospera"), ("/mise/recipes", "prospera"), ("/mise/shopping", "prospera"),
+            ("/prospera/overview", "mise"), ("/prospera/accounts", "mise"), ("/prospera/people", "mise"), ("/prospera/people/add", "mise"), ("/prospera/transactions", "mise"),
+        ])
+        {
+            await page.GotoAsync(fixture.BaseUrl + address);
+            await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+            found.AddRange((await page.EvaluateAsync<string[]>("""
+                async other => {
+                    const theirs = [...document.querySelectorAll('link[rel=stylesheet]')].filter(l => l.getAttribute('href').startsWith(`/${other}/`));
+                    if (!theirs.length) return ['has no styles of ' + other];
+                    await Promise.allSettled(document.getAnimations().map(a => { try { a.finish(); } catch { a.cancel(); } }));
+                    const look = () => [...document.querySelectorAll('html, body, #app, #app *')].map(e => { const s = getComputedStyle(e); return [...s].map(p => p + ':' + s.getPropertyValue(p)); });
+                    const names = [...document.querySelectorAll('html, body, #app, #app *')].map(e => e.tagName + '.' + e.className);
+                    const before = look();
+                    theirs.forEach(l => l.disabled = true);
+                    const after = look();
+                    const wrong = [];
+                    before.forEach((one, i) => { const change = one.filter(p => !after[i].includes(p) && !p.startsWith('--')); if (change.length) wrong.push(names[i] + ' ' + change.slice(0, 3)); });
+                    return wrong.slice(0, 5);
+                }
+                """, other)).Select(f => $"{address}: {f}"));
+            if (other == "prospera" && await page.EvaluateAsync<int>("document.querySelectorAll('.prospera').length") > 0) found.Add($"{address}: its scripts have put something in the page");
+        }
+
+        Assert.True(found.Count == 0, string.Join(Environment.NewLine, found));
+    }
+
+    /// <summary>The whole page, but for the shell's drawings: one of them, for each part there could be, goes by its name.</summary>
+    private static async Task<string> WrittenAsync(IPage page) => System.Text.RegularExpressions.Regex.Replace(await page.ContentAsync(), "<symbol .*?</symbol>", "", System.Text.RegularExpressions.RegexOptions.Singleline);
+
+    private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], null);
+
+    /// <summary>Kim, with an account and a transaction that has no category.</summary>
+    private static async Task SetUpAsync(Arrangement foyer)
+    {
+        using var api = await foyer.ApiAsync("parent");
+        var kim = await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
+        var account = await api.CallAsync<Account>(HttpMethod.Post, "/prospera/v1/accounts", new CreateAccountRequest
+        {
+            Name = "Everyday", Kind = AccountKind.Transaction, OpeningDate = Scene.Day(new(2026, 1, 1)), OpeningBalanceCents = 1_234_00, Source = BalanceSource.Transactions,
+            Owners = { new AccountOwner { PersonId = kim.Id, BasisPoints = 10000 } },
+        });
+        await api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Scene.Day(new(2026, 12, 1)), AmountCents = -12_00, Description = "Corner Grocer" });
+    }
+
+    private async Task<IPage> SignInAsync(Arrangement foyer, string username, bool javaScript = true, string at = "", ServiceWorkerPolicy workers = ServiceWorkerPolicy.Block)
+    {
+        var page = await (await fixture.Browser.NewContextAsync(new() { JavaScriptEnabled = javaScript, ServiceWorkers = workers })).NewPageAsync();
+        await page.GotoAsync(foyer.Address + at);
+        await page.FillAsync("input[name=username]", username);
+        await page.ClickAsync("input[type=submit]");
+        await Expect(page.Locator("#me")).ToBeVisibleAsync();
+        return page;
+    }
+}

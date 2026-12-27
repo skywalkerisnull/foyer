@@ -1,0 +1,15 @@
+@* What importing would do with rows, by icon, word and colour: "New", or "3 new" with a Count. *@
+<span class="@("state state--" + Look.Class)"><Icon Name="@Look.Icon" />@(Count is { } count ? ImportWords.Count(count, Look.One, Look.Many) : Look.Alone)</span>
+
+@code {
+    [Parameter, EditorRequired] public ImportRowState State { get; set; }
+    [Parameter] public int? Count { get; set; }
+
+    private (string Class, string Icon, string Alone, string One, string Many) Look => State switch
+    {
+        ImportRowState.New => ("new", "plus", "New", "new", "new"),
+        ImportRowState.PossibleDuplicate => ("maybe", "question", "Possible duplicate", "possible duplicate", "possible duplicates"),
+        ImportRowState.Problem => ("problem", "alert", "Problem", "problem", "problems"),
+        _ => ("seen", "equal", "Already imported", "already imported", "already imported"),
+    };
+}

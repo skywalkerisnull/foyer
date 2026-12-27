@@ -1,0 +1,27 @@
+@page "/prospera/people/{Id}/unlink"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inject PageState State
+<PanelPage Title="@($"Unlink {(isMe ? "your" : person.DisplayName + "'s")} sign-in")" Back="/prospera/people">
+    @if (isMe)
+    {
+        <p>You will be asked "Which of these is you?" when the next page opens. Accounts stay with you.</p>
+        <PostForm Action="@($"/prospera/people/{person.Id}/unlink")" Submit="Unlink sign-in" Danger="true" Keep="Keep it" Said="Unlinked">
+            <input type="hidden" name="version" value="@person.Version" />
+        </PostForm>
+    }
+    else { <p>@(person.HasSignIn ? $"Only {person.DisplayName} can unlink their own sign-in." : "There is no sign-in to unlink.")</p> }
+</PanelPage>
+
+@code {
+    [Parameter] public string Id { get; set; } = "";
+
+    private Person person = null!;
+    private bool isMe;
+
+    protected override void OnInitialized()
+    {
+        person = State.People.FirstOrDefault(p => p.Id == Id) ?? throw new ApiNotFoundException();
+        isMe = person.Id == State.Me?.Person?.Id;
+    }
+}

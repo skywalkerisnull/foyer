@@ -1,0 +1,20 @@
+@* A security's own details, for one that is new or to change them. *@
+<div class="form-grid">
+    <Field Name="code" Label="Code" Value="@Security?.Code" Hint="As your broker has it." autocomplete="off" autocapitalize="characters" maxlength="20" />
+    <Field Name="name" Label="Name" Value="@Security?.Name" autocomplete="off" maxlength="100" />
+    <Field Name="exchange" Label="Where it trades" Value="@((Security?.Exchange ?? SecurityExchange.Asx).ToString())" Context="f">
+        <select class="select" @attributes="f.Attributes">
+            @foreach (var exchange in (SecurityExchange[])[SecurityExchange.Asx, SecurityExchange.NotListed]) { <option value="@exchange" selected="@(f.Value == exchange.ToString())">@ShareText.Name(exchange)</option> }
+        </select>
+    </Field>
+    <Field Name="security_kind" Label="What kind it is" Value="@((Security?.Kind ?? SecurityKind.Etf).ToString())" Context="f">
+        <select class="select" @attributes="f.Attributes">
+            @foreach (var kind in (SecurityKind[])[SecurityKind.Etf, SecurityKind.Share, SecurityKind.Fund, SecurityKind.Other]) { <option value="@kind" selected="@(f.Value == kind.ToString())">@ShareText.Name(kind)</option> }
+        </select>
+    </Field>
+</div>
+
+@code {
+    /// <summary>The security to change; null for a new one.</summary>
+    [Parameter] public Security? Security { get; set; }
+}

@@ -1,0 +1,459 @@
+@page "/prospera/import/{id:guid}"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject Prospera.Server.Infrastructure.HouseholdClock Clock
+@if (sentOn) { return; }
+<a class="back" href="/prospera/import"><Icon Name="left" />Import</a>
+@if (preview is null && detail is not null && import?.Result is { } result)
+{
+    var removed = import.State == ImportState.Undone;
+    <PageHead Title="@(removed ? "Import removed" : "Imported")" Subtitle="@($"{import.FileName} into {accountName}. Uploaded {DayText.Short(DateOnly.FromDateTime(Clock.Local(import.CreatedAt.ToDateTimeOffset())))} by {PersonName(import.CreatedBy)}.")" />
+    @if (removed)
+    {
+        <Notice Icon="check">
+            <p>
+                <strong>@ImportWords.Count(import.RemovedCount, "transaction") removed.</strong>
+                @if (import.KeptCount > 0) { @($"{ImportWords.Count(import.KeptCount, "transaction")} stayed, as another file has {(import.KeptCount == 1 ? "it" : "them")} too.") }
+                @if (import.RemovedAt is { } at) { @($"Removed {DayText.Short(DateOnly.FromDateTime(Clock.Local(at.ToDateTimeOffset())))} by {PersonName(import.RemovedBy)}.") }
+                To import the file again, drop it on the Import page.
+            </p>
+            <a class="btn" href="/prospera/import">Go to Import</a>
+        </Notice>
+    }
+    else
+    {
+        var uncategorised = Math.Max(0, import.TransactionCount - import.CategorisedCount - import.TransferCount);
+        <Notice Icon="check">
+            <p><strong>@ImportWords.Count(result.Saved, "transaction") saved to @accountName.</strong> @(uncategorised == 0 ? "" : uncategorised == 1 ? "1 of them has no category yet." : uncategorised == import.TransactionCount ? "None of them has a category yet." : $"{ImportWords.Count(uncategorised, "of them has", "of them have")} no category yet.")</p>
+            @if (uncategorised > 0)
+            {
+                <a class="btn btn--primary" href="@($"/prospera/transactions?account_id={import.AccountId}&uncategorised=true")">Categorise them</a>
+            }
+        </Notice>
+        @if (import.LinkedCount + import.WaitingCount > 0)
+        {
+            <Notice Icon="transfer">
+                @if (import.LinkedCount > 0) { <p><strong>@ImportWords.Count(import.LinkedCount, "transfer") linked</strong> to the other account by itself.</p> }
+                @if (import.WaitingCount > 0) { <p>@ImportWords.Count(import.WaitingCount, "transfer is", "transfers are") not in the other account's records yet. Import its file and they link by themselves.</p> }
+                <a class="btn" href="/prospera/transfers?show=linked">See them</a>
+            </Notice>
+        }
+        @if (import.RepeatCount > 0)
+        {
+            <Notice Tone="Notice.NoticeTone.Warn">
+                <p><strong>@ImportWords.Count(import.RepeatCount, "row looks", "rows look") like a repeat of another in the account.</strong> The same amount within three days. They are listed first below.</p>
+            </Notice>
+        }
+        @if (detail.LeftOut.Count > 0)
+        {
+            <section class="panel" aria-labelledby="aside">
+                <h2 id="aside">@ImportWords.Count(detail.LeftOut.Count, "row") left out as @(detail.LeftOut.Count == 1 ? "a repeat" : "repeats")</h2>
+                <p class="small soft">Check these. If one is a separate purchase, drop the file again and tick it.</p>
+                <ul class="list">
+                    @foreach (var row in detail.LeftOut.Take(PageSize))
+                    {
+                        <li>
+                            <span class="list-main">
+                                @(row.Description.Length > 0 ? row.Description : "No description")
+                                <small>@ImportWords.Day(row.Date)</small>
+                                <small>Taken for “@row.Similar.Description” on @ImportWords.Day(row.Similar.Date)@(row.Similar.AmountCents != row.AmountCents ? $", {MoneyText.Format(row.Similar.AmountCents, plus: true)}" : "").</small>
+                            </span>
+                            <Money Cents="row.AmountCents" Flow="true" />
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+        <section class="panel">
+            <h2>What happened to each row</h2>
+            <dl class="sums">
+                <dt>Saved</dt><dd class="num">@Number(result.Saved)</dd>
+                @if (result.LeftOut > 0) { <dt>New, left out by you</dt><dd class="num">@Number(result.LeftOut)</dd> }
+                @if (result.DuplicatesLeftOut > 0) { <dt>Possible duplicates, left out</dt><dd class="num">@Number(result.DuplicatesLeftOut)</dd> }
+                @if (result.AlreadyImported > 0) { <dt>Already here, left out</dt><dd class="num">@Number(result.AlreadyImported)</dd> }
+                @if (result.Problems > 0) { <dt>Problems, not saved</dt><dd class="num">@Number(result.Problems)</dd> }
+            </dl>
+            @if (import.MovedOpening) { <p class="small">The account's opening date and balance were changed with this import.</p> }
+            <PanelLink Href="@($"/prospera/import/{Id}/undo")" Query="false" Class="btn btn--danger">Remove this import</PanelLink>
+        </section>
+    }
+    @if (detail.Transactions.Count > 0)
+    {
+        <section class="panel" aria-labelledby="brought">
+            <h2 id="brought">@(removed ? "Transactions that stayed" : "What it brought in")</h2>
+            <ul class="list">
+                @foreach (var row in detail.Transactions.Take(PageSize))
+                {
+                    <li>
+                        <span class="list-main">
+                            @(row.Description.Length > 0 ? row.Description : "No description")
+                            <small>@ImportWords.Day(row.Date)</small>
+                            @if (row.Similar is { } similar)
+                            {
+                                <small>
+                                    <Icon Name="alert" />Looks like “@similar.Description” on @ImportWords.Day(similar.Date),
+                                    @if (row.SimilarImportId.Length == 0) { <text>added by hand.</text> }
+                                    else { <a href="@($"/prospera/import/{row.SimilarImportId}")">from @(fileNames.GetValueOrDefault(row.SimilarImportId, "another file"))</a> }
+                                </small>
+                            }
+                        </span>
+                        <Money Cents="row.AmountCents" Flow="true" />
+                    </li>
+                }
+            </ul>
+            @if (import.TransactionCount > PageSize) { <p class="small soft">@ImportWords.Count(import.TransactionCount - PageSize, "more is", "more are") on the <a href="@($"/prospera/transactions?account_id={import.AccountId}")">account’s transactions</a>.</p> }
+        </section>
+    }
+
+    @SameFile
+}
+else if (preview is null || selection is null)
+{
+    <PageHead Title="This file is no longer held" />
+    <Notice Tone="Notice.NoticeTone.Warn">
+        <p>It was discarded, or uploaded more than a day ago without being imported. Nothing from it was saved. Upload it again to import it.</p>
+        <a class="btn" href="/prospera/import">Upload a file</a>
+    </Notice>
+}
+else if (preview.Import.AccountId.Length == 0)
+{
+    var action = $"/prospera/import/{Id}";
+    <PageHead Title="Which account is this file from?" Subtitle="@($"{preview.Import.FileName}. Nothing is saved until you confirm.")" />
+    @SameFile
+    @if (preview.AccountNote.Length > 0) { <Notice Tone="Notice.NoticeTone.Warn"><p>@preview.AccountNote</p></Notice> }
+    @if (preview.Columns.Count > 0 && preview.Mapping is null)
+    {
+        @ColumnsFirst
+    }
+    else
+    {
+        @FileSays
+        @AskMismatch
+        <section class="panel" aria-labelledby="accounts">
+            <h2 id="accounts">Your accounts</h2>
+            <ImportAccountPicks Preview="preview" Accounts="accounts" />
+            <PanelLink Href="@(action + "/new-account")" Query="false" Class="btn"><Icon Name="plus" />It’s a new account</PanelLink>
+        </section>
+    }
+    <PostForm Action="@(action + "/discard")" Submit="Discard file" Danger="true" />
+}
+else
+{
+    var action = $"/prospera/import/{Id}";
+    <PageHead Title="Check before importing" Subtitle="@($"{preview.Import.FileName}. Nothing is saved until you confirm.")">
+        @if (preview.Mapping is not null)
+        {
+            <PanelLink Href="@(action + "/mapping")" Query="false" Class="btn">Change columns</PanelLink>
+        }
+    </PageHead>
+    <section class="sheet imp-into">
+        <div class="part-head"><p><strong>Into @accountName.</strong> <span class="soft">@Why</span></p><PanelLink Href="@(action + "/account")" Query="false">Change account</PanelLink></div>
+    </section>
+    @SameFile
+    @AskMismatch
+    @if (preview.Mismatch.Length > 0 && Ask is null)
+    {
+        <Notice Tone="Notice.NoticeTone.Warn">
+            <div class="stack">
+                <p><strong>@preview.Mismatch</strong> A card can get a new number. Is this file from @(accountName)?</p>
+                <PostForm Action="@(action + "/account")" Submit="@($"Yes, it is from {accountName}")">
+                    <input type="hidden" name="version" value="@preview.Import.Version" />
+                    <input type="hidden" name="account_id" value="@preview.Import.AccountId" />
+                    <input type="hidden" name="accept_mismatch" value="true" />
+                </PostForm>
+            </div>
+        </Notice>
+    }
+    @if (preview.MostlyInAccountId.Length > 0)
+    {
+        <Notice Tone="Notice.NoticeTone.Warn">
+            <p><strong>Most of these are already in @(accounts.GetValueOrDefault(preview.MostlyInAccountId)?.Name ?? "another account").</strong> @ImportWords.Count(preview.MostlyInCount, "row is", "rows are") there. Check that this is the right account.</p>
+        </Notice>
+    }
+    @if (choicesWereDropped)
+    {
+        <Notice Tone="Notice.NoticeTone.Warn"><p>The draft changed, so the rows are ticked afresh. Check them again.</p></Notice>
+    }
+    @if (preview.Columns.Count > 0 && preview.Mapping is null)
+    {
+        @ColumnsFirst
+    }
+    else
+    {
+        var nothingNew = !CanImport && preview.Counts.Problems == 0 && preview.Counts.AlreadyImported > 0;
+        <p class="plan"><strong>@(nothingNew ? "Everything in this file is already here." : ImportWords.Plan(preview.Counts))</strong></p>
+        @if (preview.Counts.Problems == preview.Rows.Count && preview.Mapping is not null)
+        {
+            <Notice Tone="Notice.NoticeTone.Warn"><p>None of the rows could be read. Use “Change columns” to check what each column holds and how dates look.</p></Notice>
+        }
+        else if (!CanImport && !nothingNew)
+        {
+            <Notice><p>There is nothing new in this file@(preview.Counts.AlreadyImported > 0 ? $": what could be read is already in {accountName}" : "").</p></Notice>
+        }
+        @if (CanImport && preview.BalanceCheck is { } check && selection.BeforeOpening == 0)
+        {
+            <BalanceCheck Check="check" Selection="selection" Counts="preview.Counts" UpdateAddress="@RowsAddress" Form="@FormId" CurrentPage="page" />
+        }
+        @if (CanImport && preview.Mismatch.Length == 0)
+        {
+            <section class="panel">
+                <PostForm Action="@(action + "/confirm")" Submit="Import ticked rows" id="@FormId">
+                    <input type="hidden" name="version" value="@preview.Import.Version" />
+                    <input type="hidden" name="plan" value="@preview.PlanToken" />
+                    <input type="hidden" name="shown_new" value="@Shown(ImportRowState.New)" />
+                    <input type="hidden" name="shown_similar" value="@Shown(ImportRowState.PossibleDuplicate)" />
+                    @if (OffersOpening) { @Opening }
+                    @RowList
+                    @if (preview.Counts.Problems > 0) { <p class="small soft">@ImportWords.Count(preview.Counts.Problems, "problem row") will not be saved.</p> }
+                    <p class="small soft">@(pages > 1 ? "Your ticks on every page count, not only this one. " : "")Your rules run on the rows you import.</p>
+                </PostForm>
+            </section>
+        }
+        else if (rows.Count > 0)
+        {
+            <section class="panel">@RowList</section>
+        }
+    }
+    <PostForm Action="@(action + "/discard")" Submit="Discard file" Danger="true" />
+}
+
+@code {
+    private const string FormId = "import-rows";
+    private const int PageSize = 100;
+
+    // What needs a decision comes first: a large file would bury it.
+    private static readonly ImportRowState[] Order = [ImportRowState.PossibleDuplicate, ImportRowState.Problem, ImportRowState.New, ImportRowState.AlreadyImported];
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public Guid Id { get; set; }
+
+    private ImportPreview? preview;
+    private Import? import;
+    private ImportSelection? selection;
+    private Account? account;
+    private Dictionary<string, Account> accounts = [];
+    private IReadOnlyList<Person> people = [];
+    private List<Import> siblings = [];
+    private string accountName = "the account";
+    private bool choicesWereDropped;
+    private List<ImportPick> rows = [];
+    private int page = 1;
+    private int pages = 1;
+
+    /// <summary>An account that was picked although the file disagrees with it: ask before going on.</summary>
+    [SupplyParameterFromQuery(Name = "ask")] private string? AskFor { get; set; }
+
+    private ImportAccountSuggestion? Ask => preview?.Suggestions.FirstOrDefault(s => s.AccountId == AskFor && s.Mismatch.Length > 0);
+
+    [SupplyParameterFromQuery(Name = "remove")] private string? Remove { get; set; }
+
+    /// <summary>An address from before the panel had its own: /import/{id}?remove=true.</summary>
+    private bool sentOn;
+    private GetImportResponse? detail;
+    private Dictionary<string, string> fileNames = [];
+
+    private string PersonName(string id) => people.FirstOrDefault(p => p.Id == id)?.DisplayName ?? "someone";
+
+    private bool CanImport => preview!.Counts.NewRows + preview.Counts.PossibleDuplicates > 0 || preview.Rows.Any(r => r.CanInclude);
+
+    /// <summary>An earlier opening is needed for what is ticked, or could be set with the account's first import.</summary>
+    private bool OffersOpening => selection!.BeforeOpening > 0 || (preview!.FirstImport && preview.SuggestedOpening is not null);
+
+    private string RowsAddress => $"/prospera/import/{Id}/rows{Context.Request.QueryString}";
+
+    /// <summary>What was sent, when this page is shown from a post of the rows' form.</summary>
+    private IFormCollection? Sent => Context.Request.HasFormContentType && Context.Request.Form.ContainsKey("new_opening") ? Context.Request.Form : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Remove == "true")
+        {
+            sentOn = true;
+            Context.Response.Redirect($"/prospera/import/{Id}/undo");
+            return;
+        }
+
+        try
+        {
+            preview = await Api.GetImportPreviewAsync(Id.ToString());
+            import = preview.Import;
+        }
+        catch (ApiPreconditionException)
+        {
+            // Finished: the list says how, and leaves out the ones that were dropped.
+            import = (await Api.ListImportsAsync()).FirstOrDefault(i => i.Id == Id.ToString());
+        }
+
+        if (import is null) return;
+        accounts = (await Api.ListAccountsAsync(true)).ToDictionary(a => a.Id);
+        account = accounts.GetValueOrDefault(import.AccountId);
+        accountName = account?.Name ?? accountName;
+        if (import.GroupId.Length > 0) siblings = [.. (await Api.ListImportsAsync()).Where(i => i.GroupId == import.GroupId).Reverse()];
+        people = await Api.ListPeopleAsync();
+        if (preview is null)
+        {
+            detail = await Api.GetImportAsync(import.Id);
+            import = detail.Import;
+            fileNames = (await Api.ListImportsAsync()).ToDictionary(i => i.Id, i => i.FileName);
+            return;
+        }
+
+        var choices = ImportChoices.Of(Context.Request.Query);
+        if (choices.Version != import.Version)
+        {
+            choicesWereDropped = !choices.IsEmpty;
+            choices = new ImportChoices(import.Version);
+        }
+
+        selection = new ImportSelection(preview, choices);
+        var inOrder = selection.Rows.OrderBy(r => Array.IndexOf(Order, r.Row.State)).ToList();
+        pages = Math.Max(1, (inOrder.Count + PageSize - 1) / PageSize);
+        page = Math.Min(ImportForms.PageOf(Context.Request.Query), pages);
+        rows = [.. inOrder.Skip((page - 1) * PageSize).Take(PageSize)];
+    }
+
+    // One left out before is ticked like a possible duplicate: not until someone does.
+    private string Shown(ImportRowState state) =>
+        ImportChoices.Pack([.. rows.Where(r => r.CanPick && (r.Row.CanInclude ? ImportRowState.PossibleDuplicate : r.Row.State) == state).Select(r => r.Index)]);
+
+    private static string Number(int count) => count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+
+    private RenderFragment Opening =>
+        @<div class="stack">
+            @if (selection!.BeforeOpening > 0)
+            {
+                <Notice Tone="Notice.NoticeTone.Warn">
+                    <p><strong>@ImportWords.Count(selection.BeforeOpening, "ticked row is", "ticked rows are") before the account's opening date@(account?.OpeningDate is { } opened ? $", {ImportWords.Day(opened)}" : "").</strong>
+                        To import @(selection.BeforeOpening == 1 ? "it" : "them"), give an earlier opening date, @(selection.Earliest is { } earliest ? DayText.Short(earliest) : "") at the latest, and the balance at the start of that day.
+                        The balance can't be checked until then.</p>
+                </Notice>
+            }
+            else if (preview!.SuggestedOpening is { } suggested)
+            {
+                <Notice>
+                    <p><strong>This is the account's first import.</strong> The file suggests it had <Money Cents="suggested.BalanceCents" /> at the start of @ImportWords.Day(suggested.Date).
+                        In Prospera it opened with <Money Cents="@(account?.OpeningBalanceCents ?? 0)" />@(account?.OpeningDate is { } opened ? $" on {ImportWords.Day(opened)}" : ""), and that stays unless you tick the box.</p>
+                </Notice>
+                <label class="check"><input type="checkbox" name="set_opening" value="true" checked="@(Sent?.ContainsKey("set_opening") ?? false)" />Change the opening date and balance to these</label>
+            }
+            <div class="form-grid">
+                <Field Name="new_opening" Label="Opening date" Type="date" Value="@(Sent?["new_opening"].ToString() ?? (preview!.SuggestedOpening is { } from ? DayText.ForInput(from.Date.ToDay()) : ""))" />
+                <Field Name="new_opening.balance_cents" Label="Balance at the start of that day" Money="true" autocomplete="off"
+                       Value="@(Sent?["new_opening.balance_cents"].ToString() ?? (preview!.SuggestedOpening is { } balance ? MoneyText.ForInput(balance.BalanceCents) : ""))"
+                       Hint="@(preview!.SuggestedOpening is null ? "Use a minus for money owed." : "Worked out from the file. Banks can get it wrong, so check it against a statement. Use a minus for money owed.")" />
+            </div>
+        </div>;
+
+    private RenderFragment RowList =>
+        @<div class="stack">
+            <h2>Rows</h2>
+            <ul>
+                @foreach (var pick in rows) { <ImportRowItem Pick="pick" Format="preview!.Import.Format" /> }
+            </ul>
+            @if (pages > 1)
+            {
+                <div class="pager">
+                    <span class="soft small">@FormattableString.Invariant($"{((page - 1) * PageSize) + 1:N0} to {((page - 1) * PageSize) + rows.Count:N0} of {preview!.Rows.Count:N0}")</span>
+                    <span class="actions">@Turn("Previous rows", page - 1)@Turn("Next rows", page + 1)</span>
+                </div>
+            }
+        </div>;
+
+    private RenderFragment Turn(string label, int to) =>
+        @<text>@if (CanImport)
+        {
+            <button class="btn" type="submit" formaction="@RowsAddress" name="go" value="@to" disabled="@(to < 1 || to > pages)">@label</button>
+        }
+        else
+        {
+            <a class="btn" href="@(to < 1 || to > pages ? null : $"/prospera/import/{Id}?page={to}")" aria-disabled="@(to < 1 || to > pages ? "true" : null)">@label</a>
+        }</text>;
+
+    private string Why
+    {
+        get
+        {
+            var file = preview!.Import.FileAccount;
+            var says = file.FromFileName ? $"The file’s name has {file.LastFour}" : $"The file says its account ends {file.LastFour}";
+            return preview.Import.AccountMatch switch
+            {
+                ImportAccountMatch.Certain => file.LastFour.Length > 0
+                    ? $"{says}. That number was imported into it before."
+                    : "The file’s account number was imported into it before.",
+                ImportAccountMatch.LooksLike => $"{says}, and it is your only account ending {file.LastFour}.",
+                _ => "You chose it.",
+            };
+        }
+    }
+
+    private RenderFragment ColumnsFirst =>
+        @<section class="panel">
+            <PostForm Action="@($"/prospera/import/{Id}/mapping")" Submit="Show the rows" Title="What do the columns hold?">
+                <p>Prospera couldn't work this out from the file. Choose the columns to see its rows.</p>
+                <ImportColumns Preview="preview" />
+            </PostForm>
+        </section>;
+
+    private RenderFragment FileSays =>
+        @<section class="panel" aria-labelledby="says">
+            <h2 id="says">What the file says</h2>
+            <dl class="sums">
+                @if (preview!.Import.FileAccount is var file && file.Bank.Length > 0) { <dt>Bank</dt><dd>@file.Bank</dd> }
+                @if (file.Name.Length > 0) { <dt>Account name</dt><dd>@file.Name</dd> }
+                @if (file.Kind != AccountKind.Unspecified) { <dt>Kind</dt><dd>@AccountText.Name(file.Kind)</dd> }
+                @if (file.LastFour.Length > 0) { <dt>@(file.FromFileName ? "In the file’s name" : "Number ends")</dt><dd class="num">@file.LastFour</dd> }
+                @if (preview.Summary.From is { } from) { <dt>Dates</dt><dd>@ImportWords.Day(from) to @ImportWords.Day(preview.Summary.To)</dd> }
+                <dt>Rows</dt><dd class="num">@Number(preview.Summary.RowCount)</dd>
+                @if (preview.Summary.HasClosingBalanceCents) { <dt>Balance after the last row</dt><dd class="num"><Money Cents="preview.Summary.ClosingBalanceCents" /></dd> }
+            </dl>
+            @if (preview.Summary.FirstRows.Count > 0)
+            {
+                <h3>First rows</h3>
+                <ul class="list">
+                    @foreach (var row in preview.Summary.FirstRows)
+                    {
+                        <li><span class="list-main">@row.Description<small>@ImportWords.Day(row.Date)</small></span><Money Cents="row.AmountCents" Flow="true" /></li>
+                    }
+                </ul>
+            }
+        </section>;
+
+    private RenderFragment AskMismatch =>
+        @<text>@if (Ask is { } ask)
+        {
+            var name = accounts.GetValueOrDefault(ask.AccountId)?.Name ?? "that account";
+            <Notice Tone="Notice.NoticeTone.Warn" Focus="true">
+                <div class="stack">
+                    <p><strong>@ask.Mismatch</strong> A card can get a new number. Import into @name anyway?</p>
+                    <PostForm Action="@($"/prospera/import/{Id}/account")" Submit="@($"Yes, use {name}")" Cancel="true">
+                        <input type="hidden" name="version" value="@preview!.Import.Version" />
+                        <input type="hidden" name="account_id" value="@ask.AccountId" />
+                        <input type="hidden" name="accept_mismatch" value="true" />
+                    </PostForm>
+                </div>
+            </Notice>
+        }</text>;
+
+    private RenderFragment SameFile =>
+        @<text>@if (siblings.Count > 1)
+        {
+            <section class="panel" aria-labelledby="same-file">
+                <h2 id="same-file">This file holds @siblings.Count accounts</h2>
+                <p class="small soft">Each is checked and imported on its own.</p>
+                <ul class="list">
+                    @foreach (var (each, i) in siblings.Select((s, i) => (s, i)))
+                    {
+                        var into = accounts.GetValueOrDefault(each.AccountId)?.Name ?? "account not chosen yet";
+                        var label = $"{i + 1}. {(each.FileAccount.LastFour.Length > 0 ? $"Ending {each.FileAccount.LastFour}, " : "")}{into}";
+                        <li>
+                            <span class="list-main">
+                                @if (each.Id == Id.ToString()) { <strong aria-current="page">@label</strong> } else { <a href="@($"/prospera/import/{each.Id}")">@label</a> }
+                                <small>@(each.State == ImportState.Draft ? "Not imported yet" : each.State == ImportState.Undone ? "Undone" : "Imported")</small>
+                            </span>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }</text>;
+}

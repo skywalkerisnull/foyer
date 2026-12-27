@@ -1,0 +1,11 @@
+@* What else can be done on a page, behind three dots beside its title: links and PanelLinks. Unlike a RowMenu's, they are nowhere else,
+   so where popovers aren't known they are in a list that opens. *@
+<button class="round-btn row-more with-popover" type="button" popovertarget="page-menu" aria-label="@Label"><Icon Name="more" /></button>
+<div class="pop menu" id="page-menu" popover>@ChildContent</div>
+<details class="reveal without-popover"><summary class="btn">More</summary><div class="reveal-body">@ChildContent</div></details>
+
+@code {
+    /// <summary>What it is about: "More for shares".</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+}

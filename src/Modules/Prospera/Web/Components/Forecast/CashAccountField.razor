@@ -1,0 +1,21 @@
+@using Prospera.Server.Forecasts
+@* A choice of the accounts that hold cash. *@
+<Field Name="@Name" Label="@Label" Value="@Value" Hint="@Hint" Context="f">
+    <select class="select" @attributes="f.Attributes">
+        <option value="">@None</option>
+        @foreach (var account in Names.Accounts.Where(a => a.Id == f.Value || (a.ClosedOn is null && a.Kind.HoldsCash())))
+        {
+            <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option>
+        }
+    </select>
+</Field>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    /// <summary>The choice of no account.</summary>
+    [Parameter] public string None { get; set; } = "Choose an account";
+}

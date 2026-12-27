@@ -1,0 +1,50 @@
+@using System.Text.Json
+@* A small map of everything a chart can show, with a window over the part that is drawn above it. js/charts.js draws the map, moves the
+   window and draws the chart again for it. Without the script it isn't shown, and the chart stays as the server drew it.
+   Only for charts with enough to move through. *@
+@if (All.Count < Least) { return; }
+<div class="chart-window" id="@(Id)-window" role="group" aria-label="Part of the chart shown" data-how="@How" data-gaps="@string.Join(',', All.Zip(All.Skip(1), (a, b) => b.DayNumber - a.DayNumber))"
+     data-dates="@string.Join('|', Before.Select(p => ForecastShown.MonthName(p.Date)))" data-values="@string.Join('|', Enumerable.Range(0, Before.Count).Select(Held))"
+     data-added="@string.Join(',', Added.Select(day => All.IndexOf(day)).Where(at => at >= 0))" data-today="@(Today is { } today ? today.DayNumber - All[0].DayNumber : null)"
+     data-marks="@JsonSerializer.Serialize(Marks.Where(m => m.Date >= All[0] && m.Date <= All[^1]).Select(m => new object[] { m.Date.DayNumber - All[0].DayNumber, m.Text }))">
+    <button type="button" class="btn btn--icon window-earlier" aria-label="Earlier"><Icon Name="down" /></button>
+    <div class="window-map">
+        <svg viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <span class="window-part"></span>
+        <span class="window-edge" role="slider" tabindex="0" aria-label="First date shown" aria-valuemin="0" aria-valuenow="@Before.Count" aria-valuemax="@(All.Count - 1)"></span>
+        <span class="window-edge" role="slider" tabindex="0" aria-label="Last date shown" aria-valuemin="0" aria-valuenow="@(All.Count - 1)" aria-valuemax="@(All.Count - 1)"></span>
+    </div>
+    <button type="button" class="btn btn--icon window-later" aria-label="Later"><Icon Name="down" /></button>
+    <p class="window-shown"><span>@(Drawn[0]) to @(Drawn[^1])</span></p>
+    <button type="button" class="btn btn--quiet window-reset">Reset</button>
+</div>
+
+@code {
+    /// <summary>With fewer dates than this there is nothing to move through.</summary>
+    public const int Least = 18;
+
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<ChartSeries> Series { get; set; } = [];
+    /// <summary>The names of the dates that are drawn.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<string> Drawn { get; set; } = [];
+    [Parameter, EditorRequired] public Func<long, string> Amount { get; set; } = null!;
+    [Parameter] public string? Total { get; set; }
+    [Parameter] public IReadOnlyList<ChartMark> Marks { get; set; } = [];
+    [Parameter] public IReadOnlyCollection<DateOnly> Added { get; set; } = [];
+    [Parameter] public DateOnly? Today { get; set; }
+    /// <summary>How the chart is drawn, in words that the script knows.</summary>
+    [Parameter] public string How { get; set; } = "";
+
+    private IReadOnlyList<(DateOnly Date, long Cents)> Before => Series[0].Earlier;
+
+    private List<DateOnly> All { get; set; } = [];
+
+    protected override void OnParametersSet() => All = Series.Count == 0 ? [] : [.. Before.Concat(Series[0].Points).Select(p => p.Date)];
+
+    /// <summary>What there is at an earlier date, in the order of the names. A series that only follows another there has nothing.</summary>
+    private string Held(int at)
+    {
+        var parts = Series.Select(s => s.Earlier[at].Date <= s.FollowsUntil ? "" : Amount(s.Earlier[at].Cents));
+        return string.Join(';', Total is null ? parts : parts.Prepend(Amount(Series.Sum(s => s.Earlier[at].Cents))));
+    }
+}

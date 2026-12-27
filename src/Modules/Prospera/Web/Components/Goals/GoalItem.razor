@@ -1,0 +1,15 @@
+@* A goal on the goals page: how it is going, the way so far, and when it gets there. All of it opens the goal. *@
+<li class="gauge gauge--goal gauge--told" id="goal-@Goal.Goal.Id">
+    <PanelLink Href="@($"{GoalForms.Page}/{Goal.Goal.Id}")" Class="row-name" Query="false">@Goal.Goal.Name</PanelLink>
+    <span class="gauge-end"><GoalStatusBadge Goal="Goal" Today="Today" /></span>
+    <div class="bar" aria-hidden="true"><span class="bar-fill" style="width:@GoalFigures.Percent(Goal)"></span></div>
+    <p class="row-meta"><GoalFigures Goal="Goal" />, @(Goal.IsDebt ? "on" : "in") @Where</p>
+    @if (GoalText.Next(Goal, Today) is { Length: > 0 } next) { <p class="row-meta">@next</p> }
+</li>
+
+@code {
+    [Parameter, EditorRequired] public GoalProgress Goal { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    /// <summary>The account's or envelope's name.</summary>
+    [Parameter, EditorRequired] public string Where { get; set; } = "";
+}

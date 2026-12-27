@@ -8,6 +8,9 @@
     <Project Path="src/Modules/Feeding.Contracts/Feeding.Contracts.csproj" />
     <Project Path="src/Modules/Feeding.Core/Feeding.Core.csproj" />
     <Project Path="src/Modules/Feeding.Module/Feeding.Module.csproj" />
+    <Project Path="src/Modules/Prospera/Prospera.Server.csproj" />
+    <Project Path="src/Modules/Prospera.Contracts/Prospera.Contracts.csproj" />
+    <Project Path="src/Modules/Prospera.Forecasting/Prospera.Forecasting.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Foyer.EndToEndTests/Foyer.EndToEndTests.csproj" />
@@ -19,5 +22,11 @@
     <Project Path="tests/Mise.UnitTests/Mise.UnitTests.csproj" />
     <Project Path="tests/Feeding.Module.Tests/Feeding.Module.Tests.csproj" />
     <Project Path="tests/Feeding.Module.EndToEndTests/Feeding.Module.EndToEndTests.csproj" />
+    <Project Path="tests/Prospera.EndToEndTests/Prospera.EndToEndTests.csproj" />
+    <Project Path="tests/Prospera.IntegrationTests/Prospera.IntegrationTests.csproj" />
+    <Project Path="tests/Prospera.UnitTests/Prospera.UnitTests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Prospera.DemoData/Prospera.DemoData.csproj" />
   </Folder>
 </Solution>

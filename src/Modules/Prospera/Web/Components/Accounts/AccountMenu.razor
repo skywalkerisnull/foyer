@@ -1,0 +1,40 @@
+@using Prospera.Server.Forecasts
+@inject PageState State
+@using TermsKind = Prospera.Server.Data.TermsKind
+@* What can be changed about an account, behind one button. Each is a panel with an address of its own. *@
+<button class="btn with-popover" type="button" popovertarget="change"><Icon Name="@(State.MayChange ? "edit" : "more")" />@Label</button>
+<div class="pop menu" id="change" popover>@Items</div>
+<details class="reveal without-popover"><summary class="btn">@Label</summary><div class="reveal-body">@Items</div></details>
+
+@code {
+    [Parameter, EditorRequired] public Account Account { get; set; } = null!;
+    /// <summary>Whether the forecast has its terms, and so there is a rate to change.</summary>
+    [Parameter] public bool HasTerms { get; set; }
+    /// <summary>Whether anything was entered in it, and so it can't be deleted.</summary>
+    [Parameter] public bool HasEntries { get; set; }
+    [Parameter] public bool IsRented { get; set; }
+
+    private string Address => $"/prospera/accounts/{Account.Id}";
+    private string Label => State.MayChange ? "Change" : "More";
+    private bool HasTransactions => Account.Source == BalanceSource.Transactions;
+
+    private RenderFragment Items => @<text>
+        @if (Account.ClosedOn is null)
+        {
+            <PanelLink Href="@($"{Address}/edit")" Query="false"><Icon Name="edit" />Change its details</PanelLink>
+            @if (HasTerms && Account.IsLoan()) { <PanelLink Href="@($"{Address}/rate")" Query="false"><Icon Name="loan" />Change the rate</PanelLink> }
+            @if (Account.Kind.Terms() is not null) { <PanelLink Href="@($"{Address}/terms")" Query="false"><Icon Name="ahead" />@TermsText.Title(Account, HasTerms)</PanelLink> }
+            @if (Account.Kind == AccountKind.Property) { <PanelLink Href="@($"{Address}/rental")" Query="false"><Icon Name="home" />@(IsRented ? "Change rental details" : "It is rented out")</PanelLink> }
+            @if (HasTransactions) { <PanelLink Href="@($"{Address}/value")" Query="false"><Icon Name="equal" />Record a balance</PanelLink> }
+        }
+        else { <PanelLink Href="@($"{Address}/reopen")" Query="false"><Icon Name="history" />Reopen account</PanelLink> }
+        @if (Account.Source != BalanceSource.Values) { <a href="@FlowText.Page#@FlowPicture.CardId(Account.Id)"><Icon Name="flow" />Money flow</a> }
+        <a href="/prospera/changes?record_id=@Account.Id"><Icon Name="history" />Changes to this account</a>
+        @if (Account.ClosedOn is null)
+        {
+            <hr />
+            <PanelLink Href="@($"{Address}/close")" Query="false" Class="is-danger"><Icon Name="close" />Close account</PanelLink>
+            @if (!HasEntries) { <PanelLink Href="@($"{Address}/delete")" Query="false" Class="is-danger"><Icon Name="bin" />Delete account</PanelLink> }
+        }
+    </text>;
+}

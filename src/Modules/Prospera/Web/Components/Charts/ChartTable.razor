@@ -1,0 +1,18 @@
+@using System.Globalization
+@* The figures of a chart as a table: a row for each date and a column for each series. *@
+<DataTable Columns="@([new("Date"), .. Series.Select(s => new StackedTable.Column(s.FullName, Right: true))])">
+    @for (var i = 0; i < Series[0].Points.Count; i++)
+    {
+        var index = i;
+        <tr>
+            <th scope="row">@Series[0].Points[index].Date.ToString(DateFormat, CultureInfo.InvariantCulture)</th>
+            @foreach (var series in Series) { <Cell Label="@series.FullName" Right="true"><span class="money">@(Exact ? MoneyText.Format(series.Points[index].Cents) : MoneyText.Dollars(series.Points[index].Cents))</span></Cell> }
+        </tr>
+    }
+</DataTable>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ChartSeries> Series { get; set; } = [];
+    [Parameter, EditorRequired] public string DateFormat { get; set; } = "";
+    [Parameter] public bool Exact { get; set; }
+}

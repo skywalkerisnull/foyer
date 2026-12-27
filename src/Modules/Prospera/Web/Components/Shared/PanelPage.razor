@@ -1,0 +1,43 @@
+@inject PageState State
+@* The one thing in a [Panel] page: its head with a way out, what is wrong if its form was refused, the content, and a foot. The last
+   PostForm in it has its buttons in the foot by itself. js/panel.js shows #panel over the page the link was on. *@
+<PageTitle>@Title · Prospera</PageTitle>
+<PageTop Tabs="false" />
+<section id="panel" data-kind="@Kind" aria-labelledby="panel-title">
+    <div class="over-head">
+        <div class="over-title">
+            <a class="over-back" href="@Close" data-panel-back hidden><Icon Name="left" />Back</a>
+            <h1 id="panel-title" tabindex="-1">@Title</h1>
+            @if (Subtitle is not null) { <p>@Subtitle</p> }
+        </div>
+        <a class="round-btn" href="@Close" data-panel-close aria-label="Close"><Icon Name="close" /></a>
+    </div>
+    <div class="over-body" tabindex="@(Scrolls ? "0" : null)">
+        @if (State.Refused is { Errors.Count: 0 } refused)
+        {
+            <Notice Tone="Notice.NoticeTone.Error" Focus="true"><p>@refused.Message</p></Notice>
+        }
+        <CascadingValue Value="this" IsFixed="true">@ChildContent</CascadingValue>
+    </div>
+    @if (Foot is not null) { <div class="over-foot"><CascadingValue Value="this" IsFixed="true">@Foot</CascadingValue></div> }
+</section>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    /// <summary>The same words as the link that opens it.</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? Subtitle { get; set; }
+    /// <summary>The page it belongs to: where Close leads when the panel was opened by its address. The query it had goes with it.</summary>
+    [Parameter, EditorRequired] public string Back { get; set; } = "";
+    /// <summary>For links, or a PostButton, that go with the whole panel. A form brings its own buttons.</summary>
+    [Parameter] public RenderFragment? Foot { get; set; }
+    /// <summary>More words than fit, with nothing in them to press: lets the arrow keys scroll them.</summary>
+    [Parameter] public bool Scrolls { get; set; }
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary><see cref="Back"/> with the query this panel's address has.</summary>
+    public string Close => PanelLink.With(Back, Context.Request.QueryString);
+
+    private string Kind => (Context.GetEndpoint()?.Metadata.GetMetadata<PanelAttribute>() ?? new()).Kind;
+}

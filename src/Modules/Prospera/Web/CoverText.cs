@@ -1,0 +1,30 @@
+using Prospera.Contracts.V1;
+using Prospera.Server.Infrastructure;
+
+namespace Prospera.Server.Web;
+
+/// <summary>What pages say of an account that won't cover what is due from it.</summary>
+public static class CoverText
+{
+    private const int MostNamed = 3;
+
+    /// <summary>"Bills holding is $364.41 short for Home insurance on 14 Jan."</summary>
+    public static string Short(AccountShortfall shortfall, string account)
+    {
+        // What was due before it ran out is paid. The largest say the most when there are many.
+        var unpaid = shortfall.Counted.Where(d => d.AmountCents < 0 && d.CountedOn.ToDay() >= shortfall.ShortFrom.ToDay()).ToList();
+        var named = unpaid.Count <= MostNamed ? unpaid : [.. unpaid.OrderBy(d => d.AmountCents).Take(MostNamed).OrderBy(d => d.Due.ToDay())];
+        IEnumerable<string> words = named.Select(d => d.Late ? $"{d.Name}, which was due on {BudgetText.Day(d.Due.ToDay())}" : $"{d.Name} on {BudgetText.Day(d.Due.ToDay())}");
+        if (unpaid.Count > named.Count) words = words.Append($"{unpaid.Count - named.Count} more");
+        return $"{account} is {MoneyText.Format(shortfall.ShortCents)} short for {AccountText.List([.. words])}.";
+    }
+
+    /// <summary>When money next comes in, and what should have by now.</summary>
+    public static string TopUp(AccountShortfall shortfall)
+    {
+        var next = shortfall.NextTopUp is { } topUp ? $"Its next top-up is {MoneyText.Format(topUp.AmountCents)} on {BudgetText.Day(topUp.Due.ToDay())}." : "No top-up is planned in the next five weeks.";
+        return string.Join(' ', shortfall.Awaited.Select(d => d.OtherAccountHasIt
+            ? $"{d.Name} ({MoneyText.Format(d.AmountCents)}) was sent and isn't here yet, so it isn't counted."
+            : $"{d.Name} ({MoneyText.Format(d.AmountCents)}) was due on {BudgetText.Day(d.Due.ToDay())} and hasn't been seen, so it isn't counted.").Append(next));
+    }
+}

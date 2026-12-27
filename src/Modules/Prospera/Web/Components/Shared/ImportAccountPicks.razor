@@ -1,0 +1,24 @@
+@* The accounts a file may be from, the likeliest first. One press chooses. *@
+<form method="post" action="@($"/prospera/import/{Preview.Import.Id}/account")" class="account-picks">
+    <AntiforgeryToken />
+    <input type="hidden" name="version" value="@Preview.Import.Version" />
+    @foreach (var suggestion in Preview.Suggestions.Where(s => s.AccountId != Preview.Import.AccountId))
+    {
+        if (Accounts.TryGetValue(suggestion.AccountId, out var each))
+        {
+            <button type="submit" class="account-pick" name="account_id" value="@each.Id">
+                <strong>@each.Name</strong>
+                <small>@string.Join(", ", new[] { AccountText.Name(each.Kind), Ending(each.LastFour) }.Where(t => t.Length > 0))</small>
+                @foreach (var reason in suggestion.Reasons) { <span>@reason</span> }
+                @if (suggestion.Mismatch.Length > 0) { <span class="pick-warn"><Icon Name="alert" />@suggestion.Mismatch</span> }
+            </button>
+        }
+    }
+</form>
+
+@code {
+    [Parameter, EditorRequired] public ImportPreview Preview { get; set; } = null!;
+    [Parameter, EditorRequired] public Dictionary<string, Account> Accounts { get; set; } = [];
+
+    private static string Ending(string lastFour) => lastFour.Length > 0 ? $"ending {lastFour}" : "";
+}

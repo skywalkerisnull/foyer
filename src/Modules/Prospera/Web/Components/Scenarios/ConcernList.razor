@@ -1,0 +1,6 @@
+@* What a scenario brings that today's plan doesn't have. *@
+@foreach (var concern in Outcome.Concerns()) { <li><span class="state state--maybe"><Icon Name="alert" />Watch out</span> @concern</li> }
+
+@code {
+    [Parameter, EditorRequired] public ScenarioOutcome Outcome { get; set; } = null!;
+}

@@ -1,0 +1,6 @@
+@* An icon from IconSprite, by its name without "p-". Always beside a word. *@
+<svg class="icon" aria-hidden="true"><use href="@("#p-" + Name)" /></svg>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}

@@ -1,0 +1,56 @@
+@using System.Globalization
+@* Something that seems to recur, in a list: what it is, what it was seen in, and what can be done with it. *@
+<li class="found">
+    <span class="row-main"><span class="row-name">@NameOf(Suggestion, Names)</span><span class="row-meta">@Suggestion.Frequency.Words() @KindWords, next about @Day(Suggestion.NextDue)</span></span>
+    <span class="@($"amount {(Suggestion.AmountCents > 0 ? "amount--in" : "")}".TrimEnd())">@MoneyText.Format(Suggestion.AmountCents, plus: true)</span>
+    <p class="row-meta">@Evidence@(Suggestion.SameDayCount > 1 ? $". There are {Suggestion.SameDayCount} the same on one day, and each is an item of its own. Add this one, and the next is suggested." : "")</p>
+    <div class="actions">
+        <PanelLink Class="btn" Href="@($"/prospera/recurring/add?kind={Suggestion.Kind.ToString().ToLowerInvariant()}&from={IdOf(Suggestion)}")" aria-label="@($"{Label}: {NameOf(Suggestion, Names)}")">@Label</PanelLink>
+        <PostButton Action="@($"/prospera/recurring/suggestions/{IdOf(Suggestion)}/dismiss")" Label="Not recurring" Says="@($"Not recurring: {NameOf(Suggestion, Names)}")" Quiet="true" />
+    </div>
+</li>
+
+@code {
+    private const int MostSeen = 4;
+
+    [Parameter, EditorRequired] public RecurringSuggestion Suggestion { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    /// <summary>What an address calls a suggestion: its latest transaction, because descriptions stay out of addresses.</summary>
+    public static string IdOf(RecurringSuggestion suggestion) => suggestion.Evidence[^1].TransactionId;
+
+    /// <param name="typed">With capitals as people type them, rather than all capitals.</param>
+    public static string NameOf(RecurringSuggestion suggestion, HouseholdNames names, bool typed = false)
+    {
+        if (suggestion.Kind != RecurringKind.Transfer) return typed ? CultureInfo.InvariantCulture.TextInfo.ToTitleCase(suggestion.MatchText.ToLowerInvariant()) : suggestion.MatchText;
+        var (from, to) = suggestion.AmountCents < 0 ? (suggestion.AccountId, suggestion.OtherAccountId) : (suggestion.OtherAccountId, suggestion.AccountId);
+        return $"{names.AccountName(from)} to {names.AccountName(to)}";
+    }
+
+    private string Label => Suggestion.Kind switch { RecurringKind.Income => "Add as income", RecurringKind.Transfer => "Add as a transfer", _ => "Add as a bill" };
+
+    private string KindWords => Suggestion.Kind switch
+    {
+        RecurringKind.Transfer => "transfer",
+        RecurringKind.Income => $"into {Names.AccountName(Suggestion.AccountId)}",
+        _ => $"on {Names.AccountName(Suggestion.AccountId)}",
+    };
+
+    private string Evidence
+    {
+        get
+        {
+            var latest = Suggestion.Evidence.TakeLast(MostSeen).ToList();
+            var same = latest.All(e => e.AmountCents == latest[0].AmountCents);
+            var days = latest.Select(e => same ? Day(e.Date) : $"{Day(e.Date)} ({Amount(e)})").ToList();
+            var listed = $"{string.Join(", ", days.SkipLast(1))} and {days[^1]}" + (same ? $", {Amount(latest[0])} each time" : "");
+            return Suggestion.Evidence.Count > MostSeen ? $"Seen {Suggestion.Evidence.Count} times. The latest were {listed}" : $"Seen {listed}";
+        }
+    }
+
+    /// <summary>With its year only when that isn't this one.</summary>
+    private string Day(Google.Type.Date date) => date.Year == Today.Year ? date.ToDay().ToString("d MMM", CultureInfo.InvariantCulture) : DayText.Short(date);
+
+    private static string Amount(SuggestionEvidence evidence) => MoneyText.Format(Math.Abs(evidence.AmountCents));
+}

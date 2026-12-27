@@ -1,0 +1,23 @@
+@page "/prospera/shares/{account:guid}/{security:guid}/splits/{date}/delete"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inherits HoldingPanelBase
+@using Prospera.Server.Infrastructure
+@if (All is null) { return; } @* still loading *@
+<PanelPage Title="Delete this split?" Subtitle="@($"{split!.NewUnits} for {split.OldUnits} on {DayText.Short(split.Date)}, {What}")" Back="@Page">
+    <PostForm Action="@($"{Page}/splits/{Date}/delete")" Submit="Delete split" Danger="true" Keep="Keep it" Said="Deleted">
+        <p>Units go back to what they were without it, in every account.</p>
+    </PostForm>
+</PanelPage>
+
+@code {
+    [Parameter] public string Date { get; set; } = "";
+
+    private SecuritySplit? split;
+
+    protected override Task LoadAsync(GetHoldingResponse all, CancellationToken ct)
+    {
+        split = all.Splits.FirstOrDefault(s => DayText.ForInput(s.Date.ToDay()) == Date) ?? throw new ApiNotFoundException();
+        return Task.CompletedTask;
+    }
+}

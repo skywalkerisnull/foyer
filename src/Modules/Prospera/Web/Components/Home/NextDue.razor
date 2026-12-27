@@ -1,0 +1,57 @@
+@using System.Globalization
+@* A budget's next bills, pays and transfers, what is late first, and what budgets owe each other. *@
+<section class="part" aria-labelledby="due">
+    <div class="part-head"><h2 id="due">Coming up</h2><a href="/prospera/recurring">All bills and income</a></div>
+    @if (all.Count == 0) { <p class="soft">No bill or pay is known for the next five weeks. <a class="tap tap--after" href="/prospera/recurring">Add them</a></p> }
+    @if (all.Count + owed.Count > 0)
+    {
+        <ul class="rows">
+            @foreach (var due in all.Take(Most))
+            {
+                var day = due.Due.ToDay();
+                <li>
+                    <span class="row-date"><b>@day.Day</b>@day.ToString("MMM", CultureInfo.InvariantCulture)</span>
+                    <span class="row-main"><a class="row-name" href="@RecurringForms.Url(null, ("item", due.ItemId), ("due", DayText.ForInput(day)))">@due.Name</a><span class="row-meta">@SafeText.Kind(due.Kind)@From(due)</span></span>
+                    <span class="row-end"><span class="@(due.AmountCents > 0 ? "amount amount--in" : "amount")">@MoneyText.Format(due.AmountCents, plus: true)</span>@State(due, day)</span>
+                </li>
+            }
+            @foreach (var each in owed)
+            {
+                <li>
+                    <span class="row-ico row-ico--quiet"><Icon Name="people" /></span>
+                    <span class="row-main"><a class="row-name" href="@SharingText.Page">@SharingText.Owes(each.BudgetId, At.Budget.Id, each.Cents, id => Budgets.FirstOrDefault(b => b.Id == id)?.Name ?? "Someone else")</a><span class="row-meta">Settling up</span></span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private const int Most = 3;
+
+    [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
+    /// <summary>The figures of the week that holds today.</summary>
+    [Parameter, EditorRequired] public BudgetPeriod Week { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<Budget> Budgets { get; set; } = [];
+
+    private List<BudgetDue> all = [];
+    private List<OwedAmount> owed = [];
+    private Dictionary<string, string> called = [];
+
+    protected override void OnParametersSet()
+    {
+        all = [.. Week.SafeToSpend.Awaited.Concat(Week.SafeToSpend.Scheduled).OrderBy(d => d.Due.ToDay())];
+        owed = [.. Week.SafeToSpend.Owed];
+        called = Week.Envelopes.ToDictionary(e => e.EnvelopeId, e => e.Name);
+    }
+
+    private string From(BudgetDue due) => due.AmountCents < 0 && called.TryGetValue(due.EnvelopeId, out var envelope) ? $", from {envelope}" : "";
+
+    private RenderFragment State(BudgetDue due, DateOnly day) => @<text>
+        @if (due.OtherAccountHasIt) { <span class="badge badge--warn"><Icon Name="alert" />@(due.AmountCents > 0 ? "Sent, not here yet" : "Not seen leaving")</span> }
+        else if (due.Late) { <span class="badge badge--warn"><Icon Name="alert" />Late, @Days(At.Today.DayNumber - day.DayNumber)</span> }
+        else { <span class="badge"><Icon Name="clock" />@(day == At.Today ? "Due today" : "Due")</span> }
+    </text>;
+
+    private static string Days(int days) => days == 1 ? "1 day" : $"{days} days";
+}

@@ -1,0 +1,20 @@
+@inject PageState State
+@* Accounts that money only passes through and that no budget counts: one notice for each budget, with where to see what counting each does. *@
+@foreach (var offers in Offers.Where(_ => State.MayChange).GroupBy(o => o.BudgetId))
+{
+    var budget = BudgetText.Budget(Budgets.FirstOrDefault(b => b.Id == offers.Key)?.Name);
+    var accounts = offers.Select(o => (Id: o.AccountId, Name: Names.AccountName(o.AccountId))).ToList();
+    <Notice Icon="flow">
+        <p>Money passes through @AccountText.List([.. accounts.Select(a => a.Name)]). Count @(accounts.Count == 1 ? "it" : "them") in @budget, so each dollar counts for what it paid?</p>
+        @foreach (var (id, name) in accounts)
+        {
+            <a class="btn" href="@HoldingText.Page(id)">@if (accounts.Count == 1) { <text>See what changes<span class="visually-hidden"> for @name</span></text> } else { <span class="visually-hidden">See what changes for </span>@name }</a>
+        }
+    </Notice>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<BudgetAccountSuggestion> Offers { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<Budget> Budgets { get; set; } = [];
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+}

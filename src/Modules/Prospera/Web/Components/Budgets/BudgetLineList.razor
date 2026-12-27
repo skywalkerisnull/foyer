@@ -1,0 +1,41 @@
+@* The transactions behind a figure, latest first. Each opens where it can be sorted, split or changed. *@
+<ul class="rows">
+    @foreach (var line in Lines)
+    {
+        <li>
+            <DateMark Day="line.Date.ToDay()" Weekday="Weekday" />
+            <span class="row-main"><a class="row-name" href="@Address(line)">@line.Description</a><span class="row-meta">@About(line)</span></span>
+            <span class="@($"amount {(line.AmountCents > 0 ? "amount--in" : "")}".TrimEnd())">@MoneyText.Format(line.AmountCents, plus: true)</span>
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<BudgetLine> Lines { get; set; } = [];
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    /// <summary>Within one week, where the weekday says more than the month.</summary>
+    [Parameter] public bool Weekday { get; set; }
+
+    private string About(BudgetLine line) => string.Join(", ", new[]
+    {
+        Category(line), Names.AccountName(line.AccountId), line.Part > 0 ? "part of a split transaction" : "", line.OtherBudgetId.Length > 0 ? Other(line) : "",
+    }.Where(w => w.Length > 0));
+
+    private string Category(BudgetLine line) => line.Kind == LineKind.Unsorted || (line.CategoryId.Length == 0 && line.Kind is LineKind.PaidFor or LineKind.PaidBy) ? "No category"
+        : line.CategoryId.Length == 0 ? (line.AmountCents < 0 ? "Transfer out" : "Transfer in")
+        : Names.Category(line.CategoryId)?.Name ?? "A deleted category";
+
+    private string Other(BudgetLine line) => line.Kind switch
+    {
+        LineKind.PaidFor => $"for {SharingText.For(line.OtherBudgetId, Names)}",
+        LineKind.PaidBack or LineKind.ContributionIn or LineKind.ContributionOut => $"{(line.AmountCents < 0 ? "to" : "from")} {SharingText.For(line.OtherBudgetId, Names)}",
+        _ => $"paid by {SharingText.For(line.OtherBudgetId, Names)}",
+    };
+
+    /// <summary>That account's transactions on that day, opened at this one.</summary>
+    private static string Address(BudgetLine line)
+    {
+        var day = DayText.ForInput(line.Date.ToDay());
+        return new TransactionFilter { AccountId = line.AccountId, From = day, To = day }.Url((RowView.Edit, line.TransactionId)) + "#tx-" + line.TransactionId;
+    }
+}

@@ -1,0 +1,10 @@
+@* The budgets something can be for, as a select's options. *@
+<option value="">@None</option>
+@foreach (var budget in Names.Budgets) { <option value="@budget.Id" selected="@(budget.Id == Selected)">@SharingText.For(budget.Id, Names)</option> }
+
+@code {
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    /// <summary>What the first option, nobody in particular, is called.</summary>
+    [Parameter, EditorRequired] public string None { get; set; } = "";
+    [Parameter] public string? Selected { get; set; }
+}

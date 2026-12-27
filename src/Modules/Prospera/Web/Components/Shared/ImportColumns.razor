@@ -1,0 +1,69 @@
+@inject PageState State
+@* The fields that say what a CSV file's columns hold, under samples of each. Goes in the form that posts to /mapping. *@
+<input type="hidden" name="version" value="@Preview.Import.Version" />
+<p class="hint">What the first rows have in each column:</p>
+<StackedTable Columns="@([new("Column"), new("Examples")])">
+    @foreach (var column in Preview.Columns)
+    {
+        <tr>
+            <th scope="row">@NameOf(column)</th>
+            <Cell Label="Examples">@Samples(column)</Cell>
+        </tr>
+    }
+</StackedTable>
+<div class="form-grid">
+    @Choice("mapping.date_column", "Date", Preview.Mapping?.DateColumn, "Choose a column")
+    <Field Name="mapping.date_format" Label="Dates look like" Value="@(Preview.Mapping?.DateFormat ?? "dd/MM/yyyy")" Context="f">
+        <select class="select" @attributes="f.Attributes">
+            @foreach (var (format, label) in Formats(f.Value)) { <option value="@format" selected="@(format == f.Value)">@label</option> }
+        </select>
+    </Field>
+    @Choice("mapping.description_column", "Description", Preview.Mapping?.DescriptionColumn, "Choose a column")
+</div>
+<p class="hint">For amounts, choose either one column for both money in and money out, or one column for each.</p>
+<div class="form-grid">
+    @Choice("mapping.amount_column", "Amount, in and out", Preview.Mapping is { HasAmountColumn: true } a ? a.AmountColumn : null, "None")
+    @Choice("mapping.debit_column", "Money out", Preview.Mapping is { HasDebitColumn: true } d ? d.DebitColumn : null, "None")
+    @Choice("mapping.credit_column", "Money in", Preview.Mapping is { HasCreditColumn: true } c ? c.CreditColumn : null, "None")
+    @Choice("mapping.balance_column", "Balance (optional)", Preview.Mapping is { HasBalanceColumn: true } b ? b.BalanceColumn : null, "None")
+</div>
+<div>
+    <label class="check"><input type="checkbox" name="mapping.has_header" value="true" checked="@IsTicked("mapping.has_header", Preview.Mapping?.HasHeader ?? true)" />The first line is a heading</label>
+    <label class="check"><input type="checkbox" name="mapping.flip_signs" value="true" checked="@IsTicked("mapping.flip_signs", Preview.Mapping?.FlipSigns ?? false)" />Swap money in and money out</label>
+</div>
+
+@code {
+    private static readonly (string Format, string Label)[] Known =
+    [
+        ("dd/MM/yyyy", "25/12/2026, day first"), ("dd/MM/yy", "25/12/26, day first"), ("dd-MM-yyyy", "25-12-2026, day first"), ("dd-MM-yy", "25-12-26, day first"),
+        ("dd.MM.yyyy", "25.12.2026"), ("dd MMM yyyy", "25 Dec 2026"), ("dd MMM yy", "25 Dec 26"), ("dd-MMM-yyyy", "25-Dec-2026"), ("dd-MMM-yy", "25-Dec-26"),
+        ("dd MMMM yyyy", "25 December 2026"), ("yyyy-MM-dd", "2026-12-25"), ("yyyy/MM/dd", "2026/12/25"), ("yyyyMMdd", "20261225"),
+        ("MM/dd/yyyy", "12/25/2026, month first"), ("MM/dd/yy", "12/25/26, month first"), ("MM-dd-yyyy", "12-25-2026, month first"),
+    ];
+
+    [Parameter, EditorRequired] public ImportPreview Preview { get; set; } = null!;
+
+    private RefusedForm? Refused => State.Refused is { } refused && refused.Action.EndsWith("/mapping", StringComparison.Ordinal) ? refused : null;
+
+    private static IEnumerable<(string Format, string Label)> Formats(string? used) =>
+        string.IsNullOrEmpty(used) || Known.Any(k => k.Format == used) ? Known : [.. Known, (used, used)];
+
+    private static string NameOf(CsvColumn column) => $"Column {column.Index + 1}" + (column.Name.Length > 0 ? $": {column.Name}" : "");
+
+    private static string Samples(CsvColumn column) =>
+        column.Samples.Where(s => s.Length > 0).Distinct().Take(3).ToList() is { Count: > 0 } samples ? string.Join(" · ", samples) : "Empty";
+
+    private bool IsTicked(string name, bool saved) => Refused?.Values.ContainsKey(name) ?? saved;
+
+    private RenderFragment Choice(string name, string label, int? saved, string none) =>
+        @<Field Name="@name" Label="@label" Value="@saved?.ToString(System.Globalization.CultureInfo.InvariantCulture)" Context="f">
+            <select class="select" @attributes="f.Attributes">
+                <option value="">@none</option>
+                @foreach (var column in Preview.Columns)
+                {
+                    var value = column.Index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    <option value="@value" selected="@(value == f.Value)">@NameOf(column)</option>
+                }
+            </select>
+        </Field>;
+}

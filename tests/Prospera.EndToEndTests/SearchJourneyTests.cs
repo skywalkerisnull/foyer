@@ -1,0 +1,98 @@
+using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace Prospera.EndToEndTests;
+
+/// <summary>Searching from the bar on a phone and from the field at the top on a desktop, with what is typed in no address.</summary>
+public sealed class SearchJourneyTests(E2eFixture fixture)
+{
+    [Fact]
+    public async Task On_a_phone_results_come_as_typed_and_back_keeps_them()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var page = await scene.SignInAsync(phone: true);
+        var addresses = new ConcurrentQueue<string>();
+        page.Request += (_, r) => addresses.Enqueue(r.Url);
+        await page.GotoAsync(scene.Host.BaseUrl + E2eHost.Overview);
+        await page.Locator(".subtabs a[href='/prospera/search']").ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Search");
+        await page.EvaluateAsync("window.kept = 1");
+
+        await page.Locator("#search-q").PressSequentiallyAsync("grocer", new() { Delay = 30 });
+        await Expect(page.Locator("#search-status")).ToHaveTextAsync(new Regex("results"));
+        var first = page.Locator("#found-transactions ~ ul a").First;
+        await Expect(first).ToContainTextAsync("Corner Grocer");
+
+        await page.Locator("nav.tabs a[href='/prospera/accounts']").ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Accounts");
+
+        await page.GoBackAsync();
+        await Expect(page.Locator("#search-q")).ToHaveValueAsync("grocer");
+
+        // A transaction opens over the results, which are there as they were after Back and after Close.
+        foreach (var back in new[] { true, false })
+        {
+            await first.ClickAsync();
+            await Expect(page.Locator("#over[open] #panel h1")).ToHaveTextAsync("Corner Grocer");
+            await Expect(page).ToHaveURLAsync(new Regex("/prospera/transactions/[0-9a-f-]{36}$"));
+            await Expect(page.Locator("#app h1")).ToHaveTextAsync("Search");
+            if (back) await page.GoBackAsync();
+            else await page.Locator("#over [data-panel-close]").ClickAsync();
+            await Expect(page.Locator("#over[open]")).ToHaveCountAsync(0);
+            await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/prospera/search");
+            await Expect(page.Locator("#search-q")).ToHaveValueAsync("grocer");
+            await Expect(first).ToBeFocusedAsync();
+        }
+
+        Assert.Equal(1, await page.EvaluateAsync<int>("window.kept"));
+        Assert.DoesNotContain(addresses, a => a.Contains("grocer", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Slash_goes_to_the_field_and_arrows_to_the_results()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var page = await scene.SignInAsync();
+        var addresses = new ConcurrentQueue<string>();
+        page.Request += (_, r) => addresses.Enqueue(r.Url);
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/search");
+
+        await page.Locator("#main").FocusAsync();
+        await page.Keyboard.PressAsync("/");
+        await Expect(page.Locator("#search-q")).ToBeFocusedAsync();
+        await page.Keyboard.TypeAsync("power company");
+        await page.Keyboard.PressAsync("Enter");
+
+        await Expect(page).ToHaveURLAsync(scene.Host.BaseUrl + "/prospera/search");
+        await Expect(page.Locator("#search-q")).ToHaveValueAsync("power company");
+        await Expect(page.Locator("#found-transactions")).ToContainTextAsync("(4)");
+        await page.Locator("#search-q").FocusAsync();
+        await page.Keyboard.PressAsync("ArrowDown");
+        await Expect(page.Locator("#search-results a").First).ToBeFocusedAsync();
+        await page.Keyboard.PressAsync("ArrowUp");
+        await Expect(page.Locator("#search-q")).ToBeFocusedAsync();
+        // Typing a slash in a field is only that.
+        await page.Keyboard.PressAsync("/");
+        await Expect(page.Locator("#search-q")).ToHaveValueAsync(new Regex("/"));
+        Assert.DoesNotContain(addresses, a => a.Contains("company", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Without_a_script_enter_shows_the_results(bool phone)
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var page = await scene.SignInAsync(javaScript: false, phone);
+        await page.Locator(".subtabs a[href='/prospera/search']").ClickAsync();
+        await page.Locator("#search-q").FillAsync("grocer");
+        await page.Locator("#search-q").PressAsync("Enter");
+
+        await Expect(page.Locator("#found-transactions")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { NameRegex = new Regex("^See all") }).ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Transactions");
+        await Expect(page.Locator("#main")).ToContainTextAsync("a search for “grocer”");
+    }
+}
