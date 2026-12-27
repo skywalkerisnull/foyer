@@ -208,6 +208,7 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
         builder.ConfigureLogging(l => l.AddProvider(Logs));
         builder.ConfigureTestServices(services =>
         {
+            Foyer.Tests.ProsperaOpen.OpenProsperaToAdults(services);
             // The web front end reaches the API over HTTP; in-process, that's the test server.
             services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri("http://localhost/prospera/"))
                 .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()).CreateHandler());

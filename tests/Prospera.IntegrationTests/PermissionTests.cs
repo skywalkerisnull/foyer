@@ -131,7 +131,7 @@ public class PermissionTests(Services services)
         Assert.Equal(HttpStatusCode.OK, searched.StatusCode);
     }
 
-    private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], null);
+    private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], s => s.OpenProsperaToAdults());
 
     /// <summary>Where the page's forms post to.</summary>
     private static List<string> Forms(string html) =>
