@@ -5,7 +5,7 @@
 
 @if (people is not null)
 {
-    <PeopleView People="people" IsParent="isParent" Error="@Error" />
+    <PeopleView People="people" CanEdit="canEdit" Error="@Error" />
 }
 <div id="panel-host"></div>
 
@@ -14,11 +14,11 @@
     [SupplyParameterFromQuery] public string? Error { get; set; }
 
     private IReadOnlyList<Person>? people;
-    private bool isParent;
+    private bool canEdit;
 
     protected override async Task OnInitializedAsync()
     {
-        isParent = SignedIn.IsParent(HttpContext.User);
+        canEdit = HttpContext.User.May(MisePolicies.Kitchen);
         people = await Api.ListPeopleAsync();
     }
 }

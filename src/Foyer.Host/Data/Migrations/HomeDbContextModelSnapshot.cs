@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227063401_Notifications";
+    public override string LastMigrationId => "20261227081040_PersonAccess";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -149,6 +149,30 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("parts", "home");
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.PersonAccessEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("What")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("what");
+
+                b.Property<bool>("Allowed")
+                    .HasColumnType("boolean")
+                    .HasColumnName("allowed");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.HasKey("PersonId", "What");
+
+                b.ToTable("person_access", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.PersonEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -179,6 +203,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<short>("Role")
                     .HasColumnType("smallint")
                     .HasColumnName("role");
+
+                b.Property<bool?>("SignedInAsAdult")
+                    .HasColumnType("boolean")
+                    .HasColumnName("signed_in_as_adult");
 
                 b.Property<string>("Subject")
                     .HasMaxLength(200)
@@ -325,6 +353,15 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Foyer.Host.Data.NotificationSentEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.PersonAccessEntity", b =>
             {
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
                     .WithMany()

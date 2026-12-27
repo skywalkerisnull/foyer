@@ -13,6 +13,8 @@ public sealed class FoyerAuthOptions
     public string ClientCertificatePassword { get; set; } = "";
     /// <summary>Asked for beyond openid and profile. Entra ID needs Foyer's own API scope here, so the token is for Foyer.</summary>
     public string[] Scopes { get; set; } = [];
+    /// <summary>With <see cref="Scopes"/> set, the only programs whose tokens the API takes, by client id; none said, Foyer's own. An assistant's isn't one (ADR-0006).</summary>
+    public string[] ApiClients { get; set; } = [];
     /// <summary>The audience API bearer tokens must carry.</summary>
     public string Audience { get; set; } = "foyer-api";
     /// <summary>A session ends when the sign-in's token does, and never later than this.</summary>

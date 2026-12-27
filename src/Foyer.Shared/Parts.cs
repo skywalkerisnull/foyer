@@ -24,14 +24,21 @@ public static class PartRules
     /// <summary>Three missed beats.</summary>
     public static readonly TimeSpan Silence = TimeSpan.FromSeconds(15);
 
-    public static PartState For(PartStatus? part, ClaimsPrincipal user, DateTimeOffset now, string? feature = null)
+    /// <param name="said">What an adult has said of this person, where they have: by a part's id or a permission's.</param>
+    public static PartState For(PartStatus? part, ClaimsPrincipal user, DateTimeOffset now, string? feature = null, IReadOnlyDictionary<string, bool>? said = null)
     {
-        if (part is not { On: true } || !MayOpen(part, user)) return PartState.Hidden;
+        if (part is not { On: true } || !MayOpen(part, user.IsMember(), user.IsAdult(), said)) return PartState.Hidden;
         if (part.SeenAt is not { } seen || now - seen > Silence) return PartState.NotAnswering;
         return feature is null || part.Features.Contains(feature) ? PartState.Ready : PartState.Hidden;
     }
 
-    public static bool MayOpen(PartStatus part, ClaimsPrincipal user) => user.IsAdult() || (user.IsMember() && !part.AdultsOnly);
+    /// <summary>A part for adults only stays so whatever is said of one child: an adult opens the part itself.</summary>
+    public static bool MayOpen(PartStatus part, bool member, bool adult, IReadOnlyDictionary<string, bool>? said) =>
+        member && (adult || !part.AdultsOnly) && (said is null || said.GetValueOrDefault(part.Id, true));
+
+    /// <summary>Whether they have it, in a part they may open.</summary>
+    public static bool Has(Permission permission, bool adult, IReadOnlyDictionary<string, bool>? said) =>
+        said is not null && said.TryGetValue(permission.Id, out var allowed) ? allowed : adult || permission.Everyone;
 }
 
 /// <summary>Which parts there are for someone. The answer is a second or two old at most.</summary>
@@ -51,6 +58,18 @@ public static class Roles
 
     public static bool IsAdult(this ClaimsPrincipal user) => user.HasClaim(ClaimType, Adult);
     public static bool IsMember(this ClaimsPrincipal user) => user.IsAdult() || user.HasClaim(ClaimType, Child);
+
+    /// <summary>Whether they may do something in the part being used, by its permission's id. Worked out as each request arrives; without that, no.</summary>
+    public static bool May(this ClaimsPrincipal user, string permission) => user.Identities.OfType<Allowed>().Any(a => a.Permissions.Contains(permission));
+}
+
+/// <summary>
+/// What someone may do in the part they're using, put beside their sign-in for the length of a request. It's a type rather than a claim,
+/// so nothing in a token or a session can say it.
+/// </summary>
+public sealed class Allowed(IReadOnlySet<string> permissions) : ClaimsIdentity
+{
+    public IReadOnlySet<string> Permissions { get; } = permissions;
 }
 
 public static class Policies

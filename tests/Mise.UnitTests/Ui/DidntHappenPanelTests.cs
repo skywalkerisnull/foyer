@@ -169,7 +169,7 @@ public class DidntHappenPanelTests
     {
         Task<IElement> Render(bool parent, DateOnly? on) => UiRenderer.RenderAsync<ShoppingListView>(new Dictionary<string, object?>
         {
-            ["WeekStart"] = WeekStart, ["Items"] = Array.Empty<ShoppingItem>(), ["IsParent"] = parent, ["ShoppedOn"] = on,
+            ["WeekStart"] = WeekStart, ["Items"] = Array.Empty<ShoppingItem>(), ["CanPlan"] = parent, ["CanShop"] = parent, ["ShoppedOn"] = on,
         });
 
         var open = await Render(true, null);

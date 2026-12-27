@@ -29,13 +29,18 @@
                         data-panel hx-get="@StartCookingModel.PrepUrl(first, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
                 <Button Href="@($"/mise/recipes/{StartCookingModel.CookRecipeId(first)}")" Variant="ButtonVariant.Secondary" Icon="IconName.Book">Recipe</Button>
             }
-            @if (Model.IsParent)
+            @if (Model.CanPlan)
             {
                 <Button Href="@Model.DayUrl(Day.Date)" Variant="ButtonVariant.Secondary"
                         data-panel hx-get="@Model.DayFragmentUrl(Day.Date)" hx-target="#panel-host" hx-swap="innerHTML">Change</Button>
                 @* Several dinners are fine (kids' pasta, grown-ups' curry): this adds one to the stack. *@
                 <Button Href="@Model.AddUrl(Day.Date)" Variant="ButtonVariant.Secondary" Icon="IconName.Plus"
                         data-panel hx-get="@Model.AddFragmentUrl(Day.Date)" hx-target="#panel-host" hx-swap="innerHTML">Add another</Button>
+            }
+            else if (Model.CanMarkCooked && dinners.Any(d => !d.Cooked))
+            {
+                <Button Href="@Model.DayUrl(Day.Date)" Variant="ButtonVariant.Secondary" Icon="IconName.Check"
+                        data-panel hx-get="@Model.DayFragmentUrl(Day.Date)" hx-target="#panel-host" hx-swap="innerHTML">Mark cooked</Button>
             }
         </div>
     }
@@ -44,7 +49,7 @@
         <h1 id="tonight-title" class="t-display">Vote for tonight's dinner</h1>
         <span class="t-small muted">@PlanLinks.VotesSoFar(options)</span>
         <VoteOptions Options="options" Date="Day.Date" MyName="@Model.MyName" />
-        @if (Model.IsParent)
+        @if (Model.CanPlan)
         {
             <Button Href="@Model.DayUrl(Day.Date)" Variant="ButtonVariant.Secondary" aria-label="Pick tonight's dinner"
                     data-panel hx-get="@Model.DayFragmentUrl(Day.Date)" hx-target="#panel-host" hx-swap="innerHTML">Pick</Button>
@@ -53,7 +58,7 @@
     else
     {
         <h1 id="tonight-title" class="t-display">Nothing planned for tonight</h1>
-        @if (Model.IsParent)
+        @if (Model.CanPlan)
         {
             <Button Href="@Model.AddUrl(Day.Date)" Icon="IconName.Plus"
                     data-panel hx-get="@Model.AddFragmentUrl(Day.Date)" hx-target="#panel-host" hx-swap="innerHTML">Add dinner</Button>

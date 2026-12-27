@@ -1,5 +1,5 @@
 @page "/mise/plan/{Week}/add"
-@attribute [Authorize(Policy = MisePolicies.Parent)]
+@attribute [Authorize(Policy = MisePolicies.Plan)]
 @inject MiseApiClient Api
 @inject TimeProvider Clock
 @inject IConfiguration Configuration

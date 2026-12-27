@@ -1,10 +1,11 @@
 using System.Security.Claims;
+using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
 using Npgsql;
 
 namespace Foyer.Host.Parts;
 
-/// <summary>Reads and writes <c>home.parts</c>. One short query, kept for a second, answers every "is it there?" on a page.</summary>
+/// <summary>Reads and writes <c>home.parts</c>, and reads what adults have said of each person. One short query, kept for a second, answers every "is it there?" and "may they?" on a page.</summary>
 public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets assets, TimeProvider clock) : IParts
 {
     private static readonly TimeSpan Keep = TimeSpan.FromSeconds(1);
@@ -15,32 +16,56 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
     private readonly Guid instance = Guid.NewGuid();
     private DateTimeOffset? started;
     // Kept by a clock that only goes forward.
-    private (long At, IReadOnlyDictionary<string, PartStatus> Parts)? kept;
+    private (long At, Known Known)? kept;
     private long? failed;
 
-    public async Task<PartState> StateAsync(string id, ClaimsPrincipal user, string? feature = null, CancellationToken ct = default) =>
-        PartRules.For((await AllAsync(ct)).GetValueOrDefault(id), user, clock.GetUtcNow(), feature);
+    /// <param name="Said">By sign-in, what an adult has said of that person.</param>
+    private sealed record Known(IReadOnlyDictionary<string, PartStatus> Parts, IReadOnlyDictionary<string, Dictionary<string, bool>> Said)
+    {
+        public IReadOnlyDictionary<string, bool>? Of(ClaimsPrincipal user) => PeopleRules.Read(user) is { } signIn ? Said.GetValueOrDefault(signIn.Subject) : null;
+    }
+
+    public async Task<PartState> StateAsync(string id, ClaimsPrincipal user, string? feature = null, CancellationToken ct = default)
+    {
+        var known = await KnownAsync(ct);
+        return PartRules.For(known.Parts.GetValueOrDefault(id), user, clock.GetUtcNow(), feature, known.Of(user));
+    }
+
+    /// <summary>What they may do in a part: nothing in one they can't open.</summary>
+    public async Task<IReadOnlySet<string>> PermissionsAsync(string id, ClaimsPrincipal user, CancellationToken ct = default)
+    {
+        var known = await KnownAsync(ct);
+        var said = known.Of(user);
+        return known.Parts.GetValueOrDefault(id) is { } part && PartRules.MayOpen(part, user.IsMember(), user.IsAdult(), said)
+            ? modules.Known.First(m => m.Id == id).Permissions?.Where(p => PartRules.Has(p, user.IsAdult(), said)).Select(p => p.Id).ToHashSet(StringComparer.Ordinal) ?? []
+            : new HashSet<string>();
+    }
+
+    /// <summary>What was kept is out of date: an adult has just changed something here.</summary>
+    public void Forget() => kept = null;
 
     public async Task<bool> IsOnAsync(string id, CancellationToken ct = default) => (await AllAsync(ct)).GetValueOrDefault(id) is { On: true };
 
     /// <summary>Every installed part, whoever may open it.</summary>
-    public async Task<IReadOnlyDictionary<string, PartStatus>> AllAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<string, PartStatus>> AllAsync(CancellationToken ct = default) => (await KnownAsync(ct)).Parts;
+
+    private async Task<Known> KnownAsync(CancellationToken ct)
     {
-        if (kept is { } k && clock.GetElapsedTime(k.At) < Keep) return k.Parts;
+        if (kept is { } k && clock.GetElapsedTime(k.At) < Keep) return k.Known;
         await turn.WaitAsync(ct);
         try
         {
-            if (kept is { } again && clock.GetElapsedTime(again.At) < Keep) return again.Parts;
+            if (kept is { } again && clock.GetElapsedTime(again.At) < Keep) return again.Known;
             // Those who waited for one that failed don't each wait for their own.
             if (failed is { } f && clock.GetElapsedTime(f) < Keep) return LastKnown(null);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(Limit);
             try
             {
-                var parts = await ReadAsync(limit.Token);
-                kept = (clock.GetTimestamp(), parts);
+                var known = await ReadAsync(limit.Token);
+                kept = (clock.GetTimestamp(), known);
                 failed = null;
-                return parts;
+                return known;
             }
             catch (Exception ex) when (ex is NpgsqlException or OperationCanceledException && !ct.IsCancellationRequested)
             {
@@ -54,15 +79,18 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
         }
     }
 
-    private IReadOnlyDictionary<string, PartStatus> LastKnown(Exception? why) =>
-        kept is { } k && clock.GetElapsedTime(k.At) < MakeDo ? k.Parts : throw new PartsUnknownException(why);
+    private Known LastKnown(Exception? why) =>
+        kept is { } k && clock.GetElapsedTime(k.At) < MakeDo ? k.Known : throw new PartsUnknownException(why);
 
-    private async Task<IReadOnlyDictionary<string, PartStatus>> ReadAsync(CancellationToken ct)
+    private async Task<Known> ReadAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         var parts = new Dictionary<string, PartStatus>();
         // How long ago, by the database's clock: containers' own may differ.
-        await using var command = data.CreateCommand("SELECT id, is_on, adults_only, features, extract(epoch FROM now() - seen_at)::float8, files FROM home.parts WHERE is_installed");
+        await using var command = data.CreateCommand("""
+            SELECT id, is_on, adults_only, features, extract(epoch FROM now() - seen_at)::float8, files FROM home.parts WHERE is_installed;
+            SELECT p.subject, a.what, a.allowed FROM home.person_access a JOIN home.people p ON p.id = a.person_id WHERE p.subject IS NOT NULL
+            """);
         await using var rows = await command.ExecuteReaderAsync(ct);
         while (await rows.ReadAsync(ct))
         {
@@ -70,7 +98,15 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
                 rows.IsDBNull(4) ? null : now - TimeSpan.FromSeconds(rows.GetDouble(4)), rows.GetFieldValue<string[]>(3).ToHashSet(), rows.GetString(5));
         }
 
-        return parts;
+        var said = new Dictionary<string, Dictionary<string, bool>>(StringComparer.Ordinal);
+        await rows.NextResultAsync(ct);
+        while (await rows.ReadAsync(ct))
+        {
+            if (!said.TryGetValue(rows.GetString(0), out var of)) said[rows.GetString(0)] = of = new(StringComparer.Ordinal);
+            of[rows.GetString(1)] = rows.GetBoolean(2);
+        }
+
+        return new Known(parts, said);
     }
 
     /// <summary>The front says which parts there are. Those no longer in its settings keep their row and their data.</summary>

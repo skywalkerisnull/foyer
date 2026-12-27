@@ -75,7 +75,7 @@ internal static class McpSetup
     /// <summary>What the assistant is told when the API refuses; null for anything unexpected, which says nothing of itself.</summary>
     private static string? Explain(Exception e) => e switch
     {
-        ApiForbiddenException => "Only an adult can do that.",
+        ApiForbiddenException => "They can't do that in Foyer. An adult can let them, on their page under People.",
         ApiUnauthorizedException => "The sign-in has run out. Sign in to Foyer again.",
         ApiNotFoundException => "Not found: check the id with one of the list tools.",
         ApiValidationException v => v.Fields.Count == 0 ? v.Message : string.Join("\n", v.Fields.Select(f => $"{f.Key}: {f.Value}")),

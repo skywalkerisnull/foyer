@@ -40,7 +40,7 @@ service MealPlanService {
 
   // Plans one meal on several days and slots at once (a batch): a recipe or a freezer batch, set by
   // exactly one of recipe_id and freezer_batch_id. All of it is planned or none of it (one
-  // transaction). Parents only.
+  // transaction). Needs its permission.
   //
   // A recipe cooked once: the earliest day and slot is a RECIPE meal and every later one is
   // LEFTOVERS of it, so the shopping list buys for every day once (that meal's servings plus each
@@ -141,7 +141,7 @@ service MealPlanService {
     };
   }
 
-  // Moves a meal (with its votes) to another day and slot. Parents only. Leftovers made from it
+  // Moves a meal (with its votes) to another day and slot. Needs its permission. Leftovers made from it
   // move with it by the same number of days. With swap, the target slot's planned meals go to
   // this meal's old day and slot, or to the next free night if that day has passed. A planned
   // meal moved into a slot with open options closes that vote. Each moved meal stays on its
@@ -156,7 +156,7 @@ service MealPlanService {
     };
   }
 
-  // Sets who's eating a meal, and optionally its servings. Parents only. An empty eater_ids
+  // Sets who's eating a meal, and optionally its servings. Needs its permission. An empty eater_ids
   // means everyone home who isn't on another planned meal in that slot; servings 0 means work
   // them out from who's eating. A planned freezer meal takes more portions from its batch, or
   // puts some back, to match (FAILED_PRECONDITION when the freezer is short). Refused
@@ -219,7 +219,7 @@ service MealPlanService {
 
   // Sets how many extra portions a planned RECIPE meal cooks for the freezer (0 to 100), on top
   // of what it serves; the shopping list buys for them and cooking it freezes them as a batch.
-  // Parents only. Refused (FAILED_PRECONDITION) once the meal is cooked or skipped; INVALID_ARGUMENT
+  // Needs its permission. Refused (FAILED_PRECONDITION) once the meal is cooked or skipped; INVALID_ARGUMENT
   // for a meal that isn't a recipe, or 0 on a meal cooked just for the freezer.
   rpc SetMealEntryExtraToFreeze(SetMealEntryExtraToFreezeRequest) returns (SetMealEntryExtraToFreezeResponse) {
     option (google.api.http) = {
@@ -242,7 +242,7 @@ service MealPlanService {
 
   // Gives the address that adds what's still to buy to the Coles trolley of whoever opens it, and
   // remembers those packs as sent. Coles adds to what's already in the trolley, so calling it again
-  // gives only what's new since. Parents only. FAILED_PRECONDITION when there's nothing (more) to
+  // gives only what's new since. Needs its permission. FAILED_PRECONDITION when there's nothing (more) to
   // send, or while the Coles integration is off (the "Coles" feature flag, ADR-0001).
   rpc SendToColes(SendToColesRequest) returns (SendToColesResponse) {
     option (google.api.http) = {
@@ -668,6 +668,8 @@ message ChooseMealEntryResponse {
 message CookMealEntryRequest {
   // The planned meal's id.
   string id = 1;
+  // What was really made for the freezer, 0 to 100 portions, in place of what the meal said. Left out, it's what the meal said.
+  optional int32 extra_to_freeze = 2;
 }
 
 message CookMealEntryResponse {

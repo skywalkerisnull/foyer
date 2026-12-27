@@ -33,6 +33,8 @@ message Part {
   bool adults_only = 5;
   // Whether it's running now.
   bool answering = 6;
+  // Whether the caller may open it: an adult is told of parts that are off or closed to them too.
+  bool open = 7;
 }
 
 message ListPartsRequest {}

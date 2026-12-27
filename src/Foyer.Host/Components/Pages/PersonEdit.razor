@@ -3,6 +3,7 @@
 @attribute [Authorize(Policy = Policies.Adult)]
 @inject HomeClient Api
 @inject NavigationManager Nav
+@inject ModuleSet Modules
 <PageTitle>@title</PageTitle>
 @if (Form is not null)
 {
@@ -22,7 +23,7 @@
                     {
                         <label class="pick"><input type="radio" name="Form.Role" value="@value" checked="@(Form.Role == value)" />@name</label>
                     }
-                    <p class="n">What they can do comes from their sign-in, not from this.</p>
+                    <p class="n">Whether they count as an adult in Foyer comes from their sign-in, not from this.</p>
                 </fieldset>
                 <fieldset>
                     <legend>Colour</legend>
@@ -36,11 +37,44 @@
                 <div class="btns"><button class="btn p">Save</button><a class="btn" href="/people">Cancel</a></div>
             </form>
         </section>
+        @if (access is { Parts.Count: > 0 })
+        {
+            <section id="access" tabindex="-1" aria-labelledby="access-title">
+                <h2 id="access-title">What @person!.Name can do</h2>
+                @if (Saved is not null) { <p class="note">Saved.</p> }
+                @if (Changed is not null) { <p class="wrong">That didn't save: Foyer's parts have changed since. This is how things are now.</p> }
+                @if (!access.Seen) { <p class="n">@person.Name hasn't signed in lately, so this is what @(person.Role == HouseholdRole.Adult ? "an adult" : "a child") starts with.</p> }
+                @* A whole page load, so it comes back to here. *@
+                <form class="access" method="post" action="/people/access" hx-boost="false">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="id" value="@person.Id" />
+                    @foreach (var p in access.Parts)
+                    {
+                        <fieldset>
+                            <legend class="unseen">@p.Name</legend>
+                            <label class="li"><AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" /><span class="grow"><strong>@p.Name</strong><small>@(p.AdultsOnly ? "Only adults can open it now. Off keeps it closed to them even if Settings opens it to everyone." : "Can open it")</small></span>
+                                @Switch(p.Id, !p.Closed)</label>
+                            @if (!p.AdultsOnly && p.Permissions.Count > 0)
+                            {
+                                <div class="may">
+                                    @foreach (var may in p.Permissions)
+                                    {
+                                        <label class="li"><span class="grow"><strong>@may.Title</strong><small>@may.Description</small></span>@Switch(may.Id, may.Allowed)</label>
+                                    }
+                                </div>
+                            }
+                        </fieldset>
+                    }
+                    <div class="btns"><button class="btn p">Save what they can do</button></div>
+                </form>
+                <p class="n">People, parts and what each person can do are for adults to change, always.</p>
+            </section>
+        }
         @if (person is { IsMe: false })
         {
             <section>
                 <h2>Remove @person.Name</h2>
-                <p class="n">Their sign-in, if they have one, would make a new person next time.</p>
+                <p class="n">Their sign-in, if they have one, would make a new person next time, able to do what anyone new can.</p>
                 <form method="post" action="/people/remove"><AntiforgeryToken /><input type="hidden" name="id" value="@person.Id" /><div class="btns"><button class="btn danger">Remove</button></div></form>
             </section>
         }
@@ -60,9 +94,19 @@
     [Parameter] public Guid? Id { get; set; }
     [SupplyParameterFromForm(FormName = "person")] private Input? Form { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "saved")] private string? Saved { get; set; }
+    [SupplyParameterFromQuery(Name = "changed")] private string? Changed { get; set; }
     private Person? person;
+    private PersonAccess? access;
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private string title = "Add someone";
+
+    private static RenderFragment Switch(string id, bool on) => __builder =>
+    {
+        <input type="hidden" name="shown" value="@id" />
+        if (on) { <input type="hidden" name="was" value="@id" /> }
+        <input class="sw2" type="checkbox" role="switch" name="on" value="@id" checked="@on" />
+    };
 
     private string? Error(string field) => errors.GetValueOrDefault(field);
 
@@ -72,6 +116,7 @@
         {
             person = await Api.PersonAsync(id.ToString(), Context.RequestAborted);
             title = person.Name;
+            access = await Api.AccessAsync(person.Id, Context.RequestAborted);
         }
 
         Form ??= person is null ? new Input { Role = 1, Colour = 0 } : new Input { Name = person.Name, Role = (int)person.Role, Colour = person.Colour };

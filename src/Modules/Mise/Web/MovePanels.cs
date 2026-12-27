@@ -73,7 +73,10 @@ public sealed record DidntHappenModel(
     public string Subtitle => $"{Entry.RecipeTitle} · {MealText.DayAndDate(Date)} {PlanView.SlotName(Entry.Slot).ToLowerInvariant()}";
 
     /// <summary>Only a recipe meal can be cooked and not eaten.</summary>
-    public bool CanTurnIntoLeftovers => Entry.Kind is MealKind.Recipe or MealKind.Unspecified;
+    /// <summary>Leftovers mark the meal cooked too, so they need both.</summary>
+    public bool CanMarkCooked { get; init; } = true;
+
+    public bool CanTurnIntoLeftovers => CanMarkCooked && Entry.Kind is MealKind.Recipe or MealKind.Unspecified;
 
     public string PageUrl => $"/mise/plan/entries/{Uri.EscapeDataString(Entry.Id)}/didnt-happen";
 
@@ -199,8 +202,9 @@ public sealed record DidntHappenModel(
 
     /// <summary>Null when the entry is not a planned meal in the week of <paramref name="weekText"/> or the one before.</summary>
     public static async Task<DidntHappenModel?> LoadAsync(MiseApiClient api, string id, string? weekText, string? what, string? toText, DateOnly today,
-        CancellationToken ct)
+        bool canMarkCooked, CancellationToken ct)
     {
+        if (!canMarkCooked && what == TurnIntoLeftovers) what = null;
         var weekStart = Weeks.StartOf(Weeks.TryParse(weekText, out var w) ? w : today);
         var cache = new WeekCache(api, today, ct);
         var entry = await cache.FindAsync(id, weekStart);
@@ -218,7 +222,7 @@ public sealed record DidntHappenModel(
         await cache.GetAsync(today.AddDays(MovePlanner.FreeNightSearchDays - 1));
         var shopped = Weeks.TryParse(entry.ShoppingWeek, out var shoppingWeek) && (await cache.GetAsync(shoppingWeek)).ShoppedTime is not null;
 
-        return Build(Weeks.ToText(weekStart), entry, cache.Days(), what, Weeks.TryParse(toText, out var to) ? to : null, today, shopped);
+        return Build(Weeks.ToText(weekStart), entry, cache.Days(), what, Weeks.TryParse(toText, out var to) ? to : null, today, shopped) with { CanMarkCooked = canMarkCooked };
     }
 }
 

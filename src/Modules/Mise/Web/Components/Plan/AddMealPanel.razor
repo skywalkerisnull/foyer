@@ -116,13 +116,16 @@
                         @if (Model.Choices.Count == 0)
                         {
                             <EmptyState Title="No takeaway places yet" Icon="IconName.Takeaway">
-                                <Actions><Button Href="/mise/takeaway/new" Icon="IconName.Plus">Add a place</Button></Actions>
+                                <Actions>@if (Model.CanAddPlaces) { <Button Href="/mise/takeaway/new" Icon="IconName.Plus">Add a place</Button> }</Actions>
                             </EmptyState>
                         }
                         else
                         {
                             @Choices(null, "add-places", Model.Choices, "")
-                            <Button Href="/mise/takeaway/new" Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Plus" class="add-new">New place</Button>
+                            if (Model.CanAddPlaces)
+                            {
+                                <Button Href="/mise/takeaway/new" Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Plus" class="add-new">New place</Button>
+                            }
                         }
                     </section>
                     @Dish

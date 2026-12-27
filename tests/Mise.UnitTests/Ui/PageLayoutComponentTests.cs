@@ -33,7 +33,7 @@ public class PageLayoutComponentTests
     public async Task A_freezer_batchs_edit_sits_with_its_text()
     {
         IReadOnlyList<FreezerBatch> batches = [new() { Id = "b1", Name = "Pumpkin soup", Portions = 6, FrozenOn = "2026-12-06" }];
-        var root = await UiRenderer.RenderAsync<FreezerList>(new Dictionary<string, object?> { ["Batches"] = batches, ["IsParent"] = true },
+        var root = await UiRenderer.RenderAsync<FreezerList>(new Dictionary<string, object?> { ["Batches"] = batches, ["CanEdit"] = true },
             services => services
                 .AddSingleton(TimeProvider.System)
                 .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()));

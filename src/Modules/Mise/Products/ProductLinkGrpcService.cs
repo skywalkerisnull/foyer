@@ -44,7 +44,7 @@ public sealed class ProductLinkGrpcService(MiseDbContext db, TimeProvider clock,
         return ProductCoverage.Of(lines.Select(l => new RecipeLine(l.Id, l.Title, l.Name, l.OriginalText)), links, notSame.Select(n => (n.Ingredient, n.Other)).ToHashSet());
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Shopping)]
     public override async Task<SetProductNotSameResponse> SetProductNotSame(SetProductNotSameRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -63,7 +63,7 @@ public sealed class ProductLinkGrpcService(MiseDbContext db, TimeProvider clock,
         return new SetProductNotSameResponse();
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Shopping)]
     public override async Task<CreateProductLinkResponse> CreateProductLink(CreateProductLinkRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -101,7 +101,7 @@ public sealed class ProductLinkGrpcService(MiseDbContext db, TimeProvider clock,
         return new CreateProductLinkResponse { Link = ToContract(entity) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Shopping)]
     public override async Task<UpdateProductLinkResponse> UpdateProductLink(UpdateProductLinkRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -122,7 +122,7 @@ public sealed class ProductLinkGrpcService(MiseDbContext db, TimeProvider clock,
         return new UpdateProductLinkResponse { Link = ToContract(entity) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Shopping)]
     public override async Task<DeleteProductLinkResponse> DeleteProductLink(DeleteProductLinkRequest request, ServerCallContext context)
     {
         db.ProductLinks.Remove(await FindAsync(request.Id, context.CancellationToken));
@@ -130,7 +130,7 @@ public sealed class ProductLinkGrpcService(MiseDbContext db, TimeProvider clock,
         return new DeleteProductLinkResponse();
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Shopping)]
     public override async Task<SearchProductsResponse> SearchProducts(SearchProductsRequest request, ServerCallContext context)
     {
         var query = request.Query.Trim();

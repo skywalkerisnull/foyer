@@ -17,7 +17,7 @@
                     <Magnet Kind="KindTone.Takeaway" Icon="IconName.Takeaway" />
                     <div class="row__body">
                         <span class="row__title">
-                            @if (IsParent)
+                            @if (CanEdit)
                             {
                                 <a href="/mise/takeaway/@Uri.EscapeDataString(p.Id)/edit" data-panel hx-get="/mise/takeaway/_edit?id=@Uri.EscapeDataString(p.Id)" hx-target="#panel-host" hx-swap="innerHTML">@p.Name</a>
                             }
@@ -46,6 +46,6 @@
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<TakeawayPlace> Places { get; set; } = [];
-    [Parameter] public bool IsParent { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
     [Parameter] public string? Error { get; set; }
 }

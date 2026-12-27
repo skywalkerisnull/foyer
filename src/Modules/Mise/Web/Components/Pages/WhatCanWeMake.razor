@@ -60,7 +60,7 @@
                             <h3 class="t-h3"><a href="/mise/recipes/@m.RecipeId">@m.Title</a></h3>
                             <p class="t-small"><strong>Uses:</strong> @string.Join(", ", m.Used)</p>
                         </div>
-                        @if (isParent)
+                        @if (canPlan)
                         {
                             <form method="post" action="/mise/plan/@Weeks.ToText(Weeks.StartOf(today))/entries" class="inline-form">
                                 <AntiforgeryToken />
@@ -98,13 +98,13 @@
     private List<string> chosen = [];
     private string extra = "";
     private IReadOnlyList<RecipeMatch> matches = [];
-    private bool isParent;
+    private bool canPlan;
     private DateOnly today;
 
     protected override async Task OnInitializedAsync()
     {
         today = Weeks.Today(Clock, Configuration);
-        isParent = PlanView.IsParent(HttpContext.User);
+        canPlan = HttpContext.User.May(MisePolicies.Plan);
         var items = (await Api.ListPantryItemsAsync())
             .Where(i => i.Location != PantryLocation.Garden || i.InSeason)
             .OrderBy(i => i.Location == PantryLocation.Garden ? 0 : 1).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)

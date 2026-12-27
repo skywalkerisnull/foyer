@@ -32,7 +32,7 @@
             return;
         }
 
-        model = await MarkOutPanels.LoadAsync(Api, date, Slot, PlanView.IsParent(HttpContext.User),
+        model = await MarkOutPanels.LoadAsync(Api, date, Slot, HttpContext.User.May(MisePolicies.Plan),
             Error is null ? null : new MarkOutPanels.Posted(OutIds ?? [], Slots ?? [], Note, Error), default);
     }
 }

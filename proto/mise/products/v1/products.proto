@@ -19,7 +19,7 @@ service ProductLinkService {
 
   // Links an ingredient to a product. The store and stockcode are read from the address, and the
   // name and pack size too when they're left empty. Linking the same ingredient (for the same recipe)
-  // at the same store again replaces that link. Parents only.
+  // at the same store again replaces that link. Needs its permission.
   rpc CreateProductLink(CreateProductLinkRequest) returns (CreateProductLinkResponse) {
     option (google.api.http) = {
       post: "/v1/product-links"
@@ -28,7 +28,7 @@ service ProductLinkService {
     };
   }
 
-  // Changes a link's address, name, pack size and usual flag. Its ingredient and recipe stay. Parents only.
+  // Changes a link's address, name, pack size and usual flag. Its ingredient and recipe stay. Needs its permission.
   rpc UpdateProductLink(UpdateProductLinkRequest) returns (UpdateProductLinkResponse) {
     option (google.api.http) = {
       put: "/v1/product-links/{link.id}"
@@ -37,7 +37,7 @@ service ProductLinkService {
     };
   }
 
-  // Removes a link. Parents only.
+  // Removes a link. Needs its permission.
   rpc DeleteProductLink(DeleteProductLinkRequest) returns (DeleteProductLinkResponse) {
     option (google.api.http) = {delete: "/v1/product-links/{id}"};
   }
@@ -49,7 +49,7 @@ service ProductLinkService {
   }
 
   // Says an ingredient isn't the same as one a link is for ("sea salt" isn't "salt"), so GetProductCoverage stops suggesting
-  // it; or takes that back. Parents only.
+  // it; or takes that back. Needs its permission.
   rpc SetProductNotSame(SetProductNotSameRequest) returns (SetProductNotSameResponse) {
     option (google.api.http) = {
       post: "/v1/product-links:notSame"
@@ -60,7 +60,7 @@ service ProductLinkService {
   // Looks for an ingredient among Coles products, the likeliest first, to link one. The words go to the
   // product search the household has set up (Coles:SearchPartner), nothing else does; FAILED_PRECONDITION
   // when there's none, UNAVAILABLE when it doesn't answer. What's found is kept: the same words
-  // are answered from it for 30 days (a day when nothing was found), so prices can be that old. Parents only.
+  // are answered from it for 30 days (a day when nothing was found), so prices can be that old. Needs its permission.
   rpc SearchProducts(SearchProductsRequest) returns (SearchProductsResponse) {
     option (google.api.http) = {get: "/v1/products:search"};
   }

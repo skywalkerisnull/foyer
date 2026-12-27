@@ -32,7 +32,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
     public override async Task<GetPersonResponse> GetPerson(GetPersonRequest request, ServerCallContext context) =>
         new() { Person = ToContract(await FindAsync(request.Id, context.CancellationToken), Me(context)) };
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Kitchen)]
     public override async Task<CreatePersonResponse> CreatePerson(CreatePersonRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -50,7 +50,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         return new CreatePersonResponse { Person = ToContract(entity, Me(context)) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Kitchen)]
     public override async Task<UpdatePersonResponse> UpdatePerson(UpdatePersonRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -66,7 +66,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         return new UpdatePersonResponse { Person = ToContract(entity, Me(context)) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Adult)]
     public override async Task<DeletePersonResponse> DeletePerson(DeletePersonRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -86,7 +86,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         return new ClaimMyPersonResponse { Person = ToContract(person, person.Subject) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Adult)]
     public override async Task<UnlinkPersonResponse> UnlinkPerson(UnlinkPersonRequest request, ServerCallContext context)
     {
         var entity = await FindAsync(request.Id, context.CancellationToken, track: true);
@@ -98,7 +98,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         return new UnlinkPersonResponse { Person = ToContract(entity, Me(context)) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Adult)]
     public override async Task<LinkPersonResponse> LinkPerson(LinkPersonRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -127,7 +127,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         return new LinkPersonResponse { Person = ToContract(target, Me(context)) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Adult)]
     public override async Task<MergePeopleResponse> MergePeople(MergePeopleRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -267,13 +267,13 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
     private const int MaxWarningRecipes = 200;
 
     /// <summary>
-    /// A parent may mark anyone out or back in; anyone else only their own person. The person must be in the household.
+    /// Whoever can change the plan may mark anyone out or back in; anyone else only their own person. The person must be in the household.
     /// </summary>
     private async Task CheckMayMarkAsync(Guid personId, ServerCallContext context)
     {
         var ct = context.CancellationToken;
         var user = context.GetHttpContext().User;
-        if (!user.HasClaim(MiseRoles.ClaimType, MiseRoles.Parent))
+        if (!user.May(MisePolicies.Plan))
         {
             var me = await directory.EnsureCallerAsync(user, ct);
             if (me.Id != personId) throw RpcErrors.PermissionDenied("You can only mark yourself out.");

@@ -27,7 +27,7 @@ service CookingService {
     };
   }
 
-  // Adds a profile. Parents only.
+  // Adds a profile. Needs its permission.
   rpc CreateRoastProfile(CreateRoastProfileRequest) returns (CreateRoastProfileResponse) {
     option (google.api.http) = {
       post: "/v1/roast-profiles"
@@ -36,7 +36,7 @@ service CookingService {
     };
   }
 
-  // Replaces a profile, e.g. to tune its minutes per kg to our oven. Parents only.
+  // Replaces a profile, e.g. to tune its minutes per kg to our oven. Needs its permission.
   rpc UpdateRoastProfile(UpdateRoastProfileRequest) returns (UpdateRoastProfileResponse) {
     option (google.api.http) = {
       put: "/v1/roast-profiles/{profile.id}"
@@ -45,7 +45,7 @@ service CookingService {
     };
   }
 
-  // Removes a profile; recipes that linked it no longer show a timer. Parents only.
+  // Removes a profile; recipes that linked it no longer show a timer. Needs its permission.
   rpc DeleteRoastProfile(DeleteRoastProfileRequest) returns (DeleteRoastProfileResponse) {
     option (google.api.http) = {delete: "/v1/roast-profiles/{id}"};
   }

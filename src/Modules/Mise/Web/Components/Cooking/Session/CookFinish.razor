@@ -33,7 +33,7 @@
     else
     {
         <CookForm Action="@($"{Model.Base}/finish")" Back="@Model.BackUrl" Block="true" Class="cook-finish">
-            @if (Model.IsParent)
+            @if (Model.CanMarkCooked)
             {
                 @if (Model.Session.MealEntryId.Length > 0)
                 {
@@ -61,7 +61,7 @@
             }
             else
             {
-                <p class="muted">Ask a parent to mark it cooked.</p>
+                <p class="muted">Ask an adult to mark it cooked.</p>
             }
             <div class="field">
                 <label class="field__label" for="note">How was it? <span class="muted">Optional</span></label>

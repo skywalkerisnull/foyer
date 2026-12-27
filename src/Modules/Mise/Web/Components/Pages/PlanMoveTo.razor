@@ -1,5 +1,5 @@
 @page "/mise/plan/entries/{Id}/move-to"
-@attribute [Authorize(Policy = MisePolicies.Parent)]
+@attribute [Authorize(Policy = MisePolicies.Plan)]
 @inject MiseApiClient Api
 @inject TimeProvider Clock
 @inject IConfiguration Configuration

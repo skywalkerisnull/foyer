@@ -19,7 +19,7 @@ public class TakeawayComponentTests
     [Fact]
     public async Task Places_list_counts_orders_and_links_menus_safely()
     {
-        var root = await RenderAsync<TakeawayPlaceList>(P(("Places", new[] { Rossos, Jetty }), ("IsParent", true)));
+        var root = await RenderAsync<TakeawayPlaceList>(P(("Places", new[] { Rossos, Jetty }), ("CanEdit", true)));
         var places = root.QuerySelector("#places[data-closes-panel]")!;
         Assert.NotNull(places);
         var rows = places.QuerySelectorAll("ul.list > li.row.takeaway-place");
@@ -48,7 +48,7 @@ public class TakeawayComponentTests
     public async Task A_menu_link_that_is_not_a_web_link_is_never_rendered()
     {
         var odd = new TakeawayPlace { Id = "p3", Name = "Odd", MenuUrl = "javascript:alert(1)" };
-        var root = await RenderAsync<TakeawayPlaceList>(P(("Places", new[] { odd }), ("IsParent", false)));
+        var root = await RenderAsync<TakeawayPlaceList>(P(("Places", new[] { odd }), ("CanEdit", false)));
         Assert.Null(root.QuerySelector("a[href^=javascript]"));
         Assert.Equal("Not ordered yet, no menu link", root.QuerySelector(".row__sub")!.TextContent);
     }
@@ -56,7 +56,7 @@ public class TakeawayComponentTests
     [Fact]
     public async Task Children_get_names_without_edit_links()
     {
-        var root = await RenderAsync<TakeawayPlaceList>(P(("Places", new[] { Rossos }), ("IsParent", false)));
+        var root = await RenderAsync<TakeawayPlaceList>(P(("Places", new[] { Rossos }), ("CanEdit", false)));
         Assert.Null(root.QuerySelector(".row__title a"));
         Assert.Equal("Rosso's Pizza", root.QuerySelector(".row__title")!.TextContent);
         Assert.NotNull(root.QuerySelector("a.btn-icon[href='https://www.rossospizza.com.au/menu']"));
@@ -65,7 +65,7 @@ public class TakeawayComponentTests
     [Fact]
     public async Task No_places_shows_an_empty_state()
     {
-        var root = await RenderAsync<TakeawayPlaceList>(P(("Places", Array.Empty<TakeawayPlace>()), ("IsParent", true)));
+        var root = await RenderAsync<TakeawayPlaceList>(P(("Places", Array.Empty<TakeawayPlace>()), ("CanEdit", true)));
         Assert.NotNull(root.QuerySelector("#places .empty"));
         Assert.Null(root.QuerySelector("#places ul"));
     }

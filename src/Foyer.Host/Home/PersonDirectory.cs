@@ -36,6 +36,12 @@ public sealed class PersonDirectory(HomeDbContext db, TimeProvider clock)
             await db.SaveChangesAsync(ct);
         }
 
+        if (person.SignedInAsAdult != signIn.IsAdult)
+        {
+            person.SignedInAsAdult = signIn.IsAdult;
+            await db.SaveChangesAsync(ct);
+        }
+
         await transaction.CommitAsync(ct);
         return person;
     }

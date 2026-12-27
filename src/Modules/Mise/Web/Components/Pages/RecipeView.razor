@@ -18,7 +18,7 @@ else
     <article class="recipe">
         <PageHeader Title="@recipe.Title" BackHref="/mise/recipes" BackLabel="Back to recipes">
             <Actions>
-                <AuthorizeView Policy="@MisePolicies.Parent">
+                <AuthorizeView Policy="@MisePolicies.Recipes">
                     <Button Href="@($"/mise/recipes/{recipe.Id}/edit")" Variant="ButtonVariant.Secondary" Icon="IconName.Edit">Edit</Button>
                 </AuthorizeView>
             </Actions>
@@ -58,7 +58,7 @@ else
 
         @if (roast is not null)
         {
-            <AuthorizeView Policy="@MisePolicies.Parent">
+            <AuthorizeView Policy="@MisePolicies.Recipes">
                 <Authorized><RoastGuideCard Profile="roast" EditHref="@($"/mise/recipes/{recipe.Id}/edit")" /></Authorized>
                 <NotAuthorized><RoastGuideCard Profile="roast" /></NotAuthorized>
             </AuthorizeView>
@@ -79,7 +79,7 @@ else
                 </div>
                 @if (recipe.Ingredients.Count > 0)
                 {
-                    <AuthorizeView Policy="@MisePolicies.Parent">
+                    <AuthorizeView Policy="@MisePolicies.Shopping">
                         <p class="t-small"><a class="product-link" href="@($"/mise/recipes/{recipe.Id}/products")">Products we buy for this</a></p>
                     </AuthorizeView>
                 }
@@ -90,7 +90,7 @@ else
 
         @* Phone (m-recipe): the sticky action bar above the tabs. *@
         <div class="actionbar only-phone">
-            <AuthorizeView Policy="@MisePolicies.Parent">
+            <AuthorizeView Policy="@MisePolicies.Plan">
                 <Button Href="@AddToPlanCard.Href(recipe.Id, recipe.Title, today)" Variant="ButtonVariant.Secondary">Add to plan</Button>
             </AuthorizeView>
             <Button Href="@PrepHref" Size="UiSize.Lg" Icon="IconName.Flame"
@@ -106,7 +106,7 @@ else
             <Button Href="@PrepHref" Size="UiSize.Lg" Block="true" Icon="IconName.Flame"
                     data-panel hx-get="@($"/mise/recipes/{recipe.Id}/_prep")" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
         </Card>
-        <AuthorizeView Policy="@MisePolicies.Parent">
+        <AuthorizeView Policy="@MisePolicies.Plan">
             <AddToPlanCard RecipeId="@recipe.Id" RecipeTitle="@recipe.Title" Today="today" />
         </AuthorizeView>
     </aside>

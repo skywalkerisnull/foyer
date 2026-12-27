@@ -5,7 +5,7 @@
 
 @if (places is not null)
 {
-    <TakeawayPlaces Places="places" IsParent="isParent" Error="@Error" />
+    <TakeawayPlaces Places="places" CanEdit="canEdit" Error="@Error" />
 }
 <div id="panel-host"></div>
 
@@ -14,11 +14,11 @@
     [SupplyParameterFromQuery] public string? Error { get; set; }
 
     private IReadOnlyList<TakeawayPlace>? places;
-    private bool isParent;
+    private bool canEdit;
 
     protected override async Task OnInitializedAsync()
     {
-        isParent = SignedIn.IsParent(HttpContext.User);
+        canEdit = HttpContext.User.May(MisePolicies.Kitchen);
         places = await Api.ListTakeawayPlacesAsync();
     }
 }

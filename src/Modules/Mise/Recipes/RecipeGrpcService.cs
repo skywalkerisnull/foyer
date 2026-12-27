@@ -55,7 +55,7 @@ public sealed class RecipeGrpcService(MiseDbContext db, RecipeImporter importer,
         return new GetRecipeResponse { Recipe = entity.ToContract() };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Recipes)]
     public override async Task<CreateRecipeResponse> CreateRecipe(CreateRecipeRequest request, ServerCallContext context)
     {
         var recipe = request.Recipe ?? throw Invalid(new() { ["recipe"] = "A recipe is required." });
@@ -69,7 +69,7 @@ public sealed class RecipeGrpcService(MiseDbContext db, RecipeImporter importer,
         return new CreateRecipeResponse { Recipe = entity.ToContract() };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Recipes)]
     public override async Task<UpdateRecipeResponse> UpdateRecipe(UpdateRecipeRequest request, ServerCallContext context)
     {
         var recipe = request.Recipe ?? throw Invalid(new() { ["recipe"] = "A recipe is required." });
@@ -89,7 +89,7 @@ public sealed class RecipeGrpcService(MiseDbContext db, RecipeImporter importer,
         return new UpdateRecipeResponse { Recipe = entity.ToContract() };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Recipes)]
     public override async Task<DeleteRecipeResponse> DeleteRecipe(DeleteRecipeRequest request, ServerCallContext context)
     {
         var id = ParseId(request.Id);
@@ -102,7 +102,7 @@ public sealed class RecipeGrpcService(MiseDbContext db, RecipeImporter importer,
         return new DeleteRecipeResponse();
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Recipes)]
     public override async Task<ImportRecipeResponse> ImportRecipe(ImportRecipeRequest request, ServerCallContext context)
     {
         try

@@ -11,6 +11,9 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         ? SendAsync<Person>(HttpMethod.Post, "v1/people", person, ct)
         : SendAsync<Person>(HttpMethod.Put, "v1/people/" + Uri.EscapeDataString(person.Id), person, ct);
     public Task RemoveAsync(string id, CancellationToken ct = default) => SendAsync<DeletePersonResponse>(HttpMethod.Delete, "v1/people/" + Uri.EscapeDataString(id), null, ct);
+    public Task<PersonAccess> AccessAsync(string id, CancellationToken ct = default) => SendAsync<PersonAccess>(HttpMethod.Get, $"v1/people/{Uri.EscapeDataString(id)}/access", null, ct);
+    public Task<PersonAccess> SetAccessAsync(string id, IDictionary<string, bool> changes, CancellationToken ct = default) =>
+        SendAsync<PersonAccess>(HttpMethod.Patch, $"v1/people/{Uri.EscapeDataString(id)}/access", new UpdatePersonAccessRequest { Changes = { changes } }, ct);
     public async Task<IReadOnlyList<Part>> PartsAsync(CancellationToken ct = default) => (await SendAsync<ListPartsResponse>(HttpMethod.Get, "v1/parts", null, ct)).Parts;
     public Task<Part> SetPartAsync(string id, bool on, bool? adultsOnly, CancellationToken ct = default)
     {

@@ -30,7 +30,7 @@ public sealed class TakeawayGrpcService(MiseDbContext db, TimeProvider clock, IC
         return response;
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Kitchen)]
     public override async Task<CreateTakeawayPlaceResponse> CreateTakeawayPlace(CreateTakeawayPlaceRequest request, ServerCallContext context)
     {
         var input = request.Place ?? throw RpcErrors.Invalid("place", "A place is required.");
@@ -42,7 +42,7 @@ public sealed class TakeawayGrpcService(MiseDbContext db, TimeProvider clock, IC
         return new CreateTakeawayPlaceResponse { Place = ToContract(entity, default) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Kitchen)]
     public override async Task<UpdateTakeawayPlaceResponse> UpdateTakeawayPlace(UpdateTakeawayPlaceRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -55,7 +55,7 @@ public sealed class TakeawayGrpcService(MiseDbContext db, TimeProvider clock, IC
         return new UpdateTakeawayPlaceResponse { Place = ToContract(entity, orders.GetValueOrDefault(entity.Id)) };
     }
 
-    [Authorize(Policy = MisePolicies.Parent)]
+    [Authorize(Policy = MisePolicies.Kitchen)]
     public override async Task<DeleteTakeawayPlaceResponse> DeleteTakeawayPlace(DeleteTakeawayPlaceRequest request, ServerCallContext context)
     {
         var id = Guid.TryParse(request.Id, out var guid) ? guid : throw RpcErrors.NotFound("Takeaway place");

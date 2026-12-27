@@ -28,7 +28,7 @@
         </span>
         <Icon Name="MealText.Icon(first)" Size="22" class="tile__icon" />
     </a>
-    @if (Model.IsParent && !past)
+    @if (Model.CanPlan && !past)
     {
         @* The tile opens the day sheet; this goes straight to the add sheet for another dinner alongside. *@
         <Button Href="@Model.AddUrl(Day.Date)" Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Plus" class="tile-add"
@@ -50,7 +50,7 @@
 else if (dinners.Count == 0 && options.Count == 0)
 {
     var hasOthers = homeLine is not null || Day.Entries.Any(e => e.Status != MealEntryStatus.Candidate);
-    if (Model.IsParent)
+    if (Model.CanPlan)
     {
         var href = hasOthers ? Model.DayUrl(Day.Date) : Model.AddUrl(Day.Date);
         var fragment = hasOthers ? Model.DayFragmentUrl(Day.Date) : Model.AddFragmentUrl(Day.Date);

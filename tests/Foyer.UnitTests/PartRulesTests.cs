@@ -25,6 +25,15 @@ public class PartRulesTests
         Assert.Equal(PartState.Ready, PartRules.For(Part(adultsOnly: true), Adult, Now));
     }
 
+    [Theory]
+    [InlineData(true, false, null, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, true, false)] // An adults' part isn't opened to one child.
+    [InlineData(false, true, null, true)]
+    [InlineData(false, true, false, false)]
+    public void What_an_adult_says_of_someone_closes_a_part_and_never_opens_an_adults_one(bool child, bool adultsOnly, bool? said, bool open) =>
+        Assert.Equal(open ? PartState.Ready : PartState.Hidden, PartRules.For(Part(adultsOnly: adultsOnly), child ? Child : Adult, Now, said: said is { } s ? new Dictionary<string, bool> { [Part().Id] = s } : null));
+
     [Fact] public void Someone_with_no_role_sees_nothing() => Assert.Equal(PartState.Hidden, PartRules.For(Part(), Nobody, Now));
 
     [Theory]

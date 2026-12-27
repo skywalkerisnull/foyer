@@ -3,15 +3,15 @@
    "Add person" button under it. Children get the list only. *@
 <PageHeader Title="People" BackHref="/mise/more" BackLabel="Back to More">
     <Actions>
-        @if (IsParent)
+        @if (CanEdit)
         {
             <Button Href="/mise/people/new" Icon="IconName.Plus" class="only-desktop"
                     data-panel hx-get="/mise/people/_edit" hx-target="#panel-host" hx-swap="innerHTML">Add person</Button>
         }
     </Actions>
 </PageHeader>
-<PeopleList People="People" IsParent="IsParent" Error="@Error" EditingId="@EditingId" />
-@if (IsParent)
+<PeopleList People="People" CanEdit="CanEdit" Error="@Error" EditingId="@EditingId" />
+@if (CanEdit)
 {
     <Button Href="/mise/people/new" Size="UiSize.Lg" Block="true" Icon="IconName.Plus" class="only-phone"
             data-panel hx-get="/mise/people/_edit" hx-target="#panel-host" hx-swap="innerHTML">Add person</Button>
@@ -19,7 +19,7 @@
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<Person> People { get; set; } = [];
-    [Parameter] public bool IsParent { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
     [Parameter] public string? Error { get; set; }
     /// <summary>The person whose panel is open over the list (highlighted in the desktop table).</summary>
     [Parameter] public string? EditingId { get; set; }

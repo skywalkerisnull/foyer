@@ -37,7 +37,7 @@
             <EmptyState Title="Nothing planned yet" Icon="IconName.Calendar" class="card">
                 <ChildContent>Start with Saturday.</ChildContent>
                 <Actions>
-                    @if (Model.IsParent)
+                    @if (Model.CanPlan)
                     {
                         <Button Href="@Model.AddUrl(Model.Start)" Size="UiSize.Lg" Block="true" Icon="IconName.Plus"
                                 data-panel hx-get="@Model.AddFragmentUrl(Model.Start)" hx-target="#panel-host" hx-swap="innerHTML">Plan Saturday</Button>
@@ -76,7 +76,7 @@
 
     <div class="plan-desk only-desktop">
         <PlanBoard Model="Model" />
-        @if (Model.IsParent && Model.Shelf is { } shelf)
+        @if (Model.CanPlan && Model.Shelf is { } shelf)
         {
             <PlanShelf Model="Model" Shelf="shelf" />
         }

@@ -26,7 +26,7 @@
                         {
                             <Chip Variant="ChipVariant.Warn" Icon="IconName.Warning" title="@($"Frozen more than {FreezerGrpcService.StaleAfterMonths} months ago: eat soon")">@PlanView.Age(frozen, today)</Chip>
                         }
-                        @if (IsParent)
+                        @if (CanEdit)
                         {
                             <details class="freezer-item__edit">
                                 <summary aria-label="@($"Edit {b.Name}")">Edit</summary>
@@ -48,7 +48,7 @@
                     </div>
                     <div class="row__trail">
                         <span class="item-amount t-num">@PlanView.Portions(b.Portions)</span>
-                        @if (IsParent)
+                        @if (CanEdit)
                         {
                             <Stepper Small="true" Label="@($"Portions of {b.Name}")" Value="b.Portions" Min="0" Max="100"
                                      Action="@($"/mise/freezer/{b.Id}/adjust")" HxTarget="#freezer-list"
@@ -67,7 +67,7 @@
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<FreezerBatch> Batches { get; set; } = [];
-    [Parameter] public bool IsParent { get; set; }
+    [Parameter] public bool CanEdit { get; set; }
     [Parameter] public string? Error { get; set; }
 
     private DateOnly today;

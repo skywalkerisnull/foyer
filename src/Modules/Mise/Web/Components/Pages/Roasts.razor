@@ -6,7 +6,7 @@
 <PageHeader Title="Roasting guides" Sub="Minutes per kilogram, bench and resting times used by recipe roast timers. Tune them to our oven."
             BackHref="/mise/more" BackLabel="Back to More">
     <Actions>
-        <AuthorizeView Policy="@MisePolicies.Parent">
+        <AuthorizeView Policy="@MisePolicies.Kitchen">
             <Button Href="/mise/roasts/new" Icon="IconName.Plus">New guide</Button>
         </AuthorizeView>
     </Actions>
@@ -30,7 +30,7 @@
                             · bench @(p.BenchMinutes > 0 ? Time.Format(p.BenchMinutes) : "not set") · rest @(p.RestMinutes > 0 ? Time.Format(p.RestMinutes) : "none")
                         </p>
                     </div>
-                    <AuthorizeView Policy="@MisePolicies.Parent">
+                    <AuthorizeView Policy="@MisePolicies.Kitchen">
                         <Button Href="@($"/mise/roasts/{p.Id}/edit")" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Edit">Edit</Button>
                     </AuthorizeView>
                 </div>

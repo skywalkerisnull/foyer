@@ -24,6 +24,22 @@ internal static class HomeEndpoints
             return Results.LocalRedirect("/people");
         }).RequireAuthorization(Policies.Adult);
 
+        // The form says which switches it showed and which were on, so only those moved are changed: not another adult's change since.
+        app.MapPost("/people/access", async ([FromForm] string id, [FromForm] string[]? shown, [FromForm] string[]? was, [FromForm] string[]? on, HomeClient api, CancellationToken ct) =>
+        {
+            var said = "saved=1";
+            try
+            {
+                await api.SetAccessAsync(id, (shown ?? []).Distinct().Where(s => (was?.Contains(s) == true) != (on?.Contains(s) == true)).ToDictionary(s => s, s => on?.Contains(s) == true), ct);
+            }
+            catch (ApiValidationException)
+            {
+                said = "changed=1";
+            }
+
+            return Results.LocalRedirect($"/people/{Uri.EscapeDataString(id)}?{said}#access");
+        }).RequireAuthorization(Policies.Adult);
+
         app.MapPost("/settings/part", async ([FromForm] string id, [FromForm] bool? on, [FromForm] string? who, HomeClient api, CancellationToken ct) =>
         {
             await api.SetPartAsync(id, on ?? false, who switch { "adults" => true, "everyone" => false, _ => null }, ct);

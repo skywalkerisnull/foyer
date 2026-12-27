@@ -18,9 +18,10 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   both together** (`CookCalculatorTests` compares them).
 - **Data** — `MiseDbContext` with snake_case tables; migrations apply at boot. Tag search uses a mapped
   `array_to_string` because EF can't translate predicates over the `text[]` column.
+- **Permissions** — `MisePolicies`: `mise.plan` (also marking others out), `mise.recipes`, `mise.shopping`, `mise.freezer` (also marking cooked), `mise.kitchen` (people, takeaway, roast guides); "parent" below means someone who has the one that fits. Pages take what they need (`PlanMay`, `CanEdit`, `CanShop`), offline data carries `canPlan` and `canMarkCooked`.
 - **Plans** — `MealPlanGrpcService` (`proto/mise/plans/v1`). Weeks run **Saturday–Friday** (`Plans/Weeks.cs`); any
   date in a week addresses it. Entries are PLANNED or CANDIDATE: parents add candidates, anyone votes (one vote per
-  person per day+slot, re-voting withdraws), a parent's `:choose` plans one and drops the rest. The shopping list is
+  person per day+slot, re-voting withdraws), `:choose` (`mise.plan`) plans one and drops the rest. The shopping list is
   built on read by the pure `ShoppingListBuilder` from PLANNED entries only; only pantry ticks are stored.
   The shopping page shows each dish once (`Web/ShoppingDish`: day badges, total serves, leftovers folded in), with each day's eaters and serves and
   one freezer extra for the dish (`FreezeTarget` picks the meal a step is stored on) in its expander; the API still lists every meal.
@@ -59,7 +60,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   own product is a separate line (key `ingredient#product`), and `ProductPacks` rounds up to packs. Pages: `/mise/products`,
   `/mise/recipes/{id}/products`.
 - **Coles flag** — `Coles:Enabled` (`ColesOptions`, off by default, ADR-0001 D6) gates the Coles integration:
-  `SHOPPED_VIA_COLES` and the shopping list's `coles_trolley` (parents only): `ColesTrolleyLink` (pure) writes the `coles.com.au/ext-cart` address that fills the
+  `SHOPPED_VIA_COLES` and the shopping list's `coles_trolley` (`mise.shopping` only): `ColesTrolleyLink` (pure) writes the `coles.com.au/ext-cart` address that fills the
   trolley in the family's own browser ("Send to Coles", `SendToColes.razor`), one line per product still to buy, never an unanswered "Check you have these" item. Coles **adds** to the trolley, so `:sendToColes` remembers packs sent per week (`coles_sends`) and gives only the difference; never show the address without recording it. Plain product links to Coles are not behind it. New Coles code must check it.
   "Find on Coles" (`/mise/products/search`, D9): `SearchProducts` asks the partner search named by `Coles:SearchPartner` (empty = none; `Coles/ProductSearch`, token in memory only) and
   `ProductRanking` orders it; one tap links one. Everything found is kept and the same words answered from it for 30 days (`ProductCache`; `shop_products` by store and stockcode). Photos load in the browser from `productimages.coles.com.au` (tests route it). The page searches by htmx on load, never when only fetched ahead. Tests swap `IProductSearch`: never call the real one. For the rest (D8), `/mise/products/find`
@@ -95,7 +96,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   swaps in, and `assets/js/cook-live.js` re-fetches it when a newer version arrives and counts timers down from
   server end times. The last step's "Finish" ends an ordinary cook in one press (`CookSessionModel.ReadyToFinish`, mirrored in `offline-cook.js`'s `canFinish`); with extra to
   freeze, or a step or timer still going, it opens `/finish`. Either way the finisher lands on `/mise/cook?finished=`. Finish goes through `Plans/MealCooking`, the same code as `:cook`: marking cooked and freezing the
-  extra are parent-only. The Cook tab is `/mise/cook` (tonight, cooking now, join); "What can we make?" is
+  extra need `mise.freezer`. The Cook tab is `/mise/cook` (tonight, cooking now, join); "What can we make?" is
   `/mise/what-can-we-make`.
 - **Step timing rules** — `Recipe.method` (`RecipeStep` + `StepTiming`) stored as `recipe_steps.timing_*`: none /
   fixed / per kg / roast guide stage (bench, oven, rest). `steps` stays a read/write text mirror for old clients.

@@ -275,5 +275,17 @@ public class ShellJourneyTests(Services services, Browser browser)
         Assert.True(await other.EvaluateAsync<bool>(Update));
         await other.EvaluateAsync(Save);
         await other.WaitForFunctionAsync(Kept);
+
+        // Closed to one of them, it goes from their phone and stays on the other's.
+        using var api = await foyer.ApiAsync("parent");
+        var people = System.Text.Json.JsonDocument.Parse(await api.GetStringAsync("/v1/people", TestContext.Current.CancellationToken)).RootElement.GetProperty("people").EnumerateArray();
+        var sam = people.First(p => p.GetProperty("name").GetString() == "sam").GetProperty("id").GetString();
+        (await api.PatchAsync($"/v1/people/{sam}/access", new StringContent("""{"changes":{"alpha":false}}""", System.Text.Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        await other.EvaluateAsync(Save);
+        await other.WaitForFunctionAsync("async () => !(await (await caches.open('foyer-pages-v1')).match('/alpha/plan'))");
+        await page.EvaluateAsync(Save);
+        await page.WaitForTimeoutAsync(1000);
+        Assert.True(await page.EvaluateAsync<bool>(Kept));
     }
 }

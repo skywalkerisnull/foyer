@@ -315,9 +315,9 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             FreezerGrpcService.CheckContainers(request.FreezePortionsPerContainer, request.FreezePart, "freeze_portions_per_container", "freeze_part", errors);
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
 
-        // Any member may finish; marking the meal cooked and freezing are a parent's, whatever the page showed.
-        if ((request.MarkCooked || request.FreezePortions > 0) && !context.GetHttpContext().User.HasClaim(MiseRoles.ClaimType, MiseRoles.Parent))
-            throw RpcErrors.PermissionDenied("Ask a parent to mark it cooked.");
+        // Any member may finish; marking the meal cooked and freezing need the freezer's permission, whatever the page showed.
+        if ((request.MarkCooked || request.FreezePortions > 0) && !context.GetHttpContext().User.May(MisePolicies.Freezer))
+            throw RpcErrors.PermissionDenied("Ask an adult to mark it cooked.");
 
         return new()
         {

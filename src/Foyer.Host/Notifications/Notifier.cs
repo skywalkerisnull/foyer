@@ -24,7 +24,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IPushTranspor
         if ((await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return [];
         var key = Key(module, kind);
         var people = await (from p in db.People.AsNoTracking()
-                            where p.Subject != null && db.PushDevices.Any(d => d.PersonId == p.Id && d.Enabled && (d.IsAdult || !part.AdultsOnly))
+                            where p.Subject != null && !db.PersonAccess.Any(a => a.PersonId == p.Id && a.What == module && !a.Allowed) && db.PushDevices.Any(d => d.PersonId == p.Id && d.Enabled && (d.IsAdult || !part.AdultsOnly))
                             join c in db.NotificationChoices.Where(c => c.Kind == key) on p.Id equals c.PersonId into said
                             from c in said.DefaultIfEmpty()
                             select new { p.Subject, Choice = c }).ToListAsync(ct);
@@ -35,7 +35,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IPushTranspor
     {
         ArgumentNullException.ThrowIfNull(about);
         if ((await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return false;
-        if (await db.People.AsNoTracking().Where(p => p.Subject == subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) is not { } person) return false;
+        if (await db.People.AsNoTracking().Where(p => p.Subject == subject && !db.PersonAccess.Any(a => a.PersonId == p.Id && a.What == module && !a.Allowed)).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) is not { } person) return false;
         // To the second: the same moment worked out again is the same row.
         var at = new DateTimeOffset(due.UtcTicks - due.UtcTicks % TimeSpan.TicksPerSecond, TimeSpan.Zero);
         var key = about.Length > 120 ? about[..120] : about;

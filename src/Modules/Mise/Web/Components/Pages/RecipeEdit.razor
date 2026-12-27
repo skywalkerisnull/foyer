@@ -1,6 +1,6 @@
 @page "/mise/recipes/new"
 @page "/mise/recipes/{Id}/edit"
-@attribute [Authorize(Policy = MisePolicies.Parent)]
+@attribute [Authorize(Policy = MisePolicies.Recipes)]
 @inject MiseApiClient Api
 @inject NavigationManager Nav
 

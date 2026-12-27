@@ -97,8 +97,12 @@ public sealed class MiseApiClient(HttpClient http)
     public Task<MealEntry> ChooseMealEntryAsync(string id, CancellationToken ct = default) =>
         SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:choose", new ChooseMealEntryRequest(), ct);
 
-    public Task<MealEntry> CookMealEntryAsync(string id, CancellationToken ct = default) =>
-        SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:cook", new CookMealEntryRequest(), ct);
+    public Task<MealEntry> CookMealEntryAsync(string id, CancellationToken ct = default, int? extraToFreeze = null)
+    {
+        var request = new CookMealEntryRequest();
+        if (extraToFreeze is { } extra) request.ExtraToFreeze = extra;
+        return SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:cook", request, ct);
+    }
 
     public Task<MealEntry> SkipMealEntryAsync(string id, string reason, CancellationToken ct = default) =>
         SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:skip", new SkipMealEntryRequest { Reason = reason }, ct);

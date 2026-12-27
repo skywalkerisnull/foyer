@@ -27,7 +27,7 @@ public class PeopleComponentTests
     [Fact]
     public async Task Phone_rows_show_the_role_portion_and_foods()
     {
-        var root = await RenderAsync<PeopleView>(P(("People", Household()), ("IsParent", true)));
+        var root = await RenderAsync<PeopleView>(P(("People", Household()), ("CanEdit", true)));
         Assert.Equal("People", root.QuerySelector("h1")!.TextContent);
         Assert.NotNull(root.QuerySelector("a.btn-icon[href='/mise/more'][aria-label='Back to More']"));
         Assert.Equal(
@@ -60,7 +60,7 @@ public class PeopleComponentTests
     [Fact]
     public async Task The_desktop_table_lists_people_with_edit_buttons_and_the_summary()
     {
-        var root = await RenderAsync<PeopleView>(P(("People", Household()), ("IsParent", true), ("EditingId", "ella")));
+        var root = await RenderAsync<PeopleView>(P(("People", Household()), ("CanEdit", true), ("EditingId", "ella")));
         var table = root.QuerySelector("#people table.table")!;
         Assert.Equal("People in the household", table.QuerySelector("caption.sr-only")!.TextContent);
         Assert.Equal(["Person", "Role", "Portion", "Allergies", "Dislikes", "Actions"],
@@ -84,7 +84,7 @@ public class PeopleComponentTests
     [Fact]
     public async Task Children_see_the_list_without_add_or_edit()
     {
-        var root = await RenderAsync<PeopleView>(P(("People", Household()), ("IsParent", false)));
+        var root = await RenderAsync<PeopleView>(P(("People", Household()), ("CanEdit", false)));
         Assert.DoesNotContain(root.QuerySelectorAll("a.btn"), a => a.TextContent.Trim() == "Add person");
         Assert.Empty(root.QuerySelectorAll("a[href^='/mise/people/']"));
         var rows = root.QuerySelectorAll("section.list[aria-label='People in the household'] > .row");
@@ -96,7 +96,7 @@ public class PeopleComponentTests
     [Fact]
     public async Task No_people_yet_explains_what_they_are_for()
     {
-        var root = await RenderAsync<PeopleView>(P(("People", Array.Empty<Person>()), ("IsParent", true)));
+        var root = await RenderAsync<PeopleView>(P(("People", Array.Empty<Person>()), ("CanEdit", true)));
         Assert.Equal("Add who eats here and Mise works out how much to cook.", root.QuerySelector("#people p.muted.only-phone")!.TextContent);
         Assert.Null(root.QuerySelector("#people section.list"));
         Assert.Null(root.QuerySelector("#people table"));
@@ -105,7 +105,7 @@ public class PeopleComponentTests
     [Fact]
     public async Task A_new_person_panel_posts_the_form_without_the_sign_in_section()
     {
-        var root = await RenderAsync<PersonEditPanel>(P(("Person", new Person()), ("People", Household()), ("IsParent", true)));
+        var root = await RenderAsync<PersonEditPanel>(P(("Person", new Person()), ("People", Household()), ("CanManage", true)));
         var dialog = root.QuerySelector("dialog#person-panel.panel-dialog")!;
         Assert.False(dialog.HasAttribute("open"));
         Assert.Equal("Add person", dialog.QuerySelector("h2")!.TextContent);
@@ -127,7 +127,7 @@ public class PeopleComponentTests
     public async Task Editing_shows_the_values_chips_and_sign_in_section()
     {
         var people = Household();
-        var root = await RenderAsync<PersonEditPanel>(P(("Person", people[2]), ("People", people), ("IsParent", true), ("Open", true)));
+        var root = await RenderAsync<PersonEditPanel>(P(("Person", people[2]), ("People", people), ("CanManage", true), ("Open", true)));
         var dialog = root.QuerySelector("dialog#person-panel[open]")!;
         Assert.Equal("Edit Ella", dialog.QuerySelector("h2")!.TextContent);
         Assert.Equal("Ella", dialog.QuerySelector("#p-name")!.GetAttribute("value"));
@@ -162,7 +162,7 @@ public class PeopleComponentTests
         var dad = people[1];
         dad.SignedIn = true;
         dad.SignInName = "Dad Smith";
-        var root = await RenderAsync<PersonEditPanel>(P(("Person", dad), ("People", people), ("IsParent", true)));
+        var root = await RenderAsync<PersonEditPanel>(P(("Person", dad), ("People", people), ("CanManage", true)));
         var signIn = root.QuerySelector(".person-sign-in")!;
         Assert.Contains("Signed in as Dad Smith", signIn.TextContent);
         Assert.Equal("Unlink sign-in", signIn.QuerySelector("form[action='/mise/people/dad/unlink'] button")!.TextContent.Trim());
@@ -174,7 +174,7 @@ public class PeopleComponentTests
     {
         var people = Household();
         people[3].ClaimableByName = false;
-        var root = await RenderAsync<PersonEditPanel>(P(("Person", people[3]), ("People", people), ("IsParent", true)));
+        var root = await RenderAsync<PersonEditPanel>(P(("Person", people[3]), ("People", people), ("CanManage", true)));
         var text = root.QuerySelector(".person-sign-in")!.TextContent;
         Assert.Contains("Not linked", text);
         Assert.DoesNotContain("linked automatically", text);
@@ -184,7 +184,7 @@ public class PeopleComponentTests
     public async Task You_cannot_remove_or_merge_yourself_away()
     {
         var people = Household();
-        var root = await RenderAsync<PersonEditPanel>(P(("Person", people[0]), ("People", people), ("IsParent", true)));
+        var root = await RenderAsync<PersonEditPanel>(P(("Person", people[0]), ("People", people), ("CanManage", true)));
         Assert.NotNull(root.QuerySelector(".person-sign-in"));
         Assert.Null(root.QuerySelector("form[action='/mise/people/mum/merge']"));
         Assert.Null(root.QuerySelector("form[action='/mise/people/mum/delete']"));
@@ -194,7 +194,7 @@ public class PeopleComponentTests
     public async Task The_sign_in_section_is_for_parents_only()
     {
         var people = Household();
-        var root = await RenderAsync<PersonEditPanel>(P(("Person", people[2]), ("People", people), ("IsParent", false)));
+        var root = await RenderAsync<PersonEditPanel>(P(("Person", people[2]), ("People", people), ("CanManage", false)));
         Assert.Null(root.QuerySelector(".person-sign-in"));
     }
 

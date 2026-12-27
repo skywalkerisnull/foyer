@@ -18,7 +18,7 @@ internal static class AuthSetup
     /// Browsers sign in with OIDC authorization code + PKCE into a cookie; the API takes bearer tokens only
     /// (IDN-022). One policy scheme picks between them so the API never answers with a login redirect.
     /// </summary>
-    public static IServiceCollection AddFoyerAuth(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddFoyerAuth(this IServiceCollection services, IConfiguration configuration, IEnumerable<Permission> permissions)
     {
         var section = configuration.GetSection(FoyerAuthOptions.Section);
         services.Configure<FoyerAuthOptions>(section);
@@ -182,7 +182,8 @@ internal static class AuthSetup
                 {
                     OnTokenValidated = context =>
                     {
-                        if (!ApiScope.IsMet(context.Principal!, scopes)) context.Fail("The token isn't for the API: it has none of Foyer's scopes.");
+                        if (scopes.Length > 0 && !ApiScope.IsFrom(context.Principal!, o.ApiClients.Length > 0 ? o.ApiClients : [o.ClientId])) context.Fail("The token was given to a program that isn't one of Foyer's.");
+                        else if (!ApiScope.IsMet(context.Principal!, scopes)) context.Fail("The token isn't for the API: it has none of Foyer's scopes.");
                         return Task.CompletedTask;
                     },
                     OnChallenge = async context =>
@@ -204,7 +205,9 @@ internal static class AuthSetup
                 foreach (var scope in o.Scopes.Where(s => !string.IsNullOrWhiteSpace(s))) mcp.ResourceMetadata.ScopesSupported.Add(scope.Trim());
             });
 
-        services.AddAuthorizationBuilder()
+        var policies = services.AddAuthorizationBuilder();
+        foreach (var id in permissions.Select(p => p.Id)) policies.AddPolicy(id, p => p.RequireAuthenticatedUser().RequireAssertion(c => c.User.IsMember() && c.User.May(id)));
+        policies
             .AddPolicy(Policies.Member, p => p.RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult, Roles.Child))
             .AddPolicy(Policies.Adult, p => p.RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult))
             // Deny by default (IDN-032): anything not explicitly public needs a household role.

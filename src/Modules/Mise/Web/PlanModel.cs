@@ -1,3 +1,4 @@
+using Mise.Server.Auth;
 using System.Globalization;
 using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Household.V1;
@@ -32,11 +33,17 @@ public sealed record DayPlan(DateOnly Date, IReadOnlyList<MealEntry> Entries)
     private bool IsDish(MealEntry entry) => entry.WithEntryId.Length > 0 && Entries.Any(e => e.Id == entry.WithEntryId);
 }
 
+/// <summary>What someone may do on the plan: change it, and mark a meal cooked.</summary>
+public readonly record struct PlanMay(bool Plan, bool Cook)
+{
+    public static PlanMay Of(System.Security.Claims.ClaimsPrincipal user) => new(user.May(MisePolicies.Plan), user.May(MisePolicies.Freezer));
+}
+
 /// <summary>Everything the plan page renders for one week. Built by <see cref="PlanView.Build"/>; pure.</summary>
 public sealed record PlanModel(
     string WeekStart,
     DateOnly Today,
-    bool IsParent,
+    bool CanPlan,
     IReadOnlyList<DayPlan> Days,
     DayPlan? Tonight,
     MealEntry? AskAbout,
@@ -45,6 +52,9 @@ public sealed record PlanModel(
     string? Error)
 {
     private static readonly CultureInfo Au = CultureInfo.GetCultureInfo("en-AU");
+
+    /// <summary>Whether they can say a meal was cooked, which also freezes any extra.</summary>
+    public bool CanMarkCooked { get; init; } = CanPlan;
 
     /// <summary>The signed-in person's name, as votes carry it ("Mum", their person's name): marks their own vote.</summary>
     public string? MyName { get; init; }
@@ -68,7 +78,7 @@ public sealed record PlanModel(
     public string? MyPersonId => People.FirstOrDefault(p => p.IsMe)?.Id;
 
     /// <summary>Whether the caller may mark <paramref name="person"/> in or out: parents anyone, children themselves (the API re-checks).</summary>
-    public bool CanMarkOut(Person person) => IsParent || person.IsMe;
+    public bool CanMarkOut(Person person) => CanPlan || person.IsMe;
 
     /// <summary>The mark-out sheet for a day and meal.</summary>
     public string OutUrl(DateOnly date, MealSlot slot) => PlanLinks.Out(WeekOf(date), date, slot);
@@ -216,7 +226,7 @@ public sealed record MealRoastChoice(RoastProfile? Profile);
 
 /// <summary>The day sheet: one day's meals by slot, with what the page needs to describe them.</summary>
 /// <param name="RoastGuides">Entry id → the name of its recipe's roast guide.</param>
-public sealed record DayPanelModel(string WeekStart, DayPlan Day, bool IsParent, string? MyName, PlanModel Plan, IReadOnlyDictionary<string, string> RoastGuides)
+public sealed record DayPanelModel(string WeekStart, DayPlan Day, bool CanPlan, string? MyName, PlanModel Plan, IReadOnlyDictionary<string, string> RoastGuides)
 {
     /// <summary>"Sunday": the date goes under it with the count, so "20 December" never breaks over two lines on a phone.</summary>
     public string Title => MealText.DayName(Day.Date);
@@ -243,7 +253,7 @@ public sealed record DayPanelModel(string WeekStart, DayPlan Day, bool IsParent,
     }
 
     public static DayPanelModel From(PlanModel plan, DateOnly date, IReadOnlyDictionary<string, string> roastGuides) =>
-        new(plan.WeekStart, plan.Days.Single(d => d.Date == date), plan.IsParent, plan.MyName, plan, roastGuides);
+        new(plan.WeekStart, plan.Days.Single(d => d.Date == date), plan.CanPlan, plan.MyName, plan, roastGuides);
 
     /// <summary>Looks up the roast guide of each planned recipe on the day (a day holds a handful at most).</summary>
     public static async Task<DayPanelModel> LoadAsync(MiseApiClient api, PlanModel plan, DateOnly date, CancellationToken ct)
@@ -275,7 +285,7 @@ public sealed record DayPanelModel(string WeekStart, DayPlan Day, bool IsParent,
 /// page waits for the slowest rather than for them all in turn.</summary>
 public static class PlanLoader
 {
-    public static async Task<PlanModel> LoadAsync(MiseApiClient api, string? weekText, DateOnly today, bool isParent, string? error,
+    public static async Task<PlanModel> LoadAsync(MiseApiClient api, string? weekText, DateOnly today, PlanMay may, string? error,
         CancellationToken ct, string? myName = null, string? shelfQuery = null, PlanRange? range = null, bool earlier = false)
     {
         var start = Weeks.StartOf(Weeks.TryParse(weekText, out var w) ? w : today);
@@ -286,15 +296,17 @@ public static class PlanLoader
         var starts = range is { } r && start == Weeks.StartOf(today) ? PlanRanges.WeeksOf(r, today).Append(start).Distinct().Order().ToList() : [start];
         var weeks = starts.Select(WeekAsync).ToList();
         // Saturday morning asks about Friday, which is last week.
-        var previous = isParent && today == start ? WeekAsync(start.AddDays(-7)) : null;
-        var freezer = isParent ? api.ListFreezerBatchesAsync(false, ct) : null;
+        var previous = may.Plan && may.Cook && today == start ? WeekAsync(start.AddDays(-7)) : null;
+        var freezer = may.Plan ? api.ListFreezerBatchesAsync(false, ct) : null;
         var people = api.ListPeopleAsync(ct);
         var absences = api.ListAbsencesAsync(Weeks.ToText(starts[0]), Weeks.ToText(starts[^1].AddDays(6)), ct);
         var toBuy = ToBuyAsync(api, Weeks.ToText(start), ct);
         var shelf = freezer is null ? null : ShelfAsync(api, today, shelfQuery, freezer, WeekAsync, ct);
 
-        var model = PlanView.Build(await week, previous is null ? null : await previous, today, isParent,
-            freezer is null ? [] : await freezer, error) with { People = await people, Absences = await absences };
+        var model = PlanView.Build(await week, previous is null ? null : await previous, today, may.Plan,
+            freezer is null ? [] : await freezer, error) with { People = await people, Absences = await absences, CanMarkCooked = may.Cook };
+        // "Did it happen?" can only be asked of someone who can answer either way.
+        if (!may.Cook) model = model with { AskAbout = null };
         model = model with { Range = range, Earlier = earlier, Days = [.. (await Task.WhenAll(weeks)).SelectMany(PlanView.DaysOf)] };
         // Votes carry the voter's person's name, so "(your vote)" matches on the caller's person when they have one.
         model = model with { MyName = model.People.FirstOrDefault(p => p.IsMe)?.Name ?? myName };

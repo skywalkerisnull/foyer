@@ -28,6 +28,10 @@ public sealed class ModuleSet
             throw new InvalidOperationException($"A part can't be called '{bad.Id}'.");
         }
 
+        var permissions = Known.SelectMany(m => (m.Permissions ?? []).Select(p => (Part: m.Id, p.Id))).ToList();
+        if (permissions.FirstOrDefault(p => !p.Id.StartsWith(p.Part + ".", StringComparison.Ordinal) || p.Id.Length > 80) is { Id: { } wrong }) throw new InvalidOperationException($"A permission can't be called '{wrong}': it starts with its part's id and a dot.");
+        if (permissions.CountBy(p => p.Id).FirstOrDefault(c => c.Value > 1) is { Key: { } twice }) throw new InvalidOperationException($"Two permissions are called '{twice}'.");
+
         Remote = configuration.GetSection("Remote").GetChildren().Where(c => !string.IsNullOrWhiteSpace(c.Value)).ToDictionary(c => c.Key.ToLowerInvariant(), c => new Uri(c.Value!));
         // Nothing said: everything, except what's said to be elsewhere.
         var names = configuration["Modules"] is { Length: > 0 } said

@@ -9,9 +9,9 @@
 
 @if (batches is not null)
 {
-    <FreezerList Batches="batches" IsParent="isParent" Error="@Error" />
+    <FreezerList Batches="batches" CanEdit="canEdit" Error="@Error" />
 
-    @if (isParent)
+    @if (canEdit)
     {
         <Card Variant="CardVariant.Plain">
             <h2 class="t-h3">Put something in the freezer</h2>
@@ -44,7 +44,7 @@
 
     private IReadOnlyList<FreezerBatch>? batches;
     private IReadOnlyList<RecipeOption> recipes = [];
-    private bool isParent;
+    private bool canEdit;
     private IReadOnlyList<SelectOption> RecipeOptions =>
         [new("", "Not from a recipe"), .. recipes.Select(r => new SelectOption(r.Id, r.Title))];
     private IReadOnlyList<SelectOption> FinishOptions =>
@@ -54,9 +54,9 @@
     protected override async Task OnInitializedAsync()
     {
         today = Weeks.Today(Clock, Configuration);
-        isParent = PlanView.IsParent(HttpContext.User);
-        var choices = await PlanView.ChoicesAsync(Api, isParent, default);
+        canEdit = HttpContext.User.May(MisePolicies.Freezer);
+        var choices = await PlanView.ChoicesAsync(Api, canEdit, default);
         recipes = choices.Recipes;
-        batches = isParent ? choices.Freezer : await Api.ListFreezerBatchesAsync();
+        batches = canEdit ? choices.Freezer : await Api.ListFreezerBatchesAsync();
     }
 }

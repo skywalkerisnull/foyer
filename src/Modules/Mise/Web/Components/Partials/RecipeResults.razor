@@ -4,13 +4,13 @@
     {
         <EmptyState Title="No recipes yet" Icon="IconName.Book">
             <ChildContent>
-                <AuthorizeView Policy="@MisePolicies.Parent">
+                <AuthorizeView Policy="@MisePolicies.Recipes">
                     <Authorized>Add the first one, or import one from a website.</Authorized>
-                    <NotAuthorized>A parent can add the first one.</NotAuthorized>
+                    <NotAuthorized>An adult can add the first one.</NotAuthorized>
                 </AuthorizeView>
             </ChildContent>
             <Actions>
-                <AuthorizeView Policy="@MisePolicies.Parent">
+                <AuthorizeView Policy="@MisePolicies.Recipes">
                     <Button Href="/mise/recipes/new" Icon="IconName.Plus">Add the first one</Button>
                 </AuthorizeView>
             </Actions>

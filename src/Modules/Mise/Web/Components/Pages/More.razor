@@ -6,7 +6,7 @@
 <div class="settings-grid">
     @* data-ahead: the shell's js/foyer.js fetches these ahead, as it does the tabs. *@
     <section class="list" aria-label="Household" data-ahead>
-        @foreach (var item in AppNav.More(parent))
+        @foreach (var item in Items)
         {
             <ListRow Href="@item.Href" Title="@item.Text" Sub="@Subtitle(item)" Chevron="true">
                 <Lead><Magnet Icon="item.Icon" class="@AppNav.Tone(item)" /></Lead>
@@ -21,17 +21,7 @@
 @code {
     [CascadingParameter] public HttpContext? HttpContext { get; set; }
 
-    private bool parent;
-
-    protected override void OnInitialized()
-    {
-        if (HttpContext is null)
-        {
-            return;
-        }
-
-        parent = SignedIn.IsParent(HttpContext.User);
-    }
+    private IReadOnlyList<NavItem> Items => AppNav.More(HttpContext?.User.May(MisePolicies.Shopping) == true, HttpContext?.User.May(MisePolicies.Kitchen) == true);
 
     private static string Subtitle(NavItem item) => item.Href switch
     {

@@ -11,5 +11,21 @@ public static class MiseRoles
 public static class MisePolicies
 {
     public const string Member = Foyer.Policies.Member;
-    public const string Parent = Foyer.Policies.Adult;
+    /// <summary>For who the household is (removing, merging and moving sign-ins): never something to give away.</summary>
+    public const string Adult = Foyer.Policies.Adult;
+    public const string Plan = "mise.plan";
+    public const string Recipes = "mise.recipes";
+    public const string Shopping = "mise.shopping";
+    public const string Freezer = "mise.freezer";
+    public const string Kitchen = "mise.kitchen";
+
+    /// <summary>What an adult can give someone or take away (ADR-0007). Adults have them all to begin with, and children none.</summary>
+    public static IReadOnlyList<Foyer.Permission> All { get; } =
+    [
+        new(Plan, "Change the week's plan", "Add, move and remove meals, pick the winner of a vote, and say who's eating."),
+        new(Recipes, "Change recipes", "Add, import, edit and delete them."),
+        new(Shopping, "Do the shopping", "Choose the products we buy, and send the list to Coles."),
+        new(Freezer, "Look after the freezer", "Add and change frozen meals, and mark dinner as cooked."),
+        new(Kitchen, "Kitchen settings", "Who eats what, takeaway places and roast guides."),
+    ];
 }

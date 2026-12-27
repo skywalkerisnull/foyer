@@ -154,7 +154,7 @@ public class CookSessionFinishApiTests(MiseFixture fixture)
         {
             var refused = await FinishAsync(child, session, body);
             Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
-            Assert.Contains("Ask a parent to mark it cooked.", await refused.Content.ReadAsStringAsync(Ct));
+            Assert.Contains("Ask an adult to mark it cooked.", await refused.Content.ReadAsStringAsync(Ct));
         }
 
         Assert.Equal("COOK_SESSION_STATE_ACTIVE", Text(await ReadAsync(await parent.GetAsync($"/mise/v1/cook-sessions/{session}", Ct)), "state"));
