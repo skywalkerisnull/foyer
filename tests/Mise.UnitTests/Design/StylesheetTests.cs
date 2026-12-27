@@ -79,7 +79,7 @@ public partial class StylesheetTests
             ("muted", "bg"), ("muted", "surface"), ("muted", "raised"),
             ("btn-ink", "btn"), ("outline-ink", "outline"), ("outline", "bg"),
             ("block-ink", "rec"), ("block-ink", "left"), ("block-ink", "frz"), ("block-ink", "take"),
-            ("block-ink", "p1"), ("block-ink", "p2"), ("block-ink", "p3"), ("block-ink", "p4"), ("block-ink", "p5"),
+            ("on-p", "p1"), ("on-p", "p2"), ("on-p", "p3"), ("on-p", "p4"), ("on-p", "p5"),
             ("danger", "danger-bg"), ("success", "success-bg"), ("ink", "warn-bg"), ("bg", "danger"),
         ];
 

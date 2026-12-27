@@ -452,13 +452,13 @@
       cook = kept;
     }
     pwa.waiting().forEach(function (change) {
-      var m = new RegExp('^/cook/sessions/' + id + '/(steps|ingredients)/(\\d+)/').exec(change.url);
+      var m = new RegExp('^/mise/cook/sessions/' + id + '/(steps|ingredients)/(\\d+)/').exec(change.url);
       if (!m) return;
       var value = change.fields.length ? change.fields[0][1] : '';
       if (m[1] === 'steps') set(cook.done, m[2], value !== 'true'); else set(cook.ticks, m[2], value !== 'false');
     });
     keep();
-    var tail = location.pathname.split('/')[4];
+    var tail = location.pathname.split('/')[5];
     show(['steps', 'ingredients', 'timeline', 'finish'].indexOf(tail) >= 0 ? tail : 'step', Number(query('step')) || current());
     var start = Number(sessionStorage.getItem('mise-start-timer'));
     sessionStorage.removeItem('mise-start-timer');
@@ -739,14 +739,14 @@
     data = got;
     calc.setZone(data.zone);
     var path = location.pathname, m;
-    if ((m = /^\/recipes\/([^/]+)\/prep$/.exec(path))) return prep(m[1]);
-    if ((m = /^\/cook\/sessions\/([^/]+)/.exec(path))) return shared(m[1]);
-    if ((m = /^\/plan\/([^/]+)\/add$/.exec(path))) return add(m[1]);
+    if ((m = /^\/mise\/recipes\/([^/]+)\/prep$/.exec(path))) return prep(m[1]);
+    if ((m = /^\/mise\/cook\/sessions\/([^/]+)/.exec(path))) return shared(m[1]);
+    if ((m = /^\/mise\/plan\/([^/]+)\/add$/.exec(path))) return add(m[1]);
     if (path === '/mise/cook/offline') {
       cook = cooks()[query('id')] || null;
       if (!cook) return missing('This cook has finished.');
       return show(query('view') || 'step', Number(query('step')) || current());
     }
     home();
-  }).catch(function () { missing('Open Mise at home once, signed in, and it saves what you need to cook from.'); });
+  }).catch(function () { missing('Open Foyer at home once, signed in, and it saves what you need to cook from.'); });
 })();

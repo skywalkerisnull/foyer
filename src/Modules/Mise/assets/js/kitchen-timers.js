@@ -8,7 +8,7 @@
 //   behind), so the server renders the "Pasta is done" alarm with Dismiss and +1 min.
 // - Ring: while a done timer shows and the page is visible, cook-sound.js chimes and buzzes, again every 10 seconds, for
 //   up to 2 minutes after it ended. The tab's title says "Pasta is done!" (or counts down the soonest timer), so a
-//   timer in a background tab is still noticed. The Cook tab's indicator in the tab bar and sidebar follows too.
+//   timer in a background tab is still noticed. The number on the Cook tab follows too.
 // - Stay awake: a screen wake lock while any timer is running or ringing.
 // - Live: in cook mode, cook-live.js hears timersChanged on the hub and re-fetches #cook-live, which holds the timers.
 //   On the Cook tab this connects to /hubs/cook itself, calls WatchKitchen (again on every reconnect) and re-fetches
@@ -170,24 +170,20 @@
     if (counting || done.length > 0) sound.keepAwake();
   }
 
-  // The Cook tab's indicator in the tab bar and sidebar (MainLayout renders it on load): kept in step on a page that
-  // shows the timers, so adding one on the Cook tab shows it at once.
+  // The number on the Cook tab (Web/ShellParts.cs draws it on load): kept in step on a page that shows the timers, so adding
+  // one shows it at once.
   function indicate(doneCount, runningCount) {
-    var links = document.querySelectorAll("nav a[href='/mise/cook']");
-    for (var i = 0; i < links.length; i++) {
-      var link = links[i], badge = link.querySelector(".count--timer, .count--alarm");
-      var n = doneCount > 0 ? doneCount : runningCount;
-      if (n === 0) { if (badge) badge.remove(); continue; }
-      var cls = doneCount > 0 ? "count count--alarm" : "count count--timer";
-      var word = (n === 1 ? " timer" : " timers") + (doneCount > 0 ? " done" : " running");
-      var key = cls + n;
-      if (badge && badge.getAttribute("data-kt-badge") === key) continue;
-      if (!badge) { badge = document.createElement("span"); link.appendChild(badge); }
-      badge.className = cls;
-      badge.setAttribute("data-kt-badge", key);
-      badge.setAttribute("title", n + " kitchen" + word);
-      badge.innerHTML = '<span class="sr-only">, </span>' + n + '<span class="sr-only">' + word + "</span>";
-    }
+    var link = document.querySelector("nav.tabs a[href='/mise/cook']");
+    if (!link) return;
+    var badge = link.querySelector("b"), n = doneCount || runningCount;
+    if (n === 0) { if (badge) badge.remove(); return; }
+    var word = (n === 1 ? " timer" : " timers") + (doneCount > 0 ? " done" : " running");
+    if (badge && badge.dataset.ktBadge === n + word) return;
+    if (!badge) { badge = document.createElement("b"); (link.querySelector("em") || link).appendChild(badge); }
+    badge.className = "now";
+    badge.dataset.ktBadge = n + word;
+    badge.title = n + " kitchen" + word;
+    badge.innerHTML = n + '<span class="unseen">' + word + "</span>";
   }
 
   // ---- Connect (the Cook tab; cook mode's connection is cook-live.js's) ------------------------------------------

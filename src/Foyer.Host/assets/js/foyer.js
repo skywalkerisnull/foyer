@@ -17,6 +17,7 @@
     clearTimeout(say.t);
     say.t = setTimeout(quiet, 8000);
   };
+  document.addEventListener('click', event => { if (event.target.id === 'said') quiet(); });
   const quiet = () => { const p = document.getElementById('said'); if (p?.matches(':popover-open')) p.hidePopover(); };
 
   // Each area remembers its last page on this device, so switching away and back loses nothing.
@@ -211,7 +212,7 @@
   // A part's switch in Settings saves as it's changed.
   document.addEventListener('change', e => { if (e.target.closest?.('form.part')) e.target.form.requestSubmit(); });
 
-  // After the parts' scripts, which have things to add.
+  // After the parts' scripts, which have things to add. A deferred script runs with the page already 'interactive'.
   const start = () => { arrived(); foyer.start(); };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  if (document.readyState === 'complete') start(); else document.addEventListener('DOMContentLoaded', start);
 })();

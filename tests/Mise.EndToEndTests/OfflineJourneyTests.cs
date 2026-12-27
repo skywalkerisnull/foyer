@@ -195,7 +195,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
         await page.FillAsync("#fz-name", "");
         await page.EvaluateAsync("document.activeElement.blur()");
-        await page.WaitForFunctionAsync("window.before === undefined");
+        await page.WaitForFunctionAsync("() => window.before === undefined");
         await page.Context.CloseAsync();
     }
 
@@ -205,7 +205,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var page = await SignInAsync();
         const string shells = "async () => (await caches.keys()).filter(k => k.startsWith('foyer-shell-')).join()";
         await page.GotoAsync(fixture.BaseUrl + "/mise/recipes");
-        await page.WaitForFunctionAsync("navigator.serviceWorker.controller !== null");
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
         Assert.Equal("foyer-shell-" + await page.Locator("meta[name=foyer-build]").GetAttributeAsync("content"), await page.EvaluateAsync<string>(shells));
         await page.EvaluateAsync("window.before = true");
 
@@ -213,7 +213,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.Context.AddCookiesAsync([new() { Name = "test-version", Value = "newer", Url = fixture.BaseUrl }]);
         await page.EvaluateAsync("fetch('/mise/_assets/css/mise.css')");
 
-        await page.WaitForFunctionAsync("window.before === undefined");
+        await page.WaitForFunctionAsync("() => window.before === undefined");
         await UntilAsync(page, "async () => (await caches.keys()).filter(k => k.startsWith('foyer-shell-')).join() === 'foyer-shell-newer'");
 
         // Once, not over and over.
@@ -229,7 +229,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var page = await SignInAsync();
         await page.SetViewportSizeAsync(390, 844);
         await page.GotoAsync(fixture.BaseUrl + "/mise/plan");
-        await page.WaitForFunctionAsync("navigator.serviceWorker.controller !== null");
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
         await page.ReloadAsync(); // its files are kept from here
         var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
         page.Context.Request += (_, r) =>
@@ -323,7 +323,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
         await HomeAsync(page);
         await BackOnlineAsync(page);
-        await Expect(page.Locator("#sync-bar")).ToHaveCountAsync(0);
+        await Expect(page.Locator("#sync-bar")).ToBeHiddenAsync();
         await page.GotoAsync(fixture.BaseUrl + "/mise/freezer");
         await Expect(page.Locator(".freezer-item", new() { HasText = title }).Locator(".item-amount")).ToHaveTextAsync("2 portions");
         await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{PlanUi.WeekOf(PlanUi.Today())}/day/{PlanUi.Today()}");
@@ -356,7 +356,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
         await HomeAsync(page);
         await BackOnlineAsync(page);
-        await Expect(page.Locator("#sync-bar")).ToHaveCountAsync(0);
+        await Expect(page.Locator("#sync-bar")).ToBeHiddenAsync();
         await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{PlanUi.WeekOf(PlanUi.Today())}/day/{PlanUi.Today()}");
         await Expect(PlanUi.DayPanel(page).Locator(".entry", new() { HasText = title })).ToContainTextAsync("Had it");
         await page.Context.CloseAsync();
@@ -425,7 +425,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
             await HomeAsync(page);
             await BackOnlineAsync(page);
-            await Expect(page.Locator("#sync-bar")).ToHaveCountAsync(0);
+            await Expect(page.Locator("#sync-bar")).ToBeHiddenAsync();
             await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{PlanUi.WeekOf(date)}/day/{date}");
             await Expect(PlanUi.DayPanel(page).Locator("details.meal-picks summary")).ToHaveTextAsync($"Vegetables: Parsnip{tag}, carrot{tag}");
         }
@@ -518,7 +518,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
         await HomeAsync(page);
         await BackOnlineAsync(page);
-        await Expect(page.Locator("#sync-bar")).ToHaveCountAsync(0);
+        await Expect(page.Locator("#sync-bar")).ToBeHiddenAsync();
         await SentAsync(page);
         await page.GotoAsync(fixture.BaseUrl + "/mise/freezer");
         await Expect(stew.Locator(".item-amount")).ToHaveTextAsync("2 portions");
@@ -597,7 +597,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
             await HomeAsync(page);
             await BackOnlineAsync(page);
-            await Expect(page.Locator("#sync-bar")).ToHaveCountAsync(0);
+            await Expect(page.Locator("#sync-bar")).ToBeHiddenAsync();
             var kept = (await ReadAsync(await api.GetAsync($"mise/v1/weeks/{date}", ct)))["entries"]!.AsArray().Single(e => e!["id"]!.GetValue<string>() == meal)!;
             Assert.Equal((3100, "DONENESS_RARE"), (kept["weightGrams"]!.GetValue<int>(), kept["doneness"]!.GetValue<string>()));
         }

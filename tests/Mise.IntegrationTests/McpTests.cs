@@ -93,7 +93,7 @@ public class McpTests(MiseFixture fixture)
         async Task<string> Recipe(string name, object? more = null) => (string)(await ReadAsync(client, "create_recipe",
             new { title = $"{name} {Tag()}", servings = 4, ingredients = new[] { "1 onion" }, steps = new object[] { new { text = "Cook it.", minutes = 10 } }, servedAs = more }))["id"]!;
         var (beef, mash) = (await Recipe("Beef", "Main"), await Recipe("Mash"));
-        var main = (string)(await ReadAsync(client, "plan_meal", new { date = "2061-04-06", meal = "Dinner", recipeId = beef }))["id"]!;
+        var main = (string)(await ReadAsync(client, "plan_meal", new { date = "2061-04-06", meal = "Dinner", recipeId = beef, servings = 4 }))["id"]!;
         var side = await ReadAsync(client, "plan_meal", new { date = "", meal = "Dinner", recipeId = mash, servedWithMealId = main, servedAs = "Side" });
         Assert.Equal(("2061-04-06", main, "COURSE_SIDE"), ((string)side["date"]!, (string)side["withEntryId"]!, (string)side["course"]!));
         var greens = await ReadAsync(client, "plan_meal", new { date = "", meal = "Dinner", somethingSimple = "Steamed greens", servedWithMealId = main });

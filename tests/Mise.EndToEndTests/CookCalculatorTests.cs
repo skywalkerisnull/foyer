@@ -114,7 +114,7 @@ public class CookCalculatorTests(E2eFixture fixture)
     public async Task The_phone_works_out_what_the_server_does()
     {
         var page = await fixture.SignInAsync("aubrey");
-        await page.GotoAsync(fixture.BaseUrl + "/offline-cook.html");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
         var cases = Cases().ToList();
         Assert.True(cases.Count > 300);
         var asked = new JsonArray([.. cases.Select(c => new JsonObject
@@ -159,7 +159,7 @@ public class CookCalculatorTests(E2eFixture fixture)
     public async Task The_phone_cooks_a_whole_meal_as_the_server_does()
     {
         var page = await fixture.SignInAsync("aubrey");
-        await page.GotoAsync(fixture.BaseUrl + "/offline-cook.html");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
         Recipe Named(string title, Recipe recipe) { recipe.Id = recipe.Title = title; return recipe; }
         var sauce = Named("Pepper sauce", Recipe("", 5, 0, Step("Melt the onion."), Step("Simmer the stock.", StepTimingKind.Fixed, 12)));
         var mash = Named("Mash", Recipe("", 0, 40, Step("Boil the potatoes.", StepTimingKind.Fixed, 20), Step("Mash.", StepTimingKind.Fixed, 12)));
@@ -203,7 +203,7 @@ public class CookCalculatorTests(E2eFixture fixture)
     public async Task The_phone_cooks_a_meal_with_a_roast_dish_as_the_server_does()
     {
         var page = await fixture.SignInAsync("aubrey");
-        await page.GotoAsync(fixture.BaseUrl + "/offline-cook.html");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
         Recipe Named(string title, Recipe recipe) { recipe.Id = recipe.Title = title; return recipe; }
         var sauce = Named("Pepper sauce", Recipe("", 5, 0, Step("Melt the onion."), Step("Simmer the stock.", StepTimingKind.Fixed, 12)));
         // A roast of its own beside the main, kept weighed on its planned dish (MealEntry.weight_grams).

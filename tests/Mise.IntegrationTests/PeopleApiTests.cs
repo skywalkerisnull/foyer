@@ -41,6 +41,14 @@ public class PeopleApiTests(MiseFixture fixture)
         await ReadAsync(await client.PostAsJsonAsync("/mise/v1/people:claim", new { }, Ct));
 
     [Fact]
+    public async Task Asking_who_eats_makes_a_first_sign_in_one_of_them()
+    {
+        var name = "New" + Guid.NewGuid().ToString("N")[..8];
+        var people = JsonNode.Parse(await (await fixture.ApiClientAsync("parent", name)).GetStringAsync("/mise/v1/people", TestContext.Current.CancellationToken))!["people"]!.AsArray();
+        Assert.Single(people, p => p!["isMe"]?.GetValue<bool>() == true);
+    }
+
+    [Fact]
     public async Task Parents_create_update_and_delete_people()
     {
         var parent = await fixture.ApiClientAsync("parent");

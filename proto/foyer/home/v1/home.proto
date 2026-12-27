@@ -19,9 +19,12 @@ service HomeService {
     option (google.api.http) = {get: "/v1/attention"};
   }
 
-  // Searches every part the caller can open.
+  // Searches every part the caller can open. A post, so the words stay out of addresses and logs.
   rpc Search(SearchRequest) returns (SearchResponse) {
-    option (google.api.http) = {get: "/v1/search"};
+    option (google.api.http) = {
+      post: "/v1/search"
+      body: "*"
+    };
   }
 }
 

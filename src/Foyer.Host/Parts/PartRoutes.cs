@@ -21,8 +21,8 @@ internal static class PartRoutes
             routes.MapGet("/_parts/card", IResult () => module is IHasCard card ? new RazorComponentResult(card.Card) : Results.Content("", "text/html"));
             routes.MapGet("/_parts/attention", async (HttpContext http, IEnumerable<IAttention> all, CancellationToken ct) =>
                 all.FirstOrDefault(a => a.Module == id) is { } attention ? await attention.GetAsync(http.User, ct) : []);
-            routes.MapGet("/_parts/search", async (string? q, HttpContext http, IEnumerable<ISearch> all, CancellationToken ct) =>
-                all.FirstOrDefault(s => s.Module == id) is { } search && !string.IsNullOrWhiteSpace(q) ? await search.FindAsync(q.Trim(), http.User, ct) : []);
+            routes.MapPost("/_parts/search", async (PartsGateway.Words asked, HttpContext http, IEnumerable<ISearch> all, CancellationToken ct) =>
+                all.FirstOrDefault(s => s.Module == id) is { } search && !string.IsNullOrWhiteSpace(asked.Q) ? await search.FindAsync(asked.Q.Trim(), http.User, ct) : []);
         }
     }
 
@@ -58,7 +58,7 @@ internal static class PartRoutes
 /// </summary>
 internal sealed class AsItCame(BuildId build) : HttpTransformer
 {
-        public override async ValueTask TransformRequestAsync(HttpContext context, HttpRequestMessage request, string destination, CancellationToken ct)
+    public override async ValueTask TransformRequestAsync(HttpContext context, HttpRequestMessage request, string destination, CancellationToken ct)
     {
         await base.TransformRequestAsync(context, request, destination, ct);
         var from = context.Request;

@@ -20,6 +20,7 @@ public static class FoyerApp
         var modules = new ModuleSet(catalogue, builder.Configuration);
 
         builder.AddTelemetry(modules.IsFront ? "foyer" : string.Join('+', modules.Here.Select(m => m.Info.Id)));
+        QuietFailures.Use(services);
         services.AddSingleton(modules);
         services.AddSingleton(_ => Pipeline.DataSource(builder.Configuration));
         services.AddSingleton(TimeProvider.System);
@@ -49,12 +50,14 @@ public static class FoyerApp
         services.AddRazorComponents();
         services.AddCascadingAuthenticationState();
         services.AddHttpForwarder();
+        services.AddOurCompression();
         services.AddHealthChecks().AddCheck<DatabaseCheck>("database", tags: ["ready"]);
         foreach (var module in modules.Here) module.AddServices(services, builder.Configuration);
 
         var app = builder.Build();
         app.UseForwardedHeaders();
         app.UseOurHeaders(builder.Configuration.GetSection(FoyerAuthOptions.Section).Get<FoyerAuthOptions>()!, modules.Known.SelectMany(m => m.PicturesFrom ?? []).Distinct(), app.Services.GetRequiredService<BuildId>());
+        app.UseOurCompression();
         app.UseOurErrorPages();
         var assets = app.Services.GetRequiredService<Assets>();
         // Where phones and browsers look for an icon whatever the page says.

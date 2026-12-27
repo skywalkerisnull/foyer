@@ -32,7 +32,7 @@ internal static class KitchenTimerEndpoints
             ActAsync(http, form, (api, ct) => api.DismissKitchenTimerAsync(id, ct))).TimerAction();
 
         // The Cook tab's timers, re-fetched by kitchen-timers.js when the hub says they changed.
-        app.MapGet(KitchenTimersModel.LiveUrl, async (HttpContext http, CancellationToken ct) =>
+        app.MapGet("/cook/timers/_live", async (HttpContext http, CancellationToken ct) =>
             new RazorComponentResult<KitchenTimersPanel>(await PanelAsync(http, null, ct))).RequireAuthorization(MisePolicies.Member);
     }
 

@@ -1,0 +1,130 @@
+# Mise: the family's recipes, meals and shopping
+
+A part of Foyer. The shell, sign-in, theme, offline support and error pages are Foyer's (`/CLAUDE.md`); this is what's Mise's own.
+"ADR-nnnn" here and in its code means `docs/mise/adr`. Its pages still bring their own components and stylesheet (`OwnStyles`).
+
+- **API** — `proto/mise/**` is the IDL. `src/Modules/Mise.Contracts` generates types and service bases (Grpc.Tools);
+  `google/api/{annotations,http}.proto` are vendored under `proto/google` for import only. Handlers live in
+  `Recipes/*GrpcService.cs`. Responses wrap their resource (`GetRecipeResponse{recipe}`) to satisfy buf STANDARD,
+  and `response_body` unwraps it on the REST side. Validation failures are INVALID_ARGUMENT carrying
+  `google.rpc.BadRequest` field violations (registered in the transcoding TypeRegistry so they render as JSON).
+- **Web** — `Web/Components` are static-SSR Razor components. They get data **only** through `MiseApiClient`, which calls the
+  transcoded `/mise/v1/...` routes over HTTP with the session's access token as a bearer. htmx fragments are minimal-API endpoints
+  returning `RazorComponentResult` (`Web/WebEndpoints.cs`; routes there start after `/mise`, links and constants include it). An
+  `async OnInitializedAsync` renders once *before* it completes: guard markup that needs loaded state.
+- **Offline** — `assets/worker.js` names the pages and data to keep, `assets/js/waits.js` the forms that can wait. `/mise/cook`, the
+  start sheet, cook mode and `/mise/plan/{week}/add` are `offline-cook.html` + `js/offline-cook.js` offline, whose sums are
+  `js/cook-calc.js`: a copy of `CookPlanner`, `RoastCalculator`, `StepIngredients`, `QuantityFormatter` and `CookPlanText`. **Change
+  both together** (`CookCalculatorTests` compares them).
+- **Data** — `MiseDbContext` with snake_case tables; migrations apply at boot. Tag search uses a mapped
+  `array_to_string` because EF can't translate predicates over the `text[]` column.
+- **Plans** — `MealPlanGrpcService` (`proto/mise/plans/v1`). Weeks run **Saturday–Friday** (`Plans/Weeks.cs`); any
+  date in a week addresses it. Entries are PLANNED or CANDIDATE: parents add candidates, anyone votes (one vote per
+  person per day+slot, re-voting withdraws), a parent's `:choose` plans one and drops the rest. The shopping list is
+  built on read by the pure `ShoppingListBuilder` from PLANNED entries only; only pantry ticks are stored.
+  The shopping page shows each dish once (`Web/ShoppingDish`: day badges, total serves, leftovers folded in), with each day's eaters and serves and
+  one freezer extra for the dish (`FreezeTarget` picks the meal a step is stored on) in its expander; the API still lists every meal.
+  `:planAcross` (`PlanMealAcrossDays`) plans one recipe or freezer batch on several days in one transaction: cooked once
+  (first day RECIPE, the rest LEFTOVERS of it, bought once) or each time, defaulting to the recipe's `batchable`; the
+  pure rules are in `MealBatches`. Leftovers may be 1–6 days after their meal; past 3 they're flagged to freeze some.
+  Slots are breakfast, lunch, snacks, dinner, supper (`MealSlots`; snacks and supper show only when used). A pick-and-mix meal is a
+  main entry plus **dishes**: entries with `with_entry_id` and a `course`. A dish takes its meal's day, slot, eaters and servings, is on the
+  shopping list, and is moved, skipped, cooked and removed with it; it never takes anyone from the meal. Kind NOTE is something simple with
+  no recipe. Several ticks in the add sheet make one meal (main first) unless "These are separate meals" is ticked.
+  The plan page shows a rolling week (2 days back, 4 ahead; the default), today's week or two weeks (`PlanRange`, a cookie per device; e2e sign-ins start on today's week), never more than 2 past days
+  (`?earlier=1` shows the rest of this week). A rolling range crosses weeks, so a day's links carry its own week (`PlanModel.WeekOf`) and htmx answers go through `PlanBehindAsync`.
+  A meal's `serve_time` (HH:mm, `:serveTime`, anyone may set it; a dish reports and sets its meal's) is what the start sheet eats at by default and what the Cook tab works back from ("Start by 2:01 pm · Out of the fridge").
+  **Saved meals** (`SavedMealService`, `/mise/v1/saved-meals`, page `/mise/meals`) keep such a combination by name; `:planSaved` plans it whole, and it's the
+  `s:` pick in the add sheet.
+- **Freezer** — `FreezerGrpcService` (`freezer.proto`): batches of pre-made meals, optionally linked to a recipe.
+  An entry is a recipe *or* a freezer batch. Planning a freezer meal **deducts** portions at once (a candidate only
+  when chosen) and removing it puts them back; a freezer meal reaches the shopping list only through its batch's
+  `finish_recipe_id` (the recipe that finishes it, "Cook spaghetti"; cleared if that recipe is deleted), bought for its
+  `servings_needed`; cooking the meal cooks that recipe (`MealCooking.RecipeToCook`, `StartCookingModel.CookRecipeId`, mirrored in
+  `offline-cook.js`), and "Still needs: …" (`Plan/StillNeeds`) shows wherever the batch or meal does. A recipe meal's
+  `extra_to_freeze` is bought for, and `:cook` turns it into a new batch. Over 3 months old is flagged stale.
+  `portions` is always the total left; `portions_per_container` (0 = not recorded) only says how they're packed
+  (`PlanView.Containers`). `part` says what was frozen when it isn't the whole meal ("Just the ragu, no pasta") and shows
+  wherever the batch or its planned meal (`MealEntry.frozen_part`) does. The recipe picker is `Ui/SearchSelect`: a
+  `<details>` of radios that `assets/js/search-select.js` adds a search box to.
+- **Pantry** — `PantryGrpcService` (`mise.pantry.v1`): a have-it list (pantry/fridge/freezer/garden, no counts); garden
+  items count only while `in_season`. The freezer location is single frozen ingredients (peas, puff pastry), not Freezer batches; sections show pantry, fridge, freezer, garden. Any member may edit it. `IngredientMatch` (whole words, plurals folded) drives
+  `RecipeService.MatchRecipes` ("what can we make") and pre-ticks the shopping list; a stored tick or untick for
+  the week overrides it (`shopping_checks.checked`).
+- **Product links** — `ProductLinkService` (`mise.products.v1`, `/mise/v1/product-links`): the shop product an ingredient is bought
+  as, the household's default or one recipe's own, one per store with one marked usual. The first linked is everyone's; a recipe's
+  own is ticked by default only when there's already one. `IngredientNames` (amounts, preparation and spellings dropped) lets butter's link do for "melted butter"; brown, unsalted or dried stay different.
+  `GetProductCoverage` (`ProductCoverage`, pure) lists the recipes' ingredients without a product for `/mise/products`, with links they may be another name for ("Buy it for sugar too"): suggested, never assumed, and "Not the same" (`products_not_same`, plain names) stops it. `ProductAddress` reads store, stockcode,
+  name and pack size from the pasted address alone (nothing is fetched). `ShoppingListBuilder` groups by product, so a recipe's
+  own product is a separate line (key `ingredient#product`), and `ProductPacks` rounds up to packs. Pages: `/mise/products`,
+  `/mise/recipes/{id}/products`.
+- **Coles flag** — `Coles:Enabled` (`ColesOptions`, off by default, ADR-0001 D6) gates the Coles integration:
+  `SHOPPED_VIA_COLES` and the shopping list's `coles_trolley` (parents only): `ColesTrolleyLink` (pure) writes the `coles.com.au/ext-cart` address that fills the
+  trolley in the family's own browser ("Send to Coles", `SendToColes.razor`), one line per product still to buy, never an unanswered "Check you have these" item. Coles **adds** to the trolley, so `:sendToColes` remembers packs sent per week (`coles_sends`) and gives only the difference; never show the address without recording it. Plain product links to Coles are not behind it. New Coles code must check it.
+  "Find on Coles" (`/mise/products/search`, D9): `SearchProducts` asks the partner search named by `Coles:SearchPartner` (empty = none; `Coles/ProductSearch`, token in memory only) and
+  `ProductRanking` orders it; one tap links one. Everything found is kept and the same words answered from it for 30 days (`ProductCache`; `shop_products` by store and stockcode). Photos load in the browser from `productimages.coles.com.au` (tests route it). The page searches by htmx on load, never when only fetched ahead. Tests swap `IProductSearch`: never call the real one. For the rest (D8), `/mise/products/find`
+  remembers the ingredient in an hour's cookie (`FindingProduct`) and opens Coles' own search (Mise never asks Coles itself); `/mise/products/shared` (the manifest's `share_target`, and the "Save to Mise"
+  bookmark) fills in the link form from the address sent back. It's a GET: it must never save.
+  `Coles:PartnerHost` (default `mise`) is the name that link gives as where the visit came from; any works. On in `deploy/docker-compose.yml`.
+- **People** — `PeopleService` (`mise.household.v1`, `people.proto`): who eats here, with portion, age (stored as `birth_year`, so it keeps up; never ask for a birthday), allergies, dislikes and a
+  descriptive role (permissions still come from the sign-in's claims). A sign-in is claimed onto the oldest unlinked person
+  with its first name the first time it asks who eats (else a person is created); parents unlink, link and merge. Absences mark someone out for a
+  date and slot (a child only themselves). An entry's empty `eater_ids` means everyone home who isn't named on another
+  planned meal in that slot; servings are worked out on read from their portions unless `servings_override` is set, and
+  freezer portions follow. `FoodWarnings` flags allergies (one-word foods also match word endings) and dislikes on the
+  recipe page, the add sheet and the plan (`WarningText`, `FoodAlerts`); warnings never block anything.
+- **Roasting** — `CookingGrpcService` (`mise.cooking.v1`): editable roast profiles (bench, optional first stage,
+  minutes/kg and probe °C per doneness, rest) seeded from sourced MLA / Australian Pork / FSIC figures in the
+  `PantryAndRoasting` migration. A recipe links one via `roast_profile_id`. `/mise/recipes/{id}/prep` is the start sheet
+  (who's eating, servings, weight, doneness, serve time), opened by "Start cooking" on the recipe and the plan, lists everything needed at the amounts being cooked, by dish (`CookNeeds`, mirrored in `offline-cook.js`);
+  `GetCookPlan` (`CookPlanner`) times each step from its rule and `RoastCalculator`, worked back from the serve time
+  (or forward from now); `start=1` is "Ready to start", a POST that starts a cook session. A planned roast keeps its weight and doneness
+  (`MealEntry.weight_grams`/`doneness`, `:roast`, the day sheet's "Meat weight"; a dish's is its own): the start sheet defaults to them and
+  starting saves the weight used back, and the Cook tab, start-by reminders and `CookPlanner.Together` (a weighed roast dish) plan from them. `assets/js/roast-timer.js`
+  only adds countdowns and chimes (shared with cook mode through `cook-sound.js`); bench time is capped at 2 hours (FSANZ).
+- **Cook sessions** — `CookSessionGrpcService` (`cook_sessions.proto`, `/mise/v1/cook-sessions`): several members cook one
+  recipe together, claiming steps, ticking ingredients and running shared timers. A session stores its **inputs**, not a
+  plan (recipe, optional meal entry, servings + extra to freeze, weight, doneness, serve/start time) plus per-person state
+  in native tables; every read re-plans through `CookPlanner`.
+  Cooking a meal with dishes cooks its other recipes too (`cook_session_dishes`, fixed at the start): `CookPlanner.Together` merges their steps in
+  clock order, all ready at the serve time, numbered as one; a dish needing its own weight is left out unless its planned dish keeps one, and `only_this_recipe` cooks one alone. Opened from a recipe (no meal), the start sheet's "Cook with…" adds a saved meal's other recipes or any side as `extra_dishes` (`AdHocDish`: picks, a roast's own weight), stored as session dishes like a meal's; nothing is planned or bought, and the offline sheet doesn't offer it. Each mutation is one transaction that first bumps
+  `cook_sessions.version` (the row lock that serialises concurrent cooks), then `CookSessionNotifier` sends
+  `changed(id, version)` to the hub. `/mise/hubs/cook` (`CookHub`, ADR-0004) is **notify-only**: one client method, `Watch`,
+  never a state change and never a circuit. Cook mode (`/mise/cook/sessions/{id}`, `/steps`, `/ingredients`, `/finish`,
+  `/timeline`; `CookLayout`) is one `#cook-live` region; every action is a form post (`Web/CookEndpoints.cs`) that htmx
+  swaps in, and `assets/js/cook-live.js` re-fetches it when a newer version arrives and counts timers down from
+  server end times. The last step's "Finish" ends an ordinary cook in one press (`CookSessionModel.ReadyToFinish`, mirrored in `offline-cook.js`'s `canFinish`); with extra to
+  freeze, or a step or timer still going, it opens `/finish`. Either way the finisher lands on `/mise/cook?finished=`. Finish goes through `Plans/MealCooking`, the same code as `:cook`: marking cooked and freezing the
+  extra are parent-only. The Cook tab is `/mise/cook` (tonight, cooking now, join); "What can we make?" is
+  `/mise/what-can-we-make`.
+- **Step timing rules** — `Recipe.method` (`RecipeStep` + `StepTiming`) stored as `recipe_steps.timing_*`: none /
+  fixed / per kg / roast guide stage (bench, oven, rest). `steps` stays a read/write text mirror for old clients.
+  A step may name an `appliance` (oven, air fryer) and `celsius` (0 = as it is). `CookPlanner.Heat` follows each appliance through a
+  meal's steps (one shared oven) into `CookPlan.heat` (on early enough to heat, up/down, off) and `clashes`; a roast's own steps already
+  say on and down, so those aren't repeated, and a roast alone gets no "off". Mirrored in `cook-calc.js`.
+- **Reading a line** — `IngredientParser` keeps the line as written; `IngredientPreparation` puts what the cook does in the note ("chopped almonds" is almonds, chopped) and leaves forms it's bought in (ground, shredded, roasted, canned).
+- **Pick from these** — an ingredient line may sit in a `pick_group` (`picked_by_default` or offered); in the ingredients box a
+  `Pick from Vegetables:` line starts a group and `?` marks one offered. `Pick one from Chicken:` (`pick_one`) is one thing or another: exactly one is used, the usual unless another is picked (picks that don't mention the group still buy it; boxes marked `data-pick-one` untick each other). `IngredientChoices` spots "thighs or breast" lines and the editor offers "Make this a choice", never by itself. `IngredientPicking` is the one rule (mirrored in `cook-calc.js`):
+  `MealEntry.picks` (`:picks`, the day sheet) drive the shopping list; the start sheet ticks them (`pick`/`picks_posted`); a cook session
+  stores what was picked for it and each dish at the start (`picks text[]`, null = the recipe's defaults). Cooking the whole meal, the start sheet
+  shows each dish's groups too (`dpick` = `{dish entry id}:{name}`, `dpicks_posted`), sent as `dish_picks` (GetCookPlan's POST form, StartCookSession);
+  starting saves a changed dish's picks back to it (`SetMealEntryPicks`; offline, queued). `:planAcross` copies its `picks` to each recipe day.
+- **Notifications** — Web Push (`NotificationGrpcService`, `notifications.proto`, page `/mise/notifications` from More). Each person manages only their own
+  devices (`push_subscriptions`; an endpoint must be https on a public host, sends go through `SafeHttp`, 404/410 removes it) and preferences
+  (`notification_preferences`: per kind, plus the thaw lead, 0–7 days at a time of day). **Kinds are `NotificationKinds.All`**: add one there, with
+  its default, and it is its own toggle everywhere. `NotificationWorker` runs `NotificationScheduler` every 30 s (start-by 15 min ahead and at the
+  time, worked back like the Cook tab, a freezer meal from its finishing recipe; thaw for planned freezer meals; cook-session and kitchen timers done; `NotificationRules.CookAlerts` heat
+  changes) and sends plan activity (suggest, vote, choose) posted to `NotificationQueue` after commit, never to whoever did it. Every send is claimed
+  first in `notifications_sent` (person, kind, subject, due), so it goes once across restarts and instances. Start-by and thaw go to a meal's
+  cooks (`cook_person_ids`, `:cooks`, the day sheet's `CooksForm`), else everyone with it on. VAPID keys are made on first use and kept in
+  `vapid_keys` unless `Push:VapidPublicKey`/`Push:VapidPrivateKey` are set; `Push:Subject` names the sender. Tests swap `IPushTransport` for a recorder:
+  never send to a real push service from a test.
+- **MCP** — ADR-0008. `/mise/mcp` (`Mcp/*Tools.cs`, streamable HTTP, stateless) is Mise for AI assistants: each tool calls `MiseApiClient` with the caller's
+  own bearer token (`AccessTokenHandler`), so roles and validation stay the API's; never give a tool the database. Its 401 carries RFC 9728 metadata
+  (`/.well-known/oauth-protected-resource/mcp`, deliberately public). Every RPC has a tool: name it in the tool's `[Rpc(...)]` and give its read-only or destructive hint (`McpTests` fails otherwise).
+- **Import** — `RecipeImporter` reads schema.org Recipe JSON-LD. Outbound fetches go through `SafeHttp`, which
+  refuses private/loopback addresses at connect time (including redirects): Mise is internet-facing.
+
+## Coles trolley integration
+
+Decided in `docs/mise/adr/0001-coles-trolley-integration.md`. Mise produces the shopping list as stockcodes and quantities, and a link (D7) that fills the trolley when a parent opens it. A browser extension is the fallback, not built: in the family's logged-in coles.com.au tab it would apply the list through the undocumented `PATCH /api/bff/trolley/store/{storeId}` endpoint. The quantity **sets** the line total, so read the trolley first and re-read it to confirm. Mise never stores Coles credentials. Product links are the fallback.

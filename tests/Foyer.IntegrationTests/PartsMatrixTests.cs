@@ -41,7 +41,9 @@ public class PartsMatrixTests(Services services)
         Is(adult && beta != "off", home.Text.Contains("data-to=\"beta\""), "Beta in the switcher");
         Is(adult && beta != "off", home.Text.Contains("Beta"), "Beta's name anywhere on Home");
 
-        var search = await Get("/search?q=chicken");
+        var token = System.Text.RegularExpressions.Regex.Match((await Get("/search")).Text, "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+        using var asked = await who.PostAsync("/search", new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), KeyValuePair.Create("_handler", "search"), KeyValuePair.Create("q", "chicken")]));
+        var search = (Status: (int)asked.StatusCode, Text: await asked.Content.ReadAsStringAsync());
         Is(true, search.Status == 200, "search answers");
         Is(alphaOn, search.Text.Contains("<strong>Roast chicken</strong>"), "search finds it");
         var attention = await Get("/attention");

@@ -5,6 +5,8 @@ COPY global.json Directory.Build.props Directory.Build.rsp Directory.Packages.pr
 COPY src/Foyer.Contracts/Foyer.Contracts.csproj src/Foyer.Contracts/
 COPY src/Foyer.Shared/Foyer.Shared.csproj src/Foyer.Shared/
 COPY src/Foyer.Host/Foyer.Host.csproj src/Foyer.Host/
+COPY src/Modules/Mise/Mise.Server.csproj src/Modules/Mise/
+COPY src/Modules/Mise.Contracts/Mise.Contracts.csproj src/Modules/Mise.Contracts/
 RUN dotnet restore src/Foyer.Host/Foyer.Host.csproj
 COPY proto/ proto/
 COPY src/ src/
