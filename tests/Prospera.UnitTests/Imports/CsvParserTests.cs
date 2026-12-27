@@ -1,0 +1,210 @@
+using System.Text;
+using Prospera.Server.Imports;
+using Prospera.Server.Imports.Parsing;
+
+namespace Prospera.UnitTests.Imports;
+
+public class CsvParserTests
+{
+    private static readonly CsvMapping Plain = new(false, 0, 2, 1, null, null, 3, "dd/MM/yyyy", false);
+    private static readonly CsvMapping DebitCredit = new(true, 0, 1, null, 2, 3, 4, "dd/MM/yyyy", false);
+
+    private static ParsedFile Parse(string text, CsvMapping? mapping = null) => CsvParser.Parse(Encoding.UTF8.GetBytes(text), mapping ?? Plain);
+
+    [Fact]
+    public void Reads_a_file_without_a_header()
+    {
+        var file = Parse("25/12/2026,-4.50,COFFEE,95.50\n24/12/2026,100.00,PAY,100.00\n");
+
+        Assert.Equal(
+            [new ParsedRow(1, new DateOnly(2026, 12, 25), -450, "COFFEE", null), new ParsedRow(2, new DateOnly(2026, 12, 24), 10000, "PAY", null)],
+            file.Rows);
+        Assert.Empty(file.Problems);
+        Assert.Equal(9550, file.ClosingBalanceCents);
+        Assert.Equal(0, file.ImpliedOpeningCents);
+    }
+
+    [Fact]
+    public void Every_row_has_a_number_of_its_own_problems_included()
+    {
+        var file = Parse("25/12/2026,-1.00,\"ONE\nTWO\",\nnonsense,-2.00,THREE,\n24/12/2026,-3.00,FOUR,\n");
+
+        Assert.Equal([1, 4], file.Rows.Select(r => r.Line));
+        Assert.Equal(3, Assert.Single(file.Problems).Line);
+    }
+
+    [Fact]
+    public void Reads_debit_and_credit_columns_under_a_header()
+    {
+        var file = Parse("Date,Description,Debit,Credit,Balance\n01/12/2026,PAY,,100.00,150.00\n02/12/2026,SHOP,30.00,,120.00\n03/12/2026,CAFE,-20.00,0.00,100.00\n", DebitCredit);
+
+        Assert.Equal([10000L, -3000L, -2000L], file.Rows.Select(r => r.AmountCents));
+        Assert.Equal(10000, file.ClosingBalanceCents);
+        Assert.Equal(5000, file.ImpliedOpeningCents);
+    }
+
+    [Fact]
+    public void Debit_and_credit_together_or_neither_is_a_problem()
+    {
+        var file = Parse("Date,Description,Debit,Credit\n01/12/2026,A,1.00,2.00\n01/12/2026,B,,\n01/12/2026,C,,3.00\n", DebitCredit);
+
+        Assert.Equal([2, 3], file.Problems.Select(p => p.Line));
+        Assert.Equal(300, Assert.Single(file.Rows).AmountCents);
+    }
+
+    [Fact]
+    public void Quotes_may_hold_commas_quotes_and_line_breaks()
+    {
+        var file = Parse("25/12/2026,\"-1,234.50\",\"SHOP, \"\"THE\"\"\r\nCORNER\",\r\n26/12/2026,1.00,NEXT,\r\n");
+
+        Assert.Equal("SHOP, \"THE\" CORNER", file.Rows[0].Description);
+        Assert.Equal(-123450, file.Rows[0].AmountCents);
+        Assert.Equal(3, file.Rows[1].Line);
+    }
+
+    [Fact]
+    public void A_quote_never_closed_costs_one_row()
+    {
+        var file = Parse("25/12/2026,1.00,\"OPEN,\n26/12/2026,2.00,GOOD,\n");
+
+        Assert.Equal(1, Assert.Single(file.Problems).Line);
+        Assert.Equal("GOOD", Assert.Single(file.Rows).Description);
+    }
+
+    [Theory]
+    [InlineData("$1,234.50", 123450)]
+    [InlineData("(45.00)", -4500)]
+    [InlineData("45.00 DR", -4500)]
+    [InlineData("45.00 CR", 4500)]
+    [InlineData("-$3", -300)]
+    [InlineData("$-3", -300)]
+    [InlineData("-45.00 DR", -4500)]
+    [InlineData("45.00-", -4500)]
+    [InlineData("+.5", 50)]
+    [InlineData("1.5000", 150)]
+    [InlineData("0.29", 29)]
+    [InlineData("92233720368547758.07", long.MaxValue)]
+    public void Amounts_are_read_exactly(string amount, long cents) =>
+        Assert.Equal(cents, Assert.Single(Parse($"25/12/2026,\"{amount}\",X,").Rows).AmountCents);
+
+    [Theory]
+    [InlineData("1.005")]
+    [InlineData("1,23")]
+    [InlineData("12,34.00")]
+    [InlineData("--3")]
+    [InlineData("-3 CR")]
+    [InlineData("1e5")]
+    [InlineData("$")]
+    [InlineData(".")]
+    [InlineData("92233720368547758.08")]
+    [InlineData("99999999999999999999999999")]
+    public void An_amount_that_cannot_be_read_exactly_is_a_problem(string amount)
+    {
+        var file = Parse($"25/12/2026,\"{amount}\",SECRETSHOP,");
+
+        Assert.Empty(file.Rows);
+        var reason = Assert.Single(file.Problems).Reason;
+        Assert.DoesNotContain("SECRETSHOP", reason);
+        Assert.DoesNotContain(amount.Length > 1 ? amount : "SECRETSHOP", reason);
+    }
+
+    [Theory]
+    [InlineData("03/04/2026", "dd/MM/yyyy", 4, 3)]
+    [InlineData("3/4/2026", "dd/MM/yyyy", 4, 3)]
+    [InlineData("03/04/2026", "MM/dd/yyyy", 3, 4)]
+    [InlineData("3 Apr 26", "dd MMM yy", 4, 3)]
+    [InlineData("20260403", "yyyyMMdd", 4, 3)]
+    [InlineData("03/04/2026 14:30", "dd/MM/yyyy", 4, 3)]
+    public void Dates_follow_the_mapping(string date, string format, int month, int day) =>
+        Assert.Equal(new DateOnly(2026, month, day), Assert.Single(Parse($"{date},1.00,X,", Plain with { DateFormat = format }).Rows).Date);
+
+    [Fact]
+    public void Header_blank_lines_and_totals_do_not_stop_the_good_rows()
+    {
+        var file = Parse("Date,Amount,Description,Balance\n\n25/12/2026,1.00,GOOD,11.00\n,,,\n   \nTotal,1.00,,\n");
+
+        Assert.Equal("GOOD", Assert.Single(file.Rows).Description);
+        Assert.Equal([1, 6], file.Problems.Select(p => p.Line));
+        Assert.Equal(1100, file.ClosingBalanceCents);
+        Assert.Equal(1000, file.ImpliedOpeningCents);
+    }
+
+    [Theory]
+    [InlineData("01/12/2026,10.00,A,110.00\n02/12/2026,-5.00,B,105.00\n02/12/2026,20.00,C,125.00")]
+    [InlineData("02/12/2026,20.00,C,125.00\n02/12/2026,-5.00,B,105.00\n01/12/2026,10.00,A,110.00")]
+    public void Either_file_order_gives_the_same_balances(string text)
+    {
+        var file = Parse(text);
+
+        Assert.Equal(12500, file.ClosingBalanceCents);
+        Assert.Equal(10000, file.ImpliedOpeningCents);
+    }
+
+    [Theory]
+    [InlineData("01/12/2026,10.00,A,110.00\n02/12/2026,-5.00,B,106.00")]
+    [InlineData("01/12/2026,10.00,A,110.00\n02/12/2026,-5.00,B,")]
+    [InlineData("01/12/2026,5.00,A,105.00\n01/12/2026,-5.00,B,100.00")] // follows both ways, with different answers
+    [InlineData("01/12/2026,-92233720368547758.07,A,92233720368547758.07")]
+    public void Balances_that_do_not_settle_the_question_are_left_out(string text)
+    {
+        var file = Parse(text);
+
+        Assert.NotEmpty(file.Rows);
+        Assert.Null(file.ClosingBalanceCents);
+        Assert.Null(file.ImpliedOpeningCents);
+    }
+
+    [Fact]
+    public void Dates_settle_an_order_the_balances_allow_both_ways()
+    {
+        Assert.Equal(10000, Parse("01/12/2026,5.00,A,105.00\n02/12/2026,-5.00,B,100.00").ClosingBalanceCents);
+        Assert.Equal(10500, Parse("02/12/2026,5.00,A,105.00\n01/12/2026,-5.00,B,100.00").ClosingBalanceCents);
+    }
+
+    [Fact]
+    public void Flipping_signs_turns_a_cards_debt_negative()
+    {
+        var file = Parse("01/12/2026,10.00,A,110.00\n02/12/2026,5.00,B,115.00", Plain with { FlipSigns = true });
+
+        Assert.Equal([-1000L, -500L], file.Rows.Select(r => r.AmountCents));
+        Assert.Equal(-11500, file.ClosingBalanceCents);
+        Assert.Equal(-10000, file.ImpliedOpeningCents);
+    }
+
+    [Fact]
+    public void Reads_Windows_1252_and_a_UTF8_mark()
+    {
+        Assert.Equal("CAFÉ", Assert.Single(CsvParser.Parse(Encoding.Latin1.GetBytes("25/12/2026,1.00,CAFÉ,"), Plain).Rows).Description);
+        Assert.Equal("CAFÉ", Assert.Single(CsvParser.Parse([0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("25/12/2026,1.00,CAFÉ,")], Plain).Rows).Description);
+    }
+
+    [Fact]
+    public void Descriptions_carry_no_account_numbers() =>
+        Assert.Equal("Transfer 5678", Assert.Single(Parse("25/12/2026,1.00,Transfer  062-000 1234\u200B5678,").Rows).Description);
+
+    [Fact]
+    public void Limits_are_enforced()
+    {
+        Assert.Throws<ImportFileException>(() => CsvParser.Parse(new byte[5 * 1024 * 1024 + 1], Plain));
+        Assert.Throws<ImportFileException>(() => Parse("\n\n"));
+        Assert.Throws<ImportFileException>(() => Parse("Date,Description,Debit,Credit\n", DebitCredit));
+
+        var rows = string.Concat(Enumerable.Repeat("25/12/2026,1.00,X,\n", 20_000));
+        Assert.Equal(20_000, Parse(rows).Rows.Count);
+        Assert.Throws<ImportFileException>(() => Parse(rows + "25/12/2026,1.00,X,\n"));
+    }
+
+    [Fact]
+    public void Hostile_shapes_end_quickly()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Single(Parse(new string(',', 4_000_000) + "x").Problems);
+        Assert.NotEmpty(Parse(string.Concat(Enumerable.Repeat(new string('x', 230) + "\",\"\n", 20_000))).Problems);
+        Assert.Single(Parse("25/12/2026,1.00," + new string('1', 5_000) + ",").Rows);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public void A_mapping_that_does_not_fit_gives_problems_not_a_crash() =>
+        Assert.Single(Parse("25/12/2026,1.00,X", new CsvMapping(false, 9, -1, null, null, null, 99, "", false)).Problems);
+}

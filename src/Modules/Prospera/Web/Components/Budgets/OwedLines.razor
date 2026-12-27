@@ -1,0 +1,11 @@
+@* What a budget and the others owe each other: nothing when they are square. *@
+@foreach (var owed in Safe.Owed)
+{
+    <p><Icon Name="people" /> @SharingText.Owes(owed.BudgetId, BudgetId, owed.Cents, id => Budgets.FirstOrDefault(b => b.Id == id)?.Name ?? "Someone else"). <a class="tap tap--after" href="@SharingText.Page">Settling up</a></p>
+}
+
+@code {
+    [Parameter, EditorRequired] public SafeToSpend Safe { get; set; } = null!;
+    [Parameter, EditorRequired] public string BudgetId { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<Budget> Budgets { get; set; } = [];
+}

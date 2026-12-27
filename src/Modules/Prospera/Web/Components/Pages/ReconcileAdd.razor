@@ -1,0 +1,26 @@
+@page "/prospera/accounts/{id:guid}/reconcile/add"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inherits ReconcilePanelBase
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Accounts
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="Add a missing transaction" Subtitle="@Account.Name" Back="@Back">
+    <PostForm Action="@($"{Back}/add")" Submit="Add and tick it" Said="Added and ticked">
+        <input type="hidden" name="reconciliation" value="@Open.Id" />
+        @* Made afresh each time the page is, so sending one form twice adds one transaction. *@
+        <input type="hidden" name="transaction_id" value="@Guid.NewGuid()" />
+        <Field Name="description" Label="Description" autocomplete="off" />
+        <div class="form-grid">
+            <DirectionField IsIn="Open.DifferenceCents > 0" />
+            <Field Name="amount_cents" Label="Amount" Money="true" autocomplete="off" />
+            <Field Name="date" Label="Date" Type="date" Value="@DayText.ForInput(Open.StatementDate.ToDay())" />
+            <Field Name="category_id" Label="Category (optional)" Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    <option value="">No category</option>
+                    <CategoryOptions Categories="Names.Categories" Selected="@f.Value" />
+                </select>
+            </Field>
+        </div>
+    </PostForm>
+</PanelPage>

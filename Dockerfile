@@ -7,6 +7,11 @@ COPY src/Foyer.Shared/Foyer.Shared.csproj src/Foyer.Shared/
 COPY src/Foyer.Host/Foyer.Host.csproj src/Foyer.Host/
 COPY src/Modules/Mise/Mise.Server.csproj src/Modules/Mise/
 COPY src/Modules/Mise.Contracts/Mise.Contracts.csproj src/Modules/Mise.Contracts/
+COPY src/Modules/Potager/Potager.csproj src/Modules/Potager/
+COPY src/Modules/Potager.Contracts/Potager.Contracts.csproj src/Modules/Potager.Contracts/
+COPY src/Modules/Prospera/Prospera.Server.csproj src/Modules/Prospera/
+COPY src/Modules/Prospera.Contracts/Prospera.Contracts.csproj src/Modules/Prospera.Contracts/
+COPY src/Modules/Prospera.Forecasting/Prospera.Forecasting.csproj src/Modules/Prospera.Forecasting/
 COPY src/Modules/Tablinum/Tablinum.csproj src/Modules/Tablinum/
 COPY src/Modules/Tablinum.Contracts/Tablinum.Contracts.csproj src/Modules/Tablinum.Contracts/
 RUN dotnet restore src/Foyer.Host/Foyer.Host.csproj

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using System.ComponentModel;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -44,6 +45,7 @@ public sealed class Alpha : IModule, IHasCard
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<Options>(configuration.GetSection("Alpha"));
+        services.AddScoped<IDates, Dinners>();
         services.AddScoped<ISearch, Finds>().AddSingleton<Costs>();
         AddClient(services, configuration);
     }
@@ -71,6 +73,7 @@ public sealed class Alpha : IModule, IHasCard
         }).RequireAuthorization("alpha.notes").WithName("AddNote");
         routes.MapPost("/notes/add", async ([FromForm] string text, AlphaClient api) =>
         {
+            if (text == "short") return new RazorComponentResult<AlphaShort> { StatusCode = StatusCodes.Status400BadRequest };
             if (text == "refuse") return Results.LocalRedirect("/alpha/notes?week=1&error=Too%20long");
             await api.AddAsync(text);
             return Results.LocalRedirect("/alpha/notes");
@@ -80,6 +83,19 @@ public sealed class Alpha : IModule, IHasCard
 
     public Task MigrateAsync(IServiceProvider services, CancellationToken ct) =>
         Sql.RunAsync(services, "CREATE SCHEMA IF NOT EXISTS alpha; CREATE TABLE IF NOT EXISTS alpha.notes (id bigserial PRIMARY KEY, text text NOT NULL)", ct);
+
+    /// <summary>A roast every Sunday at six, and leftovers the day after at no time.</summary>
+    private sealed class Dinners : IDates
+    {
+        public string Module => "alpha";
+        public Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<DatedItem>>([.. Enumerable.Range(0, last.DayNumber - first.DayNumber + 1).Select(first.AddDays).SelectMany(d => d.DayOfWeek switch
+            {
+                DayOfWeek.Sunday => [new DatedItem(d, new TimeOnly(18, 0), "Roast chicken", "Dinner", "/alpha/plan")],
+                DayOfWeek.Monday => [new DatedItem(d, null, "Leftovers", "Dinner", "/alpha/plan")],
+                _ => Array.Empty<DatedItem>(),
+            })]);
+    }
 
     private sealed class Finds(AlphaClient api) : ISearch
     {
@@ -158,7 +174,7 @@ public sealed class Costs(NpgsqlDataSource data, IConfiguration configuration)
 public sealed class Beta(params string[] features) : IModule, IHasCard
 {
     public ModuleInfo Info { get; } = new("beta", "Beta", "Money", "prospera", "light-dark(#9fdcb9,#63c492)",
-        [new("/beta/week", "This week", "home"), new("/beta/costs", "Costs", "bank")], features.Length > 0 ? features : ["costs.v1"], AdultsOnly: true, Notifications: [Bill]);
+        [new("/beta/week", "This week", "home"), new("/beta/costs", "Costs", "bank")], features.Length > 0 ? features : ["costs.v1"], AdultsOnly: true, Notifications: [Bill], KeepsNothing: true);
 
     public static NotificationKind Bill { get; } = new("bill", "A bill is due", "The day before.");
 

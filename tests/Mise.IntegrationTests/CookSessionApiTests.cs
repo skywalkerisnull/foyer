@@ -7,7 +7,7 @@ using Mise.Server.Data;
 namespace Mise.IntegrationTests;
 
 /// <summary><c>/v1/cook-sessions</c>: starting from a recipe or a planned meal, reading, listing and joining.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.First)]
 public class CookSessionApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

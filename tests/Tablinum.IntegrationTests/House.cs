@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AngleSharp.Html.Dom;
@@ -19,14 +18,11 @@ internal static class House
     public static readonly byte[] Pdf = "%PDF-1.4 a made-up manual"u8.ToArray();
     public static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
 
-    [ModuleInitializer]
-    internal static void Register() => Arrangement.More = [new TablinumModule()];
-
     public static DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane")).DateTime);
     public static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     public static string In(int days) => Iso(Today.AddDays(days));
 
-    public static Task<Arrangement> StartAsync(Services services, bool split) => Arrangement.StartAsync(services, split, ["tablinum"]);
+    public static Task<Arrangement> StartAsync(Services services, bool split) => Arrangement.StartAsync(services, split, ["tablinum"], () => [new TablinumModule()], null);
 
     public static async Task<JsonElement> GetItAsync(this HttpClient api, string path, int status = 200) => await ReadAsync(await api.GetAsync("/tablinum/v1/" + path, Ct), status);
     public static async Task<JsonElement> PostItAsync(this HttpClient api, string path, object body, int status = 200) => await ReadAsync(await api.PostAsJsonAsync("/tablinum/v1/" + path, body, Ct), status);

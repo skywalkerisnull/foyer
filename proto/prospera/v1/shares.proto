@@ -1,0 +1,748 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// What the household's shares accounts hold, what was paid, and what it is worth.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. Everything is a whole
+// number: money in cents, units in hundred-millionths of a unit ("e8"), a price for one unit in millionths of a dollar
+// ("micros"). Worth is units times the price, rounded once, to the cent, halves away from zero.
+//
+// A holding is one security in one account. It isn't stored: it is what the account's entries add up to. Entries are
+// only for accounts whose balance comes from holdings (BALANCE_SOURCE_HOLDINGS), and closed accounts can't be changed:
+// both are FAILED_PRECONDITION. Gains are by average cost, and are not the capital gain for tax.
+service ShareService {
+  // Works out every holding, open accounts' and closed ones', with totals and each person's part. Nothing is stored.
+  rpc ListHoldings(ListHoldingsRequest) returns (ListHoldingsResponse) {
+    option (google.api.http) = {get: "/v1/holdings"};
+  }
+
+  // Gets one holding with the working of its gain.
+  rpc GetHolding(GetHoldingRequest) returns (GetHoldingResponse) {
+    option (google.api.http) = {get: "/v1/holdings/{account_id}/{security_id}"};
+  }
+
+  // Gets what holdings were worth over a period, against what was put in.
+  rpc GetHoldingHistory(GetHoldingHistoryRequest) returns (GetHoldingHistoryResponse) {
+    option (google.api.http) = {get: "/v1/holdings/history"};
+  }
+
+  // Lists entries, newest first.
+  rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse) {
+    option (google.api.http) = {get: "/v1/holdings/entries"};
+  }
+
+  // Adds an entry, and its security when that is new. FAILED_PRECONDITION when a holding would go below zero units on
+  // any day, or would have no price on a day it is held.
+  rpc CreateEntry(CreateEntryRequest) returns (CreateEntryResponse) {
+    option (google.api.http) = {
+      post: "/v1/holdings/entries"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Changes an entry. Its account, security and kind stay. ABORTED when it changed since the version given.
+  // FAILED_PRECONDITION as for adding one.
+  rpc UpdateEntry(UpdateEntryRequest) returns (UpdateEntryResponse) {
+    option (google.api.http) = {
+      put: "/v1/holdings/entries/{id}"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Removes an entry. FAILED_PRECONDITION when what is left would go below zero units on any day.
+  rpc DeleteEntry(DeleteEntryRequest) returns (DeleteEntryResponse) {
+    option (google.api.http) = {delete: "/v1/holdings/entries/{id}"};
+  }
+
+  // Lists securities, by code.
+  rpc ListSecurities(ListSecuritiesRequest) returns (ListSecuritiesResponse) {
+    option (google.api.http) = {get: "/v1/securities"};
+  }
+
+  // Changes a security's details. A code it had before is kept, so that it is still found by it. ABORTED when it
+  // changed since the version given. INVALID_ARGUMENT when another has that code.
+  rpc UpdateSecurity(UpdateSecurityRequest) returns (UpdateSecurityResponse) {
+    option (google.api.http) = {
+      put: "/v1/securities/{id}"
+      body: "*"
+      response_body: "security"
+    };
+  }
+
+  // Removes a security with its prices. FAILED_PRECONDITION when an entry is for it.
+  rpc DeleteSecurity(DeleteSecurityRequest) returns (DeleteSecurityResponse) {
+    option (google.api.http) = {delete: "/v1/securities/{id}"};
+  }
+
+  // Lists the prices a person entered for a security, newest first.
+  rpc ListPrices(ListPricesRequest) returns (ListPricesResponse) {
+    option (google.api.http) = {get: "/v1/securities/{security_id}/prices"};
+  }
+
+  // Records a security's closing price on a date, replacing the one entered for it.
+  rpc RecordPrice(RecordPriceRequest) returns (RecordPriceResponse) {
+    option (google.api.http) = {
+      put: "/v1/securities/{security_id}/prices"
+      body: "*"
+      response_body: "price"
+    };
+  }
+
+  // Records many prices at once, all of them or none.
+  rpc RecordPrices(RecordPricesRequest) returns (RecordPricesResponse) {
+    option (google.api.http) = {
+      post: "/v1/securities/prices:record"
+      body: "*"
+    };
+  }
+
+  // Holds prices up against the last ones, and records nothing.
+  rpc CheckPrices(CheckPricesRequest) returns (CheckPricesResponse) {
+    option (google.api.http) = {
+      post: "/v1/securities/prices:check"
+      body: "*"
+    };
+  }
+
+  // Removes a price that a person entered. FAILED_PRECONDITION when a holding would have no price on a day it is held.
+  rpc DeletePrice(DeletePriceRequest) returns (DeletePriceResponse) {
+    option (google.api.http) = {delete: "/v1/securities/{security_id}/prices"};
+  }
+
+  // Records a split or a consolidation, which changes the units of every holding from its day.
+  rpc RecordSplit(RecordSplitRequest) returns (RecordSplitResponse) {
+    option (google.api.http) = {
+      post: "/v1/securities/{security_id}/splits"
+      body: "*"
+      response_body: "split"
+    };
+  }
+
+  // Removes a split.
+  rpc DeleteSplit(DeleteSplitRequest) returns (DeleteSplitResponse) {
+    option (google.api.http) = {delete: "/v1/securities/{security_id}/splits"};
+  }
+}
+
+// Where a security trades.
+enum SecurityExchange {
+  // 2 is left for the exchanges of the United States.
+  reserved 2;
+  // Not given.
+  SECURITY_EXCHANGE_UNSPECIFIED = 0;
+  // The Australian Securities Exchange.
+  SECURITY_EXCHANGE_ASX = 1;
+  // Nowhere: an unlisted fund, or something else priced by hand.
+  SECURITY_EXCHANGE_NOT_LISTED = 3;
+}
+
+// What a security is.
+enum SecurityKind {
+  // Not given.
+  SECURITY_KIND_UNSPECIFIED = 0;
+  // A share in a company.
+  SECURITY_KIND_SHARE = 1;
+  // An exchange-traded fund.
+  SECURITY_KIND_ETF = 2;
+  // An unlisted managed fund.
+  SECURITY_KIND_FUND = 3;
+  // Anything else held in units.
+  SECURITY_KIND_OTHER = 4;
+}
+
+// Who says what a price was. For one day, a person's is used before a trade's.
+enum PriceSource {
+  // 2 is left for another source.
+  reserved 2;
+  // Not given.
+  PRICE_SOURCE_UNSPECIFIED = 0;
+  // A person entered it.
+  PRICE_SOURCE_TYPED = 1;
+  // What the household itself paid or got that day, before brokerage. Worked out, not stored.
+  PRICE_SOURCE_TRADE = 3;
+  // What units cost that came without being bought, used while there is no price of any other kind. It may be from years before.
+  // Worked out, not stored.
+  PRICE_SOURCE_COST = 4;
+}
+
+// What happened to a holding.
+enum HoldingEntryKind {
+  // Not given.
+  HOLDING_ENTRY_KIND_UNSPECIFIED = 0;
+  // Units the household already had when it began to keep track, counted from the entry's date.
+  HOLDING_ENTRY_KIND_ALREADY_OWN = 1;
+  // Units bought.
+  HOLDING_ENTRY_KIND_BUY = 2;
+  // Units sold.
+  HOLDING_ENTRY_KIND_SELL = 3;
+  // A dividend paid out in cash.
+  HOLDING_ENTRY_KIND_DIVIDEND = 4;
+  // A dividend paid in units: a dividend, and a buy of the same amount.
+  HOLDING_ENTRY_KIND_REINVESTED = 5;
+  // Units that came from outside the household, with their cost.
+  HOLDING_ENTRY_KIND_TRANSFER_IN = 6;
+  // Units that went to another of the household's shares accounts, or left the household, with their cost.
+  HOLDING_ENTRY_KIND_TRANSFER_OUT = 7;
+  // Units put right to what a statement says, at no cost.
+  HOLDING_ENTRY_KIND_CORRECTION = 8;
+}
+
+// A period that ends today.
+enum HoldingPeriod {
+  // The same as all.
+  HOLDING_PERIOD_UNSPECIFIED = 0;
+  // From the same day a month ago.
+  HOLDING_PERIOD_ONE_MONTH = 1;
+  // Three months.
+  HOLDING_PERIOD_THREE_MONTHS = 2;
+  // Six months.
+  HOLDING_PERIOD_SIX_MONTHS = 3;
+  // A year.
+  HOLDING_PERIOD_ONE_YEAR = 4;
+  // From the end of the last 30 June.
+  HOLDING_PERIOD_FINANCIAL_YEAR = 5;
+  // Since the first entry.
+  HOLDING_PERIOD_ALL = 6;
+}
+
+// How well the cost of units is known.
+enum CostBasis {
+  // Not given.
+  COST_BASIS_UNSPECIFIED = 0;
+  // To the cent.
+  COST_BASIS_EXACT = 1;
+  // About right.
+  COST_BASIS_ESTIMATE = 2;
+  // Not known.
+  COST_BASIS_NOT_KNOWN = 3;
+}
+
+// Something with a code that can be held.
+message Security {
+  // The security's id, a UUID.
+  string id = 1;
+  // Where it trades.
+  SecurityExchange exchange = 2;
+  // Its code, in capitals, at most 20 characters. No other on the same exchange has it.
+  string code = 3;
+  // Its name, at most 100 characters.
+  string name = 4;
+  // What it is.
+  SecurityKind kind = 5;
+  // The day it stopped trading; not set while it trades.
+  google.type.Date no_longer_trades_from = 6;
+  // Changes each time it is saved. Send it back when changing it.
+  uint32 version = 7;
+  // Codes it had before.
+  repeated string past_codes = 8;
+  // Its last price up to today, for one unit as units are today; not set when there is none.
+  SecurityPrice last_price = 9;
+  // Whether any units are held today.
+  bool held = 10;
+}
+
+// A security's closing price on a date.
+message SecurityPrice {
+  // The date.
+  google.type.Date date = 1;
+  // Millionths of a dollar for one unit.
+  int64 price_micros = 2;
+  // Who says so.
+  PriceSource source = 3;
+}
+
+// Asks for every holding.
+message ListHoldingsRequest {
+  // The period of the gains. All, when it is left out.
+  HoldingPeriod period = 1;
+}
+
+// What the household holds.
+message ListHoldingsResponse {
+  // Today.
+  google.type.Date date = 1;
+  // Everything together.
+  HoldingFigures total = 2;
+  // Each person's part of the totals, in the order the people were added.
+  repeated HoldingPart people = 3;
+  // Each holding, by account and then the most worth first. Those with no units left are here too.
+  repeated Holding holdings = 4;
+  // The oldest price among what is held; not set when nothing is.
+  google.type.Date oldest_price = 5;
+  // The day whose end the period starts from. Not set for all time.
+  google.type.Date from = 6;
+}
+
+// What a holding, or all of them, comes to.
+message HoldingFigures {
+  // What it is worth today.
+  int64 worth_cents = 1;
+  // What it has made: worth now, less what was put in, plus what was taken out and paid out. Not set when the cost of
+  // units isn't known. A total leaves out the holdings without one.
+  optional int64 gain_cents = 2;
+  // How many holdings the gain leaves out, because their cost isn't known.
+  int32 gain_leaves_out = 3;
+  // The gain as a part of the money that was at work, in basis points: what it was worth at the start, and what was put in or taken out for the part
+  // of the period it was there or gone. Not set when no money was at work, or a cost isn't known.
+  optional int32 return_bp = 4;
+  // The yearly rate that compounds to it, in basis points. Only when something was held for more than a year of the period.
+  optional int32 yearly_bp = 5;
+  // Dividends of the last twelve months, whatever the period, those that were reinvested too.
+  int64 dividends_year_cents = 6;
+  // How far the last price moved these units' worth from the price before it. Not set when there is no price in the week before the last one.
+  optional DayChange day_change = 7;
+}
+
+// How far one price moved from the one before, for the units held now.
+message DayChange {
+  // The date of the last price.
+  google.type.Date date = 1;
+  // The date of the price before it.
+  google.type.Date since = 2;
+  // The change in what the units are worth.
+  int64 change_cents = 3;
+  // The same as a part of what they were worth, in basis points.
+  int32 change_bp = 4;
+}
+
+// One holding and how its gain came about.
+message GetHoldingRequest {
+  // The account that holds it.
+  string account_id = 1;
+  // What it is.
+  string security_id = 2;
+  // The period of the gain. All, when it is left out.
+  HoldingPeriod period = 3;
+}
+
+// One holding.
+message GetHoldingResponse {
+  // The holding, over the period.
+  Holding holding = 1;
+  // The day whose end the period starts from. Not set for all time.
+  google.type.Date from = 2;
+  // What is held now is worth this much more than it cost, by average. Not set when the cost isn't known. This, the next and all dividends add up to
+  // the gain for all time.
+  optional int64 held_gain_cents = 3;
+  // What sales brought in, less what the units sold had cost, by average. Not set when a cost isn't known.
+  optional int64 sold_gain_cents = 4;
+  // Every dividend, those that were reinvested too.
+  int64 dividends_cents = 5;
+  // Dividends by financial year, latest first.
+  repeated DividendYear years = 6;
+  // Splits and consolidations, latest first.
+  repeated SecuritySplit splits = 7;
+}
+
+// A financial year's dividends, July to June.
+message DividendYear {
+  // The year it ends in.
+  int32 ending = 1;
+  // Paid in cash.
+  int64 cash_cents = 2;
+  // Paid in units.
+  int64 reinvested_cents = 3;
+  // Franking credits, as far as they were entered.
+  int64 franking_credit_cents = 4;
+  // Tax withheld, as far as it was entered.
+  int64 withheld_cents = 5;
+}
+
+// New units for old, from a date.
+message SecuritySplit {
+  // The first day of the new units.
+  google.type.Date date = 1;
+  // How many there are now.
+  int32 new_units = 2;
+  // For how many there were.
+  int32 old_units = 3;
+}
+
+// Asks how holdings went over a period.
+message GetHoldingHistoryRequest {
+  // Only this account's. Every account's, when empty.
+  string account_id = 1;
+  // Only this security.
+  string security_id = 2;
+  // How far back. All, when it is left out.
+  HoldingPeriod period = 3;
+}
+
+// Holdings over time.
+message GetHoldingHistoryResponse {
+  // Oldest first: each day up to three months, each week up to a year, else each month's end. The first day and today are always there.
+  repeated HoldingPoint points = 1;
+  // How many holdings are left out, because a cost isn't known.
+  int32 leaves_out = 2;
+}
+
+// One day of a chart.
+message HoldingPoint {
+  // The day.
+  google.type.Date date = 1;
+  // What was held is worth this much at the end of it.
+  int64 worth_cents = 2;
+  // What was put in up to then, less what came out: sales, and dividends in cash. It starts from what was held at the period's start, and the worth less
+  // this is the gain.
+  int64 put_in_cents = 3;
+  // The price of one unit, as units are today. Only for one security.
+  int64 price_micros = 4;
+}
+
+// Asks to record a split or a consolidation.
+message RecordSplitRequest {
+  // The security.
+  string security_id = 1;
+  // The first day of the new units, not after today.
+  google.type.Date date = 2;
+  // 2 for a 2 for 1 split; 1 for a 1 for 10 consolidation.
+  int32 new_units = 3;
+  // 1 for a 2 for 1 split; 10 for a 1 for 10 consolidation.
+  int32 old_units = 4;
+}
+
+// The split is recorded.
+message RecordSplitResponse {
+  // The split.
+  SecuritySplit split = 1;
+}
+
+// Asks to remove a split.
+message DeleteSplitRequest {
+  // The security.
+  string security_id = 1;
+  // The split's date.
+  google.type.Date date = 2;
+}
+
+// The split is gone.
+message DeleteSplitResponse {}
+
+// One person's part of some figures, by the shares that own each account. The parts add up to the whole.
+message HoldingPart {
+  // The person's id.
+  string person_id = 1;
+  // Their part of what it is worth.
+  int64 worth_cents = 2;
+  // Their part of what it has made; not set when that isn't known. For a total, of the holdings where it is.
+  optional int64 gain_cents = 3;
+  // Their part of the last twelve months' dividends.
+  int64 dividends_year_cents = 4;
+}
+
+// One security in one account.
+message Holding {
+  // The account's id.
+  string account_id = 1;
+  // The security.
+  Security security = 2;
+  // The units held today; zero when all are gone.
+  int64 units_e8 = 3;
+  // The last price for one unit; a split since is worked into it. Not set when nothing was ever held.
+  SecurityPrice price = 4;
+  // Whether that price is more than five days old while the security still trades.
+  bool price_is_old = 5;
+  // What it comes to.
+  HoldingFigures figures = 6;
+  // Each owner's part.
+  repeated HoldingPart parts = 7;
+  // What the units still held cost; not set when that isn't known.
+  optional int64 cost_cents = 8;
+  // How well the cost is known.
+  CostBasis cost_basis = 9;
+  // The date of its first entry.
+  google.type.Date first_entry = 10;
+}
+
+// One thing that happened to a holding.
+message HoldingEntry {
+  // The entry's id, a UUID.
+  string id = 1;
+  // The shares account.
+  string account_id = 2;
+  // The security.
+  string security_id = 3;
+  // What happened.
+  HoldingEntryKind kind = 4;
+  // The day of the trade, not the day the money moved.
+  google.type.Date date = 5;
+  // The day the money moved; not set when it isn't recorded.
+  google.type.Date settles_on = 6;
+  // The units. For a correction, how many the statement says there were at the end of the day.
+  int64 units_e8 = 7;
+  // What was paid in all, received in all, or paid out; for units that came another way, what they cost.
+  int64 amount_cents = 8;
+  // The brokerage: within a buy's amount, and already taken off a sale's.
+  int64 brokerage_cents = 9;
+  // How well the cost is known. Exact for everything but units that came without being bought.
+  CostBasis cost_basis = 10;
+  // The franking credit on a dividend's statement; not set when it isn't recorded.
+  optional int64 franking_credit_cents = 11;
+  // The franked part of a dividend; not set when it isn't recorded.
+  optional int64 franked_cents = 12;
+  // The unfranked part of a dividend; not set when it isn't recorded.
+  optional int64 unfranked_cents = 13;
+  // Tax withheld abroad; not set when it isn't recorded.
+  optional int64 withheld_cents = 14;
+  // What a reinvestment plan kept for next time; not set when it isn't recorded.
+  optional int64 carried_forward_cents = 15;
+  // The shares account that units were transferred to; empty when they left the household.
+  string other_account_id = 16;
+  // The broker's reference, at most 50 characters.
+  string reference = 17;
+  // The units held in the entry's account at the end of its day.
+  int64 held_e8 = 18;
+  // Changes each time it is saved. Send it back when changing it.
+  uint32 version = 19;
+  // How many units a correction added to what the entries before it come to; below zero when it took some. Worked out each time, so it
+  // changes when one of those is added or changed. Zero for any other kind.
+  int64 corrected_by_e8 = 20;
+}
+
+// Asks for entries.
+message ListEntriesRequest {
+  // Only this account's, those that brought units from another account included. Empty for every account's.
+  string account_id = 1;
+  // Only this security's. Empty for every security's.
+  string security_id = 2;
+}
+
+// Entries.
+message ListEntriesResponse {
+  // The newest first.
+  repeated HoldingEntry entries = 1;
+}
+
+// A security that isn't here yet.
+message NewSecurity {
+  // Where it trades.
+  SecurityExchange exchange = 1;
+  // Its code, 1 to 20 letters, digits, dots or dashes. When one with it is here already, that one is used.
+  string code = 2;
+  // Its name, at most 100 characters.
+  string name = 3;
+  // What it is.
+  SecurityKind kind = 4;
+}
+
+// An entry to add.
+message CreateEntryRequest {
+  // The shares account.
+  string account_id = 1;
+  // The security. Empty when new_security is given.
+  string security_id = 2;
+  // A security to add with it.
+  NewSecurity new_security = 3;
+  // What happened.
+  HoldingEntryKind kind = 4;
+  // The day of the trade, not in the future.
+  google.type.Date date = 5;
+  // The day the money moved, which may be left out.
+  google.type.Date settles_on = 6;
+  // The units, above zero. For a correction, the units the statement says there are at the end of that day.
+  int64 units_e8 = 7;
+  // What was paid in all, received in all after brokerage, or paid out; what units that came another way cost.
+  int64 amount_cents = 8;
+  // The brokerage within a buy's amount, or already taken off a sale's.
+  int64 brokerage_cents = 9;
+  // For units that came without being bought: whether amount_cents is exact, an estimate or not known. An estimate when
+  // left out.
+  CostBasis cost_basis = 10;
+  // The franking credit on a dividend's statement.
+  optional int64 franking_credit_cents = 11;
+  // The franked part of a dividend.
+  optional int64 franked_cents = 12;
+  // The unfranked part of a dividend.
+  optional int64 unfranked_cents = 13;
+  // Tax withheld abroad.
+  optional int64 withheld_cents = 14;
+  // What a reinvestment plan kept for next time.
+  optional int64 carried_forward_cents = 15;
+  // For a transfer out, the shares account that the units went to. Empty when they left the household.
+  string other_account_id = 16;
+  // The broker's reference.
+  string reference = 17;
+  // The price of one unit on that date, for units that came without being bought. Recorded as RecordPrice does. Needed
+  // when their cost isn't known and no price up to that date is here.
+  optional int64 price_micros = 18;
+  // That the price is right, as RecordPriceRequest has it.
+  bool far_is_right = 19;
+}
+
+// What was added.
+message CreateEntryResponse {
+  // The entry.
+  HoldingEntry entry = 1;
+}
+
+// An entry as it should be. What a kind doesn't have is refused, as when adding one.
+message UpdateEntryRequest {
+  // The entry's id.
+  string id = 1;
+  // The version it was read at.
+  uint32 version = 2;
+  // The day of the trade, not in the future.
+  google.type.Date date = 3;
+  // The day the money moved, which may be left out.
+  google.type.Date settles_on = 4;
+  // The units, as when adding one.
+  int64 units_e8 = 5;
+  // The amount, as when adding one.
+  int64 amount_cents = 6;
+  // The brokerage.
+  int64 brokerage_cents = 7;
+  // How well the cost is known, as when adding one.
+  CostBasis cost_basis = 8;
+  // The franking credit on a dividend's statement.
+  optional int64 franking_credit_cents = 9;
+  // The franked part of a dividend.
+  optional int64 franked_cents = 10;
+  // The unfranked part of a dividend.
+  optional int64 unfranked_cents = 11;
+  // Tax withheld abroad.
+  optional int64 withheld_cents = 12;
+  // What a reinvestment plan kept for next time.
+  optional int64 carried_forward_cents = 13;
+  // The broker's reference.
+  string reference = 14;
+}
+
+// The changed entry.
+message UpdateEntryResponse {
+  // The entry.
+  HoldingEntry entry = 1;
+}
+
+// Asks to remove an entry.
+message DeleteEntryRequest {
+  // The entry's id.
+  string id = 1;
+}
+
+// The entry is gone.
+message DeleteEntryResponse {}
+
+// Asks for the securities.
+message ListSecuritiesRequest {}
+
+// The securities.
+message ListSecuritiesResponse {
+  // By code.
+  repeated Security securities = 1;
+}
+
+// A security as it should be.
+message UpdateSecurityRequest {
+  // The security's id.
+  string id = 1;
+  // The version it was read at.
+  uint32 version = 2;
+  // Where it trades.
+  SecurityExchange exchange = 3;
+  // Its code.
+  string code = 4;
+  // Its name.
+  string name = 5;
+  // What it is.
+  SecurityKind kind = 6;
+  // The day it stopped trading; left out while it trades.
+  google.type.Date no_longer_trades_from = 7;
+}
+
+// The changed security.
+message UpdateSecurityResponse {
+  // The security.
+  Security security = 1;
+}
+
+// Asks to remove a security.
+message DeleteSecurityRequest {
+  // The security's id.
+  string id = 1;
+}
+
+// The security is gone.
+message DeleteSecurityResponse {}
+
+// Asks for a security's prices.
+message ListPricesRequest {
+  // The security's id.
+  string security_id = 1;
+}
+
+// The prices entered.
+message ListPricesResponse {
+  // The newest first, as they were then: a later split isn't worked in.
+  repeated SecurityPrice prices = 1;
+}
+
+// A price to record.
+message RecordPriceRequest {
+  // The security's id.
+  string security_id = 1;
+  // The date it closed at this price, not in the future.
+  google.type.Date date = 2;
+  // Millionths of a dollar for one unit, from 0 to a million dollars.
+  int64 price_micros = 3;
+  // That the price is right though it is more than double the last one before it, or less than half. Without this such a price is refused, as
+  // most are slips. A split entered between the two is worked in.
+  bool far_is_right = 4;
+}
+
+// The price recorded.
+message RecordPriceResponse {
+  // The price.
+  SecurityPrice price = 1;
+}
+
+// Prices to record.
+message RecordPricesRequest {
+  // At most 1000, each for its own security and date.
+  repeated RecordPriceRequest prices = 1;
+}
+
+// Prices to check, each as it would be recorded.
+message CheckPricesRequest {
+  // At most 1000, each for its own security and date.
+  repeated RecordPriceRequest prices = 1;
+}
+
+// What the prices are like beside the last ones.
+message CheckPricesResponse {
+  // One for each price, in the order asked.
+  repeated PriceCheck checks = 1;
+}
+
+// A price held up against the last one before it.
+message PriceCheck {
+  // The last price up to the day, for a unit as units are on that day. It may be another of those asked about. Not set when there is none, or only what
+  // units cost.
+  SecurityPrice last = 1;
+  // Whether the price is more than double that, or less than half.
+  bool is_far = 2;
+}
+
+// The prices are recorded.
+message RecordPricesResponse {
+  // How many changed something.
+  int32 changed = 1;
+}
+
+// Asks to remove a price.
+message DeletePriceRequest {
+  // The security's id.
+  string security_id = 1;
+  // The price's date.
+  google.type.Date date = 2;
+}
+
+// The price is gone.
+message DeletePriceResponse {}

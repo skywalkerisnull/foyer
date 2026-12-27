@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Mise.IntegrationTests;
 
 /// <summary>A batch records how it's packed and which part of the meal it is, and the planned meal says the part.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Second)]
 public class FreezerContainersApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

@@ -206,7 +206,7 @@
   // After a page load only every few minutes, but always after a change or an update. Never while someone is tapping about: on
   // an iPhone the worker's saving holds up the next page, so it waits for the screen to be left alone for a few seconds.
   const SAVED_AT = 'foyer.saved', EVERY = 300000, QUIET = 4000, AGAIN = 20000;
-  let saving = null, pending = false;
+  let saving = null, pending = false, active = null;
   function save(loaded) {
     if (loaded && Date.now() - Number(sessionStorage.getItem(SAVED_AT) ?? 0) < EVERY) return;
     pending = true;
@@ -216,7 +216,7 @@
     if (!pending) return;
     clearTimeout(saving);
     saving = setTimeout(() => {
-      const worker = navigator.serviceWorker?.controller;
+      const worker = navigator.serviceWorker?.controller ?? active;
       if (offline || !worker || !user) return;
       pending = false;
       sessionStorage.setItem(SAVED_AT, Date.now());
@@ -237,6 +237,8 @@
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => { /* no offline, nothing else changes */ });
     navigator.serviceWorker.addEventListener('controllerchange', () => save(false));
+    // A page that opened just as the first worker took over isn't its own, and hears nothing of it: it asks all the same.
+    navigator.serviceWorker.ready.then(r => { active = r.active; if (!navigator.serviceWorker.controller) save(false); });
     navigator.serviceWorker.addEventListener('message', event => {
       if (event.data?.version) foyer.newest(event.data.version);
       // Something was lost on the way: once more in a while, not in five minutes.

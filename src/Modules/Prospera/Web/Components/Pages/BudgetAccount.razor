@@ -1,0 +1,92 @@
+@page "/prospera/week/settings/accounts/{id:guid}"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@{
+    // Rendered before everything is read, too.
+    if (account is null || preview is null) return;
+    var (now, then) = (HoldingText.Counts(account.Name, isIn), HoldingText.Counts(account.Name, !isIn));
+}
+<PanelPage Title="@account.Name" Subtitle="@(isIn ? $"Counted in {budgetName}." : "Counted in no budget.")" Back="/prospera/week/settings">
+    @if (!isIn) { <p>If @account.Name only holds money on its way to a loan, bills or savings, count it in the budget. Then each dollar counts once, for what it paid.</p> }
+    <section aria-labelledby="changes">
+        <h2 id="changes">@(isIn ? "What leaving it out changes" : $"What counting it in {budgetName} changes")</h2>
+        @if (preview.Changes.Count == 0) { <p>No figure so far would change.</p> }
+        else
+        {
+            <p class="soft small">Totals since each budget started, so earlier weeks change too. No transaction does.</p>
+            <table class="table flow">
+                <thead><tr><th scope="col">Counts as</th><th scope="col" class="r">Now</th><th scope="col" class="r">After</th></tr></thead>
+                <tbody>
+                    @foreach (var change in preview.Changes)
+                    {
+                        <tr>
+                            <th scope="row">@if (change.EnvelopeId.Length > 0) { <PanelLink Href="@($"/prospera/week/envelopes/{change.EnvelopeId}")">@HoldingText.Figure(change, envelopes)</PanelLink> } else { @HoldingText.Figure(change, envelopes) }<small class="soft"> in @BudgetOf(change.BudgetId)</small></th>
+                            <td class="r"><span class="money">@HoldingText.Amount(change.Kind, change.BeforeCents)</span></td>
+                            <td class="r"><span class="money">@HoldingText.Amount(change.Kind, change.AfterCents)</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+        @if (preview.NamingEnvelopeIds.Count > 0)
+        {
+            <Notice Tone="@(isIn ? Notice.NoticeTone.Info : Notice.NoticeTone.Warn)">
+                <div>
+                    <p>@(isIn ? $"Moving money to {account.Name} will count again in the envelope that names it:" : $"An envelope names {account.Name}. It will see no more of its money. Give it the loan, or the bills' categories, instead:")</p>
+                    <ul>@foreach (var id in preview.NamingEnvelopeIds) { <li><PanelLink Class="tap" Href="@($"/prospera/week/envelopes/{id}")">@envelopes.GetValueOrDefault(id, "An envelope")</PanelLink></li> }</ul>
+                </div>
+            </Notice>
+        }
+    </section>
+    <details class="fold">
+        <summary>How its money counts</summary>
+        <dl class="fixed counts">
+            <div><dt>As it is</dt><dd>@now.In</dd><dd>@now.Out</dd></div>
+            <div><dt>@(isIn ? "If you leave it out" : "If you count it")</dt><dd>@then.In</dd><dd>@then.Out</dd></div>
+        </dl>
+    </details>
+    @if (offered)
+    {
+        <RevealForm Action="@($"{HoldingText.Page(account.Id)}/leave")" Label="Leave it out" Submit="Leave it out">
+            <p>Nothing changes, and Prospera won't ask about @account.Name again. You can still count it later.</p>
+        </RevealForm>
+    }
+    @if (isIn) { <PostForm Action="@($"{HoldingText.Page(account.Id)}/leave")" Submit="Leave it out of the budgets" Cancel="true" Said="@($"{account.Name} isn't counted now")" /> }
+    else { <PostForm Action="@($"{HoldingText.Page(account.Id)}/count")" Submit="@($"Count it in {budgetName}")" Cancel="true" Said="@($"{account.Name} is counted now")" /> }
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public Guid Id { get; set; }
+
+    private Account? account;
+    private PreviewBudgetAccountResponse? preview;
+    private IReadOnlyList<Budget> budgets = [];
+    private readonly Dictionary<string, string> envelopes = [];
+    private bool isIn, offered;
+    /// <summary>The budget it is in, or would be.</summary>
+    private string budgetName = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var (own, all, offers) = (Api.GetAccountAsync(Id.ToString(), ct), Api.ListBudgetsAsync(ct), Api.SuggestBudgetAccountsAsync(ct));
+        await Task.WhenAll(own, all, offers);
+        (var found, budgets) = (await own, await all);
+        if (found.ClosedOn is not null || found.Source != BalanceSource.Transactions) throw new ApiNotFoundException();
+        var counted = budgets.FirstOrDefault(b => b.AccountIds.Contains(found.Id));
+        isIn = counted is not null;
+        offered = (await offers).Any(o => o.AccountId == found.Id);
+        foreach (var budget in budgets)
+        {
+            foreach (var envelope in await Api.ListEnvelopesAsync(budget.Id, includeArchived: true, ct)) envelopes[envelope.Id] = envelope.Name;
+        }
+
+        preview = await Api.PreviewBudgetAccountAsync(found.Id, !isIn, ct);
+        budgetName = BudgetOf(counted?.Id ?? preview.BudgetId);
+        account = found;
+    }
+
+    private string BudgetOf(string id) => BudgetText.Budget(budgets.FirstOrDefault(b => b.Id == id)?.Name);
+}

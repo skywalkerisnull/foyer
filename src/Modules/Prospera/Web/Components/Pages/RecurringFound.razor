@@ -1,0 +1,38 @@
+@page "/prospera/recurring/found"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (names is null) { return; } @* still loading *@
+<PanelPage Title="Found in your transactions" Subtitle="@(suggestions.Count == 1 ? "1 likely item" : $"{suggestions.Count} likely items")" Back="/prospera/recurring">
+    @if (suggestions.Count == 0) { <p>Nothing else seems to come again and again.</p> }
+    else
+    {
+        <p class="soft small">These seem to come again and again. Add the ones that do.</p>
+        <ul class="rows">@foreach (var each in suggestions.Take(AtOnce)) { <SuggestionItem Suggestion="each" Names="names" Today="Clock.Today()" /> }</ul>
+        @if (suggestions.Count > AtOnce)
+        {
+            <details class="fold">
+                <summary>Show @(suggestions.Count - AtOnce) more</summary>
+                <ul class="rows">@foreach (var each in suggestions.Skip(AtOnce)) { <SuggestionItem Suggestion="each" Names="names" Today="Clock.Today()" /> }</ul>
+            </details>
+        }
+    }
+</PanelPage>
+
+@code {
+    private const int AtOnce = 10;
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private HouseholdNames? names;
+    private IReadOnlyList<RecurringSuggestion> suggestions = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var known = await HouseholdNames.LoadAsync(Api, Context.RequestAborted);
+        suggestions = await Api.ListRecurringSuggestionsAsync(Context.RequestAborted);
+        names = known;
+    }
+}

@@ -25,9 +25,8 @@ public sealed class Arrangement : IAsyncDisposable
     private readonly Dictionary<string, int> ports = [];
     private readonly Dictionary<string, WebApplication> running = [];
     private readonly string[] parts;
-
-    /// <summary>A real part, for its own tests: it runs when it's named among the parts to start.</summary>
-    public static IReadOnlyList<IModule> More { get; set; } = [];
+    private Func<IModule[]>? catalogue;
+    private Action<IServiceCollection>? also;
 
     /// <summary>What Beta publishes: empty for what it does today.</summary>
     public string[] BetaFeatures { get; set; } = [];
@@ -48,9 +47,13 @@ public sealed class Arrangement : IAsyncDisposable
 
     private Arrangement(Services services, bool split, string database, string[] parts, string[] extra) => (this.services, this.split, this.database, this.parts, this.extra) = (services, split, database, parts, extra);
 
-    public static async Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra)
+    public static Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra) => StartAsync(services, split, parts, null, null, extra);
+
+    /// <param name="also">What each server is given besides, such as a place for its log.</param>
+    /// <param name="catalogue">Real parts instead of the stand-ins. Each server is given parts of its own.</param>
+    public static async Task<Arrangement> StartAsync(Services services, bool split, string[]? parts, Func<IModule[]>? catalogue, Action<IServiceCollection>? also, params string[] extra)
     {
-        var a = new Arrangement(services, split, await services.NewDatabaseAsync(), parts ?? ["alpha", "beta"], extra);
+        var a = new Arrangement(services, split, await services.NewDatabaseAsync(), parts ?? ["alpha", "beta"], extra) { catalogue = catalogue, also = also };
         foreach (var name in (string[])["foyer", .. a.parts]) a.ports[name] = FreePort();
         // All at once, on an empty database, as containers would.
         await Task.WhenAll((split ? (string[])["foyer", .. a.parts] : ["foyer"]).Select(a.StartOneAsync));
@@ -63,14 +66,15 @@ public sealed class Arrangement : IAsyncDisposable
         var modules = split ? name : string.Join(',', (string[])["foyer", .. parts]);
         var app = FoyerApp.Create(
         [
-            "--environment=Testing", $"--urls=http://127.0.0.1:{ports[name]};http://[::1]:{ports[name]}", $"--Self:BaseUrl=http://127.0.0.1:{ports[name]}/", $"--Modules={modules}",
+            "--environment=Testing", $"--urls=http://127.0.0.1:{ports[name]};http://[::1]:{ports[name]}", $"--Self:BaseUrl=http://127.0.0.1:{ports[name]}/", $"--Self:FrontUrl=http://127.0.0.1:{ports["foyer"]}/", $"--Modules={modules}",
             .. split && name == "foyer" ? parts.Select(p => $"--Remote:{p}=http://127.0.0.1:{ports[p]}") : [],
             $"--ConnectionStrings:foyer={database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={services.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Microsoft365:Offered=true", "--Auth:Assistants:helper=Helper", "--Auth:Assistants:other=Other",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
-        ], [new Alpha(), new Beta(BetaFeatures), .. More], s =>
+        ], catalogue?.Invoke() ?? [new Alpha(), new Beta(BetaFeatures)], s =>
         {
             s.AddSingleton<IPushTransport>(Pushes);
             foreach (var client in (string[])["home-assistant", "microsoft-365"]) s.AddHttpClient(client).ConfigurePrimaryHttpMessageHandler(() => Outside).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            also?.Invoke(s);
         });
         await app.StartFoyerAsync();
         lock (running) running[name] = app;

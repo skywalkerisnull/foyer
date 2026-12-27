@@ -1,0 +1,65 @@
+@page "/potager/plants"
+@inject PotagerClient Api
+@inject GardenClock Clock
+<PageTitle>Plants</PageTitle>
+@if (guide is not null)
+{
+    <div class="wrap two">
+        <div class="head"><h1>Plants</h1></div>
+        <div class="col">
+            <section>
+                <h2>What can go in now</h2>
+                <p class="n">@GardenText.Months[Clock.Today.Month - 1], where we are. Your own list comes first.</p>
+                @foreach (var now in guide.Plants)
+                {
+                    <div class="li">
+                        <span class="grow"><strong><a href="/potager/plants/@now.Plant.Id">@now.Plant.Name</a></strong><small>@When(now)</small></span>
+                        @if (may) { <a href="/potager/plantings/new?plant=@now.Plant.Id" aria-label="Plant @now.Plant.Name">Plant</a> }
+                    </div>
+                }
+                @if (guide.Plants.Count == 0) { <p>Nothing we know of. Add a plant, or give one its months.</p> }
+            </section>
+        </div>
+        <div class="col">
+            <section>
+                <h2>Free now</h2>
+                @foreach (var bed in guide.FreeBeds)
+                {
+                    <div class="li"><span class="grow"><strong>@bed.Name</strong><small>@GardenText.Bed(bed)</small></span>@if (may) { <a href="/potager/plantings/new?bed=@bed.Id" aria-label="Plant something in @bed.Name">Plant</a> }</div>
+                }
+                @if (guide.FreeBeds.Count == 0) { <p>Every bed and pot has something in it.</p> }
+            </section>
+            <section>
+                <div class="sh"><h2>All plants</h2>@if (may) { <a href="/potager/plants/new">Add one</a> }</div>
+                @foreach (var p in plants)
+                {
+                    <a class="li" href="/potager/plants/@p.Id"><span class="grow"><strong>@p.Name</strong><small>@string.Join(" · ", new[] { p.Chosen ? "On your list" : "", GardenText.Window(p) }.Where(t => t.Length > 0))</small></span><Icon Name="right" /></a>
+                }
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private GetPlantingGuideResponse? guide;
+    private IReadOnlyList<Plant> plants = [];
+    private bool may;
+
+    private string When(PlantNow now) => string.Join(" · ", new[]
+    {
+        now.Plant.Chosen ? "On your list" : "",
+        now.Until.Length == 0 ? "All year" : $"{(now.LastWeeks ? "Last weeks: until" : "Until")} {GardenText.Day(now.Until)!.Value.ToString("d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"))}",
+        now.Plant.Start == Start.Unspecified ? "" : GardenText.Of(GardenText.Starts, now.Plant.Start),
+        now.Started ? "Some's in already" : "",
+    }.Where(t => t.Length > 0));
+
+    protected override async Task OnInitializedAsync()
+    {
+        may = Context.User.May(PotagerPolicies.Plan);
+        var all = Api.PlantsAsync(Context.RequestAborted);
+        var now = await Api.GuideAsync(Context.RequestAborted);
+        plants = await all;
+        guide = now;
+    }
+}

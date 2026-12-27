@@ -1,0 +1,138 @@
+syntax = "proto3";
+
+package potager.garden.v1;
+
+import "google/api/annotations.proto";
+import "potager/garden/v1/beds.proto";
+
+option csharp_namespace = "Potager.Contracts.Garden.V1";
+
+// What the family grows or might, and when each can go in. It starts with a short list for south-east Queensland, whose
+// sources are in its own notes; every value is the family's to change. Changing them needs "potager.plan".
+service PlantService {
+  // Lists every plant by name.
+  rpc ListPlants(ListPlantsRequest) returns (ListPlantsResponse) {
+    option (google.api.http) = {get: "/v1/plants"};
+  }
+
+  // Adds a plant. Two can't have the same name.
+  rpc CreatePlant(CreatePlantRequest) returns (CreatePlantResponse) {
+    option (google.api.http) = {
+      post: "/v1/plants"
+      body: "plant"
+      response_body: "plant"
+    };
+  }
+
+  // Replaces what's said of a plant. Plantings keep the ready dates they have.
+  rpc UpdatePlant(UpdatePlantRequest) returns (UpdatePlantResponse) {
+    option (google.api.http) = {
+      put: "/v1/plants/{plant.id}"
+      body: "plant"
+      response_body: "plant"
+    };
+  }
+
+  // Removes a plant that has never been planted or picked. One with a history is refused: take it off the family's list instead.
+  rpc DeletePlant(DeletePlantRequest) returns (DeletePlantResponse) {
+    option (google.api.http) = {delete: "/v1/plants/{id}"};
+  }
+
+  // What can go in now: the plants whose window has this month in it, and the beds and pots with nothing in them.
+  rpc GetPlantingGuide(GetPlantingGuideRequest) returns (GetPlantingGuideResponse) {
+    option (google.api.http) = {get: "/v1/planting-guide"};
+  }
+}
+
+// How it's started.
+enum Start {
+  START_UNSPECIFIED = 0;
+  // Sown where it will grow.
+  START_DIRECT = 1;
+  // Sown in a tray or small pot, and planted out later.
+  START_TRAY = 2;
+  // Planted out as a seedling.
+  START_SEEDLING = 3;
+  // A clove, tuber, runner or cutting, planted where it will grow.
+  START_CUTTING = 4;
+}
+
+// Something to grow.
+message Plant {
+  // Server-assigned identifier (UUID). Empty on create.
+  string id = 1;
+  // Up to 60 characters, as the kitchen would say it: "Tomatoes". Required.
+  string name = 2;
+  // Whether it's on the family's list. Only these come up as jobs and in "Needs a look".
+  bool chosen = 3;
+  Start start = 4;
+  // The first month it can be started, 1 to 12. Zero, with sow_to, when it isn't known.
+  int32 sow_from = 5;
+  // The last month. Before sow_from when the window goes over the new year: 8 to 1 is August to January.
+  int32 sow_to = 6;
+  // From starting it to the first harvest, at the soonest. Zero when it isn't known.
+  int32 days_from = 7;
+  // At the latest. Zero when there's only the one figure.
+  int32 days_to = 8;
+  // How far apart, at the closest. Zero when it isn't known.
+  int32 spacing_from_cm = 9;
+  // At the widest. Zero when there's only the one figure.
+  int32 spacing_to_cm = 10;
+  // Up to 500 characters.
+  string note = 11;
+  // Where its figures came from, up to 200 characters.
+  string source = 12;
+}
+
+message ListPlantsRequest {}
+
+message ListPlantsResponse {
+  repeated Plant plants = 1;
+}
+
+message CreatePlantRequest {
+  Plant plant = 1;
+}
+
+message CreatePlantResponse {
+  // The plant as stored.
+  Plant plant = 1;
+}
+
+message UpdatePlantRequest {
+  // The plant, with its id.
+  Plant plant = 1;
+}
+
+message UpdatePlantResponse {
+  // The plant as stored.
+  Plant plant = 1;
+}
+
+message DeletePlantRequest {
+  string id = 1;
+}
+
+message DeletePlantResponse {}
+
+message GetPlantingGuideRequest {}
+
+message GetPlantingGuideResponse {
+  // The first day of the month this is for, which is always now.
+  string month = 1;
+  // The family's own first, then by name.
+  repeated PlantNow plants = 2;
+  // Beds and pots with nothing growing in them.
+  repeated Bed free_beds = 3;
+}
+
+// A plant that can go in this month.
+message PlantNow {
+  Plant plant = 1;
+  // The last day of its window; empty when it can go in all year.
+  string until = 2;
+  // Whether that's within three weeks.
+  bool last_weeks = 3;
+  // Whether some has gone in already since the window opened.
+  bool started = 4;
+}

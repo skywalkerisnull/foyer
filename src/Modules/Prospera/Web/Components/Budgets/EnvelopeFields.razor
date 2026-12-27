@@ -1,0 +1,75 @@
+@* What an envelope is and covers, in a PostForm, for a new one and an old one. *@
+<div class="form-grid">
+    <Field Name="name" Label="Name" Value="@Envelope?.Name" maxlength="60" autocomplete="off" />
+    <Field Name="kind" Label="What it is for" Value="@((Envelope?.Kind ?? EnvelopeKind.Spending).ToString())" Context="f">
+        <select class="select" @attributes="f.Attributes">
+            <option value="@EnvelopeKind.Spending" selected="@(f.Value == nameof(EnvelopeKind.Spending))">Spending: week to week</option>
+            <option value="@EnvelopeKind.SetAside" selected="@(f.Value == nameof(EnvelopeKind.SetAside))">Set aside: bills and big costs</option>
+        </select>
+    </Field>
+    @ChildContent
+</div>
+<CoverChoice Name="category_ids" Label="Categories it covers" Groups="CategoryGroups" Chosen="@(Envelope?.CategoryIds ?? [])" None="Every spending category is in an envelope of this budget already." />
+@if (Taken.Count > 0)
+{
+    <details class="data-table" open="@(Form.Refused?.Errors.ContainsKey("category_ids") == true || Form.Refused?.Errors.ContainsKey("account_ids") == true)">
+        <summary>What is or was in another envelope</summary>
+        <ul class="small soft">@foreach (var line in Taken) { <li>@line</li> }</ul>
+    </details>
+}
+@if (Accounts.Count > 0)
+{
+    <details class="data-table" open="@(Envelope?.AccountIds.Count > 0 || Form.Refused?.Values.ContainsKey("account_ids") == true)">
+        <summary>Transfers it covers, such as a loan's repayments</summary>
+        <CoverChoice Name="account_ids" Label="Accounts outside the budgets" Groups="@([("", Accounts)])" Chosen="@(Envelope?.AccountIds ?? [])" />
+    </details>
+}
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    /// <summary>The one to change; null for a new one.</summary>
+    [Parameter] public Envelope? Envelope { get; set; }
+    /// <summary>Every envelope of the budget, stopped ones too: a category or account is in one at a time.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<Envelope> All { get; set; } = [];
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    /// <summary>The ids of the accounts that any budget spends from.</summary>
+    [Parameter, EditorRequired] public IReadOnlySet<string> BudgetAccounts { get; set; } = null!;
+    /// <summary>More fields beside the name.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private IEnumerable<Envelope> Others => All.Where(e => e.Id != Envelope?.Id);
+
+    /// <summary>"Groceries and Takeaway are in Food shop." or, of a stopped one, "Dining was in Eating out until 4 Jan 2027."</summary>
+    private List<string> Taken => [.. Others
+        .Select(e => (Envelope: e, Covers: (string[])[.. e.CategoryIds.Select(id => Names.Category(id)?.Name ?? "Another category"), .. e.AccountIds.Select(id => $"money to {Names.AccountName(id)}")]))
+        .Where(e => e.Covers.Length > 0)
+        .Select(e => $"{Capital(AccountText.List(e.Covers))} " + (e.Envelope.ArchivedFrom is { } stopped
+            ? $"{(e.Covers.Length == 1 ? "was" : "were")} in {e.Envelope.Name} until {DayText.Short(stopped)}."
+            : $"{(e.Covers.Length == 1 ? "is" : "are")} in {e.Envelope.Name}."))];
+
+    private static string Capital(string text) => char.ToUpperInvariant(text[0]) + text[1..];
+
+    private List<(string Group, IReadOnlyList<(string Id, string Name)> Items)> CategoryGroups
+    {
+        get
+        {
+            var taken = Others.Where(e => e.ArchivedFrom is null).SelectMany(e => e.CategoryIds).ToHashSet();
+            return [.. Names.Categories
+                .Where(c => c.Kind == CategoryKind.Spending && !taken.Contains(c.Id) && (!c.Archived || Envelope?.CategoryIds.Contains(c.Id) == true))
+                .GroupBy(c => c.Group)
+                .Select(g => (g.Key, (IReadOnlyList<(string, string)>)[.. g.Select(c => (c.Id, c.Name + (c.Archived ? " (archived)" : "")))]))];
+        }
+    }
+
+    private IReadOnlyList<(string Id, string Name)> Accounts
+    {
+        get
+        {
+            var taken = Others.Where(e => e.ArchivedFrom is null).SelectMany(e => e.AccountIds).ToHashSet();
+            return [.. Names.Accounts
+                .Where(a => Envelope?.AccountIds.Contains(a.Id) == true || (a.ClosedOn is null && !taken.Contains(a.Id) && !BudgetAccounts.Contains(a.Id)))
+                .Select(a => (a.Id, a.Name + (a.ClosedOn is null ? "" : " (closed)")))];
+        }
+    }
+}

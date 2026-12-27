@@ -7,6 +7,8 @@
     <ProjectReference Include="../Foyer.Contracts/Foyer.Contracts.csproj" />
     <ProjectReference Include="../Foyer.Shared/Foyer.Shared.csproj" />
     <ProjectReference Include="../Modules/Mise/Mise.Server.csproj" />
+    <ProjectReference Include="../Modules/Potager/Potager.csproj" />
+    <ProjectReference Include="../Modules/Prospera/Prospera.Server.csproj" />
     <ProjectReference Include="../Modules/Tablinum/Tablinum.csproj" />
   </ItemGroup>
   <ItemGroup>
@@ -36,6 +38,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Foyer.UnitTests" />
     <InternalsVisibleTo Include="Foyer.IntegrationTests" />
+    <InternalsVisibleTo Include="Foyer.EndToEndTests" />
     <InternalsVisibleTo Include="Mise.IntegrationTests" />
   </ItemGroup>
 </Project>

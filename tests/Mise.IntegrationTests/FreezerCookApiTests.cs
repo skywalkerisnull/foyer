@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Mise.IntegrationTests;
 
 /// <summary>Cooking just for the freezer (a bulk cook nobody eats), and extra to freeze set on a planned meal.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Third)]
 public class FreezerCookApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

@@ -1,0 +1,36 @@
+@page "/prospera/week/add"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Budgets
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@if (read is null) { return; } @* still loading *@
+<PanelPage Title="Add envelope" Subtitle="@($"To {BudgetText.Budget(read.At.Budget.Name)}")" Back="/prospera/week">
+    <p><PanelLink Class="tap" Href="/prospera/week/setup">Start from what you spend</PanelLink></p>
+    <PostForm Action="/prospera/week/add" Submit="Add envelope" Cancel="true" Said="Envelope added">
+        <input type="hidden" name="budget_id" value="@read.At.Budget.Id" />
+        <EnvelopeFields All="envelopes" Names="read.Names" BudgetAccounts="@(read.Names.Budgets.SelectMany(b => b.AccountIds).ToHashSet())">
+            <Field Name="weekly_cents" Label="Each week" Money="true" Hint="You can change it from any week on." autocomplete="off" />
+            <Field Name="opening_cents" Label="Already set aside (optional)" Money="true" autocomplete="off" />
+            <Field Name="start_week" Label="First week" Type="date" Value="@DayText.ForInput(FirstWeek)" Hint="Any day in it. Weeks start on Monday." />
+        </EnvelopeFields>
+    </PostForm>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private BudgetRead? read;
+    private IReadOnlyList<Envelope> envelopes = [];
+
+    /// <summary>The week shown, but not one before the budget starts.</summary>
+    private DateOnly FirstWeek => new[] { (read!.At.IsMonth ? read.At with { View = BudgetView.Week, Date = read.At.IsNow ? read.At.Today : read.At.From } : read.At).From, read.At.Budget.StartWeek.ToDay() }.Max();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var found = await BudgetRead.OfAsync(Api, Context.Request, Clock.Today(), Context.RequestAborted);
+        envelopes = await Api.ListEnvelopesAsync(found.At.Budget.Id, includeArchived: true, Context.RequestAborted);
+        read = found;
+    }
+}

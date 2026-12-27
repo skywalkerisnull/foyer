@@ -1,0 +1,68 @@
+using System.Net;
+using Microsoft.AspNetCore.Mvc;
+using Potager.Contracts.Garden.V1;
+
+namespace Potager.Web;
+
+/// <summary>The buttons: plain form posts that come back to their page. Forms with boxes to fill in are handled by their own pages.</summary>
+internal static class GardenEndpoints
+{
+    public static void MapGardenEndpoints(this IEndpointRouteBuilder routes)
+    {
+        routes.MapGet("/_parts/jobs", async (PotagerClient api, CancellationToken ct) =>
+            Results.Content((await api.JobsAsync(ct)).Jobs.Count is > 0 and var n ? $"<b>{n}<span class=\"unseen\"> to do</span></b>" : "", "text/html"));
+
+        routes.MapPost("/jobs/done", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+        {
+            await api.DoneAsync(id, ct);
+            return Results.LocalRedirect("/potager/jobs");
+        }).RequireAuthorization(PotagerPolicies.Jobs);
+        routes.MapPost("/jobs/undo", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+        {
+            await api.UndoAsync(id, ct);
+            return Results.LocalRedirect("/potager/jobs");
+        }).RequireAuthorization(PotagerPolicies.Jobs);
+
+        routes.MapPost("/beds/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+            RemoveAsync(() => api.RemoveBedAsync(id, ct), "/potager/garden", $"/potager/beds/{WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
+        routes.MapPost("/plants/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+            RemoveAsync(() => api.RemovePlantAsync(id, ct), "/potager/plants", $"/potager/plants/{WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
+        routes.MapPost("/plantings/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+            RemoveAsync(() => api.RemovePlantingAsync(id, ct), "/potager/garden", $"/potager/plantings/{WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
+
+        // Back to the season it was on, with the harvest's id so the page can say how it went.
+        routes.MapPost("/harvests/pantry", async ([FromForm] string id, [FromForm] string? on, PotagerClient api, CancellationToken ct) =>
+        {
+            var went = await api.PutInPantryAsync(id, ct);
+            return Results.LocalRedirect(Harvests(on, went.Pantry));
+        }).RequireAuthorization(PotagerPolicies.Harvests);
+        routes.MapPost("/harvests/delete", async ([FromForm] string id, [FromForm] string? on, PotagerClient api, CancellationToken ct) =>
+        {
+            await api.RemoveHarvestAsync(id, ct);
+            return Results.LocalRedirect(Harvests(on, null));
+        }).RequireAuthorization(PotagerPolicies.Harvests);
+    }
+
+    /// <summary>The harvests page for a day's season, saying what became of the pantry.</summary>
+    public static string Harvests(string? on, Pantry? pantry) => "/potager/harvests?on=" + WebUtility.UrlEncode(on ?? "") + pantry switch
+    {
+        Pantry.Ready => "&pantry=in",
+        Pantry.NotAnswering => "&pantry=waiting",
+        Pantry.Refused => "&pantry=refused",
+        _ => "",
+    };
+
+    private static async Task<IResult> RemoveAsync(Func<Task> remove, string then, string stay)
+    {
+        try
+        {
+            await remove();
+            return Results.LocalRedirect(then);
+        }
+        catch (ApiValidationException)
+        {
+            // The one reason there is, in the page's own words.
+            return Results.LocalRedirect(stay + "?kept=1");
+        }
+    }
+}

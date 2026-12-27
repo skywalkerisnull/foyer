@@ -1,0 +1,1132 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+import "prospera/v1/accounts.proto";
+import "prospera/v1/frequency.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// What the forecast needs to know beyond the accounts themselves: terms, pay and rental details, and
+// assumptions.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. Money is in whole
+// cents and rates are in basis points, hundredths of a percent. Whatever is worked out from these is an
+// estimate, not financial or tax advice.
+service ForecastService {
+  // Reads an account's terms. They are not set when none have been entered for what the account is now.
+  rpc GetAccountTerms(GetAccountTermsRequest) returns (GetAccountTermsResponse) {
+    option (google.api.http) = {
+      get: "/v1/accounts/{account_id}/terms"
+      response_body: "terms"
+    };
+  }
+
+  // Replaces an account's terms, or removes them when none are given. FAILED_PRECONDITION when the account is
+  // closed. ABORTED when they changed since the version given.
+  rpc SetAccountTerms(SetAccountTermsRequest) returns (SetAccountTermsResponse) {
+    option (google.api.http) = {
+      put: "/v1/accounts/{account_id}/terms"
+      body: "*"
+      response_body: "terms"
+    };
+  }
+
+  // Reads the salary behind a recurring income item. NOT_FOUND when there is no such item or it has none.
+  rpc GetPayDetail(GetPayDetailRequest) returns (GetPayDetailResponse) {
+    option (google.api.http) = {
+      get: "/v1/recurring/{item_id}/pay"
+      response_body: "pay"
+    };
+  }
+
+  // Says that a recurring income item is a salary, or replaces what was said. ABORTED when it changed since the
+  // version given.
+  rpc SetPayDetail(SetPayDetailRequest) returns (SetPayDetailResponse) {
+    option (google.api.http) = {
+      put: "/v1/recurring/{item_id}/pay"
+      body: "*"
+      response_body: "pay"
+    };
+  }
+
+  // Removes the salary details, so the item is ordinary income again. ABORTED when they changed since the version given.
+  rpc ClearPayDetail(ClearPayDetailRequest) returns (ClearPayDetailResponse) {
+    option (google.api.http) = {delete: "/v1/recurring/{item_id}/pay"};
+  }
+
+  // Reads what a rented-out property earns and costs. NOT_FOUND when the account has no rental details.
+  rpc GetRentalDetail(GetRentalDetailRequest) returns (GetRentalDetailResponse) {
+    option (google.api.http) = {
+      get: "/v1/accounts/{account_id}/rental"
+      response_body: "rental"
+    };
+  }
+
+  // Says that a property is rented out, or replaces what was said. FAILED_PRECONDITION when the account is
+  // closed. ABORTED when it changed since the version given.
+  rpc SetRentalDetail(SetRentalDetailRequest) returns (SetRentalDetailResponse) {
+    option (google.api.http) = {
+      put: "/v1/accounts/{account_id}/rental"
+      body: "*"
+      response_body: "rental"
+    };
+  }
+
+  // Removes the rental details, so the property is not treated as rented out. ABORTED when they changed since the version
+  // given.
+  rpc ClearRentalDetail(ClearRentalDetailRequest) returns (ClearRentalDetailResponse) {
+    option (google.api.http) = {delete: "/v1/accounts/{account_id}/rental"};
+  }
+
+  // Reads what a person's tax estimate needs beyond their pay. Zero, with version 0, until it is set.
+  rpc GetPersonTax(GetPersonTaxRequest) returns (GetPersonTaxResponse) {
+    option (google.api.http) = {
+      get: "/v1/people/{person_id}/tax"
+      response_body: "tax"
+    };
+  }
+
+  // Replaces it. ABORTED when it changed since the version given.
+  rpc SetPersonTax(SetPersonTaxRequest) returns (SetPersonTaxResponse) {
+    option (google.api.http) = {
+      put: "/v1/people/{person_id}/tax"
+      body: "*"
+      response_body: "tax"
+    };
+  }
+
+  // Reads the assumptions in force and their defaults.
+  rpc GetAssumptions(GetAssumptionsRequest) returns (GetAssumptionsResponse) {
+    option (google.api.http) = {get: "/v1/forecast/assumptions"};
+  }
+
+  // Replaces the assumptions. ABORTED when they changed since the version given.
+  rpc SetAssumptions(SetAssumptionsRequest) returns (SetAssumptionsResponse) {
+    option (google.api.http) = {
+      put: "/v1/forecast/assumptions"
+      body: "*"
+      response_body: "assumptions"
+    };
+  }
+
+  // Puts every assumption back to its default. ABORTED when they changed since the version given.
+  rpc ResetAssumptions(ResetAssumptionsRequest) returns (ResetAssumptionsResponse) {
+    option (google.api.http) = {
+      post: "/v1/forecast/assumptions:reset"
+      body: "*"
+      response_body: "assumptions"
+    };
+  }
+
+  // Lists the tax and super figures the forecast uses, with where each is from and how sure it is.
+  rpc ListTaxTables(ListTaxTablesRequest) returns (ListTaxTablesResponse) {
+    option (google.api.http) = {get: "/v1/forecast/taxTables"};
+  }
+
+  // Works out where today's accounts, recurring items and terms lead. Nothing is stored. FAILED_PRECONDITION when the
+  // amounts are too large to forecast.
+  rpc RunForecast(RunForecastRequest) returns (RunForecastResponse) {
+    option (google.api.http) = {
+      post: "/v1/forecast:run"
+      body: "*"
+    };
+  }
+
+  // Lists the events behind a forecast's figures, in order, 200 at a time. The forecast is worked out again for each
+  // page, so start from the first page when anything has changed since.
+  rpc ListForecastEvents(ListForecastEventsRequest) returns (ListForecastEventsResponse) {
+    option (google.api.http) = {get: "/v1/forecast/events"};
+  }
+}
+
+// An interest rate from a date.
+message RateStep {
+  // The first day it applies. The earliest step also applies to every day before it.
+  google.type.Date from = 1;
+  // The yearly rate in basis points, 0 to 5000.
+  int32 rate_bp = 2;
+}
+
+// What each loan repayment covers.
+enum RepaymentType {
+  // Not given.
+  REPAYMENT_TYPE_UNSPECIFIED = 0;
+  // Interest and part of what is owed, so the loan is cleared by the end of its term.
+  REPAYMENT_TYPE_PRINCIPAL_AND_INTEREST = 1;
+  // Only the interest.
+  REPAYMENT_TYPE_INTEREST_ONLY = 2;
+}
+
+// The terms of a mortgage, car loan or other loan. The account's balance is what is owed today, with any interest already
+// charged in it.
+message LoanTerms {
+  // The rates, one or more, each from a different date. Kept and returned in date order.
+  repeated RateStep rates = 1;
+  // What each repayment covers.
+  RepaymentType repayment_type = 2;
+  // The day an interest-only loan starts repaying what is owed. Left out, it stays interest only to the end of
+  // its term. Not kept for any other loan.
+  google.type.Date interest_only_until = 3;
+  // The day the loan must be cleared by, after the first repayment.
+  google.type.Date term_ends = 4;
+  // How often it is repaid; not once.
+  Frequency repayment_frequency = 5;
+  // The date of any one repayment, which the others are counted from. The next one will do.
+  google.type.Date first_repayment = 6;
+  // What the household chooses to repay each time. The minimum is repaid when this is less, or zero.
+  int64 set_repayment_cents = 7;
+  // The transaction, savings or offset account it is repaid from.
+  string paid_from_account_id = 8;
+  // The offset accounts whose balances reduce its interest today. On any night an offset account is one loan's.
+  // Naming one that a closed loan still has moves it to this loan, and the change record of each says so.
+  // When setting terms, this counts only if offset_periods is left out. One that is named already keeps its days. One
+  // that isn't becomes an offset from the day after it last was one, or for as long as the records go. One left out is no
+  // longer linked today, and its times that are over or still to come are kept.
+  repeated string offset_account_ids = 9;
+  // The day of the month interest is charged, 1 to 31; the last day of a shorter month. The 1st when left out.
+  int32 charge_day = 10;
+  // The day a fixed rate ends. General rate rises and cuts are ignored before it. Not set for a variable loan.
+  google.type.Date fixed_until = 11;
+  // Every time that an account has been, is or will be an offset of this loan, by account and then by date. When setting
+  // terms, these replace all there were.
+  OffsetPeriods offset_periods = 12;
+}
+
+// The times that accounts are offsets of a loan. For one account they never overlap, on this loan or another.
+message OffsetPeriods {
+  // One for each time. An account that stopped and started again has two.
+  repeated OffsetPeriod periods = 1;
+}
+
+// A time that an account is an offset of a loan. Its balance at the close of each day counts for that night's interest.
+message OffsetPeriod {
+  // The account: an open offset account, or for a time that is over any transaction, savings or offset account.
+  string account_id = 1;
+  // The first day whose night counts. Not set when it is as long as the records go. When it is left out and the account
+  // was an offset earlier, it is set to the day after that ended.
+  google.type.Date from = 2;
+  // The last day whose night counts. Not set when it has no end.
+  google.type.Date to = 3;
+}
+
+// When a savings account's bonus rate is paid.
+enum BonusRule {
+  // Not given.
+  BONUS_RULE_UNSPECIFIED = 0;
+  // Never.
+  BONUS_RULE_NEVER = 1;
+  // Every month.
+  BONUS_RULE_ALWAYS = 2;
+  // In a month whose closing balance, before interest, is higher than its opening one.
+  BONUS_RULE_WHEN_BALANCE_GREW = 3;
+}
+
+// The terms of a savings account.
+message SavingsTerms {
+  // The base rates, one or more, each from a different date. Kept and returned in date order.
+  repeated RateStep rates = 1;
+  // The bonus rate on top, in basis points, 0 to 5000.
+  int32 bonus_bp = 2;
+  // When the bonus is paid. May be left out when there is no bonus.
+  BonusRule bonus_rule = 3;
+}
+
+// The terms of a credit card.
+message CardTerms {
+  // The yearly purchase rate in basis points, 0 to 5000. Only charged when the card is not paid in full.
+  int32 rate_bp = 1;
+  // The day of the month its statement closes, 1 to 31; the last day of a shorter month.
+  int32 statement_day = 2;
+  // The day of the month its payment is due, 1 to 31; the last day of a shorter month.
+  int32 due_day = 3;
+  // Whether each statement is paid in full.
+  bool paid_in_full = 4;
+  // What is paid each month otherwise, more than zero. Not kept when it is paid in full.
+  int64 set_payment_cents = 5;
+  // The transaction, savings or offset account it is paid from.
+  string paid_from_account_id = 6;
+}
+
+// How something that is valued, not transacted on, changes in value.
+message GrowthTerms {
+  // The change a year in basis points, -5000 to 5000. Negative for something that loses value.
+  int32 yearly_rate_bp = 1;
+  // For shares: the income paid out a year in basis points, 0 to 5000. Zero for anything else.
+  int32 income_yield_bp = 2;
+  // For shares: the transaction, savings or offset account the income is paid to. Empty when it is reinvested.
+  string income_paid_to_account_id = 3;
+}
+
+// What the forecast needs to know about one account.
+message AccountTerms {
+  // The account's id.
+  string account_id = 1;
+  // The terms for what the account is. Not set when none have been entered: a loan, savings account or card is
+  // then left as it stands, and anything valued grows by the assumptions.
+  oneof terms {
+    // For a mortgage, car loan or other loan.
+    LoanTerms loan = 2;
+    // For a savings account.
+    SavingsTerms savings = 3;
+    // For a credit card.
+    CardTerms card = 4;
+    // For super, shares, property, a vehicle or another asset.
+    GrowthTerms growth = 5;
+  }
+  // Changes each time the terms are saved; 0 when nothing is stored. Send it back when changing them.
+  uint32 version = 6;
+}
+
+// Asks for an account's terms.
+message GetAccountTermsRequest {
+  // The account's id.
+  string account_id = 1;
+}
+
+// An account's terms.
+message GetAccountTermsResponse {
+  // The terms.
+  AccountTerms terms = 1;
+}
+
+// Replaces an account's terms.
+message SetAccountTermsRequest {
+  // The account's id.
+  string account_id = 1;
+  // The version of the terms this change was made from; 0 when there were none.
+  uint32 version = 2;
+  // The terms, which must be the ones for what the account is. Not set to remove them.
+  oneof terms {
+    // For a mortgage, car loan or other loan.
+    LoanTerms loan = 3;
+    // For a savings account.
+    SavingsTerms savings = 4;
+    // For a credit card.
+    CardTerms card = 5;
+    // For super, shares, property, a vehicle or another asset.
+    GrowthTerms growth = 6;
+  }
+}
+
+// The terms after the change.
+message SetAccountTermsResponse {
+  // The terms.
+  AccountTerms terms = 1;
+}
+
+// The salary behind a recurring income item.
+message PayDetail {
+  // The recurring item's id.
+  string item_id = 1;
+  // Pay before tax for a year.
+  int64 gross_yearly_cents = 2;
+  // What arrives each pay, from a payslip. Not set when it isn't known, and is then estimated.
+  optional int64 net_per_pay_cents = 3;
+  // What is put into super each pay before tax, beyond the employer's guarantee.
+  int64 sacrifice_per_pay_cents = 4;
+  // The super account contributions go to. Empty when the household doesn't keep one.
+  string super_account_id = 5;
+  // Changes each time the details are saved. Send it back when changing them.
+  uint32 version = 6;
+}
+
+// Asks for an item's pay details.
+message GetPayDetailRequest {
+  // The recurring item's id.
+  string item_id = 1;
+}
+
+// An item's pay details.
+message GetPayDetailResponse {
+  // The details.
+  PayDetail pay = 1;
+}
+
+// Replaces an item's pay details.
+message SetPayDetailRequest {
+  // The recurring item's id. It must be income of a person's.
+  string item_id = 1;
+  // The version of the details this change was made from; 0 when there were none.
+  uint32 version = 2;
+  // Pay before tax for a year, more than zero.
+  int64 gross_yearly_cents = 3;
+  // What arrives each pay, from a payslip. Left out when it isn't known.
+  optional int64 net_per_pay_cents = 4;
+  // What is put into super each pay before tax, beyond the employer's guarantee.
+  int64 sacrifice_per_pay_cents = 5;
+  // The super account contributions go to, or empty.
+  string super_account_id = 6;
+}
+
+// The pay details after the change.
+message SetPayDetailResponse {
+  // The details.
+  PayDetail pay = 1;
+}
+
+// Removes an item's pay details.
+message ClearPayDetailRequest {
+  // The recurring item's id.
+  string item_id = 1;
+  // The version read before.
+  uint32 version = 2;
+}
+
+// The pay details were removed.
+message ClearPayDetailResponse {}
+
+// What a rented-out property earns and costs.
+message RentalDetail {
+  // The property account's id.
+  string account_id = 1;
+  // The loan whose interest is a cost of the rental. Empty when there is none.
+  string loan_account_id = 2;
+  // Capital works and depreciation claimed for a year.
+  int64 capital_works_yearly_cents = 3;
+  // Whether a rental loss reduces the owners' other income. When it doesn't, a loss from 1 July 2027 is carried
+  // forward to later rent.
+  bool losses_reduce_other_income = 4;
+  // The recurring items that are its rent and costs.
+  repeated string item_ids = 5;
+  // Changes each time the details are saved. Send it back when changing them.
+  uint32 version = 6;
+}
+
+// Asks for a property's rental details.
+message GetRentalDetailRequest {
+  // The property account's id.
+  string account_id = 1;
+}
+
+// A property's rental details.
+message GetRentalDetailResponse {
+  // The details.
+  RentalDetail rental = 1;
+}
+
+// Replaces a property's rental details.
+message SetRentalDetailRequest {
+  // The property account's id.
+  string account_id = 1;
+  // The version of the details this change was made from; 0 when there were none.
+  uint32 version = 2;
+  // The loan whose interest is a cost of the rental, or empty. A loan belongs to one rental.
+  string loan_account_id = 3;
+  // Capital works and depreciation claimed for a year.
+  int64 capital_works_yearly_cents = 4;
+  // Whether a rental loss reduces the owners' other income. It does when this is left out.
+  optional bool losses_reduce_other_income = 5;
+  // The recurring income and bills that are its rent and costs. An item belongs to one rental.
+  repeated string item_ids = 6;
+}
+
+// The rental details after the change.
+message SetRentalDetailResponse {
+  // The details.
+  RentalDetail rental = 1;
+}
+
+// Removes a property's rental details.
+message ClearRentalDetailRequest {
+  // The property account's id.
+  string account_id = 1;
+  // The version read before.
+  uint32 version = 2;
+}
+
+// The rental details were removed.
+message ClearRentalDetailResponse {}
+
+// What a person's tax estimate needs beyond their pay.
+message PersonTax {
+  // The person's id.
+  string person_id = 1;
+  // Deductions they claim for a year, other than for a rental. All are taken to be for work, so they count in place of the
+  // standard deduction, not on top of it: up to its maximum ($1,000), entering them changes nothing. A person whose
+  // deductions are of other kinds, such as gifts, adds the standard deduction to them.
+  int64 other_deductions_yearly_cents = 2;
+  // Changes each time it is saved; 0 when nothing is stored. Send it back when changing it.
+  uint32 version = 3;
+}
+
+// Asks for a person's tax details.
+message GetPersonTaxRequest {
+  // The person's id.
+  string person_id = 1;
+}
+
+// A person's tax details.
+message GetPersonTaxResponse {
+  // The details.
+  PersonTax tax = 1;
+}
+
+// Replaces a person's tax details.
+message SetPersonTaxRequest {
+  // The person's id.
+  string person_id = 1;
+  // The version of the details this change was made from; 0 when there were none.
+  uint32 version = 2;
+  // Deductions they claim for a year, other than for a rental. All are taken to be for work, so they count in place of the
+  // standard deduction, not on top of it: up to its maximum ($1,000), entering them changes nothing. A person whose
+  // deductions are of other kinds, such as gifts, adds the standard deduction to them.
+  int64 other_deductions_yearly_cents = 3;
+}
+
+// The tax details after the change.
+message SetPersonTaxResponse {
+  // The details.
+  PersonTax tax = 1;
+}
+
+// What the forecast assumes. None of it is a prediction.
+message Assumptions {
+  // How far ahead the forecast looks unless another period is chosen: 1, 5, 10 or 30 years.
+  int32 years = 1;
+  // How much prices rise a year, in basis points, 0 to 5000. Bills, rent and spending rise by it each 1 July.
+  int32 inflation_bp = 2;
+  // How much pay rises a year, in basis points, 0 to 5000, each 1 July.
+  int32 wage_growth_bp = 3;
+  // How much property gains a year, in basis points, -5000 to 5000, unless its own terms say otherwise.
+  int32 property_growth_bp = 4;
+  // How much shares gain a year, in the same way.
+  int32 shares_growth_bp = 5;
+  // How much super gains a year after fees and the fund's tax, in the same way.
+  int32 super_growth_bp = 6;
+  // How much vehicles gain a year, in the same way. Normally negative.
+  int32 vehicle_growth_bp = 7;
+  // The month a tax year is settled in, the first one after it ends on 30 June.
+  int32 settlement_month = 8;
+  // The day of that month.
+  int32 settlement_day = 9;
+  // Changes each time the assumptions are saved; 0 while they are the defaults. Send it back when changing them.
+  uint32 version = 10;
+}
+
+// Asks for the assumptions.
+message GetAssumptionsRequest {}
+
+// The assumptions.
+message GetAssumptionsResponse {
+  // Those in force.
+  Assumptions assumptions = 1;
+  // What each one is until it is changed.
+  Assumptions defaults = 2;
+}
+
+// Replaces the assumptions.
+message SetAssumptionsRequest {
+  // All of them, with the version this change was made from.
+  Assumptions assumptions = 1;
+}
+
+// The assumptions after the change.
+message SetAssumptionsResponse {
+  // Those now in force.
+  Assumptions assumptions = 1;
+}
+
+// Puts every assumption back to its default.
+message ResetAssumptionsRequest {
+  // The version of the assumptions this change was made from.
+  uint32 version = 1;
+}
+
+// The assumptions after the reset.
+message ResetAssumptionsResponse {
+  // The defaults.
+  Assumptions assumptions = 1;
+}
+
+// How sure a tax or super figure is.
+enum FigureStanding {
+  // Not given.
+  FIGURE_STANDING_UNSPECIFIED = 0;
+  // Read in the Act that applies to the year, or on the Australian Taxation Office's page itself.
+  FIGURE_STANDING_CONFIRMED = 1;
+  // Read in a search engine's extract of that page.
+  FIGURE_STANDING_SEEN_IN_EXTRACT = 2;
+  // An earlier year's figure, used because this year's is not published or was not found.
+  FIGURE_STANDING_CARRIED_FORWARD = 3;
+  // Not found.
+  FIGURE_STANDING_NOT_VERIFIED = 4;
+}
+
+// Where a tax or super figure is from.
+message FigureSource {
+  // The Australian Taxation Office page it is on.
+  string url = 1;
+  // When it was looked up.
+  google.type.Date checked_on = 2;
+  // How sure it is.
+  FigureStanding standing = 3;
+  // The provision it was read in, which is what confirms it. Not set when it wasn't read in one.
+  FigureLaw law = 4;
+}
+
+// A provision of an Act.
+message FigureLaw {
+  // The Act's name.
+  string act = 1;
+  // The section, and anything needed to read it.
+  string section = 2;
+  // The text that was read, on the Federal Register of Legislation.
+  string url = 3;
+}
+
+// The tax rate on income over an amount, up to the next bracket's.
+message TaxBracket {
+  // The amount.
+  int64 over_cents = 1;
+  // The rate in basis points.
+  int32 rate_bp = 2;
+}
+
+// The low income tax offset for income over an amount, up to the next band's.
+message TaxOffsetBand {
+  // The amount.
+  int64 over_cents = 1;
+  // The offset at that amount.
+  int64 offset_cents = 2;
+  // How much of each dollar over the amount it is reduced by, in basis points.
+  int32 reduced_by_bp = 3;
+}
+
+// The tax and super figures for one financial year.
+message TaxTable {
+  // The year it ends in: 2027 is 1 July 2026 to 30 June 2027.
+  int32 ends_in = 1;
+  // Whether it stands in for figures that are not all published.
+  bool assumed = 2;
+  // A resident's income tax rates.
+  repeated TaxBracket brackets = 3;
+  // Where they are from.
+  FigureSource brackets_source = 4;
+  // The Medicare levy in basis points of taxable income.
+  int32 medicare_levy_bp = 5;
+  // Where it is from.
+  FigureSource medicare_levy_source = 6;
+  // The taxable income up to which a single person pays no levy.
+  int64 medicare_lower_cents = 7;
+  // The taxable income over which they pay all of it.
+  int64 medicare_upper_cents = 8;
+  // Where the two are from.
+  FigureSource medicare_thresholds_source = 9;
+  // The levy between the two, in basis points of the income over the lower one.
+  int32 medicare_shade_in_bp = 10;
+  // Where it is from.
+  FigureSource medicare_shade_in_source = 11;
+  // The low income tax offset.
+  repeated TaxOffsetBand low_income_offset = 12;
+  // Where it is from.
+  FigureSource low_income_offset_source = 13;
+  // What an employer pays into super, in basis points of pay.
+  int32 super_guarantee_bp = 14;
+  // Where it is from.
+  FigureSource super_guarantee_source = 15;
+  // The pay in a year that the guarantee stops at.
+  int64 maximum_contribution_base_cents = 16;
+  // Where it is from.
+  FigureSource maximum_contribution_base_source = 17;
+  // The most that can go into super before tax in a year without more tax.
+  int64 concessional_cap_cents = 18;
+  // Where it is from.
+  FigureSource concessional_cap_source = 19;
+  // The tax a fund takes from those contributions, in basis points.
+  int32 contributions_tax_bp = 20;
+  // Where it is from.
+  FigureSource contributions_tax_source = 21;
+  // The working Australians tax offset: the most it can be, and the income from work it starts after. It is never
+  // more than the tax on that income alone. Both are zero, and their source is not set, for a year before it began.
+  int64 working_offset_maximum_cents = 22;
+  // The income from work it starts after.
+  int64 working_offset_income_over_cents = 23;
+  // Where the two are from.
+  FigureSource working_offset_source = 24;
+  // The most the standard deduction for work-related expenses can be. It is never more than the year's pay, and what a
+  // person claims themselves comes off it. Zero, and its source not set, for a year without one.
+  int64 standard_deduction_cents = 25;
+  // Where it is from.
+  FigureSource standard_deduction_source = 26;
+}
+
+// Asks for the tax and super figures.
+message ListTaxTablesRequest {}
+
+// The tax and super figures.
+message ListTaxTablesResponse {
+  // One table for each financial year there are figures for, in order. Later years use the last one's.
+  repeated TaxTable tables = 1;
+}
+
+// Asks for a forecast from today.
+message RunForecastRequest {
+  // How far ahead: 1, 5, 10 or 30 years, to the end of that month. The assumptions' own when zero.
+  int32 years = 1;
+  // What-if scenarios to add, in order. None gives the baseline.
+  repeated string scenario_ids = 2;
+  // A person's id for their share of everything, or empty for the household. Their share is by what they own of each
+  // account.
+  string person_id = 3;
+  // Whether to divide the household's figures between its people too. Not with a person_id.
+  bool by_person = 4;
+}
+
+// Where everything leads. All of it is an estimate.
+message RunForecastResponse {
+  // The first day, which is today. Balances are as it began.
+  google.type.Date start = 1;
+  // The last day.
+  google.type.Date end = 2;
+  // The accounts, in the order each point's balances are.
+  repeated ForecastAccount accounts = 3;
+  // The start, each month end, and the end.
+  repeated ForecastPoint points = 4;
+  // Each person's tax for each financial year that ends by the last day.
+  repeated ForecastTaxYear tax_years = 5;
+  // What to know about this forecast, by date.
+  repeated ForecastWarning warnings = 6;
+  // What it had to do without, and what it took for granted instead.
+  repeated ForecastGap gaps = 7;
+  // The assumptions it was worked out with, a scenario's included.
+  Assumptions assumptions = 8;
+  // The ones of them that a scenario set.
+  repeated AssumptionKey changed_assumptions = 9;
+  // The scenarios' changes that could not be made, and why.
+  repeated ForecastLeftOut left_out = 10;
+  // The accounts whose own growth rate a scenario's assumption replaced.
+  repeated ReplacedGrowthRate replaced_growth_rates = 11;
+  // The least that the everyday, offset and savings accounts hold together at the close of a day. For a person, their
+  // share.
+  int64 lowest_cash_cents = 12;
+  // The first day they do. Not set when there is no such account.
+  google.type.Date lowest_cash_on = 13;
+  // The week-to-week spending in it. For a person, only what leaves accounts of theirs.
+  repeated ForecastSpending spending = 14;
+  // Each person's part, in the order they were added, when by_person asks for it.
+  repeated ForecastPart people = 15;
+}
+
+// One person's part of the household's forecast, by what they own of each account. Every figure of everyone's parts adds up to
+// the household's, to the cent.
+message ForecastPart {
+  // The person's id.
+  string person_id = 1;
+  // Their points, on the same dates as the household's. Balances are in the order of the household's accounts: zero for one that
+  // isn't theirs. Money moved between accounts that one figure counts together, whoever owns them, is left out as it is there.
+  repeated ForecastPoint points = 2;
+}
+
+// An assumption that a scenario can set.
+enum AssumptionKey {
+  // Not given.
+  ASSUMPTION_KEY_UNSPECIFIED = 0;
+  // Inflation.
+  ASSUMPTION_KEY_INFLATION = 1;
+  // Wage growth.
+  ASSUMPTION_KEY_WAGE_GROWTH = 2;
+  // What property gains in value.
+  ASSUMPTION_KEY_PROPERTY_GROWTH = 3;
+  // What shares gain in value.
+  ASSUMPTION_KEY_SHARES_GROWTH = 4;
+  // What super earns.
+  ASSUMPTION_KEY_SUPER_GROWTH = 5;
+  // What vehicles gain in value: negative.
+  ASSUMPTION_KEY_VEHICLE_GROWTH = 6;
+}
+
+// A scenario's change that could not be made.
+message ForecastLeftOut {
+  // The scenario's id.
+  string scenario_id = 1;
+  // The change's id.
+  string change_id = 2;
+  // What it was to do, in a few words.
+  string summary = 3;
+  // Why it could not be made, in plain words.
+  string reason = 4;
+}
+
+// An account whose own growth rate a scenario's assumption replaced.
+message ReplacedGrowthRate {
+  // The account's id.
+  string account_id = 1;
+  // Its name.
+  string name = 2;
+  // The yearly rate entered for it.
+  int32 entered_bp = 3;
+  // The yearly rate used instead.
+  int32 used_bp = 4;
+}
+
+// An account in a forecast.
+message ForecastAccount {
+  // The account's id. One that a scenario adds has an id that is nowhere else.
+  string id = 1;
+  // Its name.
+  string name = 2;
+  // What it is.
+  AccountKind kind = 3;
+  // The date of the recorded value its first balance is from. Not set when that comes from transactions.
+  google.type.Date valued_on = 4;
+  // The id of the scenario change that added it. Empty for an account of the household's.
+  string change_id = 5;
+}
+
+// Where everything stands at the end of a day, and what happened since the point before.
+message ForecastPoint {
+  // The day. The first point is as the first day began.
+  google.type.Date date = 1;
+  // Each account's balance, in the order of the forecast's accounts. A person's are their share.
+  repeated int64 balances_cents = 2;
+  // The balances above zero added up.
+  int64 assets_cents = 3;
+  // The balances below zero added up, as a positive amount.
+  int64 debts_cents = 4;
+  // Assets less debts.
+  int64 net_worth_cents = 5;
+  // What came into everyday, offset and savings accounts from outside them: pays, other income, interest, dividends paid
+  // out, tax refunds, and regular transfers from other accounts.
+  int64 money_in_cents = 6;
+  // What left them for outside: bills, spending, tax bills, loan repayments, and regular transfers to other accounts.
+  // What is bought on a card counts when it is bought, so the card's repayments are left out.
+  int64 money_out_cents = 7;
+  // The part of money out that loans' terms repay.
+  int64 loan_repayments_cents = 8;
+  // Interest charged on loans and cards.
+  int64 interest_charged_cents = 9;
+  // Interest earned on savings, which is in money in too.
+  int64 interest_earned_cents = 10;
+  // Transfers made once between those accounts and the others, such as a deposit on a home: in, less out.
+  int64 one_off_cents = 11;
+}
+
+// A person's tax for one financial year.
+message ForecastTaxYear {
+  // The person's id.
+  string person_id = 1;
+  // The year it ends in: 2027 is 1 July 2026 to 30 June 2027.
+  int32 ends_in = 2;
+  // What makes up their taxable income.
+  repeated ForecastTaxLine lines = 3;
+  // The lines added up, or zero when that is less.
+  int64 taxable_cents = 4;
+  // The parts of the tax. An offset is negative.
+  repeated ForecastTaxComponent components = 5;
+  // The parts added up.
+  int64 payable_cents = 6;
+  // What was taken from their pay.
+  int64 withheld_cents = 7;
+  // Tax less what was withheld: negative for a refund.
+  int64 settled_cents = 8;
+  // The day that is paid or refunded, which may be after the forecast ends.
+  google.type.Date settled_on = 9;
+  // Whether the days before the forecast began were worked out from the recurring items.
+  bool part_estimated = 10;
+  // Whether its rates stand in for some that are not published yet.
+  bool assumed = 11;
+  // The recurring items taken to have been paid since 1 July, before the day they were first entered for, though no
+  // transactions go back far enough to show it. Only in the first year.
+  repeated string assumed_since_july = 12;
+  // The account it is paid from or refunded to. Empty when that is after the forecast ends, when there is no such
+  // account, and when there is nothing to settle.
+  string settled_account_id = 13;
+}
+
+// What a line of taxable income is.
+enum ForecastTaxLineKind {
+  // Not given.
+  FORECAST_TAX_LINE_KIND_UNSPECIFIED = 0;
+  // Pay before tax.
+  FORECAST_TAX_LINE_KIND_PAY = 1;
+  // Pay put into super before tax. Negative.
+  FORECAST_TAX_LINE_KIND_SALARY_SACRIFICE = 2;
+  // Rent less its costs. Negative for a loss.
+  FORECAST_TAX_LINE_KIND_NET_RENT = 3;
+  // A rental loss that must wait for later rent, or one from before that is used now.
+  FORECAST_TAX_LINE_KIND_RENTAL_LOSS_CARRIED = 4;
+  // Interest earned.
+  FORECAST_TAX_LINE_KIND_INTEREST = 5;
+  // Income from shares.
+  FORECAST_TAX_LINE_KIND_DIVIDENDS = 6;
+  // The deductions the person entered. Negative.
+  FORECAST_TAX_LINE_KIND_OTHER_DEDUCTION = 7;
+  // Other taxable income.
+  FORECAST_TAX_LINE_KIND_OTHER_INCOME = 8;
+  // What the standard deduction for work expenses adds. Negative.
+  FORECAST_TAX_LINE_KIND_STANDARD_DEDUCTION = 9;
+}
+
+// One amount in a person's taxable income.
+message ForecastTaxLine {
+  // What it is.
+  ForecastTaxLineKind kind = 1;
+  // How much, negative for what reduces the income.
+  int64 cents = 2;
+  // What it is from, such as the pay's or account's name.
+  string label = 3;
+}
+
+// One part of a year's tax.
+message ForecastTaxComponent {
+  // What it is called.
+  string name = 1;
+  // How much. An offset is negative.
+  int64 cents = 2;
+}
+
+// What a warning is about.
+enum ForecastWarningKind {
+  // Something without a kind of its own here: its label says what.
+  FORECAST_WARNING_KIND_UNSPECIFIED = 0;
+  // An account is below zero from this day. The amount is the lowest it gets.
+  FORECAST_WARNING_KIND_SHORTFALL = 1;
+  // A loan still owes this at the end of its term.
+  FORECAST_WARNING_KIND_LOAN_NOT_CLEARED = 2;
+  // A loan's interest-only period ends. The amount is the new repayment.
+  FORECAST_WARNING_KIND_INTEREST_ONLY_ENDED = 3;
+  // Super contributions before tax pass the year's cap. The amount is what they come to.
+  FORECAST_WARNING_KIND_CONCESSIONAL_CAP_PASSED = 4;
+  // Tax from here uses the rates of the last year published.
+  FORECAST_WARNING_KIND_ASSUMED_TAX_YEAR = 5;
+  // A scenario's change could not be made.
+  FORECAST_WARNING_KIND_CHANGE_LEFT_OUT = 6;
+  // The refund or bill for the tax year before the forecast isn't in it.
+  FORECAST_WARNING_KIND_LAST_TAX_YEAR_LEFT_OUT = 7;
+  // There is no account to pay a person's tax from, or refund it to. The amount is the tax, negative for a refund.
+  FORECAST_WARNING_KIND_TAX_NOT_SETTLED = 8;
+  // A scenario set an envelope to less than its bills and repayments, which are paid anyway. The amount is what they come to a week.
+  FORECAST_WARNING_KIND_BILLS_PASS_AMOUNT = 9;
+  // A loan is cleared on this day, so payments into it stop. The amount is what the first one to stop keeps in its account.
+  FORECAST_WARNING_KIND_LOAN_PAID_OFF = 10;
+}
+
+// Something to know about a forecast.
+message ForecastWarning {
+  // What it is about.
+  ForecastWarningKind kind = 1;
+  // The day.
+  google.type.Date date = 2;
+  // The account's id, or empty.
+  string account_id = 3;
+  // The amount, or zero.
+  int64 cents = 4;
+  // What it is about in words, or the account's name.
+  string label = 5;
+  // For contributions over the cap: the first day of the account's contributions that add up to the amount. Not set
+  // when they don't, because some went in before the forecast began or into another account.
+  google.type.Date events_from = 6;
+  // The last day of them.
+  google.type.Date events_to = 7;
+  // For an envelope whose bills pass its amount: the amount it has that week.
+  int64 of_cents = 8;
+}
+
+// What the forecast spends on one thing, such as an envelope, in a week when it first does.
+message ForecastSpending {
+  // The envelope's id. For spending that isn't in envelopes, the budget's.
+  string id = 1;
+  // What it is called.
+  string name = 2;
+  // What its bills and repayments leave to spend. This is what a change by a percentage changes.
+  int64 weekly_cents = 3;
+  // The part of that which goes into accounts. A change to all spending leaves it as it is.
+  int64 into_accounts_cents = 4;
+  // All of it, with the bills and repayments it pays.
+  int64 whole_cents = 5;
+}
+
+// What a forecast lacks, took for granted or left out.
+enum ForecastGapKind {
+  // Not given.
+  FORECAST_GAP_KIND_UNSPECIFIED = 0;
+  // A loan, savings account or card has no terms. A loan goes on changing by the average of its own recent weeks:
+  // repayments less interest and fees. One without such weeks stays at what is owed today, and its repayments are left
+  // out. A card stays as it is too, and savings earn nothing.
+  FORECAST_GAP_KIND_NO_TERMS = 1;
+  // The account a loan or card is paid from is closed, so its terms can't be used. It is as if it had none.
+  FORECAST_GAP_KIND_NO_PAYING_ACCOUNT = 2;
+  // An open account has no balance yet. It starts from zero.
+  FORECAST_GAP_KIND_NO_BALANCE = 3;
+  // Pay details are on an item that is no longer a person's income, so it isn't taxed or paid super on.
+  FORECAST_GAP_KIND_PAY_WITHOUT_PERSON = 4;
+  // A recurring transfer to a loan or card is left out, because the account's own terms repay it.
+  FORECAST_GAP_KIND_REPAID_BY_TERMS = 5;
+  // A person's income has no pay details: it is taken to be after tax, and to rise with wages. No tax or super is
+  // worked out for it.
+  FORECAST_GAP_KIND_NO_PAY_DETAILS = 6;
+  // A budget has no envelopes, so its spending is the average of recent weeks.
+  FORECAST_GAP_KIND_SPENDING_FROM_HISTORY = 7;
+  // A budget has no recurring income, so its income is the average of recent weeks, rising with wages.
+  FORECAST_GAP_KIND_INCOME_FROM_HISTORY = 8;
+  // Nothing recurring moves money between two accounts, so transfers are the average of recent weeks.
+  FORECAST_GAP_KIND_TRANSFERS_FROM_HISTORY = 9;
+  // A budget has neither envelopes nor a full week of transactions, so its spending isn't in the forecast.
+  FORECAST_GAP_KIND_NO_HISTORY = 10;
+  // An item with pay details has a new amount from a date. The forecast uses the pay details, not that amount.
+  FORECAST_GAP_KIND_PAY_AMOUNT_NOT_USED = 11;
+  // Spending in categories that no envelope covers goes on at the average of recent weeks, besides the envelopes. What has no
+  // category yet is only told in the message.
+  FORECAST_GAP_KIND_SPENDING_OUTSIDE_ENVELOPES = 12;
+  // An envelope covers transfers to an account that nothing recurring pays, so what it has goes there.
+  FORECAST_GAP_KIND_ENVELOPE_TRANSFER = 13;
+  // What envelopes set aside, with no bills to pay from it, counts as spent week by week. The names are in the message.
+  FORECAST_GAP_KIND_SET_ASIDE_SPENT = 14;
+  // A rental's loan has no terms and its interest can't be told, so none is taken off the rent and tax is too high.
+  FORECAST_GAP_KIND_RENTAL_INTEREST_LEFT_OUT = 15;
+  // A rental's loan has no terms, so the interest taken off the rent is what its records say.
+  FORECAST_GAP_KIND_RENTAL_INTEREST_FROM_HISTORY = 16;
+  // What an envelope pays for ends, so its money isn't spent from then on. The amount is what is freed a week.
+  FORECAST_GAP_KIND_ENVELOPE_FREED = 17;
+  // Spending with no category yet isn't in the forecast. The amount is its weekly average. transfer_suggestions says how many of
+  // the payments look like transfers to the household's own accounts.
+  FORECAST_GAP_KIND_UNSORTED_SPENDING = 18;
+  // A pay's super account is closed or no longer a super account, so its super is left out.
+  FORECAST_GAP_KIND_SUPER_LEFT_OUT = 19;
+  // The account that dividends are paid to is closed, so they stay invested.
+  FORECAST_GAP_KIND_DIVIDENDS_REINVESTED = 20;
+  // An account's transactions stop longer ago than is usual for it, so its balance may be out of date.
+  FORECAST_GAP_KIND_OLD_RECORDS = 21;
+  // Income that is late isn't counted until it arrives.
+  FORECAST_GAP_KIND_LATE_INCOME = 22;
+  // A bill or transfer that is late is paid on the first day.
+  FORECAST_GAP_KIND_LATE_PAID_FIRST = 23;
+  // What an account earned from 1 July to the start can't be told, so it isn't in the first year's tax.
+  FORECAST_GAP_KIND_EARNED_BEFORE_LEFT_OUT = 24;
+  // Something due before the start, or that left an account and never reached the other, isn't in any balance and isn't counted.
+  FORECAST_GAP_KIND_DUE_LEFT_OUT = 25;
+}
+
+// Something a forecast lacks, took for granted or left out.
+message ForecastGap {
+  // What it is.
+  ForecastGapKind kind = 1;
+  // The name of the account, item or budget. The joint budget is "Joint".
+  string name = 2;
+  // The account's id, or empty.
+  string account_id = 3;
+  // The recurring item's id, or empty.
+  string item_id = 4;
+  // What was done about it and what to enter instead, in plain words.
+  string message = 5;
+  // For an average, what it comes to a week. For a loan, how much less is owed each week, negative for more.
+  int64 weekly_cents = 6;
+  // For an average, the first day it is of. Not set otherwise.
+  google.type.Date history_from = 7;
+  // For an average, the last day it is of. Not set otherwise.
+  google.type.Date history_to = 8;
+  // For spending, how many loan and card repayments in the average are suggested as transfers but not linked. They are
+  // counted twice until they are.
+  int32 transfer_suggestions = 9;
+}
+
+// What happened in an event.
+enum ForecastEventKind {
+  // Not given.
+  FORECAST_EVENT_KIND_UNSPECIFIED = 0;
+  // A pay, after tax.
+  FORECAST_EVENT_KIND_PAY_IN = 1;
+  // Other income.
+  FORECAST_EVENT_KIND_INCOME_IN = 2;
+  // Interest earned.
+  FORECAST_EVENT_KIND_INTEREST_EARNED = 3;
+  // Income from shares.
+  FORECAST_EVENT_KIND_DIVIDEND_IN = 4;
+  // A year's tax refunded.
+  FORECAST_EVENT_KIND_TAX_REFUND = 5;
+  // Money put into super, by an employer or from pay before tax.
+  FORECAST_EVENT_KIND_SUPER_CONTRIBUTION = 6;
+  // The fund's tax on that.
+  FORECAST_EVENT_KIND_CONTRIBUTIONS_TAX = 7;
+  // Money moved out to another account, a loan or card included.
+  FORECAST_EVENT_KIND_TRANSFER_OUT = 8;
+  // Money moved in from another account.
+  FORECAST_EVENT_KIND_TRANSFER_IN = 9;
+  // Interest charged on a loan or card.
+  FORECAST_EVENT_KIND_INTEREST_CHARGED = 10;
+  // A repayment reaching a loan.
+  FORECAST_EVENT_KIND_REPAYMENT = 11;
+  // A bill.
+  FORECAST_EVENT_KIND_BILL_OUT = 12;
+  // Everyday spending.
+  FORECAST_EVENT_KIND_SPENDING = 13;
+  // A repayment reaching a card.
+  FORECAST_EVENT_KIND_CARD_PAYMENT = 14;
+  // A year's tax still to pay.
+  FORECAST_EVENT_KIND_TAX_BILL = 15;
+  // A change in what something is worth.
+  FORECAST_EVENT_KIND_GROWTH = 16;
+}
+
+// A figure of a forecast's points that events add up to.
+enum ForecastFigure {
+  // Every event.
+  FORECAST_FIGURE_UNSPECIFIED = 0;
+  // Money in.
+  FORECAST_FIGURE_MONEY_IN = 1;
+  // Money out.
+  FORECAST_FIGURE_MONEY_OUT = 2;
+  // Interest charged.
+  FORECAST_FIGURE_INTEREST_CHARGED = 3;
+  // Interest earned.
+  FORECAST_FIGURE_INTEREST_EARNED = 4;
+  // One-off transfers.
+  FORECAST_FIGURE_ONE_OFF = 5;
+}
+
+// One change to one balance.
+message ForecastEvent {
+  // Its place in the forecast, from 0.
+  int32 sequence = 1;
+  // The day.
+  google.type.Date date = 2;
+  // What happened.
+  ForecastEventKind kind = 3;
+  // The account's id.
+  string account_id = 4;
+  // How much the balance changed. For a person, how much their share of it did.
+  int64 amount_cents = 5;
+  // The whole account's balance after it.
+  int64 balance_after_cents = 6;
+  // What caused it, such as the item's or account's name.
+  string label = 7;
+  // The id of the scenario change that added or altered it, or empty.
+  string change_id = 8;
+}
+
+// Asks for a forecast's events. The first three fields are the forecast's own.
+message ListForecastEventsRequest {
+  // How far ahead: 1, 5, 10 or 30 years. The assumptions' own when zero.
+  int32 years = 1;
+  // The scenarios it was run with, in order.
+  repeated string scenario_ids = 2;
+  // The person whose share it is, or empty for the household.
+  string person_id = 3;
+  // Only this account's, when given.
+  string account_id = 4;
+  // Only the events of one kind, when given.
+  ForecastEventKind kind = 5;
+  // Only the events one figure adds up, when given.
+  ForecastFigure figure = 6;
+  // The first day wanted, or not set.
+  google.type.Date from = 7;
+  // The last day wanted, or not set.
+  google.type.Date to = 8;
+  // The next_page_token of the page before, or empty.
+  string page_token = 9;
+  // Only the refunds and bills of this person's tax, when given.
+  string tax_person_id = 10;
+}
+
+// A page of events.
+message ListForecastEventsResponse {
+  // The events, in the order they happen.
+  repeated ForecastEvent events = 1;
+  // Send this back for the next page. Empty on the last one.
+  string next_page_token = 2;
+  // What every event asked for adds up to, over all pages. Money out and interest charged are negative here.
+  int64 total_cents = 3;
+}

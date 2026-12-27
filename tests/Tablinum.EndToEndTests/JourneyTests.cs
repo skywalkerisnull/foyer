@@ -19,7 +19,6 @@ public sealed class Browser : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        Arrangement.More = [new TablinumModule()];
         await server.StartAsync();
         playwright = await Playwright.CreateAsync();
         Chromium = await server.ConnectAsync(playwright);
@@ -60,7 +59,7 @@ public class JourneyTests(Services services, Browser browser)
     [InlineData(true, false)]
     public async Task From_an_empty_house_to_a_job_done(bool split, bool javascript)
     {
-        await using var foyer = await Arrangement.StartAsync(services, split, ["tablinum"]);
+        await using var foyer = await Arrangement.StartAsync(services, split, ["tablinum"], () => [new TablinumModule()], null);
         var page = await SignInAsync(foyer, "alex", new() { JavaScriptEnabled = javascript, ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true });
         var problems = new List<string>();
         page.PageError += (_, e) => problems.Add(e);
@@ -135,7 +134,7 @@ public class JourneyTests(Services services, Browser browser)
     [Theory, InlineData(true), InlineData(false)]
     public async Task A_file_too_big_is_said_so(bool javascript)
     {
-        await using var foyer = await Arrangement.StartAsync(services, false, ["tablinum"]);
+        await using var foyer = await Arrangement.StartAsync(services, false, ["tablinum"], () => [new TablinumModule()], null);
         using var api = await foyer.ApiAsync("parent");
         using var made = await api.PostAsJsonAsync("/tablinum/v1/things", new { name = "Dishwasher" }, Ct);
         var thing = JsonDocument.Parse(await made.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("id").GetString();
@@ -177,7 +176,7 @@ public class JourneyTests(Services services, Browser browser)
     public async Task No_page_is_wider_than_its_screen()
     {
         var folder = Environment.GetEnvironmentVariable("TABLINUM_SHOTS");
-        await using var foyer = await Arrangement.StartAsync(services, false, ["tablinum"]);
+        await using var foyer = await Arrangement.StartAsync(services, false, ["tablinum"], () => [new TablinumModule()], null);
         using var api = await foyer.ApiAsync("parent");
         async Task<string> Add(string path, object what)
         {

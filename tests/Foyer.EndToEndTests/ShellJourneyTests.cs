@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using Foyer.Tests;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -112,6 +113,45 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("main")).Not.ToContainTextAsync("$38");
         await page.GotoAsync(foyer.Address + "beta/costs");
         await Expect(page.Locator("h1")).ToHaveTextAsync("There's nothing here");
+    }
+
+    /// <summary>ADR-0010: the week, what the parts have on it, and how much of their own someone shares.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task The_calendar_shows_the_week_and_shares_by_choice(bool script)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        foyer.Outside.Graph.Add(("calendarView", $$$"""{"value":[{"subject":"Doctor","sensitivity":"normal","showAs":"busy","start":{"dateTime":"{{{DateTime.UtcNow.AddDays(1):yyyy-MM-dd}}}T02:00:00.0000000","timeZone":"UTC"},"end":{"dateTime":"{{{DateTime.UtcNow.AddDays(1):yyyy-MM-dd}}}T03:00:00.0000000","timeZone":"UTC"}}]}"""));
+        foyer.Outside.Graph.Add(("me/calendars?", """{"value":[{"id":"main","name":"Calendar","isDefaultCalendar":true}]}"""));
+        var page = await SignInAsync(foyer, "alex", new() { JavaScriptEnabled = script });
+        await page.GetByRole(AriaRole.Link, new() { Name = "Calendar", Exact = true }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Calendar", Exact = true, Level = 1 })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Roast chicken")).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Connections" })).ToBeVisibleAsync();
+
+        // Connected by the API: the way there and back through Microsoft has tests of its own.
+        await using (var scope = foyer.Front.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Host.Data.HomeDbContext>();
+            var alex = db.People.Single().Id;
+            await scope.ServiceProvider.GetRequiredService<Host.Connections.ConnectionStore>().SaveAsync("microsoft-365", alex, "alex@example.com", null, "refresh", TestContext.Current.CancellationToken);
+            scope.ServiceProvider.GetRequiredService<Host.Connections.AccessTokens>().Keep(db.Connections.Single().Id, new string('t', 40), DateTimeOffset.UtcNow.AddHours(1), DateTimeOffset.UtcNow);
+        }
+
+        await page.ReloadAsync();
+        await Expect(page.GetByText("Busy", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Doctor")).ToHaveCountAsync(0);
+        await page.GetByRole(AriaRole.Combobox, new() { Name = "Calendar" }).SelectOptionAsync("Everything");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save Calendar" }).ClickAsync();
+        await Expect(page.GetByText("Doctor")).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Combobox, new() { Name = "Calendar" })).ToHaveValueAsync("3");
+        await Expect(page.GetByText("Saved.")).ToBeInViewportAsync();
+        // What's on the lit tab can be read: it isn't written in its own colour.
+        Assert.True(await page.Locator(".tab[aria-current]").EvaluateAsync<bool>("e => getComputedStyle(e).color !== getComputedStyle(e).backgroundColor"));
+        if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, $"calendar-{(script ? "a" : "b")}.png"), FullPage = true });
+        await page.GetByRole(AriaRole.Link, new() { Name = "Later" }).ClickAsync();
+        await Expect(page.GetByText("Doctor")).ToHaveCountAsync(0);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Today", Exact = true }).Last.ClickAsync();
+        await Expect(page.GetByText("Doctor")).ToBeVisibleAsync();
     }
 
     /// <summary>ADR-0008: with a script it's saved as it's changed; without, with a button, and an unticked switch is off.</summary>
@@ -263,7 +303,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         {
             var (width, height, scheme) = size;
             var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = width, Height = height }, ColorScheme = scheme });
-            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "connections", "nothing" })
+            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "connections", "calendar", "nothing" })
             {
                 await page.GotoAsync(foyer.Address + path);
                 await page.EvaluateAsync("document.fonts.ready");
@@ -358,6 +398,82 @@ public class ShellJourneyTests(Services services, Browser browser)
         agree = true;
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
         await Expect(page.Locator("input[name=username]")).ToBeVisibleAsync();
+    }
+
+    /// <summary>A page that opened just as the first worker took over isn't that worker's. A reload past the worker gives the same page every time. It keeps the pages all the same.</summary>
+    [Fact]
+    public async Task A_page_the_worker_missed_still_has_the_pages_kept()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false);
+        var page = await SignInAsync(foyer, "alex");
+        await page.EvaluateAsync("async () => { await navigator.serviceWorker.ready; }");
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller?.state === 'activated'");
+        await page.EvaluateAsync("async () => { await caches.delete('foyer-pages-v1'); }");
+        var browser = await page.Context.NewCDPSessionAsync(page);
+        await page.EvaluateAsync("() => { window.before = true; }");
+        await browser.SendAsync("Page.reload", new() { ["ignoreCache"] = true });
+        await page.WaitForFunctionAsync("() => !window.before && document.readyState === 'complete'");
+        Assert.True(await page.EvaluateAsync<bool>("() => navigator.serviceWorker.controller === null"));
+
+        var kept = false;
+        for (var i = 0; i < 100 && !kept; i++)
+        {
+            await page.WaitForTimeoutAsync(200);
+            kept = await page.EvaluateAsync<bool>("async () => !!(await (await caches.open('foyer-pages-v1')).match('/'))");
+        }
+
+        Assert.True(kept, "Nothing was kept.");
+    }
+
+    /// <summary>A part can say that it keeps nothing on a device. Home shows it as ever, and the Home that is kept leaves it out, one kept before that too.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task The_home_a_phone_keeps_leaves_out_a_part_that_keeps_nothing(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var page = await SignInAsync(foyer, "alex");
+        const string Kept = "async () => (await (await (await caches.open('foyer-pages-v1')).match('/'))?.text()) ?? ''";
+        async Task<string> KeptAsync()
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                if (await page.EvaluateAsync<string>(Kept) is { Length: > 0 } kept) return kept;
+                await page.WaitForTimeoutAsync(100);
+            }
+
+            throw new TimeoutException("No Home was kept.");
+        }
+
+        const string Drop = "async () => { await (await caches.open('foyer-pages-v1')).delete('/'); }";
+        await page.EvaluateAsync("async () => { await navigator.serviceWorker.ready; }");
+
+        // As it's looked at, and as the worker saves by itself.
+        foreach (var save in (Func<Task>[])[() => page.ReloadAsync(), () => page.EvaluateAsync("async () => { (await navigator.serviceWorker.ready).active.postMessage('save'); }")])
+        {
+            await page.EvaluateAsync(Drop);
+            await save();
+            var kept = await KeptAsync();
+            Assert.Contains("Roast chicken", kept, StringComparison.Ordinal);
+            Assert.DoesNotContain("safe to spend", kept, StringComparison.Ordinal);
+            await Expect(page.Locator("#main")).ToContainTextAsync("safe to spend");
+        }
+
+        // One from a worker of before goes as the next takes over.
+        await page.EvaluateAsync("""
+            async () => {
+              await (await caches.open('foyer-pages-v1')).put('/', new Response('<html >safe to spend', { headers: { 'Content-Type': 'text/html', 'X-Saved': new Date().toISOString(), 'X-Stamp': '' } }));
+              await (await navigator.serviceWorker.ready).unregister();
+            }
+            """);
+        await page.ReloadAsync();
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller?.state === 'activated'");
+        Assert.DoesNotContain("safe to spend", await page.EvaluateAsync<string>(Kept), StringComparison.Ordinal);
+
+        await page.ReloadAsync();
+        await KeptAsync();
+        await page.Context.SetOfflineAsync(true);
+        await page.ReloadAsync();
+        await Expect(page.Locator("#main")).ToContainTextAsync("Roast chicken");
+        await Expect(page.Locator("#main")).Not.ToContainTextAsync("safe to spend");
     }
 
     /// <summary>Saved a moment ago, then something waiting is sent: the kept pages are fetched again, now rather than in five minutes.</summary>

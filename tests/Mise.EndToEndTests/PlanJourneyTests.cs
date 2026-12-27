@@ -152,7 +152,9 @@ public class PlanJourneyTests(E2eFixture fixture)
         var sunday = Plus(nextWeek, 1);
         await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{nextWeek}/add?date={sunday}&slot=3&kind=freezer");
         await panel.Locator("label.row", new() { HasText = goulash }).ClickAsync();
-        await panel.Locator("#add-servings").FillAsync("2");
+        // One more than everyone here eats, however many other tests have signed in: exactly that many would follow who's eating, and take the one that's left.
+        var everyone = int.Parse(await panel.Locator("#add-servings").GetAttributeAsync("placeholder") ?? "1");
+        await panel.Locator("#add-servings").FillAsync($"{Math.Max(everyone, 1) + 1}");
         await panel.Locator("button[name=mode][value=plan]").ClickAsync();
         await Expect(PlanUi.Panel(page).Locator(".alert--error")).ToContainTextAsync("Only 1 portion");
     }

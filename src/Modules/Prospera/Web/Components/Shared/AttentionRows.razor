@@ -1,0 +1,15 @@
+@* Things that need a look, one row each: for Home's first three and for the whole list. *@
+<ul class="rows">
+    @foreach (var item in Items)
+    {
+        <li>
+            <span class="@($"row-ico {(item.Urgent ? "row-ico--debt" : "")}".TrimEnd())"><Icon Name="@item.Icon" /></span>
+            <span class="row-main"><span class="row-name">@item.Title</span>@if (item.More is not null) { <span class="row-meta">@item.More</span> }</span>
+            <PanelLink Href="@item.Href" Class="row-act" Query="false" aria-label="@($"{item.Action}: {item.Title}")">@item.Action</PanelLink>
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AttentionItem> Items { get; set; } = [];
+}

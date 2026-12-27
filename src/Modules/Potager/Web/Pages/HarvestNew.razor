@@ -1,0 +1,99 @@
+@page "/potager/harvests/new"
+@attribute [Authorize(Policy = PotagerPolicies.Harvests)]
+@inject PotagerClient Api
+@inject NavigationManager Nav
+@inject GardenClock Clock
+<PageTitle>Record a harvest</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Record a harvest</h1></div>
+        <section>
+            <form method="post" @onsubmit="SaveAsync" @formname="harvest" novalidate>
+                <AntiforgeryToken />
+                <input type="hidden" name="Form.Id" value="@Form.Id" />
+                @if (Error("id") is { } saved) { <p class="wrong" role="alert">@saved</p> }
+                <Field Id="what" Label="What" Error="@(Error("plant_id") ?? Error("planting_id"))">
+                    <select class="box" id="what" name="Form.What" aria-describedby="what-error">
+                        <option value="">Choose what was picked</option>
+                        @if (growing.Count > 0)
+                        {
+                            <optgroup label="Growing now">@foreach (var p in growing) { @Option("planting:" + p.Id, p.BedName.Length > 0 ? $"{p.PlantName}, {p.BedName}" : p.PlantName) }</optgroup>
+                        }
+                        <optgroup label="Anything else">@foreach (var p in plants) { @Option("plant:" + p.Id, p.Name) }</optgroup>
+                    </select>
+                </Field>
+                <Field Id="amount" Label="How much" Error="@Error("amount")"><input class="box" id="amount" name="Form.Amount" value="@Form.Amount" inputmode="decimal" autocomplete="off" aria-invalid="@(Error("amount") is null ? null : "true")" aria-describedby="amount-error" /></Field>
+                <Choices T="HarvestUnit" Legend="In" Name="Form.Unit" Names="GardenText.Units" Value="Form.Unit" Error="@Error("unit")" />
+                <Field Id="on" Label="When" Error="@Error("picked_on")"><input class="box" type="date" id="on" name="Form.On" value="@Form.On" max="@Today" aria-describedby="on-error" /></Field>
+                <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
+                @if (pantry == Pantry.Ready)
+                {
+                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.InPantry" value="true" checked="@Form.InPantry" />Put it in Mise's pantry too</label><p class="n">For something picked in the last two weeks.</p></div>
+                }
+                else if (pantry == Pantry.NotAnswering)
+                {
+                    <p class="gone">Mise isn't available just now. You can add this to its pantry later.</p>
+                }
+                <div class="btns"><button class="btn p">Save</button><a class="btn" href="/potager/harvests">Cancel</a></div>
+            </form>
+        </section>
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        public string? Id { get; set; }
+        public string? What { get; set; }
+        public string? Amount { get; set; }
+        public HarvestUnit Unit { get; set; } = HarvestUnit.Gram;
+        public string? On { get; set; }
+        public string? Note { get; set; }
+        public bool InPantry { get; set; }
+    }
+
+    [SupplyParameterFromForm(FormName = "harvest")] private Input? Form { get; set; }
+    [SupplyParameterFromQuery(Name = "planting")] private string? Planting { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Planting> growing = [];
+    private IReadOnlyList<Plant> plants = [];
+    private Pantry pantry;
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+
+    private string Today => Clock.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private string? Error(string field) => errors.GetValueOrDefault(field);
+    private RenderFragment Option(string value, string name) => @<option value="@value" selected="@(value == Form!.What)">@name</option>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (g, p, h) = (Api.PlantingsAsync(growing: true, ct: Context.RequestAborted), Api.PlantsAsync(Context.RequestAborted), Api.HarvestsAsync(ct: Context.RequestAborted));
+        // What's ready, then what will be soonest.
+        growing = [.. (await g).OrderBy(x => x.ReadyOn.Length == 0).ThenBy(x => x.ReadyOn, StringComparer.Ordinal)];
+        plants = await p;
+        pantry = (await h).Pantry;
+        Form ??= new() { Id = Guid.CreateVersion7().ToString(), What = Planting is null ? "" : "planting:" + Planting, On = Today, InPantry = true };
+    }
+
+    private async Task SaveAsync()
+    {
+        var what = (Form!.What ?? "").Split(':', 2);
+        RecordHarvestResponse saved;
+        try
+        {
+            saved = await Api.RecordAsync(new Harvest
+            {
+                Id = Form.Id ?? "", PlantingId = what is ["planting", var planting] ? planting : "", PlantId = what is ["plant", var plant] ? plant : "", PickedOn = Form.On ?? "", Amount = Numbers.Amount(Form.Amount), Unit = Form.Unit, Note = Form.Note ?? "",
+            }, Form.InPantry, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            // Sending it again is meant this time.
+            if (errors.ContainsKey("id")) Form.Id = Guid.CreateVersion7().ToString();
+            return;
+        }
+
+        Nav.NavigateTo(GardenEndpoints.Harvests(saved.Harvest.PickedOn, saved.Pantry));
+    }
+}

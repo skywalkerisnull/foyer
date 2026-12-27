@@ -1,0 +1,7 @@
+@* A transaction that is on a reconciled bank statement. *@
+<span class="rec-mark" title="@($"On the statement of {DayText.Short(On)}")"><Icon Name="check" />Reconciled</span>
+
+@code {
+    /// <summary>The statement's date.</summary>
+    [Parameter, EditorRequired] public Google.Type.Date On { get; set; } = null!;
+}

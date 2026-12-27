@@ -25,7 +25,7 @@ services:
       - "0.0.0.0:5620:8080"
     environment:
       DOTNET_GCHeapHardLimitPercent: "3C"
-      Modules: foyer,mise
+      Modules: foyer,mise,prospera,potager,tablinum
       ConnectionStrings__foyer: "Host=postgres;Port=5432;Database=foyer;Username=foyer;Password=${FOYER_DB_PASSWORD:?set FOYER_DB_PASSWORD}"
       Auth__Authority: ${FOYER_AUTH_AUTHORITY:?set FOYER_AUTH_AUTHORITY}
       Auth__ClientId: ${FOYER_AUTH_CLIENT_ID:?set FOYER_AUTH_CLIENT_ID}

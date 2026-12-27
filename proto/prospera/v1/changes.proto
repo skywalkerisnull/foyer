@@ -1,0 +1,69 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// Who changed what, and when.
+//
+// Needs the "member" role. A change is recorded together with the change itself, and no method edits or
+// removes one. Putting transactions in categories is not recorded, except where a transfer takes one off or gives it back.
+service ChangeService {
+  // Lists changes, newest first, 50 to a page.
+  rpc ListChanges(ListChangesRequest) returns (ListChangesResponse) {
+    option (google.api.http) = {get: "/v1/changes"};
+  }
+}
+
+// One change to one record.
+message Change {
+  // The change's id. Later changes have higher ones.
+  string id = 1;
+  // When it was made.
+  google.protobuf.Timestamp at = 2;
+  // The id of the person who made it. Empty when their sign-in was linked to nobody.
+  string person_id = 3;
+  // What the person who made it was called then.
+  string person_name = 4;
+  // What was changed: "person", "account" (its recorded values and forecast details too), "transaction", "rule",
+  // "transfer", "import", "assumptions", "scenario" (its changes too), "recurring_item" (its corrections too),
+  // "budget", "envelope" (its weekly amounts too), "envelope_move", "goal" or "assistant" (a person's agreement to let
+  // AI assistants read, by the person's id).
+  string record_type = 5;
+  // The id of the record that was changed, which may be gone since.
+  string record_id = 6;
+  // What happened to it, such as "created", "changed", "deleted", "closed" or "value_recorded".
+  string action = 7;
+  // The fields that changed.
+  repeated ChangedField fields = 8;
+}
+
+// One field's value before and after a change.
+message ChangedField {
+  // The field's name, such as "name" or "opening_balance_cents".
+  string field = 1;
+  // The value before; not set when there was none. Whole cents when the field's name ends in "_cents",
+  // yyyy-mm-dd for a date, otherwise text to show as it is.
+  optional string old_value = 2;
+  // The value after, in the same form; not set when there is none.
+  optional string new_value = 3;
+}
+
+// Asks for changes.
+message ListChangesRequest {
+  // Only changes to the record with this id, or empty for all.
+  string record_id = 1;
+  // Where to go on from: the last answer's next_page_token, or empty for the newest.
+  string page_token = 2;
+}
+
+// A page of changes.
+message ListChangesResponse {
+  // The changes, newest first.
+  repeated Change changes = 1;
+  // Asks for the next page; empty on the last one.
+  string next_page_token = 2;
+}

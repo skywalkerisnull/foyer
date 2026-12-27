@@ -10,7 +10,7 @@ using ModelContextProtocol.Protocol;
 namespace Mise.IntegrationTests;
 
 /// <summary>The MCP server (ADR-0008), driven by the SDK's own client with real tokens.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Third)]
 public class McpTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

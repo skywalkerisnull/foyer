@@ -60,6 +60,7 @@
   let ahead = {}, aheadTimer = null, taps = 0;
   foyer.loadsWhole = pattern => { whole.push(pattern); }; // a part's pages that aren't in the shell
   foyer.forgetAhead = () => { ahead = {}; };
+  foyer.stay = () => { taps++; unlight(); }; // a part has opened something over this page, or gone to another: a tapped one that's still coming isn't shown
 
   const swappable = event => {
     const a = event.target.closest?.('a[href]');
@@ -97,12 +98,13 @@
     old?.removeAttribute('aria-current');
     tab.setAttribute('aria-current', 'page');
   };
-  window.addEventListener('pageshow', event => {
-    if (!event.persisted || !lit) return;
+  const unlight = () => {
+    if (!lit) return;
     lit.tab.removeAttribute('aria-current');
     lit.old?.setAttribute('aria-current', 'page');
     lit = null;
-  });
+  };
+  window.addEventListener('pageshow', event => { if (event.persisted) unlight(); });
 
   document.addEventListener('pointerdown', event => {
     const a = swappable(event);
@@ -153,7 +155,11 @@
     document.dispatchEvent(new CustomEvent('foyer:page'));
     const back = stay && document.getElementById(stay);
     stay = null;
-    if (back) back.focus(); else document.getElementById('main')?.focus({ preventScroll: true });
+    if (back) {
+      back.focus({ preventScroll: true });
+      // After htmx has gone to the top, which it does for a new page.
+      requestAnimationFrame(() => back.scrollIntoView({ block: 'center' }));
+    } else document.getElementById('main')?.focus({ preventScroll: true });
   });
 
   // ---- What fails ----

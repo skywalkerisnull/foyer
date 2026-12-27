@@ -1,0 +1,312 @@
+@page "/prospera/accounts/{id:guid}"
+@using Prospera.Server.Data
+@using Prospera.Server.Forecasts
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Accounts
+@using Prospera.Server.Web.Components.Budgets
+@using Prospera.Server.Web.Components.Charts
+@using Prospera.Server.Web.Components.Holdings
+@using Prospera.Server.Web.Components.Loans
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@inject NavigationManager Navigation
+@if (account is null || names is null) { return; } @* still loading, or sent on *@
+<a class="back" href="/prospera/accounts"><Icon Name="left" />Accounts</a>
+<PageHead Title="@account.Name">
+    <div class="actions">
+        @if (account.ClosedOn is null)
+        {
+            if (holds) { <PanelLink Href="@ShareText.Add(entered ? HoldingEntryKind.Buy : HoldingEntryKind.AlreadyOwn, account.Id)" Query="false" Class="btn btn--primary"><Icon Name="plus" />@(entered ? "Add a buy" : "Add what you own")</PanelLink> }
+            else if (fromValues) { <PanelLink Href="@($"{Address}/value")" Query="false" Class="btn btn--primary"><Icon Name="plus" />Record value</PanelLink> }
+        }
+        <AccountMenu Account="account" HasTerms="hasTerms" HasEntries="HasEntries" IsRented="isRented" />
+    </div>
+</PageHead>
+<AccountTabs Account="account" />
+@if (Added is "loan" or "investment" && loan is not null)
+{
+    <Notice Icon="check">
+        <div>
+            <p><strong>Loan added.</strong> Next:</p>
+            <ul>
+                <li><PanelLink Class="tap" Query="false" Words="true" Href="@($"/prospera/import?account_id={account.Id}")">Import its file from the bank</PanelLink></li>
+                <li><a class="tap" href="@Address/interest">Then check the interest</a></li>
+                @if (Added == "investment") { <li>Choose this loan in the property's rental details, so the forecast has its tax right. <a class="tap tap--after" href="/prospera/accounts">Find the property</a></li> }
+            </ul>
+        </div>
+    </Notice>
+}
+@if (account.ClosedOn is { } closedOn)
+{
+    <Notice><p><strong>Closed on @DayText.Short(closedOn).</strong> Nothing in it can be changed until it is reopened.</p></Notice>
+}
+else
+{
+    <section class="lead acc-lead" aria-label="Balance">
+        <div class="lead-what">
+            <p class="soft">@BalanceLabel</p>
+            <p class="big">@if (account.HasBalanceCents) { <Money Cents="account.BalanceCents" Debt="@(account.BalanceCents < 0)" /> } else { @("No value yet") }</p>
+            @if (account.ValueDate?.ToDay() is { } valued)
+            {
+                @if (holds && entered) { <p class="small soft">At the last prices entered, the oldest from @DayText.Short(valued). <PanelLink Href="/prospera/shares/prices" Query="false" Class="tap tap--after">Enter prices</PanelLink></p> }
+                else if (AccountText.IsOld(valued, today)) { <p><span class="badge badge--warn"><Icon Name="history" />Recorded on @DayText.Short(valued), @(today.DayNumber - valued.DayNumber) days ago</span></p> }
+                else { <p class="small soft">Recorded on @DayText.Short(valued)</p> }
+            }
+            @if (account.HasBalanceCents && account.Owners.Count > 1)
+            {
+                var parts = AccountText.Parts(account, account.BalanceCents);
+                <p class="acc-owners small">
+                    @foreach (var owner in account.Owners)
+                    {
+                        <span><OwnerLabel Name="@names.PersonName(owner.PersonId)" Order="names.OrderOf(owner.PersonId)" /> <Money Cents="parts[owner.PersonId]" /> <span class="soft">(@AccountText.Percent(owner.BasisPoints)%)</span></span>
+                    }
+                </p>
+            }
+        </div>
+    </section>
+}
+@* One line at most: the first thing that wants a look. The rest is in the parts below. *@
+@if (shortfalls.Count > 0) { <p class="nudge"><Icon Name="alert" /><span>@CoverText.Short(shortfalls[0], account.Name)</span><PanelLink Href="@($"{Address}/cover")" Query="false">See why</PanelLink></p> }
+else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.AmountCents != v.CalculatedCents) is { } wrong && account.ClosedOn is null) { <p class="nudge"><Icon Name="alert" /><span>The statement of @DayText.Short(wrong.Date) no longer agrees.</span><a href="@Address/reconcile">Reconcile</a></p> }
+@if (paidFrom is not null)
+{
+    <Notice Icon="transfer">
+        <div class="stack stack--tight">
+            <p>Its repayments come from @paidFrom.Name, but the forecast takes them from @names.AccountName(loan!.Terms!.PaidFromAccountId).</p>
+            <PostForm Action="@($"{Address}/paid-from")" Submit="@($"Take them from {paidFrom.Name}")">
+                <input type="hidden" name="version" value="@loan.TermsVersion" />
+                <input type="hidden" name="paid_from_account_id" value="@paidFrom.Id" />
+            </PostForm>
+        </div>
+    </Notice>
+}
+<div class="cols">
+    <div class="sheet">
+        @if (loan is not null) { <section class="part" aria-labelledby="loan-head"><div class="part-head"><h2 id="loan-head">The loan</h2><a href="/prospera/loans">All loans</a></div><LoanFacts Loan="loan" Names="names" Today="today" /></section> }
+        @if (holds)
+        {
+            <section class="part" aria-labelledby="holds">
+                <div class="part-head"><h2 id="holds">What it holds</h2><a href="/prospera/shares">All shares</a></div>
+                @if (!entered)
+                {
+                    <p>Nothing is entered yet, so its balance is still the last value you recorded. From the day your first entry counts from, it is what the account holds at the last prices you enter.</p>
+                    @if (account.ClosedOn is null) { <p><PanelLink Href="@($"{Address}/holdings/undo")" Query="false" Class="tap">Go back to recording its value</PanelLink></p> }
+                }
+                else if (held.Count == 0) { <p>Nothing is held now.</p> }
+                else { <HoldingsTable Holdings="held" Today="today" /> }
+                @if (entered && values.Count > 0) { <p class="small soft">The last value you recorded yourself was @MoneyText.Format(values[0].AmountCents), for @DayText.Short(values[0].Date). If what is entered comes to much less, something may be missing.</p> }
+                @if (values.Count > 0) { <PanelLink Href="@($"{Address}/values")" Query="false" Class="more">Values you recorded</PanelLink> }
+            </section>
+        }
+        @if (fromValues && values.Count > 0)
+        {
+            <section class="part acc-chart" aria-labelledby="value-head">
+                <div class="part-head"><h2 id="value-head">Value over time</h2><PanelLink Href="@($"{Address}/values")" Query="false">@(values.Count == 1 ? "1 value" : $"All {values.Count} values")</PanelLink></div>
+                @if (values.Count > 1)
+                {
+                    <ValueChart Name="@account.Name" Values="[.. values.Reverse().Select(v => (v.Date.ToDay(), v.AmountCents))]" End="@(account.ClosedOn?.ToDay() ?? today)" EndLabel="@(account.ClosedOn is null ? "Today" : "Closed")" />
+                }
+                else { <p class="soft">The chart starts with a second value.</p> }
+            </section>
+        }
+        @if (account.ClosedOn is null && account.Kind == AccountKind.Shares && fromValues)
+        {
+            <section class="part" aria-labelledby="track">
+                <div class="part-head"><h2 id="track">See how each holding is doing</h2></div>
+                <p>Enter what this account holds, and Prospera works out its value from the units and their prices. The values recorded here stay as its history. You can go back until something is entered.</p>
+                <p><PostButton Action="@($"{Address}/holdings")" Label="Track what this holds"><input type="hidden" name="version" value="@account.Version" /></PostButton></p>
+            </section>
+        }
+        @if (HasTransactions)
+        {
+            @if (balances.Count > 1)
+            {
+                @* A loan moves too little in three months for its line to say much, so it waits to be asked for. *@
+                RenderFragment chart = @<LineChart Id="balance" Title="@($"The balance of {account.Name} at the end of each day")" Series="@([new ChartSeries(account.Name, "s-1", balances)])" Daily="true" Stepped="true" Exact="true" LastLabel="Today" />;
+                <section class="part acc-chart acc-chart--short" aria-label="@BalanceTitle">
+                    @if (loan is null) { <div class="part-head"><h2>@BalanceTitle</h2></div> @chart }
+                    else { <details class="acc-group"><summary>@BalanceTitle<Icon Name="down" /></summary>@chart</details> }
+                </section>
+            }
+            <section class="part" aria-labelledby="latest">
+                <div class="part-head"><h2 id="latest">Latest transactions</h2>@if (account.ClosedOn is null) { <PanelLink Query="false" Words="false" Href="@($"/prospera/import?account_id={account.Id}")">Import</PanelLink> } @if (total > 0) { <a href="/prospera/transactions?account_id=@account.Id">All @total.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)</a> }</div>
+                @if (total == 0) { <p>There are none yet.</p> }
+                <ul class="rows">
+                    @foreach (var (transaction, balance) in recent)
+                    {
+                        <li>
+                            <span class="row-main">
+                                <PanelLink Href="@($"/prospera/transactions/{transaction.Id}")" Query="false" Class="row-name">@transaction.Description</PanelLink>
+                                <span class="row-meta">@string.Join(" · ", About(transaction))@if (transaction.ReconciledOn is not null) { <text> · </text><ReconciledMark On="transaction.ReconciledOn" /> }</span>
+                            </span>
+                            <span class="row-end"><span class="amount"><Money Cents="transaction.AmountCents" Flow="true" /></span><span class="row-meta"><span class="visually-hidden">Balance </span><Money Cents="balance" /></span></span>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+    </div>
+    <div class="sheet">
+        @if (account.Kind.HoldsCash()) { <OffsetPanel Account="account" Names="names" Today="today" /> }
+        @if (account.ClosedOn is null && account.Kind.Terms() is not null) { <TermsPanel Account="account" Names="names" Today="today" /> }
+        @if (account.ClosedOn is null && account.Kind == AccountKind.Property) { <RentalPanel Account="account" Names="names" /> }
+        <section class="part" aria-labelledby="about">
+            <div class="part-head"><h2 id="about">About this account</h2></div>
+            <dl class="acc-about">
+                <div><dt>Whose</dt><dd><AccountOwners Account="account" People="names.People" /></dd></div>
+                <div><dt>Kind</dt><dd>@AccountText.Name(account.Kind)</dd></div>
+                @if (AccountText.Where(account) is { Length: > 0 } where) { <div><dt>Where</dt><dd>@where</dd></div> }
+                @if (budgets is not null && (account.Kind.HoldsCash() || account.Kind == AccountKind.CreditCard))
+                {
+                    var budget = budgets.FirstOrDefault(b => b.AccountIds.Contains(account.Id));
+                    <div><dt>Budget</dt><dd>@(budget is null ? "Counted in no budget." : $"Counted in {BudgetText.Budget(budget.Name)}.") <PanelLink Class="tap tap--after" Query="false" Href="@HoldingText.Page(account.Id)">@(budget is null ? "Count it in the budget" : "What that means")</PanelLink></dd></div>
+                }
+                @if (lastImport is not null)
+                {
+                    <div><dt>Last import</dt><dd><PanelLink Class="tap tap--after" Query="false" Words="true" Href="@($"/prospera/import/{lastImport.Id}")">@lastImport.FileName</PanelLink>, @DayText.Short(DateOnly.FromDateTime(Clock.Local(lastImport.CreatedAt.ToDateTimeOffset()))), @ImportWords.Count(lastImport.TransactionCount, "transaction"). <PanelLink Href="@($"/prospera/import/{lastImport.Id}/undo")" Query="false" Class="tap tap--after">Remove this import</PanelLink></dd></div>
+                }
+                @if (Statements.Count > 0)
+                {
+                    var last = Statements[0];
+                    <div><dt>Statements</dt><dd>@(last.AmountCents == last.CalculatedCents ? $"{(last.Reconciled ? "Reconciled" : "Matches")} to {DayText.Short(last.Date)}." : $"{DayText.Short(last.Date)} {(last.Reconciled ? "no longer agrees" : "differs")} by {MoneyText.Format(last.AmountCents - last.CalculatedCents)}.") <PanelLink Href="@($"{Address}/values")" Query="false" Class="tap tap--after">Statement checks</PanelLink></dd></div>
+                }
+            </dl>
+        </section>
+        @if (loan is not null) { <section class="part"><EstimateNote /></section> }
+    </div>
+</div>
+
+@code {
+    private const int Recent = 10, FewRecent = 5, ChartMonths = 3, Most = 1000;
+
+    [Parameter] public Guid Id { get; set; }
+    /// <summary>"loan" or "investment" just after /loans/new added it.</summary>
+    [SupplyParameterFromQuery] private string? Added { get; set; }
+    /// <summary>An older address of an offset's form, from the interest check.</summary>
+    [SupplyParameterFromQuery(Name = "offset_loan")] private string? OffsetLoan { get; set; }
+    [SupplyParameterFromQuery(Name = "offset_from")] private string? OffsetFrom { get; set; }
+    /// <summary>"forecast" when a link there leads to what it still needs.</summary>
+    [SupplyParameterFromQuery] private string? From { get; set; }
+
+    private LoanView? loan;
+    /// <summary>The account that really pays the loan, when its terms name another.</summary>
+    private Account? paidFrom;
+    /// <summary>To say which one counts it. Null for a closed account and one without transactions.</summary>
+    private IReadOnlyList<Budget>? budgets;
+    /// <summary>Whether it won't cover what is due from it: one or none.</summary>
+    private IReadOnlyList<AccountShortfall> shortfalls = [];
+
+    private Account? account;
+    private Import? lastImport;
+    private HouseholdNames? names;
+    private IReadOnlyList<RecordedValue> values = [];
+    /// <summary>The balance at the end of each day that something happened, oldest first, and today.</summary>
+    private IReadOnlyList<(DateOnly Date, long Cents)> balances = [];
+    private List<(Transaction Transaction, long Balance)> recent = [];
+    private int total;
+    private bool fromValues, holds, hasTerms, isRented;
+    /// <summary>What it holds now; whether anything was ever entered.</summary>
+    private IReadOnlyList<Holding> held = [];
+    private bool entered;
+    private DateOnly today;
+
+    private string Address => $"/prospera/accounts/{Id}";
+    private bool HasEntries => values.Count > 0 || total > 0 || entered;
+    private bool HasTransactions => !fromValues && !holds;
+    private IReadOnlyList<RecordedValue> Statements => HasTransactions ? values : [];
+
+    private string BalanceTitle => $"{(account!.IsDebt ? "Owed" : "Balance")}, last {ChartMonths} months";
+
+    private string BalanceLabel => (account!.IsDebt, fromValues, account.HasBalanceCents && account.BalanceCents > 0) switch
+    {
+        (true, _, true) => "In credit today",
+        (true, _, _) => "Owed today",
+        (_, true, _) => "Latest recorded value",
+        _ when holds => entered ? "Worth now" : "Latest recorded value",
+        _ => "Balance today",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Clock.Today();
+        if (Guid.TryParse(OffsetLoan, out var asked))
+        {
+            Navigation.NavigateTo(OffsetText.Form($"{Id}", $"{asked}", DayText.TryParse(OffsetFrom, out var from) ? from.ToProto() : null));
+            return;
+        }
+
+        var found = await Api.GetAccountAsync(Id.ToString());
+        (fromValues, holds) = (found.Source == BalanceSource.Values, found.Source == BalanceSource.Holdings);
+        var isOpen = found.ClosedOn is null;
+        if (isOpen && found.Kind.Terms() is not null) hasTerms = (await Api.GetAccountTermsAsync(found.Id)).TermsCase != AccountTerms.TermsOneofCase.None;
+        if (isOpen && !hasTerms && found.Kind.Terms() is not null && From == "forecast")
+        {
+            Navigation.NavigateTo($"{Address}/terms?{ForecastForms.FromForecast}");
+            return;
+        }
+
+        names = await HouseholdNames.LoadAsync(Api);
+        values = await Api.ListValuesAsync(found.Id);
+        if (isOpen && found.IsLoan()) loan = (await LoanFigures.LoadAsync(Api, [found], names.Accounts))[0];
+        if (isOpen && found.Kind == AccountKind.Property) isRented = await ForecastForms.OrNoneAsync(Api.GetRentalDetailAsync(found.Id)) is not null;
+        if (holds)
+        {
+            var own = (await Api.ListHoldingsAsync()).Holdings.Where(h => h.AccountId == found.Id).ToList();
+            (held, entered) = ([.. own.Where(h => h.UnitsE8 > 0)], own.Count > 0);
+        }
+
+        if (HasTransactions) await ReadTransactionsAsync(found);
+        account = found;
+    }
+
+    private async Task ReadTransactionsAsync(Account found)
+    {
+        lastImport = (await Api.ListImportsAsync(found.Id)).FirstOrDefault(i => i.State == ImportState.Confirmed);
+        var latest = await Api.ListTransactionsAsync(new() { AccountId = found.Id });
+        total = latest.TotalCount;
+        if (loan is not null) paidFrom = LoanFigures.PaidFromInstead(loan, latest.Transactions, names!.Accounts, today);
+        // Newest first, so each balance is the one before it without that transaction. A closed account ended at zero.
+        var balance = found.BalanceCents;
+        foreach (var transaction in latest.Transactions.Take(found.IsLoan() || found.Kind == AccountKind.Offset ? FewRecent : Recent))
+        {
+            recent.Add((transaction, balance));
+            balance -= transaction.AmountCents;
+        }
+
+        if (found.ClosedOn is not null) return;
+        budgets = await Api.ListBudgetsAsync();
+        if (found.Kind.HoldsCash()) shortfalls = [.. (await Api.ListAccountShortfallsAsync()).Where(s => s.AccountId == found.Id)];
+        balances = Balances(found, latest.NextPageToken.Length == 0 ? latest.Transactions
+            : (await Api.ListTransactionsAsync(new() { AccountId = found.Id, From = today.AddMonths(-ChartMonths).ToProto(), PageSize = Most })).Transactions);
+    }
+
+    /// <summary>Back from today's balance, over the chart's months or as many as there are.</summary>
+    private List<(DateOnly, long)> Balances(Account found, IReadOnlyList<Transaction> newestFirst)
+    {
+        var (start, balance) = (today.AddMonths(-ChartMonths), found.BalanceCents);
+        List<(DateOnly, long)> days = [(today, balance)];
+        // More than are read at once: the days before them aren't known.
+        if (newestFirst.Count == Most) start = newestFirst[^1].Date.ToDay().AddDays(1);
+        foreach (var day in newestFirst.GroupBy(t => t.Date.ToDay()).TakeWhile(d => d.Key >= start))
+        {
+            if (day.Key < today) days.Add((day.Key, balance));
+            balance -= day.Sum(t => t.AmountCents);
+        }
+
+        if (found.OpeningDate?.ToDay() is { } opened && opened > start) start = opened;
+        if (days[^1].Item1 > start) days.Add((start, balance));
+        days.Reverse();
+        return days;
+    }
+
+    /// <summary>Its day, what it was, and where it is from.</summary>
+    private IEnumerable<string> About(Transaction transaction)
+    {
+        yield return AccountText.Day(transaction.Date, today);
+        yield return transaction.TransferAccountId.Length > 0 ? $"Transfer {(transaction.AmountCents < 0 ? "to" : "from")} {names!.AccountName(transaction.TransferAccountId)}"
+            : transaction.Parts.Count > 0 ? "Split between categories"
+            : names!.Category(transaction.CategoryId)?.Name ?? "No category";
+        if (!transaction.Imported) yield return "Added by hand";
+        if (transaction.Note.Length > 0) yield return transaction.Note;
+    }
+}

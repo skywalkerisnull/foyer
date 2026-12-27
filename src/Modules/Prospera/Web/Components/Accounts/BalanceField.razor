@@ -1,0 +1,36 @@
+@* An amount in an account. For a debt it asks what is owed, so nobody types a minus, with a tick box for a credit.
+   AccountFormReader.Balance reads it. *@
+<Field Name="@Name" Label="@Label" LabelContent="Asked" Value="@Shown" Hint="@Hint" Money="true" autocomplete="off" />
+@if (Debt != false)
+{
+    <div class="@(Debt is null ? "for-debt" : null)">
+        <label class="check"><input type="checkbox" name="@AccountFormReader.InCredit" value="true" checked="@Credit" /> It's in credit, so nothing is owed</label>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    /// <summary>The label when it isn't a debt.</summary>
+    [Parameter] public string Label { get; set; } = "How much is in it, or what is it worth?";
+    [Parameter] public string DebtLabel { get; set; } = "How much is owed?";
+    [Parameter] public string? Hint { get; set; }
+    /// <summary>Null when the form also asks for the kind: then the kind chosen there decides, in app.css.</summary>
+    [Parameter] public bool? Debt { get; set; }
+    /// <summary>The balance saved now; null for none.</summary>
+    [Parameter] public long? Cents { get; set; }
+    /// <summary>Whether the balance saved now is of a debt.</summary>
+    [Parameter] public bool SavedAsDebt { get; set; }
+
+    private bool Credit => Form.Refused is { } refused ? refused.Values.ContainsKey(AccountFormReader.InCredit) : SavedAsDebt && Cents > 0;
+
+    private string? Shown => Cents is { } cents ? MoneyText.ForInput(SavedAsDebt ? Math.Abs(cents) : cents) : null;
+
+    private RenderFragment Asked => Debt switch
+    {
+        true => @<text>@DebtLabel</text>,
+        false => @<text>@Label</text>,
+        _ => @<text><span class="for-owned">@Label</span> <span class="for-debt">@DebtLabel</span></text>,
+    };
+}

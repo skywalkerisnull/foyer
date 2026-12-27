@@ -1,0 +1,110 @@
+@page "/prospera/changes"
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@inject PageState State
+@if (list is null) { return; } @* still loading *@
+@if (account is not null) { <a class="back" href="/prospera/accounts/@account.Id"><Icon Name="left" />@account.Name</a> }
+<PageHead Title="@(account is null ? "Changes" : $"Changes to {account.Name}")" Subtitle="Who changed what, newest first. This record can't be edited.">
+    <PanelLink Href="/prospera/changes/filter" Class="btn"><Icon Name="list" />Filter</PanelLink>
+</PageHead>
+@if (filter.IsSet)
+{
+    <p class="only"><span>Showing only: @string.Join(", ", new[] { filter.Kind?.Label, filter.PersonId.Length > 0 ? "by " + NameOf(filter.PersonId) : null }.OfType<string>())</span><a class="tap" href="@(new ChangeFilter { RecordId = filter.RecordId }.Url())">Clear</a></p>
+}
+else if (filter.RecordId.Length > 0) { <p><a class="tap" href="/prospera/changes">Show every change</a></p> }
+@if (list.Changes.Count > 0)
+{
+    <section class="sheet change-list" aria-label="Changes">
+        @foreach (var day in list.Changes.GroupBy(c => DateOnly.FromDateTime(At(c))))
+        {
+            <h2>@DayText.Heading(day.Key, today)</h2>
+            <ul>
+                @foreach (var change in day)
+                {
+                    var (text, lines) = ChangeText.Describe(change, names);
+                    <li id="@($"change-{change.Id}")">
+                        @if (lines.Count < 2)
+                        {
+                            <div class="change">
+                                <span class="change-what"><OwnerLabel Name="@change.PersonName" Order="OrderOf(change.PersonId)" /> @text</span>
+                                <time>@DayText.Hour(At(change))</time>
+                                @foreach (var line in lines) { @Said(line) }
+                            </div>
+                        }
+                        else
+                        {
+                            <details>
+                                <summary class="change">
+                                    <span class="change-what"><OwnerLabel Name="@change.PersonName" Order="OrderOf(change.PersonId)" /> @text</span>
+                                    <time>@DayText.Hour(At(change))</time>
+                                    <span class="change-peek">@string.Join(", ", lines.Select(l => l.New ?? l.Old))</span>
+                                    <Icon Name="down" />
+                                </summary>
+                                @foreach (var line in lines) { @Said(line) }
+                            </details>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+}
+else if (list.More is not null)
+{
+    <EmptyState Title="None of the newest changes match"><p>Older ones may.</p></EmptyState>
+}
+else if (filter.IsSet)
+{
+    <EmptyState Title="Nothing matches"><p>Change the filter, or clear it.</p></EmptyState>
+}
+else
+{
+    <section class="sheet"><div class="part"><p>Nothing has been changed yet.</p></div></section>
+}
+@if (filter.PageToken.Length > 0 || list.More is not null)
+{
+    <div class="pager">
+        @if (filter.PageToken.Length > 0) { <a class="btn" href="@((filter with { PageToken = "", Show = ChangeFilter.PageSize }).Url())">Newest</a> }
+        @if (list.More is { } more)
+        {
+            <a class="btn" href="@(more.Url() + (more.PageToken == filter.PageToken ? $"#change-{list.Changes[^1].Id}" : ""))">@(list.IsUnfinished ? "Look further back" : more.PageToken == filter.PageToken ? $"Show {ChangeFilter.PageSize} more" : "Older")</a>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private ChangeFilter filter = new();
+    private ChangeList? list;
+    private Dictionary<string, string> names = [];
+    private Account? account;
+    private DateOnly today;
+
+    // "was" and "to" say it where the line through the old value isn't seen.
+    private static RenderFragment Said(ChangeLine line) =>
+        @<div class="from-to">
+            <span class="soft">@line.Label:</span>
+            @if (line is { Old: not null, New: not null }) { <del><span class="visually-hidden">was </span>@line.Old</del> <span>to @line.New</span> }
+            else { <span>@(line.New ?? line.Old)</span> }
+        </div>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        filter = ChangeFilter.Of(Context.Request.Query);
+        today = Clock.Today();
+        var accounts = await Api.ListAccountsAsync(includeClosed: true, ct);
+        account = accounts.FirstOrDefault(a => a.Id == filter.RecordId);
+        var recurring = await Api.ListRecurringItemsAsync(includeEnded: true, ct);
+        names = State.People.Select(p => (p.Id, Name: p.DisplayName)).Concat(accounts.Select(a => (a.Id, a.Name))).Concat(recurring.Select(i => (i.Id, i.Name))).ToDictionary(n => n.Id, n => n.Name);
+        list = await filter.ReadAsync(Api, ct);
+    }
+
+    private DateTime At(Change change) => Clock.Local(change.At.ToDateTimeOffset());
+
+    private string NameOf(string personId) => State.People.FirstOrDefault(p => p.Id == personId)?.DisplayName ?? "someone else";
+
+    private int OrderOf(string personId) => State.People.Index().FirstOrDefault(p => p.Item.Id == personId, (-1, null!)).Index + 1;
+}

@@ -1,0 +1,46 @@
+@page "/prospera/accounts/{id:guid}/rental"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inherits AccountPanelBase
+@using Prospera.Server.Data
+@using Prospera.Server.Forecasts
+@using Prospera.Server.Infrastructure
+@if (Account is null || items is null) { return; } @* still loading *@
+<PanelPage Title="@(rental is null ? "It is rented out" : "Change rental details")" Subtitle="@Account.Name" Back="@Page">
+    <PostForm Action="@($"{Page}/rental")" Submit="Save rental details" Said="Saved">
+        <input type="hidden" name="version" value="@(rental?.Version ?? 0)" />
+        <div class="form-grid">
+            <Field Name="loan_account_id" Label="Its loan" Value="@rental?.LoanAccountId" Hint="Its interest is a cost of the rental." Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    <option value="">None</option>
+                    @foreach (var loan in Names.Accounts.Where(a => a.Id == f.Value || (a.ClosedOn is null && a.Kind.Terms() == TermsKind.Loan))) { <option value="@loan.Id" selected="@(loan.Id == f.Value)">@loan.Name</option> }
+                </select>
+            </Field>
+            <Field Name="capital_works_yearly_cents" Label="Capital works and depreciation, a year (optional)" Money="true" Value="@(rental is { CapitalWorksYearlyCents: > 0 } ? MoneyText.ForInput(rental.CapitalWorksYearlyCents) : "")" Hint="From last year's tax return, or a depreciation schedule." autocomplete="off" />
+            <Field Name="losses_reduce_other_income" Label="If it makes a loss" Value="@(rental is { LossesReduceOtherIncome: false } ? "false" : "true")" Hint="From July 2027 a loss has to wait if this is an established property you signed for after 12 May 2026." Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    <option value="true" selected="@(f.Value != "false")">Reduces other income</option>
+                    <option value="false" selected="@(f.Value == "false")">Waits for later rent</option>
+                </select>
+            </Field>
+        </div>
+        <RentalItems Items="Choices" Chosen="@(rental?.ItemIds ?? [])" />
+        @if (rental is not null) { <p><PanelLink Href="@($"{Page}/rental/remove")" Class="tap">It isn't rented out</PanelLink></p> }
+    </PostForm>
+</PanelPage>
+
+@code {
+    private RentalDetail? rental;
+    private IReadOnlyList<RecurringItem>? items;
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct)
+    {
+        if (account is not { ClosedOn: null, Kind: AccountKind.Property }) throw new ApiNotFoundException();
+        var all = Api.ListRecurringItemsAsync(includeEnded: true, ct);
+        rental = await ForecastForms.OrNoneAsync(Api.GetRentalDetailAsync(account.Id, ct));
+        items = await all;
+    }
+
+    private List<RecurringItem> Choices => [.. items!.Where(i => rental?.ItemIds.Contains(i.Id) == true || (i.Kind != RecurringKind.Transfer && (i.LastDue is null || i.LastDue.ToDay() >= Today)))
+        .OrderBy(i => i.Kind != RecurringKind.Income)];
+}

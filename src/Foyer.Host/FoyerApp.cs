@@ -57,6 +57,8 @@ public static class FoyerApp
         services.AddScoped<IHomeAssistant>(sp => sp.GetRequiredService<HomeAssistantLink>());
         services.AddHttpClient(HomeAssistantLink.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(8), 1 << 20)).ConfigurePrimaryHttpMessageHandler(HomeAssistantLink.CreateHandler);
         services.AddSingleton<AccessTokens>();
+        services.AddScoped<Calendar.CalendarReader>();
+        if (modules.IsFront) services.AddHostedService<Calendar.CalendarWatch>();
         services.AddScoped<Microsoft365Link>();
         services.AddHttpClient(Microsoft365Link.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(15), 8 << 20)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) });
         services.AddHttpClient<IPushTransport, WebPushTransport>(c => c.Timeout = TimeSpan.FromSeconds(15)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
@@ -128,6 +130,7 @@ public static class FoyerApp
             app.MapGrpcService<SettingsGrpcService>();
             app.MapGrpcService<ConnectionsGrpcService>();
             app.MapConnectionEndpoints();
+            app.MapGrpcService<Calendar.CalendarGrpcService>();
             app.MapGrpcService<HomeGrpcService>();
             app.MapGrpcService<NotificationsGrpcService>();
             app.MapMcp(McpSetup.Path).RequireAuthorization(McpSetup.Policy);

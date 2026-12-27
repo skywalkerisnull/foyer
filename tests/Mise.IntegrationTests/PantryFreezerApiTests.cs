@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Mise.IntegrationTests;
 
 /// <summary>Single frozen ingredients (peas, puff pastry) kept on the pantry list in the freezer location.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.First)]
 public class PantryFreezerApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
