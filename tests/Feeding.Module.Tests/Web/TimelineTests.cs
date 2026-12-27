@@ -79,6 +79,39 @@ public class TimelineTests(Containers containers)
     }
 
     [Fact]
+    public async Task Any_mix_of_kinds_over_any_stretch()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.At("2026-07-01T23:00Z") });
+        var nappy = await api.PostAsync<Nappy>("nappies", new Nappy { Time = Rest.At("2026-07-01T22:00Z"), Wet = NappySize.Small });
+        await api.PostAsync<Event>("events", new Event { Title = "First laugh", Category = EventCategory.Milestone, Time = Rest.At("2026-07-01T21:00Z") });
+        var both = await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=list&kind=1&kind=2");
+        Assert.Equal([$"feed-{feed.Id}", $"nappy-{nappy.Id}"], On(both, "2026-07-02"));
+        Assert.Contains("2 of 9 kinds", Browsing.Words(both));
+        // What's left out isn't said to be none.
+        Assert.Contains("1 feed, 1 nappy", Browsing.Words(both));
+        Assert.DoesNotContain("0m sleep", Browsing.Words(both));
+        Assert.DoesNotMatch("lane-name\"[^\n]*Sleep", await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=lanes&kind=1&kind=2"));
+        Assert.Matches("lane-name\"[^\n]*Sleep", await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=lanes"));
+        // The mix is carried to an entry and back, and to other days.
+        Assert.Contains($"/feeding/timeline/feed/{feed.Id}?day=2026-07-02&amp;view=list&amp;kind=1&amp;kind=2", both);
+
+        int Shown(string html) => System.Text.RegularExpressions.Regex.Count(html, "<section data-day=");
+        Assert.Equal(7, Shown(both));
+        var month = await browser.PageAsync("/feeding/timeline?day=2026-07-31&view=list&days=30");
+        Assert.Equal(30, Shown(month));
+        Assert.Equal(3, On(month, "2026-07-02").Count());
+        Assert.Contains("day=2026-07-01&amp;days=30", month);
+        Assert.Equal(90, Shown(await browser.PageAsync("/feeding/timeline?day=2026-07-31&days=90")));
+        // From one day to another; round the wrong way or too long is put right.
+        Assert.Equal(3, Shown(await browser.PageAsync("/feeding/timeline?from=2026-07-01&day=2026-07-03")));
+        Assert.Equal(3, Shown(await browser.PageAsync("/feeding/timeline?from=2026-07-03&day=2026-07-01")));
+        Assert.Equal(90, Shown(await browser.PageAsync("/feeding/timeline?from=2020-07-03&day=2026-07-01")));
+        Assert.Equal(7, Shown(await browser.PageAsync("/feeding/timeline?days=12&from=never&kind=77")));
+    }
+
+    [Fact]
     public async Task Changing_an_entry_changes_only_what_was_changed()
     {
         var (app, browser, api) = await OpenAsync();

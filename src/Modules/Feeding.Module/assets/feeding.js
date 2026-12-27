@@ -110,6 +110,29 @@
       say(box);
     }
   };
+  // The time in a few taps, on the clock where home is. As a plain date and time, moved as if it were UTC, so no zone of the phone's gets in.
+  const nowAtHome = box => { const at = new Intl.DateTimeFormat('sv-SE', { timeZone: box.closest('[data-zone]').dataset.zone, dateStyle: 'short', timeStyle: 'short' }).format(Date.now() - ahead); return Date.parse(at.replace(' ', 'T') + 'Z'); };
+  const moves = () => {
+    for (const when of document.querySelectorAll('.fd .when[data-zone]')) {
+      if (when.nextElementSibling?.matches('.moves')) continue;
+      const row = Object.assign(document.createElement('div'), { className: 'moves' });
+      for (const [by, says, named] of [[-15, '\u221215m', '15 minutes earlier'], [-5, '\u22125m', '5 minutes earlier'], [0, 'Now', 'Now'], [5, '+5m', '5 minutes later'], [15, '+15m', '15 minutes later']]) {
+        const press = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: says });
+        press.dataset.move = by;
+        press.setAttribute('aria-label', named);
+        row.append(press);
+      }
+      when.after(row);
+    }
+  };
+  document.addEventListener('click', event => {
+    const press = event.target.closest?.('.fd .moves button');
+    if (!press) return;
+    const when = press.parentElement.previousElementSibling, [day, time] = when.querySelectorAll('input'), now = nowAtHome(when), by = Number(press.dataset.move);
+    const said = Date.parse(`${day.value}T${time.value.slice(0, 5)}Z`), next = new Date(by && Number.isFinite(said) ? Math.min(now, said + by * 60000) : now).toISOString();
+    [day.value, time.value] = [next.slice(0, 10), next.slice(11, 16)];
+    for (const box of [day, time]) for (const kind of ['input', 'change']) box.dispatchEvent(new Event(kind, { bubbles: true }));
+  });
   // How it has changed, or what a temperature is called: today's app's own words and limits.
   const say = box => {
     const says = box.closest('.field')?.querySelector('.says'), now = number(box);
@@ -143,7 +166,7 @@
     if (event.target.name === 'clothing_grams') { const box = event.target.form.elements.weight_kg; if (box) say(box); }
   });
 
-  const came = () => { ready(); steps(); arrived(); };
+  const came = () => { ready(); steps(); moves(); arrived(); };
   came();
   document.addEventListener('foyer:page', came);
   // Kept with the page it was in, where it can't be open as it was.

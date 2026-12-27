@@ -86,7 +86,7 @@ internal static class FeedingEndpoints
         {
             _ = form; // Taking a form is what has its token checked.
             await api.RestoreAsync(kind, id, ct);
-            return Results.LocalRedirect(TimelineAt.From(request.Query).Url(done: "restored"));
+            return Results.LocalRedirect(TimelineAt.Of(request.Query).Url(done: "restored"));
         });
     }
 
