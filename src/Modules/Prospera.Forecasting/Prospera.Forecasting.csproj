@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- No project or package references, ever: the engine is pure. A unit test checks what its assembly refers to. -->
+  <PropertyGroup>
+    <!-- An amount too large for a long is an error, never a wrong figure. -->
+    <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Prospera.UnitTests" />
+  </ItemGroup>
+</Project>

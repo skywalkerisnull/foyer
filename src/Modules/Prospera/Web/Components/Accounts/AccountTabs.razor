@@ -1,0 +1,19 @@
+@* The pages of one account. Nothing when it has only the one. *@
+@if (Interest || Reconcile)
+{
+    <nav class="switch" aria-label="@Account.Name">
+        <a href="@Address" aria-current="@(On.Length == 0 ? "page" : null)">Details</a>
+        @if (Interest) { <a href="@Address/interest" aria-current="@(On == "interest" ? "page" : null)">Interest</a> }
+        @if (Reconcile) { <a href="@Address/reconcile" aria-current="@(On == "reconcile" ? "page" : null)">Reconcile</a> }
+    </nav>
+}
+
+@code {
+    [Parameter, EditorRequired] public Account Account { get; set; } = null!;
+    /// <summary>The page shown: "interest", "reconcile" or, for its own, nothing.</summary>
+    [Parameter] public string On { get; set; } = "";
+
+    private string Address => $"/prospera/accounts/{Account.Id}";
+    private bool Interest => Account.IsLoan();
+    private bool Reconcile => On == "reconcile" || Account is { ClosedOn: null, Source: BalanceSource.Transactions };
+}

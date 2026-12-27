@@ -1,0 +1,17 @@
+@* A choice from a few, in a PostForm. *@
+<Field Name="@Name" Label="@Label" Value="@Value" Hint="@Hint" Context="f">
+    <select class="select" @attributes="f.Attributes">
+        @if (None is not null) { <option value="">@None</option> }
+        @foreach (var (value, text) in Options) { <option value="@value" selected="@(value == f.Value)">@text</option> }
+    </select>
+</Field>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public IEnumerable<(string Value, string Text)> Options { get; set; } = [];
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    /// <summary>The choice of nothing, first.</summary>
+    [Parameter] public string? None { get; set; }
+}

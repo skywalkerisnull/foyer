@@ -1,0 +1,42 @@
+@page "/prospera/people"
+@inject ProsperaApiClient Api
+@inject PageState State
+<PageHead Title="People" Subtitle="Everyone here can see everything.">
+    <PanelLink Href="/prospera/people/add" Class="btn btn--primary"><Icon Name="plus" />Add person</PanelLink>
+</PageHead>
+<section class="sheet" aria-label="Everyone">
+    <ul class="rows">
+        @foreach (var (order, person) in State.People.Index())
+        {
+            var isMe = person.Id == State.Me?.Person?.Id;
+            var owned = accounts.Count(a => a.Owners.Any(o => o.PersonId == person.Id));
+            <li>
+                <Avatar Name="@person.DisplayName" Order="order + 1" />
+                <span class="row-main">
+                    <strong class="row-name">@person.DisplayName</strong>
+                    <span class="row-meta">
+                        <span>@(isMe ? "This is you." : person.HasSignIn ? "Signs in." : "Hasn't signed in yet.")</span>
+                        @if (owned > 0) { <span>&#32;Owns <a href="/prospera/accounts?person=@person.Id&closed=true">@owned @(owned == 1 ? "account" : "accounts")</a>.</span> }
+                        @if (owned > 0 && !person.HasSignIn) { <span>&#32;Can't be deleted while they own any, open or closed.</span> }
+                    </span>
+                </span>
+                <span class="row-end--acts">
+                    <PanelLink Href="@($"/prospera/people/{person.Id}/rename")" Class="row-act" aria-label="@($"Rename {person.DisplayName}")">Rename</PanelLink>
+                    @if (isMe || (!person.HasSignIn && owned == 0))
+                    {
+                        <RowMenu Label="@($"More for {person.DisplayName}")">
+                            @if (isMe) { <PanelLink Href="@($"/prospera/people/{person.Id}/unlink")"><Icon Name="leave" />Unlink sign-in</PanelLink> }
+                            else { <PanelLink Href="@($"/prospera/people/{person.Id}/delete")" Class="is-danger"><Icon Name="bin" />Delete</PanelLink> }
+                        </RowMenu>
+                    }
+                </span>
+            </li>
+        }
+    </ul>
+</section>
+
+@code {
+    private IReadOnlyList<Account> accounts = [];
+
+    protected override async Task OnInitializedAsync() => accounts = await Api.ListAccountsAsync(includeClosed: true);
+}

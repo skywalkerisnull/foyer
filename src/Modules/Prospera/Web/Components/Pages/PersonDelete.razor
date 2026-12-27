@@ -1,0 +1,16 @@
+@page "/prospera/people/{Id}/delete"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inject PageState State
+<PanelPage Title="@($"Delete {person.DisplayName}?")" Back="/prospera/people">
+    <p>@person.DisplayName will be removed.</p>
+    <PostForm Action="@($"/prospera/people/{person.Id}/delete")" Submit="Delete person" Danger="true" Keep="@($"Keep {person.DisplayName}")" Said="Deleted" />
+</PanelPage>
+
+@code {
+    [Parameter] public string Id { get; set; } = "";
+
+    private Person person = null!;
+
+    protected override void OnInitialized() => person = State.People.FirstOrDefault(p => p.Id == Id) ?? throw new ApiNotFoundException();
+}

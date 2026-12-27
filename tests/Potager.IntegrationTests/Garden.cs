@@ -12,7 +12,7 @@ internal static class Garden
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
     public static Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra) =>
-        Arrangement.StartAsync(services, split, () => [new Mise.Server.MiseModule(), new PotagerModule()], parts ?? ["mise", "potager"], ["--Push:Enabled=false", .. extra]);
+        Arrangement.StartAsync(services, split, parts ?? ["mise", "potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, ["--Push:Enabled=false", .. extra]);
 
     public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(10));
     public static string Day(int fromToday) => Today.AddDays(fromToday).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);

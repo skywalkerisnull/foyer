@@ -26,6 +26,7 @@ public sealed class Arrangement : IAsyncDisposable
     private readonly Dictionary<string, WebApplication> running = [];
     private readonly string[] parts;
     private Func<IModule[]>? catalogue;
+    private Action<IServiceCollection>? also;
 
     /// <summary>What Beta publishes: empty for what it does today.</summary>
     public string[] BetaFeatures { get; set; } = [];
@@ -46,12 +47,13 @@ public sealed class Arrangement : IAsyncDisposable
 
     private Arrangement(Services services, bool split, string database, string[] parts, string[] extra) => (this.services, this.split, this.database, this.parts, this.extra) = (services, split, database, parts, extra);
 
-    public static Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra) => StartAsync(services, split, null, parts ?? ["alpha", "beta"], extra);
+    public static Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra) => StartAsync(services, split, parts, null, null, extra);
 
-    /// <summary>With real parts in place of the stand-ins: <paramref name="catalogue"/> makes a new one of each for every container.</summary>
-    public static async Task<Arrangement> StartAsync(Services services, bool split, Func<IModule[]>? catalogue, string[] parts, params string[] extra)
+    /// <param name="also">What each server is given besides, such as a place for its log.</param>
+    /// <param name="catalogue">Real parts instead of the stand-ins. Each server is given parts of its own.</param>
+    public static async Task<Arrangement> StartAsync(Services services, bool split, string[]? parts, Func<IModule[]>? catalogue, Action<IServiceCollection>? also, params string[] extra)
     {
-        var a = new Arrangement(services, split, await services.NewDatabaseAsync(), parts, extra) { catalogue = catalogue };
+        var a = new Arrangement(services, split, await services.NewDatabaseAsync(), parts ?? ["alpha", "beta"], extra) { catalogue = catalogue, also = also };
         foreach (var name in (string[])["foyer", .. a.parts]) a.ports[name] = FreePort();
         // All at once, on an empty database, as containers would.
         await Task.WhenAll((split ? (string[])["foyer", .. a.parts] : ["foyer"]).Select(a.StartOneAsync));
@@ -72,6 +74,7 @@ public sealed class Arrangement : IAsyncDisposable
         {
             s.AddSingleton<IPushTransport>(Pushes);
             foreach (var client in (string[])["home-assistant", "microsoft-365"]) s.AddHttpClient(client).ConfigurePrimaryHttpMessageHandler(() => Outside).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            also?.Invoke(s);
         });
         await app.StartFoyerAsync();
         lock (running) running[name] = app;

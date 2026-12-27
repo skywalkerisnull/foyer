@@ -1,0 +1,21 @@
+@page "/prospera/accounts/{id:guid}/offset/{loan:guid}/{index:int}/remove"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inherits AccountPanelBase
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="It never was its offset" Subtitle="@($"{Account.Name}, for {time!.Loan.Name} {OffsetText.When(time.Period, Today)}".TrimEnd())" Back="@Page">
+    <PostForm Action="@($"{time.Address}/remove")" Submit="Delete this time" Danger="true" Keep="Keep it" Said="Deleted">
+        <input type="hidden" name="version" value="@time.Version" />
+        <p>@time.Loan.Name's interest is then worked out as if this never was its offset at that time. If it only stopped, change its last day instead.</p>
+    </PostForm>
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Loan { get; set; }
+    [Parameter] public int Index { get; set; }
+
+    private OffsetTime? time;
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct) =>
+        time = (await OffsetTimes.LoadAsync(Api, account.Id, Names.Accounts, ct)).Times.FirstOrDefault(t => t.Loan.Id == $"{Loan}" && t.Index == Index && t.Loan.ClosedOn is null) ?? throw new ApiNotFoundException();
+}

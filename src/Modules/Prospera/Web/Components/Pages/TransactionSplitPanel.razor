@@ -1,0 +1,71 @@
+@page "/prospera/transactions/{id:guid}/split"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inherits TransactionPanelBase
+@if (Row is null) { return; } @* still loading *@
+@* Rows left blank are ignored. app.js keeps "left to allocate" right while typing; without it the form says so when it is sent. *@
+<PanelPage Title="Split between categories" Subtitle="@What" Back="@Page">
+    @if (IsTransfer || !IsOpen)
+    {
+        <p>@(IsTransfer ? "This is a transfer now, so it has no category to split." : "Its account is closed, so it can't be changed.")</p>
+    }
+    else
+    {
+        @if (IsSplit) { <PanelLink Href="@(Self + "/unsplit")" Class="btn btn--danger tx-unsplit">Remove split</PanelLink> }
+        <PostForm Action="@(Self + "/split")" Submit="Save split" Said="Split" data-split-total="@Total">
+            <input type="hidden" name="version" value="@Row.Version" />
+            @foreach (var i in Enumerable.Range(0, Shown)) { @Part(i) }
+            <details open="@MoreTyped">
+                <summary class="btn btn--quiet">More parts</summary>
+                @foreach (var i in Enumerable.Range(Shown, More)) { @Part(i) }
+            </details>
+            <p class="split-left" data-split-left>@Left()</p>
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    private const int More = 4;
+
+    /// <summary>Whether a part can be for someone else.</summary>
+    private bool Shares => Row!.CountsForBudgetId.Length > 0 || Row.Parts.Any(p => p.CountsForBudgetId.Length > 0);
+
+    private long Total => Math.Abs(Row!.AmountCents);
+    private int Shown => Math.Max(Row!.Parts.Count, 2);
+    private RefusedForm? Refused => State.Refused is { } refused && refused.Action == Self + "/split" ? refused : null;
+
+    /// <summary>What was typed counts when it was refused, otherwise what is saved.</summary>
+    private string Left() => SplitForm.Left(Total - (Refused is { } refused
+        ? Enumerable.Range(0, Shown + More).Sum(i => refused.Values.TryGetValue(SplitForm.Name(i, "amount_cents"), out var text) && MoneyText.TryParse(text, out var cents) ? cents : 0)
+        : Row!.Parts.Sum(p => Math.Abs(p.AmountCents))));
+
+    /// <summary>What was refused used the parts that are folded away.</summary>
+    private bool MoreTyped => Refused is { } refused
+        && Enumerable.Range(Shown, More).Any(i => new[] { "amount_cents", "category_id", "note" }.Any(f => refused.Values.TryGetValue(SplitForm.Name(i, f), out var text) && text.ToString().Length > 0));
+
+    /// <summary>Whom a part is for: what was said of all of it, until its parts say so themselves.</summary>
+    private string For(SplitPart? part) => part is { ForBudgetId.Length: > 0 } ? part.ForBudgetId : Row!.ForBudgetId;
+
+    private RenderFragment Part(int i)
+    {
+        var part = i < Row!.Parts.Count ? Row.Parts[i] : null;
+        return @<fieldset class="split-part">
+            <legend>Part @(i + 1)</legend>
+            <Field Name="@SplitForm.Name(i, "amount_cents")" Label="Amount" Money="true" Value="@(part is null ? "" : MoneyText.ForInput(Math.Abs(part.AmountCents)))" autocomplete="off" />
+            <Field Name="@SplitForm.Name(i, "category_id")" Label="Category" Value="@part?.CategoryId" Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    <option value="">Choose a category</option>
+                    <CategoryOptions Categories="Names.Categories" Selected="@f.Value" />
+                </select>
+            </Field>
+            <Field Name="@SplitForm.Name(i, "note")" Label="Note (optional)" Value="@part?.Note" autocomplete="off" />
+            @if (Shares)
+            {
+                <Field Name="@SplitForm.Name(i, "for_budget_id")" Label="For" Value="@For(part)" Context="f">
+                    <select class="select" @attributes="f.Attributes"><ForOptions Names="Names" None="Go by its category" Selected="@f.Value" /></select>
+                </Field>
+            }
+            else if (For(part) is { Length: > 0 } kept) { <input type="hidden" name="@SplitForm.Name(i, "for_budget_id")" value="@kept" /> }
+        </fieldset>;
+    }
+}

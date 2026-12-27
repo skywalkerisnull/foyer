@@ -1,0 +1,13 @@
+@page "/prospera/shares/{account:guid}/{security:guid}/price"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inherits HoldingPanelBase
+@using Prospera.Server.Web.Components.Holdings
+@if (All is null) { return; } @* still loading *@
+<PanelPage Title="Enter a price" Subtitle="@What" Back="@Page">
+    <PostForm Action="@(Page + "/price")" Submit="Save price" Said="Price saved">
+        <Field Name="price_micros" Label="Price of one unit" Hint="@ShareText.LastPrice(Holding.Security, Today)" inputmode="decimal" autocomplete="off" />
+        <Field Name="date" Label="Closing price on" Type="date" Value="@DayText.ForInput(Today)" />
+        <FarPriceCheck />
+    </PostForm>
+</PanelPage>

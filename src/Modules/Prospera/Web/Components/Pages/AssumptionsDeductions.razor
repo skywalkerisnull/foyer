@@ -1,0 +1,34 @@
+@page "/prospera/forecast/assumptions/people/{personId}/deductions"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@inject PageState State
+@if (tax is null) { return; } @* still loading *@
+<PanelPage Title="Tax deductions" Subtitle="@person.DisplayName" Back="@ForecastForms.AssumptionsPage">
+    @if (standard > 0)
+    {
+        <p>We already allow @MoneyText.Dollars(standard) for work expenses. Enter work deductions only if yours come to more. If you also claim something else, such as gifts, insurance for your income or union fees, enter it plus your work deductions, or plus @MoneyText.Dollars(standard) if those are less.</p>
+        <p class="small soft">So @MoneyText.Dollars(30000) of union fees and no other claim is entered as @MoneyText.Dollars(standard + 30000). What you enter is used instead of the @MoneyText.Dollars(standard), not added to it.</p>
+    }
+    <PostForm Action="@Assumed.Deductions(PersonId)" Submit="Save deductions" Cancel="true" Said="Saved">
+        <input type="hidden" name="version" value="@tax.Version" />
+        <Field Name="other_deductions_yearly_cents" Label="@($"{person.DisplayName}'s deductions in a year")" Money="true" Value="@(tax.OtherDeductionsYearlyCents == 0 ? "" : MoneyText.ForInput(tax.OtherDeductionsYearlyCents))" Hint="Leave out a rental property's costs. Empty for none." autocomplete="off" />
+    </PostForm>
+</PanelPage>
+
+@code {
+    [Parameter] public string PersonId { get; set; } = "";
+
+    private Person person = null!;
+    private PersonTax? tax;
+    private long standard;
+
+    protected override async Task OnInitializedAsync()
+    {
+        person = State.People.FirstOrDefault(p => p.Id == PersonId) ?? throw new ApiNotFoundException();
+        var (known, tables) = (Api.GetPersonTaxAsync(PersonId), Api.ListTaxTablesAsync());
+        await Task.WhenAll(known, tables);
+        standard = (await tables) is { Count: > 0 } all ? all[0].StandardDeductionCents : 0;
+        tax = await known;
+    }
+}

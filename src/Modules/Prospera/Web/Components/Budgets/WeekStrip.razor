@@ -1,0 +1,18 @@
+@* The seven days of a week: what has gone, today, and the days that a pay or a bill still falls on. *@
+<ol class="week" aria-label="@BudgetText.Days(At)">
+    @for (var day = At.From; day <= At.To; day = day.AddDays(1))
+    {
+        var (each, on) = (day, Due.Where(d => d.Due.ToDay() == day).ToList());
+        <li class="@(each == At.Today ? "is-today" : each < At.Today ? "is-gone" : null)">
+            <span>@each.ToString("ddd", System.Globalization.CultureInfo.InvariantCulture)</span><b>@each.Day</b>
+            @if (on.Any(d => d.AmountCents > 0)) { <span class="week-mark week-mark--in">+ @(on.Any(d => d.Kind == RecurringKind.Income) ? "Pay" : "In")</span> }
+            @if (on.Count(d => d.AmountCents < 0) is > 0 and var bills) { <span class="week-mark">− @(bills == 1 ? "Bill" : "Bills")</span> }
+        </li>
+    }
+</ol>
+
+@code {
+    [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
+    /// <summary>What is still due.</summary>
+    [Parameter] public IReadOnlyList<BudgetDue> Due { get; set; } = [];
+}

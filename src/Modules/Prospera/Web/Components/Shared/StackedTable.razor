@@ -1,0 +1,20 @@
+@* A table whose rows become blocks on a phone. Each row is a tr with a th scope="row" and then Cells:
+   <StackedTable Columns="@([new("Date"), new("Balance", Right: true)])"> <tr> <th scope="row">…</th> <Cell …/> </tr> *@
+<table class="table table--stack">
+    @if (Caption is not null) { <caption>@Caption</caption> }
+    <thead>
+        <tr>@foreach (var column in Columns) { <th scope="col" class="@(column.Right ? "r" : null)">@column.Name</th> }</tr>
+    </thead>
+    <tbody>@ChildContent</tbody>
+</table>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Column> Columns { get; set; } = [];
+    [Parameter] public string? Caption { get; set; }
+    /// <summary>The rows.</summary>
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+
+    /// <param name="Name">Its heading.</param>
+    /// <param name="Right">Right-aligned, as numbers are.</param>
+    public sealed record Column(string Name, bool Right = false);
+}

@@ -1,0 +1,16 @@
+@page "/prospera/rules/add"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@if (names is null) { return; } @* still loading *@
+<PanelPage Title="Add rule" Back="@CategoryForms.Rules">
+    <PostForm Action="/prospera/rules/add" Submit="Add rule" Cancel="true" Said="Rule added"><RuleFields Names="names" /></PostForm>
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private HouseholdNames? names;
+
+    protected override async Task OnInitializedAsync() => names = await HouseholdNames.LoadAsync(Api, Context.RequestAborted);
+}

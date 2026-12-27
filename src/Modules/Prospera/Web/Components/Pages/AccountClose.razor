@@ -1,0 +1,40 @@
+@page "/prospera/accounts/{id:guid}/close"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inherits AccountPanelBase
+@using Prospera.Server.Infrastructure
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="Close account" Subtitle="@Account.Name" Back="@Page">
+    @if (!IsOpen) { <p>It is closed already.</p> }
+    else if (Account.BalanceCents != 0)
+    {
+        <p>It can't be closed yet: its balance must be zero, and it is <Money Cents="Account.BalanceCents" />.@(FromValues ? " Record a value of 0 for the day it ended first." : HasTransactions ? "" : " Enter the sale or transfer of what is left first.")</p>
+        @if (FromValues) { <div class="actions"><PanelLink Href="@($"{Page}/value")" Class="btn">Record value</PanelLink></div> }
+    }
+    else
+    {
+        <p>Closing keeps the account's history and takes it off the lists.</p>
+        @if (items.Count > 0)
+        {
+            <div>
+                <p>@(items.Count == 1 ? "This recurring item uses" : "These recurring items use") it:</p>
+                <ul class="rows">@foreach (var item in items) { <li><span class="row-main"><PanelLink Href="@($"/prospera/recurring/{item.Id}")" Query="false" Class="row-name">@item.Name</PanelLink><span class="row-meta">Next due @DayText.Short(item.NextDue)</span></span><span class="amount"><Money Cents="Math.Abs(item.AmountCents)" /></span></li> }</ul>
+                <p>Once the account is closed, @(items.Count == 1 ? "it ends: it" : "they end: they") won't be counted in safe to spend or the forecast. If another account takes over, add @(items.Count == 1 ? "it" : "them") again there.</p>
+            </div>
+        }
+        <PostForm Action="@($"{Page}/close")" Submit="Close account" Keep="Keep it open" Said="Closed">
+            <input type="hidden" name="version" value="@Account.Version" />
+            <Field Name="closed_on" Label="Last day it was open" Type="date" Value="@DayText.ForInput(Today)" Hint="Its balance must be zero on that day, with nothing after it." />
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    /// <summary>The recurring items with a date to come that would end if it closed.</summary>
+    private IReadOnlyList<RecurringItem> items = [];
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct)
+    {
+        if (account is { ClosedOn: null, BalanceCents: 0 }) items = [.. (await Api.ListRecurringItemsAsync(ct: ct)).Where(i => i.NextDue is not null && (i.AccountId == account.Id || i.OtherAccountId == account.Id))];
+    }
+}

@@ -1,0 +1,40 @@
+@using System.Globalization
+@using Prospera.Server.Web.Components.Budgets
+@* The spending envelopes nearest empty this week. All of them are in Budget. *@
+<section class="part" aria-labelledby="envelopes">
+    <div class="part-head"><h2 id="envelopes">@(lines.Any(l => Used(l) > Pace) ? "Envelopes running low" : "Envelopes this week")</h2><a href="@At.Url">@(Week.Envelopes.Count > 0 ? $"All {Week.Envelopes.Count}" : "Budget")</a></div>
+    @if (lines.Count == 0) { <p class="soft">No spending envelopes this week. <a class="tap tap--after" href="@At.Url">Add an envelope</a></p> }
+    else
+    {
+        <ul class="gauges">
+            @foreach (var line in lines)
+            {
+                var over = line.OverCents > 0;
+                <li class="gauge">
+                    <PanelLink Href="@At.Envelope(line.EnvelopeId)" Class="row-name" Query="false">@line.Name</PanelLink>
+                    @if (over) { <span class="gauge-end"><span class="badge badge--debt"><Icon Name="alert" />Over by @MoneyText.Format(line.OverCents)</span></span> }
+                    else { <span class="gauge-end"><strong class="amount"><Money Cents="line.LeftCents" /></strong> <span class="row-meta">left</span></span> }
+                    <div class="@(over ? "bar bar--over" : "bar")" aria-hidden="true"><span class="bar-fill" style="width:@BudgetText.Percent(over ? 1 : Used(line))"></span><span class="bar-today" style="left:@BudgetText.Percent(Pace)"></span></div>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private const int Most = 4;
+
+    [Parameter, EditorRequired] public BudgetAddress At { get; set; } = null!;
+    /// <summary>The figures of the week that holds today.</summary>
+    [Parameter, EditorRequired] public BudgetPeriod Week { get; set; } = null!;
+
+    private List<EnvelopeLine> lines = [];
+
+    private double Pace => (At.Today.DayNumber - At.From.DayNumber + 1) / 7d;
+
+    protected override void OnParametersSet() =>
+        lines = [.. Week.Envelopes.Where(e => e.Kind != EnvelopeKind.SetAside).OrderByDescending(e => e.OverCents).ThenByDescending(Used).Take(Most)];
+
+    /// <summary>What part of it is spent, of what there was to spend.</summary>
+    private static double Used(EnvelopeLine line) => line.OverCents > 0 ? 1.01 : EnvelopeBar.Held(line) <= 0 ? 0 : (double)line.SpentCents / EnvelopeBar.Held(line);
+}

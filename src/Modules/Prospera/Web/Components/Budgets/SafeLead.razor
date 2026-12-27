@@ -1,0 +1,32 @@
+@* What leads a budget: what is safe to spend, until when, and a word beside it when that may be out. /week/safe works it out. *@
+@if (view == SafeView.NotSetUp)
+{
+    <h1 class="lead-figure"><span class="visually-hidden">@Title. </span>@MoneyText.Format(Safe.CashCents)</h1>
+    <p class="lead-says">is in these accounts. Add your pay, bills and envelopes to see what is safe to spend. @How</p>
+    <p><a class="tap" href="/prospera/recurring">Add pay and bills</a></p>
+}
+else
+{
+    <h1 class="@($"lead-figure {(Safe.SafeCents < 0 ? "lead-figure--short" : "")}".TrimEnd())"><span class="visually-hidden">@Title. </span>@(Safe.SafeCents < 0 ? "Short by " : "")@MoneyText.Format(Math.Abs(Safe.SafeCents))</h1>
+    <p class="lead-says">@(Safe.SafeCents < 0 ? "" : view == SafeView.Safe ? "safe to spend " : "spare ")@(payday is not null ? "today" : view == SafeView.Safe ? $"until {SafeText.ShortDay(Safe.NextPay.ToDay())}" : "over the next five weeks")@How</p>
+}
+@if (SafeText.Doubt(Safe) is { } doubt)
+{
+    <p class="lead-doubt"><PanelLink Class="badge badge--warn" Href="/prospera/week/safe"><Icon Name="alert" />@doubt</PanelLink></p>
+}
+else if (payday is not null) { <p class="soft">@payday</p> }
+
+@code {
+    [Parameter, EditorRequired] public SafeToSpend Safe { get; set; } = null!;
+    /// <summary>The page's name, which is read out before the figure.</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    /// <summary>Whether it is the budget of whoever is looking.</summary>
+    [Parameter] public bool IsOwn { get; set; }
+
+    private SafeView view;
+    private string? payday;
+
+    protected override void OnParametersSet() => (view, payday) = (SafeText.View(Safe), SafeText.Payday(Safe, IsOwn));
+
+    private static RenderFragment How => @<PanelLink Class="explain" Href="/prospera/week/safe" aria-label="How safe to spend is worked out"><Icon Name="info" /></PanelLink>;
+}

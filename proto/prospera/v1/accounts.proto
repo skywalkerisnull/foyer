@@ -1,0 +1,353 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// The accounts the household owns or owes, who owns them, and their recorded values.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. Money is in
+// whole cents, from -10 to +10 trillion; what is owned is positive and what is owed is negative.
+// Nothing on a closed account can be changed until it is reopened: such a change is FAILED_PRECONDITION.
+service AccountService {
+  // Lists accounts with today's balances, by name.
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse) {
+    option (google.api.http) = {get: "/v1/accounts"};
+  }
+
+  // Reads one account with today's balance.
+  rpc GetAccount(GetAccountRequest) returns (GetAccountResponse) {
+    option (google.api.http) = {
+      get: "/v1/accounts/{id}"
+      response_body: "account"
+    };
+  }
+
+  // Adds an account.
+  rpc CreateAccount(CreateAccountRequest) returns (CreateAccountResponse) {
+    option (google.api.http) = {
+      post: "/v1/accounts"
+      body: "*"
+      response_body: "account"
+    };
+  }
+
+  // Replaces an account's details and owners. New shares apply to all of its history. ABORTED when it
+  // changed since the version given. FAILED_PRECONDITION when the balance source would change although the
+  // account has transactions or values, or the opening date would pass one of them. A shares account may change from
+  // values to holdings all the same, and back while it has no entries: its values are kept.
+  rpc UpdateAccount(UpdateAccountRequest) returns (UpdateAccountResponse) {
+    option (google.api.http) = {
+      put: "/v1/accounts/{id}"
+      body: "*"
+      response_body: "account"
+    };
+  }
+
+  // Closes an account, which keeps its history and leaves the default lists. FAILED_PRECONDITION unless its
+  // balance is zero on the closing date and nothing is dated after it. ABORTED when it changed since the
+  // version given.
+  rpc CloseAccount(CloseAccountRequest) returns (CloseAccountResponse) {
+    option (google.api.http) = {
+      post: "/v1/accounts/{id}:close"
+      body: "*"
+      response_body: "account"
+    };
+  }
+
+  // Opens a closed account again. ABORTED when it changed since the version given.
+  rpc ReopenAccount(ReopenAccountRequest) returns (ReopenAccountResponse) {
+    option (google.api.http) = {
+      post: "/v1/accounts/{id}:reopen"
+      body: "*"
+      response_body: "account"
+    };
+  }
+
+  // Removes an account. FAILED_PRECONDITION when it has transactions or values, or something refers to it.
+  rpc DeleteAccount(DeleteAccountRequest) returns (DeleteAccountResponse) {
+    option (google.api.http) = {delete: "/v1/accounts/{id}"};
+  }
+
+  // Lists an account's recorded values, newest first.
+  rpc ListValues(ListValuesRequest) returns (ListValuesResponse) {
+    option (google.api.http) = {get: "/v1/accounts/{account_id}/values"};
+  }
+
+  // Records an account's value or statement balance on a date, replacing the one already there.
+  rpc RecordValue(RecordValueRequest) returns (RecordValueResponse) {
+    option (google.api.http) = {
+      put: "/v1/accounts/{account_id}/values"
+      body: "*"
+      response_body: "value"
+    };
+  }
+
+  // Removes the value recorded on a date.
+  rpc DeleteValue(DeleteValueRequest) returns (DeleteValueResponse) {
+    option (google.api.http) = {delete: "/v1/accounts/{account_id}/values"};
+  }
+}
+
+// What an account is.
+enum AccountKind {
+  // Not given.
+  ACCOUNT_KIND_UNSPECIFIED = 0;
+  // An everyday bank account. Its balance comes from transactions.
+  ACCOUNT_KIND_TRANSACTION = 1;
+  // A savings account. Its balance comes from transactions.
+  ACCOUNT_KIND_SAVINGS = 2;
+  // A mortgage offset account. Its balance comes from transactions.
+  ACCOUNT_KIND_OFFSET = 3;
+  // A credit card, normally owed. Its balance comes from transactions.
+  ACCOUNT_KIND_CREDIT_CARD = 4;
+  // A mortgage, normally owed. Its balance comes from transactions or values.
+  ACCOUNT_KIND_MORTGAGE = 5;
+  // A car loan, normally owed. Its balance comes from transactions or values.
+  ACCOUNT_KIND_CAR_LOAN = 6;
+  // Any other loan, normally owed. Its balance comes from transactions or values.
+  ACCOUNT_KIND_OTHER_LOAN = 7;
+  // Superannuation. Its balance comes from values.
+  ACCOUNT_KIND_SUPER = 8;
+  // Shares and funds. Their balance comes from values, or from what the account holds.
+  ACCOUNT_KIND_SHARES = 9;
+  // A house or land. Its balance comes from values.
+  ACCOUNT_KIND_PROPERTY = 10;
+  // A car or other vehicle. Its balance comes from values.
+  ACCOUNT_KIND_VEHICLE = 11;
+  // Anything else owned. Its balance comes from values.
+  ACCOUNT_KIND_OTHER_ASSET = 12;
+  // Anything else owed. Its balance comes from values.
+  ACCOUNT_KIND_OTHER_DEBT = 13;
+}
+
+// Where an account's balance comes from.
+enum BalanceSource {
+  // Not given.
+  BALANCE_SOURCE_UNSPECIFIED = 0;
+  // The opening balance plus transactions. Recorded values are statement balances to check it against.
+  BALANCE_SOURCE_TRANSACTIONS = 1;
+  // The latest recorded value. The account counts from its first one.
+  BALANCE_SOURCE_VALUES = 2;
+  // What the account holds, for shares accounts: the units at a day's end at the last price up to that day. See
+  // ShareService. Values recorded before its first entry stay as its history up to the day before.
+  BALANCE_SOURCE_HOLDINGS = 3;
+}
+
+// One owner's part of an account.
+message AccountOwner {
+  // The person's id.
+  string person_id = 1;
+  // Their share in hundredths of a percent, 1 to 10000. An account's shares total 10000.
+  int32 basis_points = 2;
+}
+
+// Something the household owns or owes.
+message Account {
+  // The account's id, a UUID.
+  string id = 1;
+  // What it is called, 1 to 100 characters.
+  string name = 2;
+  // The bank or fund that holds it, up to 100 characters. May be empty.
+  string institution = 3;
+  // What it is.
+  AccountKind kind = 4;
+  // The last four digits of its number. May be empty.
+  string last_four = 5;
+  // Where its balance comes from.
+  BalanceSource source = 6;
+  // The date the opening balance is for, at the start of that day. Not used when the balance comes from values.
+  google.type.Date opening_date = 7;
+  // The balance at the start of the opening date. Zero when the balance comes from values.
+  int64 opening_balance_cents = 8;
+  // The last day it was open; not set while it is open.
+  google.type.Date closed_on = 9;
+  // Who owns it, in the order the people were added.
+  repeated AccountOwner owners = 10;
+  // Whether this kind is normally owed, so a balance is normally negative. A positive one is a credit.
+  bool is_debt = 11;
+  // Today's balance; not set when there is none, because the account is closed or has no value yet.
+  optional int64 balance_cents = 12;
+  // The date of the recorded value the balance is from, or the oldest price's date among what it holds. Not set when it
+  // comes from transactions.
+  google.type.Date value_date = 13;
+  // Changes each time the account is saved. Send it back when changing it.
+  uint32 version = 14;
+}
+
+// A value or statement balance recorded for an account.
+message RecordedValue {
+  // The date it is for, at the end of that day.
+  google.type.Date date = 1;
+  // The value or balance.
+  int64 amount_cents = 2;
+  // What the opening balance and transactions give for that date; only set when the balance comes from
+  // transactions. The recorded amount never changes it.
+  optional int64 calculated_cents = 3;
+  // Whether a finished reconciliation recorded it. It is then removed by undoing that, and calculated_cents is what
+  // the transactions on that statement and the ones before come to.
+  bool reconciled = 4;
+}
+
+// Asks for the accounts.
+message ListAccountsRequest {
+  // Whether to include closed accounts.
+  bool include_closed = 1;
+}
+
+// The accounts.
+message ListAccountsResponse {
+  // The accounts, by name.
+  repeated Account accounts = 1;
+}
+
+// Asks for one account.
+message GetAccountRequest {
+  // The account's id.
+  string id = 1;
+}
+
+// One account.
+message GetAccountResponse {
+  // The account.
+  Account account = 1;
+}
+
+// Adds an account.
+message CreateAccountRequest {
+  // What it is called, 1 to 100 characters.
+  string name = 1;
+  // The bank or fund that holds it, up to 100 characters. May be empty.
+  string institution = 2;
+  // What it is.
+  AccountKind kind = 3;
+  // The last four digits of its number, or empty.
+  string last_four = 4;
+  // Where its balance comes from. May be left out when the kind allows only one.
+  BalanceSource source = 5;
+  // The date the opening balance is for, not in the future. May be left out when the balance comes from values.
+  google.type.Date opening_date = 6;
+  // The balance at the start of the opening date. Must be zero when the balance comes from values: record a
+  // value instead.
+  int64 opening_balance_cents = 7;
+  // Who owns it: at least one person, with shares that total 10000.
+  repeated AccountOwner owners = 8;
+}
+
+// The account added.
+message CreateAccountResponse {
+  // The new account.
+  Account account = 1;
+}
+
+// Replaces an account's details and owners.
+message UpdateAccountRequest {
+  // The account's id.
+  string id = 1;
+  // The version of the account this change was made from.
+  uint32 version = 2;
+  // What it is called, 1 to 100 characters.
+  string name = 3;
+  // The bank or fund that holds it, up to 100 characters. May be empty.
+  string institution = 4;
+  // What it is.
+  AccountKind kind = 5;
+  // The last four digits of its number, or empty.
+  string last_four = 6;
+  // Where its balance comes from. May be left out when the kind allows only one.
+  BalanceSource source = 7;
+  // The date the opening balance is for, not in the future. Left out when the balance comes from values, it stays.
+  google.type.Date opening_date = 8;
+  // The balance at the start of the opening date. Must be zero when the balance comes from values.
+  int64 opening_balance_cents = 9;
+  // Who owns it: at least one person, with shares that total 10000.
+  repeated AccountOwner owners = 10;
+}
+
+// The account after the change.
+message UpdateAccountResponse {
+  // The changed account.
+  Account account = 1;
+}
+
+// Closes an account.
+message CloseAccountRequest {
+  // The account's id.
+  string id = 1;
+  // The version of the account this change was made from.
+  uint32 version = 2;
+  // The last day it was open, not in the future. Today when left out.
+  google.type.Date closed_on = 3;
+}
+
+// The account after closing.
+message CloseAccountResponse {
+  // The closed account.
+  Account account = 1;
+}
+
+// Opens a closed account again.
+message ReopenAccountRequest {
+  // The account's id.
+  string id = 1;
+  // The version of the account this change was made from.
+  uint32 version = 2;
+}
+
+// The account after reopening.
+message ReopenAccountResponse {
+  // The open account.
+  Account account = 1;
+}
+
+// Removes an account.
+message DeleteAccountRequest {
+  // The account's id.
+  string id = 1;
+}
+
+// The account was removed.
+message DeleteAccountResponse {}
+
+// Asks for an account's recorded values.
+message ListValuesRequest {
+  // The account's id.
+  string account_id = 1;
+}
+
+// An account's recorded values.
+message ListValuesResponse {
+  // The values, newest first.
+  repeated RecordedValue values = 1;
+}
+
+// Records an account's value or statement balance.
+message RecordValueRequest {
+  // The account's id.
+  string account_id = 1;
+  // The date it is for: not in the future, and not before the opening date when the balance comes from
+  // transactions.
+  google.type.Date date = 2;
+  // The value or balance.
+  int64 amount_cents = 3;
+}
+
+// The value recorded.
+message RecordValueResponse {
+  // The value as it now stands.
+  RecordedValue value = 1;
+}
+
+// Removes a recorded value.
+message DeleteValueRequest {
+  // The account's id.
+  string account_id = 1;
+  // The date the value is for.
+  google.type.Date date = 2;
+}
+
+// The value was removed.
+message DeleteValueResponse {}

@@ -1,0 +1,6 @@
+@* Says what has to be entered before a kind of change can be asked for. *@
+<Notice Tone="Notice.NoticeTone.Warn"><p>@Needed.Why <a href="@Needed.Href">@Needed.Link</a></p></Notice>
+
+@code {
+    [Parameter, EditorRequired] public (string Why, string Href, string Link) Needed { get; set; }
+}

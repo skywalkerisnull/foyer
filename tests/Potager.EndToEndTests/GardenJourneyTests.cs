@@ -38,7 +38,7 @@ public partial class GardenJourneyTests(Services services, Browser browser)
     public static TheoryData<bool> Both => [false, true];
 
     private Task<Arrangement> StartAsync(bool split = false) =>
-        Arrangement.StartAsync(services, split, () => [new Mise.Server.MiseModule(), new PotagerModule()], ["mise", "potager"], "--Push:Enabled=false");
+        Arrangement.StartAsync(services, split, ["mise", "potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, "--Push:Enabled=false");
 
     private async Task<IPage> SignInAsync(Arrangement foyer, string username, BrowserNewContextOptions? options = null)
     {

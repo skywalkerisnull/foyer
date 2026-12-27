@@ -1,0 +1,319 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// Reconciling: checking an account's transactions against a bank statement, one by one, until they come to the
+// statement's balance. It applies to accounts whose balance comes from transactions.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. Money is in whole
+// cents. A balance is positive for money held and negative for money owed. An account has at most one reconciliation
+// under way. Finishing one records the statement's balance as the account's recorded value for that date, and marks the
+// ticked transactions as on that statement. Nothing here changes a transaction.
+service ReconciliationService {
+  // Every open account that can be reconciled, the one reconciled longest ago first.
+  rpc ListReconcileAccounts(ListReconcileAccountsRequest) returns (ListReconcileAccountsResponse) {
+    option (google.api.http) = {get: "/v1/reconciliations"};
+  }
+  // One account's reconciliation: the one under way with a page of its transactions, and those finished before.
+  rpc GetReconciliation(GetReconciliationRequest) returns (GetReconciliationResponse) {
+    option (google.api.http) = {
+      get: "/v1/accounts/{account_id}/reconciliation"
+      response_body: "reconciliation"
+    };
+  }
+  // Starts one. FAILED_PRECONDITION when one is already under way.
+  rpc StartReconciliation(StartReconciliationRequest) returns (StartReconciliationResponse) {
+    option (google.api.http) = {
+      post: "/v1/accounts/{account_id}/reconciliation"
+      body: "*"
+      response_body: "reconciliation"
+    };
+  }
+  // Changes the statement's date or balance. ABORTED when it changed since it was read.
+  rpc UpdateReconciliation(UpdateReconciliationRequest) returns (UpdateReconciliationResponse) {
+    option (google.api.http) = {
+      put: "/v1/reconciliations/{id}"
+      body: "*"
+      response_body: "reconciliation"
+    };
+  }
+  // Ticks or unticks transactions. Ticking what is ticked already does nothing, so two people can tick at once.
+  rpc TickTransactions(TickTransactionsRequest) returns (TickTransactionsResponse) {
+    option (google.api.http) = {
+      post: "/v1/reconciliations/{id}:tick"
+      body: "*"
+    };
+  }
+  // Adds a transaction the statement has and the account hasn't, and ticks it, both or neither. One dated after the
+  // statement is added unticked. Sent again with the same transaction_id it does nothing more. FAILED_PRECONDITION,
+  // with nothing added, when the reconciliation has been finished or discarded.
+  rpc AddToReconciliation(AddToReconciliationRequest) returns (AddToReconciliationResponse) {
+    option (google.api.http) = {
+      post: "/v1/reconciliations/{id}:add"
+      body: "*"
+    };
+  }
+  // Finishes it. FAILED_PRECONDITION unless the ticked transactions come to the statement's balance; ABORTED when
+  // anything was ticked or changed since it was read.
+  rpc FinishReconciliation(FinishReconciliationRequest) returns (FinishReconciliationResponse) {
+    option (google.api.http) = {
+      post: "/v1/reconciliations/{id}:finish"
+      body: "*"
+    };
+  }
+  // Drops one that is under way, with its ticks.
+  rpc DiscardReconciliation(DiscardReconciliationRequest) returns (DiscardReconciliationResponse) {
+    option (google.api.http) = {
+      post: "/v1/reconciliations/{id}:discard"
+      body: "*"
+    };
+  }
+  // Makes the latest finished one under way again: its marks and the value it recorded are taken back, its ticks kept.
+  rpc UndoReconciliation(UndoReconciliationRequest) returns (UndoReconciliationResponse) {
+    option (google.api.http) = {
+      post: "/v1/reconciliations/{id}:undo"
+      body: "*"
+    };
+  }
+}
+
+message ListReconcileAccountsRequest {}
+
+message ListReconcileAccountsResponse {
+  // The accounts, the one reconciled longest ago first; those never reconciled come before all others.
+  repeated ReconcileAccount accounts = 1;
+}
+
+// How far one account is reconciled.
+message ReconcileAccount {
+  // The account's id.
+  string account_id = 1;
+  // The date of the latest finished statement; unset when there is none.
+  google.type.Date reconciled_to = 2;
+  // How many transactions are on no finished statement.
+  int32 unreconciled_count = 3;
+  // How many of those are dated on or before reconciled_to.
+  int32 earlier_count = 4;
+  // The date of the earliest finished statement that no longer agrees; unset when all do.
+  google.type.Date disagrees_on = 5;
+  // What that statement's balance is, less what its transactions come to now.
+  int64 disagrees_cents = 6;
+  // The statement date of the one under way; unset when there is none.
+  google.type.Date open_statement_date = 7;
+}
+
+message GetReconciliationRequest {
+  // The account's id.
+  string account_id = 1;
+  // Which page of the transactions, from 1; 0 for the first.
+  int32 page = 2;
+}
+
+message GetReconciliationResponse {
+  // The account's reconciliation.
+  AccountReconciliation reconciliation = 1;
+}
+
+// Everything about reconciling one account.
+message AccountReconciliation {
+  // The account's id.
+  string account_id = 1;
+  // The one under way; unset when there is none.
+  Reconciliation open = 2;
+  // Finished statements, the latest first.
+  repeated FinishedStatement finished = 3;
+  // A page of the transactions that can be on the statement: those on no finished statement, dated up to the statement
+  // date, oldest first. Empty when none is under way.
+  repeated ReconcileLine lines = 4;
+  // How many such transactions there are on every page together.
+  int32 line_count = 5;
+  // Which page this is, from 1.
+  int32 page = 6;
+  // How many lines a page holds.
+  int32 page_size = 7;
+  // Ways the difference might be explained. Each is a possibility to check, never a finding.
+  repeated DifferenceHint hints = 8;
+}
+
+// A reconciliation under way.
+message Reconciliation {
+  // Its id, a UUID.
+  string id = 1;
+  // The statement's closing date.
+  google.type.Date statement_date = 2;
+  // The statement's closing balance.
+  int64 closing_cents = 3;
+  // Changes with every tick and edit. Send it back when changing, finishing or discarding.
+  uint32 version = 4;
+  // The account's opening balance with every transaction on earlier finished statements.
+  int64 start_cents = 5;
+  // start_cents with every ticked transaction.
+  int64 ticked_cents = 6;
+  // closing_cents less ticked_cents: what is left to explain.
+  int64 difference_cents = 7;
+  // How many transactions are ticked.
+  int32 ticked_count = 8;
+}
+
+// A statement that was reconciled.
+message FinishedStatement {
+  // Its id, a UUID.
+  string id = 1;
+  // The statement's closing date.
+  google.type.Date statement_date = 2;
+  // The statement's closing balance, as recorded on the account.
+  int64 closing_cents = 3;
+  // closing_cents less what its transactions and those before come to now. Zero while it still agrees.
+  int64 difference_cents = 4;
+  // Changes when it is undone. Send it back to undo it.
+  uint32 version = 5;
+  // How many transactions are marked as on it.
+  int32 transaction_count = 6;
+}
+
+// A transaction that can be ticked.
+message ReconcileLine {
+  // The transaction's id.
+  string transaction_id = 1;
+  // The bank's date for it.
+  google.type.Date date = 2;
+  // How much: positive for money in, negative for money out.
+  int64 amount_cents = 3;
+  // What the bank or the person who added it says it is.
+  string description = 4;
+  // Whether it is ticked.
+  bool ticked = 5;
+  // The id of the account at the other end; empty when this isn't a transfer.
+  string transfer_account_id = 6;
+}
+
+// What kind of explanation a hint is.
+enum HintKind {
+  // Not set.
+  HINT_KIND_UNSPECIFIED = 0;
+  // Ticking this transaction would leave nothing to explain.
+  HINT_KIND_TICK_EXACT = 1;
+  // Unticking this transaction would leave nothing to explain.
+  HINT_KIND_UNTICK_EXACT = 2;
+  // This transaction may be the wrong way round: in for out.
+  HINT_KIND_WRONG_SIGN = 3;
+  // These two look like the same thing twice.
+  HINT_KIND_REPEAT = 4;
+  // A transaction dated just after the statement date is exactly the difference.
+  HINT_KIND_JUST_AFTER = 5;
+  // An earlier statement doesn't agree with its transactions.
+  HINT_KIND_EARLIER_STATEMENT = 6;
+  // Nothing has been reconciled before, and the opening balance may be what is wrong.
+  HINT_KIND_OPENING_BALANCE = 7;
+}
+
+// One possible explanation of a difference.
+message DifferenceHint {
+  // What kind it is.
+  HintKind kind = 1;
+  // The transaction it is about; for a repeat, the earlier of the two. Unset for the others.
+  ReconcileLine line = 2;
+  // For a repeat, the later one.
+  ReconcileLine other = 3;
+  // For an earlier statement, its date; for the opening balance, the opening date.
+  google.type.Date date = 4;
+  // For an earlier statement, how far out it is; for the opening balance, what it would have to be.
+  int64 cents = 5;
+  // For a repeat, whether one of the two is already on a finished statement.
+  bool one_reconciled = 6;
+}
+
+message StartReconciliationRequest {
+  // The account's id.
+  string account_id = 1;
+  // The statement's closing date: after the last reconciled one, and not in the future.
+  google.type.Date statement_date = 2;
+  // The statement's closing balance.
+  int64 closing_cents = 3;
+}
+
+message StartReconciliationResponse {
+  // The one now under way.
+  Reconciliation reconciliation = 1;
+}
+
+message UpdateReconciliationRequest {
+  // The reconciliation's id.
+  string id = 1;
+  // The version it was read at.
+  uint32 version = 2;
+  // The statement's closing date.
+  google.type.Date statement_date = 3;
+  // The statement's closing balance.
+  int64 closing_cents = 4;
+}
+
+message UpdateReconciliationResponse {
+  // As it now is.
+  Reconciliation reconciliation = 1;
+}
+
+message TickTransactionsRequest {
+  // The reconciliation's id.
+  string id = 1;
+  // The transactions, at most 1000. Leave empty with all.
+  repeated string transaction_ids = 2;
+  // Every transaction that can be on the statement, instead of transaction_ids.
+  bool all = 3;
+  // Whether to tick them or untick them.
+  bool ticked = 4;
+}
+
+message TickTransactionsResponse {}
+
+message AddToReconciliationRequest {
+  // The reconciliation's id.
+  string id = 1;
+  // The new transaction's id: a UUID the caller makes up, and sends again when it repeats the request.
+  string transaction_id = 2;
+  // The day it happened.
+  google.type.Date date = 3;
+  // Positive for money in, negative for money out. Not zero.
+  int64 amount_cents = 4;
+  // What it was.
+  string description = 5;
+  // Its category, or empty for none.
+  string category_id = 6;
+}
+
+message AddToReconciliationResponse {
+  // Whether it is ticked: false when it is dated after the statement.
+  bool ticked = 1;
+}
+
+message FinishReconciliationRequest {
+  // The reconciliation's id.
+  string id = 1;
+  // The version it was read at.
+  uint32 version = 2;
+}
+
+message FinishReconciliationResponse {}
+
+message DiscardReconciliationRequest {
+  // The reconciliation's id.
+  string id = 1;
+  // The version it was read at.
+  uint32 version = 2;
+}
+
+message DiscardReconciliationResponse {}
+
+message UndoReconciliationRequest {
+  // The finished reconciliation's id.
+  string id = 1;
+  // The version it was read at.
+  uint32 version = 2;
+}
+
+message UndoReconciliationResponse {}

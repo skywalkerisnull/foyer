@@ -1,0 +1,129 @@
+@page "/prospera/net-worth"
+@attribute [Panel]
+@using System.Globalization
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Charts
+@using Prospera.Server.Web.Components.Home
+@inject ProsperaApiClient Api
+@inject PageState State
+@if (worth is null) { return; } @* still loading *@
+<PanelPage Title="Net worth" Back="@ProsperaAddress.Home">
+    <div>
+        <a class="networth-total" href="/prospera/accounts"><Money Cents="worth.Household.NetCents" /></a>
+        @if (Before is { } was) { <p><WorthSince Cents="worth.Household.NetCents - was.HouseholdCents" From="was.Date.ToDay()" Added="WorthSince.AddedAt(points[^1], accounts)" /></p> }
+    </div>
+    <section class="part" id="over-time" aria-labelledby="history">
+        <div class="part-head"><h2 id="history">Over time</h2></div>
+        <nav class="switch" aria-label="Period">
+            @foreach (var (slug, name, value) in Periods)
+            {
+                var address = slug.Length == 0 ? Address : $"{Address}?period={slug}";
+                <a id="period-@value" href="@address" hx-get="@address" hx-target="#over-time" hx-select="#over-time" hx-swap="outerHTML" aria-current="@(value == range ? "true" : null)">@name</a>
+            }
+        </nav>
+        @if (points.Count < 2) { <p class="soft">The chart starts once there is a month's end to compare with today.</p> }
+        else
+        {
+            <HistoryChart Points="points" Earlier="earlier" People="@([.. worth.People.Select(p => p.DisplayName)])">
+                <Notes>@if (points.Any(p => p.AddedAccountIds.Count > 0)) { <text>Accounts added: @string.Join("; ", points.Where(p => p.AddedAccountIds.Count > 0).Select(Added)).</text> }</Notes>
+                <Table>
+                    <DataTable Columns="@([new("Date"), .. worth.People.Select(p => new StackedTable.Column(p.DisplayName, Right: true)), new("Household", Right: true)])">
+                        @foreach (var point in points.Reverse())
+                        {
+                            <tr>
+                                <th scope="row">@(point == points[^1] ? "Today" : DayText.Short(point.Date))</th>
+                                @foreach (var (person, part) in worth.People.Zip(point.People)) { <Cell Label="@person.DisplayName" Right="true"><Money Cents="part.AmountCents" /></Cell> }
+                                <Cell Label="Household" Right="true"><Money Cents="point.HouseholdCents" /></Cell>
+                            </tr>
+                        }
+                    </DataTable>
+                </Table>
+            </HistoryChart>
+            <div><ExportLink Page="@("/prospera/net-worth" + (range switch { HistoryRange.FiveYears => "?range=5-years", HistoryRange.All => "?range=all", _ => "" }))" /></div>
+        }
+    </section>
+    <section class="part" aria-labelledby="assets-debts">
+        <div class="part-head"><h2 id="assets-debts">Assets and debts</h2>@if (accounts.Any(a => a.ClosedOn is null && a.IsLoan())) { <a href="/prospera/loans">Loans</a> }</div>
+        <dl class="sums">
+            <dt>Assets</dt><dd><a href="/prospera/accounts?show=assets"><Money Cents="worth.Household.AssetsCents" /></a></dd>
+            @if (worth.Household.AssetsCents > 0) { <dd class="sums-bar"><div class="meter owned-bar" style="width:@Width(worth.Household.AssetsCents)" aria-hidden="true"></div></dd> }
+            <dt>Debts</dt><dd><a href="/prospera/accounts?show=debts"><Money Cents="worth.Household.DebtsCents" Debt="@(worth.Household.DebtsCents < 0)" /></a></dd>
+            @if (worth.Household.DebtsCents < 0) { <dd class="sums-bar"><div class="meter hatch" style="width:@Width(-worth.Household.DebtsCents)" aria-hidden="true"></div></dd> }
+        </dl>
+        @if (old.Count > 0)
+        {
+            <details class="data-table">
+                <summary>@(old.Count == 1 ? "1 account needs a new value" : $"{old.Count} accounts need a new value")</summary>
+                <ul class="rows">
+                    @foreach (var (name, why, href) in old) { <li><span class="row-main"><PanelLink Class="row-name" Query="false" Href="@href">@name</PanelLink><span class="row-meta">@why</span></span><span class="row-act" aria-hidden="true"><Icon Name="right" /></span></li> }
+                </ul>
+            </details>
+        }
+    </section>
+    @foreach (var (index, person) in worth.People.Index())
+    {
+        var id = person.PersonId;
+        <section class="part" aria-labelledby="person-@id">
+            <div class="part-head">
+                <h2 id="person-@id"><span class="@($"who {(index < 3 ? $"who--p{index + 1}" : "")}".TrimEnd())">@person.DisplayName</span></h2>
+                <a class="amount" href="/prospera/accounts?person=@id"><Money Cents="person.Totals.NetCents" /></a>
+            </div>
+            @if (Before?.People.FirstOrDefault(p => p.PersonId == id) is { } then) { <p class="small"><WorthSince Cents="person.Totals.NetCents - then.AmountCents" From="Before!.Date.ToDay()" Added="WorthSince.AddedAt(points[^1], accounts, id)" /></p> }
+            <dl class="sums">
+                <dt>Assets</dt><dd><a href="/prospera/accounts?person=@id&show=assets"><Money Cents="person.Totals.AssetsCents" /></a></dd>
+                <dt>Debts</dt><dd><a href="/prospera/accounts?person=@id&show=debts"><Money Cents="person.Totals.DebtsCents" Debt="@(person.Totals.DebtsCents < 0)" /></a></dd>
+            </dl>
+        </section>
+    }
+    @if (shares is not null) { <SharesPart All="shares" /> }
+</PanelPage>
+
+@code {
+    public const string Address = "/prospera/net-worth";
+
+    private static readonly (string Slug, string Name, HistoryRange Range)[] Periods = [("", "1 year", HistoryRange.OneYear), ("5-years", "5 years", HistoryRange.FiveYears), ("all", "All time", HistoryRange.All)];
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    /// <summary>"5-years" or "all"; otherwise one year. Not "range", which leads here from Home, where Close goes.</summary>
+    [SupplyParameterFromQuery] private string? Period { get; set; }
+
+    private GetNetWorthResponse? worth;
+    private IReadOnlyList<Account> accounts = [];
+    private IReadOnlyList<NetWorthHistoryPoint> points = [], earlier = [];
+    private HistoryRange range;
+    /// <summary>What is held; null when nothing is.</summary>
+    private ListHoldingsResponse? shares;
+
+    /// <summary>Accounts whose value is old or was never recorded, and where to put that right.</summary>
+    private List<(string Name, string Why, string Href)> old = [];
+
+    /// <summary>The month's end before today.</summary>
+    private NetWorthHistoryPoint? Before => points.Count > 1 ? points[^2] : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        range = Periods.FirstOrDefault(p => p.Slug == Period, Periods[0]).Range;
+        var (worthRead, accountsRead, pointsRead) = (Api.GetNetWorthAsync(ct), Api.ListAccountsAsync(includeClosed: true, ct), Api.GetNetWorthHistoryAsync(HistoryRange.All, ct));
+        await Task.WhenAll(worthRead, accountsRead, pointsRead);
+        // The chart opens on the period chosen, and the window under it reaches the rest.
+        var all = await pointsRead;
+        points = [.. all.TakeLast(range switch { HistoryRange.OneYear => 13, HistoryRange.FiveYears => 61, _ => all.Count })];
+        (accounts, earlier) = (await accountsRead, [.. all.SkipLast(points.Count)]);
+        if (accounts.Any(a => a.ClosedOn is null && a.Source == BalanceSource.Holdings) && await Api.ListHoldingsAsync(ct: ct) is var held && held.Holdings.Any(h => h.UnitsE8 > 0)) shares = held;
+        var read = await worthRead;
+        old =
+        [
+            .. read.Accounts.Where(a => a.ValueIsOld).Select(a => (a.Name, $"Last valued on {DayText.Short(a.ValueDate)}, more than {AccountText.OldValueDays} days ago",
+                accounts.FirstOrDefault(b => b.Id == a.AccountId)?.Source == BalanceSource.Holdings ? State.MayChange ? "/prospera/shares/prices" : "/prospera/shares" : $"/prospera/accounts/{a.AccountId}")),
+            .. accounts.Where(a => a.ClosedOn is null && !a.HasBalanceCents).Select(a => (a.Name, "No value yet, so it isn't counted", $"/prospera/accounts/{a.Id}")),
+        ];
+        worth = read;
+    }
+
+    /// <summary>A bar's width, to one scale for both. Amounts are cents; only the width is a fraction.</summary>
+    private string Width(long cents) => (100d * cents / Math.Max(worth!.Household.AssetsCents, -worth.Household.DebtsCents)).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+
+    private string Added(NetWorthHistoryPoint point) =>
+        $"{AccountText.List([.. point.AddedAccountIds.Select(id => accounts.FirstOrDefault(a => a.Id == id)?.Name ?? "a deleted account")])} in {point.Date.ToDay().ToString("MMMM yyyy", CultureInfo.InvariantCulture)}";
+}

@@ -1,0 +1,20 @@
+@using System.Globalization
+@using Prospera.Server.Web.Components.Goals
+@* A goal on Home: its name, how it is going, the way so far, and when it is there or what would make it. *@
+<li class="gauge gauge--goal">
+    <PanelLink Href="@Address" Class="row-name" Query="false">@Goal.Goal.Name</PanelLink>
+    <span class="gauge-end"><GoalStatusBadge Goal="Goal" Today="Today" /></span>
+    <div class="bar bar--thin" aria-hidden="true"><span class="bar-fill" style="width:@GoalFigures.Percent(Goal)"></span></div>
+    <p class="row-meta">@(Goal.IsDebt ? $"{MoneyText.Dollars(Goal.NowCents)} owed" : $"{MoneyText.Dollars(Goal.NowCents)} of {MoneyText.Dollars(Goal.Goal.TargetCents)}")@Next</p>
+</li>
+
+@code {
+    [Parameter, EditorRequired] public GoalProgress Goal { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    /// <summary>Its panel, once Plan has one.</summary>
+    private string Address => AppPages.PanelAt($"{GoalForms.Page}/{Goal.Goal.Id}") is null ? $"{GoalForms.Page}#goal-{Goal.Goal.Id}" : $"{GoalForms.Page}/{Goal.Goal.Id}";
+
+    private string Next => Goal.ExtraWeeklyCents > 0 ? $". {MoneyText.Dollars(GoalText.Up(Goal.ExtraWeeklyCents))} more a week makes it"
+        : Goal.Status != GoalStatus.Reached && GoalText.Expected(Goal, Today) is { } on ? $". {on.ToDay().ToString("MMM yyyy", CultureInfo.InvariantCulture)}" : "";
+}

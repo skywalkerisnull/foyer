@@ -1,0 +1,24 @@
+@page "/prospera/accounts/{id:guid}/delete"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inherits AccountPanelBase
+@if (Account is null) { return; } @* still loading *@
+<PanelPage Title="Delete account" Subtitle="@Account.Name" Back="@Page">
+    @if (has is not null)
+    {
+        <p>It can't be deleted, because it has @has. @(!IsOpen ? "It stays among your closed accounts." : Account.BalanceCents == 0 ? "Close it instead." : "Close it once its balance is zero.")</p>
+        @if (IsOpen && Account.BalanceCents == 0) { <div class="actions"><PanelLink Href="@($"{Page}/close")" Class="btn">Close account</PanelLink></div> }
+    }
+    else
+    {
+        <PostForm Action="@($"{Page}/delete")" Submit="Delete account" Danger="true" Keep="Keep it" Said="Deleted">
+            <p>This is only for an account added by mistake. It has no transactions or values, so nothing else goes with it. It can't be undone.</p>
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    private string? has;
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct) => has = await AccountEntries.WhatAsync(Api, account, ct);
+}

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3.mtp-off" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="ReportPortal.VSTest.TestLogger" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
+    <ProjectReference Include="../../src/Modules/Prospera/Prospera.Server.csproj" />
+    <ProjectReference Include="../Foyer.StandIns/Foyer.StandIns.csproj" />
+    <ProjectReference Include="../../tools/Prospera.DemoData/Prospera.DemoData.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Support/*.cs" LinkBase="Support" />
+    <Compile Include="../Prospera.UnitTests/Excel/ExcelFile.cs" Link="ExcelFile.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -8,6 +8,7 @@
     <ProjectReference Include="../Foyer.Shared/Foyer.Shared.csproj" />
     <ProjectReference Include="../Modules/Mise/Mise.Server.csproj" />
     <ProjectReference Include="../Modules/Potager/Potager.csproj" />
+    <ProjectReference Include="../Modules/Prospera/Prospera.Server.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Grpc.JsonTranscoding" />

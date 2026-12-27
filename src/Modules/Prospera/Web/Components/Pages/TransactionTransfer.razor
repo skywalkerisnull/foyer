@@ -1,0 +1,70 @@
+@page "/prospera/transactions/{id:guid}/transfer"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inherits TransactionPanelBase
+@if (Row is null) { return; } @* still loading *@
+@* The other side of a transfer: one that is here, or the account it isn't in. *@
+<PanelPage Title="@(IsWaiting ? "Find its other side" : "Transfer")" Subtitle="@What" Back="@Page">
+    @if (!IsOpen || IsSplit || (IsTransfer && !IsWaiting))
+    {
+        <p>@(!IsOpen ? "Its account is closed, so it can't be changed." : IsSplit ? "It is split between categories. Remove the split first." : "It is linked already.")</p>
+        @if (IsOpen && IsTransfer) { <PanelLink Href="@(Self + "/unlink")" Class="btn"><Icon Name="close" />Unlink</PanelLink> }
+    }
+    else
+    {
+        <section>
+            <div class="part-head"><h2>Which is its other side?</h2><Explain Label="What is listed here"><span>@MoneyText.Format(-Row.AmountCents, plus: true) in another account within 45 days, the nearest first. Linking takes the category off both.</span></Explain></div>
+            @if (others.Count == 0) { <p>Nothing matches. The other account's file may not be imported yet.</p> }
+            <ul class="rows">
+                @foreach (var other in others)
+                {
+                    <li>
+                        <div class="row-main"><span class="row-name">@Names.AccountName(other.AccountId)</span><span class="row-meta">@DayText.Short(other.Date) (@Apart(other)), @other.Description</span></div>
+                        <div class="row-end--acts"><PostButton Action="@($"{Self}/link/{other.Id}")" Label="Link" Says="@($"Link {Names.AccountName(other.AccountId)}, {DayText.Short(other.Date)}")" Said="Linked as a transfer" /></div>
+                    </li>
+                }
+            </ul>
+        </section>
+        @if (!IsTransfer)
+        {
+            <PostForm Action="@(Self + "/transfer")" Submit="Mark as a transfer" Title="@(others.Count == 0 ? "Which account is it?" : "None of these?")">
+                <Field Name="account_id" Label="@(Row.AmountCents < 0 ? "Went to" : "Came from")" Hint="A card whose file you haven't imported yet, or super, property or a loan." Context="f">
+                    <select class="select" @attributes="f.Attributes">
+                        <option value="">Choose an account</option>
+                        @if (Elsewhere.Any())
+                        {
+                            <optgroup label="Accounts with transactions">
+                                @foreach (var account in Elsewhere) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }
+                            </optgroup>
+                        }
+                        @if (Names.ValueAccounts.Any())
+                        {
+                            <optgroup label="Accounts kept by their value">
+                                @foreach (var account in Names.ValueAccounts) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }
+                            </optgroup>
+                        }
+                    </select>
+                </Field>
+                <p class="hint">It counts as a transfer at once, and has no category until you undo this.</p>
+            </PostForm>
+        }
+    }
+</PanelPage>
+
+@code {
+    private IReadOnlyList<Transaction> others = [];
+
+    private IEnumerable<Account> Elsewhere => Names.TransactionAccounts.Where(a => a.Id != Row!.AccountId);
+
+    protected override async Task LoadAsync(Transaction row, CancellationToken ct)
+    {
+        if (row.Parts.Count > 0 || row.TransferTransactionId.Length > 0 || !Names.IsOpen(row.AccountId) || (row.TransferAccountId.Length > 0 && !TransferText.IsWaiting(row, Names))) return;
+        others = await Api.ListOtherHalvesAsync(row.Id, ct);
+    }
+
+    private string Apart(Transaction other)
+    {
+        var days = other.Date.ToDay().DayNumber - Row!.Date.ToDay().DayNumber;
+        return days == 0 ? "same day" : $"{Math.Abs(days)} {(Math.Abs(days) == 1 ? "day" : "days")} {(days > 0 ? "later" : "earlier")}";
+    }
+}
