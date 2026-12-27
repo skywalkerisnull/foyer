@@ -15,6 +15,6 @@ application, made of parts, that runs as a single container or as a container fo
 
 **Status: a proposal.** There is no code yet.
 
-- [The proposed design](docs/design.md): what to build, in what order, and what's still to decide
+- [The proposed design](docs/design/README.md) and a [clickable mock-up](docs/design/mockup/index.html): what to build, in what order, and what's still to decide
 - [ADR-0001](docs/adr/0001-modules-run-whole-or-split.md): how one build runs whole or split
 - [Research](docs/research/README.md): what was found, with sources
