@@ -50,12 +50,16 @@ public sealed class CoverTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Equal((Day(2027, 1, 14), Day(2027, 1, 14)), (shortfall.ShortFrom, shortfall.LowestOn));
         Assert.Equal(("Bills money", 1_900_00, Day(2027, 1, 15)), (shortfall.NextTopUp.Name, shortfall.NextTopUp.AmountCents, shortfall.NextTopUp.Due));
         const string Words = "Bills holding is $364.41 short for Home insurance on 14 Jan.</strong> Its next top-up is $1,900.00 on 15 Jan.";
-        foreach (var url in new[] { "/week", "/week?view=month", "/flow", $"/accounts/{holding.Id}" })
+        foreach (var url in new[] { "/week", "/week?view=month", "/flow", $"/accounts/{holding.Id}/cover" })
         {
             var page = await browser.ReadPageAsync(url);
             Assert.Contains(Words, page);
             Assert.Contains("An estimate from your own figures and the assumptions shown.", page);
         }
+
+        // The account's own page says so in a line, which leads to it.
+        Assert.Contains($"href=\"/accounts/{holding.Id}/cover\"", await browser.ReadPageAsync($"/accounts/{holding.Id}"));
+        Assert.DoesNotContain("/cover\"", await browser.ReadPageAsync($"/accounts/{scene.Everyday.Id}"));
 
         // It is about now, and about these accounts.
         foreach (var url in new[] { "/week?date=2026-12-01", "/flow?date=2026-11-01", $"/accounts/{scene.Everyday.Id}" }) Assert.DoesNotContain("Not enough for what is due", await browser.ReadPageAsync(url));
@@ -72,13 +76,13 @@ public sealed class CoverTests(ProsperaFixture fixture) : IAsyncLifetime
 
         var shortfall = (await scene.Api.ListAccountShortfallsAsync(Ct)).Single(s => s.AccountId == holding.Id);
         Assert.Equal((364_41, null, "Bills money"), (shortfall.ShortCents, shortfall.NextTopUp, Assert.Single(shortfall.Awaited).Name));
-        Assert.Contains("Bills money ($1,900.00) was due on 21 Dec and hasn't been seen, so it isn't counted. No top-up is planned in the next five weeks.", await browser.ReadPageAsync($"/accounts/{holding.Id}"));
+        Assert.Contains("Bills money ($1,900.00) was due on 21 Dec and hasn't been seen, so it isn't counted. No top-up is planned in the next five weeks.", await browser.ReadPageAsync($"/accounts/{holding.Id}/cover"));
 
         // Seen leaving the everyday account, it still isn't here. Then it is.
         await scene.Home.SpendAsync(scene.Everyday, Day(2026, 12, 21), -1_900_00, "Bills money");
         shortfall = (await scene.Api.ListAccountShortfallsAsync(Ct)).Single(s => s.AccountId == holding.Id);
         Assert.True(Assert.Single(shortfall.Awaited).OtherAccountHasIt);
-        Assert.Contains("Bills money ($1,900.00) was sent and isn't here yet", await browser.ReadPageAsync($"/accounts/{holding.Id}"));
+        Assert.Contains("Bills money ($1,900.00) was sent and isn't here yet", await browser.ReadPageAsync($"/accounts/{holding.Id}/cover"));
         await scene.Home.SpendAsync(holding, Day(2026, 12, 22), 1_900_00, "Bills money");
         Assert.DoesNotContain(await scene.Api.ListAccountShortfallsAsync(Ct), s => s.AccountId == holding.Id);
     }

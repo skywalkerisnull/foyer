@@ -19,15 +19,15 @@ public sealed class ReconcileJourneyTests(E2eFixture fixture)
 
         await ticks.First.ClickAsync();
         await Assertions.Expect(ticks.First).ToHaveAttributeAsync("aria-pressed", "true");
-        await page.Locator("summary", new() { HasText = "Change the statement" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Change the statement" }).ClickAsync();
         await page.GetByLabel("Closing balance").FillAsync("2");
         await page.ClickAsync("button:text-is('Save statement')");
         await Assertions.Expect(page.Locator("#rec-bar")).ToContainTextAsync("$2.00");
 
         await ticks.Nth(1).ClickAsync();
         await Assertions.Expect(ticks.Nth(1)).ToHaveAttributeAsync("aria-pressed", "true");
-        await page.Locator("summary", new() { HasText = "Discard" }).ClickAsync();
-        await page.ClickAsync("button:text-is('Discard this reconciliation')");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Discard" }).ClickAsync();
+        await page.ClickAsync("#over button:text-is('Discard')");
         await Assertions.Expect(page.GetByLabel("Statement closing date")).ToBeVisibleAsync();
         await Assertions.Expect(ticks).ToHaveCountAsync(0);
     }

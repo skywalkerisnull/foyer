@@ -130,7 +130,7 @@ public class JourneyTests(E2eFixture fixture)
         await page.GotoAsync(fixture.BaseUrl + "/transactions?text=merchant");
         var transaction = (await page.GetAttributeAsync(".tx-desc", "href"))!.Split('?')[0];
         await page.GotoAsync(fixture.BaseUrl + "/accounts");
-        await page.Locator(".account", new() { HasText = account }).ClickAsync();
+        await page.Locator("main .row-name", new() { HasText = account }).First.ClickAsync();
         await page.WaitForURLAsync("**/accounts/*");
 
         var accountPage = page.Url;
@@ -154,7 +154,7 @@ public class JourneyTests(E2eFixture fixture)
         var whatIf = page.Url;
 
         await page.GotoAsync(fixture.BaseUrl + "/shares");
-        await page.ClickAsync("summary:has-text('Add a shares account')");
+        await page.Locator("main a[href='/shares/account/add']").First.ClickAsync();
         await page.Locator("form[action^='/shares/account/add']").GetByLabel("Name", new() { Exact = true }).FillAsync("Shareswithalongunbrokenname " + tag);
         await page.Locator("form[action^='/shares/account/add'] label.check", new() { HasText = "alex-" + tag }).First.ClickAsync();
         await page.ClickAsync("button:text-is('Add account')");
@@ -194,8 +194,7 @@ public class JourneyTests(E2eFixture fixture)
     private async Task AddAccountAsync(IPage page, string name, string balance, string kind = "Transaction")
     {
         await page.GotoAsync(fixture.BaseUrl + "/accounts");
-        // The first account's form is already open.
-        if (await page.Locator("summary:has-text('Add account')").CountAsync() > 0) await page.ClickAsync("summary:has-text('Add account')");
+        await page.Locator("a[href='/accounts/add']").First.ClickAsync();
         var form = page.Locator("form[action='/accounts/add']");
         await form.Locator("input[name=name]").FillAsync(name);
         await form.Locator("select[name=kind]").SelectOptionAsync(kind);
@@ -204,7 +203,7 @@ public class JourneyTests(E2eFixture fixture)
         // Each person comes before any shared choice that names them too.
         await form.Locator("label.check", new() { HasText = "alex-" + tag }).First.ClickAsync();
         await form.GetByRole(AriaRole.Button, new() { Name = "Add account" }).ClickAsync();
-        await Assertions.Expect(page.Locator("h1", new() { HasText = name }).Or(page.Locator(".account", new() { HasText = name })).First).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("h1", new() { HasText = name })).ToBeVisibleAsync();
     }
 
     private async Task UploadAsync(IPage page, string account, string csv, bool javaScript = true)

@@ -31,7 +31,7 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
     [InlineData("Savings", "", "-3.50", false, -350)]
     public async Task An_amount_owed_needs_no_minus(string kind, string source, string typed, bool credit, long cents)
     {
-        var page = await browser.ReadPageAsync("/accounts");
+        var page = await browser.ReadPageAsync("/accounts/add");
         Assert.Contains("How much is owed?", page);
 
         using var added = await AddAsync(Fields(("kind", kind), ("source", source), ("opening_balance_cents", typed)), credit);
@@ -100,7 +100,7 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
     {
         var account = await home.AddAsync(AccountKind.CreditCard, opening: -5000);
         var (page, action) = ($"/accounts/{account.Id}", $"/accounts/{account.Id}/edit");
-        var old = await browser.ReadPageAsync(page);
+        var old = await browser.ReadPageAsync(action);
         Assert.Contains("value=\"50.00\"", old);
         (string, string)[] fields = [.. Fields(("name", "Everyday card"), ("kind", "CreditCard"), ("opening_balance_cents", "75"))];
 
@@ -124,7 +124,7 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
         var account = await home.AddAsync(new CreateAccountRequest(home.NewAccount(AccountKind.CarLoan)) { Source = BalanceSource.Values });
         await home.RecordAsync(account, Household.Day(2026, 2, 1), -90000);
         var page = $"/accounts/{account.Id}";
-        var form = FormOf(await browser.ReadPageAsync(page), $"{page}/edit");
+        var form = FormOf(await browser.ReadPageAsync($"{page}/edit"), $"{page}/edit");
         Assert.DoesNotContain("name=\"source\"", form);
         Assert.DoesNotContain("name=\"opening_date\"", form);
         Assert.DoesNotContain("value=\"Savings\"", form);
@@ -155,14 +155,14 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
         html = await browser.ReadPageAsync(page);
         Assert.Contains("$815,000.01", html);
         Assert.Contains("28 Feb 2026", html);
-        Assert.Contains("$17,000.01", html);
+        Assert.Contains("$17,000.01", await browser.ReadPageAsync($"{page}/values"));
         // Each owner's part, the odd cent going to the one added first.
         Assert.Contains("$407,500.01", html);
         Assert.Contains("$407,500.00", html);
         Assert.Contains("role=\"img\"", html);
 
         using var removed = await browser.SendFormAsync(page, $"{page}/values/2026-02-28/delete");
-        Assert.Equal(page, removed.Headers.Location!.OriginalString);
+        Assert.Equal($"{page}/values", removed.Headers.Location!.OriginalString);
         Assert.Equal(79800000, (await home.AccountAsync(account.Id)).BalanceCents);
     }
 
@@ -177,10 +177,12 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
         using var other = await browser.SendFormAsync(page, $"{page}/value", ("date", "2026-02-02"), ("amount_cents", "105"));
 
         Assert.Equal(HttpStatusCode.Redirect, other.StatusCode);
+        var checks = await browser.ReadPageAsync($"{page}/values");
+        Assert.Contains("Matches", checks);
+        Assert.Contains("Differs by \u2212$45.00", checks);
         var raw = await browser.GetStringAsync(page, Ct);
         var html = WebUtility.HtmlDecode(raw);
-        Assert.Contains("Matches", html);
-        Assert.Contains("Differs by \u2212$45.00", html);
+        Assert.Contains("differs by \u2212$45.00", html);
         Assert.Contains("<script>alert(1)</script>", html);
         Assert.DoesNotContain("<script>alert", raw);
         Assert.Equal(-6000, (await home.AccountAsync(account.Id)).BalanceCents);
@@ -192,14 +194,14 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
         var used = await home.AddAsync(opening: 1000);
         await home.SpendAsync(used, Household.Day(2026, 2, 1), -400);
         var page = $"/accounts/{used.Id}";
-        var html = await browser.ReadPageAsync(page);
-        Assert.Contains("It can't be closed yet", html);
-        Assert.Contains("It can't be deleted, because it has transactions", html);
-        Assert.DoesNotContain($"action=\"{page}/close\"", html);
-        Assert.DoesNotContain($"action=\"{page}/delete\"", html);
+        var (close, delete) = (await browser.ReadPageAsync($"{page}/close"), await browser.ReadPageAsync($"{page}/delete"));
+        Assert.Contains("It can't be closed yet", close);
+        Assert.Contains("It can't be deleted, because it has transactions", delete);
+        Assert.DoesNotContain($"action=\"{page}/close\"", close);
+        Assert.DoesNotContain($"action=\"{page}/delete\"", delete);
 
         await home.SpendAsync(used, Household.Day(2026, 2, 2), -600);
-        var old = await browser.ReadPageAsync(page);
+        var old = await browser.ReadPageAsync($"{page}/close");
         using var wrong = await browser.SendAsync(Pages.FormRequest(old, $"{page}/close", ("closed_on", "2025-12-31")), Ct);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
         Assert.Contains($"id=\"accounts-{used.Id}-close-closed_on-err\"", await wrong.ReadHtmlAsync());
@@ -209,14 +211,15 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLi
         using var twice = await browser.SendAsync(Pages.FormRequest(old, $"{page}/close", ("closed_on", "2026-02-03")), Ct);
         Assert.Equal(HttpStatusCode.Conflict, twice.StatusCode);
 
-        html = await browser.ReadPageAsync(page);
+        var html = await browser.ReadPageAsync(page);
         Assert.Contains("Closed on 3 Feb 2026.", html);
         Assert.DoesNotContain($"{page}/edit", html);
         Assert.DoesNotContain(used.Id, await browser.ReadPageAsync("/accounts"));
         Assert.Contains(used.Id, await browser.ReadPageAsync("/accounts?closed=true"));
 
-        using var reopened = await browser.SendAsync(Pages.FormRequest(html, $"{page}/reopen"), Ct);
-        using var again = await browser.SendAsync(Pages.FormRequest(html, $"{page}/reopen"), Ct);
+        var reopen = await browser.ReadPageAsync($"{page}/reopen");
+        using var reopened = await browser.SendAsync(Pages.FormRequest(reopen, $"{page}/reopen"), Ct);
+        using var again = await browser.SendAsync(Pages.FormRequest(reopen, $"{page}/reopen"), Ct);
         Assert.Equal(page, reopened.Headers.Location!.OriginalString);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
         Assert.Null((await home.AccountAsync(used.Id)).ClosedOn);

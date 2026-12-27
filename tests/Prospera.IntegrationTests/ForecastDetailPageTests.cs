@@ -53,7 +53,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
     {
         var (loan, everyday, offset) = (await LoanAsync(), await home.AddAsync(), await home.AddAsync(AccountKind.Offset));
         var (page, action) = FormOf(loan);
-        Assert.Contains("Add the loan&#x27;s rate and term", await (await browser.GetAsync(page, Ct)).Content.ReadAsStringAsync(Ct));
+        Assert.Contains("Add the rate and term", await (await browser.GetAsync(page, Ct)).Content.ReadAsStringAsync(Ct));
 
         using var refused = await browser.SendFormAsync(page, action, LoanFields(everyday, ("rates", "lots"), ("set_repayment_cents", "3300")));
         var html = await refused.ReadHtmlAsync();
@@ -91,7 +91,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
                 RepaymentType = RepaymentType.PrincipalAndInterest, TermEnds = Day(2050, 6, 30), RepaymentFrequency = Frequency.Monthly, FirstRepayment = Day(2027, 1, 1), PaidFromAccountId = everyday.Id,
             },
         });
-        var old = await browser.ReadPageAsync(page);
+        var old = await browser.ReadPageAsync(action);
         Assert.Contains("value=\"5.75\"", old);
 
         // The later rate is cleared, which removes it.
@@ -118,7 +118,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
             Frequency = Frequency.Fortnightly, FirstDue = Day(2027, 1, 8), MatchText = "HOME LOAN",
         });
 
-        var html = await browser.ReadPageAsync($"/accounts/{loan.Id}");
+        var html = await browser.ReadPageAsync($"/accounts/{loan.Id}/terms");
 
         Assert.Contains("filled in from your transactions", html);
         foreach (var value in new[] { "1,500.00", "2027-01-08" }) Assert.Contains($"value=\"{value}\"", html);
@@ -224,7 +224,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
         });
         var entered = await home.PutAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 10_400_000 });
         var rental = await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { CapitalWorksYearlyCents = 1 });
-        var (payPage, unitPage) = (await browser.ReadPageAsync($"/recurring?edit={pay.Id}"), await browser.ReadPageAsync($"/accounts/{unit.Id}"));
+        var (payPage, unitPage) = (await browser.ReadPageAsync($"/recurring?edit={pay.Id}"), await browser.ReadPageAsync($"/accounts/{unit.Id}/rental/remove"));
         await home.PutAsync<PayDetail>($"/v1/recurring/{pay.Id}/pay", new SetPayDetailRequest { Version = entered.Version, GrossYearlyCents = 11_000_000 });
         await home.PutAsync<RentalDetail>($"/v1/accounts/{unit.Id}/rental", new SetRentalDetailRequest { Version = rental.Version, CapitalWorksYearlyCents = 2 });
 
@@ -246,7 +246,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
             Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 8), MatchText = "RENT",
         });
         var (page, action) = ($"/accounts/{unit.Id}", $"/accounts/{unit.Id}/rental");
-        var old = await browser.ReadPageAsync(page);
+        var old = await browser.ReadPageAsync(action);
 
         using var wrong = await browser.SendFormAsync(page, action, ("capital_works_yearly_cents", "some"), ("item_ids", rent.Id));
         var html = await wrong.ReadHtmlAsync();

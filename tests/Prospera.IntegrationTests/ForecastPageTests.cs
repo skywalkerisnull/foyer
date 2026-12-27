@@ -135,9 +135,10 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncL
         Assert.Contains($"href=\"{link}#forecast\"", next);
         Assert.Contains("No tax is worked out yet.", html);
 
-        // Its form is open there, and saving goes back for the next.
-        Assert.Matches("(?s)id=\"forecast\".*?<details class=\"reveal\" open", await browser.ReadPageAsync(link));
-        using var saved = await browser.SendFormAsync(link, $"/accounts/{loan.Id}/terms", ("rates", "6"), ("repayment_type", "PrincipalAndInterest"), ("term_ends", "2050-06-30"),
+        // It leads to the form, and saving goes back for the next.
+        using var there = await browser.GetAsync(link, Ct);
+        Assert.Equal($"/accounts/{loan.Id}/terms?from=forecast", new Uri(new Uri("http://localhost"), there.Headers.Location!).PathAndQuery);
+        using var saved = await browser.SendFormAsync($"/accounts/{loan.Id}/terms?from=forecast", $"/accounts/{loan.Id}/terms", ("rates", "6"), ("repayment_type", "PrincipalAndInterest"), ("term_ends", "2050-06-30"),
             ("repayment_frequency", "Monthly"), ("first_repayment", "2027-01-01"), ("paid_from_account_id", everyday.Id));
         Assert.Equal("/forecast#next", saved.Headers.Location!.OriginalString);
         Assert.Matches("(?s)This one matters most.*?<h3>Day job</h3>", await browser.ReadPageAsync("/forecast"));

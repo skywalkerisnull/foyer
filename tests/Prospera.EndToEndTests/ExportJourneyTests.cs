@@ -22,6 +22,7 @@ public sealed class ExportJourneyTests(E2eFixture fixture)
         {
             await page.GotoAsync(scene.Host.BaseUrl + address);
             if (address.StartsWith("/transactions", StringComparison.Ordinal)) await page.GetByRole(AriaRole.Button, new() { Name = "More for these transactions" }).ClickAsync();
+            if (address.StartsWith("/accounts", StringComparison.Ordinal)) await page.GetByRole(AriaRole.Button, new() { NameRegex = new("^More for (accounts|this check)$") }).ClickAsync();
             var download = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Main).GetByRole(AriaRole.Link, new() { Name = link }).ClickAsync());
 
             Assert.Equal($"prospera-{file}-2026-12-25.xlsx", download.SuggestedFilename);

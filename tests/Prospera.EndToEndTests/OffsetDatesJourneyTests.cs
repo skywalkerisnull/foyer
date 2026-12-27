@@ -25,26 +25,29 @@ public sealed class OffsetDatesJourneyTests(E2eFixture fixture)
         var page = await scene.SignInAsync(javaScript, phone, phone ? ColorScheme.Dark : null);
         var main = page.GetByRole(AriaRole.Main);
         await page.GotoAsync($"{scene.Host.BaseUrl}/accounts/{savings.Id}");
-        await main.GetByText("Edit account").First.ClickAsync();
-        await main.GetByLabel("Kind").SelectOptionAsync(nameof(AccountKind.Offset));
-        await main.GetByRole(AriaRole.Button, new() { Name = "Save changes" }).ClickAsync();
+        // The menu, or the same list where there are no scripts to need.
+        await main.GetByText("Change", new() { Exact = true }).First.ClickAsync();
+        await main.GetByRole(AriaRole.Link, new() { Name = "Change its details" }).First.ClickAsync();
+        var over = javaScript ? page.Locator("#over") : main;
+        await over.GetByLabel("Kind").SelectOptionAsync(nameof(AccountKind.Offset));
+        await over.GetByRole(AriaRole.Button, new() { Name = "Save changes" }).ClickAsync();
 
         // It asks which loan and since when, and the day can wait.
         var offset = page.Locator("#offset");
-        await Assertions.Expect(offset.GetByText("This is an offset account now.")).ToBeVisibleAsync();
-        await offset.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+        await Assertions.Expect(over.GetByText("This is an offset account now.")).ToBeVisibleAsync();
+        await over.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         await Assertions.Expect(offset).ToContainTextAsync("Offset for Home loan");
         await offset.GetByRole(AriaRole.Link, new() { Name = "Home loan" }).ClickAsync();
-        await main.GetByRole(AriaRole.Link, new() { Name = "Check the interest" }).ClickAsync();
+        await main.GetByRole(AriaRole.Link, new() { Name = "Interest", Exact = true }).ClickAsync();
 
         await Assertions.Expect(main.GetByText("3 charges fit if Rainy day became an offset on 14 March 2026.")).ToBeVisibleAsync();
         await main.GetByRole(AriaRole.Link, new() { Name = "Set the day for Rainy day" }).ClickAsync();
-        await Assertions.Expect(offset.GetByLabel("First day as an offset (optional)").First).ToHaveValueAsync("2026-03-14");
-        await offset.GetByRole(AriaRole.Button, new() { Name = "Save days" }).ClickAsync();
+        await Assertions.Expect(over.GetByLabel("First day as an offset (optional)").First).ToHaveValueAsync("2026-03-14");
+        await over.GetByRole(AriaRole.Button, new() { Name = "Save days" }).ClickAsync();
         await Assertions.Expect(main.GetByText("charges that can be checked are right")).ToBeVisibleAsync();
 
         await page.GotoAsync($"{scene.Host.BaseUrl}/accounts/{scene.Loan.Id}");
-        await main.GetByText("Change these details").ClickAsync();
+        await page.GotoAsync($"{scene.Host.BaseUrl}/accounts/{scene.Loan.Id}/terms");
         await Assertions.Expect(main.GetByLabel("First day as an offset (optional) of Rainy day")).ToHaveValueAsync("2026-03-14");
         // An account that isn't ticked asks for no days.
         await main.GetByRole(AriaRole.Checkbox, new() { Name = "Rainy day" }).UncheckAsync();

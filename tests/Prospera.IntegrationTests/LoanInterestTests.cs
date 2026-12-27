@@ -138,7 +138,7 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("3 charges are out by more than rounding", words);
         Assert.Contains("Differences found, if your records and rates are complete $326.17 too much", words);
         Assert.Contains("strong hint, not proof", words);
-        Assert.Contains("1 May 2026 30 6.09% $2,364.07 $2,270.85 $93.22 too much Likely cause: the charge is what it would be if the rate was 6.34%, not 6.09%.", words);
+        Assert.Matches("1 May 2026 30 days at 6\\.09% Charged \\$2,364\\.07, should be \\$2,270\\.85 \\$93\\.22 too much ((?!should be).)*Likely cause: the charge is what it would be if the rate was 6\\.34%, not 6\\.09%\\.", words);
         Assert.Contains("if Rainy offset wasn't taken off what was owed.", words);
         Assert.Contains("$3.70 too much No cause was found.", words);
         // January by hand: 460,000 for 21 nights and 459,000 for 10, at 6.09%.
@@ -166,8 +166,8 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("3 charges for 1 Feb 2026 to 30 Apr 2026 all fit 7.3%. At the 3.7% you entered, they are $175.56 too much together.", words);
         Assert.Contains("If it says 7.3%, correct the rate here. If it says 3.7%, ask the bank to explain and refund the difference.", words);
         // They have their amounts, and not beside what doesn't mean that the bank is wrong.
-        Assert.Contains("Waiting on the rate 3 Can't be checked 1", words);
-        Assert.Contains("Waiting on the rate These fit another rate, as it says at the top.", words);
+        Assert.Contains("Waiting on the rate 3 These fit another rate, as it says at the top.", words);
+        Assert.Contains("Can't be checked 1", words);
         Assert.DoesNotContain("Differences found", words);
 
         // The workbook says the same, and has no total until someone says that the rate is settled.
@@ -228,7 +228,8 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("6 charges don't fit, and need something from you", words);
         Assert.DoesNotContain("charges that can be checked are right", words);
         Assert.Contains("1 May 2025 This doesn't fit: $250.27 too much if nothing has moved in Rainy day since 1 January 2025. Import a newer file or, if there is nothing newer, record its balance from a statement.", words);
-        Assert.Contains("Waiting on an offset's records 6 Can't be checked 0", words);
+        Assert.Contains("Waiting on an offset's records 6", words);
+        Assert.DoesNotContain("Can't be checked", words);
         Assert.Equal(2, words.Split("$1,526.66 too much").Length);
         Assert.DoesNotContain("Differences found", words);
 

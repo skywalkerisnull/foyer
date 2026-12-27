@@ -58,7 +58,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await phone.ChooseAccountAsync("Everyday");
         var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/people/{scene.Alex.Id}", $"/transactions/{linked.Id}", imported)
             .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned", "/flow?view=categories", $"/transactions/{bought.Id}", $"/transactions/{bought.Id}/split", "/transactions?tick=all", "/transfers?show=linked", "/transfers?show=confirmed", "/transfers?show=unsure", "/import?show=all",
-                imported, imported + "?remove=true", asking]).ToList();
+                imported, imported + "?remove=true", asking]).Concat(scene.AccountPanels).ToList();
 
         // What shared spending would change is seen before it is turned on, and every page then has it.
         var sharing = await scene.Api.CallAsync<SharedSpending>(HttpMethod.Get, "/v1/sharing");
