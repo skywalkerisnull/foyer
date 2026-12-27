@@ -108,10 +108,52 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Expect(page.GetByRole(AriaRole.Switch, new() { Name = "Beta on" })).Not.ToBeCheckedAsync();
         await Arrangement.SettleAsync();
         await SwitchAsync(page, "Alpha");
-        await Expect(page.Locator("h2")).ToHaveTextAsync("Roast chicken");
+        await Expect(page.Locator("h2").First).ToHaveTextAsync("Roast chicken");
         await Expect(page.Locator("main")).Not.ToContainTextAsync("$38");
         await page.GotoAsync(foyer.Address + "beta/costs");
         await Expect(page.Locator("h1")).ToHaveTextAsync("There's nothing here");
+    }
+
+    /// <summary>ADR-0008: with a script it's saved as it's changed; without, with a button, and an unticked switch is off.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task A_setting_is_changed_and_says_by_whom(bool script)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex", new() { JavaScriptEnabled = script });
+        async Task SaveAsync(string id)
+        {
+            if (!script) await page.Locator($"[id='{id}'] .save").ClickAsync();
+        }
+
+        await page.GotoAsync(foyer.Address + "settings");
+        var specials = page.GetByRole(AriaRole.Switch, new() { Name = "Specials" });
+        // The button is only for a browser that needs it.
+        await Expect(page.Locator(".part .save:visible")).ToHaveCountAsync(await page.Locator(script ? ".part:not(.now)" : ".part").CountAsync());
+        await specials.ClickAsync();
+        await SaveAsync("alpha.specials");
+        await Expect(page.Locator("[id='alpha.specials']")).ToContainTextAsync("Changed by alex on");
+        await Expect(specials).ToBeCheckedAsync();
+        await specials.ClickAsync();
+        await SaveAsync("alpha.specials");
+        await Expect(page.Locator("[id='alpha.specials']")).Not.ToContainTextAsync("Changed by");
+        await Expect(specials).Not.ToBeCheckedAsync();
+        if (script)
+        {
+            await Expect(specials).ToBeFocusedAsync();
+            // A list by keyboard changes at each key: nothing is saved until it's said.
+            await page.GetByLabel("Time zone", new() { Exact = true }).FocusAsync();
+            await page.Keyboard.PressAsync("ArrowDown");
+            await page.Keyboard.PressAsync("ArrowDown");
+            await Expect(page.GetByLabel("Time zone", new() { Exact = true })).ToBeFocusedAsync();
+            await Expect(page.GetByLabel("Time zone", new() { Exact = true })).Not.ToHaveValueAsync("Australia/Brisbane");
+            await page.ReloadAsync();
+            await Expect(page.GetByLabel("Time zone", new() { Exact = true })).ToHaveValueAsync("Australia/Brisbane");
+        }
+
+        await page.GetByLabel("Cooking", new() { Exact = true }).SelectOptionAsync("curry");
+        await page.Locator("[id='alpha.style'] .save").ClickAsync();
+        await Expect(page.Locator("[id='alpha.style']")).ToContainTextAsync("Changed by alex on");
+        await Expect(page.GetByLabel("Cooking", new() { Exact = true })).ToHaveValueAsync("curry");
     }
 
     [Theory, MemberData(nameof(Both))]
@@ -221,7 +263,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         {
             var (width, height, scheme) = size;
             var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = width, Height = height }, ColorScheme = scheme });
-            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "nothing" })
+            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "connections", "nothing" })
             {
                 await page.GotoAsync(foyer.Address + path);
                 await page.EvaluateAsync("document.fonts.ready");

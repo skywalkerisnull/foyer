@@ -1,0 +1,136 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// The outside services Foyer uses: the household's Home Assistant, and each person's own Microsoft 365. Tokens go in and never come out. No
+// assistant can use this.
+service ConnectionsService {
+  // Lists the services the caller can connect, connected or not: the household's for adults, their own for anyone.
+  rpc ListConnections(ListConnectionsRequest) returns (ListConnectionsResponse) {
+    option (google.api.http) = {get: "/v1/connections"};
+  }
+
+  // Tries one now and says how it went.
+  rpc TestConnection(TestConnectionRequest) returns (TestConnectionResponse) {
+    option (google.api.http) = {
+      post: "/v1/connections/{id}/test"
+      body: "*"
+      response_body: "connection"
+    };
+  }
+
+  // Forgets one, its token too. What needed it goes without.
+  rpc Disconnect(DisconnectRequest) returns (DisconnectResponse) {
+    option (google.api.http) = {delete: "/v1/connections/{id}"};
+  }
+
+  // Connects Home Assistant for the household. Adults only. It's tried first, and kept only if it answers.
+  rpc ConnectHomeAssistant(ConnectHomeAssistantRequest) returns (ConnectHomeAssistantResponse) {
+    option (google.api.http) = {
+      put: "/v1/connections/home-assistant"
+      body: "*"
+      response_body: "connection"
+    };
+  }
+
+  // Begins connecting the caller's Microsoft 365: gives the address where they agree to it.
+  rpc BeginMicrosoft365(BeginMicrosoft365Request) returns (BeginMicrosoft365Response) {
+    option (google.api.http) = {
+      post: "/v1/connections/microsoft-365/begin"
+      body: "*"
+    };
+  }
+
+  // Finishes it, with what came back from Microsoft.
+  rpc FinishMicrosoft365(FinishMicrosoft365Request) returns (FinishMicrosoft365Response) {
+    option (google.api.http) = {
+      post: "/v1/connections/microsoft-365/finish"
+      body: "*"
+      response_body: "connection"
+    };
+  }
+}
+
+enum ConnectionState {
+  CONNECTION_STATE_UNSPECIFIED = 0;
+  CONNECTION_STATE_NOT_CONNECTED = 1;
+  CONNECTION_STATE_WORKING = 2;
+  // It didn't answer when last used, and is tried again each time.
+  CONNECTION_STATE_NOT_ANSWERING = 3;
+  // It won't come right until someone connects it again.
+  CONNECTION_STATE_NEEDS_AGAIN = 4;
+}
+
+message Connection {
+  // "home-assistant" or "microsoft-365".
+  string id = 1;
+  string name = 2;
+  string about = 3;
+  // The household's, rather than the caller's own.
+  bool shared = 4;
+  ConnectionState state = 5;
+  // What it's connected to.
+  string account = 6;
+  // Where, for one on the home network.
+  string address = 7;
+  google.protobuf.Timestamp connected_at = 8;
+  // When it was last known to work, within five minutes.
+  google.protobuf.Timestamp worked_at = 9;
+}
+
+message ListConnectionsRequest {}
+
+message ListConnectionsResponse {
+  repeated Connection connections = 1;
+}
+
+message TestConnectionRequest {
+  string id = 1;
+}
+
+message TestConnectionResponse {
+  Connection connection = 1;
+}
+
+message DisconnectRequest {
+  string id = 1;
+}
+
+message DisconnectResponse {}
+
+message ConnectHomeAssistantRequest {
+  // "http://192.168.1.20:8123". Anything outside the house has to be https.
+  string address = 1;
+  // A long-lived access token, made on their profile in Home Assistant.
+  string token = 2;
+}
+
+message ConnectHomeAssistantResponse {
+  Connection connection = 1;
+}
+
+message BeginMicrosoft365Request {
+  // Where Microsoft sends them back to. It has to be one that Foyer's registration there lists.
+  string return_to = 1;
+}
+
+message BeginMicrosoft365Response {
+  string address = 1;
+  // To be kept where only this person has it, and given back with the answer within 15 minutes.
+  string handshake = 2;
+}
+
+message FinishMicrosoft365Request {
+  string handshake = 1;
+  string state = 2;
+  string code = 3;
+}
+
+message FinishMicrosoft365Response {
+  Connection connection = 1;
+}

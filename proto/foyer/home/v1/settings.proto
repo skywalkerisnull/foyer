@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// What the household decides about how Foyer and its parts work, features turned on or off among them. Adults only, and no assistant.
+// A change is in use everywhere within a few seconds. Secrets are never settings.
+service SettingsService {
+  // Lists every setting of Foyer and the parts installed. One its part hasn't yet started with isn't listed, and can't be changed.
+  rpc ListSettings(ListSettingsRequest) returns (ListSettingsResponse) {
+    option (google.api.http) = {get: "/v1/settings"};
+  }
+
+  // Changes one. INVALID_ARGUMENT when it can't have that value.
+  rpc UpdateSetting(UpdateSettingRequest) returns (UpdateSettingResponse) {
+    option (google.api.http) = {
+      put: "/v1/settings/{id}"
+      body: "*"
+      response_body: "setting"
+    };
+  }
+}
+
+enum SettingKind {
+  SETTING_KIND_UNSPECIFIED = 0;
+  // On or off: "true" or "false".
+  SETTING_KIND_FLAG = 1;
+  // One of its choices.
+  SETTING_KIND_CHOICE = 2;
+  // A whole number from least to most.
+  SETTING_KIND_NUMBER = 3;
+  // Words, most letters at the longest.
+  SETTING_KIND_TEXT = 4;
+  // An IANA time zone, "Australia/Brisbane".
+  SETTING_KIND_TIME_ZONE = 5;
+}
+
+message Setting {
+  // The part's id and a name: "mise.coles". Foyer's own start with "home".
+  string id = 1;
+  // The part's id, or "home".
+  string part = 2;
+  string title = 3;
+  string description = 4;
+  SettingKind kind = 5;
+  // What it is now.
+  string value = 6;
+  // What it is when nobody has chosen. Choosing this again leaves it to the part.
+  string usual_value = 7;
+  repeated SettingChoice choices = 8;
+  int32 least = 9;
+  int32 most = 10;
+  // Who last changed it and when. Left out when nobody has.
+  string changed_by = 11;
+  google.protobuf.Timestamp changed_at = 12;
+}
+
+message SettingChoice {
+  string value = 1;
+  string name = 2;
+}
+
+message ListSettingsRequest {}
+
+message ListSettingsResponse {
+  repeated Setting settings = 1;
+}
+
+message UpdateSettingRequest {
+  string id = 1;
+  // Needed, even when it's empty words.
+  optional string value = 2;
+}
+
+message UpdateSettingResponse {
+  Setting setting = 1;
+}

@@ -2,23 +2,29 @@
 @attribute [Authorize(Policy = Policies.Adult)]
 @inject HomeClient Api
 @inject ModuleSet Modules
+@inject IConfiguration Configuration
 <PageTitle>Settings</PageTitle>
 @if (parts is not null)
 {
     <div class="wrap narrow">
-        <div class="head"><h1>Parts of Foyer</h1></div>
+        <div class="head"><h1>Settings</h1></div>
+        @if (Error is { Length: > 0 })
+        {
+            <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p>
+        }
         <section>
+            <h2>Parts</h2>
             @foreach (var p in parts)
             {
-                <form class="li part" method="post" action="/settings/part">
+                <form class="li part now" method="post" action="/settings/part">
                     <AntiforgeryToken />
                     <input type="hidden" name="id" value="@p.Id" />
                     <AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" />
                     <span class="grow"><strong>@p.Name</strong><small>@(p.On && !p.Answering ? "Not running just now" : p.About)</small></span>
                     <label class="only"><span class="unseen">Who can open @p.Name</span>
-                        <select name="who"><option value="everyone" selected="@(!p.AdultsOnly)">Everyone</option><option value="adults" selected="@p.AdultsOnly">Adults</option></select>
+                        <select id="who-@p.Id" name="who"><option value="everyone" selected="@(!p.AdultsOnly)">Everyone</option><option value="adults" selected="@p.AdultsOnly">Adults</option></select>
                     </label>
-                    <label class="onoff"><input class="sw2" type="checkbox" role="switch" name="on" value="true" checked="@p.On" /><span class="unseen">@p.Name on</span></label>
+                    <label class="onoff"><input class="sw2" id="on-@p.Id" type="checkbox" role="switch" name="on" value="true" checked="@p.On" /><span class="unseen">@p.Name on</span></label>
                     <button class="btn save">Save</button>
                 </form>
             }
@@ -26,17 +32,29 @@
             {
                 <p class="n">This installation has no parts yet.</p>
             }
+            <p class="n">A part that's turned off leaves the switcher, Home and search, and anything other parts showed from it goes too. The rest carries on. Its records stay, so turning it back on returns everything.</p>
         </section>
-        <section>
-            <h2>Turning a part off</h2>
-            <p>It leaves the switcher, Home and search, and anything other parts showed from it goes too. The rest carries on. Its records stay, so turning it back on returns everything.</p>
-        </section>
+        @foreach (var group in settings.GroupBy(s => s.Part))
+        {
+            <section>
+                <h2>@(Modules.Known.FirstOrDefault(m => m.Id == group.Key)?.Name ?? "Foyer")</h2>
+                @foreach (var s in group) { <SettingRowForm Of="s" Zone="zone" /> }
+            </section>
+        }
     </div>
 }
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Error { get; set; }
     private IReadOnlyList<Part>? parts;
+    private IReadOnlyList<Contracts.Home.V1.Setting> settings = [];
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
-    protected override async Task OnInitializedAsync() => parts = await Api.PartsAsync(Context.RequestAborted);
+    protected override async Task OnInitializedAsync()
+    {
+        zone = TimeZoneInfo.FindSystemTimeZoneById(Configuration["Home:TimeZone"] ?? "Australia/Brisbane");
+        settings = await Api.SettingsAsync(Context.RequestAborted);
+        parts = await Api.PartsAsync(Context.RequestAborted);
+    }
 }

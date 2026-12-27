@@ -22,6 +22,21 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         return SendAsync<Part>(HttpMethod.Put, "v1/parts/" + Uri.EscapeDataString(id), change, ct);
     }
 
+    public async Task<IReadOnlyList<Contracts.Home.V1.Setting>> SettingsAsync(CancellationToken ct = default) => (await SendAsync<ListSettingsResponse>(HttpMethod.Get, "v1/settings", null, ct)).Settings;
+    public Task ChooseSettingAsync(string id, string value, CancellationToken ct = default) =>
+        SendAsync<Contracts.Home.V1.Setting>(HttpMethod.Put, "v1/settings/" + Uri.EscapeDataString(id), new UpdateSettingRequest { Value = value }, ct);
+
+    public async Task<IReadOnlyList<Connection>> ConnectionsAsync(CancellationToken ct = default) => (await SendAsync<ListConnectionsResponse>(HttpMethod.Get, "v1/connections", null, ct)).Connections;
+    public Task TestConnectionAsync(string id, CancellationToken ct = default) =>
+        SendAsync<Connection>(HttpMethod.Post, $"v1/connections/{Uri.EscapeDataString(id)}/test", new TestConnectionRequest(), ct);
+    public Task DisconnectAsync(string id, CancellationToken ct = default) => SendAsync<DisconnectResponse>(HttpMethod.Delete, "v1/connections/" + Uri.EscapeDataString(id), null, ct);
+    public Task ConnectHomeAssistantAsync(string address, string token, CancellationToken ct = default) =>
+        SendAsync<Connection>(HttpMethod.Put, "v1/connections/home-assistant", new ConnectHomeAssistantRequest { Address = address, Token = token }, ct);
+    public Task<BeginMicrosoft365Response> BeginMicrosoft365Async(string returnTo, CancellationToken ct = default) =>
+        SendAsync<BeginMicrosoft365Response>(HttpMethod.Post, "v1/connections/microsoft-365/begin", new BeginMicrosoft365Request { ReturnTo = returnTo }, ct);
+    public Task FinishMicrosoft365Async(string handshake, string state, string code, CancellationToken ct = default) =>
+        SendAsync<Connection>(HttpMethod.Post, "v1/connections/microsoft-365/finish", new FinishMicrosoft365Request { Handshake = handshake, State = state, Code = code }, ct);
+
     public Task<SearchResponse> SearchAsync(string words, CancellationToken ct = default) => SendAsync<SearchResponse>(HttpMethod.Post, "v1/search", new SearchRequest { Q = words }, ct);
     public Task<ListAttentionResponse> AttentionAsync(CancellationToken ct = default) => SendAsync<ListAttentionResponse>(HttpMethod.Get, "v1/attention", null, ct);
 

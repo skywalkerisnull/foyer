@@ -14,6 +14,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<AssistantGrantEntity> AssistantGrants => Set<AssistantGrantEntity>();
     public DbSet<AssistantAskEntity> AssistantAsks => Set<AssistantAskEntity>();
     public DbSet<AssistantActEntity> AssistantActs => Set<AssistantActEntity>();
+    public DbSet<ConnectionEntity> Connections => Set<ConnectionEntity>();
     public DbSet<PushDeviceEntity> PushDevices => Set<PushDeviceEntity>();
     public DbSet<NotificationChoiceEntity> NotificationChoices => Set<NotificationChoiceEntity>();
     public DbSet<NotificationSentEntity> NotificationsSent => Set<NotificationSentEntity>();
@@ -47,6 +48,34 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(a => a.Allowed).HasColumnName("allowed");
             e.Property(a => a.UpdatedAt).HasColumnName("updated_at");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(a => a.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<ConnectionEntity>(e =>
+        {
+            e.ToTable("connections", t => t.HasCheckConstraint("ck_connections_state", "state BETWEEN 1 AND 3"));
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(c => c.Service).HasColumnName("service").HasMaxLength(40);
+            e.Property(c => c.PersonId).HasColumnName("person_id");
+            e.Property(c => c.Account).HasColumnName("account").HasMaxLength(200);
+            e.Property(c => c.Address).HasColumnName("address").HasMaxLength(300);
+            e.Property(c => c.Secret).HasColumnName("secret");
+            e.Property(c => c.State).HasColumnName("state");
+            e.Property(c => c.ConnectedAt).HasColumnName("connected_at");
+            e.Property(c => c.WorkedAt).HasColumnName("worked_at");
+            // One of each for the household, and for each person.
+            e.HasIndex(c => new { c.Service, c.PersonId }).IsUnique().AreNullsDistinct(false);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<SettingEntity>(e =>
+        {
+            e.ToTable("settings");
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Id).HasColumnName("id").HasMaxLength(80);
+            e.Property(s => s.Value).HasColumnName("value").HasMaxLength(500);
+            e.Property(s => s.Usual).HasColumnName("usual").HasMaxLength(500);
+            e.Property(s => s.ChangedBy).HasColumnName("changed_by");
+            e.Property(s => s.ChangedAt).HasColumnName("changed_at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.ChangedBy).OnDelete(DeleteBehavior.SetNull);
         });
         model.Entity<AssistantGrantEntity>(e =>
         {

@@ -1,0 +1,47 @@
+using Foyer.Contracts.Home.V1;
+using Foyer.Host.Data;
+using Foyer.Host.Infrastructure;
+using Foyer.Host.Parts;
+using Google.Protobuf.WellKnownTypes;
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using Contract = Foyer.Contracts.Home.V1.Setting;
+
+namespace Foyer.Host.Home;
+
+[Authorize(Policy = Policies.Adult)]
+internal sealed class SettingsGrpcService(HouseholdSettings settings, ModuleSet modules, HomeDbContext db) : SettingsService.SettingsServiceBase
+{
+    public override async Task<ListSettingsResponse> ListSettings(ListSettingsRequest request, ServerCallContext context)
+    {
+        var rows = await settings.RowsAsync(context.CancellationToken);
+        return new() { Settings = { Installed.Where(s => rows.GetValueOrDefault(s.Setting.Id)?.Usual is not null).Select(s => ToContract(s.Part, s.Setting, rows.GetValueOrDefault(s.Setting.Id))) } };
+    }
+
+    public override async Task<UpdateSettingResponse> UpdateSetting(UpdateSettingRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        if (Installed.FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting } found) throw RpcErrors.NotFound("Setting");
+        if ((await settings.RowsAsync(ct)).GetValueOrDefault(setting.Id)?.Usual is null) throw RpcErrors.FailedPrecondition("The part it belongs to hasn't started with this version yet.");
+        if (!request.HasValue) throw RpcErrors.Invalid("value", "Say what it should be.");
+        if (setting.Read(request.Value) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
+        var by = PeopleRules.Read(context.GetHttpContext().User) is { } signIn ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) : null;
+        await settings.ChooseAsync(setting, value, by, ct);
+        return new() { Setting = ToContract(found.Part, setting, (await settings.RowsAsync(ct)).GetValueOrDefault(setting.Id)) };
+    }
+
+    private IEnumerable<(string Part, Foyer.Setting Setting)> Installed => modules.Settings.Where(s => s.Part == ModuleSet.Home || modules.IsInstalled(s.Part));
+
+    private static Contract ToContract(string part, Foyer.Setting setting, SettingRow? row)
+    {
+        var usual = setting.Read(row?.Usual) ?? setting.Usual;
+        var contract = new Contract
+        {
+            Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1),
+            Value = setting.Read(row?.Value) ?? usual, UsualValue = usual, Least = setting.Least, Most = setting.Most, ChangedBy = row?.ChangedBy ?? "", ChangedAt = row?.ChangedAt?.ToTimestamp(),
+        };
+        contract.Choices.AddRange((setting.Choices ?? []).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }));
+        return contract;
+    }
+}

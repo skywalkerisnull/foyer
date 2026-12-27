@@ -141,13 +141,19 @@
     if (event.detail.successful) quiet();
   });
 
+  // Where they were in a page that comes back to itself: a list of settings, each saved on its own.
+  let stay = null;
+  document.addEventListener('submit', e => { if (e.target.closest?.('form.part')) stay = e.submitter?.id || stay; });
+
   // The same for a form's answer, which htmx swaps in.
   const isPage = e => e.detail.target?.id === 'app' || e.detail.elt?.id === 'app';
   document.addEventListener('htmx:afterSwap', e => { if (e.detail.boosted && isPage(e)) arrived(); });
   document.addEventListener('htmx:afterSettle', e => {
     if (!e.detail.boosted || !isPage(e)) return;
     document.dispatchEvent(new CustomEvent('foyer:page'));
-    document.getElementById('main')?.focus({ preventScroll: true });
+    const back = stay && document.getElementById(stay);
+    stay = null;
+    if (back) back.focus(); else document.getElementById('main')?.focus({ preventScroll: true });
   });
 
   // ---- What fails ----
@@ -214,8 +220,8 @@
     if (open) { open.open = false; open.querySelector('summary').focus(); }
   });
 
-  // A part's switch in Settings saves as it's changed.
-  document.addEventListener('change', e => { if (e.target.closest?.('form.part')) e.target.form.requestSubmit(); });
+  // A switch in Settings saves as it's changed.
+  document.addEventListener('change', e => { if (e.target.closest?.('form.now')) { stay = e.target.id; e.target.form.requestSubmit(); } });
 
   // After the parts' scripts, which have things to add. A deferred script runs with the page already 'interactive'.
   const start = () => { arrived(); foyer.start(); };

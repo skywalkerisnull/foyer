@@ -1,0 +1,51 @@
+@* One setting. A switch is saved as it's changed, and its button is for a browser without JavaScript. A list or a box changes at each key, so those have to be saved. *@
+@using Kind = Foyer.Contracts.Home.V1.SettingKind
+<form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@Of.Id" method="post" action="/settings/value">
+    <AntiforgeryToken />
+    <input type="hidden" name="id" value="@Of.Id" />
+    @if (Of.Kind == Kind.Flag)
+    {
+        <span class="grow"><strong id="@Title">@Of.Title</strong><small id="@About">@Of.Description @Changed</small></span>
+        <input type="hidden" name="value" value="false" />
+        <label class="onoff"><input class="sw2" id="@Input" type="checkbox" role="switch" name="value" value="true" checked="@(Of.Value == "true")" aria-labelledby="@Title" aria-describedby="@About" /></label>
+    }
+    else
+    {
+        <span class="grow"><strong id="@Title">@Of.Title</strong><small id="@About">@Of.Description @Changed</small></span>
+        @if (Choices is { } choices)
+        {
+            <select id="@Input" name="value" aria-labelledby="@Title" aria-describedby="@About">
+                @foreach (var (value, name) in choices) { <option value="@value" selected="@(value == Of.Value)">@name</option> }
+            </select>
+        }
+        else if (Of.Kind == Kind.Number)
+        {
+            <input class="box" id="@Input" type="number" name="value" value="@Of.Value" min="@Of.Least" max="@Of.Most" required aria-labelledby="@Title" aria-describedby="@About" />
+        }
+        else
+        {
+            <input class="box" id="@Input" type="text" name="value" value="@Of.Value" maxlength="@Of.Most" aria-labelledby="@Title" aria-describedby="@About" />
+        }
+    }
+    <button class="btn save" id="@(Of.Id + "-save")" aria-label="Save @Of.Title.ToLowerInvariant()">Save</button>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public Contracts.Home.V1.Setting Of { get; set; } = null!;
+    [Parameter, EditorRequired] public TimeZoneInfo Zone { get; set; } = null!;
+
+    private string Title => Of.Id + "-title";
+    private string Input => Of.Id + "-value";
+    private string About => Of.Id + "-about";
+
+    /// <summary>Who to ask, when it isn't as it usually is.</summary>
+    private string Changed => Of.Value == Of.UsualValue || Of.ChangedAt is not { } at ? ""
+        : $"Changed{(Of.ChangedBy.Length > 0 ? " by " + Of.ChangedBy : "")} on {TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), Zone).ToString("d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"))}.";
+
+    private IEnumerable<(string Value, string Name)>? Choices => Of.Kind switch
+    {
+        Kind.Choice => Of.Choices.Select(c => (c.Value, c.Name)),
+        Kind.TimeZone => Foyer.Setting.TimeZones.Order(StringComparer.Ordinal).Select(id => (id, id.Replace('_', ' '))),
+        _ => null,
+    };
+}

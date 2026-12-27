@@ -373,6 +373,18 @@ public class NotificationApiTests(MiseFixture fixture)
         await RunAsync(Local(date.AddDays(-1), 17, 1));
         Assert.Single(To(myPhone), p => p.Title.Contains(name, StringComparison.OrdinalIgnoreCase));
         Assert.Single(To(earlyPhone), p => p.Title.Contains(name, StringComparison.OrdinalIgnoreCase));
+        // The household moves to Perth, where it's 5 pm two hours later: that's the same reminder, not another.
+        try
+        {
+            (await parent.PutAsJsonAsync("/v1/settings/home.time_zone", new { value = "Australia/Perth" }, Ct)).EnsureSuccessStatusCode();
+            await RunAsync(Local(date.AddDays(-1), 19, 1));
+            Assert.Single(To(myPhone), p => p.Title.Contains(name, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            (await parent.PutAsJsonAsync("/v1/settings/home.time_zone", new { value = "Australia/Brisbane" }, Ct)).EnsureSuccessStatusCode();
+        }
+
         _ = me;
     }
 

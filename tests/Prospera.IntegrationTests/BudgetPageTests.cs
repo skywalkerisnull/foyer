@@ -578,7 +578,7 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Contains($"This may be wrong. The latest transaction in {scene.Everyday.Name} is 18 days old.", page);
         Assert.Contains("No payment was found for Rent (10 Dec). If it was paid, this is too high.", page);
         var html = await browser.ReadPageAsync("/prospera/week/safe");
-        Assert.Contains("href=\"/prospera/import\">Import", html);
+        Assert.Matches("href=\"/prospera/import\"[^>]*>Import", html);
         Assert.Contains("href=\"/prospera/recurring#due\"", html);
         Assert.Contains("May be wrong: old balances and a missed bill.", Words(await browser.ReadPageAsync("/prospera/overview")));
 

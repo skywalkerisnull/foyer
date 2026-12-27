@@ -1,6 +1,7 @@
 using Foyer.Host.Assistants;
 using Foyer.Host.Auth;
 using Foyer.Host.Components;
+using Foyer.Host.Connections;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
@@ -39,6 +40,9 @@ public static class FoyerApp
         services.AddSingleton<PartsStore>();
         services.AddSingleton<IParts>(sp => sp.GetRequiredService<PartsStore>());
         services.AddHostedService<Heartbeat>();
+        services.AddSingleton<LiveSettings>();
+        services.AddSingleton<HouseholdSettings>();
+        services.AddHostedService<SettingsWatch>();
         services.AddScoped<PersonDirectory>();
         services.AddSingleton<AssistantProof>();
         services.AddScoped<AssistantStore>();
@@ -47,6 +51,14 @@ public static class FoyerApp
         services.AddSingleton<VapidKeys>();
         services.AddScoped<Notifier>();
         services.AddScoped<INotifier>(sp => sp.GetRequiredService<Notifier>());
+        // Outside services: any part may ask the house something, wherever it runs.
+        services.AddScoped<ConnectionStore>();
+        services.AddScoped<HomeAssistantLink>();
+        services.AddScoped<IHomeAssistant>(sp => sp.GetRequiredService<HomeAssistantLink>());
+        services.AddHttpClient(HomeAssistantLink.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(8), 1 << 20)).ConfigurePrimaryHttpMessageHandler(HomeAssistantLink.CreateHandler);
+        services.AddSingleton<AccessTokens>();
+        services.AddScoped<Microsoft365Link>();
+        services.AddHttpClient(Microsoft365Link.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(15), 8 << 20)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) });
         services.AddHttpClient<IPushTransport, WebPushTransport>(c => c.Timeout = TimeSpan.FromSeconds(15)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
         if (modules.IsFront) services.AddHostedService<SentNotificationsTidy>();
 
@@ -112,6 +124,9 @@ public static class FoyerApp
             app.MapGrpcService<PeopleGrpcService>();
             app.MapGrpcService<PartsGrpcService>();
             app.MapGrpcService<AccessGrpcService>();
+            app.MapGrpcService<SettingsGrpcService>();
+            app.MapGrpcService<ConnectionsGrpcService>();
+            app.MapConnectionEndpoints();
             app.MapGrpcService<HomeGrpcService>();
             app.MapGrpcService<NotificationsGrpcService>();
             app.MapMcp(McpSetup.Path).RequireAuthorization(McpSetup.Policy);
@@ -130,6 +145,7 @@ public static class FoyerApp
     {
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
         await app.ShareSessionKeysAsync(ct);
+        await app.Services.GetRequiredService<HouseholdSettings>().BeginAsync(ct);
         var modules = app.Services.GetRequiredService<ModuleSet>();
         foreach (var module in modules.Here) await module.MigrateAsync(app.Services, ct);
         var parts = app.Services.GetRequiredService<PartsStore>();

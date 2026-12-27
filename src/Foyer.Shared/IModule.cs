@@ -55,11 +55,12 @@ public interface IModule
 /// <param name="Worker">A script of its rules for being used without a connection, for the service worker (js/sw.js says what's in one).</param>
 /// <param name="Notifications">What it tells people's phones about, sent through <see cref="INotifier"/>. Each is a switch on the notifications page.</param>
 /// <param name="Permissions">What can be given to a person or taken away. Few, and named for what someone would say. Each is a policy by its id.</param>
+/// <param name="Settings">What the household decides about it, features turned on or off among them. Each is a line on the settings page.</param>
 /// <param name="AdultsOnly">Who may open it until an adult says otherwise in Settings.</param>
 public sealed record ModuleInfo(string Id, string Name, string About, string Icon, string Colour, IReadOnlyList<Tab> Tabs,
     IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null, bool OwnStyles = false,
     IReadOnlyList<string>? PicturesFrom = null, string? SharedTo = null, string? Worker = null, IReadOnlyList<NotificationKind>? Notifications = null,
-    IReadOnlyList<Permission>? Permissions = null);
+    IReadOnlyList<Permission>? Permissions = null, IReadOnlyList<Setting>? Settings = null);
 
 /// <summary>Something a person may do in a part. Its id is a policy, for <c>[Authorize]</c> and <c>RequireAuthorization</c>, and what <see cref="Roles.May"/> is asked.</summary>
 /// <param name="Id">The part's id and a name: "mise.plan". Kept with people's choices, so it never changes.</param>

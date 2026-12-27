@@ -1,4 +1,4 @@
-@inject IOptions<ColesOptions> Coles
+@inject IOptionsSnapshot<ColesOptions> Coles
 @* An ingredient with no product: use one we already buy for something like it, say it isn't the same, or choose its own. *@
 <li class="@(Similar.Count > 0 ? "row product-row product-row--asked" : "row product-row")" data-unlinked="@Name">
     <div class="row__body">
