@@ -19,7 +19,7 @@
                     <MenuItem Text="Didn't happen" Href="@PlanLinks.DidntHappen(PlanModel.WeekOf(date), Entry.Id)"
                               data-panel hx-get="@PlanLinks.DidntHappenFragment(PlanModel.WeekOf(date), Entry.Id)" hx-target="#panel-host" hx-swap="innerHTML" />
                 }
-                <PlanForm Action="@($"/plan/entries/{Uri.EscapeDataString(Entry.Id)}/delete")" Date="date">
+                <PlanForm Action="@($"/mise/plan/entries/{Uri.EscapeDataString(Entry.Id)}/delete")" Date="date">
                     <MenuItem Text="Remove" Danger="true" />
                 </PlanForm>
             </Menu>
@@ -62,7 +62,7 @@
         }
         else
         {
-            <Button Href="@($"/recipes/{StartCookingModel.CookRecipeId(Entry)}")" Size="UiSize.Sm" Variant="ButtonVariant.Secondary">Recipe</Button>
+            <Button Href="@($"/mise/recipes/{StartCookingModel.CookRecipeId(Entry)}")" Size="UiSize.Sm" Variant="ButtonVariant.Secondary">Recipe</Button>
         }
     }
 </div>

@@ -1,5 +1,5 @@
-@page "/people/new"
-@page "/people/{Id}/edit"
+@page "/mise/people/new"
+@page "/mise/people/{Id}/edit"
 @attribute [Authorize(Policy = MisePolicies.Parent)]
 @inject MiseApiClient Api
 @inject NavigationManager Navigation
@@ -41,7 +41,7 @@
         saved = Id is null ? null : people.FirstOrDefault(p => p.Id == Id);
         if (Id is not null && saved is null)
         {
-            Navigation.NavigateTo("/people?error=" + Uri.EscapeDataString("That's no longer there: someone else may have changed it."));
+            Navigation.NavigateTo("/mise/people?error=" + Uri.EscapeDataString("That's no longer there: someone else may have changed it."));
             return;
         }
 

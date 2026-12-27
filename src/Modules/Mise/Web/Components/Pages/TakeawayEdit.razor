@@ -1,5 +1,5 @@
-@page "/takeaway/new"
-@page "/takeaway/{Id}/edit"
+@page "/mise/takeaway/new"
+@page "/mise/takeaway/{Id}/edit"
 @attribute [Authorize(Policy = MisePolicies.Parent)]
 @inject MiseApiClient Api
 @inject NavigationManager Navigation
@@ -34,7 +34,7 @@
         var found = Id is null ? new TakeawayPlace() : places.FirstOrDefault(p => p.Id == Id)?.Clone();
         if (found is null)
         {
-            Navigation.NavigateTo("/takeaway?error=" + Uri.EscapeDataString("That's no longer there: someone else may have changed it."));
+            Navigation.NavigateTo("/mise/takeaway?error=" + Uri.EscapeDataString("That's no longer there: someone else may have changed it."));
             return;
         }
 

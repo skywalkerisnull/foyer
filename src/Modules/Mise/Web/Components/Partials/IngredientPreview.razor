@@ -3,7 +3,7 @@
     <div class="ingredient-choice">
         <p><b>@choice.Line</b><span class="muted">Use one or the other? @Sentence(choice.Reads), with the first as the usual.</span></p>
         <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" name="Form.Command" value="@($"{RecipeForm.ChoiceCommand}{choice.Line}")" aria-label="@($"Make this a choice: {choice.Line}")"
-                hx-post="/recipes/_choice" hx-target="#ingredients-box" hx-swap="outerHTML">Make this a choice</Button>
+                hx-post="/mise/recipes/_choice" hx-target="#ingredients-box" hx-swap="outerHTML">Make this a choice</Button>
     </div>
 }
 @if (Ingredients.Count > 0)

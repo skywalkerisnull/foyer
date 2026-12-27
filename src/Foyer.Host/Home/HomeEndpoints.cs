@@ -51,7 +51,17 @@ internal static class HomeEndpoints
         app.MapGet("/attention/count", async (PartsGateway gateway, HttpContext http, CancellationToken ct) =>
             (await gateway.AttentionAsync(http.User, ct)).Sum(p => p.Answer?.Count ?? 0) is > 0 and var n ? Results.Content($"<b>{n}<span class=\"unseen\"> waiting</span></b>", "text/html") : Results.Content("", "text/html"));
 
-        app.MapGet("/manifest.webmanifest", (Assets assets) => Results.Json(new
+        // The service worker, with this build and every part's files written in (js/sw.js). It's asked about each time.
+        app.MapGet("/sw.js", (Assets assets, ModuleSet modules, BuildId build, HttpContext http) =>
+        {
+            http.Response.Headers.CacheControl = "no-cache";
+            string[] files = [.. ((string[])["offline.html", "css/foyer.css", "js/htmx.min.js", "js/offline.js", "js/foyer.js", "fonts/atkinson-hyperlegible-next.woff2", "icons/icon-192.png", "icons/favicon-32.png"]).Select(f => $"{Assets.ShellPath}/{f}"), "/manifest.webmanifest"];
+            return Results.Text(assets.Read("js/sw.js").Replace("__BUILD__", build.Value, StringComparison.Ordinal)
+                .Replace("__PARTS__", System.Text.Json.JsonSerializer.Serialize(modules.Known.Where(m => m.Worker is not null).Select(m => assets.Url(m.Worker!))), StringComparison.Ordinal)
+                .Replace("__FILES__", System.Text.Json.JsonSerializer.Serialize(files), StringComparison.Ordinal), "text/javascript");
+        }).AllowAnonymous();
+
+        app.MapGet("/manifest.webmanifest", (Assets assets, ModuleSet modules) => Results.Json(new
         {
             name = "Foyer", short_name = "Foyer", id = "/", start_url = "/", scope = "/", display = "standalone", background_color = "#f3f5f4", theme_color = "#f3f5f4",
             icons = new object[]
@@ -60,6 +70,7 @@ internal static class HomeEndpoints
                 new { src = assets.Url("/_foyer/icons/icon-512.png"), sizes = "512x512", type = "image/png" },
                 new { src = assets.Url("/_foyer/icons/icon-maskable.png"), sizes = "512x512", type = "image/png", purpose = "maskable" },
             },
-        }, contentType: "application/manifest+json")).AllowAnonymous();
+            share_target = modules.Known.FirstOrDefault(m => m.SharedTo is not null) is { SharedTo: { } to } ? new { action = to, method = "GET", @params = new { title = "title", text = "text", url = "url" } } : null,
+        }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }, contentType: "application/manifest+json")).AllowAnonymous();
     }
 }

@@ -4,6 +4,7 @@ using Foyer.Host;
 // Every part this build has. Which of them run here, and where the rest are, is settings (Parts/ModuleSet.cs).
 IModule[] catalogue =
 [
+    new Mise.Server.MiseModule(),
 #if STANDINS
     new Foyer.StandIns.Alpha(), new Foyer.StandIns.Beta(),
 #endif

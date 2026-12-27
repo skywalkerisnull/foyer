@@ -14,7 +14,7 @@ namespace Mise.Server.Web;
 /// </summary>
 internal static class KitchenTimerEndpoints
 {
-    public static void MapKitchenTimerEndpoints(this WebApplication app)
+    public static void MapKitchenTimerEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/cook/timers", (IFormCollection form, HttpContext http) =>
         {
@@ -57,7 +57,7 @@ internal static class KitchenTimerEndpoints
             {
                 error = e.Fields.Count > 0 ? string.Join(" ", e.Fields.Values) : e.Message;
             }
-            catch (MiseApiClient.ApiNotFoundException)
+            catch (ApiNotFoundException)
             {
                 error = "That timer isn't there any more: someone may have dismissed it.";
             }
@@ -99,10 +99,10 @@ internal static class KitchenTimerEndpoints
         };
     }
 
-    /// <summary>The session a form's <c>back</c> is in ("/cook/sessions/{id}…"), or null for anywhere else.</summary>
+    /// <summary>The session a form's <c>back</c> is in ("/mise/cook/sessions/{id}…"), or null for anywhere else.</summary>
     internal static string? SessionOf(string? back)
     {
-        const string root = "/cook/sessions/";
+        const string root = "/mise/cook/sessions/";
         if (back is null || !back.StartsWith(root, StringComparison.Ordinal)) return null;
         var rest = back[root.Length..];
         var end = rest.IndexOfAny(['/', '?', '#']);

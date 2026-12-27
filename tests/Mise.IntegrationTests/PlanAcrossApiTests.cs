@@ -28,7 +28,7 @@ public class PlanAcrossApiTests(MiseFixture fixture)
     }
 
     private static async Task<string> RecipeAsync(HttpClient parent, string title, bool batchable = false) =>
-        Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title, servings = 2, batchable,
             ingredients = new[] { new { name = $"pasta{title[^8..]}", quantity = 200.0, unit = "g" } },
@@ -37,14 +37,14 @@ public class PlanAcrossApiTests(MiseFixture fixture)
     private static object Dinners(params DateOnly[] days) => days.Select(d => new { date = D(d), slot = "MEAL_SLOT_DINNER" }).ToArray();
 
     private static Task<HttpResponseMessage> AcrossAsync(HttpClient client, object request) =>
-        client.PostAsJsonAsync("/v1/meal-entries:planAcross", request, Ct);
+        client.PostAsJsonAsync("/mise/v1/meal-entries:planAcross", request, Ct);
 
     private static async Task<JsonArray> EntriesAsync(HttpClient client, DateOnly week) =>
-        (await ReadAsync(await client.GetAsync($"/v1/weeks/{D(week)}", Ct)))["entries"]?.AsArray() ?? [];
+        (await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{D(week)}", Ct)))["entries"]?.AsArray() ?? [];
 
     private static async Task<double?> GramsAsync(HttpClient client, DateOnly week, string key)
     {
-        var list = await ReadAsync(await client.GetAsync($"/v1/weeks/{D(week)}/shopping-list", Ct));
+        var list = await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{D(week)}/shopping-list", Ct));
         var item = list["items"]?.AsArray().FirstOrDefault(i => Text(i!, "key") == key);
         if (item is null) return null;
         var amount = Assert.Single(item["amounts"]!.AsArray())!;
@@ -131,7 +131,7 @@ public class PlanAcrossApiTests(MiseFixture fixture)
 
         var entries = planned["entries"]!.AsArray();
         Assert.Equal([false, false, false, false, true], entries.Select(e => e!["leftoversPastFridge"]?.GetValue<bool>() ?? false));
-        var delete = await parent.DeleteAsync($"/v1/meal-entries/{Text(entries[0]!, "id")}", Ct);
+        var delete = await parent.DeleteAsync($"/mise/v1/meal-entries/{Text(entries[0]!, "id")}", Ct);
         Assert.Equal(HttpStatusCode.BadRequest, delete.StatusCode);
         Assert.Contains("leftovers come from this meal", await delete.Content.ReadAsStringAsync(Ct));
     }
@@ -168,7 +168,7 @@ public class PlanAcrossApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var saturday = FreshSaturday();
         var name = $"Lasagne {Tag()}";
-        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/freezer-batches", new { name, portions = 4, frozenOn = "2026-10-03" }, Ct)), "id");
+        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name, portions = 4, frozenOn = "2026-10-03" }, Ct)), "id");
 
         var short3 = await AcrossAsync(parent, new { freezerBatchId = batch, servings = 2, days = Dinners(saturday, saturday.AddDays(1), saturday.AddDays(2)) });
 
@@ -186,7 +186,7 @@ public class PlanAcrossApiTests(MiseFixture fixture)
 
     private static async Task<int> PortionsAsync(HttpClient client, string batchId)
     {
-        var batches = (await ReadAsync(await client.GetAsync("/v1/freezer-batches?includeEmpty=true", Ct)))["batches"]!.AsArray();
+        var batches = (await ReadAsync(await client.GetAsync("/mise/v1/freezer-batches?includeEmpty=true", Ct)))["batches"]!.AsArray();
         return batches.Single(b => Text(b!, "id") == batchId)!["portions"]?.GetValue<int>() ?? 0;
     }
 
@@ -210,7 +210,7 @@ public class PlanAcrossApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var saturday = FreshSaturday();
         var tag = Tag();
-        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Tray bake {tag}", servings = 2,
             ingredients = new object[]

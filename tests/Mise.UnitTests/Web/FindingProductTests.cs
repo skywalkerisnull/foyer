@@ -25,7 +25,7 @@ public class FindingProductTests
     public void What_was_shared_fills_in_the_form_for_what_was_being_looked_for()
     {
         var form = new FindingProduct("cocoa powder", null, "2026-12-19").Shared(null, Cocoa);
-        Assert.Equal("/products/new?ingredient=cocoa%20powder&week=2026-12-19&url=" + Uri.EscapeDataString(Cocoa), form);
+        Assert.Equal("/mise/products/new?ingredient=cocoa%20powder&week=2026-12-19&url=" + Uri.EscapeDataString(Cocoa), form);
     }
 
     [Theory]

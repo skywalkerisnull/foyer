@@ -17,7 +17,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync(javaScript ? "aubrey" : "aubrey-nojs", javaScript: javaScript, width: 390, height: 844);
         var tag = Guid.NewGuid().ToString("N")[..6];
         var (title, mince) = ($"Pie {tag}", $"mince {tag}");
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", $"500 g {mince}");
@@ -29,7 +29,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         var week = new DateOnly(2053, 1, 4).AddDays(7 * Interlocked.Increment(ref weekOffset)).ToString("yyyy-MM-dd");
         await PlanUi.PlanAsync(setup, fixture.BaseUrl, week, "recipe", title);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}?view=all");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}?view=all");
         await page.ClickAsync("text=Link items to shop products");
         await page.ClickAsync($"a[aria-label='Paste a link for {mince}']");
         await Expect(page.Locator("#p-ingredient")).ToHaveValueAsync(mince);
@@ -58,7 +58,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         await page.FillAsync("#p-pack", "10");
         await page.Locator("#p-unit").SelectOptionAsync("kg");
         await page.ClickAsync("button:has-text('Save')");
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/shopping/{PlanUi.WeekOf(week)}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/shopping/{PlanUi.WeekOf(week)}");
         var product = page.Locator(".shopping-item", new() { HasText = mince }).Locator(".shopping-item__product");
         await Expect(product).ToHaveTextAsync($"Woolworths · Beef mince {tag}x × 1");
         await Expect(product).ToHaveAttributeAsync("href", $"https://www.woolworths.com.au/shop/productdetails/123456/beef-mince-{tag}x");
@@ -70,7 +70,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         await page.FillAsync("#p-url", "https://www.aldi.com.au/product/lean-mince-1kg-00001");
         await page.ClickAsync("button:has-text('Save')");
         await Expect(page.GetByText("Only in this recipe")).ToBeVisibleAsync();
-        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= 390"));
+        Assert.True(await page.EvaluateAsync<bool>("Math.max(document.documentElement.scrollWidth, document.querySelector('main').scrollWidth) <= 390"));
     }
 
     [Theory]
@@ -82,7 +82,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         var tag = Guid.NewGuid().ToString("N")[..6];
         var code = Random.Shared.Next(1_000_000, 9_999_999);
         var (title, mince, leek) = ($"Coles pie {tag}", $"mince {tag}", $"leek {tag}");
-        await setup.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await setup.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await setup.FillAsync("#title", title);
         await setup.FillAsync("#servings", "4");
         await setup.FillAsync("#ingredients", $"900 g {mince}\n2 {leek}");
@@ -92,12 +92,12 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         await PlanUi.PlanAsync(setup, fixture.BaseUrl, week, "recipe", title);
         using (var api = await fixture.ApiClientAsync("parent"))
         {
-            (await System.Net.Http.Json.HttpClientJsonExtensions.PostAsJsonAsync(api, "v1/product-links",
+            (await System.Net.Http.Json.HttpClientJsonExtensions.PostAsJsonAsync(api, "mise/v1/product-links",
                 new { ingredient = mince, url = $"https://www.coles.com.au/product/beef-mince-500g-{code}" }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
         }
 
         var page = await fixture.SignInAsync(javaScript ? "aubrey" : "aubrey-nojs", javaScript: javaScript, width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}?view=all");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}?view=all");
         var coles = page.Locator(".send-to-coles");
         var send = coles.GetByRole(AriaRole.Button, new() { Name = "Send 1 product to Coles" });
         await Expect(send).ToBeVisibleAsync();
@@ -141,7 +141,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
 
         // A child only looks.
         var child = await fixture.SignInAsync("child-coles", javaScript: javaScript, width: 390, height: 844);
-        await child.GotoAsync($"{fixture.BaseUrl}/shopping/{week}?view=all");
+        await child.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}?view=all");
         await Expect(child.Locator("#shopping-list")).ToBeVisibleAsync();
         await Expect(child.Locator(".send-to-coles")).ToHaveCountAsync(0);
     }
@@ -154,7 +154,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         var setup = await fixture.SignInAsync("aubrey", width: 390, height: 844);
         var tag = Guid.NewGuid().ToString("N")[..6];
         var (title, cocoa) = ($"Mud cake {tag}", $"cocoa {tag}");
-        await setup.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await setup.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await setup.FillAsync("#title", title);
         await setup.FillAsync("#servings", "4");
         await setup.FillAsync("#ingredients", $"100 g {cocoa}");
@@ -169,7 +169,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         await page.Context.RouteAsync("https://productimages.coles.com.au/**", route => route.Request.Url.EndsWith("/1/1838060.jpg", StringComparison.Ordinal)
             ? route.FulfillAsync(new() { ContentType = "image/svg+xml", Body = "<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><rect x='150' y='60' width='300' height='480' fill='#7a3b1d'/></svg>" })
             : route.FulfillAsync(new() { Status = 404 }));
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}?view=all");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}?view=all");
         await page.GetByRole(AriaRole.Link, new() { Name = $"Find {cocoa} on Coles" }).ClickAsync();
         await Expect(page.Locator("#q")).ToHaveValueAsync(cocoa);
         var search = page.GetByRole(AriaRole.Button, new() { Name = "Search", Exact = true });
@@ -182,7 +182,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         if (javaScript) await Expect(page.Locator("#found li", new() { HasTextString = "Nestle" }).Locator("img")).ToHaveCSSAsync("visibility", "hidden");
         if (javaScript && Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } shots)
             await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "find-in-mise.png") });
-        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= 390"));
+        Assert.True(await page.EvaluateAsync<bool>("Math.max(document.documentElement.scrollWidth, document.querySelector('main').scrollWidth) <= 390"));
 
         // Other words, then back to these.
         await page.FillAsync("#q", "zzz");
@@ -193,16 +193,16 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
 
         // One tap links it and goes back to the list.
         await page.GetByRole(AriaRole.Button, new() { Name = "Use Coles Cocoa Powder 250g" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/shopping/{PlanUi.WeekOf(week)}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/shopping/{PlanUi.WeekOf(week)}");
         await Expect(page.Locator(".shopping-item", new() { HasText = cocoa }).Locator(".shopping-item__product"))
             .ToHaveTextAsync(new System.Text.RegularExpressions.Regex("^Coles · Coles cocoa powder 250g × [0-9]+$"));
 
         // From a recipe, the first product for an ingredient is everyone's; another for one that has it is that recipe's own.
-        await page.GotoAsync($"{fixture.BaseUrl}/products/search?ingredient={Uri.EscapeDataString("nibs " + cocoa)}&recipe={new Uri(recipe).Segments[^1]}&q=cocoa");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/products/search?ingredient={Uri.EscapeDataString("nibs " + cocoa)}&recipe={new Uri(recipe).Segments[^1]}&q=cocoa");
         await Expect(page.GetByLabel($"Only in {title}")).Not.ToBeCheckedAsync();
-        await page.GotoAsync($"{fixture.BaseUrl}/products/new?ingredient={Uri.EscapeDataString("nibs " + cocoa)}&recipe={new Uri(recipe).Segments[^1]}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/products/new?ingredient={Uri.EscapeDataString("nibs " + cocoa)}&recipe={new Uri(recipe).Segments[^1]}");
         await Expect(page.GetByLabel($"Only in {title}")).Not.ToBeCheckedAsync();
-        await page.GotoAsync($"{fixture.BaseUrl}/products/search?ingredient={Uri.EscapeDataString(cocoa)}&recipe={new Uri(recipe).Segments[^1]}&q=cocoa");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/products/search?ingredient={Uri.EscapeDataString(cocoa)}&recipe={new Uri(recipe).Segments[^1]}&q=cocoa");
         await Expect(page.GetByLabel($"Only in {title}")).ToBeCheckedAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Use Nestle Bakers' Choice Baking Cocoa Powder 190g" }).ClickAsync();
         await Expect(page.GetByText("Only in this recipe")).ToBeVisibleAsync();
@@ -215,7 +215,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
     {
         var setup = await fixture.SignInAsync("aubrey", width: 390, height: 844);
         var tag = Guid.NewGuid().ToString("N")[..6];
-        await setup.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await setup.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await setup.FillAsync("#title", $"Cake {tag}");
         await setup.FillAsync("#servings", "4");
         await setup.FillAsync("#ingredients", $"100 g {tag} sugar\n1 large {tag} butter");
@@ -223,18 +223,18 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         await Expect(setup.Locator("h1")).ToHaveTextAsync($"Cake {tag}");
         foreach (var (ingredient, slug, code) in new[] { ($"white {tag} sugar", $"white-{tag}x-sugar-1kg", 5422530), ($"{tag} butter", $"butter-{tag}x-500g", 210604) })
         {
-            await setup.GotoAsync(fixture.BaseUrl + "/products/new?ingredient=" + Uri.EscapeDataString(ingredient));
+            await setup.GotoAsync(fixture.BaseUrl + "/mise/products/new?ingredient=" + Uri.EscapeDataString(ingredient));
             await setup.FillAsync("#p-url", $"https://www.coles.com.au/product/{slug}-{code}");
             await setup.ClickAsync("button:has-text('Save')");
-            await setup.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/products");
+            await setup.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/mise/products");
         }
 
         var page = await fixture.SignInAsync(javaScript ? "aubrey" : "aubrey-nojs", javaScript: javaScript, width: 390, height: 844);
-        await page.GotoAsync(fixture.BaseUrl + "/products?view=linked");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/products?view=linked");
         await Expect(page.Locator("[data-link-id]", new() { HasText = $"butter {tag}x 500g" }).Locator(".ingredient-uses summary")).ToHaveTextAsync($"1 recipe, also as large {tag} butter");
         await page.GetByRole(AriaRole.Radio, new() { Name = "Needs a product" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Needs a product" })).ToBeVisibleAsync();
-        await page.GotoAsync(fixture.BaseUrl + "/products?view=needs&all=true");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/products?view=needs&all=true");
         var row = page.Locator($"[data-unlinked='{tag} sugar']");
         await Expect(row).ToContainTextAsync("1 recipe");
         // Which recipe, how it writes it, and a product for just that one.
@@ -242,7 +242,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         await Expect(row.Locator(".ingredient-uses li")).ToContainTextAsync($"100 g {tag} sugar");
         await Expect(row.GetByRole(AriaRole.Link, new() { Name = $"Cake {tag}", Exact = true })).ToBeVisibleAsync();
         var only = (await row.GetByRole(AriaRole.Link, new() { Name = $"just for Cake {tag}" }).GetAttributeAsync("href"))!;
-        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= 390"));
+        Assert.True(await page.EvaluateAsync<bool>("Math.max(document.documentElement.scrollWidth, document.querySelector('main').scrollWidth) <= 390"));
         if (javaScript && Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } shots)
         {
             await row.ScrollIntoViewIfNeededAsync();
@@ -268,8 +268,8 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         await Expect(also).ToHaveCountAsync(0);
         if (!javaScript)
         {
-            await page.WaitForURLAsync(u => u.EndsWith("/products?view=needs", StringComparison.Ordinal));
-            await page.GotoAsync(fixture.BaseUrl + "/products?view=needs&all=true");
+            await page.WaitForURLAsync(u => u.EndsWith("/mise/products?view=needs", StringComparison.Ordinal));
+            await page.GotoAsync(fixture.BaseUrl + "/mise/products?view=needs&all=true");
             await Expect(also).ToHaveCountAsync(0);
         }
 
@@ -292,10 +292,10 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
 
         await page.GetByRole(AriaRole.Button, new() { Name = "Undo" }).ClickAsync();
         await Expect(done).ToHaveCountAsync(0);
-        await page.GotoAsync(fixture.BaseUrl + "/products?view=needs&all=true");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/products?view=needs&all=true");
         await also.ClickAsync();
         await Expect(done).ToBeVisibleAsync();
-        await page.GotoAsync(fixture.BaseUrl + "/products?view=linked");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/products?view=linked");
         await Expect(page.Locator("[data-link-id]", new() { HasText = $"White {tag}x sugar 1kg" })).ToHaveCountAsync(2);
     }
 
@@ -307,7 +307,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         var setup = await fixture.SignInAsync("aubrey", width: 390, height: 844);
         var tag = Guid.NewGuid().ToString("N")[..6];
         var (title, cocoa) = ($"Brownies {tag}", $"cocoa {tag}");
-        await setup.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await setup.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await setup.FillAsync("#title", title);
         await setup.FillAsync("#servings", "4");
         await setup.FillAsync("#ingredients", $"100 g {cocoa}");
@@ -325,7 +325,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
             sentTo = answer.Headers["location"];
             await route.FulfillAsync(new() { Status = 200, ContentType = "text/html", Headers = new Dictionary<string, string> { ["set-cookie"] = answer.Headers["set-cookie"], ["content-type"] = "text/html" }, Body = "<h1>Coles</h1>" });
         });
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}?view=all");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}?view=all");
         var find = page.GetByRole(AriaRole.Link, new() { Name = $"Find {cocoa} on Coles" });
         await find.ClickAsync();
         // For what isn't in Mise's list: Coles' website, in a tab of its own.
@@ -351,29 +351,29 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         }
 
         // Sent from the shop's page: a search page is refused, a product fills in the form, and nothing is saved until Save.
-        await tab.GotoAsync($"{fixture.BaseUrl}/products/shared?url={Uri.EscapeDataString(sentTo)}");
+        await tab.GotoAsync($"{fixture.BaseUrl}/mise/products/shared?url={Uri.EscapeDataString(sentTo)}");
         await Expect(tab.GetByText("That isn't a Coles product page.")).ToBeVisibleAsync();
-        await tab.GotoAsync($"{fixture.BaseUrl}/products/shared?url={Uri.EscapeDataString($"https://www.coles.com.au/product/cocoa-{tag}x-250g-1838060")}");
+        await tab.GotoAsync($"{fixture.BaseUrl}/mise/products/shared?url={Uri.EscapeDataString($"https://www.coles.com.au/product/cocoa-{tag}x-250g-1838060")}");
         await Expect(tab.Locator("#p-ingredient")).ToHaveValueAsync(cocoa);
         await Expect(tab.Locator("#p-name")).ToHaveValueAsync($"Cocoa {tag}x 250g");
         await Expect(tab.Locator("#p-pack")).ToHaveValueAsync("250");
         await Expect(tab.Locator("#p-unit")).ToHaveValueAsync("g");
         await tab.ClickAsync("button:has-text('Save')");
-        await tab.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/shopping/{PlanUi.WeekOf(week)}");
+        await tab.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/shopping/{PlanUi.WeekOf(week)}");
         var item = tab.Locator(".shopping-item", new() { HasText = cocoa });
         await Expect(item.Locator(".shopping-item__product")).ToHaveTextAsync(
             new System.Text.RegularExpressions.Regex($"^Coles · Cocoa {tag}x 250g × [0-9]+$")); // how many depends on who else the other tests have living here
         Assert.DoesNotContain(await tab.Context.CookiesAsync(), c => c.Name == "mise-finding");
 
         // How to send one, and the bookmark for a computer.
-        await tab.GotoAsync(fixture.BaseUrl + "/products");
+        await tab.GotoAsync(fixture.BaseUrl + "/mise/products");
         await Expect(tab.GetByRole(AriaRole.Link, new() { Name = "Save to Mise" })).ToHaveAttributeAsync("href",
-            $"javascript:location.href='{fixture.BaseUrl}/products/shared?url='+encodeURIComponent(location.href)");
-        Assert.True(await tab.EvaluateAsync<bool>("document.documentElement.scrollWidth <= 390"));
+            $"javascript:location.href='{fixture.BaseUrl}/mise/products/shared?url='+encodeURIComponent(location.href)");
+        Assert.True(await tab.EvaluateAsync<bool>("Math.max(document.documentElement.scrollWidth, document.querySelector('main').scrollWidth) <= 390"));
         await Shot("find-on-coles-help.png", tab.Locator("#send"));
 
         var child = await fixture.SignInAsync("child-finder", javaScript: javaScript, width: 390, height: 844);
-        await child.GotoAsync($"{fixture.BaseUrl}/shopping/{week}?view=all");
+        await child.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}?view=all");
         await Expect(child.Locator("#shopping-list")).ToBeVisibleAsync();
         await Expect(child.GetByText("Find on Coles")).ToHaveCountAsync(0);
 

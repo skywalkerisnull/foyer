@@ -33,9 +33,9 @@ public class RoastWeightJourneyTests(E2eFixture fixture)
     {
         var title = $"Rib eye {Guid.NewGuid().ToString("N")[..6]}";
         using var api = await fixture.ApiClientAsync("parent");
-        var profiles = (await ReadAsync(await api.GetAsync("v1/roast-profiles", Ct)))["profiles"]!.AsArray();
+        var profiles = (await ReadAsync(await api.GetAsync("mise/v1/roast-profiles", Ct)))["profiles"]!.AsArray();
         var guide = profiles.First(p => p!["name"]!.GetValue<string>().StartsWith("Beef: rolled rib eye"))!["id"]!.GetValue<string>();
-        var recipe = await ReadAsync(await api.PostAsJsonAsync("v1/recipes", new
+        var recipe = await ReadAsync(await api.PostAsJsonAsync("mise/v1/recipes", new
         {
             title,
             servings = 6,
@@ -49,14 +49,14 @@ public class RoastWeightJourneyTests(E2eFixture fixture)
             },
         }, Ct));
         var recipeId = recipe["id"]!.GetValue<string>();
-        var entry = await ReadAsync(await api.PostAsJsonAsync("v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId, servings = 6 }, Ct));
+        var entry = await ReadAsync(await api.PostAsJsonAsync("mise/v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId, servings = 6 }, Ct));
         return (title, recipeId, entry["id"]!.GetValue<string>());
     }
 
     private async Task<JsonNode> EntryAsync(string date, string id)
     {
         using var api = await fixture.ApiClientAsync("parent");
-        return (await ReadAsync(await api.GetAsync($"v1/weeks/{date}", Ct)))["entries"]!.AsArray().Single(e => e!["id"]!.GetValue<string>() == id)!;
+        return (await ReadAsync(await api.GetAsync($"mise/v1/weeks/{date}", Ct)))["entries"]!.AsArray().Single(e => e!["id"]!.GetValue<string>() == id)!;
     }
 
     [Theory]
@@ -69,7 +69,7 @@ public class RoastWeightJourneyTests(E2eFixture fixture)
         var (title, _, entryId) = await PlanRibEyeAsync(date);
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 390, height: 844);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{date}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{date}");
         var meal = PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasText = title });
         await meal.Locator(".roast-weight input[name=kg]").FillAsync("2,9");
         // The guide's donenesses only, its default (medium: it has no medium rare) chosen to start with.
@@ -80,11 +80,11 @@ public class RoastWeightJourneyTests(E2eFixture fixture)
 
         // htmx swapped the plan (closing the sheet); without JavaScript the post came back to the week.
         await Expect(PlanUi.DayPanel(page)).ToHaveCountAsync(0);
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{week}");
         var kept = await EntryAsync(date, entryId);
         Assert.Equal((2900, "DONENESS_RARE"), (kept["weightGrams"]!.GetValue<int>(), kept["doneness"]!.GetValue<string>()));
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{date}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{date}");
         meal = PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasText = title });
         await Expect(meal.Locator(".meta .meal-roast")).ToHaveTextAsync("2.9 kg · rare");
         await Expect(meal.Locator(".roast-weight input[name=kg]")).ToHaveValueAsync("2.9");
@@ -113,15 +113,15 @@ public class RoastWeightJourneyTests(E2eFixture fixture)
             await page.Locator(".start-confirm__actions").GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).ClickAsync();
         }
 
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/cook/sessions/", StringComparison.Ordinal));
-        var session = new Uri(page.Url).AbsolutePath["/cook/sessions/".Length..].Split('/')[0];
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/mise/cook/sessions/", StringComparison.Ordinal));
+        var session = new Uri(page.Url).AbsolutePath["/mise/cook/sessions/".Length..].Split('/')[0];
         kept = await EntryAsync(date, entryId);
         Assert.Equal((3100, "DONENESS_RARE"), (kept["weightGrams"]!.GetValue<int>(), kept["doneness"]!.GetValue<string>()));
         await page.Context.CloseAsync();
 
         // Finished, so the Cook tab doesn't list it as cooking now for other tests.
         using var api = await fixture.ApiClientAsync("parent");
-        await ReadAsync(await api.PostAsJsonAsync($"v1/cook-sessions/{session}:finish", new { }, Ct));
+        await ReadAsync(await api.PostAsJsonAsync($"mise/v1/cook-sessions/{session}:finish", new { }, Ct));
     }
 
     [Fact]
@@ -134,28 +134,28 @@ public class RoastWeightJourneyTests(E2eFixture fixture)
         serve = new TimeOnly(serve.Hour, serve.Minute);
         var title = $"Roast pork {Guid.NewGuid().ToString("N")[..6]}";
         using var api = await fixture.ApiClientAsync("parent");
-        var recipeId = (await ReadAsync(await api.PostAsJsonAsync("v1/recipes", new
+        var recipeId = (await ReadAsync(await api.PostAsJsonAsync("mise/v1/recipes", new
         {
             title,
             servings = 4,
             ingredients = new object[] { new { name = "pork shoulder", quantity = 1.5, unit = "kg" } },
             method = new object[] { new { text = "Roast it.", timing = new { kind = "STEP_TIMING_KIND_PER_KG", minutesPerKg = 40 } } },
         }, Ct)))["id"]!.GetValue<string>();
-        var entryId = (await ReadAsync(await api.PostAsJsonAsync("v1/meal-entries", new
+        var entryId = (await ReadAsync(await api.PostAsJsonAsync("mise/v1/meal-entries", new
         {
             date = today.ToString("yyyy-MM-dd"), slot = "MEAL_SLOT_DINNER", recipeId, servings = 4, serveTime = serve.ToString("HH:mm", CultureInfo.InvariantCulture),
         }, Ct)))["id"]!.GetValue<string>();
         try
         {
             var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
-            await page.GotoAsync(fixture.BaseUrl + "/cook");
+            await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
             static string Clock(TimeOnly t) => t.ToString("h:mm tt", CultureInfo.GetCultureInfo("en-AU")).ToLowerInvariant();
             await Expect(page.Locator(".tonight [data-start-by]", new() { HasText = $"Serve {Clock(serve)} · set the weight to see when to start" })).ToHaveCountAsync(1);
 
-            await ReadAsync(await api.PostAsJsonAsync($"v1/meal-entries/{entryId}:roast", new { weightGrams = 1500 }, Ct));
+            await ReadAsync(await api.PostAsJsonAsync($"mise/v1/meal-entries/{entryId}:roast", new { weightGrams = 1500 }, Ct));
             var start = serve.AddMinutes(-60);
             var late = today.ToDateTime(start) < TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Brisbane).DateTime.AddMinutes(-1);
-            await page.GotoAsync(fixture.BaseUrl + "/cook");
+            await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
             await Expect(page.Locator(".tonight [data-start-by]", new() { HasText = late ? $"Should have started at {Clock(start)}" : $"Start by {Clock(start)} · Roast it." }))
                 .ToHaveCountAsync(1);
             await page.Context.CloseAsync();
@@ -163,7 +163,7 @@ public class RoastWeightJourneyTests(E2eFixture fixture)
         finally
         {
             // Taken off again: left on tonight's dinner it would take everyone home from other tests' dinners tonight.
-            (await api.DeleteAsync($"v1/meal-entries/{entryId}", Ct)).EnsureSuccessStatusCode();
+            (await api.DeleteAsync($"mise/v1/meal-entries/{entryId}", Ct)).EnsureSuccessStatusCode();
         }
     }
 }

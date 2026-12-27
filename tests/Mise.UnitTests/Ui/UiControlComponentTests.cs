@@ -16,11 +16,11 @@ public class UiControlComponentTests
     [Fact]
     public async Task ListRow_link_with_chevron()
     {
-        var root = await RenderAsync<ListRow>(P(("Href", "/pantry"), ("Title", "Pantry"), ("Sub", "What we have"),
+        var root = await RenderAsync<ListRow>(P(("Href", "/mise/pantry"), ("Title", "Pantry"), ("Sub", "What we have"),
             ("Chevron", true)));
         var a = root.QuerySelector("a.row");
         Assert.NotNull(a);
-        Assert.Equal("/pantry", a.GetAttribute("href"));
+        Assert.Equal("/mise/pantry", a.GetAttribute("href"));
         Assert.Equal("Pantry", a.QuerySelector(".row__body > .row__title")!.TextContent);
         Assert.Equal("What we have", a.QuerySelector(".row__body > .row__sub")!.TextContent);
         Assert.NotNull(a.QuerySelector(".row__chev svg"));
@@ -184,7 +184,7 @@ public class UiControlComponentTests
     public async Task Stepper_posts_deltas()
     {
         var root = await RenderAsync<Stepper>(P(("Label", "Portions"), ("Value", 2), ("Unit", "portions"),
-            ("Action", "/freezer/b1/adjust"), ("HxTarget", "#freezer-list"),
+            ("Action", "/mise/freezer/b1/adjust"), ("HxTarget", "#freezer-list"),
             ("DecreaseLabel", "One fewer portion"), ("IncreaseLabel", "One more portion")));
         var group = root.QuerySelector("div.stepper[role=group]")!;
         Assert.Equal("Portions", group.GetAttribute("aria-label"));
@@ -193,8 +193,8 @@ public class UiControlComponentTests
         foreach (var form in forms)
         {
             Assert.Equal("post", form.GetAttribute("method"));
-            Assert.Equal("/freezer/b1/adjust", form.GetAttribute("action"));
-            Assert.Equal("/freezer/b1/adjust", form.GetAttribute("hx-post"));
+            Assert.Equal("/mise/freezer/b1/adjust", form.GetAttribute("action"));
+            Assert.Equal("/mise/freezer/b1/adjust", form.GetAttribute("hx-post"));
             Assert.Equal("#freezer-list", form.GetAttribute("hx-target"));
             Assert.Equal("outerHTML", form.GetAttribute("hx-swap"));
             Assert.NotNull(form.QuerySelector("input[type=hidden][name=__RequestVerificationToken]"));

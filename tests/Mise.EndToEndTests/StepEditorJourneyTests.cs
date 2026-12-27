@@ -19,21 +19,21 @@ public class StepEditorJourneyTests(E2eFixture fixture)
         await page.FillAsync($"#step-{n}-minutes", minutes);
     }
 
-    private static string RecipeId(IPage page) => new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[1];
+    private static string RecipeId(IPage page) => new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[2];
 
     [Fact]
     public async Task Timers_are_set_and_saved_without_javascript()
     {
         var page = await fixture.SignInAsync("aubrey-steps-nojs", javaScript: false);
         var title = Unique("Soffritto");
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#step-1", "Soften the onion");
         await Expect(StepsUi.Timer(page, 1)).ToHaveAttributeAsync("aria-label", "Step 1 timer: none");
         await SetFixedAsync(page, 1, "8");
 
         await page.GetByRole(AriaRole.Button, new() { Name = "Add a step" }).ClickAsync();
-        Assert.Equal(fixture.BaseUrl + "/recipes/new", page.Url);
+        Assert.Equal(fixture.BaseUrl + "/mise/recipes/new", page.Url);
         await Expect(page.Locator("#step-1")).ToHaveValueAsync("Soften the onion");
         await Expect(page.Locator("#title")).ToHaveValueAsync(title);
         await Expect(StepsUi.Timer(page, 1)).ToHaveAttributeAsync("aria-label", "Step 1 timer: 8 min");
@@ -42,7 +42,7 @@ public class StepEditorJourneyTests(E2eFixture fixture)
         await Expect(page.Locator("h1")).ToHaveTextAsync(title);
 
         // The recipe page's pills arrive with Task 4; the editor reads the stored rule back.
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{RecipeId(page)}/edit");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{RecipeId(page)}/edit");
         await Expect(StepsUi.Timer(page, 1).Locator(".rule")).ToHaveTextAsync("8 min");
         await Expect(StepsUi.Timer(page, 2)).ToHaveAttributeAsync("aria-label", "Step 2 timer: none");
         await Expect(page.Locator("#step-2")).ToHaveValueAsync("Simmer");
@@ -54,7 +54,7 @@ public class StepEditorJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey-steps");
         var title = Unique("Ragu");
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await StepsUi.FillAsync(page, "Brown the mince", "Simmer the sauce");
         await SetFixedAsync(page, 2, "45");
@@ -64,7 +64,7 @@ public class StepEditorJourneyTests(E2eFixture fixture)
         await Expect(page.Locator("h1")).ToHaveTextAsync(title);
         var id = RecipeId(page);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}/edit");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/edit");
         // A stored recipe opens with its rows plus one blank row.
         await Expect(page.Locator("#steps-editor li.steps-editor__row")).ToHaveCountAsync(3);
         await page.FillAsync("#title", "Typed, not saved");
@@ -92,7 +92,7 @@ public class StepEditorJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey-steps-refused", javaScript: false);
         var title = Unique("Minestrone");
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await StepsUi.FillAsync(page, "Chop the vegetables", "Soften them", "Simmer");
         await SetFixedAsync(page, 3, "");
@@ -112,7 +112,7 @@ public class StepEditorJourneyTests(E2eFixture fixture)
     {
         var parent = await fixture.SignInAsync("aubrey-steps-owner");
         var title = Unique("Scones");
-        await parent.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await parent.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await parent.FillAsync("#title", title);
         await StepsUi.FillAsync(parent, "Rub in the butter");
         await parent.ClickAsync("button:has-text('Save recipe')");
@@ -120,8 +120,8 @@ public class StepEditorJourneyTests(E2eFixture fixture)
         var id = RecipeId(parent);
 
         var child = await fixture.SignInAsync("child-steps");
-        await child.GotoAsync($"{fixture.BaseUrl}/recipes/{id}/edit");
-        await Expect(child.Locator("h1")).ToHaveTextAsync("You can't do that");
+        await child.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/edit");
+        await Expect(child.Locator("h1")).ToHaveTextAsync("That isn't open to you");
         await Expect(child.Locator("#steps-editor")).ToHaveCountAsync(0);
     }
 
@@ -132,7 +132,7 @@ public class StepEditorJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync($"aubrey-steps-enter-{(javaScript ? "js" : "nojs")}", javaScript: javaScript);
         var title = Unique("Shakshuka");
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await StepsUi.FillAsync(page, "Soften the capsicum", "Crack in the eggs");
         await page.FillAsync("#title", title);
 
@@ -140,7 +140,7 @@ public class StepEditorJourneyTests(E2eFixture fixture)
         await page.Locator("#title").PressAsync("Enter");
 
         await Expect(page.Locator("h1")).ToHaveTextAsync(title);
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{RecipeId(page)}/edit");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{RecipeId(page)}/edit");
         await Expect(page.Locator("#step-1")).ToHaveValueAsync("Soften the capsicum");
         await Expect(page.Locator("#step-2")).ToHaveValueAsync("Crack in the eggs");
     }
@@ -152,7 +152,7 @@ public class StepEditorJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync($"aubrey-steps-heat-{(javaScript ? "js" : "nojs")}", javaScript: javaScript);
         var title = Unique("Roast potatoes");
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#step-1", "Roast until golden");
         await StepsUi.SetHeatAsync(page, 1, "Oven", 200);
@@ -171,7 +171,7 @@ public class StepEditorJourneyTests(E2eFixture fixture)
         await Expect(steps.Nth(0).Locator(".rule--heat")).ToHaveTextAsync("Oven 200 °C");
         await Expect(steps.Nth(1).Locator(".rule")).ToHaveCountAsync(0);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{RecipeId(page)}/edit");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{RecipeId(page)}/edit");
         await Expect(Row(page, 1).Locator("input[name='Form.Steps[0].Appliance'][value=Oven]")).ToBeCheckedAsync();
         await Expect(page.Locator("#step-1-celsius")).ToHaveValueAsync("200");
         await Expect(Row(page, 2).Locator("input[name='Form.Steps[1].Appliance'][value=Unspecified]")).ToBeCheckedAsync();

@@ -1,20 +1,16 @@
-using Microsoft.Extensions.Options;
-using Mise.Server.Auth;
 using Mise.Server.Web;
-using ModelContextProtocol.AspNetCore.Authentication;
-using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Protocol;
 
 namespace Mise.Server.Mcp;
 
 /// <summary>
-/// The MCP server at <c>/mcp</c> (ADR-0008): Mise for AI assistants. Another client of the API: every tool calls the
+/// The MCP server at <c>/mise/mcp</c> (ADR-0008): Mise for AI assistants. Another client of the API: every tool calls the
 /// transcoded REST routes through <see cref="MiseApiClient"/> with the caller's own bearer token, so roles and validation are
 /// the API's, and nothing here touches the database.
 /// </summary>
 internal static class McpSetup
 {
-    public const string Path = "/mcp";
+    public const string Path = "/mise/mcp";
 
     private const string Instructions =
         """
@@ -30,7 +26,7 @@ internal static class McpSetup
     {
         services.AddMcpServer(o =>
             {
-                o.ServerInfo = new Implementation { Name = "mise", Title = "Mise", Version = Infrastructure.AppVersion.Id };
+                o.ServerInfo = new Implementation { Name = "mise", Title = "Mise", Version = "1" };
                 o.ServerInstructions = Instructions;
             })
             // Nothing is kept between calls, so a restart or deploy drops nobody.
@@ -54,23 +50,6 @@ internal static class McpSetup
             .WithTools<PeopleTools>()
             .WithTools<NotificationTools>();
 
-        services.AddAuthentication().AddMcp();
-        services.AddOptions<McpAuthenticationOptions>(McpAuthenticationDefaults.AuthenticationScheme)
-            .Configure<IOptions<MiseAuthOptions>>((mcp, auth) =>
-            {
-                mcp.ResourceMetadata = new ProtectedResourceMetadata
-                {
-                    // Where to sign in: the same provider as the pages. The resource itself is worked out from the request.
-                    AuthorizationServers = { auth.Value.Authority },
-                    ScopesSupported = { "openid", "profile" },
-                    ResourceName = "Mise", // bearer_methods_supported is "header" by default: never a query string (IDN-022)
-                };
-                // Mise's own API scope (Entra ID's api://…/access_as_user): what an assistant must ask for to get a token for Mise.
-                foreach (var scope in auth.Value.Scopes.Where(s => !string.IsNullOrWhiteSpace(s)))
-                {
-                    mcp.ResourceMetadata.ScopesSupported.Add(scope.Trim());
-                }
-            });
         return services;
     }
 
@@ -79,7 +58,7 @@ internal static class McpSetup
     {
         ApiForbiddenException => "Only a parent can do that.",
         ApiUnauthorizedException => "The sign-in has run out. Sign in to Mise again.",
-        MiseApiClient.ApiNotFoundException => "Not found: check the id with one of the list tools.",
+        ApiNotFoundException => "Not found: check the id with one of the list tools.",
         ApiValidationException v => v.Fields.Count == 0 ? v.Message : string.Join("\n", v.Fields.Select(f => $"{f.Key}: {f.Value}")),
         ModelContextProtocol.McpException m => m.Message, // one of the tools' own
         _ => null,

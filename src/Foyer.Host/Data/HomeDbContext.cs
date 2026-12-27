@@ -42,7 +42,22 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(p => p.StartedAt).HasColumnName("started_at");
             e.Property(p => p.Files).HasColumnName("files").HasMaxLength(40).HasDefaultValue("");
         });
+        model.Entity<SentChangeEntity>(e =>
+        {
+            e.ToTable("sent_changes");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(c => c.ReceivedAt).HasColumnName("received_at");
+            e.HasIndex(c => c.ReceivedAt);
+        });
     }
+}
+
+/// <summary>A change made offline that has arrived (SentChanges).</summary>
+public sealed class SentChangeEntity
+{
+    public Guid Id { get; set; }
+    public DateTimeOffset ReceivedAt { get; set; }
 }
 
 public sealed class PersonEntity

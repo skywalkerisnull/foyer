@@ -10,7 +10,7 @@
         @foreach (var person in people)
         {
             var absence = HomeText.AbsenceOf(Plan.Absences, person.Id, Date, Slot);
-            <form method="post" action="/plan/absences/toggle" hx-post="/plan/absences/toggle" hx-target="#panel-host" hx-swap="innerHTML">
+            <form method="post" action="/mise/plan/absences/toggle" hx-post="/mise/plan/absences/toggle" hx-target="#panel-host" hx-swap="innerHTML">
                 <AntiforgeryToken />
                 <input type="hidden" name="person" value="@person.Id" />
                 <input type="hidden" name="date" value="@Weeks.ToText(Date)" />

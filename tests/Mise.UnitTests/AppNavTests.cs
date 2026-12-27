@@ -14,7 +14,7 @@ public class AppNavTests
         Assert.Equal(
             [IconName.Calendar, IconName.Book, IconName.Flame, IconName.Cart, IconName.Menu],
             AppNav.Tabs.Select(t => t.Icon));
-        Assert.Equal(["/plan", "/recipes", "/cook", "/shopping", "/more"], AppNav.Tabs.Select(t => t.Href));
+        Assert.Equal(["/mise/plan", "/mise/recipes", "/mise/cook", "/mise/shopping", "/mise/more"], AppNav.Tabs.Select(t => t.Href));
     }
 
     [Fact]
@@ -24,22 +24,22 @@ public class AppNavTests
             ["Plan", "Recipes", "What can we make", "Cook", "Shopping", "Pantry", "Products", "Freezer", "Takeaway places", "People", "Roast guides"],
             AppNav.Sidebar(isParent: true).Select(i => i.Text));
         var sidebar = AppNav.Sidebar(isParent: false);
-        Assert.Equal(("/what-can-we-make", IconName.Search), sidebar.Where(i => i.Text == "What can we make").Select(i => (i.Href, i.Icon)).Single());
-        Assert.Equal(("/cook", IconName.Flame), sidebar.Where(i => i.Text == "Cook").Select(i => (i.Href, i.Icon)).Single());
+        Assert.Equal(("/mise/what-can-we-make", IconName.Search), sidebar.Where(i => i.Text == "What can we make").Select(i => (i.Href, i.Icon)).Single());
+        Assert.Equal(("/mise/cook", IconName.Flame), sidebar.Where(i => i.Text == "Cook").Select(i => (i.Href, i.Icon)).Single());
     }
 
     [Fact]
     public void What_can_we_make_lights_the_recipes_tab_only_on_phone()
     {
         var recipesTab = AppNav.Tabs.Single(t => t.Text == "Recipes");
-        Assert.True(AppNav.IsActive(recipesTab, "/what-can-we-make"));
-        Assert.False(AppNav.IsActive(AppNav.Tabs.Single(t => t.Text == "Cook"), "/what-can-we-make"));
-        Assert.True(AppNav.IsActive(AppNav.Tabs.Single(t => t.Text == "Cook"), "/cook/sessions/abc"));
+        Assert.True(AppNav.IsActive(recipesTab, "/mise/what-can-we-make"));
+        Assert.False(AppNav.IsActive(AppNav.Tabs.Single(t => t.Text == "Cook"), "/mise/what-can-we-make"));
+        Assert.True(AppNav.IsActive(AppNav.Tabs.Single(t => t.Text == "Cook"), "/mise/cook/sessions/abc"));
 
         // On desktop only "What can we make" lights up, not Recipes too.
-        var active = AppNav.Sidebar(isParent: true).Where(i => AppNav.IsActive(i, "/what-can-we-make")).Select(i => i.Text);
+        var active = AppNav.Sidebar(isParent: true).Where(i => AppNav.IsActive(i, "/mise/what-can-we-make")).Select(i => i.Text);
         Assert.Equal(["What can we make"], active);
-        Assert.Equal(["Cook"], AppNav.Sidebar(isParent: true).Where(i => AppNav.IsActive(i, "/cook")).Select(i => i.Text));
+        Assert.Equal(["Cook"], AppNav.Sidebar(isParent: true).Where(i => AppNav.IsActive(i, "/mise/cook")).Select(i => i.Text));
     }
 
     [Fact]
@@ -54,10 +54,10 @@ public class AppNavTests
         }
 
         var item = AppNav.Sidebar(false).Single(i => i.Text == "Takeaway places");
-        Assert.Equal("/takeaway", item.Href);
+        Assert.Equal("/mise/takeaway", item.Href);
         Assert.Equal(IconName.Takeaway, item.Icon);
         var moreTab = AppNav.Tabs.Single(t => t.Text == "More");
-        Assert.True(AppNav.IsActive(moreTab, "/takeaway/new"));
+        Assert.True(AppNav.IsActive(moreTab, "/mise/takeaway/new"));
     }
 
     [Fact]
@@ -72,11 +72,11 @@ public class AppNavTests
         }
 
         var item = AppNav.Sidebar(false).Single(i => i.Text == "People");
-        Assert.Equal("/people", item.Href);
+        Assert.Equal("/mise/people", item.Href);
         Assert.Equal(IconName.People, item.Icon);
         var moreTab = AppNav.Tabs.Single(t => t.Text == "More");
-        Assert.True(AppNav.IsActive(moreTab, "/people"));
-        Assert.True(AppNav.IsActive(moreTab, "/people/x/edit"));
+        Assert.True(AppNav.IsActive(moreTab, "/mise/people"));
+        Assert.True(AppNav.IsActive(moreTab, "/mise/people/x/edit"));
     }
 
     [Fact]
@@ -90,14 +90,14 @@ public class AppNavTests
     }
 
     [Theory]
-    [InlineData("Plan", "/plan", true)]
-    [InlineData("Plan", "/plan/2026-12-19", true)]
-    [InlineData("Recipes", "/recipes/abc/prep", true)]
+    [InlineData("Plan", "/mise/plan", true)]
+    [InlineData("Plan", "/mise/plan/2026-12-19", true)]
+    [InlineData("Recipes", "/mise/recipes/abc/prep", true)]
     [InlineData("Recipes", "/recipesx", false)]
-    [InlineData("More", "/freezer", true)]
-    [InlineData("More", "/settings", true)]
-    [InlineData("More", "/roasts/abc/edit", true)]
-    [InlineData("Shopping", "/shopping/2026-12-19", true)]
+    [InlineData("More", "/mise/freezer", true)]
+    [InlineData("More", "/mise/more", true)]
+    [InlineData("More", "/mise/roasts/abc/edit", true)]
+    [InlineData("Shopping", "/mise/shopping/2026-12-19", true)]
     [InlineData("Plan", "/", false)]
     public void IsActive_matches_whole_path_segments(string tab, string path, bool expected)
     {

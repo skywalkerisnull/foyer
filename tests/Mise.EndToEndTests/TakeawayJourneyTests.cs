@@ -16,7 +16,7 @@ public class TakeawayJourneyTests(E2eFixture fixture)
     public async Task A_parent_adds_edits_and_deletes_a_place_in_the_sheet()
     {
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
-        await page.GotoAsync(fixture.BaseUrl + "/takeaway");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/takeaway");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Takeaway places");
         var name = Unique("Rosso's Pizza");
 
@@ -24,7 +24,7 @@ public class TakeawayJourneyTests(E2eFixture fixture)
         var panel = page.Locator("dialog[open].panel-dialog");
         await Expect(panel).ToBeVisibleAsync();
         await Expect(panel.Locator("h2")).ToHaveTextAsync("Add place");
-        Assert.Equal(fixture.BaseUrl + "/takeaway", page.Url);
+        Assert.Equal(fixture.BaseUrl + "/mise/takeaway", page.Url);
         await panel.Locator("#t-name").FillAsync(name);
         await panel.Locator("#t-note").FillAsync("Two large, one garlic bread");
         await panel.GetByRole(AriaRole.Button, new() { Name = "Save place" }).ClickAsync();
@@ -56,15 +56,15 @@ public class TakeawayJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
         var name = Unique("Thai Orchid");
 
-        await page.GotoAsync(fixture.BaseUrl + "/takeaway");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/takeaway");
         await page.GetByRole(AriaRole.Link, new() { Name = "Add place" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.BaseUrl + "/takeaway/new");
+        await page.WaitForURLAsync(fixture.BaseUrl + "/mise/takeaway/new");
         var panel = page.Locator("dialog[open].panel-dialog");
         await Expect(panel).ToBeVisibleAsync();
         await panel.Locator("#t-name").FillAsync(name);
         await panel.Locator("#t-menu").FillAsync("https://www.thaiorchid.com.au/menu");
         await panel.GetByRole(AriaRole.Button, new() { Name = "Save place" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.BaseUrl + "/takeaway");
+        await page.WaitForURLAsync(fixture.BaseUrl + "/mise/takeaway");
         var row = Place(page, name);
         await Expect(row.Locator(".row__sub")).ToHaveTextAsync("Not ordered yet");
 
@@ -73,13 +73,13 @@ public class TakeawayJourneyTests(E2eFixture fixture)
         await Expect(panel.Locator("#t-name")).ToHaveValueAsync(name);
         await panel.Locator("#t-note").FillAsync("Green curry");
         await panel.GetByRole(AriaRole.Button, new() { Name = "Save place" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.BaseUrl + "/takeaway");
+        await page.WaitForURLAsync(fixture.BaseUrl + "/mise/takeaway");
         await Expect(row).ToContainTextAsync("Usual order: Green curry");
 
         await row.GetByRole(AriaRole.Link, new() { Name = name, Exact = true }).ClickAsync();
         await page.WaitForURLAsync(url => url.EndsWith("/edit", StringComparison.Ordinal));
         await panel.GetByRole(AriaRole.Button, new() { Name = $"Delete {name}" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.BaseUrl + "/takeaway");
+        await page.WaitForURLAsync(fixture.BaseUrl + "/mise/takeaway");
         await Expect(Place(page, name)).ToHaveCountAsync(0);
     }
 
@@ -90,7 +90,7 @@ public class TakeawayJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 390, height: 844);
         var name = Unique("Dodgy");
-        await page.GotoAsync(fixture.BaseUrl + "/takeaway");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/takeaway");
         await page.GetByRole(AriaRole.Link, new() { Name = "Add place" }).ClickAsync();
         var panel = page.Locator("dialog[open].panel-dialog");
         await panel.Locator("#t-name").FillAsync(name);
@@ -101,7 +101,7 @@ public class TakeawayJourneyTests(E2eFixture fixture)
 
         await Expect(page.Locator("dialog[open].panel-dialog #t-menu-error")).ToHaveTextAsync("Give a web link starting https:// or http://.");
         await Expect(page.Locator("dialog[open].panel-dialog #t-name")).ToHaveValueAsync(name);
-        await page.GotoAsync(fixture.BaseUrl + "/takeaway");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/takeaway");
         await Expect(Place(page, name)).ToHaveCountAsync(0);
     }
 
@@ -110,18 +110,18 @@ public class TakeawayJourneyTests(E2eFixture fixture)
     {
         var parent = await fixture.SignInAsync("aubrey", javaScript: false);
         var name = Unique("Fish and chips");
-        await parent.GotoAsync(fixture.BaseUrl + "/takeaway/new");
+        await parent.GotoAsync(fixture.BaseUrl + "/mise/takeaway/new");
         await parent.FillAsync("#t-name", name);
         await parent.ClickAsync("button:has-text('Save place')");
-        await parent.WaitForURLAsync(fixture.BaseUrl + "/takeaway");
+        await parent.WaitForURLAsync(fixture.BaseUrl + "/mise/takeaway");
 
         var page = await fixture.SignInAsync("child-ella", width: 390, height: 844);
-        await page.GotoAsync(fixture.BaseUrl + "/takeaway");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/takeaway");
         await Expect(Place(page, name)).ToHaveCountAsync(1);
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Add place" })).ToHaveCountAsync(0);
         await Expect(page.Locator("#places .row__title a")).ToHaveCountAsync(0);
 
-        await page.GotoAsync(fixture.BaseUrl + "/takeaway/new");
-        await Expect(page.Locator("h1")).ToHaveTextAsync("You can't do that");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/takeaway/new");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("That isn't open to you");
     }
 }

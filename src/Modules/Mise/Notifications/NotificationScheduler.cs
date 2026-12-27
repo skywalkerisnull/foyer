@@ -63,8 +63,8 @@ public sealed class NotificationScheduler(MiseDbContext db, NotificationSender s
                 var title = meal.Title;
                 var what = first.Title == "Start" ? first.Sub : first.Title;
                 var payload = headsUp
-                    ? new PushPayload($"Start {title} in 15 minutes", $"Start by {first.Time}{(what.Length > 0 ? $": {what}" : "")}. Eat at {NotificationRules.Clock(serve, zone)}.", "/cook", $"start-{meal.Id}")
-                    : new PushPayload($"Time to start {title}", $"{(what.Length > 0 ? what + ". " : "")}Eat at {NotificationRules.Clock(serve, zone)}.", "/cook", $"start-{meal.Id}");
+                    ? new PushPayload($"Start {title} in 15 minutes", $"Start by {first.Time}{(what.Length > 0 ? $": {what}" : "")}. Eat at {NotificationRules.Clock(serve, zone)}.", "/mise/cook", $"start-{meal.Id}")
+                    : new PushPayload($"Time to start {title}", $"{(what.Length > 0 ? what + ". " : "")}Eat at {NotificationRules.Clock(serve, zone)}.", "/mise/cook", $"start-{meal.Id}");
                 foreach (var person in NotificationRules.Recipients([.. meal.Cooks.Select(c => c.PersonId)], haveOn))
                 {
                     if (await sender.SendOnceAsync(person, NotificationKinds.StartBy, meal.Id.ToString(), due, payload, ct)) sent++;
@@ -129,7 +129,7 @@ public sealed class NotificationScheduler(MiseDbContext db, NotificationSender s
                 if (!NotificationRules.IsDue(due, now, NotificationRules.Grace(NotificationKinds.Thaw)) || now >= mealStart.AddDays(1)) continue;
                 var payload = new PushPayload($"Move the {NotificationRules.InSentence(meal.Title)} to the fridge",
                     $"It's for {NotificationRules.When(meal.Date, (MealSlot)meal.Slot, today)}, so it has time to thaw.",
-                    $"/plan/{Weeks.ToText(Weeks.StartOf(meal.Date))}/day/{Weeks.ToText(meal.Date)}", $"thaw-{meal.Id}");
+                    $"/mise/plan/{Weeks.ToText(Weeks.StartOf(meal.Date))}/day/{Weeks.ToText(meal.Date)}", $"thaw-{meal.Id}");
                 if (await sender.SendOnceAsync(person, NotificationKinds.Thaw, meal.Id.ToString(), due, payload, ct)) sent++;
             }
         }
@@ -162,7 +162,7 @@ public sealed class NotificationScheduler(MiseDbContext db, NotificationSender s
                 continue; // gone meanwhile
             }
 
-            var url = $"/cook/sessions/{session.Id}";
+            var url = $"/mise/cook/sessions/{session.Id}";
             var recipients = NotificationRules.Recipients(cooksOf[session.Id], haveOn);
             foreach (var timer in session.Timers.Where(t => t.State == CookSessionTimerEntity.Running && t.EndsAt is { } end && end > since && end <= now))
             {
@@ -196,7 +196,7 @@ public sealed class NotificationScheduler(MiseDbContext db, NotificationSender s
             // A session's timer goes to its cooks; one from the Cook tab to whoever set it, or everyone when that's not known.
             IReadOnlyCollection<Guid> named = timer.CookSessionId is { } sid && cooksOf.TryGetValue(sid, out var c) ? c
                 : timer.CreatedBy is { } by ? [by] : [];
-            var url = timer.CookSessionId is { } session ? $"/cook/sessions/{session}" : "/cook";
+            var url = timer.CookSessionId is { } session ? $"/mise/cook/sessions/{session}" : "/mise/cook";
             var payload = new PushPayload($"{(timer.Label.Length > 0 ? timer.Label : "Your timer")} is done", "Kitchen timer.", url, $"timer-{timer.Id}");
             foreach (var person in NotificationRules.Recipients(named, haveOn))
             {

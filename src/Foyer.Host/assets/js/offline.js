@@ -1,0 +1,265 @@
+// Foyer without a connection, and as an installed app (docs/adr/0003). js/sw.js serves the saved pages; this looks after what's
+// done on them. js/foyer.js, loaded next, swaps pages and says what failed; the parts' own scripts, after that, add to it here:
+//
+//   foyer.canWait([{ url, label, show, reset }])   their forms that can wait to be sent: which address, what to call it, how
+//                                                  it looks done meanwhile
+//   foyer.takes(form => true | false | undefined)  a form that waits in some other way
+//   foyer.sends(async live => …)                   what that other way has waiting, sent once Foyer answers
+//   foyer.onPage(() => …)                          what each of their pages needs, loaded or swapped in
+//
+// A change waits in this device's storage, in order, with an id, so sending it twice does it once (SentChanges.cs). The bar
+// lists what's waiting, with Undo. One that's refused is dropped and the bar says why.
+(() => {
+  'use strict';
+  const OUTBOX = 'foyer.outbox', PROBLEMS = 'foyer.problems';
+  const root = document.documentElement;
+  const saved = root.dataset.saved;                 // sw.js: this is a copy from then
+  const standIn = root.dataset.offline !== undefined; // sw.js: this stands in for another page
+  const user = document.querySelector('meta[name=foyer-user]')?.content ?? '';
+  const kinds = [], takers = [], senders = [], pages = [];
+  let offline = saved !== undefined || standIn, sending = false, stuck = false;
+
+  const list = name => { try { return JSON.parse(localStorage.getItem(name)) ?? []; } catch { return []; } };
+  const setList = (name, value) => { try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch { return false; } };
+  const field = (change, name) => change.fields.find(f => f[0] === name)?.[1] ?? null;
+  const kindOf = url => kinds.find(k => k.url.test(url));
+
+  // ---- Keeping a change ----
+
+  function queue(url, fields, label, options = {}) {
+    const change = { id: crypto.randomUUID(), url, fields, label, user: options.user || user, undo: options.undo !== false };
+    foyer.forgetAhead?.();
+    if (!setList(OUTBOX, [...list(OUTBOX), change])) return null;
+    bar();
+    return change;
+  }
+
+  // A form that can wait: keeps it and shows it done. False when it can't.
+  function take(form) {
+    if (!(form instanceof HTMLFormElement) || form.method !== 'post') return false;
+    for (const taker of takers) {
+      const taken = taker(form);
+      if (taken !== undefined) { if (taken) bar(); return taken; }
+    }
+    const url = form.getAttribute('action') ?? '', kind = kindOf(url);
+    if (!kind?.label || !form.reportValidity()) return false;
+    const fields = [...new FormData(form)].filter(([name, value]) => name !== '__RequestVerificationToken' && typeof value === 'string');
+    const change = queue(url, fields, kind.label(form));
+    if (!change) return false;
+    kind.show?.(form, change);
+    if (kind.reset) form.reset();
+    return true;
+  }
+
+  // On a page as it was saved: everything since, again.
+  const showChanges = () => list(OUTBOX).forEach(change => {
+    const kind = kindOf(change.url);
+    if (kind?.show) for (const form of document.querySelectorAll('form')) {
+      if (form.getAttribute('action') === change.url && (!kind.same || kind.same(form, change))) kind.show(form, change);
+    }
+    kind?.added?.(change);
+  });
+
+  // ---- The bar ----
+
+  const button = (text, click, label) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'words', textContent: text });
+    if (label) b.setAttribute('aria-label', label);
+    b.addEventListener('click', click);
+    return b;
+  };
+
+  function bar() {
+    waitingList();
+    const el = document.getElementById('offline-bar');
+    if (!el) return;
+    el.hidden = !offline;
+    if (!offline) return;
+    let text = "You're offline.";
+    if (saved) {
+      const at = new Date(saved), time = at.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+      const day = at.toDateString() === new Date().toDateString() ? 'today' : at.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
+      text += ` Saved ${day} at ${time}.`;
+    }
+    for (const sender of senders) text += sender.says?.() ?? '';
+    if (el.textContent !== text) el.textContent = text;
+  }
+
+  function waitingList() {
+    const el = document.getElementById('sync-bar'), changes = list(OUTBOX), problems = list(PROBLEMS);
+    if (!el) return;
+    const open = el.querySelector('details')?.open ?? false;
+    el.hidden = changes.length + problems.length === 0;
+    el.textContent = '';
+    for (const problem of problems) {
+      const p = Object.assign(document.createElement('p'), { textContent: `Couldn't save “${problem.label}”. ${problem.why}` });
+      p.setAttribute('role', 'alert');
+      el.append(p);
+    }
+    if (problems.length > 0) el.append(button('OK', () => { setList(PROBLEMS, []); bar(); }));
+    if (changes.length === 0) return;
+    const details = Object.assign(document.createElement('details'), { open }), ul = document.createElement('ul');
+    for (const change of changes) {
+      const li = document.createElement('li');
+      li.append(change.label + ' ');
+      if (change.undo) li.append(button('Undo', () => { setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id)); location.reload(); }, 'Undo ' + change.label));
+      ul.append(li);
+    }
+    details.append(Object.assign(document.createElement('summary'), { textContent: `${changes.length === 1 ? '1 change' : changes.length + ' changes'} to send` }), ul);
+    el.append(details);
+  }
+
+  // ---- Going offline: a request Foyer itself didn't answer ----
+
+  const wentOffline = () => { offline = true; bar(); };
+
+  // Known to be offline: don't wait for the request to fail.
+  document.addEventListener('submit', event => {
+    if (!offline || !take(event.target)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+
+  document.addEventListener('htmx:beforeSend', event => {
+    const form = event.detail.elt;
+    if (form instanceof HTMLFormElement && (takers.some(t => t.mine?.(form)) || kindOf(form.getAttribute('action') ?? ''))) event.detail.xhr.timeout = 8000; // a shop's one bar of signal
+  });
+
+  // Here first (js/foyer.js says "That didn't save" about the rest): a change that can wait is kept instead.
+  for (const lost of ['htmx:sendError', 'htmx:timeout', 'htmx:responseError']) {
+    document.addEventListener(lost, event => {
+      if (event.detail.xhr?.getResponseHeader('X-Foyer')) return; // Foyer answered, with an error
+      wentOffline();
+      if (take(event.detail.elt)) event.stopImmediatePropagation();
+    });
+  }
+
+  // ---- Coming back ----
+
+  // Asked of Foyer itself, never the worker's copy.
+  async function live(url, options = {}, wait = 8000) {
+    const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(wait), ...options, headers: { 'X-Foyer-Live': '1', ...options.headers } });
+    if (!response.headers.has('X-Foyer')) throw new Error('not Foyer');
+    return { response, text: await response.text() };
+  }
+
+  // A page's form token and whose page it is, or null when signed out.
+  async function signedIn(url) {
+    const { response, text } = await live(url);
+    if (!response.ok || response.redirected) return null;
+    const page = new DOMParser().parseFromString(text, 'text/html');
+    const token = page.querySelector('input[name=__RequestVerificationToken]')?.value, who = page.querySelector('meta[name=foyer-user]')?.content;
+    return token && who ? { token, who } : null;
+  }
+
+  // In order, as plain form posts: a refused one comes back to a page with error= in its address. False when they have to wait
+  // (signed out, or as somebody else).
+  async function sendChanges() {
+    if (list(OUTBOX).length === 0) return true;
+    const session = await signedIn('/');
+    if (!session) return false;
+    for (let change; (change = list(OUTBOX)[0]);) {
+      if (change.user && change.user !== session.who) return false;
+      const body = new URLSearchParams([['__RequestVerificationToken', session.token], ...change.fields]);
+      const { response } = await live(change.url, { method: 'POST', body, headers: { 'X-Foyer-Change': change.id } }, 20000);
+      if (response.status >= 500) throw new Error(String(response.status));
+      const at = new URL(response.url);
+      let why = at.searchParams.get('error');
+      if (!why && (!response.ok || at.pathname === '/denied')) why = response.status === 404 ? "It's no longer there." : "You can't do that.";
+      if (why) setList(PROBLEMS, [...list(PROBLEMS), { label: change.label, why }].slice(-10));
+      setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id));
+    }
+    return true;
+  }
+
+  async function reconnect() {
+    const some = senders.some(s => s.waiting()) || (list(OUTBOX).length > 0 && !stuck);
+    if (sending || (!offline && !some)) return;
+    sending = true;
+    try {
+      if (!(await live('/health/live')).response.ok) return;
+      for (const sender of senders) await sender.send();
+      stuck = !(await sendChanges());
+      offline = false;
+      bar();
+      // A part's page may have somewhere better to go, or something to finish.
+      if (!document.dispatchEvent(new CustomEvent('foyer:back', { cancelable: true }))) return;
+      // The saved copy makes way for the real page, but not while someone is typing or has a sheet open.
+      if ((saved || standIn || (some && !document.querySelector('[data-live]'))) && !foyer.busy()) location.reload();
+    } catch {
+      wentOffline();
+    } finally {
+      sending = false;
+    }
+  }
+
+  window.addEventListener('online', reconnect);
+  window.addEventListener('offline', wentOffline);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) reconnect(); });
+  setInterval(() => { if (!document.hidden) reconnect(); }, 15000);
+
+  // ---- Keeping the saved pages fresh ----
+
+  // After a page load only every few minutes, but always after a change or an update. Never while someone is tapping about: on
+  // an iPhone the worker's saving holds up the next page, so it waits for the screen to be left alone for a few seconds.
+  const SAVED_AT = 'foyer.saved', EVERY = 300000, QUIET = 4000;
+  let saving = null, pending = false;
+  function save(loaded) {
+    if (loaded && Date.now() - Number(sessionStorage.getItem(SAVED_AT) ?? 0) < EVERY) return;
+    pending = true;
+    later();
+  }
+  function later() {
+    if (!pending) return;
+    clearTimeout(saving);
+    saving = setTimeout(() => {
+      const worker = navigator.serviceWorker?.controller;
+      if (offline || !worker || !user) return;
+      pending = false;
+      sessionStorage.setItem(SAVED_AT, Date.now());
+      worker.postMessage('save');
+    }, QUIET);
+  }
+  for (const name of ['pointerdown', 'keydown', 'scroll']) document.addEventListener(name, later, { passive: true, capture: true });
+
+  document.addEventListener('submit', event => {
+    if (event.target instanceof HTMLFormElement && event.target.method === 'post') sessionStorage.removeItem(SAVED_AT);
+    // Signing out leaves nothing behind: sw.js drops the pages, this drops the rest.
+    if (event.target.getAttribute?.('action') === '/signout') localStorage.clear();
+  });
+  document.addEventListener('htmx:afterRequest', event => { if (event.detail.successful && event.detail.requestConfig?.verb !== 'get') save(false); });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => { /* no offline, nothing else changes */ });
+    navigator.serviceWorker.addEventListener('controllerchange', () => save(false));
+    navigator.serviceWorker.addEventListener('message', event => { if (event.data?.version) foyer.newest(event.data.version); });
+  }
+
+  // ---- Install ----
+
+  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) navigator.storage?.persist?.();
+  let prompt = null;
+  const offer = () => { const b = document.getElementById('install'); if (b) b.hidden = !prompt; };
+  window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); prompt = event; offer(); });
+  document.addEventListener('click', event => {
+    if (!prompt || !event.target.closest?.('#install')) return;
+    prompt.prompt();
+    prompt = null;
+    offer();
+  });
+
+  const foyer = window.foyer = {
+    saved, queue, live, signedIn, field, save, wentOffline,
+    offline: () => offline,
+    waiting: () => list(OUTBOX),
+    canWait: more => { kinds.push(...more); },
+    takes: taker => { takers.push(taker); },
+    sends: sender => { senders.push(sender); },
+    onPage: ready => { pages.push(ready); },
+    refresh: bar,
+    // Called by js/foyer.js once a page is up, loaded or swapped in.
+    arrived() { bar(); showChanges(); offer(); for (const ready of pages) ready(); save(true); },
+    start() { reconnect(); },
+    updated() { sessionStorage.removeItem(SAVED_AT); }, // the new build's pages are saved once things are quiet
+  };
+})();

@@ -19,5 +19,8 @@ internal static class ComeBack
     /// <summary>A piece of a page, asked for by one: a card, or the number on the bell.</summary>
     public static bool IsFragment(PathString path) => path.Value is { } p && (p.Contains("/_parts/", StringComparison.OrdinalIgnoreCase) || p.Equals("/attention/count", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>A piece of a page asked for by a script, wherever it is: a page in its place would be put inside the one it's for.</summary>
+    public static bool WantsNoPage(HttpRequest request) => IsFragment(request.Path) || (request.Headers.ContainsKey("HX-Request") && !request.Headers.ContainsKey("HX-Boosted"));
+
     private static string Ours(string path) => IsOurs(path) ? path : "/";
 }

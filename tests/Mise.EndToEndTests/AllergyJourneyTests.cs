@@ -32,21 +32,21 @@ public class AllergyJourneyTests(E2eFixture fixture)
         var tag = Tag();
         var (name, food, title) = ("Ivo" + tag, tag + "zorbnuts", "Satay " + tag);
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
-        await page.GotoAsync(fixture.BaseUrl + "/people/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/people/new");
         await Panel(page).Locator("#p-name").FillAsync(name);
         await Panel(page).Locator(".segmented--radios label", new() { HasTextRegex = new Regex("^Parent$") }).ClickAsync();
         await Panel(page).Locator(".segmented--radios label", new() { HasTextRegex = new Regex("^1$") }).ClickAsync();
         await Panel(page).Locator("#p-allergies").FillAsync(food);
         await Panel(page).GetByRole(AriaRole.Button, new() { Name = "Save person" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.BaseUrl + "/people");
+        await page.WaitForURLAsync(fixture.BaseUrl + "/mise/people");
 
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", $"500 g chicken{tag}\n3 tbsp {tag}zorbnut butter");
         await page.ClickAsync("button:has-text('Save recipe')");
         await Expect(page.Locator("h1")).ToHaveTextAsync(title);
-        var id = new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[1];
+        var id = new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[2];
         await page.Context.CloseAsync();
         return (name, food, title, id);
     }
@@ -59,7 +59,7 @@ public class AllergyJourneyTests(E2eFixture fixture)
     {
         var (name, food, _, id) = await SetUpAsync();
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}");
 
         await Expect(AllergyAlert(page, name)).ToHaveTextAsync($"Contains {food} — {name} is allergic");
         var butter = page.Locator("li.ing", new() { HasTextString = "zorbnut butter" });
@@ -76,7 +76,7 @@ public class AllergyJourneyTests(E2eFixture fixture)
     {
         var (name, food, _, id) = await SetUpAsync();
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}");
         await Expect(AllergyAlert(page, name)).ToHaveCountAsync(1);
 
         await page.GetByRole(AriaRole.Button, new() { Name = $"{name} is eating, allergic to {food}", Exact = true }).ClickAsync();
@@ -103,18 +103,18 @@ public class AllergyJourneyTests(E2eFixture fixture)
         var week = PlanUi.WeekOf(Text(friday));
 
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/add?date={Text(friday)}&slot=3&kind=recipe&q={Uri.EscapeDataString(title)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/add?date={Text(friday)}&slot=3&kind=recipe&q={Uri.EscapeDataString(title)}");
         var row = Panel(page).Locator("label.row", new() { HasText = title });
         await Expect(row.Locator(".chip--danger")).ToHaveTextAsync($"{Chip(food)} · {name}");
         await row.ClickAsync();
         await Panel(page).Locator("button[name=mode][value=plan]").ClickAsync();
-        await page.WaitForURLAsync($"{fixture.BaseUrl}/plan/{week}");
+        await page.WaitForURLAsync($"{fixture.BaseUrl}/mise/plan/{week}");
 
         var tile = PlanUi.Tile(page, Text(friday));
         await Expect(tile.Locator(".tile__title")).ToHaveTextAsync(title);
         await Expect(tile.Locator(".tile__warn .sr-only")).ToHaveTextAsync($"Contains {food} — {name} is allergic");
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{Text(friday)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{Text(friday)}");
         var day = PlanUi.DayPanel(page);
         await Expect(AllergyAlert(page, name)).ToHaveTextAsync($"Contains {food} — {name} is allergic");
 

@@ -172,7 +172,7 @@ public sealed class NotificationGrpcService(MiseDbContext db, PersonDirectory pe
         }
 
         var (delivered, failed) = await sender.SendAsync(me.Id,
-            new PushPayload("Mise notifications are on", "This is what they look like. Tap to see your settings.", "/notifications", "test"),
+            new PushPayload("Mise notifications are on", "This is what they look like. Tap to see your settings.", "/mise/notifications", "test"),
             TimeSpan.FromMinutes(10), urgent: false, ct);
         return new SendTestNotificationResponse { Delivered = delivered, Failed = failed };
     }

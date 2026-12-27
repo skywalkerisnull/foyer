@@ -587,12 +587,12 @@ public sealed record AddMealModel(
     /// <summary>The picked choice: the one asked for, else (leftovers) the latest meal they can come from.</summary>
     public AddChoice? Picked => Choices.FirstOrDefault(c => Picks.Contains(c.Pick)) ?? (Kind == MealKind.Leftovers ? Choices.FirstOrDefault() : null);
 
-    public string PageUrl(MealKind kind, bool withQuery = false) => Url($"/plan/{WeekStart}/add", kind, withQuery);
+    public string PageUrl(MealKind kind, bool withQuery = false) => Url($"/mise/plan/{WeekStart}/add", kind, withQuery);
 
-    public string FragmentUrl(MealKind kind, bool withQuery = false) => Url($"/plan/{WeekStart}/_add", kind, withQuery);
+    public string FragmentUrl(MealKind kind, bool withQuery = false) => Url($"/mise/plan/{WeekStart}/_add", kind, withQuery);
 
     /// <summary>The fragment with no query: "Who's eating" sends the whole form with it.</summary>
-    public string FragmentPath => $"/plan/{WeekStart}/_add";
+    public string FragmentPath => $"/mise/plan/{WeekStart}/_add";
 
     private string Url(string path, MealKind kind, bool withQuery)
     {

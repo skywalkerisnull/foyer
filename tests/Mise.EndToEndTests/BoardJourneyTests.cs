@@ -24,7 +24,7 @@ public class BoardJourneyTests(E2eFixture fixture)
 
     private async Task<string> CreateRecipeAsync(IPage page, string title)
     {
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", $"500 g board-{title}");
@@ -35,7 +35,7 @@ public class BoardJourneyTests(E2eFixture fixture)
 
     private async Task<string> CreatePlaceAsync(IPage page, string name)
     {
-        await page.GotoAsync(fixture.BaseUrl + "/takeaway/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/takeaway/new");
         var panel = page.Locator("dialog[open].panel-dialog");
         await panel.Locator("#t-name").FillAsync(name);
         await panel.GetByRole(AriaRole.Button, new() { Name = "Save place" }).ClickAsync();
@@ -121,7 +121,7 @@ public class BoardJourneyTests(E2eFixture fixture)
         var place = await CreatePlaceAsync(page, $"Board pizza {Unique()}");
         var week = FreshWeek();
         var friday = week.AddDays(6);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{Text(week)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{Text(week)}");
 
         var item = page.Locator("aside.d-aside .shelf__item", new() { HasTextString = place });
         await item.DragToAsync(Cell(page, friday));
@@ -150,7 +150,7 @@ public class BoardJourneyTests(E2eFixture fixture)
         await panel.Locator($"label.night:has(input[value='{Text(wednesday)}'])").ClickAsync();
         await panel.Locator("label:has(input[name=slot][value='3'])").ClickAsync();
         await panel.GetByRole(AriaRole.Button, new() { Name = "Move it" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{Text(week)}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{Text(week)}");
 
         await Expect(Cell(page, wednesday).Locator(".board__card .board__title")).ToHaveTextAsync(soup);
         await Expect(Cell(page, sunday).Locator(".board__card")).ToHaveCountAsync(0);
@@ -165,7 +165,7 @@ public class BoardJourneyTests(E2eFixture fixture)
         var friday = week.AddDays(6);
 
         // Find it with the shelf's search (a plain GET without JS), then press its +.
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{Text(week)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{Text(week)}");
         await page.Locator("#shelf-q").FillAsync(place);
         await page.Locator("aside.d-aside").GetByRole(AriaRole.Button, new() { Name = "Search" }).ClickAsync();
         await page.Locator("aside.d-aside").GetByRole(AriaRole.Link, new() { Name = $"Add {place} to a day" }).ClickAsync();
@@ -176,7 +176,7 @@ public class BoardJourneyTests(E2eFixture fixture)
         await panel.Locator($"label.night:has(input[value='{Text(friday)}'])").ClickAsync();
         await panel.Locator("label:has(input[name=slot][value='3'])").ClickAsync();
         await panel.Locator("button[name=mode][value=plan]").ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{Text(week)}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{Text(week)}");
 
         await Expect(Cell(page, friday).Locator(".board__card .board__title")).ToHaveTextAsync(place);
     }
@@ -186,7 +186,7 @@ public class BoardJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey");
         var place = await CreatePlaceAsync(page, $"Board search {Unique()}");
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{Text(FreshWeek())}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{Text(FreshWeek())}");
 
         await page.Locator("#shelf-q").PressSequentiallyAsync(place);
 

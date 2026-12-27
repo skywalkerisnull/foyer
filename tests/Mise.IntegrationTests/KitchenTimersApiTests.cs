@@ -43,12 +43,12 @@ public class KitchenTimersApiTests(MiseFixture fixture)
     private static DateTimeOffset Time(JsonNode? node, string name) => DateTimeOffset.Parse(Text(node, name), System.Globalization.CultureInfo.InvariantCulture);
 
     private static Task<HttpResponseMessage> CreateAsync(HttpClient client, string label, int seconds, string? session = null) =>
-        client.PostAsJsonAsync("/v1/kitchen-timers", new { label, durationSeconds = seconds, cookSessionId = session ?? "" }, Ct);
+        client.PostAsJsonAsync("/mise/v1/kitchen-timers", new { label, durationSeconds = seconds, cookSessionId = session ?? "" }, Ct);
 
     private static Task<HttpResponseMessage> PostAsync(HttpClient client, JsonNode timer, string verb, object? body = null) =>
-        client.PostAsJsonAsync($"/v1/kitchen-timers/{Text(timer, "id")}:{verb}", body ?? new { }, Ct);
+        client.PostAsJsonAsync($"/mise/v1/kitchen-timers/{Text(timer, "id")}:{verb}", body ?? new { }, Ct);
 
-    private static async Task<JsonNode> ListAsync(HttpClient client) => await ReadAsync(await client.GetAsync("/v1/kitchen-timers", Ct));
+    private static async Task<JsonNode> ListAsync(HttpClient client) => await ReadAsync(await client.GetAsync("/mise/v1/kitchen-timers", Ct));
 
     private static JsonNode? Find(JsonNode list, JsonNode timer) =>
         (list["timers"]?.AsArray() ?? []).FirstOrDefault(t => Text(t, "id") == Text(timer, "id"));
@@ -57,7 +57,7 @@ public class KitchenTimersApiTests(MiseFixture fixture)
     public async Task A_new_timer_runs_for_its_length_and_is_listed_with_the_servers_clock()
     {
         var parent = await fixture.ApiClientAsync("parent");
-        var me = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/people:claim", new { }, Ct)), "id");
+        var me = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/people:claim", new { }, Ct)), "id");
         var before = DateTimeOffset.UtcNow;
 
         var timer = await ReadAsync(await CreateAsync(parent, $"  Pasta {Tag()} ", 600));
@@ -165,10 +165,10 @@ public class KitchenTimersApiTests(MiseFixture fixture)
     {
         var anonymous = await fixture.ApiClientAsync(null);
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/v1/kitchen-timers", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/mise/v1/kitchen-timers", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await CreateAsync(anonymous, "Pasta", 600)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized,
-            (await anonymous.PostAsJsonAsync($"/v1/kitchen-timers/{Guid.NewGuid()}:dismiss", new { }, Ct)).StatusCode);
+            (await anonymous.PostAsJsonAsync($"/mise/v1/kitchen-timers/{Guid.NewGuid()}:dismiss", new { }, Ct)).StatusCode);
     }
 
     [Fact]
@@ -193,22 +193,22 @@ public class KitchenTimersApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
 
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.PostAsJsonAsync($"/v1/kitchen-timers/{Guid.NewGuid()}:pause", new { }, Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.PostAsJsonAsync("/v1/kitchen-timers/nope:dismiss", new { }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.PostAsJsonAsync($"/mise/v1/kitchen-timers/{Guid.NewGuid()}:pause", new { }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.PostAsJsonAsync("/mise/v1/kitchen-timers/nope:dismiss", new { }, Ct)).StatusCode);
     }
 
     [Fact]
     public async Task A_sessions_timer_names_its_session_and_is_heard_by_its_watchers_and_the_kitchen()
     {
         var parent = await fixture.ApiClientAsync("parent");
-        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Spaghetti {Tag()}",
             servings = 4,
             ingredients = new object[] { new { quantity = 400.0, unit = "g", name = "spaghetti", originalText = "400 g spaghetti" } },
             method = new object[] { new { text = "Cook the spaghetti." } },
         }, Ct)), "id");
-        var session = await ReadAsync(await parent.PostAsJsonAsync("/v1/cook-sessions", new { recipeId = recipe }, Ct));
+        var session = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/cook-sessions", new { recipeId = recipe }, Ct));
         var sessionId = Text(session, "id");
 
         var (kitchen, kitchenHeard) = await ConnectAsync(h => h.InvokeAsync<long>("WatchKitchen", Ct));
@@ -243,7 +243,7 @@ public class KitchenTimersApiTests(MiseFixture fixture)
     {
         var token = await fixture.TokenForAsync("parent");
         var hub = new HubConnectionBuilder()
-            .WithUrl(new Uri(fixture.Factory.Server.BaseAddress, "hubs/cook"), o =>
+            .WithUrl(new Uri(fixture.Factory.Server.BaseAddress, "mise/hubs/cook"), o =>
             {
                 o.Transports = HttpTransportType.LongPolling;
                 o.HttpMessageHandlerFactory = _ => fixture.Factory.Server.CreateHandler();

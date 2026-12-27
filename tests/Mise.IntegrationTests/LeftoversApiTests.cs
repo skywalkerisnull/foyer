@@ -37,16 +37,16 @@ public class LeftoversApiTests(MiseFixture fixture)
     }
 
     private static async Task<string> RecipeAsync(HttpClient parent, string title, int servings, params object[] ingredients) =>
-        Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new { title, servings, ingredients }, Ct)), "id");
+        Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new { title, servings, ingredients }, Ct)), "id");
 
-    private static Task<HttpResponseMessage> PlanAsync(HttpClient parent, object entry) => parent.PostAsJsonAsync("/v1/meal-entries", entry, Ct);
+    private static Task<HttpResponseMessage> PlanAsync(HttpClient parent, object entry) => parent.PostAsJsonAsync("/mise/v1/meal-entries", entry, Ct);
 
     private static Task<HttpResponseMessage> LeftoversAsync(HttpClient parent, DateOnly date, string of, int servings = 0, string status = "MEAL_ENTRY_STATUS_PLANNED") =>
         PlanAsync(parent, new { date = D(date), slot = "MEAL_SLOT_DINNER", leftoversOfEntryId = of, servings, status });
 
     private static async Task<double?> GramsAsync(HttpClient client, DateOnly week, string key)
     {
-        var list = await ReadAsync(await client.GetAsync($"/v1/weeks/{D(week)}/shopping-list", Ct));
+        var list = await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{D(week)}/shopping-list", Ct));
         var item = list["items"]!.AsArray().FirstOrDefault(i => Text(i!, "key") == key);
         if (item is null) return null;
         var amount = Assert.Single(item["amounts"]!.AsArray())!;
@@ -73,7 +73,7 @@ public class LeftoversApiTests(MiseFixture fixture)
         Assert.Equal(Text(roast, "id"), Text(leftovers, "leftoversOfEntryId"));
         Assert.Equal(1000, await GramsAsync(parent, saturday, $"beef{tag}"));
 
-        var week = await ReadAsync(await parent.GetAsync($"/v1/weeks/{D(saturday)}", Ct));
+        var week = await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{D(saturday)}", Ct));
         var source = week["entries"]!.AsArray().Single(e => Text(e!, "id") == Text(roast, "id"))!;
         var use = Assert.Single(source["leftovers"]!.AsArray())!;
         Assert.Equal(D(monday), Text(use, "date"));
@@ -83,7 +83,7 @@ public class LeftoversApiTests(MiseFixture fixture)
         Assert.Equal(D(sunday), Text(read, "leftoversSourceDate"));
 
         // The leftovers aren't bought for themselves: one recipe on the list.
-        var list = await ReadAsync(await parent.GetAsync($"/v1/weeks/{D(saturday)}/shopping-list", Ct));
+        var list = await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{D(saturday)}/shopping-list", Ct));
         var beef = list["items"]!.AsArray().Single(i => Text(i!, "key") == $"beef{tag}")!;
         Assert.Equal([$"Roast {tag}"], beef["recipeTitles"]!.AsArray().Select(t => t!.GetValue<string>()));
     }
@@ -134,7 +134,7 @@ public class LeftoversApiTests(MiseFixture fixture)
         var late = await ReadAsync(await LeftoversAsync(parent, sunday.AddDays(6), source));
 
         Assert.True(late["leftoversPastFridge"]?.GetValue<bool>());
-        var week = await ReadAsync(await parent.GetAsync($"/v1/weeks/{D(sunday.AddDays(6))}", Ct));
+        var week = await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{D(sunday.AddDays(6))}", Ct));
         Assert.True(week["entries"]!.AsArray().Single(e => Text(e!, "id") == Text(late, "id"))!["leftoversPastFridge"]?.GetValue<bool>());
     }
 
@@ -144,7 +144,7 @@ public class LeftoversApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var sunday = FreshSaturday().AddDays(1);
         var tag = Tag();
-        var place = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/takeaway-places", new { name = $"Thai Orchid {tag}" }, Ct)), "id");
+        var place = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/takeaway-places", new { name = $"Thai Orchid {tag}" }, Ct)), "id");
         var takeaway = Text(await ReadAsync(await PlanAsync(parent, new { date = D(sunday), slot = "MEAL_SLOT_DINNER", takeawayPlaceId = place })), "id");
         var recipe = await RecipeAsync(parent, $"Ramen {tag}", 4);
         var candidate = Text(await ReadAsync(await PlanAsync(parent,
@@ -163,12 +163,12 @@ public class LeftoversApiTests(MiseFixture fixture)
         var source = Text(await ReadAsync(await PlanAsync(parent, new { date = D(sunday), slot = "MEAL_SLOT_DINNER", recipeId = recipe })), "id");
         var leftovers = Text(await ReadAsync(await LeftoversAsync(parent, sunday.AddDays(1), source)), "id");
 
-        var refused = await parent.DeleteAsync($"/v1/meal-entries/{source}", Ct);
+        var refused = await parent.DeleteAsync($"/mise/v1/meal-entries/{source}", Ct);
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode); // FAILED_PRECONDITION
         Assert.Contains("Monday's leftovers come from this meal", await refused.Content.ReadAsStringAsync(Ct));
 
-        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/v1/meal-entries/{leftovers}", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/v1/meal-entries/{source}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/mise/v1/meal-entries/{leftovers}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/mise/v1/meal-entries/{source}", Ct)).StatusCode);
     }
 
     [Fact]
@@ -183,10 +183,10 @@ public class LeftoversApiTests(MiseFixture fixture)
 
         var candidate = await ReadAsync(await LeftoversAsync(parent, sunday.AddDays(2), source, servings: 2, status: "MEAL_ENTRY_STATUS_CANDIDATE"));
         Assert.Equal(1000, await GramsAsync(parent, saturday, $"pork{tag}"));
-        var week = await ReadAsync(await parent.GetAsync($"/v1/weeks/{D(saturday)}", Ct));
+        var week = await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{D(saturday)}", Ct));
         Assert.Empty(week["entries"]!.AsArray().Single(e => Text(e!, "id") == source)!["leftovers"]?.AsArray() ?? []);
 
-        var chosen = await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{Text(candidate, "id")}:choose", new { }, Ct));
+        var chosen = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{Text(candidate, "id")}:choose", new { }, Ct));
         Assert.Equal("MEAL_ENTRY_STATUS_PLANNED", Text(chosen, "status"));
         Assert.Equal(1500, await GramsAsync(parent, saturday, $"pork{tag}"));
     }

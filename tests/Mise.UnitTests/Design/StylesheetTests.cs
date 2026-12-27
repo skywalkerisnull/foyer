@@ -4,15 +4,32 @@ using System.Text.RegularExpressions;
 namespace Mise.UnitTests.Design;
 
 /// <summary>
-/// Guards on <c>wwwroot/css/mise.css</c>, the one stylesheet: raw colours live only in its custom properties
-/// (ARCH-071), every token pair meets WCAG contrast in both themes, the auto theme mirrors dark, and the
-/// fixes from the design review are in place.
+/// Guards on <c>assets/css/mise.css</c>, what Mise adds to the shell's <c>foyer.css</c>: raw colours live only in custom
+/// properties (ARCH-071), every token pair meets WCAG contrast in both themes, everything stays inside a page of Mise's, and
+/// the fixes from the design review are in place.
 /// </summary>
 public partial class StylesheetTests
 {
-    private const string StylesheetPath = "src/Mise.Server/wwwroot/css/mise.css";
+    private const string StylesheetPath = "src/Modules/Mise/assets/css/mise.css";
+
+    private const string ShellPath = "src/Foyer.Host/assets/css/foyer.css";
 
     private static string Css => StripComments(File.ReadAllText(RepoPaths.Of(StylesheetPath)));
+
+    /// <summary>The shell's tokens with Mise's own over them, as they are in one theme.</summary>
+    private static Dictionary<string, string> Tokens(string theme)
+    {
+        var all = Declarations(Block(StripComments(File.ReadAllText(RepoPaths.Of(ShellPath))), @"(?m)^:root\{"));
+        foreach (var (name, value) in Declarations(Block(Css, @"(?m)^:scope \{"))) all[name] = value;
+        return all.ToDictionary(t => t.Key, t => Resolve(t.Value));
+
+        string Resolve(string value)
+        {
+            if (VarOf().Match(value) is { Success: true } var) return Resolve(all[var.Groups[1].Value]);
+            if (LightDark().Match(value) is { Success: true } pair) value = pair.Groups[theme == "light" ? 1 : 2].Value.Trim();
+            return ShortHex().IsMatch(value) ? "#" + string.Concat(value[1..].Select(c => $"{c}{c}")) : value;
+        }
+    }
 
     [Fact]
     public void Only_the_installed_app_leaves_room_for_the_home_indicator()
@@ -23,18 +40,11 @@ public partial class StylesheetTests
     }
 
     [Fact]
-    public void The_status_bar_colours_are_the_page_backgrounds()
-    {
-        Assert.Contains($"--bg: {Mise.Server.Web.Theme.LightBackground};", Css, StringComparison.Ordinal);
-        Assert.Contains($"--bg: {Mise.Server.Web.Theme.DarkBackground};", Css, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void Raw_colours_appear_only_in_mise_css_custom_properties()
     {
-        var server = RepoPaths.Of("src/Mise.Server");
-        var files = Directory.EnumerateFiles(Path.Combine(server, "wwwroot"), "*.css", SearchOption.AllDirectories)
-            .Concat(Directory.EnumerateFiles(Path.Combine(server, "wwwroot"), "*.js", SearchOption.AllDirectories)
+        var server = RepoPaths.Of("src/Modules/Mise");
+        var files = Directory.EnumerateFiles(Path.Combine(server, "assets"), "*.css", SearchOption.AllDirectories)
+            .Concat(Directory.EnumerateFiles(Path.Combine(server, "assets"), "*.js", SearchOption.AllDirectories)
                 .Where(f => Path.GetFileName(f) != "htmx.min.js"))
             .Concat(Directory.EnumerateFiles(Path.Combine(server, "Web", "Components"), "*.razor", SearchOption.AllDirectories))
             .Select(f => Path.GetRelativePath(RepoPaths.Root, f).Replace(Path.DirectorySeparatorChar, '/'))
@@ -61,9 +71,7 @@ public partial class StylesheetTests
     [InlineData("dark")]
     public void Token_pairs_meet_contrast_in_both_themes(string theme)
     {
-        var tokens = theme == "light"
-            ? Declarations(Block(Css, """(?m)^\.mise, \.mise\[data-theme="light"\] \{"""))
-            : Declarations(Block(Css, """(?m)^\.mise\[data-theme="dark"\] \{"""));
+        var tokens = Tokens(theme);
 
         (string Fg, string Bg)[] pairs =
         [
@@ -84,13 +92,23 @@ public partial class StylesheetTests
     }
 
     [Fact]
-    public void Auto_theme_repeats_the_dark_tokens_under_prefers_color_scheme()
+    public void Every_rule_is_kept_to_mises_own_pages()
     {
-        var dark = Declarations(Block(Css, """(?m)^\.mise\[data-theme="dark"\] \{"""));
-        var auto = Declarations(Block(Css, """@media \(prefers-color-scheme: dark\) \{\s*\.mise\[data-theme="auto"\] \{"""));
+        // Two parts on one page (Home's cards) must never dress each other: what's outside the scope names Mise itself.
+        var css = Css;
+        var start = css.IndexOf("@scope (.mise) {", StringComparison.Ordinal);
+        Assert.True(start > 0);
+        var depth = 0;
+        var end = start;
+        do
+        {
+            if (css[end] == '{') depth++;
+            if (css[end] == '}') depth--;
+            end++;
+        } while (depth > 0 || end < start + 16);
 
-        Assert.NotEmpty(dark);
-        Assert.Equal(dark.OrderBy(d => d.Key), auto.OrderBy(d => d.Key));
+        var outside = (css[..start] + css[end..]).Split('}').Select(r => r.Split('{')[0].Trim()).Where(r => r.Length > 0);
+        Assert.All(outside, selector => Assert.Matches(@"\.mise|#oc-|#offline-cook|^@", selector));
     }
 
     [Fact]
@@ -99,14 +117,14 @@ public partial class StylesheetTests
         var css = Css;
         string[] selectors =
         [
-            ".mise a:where(:not([class]))", ".sr-only", ".table", ".menu", ".menu__item",
+            ":scope a:where(:not([class]))", ".sr-only", ".table", ".menu", ".menu__item",
             ".person-toggle", ".check-row", ".actionbar", ".chip--warn", ".chip--tap", ".row--dense", ".row__chev",
-            ".btn--danger-secondary", ".input--sm", ".input-unit", ".card--add", ".live__dot", ".avatar-link", ".app",
-            ".only-phone", ".only-desktop", "@font-face",
+            ".btn--danger-secondary", ".input--sm", ".input-unit", ".card--add", ".live__dot", 
+            ".only-phone", ".only-desktop",
         ];
 
         Assert.All(selectors, s => Assert.Contains(s, css, StringComparison.Ordinal));
-        Assert.DoesNotContain(".mise a {", css, StringComparison.Ordinal);
+        Assert.DoesNotContain(":scope a {", css, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -121,7 +139,7 @@ public partial class StylesheetTests
     [Fact]
     public void Text_links_with_a_class_are_ink_not_the_browsers_blue()
     {
-        Assert.Contains("color: var(--ink)", Block(Css, @"(?m)^\.mise a\.text-link \{"), StringComparison.Ordinal);
+        Assert.Contains("color: var(--ink)", Block(Css, @"(?m)^:scope a\.text-link \{"), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -148,23 +166,13 @@ public partial class StylesheetTests
     }
 
     [Fact]
-    public void Only_mise_css_remains()
-    {
-        var server = RepoPaths.Of("src/Mise.Server");
-        var sheets = Directory.EnumerateFiles(Path.Combine(server, "wwwroot", "css"))
-            .Select(Path.GetFileName)
-            .ToList();
-        Assert.Equal(["mise.css"], sheets);
-
-        var app = File.ReadAllText(Path.Combine(server, "Web", "Components", "App.razor"));
-        var links = StylesheetLink().Matches(app).Select(m => m.Groups[1].Value).ToList();
-        Assert.Equal(["css/mise.css"], links);
-    }
+    public void Only_mise_css_remains() =>
+        Assert.Equal(["mise.css"], Directory.EnumerateFiles(RepoPaths.Of("src/Modules/Mise/assets/css")).Select(Path.GetFileName));
 
     [Fact]
     public void No_page_uses_legacy_classes()
     {
-        var components = RepoPaths.Of("src/Mise.Server/Web/Components");
+        var components = RepoPaths.Of("src/Modules/Mise/Web/Components");
         var files = Directory.EnumerateFiles(components, "*.razor", SearchOption.AllDirectories)
             .Select(f => Path.GetRelativePath(components, f).Replace(Path.DirectorySeparatorChar, '/'))
             .Order(StringComparer.Ordinal)
@@ -179,7 +187,7 @@ public partial class StylesheetTests
         var offenders = new List<string>();
         foreach (var file in files)
         {
-            var path = $"src/Mise.Server/Web/Components/{file}";
+            var path = $"src/Modules/Mise/Web/Components/{file}";
             var text = File.ReadAllText(RepoPaths.Of(path));
             offenders.AddRange(LiteralClass().Matches(text)
                 .SelectMany(m => m.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
@@ -242,8 +250,14 @@ public partial class StylesheetTests
     [GeneratedRegex("class=\"([^\"@]*)\"")]
     private static partial Regex LiteralClass();
 
-    [GeneratedRegex("<link rel=\"stylesheet\" href=\"@Versions\\.Url\\(\"([^\"]*)\"\\)\"")]
-    private static partial Regex StylesheetLink();
+    [GeneratedRegex(@"^var\(--([a-z0-9-]+)\)$")]
+    private static partial Regex VarOf();
+
+    [GeneratedRegex(@"^light-dark\(((?:[^,()]|\([^)]*\))+),((?:[^,()]|\([^)]*\))+)\)$")]
+    private static partial Regex LightDark();
+
+    [GeneratedRegex("^#[0-9a-fA-F]{3}$")]
+    private static partial Regex ShortHex();
 
     [GeneratedRegex(@"/\*.*?\*/", RegexOptions.Singleline)]
     private static partial Regex Comment();

@@ -13,7 +13,7 @@ public class PantryFreezerJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript);
         var peas = $"Frozen peas {Guid.NewGuid().ToString("N")[..6]}";
 
-        await page.GotoAsync(fixture.BaseUrl + "/pantry");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/pantry");
         await page.FillAsync("#pt-name", peas);
         await page.Locator("#pt-where").SelectOptionAsync(new Microsoft.Playwright.SelectOptionValue { Label = "Freezer" });
         await page.ClickAsync("form button:has-text('Add')");

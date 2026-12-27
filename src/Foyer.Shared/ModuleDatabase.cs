@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -12,6 +13,34 @@ public static class ModuleDatabase
 
     public static IServiceCollection AddModuleDatabase<TContext>(this IServiceCollection services, string schema) where TContext : DbContext =>
         services.AddDbContext<TContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>(), n => n.MigrationsHistoryTable("__migrations", schema)));
+
+    /// <summary>
+    /// For a part that was an application of its own: its connections look in its schema first, so its model, its SQL and the
+    /// migrations it already has keep their plain names. A part written for Foyer names its schema in its model instead.
+    /// </summary>
+    public static IServiceCollection AddModuleDatabaseOfItsOwn<TContext>(this IServiceCollection services, IConfiguration configuration, string schema) where TContext : DbContext
+    {
+        services.AddKeyedSingleton(schema, (_, _) =>
+        {
+            var c = new NpgsqlConnectionStringBuilder(configuration.GetConnectionString("foyer")) { SearchPath = schema, ApplicationName = "foyer-" + schema };
+            // ARCH-025/026: an explicit pool and a client timeout, overridable.
+            if (!c.ContainsKey("Maximum Pool Size")) c.MaxPoolSize = 10;
+            if (!c.ContainsKey("Command Timeout")) c.CommandTimeout = 15;
+            return new NpgsqlDataSourceBuilder(c.ConnectionString).Build();
+        });
+        return services.AddDbContext<TContext>((sp, o) => o.UseNpgsql(sp.GetRequiredKeyedService<NpgsqlDataSource>(schema), n => n.MigrationsHistoryTable("__EFMigrationsHistory", schema)));
+    }
+
+    /// <summary>For <see cref="AddModuleDatabaseOfItsOwn"/>: its schema must be there before its first table.</summary>
+    public static async Task MigrateItsOwnAsync<TContext>(IServiceProvider services, string schema, CancellationToken ct) where TContext : DbContext
+    {
+        await InTurnAsync(services, async () =>
+        {
+            await using var command = services.GetRequiredService<NpgsqlDataSource>().CreateCommand($"CREATE SCHEMA IF NOT EXISTS {schema}");
+            await command.ExecuteNonQueryAsync(ct);
+        }, ct);
+        await MigrateAsync<TContext>(services, ct);
+    }
 
     public static Task MigrateAsync<TContext>(IServiceProvider services, CancellationToken ct) where TContext : DbContext => InTurnAsync(services, async () =>
     {

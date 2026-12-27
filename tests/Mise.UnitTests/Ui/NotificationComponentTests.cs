@@ -30,7 +30,7 @@ public class NotificationComponentTests
 
         // In the household's order, whatever order they were ticked in.
         Assert.Equal("Cooking: Mum and Ella", root.QuerySelector(".meal-cooks__summary")!.TextContent);
-        var form = root.QuerySelector("form[action='/plan/entries/m1/cooks']")!;
+        var form = root.QuerySelector("form[action='/mise/plan/entries/m1/cooks']")!;
         Assert.Equal("#plan", form.GetAttribute("hx-target"));
         Assert.Equal("2026-12-22", form.QuerySelector("input[name=date]")!.GetAttribute("value"));
         var ticks = form.QuerySelectorAll("input[name=cook]").ToDictionary(i => i.GetAttribute("value")!, i => i.HasAttribute("checked"));
@@ -71,8 +71,8 @@ public class NotificationComponentTests
 
         var root = await UiRenderer.RenderAsync<NotificationSettings>(new Dictionary<string, object?> { ["Preferences"] = preferences });
 
-        var form = root.QuerySelector("form#notification-settings[method=post][action='/notifications/preferences']")!;
-        Assert.Equal("/notifications/preferences", form.GetAttribute("hx-post"));
+        var form = root.QuerySelector("form#notification-settings[method=post][action='/mise/notifications/preferences']")!;
+        Assert.Equal("/mise/notifications/preferences", form.GetAttribute("hx-post"));
         // Under htmx the form stays (it holds what was chosen) and the last change waits for one being saved.
         Assert.Equal("find [data-settings-status]", form.GetAttribute("hx-target"));
         Assert.Equal("this:queue last", form.GetAttribute("hx-sync"));

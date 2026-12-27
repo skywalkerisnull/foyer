@@ -13,7 +13,7 @@ public sealed partial record FindingProduct(string Ingredient, string? Recipe, s
 {
     public const string CookieName = "mise-finding";
     /// <summary>Where a phone's share sheet (manifest.webmanifest) and the bookmark send a product's page.</summary>
-    public const string SharedPath = "/products/shared";
+    public const string SharedPath = "/mise/products/shared";
     /// <summary>The bookmark: run on a shop's page, it sends that page's address to Mise at <paramref name="origin"/>.</summary>
     public static string Bookmark(string origin) => $"javascript:location.href='{origin.TrimEnd('/')}{SharedPath}?url='+encodeURIComponent(location.href)";
 
@@ -27,7 +27,7 @@ public sealed partial record FindingProduct(string Ingredient, string? Recipe, s
 
     public void Remember(HttpResponse response, DateTimeOffset now)
     {
-        var options = Theme.CookieOptions(response.HttpContext.Request.IsHttps, now);
+        var options = ChoiceCookie.Options(response.HttpContext.Request.IsHttps, now);
         options.Expires = now.AddHours(1);
         response.Cookies.Append(CookieName, ProductText.New(Ingredient, Recipe, Week).Split('?')[1], options);
     }

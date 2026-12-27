@@ -2,7 +2,7 @@
    current ones shown as chips above (plan Call 12: per-chip remove buttons would need several submit buttons, and
    Enter would press the first). Posts to /people/save; under htmx the #people list comes back and closes the panel,
    or this panel again with the field messages. *@
-<form method="post" action="/people/save" hx-post="/people/save" hx-target="#people" hx-swap="outerHTML" class="form-stack person-form">
+<form method="post" action="/mise/people/save" hx-post="/mise/people/save" hx-target="#people" hx-swap="outerHTML" class="form-stack person-form">
     <AntiforgeryToken />
     <input type="hidden" name="id" value="@Person.Id" />
     <div class="person-form__name">
@@ -47,7 +47,7 @@
 </form>
 @if (Open)
 {
-    <Button Href="/people" Variant="ButtonVariant.Secondary" Size="UiSize.Lg" Block="true">Cancel</Button>
+    <Button Href="/mise/people" Variant="ButtonVariant.Secondary" Size="UiSize.Lg" Block="true">Cancel</Button>
 }
 else
 {

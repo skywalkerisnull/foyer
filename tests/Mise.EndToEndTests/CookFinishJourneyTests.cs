@@ -37,7 +37,7 @@ public class CookFinishJourneyTests(E2eFixture fixture) : IAsyncLifetime
     {
         var page = await fixture.SignInAsync("aubrey");
         var title = $"{prefix} {Tag()}";
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", roast ? "2 kg rolled rib eye\n1 tbsp olive oil" : "500 g beef mince\n400 g spaghetti");
@@ -45,7 +45,7 @@ public class CookFinishJourneyTests(E2eFixture fixture) : IAsyncLifetime
         if (roast) await page.Locator("#roast").SelectOptionAsync(new SelectOptionValue { Label = "Beef: rolled rib eye / scotch fillet roast" });
         await page.ClickAsync("button:has-text('Save recipe')");
         await Expect(page.Locator("h1")).ToHaveTextAsync(title);
-        var id = new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[1];
+        var id = new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[2];
         await page.Context.CloseAsync();
         return (id, title);
     }
@@ -58,20 +58,20 @@ public class CookFinishJourneyTests(E2eFixture fixture) : IAsyncLifetime
         var page = await fixture.SignInAsync("aubrey", javaScript: false);
         var today = PlanUi.Today();
         var week = PlanUi.WeekOf(today);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/add?date={today}&slot=3&kind=recipe&q={Uri.EscapeDataString(title)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/add?date={today}&slot=3&kind=recipe&q={Uri.EscapeDataString(title)}");
         var panel = PlanUi.Panel(page);
         await panel.Locator("label.row", new() { HasText = title }).First.ClickAsync();
         await panel.Locator("#add-servings").FillAsync(servings.ToString(System.Globalization.CultureInfo.InvariantCulture));
         await panel.Locator("#add-extra").FillAsync(extra.ToString(System.Globalization.CultureInfo.InvariantCulture));
         await panel.Locator("button[name=mode][value=plan]").ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{week}");
         plannedTonight.Add(title);
 
-        await page.GotoAsync(fixture.BaseUrl + "/cook");
-        var href = await page.Locator($".tonight a[href^='/recipes/{id}/prep?entry=']").GetAttributeAsync("href");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
+        var href = await page.Locator($".tonight a[href^='/mise/recipes/{id}/prep?entry=']").GetAttributeAsync("href");
         await page.GotoAsync(fixture.BaseUrl + href + "&when=now&start=1");
         await page.Locator(".start-confirm").GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/cook/sessions/", StringComparison.Ordinal));
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/mise/cook/sessions/", StringComparison.Ordinal));
         var session = new Uri(page.Url).AbsolutePath;
         await page.Context.CloseAsync();
         return session;
@@ -82,9 +82,9 @@ public class CookFinishJourneyTests(E2eFixture fixture) : IAsyncLifetime
     private async Task<string> StartAsync(string id, string query = "")
     {
         var page = await fixture.SignInAsync("aubrey", javaScript: false);
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}/prep?when=now{query}&start=1");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?when=now{query}&start=1");
         await page.Locator(".start-confirm").GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/cook/sessions/", StringComparison.Ordinal));
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/mise/cook/sessions/", StringComparison.Ordinal));
         var session = new Uri(page.Url).AbsolutePath;
         await page.Context.CloseAsync();
         return session;
@@ -128,7 +128,7 @@ public class CookFinishJourneyTests(E2eFixture fixture) : IAsyncLifetime
         await page.Locator("button#finish").ClickAsync();
 
         // Straight to the Cook tab, which says so. The read-only summary is still at the session's address.
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/cook");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/mise/cook");
         await Expect(page.Locator("#cook-finished")).ToHaveTextAsync($"{title} is finished. It's marked as cooked on the plan. The extra is in the freezer.");
         await Expect(page.Locator(".cook-now", new() { HasTextString = title })).ToHaveCountAsync(0);
         await page.GotoAsync(fixture.BaseUrl + session + "/finish");
@@ -140,16 +140,16 @@ public class CookFinishJourneyTests(E2eFixture fixture) : IAsyncLifetime
         await Expect(page.Locator("a#back-to-cook")).ToHaveTextAsync("Back to Cook");
 
         // The freezer has the batch, and the plan shows tonight's dinner was had.
-        await page.GotoAsync($"{fixture.BaseUrl}/freezer");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/freezer");
         await Expect(page.Locator(".freezer-item", new() { HasText = title }).Locator(".item-amount")).ToHaveTextAsync("4 portions");
         var today = PlanUi.Today();
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{PlanUi.WeekOf(today)}/day/{today}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{PlanUi.WeekOf(today)}/day/{today}");
         await Expect(PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasTextString = title }).Locator(".chip--success")).ToHaveTextAsync("Had it");
 
         // Its button goes back to the Cook tab, where it is no longer cooking now.
         await page.GotoAsync(fixture.BaseUrl + session + "/finish");
         await page.Locator("a#back-to-cook").ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/cook");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/mise/cook");
         await Expect(page.Locator(".cook-now", new() { HasTextString = title })).ToHaveCountAsync(0);
     }
 
@@ -182,12 +182,12 @@ public class CookFinishJourneyTests(E2eFixture fixture) : IAsyncLifetime
         Assert.Equal(session, new Uri(page.Url).AbsolutePath);
 
         await page.Locator("nav.cook-nav #next").ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/cook");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/mise/cook");
         await Expect(page.Locator("#cook-finished")).ToHaveTextAsync($"{title} is finished. It's marked as cooked on the plan.");
         if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } after && javaScript)
             await page.ScreenshotAsync(new() { Path = Path.Combine(after, "cook-finished.png") });
         var today = PlanUi.Today();
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{PlanUi.WeekOf(today)}/day/{today}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{PlanUi.WeekOf(today)}/day/{today}");
         await Expect(PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasTextString = title }).Locator(".chip--success")).ToHaveTextAsync("Had it");
     }
 
@@ -238,7 +238,7 @@ public class CookFinishJourneyTests(E2eFixture fixture) : IAsyncLifetime
         await Expect(page.Locator(".alert--error")).ToHaveCountAsync(0);
 
         var parent = await fixture.SignInAsync("aubrey", javaScript: false);
-        await parent.GotoAsync($"{fixture.BaseUrl}/freezer");
+        await parent.GotoAsync($"{fixture.BaseUrl}/mise/freezer");
         await Expect(parent.Locator(".freezer-item", new() { HasText = title })).ToHaveCountAsync(0);
     }
 

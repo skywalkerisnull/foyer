@@ -1,7 +1,4 @@
 using System.Globalization;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -25,7 +22,7 @@ namespace Mise.Server.Web;
 /// <summary>Non-page endpoints of the web front end: htmx fragments and plain form posts.</summary>
 internal static class WebEndpoints
 {
-    public static void MapWebEndpoints(this WebApplication app)
+    public static void MapWebEndpoints(this IEndpointRouteBuilder app)
     {
         // htmx: live search results.
         app.MapGet("/recipes/_results", async (string? q, MiseApiClient api, CancellationToken ct) =>
@@ -80,54 +77,27 @@ internal static class WebEndpoints
 
         app.MapPost("/recipes/{id}/delete", async (string id, [FromForm] string? confirm, MiseApiClient api, CancellationToken ct) =>
         {
-            if (confirm != "yes") return Results.Redirect($"/recipes/{Uri.EscapeDataString(id)}/edit");
+            if (confirm != "yes") return Results.Redirect($"/mise/recipes/{Uri.EscapeDataString(id)}/edit");
             await api.DeleteRecipeAsync(id, ct);
-            return Results.Redirect("/recipes");
+            return Results.Redirect("/mise/recipes");
         }).RequireAuthorization(MisePolicies.Parent);
 
         app.MapPlanEndpoints();
-
-        // The theme switch: a plain form post that sets the mise-theme cookie and goes back where it came from.
-        // With JavaScript, theme.js switches data-theme in place and posts here in the background (HX-Request: 204).
-        // Antiforgery-checked; the fallback member policy applies.
-        app.MapPost("/theme", ([FromForm] ThemeForm form, HttpContext http, TimeProvider clock) =>
-        {
-            var choice = Theme.Parse(form.Theme);
-            http.Response.Cookies.Append(Theme.CookieName, Theme.ToAttribute(choice), Theme.CookieOptions(http.Request.IsHttps, clock.GetUtcNow()));
-            // theme.js has already switched the page in place; it only needs the cookie saved.
-            return http.Request.Headers.ContainsKey("HX-Request")
-                ? Results.NoContent()
-                : Results.Redirect(Theme.SafeReturnUrl(form.ReturnUrl));
-        });
-
-        // The service worker, with this build's id written in: a deploy changes the file, so browsers replace the worker.
-        app.MapGet("/sw.js", async (IWebHostEnvironment env, HttpContext http, CancellationToken ct) =>
-        {
-            using var reader = new StreamReader(env.WebRootFileProvider.GetFileInfo("sw.js").CreateReadStream());
-            http.Response.Headers.CacheControl = "no-cache";
-            return Results.Text((await reader.ReadToEndAsync(ct)).Replace("__MISE_VERSION__", Mise.Server.Infrastructure.AppVersion.Id, StringComparison.Ordinal), "text/javascript");
-        }).AllowAnonymous();
-
-        app.MapPost("/signout", async (HttpContext context, [FromForm] string? _) =>
-        {
-            await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-            await context.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = "/" });
-        }).RequireAuthorization();
     }
 
     /// <summary>
     /// Plan and shopping actions. Each is a plain form post that redirects back to the page; when htmx sent it
     /// (HX-Request), the affected fragment is returned instead for an in-place swap.
     /// </summary>
-    private static void MapPlanEndpoints(this WebApplication app)
+    private static void MapPlanEndpoints(this IEndpointRouteBuilder app)
     {
         // Which days the plan opens on: a plain post that this device remembers. Anyone's own choice, so it needs only the fallback policy.
         app.MapPost("/plan/range", async Task<IResult> ([FromForm] string? range, HttpContext http, MiseApiClient api, TimeProvider clock, CancellationToken ct) =>
         {
             var choice = PlanRanges.Parse(range);
-            http.Response.Cookies.Append(PlanRanges.CookieName, PlanRanges.Name(choice), Theme.CookieOptions(http.Request.IsHttps, clock.GetUtcNow()));
-            if (!IsHtmx(http)) return Results.Redirect("/plan");
-            http.Response.Headers["HX-Replace-Url"] = "/plan";
+            http.Response.Cookies.Append(PlanRanges.CookieName, PlanRanges.Name(choice), ChoiceCookie.Options(http.Request.IsHttps, clock.GetUtcNow()));
+            if (!IsHtmx(http)) return Results.Redirect("/mise/plan");
+            http.Response.Headers["HX-Replace-Url"] = "/mise/plan";
             return new RazorComponentResult<PlanBody>(new
             {
                 Model = await PlanLoader.LoadAsync(api, null, Today(http), PlanView.IsParent(http.User), null, ct, SignedIn.Name(http.User), null, choice),
@@ -234,7 +204,7 @@ internal static class WebEndpoints
                 if (savedError is not null) return await AddPanelAgainAsync(http, api, week, form, savedError, ct);
                 return IsHtmx(http)
                     ? await PlanBodyAsync(http, api, Weeks.ToText(opened), null, ct)
-                    : Results.Redirect($"/plan/{Weeks.ToText(Weeks.StartOf(opened))}");
+                    : Results.Redirect($"/mise/plan/{Weeks.ToText(Weeks.StartOf(opened))}");
             }
 
             var bulk = form.DaysPosted ? BulkDays.Parse(form.Days) : [];
@@ -262,7 +232,7 @@ internal static class WebEndpoints
                 {
                     return IsHtmx(http)
                         ? await PlanBodyAsync(http, api, Weeks.ToText(opened), null, ct)
-                        : Results.Redirect($"/plan/{Weeks.ToText(Weeks.StartOf(opened))}");
+                        : Results.Redirect($"/mise/plan/{Weeks.ToText(Weeks.StartOf(opened))}");
                 }
 
                 return await AddPanelAgainAsync(http, api, week, form, freezerError, ct);
@@ -297,7 +267,7 @@ internal static class WebEndpoints
                 {
                     return IsHtmx(http)
                         ? await PlanBodyAsync(http, api, Weeks.ToText(opened), null, ct)
-                        : Results.Redirect($"/plan/{Weeks.ToText(Weeks.StartOf(opened))}");
+                        : Results.Redirect($"/mise/plan/{Weeks.ToText(Weeks.StartOf(opened))}");
                 }
 
                 return await AddPanelAgainAsync(http, api, week, form, bulkError, ct);
@@ -328,7 +298,7 @@ internal static class WebEndpoints
             {
                 return IsHtmx(http)
                     ? await PlanBodyAsync(http, api, Weeks.ToText(date), null, ct)
-                    : Results.Redirect($"/plan/{Weeks.ToText(Weeks.StartOf(date))}");
+                    : Results.Redirect($"/mise/plan/{Weeks.ToText(Weeks.StartOf(date))}");
             }
 
             return await AddPanelAgainAsync(http, api, week, rest, error ?? "Choose a day first.", ct);
@@ -398,7 +368,7 @@ internal static class WebEndpoints
             if (error is null && fromShopping && Weeks.TryParse(form.Week, out var shoppingWeek))
             {
                 var weekStart = Weeks.ToText(Weeks.StartOf(shoppingWeek));
-                return IsHtmx(http) ? await ShoppingListAsync(http, api, weekStart, ct) : Results.Redirect($"/shopping/{weekStart}");
+                return IsHtmx(http) ? await ShoppingListAsync(http, api, weekStart, ct) : Results.Redirect($"/mise/shopping/{weekStart}");
             }
 
             if (error is null) return await PlanActionAsync(http, api, form.Week, () => Task.CompletedTask, ct);
@@ -529,7 +499,7 @@ internal static class WebEndpoints
             return await FreezerActionAsync(http, api, async () =>
             {
                 var batch = (await api.ListFreezerBatchesAsync(true, ct)).FirstOrDefault(b => b.Id == id)
-                    ?? throw new MiseApiClient.ApiNotFoundException();
+                    ?? throw new ApiNotFoundException();
                 batch.Name = form.Name ?? "";
                 batch.Portions = form.Portions ?? batch.Portions;
                 batch.PortionsPerContainer = form.PerContainer ?? 0;
@@ -547,11 +517,11 @@ internal static class WebEndpoints
             var error = await TryAsync(async () =>
             {
                 var batch = (await api.ListFreezerBatchesAsync(true, ct)).FirstOrDefault(b => b.Id == id)
-                    ?? throw new MiseApiClient.ApiNotFoundException();
+                    ?? throw new ApiNotFoundException();
                 batch.FinishRecipeId = form.FinishRecipeId ?? "";
                 await api.UpdateFreezerBatchAsync(batch, ct);
             });
-            return Results.Redirect(error is null ? "/freezer" : $"/freezer/{Uri.EscapeDataString(id)}/finish{ErrorQuery(error)}");
+            return Results.Redirect(error is null ? "/mise/freezer" : $"/mise/freezer/{Uri.EscapeDataString(id)}/finish{ErrorQuery(error)}");
         }).RequireAuthorization(MisePolicies.Parent);
 
         app.MapPost("/freezer/{id}/adjust", async (string id, [FromForm] AdjustForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
@@ -600,12 +570,12 @@ internal static class WebEndpoints
         // from a phone or sent by the bookmark. Both are GETs another site could open, so neither saves anything.
         app.MapGet("/products/find", (string? ingredient, string? recipe, string? week, HttpContext http, TimeProvider clock, IOptions<ColesOptions> coles) =>
         {
-            if (!coles.Value.Enabled || string.IsNullOrWhiteSpace(ingredient) || ingredient.Length > 200) return Results.Redirect("/products");
+            if (!coles.Value.Enabled || string.IsNullOrWhiteSpace(ingredient) || ingredient.Length > 200) return Results.Redirect("/mise/products");
             new FindingProduct(ingredient.Trim(), recipe, week).Remember(http.Response, clock.GetUtcNow());
             return Results.Redirect(ProductText.ColesSearch(ingredient.Trim()));
         }).RequireAuthorization(MisePolicies.Parent);
 
-        app.MapGet(FindingProduct.SharedPath, (string? url, string? text, string? title, HttpContext http) =>
+        app.MapGet("/products/shared", (string? url, string? text, string? title, HttpContext http) =>
             Results.Redirect(FindingProduct.FromRequest(http.Request).Shared(url, text, title))).RequireAuthorization(MisePolicies.Parent);
 
         // Product links: a save goes back to where it was opened from, or stays on the form to ask for a pack size the
@@ -630,7 +600,7 @@ internal static class WebEndpoints
                 http.Response.Cookies.Delete(FindingProduct.CookieName); // found it
                 if (creating && link.PackQuantity <= 0 && !form.Same) return Results.Redirect(With(ProductText.Edit(link.Id, form.Recipe, form.Week), "ask=true"));
                 var back = ProductText.Back(form.Recipe, form.Week);
-                return Results.Redirect(back == "/products" ? $"/products?done={Uri.EscapeDataString(link.Id)}{(creating && form.Same ? "&undo=true" : "")}" : back);
+                return Results.Redirect(back == "/mise/products" ? $"/mise/products?done={Uri.EscapeDataString(link.Id)}{(creating && form.Same ? "&undo=true" : "")}" : back);
             }
 
             var pack = form.PackQuantity?.ToString(CultureInfo.InvariantCulture) ?? "";
@@ -651,7 +621,7 @@ internal static class WebEndpoints
             var week = Weeks.TryParse(form.Week, out var date) ? Weeks.ToText(Weeks.StartOf(date)) : null;
             if (!IsHtmx(http) || error is not null)
             {
-                var page = week is null ? "/products?view=needs" : $"/products?week={week}";
+                var page = week is null ? "/mise/products?view=needs" : $"/mise/products?week={week}";
                 if (IsHtmx(http)) http.Response.Headers["HX-Redirect"] = page + "&error=" + Uri.EscapeDataString(error!);
                 return IsHtmx(http) ? Results.NoContent() : Results.Redirect(error is null ? page : page + "&error=" + Uri.EscapeDataString(error));
             }
@@ -670,7 +640,7 @@ internal static class WebEndpoints
         app.MapPost("/roasts/{id}/delete", async (string id, MiseApiClient api, CancellationToken ct) =>
         {
             await api.DeleteRoastProfileAsync(id, ct);
-            return Results.Redirect("/roasts");
+            return Results.Redirect("/mise/roasts");
         }).RequireAuthorization(MisePolicies.Parent);
 
         app.MapPost("/shopping/{week}/check", async Task<IResult> (string week, [FromForm] CheckForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
@@ -678,7 +648,7 @@ internal static class WebEndpoints
             if (!Weeks.TryParse(week, out var date)) return Results.NotFound();
             var weekStart = Weeks.ToText(Weeks.StartOf(date));
             await api.SetShoppingItemsCheckedAsync(weekStart, [form.Key ?? "", .. form.Keys ?? []], form.Checked, ct);
-            if (!IsHtmx(http)) return Results.Redirect($"/shopping/{weekStart}");
+            if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{weekStart}");
             return await ShoppingListAsync(http, api, weekStart, ct);
         });
 
@@ -702,7 +672,7 @@ internal static class WebEndpoints
             var item = (await api.GetShoppingListAsync(weekStart, ct)).Items.FirstOrDefault(i => i.Key == form.Key);
             var error = item is null ? "That isn't on this week's list any more."
                 : await TryAsync(() => api.CreatePantryItemAsync(new PantryItem { Name = item.Name, Location = PantryLocation.Pantry }, ct));
-            if (!IsHtmx(http)) return Results.Redirect($"/shopping/{weekStart}" + ErrorQuery(error));
+            if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{weekStart}" + ErrorQuery(error));
             return await ShoppingListAsync(http, api, weekStart, ct, error);
         });
 
@@ -712,7 +682,7 @@ internal static class WebEndpoints
             if (!Weeks.TryParse(week, out var date)) return Results.NotFound();
             var weekStart = Weeks.ToText(Weeks.StartOf(date));
             await api.SetShoppingListShoppedAsync(weekStart, form.Shopped, ct);
-            if (!IsHtmx(http)) return Results.Redirect($"/shopping/{weekStart}");
+            if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{weekStart}");
             return await ShoppingListAsync(http, api, weekStart, ct);
         }).RequireAuthorization(MisePolicies.Parent);
 
@@ -724,7 +694,7 @@ internal static class WebEndpoints
             var weekStart = Weeks.ToText(Weeks.StartOf(date));
             var url = "";
             var error = await TryAsync(async () => url = (await api.SendToColesAsync(weekStart, again ?? false, ct)).Url);
-            return Results.Redirect(error is null ? url : $"/shopping/{weekStart}" + ErrorQuery(error));
+            return Results.Redirect(error is null ? url : $"/mise/shopping/{weekStart}" + ErrorQuery(error));
         }).RequireAuthorization(MisePolicies.Parent);
 
         // A meal's servings from the shopping page ("Adjust serves…"): typed, so they no longer follow who's eating, unless
@@ -745,7 +715,7 @@ internal static class WebEndpoints
             var error = dish is null || dish.ToCook.Count == 0 ? "That meal isn't on this week's list any more."
                 : dish.FreezeTarget(form.Delta) is not { } meal ? null
                 : await TryAsync(() => api.SetMealEntryExtraToFreezeAsync(meal.Id, ShoppingServings.Freezer(meal, form.Delta), ct));
-            if (!IsHtmx(http)) return Results.Redirect($"/shopping/{weekStart}" + ErrorQuery(error));
+            if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{weekStart}" + ErrorQuery(error));
             return await ShoppingListAsync(http, api, weekStart, ct, error);
         }).RequireAuthorization(MisePolicies.Parent);
 
@@ -755,7 +725,7 @@ internal static class WebEndpoints
     }
 
     /// <summary>Saved meals: plain page forms. "Add this dish" and a refused save go back to the form with what's typed in the address.</summary>
-    private static void MapSavedMealEndpoints(this WebApplication app)
+    private static void MapSavedMealEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/meals/save", async Task<IResult> ([FromForm] SavedMealPost form, MiseApiClient api, CancellationToken ct) =>
         {
@@ -768,16 +738,16 @@ internal static class WebEndpoints
                 {
                     if (meal.Id.Length == 0) await api.CreateSavedMealAsync(meal, ct);
                     else await api.UpdateSavedMealAsync(meal, ct);
-                    return Results.Redirect("/meals");
+                    return Results.Redirect("/mise/meals");
                 }
                 catch (ApiValidationException e)
                 {
                     fields = e.Fields;
                     if (!fields.Keys.Any(k => k is "name" or "dishes")) error = e.Message;
                 }
-                catch (MiseApiClient.ApiNotFoundException)
+                catch (ApiNotFoundException)
                 {
-                    return Results.Redirect("/meals" + ErrorQuery(NoLongerThere));
+                    return Results.Redirect("/mise/meals" + ErrorQuery(NoLongerThere));
                 }
             }
 
@@ -786,13 +756,13 @@ internal static class WebEndpoints
             if (fields.GetValueOrDefault("name") is { } nameError) query.Add("nameError=" + Uri.EscapeDataString(nameError));
             if (fields.GetValueOrDefault("dishes") is { } dishesError) query.Add("dishesError=" + Uri.EscapeDataString(dishesError));
             if (error is not null) query.Add("error=" + Uri.EscapeDataString(error));
-            return Results.Redirect((meal.Id.Length == 0 ? "/meals/new" : $"/meals/{Uri.EscapeDataString(meal.Id)}/edit") + "?" + string.Join('&', query));
+            return Results.Redirect((meal.Id.Length == 0 ? "/mise/meals/new" : $"/mise/meals/{Uri.EscapeDataString(meal.Id)}/edit") + "?" + string.Join('&', query));
         }).RequireAuthorization(MisePolicies.Parent);
 
         app.MapPost("/meals/{id}/delete", async (string id, MiseApiClient api, CancellationToken ct) =>
         {
             await api.DeleteSavedMealAsync(id, ct);
-            return Results.Redirect("/meals");
+            return Results.Redirect("/mise/meals");
         }).RequireAuthorization(MisePolicies.Parent).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
     }
 
@@ -801,7 +771,7 @@ internal static class WebEndpoints
     /// under htmx (/takeaway/_edit), opened by panel.js. A save or delete redirects to /takeaway, or under htmx returns
     /// the #places list, which closes the panel. A refused save goes back to the form with the typed values and errors.
     /// </summary>
-    private static void MapTakeawayEndpoints(this WebApplication app)
+    private static void MapTakeawayEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/takeaway/_edit", async Task<IResult> (string? id, MiseApiClient api, CancellationToken ct) =>
         {
@@ -831,7 +801,7 @@ internal static class WebEndpoints
                 fields = e.Fields;
                 if (!fields.Keys.Any(k => k is "name" or "menu_url" or "note")) error = e.Fields.Count > 0 ? string.Join(" ", e.Fields.Values) : e.Message;
             }
-            catch (MiseApiClient.ApiNotFoundException)
+            catch (ApiNotFoundException)
             {
                 return await TakeawayListAsync(http, api, "That's no longer there: someone else may have changed it.", ct);
             }
@@ -857,7 +827,7 @@ internal static class WebEndpoints
             Add("menuUrlError", fields.GetValueOrDefault("menu_url"));
             Add("noteError", fields.GetValueOrDefault("note"));
             Add("error", error);
-            var page = place.Id.Length == 0 ? "/takeaway/new" : $"/takeaway/{Uri.EscapeDataString(place.Id)}/edit";
+            var page = place.Id.Length == 0 ? "/mise/takeaway/new" : $"/mise/takeaway/{Uri.EscapeDataString(place.Id)}/edit";
             return Results.Redirect(page + "?" + string.Join('&', query));
         }).RequireAuthorization(MisePolicies.Parent);
 
@@ -874,7 +844,7 @@ internal static class WebEndpoints
     /// list, which closes the panel); unlink and link go back to the person's panel. A refusal comes back in the panel.
     /// All parent-only; the API re-checks.
     /// </summary>
-    private static void MapPeopleEndpoints(this WebApplication app)
+    private static void MapPeopleEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/people/_edit", async Task<IResult> (string? id, MiseApiClient api, CancellationToken ct) =>
         {
@@ -906,7 +876,7 @@ internal static class WebEndpoints
                 fields = e.Fields;
                 if (!fields.Keys.Any(k => PersonFields.Contains(k))) error = e.Fields.Count > 0 ? string.Join(" ", e.Fields.Values) : e.Message;
             }
-            catch (MiseApiClient.ApiNotFoundException)
+            catch (ApiNotFoundException)
             {
                 return await PeopleListAsync(http, api, NoLongerThere, ct);
             }
@@ -936,7 +906,7 @@ internal static class WebEndpoints
             Add("dislikes", string.Join(", ", person.Dislikes));
             foreach (var field in PersonFields) Add(field + "Error", fields.GetValueOrDefault(field));
             Add("error", error);
-            var page = person.Id.Length == 0 ? "/people/new" : $"/people/{Uri.EscapeDataString(person.Id)}/edit";
+            var page = person.Id.Length == 0 ? "/mise/people/new" : $"/mise/people/{Uri.EscapeDataString(person.Id)}/edit";
             return Results.Redirect(page + "?" + string.Join('&', query));
         }).RequireAuthorization(MisePolicies.Parent);
 
@@ -974,7 +944,7 @@ internal static class WebEndpoints
 
     /// <summary>The proto fields the person form shows messages under.</summary>
     /// <summary>Who's home: the mark-out sheet and the day sheet's toggles. Any member; the API refuses a child changing someone else.</summary>
-    private static void MapWhosHomeEndpoints(this WebApplication app)
+    private static void MapWhosHomeEndpoints(this IEndpointRouteBuilder app)
     {
         // The sheet as a fragment, opened from the day sheet or the board, and re-rendered from the form as switches flip.
         app.MapGet("/plan/{week}/_out", async Task<IResult> (string week, [AsParameters] MarkOutQuery query, HttpContext http, MiseApiClient api,
@@ -1024,7 +994,7 @@ internal static class WebEndpoints
 
             if (error is null)
             {
-                return IsHtmx(http) ? await PlanBodyAsync(http, api, weekStart, null, ct) : Results.Redirect($"/plan/{weekStart}");
+                return IsHtmx(http) ? await PlanBodyAsync(http, api, weekStart, null, ct) : Results.Redirect($"/mise/plan/{weekStart}");
             }
 
             if (IsHtmx(http))
@@ -1042,7 +1012,7 @@ internal static class WebEndpoints
             back.AddRange(slots.Select(s => $"slots={(int)s}"));
             if (note.Length > 0) back.Add("note=" + Uri.EscapeDataString(note));
             back.Add("error=" + Uri.EscapeDataString(error));
-            return Results.Redirect($"/plan/{weekStart}/out?{string.Join('&', back)}");
+            return Results.Redirect($"/mise/plan/{weekStart}/out?{string.Join('&', back)}");
         });
 
         // The day sheet's toggle: one person in or out for one meal. Back to the day sheet (and, under htmx, the plan behind it).
@@ -1066,7 +1036,7 @@ internal static class WebEndpoints
                 }
             });
 
-            if (!IsHtmx(http)) return Results.Redirect($"/plan/{weekStart}/day/{day}{ErrorQuery(error)}");
+            if (!IsHtmx(http)) return Results.Redirect($"/mise/plan/{weekStart}/day/{day}{ErrorQuery(error)}");
             var plan = await PlanLoader.LoadAsync(api, day, Today(http), PlanView.IsParent(http.User), null, ct, SignedIn.Name(http.User));
             var panel = await DayPanelModel.LoadAsync(api, plan, date, ct) with { Error = error };
             return new RazorComponentResult<DayPanelUpdate>(new { Model = panel, Behind = await PlanBehindAsync(http, api, day, null, ct) });
@@ -1088,14 +1058,14 @@ internal static class WebEndpoints
 
     private static async Task<IResult> PeopleListAsync(HttpContext http, MiseApiClient api, string? error, CancellationToken ct)
     {
-        if (!IsHtmx(http)) return Results.Redirect("/people" + ErrorQuery(error));
+        if (!IsHtmx(http)) return Results.Redirect("/mise/people" + ErrorQuery(error));
         return new RazorComponentResult<PeopleList>(new { People = await api.ListPeopleAsync(ct), IsParent = PlanView.IsParent(http.User), Error = error });
     }
 
     /// <summary>Back to a person's panel: the edit page without JS, or the panel fragment (re-read) under htmx.</summary>
     private static async Task<IResult> PersonPanelAsync(HttpContext http, MiseApiClient api, string id, string? error, CancellationToken ct)
     {
-        if (!IsHtmx(http)) return Results.Redirect($"/people/{Uri.EscapeDataString(id)}/edit{ErrorQuery(error)}");
+        if (!IsHtmx(http)) return Results.Redirect($"/mise/people/{Uri.EscapeDataString(id)}/edit{ErrorQuery(error)}");
         var people = await api.ListPeopleAsync(ct);
         var person = people.FirstOrDefault(p => p.Id == id);
         if (person is null) return await PeopleListAsync(http, api, NoLongerThere, ct);
@@ -1106,7 +1076,7 @@ internal static class WebEndpoints
 
     private static async Task<IResult> TakeawayListAsync(HttpContext http, MiseApiClient api, string? error, CancellationToken ct)
     {
-        if (!IsHtmx(http)) return Results.Redirect("/takeaway" + ErrorQuery(error));
+        if (!IsHtmx(http)) return Results.Redirect("/mise/takeaway" + ErrorQuery(error));
         return new RazorComponentResult<TakeawayPlaceList>(new { Places = await api.ListTakeawayPlacesAsync(ct), IsParent = PlanView.IsParent(http.User), Error = error });
     }
 
@@ -1158,7 +1128,7 @@ internal static class WebEndpoints
         if (form.FreezerCook) Add("freezerCook", "true");
         Add("freezerPortions", form.FreezerPortions?.ToString(CultureInfo.InvariantCulture));
         Add("error", error);
-        return Results.Redirect($"/plan/{Uri.EscapeDataString(week)}/add?{string.Join('&', back)}");
+        return Results.Redirect($"/mise/plan/{Uri.EscapeDataString(week)}/add?{string.Join('&', back)}");
     }
 
     /// <summary>
@@ -1169,8 +1139,8 @@ internal static class WebEndpoints
     private static async Task<IResult> PlanActionAsync(HttpContext http, MiseApiClient api, string? dateText, Func<Task> action, CancellationToken ct)
     {
         var error = await TryAsync(action);
-        if (!Weeks.TryParse(dateText, out var date)) return Results.Redirect("/plan" + ErrorQuery(error));
-        if (!IsHtmx(http)) return Results.Redirect($"/plan/{Weeks.ToText(Weeks.StartOf(date))}{ErrorQuery(error)}");
+        if (!Weeks.TryParse(dateText, out var date)) return Results.Redirect("/mise/plan" + ErrorQuery(error));
+        if (!IsHtmx(http)) return Results.Redirect($"/mise/plan/{Weeks.ToText(Weeks.StartOf(date))}{ErrorQuery(error)}");
         return await PlanBodyAsync(http, api, Weeks.ToText(date), error, ct);
     }
 
@@ -1178,7 +1148,7 @@ internal static class WebEndpoints
     {
         var model = await PlanBehindAsync(http, api, weekText, error, ct);
         // The panel the action came from has closed, so the address becomes the week's (a reload shows the plan).
-        http.Response.Headers["HX-Replace-Url"] = $"/plan/{model.WeekStart}{(model.Earlier ? "?earlier=1" : "")}";
+        http.Response.Headers["HX-Replace-Url"] = $"/mise/plan/{model.WeekStart}{(model.Earlier ? "?earlier=1" : "")}";
         return new RazorComponentResult<PlanBody>(new { Model = model });
     }
 
@@ -1224,7 +1194,7 @@ internal static class WebEndpoints
 
     /// <summary>Keeps the shopping list's view for a year, like the theme.</summary>
     internal static void RememberShoppingView(HttpContext http, ShoppingView view, TimeProvider clock) =>
-        http.Response.Cookies.Append(ShoppingByMeal.CookieName, ShoppingByMeal.Name(view), Theme.CookieOptions(http.Request.IsHttps, clock.GetUtcNow()));
+        http.Response.Cookies.Append(ShoppingByMeal.CookieName, ShoppingByMeal.Name(view), ChoiceCookie.Options(http.Request.IsHttps, clock.GetUtcNow()));
 
     /// <summary>
     /// Sets the servings of a recipe meal on <paramref name="week"/>'s list to what <paramref name="servings"/> works out
@@ -1238,14 +1208,14 @@ internal static class WebEndpoints
         var meal = (await api.GetShoppingListAsync(weekStart, ct)).Meals.FirstOrDefault(m => m.Entry.Id == id && m.Entry.Kind == MealKind.Recipe);
         var error = meal is null ? "That meal isn't on this week's list any more."
             : await TryAsync(() => api.SetMealEntryEatersAsync(id, meal.Entry.EaterIds, servings(meal.Entry), ct));
-        if (!IsHtmx(http)) return Results.Redirect($"/shopping/{weekStart}" + ErrorQuery(error));
+        if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{weekStart}" + ErrorQuery(error));
         return await ShoppingListAsync(http, api, weekStart, ct, error);
     }
 
     private static async Task<IResult> FreezerActionAsync(HttpContext http, MiseApiClient api, Func<Task> action, CancellationToken ct)
     {
         var error = await TryAsync(action);
-        if (!IsHtmx(http)) return Results.Redirect("/freezer" + ErrorQuery(error));
+        if (!IsHtmx(http)) return Results.Redirect("/mise/freezer" + ErrorQuery(error));
         var batches = await api.ListFreezerBatchesAsync(false, ct);
         return new RazorComponentResult<FreezerList>(new { Batches = batches, IsParent = PlanView.IsParent(http.User), Error = error });
     }
@@ -1253,7 +1223,7 @@ internal static class WebEndpoints
     private static async Task<IResult> PantryActionAsync(HttpContext http, MiseApiClient api, Func<Task> action, CancellationToken ct)
     {
         var error = await TryAsync(action);
-        if (!IsHtmx(http)) return Results.Redirect("/pantry" + ErrorQuery(error));
+        if (!IsHtmx(http)) return Results.Redirect("/mise/pantry" + ErrorQuery(error));
         return new RazorComponentResult<PantryList>(new { Items = await api.ListPantryItemsAsync(ct), Error = error });
     }
 
@@ -1268,7 +1238,7 @@ internal static class WebEndpoints
         {
             return e.Fields.Count > 0 ? string.Join(" ", e.Fields.Values) : e.Message;
         }
-        catch (MiseApiClient.ApiNotFoundException)
+        catch (ApiNotFoundException)
         {
             return "That's no longer there: someone else may have changed it.";
         }
@@ -1580,11 +1550,5 @@ internal static class WebEndpoints
         /// <summary>Several items given the one answer ("Have them all").</summary>
         public string[]? Keys { get; set; }
         public bool Checked { get; set; }
-    }
-
-    internal sealed class ThemeForm
-    {
-        public string? Theme { get; set; }
-        public string? ReturnUrl { get; set; }
     }
 }

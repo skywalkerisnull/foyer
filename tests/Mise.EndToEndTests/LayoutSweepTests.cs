@@ -12,13 +12,13 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
 {
     public static TheoryData<string> Pages =>
     [
-        "/plan", "/recipes", "/recipes/new", "/recipes/{id}", "/recipes/{warned}", "/recipes/{id}/edit", "/recipes/{id}/prep",
-        "/recipes/{id}/prep?kg=2&start=1", "/recipes/{id}/prep?when=now&kg=2&start=1", "/cook", "/what-can-we-make",
-        "/pantry", "/products", "/products/new", "/recipes/{id}/products", "/freezer", "/takeaway", "/takeaway/new", "/people", "/people/new", "/plan/{week}/add?date={today}&slot=3", "/plan/{week}/day/{today}", "/plan/{week}/out?date={today}&slot=3",
-        "/plan/entries/{entry}/didnt-happen?week={week}", "{session}", "{session}/steps", "{session}/ingredients", "{session}/finish", "{session}/timeline", "/shopping", "/roasts", "/roasts/new", "/more", "/denied", "/not-found",
+        "/mise/plan", "/mise/recipes", "/mise/recipes/new", "/mise/recipes/{id}", "/mise/recipes/{warned}", "/mise/recipes/{id}/edit", "/mise/recipes/{id}/prep",
+        "/mise/recipes/{id}/prep?kg=2&start=1", "/mise/recipes/{id}/prep?when=now&kg=2&start=1", "/mise/cook", "/mise/what-can-we-make",
+        "/mise/pantry", "/mise/products", "/mise/products/new", "/mise/recipes/{id}/products", "/mise/freezer", "/mise/takeaway", "/mise/takeaway/new", "/mise/people", "/mise/people/new", "/mise/plan/{week}/add?date={today}&slot=3", "/mise/plan/{week}/day/{today}", "/mise/plan/{week}/out?date={today}&slot=3",
+        "/mise/plan/entries/{entry}/didnt-happen?week={week}", "{session}", "{session}/steps", "{session}/ingredients", "{session}/finish", "{session}/timeline", "/mise/shopping", "/mise/roasts", "/mise/roasts/new", "/mise/more", "/denied", "/not-found",
     ];
 
-    private const string TouchTargets = ".btn, .btn-icon, .tabbar a, .chip--tap, .switch-tap";
+    private const string TouchTargets = ".btn, .btn-icon, .tabs .tab, .chip--tap, .switch-tap";
 
     [Theory, MemberData(nameof(Pages))]
     public async Task Every_page_fits_a_320px_phone(string path)
@@ -26,7 +26,7 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
         var page = await fixture.SignInAsync("aubrey", width: 320, height: 640);
         await OpenAsync(page, path);
 
-        var scrollWidth = await page.EvaluateAsync<int>("document.documentElement.scrollWidth");
+        var scrollWidth = await page.EvaluateAsync<int>("Math.max(document.documentElement.scrollWidth, document.querySelector('main').scrollWidth)");
         Assert.True(scrollWidth <= 320, $"{path} scrolls sideways: {scrollWidth}px wide");
 
         var small = new List<string>();
@@ -56,13 +56,13 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
     }
 
     [Theory]
-    [InlineData("/plan")]
-    [InlineData("/plan/{week}/add?date={today}&slot=3")]
+    [InlineData("/mise/plan")]
+    [InlineData("/mise/plan/{week}/add?date={today}&slot=3")]
     public async Task The_planning_board_fits_1280_without_scrolling_sideways(string path)
     {
         var page = await fixture.SignInAsync("aubrey", width: 1280, height: 800);
         // A rolling week always has all seven days; this week leaves off the ones long gone.
-        await page.GotoAsync(fixture.BaseUrl + "/plan");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/plan");
         await page.Locator(".plan-desk .plan-range button[value=rolling]").ClickAsync();
         await Expect(page.Locator(".plan-desk .plan-range button[value=rolling]")).ToHaveAttributeAsync("aria-checked", "true");
         await OpenAsync(page, path);
@@ -70,7 +70,7 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
         await Expect(page.Locator(".board")).ToBeVisibleAsync();
         await Expect(page.Locator("aside.d-aside")).ToBeVisibleAsync();
         await Expect(page.Locator(".board .board__cell")).ToHaveCountAsync(21);
-        var scrollWidth = await page.EvaluateAsync<int>("document.documentElement.scrollWidth");
+        var scrollWidth = await page.EvaluateAsync<int>("Math.max(document.documentElement.scrollWidth, document.querySelector('main').scrollWidth)");
         Assert.True(scrollWidth <= 1280, $"{path} scrolls sideways at 1280: {scrollWidth}px wide");
     }
 
@@ -79,7 +79,7 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
     {
         var page = await fixture.SignInAsync("aubrey");
         await page.SetViewportSizeAsync(1440, 900);
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         var input = await page.Locator("#import-url").BoundingBoxAsync();
         var button = await page.Locator("form.import button:has-text('Import')").BoundingBoxAsync();
         Assert.NotNull(input);
@@ -107,7 +107,7 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
     public async Task Every_page_renders_dark(string path)
     {
         var page = await fixture.SignInAsync("aubrey");
-        await page.Context.AddCookiesAsync([new() { Name = "mise-theme", Value = "dark", Url = fixture.BaseUrl }]);
+        await page.Context.AddCookiesAsync([new() { Name = "foyer.theme", Value = "dark", Url = fixture.BaseUrl }]);
         await OpenAsync(page, path);
 
         await Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", "dark");
@@ -132,7 +132,7 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
         public string Id { get; private set; } = "";
         /// <summary>The plan entry of today's dinner.</summary>
         public string EntryId { get; private set; } = "";
-        /// <summary>A cook session of the roast (2 kg, started now, from the recipe alone): "/cook/sessions/{id}".</summary>
+        /// <summary>A cook session of the roast (2 kg, started now, from the recipe alone): "/mise/cook/sessions/{id}".</summary>
         public string SessionPath { get; private set; } = "";
         /// <summary>A recipe with an allergy warning: someone in the household is allergic to an ingredient.</summary>
         public string WarnedId { get; private set; } = "";
@@ -143,7 +143,7 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
             var page = await fixture.SignInAsync("aubrey");
             title = $"Sweep roast with a deliberately long title to wrap {Guid.NewGuid().ToString("N")[..6]}";
             var tag = title[^6..];
-            await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+            await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
             await page.FillAsync("#title", title);
             await page.FillAsync("#servings", "6");
             await page.FillAsync("#ingredients", $"2 kg rolled rib eye{tag}\n1 tbsp olive oil{tag}");
@@ -152,13 +152,13 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
             await page.Locator("#roast").SelectOptionAsync(new SelectOptionValue { Label = "Beef: rolled rib eye / scotch fillet roast" });
             await page.ClickAsync("button:has-text('Save recipe')");
             await Expect(page.Locator("h1")).ToHaveTextAsync(title);
-            Id = new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[1];
+            Id = new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[2];
 
             await PlanUi.PlanAsync(page, fixture.BaseUrl, PlanUi.Today(), "recipe", title);
             await Expect(page.Locator(".tonight", new() { HasText = title })).ToHaveCountAsync(1);
-            await page.GotoAsync($"{fixture.BaseUrl}/plan/{PlanUi.WeekOf(PlanUi.Today())}/day/{PlanUi.Today()}");
+            await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{PlanUi.WeekOf(PlanUi.Today())}/day/{PlanUi.Today()}");
             var didnt = PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasTextString = title }).GetByRole(AriaRole.Link, new() { Name = "Didn't happen" });
-            EntryId = new Uri(fixture.BaseUrl + await didnt.GetAttributeAsync("href")).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[2];
+            EntryId = new Uri(fixture.BaseUrl + await didnt.GetAttributeAsync("href")).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[3];
 
             await page.Context.CloseAsync();
 
@@ -166,25 +166,25 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
             page = await fixture.SignInAsync("aubrey", javaScript: false);
 
             // A cook session of the roast, for the cook mode pages.
-            await page.GotoAsync($"{fixture.BaseUrl}/recipes/{Id}/prep?when=now&kg=2&start=1");
+            await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{Id}/prep?when=now&kg=2&start=1");
             await page.Locator(".start-confirm").GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).ClickAsync();
-            await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/cook/sessions/", StringComparison.Ordinal));
+            await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/mise/cook/sessions/", StringComparison.Ordinal));
             SessionPath = new Uri(page.Url).AbsolutePath;
 
-            await page.GotoAsync(fixture.BaseUrl + "/people/new");
+            await page.GotoAsync(fixture.BaseUrl + "/mise/people/new");
             var panel = page.Locator("dialog[open].panel-dialog");
             await panel.Locator("#p-name").FillAsync("Sweeper" + tag);
             await panel.Locator(".segmented--radios label", new() { HasTextRegex = new System.Text.RegularExpressions.Regex("^Child$") }).ClickAsync();
             await panel.Locator("#p-allergies").FillAsync(tag + "sweepnuts");
             await panel.GetByRole(AriaRole.Button, new() { Name = "Save person" }).ClickAsync();
-            await page.WaitForURLAsync(fixture.BaseUrl + "/people");
-            await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+            await page.WaitForURLAsync(fixture.BaseUrl + "/mise/people");
+            await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
             await page.FillAsync("#title", $"Sweep satay {tag}");
             await page.FillAsync("#servings", "4");
             await page.FillAsync("#ingredients", $"3 tbsp {tag}sweepnut butter with a long description\n500 g chicken{tag}");
             await page.ClickAsync("button:has-text('Save recipe')");
             await Expect(page.Locator("h1")).ToHaveTextAsync($"Sweep satay {tag}");
-            WarnedId = new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[1];
+            WarnedId = new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[2];
             await page.Context.CloseAsync();
         }
 

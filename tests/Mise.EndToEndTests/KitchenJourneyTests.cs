@@ -10,7 +10,7 @@ public class KitchenJourneyTests(E2eFixture fixture)
 
     private async Task CreateRecipeAsync(IPage page, string title, string ingredients, string? roastGuide = null)
     {
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "6");
         await page.FillAsync("#ingredients", ingredients);
@@ -28,7 +28,7 @@ public class KitchenJourneyTests(E2eFixture fixture)
         await CreateRecipeAsync(page, $"Fritters {tag}", $"3 {veg}s, grated\n100 g feta{tag}");
         await CreateRecipeAsync(page, $"Stew {tag}", $"1 kg beef{tag}");
 
-        await Nav.MainNav(page, "Pantry").ClickAsync();
+        await page.GotoAsync(fixture.BaseUrl + "/mise/pantry");
         await page.FillAsync("#pt-name", $"{veg}s");
         // "Ready to pick" is only for the garden.
         var season = page.Locator("form.pantry-add .pantry-add__season");
@@ -41,7 +41,7 @@ public class KitchenJourneyTests(E2eFixture fixture)
         await Expect(page.Locator(".pantry-item", new() { HasText = $"{veg}s" })).ToContainTextAsync("Ready to pick");
 
         // What can we make: what's ready in the garden is pre-ticked.
-        await Nav.MainNav(page, "What can we make").ClickAsync();
+        await page.GotoAsync(fixture.BaseUrl + "/mise/what-can-we-make");
         await Expect(page.Locator(".chip", new() { HasText = $"{veg}s" }).Locator("input")).ToBeCheckedAsync();
         await page.ClickAsync("button:has-text('Find recipes')");
         var match = page.Locator(".match", new() { HasText = $"Fritters {tag}" });
@@ -51,7 +51,7 @@ public class KitchenJourneyTests(E2eFixture fixture)
         // Plan it for tonight, and the shopping list asks us to check the garden for the zucchinis rather than buy them.
         await match.Locator("button:has-text('Plan for tonight')").ClickAsync();
         await Expect(page.Locator(".tonight", new() { HasText = $"Fritters {tag}" })).ToHaveCountAsync(1);
-        await page.GotoAsync(fixture.BaseUrl + "/shopping");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/shopping");
         await Expect(page.Locator("#shopping-check .shopping-check__item", new() { HasText = veg })).ToContainTextAsync("Garden · in season");
         await Expect(page.Locator(".shopping-items .shopping-item", new() { HasText = veg })).ToHaveCountAsync(0);
         await Expect(page.Locator(".shopping-items:not(.have) .shopping-item", new() { HasText = $"feta{tag}" })).ToHaveCountAsync(1);
@@ -100,7 +100,7 @@ public class KitchenJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync("aubrey-nojs", javaScript: false);
         var name = $"Our oven lamb {Tag()}";
 
-        await page.GotoAsync(fixture.BaseUrl + "/roasts/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/roasts/new");
         await page.FillAsync("#name", name);
         await page.FillAsync("#oven", "170");
         await page.FillAsync("#bench", "30");

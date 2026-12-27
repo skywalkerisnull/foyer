@@ -14,7 +14,7 @@ public class NoRoleJourneyTests(E2eFixture fixture)
     {
         await using var context = await fixture.Browser.NewContextAsync(new() { ViewportSize = new() { Width = width, Height = 800 } });
         var page = await context.NewPageAsync();
-        await page.GotoAsync(fixture.BaseUrl + "/plan");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/plan");
         await page.FillAsync("input[name=username]", "norole-visitor");
         await page.ClickAsync("input[type=submit]");
 
@@ -23,13 +23,13 @@ public class NoRoleJourneyTests(E2eFixture fixture)
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Back to the plan" })).ToHaveCountAsync(0);
 
         // The wordmark sits above the message, not beside it.
-        var header = (await page.Locator(".app > .m-header").BoundingBoxAsync())!;
+        var header = (await page.Locator(".app > header").BoundingBoxAsync())!;
         var main = (await page.Locator("#main").BoundingBoxAsync())!;
-        Assert.True(header.Y < 5 && header.Y + header.Height <= main.Y + 1, $"header {header.Y}+{header.Height}, main {main.Y}");
+        Assert.True(header.Y < 12 && header.Y + header.Height <= main.Y + 1, $"header {header.Y}+{header.Height}, main {main.Y}");
         Assert.True(main.X < 5 && main.Width > width - 20, $"main {main.X} wide {main.Width}");
 
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
         await page.WaitForURLAsync(url => !url.StartsWith(fixture.BaseUrl, StringComparison.Ordinal));
-        Assert.DoesNotContain(await context.CookiesAsync([fixture.BaseUrl]), c => c.Name == "mise.auth");
+        Assert.DoesNotContain(await context.CookiesAsync([fixture.BaseUrl]), c => c.Name == "foyer.auth");
     }
 }

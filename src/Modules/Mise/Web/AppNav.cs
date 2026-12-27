@@ -13,17 +13,17 @@ public sealed record NavItem(string Text, string Href, IconName Icon, string[] C
 /// </summary>
 public static class AppNav
 {
-    private static readonly NavItem Plan = new("Plan", "/plan", IconName.Calendar, ["/plan"]);
-    private static readonly NavItem Recipes = new("Recipes", "/recipes", IconName.Book, ["/recipes", "/meals"]);
-    private static readonly NavItem WhatCanWeMake = new("What can we make", "/what-can-we-make", IconName.Search, ["/what-can-we-make"]);
-    private static readonly NavItem Cook = new("Cook", "/cook", IconName.Flame, ["/cook"]);
-    private static readonly NavItem Shopping = new("Shopping", "/shopping", IconName.Cart, ["/shopping"]);
-    private static readonly NavItem Pantry = new("Pantry", "/pantry", IconName.Pantry, ["/pantry"]);
-    private static readonly NavItem Products = new("Products", "/products", IconName.Link, ["/products"]);
-    private static readonly NavItem Freezer = new("Freezer", "/freezer", IconName.Freezer, ["/freezer"]);
-    private static readonly NavItem Takeaway = new("Takeaway places", "/takeaway", IconName.Takeaway, ["/takeaway"]);
-    private static readonly NavItem People = new("People", "/people", IconName.People, ["/people"]);
-    private static readonly NavItem RoastGuides = new("Roast guides", "/roasts", IconName.Timer, ["/roasts"]);
+    private static readonly NavItem Plan = new("Plan", "/mise/plan", IconName.Calendar, ["/mise/plan"]);
+    private static readonly NavItem Recipes = new("Recipes", "/mise/recipes", IconName.Book, ["/mise/recipes", "/mise/meals"]);
+    private static readonly NavItem WhatCanWeMake = new("What can we make", "/mise/what-can-we-make", IconName.Search, ["/mise/what-can-we-make"]);
+    private static readonly NavItem Cook = new("Cook", "/mise/cook", IconName.Flame, ["/mise/cook"]);
+    private static readonly NavItem Shopping = new("Shopping", "/mise/shopping", IconName.Cart, ["/mise/shopping"]);
+    private static readonly NavItem Pantry = new("Pantry", "/mise/pantry", IconName.Pantry, ["/mise/pantry"]);
+    private static readonly NavItem Products = new("Products", "/mise/products", IconName.Link, ["/mise/products"]);
+    private static readonly NavItem Freezer = new("Freezer", "/mise/freezer", IconName.Freezer, ["/mise/freezer"]);
+    private static readonly NavItem Takeaway = new("Takeaway places", "/mise/takeaway", IconName.Takeaway, ["/mise/takeaway"]);
+    private static readonly NavItem People = new("People", "/mise/people", IconName.People, ["/mise/people"]);
+    private static readonly NavItem RoastGuides = new("Roast guides", "/mise/roasts", IconName.Timer, ["/mise/roasts"]);
 
     private static readonly NavItem[] ParentSidebar =
     [
@@ -36,10 +36,10 @@ public static class AppNav
     [
         Plan,
         // On phone "What can we make?" sits under Recipes (flow-sitemap); on desktop it has its own sidebar item.
-        Recipes with { Covers = ["/recipes", "/meals", "/what-can-we-make"] },
+        Recipes with { Covers = ["/mise/recipes", "/mise/meals", "/mise/what-can-we-make"] },
         Cook,
         Shopping,
-        new("More", "/more", IconName.Menu, ["/more", "/settings", "/notifications", "/pantry", "/products", "/freezer", "/takeaway", "/people", "/roasts"]),
+        new("More", "/mise/more", IconName.Menu, ["/mise/more", "/mise/more", "/mise/notifications", "/mise/pantry", "/mise/products", "/mise/freezer", "/mise/takeaway", "/mise/people", "/mise/roasts"]),
     ];
 
     private static readonly NavItem[] ParentMore = [Pantry, Products, Freezer, Takeaway, People, RoastGuides];
@@ -52,18 +52,18 @@ public static class AppNav
     /// <summary>Each place's own colour, in the sidebar, the phone's tab bar and on the More page. Recipes, the freezer and takeaway have their meals' colour.</summary>
     public static string? Tone(NavItem item) => item.Href switch
     {
-        "/plan" => "k-plan",
-        "/recipes" => "k-recipe",
-        "/what-can-we-make" => "k-find",
-        "/cook" => "k-cook",
-        "/shopping" => "k-shopping",
-        "/pantry" => "k-pantry",
-        "/products" => "k-products",
-        "/freezer" => "k-freezer",
-        "/takeaway" => "k-takeaway",
-        "/people" => "k-people",
-        "/roasts" => "k-roasts",
-        "/more" => "k-more",
+        "/mise/plan" => "k-plan",
+        "/mise/recipes" => "k-recipe",
+        "/mise/what-can-we-make" => "k-find",
+        "/mise/cook" => "k-cook",
+        "/mise/shopping" => "k-shopping",
+        "/mise/pantry" => "k-pantry",
+        "/mise/products" => "k-products",
+        "/mise/freezer" => "k-freezer",
+        "/mise/takeaway" => "k-takeaway",
+        "/mise/people" => "k-people",
+        "/mise/roasts" => "k-roasts",
+        "/mise/more" => "k-more",
         _ => null,
     };
 
@@ -91,11 +91,6 @@ public static class AppNav
 /// <summary>Who is signed in, as far as the app chrome cares. Authorisation itself stays with the policies.</summary>
 public static class SignedIn
 {
-    /// <summary>Which sign-in this is, to compare and nothing else (a hash): a phone's offline changes are only sent as the
-    /// person who made them.</summary>
-    public static string Key(ClaimsPrincipal user) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-        System.Text.Encoding.UTF8.GetBytes("mise|" + (user.FindFirst("sub")?.Value ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? user.Identity?.Name ?? ""))))[..16];
-
     /// <summary>A parent or a child of the household (the fallback policy's test).</summary>
     public static bool IsMember(ClaimsPrincipal user) =>
         user.Identity?.IsAuthenticated == true

@@ -49,7 +49,7 @@ public static class PlanUi
         string? servings = null, string mode = "plan")
     {
         var week = WeekOf(date);
-        var url = $"{baseUrl}/plan/{week}/add?date={date}&slot={slot}&kind={kind}";
+        var url = $"{baseUrl}/mise/plan/{week}/add?date={date}&slot={slot}&kind={kind}";
         if (kind == "recipe") url += "&q=" + Uri.EscapeDataString(title);
         await page.GotoAsync(url);
         var panel = Panel(page);
@@ -57,7 +57,7 @@ public static class PlanUi
         await panel.Locator("label.row", new() { HasText = title }).First.ClickAsync();
         if (servings is not null) await panel.Locator("#add-servings").FillAsync(servings);
         await panel.Locator($"button[name=mode][value={mode}]").ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{week}");
     }
     /// <summary>The week list's tile (or tiles: a vote tile too) for <paramref name="date"/> (yyyy-MM-dd).</summary>
     public static ILocator Tile(IPage page, string date) => page.Locator($".week-tiles .tile[data-date='{date}']");
@@ -68,11 +68,11 @@ public static class PlanUi
     /// <summary>Removes the planned meal or option titled <paramref name="title"/> through the day page.</summary>
     public static async Task RemoveAsync(IPage page, string baseUrl, string date, string title)
     {
-        await page.GotoAsync($"{baseUrl}/plan/{WeekOf(date)}/day/{date}");
+        await page.GotoAsync($"{baseUrl}/mise/plan/{WeekOf(date)}/day/{date}");
         var entry = DayPanel(page).Locator(".entry", new() { HasTextString = title });
         await entry.First.GetByRole(AriaRole.Button, new() { Name = "Remove" }).ClickAsync();
         await Expect(DayPanel(page)).ToHaveCountAsync(0); // htmx swapped the plan and closed it, or the post redirected
-        await page.GotoAsync($"{baseUrl}/plan/{WeekOf(date)}/day/{date}");
+        await page.GotoAsync($"{baseUrl}/mise/plan/{WeekOf(date)}/day/{date}");
         await Expect(DayPanel(page).Locator(".entry", new() { HasTextString = title })).ToHaveCountAsync(0);
     }
 

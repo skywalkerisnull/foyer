@@ -311,7 +311,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     {
         var query = Fields(when, resetServings).Select(f => $"{f.Key}={Uri.EscapeDataString(f.Value)}").ToList();
         if (start) query.Add("start=1");
-        return $"/recipes/{Uri.EscapeDataString(Recipe.Id)}/{path}?{string.Join("&", query)}";
+        return $"/mise/recipes/{Uri.EscapeDataString(Recipe.Id)}/{path}?{string.Join("&", query)}";
     }
 
     /// <summary>The choices as the address's fields, in its order (no "start"): "Ready to start" posts them as hidden inputs.</summary>
@@ -386,7 +386,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     public static string PrepUrl(MealEntry entry, bool fragment = false)
     {
         var week = Weeks.TryParse(entry.Date, out var date) ? $"&week={Weeks.ToText(Weeks.StartOf(date))}" : "";
-        return $"/recipes/{Uri.EscapeDataString(CookRecipeId(entry))}/{(fragment ? "_prep" : "prep")}?entry={Uri.EscapeDataString(entry.Id)}{week}";
+        return $"/mise/recipes/{Uri.EscapeDataString(CookRecipeId(entry))}/{(fragment ? "_prep" : "prep")}?entry={Uri.EscapeDataString(entry.Id)}{week}";
     }
 
     /// <summary>

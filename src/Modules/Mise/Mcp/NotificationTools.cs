@@ -68,6 +68,6 @@ internal sealed class NotificationTools(MiseApiClient api)
     [Description("How a phone gets notifications. Signing a device up is for its browser (the Push API), not for an assistant: this says where to do it and gives the key a browser subscribes with.")]
     public async Task<string> Help(CancellationToken ct) => McpJson.Of(
         ("howTo", "Open Mise on the phone, go to More, then Notifications, and tap \"Turn on notifications on this phone\". On an iPhone, add Mise to the Home Screen first (iOS 16.4 or later)."),
-        ("page", "/notifications"),
+        ("page", "/mise/notifications"),
         ("vapidPublicKey", await api.GetVapidPublicKeyAsync(ct)));
 }

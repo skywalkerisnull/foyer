@@ -23,7 +23,7 @@ public class MealServeTimeApiTests(MiseFixture fixture)
 
     private static async Task<string> RecipeAsync(HttpClient parent, string title = "Slow-cooked beef")
     {
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = title + " " + Guid.NewGuid().ToString("N")[..8],
             servings = 4,
@@ -34,16 +34,16 @@ public class MealServeTimeApiTests(MiseFixture fixture)
     }
 
     private static async Task<JsonNode> PlanAsync(HttpClient parent, string date, string recipeId, string? serveTime = null) =>
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId, servings = 4, serveTime }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId, servings = 4, serveTime }, Ct));
 
     // Empty (or left out) is "not set".
     private static string? ServeTime(JsonNode entry) => entry["serveTime"]?.GetValue<string>() is { Length: > 0 } t ? t : null;
 
     private static Task<HttpResponseMessage> SetAsync(HttpClient client, string id, string serveTime) =>
-        client.PostAsJsonAsync($"/v1/meal-entries/{id}:serveTime", new { serveTime }, Ct);
+        client.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:serveTime", new { serveTime }, Ct);
 
     private static async Task<JsonNode> EntryAsync(HttpClient client, string week, string id) =>
-        (await ReadAsync(await client.GetAsync($"/v1/weeks/{week}", Ct)))["entries"]!.AsArray().Single(e => e!["id"]!.GetValue<string>() == id)!;
+        (await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{week}", Ct)))["entries"]!.AsArray().Single(e => e!["id"]!.GetValue<string>() == id)!;
 
     [Fact]
     public async Task A_serve_time_is_set_kept_on_the_week_and_cleared()
@@ -73,7 +73,7 @@ public class MealServeTimeApiTests(MiseFixture fixture)
         Assert.Equal("17:45", ServeTime(meal));
 
         var sunday = DateOnly.Parse(saturday).AddDays(1).ToString("yyyy-MM-dd");
-        var moved = await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{id}:move", new { date = sunday, slot = "MEAL_SLOT_DINNER" }, Ct));
+        var moved = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:move", new { date = sunday, slot = "MEAL_SLOT_DINNER" }, Ct));
         Assert.Equal("17:45", ServeTime(moved));
     }
 
@@ -95,7 +95,7 @@ public class MealServeTimeApiTests(MiseFixture fixture)
         Assert.Contains("serve_time", body);
         Assert.Contains("Give the time as HH:mm, e.g. 18:00.", body);
 
-        var onCreate = await parent.PostAsJsonAsync("/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_LUNCH", recipeId = recipe, serveTime }, Ct);
+        var onCreate = await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_LUNCH", recipeId = recipe, serveTime }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, onCreate.StatusCode);
         Assert.Contains("serve_time", await onCreate.Content.ReadAsStringAsync(Ct));
     }
@@ -106,7 +106,7 @@ public class MealServeTimeApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var saturday = FreshSaturday();
         var main = (await PlanAsync(parent, saturday, await RecipeAsync(parent, "Roast beef")))["id"]!.GetValue<string>();
-        var dish = (await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        var dish = (await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { recipeId = await RecipeAsync(parent, "Gravy"), withEntryId = main }, Ct)))["id"]!.GetValue<string>();
 
         var set = await ReadAsync(await SetAsync(parent, dish, "18:30"));
@@ -116,7 +116,7 @@ public class MealServeTimeApiTests(MiseFixture fixture)
         Assert.Equal("18:30", ServeTime(await EntryAsync(parent, saturday, dish)));
 
         // A dish is served with its meal: it isn't given a time of its own on create.
-        var own = await parent.PostAsJsonAsync("/v1/meal-entries", new { recipeId = await RecipeAsync(parent, "Peas"), withEntryId = main, serveTime = "19:00" }, Ct);
+        var own = await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { recipeId = await RecipeAsync(parent, "Peas"), withEntryId = main, serveTime = "19:00" }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, own.StatusCode);
         Assert.Contains("serve_time", await own.Content.ReadAsStringAsync(Ct));
     }
@@ -142,10 +142,10 @@ public class MealServeTimeApiTests(MiseFixture fixture)
         var saturday = FreshSaturday();
         var recipe = await RecipeAsync(parent);
         var cooked = (await PlanAsync(parent, saturday, recipe))["id"]!.GetValue<string>();
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{cooked}:cook", new { }, Ct));
-        var skipped = (await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{cooked}:cook", new { }, Ct));
+        var skipped = (await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = saturday, slot = "MEAL_SLOT_LUNCH", recipeId = recipe }, Ct)))["id"]!.GetValue<string>();
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{skipped}:skip", new { reason = "Out" }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{skipped}:skip", new { reason = "Out" }, Ct));
 
         foreach (var id in new[] { cooked, skipped })
         {

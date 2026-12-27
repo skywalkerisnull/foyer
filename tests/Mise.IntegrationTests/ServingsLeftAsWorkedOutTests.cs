@@ -66,20 +66,20 @@ public class ServingsLeftAsWorkedOutTests(MiseFixture fixture)
     {
         var api = await fixture.ApiClientAsync("parent");
         // Someone in the household, so who's eating works the servings out.
-        await ReadAsync(await api.PostAsJsonAsync("/v1/people", new { name = $"Ava{Tag()}", role = "HOUSEHOLD_ROLE_PARENT", portion = 1 }, Ct));
-        var recipe = Text(await ReadAsync(await api.PostAsJsonAsync("/v1/recipes",
+        await ReadAsync(await api.PostAsJsonAsync("/mise/v1/people", new { name = $"Ava{Tag()}", role = "HOUSEHOLD_ROLE_PARENT", portion = 1 }, Ct));
+        var recipe = Text(await ReadAsync(await api.PostAsJsonAsync("/mise/v1/recipes",
             new { title = $"Peanut curry {Tag()}", servings = 4, ingredients = new[] { new { name = $"beef{Tag()}", quantity = 500.0, unit = "g" } } }, Ct)), "id");
         return (api, await fixture.PageClientAsync($"Planner{Tag()}"), recipe);
     }
 
     private static async Task<List<JsonNode>> EntriesAsync(HttpClient api, DateOnly week, string recipe) =>
-        (await ReadAsync(await api.GetAsync($"/v1/weeks/{D(week)}", Ct)))["entries"]!.AsArray()
+        (await ReadAsync(await api.GetAsync($"/mise/v1/weeks/{D(week)}", Ct)))["entries"]!.AsArray()
             .Where(e => Text(e, "recipeId") == recipe).Select(e => e!).ToList();
 
     /// <summary>The add sheet's form for <paramref name="recipe"/> on <paramref name="date"/>'s dinner, with servings set to its placeholder.</summary>
     private static async Task<List<KeyValuePair<string, string>>> AddFormWithWorkedOutServingsAsync(HttpClient page, DateOnly week, DateOnly date, string recipe)
     {
-        var html = await PageAsync(page, $"/plan/{D(week)}/add?date={D(date)}&slot=3&kind=recipe&pick=r:{recipe}");
+        var html = await PageAsync(page, $"/mise/plan/{D(week)}/add?date={D(date)}&slot=3&kind=recipe&pick=r:{recipe}");
         var servings = html.QuerySelector("#add-servings")!;
         var worked = servings.GetAttribute("placeholder");
         Assert.False(string.IsNullOrEmpty(worked));
@@ -96,7 +96,7 @@ public class ServingsLeftAsWorkedOutTests(MiseFixture fixture)
         var saturday = FreshSaturday();
 
         var fields = await AddFormWithWorkedOutServingsAsync(page, saturday, saturday, recipe);
-        var planned = await PostAsync(page, $"/plan/{D(saturday)}/entries", fields);
+        var planned = await PostAsync(page, $"/mise/plan/{D(saturday)}/entries", fields);
 
         Assert.Equal(HttpStatusCode.Redirect, planned.StatusCode);
         var entry = Assert.Single(await EntriesAsync(api, saturday, recipe));
@@ -112,7 +112,7 @@ public class ServingsLeftAsWorkedOutTests(MiseFixture fixture)
         var fields = await AddFormWithWorkedOutServingsAsync(page, saturday, saturday, recipe);
         fields.RemoveAll(f => f.Key is "days" or "daysPosted" or "cooking");
         fields.AddRange([new("daysPosted", "true"), new("days", $"{D(saturday)}:3"), new("days", $"{D(saturday.AddDays(2))}:3"), new("cooking", "each")]);
-        var planned = await PostAsync(page, $"/plan/{D(saturday)}/entries", fields);
+        var planned = await PostAsync(page, $"/mise/plan/{D(saturday)}/entries", fields);
 
         Assert.Equal(HttpStatusCode.Redirect, planned.StatusCode);
         var entries = await EntriesAsync(api, saturday, recipe);
@@ -125,14 +125,14 @@ public class ServingsLeftAsWorkedOutTests(MiseFixture fixture)
     {
         var (api, page, recipe) = await SetUpAsync();
         var saturday = FreshSaturday();
-        var entry = Text(await ReadAsync(await api.PostAsJsonAsync("/v1/meal-entries",
+        var entry = Text(await ReadAsync(await api.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = D(saturday), slot = "MEAL_SLOT_DINNER", recipeId = recipe }, Ct)), "id");
 
-        var html = await PageAsync(page, $"/plan/entries/{entry}/eaters?week={D(saturday)}");
+        var html = await PageAsync(page, $"/mise/plan/entries/{entry}/eaters?week={D(saturday)}");
         var servings = html.QuerySelector("#eaters-servings")!;
         var fields = Fields(servings.Closest("form")!).Where(f => f.Key != "servings").ToList();
         fields.Add(new("servings", servings.GetAttribute("placeholder")!));
-        var saved = await PostAsync(page, $"/plan/entries/{entry}/eaters", fields);
+        var saved = await PostAsync(page, $"/mise/plan/entries/{entry}/eaters", fields);
 
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         var stored = Assert.Single(await EntriesAsync(api, saturday, recipe));
@@ -149,7 +149,7 @@ public class ServingsLeftAsWorkedOutTests(MiseFixture fixture)
         var worked = int.Parse(fields.Single(f => f.Key == "servings").Value);
         fields.RemoveAll(f => f.Key == "servings");
         fields.Add(new("servings", (worked + 3).ToString()));
-        await PostAsync(page, $"/plan/{D(saturday)}/entries", fields);
+        await PostAsync(page, $"/mise/plan/{D(saturday)}/entries", fields);
 
         var entry = Assert.Single(await EntriesAsync(api, saturday, recipe));
         Assert.True(entry["servingsFixed"]?.GetValue<bool>() ?? false);

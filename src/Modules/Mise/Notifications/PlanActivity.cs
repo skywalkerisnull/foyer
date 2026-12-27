@@ -62,7 +62,7 @@ public sealed class PlanActivityNotices(MiseDbContext db, NotificationSender sen
         return sent;
     }
 
-    private static string Url(MealEntryEntity entry) => $"/plan/{Weeks.ToText(Weeks.StartOf(entry.Date))}/day/{Weeks.ToText(entry.Date)}";
+    private static string Url(MealEntryEntity entry) => $"/mise/plan/{Weeks.ToText(Weeks.StartOf(entry.Date))}/day/{Weeks.ToText(entry.Date)}";
 
     private static string FirstName(string name) => name.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "Someone";
 }

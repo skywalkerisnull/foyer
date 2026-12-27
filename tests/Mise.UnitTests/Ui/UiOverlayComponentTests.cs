@@ -134,17 +134,17 @@ public class UiOverlayComponentTests
     [Fact]
     public async Task MenuItem_link_or_button()
     {
-        var link = await RenderAsync<MenuItem>(P(("Text", "Edit recipe"), ("Href", "/recipes/1/edit"), ("Icon", IconName.Edit)));
+        var link = await RenderAsync<MenuItem>(P(("Text", "Edit recipe"), ("Href", "/mise/recipes/1/edit"), ("Icon", IconName.Edit)));
         var a = link.QuerySelector("a.menu__item")!;
-        Assert.Equal("/recipes/1/edit", a.GetAttribute("href"));
+        Assert.Equal("/mise/recipes/1/edit", a.GetAttribute("href"));
         Assert.Null(a.GetAttribute("type"));
         Assert.NotNull(a.QuerySelector("svg"));
         Assert.Contains("Edit recipe", a.TextContent);
 
-        var button = await RenderAsync<MenuItem>(P(("Text", "Remove"), ("Danger", true), ("hx-post", "/plan/e1/remove")));
+        var button = await RenderAsync<MenuItem>(P(("Text", "Remove"), ("Danger", true), ("hx-post", "/mise/plan/e1/remove")));
         var b = button.QuerySelector("button[type=submit]")!;
         Assert.Equal(["menu__item", "menu__item--danger"], Classes(b));
-        Assert.Equal("/plan/e1/remove", b.GetAttribute("hx-post"));
+        Assert.Equal("/mise/plan/e1/remove", b.GetAttribute("hx-post"));
         Assert.Null(b.QuerySelector("svg"));
         Assert.Equal("Remove", b.TextContent.Trim());
     }

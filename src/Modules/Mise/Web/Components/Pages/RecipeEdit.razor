@@ -1,5 +1,5 @@
-@page "/recipes/new"
-@page "/recipes/{Id}/edit"
+@page "/mise/recipes/new"
+@page "/mise/recipes/{Id}/edit"
 @attribute [Authorize(Policy = MisePolicies.Parent)]
 @inject MiseApiClient Api
 @inject NavigationManager Nav
@@ -13,12 +13,12 @@
 else if (notFound)
 {
     <EmptyState Title="Recipe not found" Icon="IconName.Book" IsPageTitle="true">
-        <Actions><Button Href="/recipes" Variant="ButtonVariant.Secondary">Back to the recipes</Button></Actions>
+        <Actions><Button Href="/mise/recipes" Variant="ButtonVariant.Secondary">Back to the recipes</Button></Actions>
     </EmptyState>
 }
 else
 {
-    <PageHeader Title="@(IsNew ? "Add a recipe" : "Edit recipe")" BackHref="/recipes" BackLabel="Back to recipes" />
+    <PageHeader Title="@(IsNew ? "Add a recipe" : "Edit recipe")" BackHref="/mise/recipes" BackLabel="Back to recipes" />
 
     @if (IsNew)
     {
@@ -102,14 +102,14 @@ else
 
             <div class="form-actions">
                 <Button>Save recipe</Button>
-                <Button Href="@(IsNew ? "/recipes" : $"/recipes/{Id}")" Variant="ButtonVariant.Secondary">Cancel</Button>
+                <Button Href="@(IsNew ? "/mise/recipes" : $"/mise/recipes/{Id}")" Variant="ButtonVariant.Secondary">Cancel</Button>
             </div>
         </EditForm>
     </Card>
 
     @if (!IsNew)
     {
-        <form method="post" action="/recipes/@Id/delete" class="danger-zone">
+        <form method="post" action="/mise/recipes/@Id/delete" class="danger-zone">
             <AntiforgeryToken />
             <input type="hidden" name="confirm" value="yes" />
             <Button Variant="ButtonVariant.DangerSecondary" Icon="IconName.Trash">Delete this recipe</Button>
@@ -186,7 +186,7 @@ else
             var ingredients = await Api.ParseIngredientsAsync(RecipeForm.Lines(form.IngredientsText));
             var recipe = form.ToRecipe(Id ?? "", ingredients);
             var saved = IsNew ? await Api.CreateRecipeAsync(recipe) : await Api.UpdateRecipeAsync(recipe);
-            Nav.NavigateTo($"/recipes/{saved.Id}");
+            Nav.NavigateTo($"/mise/recipes/{saved.Id}");
         }
         catch (ApiValidationException ex)
         {

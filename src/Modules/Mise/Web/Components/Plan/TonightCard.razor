@@ -27,7 +27,7 @@
             {
                 <Button Href="@StartCookingModel.PrepUrl(first)" Icon="IconName.Flame"
                         data-panel hx-get="@StartCookingModel.PrepUrl(first, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
-                <Button Href="@($"/recipes/{StartCookingModel.CookRecipeId(first)}")" Variant="ButtonVariant.Secondary" Icon="IconName.Book">Recipe</Button>
+                <Button Href="@($"/mise/recipes/{StartCookingModel.CookRecipeId(first)}")" Variant="ButtonVariant.Secondary" Icon="IconName.Book">Recipe</Button>
             }
             @if (Model.IsParent)
             {

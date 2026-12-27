@@ -20,7 +20,7 @@ public class ShoppingViewJourneyTests(E2eFixture fixture)
 
     private async Task RecipeAsync(IPage page, string title, string ingredients)
     {
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", ingredients);
@@ -50,7 +50,7 @@ public class ShoppingViewJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
         var (curry, stew, beef, carrot, week, saturday) = await PlanTwoAsync(page);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}?view=all");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}?view=all");
 
         // All items is the combined list: 800 g + 400 g of beef, scaled to who's eating; By meal splits it.
         await Expect(Switch(page, "All items")).ToHaveAttributeAsync("aria-checked", "true");
@@ -58,7 +58,7 @@ public class ShoppingViewJourneyTests(E2eFixture fixture)
         await page.EvaluateAsync("document.querySelector('.shopping-meals').dataset.probe = 'kept'");
         await Switch(page, "By meal").ClickAsync();
         await Expect(Switch(page, "By meal")).ToHaveAttributeAsync("aria-checked", "true");
-        await page.WaitForURLAsync(u => u.EndsWith($"/shopping/{week}?view=meal", StringComparison.Ordinal));
+        await page.WaitForURLAsync(u => u.EndsWith($"/mise/shopping/{week}?view=meal", StringComparison.Ordinal));
         Assert.Equal("kept", await page.EvaluateAsync<string>("document.querySelector('.shopping-meals').dataset.probe")); // only the list swapped
 
         var sat = Group(page, curry);
@@ -70,7 +70,7 @@ public class ShoppingViewJourneyTests(E2eFixture fixture)
         await Expect(sat.Locator(".shopping-item", new() { HasText = carrot })).ToHaveCountAsync(0);
         var satBeef = await sat.Locator(".shopping-item", new() { HasText = beef }).Locator(".item-amount").InnerTextAsync();
         Assert.NotEqual(combined, satBeef); // the curry's share, not the week's total
-        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= 390"));
+        Assert.True(await page.EvaluateAsync<bool>("Math.max(document.documentElement.scrollWidth, document.querySelector('main').scrollWidth) <= 390"));
 
         // A tick under the curry shows under the stew too, and in All items.
         await sat.Locator(".shopping-item", new() { HasText = beef }).GetByRole(AriaRole.Checkbox).ClickAsync();
@@ -82,7 +82,7 @@ public class ShoppingViewJourneyTests(E2eFixture fixture)
         // Remembered: back to By meal, and a plain visit opens in it.
         await Switch(page, "By meal").ClickAsync();
         await Expect(Group(page, curry)).ToHaveCountAsync(1);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
         await Expect(Switch(page, "By meal")).ToHaveAttributeAsync("aria-checked", "true");
         await Expect(Group(page, stew)).ToHaveCountAsync(1);
     }
@@ -92,7 +92,7 @@ public class ShoppingViewJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey-nojs", javaScript: false, width: 390, height: 844);
         var (curry, stew, _, carrot, week, _) = await PlanTwoAsync(page);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}?view=all");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}?view=all");
 
         await Switch(page, "By meal").ClickAsync();
         await page.WaitForURLAsync(u => u.Contains("view=meal", StringComparison.Ordinal));
@@ -100,7 +100,7 @@ public class ShoppingViewJourneyTests(E2eFixture fixture)
 
         // A tick posts and comes back to the list, still By meal.
         await Group(page, stew).Locator(".shopping-item", new() { HasText = carrot }).GetByRole(AriaRole.Checkbox).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/shopping/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/shopping/{week}");
         await Expect(Switch(page, "By meal")).ToHaveAttributeAsync("aria-checked", "true");
         await Expect(Group(page, stew).Locator(".shopping-item.checked", new() { HasText = carrot })).ToHaveCountAsync(1);
 

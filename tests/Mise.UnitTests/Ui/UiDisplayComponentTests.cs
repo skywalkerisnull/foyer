@@ -1,3 +1,4 @@
+using Icon = Mise.Server.Web.Components.Ui.Icon;
 using Mise.Server.Web.Components.Ui;
 using static Mise.UnitTests.Ui.UiRenderer;
 
@@ -48,11 +49,11 @@ public class UiDisplayComponentTests
     [Fact]
     public async Task Button_with_href_is_a_link()
     {
-        var root = await RenderAsync<Button>(P(("Href", "/recipes/new"), ("Variant", ButtonVariant.Primary),
+        var root = await RenderAsync<Button>(P(("Href", "/mise/recipes/new"), ("Variant", ButtonVariant.Primary),
             ("ChildContent", Text("New recipe"))));
         var a = root.QuerySelector("a.btn.btn--primary");
         Assert.NotNull(a);
-        Assert.Equal("/recipes/new", a.GetAttribute("href"));
+        Assert.Equal("/mise/recipes/new", a.GetAttribute("href"));
         Assert.False(a.HasAttribute("type"));
         Assert.Contains("New recipe", a.TextContent);
         Assert.Null(root.QuerySelector("button"));
@@ -99,9 +100,9 @@ public class UiDisplayComponentTests
         Assert.NotNull(button.QuerySelector("svg[aria-hidden=true]"));
 
         var link = await RenderAsync<IconButton>(P(("Icon", IconName.Close), ("Label", "Close"), ("Small", true),
-            ("Href", "/plan")));
+            ("Href", "/mise/plan")));
         var a = link.QuerySelector("a.btn-icon.btn-icon--sm")!;
-        Assert.Equal("/plan", a.GetAttribute("href"));
+        Assert.Equal("/mise/plan", a.GetAttribute("href"));
         Assert.Equal("Close", a.GetAttribute("aria-label"));
     }
 
@@ -122,9 +123,9 @@ public class UiDisplayComponentTests
             ("ChildContent", Text("Dinner"))));
         Assert.NotNull(root.QuerySelector("button[type=submit].chip.chip--tap.chip--selected"));
 
-        var link = await RenderAsync<Chip>(P(("Element", ChipElement.Link), ("Href", "/recipes?tag=quick"),
+        var link = await RenderAsync<Chip>(P(("Element", ChipElement.Link), ("Href", "/mise/recipes?tag=quick"),
             ("ChildContent", Text("Quick"))));
-        Assert.Equal("/recipes?tag=quick", link.QuerySelector("a.chip")!.GetAttribute("href"));
+        Assert.Equal("/mise/recipes?tag=quick", link.QuerySelector("a.chip")!.GetAttribute("href"));
     }
 
     [Fact]
@@ -160,8 +161,8 @@ public class UiDisplayComponentTests
         var outline = await RenderAsync<Card>(P(("Variant", CardVariant.Outline), ("ChildContent", Text("x"))));
         Assert.Equal(["card", "card--outline"], Classes(outline.QuerySelector("section")!));
 
-        var link = await RenderAsync<Card>(P(("Href", "/recipes/1"), ("ChildContent", Text("Pie"))));
-        Assert.Equal("/recipes/1", link.QuerySelector("a.card")!.GetAttribute("href"));
+        var link = await RenderAsync<Card>(P(("Href", "/mise/recipes/1"), ("ChildContent", Text("Pie"))));
+        Assert.Equal("/mise/recipes/1", link.QuerySelector("a.card")!.GetAttribute("href"));
 
         var li = await RenderAsync<Card>(P(("Tag", "li"), ("Variant", CardVariant.Add), ("ChildContent", Text("Add"))));
         Assert.NotNull(li.QuerySelector("li.card.card--add"));
@@ -224,14 +225,14 @@ public class UiDisplayComponentTests
     public async Task PageHeader_renders_one_h1_and_a_phone_back_link()
     {
         var root = await RenderAsync<PageHeader>(P(("Title", "Pantry"), ("Sub", "What we have at home"),
-            ("BackHref", "/more"), ("BackLabel", "Back to More")));
+            ("BackHref", "/mise/more"), ("BackLabel", "Back to More")));
         Assert.Single(root.QuerySelectorAll("h1"));
         var header = root.QuerySelector("div.toolbar.page-header")!;
         Assert.Equal("Pantry", header.QuerySelector("h1.t-h1")!.TextContent);
         Assert.Equal("What we have at home", header.QuerySelector("p.t-small.muted")!.TextContent);
         var back = header.QuerySelector("a.only-phone")!;
         Assert.Equal("Back to More", back.GetAttribute("aria-label"));
-        Assert.Equal("/more", back.GetAttribute("href"));
+        Assert.Equal("/mise/more", back.GetAttribute("href"));
 
         var plain = await RenderAsync<PageHeader>(P(("Title", "Recipes")));
         Assert.Null(plain.QuerySelector("a"));

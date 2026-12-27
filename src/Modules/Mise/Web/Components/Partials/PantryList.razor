@@ -26,12 +26,12 @@
                         <div class="row__trail">
                             @if (garden)
                             {
-                                <form method="post" action="/pantry/@item.Id/season" class="inline-form" hx-post="/pantry/@item.Id/season" hx-target="#pantry-list" hx-swap="outerHTML">
+                                <form method="post" action="/mise/pantry/@item.Id/season" class="inline-form" hx-post="/mise/pantry/@item.Id/season" hx-target="#pantry-list" hx-swap="outerHTML">
                                     <AntiforgeryToken />
                                     <Switch On="item.InSeason" Label="@($"{item.Name} in season")" />
                                 </form>
                             }
-                            <form method="post" action="/pantry/@item.Id/delete" class="inline-form" hx-post="/pantry/@item.Id/delete" hx-target="#pantry-list" hx-swap="outerHTML">
+                            <form method="post" action="/mise/pantry/@item.Id/delete" class="inline-form" hx-post="/mise/pantry/@item.Id/delete" hx-target="#pantry-list" hx-swap="outerHTML">
                                 <AntiforgeryToken />
                                 <IconButton Icon="IconName.Trash" Label="@($"We've run out of {item.Name}")" />
                             </form>

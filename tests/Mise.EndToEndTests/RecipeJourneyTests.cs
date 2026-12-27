@@ -11,7 +11,7 @@ public class RecipeJourneyTests(E2eFixture fixture)
 
     private async Task<string> CreateRecipeAsync(IPage page, string title)
     {
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", "2 cups plain flour, sifted\n200g butter\n1 pinch salt");
@@ -54,7 +54,7 @@ public class RecipeJourneyTests(E2eFixture fixture)
         var title = Unique("Pavlova");
         await CreateRecipeAsync(page, title);
 
-        await page.GotoAsync(fixture.BaseUrl + "/recipes");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes");
         var urlBefore = page.Url;
         await page.FillAsync("input[name=q]", title);
 
@@ -74,7 +74,7 @@ public class RecipeJourneyTests(E2eFixture fixture)
         await page.ClickAsync("button:has-text('Scale')");
         await Expect(page.Locator("#ingredients li").Nth(1)).ToContainTextAsync("100 g");
 
-        await page.GotoAsync(fixture.BaseUrl + "/recipes?q=" + Uri.EscapeDataString(title));
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes?q=" + Uri.EscapeDataString(title));
         await Expect(page.Locator("#results .row")).ToHaveCountAsync(1);
     }
 
@@ -82,7 +82,7 @@ public class RecipeJourneyTests(E2eFixture fixture)
     public async Task Ingredient_lines_preview_as_they_are_typed()
     {
         var page = await fixture.SignInAsync("aubrey");
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
 
         await page.FillAsync("#ingredients", "1½ tbsp olive oil\nsalt, to taste");
 
@@ -108,7 +108,7 @@ public class RecipeJourneyTests(E2eFixture fixture)
 
         await page.ClickAsync("a:has-text('Edit')");
         await page.ClickAsync("button:has-text('Delete this recipe')");
-        await page.WaitForURLAsync(fixture.BaseUrl + "/recipes");
+        await page.WaitForURLAsync(fixture.BaseUrl + "/mise/recipes");
         await page.GotoAsync(url);
         await Expect(page.Locator("h1")).ToHaveTextAsync("Recipe not found");
     }
@@ -125,20 +125,20 @@ public class RecipeJourneyTests(E2eFixture fixture)
         await Expect(child.Locator("h1")).ToHaveTextAsync(title);
         await Expect(child.Locator("a:has-text('Edit')")).ToHaveCountAsync(0);
 
-        await child.GotoAsync(fixture.BaseUrl + "/recipes");
+        await child.GotoAsync(fixture.BaseUrl + "/mise/recipes");
         await Expect(child.Locator("a:has-text('Add recipe')")).ToHaveCountAsync(0);
 
-        await child.GotoAsync(fixture.BaseUrl + "/recipes/new");
-        await Expect(child.Locator("h1")).ToHaveTextAsync("You can't do that");
+        await child.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
+        await Expect(child.Locator("h1")).ToHaveTextAsync("That isn't open to you");
     }
-    private static string RecipeId(IPage page) => new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[1];
+    private static string RecipeId(IPage page) => new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[2];
 
     [Fact]
     public async Task The_recipe_page_shows_timers_and_start_cooking()
     {
         var page = await fixture.SignInAsync("aubrey-recipe-phone", width: 390, height: 844);
         var title = Unique("Soffritto");
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await StepsUi.FillAsync(page, "Dice the onion.", "Soften it in the oil.");
         await StepsUi.Timer(page, 2).ClickAsync();
@@ -157,15 +157,15 @@ public class RecipeJourneyTests(E2eFixture fixture)
 
         var start = page.Locator(".actionbar a", new() { HasTextString = "Start cooking" });
         await Expect(start).ToBeVisibleAsync();
-        await Expect(start).ToHaveAttributeAsync("href", $"/recipes/{id}/prep");
-        await Expect(start).ToHaveAttributeAsync("hx-get", $"/recipes/{id}/_prep");
+        await Expect(start).ToHaveAttributeAsync("href", $"/mise/recipes/{id}/prep");
+        await Expect(start).ToHaveAttributeAsync("hx-get", $"/mise/recipes/{id}/_prep");
         await Expect(page.Locator(".actionbar a", new() { HasTextString = "Add to plan" })).ToBeVisibleAsync();
         await Expect(page.Locator("aside.recipe__aside")).ToBeHiddenAsync();
 
         // With JavaScript the start sheet opens over the recipe page.
         await start.ClickAsync();
         await Expect(page.Locator("dialog#start-panel[open]")).ToBeVisibleAsync();
-        Assert.Equal($"/recipes/{id}", new Uri(page.Url).AbsolutePath);
+        Assert.Equal($"/mise/recipes/{id}", new Uri(page.Url).AbsolutePath);
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public class RecipeJourneyTests(E2eFixture fixture)
         var day = PlanUi.WeekOf(tomorrow) == PlanUi.WeekOf(today) ? tomorrow : today; // the card offers this week's days
 
         var card = page.Locator("aside.recipe__aside");
-        await Expect(card.Locator("a", new() { HasTextString = "Start cooking" })).ToHaveAttributeAsync("href", $"/recipes/{id}/prep");
+        await Expect(card.Locator("a", new() { HasTextString = "Start cooking" })).ToHaveAttributeAsync("href", $"/mise/recipes/{id}/prep");
         await Expect(page.Locator(".actionbar")).ToBeHiddenAsync();
         await card.Locator("#add-plan-day").SelectOptionAsync(day);
         await Expect(card.Locator("#add-plan-meal")).ToHaveValueAsync("3");
@@ -191,9 +191,9 @@ public class RecipeJourneyTests(E2eFixture fixture)
         await Expect(panel).ToBeVisibleAsync();
         await Expect(panel.Locator($"input[name=pick][value='r:{id}']")).ToBeCheckedAsync();
         await panel.Locator("button[name=mode][value=plan]").ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{PlanUi.WeekOf(day)}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{PlanUi.WeekOf(day)}");
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{PlanUi.WeekOf(day)}/day/{day}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{PlanUi.WeekOf(day)}/day/{day}");
         await Expect(PlanUi.DayPanel(page).Locator(".entry", new() { HasTextString = title })).ToHaveCountAsync(1);
         await PlanUi.RemoveAsync(page, fixture.BaseUrl, day, title);
     }

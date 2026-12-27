@@ -14,7 +14,7 @@ public class PlanJourneyTests(E2eFixture fixture)
 
     private async Task<string> CreateRecipeAsync(IPage page, string title, string ingredients)
     {
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", ingredients);
@@ -35,7 +35,7 @@ public class PlanJourneyTests(E2eFixture fixture)
         var week = FreshWeek();
         var sunday = Plus(week, 1);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}");
         await Expect(page.Locator("section.empty", new() { HasText = "Nothing planned yet" })).ToHaveCountAsync(1);
 
         await PlanUi.PlanAsync(page, fixture.BaseUrl, week, "recipe", pie, servings: "8");
@@ -46,7 +46,7 @@ public class PlanJourneyTests(E2eFixture fixture)
         await PlanUi.PlanAsync(page, fixture.BaseUrl, sunday, "recipe", tart, servings: "4");
         await Expect(PlanUi.Tile(page, sunday)).ToContainTextAsync(tart);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
         var cream = page.Locator(".shopping-item", new() { HasText = $"cream-{id}" });
         await Expect(cream.Locator(".item-amount")).ToHaveTextAsync("500 g"); // 200 g × 2 + 100 g
         await Expect(cream.Locator(".item-sources")).ToContainTextAsync(pie);
@@ -75,7 +75,7 @@ public class PlanJourneyTests(E2eFixture fixture)
         await Expect(vote.Locator(".tile__sub")).ToHaveTextAsync("No votes yet");
 
         var kid = await fixture.SignInAsync("child-sam", width: 390, height: 844);
-        await kid.GotoAsync($"{fixture.BaseUrl}/plan/{week}");
+        await kid.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}");
         var kidVote = kid.Locator($".tile--vote[data-date='{week}']");
         await Expect(kidVote.Locator("a:has-text('Pick')")).ToHaveCountAsync(0);
         await Expect(kid.Locator(".tile .btn-icon--primary")).ToHaveCountAsync(0);
@@ -84,7 +84,7 @@ public class PlanJourneyTests(E2eFixture fixture)
         await Expect(kidVote.Locator(".vote-btn--mine small")).ToContainTextAsync("child-sam");
         await Expect(kidVote.Locator(".tile__title")).ToHaveTextAsync($"Your vote: {tacos}");
 
-        await parent.GotoAsync($"{fixture.BaseUrl}/plan/{week}");
+        await parent.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}");
         await Expect(vote.Locator(".tile__sub")).ToHaveTextAsync("1 vote so far");
         await vote.Locator("a:has-text('Pick')").ClickAsync();
         var winner = PlanUi.DayPanel(parent).Locator(".entry.candidate", new() { HasText = tacos });
@@ -107,7 +107,7 @@ public class PlanJourneyTests(E2eFixture fixture)
         await Expect(PlanUi.Tile(page, week).Locator(".tile__title")).ToHaveTextAsync(soup);
 
         await PlanUi.RemoveAsync(page, fixture.BaseUrl, week, soup);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}");
         await Expect(page.Locator("section.empty", new() { HasText = "Nothing planned yet" })).ToHaveCountAsync(1);
     }
 
@@ -121,23 +121,23 @@ public class PlanJourneyTests(E2eFixture fixture)
         var nextWeek = FreshWeek(); // a later week of its own, so no other test shares it
 
         // Cook a double batch: the shopping list covers both, and the extra goes in the freezer.
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/add?date={week}&slot=3&kind=recipe&q={Uri.EscapeDataString(goulash)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/add?date={week}&slot=3&kind=recipe&q={Uri.EscapeDataString(goulash)}");
         var panel = PlanUi.Panel(page);
         await panel.Locator("label.row", new() { HasText = goulash }).ClickAsync();
         await panel.Locator("#add-servings").FillAsync("4");
         await panel.Locator("#add-extra").FillAsync("4");
         await panel.Locator("button[name=mode][value=plan]").ClickAsync();
         await Expect(PlanUi.Tile(page, week).Locator(".tile__sub")).ToHaveTextAsync("Recipe · serves 4, 4 extra to freeze");
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
         await Expect(page.Locator(".shopping-item", new() { HasText = $"beef-{id}" }).Locator(".item-amount")).ToHaveTextAsync("1 kg");
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{week}");
         await PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasText = goulash }).Locator("button:has-text('Cooked & froze')").ClickAsync();
         await Expect(PlanUi.DayPanel(page)).ToHaveCountAsync(0);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{week}");
         await Expect(PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasText = goulash }).Locator(".chip--success")).ToHaveTextAsync("Had it");
 
-        await page.GotoAsync($"{fixture.BaseUrl}/freezer");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/freezer");
         var batch = page.Locator(".freezer-item", new() { HasText = goulash });
         await Expect(batch.Locator(".item-amount")).ToHaveTextAsync("4 portions");
 
@@ -145,12 +145,12 @@ public class PlanJourneyTests(E2eFixture fixture)
         await PlanUi.PlanAsync(page, fixture.BaseUrl, nextWeek, "freezer", goulash, servings: "3");
         await Expect(PlanUi.Tile(page, nextWeek)).ToHaveClassAsync(new System.Text.RegularExpressions.Regex(@"\bk-freezer\b"));
         await Expect(PlanUi.Tile(page, nextWeek).Locator(".tile__sub")).ToContainTextAsync("Freezer · frozen");
-        await page.GotoAsync($"{fixture.BaseUrl}/freezer");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/freezer");
         await Expect(page.Locator(".freezer-item", new() { HasText = goulash }).Locator(".item-amount")).ToHaveTextAsync("1 portion");
 
         // Asking for more than is left explains why in the open sheet, rather than failing.
         var sunday = Plus(nextWeek, 1);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{nextWeek}/add?date={sunday}&slot=3&kind=freezer");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{nextWeek}/add?date={sunday}&slot=3&kind=freezer");
         await panel.Locator("label.row", new() { HasText = goulash }).ClickAsync();
         await panel.Locator("#add-servings").FillAsync("2");
         await panel.Locator("button[name=mode][value=plan]").ClickAsync();
@@ -168,7 +168,7 @@ public class PlanJourneyTests(E2eFixture fixture)
         await PlanUi.PlanAsync(page, fixture.BaseUrl, today, "recipe", title);
         try
         {
-            await page.GotoAsync($"{fixture.BaseUrl}/plan");
+            await page.GotoAsync($"{fixture.BaseUrl}/mise/plan");
             var tonight = page.Locator("section.tonight");
             await Expect(tonight).ToContainTextAsync(title);
             await Expect(tonight.Locator(".chip.k-recipe")).ToHaveTextAsync("Recipe");
@@ -193,12 +193,12 @@ public class PlanJourneyTests(E2eFixture fixture)
         await PlanUi.PlanAsync(page, fixture.BaseUrl, week, "recipe", title); // Saturday too, so the week isn't empty after
         await PlanUi.PlanAsync(page, fixture.BaseUrl, sunday, "recipe", title);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}");
         await PlanUi.Tile(page, sunday).ClickAsync();
         var sheet = PlanUi.DayPanel(page);
         await Expect(sheet).ToBeVisibleAsync();
         Assert.True(await sheet.EvaluateAsync<bool>("d => d.matches(':modal')"));
-        Assert.Equal($"/plan/{week}", new Uri(page.Url).AbsolutePath);
+        Assert.Equal($"/mise/plan/{week}", new Uri(page.Url).AbsolutePath);
         await Expect(sheet.Locator("#day-panel-title")).ToHaveTextAsync("Sunday");
         await Expect(sheet.Locator(".overlay__title .t-small")).ToContainTextAsync(DateOnly.Parse(sunday).ToString("d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU")) + " · ");
         await Expect(sheet.Locator(".entry.planned")).ToContainTextAsync(title);
@@ -219,13 +219,13 @@ public class PlanJourneyTests(E2eFixture fixture)
         await PlanUi.PlanAsync(page, fixture.BaseUrl, monday, "recipe", title);
 
         await PlanUi.Tile(page, monday).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{week}/day/{monday}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{week}/day/{monday}");
         var sheet = PlanUi.DayPanel(page);
         await Expect(sheet).ToBeVisibleAsync();
         await sheet.Locator(".entry.planned", new() { HasText = title }).GetByRole(AriaRole.Button, new() { Name = "Cooked" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{week}");
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{monday}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{monday}");
         await Expect(PlanUi.DayPanel(page).Locator(".entry.planned .chip--success")).ToHaveTextAsync("Had it");
         await Expect(PlanUi.DayPanel(page).GetByRole(AriaRole.Button, new() { Name = "Cooked" })).ToHaveCountAsync(0);
     }
@@ -236,7 +236,7 @@ public class PlanJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync("aubrey-nojs", javaScript: false);
         var name = $"Lasagne {Guid.NewGuid():N}"[..14];
 
-        await page.GotoAsync($"{fixture.BaseUrl}/freezer");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/freezer");
         await page.FillAsync("#fz-name", name);
         await page.FillAsync("#fz-portions", "2");
         await page.ClickAsync("button:has-text('Add to freezer')");
@@ -247,7 +247,7 @@ public class PlanJourneyTests(E2eFixture fixture)
         await Expect(page.Locator(".freezer-item", new() { HasText = name }).Locator(".item-amount")).ToHaveTextAsync("1 portion");
 
         var kid = await fixture.SignInAsync("child-alex");
-        await kid.GotoAsync($"{fixture.BaseUrl}/freezer");
+        await kid.GotoAsync($"{fixture.BaseUrl}/mise/freezer");
         await Expect(kid.Locator(".freezer-item", new() { HasText = name })).ToHaveCountAsync(1);
         await Expect(kid.Locator("button:has-text('Add to freezer')")).ToHaveCountAsync(0);
         await Expect(kid.Locator(".freezer-item button")).ToHaveCountAsync(0);

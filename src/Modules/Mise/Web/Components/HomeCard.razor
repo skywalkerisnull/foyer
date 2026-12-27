@@ -1,0 +1,53 @@
+@inject MiseApiClient Api
+@inject TimeProvider Clock
+@inject IConfiguration Configuration
+@* Tonight, on Foyer's Home: drawn with the shell's own styles, not Mise's. *@
+<section class="dinner">
+    <p class="n">@(serve is null ? "Tonight" : $"Tonight · {serve}")</p>
+    @if (dinners.Count == 0)
+    {
+        <h2>Nothing planned</h2>
+        <div class="btns"><a class="btn p" href="/mise/plan">Plan dinner</a><a class="btn" href="/mise/what-can-we-make">What can we make?</a></div>
+    }
+    else
+    {
+        <h2>@dinners[0].RecipeTitle</h2>
+        @if (DishText.Line([.. DishText.Order(all.Where(d => d.WithEntryId == dinners[0].Id))]) is { } served)
+        {
+            <p>@served</p>
+        }
+        @foreach (var other in dinners.Skip(1))
+        {
+            <p>and @other.RecipeTitle</p>
+        }
+        <div class="btns">
+            @if (cooking is not null)
+            {
+                <a class="btn p" href="/mise/cook">Cooking now</a>
+            }
+            else if (Pages.Cook.Starts(all).FirstOrDefault() is { } start)
+            {
+                <a class="btn p" href="@StartCookingModel.PrepUrl(start)">Start cooking</a>
+            }
+            <a class="btn" href="/mise/plan">See the week</a>
+        </div>
+    }
+</section>
+
+@code {
+    private IReadOnlyList<MealEntry> all = [];
+    private IReadOnlyList<MealEntry> dinners = [];
+    private CookSession? cooking;
+    private string? serve;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var today = Weeks.Today(Clock, Configuration);
+        var week = Api.GetWeekAsync(Weeks.ToText(Weeks.StartOf(today)));
+        var sessions = await Api.ListCookSessionsAsync();
+        all = [.. (await week).Entries.Where(e => e.Status == MealEntryStatus.Planned && e.Date == Weeks.ToText(today) && e.Slot == MealSlot.Dinner)];
+        dinners = [.. all.Where(e => e.WithEntryId.Length == 0)];
+        cooking = sessions.FirstOrDefault(s => all.Any(e => e.Id == s.MealEntryId));
+        serve = dinners.Count > 0 ? MealText.ServeClock(dinners[0]) : null;
+    }
+}

@@ -23,13 +23,13 @@ public class ShoppingCheckJourneyTests(E2eFixture fixture)
     {
         var tag = Tag();
         var (passata, salt, beef) = ($"passata {tag}", $"salt {tag}", $"beef {tag}");
-        await page.GotoAsync(fixture.BaseUrl + "/pantry");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/pantry");
         await page.FillAsync("#pt-name", passata);
         await page.ClickAsync("form button:has-text('Add')");
         await Expect(page.Locator(".pantry-item", new() { HasText = passata })).ToHaveCountAsync(1);
 
         var title = $"Stew {tag}";
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         // 10 g a serve: it stays in grams whatever household the other tests have made.
@@ -54,7 +54,7 @@ public class ShoppingCheckJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
         var (passata, salt, beef, week) = await PlanStewAsync(page);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
         var url = page.Url;
 
         await Expect(Check(page).Locator("h2")).ToHaveTextAsync("Check you have these");
@@ -71,7 +71,7 @@ public class ShoppingCheckJourneyTests(E2eFixture fixture)
         var have = CheckRow(page, salt).GetByRole(AriaRole.Button, new() { Name = $"Have it: {salt}" });
         var box = await have.BoundingBoxAsync();
         Assert.True(box is { Height: >= 44 } && box.X + box.Width <= 390, $"{box?.X}+{box?.Width}, {box?.Height}");
-        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= 390"));
+        Assert.True(await page.EvaluateAsync<bool>("Math.max(document.documentElement.scrollWidth, document.querySelector('main').scrollWidth) <= 390"));
 
         // "Have it" on the salt: answered in place, and offered to the pantry list.
         await have.ClickAsync();
@@ -95,7 +95,7 @@ public class ShoppingCheckJourneyTests(E2eFixture fixture)
         await page.ReloadAsync();
         await Expect(Check(page).Locator("summary")).ToContainTextAsync("All checked ✓");
         await Expect(ToBuy(page, passata)).ToHaveCountAsync(1);
-        await page.GotoAsync(fixture.BaseUrl + "/pantry");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/pantry");
         await Expect(page.Locator(".pantry-item", new() { HasText = salt })).ToHaveCountAsync(1);
     }
 
@@ -106,7 +106,7 @@ public class ShoppingCheckJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 390, height: 844);
         var (passata, salt, _, week) = await PlanStewAsync(page);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
         if (javaScript && Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } shots)
             await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "check-390.png"), FullPage = true });
 
@@ -127,23 +127,23 @@ public class ShoppingCheckJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey-nojs", javaScript: false, width: 390, height: 844);
         var (passata, salt, _, week) = await PlanStewAsync(page);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
 
         await CheckRow(page, salt).GetByRole(AriaRole.Button, new() { Name = $"Have it: {salt}" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/shopping/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/shopping/{week}");
         await Expect(Check(page).Locator(".shopping-check__count")).ToHaveTextAsync("1 to check");
         await CheckRow(page, salt).GetByRole(AriaRole.Button, new() { Name = "Remember it's in the pantry" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/shopping/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/shopping/{week}");
         await Expect(CheckRow(page, salt).Locator(".shopping-check__where")).ToHaveTextAsync("Pantry");
 
         await CheckRow(page, passata).GetByRole(AriaRole.Button, new() { Name = $"Need to buy: {passata}" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/shopping/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/shopping/{week}");
         await Expect(ToBuy(page, passata)).ToHaveCountAsync(1);
         await Expect(Check(page).Locator("summary")).ToContainTextAsync("All checked ✓");
         // Edit opens without JS (a details), and an answer can be changed.
         await Check(page).Locator("summary").ClickAsync();
         await CheckRow(page, passata).GetByRole(AriaRole.Button, new() { Name = $"Have it: {passata}" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/shopping/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/shopping/{week}");
         await Expect(Have(page, passata)).ToHaveCountAsync(1);
     }
 }

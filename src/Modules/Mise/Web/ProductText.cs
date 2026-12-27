@@ -51,33 +51,33 @@ public static class ProductText
 
     /// <summary>The page to link <paramref name="ingredient"/> on, for a recipe or the household, remembering the list it came from.</summary>
     public static string New(string ingredient, string? recipe = null, string? week = null) =>
-        "/products/new?ingredient=" + Uri.EscapeDataString(ingredient) + Extra(recipe, week);
+        "/mise/products/new?ingredient=" + Uri.EscapeDataString(ingredient) + Extra(recipe, week);
 
     /// <summary>Coles' own search for <paramref name="ingredient"/>. It opens in the family's browser: Mise never asks Coles itself.</summary>
     public static string ColesSearch(string ingredient) => "https://www.coles.com.au/search/products?q=" + Uri.EscapeDataString(ingredient);
 
     /// <summary>"Find on Coles": the products for <paramref name="ingredient"/>, in Mise, to pick one from.</summary>
     public static string Search(string ingredient, string? recipe = null, string? week = null) =>
-        "/products/search?ingredient=" + Uri.EscapeDataString(ingredient) + Extra(recipe, week);
+        "/mise/products/search?ingredient=" + Uri.EscapeDataString(ingredient) + Extra(recipe, week);
 
     /// <summary>"$5.00", or nothing when the price isn't known.</summary>
     public static string Price(int cents) => cents <= 0 ? "" : "$" + (cents / 100m).ToString("0.00", CultureInfo.InvariantCulture);
 
     /// <summary>Goes to Coles' own search, remembering what it's for (<see cref="FindingProduct"/>).</summary>
     public static string Find(string ingredient, string? recipe = null, string? week = null) =>
-        "/products/find?ingredient=" + Uri.EscapeDataString(ingredient) + Extra(recipe, week);
+        "/mise/products/find?ingredient=" + Uri.EscapeDataString(ingredient) + Extra(recipe, week);
 
     public static string Edit(string id, string? recipe = null, string? week = null)
     {
         var extra = Extra(recipe, week);
-        return $"/products/{Uri.EscapeDataString(id)}/edit" + (extra.Length > 0 ? "?" + extra[1..] : "");
+        return $"/mise/products/{Uri.EscapeDataString(id)}/edit" + (extra.Length > 0 ? "?" + extra[1..] : "");
     }
 
     /// <summary>Where a saved link goes back to: the shopping list, the recipe's products, or all the products.</summary>
     public static string Back(string? recipe, string? week) =>
-        Weeks.TryParse(week, out var date) ? $"/shopping/{Weeks.ToText(Weeks.StartOf(date))}"
-        : Guid.TryParse(recipe, out var id) ? $"/recipes/{id}/products"
-        : "/products";
+        Weeks.TryParse(week, out var date) ? $"/mise/shopping/{Weeks.ToText(Weeks.StartOf(date))}"
+        : Guid.TryParse(recipe, out var id) ? $"/mise/recipes/{id}/products"
+        : "/mise/products";
 
     private static string Extra(string? recipe, string? week) =>
         (string.IsNullOrEmpty(recipe) ? "" : "&recipe=" + Uri.EscapeDataString(recipe)) + (string.IsNullOrEmpty(week) ? "" : "&week=" + Uri.EscapeDataString(week));

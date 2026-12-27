@@ -37,7 +37,7 @@ public class NotificationApiTests(MiseFixture fixture)
     private async Task<(HttpClient Client, string PersonId)> PersonAsync(string role, string name)
     {
         var client = await fixture.ApiClientAsync(role, Unique(name));
-        var me = await ReadAsync(await client.PostAsJsonAsync("/v1/people:claim", new { }, Ct));
+        var me = await ReadAsync(await client.PostAsJsonAsync("/mise/v1/people:claim", new { }, Ct));
         return (client, me["id"]!.GetValue<string>());
     }
 
@@ -52,12 +52,12 @@ public class NotificationApiTests(MiseFixture fixture)
     };
 
     private static async Task<JsonNode> SubscribeAsync(HttpClient client, string endpoint, string? label = null) =>
-        await ReadAsync(await client.PostAsJsonAsync("/v1/push-devices", Subscription(endpoint, label), Ct));
+        await ReadAsync(await client.PostAsJsonAsync("/mise/v1/push-devices", Subscription(endpoint, label), Ct));
 
     private static async Task<JsonArray> DevicesAsync(HttpClient client) =>
-        (await ReadAsync(await client.GetAsync("/v1/push-devices", Ct)))["devices"]?.AsArray() ?? [];
+        (await ReadAsync(await client.GetAsync("/mise/v1/push-devices", Ct)))["devices"]?.AsArray() ?? [];
 
-    private static Task<HttpResponseMessage> PreferAsync(HttpClient client, object body) => client.PostAsJsonAsync("/v1/notification-preferences", body, Ct);
+    private static Task<HttpResponseMessage> PreferAsync(HttpClient client, object body) => client.PostAsJsonAsync("/mise/v1/notification-preferences", body, Ct);
 
     private async Task<int> RunAsync(DateTimeOffset now)
     {
@@ -67,7 +67,7 @@ public class NotificationApiTests(MiseFixture fixture)
 
     private static async Task<string> RecipeAsync(HttpClient parent, string title, int simmerMinutes)
     {
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title,
             servings = 4,
@@ -87,21 +87,21 @@ public class NotificationApiTests(MiseFixture fixture)
     public async Task Without_a_token_nothing_is_reachable()
     {
         using var anonymous = await fixture.ApiClientAsync(null);
-        foreach (var url in new[] { "/v1/push-config", "/v1/push-devices", "/v1/notification-preferences" })
+        foreach (var url in new[] { "/mise/v1/push-config", "/mise/v1/push-devices", "/mise/v1/notification-preferences" })
         {
             Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(url, Ct)).StatusCode);
         }
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/v1/push-devices", Subscription(Endpoint()), Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/v1/push-devices:test", new { }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/mise/v1/push-devices", Subscription(Endpoint()), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/mise/v1/push-devices:test", new { }, Ct)).StatusCode);
     }
 
     [Fact]
     public async Task The_signing_key_is_made_once_and_the_same_every_time()
     {
         var (client, _) = await PersonAsync("child", "Kira");
-        var first = (await ReadAsync(await client.GetAsync("/v1/push-config", Ct)))["publicKey"]!.GetValue<string>();
-        var again = (await ReadAsync(await client.GetAsync("/v1/push-config", Ct)))["publicKey"]!.GetValue<string>();
+        var first = (await ReadAsync(await client.GetAsync("/mise/v1/push-config", Ct)))["publicKey"]!.GetValue<string>();
+        var again = (await ReadAsync(await client.GetAsync("/mise/v1/push-config", Ct)))["publicKey"]!.GetValue<string>();
 
         Assert.Equal(first, again);
         var point = Base64Url.DecodeFromChars(first);
@@ -135,16 +135,16 @@ public class NotificationApiTests(MiseFixture fixture)
 
         // Another person: not theirs to see, change or remove.
         Assert.DoesNotContain(await DevicesAsync(parent), d => d!["id"]!.GetValue<string>() == id);
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.PatchAsJsonAsync($"/v1/push-devices/{id}", new { enabled = false }, Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.DeleteAsync($"/v1/push-devices/{id}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.PatchAsJsonAsync($"/mise/v1/push-devices/{id}", new { enabled = false }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.DeleteAsync($"/mise/v1/push-devices/{id}", Ct)).StatusCode);
 
-        var off = await ReadAsync(await child.PatchAsJsonAsync($"/v1/push-devices/{id}", new { enabled = false }, Ct));
+        var off = await ReadAsync(await child.PatchAsJsonAsync($"/mise/v1/push-devices/{id}", new { enabled = false }, Ct));
         Assert.False(off["enabled"]?.GetValue<bool>() ?? false);
         Assert.Equal("Milo's iPhone", off["label"]!.GetValue<string>());
         // Nothing on to send a test to.
-        Assert.Equal(HttpStatusCode.BadRequest, (await child.PostAsJsonAsync("/v1/push-devices:test", new { }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await child.PostAsJsonAsync("/mise/v1/push-devices:test", new { }, Ct)).StatusCode);
 
-        await ReadAsync(await child.DeleteAsync($"/v1/push-devices/{id}", Ct));
+        await ReadAsync(await child.DeleteAsync($"/mise/v1/push-devices/{id}", Ct));
         Assert.DoesNotContain(await DevicesAsync(child), d => d!["id"]!.GetValue<string>() == id);
     }
 
@@ -159,7 +159,7 @@ public class NotificationApiTests(MiseFixture fixture)
     {
         var (client, _) = await PersonAsync("parent", "Ivo");
 
-        var response = await client.PostAsJsonAsync("/v1/push-devices", Subscription(endpoint), Ct);
+        var response = await client.PostAsJsonAsync("/mise/v1/push-devices", Subscription(endpoint), Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("endpoint", await response.Content.ReadAsStringAsync(Ct));
@@ -174,7 +174,7 @@ public class NotificationApiTests(MiseFixture fixture)
         await SubscribeAsync(client, phone);
         await SubscribeAsync(client, gone);
 
-        var result = await ReadAsync(await client.PostAsJsonAsync("/v1/push-devices:test", new { }, Ct));
+        var result = await ReadAsync(await client.PostAsJsonAsync("/mise/v1/push-devices:test", new { }, Ct));
 
         Assert.Equal(1, result["delivered"]!.GetValue<int>());
         Assert.Equal(1, result["failed"]!.GetValue<int>());
@@ -189,10 +189,10 @@ public class NotificationApiTests(MiseFixture fixture)
     {
         var (child, _) = await PersonAsync("child", "Juno");
 
-        var start = (await ReadAsync(await child.GetAsync("/v1/notification-preferences", Ct)))["kinds"]!.AsArray();
+        var start = (await ReadAsync(await child.GetAsync("/mise/v1/notification-preferences", Ct)))["kinds"]!.AsArray();
         Assert.Equal(NotificationKinds.All.Select(k => k.Id), start.Select(k => k!["kind"]!.GetValue<string>()));
         Assert.All(start, k => Assert.Equal(NotificationKinds.Find(k!["kind"]!.GetValue<string>())!.DefaultOn, k["enabled"]?.GetValue<bool>() ?? false));
-        var defaultLead = (await ReadAsync(await child.GetAsync("/v1/notification-preferences", Ct)))["thawLead"]!;
+        var defaultLead = (await ReadAsync(await child.GetAsync("/mise/v1/notification-preferences", Ct)))["thawLead"]!;
         Assert.Equal(1, defaultLead["daysBefore"]!.GetValue<int>());
         Assert.Equal("17:00", defaultLead["time"]!.GetValue<string>());
 
@@ -223,17 +223,17 @@ public class NotificationApiTests(MiseFixture fixture)
         var (child, kid) = await PersonAsync("child", "Ziggy");
         var date = FreshDay();
         var recipeId = await RecipeAsync(parent, Unique("Ragu "), 60);
-        var meal = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { date = $"{date:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", recipeId, servings = 4 }, Ct));
+        var meal = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = $"{date:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", recipeId, servings = 4 }, Ct));
         var mealId = meal["id"]!.GetValue<string>();
-        var side = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { withEntryId = mealId, recipeId, servings = 4 }, Ct));
+        var side = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { withEntryId = mealId, recipeId, servings = 4 }, Ct));
         var sideId = side["id"]!.GetValue<string>();
 
         // A child offers to cook, on the side dish: it's the meal's.
-        var set = await ReadAsync(await child.PostAsJsonAsync($"/v1/meal-entries/{sideId}:cooks", new { personIds = new[] { kid, mum, kid } }, Ct));
+        var set = await ReadAsync(await child.PostAsJsonAsync($"/mise/v1/meal-entries/{sideId}:cooks", new { personIds = new[] { kid, mum, kid } }, Ct));
         Assert.Equal(mealId, set["id"]!.GetValue<string>());
         Assert.Equal(new[] { kid, mum }.Order(), set["cookPersonIds"]!.AsArray().Select(p => p!.GetValue<string>()).Order());
 
-        var week = await ReadAsync(await parent.GetAsync($"/v1/weeks/{date:yyyy-MM-dd}", Ct));
+        var week = await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{date:yyyy-MM-dd}", Ct));
         var entries = week["entries"]!.AsArray();
         foreach (var id in new[] { mealId, sideId })
         {
@@ -241,15 +241,15 @@ public class NotificationApiTests(MiseFixture fixture)
             Assert.Equal(new[] { kid, mum }.Order(), cooks);
         }
 
-        var cleared = await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{mealId}:cooks", new { personIds = Array.Empty<string>() }, Ct));
+        var cleared = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{mealId}:cooks", new { personIds = Array.Empty<string>() }, Ct));
         Assert.Empty(cleared["cookPersonIds"]?.AsArray() ?? []);
 
-        var stranger = await child.PostAsJsonAsync($"/v1/meal-entries/{mealId}:cooks", new { personIds = new[] { Guid.NewGuid().ToString() } }, Ct);
+        var stranger = await child.PostAsJsonAsync($"/mise/v1/meal-entries/{mealId}:cooks", new { personIds = new[] { Guid.NewGuid().ToString() } }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, stranger.StatusCode);
         Assert.Contains("person_ids", await stranger.Content.ReadAsStringAsync(Ct));
 
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{mealId}:cook", new { }, Ct));
-        Assert.Equal(HttpStatusCode.BadRequest, (await child.PostAsJsonAsync($"/v1/meal-entries/{mealId}:cooks", new { personIds = new[] { kid } }, Ct)).StatusCode);
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{mealId}:cook", new { }, Ct));
+        Assert.Equal(HttpStatusCode.BadRequest, (await child.PostAsJsonAsync($"/mise/v1/meal-entries/{mealId}:cooks", new { personIds = new[] { kid } }, Ct)).StatusCode);
     }
 
     [Fact]
@@ -264,9 +264,9 @@ public class NotificationApiTests(MiseFixture fixture)
         var title = Unique("Beef ragu ");
         // Brown (no time), then 120 minutes: served at 18:30, it starts at 16:30.
         var recipeId = await RecipeAsync(parent, title, 120);
-        var meal = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        var meal = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = $"{date:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", recipeId, servings = 4, serveTime = "18:30" }, Ct));
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{meal["id"]}:cooks", new { personIds = new[] { cook } }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{meal["id"]}:cooks", new { personIds = new[] { cook } }, Ct));
 
         await RunAsync(Local(date, 16, 14));
         Assert.Empty(To(cookPhone));
@@ -277,7 +277,7 @@ public class NotificationApiTests(MiseFixture fixture)
         Assert.Equal($"Start {title} in 15 minutes", headsUp.Title);
         Assert.Contains("4:30 pm", headsUp.Body);
         Assert.Contains("6:30 pm", headsUp.Body);
-        Assert.Equal("/cook", headsUp.Url);
+        Assert.Equal("/mise/cook", headsUp.Url);
 
         await RunAsync(Local(date, 16, 30));
         Assert.Equal($"Time to start {title}", To(cookPhone)[^1].Title);
@@ -289,21 +289,21 @@ public class NotificationApiTests(MiseFixture fixture)
         // The same people: every person added grows everyone-home servings for the whole suite's shared household.
         var roastDate = FreshDay();
         var roast = Unique("Roast pork ");
-        var roastRecipe = (await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var roastRecipe = (await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = roast,
             servings = 4,
             ingredients = new object[] { new { name = "pork shoulder", quantity = 1.5, unit = "kg" } },
             method = new object[] { new { text = "Roast it.", timing = new { kind = "STEP_TIMING_KIND_PER_KG", minutesPerKg = 40 } } },
         }, Ct)))["id"]!.GetValue<string>();
-        var roastMeal = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        var roastMeal = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = $"{roastDate:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", recipeId = roastRecipe, servings = 4, serveTime = "18:00" }, Ct));
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{roastMeal["id"]}:cooks", new { personIds = new[] { cook } }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{roastMeal["id"]}:cooks", new { personIds = new[] { cook } }, Ct));
 
         await RunAsync(Local(roastDate, 17, 0)); // not weighed: it can't be worked back
         Assert.DoesNotContain(To(cookPhone), p => p.Title.Contains(roast, StringComparison.Ordinal));
 
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{roastMeal["id"]}:roast", new { weightGrams = 1500 }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{roastMeal["id"]}:roast", new { weightGrams = 1500 }, Ct));
         await RunAsync(Local(roastDate, 17, 1));
         var started = Assert.Single(To(cookPhone), p => p.Title == $"Time to start {roast}");
         Assert.Contains("6:00 pm", started.Body);
@@ -314,10 +314,10 @@ public class NotificationApiTests(MiseFixture fixture)
         foreach (var (name, finishRecipeId, expected) in new[] { (Unique("Frozen ragu "), spaghetti, 1), (Unique("Frozen soup "), "", 0) })
         {
             var freezerDate = FreshDay();
-            var batch = await ReadAsync(await parent.PostAsJsonAsync("/v1/freezer-batches", new { name, portions = 6, finishRecipeId }, Ct));
-            var freezerMeal = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+            var batch = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name, portions = 6, finishRecipeId }, Ct));
+            var freezerMeal = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
                 new { date = $"{freezerDate:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", freezerBatchId = batch["id"]!.GetValue<string>(), servings = 4, serveTime = "18:00" }, Ct));
-            await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{freezerMeal["id"]}:cooks", new { personIds = new[] { cook } }, Ct));
+            await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{freezerMeal["id"]}:cooks", new { personIds = new[] { cook } }, Ct));
             await RunAsync(Local(freezerDate, 17, 48));
             Assert.Equal(expected, To(cookPhone).Count(p => p.Title.StartsWith("Time to start", StringComparison.Ordinal) && p.Title.Contains(name, StringComparison.Ordinal)));
         }
@@ -337,7 +337,7 @@ public class NotificationApiTests(MiseFixture fixture)
         var date = FreshDay();
         var title = Unique("Stew ");
         var recipeId = await RecipeAsync(parent, title, 60);
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = $"{date:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", recipeId, servings = 4, serveTime = "18:00" }, Ct));
 
         await RunAsync(Local(date, 17, 0));
@@ -358,8 +358,8 @@ public class NotificationApiTests(MiseFixture fixture)
         await ReadAsync(await PreferAsync(early, new { thawLead = new { daysBefore = 2, time = "08:00" } }));
         var date = FreshDay();
         var name = Unique("Lasagne ");
-        var batch = await ReadAsync(await parent.PostAsJsonAsync("/v1/freezer-batches", new { name, portions = 6 }, Ct));
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        var batch = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name, portions = 6 }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = $"{date:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", freezerBatchId = batch["id"]!.GetValue<string>(), servings = 4 }, Ct));
 
         // Two days before at 8: the one who asked for it early.
@@ -367,7 +367,7 @@ public class NotificationApiTests(MiseFixture fixture)
         var thaw = Assert.Single(To(earlyPhone), p => p.Title.Contains(name, StringComparison.OrdinalIgnoreCase));
         Assert.Equal($"Move the {NotificationRules.InSentence(name)} to the fridge", thaw.Title);
         Assert.Contains("dinner", thaw.Body);
-        Assert.Equal($"/plan/{Mise.Server.Plans.Weeks.ToText(Mise.Server.Plans.Weeks.StartOf(date))}/day/{date:yyyy-MM-dd}", thaw.Url);
+        Assert.Equal($"/mise/plan/{Mise.Server.Plans.Weeks.ToText(Mise.Server.Plans.Weeks.StartOf(date))}/day/{date:yyyy-MM-dd}", thaw.Url);
         Assert.DoesNotContain(To(myPhone), p => p.Title.Contains(name, StringComparison.OrdinalIgnoreCase));
 
         // The day before at 5 (the default): me, once.
@@ -387,7 +387,7 @@ public class NotificationApiTests(MiseFixture fixture)
         await SubscribeAsync(parent, phone);
         await SubscribeAsync(other, otherPhone);
         var label = Unique("Pasta");
-        var timer = await ReadAsync(await parent.PostAsJsonAsync("/v1/kitchen-timers", new { label, durationSeconds = 600 }, Ct));
+        var timer = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/kitchen-timers", new { label, durationSeconds = 600 }, Ct));
         var ends = DateTimeOffset.Parse(timer["endsAt"]?.GetValue<string>() ?? timer["endTime"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture);
 
         await RunAsync(ends.AddSeconds(-5));
@@ -397,7 +397,7 @@ public class NotificationApiTests(MiseFixture fixture)
 
         Assert.Single(To(phone), p => p.Title == $"{label} is done");
         Assert.DoesNotContain(To(otherPhone), p => p.Title.Contains(label, StringComparison.Ordinal));
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/kitchen-timers/{timer["id"]}:dismiss", new { }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/kitchen-timers/{timer["id"]}:dismiss", new { }, Ct));
     }
 
     [Fact]
@@ -412,16 +412,16 @@ public class NotificationApiTests(MiseFixture fixture)
         var title = Unique("Tacos ");
         var recipeId = await RecipeAsync(parent, title, 20);
 
-        var option = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        var option = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = $"{date:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", recipeId, status = "MEAL_ENTRY_STATUS_CANDIDATE" }, Ct));
         var suggested = await EventuallyAsync(childPhone, $"suggested {title}");
         Assert.Contains("Vote on the plan", suggested.Body);
 
-        await ReadAsync(await child.PostAsJsonAsync($"/v1/meal-entries/{option["id"]}:vote", new { }, Ct));
+        await ReadAsync(await child.PostAsJsonAsync($"/mise/v1/meal-entries/{option["id"]}:vote", new { }, Ct));
         var voted = await EventuallyAsync(parentPhone, $"voted for {title}");
         Assert.Contains("1 vote", voted.Body);
 
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{option["id"]}:choose", new { }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{option["id"]}:choose", new { }, Ct));
         await EventuallyAsync(childPhone, $"picked {title}");
 
         // Whoever did it heard nothing of their own doing.

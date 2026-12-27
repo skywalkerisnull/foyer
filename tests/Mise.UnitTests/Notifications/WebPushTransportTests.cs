@@ -100,7 +100,7 @@ public class WebPushTransportTests
         var service = new PushService(HttpStatusCode.Created);
         var (transport, keys) = Transport(service);
         using var browser = new Browser();
-        var payload = new PushPayload("Time to start Lasagne", "Out of the fridge. Eat at 6:30 pm.", "/cook", "start-1");
+        var payload = new PushPayload("Time to start Lasagne", "Out of the fridge. Eat at 6:30 pm.", "/mise/cook", "start-1");
 
         var outcome = await transport.SendAsync(browser.Subscription("https://fcm.googleapis.com/fcm/send/abc"), payload, TimeSpan.FromMinutes(10), urgent: true, Ct);
 
@@ -117,7 +117,7 @@ public class WebPushTransportTests
         var json = JsonDocument.Parse(browser.Decrypt(service.Body)).RootElement;
         Assert.Equal("Time to start Lasagne", json.GetProperty("title").GetString());
         Assert.Equal("Out of the fridge. Eat at 6:30 pm.", json.GetProperty("body").GetString());
-        Assert.Equal("/cook", json.GetProperty("url").GetString());
+        Assert.Equal("/mise/cook", json.GetProperty("url").GetString());
         Assert.Equal("start-1", json.GetProperty("tag").GetString());
 
         // VAPID: "vapid t=<ES256 JWT>, k=<Mise's public key>", the JWT for this push service, signed by that key.

@@ -30,6 +30,8 @@ public static class FoyerApp
         services.AddAntiforgery(o => { o.Cookie.Name = PartsGateway.FormCookie; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
 
         services.AddSingleton<Assets>();
+        services.AddSingleton<IAssets>(sp => sp.GetRequiredService<Assets>());
+        services.AddSingleton(Pipeline.Build([typeof(FoyerApp).Assembly, .. catalogue.Select(m => m.GetType().Assembly)]));
         services.AddSingleton<PartsStore>();
         services.AddSingleton<IParts>(sp => sp.GetRequiredService<PartsStore>());
         services.AddHostedService<Heartbeat>();
@@ -52,7 +54,7 @@ public static class FoyerApp
 
         var app = builder.Build();
         app.UseForwardedHeaders();
-        app.UseOurHeaders(builder.Configuration.GetSection(FoyerAuthOptions.Section).Get<FoyerAuthOptions>()!);
+        app.UseOurHeaders(builder.Configuration.GetSection(FoyerAuthOptions.Section).Get<FoyerAuthOptions>()!, modules.Known.SelectMany(m => m.PicturesFrom ?? []).Distinct(), app.Services.GetRequiredService<BuildId>());
         app.UseOurErrorPages();
         var assets = app.Services.GetRequiredService<Assets>();
         // Where phones and browsers look for an icon whatever the page says.
@@ -75,6 +77,7 @@ public static class FoyerApp
         app.UseAuthentication();
         app.UseMiddleware<PartGate>();
         app.UseAuthorization();
+        app.UseMiddleware<SentChanges>();
         app.UseApiFailures();
         app.UseAntiforgery();
 

@@ -9,7 +9,7 @@
         {
             <div class="product-row__same">
                 <span class="product-row__have"><span class="row__sub">You already buy this for @link.Ingredient.ToLowerInvariant():</span> <strong>@link.Name</strong></span>
-                <form method="post" action="/products/save">
+                <form method="post" action="/mise/products/save">
                     <AntiforgeryToken />
                     <input type="hidden" name="same" value="true" />
                     <input type="hidden" name="ingredient" value="@Name" />
@@ -23,7 +23,7 @@
                     }
                     <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Check" aria-label="@($"Buy it for {Name.ToLowerInvariant()} too: {link.Name}")">Buy it for @Name.ToLowerInvariant() too</Button>
                 </form>
-                <form method="post" action="/products/not-same" hx-post="/products/not-same" hx-target="closest li" hx-swap="outerHTML">
+                <form method="post" action="/mise/products/not-same" hx-post="/mise/products/not-same" hx-target="closest li" hx-swap="outerHTML">
                     <AntiforgeryToken />
                     <input type="hidden" name="ingredient" value="@Name" />
                     <input type="hidden" name="link" value="@link.Id" />
@@ -35,7 +35,7 @@
         }
         @if (Refused is not null)
         {
-            <form method="post" action="/products/not-same" hx-post="/products/not-same" hx-target="closest li" hx-swap="outerHTML" class="product-row__refused">
+            <form method="post" action="/mise/products/not-same" hx-post="/mise/products/not-same" hx-target="closest li" hx-swap="outerHTML" class="product-row__refused">
                 <AntiforgeryToken />
                 <input type="hidden" name="ingredient" value="@Name" />
                 <input type="hidden" name="link" value="@Refused.Id" />

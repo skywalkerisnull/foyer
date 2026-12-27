@@ -9,7 +9,7 @@ namespace Foyer.Host.Infrastructure;
 /// The shell's files (<c>/_foyer/</c>) and each part's (<c>/{id}/_assets/</c>), built into their programs. Addresses carry a hash
 /// of what's in the file, so a browser keeps one for good and a changed one is another address.
 /// </summary>
-public sealed class Assets(ModuleSet modules)
+public sealed class Assets(ModuleSet modules) : IAssets
 {
     public const string ShellPath = "/_foyer";
 
@@ -23,7 +23,7 @@ public sealed class Assets(ModuleSet modules)
     public string Url(string path) => HashOf(path) is { } hash ? $"{path}?v={hash}" : path;
 
     /// <summary>Different when the shell's own files are: a page still open then loads the next one whole.</summary>
-    public string ShellHash => HashOf($"{ShellPath}/css/foyer.css") + HashOf($"{ShellPath}/js/foyer.js") + HashOf($"{ShellPath}/js/htmx.min.js");
+    public string ShellHash => HashOf($"{ShellPath}/css/foyer.css") + HashOf($"{ShellPath}/js/foyer.js") + HashOf($"{ShellPath}/js/offline.js") + HashOf($"{ShellPath}/js/htmx.min.js");
 
     /// <summary>The same for a part running here. It's recorded with the part, for whoever draws the page.</summary>
     public string PartHash(ModuleInfo part)
@@ -36,6 +36,13 @@ public sealed class Assets(ModuleSet modules)
         request.Path.StartsWithSegments(ShellPath + "/fonts") || (request.Query["v"] is [{ Length: > 0 } asked] && asked == HashOf(request.Path.Value!))
             ? "public, max-age=31536000, immutable"
             : "no-cache";
+
+    /// <summary>What a part of the shell's script is made from.</summary>
+    public string Read(string path)
+    {
+        using var reader = new StreamReader(shell.GetFileInfo(path).CreateReadStream());
+        return reader.ReadToEnd();
+    }
 
     private string? HashOf(string path) => hashes.GetOrAdd(path, p =>
     {

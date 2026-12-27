@@ -28,8 +28,8 @@ public class TakeawayComponentTests
         Assert.NotNull(rows[0].QuerySelector(".mag.k-takeaway"));
         var title = rows[0].QuerySelector(".row__title a")!;
         Assert.Equal("Rosso's Pizza", title.TextContent);
-        Assert.Equal("/takeaway/p1/edit", title.GetAttribute("href"));
-        Assert.Equal("/takeaway/_edit?id=p1", title.GetAttribute("hx-get"));
+        Assert.Equal("/mise/takeaway/p1/edit", title.GetAttribute("href"));
+        Assert.Equal("/mise/takeaway/_edit?id=p1", title.GetAttribute("hx-get"));
         Assert.Equal("#panel-host", title.GetAttribute("hx-target"));
         Assert.True(title.HasAttribute("data-panel"));
         Assert.Equal("Ordered 6 times", rows[0].QuerySelector(".row__sub")!.TextContent);
@@ -78,8 +78,8 @@ public class TakeawayComponentTests
         Assert.NotNull(dialog);
         Assert.False(dialog.HasAttribute("open"));
         Assert.Equal("Add place", dialog.QuerySelector("h2")!.TextContent);
-        var form = dialog.QuerySelector("form[method=post][action='/takeaway/save']")!;
-        Assert.Equal("/takeaway/save", form.GetAttribute("hx-post"));
+        var form = dialog.QuerySelector("form[method=post][action='/mise/takeaway/save']")!;
+        Assert.Equal("/mise/takeaway/save", form.GetAttribute("hx-post"));
         Assert.Equal("#places", form.GetAttribute("hx-target"));
         Assert.Equal("", form.QuerySelector("input[type=hidden][name=id]")!.GetAttribute("value") ?? "");
         Assert.NotNull(form.QuerySelector("input#t-name[name=name]"));
@@ -101,7 +101,7 @@ public class TakeawayComponentTests
         Assert.Equal("Rosso's Pizza", dialog.QuerySelector("#t-name")!.GetAttribute("value"));
         Assert.Equal("Two large, one garlic bread", dialog.QuerySelector("#t-note")!.TextContent);
         Assert.Equal("Give a web link starting https:// or http://.", dialog.QuerySelector("#t-menu-error")!.TextContent);
-        var delete = dialog.QuerySelector("form[method=post][action='/takeaway/p1/delete']")!;
+        var delete = dialog.QuerySelector("form[method=post][action='/mise/takeaway/p1/delete']")!;
         Assert.Equal("Delete Rosso's Pizza", delete.QuerySelector("button")!.TextContent.Trim());
         Assert.Contains("Nights already planned keep the name.", dialog.TextContent);
     }

@@ -13,7 +13,7 @@ public class RecipePickGroupJourneyTests(E2eFixture fixture)
     private async Task TypeGroupSaveAndSeeItAsync(IPage page, bool javaScript)
     {
         var title = $"Roast lamb {Guid.NewGuid().ToString("N")[..6]}";
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#ingredients", Lines);
         await Expect(page.Locator("#ingredients-hint")).ToContainTextAsync("Pick from Vegetables:");
@@ -58,7 +58,7 @@ public class RecipePickGroupJourneyTests(E2eFixture fixture)
         const string line = "750 g chicken thighs or breast, diced";
         const string choice = "1 onion\n\nPick one from Chicken thighs or chicken breast:\n750 g chicken thighs, diced\n? 750 g chicken breast, diced\n\nsalt";
         var title = $"Basil curry {Guid.NewGuid().ToString("N")[..6]}";
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await StepsUi.FillAsync(page, "Cook the chicken.");
         await page.FillAsync("#ingredients", $"1 onion\n{line}\nsalt");

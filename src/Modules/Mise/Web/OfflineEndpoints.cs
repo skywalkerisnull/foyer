@@ -21,9 +21,9 @@ internal static class OfflineEndpoints
 {
     private static readonly JsonFormatter Json = new(JsonFormatter.Settings.Default.WithFormatDefaultValues(true));
 
-    public static void MapOfflineEndpoints(this WebApplication app)
+    public static void MapOfflineEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/offline/data", async (HttpContext http, MiseApiClient api, TimeProvider clock, IConfiguration configuration, CancellationToken ct) =>
+        app.MapGet("/offline/data", async (HttpContext http, MiseApiClient api, TimeProvider clock, IConfiguration configuration, BuildId build, CancellationToken ct) =>
         {
             var today = Weeks.Today(clock, configuration);
             var start = Weeks.StartOf(today);
@@ -38,10 +38,10 @@ internal static class OfflineEndpoints
 
             var entries = weeks.SelectMany(w => w.Entries).ToList();
             var household = string.Join("|", people.Select(p => p.ToString())) + string.Join("|", profiles.Select(p => p.ToString()))
-                + Weeks.ToText(today) + SignedIn.Name(http.User) + PlanView.IsParent(http.User) + http.Request.Cookies[Theme.CookieName]
+                + Weeks.ToText(today) + SignedIn.Name(http.User) + PlanView.IsParent(http.User) + http.Request.Cookies["foyer.theme"]
                 + PlanRanges.Name(PlanRanges.FromRequest(http.Request));
             var plan = household + string.Join("|", weeks.Select(w => w.ToString()));
-            var recipeStamp = recipes.ToDictionary(r => r.Id, r => Stamp(r.ToString(), household));
+            var recipeStamp = recipes.ToDictionary(r => r.Id, r => Stamp(build, r.ToString(), household));
 
             // In the order they matter if the phone goes out of range part way: this week's meals first.
             var saves = new JsonArray();
@@ -52,31 +52,31 @@ internal static class OfflineEndpoints
                 .Where(id => id.Length > 0).Distinct().ToList();
             foreach (var id in cooking.Concat(recipes.Select(r => r.Id)).Distinct())
             {
-                if (!recipeStamp.TryGetValue(id, out var stamp)) stamp = Stamp(id, household);
-                Save($"/offline/recipes/{id}", stamp);
-                Save($"/recipes/{id}", stamp);
+                if (!recipeStamp.TryGetValue(id, out var stamp)) stamp = Stamp(build, id, household);
+                Save($"/mise/offline/recipes/{id}", stamp);
+                Save($"/mise/recipes/{id}", stamp);
             }
 
             var first = cooking.Count * 2;
             var days = starts.SelectMany(s => Enumerable.Range(0, 7).Select(s.AddDays)).Where(d => d >= today).ToList();
             foreach (var (d, i) in days.Select((d, i) => (d, i)))
             {
-                saves.Insert(first + i, new JsonObject { ["url"] = $"/plan/{Weeks.ToText(Weeks.StartOf(d))}/day/{Weeks.ToText(d)}", ["stamp"] = Stamp(plan) });
+                saves.Insert(first + i, new JsonObject { ["url"] = $"/mise/plan/{Weeks.ToText(Weeks.StartOf(d))}/day/{Weeks.ToText(d)}", ["stamp"] = Stamp(build, plan) });
             }
 
-            Save("/recipes", Stamp(household, string.Concat(recipeStamp.Values)));
-            Save("/freezer", Stamp(household, string.Join("|", freezer.Select(b => b.ToString())), string.Concat(recipeStamp.Values)));
-            Save("/pantry", Stamp(household, string.Join("|", (await api.ListPantryItemsAsync(ct)).Select(i => i.ToString()))));
-            Save("/takeaway", Stamp(household, string.Join("|", (await api.ListTakeawayPlacesAsync(ct)).Select(i => i.ToString()))));
-            Save("/people", Stamp(household));
-            Save("/more", Stamp(household));
-            if (PlanView.IsParent(http.User)) Save("/roasts", Stamp(household));
+            Save("/mise/recipes", Stamp(build, household, string.Concat(recipeStamp.Values)));
+            Save("/mise/freezer", Stamp(build, household, string.Join("|", freezer.Select(b => b.ToString())), string.Concat(recipeStamp.Values)));
+            Save("/mise/pantry", Stamp(build, household, string.Join("|", (await api.ListPantryItemsAsync(ct)).Select(i => i.ToString()))));
+            Save("/mise/takeaway", Stamp(build, household, string.Join("|", (await api.ListTakeawayPlacesAsync(ct)).Select(i => i.ToString()))));
+            Save("/mise/people", Stamp(build, household));
+            Save("/mise/more", Stamp(build, household));
+            if (PlanView.IsParent(http.User)) Save("/mise/roasts", Stamp(build, household));
 
             var data = new JsonObject
             {
                 ["today"] = Weeks.ToText(today),
                 ["zone"] = Weeks.Zone(configuration).Id,
-                ["user"] = SignedIn.Key(http.User),
+                ["user"] = SignInKey.Of(http.User),
                 ["me"] = people.FirstOrDefault(p => p.IsMe)?.Id,
                 ["parent"] = PlanView.IsParent(http.User),
                 ["people"] = Array(people),
@@ -96,17 +96,10 @@ internal static class OfflineEndpoints
             http.Response.Headers.CacheControl = "no-store";
             return await api.GetRecipeAsync(id, ct) is { } recipe ? Results.Text(Json.Format(recipe), "application/json") : Results.NotFound();
         }).RequireAuthorization(MisePolicies.Member);
-
-        // A cook started on the phone carries on at this address once Mise is back. The page itself holds nothing of ours.
-        app.MapGet("/cook/offline", (IWebHostEnvironment env, HttpContext http) =>
-        {
-            http.Response.Headers.CacheControl = "no-cache";
-            return Results.File(env.WebRootFileProvider.GetFileInfo("offline-cook.html").PhysicalPath!, "text/html; charset=utf-8");
-        }).RequireAuthorization(MisePolicies.Member);
     }
 
     private static JsonArray Array(IEnumerable<IMessage> messages) => new([.. messages.Select(m => JsonNode.Parse(Json.Format(m)))]);
 
-    private static string Stamp(params string[] parts) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(AppVersion.Id + string.Join("\n", parts))))[..16].ToString(CultureInfo.InvariantCulture);
+    private static string Stamp(BuildId build, params string[] parts) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(build.Value + string.Join("\n", parts))))[..16].ToString(CultureInfo.InvariantCulture);
 }

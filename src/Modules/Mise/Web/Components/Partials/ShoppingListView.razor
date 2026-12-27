@@ -67,7 +67,7 @@
     }
     @if (IsParent && Items.Count > 0)
     {
-        <p class="t-small"><a class="product-link" href="/products?week=@WeekStart">Link items to shop products</a></p>
+        <p class="t-small"><a class="product-link" href="/mise/products?week=@WeekStart">Link items to shop products</a></p>
     }
     @if (IsParent && Coles is { } coles && (coles.Lines.Count > 0 || coles.LeftOut.Count > 0 || coles.Sent.Count > 0))
     {
@@ -76,7 +76,7 @@
     @if (IsParent)
     {
         <section class="shopped" aria-label="Done shopping">
-            <form method="post" action="/shopping/@WeekStart/shopped" hx-post="/shopping/@WeekStart/shopped" hx-target="#shopping-list" hx-swap="outerHTML"
+            <form method="post" action="/mise/shopping/@WeekStart/shopped" hx-post="/mise/shopping/@WeekStart/shopped" hx-target="#shopping-list" hx-swap="outerHTML"
                   class="form-stack">
                 <AntiforgeryToken />
                 @if (ShoppedOn is { } on)
@@ -120,7 +120,7 @@
     /// <summary>All items (one combined list, summed) or By meal.</summary>
     [Parameter] public ShoppingView View { get; set; }
 
-    private string MealAction(MealEntry entry, string what) => $"/shopping/{WeekStart}/meals/{entry.Id}/{what}";
+    private string MealAction(MealEntry entry, string what) => $"/mise/shopping/{WeekStart}/meals/{entry.Id}/{what}";
 
     /// <summary>
     /// A dish, once however many days it's on: a badge per day, and what it buys for in all. Who each day feeds, "Extra for the
@@ -288,7 +288,7 @@
         <div class="shopping-check__answers shopping-check__all" role="group" aria-label="Answer for all of them">
             @foreach (var (have, label) in new[] { (true, rest ? "Have the rest" : "Have them all"), (false, rest ? "Need to buy the rest" : "Need to buy all") })
             {
-                <form method="post" action="/shopping/@WeekStart/check" hx-post="/shopping/@WeekStart/check" hx-target="#shopping-list" hx-swap="outerHTML">
+                <form method="post" action="/mise/shopping/@WeekStart/check" hx-post="/mise/shopping/@WeekStart/check" hx-target="#shopping-list" hx-swap="outerHTML">
                     <AntiforgeryToken />
                     @foreach (var key in keys) { <input type="hidden" name="keys" value="@key" /> }
                     <input type="hidden" name="checked" value="@(have ? "true" : "false")" />
@@ -317,7 +317,7 @@
                     </div>
                     @if (have && item.Check == ShoppingItemCheck.Staple)
                     {
-                        <form method="post" action="/shopping/@WeekStart/remember" hx-post="/shopping/@WeekStart/remember" hx-target="#shopping-list" hx-swap="outerHTML"
+                        <form method="post" action="/mise/shopping/@WeekStart/remember" hx-post="/mise/shopping/@WeekStart/remember" hx-target="#shopping-list" hx-swap="outerHTML"
                               class="shopping-check__remember">
                             <AntiforgeryToken />
                             <input type="hidden" name="key" value="@item.Key" />
@@ -331,7 +331,7 @@
 
     private RenderFragment Answer(ShoppingItem item, bool isChecked, string label, bool pressed) => __builder =>
     {
-        <form method="post" action="/shopping/@WeekStart/check" hx-post="/shopping/@WeekStart/check" hx-target="#shopping-list" hx-swap="outerHTML">
+        <form method="post" action="/mise/shopping/@WeekStart/check" hx-post="/mise/shopping/@WeekStart/check" hx-target="#shopping-list" hx-swap="outerHTML">
             <AntiforgeryToken />
             <input type="hidden" name="key" value="@item.Key" />
             <input type="hidden" name="checked" value="@(isChecked ? "true" : "false")" />
@@ -346,14 +346,14 @@
     /// <summary>"All items" / "By meal": a GET form (?view=) without JS; with htmx, a swap of #shopping-items that the server remembers.</summary>
     private RenderFragment ViewSwitch => __builder =>
     {
-        <form method="get" action="/shopping/@WeekStart" class="shopping-view">
+        <form method="get" action="/mise/shopping/@WeekStart" class="shopping-view">
             <div class="segmented" role="radiogroup" aria-label="Show the list">
                 @foreach (var (view, text) in new[] { (ShoppingView.All, "All items"), (ShoppingView.Meal, "By meal") })
                 {
                     var name = ShoppingByMeal.Name(view);
                     <button type="submit" name="view" value="@name" role="radio" aria-checked="@(View == view ? "true" : "false")"
-                            hx-get="/shopping/@WeekStart/_items?view=@name" hx-target="#shopping-items" hx-select="#shopping-items" hx-swap="outerHTML"
-                            hx-push-url="/shopping/@WeekStart?view=@name">@text</button>
+                            hx-get="/mise/shopping/@WeekStart/_items?view=@name" hx-target="#shopping-items" hx-select="#shopping-items" hx-swap="outerHTML"
+                            hx-push-url="/mise/shopping/@WeekStart?view=@name">@text</button>
                 }
             </div>
         </form>
@@ -363,7 +363,7 @@
     private RenderFragment Row(ShoppingItem item, string? sub = null, string? amount = null) => __builder =>
     {
         <li class="@(item.Checked ? "shopping-item checked" : "shopping-item")" data-item-key="@item.Key">
-            <form method="post" action="/shopping/@WeekStart/check" hx-post="/shopping/@WeekStart/check" hx-target="#shopping-list" hx-swap="outerHTML">
+            <form method="post" action="/mise/shopping/@WeekStart/check" hx-post="/mise/shopping/@WeekStart/check" hx-target="#shopping-list" hx-swap="outerHTML">
                 <AntiforgeryToken />
                 <input type="hidden" name="key" value="@item.Key" />
                 <input type="hidden" name="checked" value="@(item.Checked ? "false" : "true")" />

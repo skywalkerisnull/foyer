@@ -37,12 +37,12 @@ public class AddMealPanelTests
         Assert.Equal(["Cook", "Freezer", "Leftovers", "Takeaway", "Quick"], links.Select(a => a.TextContent.Trim()));
         Assert.Equal("true", links[3].GetAttribute("aria-current"));
         Assert.Null(links[0].GetAttribute("aria-current"));
-        Assert.Equal("/plan/2026-12-19/add?date=2026-12-25&slot=3&kind=recipe", links[0].GetAttribute("href"));
-        Assert.Equal("/plan/2026-12-19/_add?date=2026-12-25&slot=3&kind=recipe", links[0].GetAttribute("hx-get"));
+        Assert.Equal("/mise/plan/2026-12-19/add?date=2026-12-25&slot=3&kind=recipe", links[0].GetAttribute("href"));
+        Assert.Equal("/mise/plan/2026-12-19/_add?date=2026-12-25&slot=3&kind=recipe", links[0].GetAttribute("hx-get"));
         Assert.Equal("closest .panel-body", links[0].GetAttribute("hx-target"));
         Assert.NotNull(links[3].QuerySelector(".mag.k-takeaway"));
 
-        var form = dialog.QuerySelector("form[method=post][action='/plan/2026-12-19/entries']")!;
+        var form = dialog.QuerySelector("form[method=post][action='/mise/plan/2026-12-19/entries']")!;
         Assert.Equal("takeaway", form.QuerySelector("input[type=hidden][name=kind]")!.GetAttribute("value"));
         Assert.Equal("2026-12-25", form.QuerySelector("input[type=hidden][name=date]")!.GetAttribute("value"));
         Assert.Equal("3", form.QuerySelector("input[type=hidden][name=slot]")!.GetAttribute("value"));
@@ -52,7 +52,7 @@ public class AddMealPanelTests
         Assert.Equal("Two large, one garlic bread", radios[0].GetAttribute("data-note"));
         Assert.Equal("Plan Thai Orchid for Friday", radios[1].GetAttribute("data-plan"));
         Assert.Equal("Two large, one garlic bread", form.QuerySelector("#t-note")!.GetAttribute("value"));
-        Assert.Equal("New place", form.QuerySelector("a[href='/takeaway/new']")!.TextContent.Trim());
+        Assert.Equal("New place", form.QuerySelector("a[href='/mise/takeaway/new']")!.TextContent.Trim());
 
         var submit = form.QuerySelectorAll(".add-actions button[name=mode]");
         Assert.Equal(("plan", "Plan Rosso's Pizza for Friday"), (submit[0].GetAttribute("value"), submit[0].TextContent.Trim()));
@@ -119,7 +119,7 @@ public class AddMealPanelTests
     {
         var root = await RenderAsync(Model(MealKind.Takeaway, [], Friday));
         Assert.Equal("No takeaway places yet", root.QuerySelector(".empty h2")!.TextContent);
-        Assert.NotNull(root.QuerySelector(".empty a[href='/takeaway/new']"));
+        Assert.NotNull(root.QuerySelector(".empty a[href='/mise/takeaway/new']"));
         Assert.Equal("Plan it", root.QuerySelector("[data-plan-button]")!.TextContent.Trim());
     }
 
@@ -151,7 +151,7 @@ public class AddMealPanelTests
         var search = root.QuerySelector("input#add-q[name=q][form=add-search]")!;
         Assert.Equal("Search 1 recipes", search.GetAttribute("placeholder"));
         Assert.Equal("#meal-choices", search.GetAttribute("hx-target"));
-        Assert.NotNull(root.QuerySelector("form#add-search[method=get][action='/plan/2026-12-19/add']"));
+        Assert.NotNull(root.QuerySelector("form#add-search[method=get][action='/mise/plan/2026-12-19/add']"));
         Assert.Equal("4", root.QuerySelector("input[name=pick]")!.GetAttribute("data-servings"));
         Assert.NotNull(root.QuerySelector("input#add-servings[name=servings]"));
         Assert.Equal("0", root.QuerySelector("input#add-extra[name=extraToFreeze]")!.GetAttribute("value"));
@@ -200,7 +200,7 @@ public class AddMealPanelTests
         Assert.Equal([("mum", true, false), ("dad", true, false), ("ella", true, false), ("sam", true, false)], Ticks(root));
         Assert.Equal(["Mum", "Dad", "Ella", "Sam"], group.QuerySelectorAll("label.person-toggle > span:not(.avatar)").Select(l => l.TextContent));
         Assert.Equal("mum,dad,ella,sam", root.QuerySelector("input[type=hidden][name=eatersDefault]")!.GetAttribute("value"));
-        Assert.Equal("/plan/2026-12-19/_add", group.GetAttribute("hx-get"));
+        Assert.Equal("/mise/plan/2026-12-19/_add", group.GetAttribute("hx-get"));
         Assert.Equal("closest form", group.GetAttribute("hx-include"));
         Assert.Equal("closest .panel-body", group.GetAttribute("hx-target"));
 

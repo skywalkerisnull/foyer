@@ -19,20 +19,20 @@ public class CookEndJourneyTests(E2eFixture fixture)
     {
         var title = "Half cooked " + Guid.NewGuid().ToString("N")[..6];
         using var api = await fixture.ApiClientAsync("parent");
-        var made = await api.PostAsJsonAsync("v1/recipes", new { title, servings = 2, ingredients = new[] { new { quantity = 1, unit = "", name = "egg" } }, steps = new[] { "Crack.", "Fry." } }, Ct);
+        var made = await api.PostAsJsonAsync("mise/v1/recipes", new { title, servings = 2, ingredients = new[] { new { quantity = 1, unit = "", name = "egg" } }, steps = new[] { "Crack.", "Fry." } }, Ct);
         var id = JsonDocument.Parse(await made.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("id").GetString();
-        var started = await api.PostAsJsonAsync("v1/cook-sessions", new { recipeId = id, servings = 2 }, Ct);
+        var started = await api.PostAsJsonAsync("mise/v1/cook-sessions", new { recipeId = id, servings = 2 }, Ct);
         Assert.True(started.IsSuccessStatusCode, await started.Content.ReadAsStringAsync(Ct));
 
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript);
-        await page.GotoAsync(fixture.BaseUrl + "/cook");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
         var card = page.Locator(".cook-now", new() { HasTextString = title });
         await Expect(card).ToBeVisibleAsync();
         await card.Locator("summary", new() { HasTextString = "Done with this?" }).ClickAsync();
         await Expect(card.GetByRole(AriaRole.Button, new() { Name = "We ate it: mark it cooked" })).ToHaveCountAsync(0); // no planned meal
         await card.GetByRole(AriaRole.Button, new() { Name = "Stop cooking it" }).ClickAsync();
 
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/cook");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/mise/cook");
         await Expect(page.Locator(".cook-now", new() { HasTextString = title })).ToHaveCountAsync(0);
         await page.Context.CloseAsync();
     }

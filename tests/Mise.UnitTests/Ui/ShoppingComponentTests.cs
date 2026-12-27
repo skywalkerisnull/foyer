@@ -55,8 +55,8 @@ public class ShoppingComponentTests
         // Who it feeds opens who's eating, back to the shopping list.
         var feeds = row.QuerySelector(".shopping-meal__feeds a")!;
         Assert.Equal("Feeds 2 · Mum and Dad", feeds.TextContent.Trim());
-        Assert.Equal("/plan/entries/bolognese/eaters?week=2026-12-19&from=shopping", feeds.GetAttribute("href"));
-        Assert.Equal("/plan/entries/_eaters?id=bolognese&week=2026-12-19&from=shopping", feeds.GetAttribute("hx-get"));
+        Assert.Equal("/mise/plan/entries/bolognese/eaters?week=2026-12-19&from=shopping", feeds.GetAttribute("href"));
+        Assert.Equal("/mise/plan/entries/_eaters?id=bolognese&week=2026-12-19&from=shopping", feeds.GetAttribute("hx-get"));
         Assert.Contains("Buying for 7 serves", row.QuerySelector(".shopping-meal__buying")!.TextContent);
         Assert.Contains("1 to buy", row.TextContent);
 
@@ -67,7 +67,7 @@ public class ShoppingComponentTests
         var forms = stepper.QuerySelectorAll("form");
         Assert.All(forms, f =>
         {
-            Assert.Equal("/shopping/2026-12-19/meals/bolognese/freeze", f.GetAttribute("action"));
+            Assert.Equal("/mise/shopping/2026-12-19/meals/bolognese/freeze", f.GetAttribute("action"));
             Assert.Equal("#shopping-list", f.GetAttribute("hx-target"));
         });
         Assert.Equal(["-1", "1"], forms.Select(f => f.QuerySelector("input[name=delta]")!.GetAttribute("value")));
@@ -75,7 +75,7 @@ public class ShoppingComponentTests
         // Following who's eating: nothing to reset; servings only typed behind the expander.
         Assert.Null(row.QuerySelector("[data-servings-changed]"));
         var adjust = row.QuerySelector("details.shopping-meal__more form.shopping-meal__adjust-form")!;
-        Assert.Equal("/shopping/2026-12-19/meals/bolognese/servings", adjust.GetAttribute("action"));
+        Assert.Equal("/mise/shopping/2026-12-19/meals/bolognese/servings", adjust.GetAttribute("action"));
         Assert.Equal("2", adjust.QuerySelector("input[name=servings]")!.GetAttribute("placeholder"));
 
         // A freezer meal buys nothing: muted, no stepper.
@@ -94,7 +94,7 @@ public class ShoppingComponentTests
         var row = root.QuerySelector(".shopping-meal[data-entry-id='bolognese']")!;
         var changed = row.QuerySelector("[data-servings-changed]")!;
         Assert.Contains("Cooking 5 serves (you changed this)", changed.TextContent);
-        var reset = changed.QuerySelector("form[action='/shopping/2026-12-19/meals/bolognese/reset']")!;
+        var reset = changed.QuerySelector("form[action='/mise/shopping/2026-12-19/meals/bolognese/reset']")!;
         Assert.Equal("#shopping-list", reset.GetAttribute("hx-target"));
         Assert.Equal("Reset Spaghetti bolognese to who's eating (2)", reset.QuerySelector("button")!.GetAttribute("aria-label"));
         Assert.Null(row.QuerySelector(".shopping-meal__adjust-form"));
@@ -236,7 +236,7 @@ public class ShoppingComponentTests
         Assert.Equal(["true", "false"], forms.Select(f => f.QuerySelector("input[name=checked]")!.GetAttribute("value")));
         Assert.All(forms, f =>
         {
-            Assert.Equal("/shopping/2026-12-19/check", f.GetAttribute("action"));
+            Assert.Equal("/mise/shopping/2026-12-19/check", f.GetAttribute("action"));
             Assert.Equal("#shopping-list", f.GetAttribute("hx-target"));
             Assert.Equal("salt", f.QuerySelector("input[name=key]")!.GetAttribute("value"));
         });
@@ -261,7 +261,7 @@ public class ShoppingComponentTests
         Assert.Equal("true", section.QuerySelector("[data-check-key='salt'] form:first-of-type button")!.GetAttribute("aria-pressed"));
 
         // A staple we have: offer to remember it's in the pantry (any member may).
-        var remember = section.QuerySelector("[data-check-key='salt'] form[action='/shopping/2026-12-19/remember']")!;
+        var remember = section.QuerySelector("[data-check-key='salt'] form[action='/mise/shopping/2026-12-19/remember']")!;
         Assert.Equal("Remember it's in the pantry", remember.QuerySelector("button")!.TextContent.Trim());
         Assert.Equal("salt", remember.QuerySelector("input[name=key]")!.GetAttribute("value"));
         Assert.Null(section.QuerySelector("[data-check-key='passata'] form[action$='/remember']"));
@@ -323,16 +323,16 @@ public class ShoppingComponentTests
         var items = root.QuerySelector("#shopping-items")!;
         var form = items.QuerySelector("form.shopping-view")!;
         Assert.Equal("get", form.GetAttribute("method"));
-        Assert.Equal("/shopping/2026-12-19", form.GetAttribute("action"));
+        Assert.Equal("/mise/shopping/2026-12-19", form.GetAttribute("action"));
         var buttons = form.QuerySelectorAll("button[name=view]");
         Assert.Equal(["All items", "By meal"], buttons.Select(b => b.TextContent.Trim()));
         Assert.Equal(["all", "meal"], buttons.Select(b => b.GetAttribute("value")));
         Assert.Equal(["true", "false"], buttons.Select(b => b.GetAttribute("aria-checked")));
         var meal = buttons[1];
-        Assert.Equal("/shopping/2026-12-19/_items?view=meal", meal.GetAttribute("hx-get"));
+        Assert.Equal("/mise/shopping/2026-12-19/_items?view=meal", meal.GetAttribute("hx-get"));
         Assert.Equal("#shopping-items", meal.GetAttribute("hx-target"));
         Assert.Equal("#shopping-items", meal.GetAttribute("hx-select"));
-        Assert.Equal("/shopping/2026-12-19?view=meal", meal.GetAttribute("hx-push-url"));
+        Assert.Equal("/mise/shopping/2026-12-19?view=meal", meal.GetAttribute("hx-push-url"));
 
         // All items: the combined list, summed.
         Assert.NotNull(items.QuerySelector(".shopping-items .shopping-item[data-item-key='beef mince']"));
@@ -354,6 +354,6 @@ public class ShoppingComponentTests
         Assert.Equal("also in Wed dinner", onion.QuerySelector(".item-sources")!.TextContent.Trim());
         Assert.Contains("checked", onion.ClassList);
         // The same tick form as All items, so a tick shows in both.
-        Assert.Equal("/shopping/2026-12-19/check", onion.QuerySelector("form")!.GetAttribute("action"));
+        Assert.Equal("/mise/shopping/2026-12-19/check", onion.QuerySelector("form")!.GetAttribute("action"));
     }
 }

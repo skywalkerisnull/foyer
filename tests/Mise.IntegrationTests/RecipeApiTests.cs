@@ -30,7 +30,7 @@ public class RecipeApiTests(MiseFixture fixture)
     {
         var client = await fixture.ApiClientAsync(null);
 
-        var response = await client.GetAsync("/v1/recipes", Ct);
+        var response = await client.GetAsync("/mise/v1/recipes", Ct);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -40,7 +40,7 @@ public class RecipeApiTests(MiseFixture fixture)
     {
         var client = await fixture.ApiClientAsync(null);
 
-        var response = await client.GetAsync("/recipes", Ct);
+        var response = await client.GetAsync("/mise/recipes", Ct);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         var location = response.Headers.Location!.ToString();
@@ -54,7 +54,7 @@ public class RecipeApiTests(MiseFixture fixture)
     {
         var client = await fixture.ApiClientAsync("nobody");
 
-        var response = await client.GetAsync("/v1/recipes", Ct);
+        var response = await client.GetAsync("/mise/v1/recipes", Ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -64,10 +64,10 @@ public class RecipeApiTests(MiseFixture fixture)
     {
         var child = await fixture.ApiClientAsync("child");
 
-        Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/v1/recipes", Ct)).StatusCode);
-        var create = await child.PostAsJsonAsync("/v1/recipes", NewRecipe("Sneaky Cake"), Ct);
+        Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/mise/v1/recipes", Ct)).StatusCode);
+        var create = await child.PostAsJsonAsync("/mise/v1/recipes", NewRecipe("Sneaky Cake"), Ct);
         Assert.Equal(HttpStatusCode.Forbidden, create.StatusCode);
-        var parse = await child.PostAsJsonAsync("/v1/ingredients:parse", new { lines = new[] { "1 egg" } }, Ct);
+        var parse = await child.PostAsJsonAsync("/mise/v1/ingredients:parse", new { lines = new[] { "1 egg" } }, Ct);
         Assert.Equal(HttpStatusCode.OK, parse.StatusCode);
     }
 
@@ -77,7 +77,7 @@ public class RecipeApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var unique = "Shepherds pie " + Guid.NewGuid().ToString("N")[..8];
 
-        var created = await parent.PostAsJsonAsync("/v1/recipes", NewRecipe(unique, "lamb mince", "potatoes"), Ct);
+        var created = await parent.PostAsJsonAsync("/mise/v1/recipes", NewRecipe(unique, "lamb mince", "potatoes"), Ct);
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
         var recipe = await ReadAsync(created);
         var id = recipe["id"]!.GetValue<string>();
@@ -85,16 +85,16 @@ public class RecipeApiTests(MiseFixture fixture)
         Assert.Equal(["dinner", "quick"], recipe["tags"]!.AsArray().Select(t => t!.GetValue<string>()));
         Assert.NotNull(recipe["createTime"]);
 
-        var fetched = await ReadAsync(await parent.GetAsync($"/v1/recipes/{id}", Ct));
+        var fetched = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{id}", Ct));
         Assert.Equal(unique, fetched["title"]!.GetValue<string>());
         Assert.Equal(["lamb mince", "potatoes"], fetched["ingredients"]!.AsArray().Select(i => i!["name"]!.GetValue<string>()));
 
-        var search = await parent.GetAsync("/v1/recipes?query=LAMB%20MINCE", Ct);
+        var search = await parent.GetAsync("/mise/v1/recipes?query=LAMB%20MINCE", Ct);
         Assert.True(search.IsSuccessStatusCode, await search.Content.ReadAsStringAsync(Ct));
         var byIngredient = await ReadAsync(search);
         Assert.Contains(byIngredient["recipes"]!.AsArray(), r => r!["id"]!.GetValue<string>() == id);
 
-        var update = await parent.PutAsJsonAsync($"/v1/recipes/{id}", new
+        var update = await parent.PutAsJsonAsync($"/mise/v1/recipes/{id}", new
         {
             id,
             title = unique + " (v2)",
@@ -110,9 +110,9 @@ public class RecipeApiTests(MiseFixture fixture)
         Assert.Equal(500, onlyIngredient["quantity"]!.GetValue<double>());
         Assert.Equal(["Brown the beef."], updated["steps"]!.AsArray().Select(s => s!.GetValue<string>()));
 
-        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/v1/recipes/{id}", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.GetAsync($"/v1/recipes/{id}", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.DeleteAsync($"/v1/recipes/{id}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/mise/v1/recipes/{id}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.GetAsync($"/mise/v1/recipes/{id}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.DeleteAsync($"/mise/v1/recipes/{id}", Ct)).StatusCode);
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public class RecipeApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
 
-        var response = await parent.PostAsJsonAsync("/v1/recipes", new { title = "", servings = 0 }, Ct);
+        var response = await parent.PostAsJsonAsync("/mise/v1/recipes", new { title = "", servings = 0 }, Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var body = await ReadAsync(response);
@@ -137,8 +137,8 @@ public class RecipeApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
 
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.GetAsync($"/v1/recipes/{Guid.NewGuid()}", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.GetAsync("/v1/recipes/not-a-guid", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.GetAsync($"/mise/v1/recipes/{Guid.NewGuid()}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.GetAsync("/mise/v1/recipes/not-a-guid", Ct)).StatusCode);
     }
 
     [Theory]
@@ -150,7 +150,7 @@ public class RecipeApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
 
-        var response = await parent.PostAsJsonAsync("/v1/recipes:import", new { url }, Ct);
+        var response = await parent.PostAsJsonAsync("/mise/v1/recipes:import", new { url }, Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
@@ -160,7 +160,7 @@ public class RecipeApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
 
-        var response = await parent.PostAsJsonAsync("/v1/ingredients:parse", new { lines = new[] { "2 cups flour, sifted", "", "salt" } }, Ct);
+        var response = await parent.PostAsJsonAsync("/mise/v1/ingredients:parse", new { lines = new[] { "2 cups flour, sifted", "", "salt" } }, Ct);
 
         var body = await ReadAsync(response);
         var parsed = body["ingredients"]!.AsArray();
@@ -186,16 +186,16 @@ public class RecipeApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var title = $"Lasagne {Guid.NewGuid():N}"[..20];
 
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new { title, servings = 6, batchable = true }, Ct));
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new { title, servings = 6, batchable = true }, Ct));
         var id = created["id"]!.GetValue<string>();
         Assert.True(created["batchable"]?.GetValue<bool>());
 
-        var fetched = await ReadAsync(await parent.GetAsync($"/v1/recipes/{id}", Ct));
+        var fetched = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{id}", Ct));
         Assert.True(fetched["batchable"]?.GetValue<bool>());
-        var listed = (await ReadAsync(await parent.GetAsync($"/v1/recipes?query={Uri.EscapeDataString(title)}", Ct)))["recipes"]!.AsArray();
+        var listed = (await ReadAsync(await parent.GetAsync($"/mise/v1/recipes?query={Uri.EscapeDataString(title)}", Ct)))["recipes"]!.AsArray();
         Assert.True(listed.Single(r => r!["id"]!.GetValue<string>() == id)!["batchable"]?.GetValue<bool>());
 
-        var updated = await ReadAsync(await parent.PutAsJsonAsync($"/v1/recipes/{id}", new { id, title, servings = 6, batchable = false }, Ct));
+        var updated = await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/recipes/{id}", new { id, title, servings = 6, batchable = false }, Ct));
         Assert.False(updated["batchable"]?.GetValue<bool>() ?? false);
     }
 }

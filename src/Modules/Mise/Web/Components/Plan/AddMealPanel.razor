@@ -9,7 +9,7 @@
         @if (Model.Kind == MealKind.Recipe)
         {
             @* The search is its own GET form (no JS); its fields join it through form="add-search". *@
-            <form id="add-search" method="get" action="/plan/@Model.WeekStart/add" class="add-search">
+            <form id="add-search" method="get" action="/mise/plan/@Model.WeekStart/add" class="add-search">
                 @if (Model.Date is { } d) { <input type="hidden" name="date" value="@Weeks.ToText(d)" /> }
                 <input type="hidden" name="slot" value="@((int)Model.Slot)" />
                 <input type="hidden" name="kind" value="recipe" />
@@ -17,8 +17,8 @@
             </form>
         }
 
-        <form method="post" action="/plan/@Model.WeekStart/entries" class="form-stack add-form" data-several="@(Model.Picks.Count > 1 ? "" : null)"
-              hx-post="/plan/@Model.WeekStart/entries" hx-target="#plan" hx-swap="outerHTML">
+        <form method="post" action="/mise/plan/@Model.WeekStart/entries" class="form-stack add-form" data-several="@(Model.Picks.Count > 1 ? "" : null)"
+              hx-post="/mise/plan/@Model.WeekStart/entries" hx-target="#plan" hx-swap="outerHTML">
             <AntiforgeryToken />
             @* First in the form, so Enter in a field plans (it is the default button), not the day picker's quick picks. *@
             <button type="submit" name="mode" value="enter" class="sr-only" tabindex="-1" aria-hidden="true">Plan</button>
@@ -116,13 +116,13 @@
                         @if (Model.Choices.Count == 0)
                         {
                             <EmptyState Title="No takeaway places yet" Icon="IconName.Takeaway">
-                                <Actions><Button Href="/takeaway/new" Icon="IconName.Plus">Add a place</Button></Actions>
+                                <Actions><Button Href="/mise/takeaway/new" Icon="IconName.Plus">Add a place</Button></Actions>
                             </EmptyState>
                         }
                         else
                         {
                             @Choices(null, "add-places", Model.Choices, "")
-                            <Button Href="/takeaway/new" Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Plus" class="add-new">New place</Button>
+                            <Button Href="/mise/takeaway/new" Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Plus" class="add-new">New place</Button>
                         }
                     </section>
                     @Dish

@@ -25,7 +25,7 @@
                     <h1 class="t-h1">@Model.WeekTitle</h1>
                 }
             </div>
-            <WeekNav BasePath="/plan" Start="Model.Start" Today="Model.Today" Label="@(Model.Rolls ? "Week of…" : Model.WeekLabel ?? "Week of…")" />
+            <WeekNav BasePath="/mise/plan" Start="Model.Start" Today="Model.Today" Label="@(Model.Rolls ? "Week of…" : Model.WeekLabel ?? "Week of…")" />
         </div>
         @if (Model.ContainsToday && Model.Range is not null)
         {

@@ -16,7 +16,7 @@ public class RoastGuideJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync(javaScript ? "aubrey-roast" : "aubrey-roast-nojs", javaScript);
         var name = $"Pork shoulder {Tag()}";
 
-        await page.GotoAsync(fixture.BaseUrl + "/roasts/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/roasts/new");
         await page.FillAsync("#name", name);
         await page.FillAsync("#oven", "");          // blank: the API refuses an oven of 0 °C
         await page.FillAsync("#bench", "30");
@@ -59,7 +59,7 @@ public class RoastGuideJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey-roast-edit", javaScript: false);
         var name = $"Lamb leg {Tag()}";
-        await page.GotoAsync(fixture.BaseUrl + "/roasts/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/roasts/new");
         await page.FillAsync("#name", name);
         await page.FillAsync("#mpk-1", "40");
         await page.FillAsync("#core-1", "60");

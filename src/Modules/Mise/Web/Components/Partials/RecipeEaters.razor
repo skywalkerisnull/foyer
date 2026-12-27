@@ -2,7 +2,7 @@
    person flipped, so it works without JS), an allergy ring on allergic eaters, and what it serves from their portions. *@
 <Card class="recipe-eaters" aria-labelledby="eating-heading">
     <h2 class="t-h3" id="eating-heading">Who's eating</h2>
-    <form method="get" action="@($"/recipes/{RecipeId}")">
+    <form method="get" action="@($"/mise/recipes/{RecipeId}")">
         <div class="recipe-eaters__people" role="group" aria-label="Who's eating">
             @foreach (var person in People)
             {

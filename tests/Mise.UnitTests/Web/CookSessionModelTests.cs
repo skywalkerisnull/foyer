@@ -105,24 +105,24 @@ public class CookSessionModelTests
     [Fact]
     public void Back_keeps_the_view_and_step()
     {
-        Assert.Equal("/cook/sessions/s1?step=4", Model(FlowSession()).BackUrl);
-        Assert.Equal("/cook/sessions/s1/steps?step=4", Model(FlowSession(), CookView.Steps).BackUrl);
-        Assert.Equal("/cook/sessions/s1/ingredients?step=6", Model(FlowSession(), CookView.Ingredients, 6).BackUrl);
-        Assert.Equal("/cook/sessions/s1/_live?view=steps&step=4", Model(FlowSession(), CookView.Steps).LiveUrl);
-        Assert.Equal("/cook/sessions/s1?step=5", Model(FlowSession()).NextUrl);
-        Assert.Equal("/cook/sessions/s1/finish", Model(FlowSession(), step: 9).NextUrl);
+        Assert.Equal("/mise/cook/sessions/s1?step=4", Model(FlowSession()).BackUrl);
+        Assert.Equal("/mise/cook/sessions/s1/steps?step=4", Model(FlowSession(), CookView.Steps).BackUrl);
+        Assert.Equal("/mise/cook/sessions/s1/ingredients?step=6", Model(FlowSession(), CookView.Ingredients, 6).BackUrl);
+        Assert.Equal("/mise/cook/sessions/s1/_live?view=steps&step=4", Model(FlowSession(), CookView.Steps).LiveUrl);
+        Assert.Equal("/mise/cook/sessions/s1?step=5", Model(FlowSession()).NextUrl);
+        Assert.Equal("/mise/cook/sessions/s1/finish", Model(FlowSession(), step: 9).NextUrl);
     }
 
     [Theory]
-    [InlineData("/cook/sessions/s1/steps?step=4", "/cook/sessions/s1/steps?step=4", CookView.Steps, 4)]
-    [InlineData("/cook/sessions/s1?step=2", "/cook/sessions/s1?step=2", CookView.Step, 2)]
-    [InlineData("/cook/sessions/s1/ingredients", "/cook/sessions/s1/ingredients", CookView.Ingredients, null)]
-    [InlineData("/cook/sessions/s1", "/cook/sessions/s1", CookView.Step, null)]
-    [InlineData("https://evil.example/cook/sessions/s1", "/cook/sessions/s1", CookView.Step, null)]
-    [InlineData("//evil.example", "/cook/sessions/s1", CookView.Step, null)]
-    [InlineData("/cook/sessions/s10", "/cook/sessions/s1", CookView.Step, null)]
-    [InlineData("/cook/sessions/s1/../../plan", "/cook/sessions/s1", CookView.Step, null)]
-    [InlineData(null, "/cook/sessions/s1", CookView.Step, null)]
+    [InlineData("/mise/cook/sessions/s1/steps?step=4", "/mise/cook/sessions/s1/steps?step=4", CookView.Steps, 4)]
+    [InlineData("/mise/cook/sessions/s1?step=2", "/mise/cook/sessions/s1?step=2", CookView.Step, 2)]
+    [InlineData("/mise/cook/sessions/s1/ingredients", "/mise/cook/sessions/s1/ingredients", CookView.Ingredients, null)]
+    [InlineData("/mise/cook/sessions/s1", "/mise/cook/sessions/s1", CookView.Step, null)]
+    [InlineData("https://evil.example/cook/sessions/s1", "/mise/cook/sessions/s1", CookView.Step, null)]
+    [InlineData("//evil.example", "/mise/cook/sessions/s1", CookView.Step, null)]
+    [InlineData("/mise/cook/sessions/s10", "/mise/cook/sessions/s1", CookView.Step, null)]
+    [InlineData("/mise/cook/sessions/s1/../../plan", "/mise/cook/sessions/s1", CookView.Step, null)]
+    [InlineData(null, "/mise/cook/sessions/s1", CookView.Step, null)]
     public void Back_must_stay_in_the_session(string? back, string url, CookView view, int? step)
     {
         var parsed = CookSessionModel.ParseBack("s1", back);

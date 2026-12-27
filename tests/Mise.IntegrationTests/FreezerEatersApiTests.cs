@@ -37,7 +37,7 @@ public class FreezerEatersApiTests(MiseFixture fixture)
         var ids = new string[count];
         for (var i = 0; i < count; i++)
         {
-            ids[i] = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/people",
+            ids[i] = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/people",
                 new { name = $"{(char)('A' + i)}ve{tag}", role = "HOUSEHOLD_ROLE_PARENT", portion = 1.0 }, Ct)), "id");
         }
 
@@ -47,31 +47,31 @@ public class FreezerEatersApiTests(MiseFixture fixture)
     private static async Task<(string Id, string Name)> BatchAsync(HttpClient parent, int portions)
     {
         var name = $"Soup{Tag()}";
-        var id = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/freezer-batches", new { name, portions }, Ct)), "id");
+        var id = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name, portions }, Ct)), "id");
         return (id, name);
     }
 
     private static async Task<int> LeftAsync(HttpClient client, string batchId)
     {
-        var list = await ReadAsync(await client.GetAsync("/v1/freezer-batches?includeEmpty=true", Ct));
+        var list = await ReadAsync(await client.GetAsync("/mise/v1/freezer-batches?includeEmpty=true", Ct));
         return Int(list["batches"]!.AsArray().Single(b => Text(b!, "id") == batchId)!, "portions");
     }
 
     private static async Task<JsonNode> FreezerDinnerAsync(HttpClient parent, DateOnly date, string batchId, string[] eaterIds, int servings = 0) =>
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = D(date), slot = "MEAL_SLOT_DINNER", freezerBatchId = batchId, eaterIds, servings }, Ct));
 
     private static async Task<JsonNode> EntryAsync(HttpClient client, DateOnly date, string id)
     {
-        var week = await ReadAsync(await client.GetAsync($"/v1/weeks/{D(date)}", Ct));
+        var week = await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{D(date)}", Ct));
         return week["entries"]!.AsArray().Single(e => Text(e!, "id") == id)!;
     }
 
     private static async Task OutAsync(HttpClient parent, string personId, DateOnly date) =>
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/absences", new { personId, date = D(date), slot = "MEAL_SLOT_DINNER" }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/absences", new { personId, date = D(date), slot = "MEAL_SLOT_DINNER" }, Ct));
 
     private static async Task HomeAsync(HttpClient parent, string personId, DateOnly date) =>
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/absences:clear", new { personId, date = D(date), slot = "MEAL_SLOT_DINNER" }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/absences:clear", new { personId, date = D(date), slot = "MEAL_SLOT_DINNER" }, Ct));
 
     [Fact]
     public async Task Going_out_puts_portions_back()
@@ -112,7 +112,7 @@ public class FreezerEatersApiTests(MiseFixture fixture)
         Assert.Equal(2, await LeftAsync(parent, batch));
 
         // The other two are taken out by hand.
-        await ReadAsync(await parent.PutAsJsonAsync($"/v1/freezer-batches/{batch}", new { id = batch, name, portions = 0 }, Ct));
+        await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/freezer-batches/{batch}", new { id = batch, name, portions = 0 }, Ct));
         await HomeAsync(parent, b, day);
 
         var read = await EntryAsync(parent, day, id);
@@ -131,7 +131,7 @@ public class FreezerEatersApiTests(MiseFixture fixture)
         var id = Text(await FreezerDinnerAsync(parent, day, batch, [people[0]]), "id");
         Assert.Equal(1, await LeftAsync(parent, batch));
 
-        var response = await parent.PostAsJsonAsync($"/v1/meal-entries/{id}:eaters", new { eaterIds = people }, Ct);
+        var response = await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:eaters", new { eaterIds = people }, Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal($"Only 1 portion of {name} left in the freezer.", Text(JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!, "message"));
@@ -154,7 +154,7 @@ public class FreezerEatersApiTests(MiseFixture fixture)
 
         var typed = Text(await FreezerDinnerAsync(parent, typedDay, batch, [a, b], servings: 3), "id");
         var cooked = Text(await FreezerDinnerAsync(parent, cookedDay, batch, [a, b]), "id");
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{cooked}:cook", new { }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{cooked}:cook", new { }, Ct));
         var past = Text(await FreezerDinnerAsync(parent, pastDay, batch, [a, b]), "id");
         Assert.Equal(3, await LeftAsync(parent, batch));
 
@@ -181,8 +181,8 @@ public class FreezerEatersApiTests(MiseFixture fixture)
         var left = await LeftAsync(parent, batch);
         Assert.Equal(100 - before, left);
 
-        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new { title = $"Steak {Tag()}", servings = 2 }, Ct)), "id");
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new { title = $"Steak {Tag()}", servings = 2 }, Ct)), "id");
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = D(day), slot = "MEAL_SLOT_DINNER", recipeId = recipe, eaterIds = new[] { a } }, Ct));
 
         Assert.Equal(before - 1, Int(await EntryAsync(parent, day, id), "servings"));
@@ -200,7 +200,7 @@ public class FreezerEatersApiTests(MiseFixture fixture)
         var id = Text(await FreezerDinnerAsync(parent, day, batch, [a, b]), "id");
         Assert.Equal(3, await LeftAsync(parent, batch));
 
-        await ReadAsync(await parent.DeleteAsync($"/v1/people/{b}", Ct));
+        await ReadAsync(await parent.DeleteAsync($"/mise/v1/people/{b}", Ct));
 
         Assert.Equal(1, Int(await EntryAsync(parent, day, id), "servings"));
         Assert.Equal(4, await LeftAsync(parent, batch));
@@ -220,9 +220,9 @@ public class FreezerEatersApiTests(MiseFixture fixture)
         // Both down to half a portion: one portion between them.
         foreach (var person in people)
         {
-            var current = await ReadAsync(await parent.GetAsync($"/v1/people/{person}", Ct));
+            var current = await ReadAsync(await parent.GetAsync($"/mise/v1/people/{person}", Ct));
             current["portion"] = 0.5;
-            await ReadAsync(await parent.PutAsJsonAsync($"/v1/people/{person}", current, Ct));
+            await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/people/{person}", current, Ct));
         }
 
         Assert.Equal(1, Int(await EntryAsync(parent, day, id), "servings"));

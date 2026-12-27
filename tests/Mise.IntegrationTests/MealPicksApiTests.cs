@@ -23,7 +23,7 @@ public class MealPicksApiTests(MiseFixture fixture)
 
     private static async Task<string> RoastAsync(HttpClient parent)
     {
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = "Roast lamb " + Guid.NewGuid().ToString("N")[..8],
             servings = 4,
@@ -42,13 +42,13 @@ public class MealPicksApiTests(MiseFixture fixture)
     }
 
     private static async Task<JsonNode> PlanAsync(HttpClient parent, string date, string recipeId, object? picks = null) =>
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId, servings = 4, picks }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId, servings = 4, picks }, Ct));
 
     private static List<string>? Picks(JsonNode entry) => entry["picks"] is { } p ? [.. (p["names"]?.AsArray() ?? []).Select(n => n!.GetValue<string>())] : null;
 
     private static async Task<List<string>> ToBuyAsync(HttpClient client, string week)
     {
-        var list = await ReadAsync(await client.GetAsync($"/v1/weeks/{week}/shopping-list", Ct));
+        var list = await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{week}/shopping-list", Ct));
         return [.. list["items"]!.AsArray().Select(i => i!["key"]!.GetValue<string>())];
     }
 
@@ -62,18 +62,18 @@ public class MealPicksApiTests(MiseFixture fixture)
         Assert.Null(Picks(meal));
         Assert.Equal(["lamb leg", "parsnip", "pumpkin", "sweet potato"], await ToBuyAsync(parent, saturday));
 
-        var set = await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{id}:picks", new { picks = new { names = new[] { " pumpkin ", "carrot", "turnip" } } }, Ct));
+        var set = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:picks", new { picks = new { names = new[] { " pumpkin ", "carrot", "turnip" } } }, Ct));
         Assert.Equal(["pumpkin", "carrot", "turnip"], Picks(set));
-        var week = await ReadAsync(await parent.GetAsync($"/v1/weeks/{saturday}", Ct));
+        var week = await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{saturday}", Ct));
         Assert.Equal(["pumpkin", "carrot", "turnip"], Picks(week["entries"]!.AsArray().Single(e => e!["id"]!.GetValue<string>() == id)!));
         // A name not in the recipe buys nothing; lines outside the group are always bought.
         Assert.Equal(["carrot", "lamb leg", "pumpkin"], await ToBuyAsync(parent, saturday));
 
-        var none = await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{id}:picks", new { picks = new { names = Array.Empty<string>() } }, Ct));
+        var none = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:picks", new { picks = new { names = Array.Empty<string>() } }, Ct));
         Assert.Equal([], Picks(none));
         Assert.Equal(["lamb leg"], await ToBuyAsync(parent, saturday));
 
-        var reset = await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{id}:picks", new { }, Ct));
+        var reset = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:picks", new { }, Ct));
         Assert.Null(Picks(reset));
         Assert.Equal(["lamb leg", "parsnip", "pumpkin", "sweet potato"], await ToBuyAsync(parent, saturday));
     }
@@ -96,12 +96,12 @@ public class MealPicksApiTests(MiseFixture fixture)
         var saturday = FreshSaturday();
         var id = (await PlanAsync(parent, saturday, await RoastAsync(parent)))["id"]!.GetValue<string>();
 
-        var set = await ReadAsync(await child.PostAsJsonAsync($"/v1/meal-entries/{id}:picks", new { picks = new { names = new[] { "parsnip" } } }, Ct));
+        var set = await ReadAsync(await child.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:picks", new { picks = new { names = new[] { "parsnip" } } }, Ct));
         Assert.Equal(["parsnip"], Picks(set));
         Assert.Equal(["lamb leg", "parsnip"], await ToBuyAsync(child, saturday));
 
         var nobody = await fixture.ApiClientAsync(null);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.PostAsJsonAsync($"/v1/meal-entries/{id}:picks", new { }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:picks", new { }, Ct)).StatusCode);
     }
 
     [Fact]
@@ -111,14 +111,14 @@ public class MealPicksApiTests(MiseFixture fixture)
         var saturday = FreshSaturday();
         var recipe = await RoastAsync(parent);
         var cooked = (await PlanAsync(parent, saturday, recipe))["id"]!.GetValue<string>();
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{cooked}:cook", new { }, Ct));
-        var skipped = (await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{cooked}:cook", new { }, Ct));
+        var skipped = (await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = saturday, slot = "MEAL_SLOT_LUNCH", recipeId = recipe }, Ct)))["id"]!.GetValue<string>();
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{skipped}:skip", new { reason = "Out" }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{skipped}:skip", new { reason = "Out" }, Ct));
 
         foreach (var id in new[] { cooked, skipped })
         {
-            var refused = await parent.PostAsJsonAsync($"/v1/meal-entries/{id}:picks", new { picks = new { names = new[] { "carrot" } } }, Ct);
+            var refused = await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:picks", new { picks = new { names = new[] { "carrot" } } }, Ct);
             Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode); // FAILED_PRECONDITION
             Assert.Contains(id == cooked ? "already cooked" : "skipped", await refused.Content.ReadAsStringAsync(Ct));
         }
@@ -129,14 +129,14 @@ public class MealPicksApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
         var saturday = FreshSaturday();
-        var note = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        var note = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = saturday, slot = "MEAL_SLOT_DINNER", kind = "MEAL_KIND_NOTE", note = "Toasties" }, Ct));
 
-        var refused = await parent.PostAsJsonAsync($"/v1/meal-entries/{note["id"]!.GetValue<string>()}:picks", new { picks = new { names = new[] { "cheese" } } }, Ct);
+        var refused = await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{note["id"]!.GetValue<string>()}:picks", new { picks = new { names = new[] { "cheese" } } }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
         Assert.Contains("picks", await refused.Content.ReadAsStringAsync(Ct));
 
-        var tooMany = await parent.PostAsJsonAsync("/v1/meal-entries", new
+        var tooMany = await parent.PostAsJsonAsync("/mise/v1/meal-entries", new
         {
             date = saturday, slot = "MEAL_SLOT_LUNCH", recipeId = await RoastAsync(parent), picks = new { names = Enumerable.Range(0, 101).Select(i => $"x{i}").ToArray() },
         }, Ct);

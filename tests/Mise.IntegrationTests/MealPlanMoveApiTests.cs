@@ -27,28 +27,28 @@ public class MealPlanMoveApiTests(MiseFixture fixture)
     }
 
     private static async Task<string> RecipeAsync(HttpClient parent, string title, params object[] ingredients) =>
-        Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new { title, servings = 4, ingredients }, Ct)), "id");
+        Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new { title, servings = 4, ingredients }, Ct)), "id");
 
     private static async Task<string> PlanAsync(HttpClient parent, DateOnly date, string recipeId, string status = "MEAL_ENTRY_STATUS_PLANNED") =>
-        Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { date = D(date), slot = "MEAL_SLOT_DINNER", recipeId, status }, Ct)), "id");
+        Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = D(date), slot = "MEAL_SLOT_DINNER", recipeId, status }, Ct)), "id");
 
     private static async Task<string> LeftoversAsync(HttpClient parent, DateOnly date, string sourceId) =>
-        Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { date = D(date), slot = "MEAL_SLOT_DINNER", leftoversOfEntryId = sourceId }, Ct)), "id");
+        Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = D(date), slot = "MEAL_SLOT_DINNER", leftoversOfEntryId = sourceId }, Ct)), "id");
 
     private static Task<HttpResponseMessage> MoveAsync(HttpClient client, string id, DateOnly date, bool swap = false, string reason = "") =>
-        client.PostAsJsonAsync($"/v1/meal-entries/{id}:move", new { date = D(date), slot = "MEAL_SLOT_DINNER", swap, reason }, Ct);
+        client.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:move", new { date = D(date), slot = "MEAL_SLOT_DINNER", swap, reason }, Ct);
 
     private static async Task VoteAsync(HttpClient client, string id) =>
-        await ReadAsync(await client.PostAsJsonAsync($"/v1/meal-entries/{id}:vote", new { }, Ct));
+        await ReadAsync(await client.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:vote", new { }, Ct));
 
     private static async Task<JsonArray> EntriesAsync(HttpClient client, DateOnly week) =>
-        (await ReadAsync(await client.GetAsync($"/v1/weeks/{D(week)}", Ct)))["entries"]?.AsArray() ?? [];
+        (await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{D(week)}", Ct)))["entries"]?.AsArray() ?? [];
 
     private static async Task<JsonNode> EntryAsync(HttpClient client, DateOnly week, string id) =>
         (await EntriesAsync(client, week)).Single(e => Text(e!, "id") == id)!;
 
     private static async Task<IEnumerable<string>> ListKeysAsync(HttpClient client, DateOnly week) =>
-        ((await ReadAsync(await client.GetAsync($"/v1/weeks/{D(week)}/shopping-list", Ct)))["items"]?.AsArray() ?? [])
+        ((await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{D(week)}/shopping-list", Ct)))["items"]?.AsArray() ?? [])
         .Select(i => Text(i!, "key"));
 
     private static IEnumerable<string> Voters(JsonNode entry) =>
@@ -120,7 +120,7 @@ public class MealPlanMoveApiTests(MiseFixture fixture)
         var next = saturday.AddDays(7);
         var tag = Tag();
         var entry = await PlanAsync(parent, saturday.AddDays(4), await RecipeAsync(parent, $"Laksa {tag}", new { name = $"noodles{tag}", quantity = 200.0, unit = "g" }));
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/weeks/{D(saturday)}/shopping-list:shopped", new { shopped = true }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/weeks/{D(saturday)}/shopping-list:shopped", new { shopped = true }, Ct));
 
         var moved = await ReadAsync(await MoveAsync(parent, entry, next.AddDays(4), reason: "Didn't happen"));
 
@@ -138,13 +138,13 @@ public class MealPlanMoveApiTests(MiseFixture fixture)
         var tag = Tag();
         var option = await PlanAsync(parent, saturday.AddDays(4),
             await RecipeAsync(parent, $"Laksa {tag}", new { name = $"noodles{tag}", quantity = 200.0, unit = "g" }), "MEAL_ENTRY_STATUS_CANDIDATE");
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/weeks/{D(saturday)}/shopping-list:shopped", new { shopped = true }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/weeks/{D(saturday)}/shopping-list:shopped", new { shopped = true }, Ct));
 
         // An option was never bought, so it follows its new date rather than staying on the shopped list.
         var moved = await ReadAsync(await MoveAsync(parent, option, next.AddDays(4)));
         Assert.Equal(D(next), Text(moved, "shoppingWeek"));
 
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{option}:choose", new { }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{option}:choose", new { }, Ct));
         Assert.DoesNotContain($"noodles{tag}", await ListKeysAsync(parent, saturday));
         Assert.Contains($"noodles{tag}", await ListKeysAsync(parent, next));
     }
@@ -245,8 +245,8 @@ public class MealPlanMoveApiTests(MiseFixture fixture)
         var saturday = FreshSaturday();
         var entry = await PlanAsync(parent, saturday.AddDays(2), await RecipeAsync(parent, $"Pasta {Tag()}"));
 
-        var badDate = await parent.PostAsJsonAsync($"/v1/meal-entries/{entry}:move", new { date = "soon", slot = "MEAL_SLOT_DINNER" }, Ct);
-        var badSlot = await parent.PostAsJsonAsync($"/v1/meal-entries/{entry}:move", new { date = D(saturday) }, Ct);
+        var badDate = await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{entry}:move", new { date = "soon", slot = "MEAL_SLOT_DINNER" }, Ct);
+        var badSlot = await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{entry}:move", new { date = D(saturday) }, Ct);
         var longReason = await MoveAsync(parent, entry, saturday.AddDays(3), reason: new string('x', 201));
         var unknown = await MoveAsync(parent, Guid.NewGuid().ToString(), saturday.AddDays(3));
 

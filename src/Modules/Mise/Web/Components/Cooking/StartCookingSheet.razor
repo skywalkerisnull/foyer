@@ -7,8 +7,8 @@
    placeholder and hints, "Reset to n" and the doneness hint all depend on the choices, as the preview does. panel.js
    keeps anything typed into the focused field while the request was out (data-keep-typing). htmx puts focus back only
    on an element with an id, so every field, checkbox and radio has a stable one. *@
-<form method="get" action="/recipes/@Model.Recipe.Id/prep" class="start-sheet"
-      hx-get="/recipes/@Model.Recipe.Id/_prep-sheet" hx-trigger="change, input[target.id=='kg'||target.name=='wkg'] delay:500ms"
+<form method="get" action="/mise/recipes/@Model.Recipe.Id/prep" class="start-sheet"
+      hx-get="/mise/recipes/@Model.Recipe.Id/_prep-sheet" hx-trigger="change, weighed delay:500ms"
       hx-target="this" hx-swap="outerHTML" hx-sync="this:replace" data-keep-typing>
     <input type="hidden" name="recipe" value="@Model.Recipe.Id" />
     @if (Model.Choices.EntryId is { } entry)
@@ -258,7 +258,7 @@
             @if (Model.RunningIsMine)
             {
                 <Alert Icon="IconName.Flame">You're already cooking this.</Alert>
-                <Button Href="@($"/cook/sessions/{Uri.EscapeDataString(running.Id)}")" Size="UiSize.Lg" Icon="IconName.Flame">Back to it</Button>
+                <Button Href="@($"/mise/cook/sessions/{Uri.EscapeDataString(running.Id)}")" Size="UiSize.Lg" Icon="IconName.Flame">Back to it</Button>
             }
             else
             {
@@ -270,7 +270,7 @@
         else
         {
             <Button Size="UiSize.Lg" Icon="IconName.Flame" name="start" value="1"
-                    hx-post="/cook/sessions" hx-include="closest form, #start-af input" hx-swap="none">Start cooking</Button>
+                    hx-post="/mise/cook/sessions" hx-include="closest form, #start-af input" hx-swap="none">Start cooking</Button>
         }
     </div>
 </form>
@@ -278,11 +278,11 @@
 @code {
     [Parameter, EditorRequired] public StartCookingModel Model { get; set; } = null!;
 
-    private string SheetUrl => $"/recipes/{Model.Recipe.Id}/_prep-sheet";
+    private string SheetUrl => $"/mise/recipes/{Model.Recipe.Id}/_prep-sheet";
 
     private static string Capitalised(string name) => name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
 
     private string ExtraHint => Model.Choices.Extra > 0 ? $"Plus {Model.Choices.Extra} extra to freeze" : "Cook extra portions for the freezer.";
 
-    private static string JoinUrl(Mise.Contracts.Cooking.V1.CookSession s) => $"/cook/sessions/{Uri.EscapeDataString(s.Id)}/join";
+    private static string JoinUrl(Mise.Contracts.Cooking.V1.CookSession s) => $"/mise/cook/sessions/{Uri.EscapeDataString(s.Id)}/join";
 }

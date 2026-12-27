@@ -1,4 +1,4 @@
-@page "/products/search"
+@page "/mise/products/search"
 @attribute [Authorize(Policy = MisePolicies.Parent)]
 @inject MiseApiClient Api
 @inject IOptions<ColesOptions> Coles
@@ -10,8 +10,8 @@
 <PageHeader Title="@($"Find {Ingredient}")" BackHref="@ProductText.Back(Recipe, Week)" BackLabel="Back" />
 @if (Coles.Value.CanSearch)
 {
-    <form method="get" action="/products/search" class="form-stack product-search" role="search"
-          hx-get="/products/search" hx-trigger="@(Q is null && Ingredient.Length > 0 ? "load, submit" : "submit")" hx-target="#found" hx-select="#found" hx-swap="outerHTML" hx-indicator="#found">
+    <form method="get" action="/mise/products/search" class="form-stack product-search" role="search"
+          hx-get="/mise/products/search" hx-trigger="@(Q is null && Ingredient.Length > 0 ? "load, submit" : "submit")" hx-target="#found" hx-select="#found" hx-swap="outerHTML" hx-indicator="#found">
         <input type="hidden" name="ingredient" value="@Ingredient" />
         <input type="hidden" name="recipe" value="@Recipe" />
         <input type="hidden" name="week" value="@Week" />
@@ -28,7 +28,7 @@
         else if (found is not null)
         {
             @if (!string.Equals(found.Query, Q?.Trim(), StringComparison.OrdinalIgnoreCase)) { <p class="muted">Nothing for "@Q", so this is "@found.Query".</p> }
-            <form method="post" action="/products/save" class="form-stack">
+            <form method="post" action="/mise/products/save" class="form-stack">
                 <AntiforgeryToken />
                 <input type="hidden" name="ingredient" value="@Ingredient" />
                 <input type="hidden" name="recipe" value="@Recipe" />

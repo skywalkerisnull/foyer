@@ -1,11 +1,23 @@
 // What the shell does once a page is up. Everything here is an improvement: without it, links load pages and menus still open.
+// js/offline.js, before it, made window.foyer.
 (() => {
   'use strict';
+  const foyer = window.foyer;
   const app = () => document.getElementById('app');
-  const say = words => { const p = document.getElementById('said'); p.textContent = words; clearTimeout(say.t); say.t = setTimeout(() => { p.textContent = ''; }, 6000); };
   const last = id => 'foyer.last.' + id;
   const within = (path, id) => path === '/' + id || path.startsWith('/' + id + '/');
   document.documentElement.classList.add('js');
+
+  // A line at the bottom of the screen, over an open sheet too.
+  const say = foyer.say = words => {
+    const p = document.getElementById('said');
+    p.textContent = words;
+    if (p.matches(':popover-open')) p.hidePopover();
+    p.showPopover();
+    clearTimeout(say.t);
+    say.t = setTimeout(quiet, 8000);
+  };
+  const quiet = () => { const p = document.getElementById('said'); if (p?.matches(':popover-open')) p.hidePopover(); };
 
   // Each area remembers its last page on this device, so switching away and back loses nothing.
   const remember = () => {
@@ -24,30 +36,169 @@
 
   let shell = app()?.dataset.shell;
   const arrived = () => {
-    if (!app()) return;
-    // The parts this person can open have changed, or Foyer has been updated: this page has the wrong files for it.
-    if (app().dataset.shell !== shell) { location.reload(); return; }
-    remember();
+    if (app()) {
+      // The parts this person can open have changed, or their files have: this page has the wrong ones for it.
+      if (app().dataset.shell !== shell) { location.reload(); return; }
+      remember();
+    }
+    foyer.arrived();
+    aheadSoon();
   };
-  arrived();
-  const isPage = e => e.detail.target?.id === 'app' || e.detail.elt?.id === 'app';
-  document.addEventListener('htmx:afterSwap', e => { if (isPage(e)) arrived(); });
-  document.addEventListener('htmx:afterSettle', e => { if (isPage(e)) document.getElementById('main')?.focus({ preventScroll: true }); });
 
-  // htmx took each link's address when the page arrived, before remember() changed it.
-  document.addEventListener('htmx:configRequest', e => { if (e.detail.elt.matches?.('#switcher [data-to]')) e.detail.path = e.detail.elt.getAttribute('href'); });
+  // ---- Pages swapped in, and fetched ahead ----
+  // Every link in the shell swaps the page in place rather than loading it (on an iPhone a new page waits 150-400 ms before
+  // Safari starts reading it). Once a page has been left alone for a moment its tabs and any [data-ahead] links are fetched, and
+  // a tap within FRESH shows one at once; any other link is fetched from the moment a finger lands. Any change made here throws
+  // them away, so a page from before it is never shown. Forms are htmx's (hx-boost on the body).
 
-  // An answer that isn't Foyer's own (a proxy refusing us, a Wi-Fi sign-in page) has no page to swap in: go there properly.
-  document.addEventListener('htmx:beforeSwap', e => {
-    const { xhr, boosted, requestConfig } = e.detail;
-    if (xhr.getResponseHeader('X-Foyer')) return;
-    e.detail.shouldSwap = false;
-    if (boosted && requestConfig.verb === 'get') location.assign(requestConfig.path);
-    else if (boosted) say("That didn't save. Check your connection, then try again.");
-  });
-  for (const lost of ['htmx:sendError', 'htmx:timeout']) {
-    document.addEventListener(lost, e => { if (e.detail.boosted) say(e.detail.requestConfig.verb === 'get' ? "Can't reach Foyer. Check your connection, then try again." : "That didn't save. Check your connection, then try again."); });
+  const NOT_PAGES = /^\/(signout|signin|v1|health|_foyer)(\/|-|$)|^\/[a-z]+\/(v1|hubs|mcp|_assets|_parts|offline)(\/|$)|\.[a-z0-9]+$/i;
+  const FRESH = 30000, AHEAD_AFTER = 2000, whole = [];
+  let ahead = {}, aheadTimer = null, taps = 0;
+  foyer.loadsWhole = pattern => { whole.push(pattern); }; // a part's pages that aren't in the shell
+  foyer.forgetAhead = () => { ahead = {}; };
+
+  const swappable = event => {
+    const a = event.target.closest?.('a[href]');
+    if (!a?.closest('#app') || a.target || a.hasAttribute('download') || a.hasAttribute('data-panel') || a.hasAttribute('hx-get')) return null;
+    const url = new URL(a.href, location.href);
+    if (url.origin !== location.origin || NOT_PAGES.test(url.pathname) || whole.some(w => w.test(url.pathname))) return null;
+    return url.hash && url.pathname === location.pathname && url.search === location.search ? null : a;
+  };
+  const get = href => {
+    const entry = { at: Date.now() };
+    entry.page = fetch(href, { credentials: 'same-origin', headers: { 'HX-Request': 'true', 'HX-Boosted': 'true', 'X-Foyer-Live': '1' } }).then(async r => {
+      const build = r.headers.get('X-Foyer'), html = build && !r.headers.has('HX-Redirect') ? await r.text() : '';
+      if (!html.includes('id="app"')) throw new Error('not a page of ours');
+      return { html, build, href: r.redirected ? r.url : href, ok: r.ok };
+    });
+    entry.page.then(got => { if (!got.ok && ahead[href] === entry) delete ahead[href]; }, () => { if (ahead[href] === entry) delete ahead[href]; });
+    return ahead[href] = entry;
+  };
+  const fresh = href => ahead[href] && Date.now() - ahead[href].at < FRESH ? ahead[href] : null;
+  const canSwap = () => !foyer.offline() && window.htmx;
+  function aheadSoon() {
+    clearTimeout(aheadTimer);
+    aheadTimer = setTimeout(() => {
+      if (!canSwap() || document.hidden) return;
+      for (const a of document.querySelectorAll('nav.tabs a, [data-ahead] a[href]')) if (a.offsetParent && a.href !== location.href && !fresh(a.href)) get(a.href);
+    }, AHEAD_AFTER);
   }
+
+  // The tapped tab is the lit one straight away, and the old one again if this page is come back to.
+  let lit = null;
+  const light = tab => {
+    const old = tab.closest('nav').querySelector('[aria-current=page]');
+    if (old === tab) return;
+    lit = { tab, old };
+    old?.removeAttribute('aria-current');
+    tab.setAttribute('aria-current', 'page');
+  };
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted || !lit) return;
+    lit.tab.removeAttribute('aria-current');
+    lit.old?.setAttribute('aria-current', 'page');
+    lit = null;
+  });
+
+  document.addEventListener('pointerdown', event => {
+    const a = swappable(event);
+    if (a && canSwap() && !(event.button > 0) && !fresh(a.href)) get(a.href);
+  }, { passive: true });
+  document.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const a = swappable(event);
+    if (!a) return;
+    if (a.matches('nav.tabs a')) light(a);
+    // Offline the worker answers, which only an ordinary load asks. htmx would take the link otherwise.
+    event.stopPropagation();
+    for (const menu of document.querySelectorAll('details.menu[open]')) menu.open = false;
+    if (!canSwap()) return;
+    event.preventDefault();
+    const href = a.href, mine = ++taps;
+    (fresh(href) ?? get(href)).page.then(got => {
+      if (mine !== taps) return; // another was tapped meanwhile
+      delete ahead[href];
+      const swap = () => {
+        htmx.swap('#app', got.html, { swapStyle: 'outerHTML' }, { select: '#app' });
+        history.pushState({ htmx: true }, '', got.href);
+        arrived();
+        document.dispatchEvent(new CustomEvent('foyer:page'));
+        document.getElementById('main')?.focus({ preventScroll: true });
+      };
+      if (document.startViewTransition) document.startViewTransition(swap); else swap();
+      foyer.newest(got.build);
+    }, () => { if (mine === taps) location.assign(href); });
+  }, true);
+  document.addEventListener('submit', event => { if (event.target instanceof HTMLFormElement && event.target.method === 'post') foyer.forgetAhead(); });
+  document.addEventListener('htmx:afterRequest', event => {
+    if (event.detail.requestConfig?.verb !== 'get') foyer.forgetAhead();
+    if (event.detail.successful) quiet();
+  });
+
+  // The same for a form's answer, which htmx swaps in.
+  const isPage = e => e.detail.target?.id === 'app' || e.detail.elt?.id === 'app';
+  document.addEventListener('htmx:afterSwap', e => { if (e.detail.boosted && isPage(e)) arrived(); });
+  document.addEventListener('htmx:afterSettle', e => {
+    if (!e.detail.boosted || !isPage(e)) return;
+    document.dispatchEvent(new CustomEvent('foyer:page'));
+    document.getElementById('main')?.focus({ preventScroll: true });
+  });
+
+  // ---- What fails ----
+
+  // A page's error is a page. A piece's isn't put inside the piece, and nor is an answer that isn't Foyer's own (a proxy
+  // refusing us, a Wi-Fi sign-in page).
+  document.addEventListener('htmx:beforeSwap', e => {
+    const { xhr, boosted } = e.detail;
+    if (xhr.getResponseHeader('X-Foyer') && (boosted || xhr.status < 400)) return;
+    e.detail.shouldSwap = false;
+    e.detail.isError = true;
+  });
+  // js/offline.js has already kept what can wait.
+  for (const lost of ['htmx:responseError', 'htmx:sendError', 'htmx:timeout']) {
+    document.addEventListener(lost, e => {
+      const { elt, requestConfig } = e.detail, asked = requestConfig?.verb === 'get';
+      // Not for the numbers on the tabs, a live page asking again, or a link whose own address is followed instead.
+      if (asked && (!elt.closest?.('#main') || elt.matches('[data-live], a[data-panel]'))) return;
+      say(asked ? "Can't reach Foyer. Check your connection, then try again." : "That didn't save. Check your connection, then try again.");
+    });
+  }
+
+  // ---- A new build ----
+
+  // Forced: it reloads at once, or the moment whatever is half typed, the open sheet or a live page is finished with. Until
+  // then a bar offers it.
+  const build = document.querySelector('meta[name=foyer-build]')?.content;
+  let wanted = null, looked = Date.now();
+  foyer.busy = () => document.querySelector('dialog[open], [data-live]') !== null
+    || document.activeElement?.matches('input:not([type=hidden]), textarea, select')
+    || [...document.querySelectorAll('main input[type=text], main input[type=number], main textarea')].some(el => el.value !== el.defaultValue);
+  // Told which is running now. Reloads once for each, whatever happens: never a loop.
+  foyer.newest = now => {
+    if (!build || !now || now === build || sessionStorage.getItem('foyer.reloaded') === now) return;
+    wanted = now;
+    navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => { });
+    update(false);
+  };
+  const update = now => {
+    if (wanted === null || foyer.offline()) return;
+    if (!now && foyer.busy()) { const el = document.getElementById('update-bar'); if (el) el.hidden = false; return; }
+    sessionStorage.setItem('foyer.reloaded', wanted);
+    foyer.updated();
+    wanted = null;
+    location.reload();
+  };
+  const look = async () => {
+    if (foyer.offline() || document.hidden || !build) return;
+    looked = Date.now();
+    try { foyer.newest((await foyer.live('/health/live')).response.headers.get('X-Foyer')); } catch { /* js/offline.js deals with being offline */ }
+  };
+  setInterval(() => update(false), 2000);
+  setInterval(() => { if (Date.now() - looked > 300000) look(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
+  document.addEventListener('click', e => { if (e.target.closest?.('#update-now')) update(true); });
+
+  // ---- Small things ----
 
   // Menus close as menus do.
   const close = except => { for (const m of document.querySelectorAll('details.menu[open]')) if (m !== except) m.open = false; };
@@ -59,4 +210,8 @@
 
   // A part's switch in Settings saves as it's changed.
   document.addEventListener('change', e => { if (e.target.closest?.('form.part')) e.target.form.requestSubmit(); });
+
+  // After the parts' scripts, which have things to add.
+  const start = () => { arrived(); foyer.start(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

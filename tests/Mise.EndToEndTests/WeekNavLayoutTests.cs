@@ -37,18 +37,18 @@ public class WeekNavLayoutTests(E2eFixture fixture)
 
         foreach (var week in new[] { thisWeek, across })
         {
-            await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+            await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
             await AssertOneRowAsync(page, "main");
             await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Back to the plan" })).ToHaveCountAsync(0);
             await Expect(page.Locator("main .alert")).ToHaveTextAsync("Tick what we already have at home.");
 
-            await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}");
+            await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}");
             await AssertOneRowAsync(page, ".only-phone");
         }
 
         // "This week" is a small link away from this week only.
         await Expect(page.Locator(".only-phone nav.week-nav").GetByRole(AriaRole.Link, new() { Name = "This week" })).ToHaveCountAsync(1);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{thisWeek}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{thisWeek}");
         await Expect(page.Locator("main nav.week-nav").GetByRole(AriaRole.Link, new() { Name = "This week" })).ToHaveCountAsync(0);
 
         // The week opens "Week of…".
@@ -60,11 +60,11 @@ public class WeekNavLayoutTests(E2eFixture fixture)
     public async Task In_dark_mode_the_active_tab_is_a_tinted_pill_with_its_count_on_the_corner()
     {
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
-        await page.Context.AddCookiesAsync([new() { Name = "mise-theme", Value = "dark", Url = fixture.BaseUrl }]);
+        await page.Context.AddCookiesAsync([new() { Name = "foyer.theme", Value = "dark", Url = fixture.BaseUrl }]);
 
         var tag = Guid.NewGuid().ToString("N")[..6];
         var title = $"Tab pie {tag}";
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", $"200 g flour{tag}");
@@ -75,13 +75,13 @@ public class WeekNavLayoutTests(E2eFixture fixture)
         await PlanUi.PlanAsync(page, fixture.BaseUrl, today, "recipe", title);
         try
         {
-            await page.GotoAsync($"{fixture.BaseUrl}/shopping");
+            await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping");
             await Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", "dark");
-            var pill = page.Locator(".tabbar a[aria-current='page'] svg");
+            var pill = page.Locator(".tabs .tab[aria-current='page'] > span");
             var background = await pill.EvaluateAsync<string>("e => getComputedStyle(e).backgroundColor");
             Assert.NotEqual("rgb(255, 255, 255)", background);
 
-            var count = page.Locator(".tabbar a[aria-current='page'] .count");
+            var count = page.Locator(".tabs .tab[aria-current='page'] b");
             await Expect(count).ToBeVisibleAsync();
             var pillBox = (await pill.BoundingBoxAsync())!;
             var countBox = (await count.BoundingBoxAsync())!;

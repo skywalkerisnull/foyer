@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using ModelContextProtocol.AspNetCore.Authentication;
+using ModelContextProtocol.Authentication;
 
 namespace Foyer.Host.Auth;
 
@@ -33,7 +35,7 @@ internal static class AuthSetup
                 a.DefaultChallengeScheme = Smart;
             })
             .AddPolicyScheme(Smart, "Cookie or bearer", p => p.ForwardDefaultSelector = context =>
-                IsApiRequest(context.Request) || (ComeBack.IsFragment(context.Request.Path) && context.Request.Headers.Authorization.Count > 0)
+                IsApiRequest(context.Request) || (ComeBack.IsFragment(context.Request.Path) && context.Request.Headers.Authorization.Count > 0) || (IsHubRequest(context.Request) && context.Request.Headers.Authorization.Count > 0)
                     ? JwtBearerDefaults.AuthenticationScheme
                     : CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, c =>
@@ -48,7 +50,7 @@ internal static class AuthSetup
                 c.Events.OnRedirectToAccessDenied = context =>
                 {
                     // A page put into a piece of a page would ask for that piece again, for ever.
-                    if (ComeBack.IsFragment(context.Request.Path)) context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    if (ComeBack.WantsNoPage(context.Request) || IsHubRequest(context.Request)) context.Response.StatusCode = StatusCodes.Status403Forbidden;
                     else context.Response.Redirect(context.RedirectUri);
                     return Task.CompletedTask;
                 };
@@ -113,6 +115,14 @@ internal static class AuthSetup
                 // A page being swapped in can't follow a redirect to another site: tell htmx to go there as a page.
                 oidc.Events.OnRedirectToIdentityProvider = context =>
                 {
+                    // A live connection is no page: signed out, it's told so rather than sent to sign in.
+                    if (IsHubRequest(context.Request))
+                    {
+                        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                        context.HandleResponse();
+                        return Task.CompletedTask;
+                    }
+
                     var back = ComeBack.To(context.HttpContext);
                     context.Properties.RedirectUri = back;
                     if (context.Request.Headers.ContainsKey("HX-Request"))
@@ -146,6 +156,26 @@ internal static class AuthSetup
                 jwt.TokenValidationParameters.ClockSkew = TimeSpan.FromMinutes(1);
                 jwt.TokenValidationParameters.NameClaimType = "name";
                 jwt.TokenValidationParameters.RoleClaimType = Roles.ClaimType;
+                // An assistant learns where to sign in from its 401 (RFC 9728).
+                jwt.Events = new JwtBearerEvents
+                {
+                    OnChallenge = async context =>
+                    {
+                        if (!IsMcpRequest(context.Request)) return;
+                        context.HandleResponse();
+                        await context.HttpContext.ChallengeAsync(McpAuthenticationDefaults.AuthenticationScheme);
+                    },
+                };
+            })
+            .AddMcp(mcp =>
+            {
+                mcp.ResourceMetadata = new ProtectedResourceMetadata
+                {
+                    // The same provider as the pages. Which part's server it's for is worked out from the request.
+                    AuthorizationServers = { o.Authority }, ScopesSupported = { "openid", "profile" }, ResourceName = "Foyer",
+                };
+                // Foyer's own API scope (Entra ID's api://…/access_as_user): what an assistant must ask for to get a token that works here.
+                foreach (var scope in o.Scopes.Where(s => !string.IsNullOrWhiteSpace(s))) mcp.ResourceMetadata.ScopesSupported.Add(scope.Trim());
             });
 
         services.AddAuthorizationBuilder()
@@ -157,11 +187,20 @@ internal static class AuthSetup
         return services;
     }
 
+    /// <summary>A part's notify-only hubs: pages connect with their session, other clients with a token.</summary>
+    public static bool IsHubRequest(HttpRequest request) => IsUnderPart(request, "hubs");
+
+    /// <summary>A part's server for assistants: tokens only, like the API it calls.</summary>
+    private static bool IsMcpRequest(HttpRequest request) => IsUnderPart(request, "mcp");
+
+    private static bool IsUnderPart(HttpRequest request, string name) =>
+        (request.Path.Value ?? "").Split('/', 4) is [_, _, var second, ..] && second.Equals(name, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Foyer's API (<c>/v1</c>), each part's (<c>/mise/v1</c>) and native gRPC: bearer tokens, never a cookie or a redirect.</summary>
     public static bool IsApiRequest(HttpRequest request)
     {
         var pieces = (request.Path.Value ?? "").Split('/', 4);
-        return (pieces.Length > 1 && IsV1(pieces[1])) || (pieces.Length > 2 && IsV1(pieces[2]))
+        return (pieces.Length > 1 && IsV1(pieces[1])) || (pieces.Length > 2 && IsV1(pieces[2])) || IsMcpRequest(request)
             || (request.ContentType?.StartsWith("application/grpc", StringComparison.OrdinalIgnoreCase) ?? false);
 
         // As routing reads it.

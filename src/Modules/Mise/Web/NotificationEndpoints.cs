@@ -13,9 +13,9 @@ namespace Mise.Server.Web;
 /// </summary>
 public static class NotificationEndpoints
 {
-    private const string Page = "/notifications";
+    private const string Page = "/mise/notifications";
 
-    public static void MapNotificationEndpoints(this WebApplication app)
+    public static void MapNotificationEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/notifications/preferences", async Task<IResult> ([FromForm] PreferencesForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
@@ -83,7 +83,7 @@ public static class NotificationEndpoints
         {
             return Back(null, e.Fields.Count > 0 ? string.Join(" ", e.Fields.Values) : e.Message);
         }
-        catch (MiseApiClient.ApiNotFoundException)
+        catch (ApiNotFoundException)
         {
             return Back(null, "That device isn't there any more.");
         }

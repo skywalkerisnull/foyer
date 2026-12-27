@@ -15,11 +15,11 @@
     <PackageReference Include="Microsoft.Playwright" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Mise.Server/Mise.Server.csproj" />
-    <ProjectReference Include="../../ui/Mise.Stories/Mise.Stories.csproj" />
+    <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Foyer" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />

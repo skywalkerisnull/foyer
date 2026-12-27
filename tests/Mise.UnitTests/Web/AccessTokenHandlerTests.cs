@@ -31,19 +31,6 @@ public class AccessTokenHandlerTests
         Assert.Equal("Bearer session-token", sent?.ToString());
     }
 
-    [Fact]
-    public async Task A_token_already_on_the_request_is_kept()
-    {
-        AuthenticationHeaderValue? sent = null;
-        using var invoker = Invoker("session-token", r => sent = r.Headers.Authorization);
-        var request = new HttpRequestMessage(HttpMethod.Post, "http://api/v1/people:claim");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "fresh-sign-in-token");
-
-        await invoker.SendAsync(request, Ct);
-
-        Assert.Equal("Bearer fresh-sign-in-token", sent?.ToString());
-    }
-
     private sealed class Capture(Action<HttpRequestMessage> seen) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)

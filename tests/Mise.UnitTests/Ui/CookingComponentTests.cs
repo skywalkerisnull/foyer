@@ -48,8 +48,8 @@ public class CookingComponentTests
         var dialog = root.QuerySelector("dialog#start-panel.panel-dialog.panel--wide")!;
         Assert.Equal("Start cooking", dialog.QuerySelector("h2")!.TextContent.Trim());
         Assert.Contains("Spaghetti bolognese · base recipe serves 4", dialog.TextContent);
-        var form = dialog.QuerySelector("form[method=get][action='/recipes/r1/prep']")!;
-        Assert.Equal("/recipes/r1/_prep-sheet", form.GetAttribute("hx-get"));
+        var form = dialog.QuerySelector("form[method=get][action='/mise/recipes/r1/prep']")!;
+        Assert.Equal("/mise/recipes/r1/_prep-sheet", form.GetAttribute("hx-get"));
         Assert.Equal("this", form.GetAttribute("hx-target"));
         Assert.Equal("outerHTML", form.GetAttribute("hx-swap"));
         var start = form.QuerySelector("button[name=start][value='1']")!;
@@ -93,7 +93,7 @@ public class CookingComponentTests
         Assert.Equal("Ingredients scaled ×1.25", preview.QuerySelector(".alert b")!.TextContent);
         Assert.Contains("Start 5:10 pm · eat 6:30 pm", preview.TextContent);
         Assert.Contains("You changed it to 5.", root.TextContent);
-        Assert.Equal("Reset to 4", root.QuerySelector("a.btn--ghost[href*='/recipes/r1/prep']")!.TextContent.Trim());
+        Assert.Equal("Reset to 4", root.QuerySelector("a.btn--ghost[href*='/mise/recipes/r1/prep']")!.TextContent.Trim());
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public class CookingComponentTests
 
         var form = root.QuerySelector("form.start-sheet[method=get]")!;
         var start = form.QuerySelector("button[name=start][value='1']")!;
-        Assert.Equal("/cook/sessions", start.GetAttribute("hx-post"));
+        Assert.Equal("/mise/cook/sessions", start.GetAttribute("hx-post"));
         Assert.Equal("closest form, #start-af input", start.GetAttribute("hx-include"));
         Assert.Equal("none", start.GetAttribute("hx-swap"));
         // The token never rides in the GET form's address: it sits in a separate form.
@@ -218,9 +218,9 @@ public class CookingComponentTests
         Assert.Contains("Mum is already cooking this.", form.QuerySelector(".start-sheet__actions .alert")!.TextContent);
         var join = form.QuerySelector("button[form=start-af]")!;
         Assert.Equal("Join Mum", join.TextContent.Trim());
-        Assert.Equal("/cook/sessions/s1/join", join.GetAttribute("formaction"));
+        Assert.Equal("/mise/cook/sessions/s1/join", join.GetAttribute("formaction"));
         Assert.Equal("post", join.GetAttribute("formmethod"));
-        Assert.Equal("/cook/sessions/s1/join", join.GetAttribute("hx-post"));
+        Assert.Equal("/mise/cook/sessions/s1/join", join.GetAttribute("hx-post"));
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public class CookingComponentTests
         Assert.Contains("Start 5:10 pm · eat 6:30 pm", card.TextContent);
         Assert.Contains("Who's cooking: Mum, Dad", card.TextContent);
 
-        var form = card.QuerySelector("form[method=post][action='/cook/sessions']")!;
+        var form = card.QuerySelector("form[method=post][action='/mise/cook/sessions']")!;
         string[] Values(string name) => form.QuerySelectorAll($"input[type=hidden][name={name}]").Select(i => i.GetAttribute("value")!).ToArray();
         Assert.Equal(["r1"], Values("recipe"));
         Assert.Equal(["5"], Values("servings"));
@@ -250,7 +250,7 @@ public class CookingComponentTests
         var change = card.QuerySelector("a.btn")!;
         Assert.Equal("Change", card.QuerySelectorAll("a.btn").Single().TextContent.Trim());
         Assert.DoesNotContain("start=1", change.GetAttribute("href"));
-        Assert.StartsWith("/recipes/r1/prep?", change.GetAttribute("href"));
+        Assert.StartsWith("/mise/recipes/r1/prep?", change.GetAttribute("href"));
     }
 
     [Fact]
@@ -288,7 +288,7 @@ public class CookingComponentTests
     private static async Task<IElement> Timeline(StartCookingModel model, DateTimeOffset now) =>
         await UiRenderer.RenderAsync<CookTimelineView>(new Dictionary<string, object?>
         {
-            ["Recipe"] = model.Recipe, ["Profile"] = model.Profile, ["Plan"] = model.Plan, ["BackHref"] = "/cook/sessions/s1?step=2",
+            ["Recipe"] = model.Recipe, ["Profile"] = model.Profile, ["Plan"] = model.Plan, ["BackHref"] = "/mise/cook/sessions/s1?step=2",
             ["BackLabel"] = "Back to step 2", ["Now"] = now, ["Zone"] = Zone,
         });
 
@@ -301,7 +301,7 @@ public class CookingComponentTests
 
         var back = root.QuerySelector(".cook-nav a#back-to-step")!;
         Assert.Equal("Back to step 2", back.TextContent.Trim());
-        Assert.Equal("/cook/sessions/s1?step=2", back.GetAttribute("href"));
+        Assert.Equal("/mise/cook/sessions/s1?step=2", back.GetAttribute("href"));
         Assert.Null(root.QuerySelector("h1"));
         var timer = root.QuerySelector("section.timer.timer--running[role=timer][data-cook-timeline]")!;
         Assert.Equal("Next, at 4:53 pm", timer.QuerySelector(".timer__label")!.TextContent.Trim());

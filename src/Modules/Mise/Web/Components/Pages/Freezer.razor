@@ -1,4 +1,4 @@
-@page "/freezer"
+@page "/mise/freezer"
 @inject MiseApiClient Api
 @inject TimeProvider Clock
 @inject IConfiguration Configuration
@@ -15,7 +15,7 @@
     {
         <Card Variant="CardVariant.Plain">
             <h2 class="t-h3">Put something in the freezer</h2>
-            <form method="post" action="/freezer" class="form-stack">
+            <form method="post" action="/mise/freezer" class="form-stack">
                 <AntiforgeryToken />
                 <SearchSelect Id="fz-recipe" Label="Recipe" Name="recipeId" Hint="Optional" Options="RecipeOptions" SearchLabel="Search recipes" />
                 <TextField Id="fz-name" Label="Name" Name="name" Hint="Leave it blank to use the recipe's name." maxlength="200" placeholder="Like Mum's lasagne" />

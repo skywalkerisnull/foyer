@@ -3,7 +3,7 @@
 @using System.Globalization
 <Card aria-labelledby="add-to-plan-heading">
     <h2 class="t-h3" id="add-to-plan-heading">Add to plan</h2>
-    <form method="get" action="/plan/@Weeks.ToText(WeekStart)/add" class="form-stack">
+    <form method="get" action="/mise/plan/@Weeks.ToText(WeekStart)/add" class="form-stack">
         <input type="hidden" name="kind" value="@AddMealChoices.KindName(MealKind.Recipe)" />
         <input type="hidden" name="pick" value="@($"r:{RecipeId}")" />
         <input type="hidden" name="q" value="@RecipeTitle" />
@@ -34,6 +34,6 @@
 
     /// <summary>The phone "Add to plan" link: the add-meal panel for this week with the recipe picked.</summary>
     public static string Href(string recipeId, string recipeTitle, DateOnly today) =>
-        $"/plan/{Weeks.ToText(Weeks.StartOf(today))}/add?kind={AddMealChoices.KindName(MealKind.Recipe)}" +
+        $"/mise/plan/{Weeks.ToText(Weeks.StartOf(today))}/add?kind={AddMealChoices.KindName(MealKind.Recipe)}" +
         $"&pick={Uri.EscapeDataString("r:" + recipeId)}&q={Uri.EscapeDataString(recipeTitle)}";
 }

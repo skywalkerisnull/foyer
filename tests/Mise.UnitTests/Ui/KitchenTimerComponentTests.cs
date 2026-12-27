@@ -51,7 +51,7 @@ public class KitchenTimerComponentTests
         var root = await Panel(CookTab(Rice(), Pasta()));
 
         var panel = root.QuerySelector("section#kitchen-timers")!;
-        Assert.Equal("/cook/timers/_live", panel.GetAttribute("data-live-url"));
+        Assert.Equal("/mise/cook/timers/_live", panel.GetAttribute("data-live-url"));
         Assert.Equal(FlowNow.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture), panel.GetAttribute("data-kt-now"));
         Assert.Equal("42", panel.GetAttribute("data-kt-stamp"));
         Assert.Equal("Kitchen timers", Text(panel.QuerySelector("h2")!));
@@ -87,15 +87,15 @@ public class KitchenTimerComponentTests
             Assert.Equal("post", f.GetAttribute("method"));
             Assert.Equal(f.GetAttribute("action"), f.GetAttribute("hx-post"));
             Assert.Equal("#kitchen-timers", f.GetAttribute("hx-target"));
-            Assert.Equal("/cook", f.QuerySelector("input[name=back]")!.GetAttribute("value"));
+            Assert.Equal("/mise/cook", f.QuerySelector("input[name=back]")!.GetAttribute("value"));
             Assert.NotNull(f.QuerySelector("input[name=__RequestVerificationToken]"));
         });
         var actions = forms.Select(f => f.GetAttribute("action")).ToList();
-        Assert.Contains("/cook/timers/t-pasta/pause", actions);
-        Assert.Contains("/cook/timers/t-pasta/add", actions);
-        Assert.Contains("/cook/timers/t-pasta/dismiss", actions);
-        Assert.Contains("/cook/timers/t-rice/resume", actions);
-        Assert.Contains("/cook/timers", actions);
+        Assert.Contains("/mise/cook/timers/t-pasta/pause", actions);
+        Assert.Contains("/mise/cook/timers/t-pasta/add", actions);
+        Assert.Contains("/mise/cook/timers/t-pasta/dismiss", actions);
+        Assert.Contains("/mise/cook/timers/t-rice/resume", actions);
+        Assert.Contains("/mise/cook/timers", actions);
 
         Assert.NotNull(root.QuerySelector("button[aria-label='Pause Pasta']"));
         Assert.NotNull(root.QuerySelector("button[aria-label='Resume Rice']"));
@@ -109,7 +109,7 @@ public class KitchenTimerComponentTests
         var root = await Panel(CookTab());
 
         Assert.Equal("No timers running.", Text(root.QuerySelector("p.muted")!));
-        var form = root.QuerySelector("details.kt-add form[action='/cook/timers']")!;
+        var form = root.QuerySelector("details.kt-add form[action='/mise/cook/timers']")!;
         Assert.Null(form.QuerySelector("input[name=session]"));
         Assert.Equal("40", form.QuerySelector("input#timer-label[name=label]")!.GetAttribute("maxlength"));
         Assert.Contains("Pasta", form.QuerySelectorAll("datalist#timer-names option").Select(o => o.GetAttribute("value")));
@@ -133,8 +133,8 @@ public class KitchenTimerComponentTests
         Assert.Equal("Eggs is done", Text(alarm.QuerySelector("h2")!));
         Assert.Equal("Ended 5:29 pm · Set by Ella", Text(alarm.QuerySelector(".cook-alarm__title .timer__label")!));
         Assert.Equal("7:00", Text(alarm.QuerySelector(".timer__time")!));
-        Assert.Equal("/cook/timers/t-eggs/dismiss", alarm.QuerySelector("#kt-dismiss-t-eggs")!.Closest("form")!.GetAttribute("action"));
-        Assert.Equal("/cook/timers/t-eggs/add", alarm.QuerySelector("#kt-more-t-eggs")!.Closest("form")!.GetAttribute("action"));
+        Assert.Equal("/mise/cook/timers/t-eggs/dismiss", alarm.QuerySelector("#kt-dismiss-t-eggs")!.Closest("form")!.GetAttribute("action"));
+        Assert.Equal("/mise/cook/timers/t-eggs/add", alarm.QuerySelector("#kt-more-t-eggs")!.Closest("form")!.GetAttribute("action"));
         Assert.Equal("Dismiss Eggs", Text(alarm.QuerySelector("#kt-dismiss-t-eggs")!));
         Assert.Single(root.QuerySelectorAll(".kt-timer"));
     }
@@ -159,9 +159,9 @@ public class KitchenTimerComponentTests
         Assert.Contains("timer--mini", chip.ClassList);
         Assert.Equal("Ends 5:39 pm", Text(chip.QuerySelector(".kt-when")!));
 
-        var form = strip.QuerySelector("form[action='/cook/timers']")!;
+        var form = strip.QuerySelector("form[action='/mise/cook/timers']")!;
         Assert.Equal("#cook-live", form.GetAttribute("hx-target"));
-        Assert.Equal("/cook/sessions/s1?step=4", form.QuerySelector("input[name=back]")!.GetAttribute("value"));
+        Assert.Equal("/mise/cook/sessions/s1?step=4", form.QuerySelector("input[name=back]")!.GetAttribute("value"));
         Assert.Equal("s1", form.QuerySelector("input[name=session]")!.GetAttribute("value"));
         Assert.Equal("Time step 4 · 8 min", Text(form.QuerySelector("button#timer-step[name=use][value=step]")!));
         Assert.Equal("Add the mince", form.QuerySelector("input[name=step_label]")!.GetAttribute("value"));

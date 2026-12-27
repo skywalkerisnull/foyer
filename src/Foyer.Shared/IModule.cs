@@ -38,11 +38,17 @@ public interface IModule
 /// <param name="Tabs">Its own tabs. The first is where the switcher goes.</param>
 /// <param name="Features">What it publishes for other parts to link to, each with a version: "costs.v1".</param>
 /// <param name="OwnStyles">True while its pages still bring their own look: the shell's styles for page content then stop at its edge.</param>
+/// <param name="PicturesFrom">Other sites its pages show pictures from: "productimages.example.com".</param>
+/// <param name="SharedTo">Where a page shared to the installed app goes, as <c>?title=&amp;text=&amp;url=</c>. A GET, so it saves nothing. One part can have it.</param>
+/// <param name="Worker">A script of its rules for being used without a connection, for the service worker (js/sw.js says what's in one).</param>
 /// <param name="AdultsOnly">Who may open it until an adult says otherwise in Settings.</param>
 public sealed record ModuleInfo(string Id, string Name, string About, string Icon, string Colour, IReadOnlyList<Tab> Tabs,
-    IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null, bool OwnStyles = false);
+    IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null, bool OwnStyles = false,
+    IReadOnlyList<string>? PicturesFrom = null, string? SharedTo = null, string? Worker = null);
 
-public sealed record Tab(string Path, string Name, string Icon);
+/// <param name="Covers">Other addresses the tab is lit for, besides its own and what's below it.</param>
+/// <param name="Badge">Where to fetch a small number for it, under <c>/{id}/_parts/</c>. The page doesn't wait for it.</param>
+public sealed record Tab(string Path, string Name, string Icon, IReadOnlyList<string>? Covers = null, string? Badge = null);
 
 /// <summary>A part's card on Home: a component whose root is a <c>section</c>. Only one that can open the part is shown it.</summary>
 public interface IHasCard

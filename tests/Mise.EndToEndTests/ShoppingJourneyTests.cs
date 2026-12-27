@@ -24,7 +24,7 @@ public class ShoppingJourneyTests(E2eFixture fixture)
         var tag = Tag();
         var title = $"Bolognese {tag}";
         var mince = $"mince{tag}";
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         // 40 g for 4, 10 g a serve: whatever the household, it stays in grams (a kilo or more would read "1.2 kg").
@@ -56,7 +56,7 @@ public class ShoppingJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey");
         var (title, mince, date) = await PlanBologneseAsync(page);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{PlanUi.WeekOf(date)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{PlanUi.WeekOf(date)}");
 
         var row = MealRow(page, title);
         await Expect(row.Locator(".shopping-meal__feeds")).ToContainTextAsync("Feeds ");
@@ -73,7 +73,7 @@ public class ShoppingJourneyTests(E2eFixture fixture)
         await Expect(MealRow(page, title).Locator("[data-freezer-value]")).ToHaveTextAsync("+2 portions");
         await Expect(MealRow(page, title).Locator(".shopping-meal__buying strong")).ToHaveTextAsync($"Buying for {feeds + 2} serves");
         await Expect(ItemRow(page, mince)).ToContainTextAsync($"{(feeds + 2) * 10} g");
-        Assert.EndsWith($"/shopping/{PlanUi.WeekOf(date)}", page.Url); // swapped in place, no navigation
+        Assert.EndsWith($"/mise/shopping/{PlanUi.WeekOf(date)}", page.Url); // swapped in place, no navigation
         await Expect(MealRow(page, title).Locator("[data-servings-changed]")).ToHaveCountAsync(0); // servings untouched
     }
 
@@ -82,7 +82,7 @@ public class ShoppingJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey");
         var (title, mince, date) = await PlanBologneseAsync(page);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{PlanUi.WeekOf(date)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{PlanUi.WeekOf(date)}");
         var feeds = await BuyingForAsync(MealRow(page, title));
 
         // Typing what who's eating works out to changes nothing: it keeps following who's eating.
@@ -112,13 +112,13 @@ public class ShoppingJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync("aubrey", javaScript: false);
         var (title, mince, date) = await PlanBologneseAsync(page);
         var week = PlanUi.WeekOf(date);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
         var feeds = await BuyingForAsync(MealRow(page, title));
 
         await ChangeAsync(page, title);
         await MealRow(page, title).GetByRole(AriaRole.Button, new() { Name = $"One more portion to freeze of {title}" }).ClickAsync();
 
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/shopping/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/shopping/{week}");
         await Expect(MealRow(page, title).Locator("[data-freezer-value]")).ToHaveTextAsync("+1 portion");
         await Expect(ItemRow(page, mince)).ToContainTextAsync($"{(feeds + 1) * 10} g");
     }
@@ -128,7 +128,7 @@ public class ShoppingJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
         var (title, _, date) = await PlanBologneseAsync(page);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{PlanUi.WeekOf(date)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{PlanUi.WeekOf(date)}");
 
         var meals = await page.Locator(".shopping-meals").BoundingBoxAsync();
         var items = await page.Locator(".shopping-main").BoundingBoxAsync();
@@ -153,7 +153,7 @@ public class ShoppingJourneyTests(E2eFixture fixture)
         var (title, mince, date) = await PlanBologneseAsync(page);
         var friday = DateOnly.Parse(date).AddDays(2).ToString("yyyy-MM-dd");
         await PlanUi.PlanAsync(page, fixture.BaseUrl, friday, "recipe", title);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{PlanUi.WeekOf(date)}?view=meal");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{PlanUi.WeekOf(date)}?view=meal");
 
         var row = MealRow(page, title);
         await Expect(row).ToHaveCountAsync(1);
@@ -183,7 +183,7 @@ public class ShoppingJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
         var (title, _, date) = await PlanBologneseAsync(page);
         var week = PlanUi.WeekOf(date);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
 
         await ChangeAsync(page, title);
         await MealRow(page, title).Locator(".shopping-meal__feeds a").ClickAsync();
@@ -193,7 +193,7 @@ public class ShoppingJourneyTests(E2eFixture fixture)
 
         await Expect(PlanUi.Panel(page)).ToHaveCountAsync(0);
         await Expect(MealRow(page, title)).ToHaveCountAsync(1);
-        Assert.Equal($"/shopping/{week}", new Uri(page.Url).AbsolutePath);
+        Assert.Equal($"/mise/shopping/{week}", new Uri(page.Url).AbsolutePath);
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public class ShoppingJourneyTests(E2eFixture fixture)
         var parent = await fixture.SignInAsync("aubrey");
         var (title, _, date) = await PlanBologneseAsync(parent);
         var child = await fixture.SignInAsync("child-ella");
-        await child.GotoAsync($"{fixture.BaseUrl}/shopping/{PlanUi.WeekOf(date)}");
+        await child.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{PlanUi.WeekOf(date)}");
 
         await Expect(MealRow(child, title).Locator(".shopping-meal__feeds")).ToContainTextAsync("Feeds ");
         await Expect(MealRow(child, title).Locator(".shopping-meal__feeds a")).ToHaveCountAsync(0);
@@ -218,7 +218,7 @@ public class ShoppingJourneyTests(E2eFixture fixture)
         var tag = Tag();
         var title = $"Lasagne {tag}";
         var mince = $"mince{tag}";
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", $"400 g {mince}");
@@ -227,7 +227,7 @@ public class ShoppingJourneyTests(E2eFixture fixture)
         var date = FreshWednesday();
         var week = PlanUi.WeekOf(date);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/add?date={date}&slot=3&kind=recipe&q={Uri.EscapeDataString(title)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/add?date={date}&slot=3&kind=recipe&q={Uri.EscapeDataString(title)}");
         var panel = PlanUi.Panel(page);
         await panel.Locator("label.row", new() { HasText = title }).First.ClickAsync();
         await panel.GetByText("Just for the freezer").ClickAsync();
@@ -236,12 +236,12 @@ public class ShoppingJourneyTests(E2eFixture fixture)
         await Expect(panel.Locator("button[name=mode][value=vote]")).ToBeHiddenAsync();
         await panel.Locator("button[name=mode][value=plan]").ClickAsync();
 
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{week}");
         var tile = PlanUi.Tile(page, date);
         await Expect(tile.Locator(".tile__sub")).ToContainTextAsync("Freezer cook · 8 portions");
         await Expect(tile.Locator(".dayblock.k-freezer")).ToHaveCountAsync(1);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
         var row = MealRow(page, title);
         await Expect(row.Locator(".shopping-meal__feeds")).ToHaveTextAsync("Freezer cook · 8 portions");
         await Expect(row.Locator(".shopping-meal__buying strong")).ToHaveTextAsync("Buying for 8 serves");
@@ -252,13 +252,13 @@ public class ShoppingJourneyTests(E2eFixture fixture)
     private async Task AddPersonAsync(string name)
     {
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
-        await page.GotoAsync(fixture.BaseUrl + "/people/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/people/new");
         var panel = PlanUi.Panel(page);
         await panel.Locator("#p-name").FillAsync(name);
         await panel.Locator(".segmented--radios label", new() { HasTextRegex = new Regex("^Parent$") }).ClickAsync();
         await panel.Locator(".segmented--radios label", new() { HasTextRegex = new Regex("^1$") }).ClickAsync();
         await panel.GetByRole(AriaRole.Button, new() { Name = "Save person" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.BaseUrl + "/people");
+        await page.WaitForURLAsync(fixture.BaseUrl + "/mise/people");
         await page.Context.CloseAsync();
     }
 }

@@ -24,9 +24,9 @@ public sealed record MarkOutModel(string WeekStart, DateOnly Date, MealSlot Slot
 
     public string Subtitle => MealText.LongDate(Date);
 
-    public string Action => $"/plan/{WeekStart}/out";
+    public string Action => $"/mise/plan/{WeekStart}/out";
 
-    public string FragmentUrl => $"/plan/{WeekStart}/_out";
+    public string FragmentUrl => $"/mise/plan/{WeekStart}/_out";
 
     /// <summary>Parents change anyone; a child only themselves (the API refuses the rest).</summary>
     public bool CanChange(Person person) => IsParent || person.IsMe;

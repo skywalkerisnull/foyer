@@ -27,12 +27,12 @@ public class WhosHomeJourneyTests(E2eFixture fixture)
     private async Task AddPersonAsync(string name)
     {
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
-        await page.GotoAsync(fixture.BaseUrl + "/people/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/people/new");
         await Panel(page).Locator("#p-name").FillAsync(name);
         await Panel(page).Locator(".segmented--radios label", new() { HasTextRegex = new Regex("^Parent$") }).ClickAsync();
         await Panel(page).Locator(".segmented--radios label", new() { HasTextRegex = new Regex("^1$") }).ClickAsync();
         await Panel(page).GetByRole(AriaRole.Button, new() { Name = "Save person" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.BaseUrl + "/people");
+        await page.WaitForURLAsync(fixture.BaseUrl + "/mise/people");
         await page.Context.CloseAsync();
     }
 
@@ -41,11 +41,11 @@ public class WhosHomeJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
         var week = PlanUi.WeekOf(Text(date));
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/out?date={Text(date)}&slot=3");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/out?date={Text(date)}&slot=3");
         await Switch(page, name).CheckAsync();
         await Panel(page).Locator("#out-note").FillAsync(note);
         await Panel(page).Locator("button[type=submit].btn--primary").ClickAsync();
-        await page.WaitForURLAsync($"{fixture.BaseUrl}/plan/{week}");
+        await page.WaitForURLAsync($"{fixture.BaseUrl}/mise/plan/{week}");
         await page.Context.CloseAsync();
     }
 
@@ -56,7 +56,7 @@ public class WhosHomeJourneyTests(E2eFixture fixture)
         await AddPersonAsync(name);
         var friday = FreshWeek().AddDays(6);
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{PlanUi.WeekOf(Text(friday))}/day/{Text(friday)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{PlanUi.WeekOf(Text(friday))}/day/{Text(friday)}");
         await PlanUi.DayPanel(page).GetByRole(AriaRole.Link, new() { Name = "Mark someone out" }).ClickAsync();
         var panel = Panel(page);
         await Expect(panel.Locator("h2").First).ToHaveTextAsync("Who's out?");
@@ -79,7 +79,7 @@ public class WhosHomeJourneyTests(E2eFixture fixture)
         var week = PlanUi.WeekOf(Text(friday));
 
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{Text(friday)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{Text(friday)}");
         var day = PlanUi.DayPanel(page);
         await Expect(day.Locator(".whos-home h2")).ToHaveTextAsync("Who's home for dinner");
         await day.GetByRole(AriaRole.Link, new() { Name = "Mark someone out" }).ClickAsync();
@@ -97,7 +97,7 @@ public class WhosHomeJourneyTests(E2eFixture fixture)
         await Expect(page.Locator("dialog.panel-dialog[open]")).ToHaveCountAsync(0);
         await Expect(PlanUi.Tile(page, Text(friday)).Locator(".tile__sub"))
             .ToHaveTextAsync(new Regex($@"^\d+ of \d+ home · {name} at Nan's$"));
-        Assert.Equal($"{fixture.BaseUrl}/plan/{week}", page.Url);
+        Assert.Equal($"{fixture.BaseUrl}/mise/plan/{week}", page.Url);
     }
 
     [Fact]
@@ -109,19 +109,19 @@ public class WhosHomeJourneyTests(E2eFixture fixture)
         var week = PlanUi.WeekOf(Text(friday));
 
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{Text(friday)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{Text(friday)}");
         await PlanUi.DayPanel(page).GetByRole(AriaRole.Link, new() { Name = "Mark someone out" }).ClickAsync();
-        await page.WaitForURLAsync(url => new Uri(url).AbsolutePath == $"/plan/{week}/out");
+        await page.WaitForURLAsync(url => new Uri(url).AbsolutePath == $"/mise/plan/{week}/out");
         await Switch(page, name).CheckAsync();
         await Panel(page).Locator("#out-note").FillAsync("At Nan's");
         await Panel(page).Locator("button[type=submit].btn--primary").ClickAsync();
 
-        await page.WaitForURLAsync($"{fixture.BaseUrl}/plan/{week}");
+        await page.WaitForURLAsync($"{fixture.BaseUrl}/mise/plan/{week}");
         await Expect(PlanUi.Tile(page, Text(friday)).Locator(".tile__sub"))
             .ToHaveTextAsync(new Regex($@"^\d+ of \d+ home · {name} at Nan's$"));
 
         // Nothing ticked under "Out for": the sheet says so and keeps the choice.
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/out?date={Text(friday)}&slot=3");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/out?date={Text(friday)}&slot=3");
         await Panel(page).Locator("label[for=out-slot-3]").ClickAsync();
         await Panel(page).Locator("button[type=submit].btn--primary").ClickAsync();
         await Expect(Panel(page).Locator(".alert--error")).ToHaveTextAsync("Choose at least one meal they'll be out for.");
@@ -140,7 +140,7 @@ public class WhosHomeJourneyTests(E2eFixture fixture)
         await MarkOutAsync(name, friday, "At Nan's");
 
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{Text(friday)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{Text(friday)}");
         var tileSub = PlanUi.Tile(page, Text(friday)).Locator(".tile__sub");
         await Expect(tileSub).ToContainTextAsync(name);
 
@@ -163,14 +163,14 @@ public class WhosHomeJourneyTests(E2eFixture fixture)
         var week = PlanUi.WeekOf(Text(friday));
 
         var page = await fixture.SignInAsync(kid, javaScript: false, width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{Text(friday)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{Text(friday)}");
         var day = PlanUi.DayPanel(page);
         await Expect(day.GetByRole(AriaRole.Button, new() { Name = $"{name}, home for dinner. Mark out" })).ToBeDisabledAsync();
         await day.GetByRole(AriaRole.Button, new() { Name = $"{kid}, home for dinner. Mark out" }).ClickAsync();
-        await page.WaitForURLAsync($"{fixture.BaseUrl}/plan/{week}/day/{Text(friday)}");
+        await page.WaitForURLAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{Text(friday)}");
         await Expect(PlanUi.Tile(page, Text(friday)).Locator(".tile__sub")).ToContainTextAsync(kid);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/out?date={Text(friday)}&slot=3");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/out?date={Text(friday)}&slot=3");
         await Expect(Switch(page, kid)).ToBeCheckedAsync();
         await Expect(Switch(page, name)).ToBeDisabledAsync();
 
@@ -178,7 +178,7 @@ public class WhosHomeJourneyTests(E2eFixture fixture)
         await Switch(page, name).EvaluateAsync("e => { e.disabled = false; e.checked = true; }");
         await Panel(page).Locator("button[type=submit].btn--primary").ClickAsync();
         await page.WaitForURLAsync($"{fixture.BaseUrl}/denied");
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}");
         await Expect(PlanUi.Tile(page, Text(friday)).Locator(".tile__sub")).ToContainTextAsync(kid);
         await Expect(page.Locator(".week-tiles .tile", new() { HasTextString = name })).ToHaveCountAsync(0);
     }
@@ -193,7 +193,7 @@ public class WhosHomeJourneyTests(E2eFixture fixture)
         await MarkOutAsync(name, friday, "At Nan's");
 
         var page = await fixture.SignInAsync("aubrey", width: 1280, height: 800);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}");
         var link = page.Locator($".board .board__cell[data-date='{Text(friday)}'][data-slot='3'] a.board__home");
         await Expect(link).ToHaveAttributeAsync("aria-label",
             new Regex($@"^Who's home Friday dinner: \d+ of \d+\. .*{name} is out, at Nan's\..* Change$"));

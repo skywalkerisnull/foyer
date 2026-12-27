@@ -33,7 +33,7 @@ public class ServeTimeJourneyTests(E2eFixture fixture)
     {
         var title = $"Slow beef {Guid.NewGuid().ToString("N")[..6]}";
         using var api = await fixture.ApiClientAsync("parent");
-        var recipe = await ReadAsync(await api.PostAsJsonAsync("v1/recipes", new
+        var recipe = await ReadAsync(await api.PostAsJsonAsync("mise/v1/recipes", new
         {
             title,
             servings = 4,
@@ -45,7 +45,7 @@ public class ServeTimeJourneyTests(E2eFixture fixture)
             },
         }, Ct));
         var recipeId = recipe["id"]!.GetValue<string>();
-        var entry = await ReadAsync(await api.PostAsJsonAsync("v1/meal-entries",
+        var entry = await ReadAsync(await api.PostAsJsonAsync("mise/v1/meal-entries",
             new { date, slot = "MEAL_SLOT_DINNER", recipeId, servings = 4, serveTime }, Ct));
         return (title, recipeId, entry["id"]!.GetValue<string>());
     }
@@ -60,17 +60,17 @@ public class ServeTimeJourneyTests(E2eFixture fixture)
         var (title, _, _) = await PlanSlowCookAsync(date, 240);
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 390, height: 844);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{date}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{date}");
         var meal = PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasText = title });
         await meal.Locator("input[name=serve]").FillAsync("18:00");
         await meal.GetByRole(AriaRole.Button, new() { Name = $"Save serve time for {title}" }).ClickAsync();
 
         // htmx swapped the plan (closing the sheet); without JavaScript the post came back to the week.
         await Expect(PlanUi.DayPanel(page)).ToHaveCountAsync(0);
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{week}");
         await Expect(page.Locator(".tile", new() { HasText = title })).ToContainTextAsync("serve 6:00 pm");
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{date}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{date}");
         meal = PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasText = title });
         await Expect(meal.Locator(".meta")).ToContainTextAsync("Serve 6:00 pm");
         await Expect(meal.Locator("input[name=serve]")).ToHaveValueAsync("18:00");
@@ -83,11 +83,11 @@ public class ServeTimeJourneyTests(E2eFixture fixture)
         await Expect(page.Locator("#prep-preview")).ToContainTextAsync("Start 2:00 pm · eat 6:00 pm");
 
         // Cleared, the sheet goes back to its usual time.
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{date}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{date}");
         meal = PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasText = title });
         await meal.GetByRole(AriaRole.Button, new() { Name = $"Clear serve time for {title}" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{week}");
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{date}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{date}");
         await Expect(PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasText = title }).Locator(".meta .meal-serve")).ToHaveCountAsync(0);
         await page.Context.CloseAsync();
     }
@@ -106,13 +106,13 @@ public class ServeTimeJourneyTests(E2eFixture fixture)
         var late = today.ToDateTime(start) < local.DateTime.AddMinutes(-1);
 
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
-        await page.GotoAsync(fixture.BaseUrl + "/cook");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
         await Expect(page.Locator(".tonight [data-start-by]", new() { HasText = late ? $"Should have started at {Clock(start)}" : $"Start by {Clock(start)} · Brown the beef." }))
             .ToHaveCountAsync(1);
         await page.Context.CloseAsync();
 
         // Taken off again: left on tonight's dinner it would take everyone home from other tests' dinners tonight.
         using var api = await fixture.ApiClientAsync("parent");
-        (await api.DeleteAsync($"v1/meal-entries/{entryId}", Ct)).EnsureSuccessStatusCode();
+        (await api.DeleteAsync($"mise/v1/meal-entries/{entryId}", Ct)).EnsureSuccessStatusCode();
     }
 }

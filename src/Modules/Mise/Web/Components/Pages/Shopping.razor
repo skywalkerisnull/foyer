@@ -1,5 +1,5 @@
-@page "/shopping"
-@page "/shopping/{Week}"
+@page "/mise/shopping"
+@page "/mise/shopping/{Week}"
 @inject MiseApiClient Api
 @inject TimeProvider Clock
 @inject IConfiguration Configuration
@@ -12,7 +12,7 @@
        and the sidebar already lead back to the plan. *@
     <PageHeader Title="Shopping">
         <Actions>
-            <WeekNav BasePath="/shopping" Start="start" Today="today" />
+            <WeekNav BasePath="/mise/shopping" Start="start" Today="today" />
         </Actions>
     </PageHeader>
     <Alert>Tick what we already have at home.</Alert>

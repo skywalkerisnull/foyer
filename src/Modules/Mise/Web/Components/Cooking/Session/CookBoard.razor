@@ -8,7 +8,7 @@
 }
 <div class="cook-desk only-desktop">
     <header class="toolbar cook-toolbar">
-        <Button Href="/cook" Variant="ButtonVariant.Secondary" Icon="IconName.ChevronLeft" id="d-leave">Leave cook mode</Button>
+        <Button Href="/mise/cook" Variant="ButtonVariant.Secondary" Icon="IconName.ChevronLeft" id="d-leave">Leave cook mode</Button>
         <div class="cook-toolbar__title">
             <h1 class="t-h1">@Model.Session.Title</h1>
             <span class="meta"><span>@CookText.Portions(Model.Session)</span>@if (Model.Plan.ServeTime is { } serve){<span>Eat @CookPlanText.Clock(serve.ToDateTimeOffset(), Model.Zone)</span>}</span>

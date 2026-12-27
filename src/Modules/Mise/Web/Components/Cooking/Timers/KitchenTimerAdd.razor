@@ -8,7 +8,7 @@
 }
 <details class="cook-add-timer kt-add" open="@(Open ? true : null)">
     <summary class="btn btn--ghost" id="@($"{Prefix}add-timer")"><Icon Name="IconName.Plus" Size="18" />Add a timer</summary>
-    <KitchenTimerPost Model="Model" Action="/cook/timers" Block="true" Class="cook-add-timer__form kt-form">
+    <KitchenTimerPost Model="Model" Action="/mise/cook/timers" Block="true" Class="cook-add-timer__form kt-form">
         @if (Model.SessionId is { } session)
         {
             <input type="hidden" name="session" value="@session" />

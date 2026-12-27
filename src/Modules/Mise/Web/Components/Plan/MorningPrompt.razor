@@ -16,7 +16,7 @@
             <p class="t-small muted">@MealText.DayName(day)'s @leftovers.RecipeTitle are made from it.</p>
         }
     }
-    <PlanForm Action="@($"/plan/entries/{Entry.Id}/had")" Date="Model.Today" class="morning__actions">
+    <PlanForm Action="@($"/mise/plan/entries/{Entry.Id}/had")" Date="Model.Today" class="morning__actions">
         <Button Icon="IconName.Check">Yes, we did</Button>
         <Button Href="@PlanLinks.DidntHappen(Model.WeekStart, Entry.Id)" Variant="ButtonVariant.Secondary"
                 data-panel hx-get="@PlanLinks.DidntHappenFragment(Model.WeekStart, Entry.Id)" hx-target="#panel-host" hx-swap="innerHTML">Didn't happen</Button>

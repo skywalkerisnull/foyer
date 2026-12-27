@@ -1,4 +1,4 @@
-@page "/plan/{Week}/out"
+@page "/mise/plan/{Week}/out"
 @inject MiseApiClient Api
 @inject NavigationManager Nav
 
@@ -28,7 +28,7 @@
     {
         if (!Weeks.TryParse(Date, out var date))
         {
-            Nav.NavigateTo("/plan");
+            Nav.NavigateTo("/mise/plan");
             return;
         }
 

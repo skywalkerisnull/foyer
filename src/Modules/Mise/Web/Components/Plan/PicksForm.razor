@@ -7,7 +7,7 @@
         <summary><Icon Name="IconName.Recipe" Size="16" /><span class="meal-picks__summary">@PickText.Summary(Lines, Entry.Picks)</span></summary>
         @if (!Entry.Cooked)
         {
-            <PlanForm Action="@($"/plan/entries/{Entry.Id}/picks")" Date="Date" class="meal-picks__form">
+            <PlanForm Action="@($"/mise/plan/entries/{Entry.Id}/picks")" Date="Date" class="meal-picks__form">
                 @foreach (var (group, lines) in Groups)
                 {
                     <fieldset class="fieldset">

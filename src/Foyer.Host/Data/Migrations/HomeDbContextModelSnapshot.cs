@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227053342_Home";
+    public override string LastMigrationId => "20261227054301_Home";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -135,6 +135,23 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_people_role", "role IN (1, 2)");
                     });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.SentChangeEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("ReceivedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("received_at");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ReceivedAt");
+
+                b.ToTable("sent_changes", "home");
             });
 #pragma warning restore 612, 618
     }

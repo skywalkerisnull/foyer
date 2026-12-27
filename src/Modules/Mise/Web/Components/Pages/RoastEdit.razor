@@ -1,5 +1,5 @@
-@page "/roasts/new"
-@page "/roasts/{Id}/edit"
+@page "/mise/roasts/new"
+@page "/mise/roasts/{Id}/edit"
 @attribute [Authorize(Policy = MisePolicies.Parent)]
 @inject MiseApiClient Api
 @inject NavigationManager Nav
@@ -13,12 +13,12 @@
 else if (notFound)
 {
     <EmptyState Title="Roasting guide not found" Icon="IconName.Timer" IsPageTitle="true">
-        <Actions><Button Href="/roasts" Variant="ButtonVariant.Secondary">Back to the roasting guides</Button></Actions>
+        <Actions><Button Href="/mise/roasts" Variant="ButtonVariant.Secondary">Back to the roasting guides</Button></Actions>
     </EmptyState>
 }
 else
 {
-    <PageHeader Title="@(Id is null ? "New roasting guide" : storedName)" BackHref="/roasts" BackLabel="Back to roasting guides" />
+    <PageHeader Title="@(Id is null ? "New roasting guide" : storedName)" BackHref="/mise/roasts" BackLabel="Back to roasting guides" />
 
     <Card Variant="CardVariant.Plain">
         @* Posts to this page, like the recipe editor: a refused save renders the form again as it was typed, each error beside its field. *@
@@ -58,14 +58,14 @@ else
             <TextField Id="notes" Name="Form.Notes" Label="Notes and sources" Multiline="true" Rows="4" Value="@Form.Notes" Error="@ErrorFor("notes")" maxlength="4000" />
             <div class="form-actions">
                 <Button>Save guide</Button>
-                <Button Href="/roasts" Variant="ButtonVariant.Secondary">Cancel</Button>
+                <Button Href="/mise/roasts" Variant="ButtonVariant.Secondary">Cancel</Button>
             </div>
         </EditForm>
     </Card>
 
     @if (Id is not null)
     {
-        <form method="post" action="/roasts/@Id/delete" class="danger-zone">
+        <form method="post" action="/mise/roasts/@Id/delete" class="danger-zone">
             <AntiforgeryToken />
             <Button Variant="ButtonVariant.DangerSecondary" Icon="IconName.Trash">Delete this guide</Button>
         </form>
@@ -104,7 +104,7 @@ else
         {
             var profile = Form!.ToProfile(Id);
             _ = Id is null ? await Api.CreateRoastProfileAsync(profile) : await Api.UpdateRoastProfileAsync(profile);
-            Nav.NavigateTo("/roasts");
+            Nav.NavigateTo("/mise/roasts");
         }
         catch (ApiValidationException ex)
         {
@@ -113,7 +113,7 @@ else
             var other = ex.Fields.Where(f => !RoastForm.Fields.ContainsKey(f.Key)).Select(f => f.Value).ToList();
             saveError = other.Count > 0 ? string.Join(" ", other) : ex.Fields.Count > 0 ? "Some details need fixing." : ex.Message;
         }
-        catch (MiseApiClient.ApiNotFoundException)
+        catch (ApiNotFoundException)
         {
             notFound = true;
         }

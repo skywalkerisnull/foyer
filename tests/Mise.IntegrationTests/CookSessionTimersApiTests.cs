@@ -36,13 +36,13 @@ public class CookSessionTimersApiTests(MiseFixture fixture)
     private static JsonArray Timers(JsonNode session) => session["timers"]?.AsArray() ?? [];
 
     private static async Task<string> MeAsync(HttpClient client) =>
-        Text(await ReadAsync(await client.PostAsJsonAsync("/v1/people:claim", new { }, Ct)), "id");
+        Text(await ReadAsync(await client.PostAsJsonAsync("/mise/v1/people:claim", new { }, Ct)), "id");
 
     /// <summary>A session for a recipe whose step 2 has an 8-minute timer and step 1 none.</summary>
     private async Task<(HttpClient Parent, JsonNode Session)> StartAsync()
     {
         var parent = await fixture.ApiClientAsync("parent");
-        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Bolognese {Tag()}",
             servings = 4,
@@ -53,12 +53,12 @@ public class CookSessionTimersApiTests(MiseFixture fixture)
                 new { text = "Brown the beef mince.", timing = new { kind = "STEP_TIMING_KIND_FIXED", minutes = 8 } },
             },
         }, Ct)), "id");
-        var session = await ReadAsync(await parent.PostAsJsonAsync("/v1/cook-sessions", new { recipeId = recipe }, Ct));
+        var session = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/cook-sessions", new { recipeId = recipe }, Ct));
         return (parent, session);
     }
 
     private static Task<HttpResponseMessage> PostAsync(HttpClient client, JsonNode session, string path, object? body = null) =>
-        client.PostAsJsonAsync($"/v1/cook-sessions/{Text(session, "id")}/{path}", body ?? new { }, Ct);
+        client.PostAsJsonAsync($"/mise/v1/cook-sessions/{Text(session, "id")}/{path}", body ?? new { }, Ct);
 
     [Fact]
     public async Task Starting_a_steps_timer_runs_it_for_the_steps_minutes()
@@ -130,7 +130,7 @@ public class CookSessionTimersApiTests(MiseFixture fixture)
 
         await ReadAsync(await PostAsync(dad, session, $"timers/{id}:stop"));
 
-        var seen = Timers(await ReadAsync(await mum.GetAsync($"/v1/cook-sessions/{Text(session, "id")}", Ct)))[0]!;
+        var seen = Timers(await ReadAsync(await mum.GetAsync($"/mise/v1/cook-sessions/{Text(session, "id")}", Ct)))[0]!;
         Assert.Equal("COOK_TIMER_STATE_STOPPED", Text(seen, "state"));
         Assert.Equal("", Text(seen, "endTime"));
 

@@ -16,7 +16,7 @@ public class McpTests(MiseFixture fixture)
     private static string Tag() => Guid.NewGuid().ToString("N")[..8];
 
     private async Task<McpClient> ConnectAsync(string role) => await McpClient.CreateAsync(
-        new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri("http://localhost/mcp"), TransportMode = HttpTransportMode.StreamableHttp },
+        new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri("http://localhost/mise/mcp"), TransportMode = HttpTransportMode.StreamableHttp },
             await fixture.ApiClientAsync(role), ownsHttpClient: true), cancellationToken: Ct);
 
     private static async Task<(bool Failed, string Text)> CallAsync(McpClient client, string tool, object? arguments = null)
@@ -37,14 +37,14 @@ public class McpTests(MiseFixture fixture)
     public async Task Without_a_token_it_says_where_to_sign_in_and_nothing_else()
     {
         var client = fixture.Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-        var refused = await client.PostAsync("/mcp", new StringContent("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", Encoding.UTF8, "application/json"), Ct);
+        var refused = await client.PostAsync("/mise/mcp", new StringContent("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", Encoding.UTF8, "application/json"), Ct);
         Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
         var challenge = refused.Headers.WwwAuthenticate.ToString();
-        Assert.Contains("resource_metadata=\"http://localhost/.well-known/oauth-protected-resource/mcp\"", challenge);
+        Assert.Contains("resource_metadata=\"http://localhost/.well-known/oauth-protected-resource/mise/mcp\"", challenge);
 
-        var metadata = JsonNode.Parse(await client.GetStringAsync("/.well-known/oauth-protected-resource/mcp", Ct))!;
+        var metadata = JsonNode.Parse(await client.GetStringAsync("/.well-known/oauth-protected-resource/mise/mcp", Ct))!;
         Assert.Equal(fixture.Issuer, (string)metadata["authorization_servers"]![0]!);
-        Assert.Equal("http://localhost/mcp", (string)metadata["resource"]!);
+        Assert.Equal("http://localhost/mise/mcp", (string)metadata["resource"]!);
     }
 
     [Fact]
@@ -52,8 +52,8 @@ public class McpTests(MiseFixture fixture)
     {
         var browser = await fixture.PageClientAsync("Mcp" + Tag());
         using var body = new StringContent("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", Encoding.UTF8, "application/json");
-        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsync("/mcp", body, Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await (await fixture.ApiClientAsync("nobody")).PostAsync("/mcp", body, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.PostAsync("/mise/mcp", body, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await (await fixture.ApiClientAsync("nobody")).PostAsync("/mise/mcp", body, Ct)).StatusCode);
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public class McpTests(MiseFixture fixture)
             .Select(t => (Google.Protobuf.Reflection.FileDescriptor)t.GetProperty("Descriptor")!.GetValue(null)!)
             .SelectMany(f => f.Services).SelectMany(s => s.Methods).Select(m => m.Name).Order().ToList();
         // Read by name: the attribute is internal to the server.
-        var covered = typeof(Program).Assembly.GetTypes().SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttributes(false))
+        var covered = typeof(Mise.Server.MiseModule).Assembly.GetTypes().SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttributes(false))
             .Where(a => a.GetType().Name == "RpcAttribute").SelectMany(a => (IReadOnlyList<string>)a.GetType().GetProperty("Names")!.GetValue(a)!).Order().ToList();
         Assert.Empty(rpcs.Except(covered));
         Assert.Empty(covered.Except(rpcs));

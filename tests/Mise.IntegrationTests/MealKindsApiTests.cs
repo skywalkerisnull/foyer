@@ -41,14 +41,14 @@ public class MealKindsApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var saturday = FreshSaturday();
         var tag = Tag();
-        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new { title = $"Laksa {tag}", servings = 4 }, Ct)), "id");
-        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/freezer-batches", new { name = $"Chilli {tag}", portions = 6 }, Ct)), "id");
-        var place = await ReadAsync(await parent.PostAsJsonAsync("/v1/takeaway-places",
+        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new { title = $"Laksa {tag}", servings = 4 }, Ct)), "id");
+        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name = $"Chilli {tag}", portions = 6 }, Ct)), "id");
+        var place = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/takeaway-places",
             new { name = $"Rosso's Pizza {tag}", menuUrl = "https://rossos.example/menu", note = "Two large" }, Ct));
 
-        var cooked = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_DINNER", recipeId = recipe }, Ct));
-        var frozen = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_LUNCH", freezerBatchId = batch }, Ct));
-        var takeaway = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new
+        var cooked = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_DINNER", recipeId = recipe }, Ct));
+        var frozen = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_LUNCH", freezerBatchId = batch }, Ct));
+        var takeaway = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new
         {
             date = saturday, slot = "MEAL_SLOT_DINNER", kind = "MEAL_KIND_TAKEAWAY", takeawayPlaceId = Text(place, "id"), note = "Two large, one garlic bread",
         }, Ct));
@@ -60,7 +60,7 @@ public class MealKindsApiTests(MiseFixture fixture)
         Assert.Equal(takeaway["servingsNeeded"]?.GetValue<int>() ?? 0, takeaway["servings"]?.GetValue<int>() ?? 0);
         Assert.False(takeaway["servingsFixed"]?.GetValue<bool>() ?? false);
 
-        var week = await ReadAsync(await parent.GetAsync($"/v1/weeks/{saturday}", Ct));
+        var week = await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{saturday}", Ct));
         var read = week["entries"]!.AsArray().Single(e => Text(e!, "id") == Text(takeaway, "id"))!;
         Assert.Equal("MEAL_KIND_TAKEAWAY", Text(read, "kind"));
         Assert.Equal($"Rosso's Pizza {tag}", Text(read, "recipeTitle"));
@@ -74,9 +74,9 @@ public class MealKindsApiTests(MiseFixture fixture)
     public async Task A_mismatched_kind_and_id_is_rejected()
     {
         var parent = await fixture.ApiClientAsync("parent");
-        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new { title = "Dal", servings = 4 }, Ct)), "id");
+        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new { title = "Dal", servings = 4 }, Ct)), "id");
 
-        var response = await parent.PostAsJsonAsync("/v1/meal-entries",
+        var response = await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = FreshSaturday(), slot = "MEAL_SLOT_DINNER", kind = "MEAL_KIND_TAKEAWAY", recipeId = recipe }, Ct);
 
         Assert.Contains("kind", await FieldViolationsAsync(response));
@@ -87,7 +87,7 @@ public class MealKindsApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
 
-        var response = await parent.PostAsJsonAsync("/v1/meal-entries",
+        var response = await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = FreshSaturday(), slot = "MEAL_SLOT_DINNER", takeawayPlaceId = Guid.NewGuid() }, Ct);
 
         Assert.Contains("takeaway_place_id", await FieldViolationsAsync(response));
@@ -97,9 +97,9 @@ public class MealKindsApiTests(MiseFixture fixture)
     public async Task Only_recipes_take_extra_to_freeze()
     {
         var parent = await fixture.ApiClientAsync("parent");
-        var place = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/takeaway-places", new { name = $"Noodle Bar {Tag()}" }, Ct)), "id");
+        var place = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/takeaway-places", new { name = $"Noodle Bar {Tag()}" }, Ct)), "id");
 
-        var response = await parent.PostAsJsonAsync("/v1/meal-entries",
+        var response = await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = FreshSaturday(), slot = "MEAL_SLOT_DINNER", takeawayPlaceId = place, extraToFreeze = 2 }, Ct);
 
         Assert.Contains("extra_to_freeze", await FieldViolationsAsync(response));
@@ -109,9 +109,9 @@ public class MealKindsApiTests(MiseFixture fixture)
     public async Task Existing_style_requests_without_kind_still_work()
     {
         var parent = await fixture.ApiClientAsync("parent");
-        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new { title = "Shepherd's pie", servings = 6 }, Ct)), "id");
+        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new { title = "Shepherd's pie", servings = 6 }, Ct)), "id");
 
-        var entry = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { date = FreshSaturday(), slot = "MEAL_SLOT_DINNER", recipeId = recipe }, Ct));
+        var entry = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = FreshSaturday(), slot = "MEAL_SLOT_DINNER", recipeId = recipe }, Ct));
 
         Assert.Equal("MEAL_KIND_RECIPE", Text(entry, "kind"));
         Assert.Equal(entry["servingsNeeded"]?.GetValue<int>() ?? 0, entry["servings"]?.GetValue<int>() ?? 0);

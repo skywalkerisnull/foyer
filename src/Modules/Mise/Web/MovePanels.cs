@@ -75,13 +75,13 @@ public sealed record DidntHappenModel(
     /// <summary>Only a recipe meal can be cooked and not eaten.</summary>
     public bool CanTurnIntoLeftovers => Entry.Kind is MealKind.Recipe or MealKind.Unspecified;
 
-    public string PageUrl => $"/plan/entries/{Uri.EscapeDataString(Entry.Id)}/didnt-happen";
+    public string PageUrl => $"/mise/plan/entries/{Uri.EscapeDataString(Entry.Id)}/didnt-happen";
 
-    public const string FragmentUrl = "/plan/entries/_didnt-happen";
+    public const string FragmentUrl = "/mise/plan/entries/_didnt-happen";
 
-    public string PlanUrl => $"/plan/{WeekStart}";
+    public string PlanUrl => $"/mise/plan/{WeekStart}";
 
-    public string PostUrl => $"/plan/entries/{Uri.EscapeDataString(Entry.Id)}/{(What == Move ? "move" : What == Skip ? "skip" : "leftovers")}";
+    public string PostUrl => $"/mise/plan/entries/{Uri.EscapeDataString(Entry.Id)}/{(What == Move ? "move" : What == Skip ? "skip" : "leftovers")}";
 
     public NightOption? Selected => Nights.FirstOrDefault(n => n.Date == To);
 
@@ -234,18 +234,18 @@ public sealed record MoveToModel(string WeekStart, MealEntry Entry, DateOnly On,
         ? $"{MealText.DayAndDate(d)} {PlanView.SlotName(Entry.Slot).ToLowerInvariant()}"
         : Entry.Date;
 
-    public string PostUrl => $"/plan/entries/{Uri.EscapeDataString(Entry.Id)}/move";
+    public string PostUrl => $"/mise/plan/entries/{Uri.EscapeDataString(Entry.Id)}/move";
 
-    public string PlanUrl => $"/plan/{WeekStart}";
+    public string PlanUrl => $"/mise/plan/{WeekStart}";
 
     /// <summary>The week of days shown: "19 – 25 December".</summary>
     public string WeekRange => PlanView.WeekRange(On);
 
     public string PageUrl(int weeks) =>
-        $"/plan/entries/{Uri.EscapeDataString(Entry.Id)}/move-to?week={WeekStart}&on={Weeks.ToText(On.AddDays(7 * weeks))}&slot={(int)Slot}";
+        $"/mise/plan/entries/{Uri.EscapeDataString(Entry.Id)}/move-to?week={WeekStart}&on={Weeks.ToText(On.AddDays(7 * weeks))}&slot={(int)Slot}";
 
     public string FragmentUrl(int weeks) =>
-        $"/plan/entries/_move-to?id={Uri.EscapeDataString(Entry.Id)}&week={WeekStart}&on={Weeks.ToText(On.AddDays(7 * weeks))}&slot={(int)Slot}";
+        $"/mise/plan/entries/_move-to?id={Uri.EscapeDataString(Entry.Id)}&week={WeekStart}&on={Weeks.ToText(On.AddDays(7 * weeks))}&slot={(int)Slot}";
 
     public static MoveToModel Build(string weekStart, MealEntry entry, IReadOnlyList<DayPlan> days, DateOnly? on, DateOnly? date, MealSlot? slot, DateOnly today)
     {
@@ -278,5 +278,5 @@ public static class PlanPanels
     public const string GoneMessage = "That meal is no longer planned: someone else may have changed it.";
 
     public static string Gone(string? weekText, DateOnly today) =>
-        $"/plan/{Weeks.ToText(Weeks.StartOf(Weeks.TryParse(weekText, out var w) ? w : today))}?error={Uri.EscapeDataString(GoneMessage)}";
+        $"/mise/plan/{Weeks.ToText(Weeks.StartOf(Weeks.TryParse(weekText, out var w) ? w : today))}?error={Uri.EscapeDataString(GoneMessage)}";
 }

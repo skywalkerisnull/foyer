@@ -36,13 +36,13 @@ public class TakeawayApiTests(MiseFixture fixture)
     private static string Text(JsonNode node, string name) => node[name]?.GetValue<string>() ?? "";
 
     private static async Task<JsonNode> CreateAsync(HttpClient parent, string name, string menuUrl = "", string note = "") =>
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/takeaway-places", new { name, menuUrl, note }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/takeaway-places", new { name, menuUrl, note }, Ct));
 
     private static async Task<JsonArray> ListAsync(HttpClient client) =>
-        (await ReadAsync(await client.GetAsync("/v1/takeaway-places", Ct)))["places"]!.AsArray();
+        (await ReadAsync(await client.GetAsync("/mise/v1/takeaway-places", Ct)))["places"]!.AsArray();
 
     private static async Task<JsonNode> PlanAsync(HttpClient parent, string date, string placeId, string status = "MEAL_ENTRY_STATUS_PLANNED") =>
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date, slot = "MEAL_SLOT_DINNER", kind = "MEAL_KIND_TAKEAWAY", takeawayPlaceId = placeId, status }, Ct));
 
     [Fact]
@@ -57,7 +57,7 @@ public class TakeawayApiTests(MiseFixture fixture)
         Assert.Equal(name, Text(created, "name"));
         Assert.Equal(0, created["orderCount"]?.GetValue<int>() ?? 0);
 
-        var updated = await ReadAsync(await parent.PutAsJsonAsync($"/v1/takeaway-places/{id}",
+        var updated = await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/takeaway-places/{id}",
             new { name = $"{name} Express", menuUrl = "", note = "Green curry" }, Ct));
         Assert.Equal($"{name} Express", Text(updated, "name"));
         Assert.Equal("", Text(updated, "menuUrl"));
@@ -66,15 +66,15 @@ public class TakeawayApiTests(MiseFixture fixture)
         var seen = (await ListAsync(child)).Single(p => Text(p!, "id") == id)!;
         Assert.Equal($"{name} Express", Text(seen, "name"));
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await child.PostAsJsonAsync("/v1/takeaway-places", new { name = $"Kid's pick {Tag()}" }, Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await child.PutAsJsonAsync($"/v1/takeaway-places/{id}", new { name = "Renamed" }, Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await child.DeleteAsync($"/v1/takeaway-places/{id}", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await (await fixture.ApiClientAsync(null)).GetAsync("/v1/takeaway-places", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.PostAsJsonAsync("/mise/v1/takeaway-places", new { name = $"Kid's pick {Tag()}" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.PutAsJsonAsync($"/mise/v1/takeaway-places/{id}", new { name = "Renamed" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.DeleteAsync($"/mise/v1/takeaway-places/{id}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await (await fixture.ApiClientAsync(null)).GetAsync("/mise/v1/takeaway-places", Ct)).StatusCode);
 
-        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/v1/takeaway-places/{id}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/mise/v1/takeaway-places/{id}", Ct)).StatusCode);
         Assert.DoesNotContain(await ListAsync(parent), p => Text(p!, "id") == id);
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.DeleteAsync($"/v1/takeaway-places/{id}", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.PutAsJsonAsync($"/v1/takeaway-places/{Guid.NewGuid()}", new { name = $"Ghost {Tag()}" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.DeleteAsync($"/mise/v1/takeaway-places/{id}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.PutAsJsonAsync($"/mise/v1/takeaway-places/{Guid.NewGuid()}", new { name = $"Ghost {Tag()}" }, Ct)).StatusCode);
     }
 
     [Fact]
@@ -85,11 +85,11 @@ public class TakeawayApiTests(MiseFixture fixture)
         var first = await CreateAsync(parent, $"Thai Orchid {tag}");
         var other = await CreateAsync(parent, $"Pho House {tag}");
 
-        Assert.Contains("name", await FieldViolationsAsync(await parent.PostAsJsonAsync("/v1/takeaway-places", new { name = $"thai   ORCHID {tag}" }, Ct)));
-        Assert.Contains("name", await FieldViolationsAsync(await parent.PutAsJsonAsync($"/v1/takeaway-places/{Text(other, "id")}", new { name = $"THAI orchid {tag}" }, Ct)));
+        Assert.Contains("name", await FieldViolationsAsync(await parent.PostAsJsonAsync("/mise/v1/takeaway-places", new { name = $"thai   ORCHID {tag}" }, Ct)));
+        Assert.Contains("name", await FieldViolationsAsync(await parent.PutAsJsonAsync($"/mise/v1/takeaway-places/{Text(other, "id")}", new { name = $"THAI orchid {tag}" }, Ct)));
 
         // Renaming a place to a different case of its own name is fine.
-        var renamed = await ReadAsync(await parent.PutAsJsonAsync($"/v1/takeaway-places/{Text(first, "id")}", new { name = $"THAI ORCHID {tag}" }, Ct));
+        var renamed = await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/takeaway-places/{Text(first, "id")}", new { name = $"THAI ORCHID {tag}" }, Ct));
         Assert.Equal($"THAI ORCHID {tag}", Text(renamed, "name"));
     }
 
@@ -126,9 +126,9 @@ public class TakeawayApiTests(MiseFixture fixture)
         var saturday = FreshSaturday();
         var entry = Text(await PlanAsync(parent, saturday, place), "id");
 
-        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/v1/takeaway-places/{place}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/mise/v1/takeaway-places/{place}", Ct)).StatusCode);
 
-        var week = await ReadAsync(await parent.GetAsync($"/v1/weeks/{saturday}", Ct));
+        var week = await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{saturday}", Ct));
         var night = week["entries"]!.AsArray().Single(e => Text(e!, "id") == entry)!;
         Assert.Equal("MEAL_KIND_TAKEAWAY", Text(night, "kind"));
         Assert.Equal(name, Text(night, "recipeTitle"));
@@ -144,7 +144,7 @@ public class TakeawayApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
 
-        var response = await parent.PostAsJsonAsync("/v1/takeaway-places", new { name = $"Sketchy {Tag()}", menuUrl }, Ct);
+        var response = await parent.PostAsJsonAsync("/mise/v1/takeaway-places", new { name = $"Sketchy {Tag()}", menuUrl }, Ct);
 
         Assert.Contains("menu_url", await FieldViolationsAsync(response));
     }

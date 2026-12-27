@@ -41,9 +41,9 @@
     [Parameter] public string? Error { get; set; }
     [Parameter] public string? EditingId { get; set; }
 
-    internal static string EditHref(Person p) => $"/people/{Uri.EscapeDataString(p.Id)}/edit";
+    internal static string EditHref(Person p) => $"/mise/people/{Uri.EscapeDataString(p.Id)}/edit";
 
-    internal static string FragmentHref(Person p) => $"/people/_edit?id={Uri.EscapeDataString(p.Id)}";
+    internal static string FragmentHref(Person p) => $"/mise/people/_edit?id={Uri.EscapeDataString(p.Id)}";
 
     private static RenderFragment RowContent(Person p) =>
         @<text>

@@ -37,16 +37,16 @@ public class AbsencesApiTests(MiseFixture fixture)
     private static string Text(JsonNode node, string name) => node[name]?.GetValue<string>() ?? "";
 
     private static async Task<string> PersonAsync(HttpClient parent, string name, string role = "HOUSEHOLD_ROLE_CHILD") =>
-        Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/people", new { name, role, portion = 0.75 }, Ct)), "id");
+        Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/people", new { name, role, portion = 0.75 }, Ct)), "id");
 
     private static Task<HttpResponseMessage> SetAsync(HttpClient client, string personId, DateOnly date, string slot = "MEAL_SLOT_DINNER", string note = "") =>
-        client.PostAsJsonAsync("/v1/absences", new { personId, date = D(date), slot, note }, Ct);
+        client.PostAsJsonAsync("/mise/v1/absences", new { personId, date = D(date), slot, note }, Ct);
 
     private static Task<HttpResponseMessage> ClearAsync(HttpClient client, string personId, DateOnly date, string slot = "MEAL_SLOT_DINNER") =>
-        client.PostAsJsonAsync("/v1/absences:clear", new { personId, date = D(date), slot }, Ct);
+        client.PostAsJsonAsync("/mise/v1/absences:clear", new { personId, date = D(date), slot }, Ct);
 
     private static async Task<List<JsonNode>> ListAsync(HttpClient client, DateOnly start, string? personId = null) =>
-        ((await ReadAsync(await client.GetAsync($"/v1/absences?startDate={D(start)}&endDate={D(start.AddDays(6))}", Ct)))["absences"]?.AsArray() ?? [])
+        ((await ReadAsync(await client.GetAsync($"/mise/v1/absences?startDate={D(start)}&endDate={D(start.AddDays(6))}", Ct)))["absences"]?.AsArray() ?? [])
         .Select(a => a!)
         .Where(a => personId is null || Text(a, "personId") == personId)
         .ToList();
@@ -82,7 +82,7 @@ public class AbsencesApiTests(MiseFixture fixture)
     public async Task A_child_can_mark_themselves_out()
     {
         var child = await fixture.ApiClientAsync("child", $"Kid{Tag()}");
-        var me = Text(await ReadAsync(await child.PostAsJsonAsync("/v1/people:claim", new { }, Ct)), "id");
+        var me = Text(await ReadAsync(await child.PostAsJsonAsync("/mise/v1/people:claim", new { }, Ct)), "id");
         var week = FreshWeek();
 
         await ReadAsync(await SetAsync(child, me, week, "MEAL_SLOT_LUNCH", "Footy"));
@@ -126,8 +126,8 @@ public class AbsencesApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var start = FreshWeek();
 
-        Assert.Equal(HttpStatusCode.OK, (await parent.GetAsync($"/v1/absences?startDate={D(start)}&endDate={D(start.AddDays(61))}", Ct)).StatusCode);
-        Assert.Equal(["end_date"], await FieldViolationsAsync(await parent.GetAsync($"/v1/absences?startDate={D(start)}&endDate={D(start.AddDays(62))}", Ct)));
+        Assert.Equal(HttpStatusCode.OK, (await parent.GetAsync($"/mise/v1/absences?startDate={D(start)}&endDate={D(start.AddDays(61))}", Ct)).StatusCode);
+        Assert.Equal(["end_date"], await FieldViolationsAsync(await parent.GetAsync($"/mise/v1/absences?startDate={D(start)}&endDate={D(start.AddDays(62))}", Ct)));
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public class AbsencesApiTests(MiseFixture fixture)
         var ivo = await PersonAsync(parent, $"Ivo{Tag()}");
         await ReadAsync(await SetAsync(parent, ivo, week));
 
-        await ReadAsync(await parent.DeleteAsync($"/v1/people/{ivo}", Ct));
+        await ReadAsync(await parent.DeleteAsync($"/mise/v1/people/{ivo}", Ct));
         Assert.Empty(await ListAsync(parent, week, ivo));
     }
 
@@ -154,7 +154,7 @@ public class AbsencesApiTests(MiseFixture fixture)
         await ReadAsync(await SetAsync(parent, b, friday, note: "Dropped"));
         await ReadAsync(await SetAsync(parent, b, thursday, note: "Moved"));
 
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/people/{a}:merge", new { otherId = b }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/people/{a}:merge", new { otherId = b }, Ct));
 
         var kept = await ListAsync(parent, week, a);
         Assert.Equal([(D(thursday), "Moved"), (D(friday), "Kept")], kept.Select(x => (Text(x, "date"), Text(x, "note"))));

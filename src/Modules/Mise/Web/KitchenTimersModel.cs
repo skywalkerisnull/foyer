@@ -15,10 +15,10 @@ public sealed record TimerSuggestion(int StepNumber, string Label, int Seconds);
 /// </summary>
 public sealed record KitchenTimersModel(IReadOnlyList<KitchenTimer> Timers, DateTimeOffset Now, TimeZoneInfo Zone, long Stamp)
 {
-    public const string CookTabUrl = "/cook";
+    public const string CookTabUrl = "/mise/cook";
 
     /// <summary>The fragment kitchen-timers.js re-fetches on the Cook tab.</summary>
-    public const string LiveUrl = "/cook/timers/_live";
+    public const string LiveUrl = "/mise/cook/timers/_live";
 
     public IReadOnlyList<Person> People { get; init; } = [];
 
@@ -108,8 +108,8 @@ public sealed record KitchenTimersModel(IReadOnlyList<KitchenTimer> Timers, Date
         _ => null,
     };
 
-    /// <summary>"/cook/timers/{id}/{action}".</summary>
-    public static string ActionUrl(KitchenTimer t, string action) => $"/cook/timers/{Uri.EscapeDataString(t.Id)}/{action}";
+    /// <summary>"/mise/cook/timers/{id}/{action}".</summary>
+    public static string ActionUrl(KitchenTimer t, string action) => $"/mise/cook/timers/{Uri.EscapeDataString(t.Id)}/{action}";
 
     /// <summary>The timers a cook screen shows: this session's and the standalone ones.</summary>
     public static IReadOnlyList<KitchenTimer> ForSession(IEnumerable<KitchenTimer> timers, string sessionId) =>

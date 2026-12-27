@@ -35,11 +35,11 @@ public class FoodWarningsApiTests(MiseFixture fixture)
     private static async Task<Setup> SetUpAsync(HttpClient parent)
     {
         var tag = Tag();
-        var a = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/people",
+        var a = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/people",
             new { name = $"Ava{tag}", role = "HOUSEHOLD_ROLE_CHILD", portion = 0.75, allergies = new[] { $"{tag}zorbnuts" } }, Ct)), "id");
-        var b = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/people",
+        var b = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/people",
             new { name = $"Bea{tag}", role = "HOUSEHOLD_ROLE_PARENT", portion = 1.0, dislikes = new[] { $"quorn{tag}" } }, Ct)), "id");
-        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Satay {tag}",
             servings = 4,
@@ -56,15 +56,15 @@ public class FoodWarningsApiTests(MiseFixture fixture)
     private static async Task<JsonArray> WarningsForAsync(HttpClient client, string recipe, params string[] people)
     {
         var query = $"recipeIds={recipe}" + string.Concat(people.Select(p => $"&personIds={p}"));
-        return Warnings(await ReadAsync(await client.GetAsync($"/v1/food-warnings?{query}", Ct)));
+        return Warnings(await ReadAsync(await client.GetAsync($"/mise/v1/food-warnings?{query}", Ct)));
     }
 
     private static async Task<JsonNode> DinnerAsync(HttpClient parent, object entry) =>
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", entry, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", entry, Ct));
 
     private static async Task<JsonNode> EntryAsync(HttpClient client, DateOnly date, string id)
     {
-        var week = await ReadAsync(await client.GetAsync($"/v1/weeks/{D(date)}", Ct));
+        var week = await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{D(date)}", Ct));
         return week["entries"]!.AsArray().Single(e => Text(e!, "id") == id)!;
     }
 
@@ -98,8 +98,8 @@ public class FoodWarningsApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
 
-        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await parent.GetAsync("/v1/food-warnings", Ct)).StatusCode);
-        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await parent.GetAsync("/v1/food-warnings?recipeIds=soup", Ct)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await parent.GetAsync("/mise/v1/food-warnings", Ct)).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await parent.GetAsync("/mise/v1/food-warnings?recipeIds=soup", Ct)).StatusCode);
         Assert.Empty(await WarningsForAsync(parent, Guid.NewGuid().ToString()));
     }
 
@@ -116,7 +116,7 @@ public class FoodWarningsApiTests(MiseFixture fixture)
             [(s.A, "FOOD_WARNING_KIND_ALLERGY"), (s.B, "FOOD_WARNING_KIND_DISLIKE")],
             Warnings(dinner).Select(w => (Text(w!, "personId"), Text(w!, "kind"))));
 
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/absences", new { personId = s.A, date = D(day), slot = "MEAL_SLOT_DINNER" }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/absences", new { personId = s.A, date = D(day), slot = "MEAL_SLOT_DINNER" }, Ct));
 
         var read = await EntryAsync(parent, day, id);
         var only = Assert.Single(Warnings(read))!;
@@ -135,11 +135,11 @@ public class FoodWarningsApiTests(MiseFixture fixture)
         var source = await DinnerAsync(parent, new { date = D(week), slot = "MEAL_SLOT_DINNER", recipeId = s.Recipe, eaterIds = eaters });
         var leftovers = await DinnerAsync(parent,
             new { date = D(week.AddDays(1)), slot = "MEAL_SLOT_DINNER", leftoversOfEntryId = Text(source, "id"), eaterIds = eaters });
-        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/freezer-batches",
+        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches",
             new { name = $"Satay {s.Tag}", portions = 4, recipeId = s.Recipe }, Ct)), "id");
         var freezer = await DinnerAsync(parent,
             new { date = D(week.AddDays(2)), slot = "MEAL_SLOT_DINNER", freezerBatchId = batch, eaterIds = eaters });
-        var place = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/takeaway-places", new { name = $"Satay House {s.Tag}" }, Ct)), "id");
+        var place = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/takeaway-places", new { name = $"Satay House {s.Tag}" }, Ct)), "id");
         var takeaway = await DinnerAsync(parent,
             new { date = D(week.AddDays(3)), slot = "MEAL_SLOT_DINNER", takeawayPlaceId = place, eaterIds = eaters });
 

@@ -24,10 +24,10 @@ public class ProductLinksApiTests(MiseFixture fixture)
     }
 
     private static Task<HttpResponseMessage> LinkAsync(HttpClient client, string ingredient, string url, string? recipeId = null) =>
-        client.PostAsJsonAsync("/v1/product-links", new { ingredient, url, recipeId = recipeId ?? "" }, Ct);
+        client.PostAsJsonAsync("/mise/v1/product-links", new { ingredient, url, recipeId = recipeId ?? "" }, Ct);
 
     private static async Task<List<JsonNode>> LinksAsync(HttpClient client, string ingredient) =>
-        [.. (await ReadAsync(await client.GetAsync("/v1/product-links", Ct)))["links"]!.AsArray().Where(l => Text(l!, "ingredient") == ingredient).Select(l => l!)];
+        [.. (await ReadAsync(await client.GetAsync("/mise/v1/product-links", Ct)))["links"]!.AsArray().Where(l => Text(l!, "ingredient") == ingredient).Select(l => l!)];
 
     private static string Woolworths(string slug, int code = 123456) => $"https://www.woolworths.com.au/shop/productdetails/{code}/{slug}";
 
@@ -38,18 +38,18 @@ public class ProductLinksApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
         var tag = Tag();
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes",
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes",
             new { title = $"Cake {tag}", servings = 4, ingredients = new[] { new { name = $"{tag} sugar" }, new { name = $"melted {tag} butter" } } }, Ct));
         var white = Text(await ReadAsync(await LinkAsync(parent, $"white {tag} sugar", Coles($"white-{tag}-1kg"))), "id");
         var butter = Text(await ReadAsync(await LinkAsync(parent, $"{tag} butter", Coles($"butter-{tag}-500g", 7654322))), "id");
 
-        var coverage = await ReadAsync(await (await fixture.ApiClientAsync("child")).GetAsync("/v1/product-links:coverage", Ct));
+        var coverage = await ReadAsync(await (await fixture.ApiClientAsync("child")).GetAsync("/mise/v1/product-links:coverage", Ct));
         var sugar = Assert.Single(coverage["unlinked"]!.AsArray(), u => Text(u!, "ingredient").Contains(tag, StringComparison.Ordinal))!;
         Assert.Equal(($"{tag} sugar", 1), (Text(sugar, "ingredient"), sugar["recipeCount"]!.GetValue<int>()));
         Assert.Equal(white, Assert.Single(sugar["similarLinkIds"]!.AsArray())!.GetValue<string>());
         // Turned down, it's not suggested again until that's taken back; however the ingredient is written.
         Assert.Equal(HttpStatusCode.Forbidden, (await NotSameAsync(await fixture.ApiClientAsync("child"), true)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.PostAsJsonAsync("/v1/product-links:notSame", new { ingredient = "sugar", linkId = Guid.NewGuid() }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.PostAsJsonAsync("/mise/v1/product-links:notSame", new { ingredient = "sugar", linkId = Guid.NewGuid() }, Ct)).StatusCode);
         await ReadAsync(await NotSameAsync(parent, true));
         await ReadAsync(await NotSameAsync(parent, true));
         Assert.Equal(0, await SuggestedAsync());
@@ -57,9 +57,9 @@ public class ProductLinksApiTests(MiseFixture fixture)
         Assert.Equal(1, await SuggestedAsync());
 
         Task<HttpResponseMessage> NotSameAsync(HttpClient client, bool notSame) =>
-            client.PostAsJsonAsync("/v1/product-links:notSame", new { ingredient = $"100g {tag} Sugar", linkId = white, notSame }, Ct);
+            client.PostAsJsonAsync("/mise/v1/product-links:notSame", new { ingredient = $"100g {tag} Sugar", linkId = white, notSame }, Ct);
 
-        async Task<int> SuggestedAsync() => Assert.Single((await ReadAsync(await parent.GetAsync("/v1/product-links:coverage", Ct)))["unlinked"]!.AsArray(),
+        async Task<int> SuggestedAsync() => Assert.Single((await ReadAsync(await parent.GetAsync("/mise/v1/product-links:coverage", Ct)))["unlinked"]!.AsArray(),
             u => Text(u!, "ingredient") == $"{tag} sugar")!["similarLinkIds"]?.AsArray().Count ?? 0;
 
         var covers = Assert.Single(coverage["linked"]!.AsArray(), l => Text(l!, "linkId") == butter)!;
@@ -71,10 +71,10 @@ public class ProductLinksApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
         var tag = Tag();
-        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes",
+        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes",
             new { title = $"Pie {tag}", servings = 4, ingredients = new[] { new { name = $"mince {tag}", quantity = 900, unit = "g" } } }, Ct)), "id");
         var saturday = FreshSaturday().ToString("yyyy-MM-dd");
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_DINNER", recipeId = recipe, servings = 4 }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_DINNER", recipeId = recipe, servings = 4 }, Ct));
 
         var link = await ReadAsync(await LinkAsync(parent, $"mince {tag}", Woolworths("beef-mince-500g")));
         Assert.Equal(("STORE_WOOLWORTHS", "123456", "Beef mince 500g", "g"), (Text(link, "store"), Text(link, "stockcode"), Text(link, "name"), Text(link, "packUnit")));
@@ -90,7 +90,7 @@ public class ProductLinksApiTests(MiseFixture fixture)
         Assert.Equal(("99", 1), (Text(product, "stockcode"), product["packs"]!.GetValue<int>()));
 
         async Task<JsonNode> ProductAsync() =>
-            Assert.Single((await ReadAsync(await parent.GetAsync($"/v1/weeks/{saturday}/shopping-list", Ct)))["items"]!.AsArray())!["product"]!;
+            Assert.Single((await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{saturday}/shopping-list", Ct)))["items"]!.AsArray())!["product"]!;
     }
 
     [Fact]
@@ -98,24 +98,24 @@ public class ProductLinksApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ColesEnabledApiClientAsync("parent");
         var tag = Tag();
-        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Pie {tag}", servings = 4,
             ingredients = new[] { new { name = $"mince {tag}", quantity = 900, unit = "g" }, new { name = $"leek {tag}", quantity = 2, unit = "" } },
         }, Ct)), "id");
         var saturday = FreshSaturday().ToString("yyyy-MM-dd");
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_DINNER", recipeId = recipe, servings = 4 }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_DINNER", recipeId = recipe, servings = 4 }, Ct));
         await ReadAsync(await LinkAsync(parent, $"mince {tag}", Coles("beef-mince-500g")));
 
         static (string, int) Line(JsonNode line) => (Text(line, "stockcode"), line["quantity"]!.GetValue<int>());
-        async Task<JsonNode?> TrolleyAsync(HttpClient client) => (await ReadAsync(await client.GetAsync($"/v1/weeks/{saturday}/shopping-list", Ct)))["colesTrolley"];
+        async Task<JsonNode?> TrolleyAsync(HttpClient client) => (await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{saturday}/shopping-list", Ct)))["colesTrolley"];
         var trolley = (await TrolleyAsync(parent))!;
         Assert.Equal(("7654321", 2), Line(Assert.Single(trolley["lines"]!.AsArray())!));
         Assert.Equal($"leek {tag}", Assert.Single(trolley["leftOut"]!.AsArray())!.GetValue<string>());
 
         // Two parents pressing at once: one sends it, the other is told it's gone.
         Task<HttpResponseMessage> SendAsync(HttpClient client, bool again = false) =>
-            client.PostAsJsonAsync($"/v1/weeks/{saturday}/shopping-list:sendToColes", new { again }, Ct);
+            client.PostAsJsonAsync($"/mise/v1/weeks/{saturday}/shopping-list:sendToColes", new { again }, Ct);
         const string all = "https://coles.com.au/ext-cart?cid=partner:referral:recipes&product_ids=7654321_2";
         var both = await Task.WhenAll(SendAsync(parent), SendAsync(parent));
         Assert.Equal(all, Text(await ReadAsync(Assert.Single(both, r => r.IsSuccessStatusCode)), "url"));
@@ -125,7 +125,7 @@ public class ProductLinksApiTests(MiseFixture fixture)
         Assert.Equal(("7654321", 2), Line(Assert.Single(trolley["sent"]!.AsArray())!));
 
         // Needing more sends only the difference; asked to, it sends the lot.
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_LUNCH", recipeId = recipe, servings = 4 }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_LUNCH", recipeId = recipe, servings = 4 }, Ct));
         Assert.EndsWith("=7654321_2", Text(await ReadAsync(await SendAsync(parent)), "url"));
         Assert.EndsWith("=7654321_4", Text(await ReadAsync(await SendAsync(parent, again: true)), "url"));
 
@@ -150,12 +150,12 @@ public class ProductLinksApiTests(MiseFixture fixture)
         Assert.Equal([true, false], links.Select(l => l["usual"]!.GetValue<bool>()));
 
         // Making Aldi the usual takes it off the other.
-        await ReadAsync(await parent.PutAsJsonAsync($"/v1/product-links/{Text(aldi, "id")}",
+        await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/product-links/{Text(aldi, "id")}",
             new { url = Text(aldi, "url"), name = "Big rice", packQuantity = 5, packUnit = "kg", usual = true }, Ct));
         links = await LinksAsync(parent, rice);
         Assert.Equal(["Big rice", "Rice 2kg"], links.Select(l => Text(l, "name")));
 
-        await ReadAsync(await parent.DeleteAsync($"/v1/product-links/{Text(aldi, "id")}", Ct));
+        await ReadAsync(await parent.DeleteAsync($"/mise/v1/product-links/{Text(aldi, "id")}", Ct));
         Assert.Single(await LinksAsync(parent, rice));
     }
 
@@ -168,7 +168,7 @@ public class ProductLinksApiTests(MiseFixture fixture)
         var link = await ReadAsync(await LinkAsync(parent, beef, Coles("beef-500g")));
         Assert.Equal(("STORE_COLES", "7654321"), (Text(link, "store"), Text(link, "stockcode")));
         Assert.Single(await LinksAsync(parent, beef));
-        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/v1/product-links/{Text(link, "id")}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/mise/v1/product-links/{Text(link, "id")}", Ct)).StatusCode);
     }
 
     [Fact]
@@ -182,24 +182,24 @@ public class ProductLinksApiTests(MiseFixture fixture)
         Assert.Equal(HttpStatusCode.BadRequest, (await LinkAsync(parent, " ", Woolworths("oil-1l"))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await LinkAsync(parent, "oil", Woolworths("oil-1l"), Guid.NewGuid().ToString())).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await LinkAsync(child, "oil", Woolworths("oil-1l"))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/v1/product-links", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/mise/v1/product-links", Ct)).StatusCode);
     }
 
     [Fact]
     public async Task Products_are_searched_for_by_parents_when_a_search_is_set_up()
     {
         using var parent = await fixture.ColesEnabledApiClientAsync("parent");
-        var found = await ReadAsync(await parent.GetAsync("/v1/products:search?query=dutch%20cocoa%20powder", Ct));
+        var found = await ReadAsync(await parent.GetAsync("/mise/v1/products:search?query=dutch%20cocoa%20powder", Ct));
         Assert.Equal("cocoa powder", Text(found, "query")); // nothing for all three words
         var first = found["products"]![0]!;
         Assert.Equal(("Coles Cocoa Powder 250g", "1838060", 500), (Text(first, "name"), Text(first, "stockcode"), (int)first["priceCents"]!));
 
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await parent.GetAsync("/v1/products:search?query=down", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await parent.GetAsync("/v1/products:search", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await parent.GetAsync("/mise/v1/products:search?query=down", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.GetAsync("/mise/v1/products:search", Ct)).StatusCode);
 
         using var child = await fixture.ColesEnabledApiClientAsync("child");
-        Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync("/v1/products:search?query=cocoa", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync("/mise/v1/products:search?query=cocoa", Ct)).StatusCode);
         var off = await fixture.ApiClientAsync("parent");
-        Assert.Equal(HttpStatusCode.BadRequest, (await off.GetAsync("/v1/products:search?query=cocoa", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await off.GetAsync("/mise/v1/products:search?query=cocoa", Ct)).StatusCode);
     }
 }

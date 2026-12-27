@@ -43,15 +43,15 @@ public class E2eFixture : IAsyncLifetime
         await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync(), browserServer.StartAsync());
         var port = FreePort();
         BaseUrl = $"http://localhost:{port}";
-        issuer = $"http://localhost:{oidc.GetMappedPublicPort(8080)}/mise";
+        issuer = $"http://localhost:{oidc.GetMappedPublicPort(8080)}/foyer";
 
         factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment("Testing");
-            b.UseSetting("ConnectionStrings:mise", postgres.GetConnectionString());
+            b.UseSetting("ConnectionStrings:foyer", postgres.GetConnectionString());
             b.UseSetting("Auth:Authority", issuer);
             b.UseSetting("Auth:RequireHttpsMetadata", "false");
-            b.UseSetting("Api:BaseUrl", BaseUrl + "/");
+            b.UseSetting("Self:BaseUrl", BaseUrl + "/");
             b.UseSetting("Coles:Enabled", "true");
             b.UseSetting("Coles:PartnerHost", "partner");
             b.UseSetting("Coles:SearchPartner", "partner");
@@ -121,10 +121,10 @@ public class E2eFixture : IAsyncLifetime
         // On this week, tests that plan a day of it find it whatever today is; null is a device that has never chosen.
         if (planRange is not null) await context.AddCookiesAsync([new() { Name = "mise-plan-range", Value = planRange, Url = BaseUrl }]);
         var page = await context.NewPageAsync();
-        await page.GotoAsync(BaseUrl + "/recipes");
+        await page.GotoAsync(BaseUrl + "/mise/recipes");
         await page.FillAsync("input[name=username]", username);
         await page.ClickAsync("input[type=submit]");
-        await page.WaitForURLAsync(url => url.StartsWith(BaseUrl + "/recipes", StringComparison.Ordinal));
+        await page.WaitForURLAsync(url => url.StartsWith(BaseUrl + "/mise/recipes", StringComparison.Ordinal));
         return page;
     }
 
@@ -138,7 +138,7 @@ public class E2eFixture : IAsyncLifetime
         var response = await provider.PostAsync($"{issuer}/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "client_credentials",
-            ["client_id"] = "mise-e2e",
+            ["client_id"] = "foyer-e2e",
             ["client_secret"] = "unused",
             ["scope"] = $"openid {role}",
         }));
@@ -179,7 +179,7 @@ internal sealed class AwayFromHome : IStartupFilter
             {
                 context.Response.OnStarting(() =>
                 {
-                    context.Response.Headers["X-Mise"] = version;
+                    context.Response.Headers["X-Foyer"] = version;
                     return Task.CompletedTask;
                 });
                 if (context.Request.Path == "/sw.js")
@@ -192,7 +192,7 @@ internal sealed class AwayFromHome : IStartupFilter
                     context.Response.Body = body;
                     context.Response.ContentLength = null;
                     await context.Response.WriteAsync(System.Text.Encoding.UTF8.GetString(buffer.ToArray())
-                        .Replace(Mise.Server.Infrastructure.AppVersion.Id, version, StringComparison.Ordinal));
+                        .Replace(context.RequestServices.GetRequiredService<BuildId>().Value, version, StringComparison.Ordinal));
                     return;
                 }
             }

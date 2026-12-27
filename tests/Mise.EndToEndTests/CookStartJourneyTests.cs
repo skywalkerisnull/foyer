@@ -13,7 +13,7 @@ public class CookStartJourneyTests(E2eFixture fixture)
 
     private static ILocator Sheet(IPage page) => page.Locator("dialog#start-panel[open]");
 
-    private static string RecipeId(IPage page) => new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[1];
+    private static string RecipeId(IPage page) => new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[2];
 
     private static Task HtmxIdleAsync(IPage page) =>
         page.WaitForFunctionAsync("() => !document.querySelector('.htmx-request, .htmx-swapping, .htmx-settling')");
@@ -23,7 +23,7 @@ public class CookStartJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey");
         var title = $"Cook bolognese {Tag()}";
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", "500 g beef mince\n400 g spaghetti");
@@ -40,12 +40,12 @@ public class CookStartJourneyTests(E2eFixture fixture)
     {
         var name = $"Helper {Tag()}";
         var admin = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
-        await admin.GotoAsync(fixture.BaseUrl + "/people/new");
+        await admin.GotoAsync(fixture.BaseUrl + "/mise/people/new");
         var panel = admin.Locator("dialog[open].panel-dialog");
         await panel.Locator("#p-name").FillAsync(name);
         await panel.Locator(".segmented--radios label", new() { HasTextRegex = new Regex("^Parent$") }).ClickAsync();
         await panel.GetByRole(AriaRole.Button, new() { Name = "Save person" }).ClickAsync();
-        await admin.WaitForURLAsync(fixture.BaseUrl + "/people");
+        await admin.WaitForURLAsync(fixture.BaseUrl + "/mise/people");
         await admin.Context.CloseAsync();
         return name;
     }
@@ -53,11 +53,11 @@ public class CookStartJourneyTests(E2eFixture fixture)
     /// <summary>Starts a session on the recipe as <paramref name="page"/>'s person, without JavaScript. Returns its address.</summary>
     private async Task<string> StartWithoutJavaScriptAsync(IPage page, string id)
     {
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}/prep?when=now&start=1");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?when=now&start=1");
         var confirm = page.Locator(".start-confirm");
         await Expect(confirm.Locator("h2")).ToHaveTextAsync("Ready to start");
         await confirm.GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/cook/sessions/", StringComparison.Ordinal));
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/mise/cook/sessions/", StringComparison.Ordinal));
         return new Uri(page.Url).AbsolutePath;
     }
 
@@ -69,7 +69,7 @@ public class CookStartJourneyTests(E2eFixture fixture)
         var (id, title) = await CreateRecipeAsync();
         var helper = await CreatePersonAsync();
         var page = await fixture.SignInAsync("aubrey");
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}");
         await page.Locator("aside.recipe__aside a", new() { HasTextString = "Start cooking" }).ClickAsync();
         await Expect(Sheet(page)).ToBeVisibleAsync();
         await HtmxIdleAsync(page);
@@ -82,11 +82,11 @@ public class CookStartJourneyTests(E2eFixture fixture)
         await HtmxIdleAsync(page);
 
         await Sheet(page).Locator("button[name=start][value='1']").ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/cook/sessions/", StringComparison.Ordinal));
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/mise/cook/sessions/", StringComparison.Ordinal));
         await Expect(page.Locator("h1:visible")).ToHaveTextAsync(title);
 
         // On the Cook tab it is live with both cooks, and you are already in it.
-        await page.GotoAsync(fixture.BaseUrl + "/cook");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
         var card = CookingNow(page, title);
         await Expect(card.Locator(".live")).ToContainTextAsync("Live · 2 cooking");
         await Expect(card.Locator(".live")).ToHaveAttributeAsync("aria-label", new Regex(Regex.Escape(helper)));
@@ -98,7 +98,7 @@ public class CookStartJourneyTests(E2eFixture fixture)
     {
         var (id, title) = await CreateRecipeAsync();
         var page = await fixture.SignInAsync("aubrey", javaScript: false);
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}/prep");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep");
         await Sheet(page).Locator("#extra").FillAsync("2");
         await Sheet(page).Locator("button[name=start][value='1']").ClickAsync();
 
@@ -108,7 +108,7 @@ public class CookStartJourneyTests(E2eFixture fixture)
         await Expect(confirm.GetByRole(AriaRole.Link, new() { Name = "Change" })).ToHaveAttributeAsync("href", new Regex("extra=2"));
         await confirm.GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).ClickAsync();
 
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/cook/sessions/", StringComparison.Ordinal));
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/mise/cook/sessions/", StringComparison.Ordinal));
         await Expect(page.Locator("h1:visible")).ToHaveTextAsync(title);
     }
 
@@ -119,18 +119,18 @@ public class CookStartJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync("aubrey", javaScript: false);
         var today = PlanUi.Today();
         var week = PlanUi.WeekOf(today);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/add?date={today}&slot=3&kind=recipe&q={Uri.EscapeDataString(title)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/add?date={today}&slot=3&kind=recipe&q={Uri.EscapeDataString(title)}");
         var panel = PlanUi.Panel(page);
         await panel.Locator("label.row", new() { HasText = title }).First.ClickAsync();
         await panel.Locator("#add-servings").FillAsync("5");
         await panel.Locator("#add-extra").FillAsync("4");
         await panel.Locator("button[name=mode][value=plan]").ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{week}");
 
         try
         {
-            await page.GotoAsync(fixture.BaseUrl + "/cook");
-            var start = page.Locator($".tonight a[href^='/recipes/{id}/prep?entry=']");
+            await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
+            var start = page.Locator($".tonight a[href^='/mise/recipes/{id}/prep?entry=']");
             await Expect(start).ToHaveTextAsync("Start cooking");
             await start.ClickAsync();
 
@@ -154,16 +154,16 @@ public class CookStartJourneyTests(E2eFixture fixture)
         try
         {
             // Aubrey starts tonight's dinner from the Cook tab, without JavaScript.
-            await page.GotoAsync(fixture.BaseUrl + "/cook");
-            var href = await page.Locator($".tonight a[href^='/recipes/{id}/prep?entry=']").GetAttributeAsync("href");
+            await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
+            var href = await page.Locator($".tonight a[href^='/mise/recipes/{id}/prep?entry=']").GetAttributeAsync("href");
             await page.GotoAsync(fixture.BaseUrl + href + "&when=now&start=1");
             await page.Locator(".start-confirm").GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).ClickAsync();
-            await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/cook/sessions/", StringComparison.Ordinal));
+            await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/mise/cook/sessions/", StringComparison.Ordinal));
             var session = new Uri(page.Url).AbsolutePath;
 
             // Someone else opening the same meal's sheet is offered to join instead of starting a second session.
             var other = await fixture.SignInAsync("dana-join");
-            await other.GotoAsync(fixture.BaseUrl + "/cook");
+            await other.GotoAsync(fixture.BaseUrl + "/mise/cook");
             await Expect(other.Locator(".tonight form[action$='/join'] button")).ToHaveTextAsync(new Regex("^Join ", RegexOptions.IgnoreCase));
             await other.GotoAsync(fixture.BaseUrl + href);
             await Expect(Sheet(other).Locator(".start-sheet__actions .alert")).ToContainTextAsync("is already cooking this.");
@@ -189,7 +189,7 @@ public class CookStartJourneyTests(E2eFixture fixture)
         var session = await StartWithoutJavaScriptAsync(starter, id);
 
         var other = await fixture.SignInAsync(javaScript ? "bailey-join" : "casey-join", javaScript: javaScript);
-        await other.GotoAsync(fixture.BaseUrl + "/cook");
+        await other.GotoAsync(fixture.BaseUrl + "/mise/cook");
         var card = CookingNow(other, title);
         await Expect(card).ToContainTextAsync("Started by");
         await Expect(card).ToContainTextAsync("Step 1 of 2");
@@ -199,7 +199,7 @@ public class CookStartJourneyTests(E2eFixture fixture)
 
         await other.WaitForURLAsync(u => new Uri(u).AbsolutePath == session);
         await Expect(other.Locator("h1:visible")).ToHaveTextAsync(title);
-        await other.GotoAsync(fixture.BaseUrl + "/cook");
+        await other.GotoAsync(fixture.BaseUrl + "/mise/cook");
         await Expect(CookingNow(other, title).Locator(".live")).ToContainTextAsync("Live · 2 cooking");
         await Expect(CookingNow(other, title).GetByRole(AriaRole.Link, new() { Name = "Back to it" })).ToBeVisibleAsync();
     }
@@ -208,9 +208,9 @@ public class CookStartJourneyTests(E2eFixture fixture)
     public async Task The_old_cook_address_finds_what_can_we_make()
     {
         var page = await fixture.SignInAsync("aubrey", javaScript: false);
-        await page.GotoAsync(fixture.BaseUrl + "/cook?with=eggs&go=1");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/cook?with=eggs&go=1");
 
-        Assert.Equal("/what-can-we-make", new Uri(page.Url).AbsolutePath);
+        Assert.Equal("/mise/what-can-we-make", new Uri(page.Url).AbsolutePath);
         Assert.Contains("with=eggs", new Uri(page.Url).Query);
         await Expect(page.Locator("h1")).ToHaveTextAsync("What can we make?");
         await Expect(page.Locator("h2", new() { HasTextString = "Using eggs" })).ToBeVisibleAsync();

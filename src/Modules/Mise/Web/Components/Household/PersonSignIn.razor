@@ -68,5 +68,5 @@
 
     private IReadOnlyList<Person> SignedInOthers => Others.Where(p => p.SignedIn).ToList();
 
-    private string Action(string verb) => $"/people/{Uri.EscapeDataString(Person.Id)}/{verb}";
+    private string Action(string verb) => $"/mise/people/{Uri.EscapeDataString(Person.Id)}/{verb}";
 }

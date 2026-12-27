@@ -26,7 +26,7 @@ public class KitchenTimerJourneyTests(E2eFixture fixture)
     private async Task<IPage> CookTabAsync(string user, bool phone = false)
     {
         var page = await fixture.SignInAsync(user, width: phone ? 390 : 1280, height: phone ? 844 : 800);
-        await page.GotoAsync(fixture.BaseUrl + "/cook");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
         await page.WaitForFunctionAsync("() => document.documentElement.dataset.kitchenWatching === 'true'", null, new() { Timeout = 10_000 });
         return page;
     }
@@ -66,12 +66,12 @@ public class KitchenTimerJourneyTests(E2eFixture fixture)
         Assert.Matches(@"^9:5\d " + pasta + " · ", await page.TitleAsync());
 
         // The Cook tab in the tab bar says a timer is running.
-        await Expect(page.Locator("nav.tabbar a[href='/cook'] .count--timer")).ToBeVisibleAsync();
+        await Expect(page.Locator("nav.tabs a[href='/mise/cook'] b.now")).ToBeVisibleAsync();
 
         await page.ReloadAsync();
         await Expect(Row(page, pasta).Locator(".timer__time")).ToHaveTextAsync(new Regex(@"^9:[45]\d$"));
         await Expect(Row(page, pasta)).ToHaveClassAsync(new Regex("timer--running"));
-        await Expect(page.Locator("nav.tabbar a[href='/cook'] .count--timer")).ToBeVisibleAsync();
+        await Expect(page.Locator("nav.tabs a[href='/mise/cook'] b.now")).ToBeVisibleAsync();
 
         await DismissAsync(page, pasta);
     }
@@ -81,7 +81,7 @@ public class KitchenTimerJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
         await page.Context.AddInitScriptAsync("(() => { const real = Date.now; Date.now = () => real() + 300000; })()");
-        await page.GotoAsync(fixture.BaseUrl + "/cook");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
         var pasta = $"Pasta {Tag()}";
 
         await NameAsync(page, pasta);
@@ -150,13 +150,13 @@ public class KitchenTimerJourneyTests(E2eFixture fixture)
     public async Task Without_javascript_every_button_is_a_form_post()
     {
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
-        await page.GotoAsync(fixture.BaseUrl + "/cook");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
         var rice = $"Rice {Tag()}";
 
         await NameAsync(page, rice);
         await Timers(page).Locator("#timer-minutes").FillAsync("12");
         await Timers(page).Locator("#timer-add").ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/cook");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/mise/cook");
 
         var row = Row(page, rice);
         await Expect(row).ToHaveClassAsync(new Regex("timer--running"));
@@ -188,7 +188,7 @@ public class KitchenTimerJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey");
         var title = $"Timer cook {Tag()}";
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", "400 g spaghetti");
@@ -198,13 +198,13 @@ public class KitchenTimerJourneyTests(E2eFixture fixture)
         await page.FillAsync("#step-2-minutes", "10");
         await page.ClickAsync("button:has-text('Save recipe')");
         await Expect(page.Locator("h1")).ToHaveTextAsync(title);
-        var id = new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[1];
+        var id = new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[2];
         await page.Context.CloseAsync();
 
         var starter = await fixture.SignInAsync("aubrey", javaScript: false);
-        await starter.GotoAsync($"{fixture.BaseUrl}/recipes/{id}/prep?when=now&start=1");
+        await starter.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?when=now&start=1");
         await starter.Locator(".start-confirm").GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).ClickAsync();
-        await starter.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/cook/sessions/", StringComparison.Ordinal));
+        await starter.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/mise/cook/sessions/", StringComparison.Ordinal));
         var session = new Uri(starter.Url).AbsolutePath;
         await starter.Context.CloseAsync();
         return session;

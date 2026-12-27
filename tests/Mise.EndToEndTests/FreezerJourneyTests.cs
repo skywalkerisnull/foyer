@@ -12,7 +12,7 @@ public class FreezerJourneyTests(E2eFixture fixture)
         var titles = ($"Spaghetti bolognése {tag}", $"Chicken korma {tag}");
         foreach (var title in new[] { titles.Item1, titles.Item2 })
         {
-            await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+            await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
             await page.FillAsync("#title", title);
             await page.FillAsync("#servings", "4");
             await page.FillAsync("#ingredients", "500 g beef mince");
@@ -28,7 +28,7 @@ public class FreezerJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey");
         var (wanted, other) = await RecipesAsync(page);
-        await page.GotoAsync($"{fixture.BaseUrl}/freezer");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/freezer");
         var picker = page.Locator("#fz-recipe");
         ILocator Option(string title) => picker.Locator(".search-select__option", new() { HasText = title });
 
@@ -54,7 +54,7 @@ public class FreezerJourneyTests(E2eFixture fixture)
         await search.FillAsync(wanted);
         await search.PressAsync("Enter");
         await Expect(picker.Locator("summary")).ToHaveTextAsync(wanted);
-        Assert.EndsWith("/freezer", page.Url);
+        Assert.EndsWith("/mise/freezer", page.Url);
 
         // Typing in the same moment it opens isn't lost (the browser says it has opened a little later).
         await picker.EvaluateAsync("p => { p.open = true; const s = p.querySelector('input[type=search]'); s.value = 'typed at once'; s.dispatchEvent(new Event('input', { bubbles: true })); }");
@@ -78,7 +78,7 @@ public class FreezerJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript);
         var (title, _) = await RecipesAsync(page);
-        await page.GotoAsync($"{fixture.BaseUrl}/freezer");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/freezer");
         await page.Locator("#fz-recipe summary").ClickAsync();
         await page.Locator("#fz-recipe .search-select__option", new() { HasText = title }).ClickAsync();
         if (!javaScript) await page.Locator("#fz-recipe summary").ClickAsync(); // closes the list over the fields below
@@ -104,7 +104,7 @@ public class FreezerJourneyTests(E2eFixture fixture)
         await row.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(row.Locator(".freezer-item__part")).ToHaveTextAsync("Ragu only");
         await Expect(row.Locator(".freezer-item__containers")).ToHaveTextAsync("2 containers of 2 + 1 portion");
-        Assert.EndsWith("/freezer", page.Url);
+        Assert.EndsWith("/mise/freezer", page.Url);
     }
 
     [Theory]
@@ -115,10 +115,10 @@ public class FreezerJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync("aubrey");
         await RecipesAsync(page);
         await page.SetViewportSizeAsync(width, height);
-        await page.GotoAsync($"{fixture.BaseUrl}/freezer");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/freezer");
         await page.Locator("#fz-recipe summary").ClickAsync();
         await Expect(page.Locator("#fz-recipe input[type=search]")).ToBeInViewportAsync();
-        Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= window.innerWidth"));
+        Assert.True(await page.EvaluateAsync<bool>("() => Math.max(document.documentElement.scrollWidth, document.querySelector('main').scrollWidth) <= window.innerWidth"));
         if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } shots)
             await page.ScreenshotAsync(new() { Path = Path.Combine(shots, $"freezer-{width}.png"), FullPage = true });
     }

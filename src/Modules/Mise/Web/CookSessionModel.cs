@@ -62,8 +62,8 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
     /// <summary>The session's cooks, in the order they joined.</summary>
     public IReadOnlyList<Person> Cooks => CookText.Cooks(Session, People);
 
-    /// <summary>"/cook/sessions/{id}".</summary>
-    public string Base => $"/cook/sessions/{Uri.EscapeDataString(Session.Id)}";
+    /// <summary>"/mise/cook/sessions/{id}".</summary>
+    public string Base => $"/mise/cook/sessions/{Uri.EscapeDataString(Session.Id)}";
 
     public string StepUrl(int n) => $"{Base}?step={n}";
 
@@ -223,7 +223,7 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
     /// with the view and step it names.</summary>
     public static (string Url, CookView View, int? Step) ParseBack(string id, string? back)
     {
-        var root = $"/cook/sessions/{Uri.EscapeDataString(id)}";
+        var root = $"/mise/cook/sessions/{Uri.EscapeDataString(id)}";
         var url = back ?? "";
         var path = url.Split('?', 2)[0];
         var suffix = path.StartsWith(root, StringComparison.Ordinal) ? path[root.Length..] : null;

@@ -31,10 +31,10 @@ public class PeopleJourneyTests(E2eFixture fixture)
     private async Task AddAsync(string name, string role = "Child", string portion = "¾")
     {
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
-        await page.GotoAsync(fixture.BaseUrl + "/people/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/people/new");
         await FillAsync(Panel(page), name, role, portion);
         await Panel(page).GetByRole(AriaRole.Button, new() { Name = "Save person" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.BaseUrl + "/people");
+        await page.WaitForURLAsync(fixture.BaseUrl + "/mise/people");
         await page.Context.CloseAsync();
     }
 
@@ -42,14 +42,14 @@ public class PeopleJourneyTests(E2eFixture fixture)
     public async Task A_parent_adds_a_person_with_an_allergy_in_the_panel()
     {
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
-        await page.GotoAsync(fixture.BaseUrl + "/people");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/people");
         await Expect(page.Locator("h1")).ToHaveTextAsync("People");
         var name = "Ivo" + Tag();
 
         await page.GetByRole(AriaRole.Link, new() { Name = "Add person" }).ClickAsync();
         var panel = Panel(page);
         await Expect(panel.Locator("h2")).ToHaveTextAsync("Add person");
-        Assert.Equal(fixture.BaseUrl + "/people", page.Url);
+        Assert.Equal(fixture.BaseUrl + "/mise/people", page.Url);
         await FillAsync(panel, name, "Child", "¾", "peanuts");
         await panel.GetByRole(AriaRole.Button, new() { Name = "Save person" }).ClickAsync();
 
@@ -72,13 +72,13 @@ public class PeopleJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
         var name = "Ivo" + Tag();
-        await page.GotoAsync(fixture.BaseUrl + "/people");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/people");
         await page.GetByRole(AriaRole.Link, new() { Name = "Add person" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.BaseUrl + "/people/new");
+        await page.WaitForURLAsync(fixture.BaseUrl + "/mise/people/new");
         var panel = Panel(page);
         await FillAsync(panel, name, "Parent", "1½", "sesame");
         await panel.GetByRole(AriaRole.Button, new() { Name = "Save person" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.BaseUrl + "/people");
+        await page.WaitForURLAsync(fixture.BaseUrl + "/mise/people");
 
         var row = Row(page, name);
         await Expect(row.Locator(".row__sub")).ToHaveTextAsync("Parent, 1½ portions");
@@ -87,7 +87,7 @@ public class PeopleJourneyTests(E2eFixture fixture)
         await row.ClickAsync();
         await page.WaitForURLAsync(url => url.EndsWith("/edit", StringComparison.Ordinal));
         await panel.GetByRole(AriaRole.Button, new() { Name = $"Remove {name}" }).ClickAsync();
-        await page.WaitForURLAsync(fixture.BaseUrl + "/people");
+        await page.WaitForURLAsync(fixture.BaseUrl + "/mise/people");
         await Expect(Row(page, name)).ToHaveCountAsync(0);
     }
 
@@ -100,7 +100,7 @@ public class PeopleJourneyTests(E2eFixture fixture)
         await AddAsync(name);
 
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 390, height: 844);
-        await page.GotoAsync(fixture.BaseUrl + "/people");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/people");
         await page.GetByRole(AriaRole.Link, new() { Name = "Add person" }).ClickAsync();
         var panel = Panel(page);
         await FillAsync(panel, name.ToLowerInvariant(), "Child", "½", "peanuts");
@@ -118,7 +118,7 @@ public class PeopleJourneyTests(E2eFixture fixture)
         await Expect(Panel(page).Locator("#p-portion-error")).ToHaveTextAsync("Choose a portion: ½, ¾, 1 or 1½.");
         await Expect(Panel(page).Locator("#p-name")).ToHaveValueAsync(other);
 
-        await page.GotoAsync(fixture.BaseUrl + "/people");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/people");
         await Expect(Row(page, other)).ToHaveCountAsync(0);
     }
 
@@ -132,7 +132,7 @@ public class PeopleJourneyTests(E2eFixture fixture)
         await zed.Context.CloseAsync();
 
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
-        await page.GotoAsync(fixture.BaseUrl + "/people");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/people");
         await Row(page, name).ClickAsync();
         await page.WaitForURLAsync(url => url.EndsWith("/edit", StringComparison.Ordinal));
         var signIn = Panel(page).Locator(".person-sign-in");
@@ -151,12 +151,12 @@ public class PeopleJourneyTests(E2eFixture fixture)
         await AddAsync(name);
 
         var page = await fixture.SignInAsync("kid-" + Tag(), width: 390, height: 844);
-        await page.GotoAsync(fixture.BaseUrl + "/people");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/people");
         await Expect(Row(page, name).Locator(".row__sub")).ToHaveTextAsync("Child, ¾ portion");
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Add person" })).ToHaveCountAsync(0);
-        await Expect(page.Locator("#people a[href^='/people/']")).ToHaveCountAsync(0);
+        await Expect(page.Locator("#people a[href^='/mise/people/']")).ToHaveCountAsync(0);
 
-        await page.GotoAsync(fixture.BaseUrl + "/people/new");
-        await Expect(page.Locator("h1")).ToHaveTextAsync("You can't do that");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/people/new");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("That isn't open to you");
     }
 }

@@ -33,7 +33,7 @@ public class ShoppingServingsTests(MiseFixture fixture)
     }
 
     private static async Task<JsonNode> ListAsync(HttpClient client, DateOnly week) =>
-        await ReadAsync(await client.GetAsync($"/v1/weeks/{D(week)}/shopping-list", Ct));
+        await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{D(week)}/shopping-list", Ct));
 
     private static JsonNode Meal(JsonNode list, string id) =>
         list["meals"]!.AsArray().Single(m => Text(m!["entry"], "id") == id)!;
@@ -47,9 +47,9 @@ public class ShoppingServingsTests(MiseFixture fixture)
     private async Task<(string Entry, string Mince)> PlanMinceAsync(HttpClient parent, DateOnly saturday, int servings, int extraToFreeze = 0)
     {
         var mince = $"mince{Tag()}";
-        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes",
+        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes",
             new { title = $"Bolognese {Tag()}", servings = 4, ingredients = new[] { new { name = mince, quantity = 400.0, unit = "g" } } }, Ct)), "id");
-        var entry = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        var entry = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = D(saturday.AddDays(4)), slot = "MEAL_SLOT_DINNER", recipeId = recipe, servings, extraToFreeze }, Ct));
         return (Text(entry, "id"), mince);
     }
@@ -60,8 +60,8 @@ public class ShoppingServingsTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var saturday = FreshSaturday();
         var (bolognese, mince) = await PlanMinceAsync(parent, saturday, servings: 4, extraToFreeze: 2);
-        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/freezer-batches", new { name = $"Soup {Tag()}", portions = 6 }, Ct)), "id");
-        var soup = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name = $"Soup {Tag()}", portions = 6 }, Ct)), "id");
+        var soup = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = D(saturday.AddDays(1)), slot = "MEAL_SLOT_DINNER", freezerBatchId = batch, servings = 2 }, Ct)), "id");
 
         var list = await ListAsync(parent, saturday);
@@ -85,10 +85,10 @@ public class ShoppingServingsTests(MiseFixture fixture)
         var (entry, mince) = await PlanMinceAsync(parent, saturday, servings: 4);
 
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await child.PostAsJsonAsync($"/v1/meal-entries/{entry}:eaters", new { eaterIds = Array.Empty<string>(), servings = 9 }, Ct)).StatusCode);
+            (await child.PostAsJsonAsync($"/mise/v1/meal-entries/{entry}:eaters", new { eaterIds = Array.Empty<string>(), servings = 9 }, Ct)).StatusCode);
         Assert.Equal(400, Grams(await ListAsync(parent, saturday), mince));
 
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{entry}:eaters", new { eaterIds = Array.Empty<string>(), servings = 6 }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{entry}:eaters", new { eaterIds = Array.Empty<string>(), servings = 6 }, Ct));
         var list = await ListAsync(child, saturday);
         Assert.Equal(600, Grams(list, mince));
         Assert.Equal(6, Int(Meal(list, entry), "servingsToBuy"));
@@ -98,7 +98,7 @@ public class ShoppingServingsTests(MiseFixture fixture)
 
     private static async Task<string> TokenAsync(HttpClient page, DateOnly week)
     {
-        var response = await page.GetAsync($"/shopping/{D(week)}", Ct);
+        var response = await page.GetAsync($"/mise/shopping/{D(week)}", Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var html = new HtmlParser().ParseDocument(await response.Content.ReadAsStringAsync(Ct));
         return html.QuerySelector("input[name=__RequestVerificationToken]")?.GetAttribute("value") ?? "";
@@ -120,20 +120,20 @@ public class ShoppingServingsTests(MiseFixture fixture)
         var api = await fixture.ApiClientAsync("parent");
         var saturday = FreshSaturday();
         var (entry, mince) = await PlanMinceAsync(api, saturday, servings: 0);
-        await ReadAsync(await api.PostAsJsonAsync($"/v1/weeks/{D(saturday)}/shopping-list:check", new { key = mince, @checked = true }, Ct));
+        await ReadAsync(await api.PostAsJsonAsync($"/mise/v1/weeks/{D(saturday)}/shopping-list:check", new { key = mince, @checked = true }, Ct));
         var page = await fixture.PageClientAsync($"Shopper{Tag()}");
         var token = await TokenAsync(page, saturday);
 
-        var typed = await PostAsync(page, $"/shopping/{D(saturday)}/meals/{entry}/servings", token, htmx: false, ("servings", "9"));
+        var typed = await PostAsync(page, $"/mise/shopping/{D(saturday)}/meals/{entry}/servings", token, htmx: false, ("servings", "9"));
 
         Assert.Equal(HttpStatusCode.Redirect, typed.StatusCode);
-        Assert.Equal($"/shopping/{D(saturday)}", typed.Headers.Location?.OriginalString);
+        Assert.Equal($"/mise/shopping/{D(saturday)}", typed.Headers.Location?.OriginalString);
         var list = await ListAsync(api, saturday);
         Assert.Equal(900, Grams(list, mince));
         Assert.True(Bool(Item(list, mince), "checked")); // the tick is kept
 
         // Reset: back to following who's eating.
-        var reset = await PostAsync(page, $"/shopping/{D(saturday)}/meals/{entry}/reset", token, htmx: false);
+        var reset = await PostAsync(page, $"/mise/shopping/{D(saturday)}/meals/{entry}/reset", token, htmx: false);
         Assert.Equal(HttpStatusCode.Redirect, reset.StatusCode);
         Assert.False(Bool(Meal(await ListAsync(api, saturday), entry)["entry"], "servingsFixed"));
     }
@@ -149,8 +149,8 @@ public class ShoppingServingsTests(MiseFixture fixture)
         var page = await fixture.PageClientAsync($"Shopper{Tag()}");
         var token = await TokenAsync(page, saturday);
 
-        await PostAsync(page, $"/shopping/{D(saturday)}/meals/{entry}/servings", token, htmx: false, ("servings", needed.ToString()));
-        await PostAsync(page, $"/shopping/{D(saturday)}/meals/{entry}/servings", token, htmx: false, ("servings", ""));
+        await PostAsync(page, $"/mise/shopping/{D(saturday)}/meals/{entry}/servings", token, htmx: false, ("servings", needed.ToString()));
+        await PostAsync(page, $"/mise/shopping/{D(saturday)}/meals/{entry}/servings", token, htmx: false, ("servings", ""));
 
         Assert.False(Bool(Meal(await ListAsync(api, saturday), entry)["entry"], "servingsFixed"));
     }
@@ -164,7 +164,7 @@ public class ShoppingServingsTests(MiseFixture fixture)
         var page = await fixture.PageClientAsync($"Shopper{Tag()}");
         var token = await TokenAsync(page, saturday);
 
-        var response = await PostAsync(page, $"/shopping/{D(saturday)}/meals/{entry}/freeze", token, htmx: true, ("delta", "1"));
+        var response = await PostAsync(page, $"/mise/shopping/{D(saturday)}/meals/{entry}/freeze", token, htmx: true, ("delta", "1"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var fragment = new HtmlParser().ParseDocument(await response.Content.ReadAsStringAsync(Ct));
@@ -176,8 +176,8 @@ public class ShoppingServingsTests(MiseFixture fixture)
         Assert.Contains("500 g", item.TextContent);
 
         // Without htmx it goes back to the list; it never drops below none.
-        await PostAsync(page, $"/shopping/{D(saturday)}/meals/{entry}/freeze", token, htmx: false, ("delta", "-1"));
-        var stepped = await PostAsync(page, $"/shopping/{D(saturday)}/meals/{entry}/freeze", token, htmx: false, ("delta", "-1"));
+        await PostAsync(page, $"/mise/shopping/{D(saturday)}/meals/{entry}/freeze", token, htmx: false, ("delta", "-1"));
+        var stepped = await PostAsync(page, $"/mise/shopping/{D(saturday)}/meals/{entry}/freeze", token, htmx: false, ("delta", "-1"));
         Assert.Equal(HttpStatusCode.Redirect, stepped.StatusCode);
         Assert.Equal(0, Int(Meal(await ListAsync(api, saturday), entry)["entry"], "extraToFreeze"));
     }
@@ -192,16 +192,16 @@ public class ShoppingServingsTests(MiseFixture fixture)
         var token = await TokenAsync(page, saturday);
 
         // The child sees who it feeds, but no stepper.
-        var html = new HtmlParser().ParseDocument(await (await page.GetAsync($"/shopping/{D(saturday)}", Ct)).Content.ReadAsStringAsync(Ct));
+        var html = new HtmlParser().ParseDocument(await (await page.GetAsync($"/mise/shopping/{D(saturday)}", Ct)).Content.ReadAsStringAsync(Ct));
         var row = html.QuerySelector($".shopping-meal[data-entry-id='{entry}']")!;
         Assert.Contains("Buying for 4 serves", row.TextContent);
         Assert.Null(row.QuerySelector(".stepper"));
 
         // htmx gets a plain 403 (its error toast shows); a form post goes to the "You can't do that" page.
-        var typed = await PostAsync(page, $"/shopping/{D(saturday)}/meals/{entry}/servings", token, htmx: true, ("servings", "9"));
-        var freeze = await PostAsync(page, $"/shopping/{D(saturday)}/meals/{entry}/freeze", token, htmx: true, ("delta", "1"));
-        var reset = await PostAsync(page, $"/shopping/{D(saturday)}/meals/{entry}/reset", token, htmx: true);
-        var posted = await PostAsync(page, $"/shopping/{D(saturday)}/meals/{entry}/freeze", token, htmx: false, ("delta", "1"));
+        var typed = await PostAsync(page, $"/mise/shopping/{D(saturday)}/meals/{entry}/servings", token, htmx: true, ("servings", "9"));
+        var freeze = await PostAsync(page, $"/mise/shopping/{D(saturday)}/meals/{entry}/freeze", token, htmx: true, ("delta", "1"));
+        var reset = await PostAsync(page, $"/mise/shopping/{D(saturday)}/meals/{entry}/reset", token, htmx: true);
+        var posted = await PostAsync(page, $"/mise/shopping/{D(saturday)}/meals/{entry}/freeze", token, htmx: false, ("delta", "1"));
 
         Assert.Equal(HttpStatusCode.Forbidden, typed.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, freeze.StatusCode);

@@ -1,5 +1,5 @@
-@page "/meals/new"
-@page "/meals/{Id}/edit"
+@page "/mise/meals/new"
+@page "/mise/meals/{Id}/edit"
 @attribute [Authorize(Policy = MisePolicies.Parent)]
 @inject MiseApiClient Api
 @inject NavigationManager Navigation
@@ -10,9 +10,9 @@
 
 @if (meal is not null)
 {
-    <PageHeader Title="@(Id is null ? "Save a meal" : "Edit meal")" BackHref="/meals" BackLabel="Back to saved meals" />
+    <PageHeader Title="@(Id is null ? "Save a meal" : "Edit meal")" BackHref="/mise/meals" BackLabel="Back to saved meals" />
     @if (Error is not null) { <Alert Tone="AlertTone.Error">@Error</Alert> }
-    <form method="post" action="/meals/save" class="form-stack saved-meal">
+    <form method="post" action="/mise/meals/save" class="form-stack saved-meal">
         <AntiforgeryToken />
         <button type="submit" name="mode" value="save" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
         <input type="hidden" name="id" value="@Id" />
@@ -42,7 +42,7 @@
     </form>
     @if (Id is not null)
     {
-        <form method="post" action="/meals/@Id/delete" class="form-stack">
+        <form method="post" action="/mise/meals/@Id/delete" class="form-stack">
             <AntiforgeryToken />
             <Button Variant="ButtonVariant.DangerSecondary" Block="true" Icon="IconName.Trash">Delete @saved</Button>
             <p class="t-small muted">Meals already planned from it stay.</p>
@@ -77,7 +77,7 @@
             var existing = (await Api.ListSavedMealsAsync()).FirstOrDefault(m => m.Id == Id);
             if (existing is null)
             {
-                Navigation.NavigateTo("/meals?error=" + Uri.EscapeDataString("That's no longer there: someone else may have changed it."));
+                Navigation.NavigateTo("/mise/meals?error=" + Uri.EscapeDataString("That's no longer there: someone else may have changed it."));
                 return;
             }
 

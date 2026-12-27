@@ -4,7 +4,7 @@
 <div class="board-main">
     <div class="toolbar">
         <h1 class="t-h1">@Model.WeekTitle</h1>
-        <WeekNav BasePath="/plan" Start="Model.Start" Today="Model.Today" Label="@(Model.Rolls ? "Week of…" : Model.WeekLabel ?? "Week of…")" />
+        <WeekNav BasePath="/mise/plan" Start="Model.Start" Today="Model.Today" Label="@(Model.Rolls ? "Week of…" : Model.WeekLabel ?? "Week of…")" />
         <Button Href="@Model.ShoppingUrl" Variant="ButtonVariant.Secondary" Icon="IconName.Cart"><span>Shopping list</span>@ToBuy</Button>
     </div>
     @if (Model.ContainsToday && Model.Range is not null)
@@ -44,7 +44,7 @@
     @if (Model.IsParent)
     {
         @* Filled in and posted by board.js on a drop: to /plan/entries/{id}/move for a card, /plan/{week}/entries for a shelf item. *@
-        <form id="board-drop" method="post" action="/plan/@Model.WeekStart/entries" hidden>
+        <form id="board-drop" method="post" action="/mise/plan/@Model.WeekStart/entries" hidden>
             <AntiforgeryToken />
             <input type="hidden" name="date" value="" />
             <input type="hidden" name="slot" value="" />

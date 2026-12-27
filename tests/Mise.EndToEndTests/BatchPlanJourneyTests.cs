@@ -23,7 +23,7 @@ public class BatchPlanJourneyTests(E2eFixture fixture)
 
     private async Task RecipeAsync(IPage page, string title, string ingredient, bool batchable)
     {
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "2");
         await page.FillAsync("#ingredients", ingredient);
@@ -34,7 +34,7 @@ public class BatchPlanJourneyTests(E2eFixture fixture)
 
     private async Task<ILocator> OpenAddAsync(IPage page, DateOnly week, DateOnly date, int slot, string? query = null)
     {
-        var url = $"{fixture.BaseUrl}/plan/{Text(week)}/add?date={Text(date)}&slot={slot}&kind=recipe";
+        var url = $"{fixture.BaseUrl}/mise/plan/{Text(week)}/add?date={Text(date)}&slot={slot}&kind=recipe";
         if (query is not null) url += "&q=" + Uri.EscapeDataString(query);
         await page.GotoAsync(url);
         var panel = PlanUi.Panel(page);
@@ -66,12 +66,12 @@ public class BatchPlanJourneyTests(E2eFixture fixture)
         await Expect(panel.Locator("[data-plan-button]")).ToHaveTextAsync($"Plan {title} for 3 nights");
         await panel.Locator("[data-plan-button]").ClickAsync();
 
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{Text(week)}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{Text(week)}");
         await Expect(Tile(page, sunday).Locator(".tile__title")).ToHaveTextAsync(title);
         await Expect(Tile(page, sunday.AddDays(1)).Locator(".tile__sub")).ToHaveTextAsync("Leftovers from Sunday");
         await Expect(Tile(page, sunday.AddDays(2)).Locator(".tile__sub")).ToHaveTextAsync("Leftovers from Sunday");
 
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{Text(week)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(week)}");
         var pasta = page.Locator(".shopping-item", new() { HasTextString = $"pasta{tag}" });
         await Expect(pasta).ToHaveCountAsync(1);
         await Expect(pasta.Locator(".item-amount")).ToHaveTextAsync("600 g"); // 200 g for 2, cooked once for 3 nights of 2
@@ -98,15 +98,15 @@ public class BatchPlanJourneyTests(E2eFixture fixture)
         await panel.Locator("#add-servings").FillAsync("1");
         await panel.Locator("[data-plan-button]").ClickAsync();
 
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{Text(week)}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{Text(week)}");
         await Expect(Tile(page, monday)).ToContainTextAsync($"Lunch: {title}");
         await Expect(Tile(page, week.AddDays(6))).ToContainTextAsync($"Lunch: Leftovers: {title}");
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{Text(week)}/day/{Text(week.AddDays(6))}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{Text(week)}/day/{Text(week.AddDays(6))}");
         await Expect(PlanUi.DayPanel(page).Locator(".leftovers-freeze")).ToHaveTextAsync("Cooked 4+ days earlier — freeze some portions");
 
         // On the desktop board the pill wraps inside Friday's card instead of running past its edge.
         await page.SetViewportSizeAsync(1440, 900);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{Text(week)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{Text(week)}");
         var card = page.Locator(".board__card", new() { HasTextString = title }).Filter(new() { Has = page.Locator(".leftovers-freeze") }).Last;
         await Expect(card).ToBeVisibleAsync();
         var cardBox = await card.BoundingBoxAsync();
@@ -121,7 +121,7 @@ public class BatchPlanJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
         var name = Unique("Beef stew");
-        await page.GotoAsync(fixture.BaseUrl + "/freezer");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/freezer");
         await page.FillAsync("#fz-name", name);
         await page.FillAsync("#fz-portions", "4");
         await page.GetByRole(AriaRole.Button, new() { Name = "Add to freezer" }).ClickAsync();
@@ -149,10 +149,10 @@ public class BatchPlanJourneyTests(E2eFixture fixture)
         await Expect(panel.Locator("[data-freezer-short]")).ToHaveCountAsync(0);
         await panel.Locator("[data-plan-button]").ClickAsync();
 
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{Text(week)}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{Text(week)}");
         await Expect(Tile(page, sunday).Locator(".tile__title")).ToHaveTextAsync(name);
         await Expect(Tile(page, sunday.AddDays(1)).Locator(".tile__title")).ToHaveTextAsync(name);
-        await page.GotoAsync(fixture.BaseUrl + "/freezer");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/freezer");
         await Expect(page.Locator(".freezer-item", new() { HasTextString = name })).ToHaveCountAsync(0); // all 4 portions out, so it's gone
     }
 
@@ -163,12 +163,12 @@ public class BatchPlanJourneyTests(E2eFixture fixture)
         var week = FreshWeek();
         var next = Text(week.AddDays(7));
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{Text(week)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{Text(week)}");
         var nav = page.Locator(".only-phone nav.week-nav");
         await nav.GetByRole(AriaRole.Link, new() { Name = "Next week" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{next}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{next}");
         await page.Locator(".only-phone nav.week-nav").GetByRole(AriaRole.Link, new() { Name = "Previous week" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{Text(week)}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{Text(week)}");
 
         // "Week of…" lists the next four weeks from today.
         var thisWeek = DateOnly.Parse(PlanUi.WeekOf(PlanUi.Today()));
@@ -176,13 +176,13 @@ public class BatchPlanJourneyTests(E2eFixture fixture)
         var jumps = page.Locator(".only-phone .week-nav__jump a");
         await Expect(jumps).ToHaveCountAsync(4);
         await jumps.Nth(1).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{Text(thisWeek.AddDays(14))}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{Text(thisWeek.AddDays(14))}");
 
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{Text(week)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(week)}");
         await page.Locator("nav.week-nav").GetByRole(AriaRole.Link, new() { Name = "Next week" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/shopping/{next}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/shopping/{next}");
         await page.Locator("nav.week-nav").GetByRole(AriaRole.Link, new() { Name = "This week" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/shopping/{Text(thisWeek)}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/shopping/{Text(thisWeek)}");
     }
 
     [Fact]
@@ -209,12 +209,12 @@ public class BatchPlanJourneyTests(E2eFixture fixture)
         await panel.Locator("#add-servings").FillAsync("2");
         await panel.Locator("[data-plan-button]").ClickAsync();
 
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{Text(week)}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{Text(week)}");
         await Expect(Tile(page, thursday).Locator(".tile__title")).ToHaveTextAsync(title);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{Text(nextSaturday)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{Text(nextSaturday)}");
         await Expect(Tile(page, nextSaturday).Locator(".tile__sub")).ToHaveTextAsync("Leftovers from Thursday");
         // Bought once, on Thursday's week: 500 g for 2 plus 2 more for Saturday's leftovers.
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{Text(week)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(week)}");
         await Expect(page.Locator(".shopping-item", new() { HasTextString = $"beans{tag}" }).Locator(".item-amount")).ToHaveTextAsync("1 kg");
     }
 }

@@ -1,4 +1,4 @@
-@page "/recipes/{Id}/prep"
+@page "/mise/recipes/{Id}/prep"
 @inject MiseApiClient Api
 @inject TimeProvider Clock
 @inject IConfiguration Configuration
@@ -14,7 +14,7 @@
     {
         <PageTitle>Not found · Mise</PageTitle>
         <EmptyState Title="Recipe not found" Icon="IconName.Book" IsPageTitle="true">
-            <Actions><Button Href="/recipes" Variant="ButtonVariant.Secondary">All recipes</Button></Actions>
+            <Actions><Button Href="/mise/recipes" Variant="ButtonVariant.Secondary">All recipes</Button></Actions>
         </EmptyState>
     }
     else if (Start == 1 && model.Plan is not null && model.Errors.Count == 0 && model.Running is null)
@@ -26,9 +26,9 @@
     else
     {
         <PageTitle>Start cooking @model.Recipe.Title · Mise</PageTitle>
-        <PageHeader Title="@model.Recipe.Title" BackHref="@($"/recipes/{model.Recipe.Id}")" BackLabel="Back to the recipe">
+        <PageHeader Title="@model.Recipe.Title" BackHref="@($"/mise/recipes/{model.Recipe.Id}")" BackLabel="Back to the recipe">
             <Actions>
-                <Button Href="@($"/recipes/{model.Recipe.Id}")" Variant="ButtonVariant.Secondary" class="only-desktop">Back to the recipe</Button>
+                <Button Href="@($"/mise/recipes/{model.Recipe.Id}")" Variant="ButtonVariant.Secondary" class="only-desktop">Back to the recipe</Button>
             </Actions>
         </PageHeader>
         <div id="panel-host"><StartCookingPanel Model="model" Open="true" /></div>

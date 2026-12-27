@@ -15,7 +15,7 @@ namespace Mise.Server.Web;
 /// </summary>
 internal static class CookEndpoints
 {
-    public static void MapCookEndpoints(this WebApplication app)
+    public static void MapCookEndpoints(this IEndpointRouteBuilder app)
     {
         // Start a session from the sheet (htmx) or "Ready to start" (no JS): the sheet's fields, named as in its address.
         app.MapPost("/cook/sessions", async Task<IResult> (IFormCollection form, HttpContext http, MiseApiClient api, TimeProvider clock,
@@ -42,7 +42,7 @@ internal static class CookEndpoints
                     if (model.RoastToSave() is { } roast) await api.SetMealEntryRoastAsync(model.Entry!.Id, roast.Grams, roast.Doneness, ct);
 
                     var session = await api.StartCookSessionAsync(request, ct);
-                    return Go(http, $"/cook/sessions/{Uri.EscapeDataString(session.Id)}");
+                    return Go(http, $"/mise/cook/sessions/{Uri.EscapeDataString(session.Id)}");
                 }
                 catch (ApiValidationException e)
                 {
@@ -81,7 +81,7 @@ internal static class CookEndpoints
                 // Finished meanwhile: the session's page says so.
             }
 
-            return Go(http, $"/cook/sessions/{Uri.EscapeDataString(id)}");
+            return Go(http, $"/mise/cook/sessions/{Uri.EscapeDataString(id)}");
         }).RequireAuthorization(MisePolicies.Member).WithMetadata(new RequireAntiforgeryTokenAttribute());
 
         // Cook mode: claims, ticks and timers. Each form carries "back", the address it was on.
@@ -150,11 +150,11 @@ internal static class CookEndpoints
             {
                 error = "Ask a parent to mark it cooked.";
             }
-            catch (MiseApiClient.ApiNotFoundException)
+            catch (ApiNotFoundException)
             {
             }
 
-            return Go(http, error is null ? "/cook" : $"/cook?timerError={Uri.EscapeDataString(error.Length > 300 ? error[..300] : error)}");
+            return Go(http, error is null ? "/mise/cook" : $"/mise/cook?timerError={Uri.EscapeDataString(error.Length > 300 ? error[..300] : error)}");
         }).CookAction();
 
         // The live fragment: this view at this step, re-fetched by cook-live.js (Task 8).
@@ -174,7 +174,7 @@ internal static class CookEndpoints
     /// <summary>Where "Next" goes once step <paramref name="n"/> is ticked off: the next step, or the finish screen.</summary>
     private static (string Url, CookView View, int? Step) Onward(Mise.Contracts.Cooking.V1.CookSession session, int n)
     {
-        var root = $"/cook/sessions/{Uri.EscapeDataString(session.Id)}";
+        var root = $"/mise/cook/sessions/{Uri.EscapeDataString(session.Id)}";
         return session.Plan.Steps.Any(s => s.Number == n + 1) ? ($"{root}?step={n + 1}", CookView.Step, n + 1) : ($"{root}/finish", CookView.Finish, null);
     }
 
@@ -196,14 +196,14 @@ internal static class CookEndpoints
         try
         {
             var session = await call(api, ct);
-            if (session.State == Mise.Contracts.Cooking.V1.CookSessionState.Finished) return Go(http, $"/cook?finished={Uri.EscapeDataString(session.Id)}");
+            if (session.State == Mise.Contracts.Cooking.V1.CookSessionState.Finished) return Go(http, $"/mise/cook?finished={Uri.EscapeDataString(session.Id)}");
             if (onward is not null) target = onward(session);
         }
         catch (ApiValidationException e)
         {
             error = e.Fields.Count > 0 ? string.Join(" ", e.Fields.Values) : e.Message;
         }
-        catch (MiseApiClient.ApiNotFoundException)
+        catch (ApiNotFoundException)
         {
             error = "That isn't there any more: someone may have reset it. Have another look.";
         }

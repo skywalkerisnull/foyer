@@ -11,7 +11,7 @@
             </ChildContent>
             <Actions>
                 <AuthorizeView Policy="@MisePolicies.Parent">
-                    <Button Href="/recipes/new" Icon="IconName.Plus">Add the first one</Button>
+                    <Button Href="/mise/recipes/new" Icon="IconName.Plus">Add the first one</Button>
                 </AuthorizeView>
             </Actions>
         </EmptyState>
@@ -26,7 +26,7 @@ else
     <div class="list">
         @foreach (var r in Recipes)
         {
-            <ListRow Href="@($"/recipes/{r.Id}")" Chevron="true" class="recipe-row">
+            <ListRow Href="@($"/mise/recipes/{r.Id}")" Chevron="true" class="recipe-row">
                 <span class="row__title">@r.Title</span>
                 <span class="meta">
                     @if (r.PrepMinutes + r.CookMinutes > 0)

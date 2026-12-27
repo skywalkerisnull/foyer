@@ -19,7 +19,7 @@
                         <span class="row__title">
                             @if (IsParent)
                             {
-                                <a href="/takeaway/@Uri.EscapeDataString(p.Id)/edit" data-panel hx-get="/takeaway/_edit?id=@Uri.EscapeDataString(p.Id)" hx-target="#panel-host" hx-swap="innerHTML">@p.Name</a>
+                                <a href="/mise/takeaway/@Uri.EscapeDataString(p.Id)/edit" data-panel hx-get="/mise/takeaway/_edit?id=@Uri.EscapeDataString(p.Id)" hx-target="#panel-host" hx-swap="innerHTML">@p.Name</a>
                             }
                             else
                             {

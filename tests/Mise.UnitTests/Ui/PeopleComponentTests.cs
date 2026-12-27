@@ -29,15 +29,15 @@ public class PeopleComponentTests
     {
         var root = await RenderAsync<PeopleView>(P(("People", Household()), ("IsParent", true)));
         Assert.Equal("People", root.QuerySelector("h1")!.TextContent);
-        Assert.NotNull(root.QuerySelector("a.btn-icon[href='/more'][aria-label='Back to More']"));
+        Assert.NotNull(root.QuerySelector("a.btn-icon[href='/mise/more'][aria-label='Back to More']"));
         Assert.Equal(
             "Who's eating sets how much we cook. All four of us is 3¼ portions, so recipes cook for 4.",
             root.QuerySelector("#people p.muted.only-phone")!.TextContent);
 
         var rows = root.QuerySelectorAll("#people section.list[aria-label='People in the household'] > a.row");
         Assert.Equal(4, rows.Length);
-        Assert.Equal("/people/ella/edit", rows[2].GetAttribute("href"));
-        Assert.Equal("/people/_edit?id=ella", rows[2].GetAttribute("hx-get"));
+        Assert.Equal("/mise/people/ella/edit", rows[2].GetAttribute("href"));
+        Assert.Equal("/mise/people/_edit?id=ella", rows[2].GetAttribute("hx-get"));
         Assert.True(rows[2].HasAttribute("data-panel"));
         Assert.NotNull(rows[2].QuerySelector(".avatar.avatar--lg.pc"));
         Assert.Equal("Ella", rows[2].QuerySelector(".row__title")!.TextContent);
@@ -53,8 +53,8 @@ public class PeopleComponentTests
             root.QuerySelector(".alert.alert--info")!.TextContent.Trim());
         var add = root.QuerySelectorAll("a.btn").Where(a => a.TextContent.Trim() == "Add person").ToList();
         Assert.Equal(2, add.Count);
-        Assert.All(add, a => Assert.Equal("/people/new", a.GetAttribute("href")));
-        Assert.All(add, a => Assert.Equal("/people/_edit", a.GetAttribute("hx-get")));
+        Assert.All(add, a => Assert.Equal("/mise/people/new", a.GetAttribute("href")));
+        Assert.All(add, a => Assert.Equal("/mise/people/_edit", a.GetAttribute("hx-get")));
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public class PeopleComponentTests
         Assert.Equal("Allergic to peanuts", ella[3].QuerySelector(".chip.chip--danger")!.TextContent);
         Assert.Equal("None", ella[4].TextContent.Trim());
         var edit = ella[5].QuerySelector("a.btn.btn--ghost[aria-label='Edit Ella']")!;
-        Assert.Equal("/people/ella/edit", edit.GetAttribute("href"));
+        Assert.Equal("/mise/people/ella/edit", edit.GetAttribute("href"));
         Assert.Contains("table__row--selected", rows[2].ClassList);
         Assert.Equal("true", rows[2].GetAttribute("aria-current"));
         Assert.Equal("All four of us is 3¼ portions, so recipes cook for 4.", table.QuerySelector("tfoot td")!.TextContent.Trim());
@@ -86,7 +86,7 @@ public class PeopleComponentTests
     {
         var root = await RenderAsync<PeopleView>(P(("People", Household()), ("IsParent", false)));
         Assert.DoesNotContain(root.QuerySelectorAll("a.btn"), a => a.TextContent.Trim() == "Add person");
-        Assert.Empty(root.QuerySelectorAll("a[href^='/people/']"));
+        Assert.Empty(root.QuerySelectorAll("a[href^='/mise/people/']"));
         var rows = root.QuerySelectorAll("section.list[aria-label='People in the household'] > .row");
         Assert.Equal(4, rows.Length);
         Assert.Equal("Child, 9, ¾ portion", rows[2].QuerySelector(".row__sub")!.TextContent);
@@ -109,8 +109,8 @@ public class PeopleComponentTests
         var dialog = root.QuerySelector("dialog#person-panel.panel-dialog")!;
         Assert.False(dialog.HasAttribute("open"));
         Assert.Equal("Add person", dialog.QuerySelector("h2")!.TextContent);
-        var form = dialog.QuerySelector("form[action='/people/save']")!;
-        Assert.Equal("/people/save", form.GetAttribute("hx-post"));
+        var form = dialog.QuerySelector("form[action='/mise/people/save']")!;
+        Assert.Equal("/mise/people/save", form.GetAttribute("hx-post"));
         Assert.Equal("#people", form.GetAttribute("hx-target"));
         Assert.NotNull(form.QuerySelector("input#p-name[name=name]"));
         Assert.NotNull(form.QuerySelector("input#p-age[name=age][type=number]"));
@@ -140,19 +140,19 @@ public class PeopleComponentTests
             dialog.QuerySelector("#p-role-hint")!.TextContent);
         Assert.Equal("peanuts", dialog.QuerySelector("#p-allergies")!.GetAttribute("value"));
         Assert.Equal("Allergic to peanuts", dialog.QuerySelector(".chip.chip--danger")!.TextContent);
-        Assert.Equal("Save Ella", dialog.QuerySelector("form[action='/people/save'] button.btn--primary")!.TextContent.Trim());
-        Assert.NotNull(dialog.QuerySelector("a.btn[href='/people']"));
+        Assert.Equal("Save Ella", dialog.QuerySelector("form[action='/mise/people/save'] button.btn--primary")!.TextContent.Trim());
+        Assert.NotNull(dialog.QuerySelector("a.btn[href='/mise/people']"));
 
         var signIn = dialog.QuerySelector(".person-sign-in")!;
         Assert.Contains("Not linked yet. Whoever signs in first with the first name Ella is linked automatically.", signIn.TextContent);
-        var link = signIn.QuerySelector("form[action='/people/ella/link']")!;
+        var link = signIn.QuerySelector("form[action='/mise/people/ella/link']")!;
         Assert.Equal(["mum"], link.QuerySelectorAll("select[name=from] option").Select(o => o.GetAttribute("value")));
-        var merge = signIn.QuerySelector("form[action='/people/ella/merge']")!;
+        var merge = signIn.QuerySelector("form[action='/mise/people/ella/merge']")!;
         Assert.Equal(["mum", "dad", "sam"], merge.QuerySelectorAll("select[name=other] option").Select(o => o.GetAttribute("value")));
         Assert.Contains("Ella will be removed and their meals, absences and votes moved", merge.TextContent);
         Assert.NotNull(merge.QuerySelector("input[type=checkbox][name=confirm][value=yes]"));
-        Assert.NotNull(dialog.QuerySelector("form[action='/people/ella/delete'] button"));
-        Assert.Equal("Remove Ella", dialog.QuerySelector("form[action='/people/ella/delete'] button")!.TextContent.Trim());
+        Assert.NotNull(dialog.QuerySelector("form[action='/mise/people/ella/delete'] button"));
+        Assert.Equal("Remove Ella", dialog.QuerySelector("form[action='/mise/people/ella/delete'] button")!.TextContent.Trim());
     }
 
     [Fact]
@@ -165,8 +165,8 @@ public class PeopleComponentTests
         var root = await RenderAsync<PersonEditPanel>(P(("Person", dad), ("People", people), ("IsParent", true)));
         var signIn = root.QuerySelector(".person-sign-in")!;
         Assert.Contains("Signed in as Dad Smith", signIn.TextContent);
-        Assert.Equal("Unlink sign-in", signIn.QuerySelector("form[action='/people/dad/unlink'] button")!.TextContent.Trim());
-        Assert.Null(signIn.QuerySelector("form[action='/people/dad/link']"));
+        Assert.Equal("Unlink sign-in", signIn.QuerySelector("form[action='/mise/people/dad/unlink'] button")!.TextContent.Trim());
+        Assert.Null(signIn.QuerySelector("form[action='/mise/people/dad/link']"));
     }
 
     [Fact]
@@ -186,8 +186,8 @@ public class PeopleComponentTests
         var people = Household();
         var root = await RenderAsync<PersonEditPanel>(P(("Person", people[0]), ("People", people), ("IsParent", true)));
         Assert.NotNull(root.QuerySelector(".person-sign-in"));
-        Assert.Null(root.QuerySelector("form[action='/people/mum/merge']"));
-        Assert.Null(root.QuerySelector("form[action='/people/mum/delete']"));
+        Assert.Null(root.QuerySelector("form[action='/mise/people/mum/merge']"));
+        Assert.Null(root.QuerySelector("form[action='/mise/people/mum/delete']"));
     }
 
     [Fact]

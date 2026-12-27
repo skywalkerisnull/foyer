@@ -42,11 +42,12 @@ internal static class PartRoutes
             ConnectTimeout = TimeSpan.FromSeconds(2),
         });
         app.Lifetime.ApplicationStopped.Register(client.Dispose);
+        var asItCame = new AsItCame(app.Services.GetRequiredService<BuildId>());
         foreach (var (id, address) in modules.Remote)
         {
             var to = address.GetLeftPart(UriPartial.Authority);
-            app.MapForwarder($"/{id}/_assets/{{**rest}}", to, ForwarderRequestConfig.Empty, AsItCame.Instance, client).AllowAnonymous();
-            app.MapForwarder($"/{id}/{{**rest}}", to, ForwarderRequestConfig.Empty, AsItCame.Instance, client);
+            app.MapForwarder($"/{id}/_assets/{{**rest}}", to, ForwarderRequestConfig.Empty, asItCame, client).AllowAnonymous();
+            app.MapForwarder($"/{id}/{{**rest}}", to, ForwarderRequestConfig.Empty, asItCame, client);
         }
     }
 }
@@ -55,16 +56,14 @@ internal static class PartRoutes
 /// The request as the browser sent it, to the address it sent it to. What a proxy in front said about the caller has been taken by now
 /// (UseForwardedHeaders), and anything left is a claim nobody checked: it's replaced.
 /// </summary>
-internal sealed class AsItCame : HttpTransformer
+internal sealed class AsItCame(BuildId build) : HttpTransformer
 {
-    public static readonly AsItCame Instance = new();
-
-    public override async ValueTask TransformRequestAsync(HttpContext context, HttpRequestMessage request, string destination, CancellationToken ct)
+        public override async ValueTask TransformRequestAsync(HttpContext context, HttpRequestMessage request, string destination, CancellationToken ct)
     {
         await base.TransformRequestAsync(context, request, destination, ct);
         var from = context.Request;
         request.Headers.Host = from.Host.Value;
-        foreach (var (name, value) in new[] { ("X-Forwarded-For", context.Connection.RemoteIpAddress?.ToString()), ("X-Forwarded-Proto", from.Scheme), ("X-Forwarded-Host", from.Host.Value) })
+        foreach (var (name, value) in new[] { ("X-Forwarded-For", context.Connection.RemoteIpAddress?.ToString()), ("X-Forwarded-Proto", from.Scheme), ("X-Forwarded-Host", from.Host.Value), (Infrastructure.Pipeline.BuildHeader, build.Value) })
         {
             request.Headers.Remove(name);
             if (!string.IsNullOrEmpty(value)) request.Headers.TryAddWithoutValidation(name, value);

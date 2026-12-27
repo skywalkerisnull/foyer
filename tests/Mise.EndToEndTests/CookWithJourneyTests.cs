@@ -31,9 +31,9 @@ public class CookWithJourneyTests(E2eFixture fixture)
             return JsonNode.Parse(text)!;
         }
 
-        var profiles = JsonNode.Parse(await api.GetStringAsync("v1/roast-profiles", ct))!["profiles"]!.AsArray();
+        var profiles = JsonNode.Parse(await api.GetStringAsync("mise/v1/roast-profiles", ct))!["profiles"]!.AsArray();
         var ribEye = profiles.First(p => p!["name"]!.GetValue<string>().StartsWith("Beef: rolled rib eye"))!["id"]!.GetValue<string>();
-        roastId = (await PostAsync("v1/recipes", new
+        roastId = (await PostAsync("mise/v1/recipes", new
         {
             title = roast, servings = 6, roastProfileId = ribEye,
             ingredients = new object[] { new { name = $"rib eye{tag}", quantity = 2.0, unit = "kg" } },
@@ -44,7 +44,7 @@ public class CookWithJourneyTests(E2eFixture fixture)
                 new { text = $"Carve {tag}" },
             },
         }))["id"]!.GetValue<string>();
-        var vegId = (await PostAsync("v1/recipes", new
+        var vegId = (await PostAsync("mise/v1/recipes", new
         {
             title = veg, servings = 6,
             ingredients = new object[]
@@ -55,29 +55,29 @@ public class CookWithJourneyTests(E2eFixture fixture)
             },
             method = new object[] { new { text = $"Roast the vegetables {tag}", timing = new { kind = "STEP_TIMING_KIND_FIXED", minutes = 45 } } },
         }))["id"]!.GetValue<string>();
-        var gravyId = (await PostAsync("v1/recipes", new
+        var gravyId = (await PostAsync("mise/v1/recipes", new
         {
             title = gravy, servings = 6, ingredients = new[] { new { name = $"stock{tag}", quantity = 500.0, unit = "ml" } },
             method = new object[] { new { text = $"Simmer the gravy {tag}", timing = new { kind = "STEP_TIMING_KIND_FIXED", minutes = 10 } } },
         }))["id"]!.GetValue<string>();
-        await PostAsync("v1/recipes", new
+        await PostAsync("mise/v1/recipes", new
         {
             title = side, servings = 6, ingredients = new[] { new { name = $"batter{tag}", quantity = 300.0, unit = "ml" } },
             method = new object[] { new { text = $"Bake the puddings {tag}", timing = new { kind = "STEP_TIMING_KIND_FIXED", minutes = 20 } } },
         });
-        await PostAsync("v1/saved-meals", new
+        await PostAsync("mise/v1/saved-meals", new
         {
             name = dinner,
             dishes = new object[] { new { recipeId = roastId, course = "COURSE_MAIN" }, new { recipeId = vegId, course = "COURSE_SIDE" }, new { recipeId = gravyId, course = "COURSE_SIDE" } },
         });
 
         var page = await fixture.SignInAsync($"aubrey-with-{(javaScript ? "htmx" : "nojs")}", javaScript: javaScript, width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{roastId}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{roastId}");
         await page.Locator("aside.recipe__aside a, .actionbar a", new() { HasTextString = "Start cooking" }).First.ClickAsync();
         var sheet = page.Locator("form.start-sheet");
         await Expect(sheet).ToBeVisibleAsync();
         await HtmxIdleAsync(page, javaScript);
-        if (!javaScript) Assert.Equal($"/recipes/{roastId}/prep", new Uri(page.Url).AbsolutePath);
+        if (!javaScript) Assert.Equal($"/mise/recipes/{roastId}/prep", new Uri(page.Url).AbsolutePath);
 
         // Each change re-renders the sheet under htmx; without it a submit reloads the page with every choice kept.
         async Task ChangeAsync(Func<Task> act, bool submits = false)
@@ -146,7 +146,7 @@ public class CookWithJourneyTests(E2eFixture fixture)
             await page.Locator(".start-confirm button", new() { HasTextString = "Start cooking" }).ClickAsync();
         }
 
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/cook/sessions/", StringComparison.Ordinal));
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/mise/cook/sessions/", StringComparison.Ordinal));
         var session = new Uri(page.Url).AbsolutePath;
         await page.GotoAsync(fixture.BaseUrl + session + "/steps");
         var main = page.Locator("main");
@@ -159,9 +159,9 @@ public class CookWithJourneyTests(E2eFixture fixture)
         await Expect(main).Not.ToContainTextAsync($"pumpkin{tag}");
 
         // Nothing was planned, and the cook is finished so it leaves no one "cooking now".
-        var sessionId = session["/cook/sessions/".Length..];
-        await PostAsync($"v1/cook-sessions/{sessionId}:join", new { });
-        await PostAsync($"v1/cook-sessions/{sessionId}:finish", new { });
+        var sessionId = session["/mise/cook/sessions/".Length..];
+        await PostAsync($"mise/v1/cook-sessions/{sessionId}:join", new { });
+        await PostAsync($"mise/v1/cook-sessions/{sessionId}:finish", new { });
         await page.Context.CloseAsync();
     }
 

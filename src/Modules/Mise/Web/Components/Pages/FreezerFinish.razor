@@ -1,4 +1,4 @@
-@page "/freezer/{Id}/finish"
+@page "/mise/freezer/{Id}/finish"
 @attribute [Authorize(Policy = MisePolicies.Parent)]
 @inject MiseApiClient Api
 
@@ -8,7 +8,7 @@
 
 @if (loaded)
 {
-    <PageHeader Title="What it still needs" Sub="@batch?.Name" BackHref="/freezer" BackLabel="Back to the freezer" />
+    <PageHeader Title="What it still needs" Sub="@batch?.Name" BackHref="/mise/freezer" BackLabel="Back to the freezer" />
     @if (batch is null)
     {
         <EmptyState Title="That's no longer in the freezer" Icon="IconName.Freezer">Someone may have taken it out.</EmptyState>
@@ -16,7 +16,7 @@
     else
     {
         @if (Error is not null) { <Alert Tone="AlertTone.Error">@Error</Alert> }
-        <form method="post" action="/freezer/@batch.Id/finish" class="form-stack">
+        <form method="post" action="/mise/freezer/@batch.Id/finish" class="form-stack">
             <AntiforgeryToken />
             <SearchSelect Id="fz-finish" Label="Still needs (a recipe that finishes it)" Name="finishRecipeId" Options="options" Value="@batch.FinishRecipeId"
                           Hint="Like Cook spaghetti. It's bought for and cooked with the meal when it's planned." SearchLabel="Search recipes" />

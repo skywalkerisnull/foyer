@@ -1,4 +1,4 @@
-@page "/products"
+@page "/mise/products"
 @attribute [Authorize(Policy = MisePolicies.Parent)]
 @inject MiseApiClient Api
 @inject NavigationManager Navigation
@@ -6,7 +6,7 @@
 <PageTitle>Products · Mise</PageTitle>
 
 <PageHeader Title="Products" Sub="The shop products we buy for our ingredients. The shopping list links to them and works out how many packs to get.">
-    <Actions><Button Href="/products/new" Icon="IconName.Plus">Link a product</Button></Actions>
+    <Actions><Button Href="/mise/products/new" Icon="IconName.Plus">Link a product</Button></Actions>
 </PageHeader>
 
 @if (links is not null)
@@ -18,7 +18,7 @@
             <Alert Tone="AlertTone.Success"><strong>@ProductText.Sentence(done.Ingredient)</strong> is now bought as <strong>@done.Name</strong>@(coverage.Linked.FirstOrDefault(c => c.LinkId == done.Id) is { } used ? $", in {ProductText.Recipes(used.RecipeCount)}" : "").</Alert>
             @if (Undo)
             {
-                <form method="post" action="/products/@Uri.EscapeDataString(done.Id)/delete"><AntiforgeryToken /><Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Undo: {done.Ingredient} has no product")">Undo</Button></form>
+                <form method="post" action="/mise/products/@Uri.EscapeDataString(done.Id)/delete"><AntiforgeryToken /><Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Undo: {done.Ingredient} has no product")">Undo</Button></form>
             }
         </div>
     }
@@ -42,7 +42,7 @@
     }
     else
     {
-        <form method="get" action="/products" class="product-view">
+        <form method="get" action="/mise/products" class="product-view">
             <Segmented Label="Which ingredients" Name="view" Selected="@(Linked ? "linked" : "needs")" Options="Views" />
         </form>
     }
@@ -56,7 +56,7 @@
             <ul class="list list--divided">
                 @foreach (var item in coverage.Unlinked.Take(shown)) { <UnlinkedRow Name="@item.Ingredient" Item="@item" Similar="@ProductText.Similar(item, links)" /> }
             </ul>
-            @if (shown < coverage.Unlinked.Count) { <p><a class="product-link" href="/products?view=needs&all=true">Show all @coverage.Unlinked.Count</a></p> }
+            @if (shown < coverage.Unlinked.Count) { <p><a class="product-link" href="/mise/products?view=needs&all=true">Show all @coverage.Unlinked.Count</a></p> }
         </section>
     }
     @if (Week is null && !Linked) { }

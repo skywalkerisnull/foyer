@@ -27,7 +27,7 @@ public class FreezerFinishJourneyTests(E2eFixture fixture)
         var ragu = $"Ragu {tag}";
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript);
 
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", finish);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", $"400 g {pasta}");
@@ -35,7 +35,7 @@ public class FreezerFinishJourneyTests(E2eFixture fixture)
         await Expect(page.Locator("h1")).ToHaveTextAsync(finish);
 
         // The freezer page: what's frozen, and the recipe that finishes it.
-        await page.GotoAsync($"{fixture.BaseUrl}/freezer");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/freezer");
         await page.FillAsync("#fz-name", ragu);
         await page.FillAsync("#fz-part", "Just the ragu, no pasta");
         await page.Locator("#fz-finish summary").ClickAsync();
@@ -53,12 +53,12 @@ public class FreezerFinishJourneyTests(E2eFixture fixture)
         await PlanUi.PlanAsync(page, fixture.BaseUrl, date, "freezer", ragu, servings: "4");
         await Expect(PlanUi.Tile(page, date).Locator(".still-needs")).ToHaveTextAsync($"Still needs: {finish}");
 
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
         await Expect(page.Locator(".shopping-item", new() { HasText = pasta })).ToContainTextAsync("400 g");
         await Expect(page.Locator(".shopping-meal", new() { HasText = ragu })).ToContainTextAsync($"Still needs: {finish}");
 
         // The day sheet links the recipe and starts cooking it, with the ragu from the freezer.
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{date}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{date}");
         var entry = PlanUi.DayPanel(page).Locator(".entry", new() { HasText = ragu });
         await Expect(entry.Locator(".still-needs a")).ToHaveTextAsync(finish);
         await entry.GetByRole(AriaRole.Link, new() { Name = "Start cooking" }).ClickAsync();
@@ -73,11 +73,11 @@ public class FreezerFinishJourneyTests(E2eFixture fixture)
             await page.Locator(".start-confirm button", new() { HasTextString = "Start cooking" }).ClickAsync();
         }
 
-        await page.WaitForURLAsync(u => u.Contains("/cook/sessions/"));
+        await page.WaitForURLAsync(u => u.Contains("/mise/cook/sessions/"));
         await Expect(page.Locator(".cook-freezer")).ToContainTextAsync($"With the {ragu} (Just the ragu, no pasta) from the freezer");
 
         // Edit, then "Change what it still needs": nothing more takes it off.
-        await page.GotoAsync($"{fixture.BaseUrl}/freezer");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/freezer");
         row = page.Locator(".freezer-item", new() { HasText = ragu });
         await row.Locator("summary").ClickAsync();
         await row.GetByRole(AriaRole.Link, new() { Name = "Change what it still needs" }).ClickAsync();
@@ -87,7 +87,7 @@ public class FreezerFinishJourneyTests(E2eFixture fixture)
         await page.Locator("#fz-finish .search-select__option", new() { HasText = "Nothing more" }).ClickAsync();
         if (!javaScript) await page.Locator("#fz-finish summary").ClickAsync(); // closes the list over the button
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/freezer");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/mise/freezer");
         await Expect(page.Locator(".freezer-item", new() { HasText = ragu }).Locator(".still-needs")).ToHaveCountAsync(0);
         await page.Context.CloseAsync();
     }

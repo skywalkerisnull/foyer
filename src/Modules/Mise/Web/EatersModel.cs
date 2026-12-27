@@ -27,9 +27,9 @@ public sealed record EatersModel(
     /// <summary>"Friday 25 dinner".</summary>
     public string Subtitle => $"{MealText.DayAndDate(Date)} {HomeText.SlotWord(Entry.Slot)}";
 
-    public string PostUrl => $"/plan/entries/{Uri.EscapeDataString(Entry.Id)}/eaters";
+    public string PostUrl => $"/mise/plan/entries/{Uri.EscapeDataString(Entry.Id)}/eaters";
 
-    public string PlanUrl => FromShopping ? $"/shopping/{WeekStart}" : $"/plan/{WeekStart}";
+    public string PlanUrl => FromShopping ? $"/mise/shopping/{WeekStart}" : $"/mise/plan/{WeekStart}";
 
     /// <summary>Opened from the shopping list: the form swaps the list back in (or redirects there) and Cancel goes there.</summary>
     public bool FromShopping { get; init; }

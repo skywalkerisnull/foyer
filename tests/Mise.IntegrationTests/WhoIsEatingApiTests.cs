@@ -47,32 +47,32 @@ public class WhoIsEatingApiTests(MiseFixture fixture)
     {
         var tag = Tag();
         async Task<string> Person(string name, double portion) =>
-            Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/people", new { name = name + tag, role = "HOUSEHOLD_ROLE_CHILD", portion }, Ct)), "id");
+            Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/people", new { name = name + tag, role = "HOUSEHOLD_ROLE_CHILD", portion }, Ct)), "id");
         return (await Person("Ava", 1), await Person("Bea", 0.75), await Person("Cal", 0.5));
     }
 
     private static async Task<string> RecipeAsync(HttpClient parent, string title, int servings, params object[] ingredients) =>
-        Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new { title, servings, ingredients }, Ct)), "id");
+        Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new { title, servings, ingredients }, Ct)), "id");
 
     private static async Task<JsonNode> DinnerAsync(HttpClient parent, DateOnly date, string recipeId, string[] eaterIds, int servings = 0) =>
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = D(date), slot = "MEAL_SLOT_DINNER", recipeId, eaterIds, servings }, Ct));
 
     private static async Task<JsonNode> EntryAsync(HttpClient client, DateOnly date, string id)
     {
-        var week = await ReadAsync(await client.GetAsync($"/v1/weeks/{D(date)}", Ct));
+        var week = await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{D(date)}", Ct));
         return week["entries"]!.AsArray().Single(e => Text(e!, "id") == id)!;
     }
 
     private static Task<HttpResponseMessage> OutAsync(HttpClient parent, string personId, DateOnly date) =>
-        parent.PostAsJsonAsync("/v1/absences", new { personId, date = D(date), slot = "MEAL_SLOT_DINNER" }, Ct);
+        parent.PostAsJsonAsync("/mise/v1/absences", new { personId, date = D(date), slot = "MEAL_SLOT_DINNER" }, Ct);
 
     private static Task<HttpResponseMessage> HomeAsync(HttpClient parent, string personId, DateOnly date) =>
-        parent.PostAsJsonAsync("/v1/absences:clear", new { personId, date = D(date), slot = "MEAL_SLOT_DINNER" }, Ct);
+        parent.PostAsJsonAsync("/mise/v1/absences:clear", new { personId, date = D(date), slot = "MEAL_SLOT_DINNER" }, Ct);
 
     private static async Task<double?> GramsAsync(HttpClient client, DateOnly week, string key)
     {
-        var list = await ReadAsync(await client.GetAsync($"/v1/weeks/{D(week)}/shopping-list", Ct));
+        var list = await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{D(week)}/shopping-list", Ct));
         var item = (list["items"]?.AsArray() ?? []).FirstOrDefault(i => Text(i!, "key") == key);
         return item is null ? null : Assert.Single(item["amounts"]!.AsArray())!["quantity"]!.GetValue<double>();
     }
@@ -137,8 +137,8 @@ public class WhoIsEatingApiTests(MiseFixture fixture)
         var week = FreshWeek();
         var tuesday = week.AddDays(3);
         await ReadAsync(await OutAsync(parent, b, tuesday));
-        var everyone = ((await ReadAsync(await parent.GetAsync("/v1/people", Ct)))["people"]!.AsArray()).Select(p => Text(p!, "id")).ToList();
-        var absences = (await ReadAsync(await parent.GetAsync($"/v1/absences?startDate={D(tuesday)}&endDate={D(tuesday)}", Ct)))["absences"]?.AsArray() ?? [];
+        var everyone = ((await ReadAsync(await parent.GetAsync("/mise/v1/people", Ct)))["people"]!.AsArray()).Select(p => Text(p!, "id")).ToList();
+        var absences = (await ReadAsync(await parent.GetAsync($"/mise/v1/absences?startDate={D(tuesday)}&endDate={D(tuesday)}", Ct)))["absences"]?.AsArray() ?? [];
         var outIds = absences.Where(x => Text(x!, "slot") == "MEAL_SLOT_DINNER").Select(x => Text(x!, "personId")).ToHashSet();
         var recipe = await RecipeAsync(parent, $"Tacos {Tag()}", 4);
 
@@ -172,7 +172,7 @@ public class WhoIsEatingApiTests(MiseFixture fixture)
         Assert.Equal(alone, await GramsAsync(parent, week, $"rice{tag}")); // only the first meal is bought for
 
         // Typed servings still buy.
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{second}:eaters", new { eaterIds = Array.Empty<string>(), servings = 4 }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{second}:eaters", new { eaterIds = Array.Empty<string>(), servings = 4 }, Ct));
         Assert.True(await GramsAsync(parent, week, $"rice{tag}") > alone);
     }
 
@@ -190,12 +190,12 @@ public class WhoIsEatingApiTests(MiseFixture fixture)
         var both = await GramsAsync(parent, week, $"mince{tag}");
 
         // As the board does when a card is dropped on an occupied cell: no swap, the meal joins the cell.
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{older}:move", new { date = D(week.AddDays(2)), slot = "MEAL_SLOT_DINNER" }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{older}:move", new { date = D(week.AddDays(2)), slot = "MEAL_SLOT_DINNER" }, Ct));
 
         Assert.Equal(everyone, Ids(await EntryAsync(parent, week, Text(there, "id")), "eatingIds"));
         Assert.Empty(Ids(await EntryAsync(parent, week, older), "eatingIds"));
         Assert.Equal(both / 2, await GramsAsync(parent, week, $"mince{tag}")); // bought once
-        var slot = (await ReadAsync(await parent.GetAsync($"/v1/weeks/{D(week)}", Ct)))["entries"]!.AsArray()
+        var slot = (await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{D(week)}", Ct)))["entries"]!.AsArray()
             .Where(e => Text(e!, "date") == D(week.AddDays(2))).Select(e => Text(e!, "id")).ToList();
         Assert.Equal([Text(there, "id"), older], slot); // listed in the slot's order
     }
@@ -207,12 +207,12 @@ public class WhoIsEatingApiTests(MiseFixture fixture)
         await PeopleAsync(parent);
         var week = FreshWeek();
         var thursday = week.AddDays(5);
-        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/freezer-batches", new { name = $"Soup {Tag()}", portions = 10 }, Ct)), "id");
-        async Task<int> LeftAsync() => Int((await ReadAsync(await parent.GetAsync("/v1/freezer-batches?includeEmpty=true", Ct)))["batches"]!.AsArray()
+        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name = $"Soup {Tag()}", portions = 10 }, Ct)), "id");
+        async Task<int> LeftAsync() => Int((await ReadAsync(await parent.GetAsync("/mise/v1/freezer-batches?includeEmpty=true", Ct)))["batches"]!.AsArray()
             .Single(b => Text(b!, "id") == batch)!, "portions");
 
         var first = Text(await DinnerAsync(parent, thursday, await RecipeAsync(parent, $"Stew {Tag()}", 4), []), "id");
-        var soup = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        var soup = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = D(thursday), slot = "MEAL_SLOT_DINNER", freezerBatchId = batch }, Ct));
 
         Assert.Equal(0, Int(soup, "servings"));
@@ -220,7 +220,7 @@ public class WhoIsEatingApiTests(MiseFixture fixture)
         Assert.Equal(10, await LeftAsync());
 
         // With the first meal gone, everyone defaults onto the soup and it takes their portions.
-        Assert.True((await parent.DeleteAsync($"/v1/meal-entries/{first}", Ct)).IsSuccessStatusCode);
+        Assert.True((await parent.DeleteAsync($"/mise/v1/meal-entries/{first}", Ct)).IsSuccessStatusCode);
         var now = await EntryAsync(parent, thursday, Text(soup, "id"));
         Assert.NotEmpty(Ids(now, "eatingIds"));
         Assert.True(Int(now, "servings") > 0);
@@ -272,7 +272,7 @@ public class WhoIsEatingApiTests(MiseFixture fixture)
         var recipe = await RecipeAsync(parent, $"Roast {tag}", 4, new { name = $"flour{tag}", quantity = 400.0, unit = "g" });
         var roast = Text(await DinnerAsync(parent, sunday, recipe, [a, b, c]), "id"); // 2¼ → 3
 
-        var leftovers = await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        var leftovers = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = D(sunday.AddDays(1)), slot = "MEAL_SLOT_DINNER", leftoversOfEntryId = roast, eaterIds = new[] { a } }, Ct));
 
         Assert.Equal(1, Int(leftovers, "servings"));
@@ -290,22 +290,22 @@ public class WhoIsEatingApiTests(MiseFixture fixture)
         var week = FreshWeek();
         var dinner = Text(await DinnerAsync(parent, week, await RecipeAsync(parent, $"Laksa {Tag()}", 4), [a, b, c]), "id");
 
-        var one = await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{dinner}:eaters", new { eaterIds = new[] { a } }, Ct));
+        var one = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{dinner}:eaters", new { eaterIds = new[] { a } }, Ct));
         Assert.Equal(1, Int(one, "servings"));
         Assert.Equal([a], Ids(one, "eaterIds"));
 
-        var typed = await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{dinner}:eaters", new { eaterIds = Array.Empty<string>(), servings = 5 }, Ct));
+        var typed = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{dinner}:eaters", new { eaterIds = Array.Empty<string>(), servings = 5 }, Ct));
         Assert.Equal(5, Int(typed, "servings"));
         Assert.True(Bool(typed, "servingsFixed"));
         Assert.Empty(Ids(typed, "eaterIds"));
         Assert.Contains(a, Ids(typed, "eatingIds")); // everyone home
 
         Assert.Contains("eater_ids", await FieldViolationsAsync(
-            await parent.PostAsJsonAsync($"/v1/meal-entries/{dinner}:eaters", new { eaterIds = new[] { Guid.NewGuid().ToString() } }, Ct)));
-        Assert.Contains("eater_ids", await FieldViolationsAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+            await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{dinner}:eaters", new { eaterIds = new[] { Guid.NewGuid().ToString() } }, Ct)));
+        Assert.Contains("eater_ids", await FieldViolationsAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = D(week), slot = "MEAL_SLOT_LUNCH", recipeId = await RecipeAsync(parent, $"Dal {Tag()}", 4), eaterIds = new[] { "nobody" } }, Ct)));
         Assert.Equal(HttpStatusCode.Forbidden,
-            (await child.PostAsJsonAsync($"/v1/meal-entries/{dinner}:eaters", new { eaterIds = new[] { b } }, Ct)).StatusCode);
+            (await child.PostAsJsonAsync($"/mise/v1/meal-entries/{dinner}:eaters", new { eaterIds = new[] { b } }, Ct)).StatusCode);
         Assert.Equal(5, Int(await EntryAsync(parent, week, dinner), "servings"));
     }
 
@@ -316,9 +316,9 @@ public class WhoIsEatingApiTests(MiseFixture fixture)
         var (a, _, _) = await PeopleAsync(parent);
         var week = FreshWeek();
         var dinner = Text(await DinnerAsync(parent, week, await RecipeAsync(parent, $"Curry {Tag()}", 4), [a]), "id");
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{dinner}:skip", new { reason = "Ate out" }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{dinner}:skip", new { reason = "Ate out" }, Ct));
 
-        var refused = await parent.PostAsJsonAsync($"/v1/meal-entries/{dinner}:eaters", new { eaterIds = Array.Empty<string>() }, Ct);
+        var refused = await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{dinner}:eaters", new { eaterIds = Array.Empty<string>() }, Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode); // FAILED_PRECONDITION
         Assert.Contains("That meal was skipped.", await refused.Content.ReadAsStringAsync(Ct));
@@ -334,7 +334,7 @@ public class WhoIsEatingApiTests(MiseFixture fixture)
         var both = Text(await DinnerAsync(parent, week, recipe, [a, b]), "id");
         var onlyB = Text(await DinnerAsync(parent, week.AddDays(1), recipe, [b, c]), "id");
 
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/people/{a}:merge", new { otherId = b }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/people/{a}:merge", new { otherId = b }, Ct));
 
         Assert.Equal([a], Ids(await EntryAsync(parent, week, both), "eaterIds"));
         Assert.Equal(new[] { a, c }.Order(), Ids(await EntryAsync(parent, week, onlyB), "eaterIds").Order());

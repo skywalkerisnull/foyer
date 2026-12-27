@@ -3,8 +3,8 @@
    (Save) that htmx posts on each change, the last change queued behind one being saved, swapping in only the status line,
    so nothing typed or flipped meanwhile is lost. Without JavaScript, Save posts it and the page comes back. Kinds come from
    the server's list, so a new kind shows up here by itself. *@
-<form id="notification-settings" class="notification-settings" method="post" action="/notifications/preferences"
-      hx-post="/notifications/preferences" hx-trigger="change, submit" hx-target="find [data-settings-status]" hx-swap="innerHTML"
+<form id="notification-settings" class="notification-settings" method="post" action="/mise/notifications/preferences"
+      hx-post="/mise/notifications/preferences" hx-trigger="change, submit" hx-target="find [data-settings-status]" hx-swap="innerHTML"
       hx-sync="this:queue last">
     <AntiforgeryToken />
     <h2 class="t-h3" id="kinds-title">What to tell you</h2>

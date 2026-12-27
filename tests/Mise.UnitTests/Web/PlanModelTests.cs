@@ -97,9 +97,9 @@ public class PlanModelTests
     {
         var model = Ranged(PlanRange.Rolling, Thursday);
         Assert.Equal("22 – 28 December", model.WeekTitle);
-        Assert.Equal("/plan/2026-12-26/day/2026-12-27", model.DayUrl(new(2026, 12, 27)));
-        Assert.Equal("/plan/2026-12-26/add?date=2026-12-27&slot=3", model.AddUrl(new(2026, 12, 27)));
-        Assert.Equal("/plan/2026-12-19/day/2026-12-23", model.DayUrl(new(2026, 12, 23)));
+        Assert.Equal("/mise/plan/2026-12-26/day/2026-12-27", model.DayUrl(new(2026, 12, 27)));
+        Assert.Equal("/mise/plan/2026-12-26/add?date=2026-12-27&slot=3", model.AddUrl(new(2026, 12, 27)));
+        Assert.Equal("/mise/plan/2026-12-19/day/2026-12-23", model.DayUrl(new(2026, 12, 23)));
     }
 
     [Theory]

@@ -33,9 +33,9 @@ public class MealRoastApiTests(MiseFixture fixture)
     /// <summary>A rib eye roast on the seeded guide: bench, oven, rest.</summary>
     private static async Task<string> RoastRecipeAsync(HttpClient parent, string title = "Rib eye")
     {
-        var profiles = (await ReadAsync(await parent.GetAsync("/v1/roast-profiles", Ct)))["profiles"]!.AsArray();
+        var profiles = (await ReadAsync(await parent.GetAsync("/mise/v1/roast-profiles", Ct)))["profiles"]!.AsArray();
         var ribEye = Text(profiles.First(p => p!["name"]!.GetValue<string>().StartsWith("Beef: rolled rib eye"))!, "id");
-        return Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        return Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"{title} {Tag()}",
             servings = 6,
@@ -51,7 +51,7 @@ public class MealRoastApiTests(MiseFixture fixture)
     }
 
     private static async Task<string> PlainRecipeAsync(HttpClient parent, string title = "Gravy") =>
-        Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"{title} {Tag()}",
             servings = 4,
@@ -67,14 +67,14 @@ public class MealRoastApiTests(MiseFixture fixture)
             foreach (var (k, v) in JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(extra))!.AsObject()) body[k] = v?.DeepClone();
         }
 
-        return await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", body, Ct));
+        return await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", body, Ct));
     }
 
     private static Task<HttpResponseMessage> SetAsync(HttpClient client, string id, int weightGrams, string? doneness = null) =>
-        client.PostAsJsonAsync($"/v1/meal-entries/{id}:roast", new { weightGrams, doneness }, Ct);
+        client.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:roast", new { weightGrams, doneness }, Ct);
 
     private static async Task<JsonNode> EntryAsync(HttpClient client, string week, string id) =>
-        (await ReadAsync(await client.GetAsync($"/v1/weeks/{week}", Ct)))["entries"]!.AsArray().Single(e => e!["id"]!.GetValue<string>() == id)!;
+        (await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{week}", Ct)))["entries"]!.AsArray().Single(e => e!["id"]!.GetValue<string>() == id)!;
 
     [Fact]
     public async Task A_roast_weight_is_set_kept_on_the_week_and_cleared()
@@ -105,10 +105,10 @@ public class MealRoastApiTests(MiseFixture fixture)
         var meal = await PlanAsync(parent, saturday, recipe, new { weightGrams = 1800, doneness = "DONENESS_RARE" });
         Assert.Equal((1800, "DONENESS_RARE"), (Grams(meal), Doneness(meal)));
 
-        var tooHeavy = await parent.PostAsJsonAsync("/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_LUNCH", recipeId = recipe, weightGrams = 20000 }, Ct);
+        var tooHeavy = await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_LUNCH", recipeId = recipe, weightGrams = 20000 }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, tooHeavy.StatusCode);
         Assert.Contains("weight_grams", await tooHeavy.Content.ReadAsStringAsync(Ct));
-        var notARoast = await parent.PostAsJsonAsync("/v1/meal-entries",
+        var notARoast = await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = saturday, slot = "MEAL_SLOT_LUNCH", recipeId = await PlainRecipeAsync(parent), weightGrams = 1500 }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, notARoast.StatusCode);
         Assert.Contains("Only a recipe with a roast guide or a per-kg step has a weight.", await notARoast.Content.ReadAsStringAsync(Ct));
@@ -165,9 +165,9 @@ public class MealRoastApiTests(MiseFixture fixture)
         var saturday = FreshSaturday();
         var recipe = await RoastRecipeAsync(parent);
         var cooked = Text(await PlanAsync(parent, saturday, recipe), "id");
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{cooked}:cook", new { }, Ct));
-        var skipped = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_LUNCH", recipeId = recipe }, Ct)), "id");
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{skipped}:skip", new { reason = "Out" }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{cooked}:cook", new { }, Ct));
+        var skipped = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_LUNCH", recipeId = recipe }, Ct)), "id");
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{skipped}:skip", new { reason = "Out" }, Ct));
 
         foreach (var id in new[] { cooked, skipped })
         {
@@ -185,10 +185,10 @@ public class MealRoastApiTests(MiseFixture fixture)
         var gravy = await PlainRecipeAsync(parent);
         var main = Text(await PlanAsync(parent, saturday, gravy), "id");
         var roastRecipe = await RoastRecipeAsync(parent, "Rib eye dish");
-        var dish = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { recipeId = roastRecipe, withEntryId = main }, Ct)), "id");
+        var dish = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { recipeId = roastRecipe, withEntryId = main }, Ct)), "id");
 
         // Not yet weighed: left out of the meal's plan.
-        var before = await ReadAsync(await parent.GetAsync($"/v1/recipes/{gravy}/cook-plan?mealEntryId={main}&serveTime={saturday}T08:30:00Z", Ct));
+        var before = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{gravy}/cook-plan?mealEntryId={main}&serveTime={saturday}T08:30:00Z", Ct));
         Assert.StartsWith("Rib eye dish", before["leftOut"]![0]!.GetValue<string>());
         Assert.Null(before["dishes"]?.AsArray().FirstOrDefault()); // the gravy by itself
 
@@ -196,23 +196,23 @@ public class MealRoastApiTests(MiseFixture fixture)
         Assert.Equal(dish, Text(set, "id"));
         Assert.Equal(0, Grams(await EntryAsync(parent, saturday, main)));
 
-        var plan = await ReadAsync(await parent.GetAsync($"/v1/recipes/{gravy}/cook-plan?mealEntryId={main}&serveTime={saturday}T08:30:00Z", Ct));
+        var plan = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{gravy}/cook-plan?mealEntryId={main}&serveTime={saturday}T08:30:00Z", Ct));
         Assert.Null(plan["leftOut"]?.AsArray().FirstOrDefault());
         Assert.Equal([gravy, roastRecipe], plan["dishes"]!.AsArray().Select(d => Text(d!, "recipeId")));
         // The roast's bench step starts the meal: the rib eye's own plan at 2.6 kg, rare.
-        var alone = await ReadAsync(await parent.GetAsync($"/v1/recipes/{roastRecipe}/cook-plan?weightGrams=2600&doneness=DONENESS_RARE&serveTime={saturday}T08:30:00Z", Ct));
+        var alone = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{roastRecipe}/cook-plan?weightGrams=2600&doneness=DONENESS_RARE&serveTime={saturday}T08:30:00Z", Ct));
         Assert.Equal(Text(alone, "startTime"), Text(plan, "startTime"));
         Assert.Contains(plan["steps"]!.AsArray(), s => Text(s!, "text") == "Into the oven" && s!["minutes"]!.GetValue<int>() == alone["steps"]![1]!["minutes"]!.GetValue<int>());
         Assert.Contains(plan["heat"]!.AsArray(), h => Text(h!, "appliance") == "APPLIANCE_OVEN" && Text(h!, "dish").StartsWith("Rib eye dish"));
 
         // A cook of the whole meal keeps the dish's weight, fixed at the start.
-        var session = await ReadAsync(await parent.PostAsJsonAsync("/v1/cook-sessions", new { mealEntryId = main, serveTime = $"{saturday}T08:30:00Z" }, Ct));
+        var session = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/cook-sessions", new { mealEntryId = main, serveTime = $"{saturday}T08:30:00Z" }, Ct));
         Assert.Equal(2, session["plan"]!["dishes"]!.AsArray().Count);
         Assert.Equal(Text(alone, "startTime"), Text(session["plan"]!, "startTime"));
         await ReadAsync(await SetAsync(parent, dish, 1200, "DONENESS_RARE"));
-        var again = await ReadAsync(await parent.GetAsync($"/v1/cook-sessions/{Text(session, "id")}", Ct));
+        var again = await ReadAsync(await parent.GetAsync($"/mise/v1/cook-sessions/{Text(session, "id")}", Ct));
         Assert.Equal(Text(alone, "startTime"), Text(again["plan"]!, "startTime"));
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/cook-sessions/{Text(session, "id")}:finish", new { }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/cook-sessions/{Text(session, "id")}:finish", new { }, Ct));
     }
 
     [Fact]
@@ -225,12 +225,12 @@ public class MealRoastApiTests(MiseFixture fixture)
         var serve = $"{saturday}T08:30:00Z";
 
         // Nothing kept: it still asks.
-        var unweighed = await parent.PostAsJsonAsync("/v1/cook-sessions", new { mealEntryId = meal, serveTime = serve }, Ct);
+        var unweighed = await parent.PostAsJsonAsync("/mise/v1/cook-sessions", new { mealEntryId = meal, serveTime = serve }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, unweighed.StatusCode);
         Assert.Contains("weight_grams", await unweighed.Content.ReadAsStringAsync(Ct));
 
         await ReadAsync(await SetAsync(parent, meal, 2900, "DONENESS_MEDIUM"));
-        var url = $"/v1/recipes/{recipe}/cook-plan?mealEntryId={meal}&serveTime={serve}";
+        var url = $"/mise/v1/recipes/{recipe}/cook-plan?mealEntryId={meal}&serveTime={serve}";
         var kept = await ReadAsync(await parent.GetAsync(url, Ct));
         Assert.Equal((2900, "DONENESS_MEDIUM"), (Grams(kept), Doneness(kept)));
         // One given wins, and so does a doneness given alone.
@@ -238,8 +238,8 @@ public class MealRoastApiTests(MiseFixture fixture)
         var rare = await ReadAsync(await parent.GetAsync($"{url}&doneness=DONENESS_RARE", Ct));
         Assert.Equal((2900, "DONENESS_RARE"), (Grams(rare), Doneness(rare)));
 
-        var session = await ReadAsync(await parent.PostAsJsonAsync("/v1/cook-sessions", new { mealEntryId = meal, serveTime = serve }, Ct));
+        var session = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/cook-sessions", new { mealEntryId = meal, serveTime = serve }, Ct));
         Assert.Equal((2900, "DONENESS_MEDIUM"), (Grams(session["plan"]!), Doneness(session["plan"]!)));
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/cook-sessions/{Text(session, "id")}:finish", new { }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/cook-sessions/{Text(session, "id")}:finish", new { }, Ct));
     }
 }

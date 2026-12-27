@@ -23,28 +23,28 @@ public class PantryFreezerApiTests(MiseFixture fixture)
         var tag = Guid.NewGuid().ToString("N")[..8];
         var peas = $"{tag} peas";
 
-        var saved = await ReadAsync(await parent.PostAsJsonAsync("/v1/pantry-items", new { name = peas, location = "PANTRY_LOCATION_FREEZER", inSeason = true }, Ct));
+        var saved = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/pantry-items", new { name = peas, location = "PANTRY_LOCATION_FREEZER", inSeason = true }, Ct));
         Assert.Equal("PANTRY_LOCATION_FREEZER", saved["location"]!.GetValue<string>());
         Assert.False(saved["inSeason"]?.GetValue<bool>() ?? false); // only garden items are in season
 
-        var listed = (await ReadAsync(await parent.GetAsync("/v1/pantry-items", Ct)))["items"]!.AsArray()
+        var listed = (await ReadAsync(await parent.GetAsync("/mise/v1/pantry-items", Ct)))["items"]!.AsArray()
             .Single(i => i!["id"]!.GetValue<string>() == saved["id"]!.GetValue<string>())!;
         Assert.Equal("PANTRY_LOCATION_FREEZER", listed["location"]!.GetValue<string>());
 
         // What can we make: the frozen peas count as on hand.
-        var recipe = (await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var recipe = (await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Pea risotto {tag}", servings = 4,
             ingredients = new object[] { new { name = $"rice{tag}", quantity = 300.0, unit = "g" }, new { name = peas, quantity = 1.0, unit = "cup" } },
         }, Ct)))["id"]!.GetValue<string>();
-        var match = (await ReadAsync(await parent.GetAsync($"/v1/recipes:match?ingredients=rice{tag}", Ct)))["matches"]!.AsArray()
+        var match = (await ReadAsync(await parent.GetAsync($"/mise/v1/recipes:match?ingredients=rice{tag}", Ct)))["matches"]!.AsArray()
             .Single(m => m!["recipeId"]!.GetValue<string>() == recipe)!;
         Assert.Empty(match["missing"]?.AsArray() ?? []);
 
         // The shopping list ticks them off, saying they're in the freezer.
         var saturday = new DateOnly(2150, 1, 3).AddDays(7 * Random.Shared.Next(1, 500)).ToString("yyyy-MM-dd");
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_DINNER", recipeId = recipe }, Ct));
-        var item = (await ReadAsync(await parent.GetAsync($"/v1/weeks/{saturday}/shopping-list", Ct)))["items"]!.AsArray()
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_DINNER", recipeId = recipe }, Ct));
+        var item = (await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{saturday}/shopping-list", Ct)))["items"]!.AsArray()
             .Single(i => i!["key"]!.GetValue<string>() == $"{tag} pea")!;
         Assert.True(item["checked"]!.GetValue<bool>());
         Assert.Equal("Freezer", item["onHand"]!.GetValue<string>());

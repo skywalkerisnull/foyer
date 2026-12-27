@@ -38,9 +38,9 @@ public class NotificationJourneyTests(E2eFixture fixture)
         var user = $"nora{(javaScript ? "js" : "plain")}";
         var page = await fixture.SignInAsync(user, javaScript: javaScript, width: 390, height: 844);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/more");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/more");
         await page.GetByRole(AriaRole.Link, new() { Name = "Notifications" }).ClickAsync();
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/notifications");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/mise/notifications");
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "What to tell you" })).ToBeVisibleAsync();
         await Expect(Kind(page, "Plan changes")).ToBeCheckedAsync();
 
@@ -78,7 +78,7 @@ public class NotificationJourneyTests(E2eFixture fixture)
         // As Safari on an iPhone before Mise is on the Home Screen: no PushManager.
         await page.Context.AddInitScriptAsync("delete window.PushManager;");
 
-        await page.GotoAsync($"{fixture.BaseUrl}/notifications");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/notifications");
 
         var card = page.Locator("#push-this-device");
         await Expect(card.Locator("[data-push-unsupported]")).ToBeVisibleAsync();
@@ -92,7 +92,7 @@ public class NotificationJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("theo", width: 390, height: 844);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/notifications");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/notifications");
 
         var card = page.Locator("#push-this-device");
         await Expect(card.Locator("[data-push-subscribe]")).ToBeVisibleAsync();
@@ -109,7 +109,7 @@ public class NotificationJourneyTests(E2eFixture fixture)
     {
         var user = $"remy{(javaScript ? "js" : "plain")}";
         var page = await fixture.SignInAsync(user, javaScript: javaScript, width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/notifications");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/notifications");
         var endpoint = $"https://fcm.googleapis.com/fcm/send/{Guid.NewGuid():N}";
 
         // What notifications.js posts once the phone says yes (the remote browser can't subscribe for real).
@@ -153,16 +153,16 @@ public class NotificationJourneyTests(E2eFixture fixture)
         var title = $"Curry {Guid.NewGuid().ToString("N")[..6]}";
         using (var api = await fixture.ApiClientAsync("parent"))
         {
-            var recipe = await ReadAsync(await api.PostAsJsonAsync("v1/recipes", new
+            var recipe = await ReadAsync(await api.PostAsJsonAsync("mise/v1/recipes", new
             {
                 title, servings = 4, ingredients = new object[] { new { name = "chicken", quantity = 1.0, unit = "kg" } }, steps = new[] { "Cook it." },
             }, Ct));
-            await ReadAsync(await api.PostAsJsonAsync("v1/meal-entries",
+            await ReadAsync(await api.PostAsJsonAsync("mise/v1/meal-entries",
                 new { date, slot = "MEAL_SLOT_DINNER", recipeId = recipe["id"]!.GetValue<string>(), servings = 4 }, Ct));
         }
 
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{date}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{date}");
         var meal = PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasText = title });
         var cooks = meal.Locator("details.meal-cooks");
         await Expect(cooks.Locator("summary")).ToHaveTextAsync("Who's cooking?");
@@ -172,8 +172,8 @@ public class NotificationJourneyTests(E2eFixture fixture)
         await cooks.GetByRole(AriaRole.Button, new() { Name = $"Save who's cooking {title}" }).ClickAsync();
 
         await Expect(PlanUi.DayPanel(page)).ToHaveCountAsync(0);
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{week}");
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{date}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{date}");
         meal = PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasText = title });
         await Expect(meal.Locator(".meal-cooks__summary")).ToContainTextAsync(new System.Text.RegularExpressions.Regex("Cooking: aubrey", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
     }

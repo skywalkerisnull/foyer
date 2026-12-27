@@ -38,7 +38,7 @@ public class CookPlanApiTests(MiseFixture fixture)
 
     private static async Task<string> BologneseAsync(HttpClient parent)
     {
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Bolognese {Tag()}",
             servings = 4,
@@ -66,7 +66,7 @@ public class CookPlanApiTests(MiseFixture fixture)
         var id = await BologneseAsync(await fixture.ApiClientAsync("parent"));
         var child = await fixture.ApiClientAsync("child");
 
-        var plan = await ReadAsync(await child.GetAsync($"/v1/recipes/{id}/cook-plan?servings=5&serveTime=2026-12-20T08:30:00Z", Ct));
+        var plan = await ReadAsync(await child.GetAsync($"/mise/v1/recipes/{id}/cook-plan?servings=5&serveTime=2026-12-20T08:30:00Z", Ct));
 
         Assert.Equal(1.25, plan["scale"]!.GetValue<double>());
         Assert.Equal(625, plan["ingredients"]![0]!["quantity"]!.GetValue<double>());
@@ -79,9 +79,9 @@ public class CookPlanApiTests(MiseFixture fixture)
     public async Task A_roast_recipe_needs_a_weight()
     {
         var parent = await fixture.ApiClientAsync("parent");
-        var profiles = (await ReadAsync(await parent.GetAsync("/v1/roast-profiles", Ct)))["profiles"]!.AsArray();
+        var profiles = (await ReadAsync(await parent.GetAsync("/mise/v1/roast-profiles", Ct)))["profiles"]!.AsArray();
         var ribEye = Text(profiles.First(p => p!["name"]!.GetValue<string>().StartsWith("Beef: rolled rib eye")), "id");
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Rib eye {Tag()}",
             servings = 6,
@@ -94,9 +94,9 @@ public class CookPlanApiTests(MiseFixture fixture)
         }, Ct));
         var id = Text(created, "id");
 
-        Assert.Contains("weight_grams", await FieldViolationsAsync(await parent.GetAsync($"/v1/recipes/{id}/cook-plan", Ct)));
+        Assert.Contains("weight_grams", await FieldViolationsAsync(await parent.GetAsync($"/mise/v1/recipes/{id}/cook-plan", Ct)));
 
-        var plan = await ReadAsync(await parent.GetAsync($"/v1/recipes/{id}/cook-plan?weightGrams=3000&doneness=DONENESS_RARE", Ct));
+        var plan = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{id}/cook-plan?weightGrams=3000&doneness=DONENESS_RARE", Ct));
         Assert.Equal(90, plan["roast"]!["ovenMinutes"]!.GetValue<int>());
         Assert.Equal(90, plan["steps"]![0]!["minutes"]!.GetValue<int>());
         Assert.Equal("DONENESS_RARE", Text(plan, "doneness"));
@@ -108,7 +108,7 @@ public class CookPlanApiTests(MiseFixture fixture)
         var id = await BologneseAsync(await fixture.ApiClientAsync("parent"));
         var before = DateTimeOffset.UtcNow;
 
-        var plan = await ReadAsync(await (await fixture.ApiClientAsync("child")).GetAsync($"/v1/recipes/{id}/cook-plan", Ct));
+        var plan = await ReadAsync(await (await fixture.ApiClientAsync("child")).GetAsync($"/mise/v1/recipes/{id}/cook-plan", Ct));
 
         var start = DateTimeOffset.Parse(Text(plan, "startTime"), CultureInfo.InvariantCulture);
         Assert.InRange(start, before.AddMinutes(-2), before.AddMinutes(2));
@@ -121,7 +121,7 @@ public class CookPlanApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var id = await BologneseAsync(parent);
 
-        var response = await parent.GetAsync($"/v1/recipes/{id}/cook-plan?serveTime=2026-12-20T08:30:00Z&startTime=2026-12-20T07:00:00Z", Ct);
+        var response = await parent.GetAsync($"/mise/v1/recipes/{id}/cook-plan?serveTime=2026-12-20T08:30:00Z&startTime=2026-12-20T07:00:00Z", Ct);
 
         Assert.Contains("serve_time", await FieldViolationsAsync(response));
     }
@@ -131,7 +131,7 @@ public class CookPlanApiTests(MiseFixture fixture)
     {
         var id = await BologneseAsync(await fixture.ApiClientAsync("parent"));
 
-        var plan = await ReadAsync(await (await fixture.ApiClientAsync("child")).GetAsync($"/v1/recipes/{id}/cook-plan", Ct));
+        var plan = await ReadAsync(await (await fixture.ApiClientAsync("child")).GetAsync($"/mise/v1/recipes/{id}/cook-plan", Ct));
 
         var steps = plan["steps"]!.AsArray();
         int[] Indexes(int step) => steps[step]!["ingredientIndexes"]?.AsArray().Select(n => n!.GetValue<int>()).ToArray() ?? [];
@@ -147,8 +147,8 @@ public class CookPlanApiTests(MiseFixture fixture)
     {
         var client = await fixture.ApiClientAsync("child");
 
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/v1/recipes/{Guid.NewGuid()}/cook-plan", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/v1/recipes/not-a-guid/cook-plan", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/mise/v1/recipes/{Guid.NewGuid()}/cook-plan", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/mise/v1/recipes/not-a-guid/cook-plan", Ct)).StatusCode);
     }
 
     [Fact]
@@ -156,6 +156,6 @@ public class CookPlanApiTests(MiseFixture fixture)
     {
         var anonymous = await fixture.ApiClientAsync(null);
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"/v1/recipes/{Guid.NewGuid()}/cook-plan", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync($"/mise/v1/recipes/{Guid.NewGuid()}/cook-plan", Ct)).StatusCode);
     }
 }

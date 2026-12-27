@@ -30,7 +30,7 @@ public class FreezerFinishTests
     {
         Assert.Equal("r1", StartCookingModel.CookRecipeId(Ragu()));
         Assert.True(StartCookingModel.CanCook(Ragu()));
-        Assert.Equal("/recipes/r1/prep?entry=f1&week=2026-12-19", StartCookingModel.PrepUrl(Ragu()));
+        Assert.Equal("/mise/recipes/r1/prep?entry=f1&week=2026-12-19", StartCookingModel.PrepUrl(Ragu()));
 
         Assert.Equal("", StartCookingModel.CookRecipeId(Ragu(finish: "")));
         Assert.False(StartCookingModel.CanCook(Ragu(finish: "")));
@@ -96,7 +96,7 @@ public class FreezerFinishTests
     {
         var shown = await RenderAsync<StillNeeds>(new Dictionary<string, object?> { ["RecipeId"] = "r1", ["Title"] = "Cook spaghetti" });
         Assert.Equal("Still needs: Cook spaghetti", shown.QuerySelector(".still-needs")!.TextContent);
-        Assert.Equal("/recipes/r1", shown.QuerySelector(".still-needs a")!.GetAttribute("href"));
+        Assert.Equal("/mise/recipes/r1", shown.QuerySelector(".still-needs a")!.GetAttribute("href"));
 
         Assert.Null((await RenderAsync<StillNeeds>(new Dictionary<string, object?> { ["RecipeId"] = "" })).QuerySelector(".still-needs"));
     }

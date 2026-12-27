@@ -22,7 +22,7 @@ public class CookModeJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey");
         var title = $"Cook mode {Tag()}";
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", "500 g beef mince\n400 g spaghetti");
@@ -32,13 +32,13 @@ public class CookModeJourneyTests(E2eFixture fixture)
         await page.FillAsync("#step-2-minutes", "5");
         await page.ClickAsync("button:has-text('Save recipe')");
         await Expect(page.Locator("h1")).ToHaveTextAsync(title);
-        var id = new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[1];
+        var id = new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[2];
         await page.Context.CloseAsync();
 
         var starter = await fixture.SignInAsync("aubrey", javaScript: false);
-        await starter.GotoAsync($"{fixture.BaseUrl}/recipes/{id}/prep?when=now&start=1");
+        await starter.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?when=now&start=1");
         await starter.Locator(".start-confirm").GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).ClickAsync();
-        await starter.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/cook/sessions/", StringComparison.Ordinal));
+        await starter.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/mise/cook/sessions/", StringComparison.Ordinal));
         var session = new Uri(starter.Url).AbsolutePath;
         await starter.Context.CloseAsync();
         return session;

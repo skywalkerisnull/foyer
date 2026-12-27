@@ -3,7 +3,7 @@
    plain post, or htmx swapping #plan); "Clear" takes them away. Anyone in the household may set it, until the meal is cooked. *@
 @if (!Entry.Cooked)
 {
-    <PlanForm Action="@($"/plan/entries/{Entry.Id}/roast")" Date="Date" class="roast-weight" data-roast-weight="@Entry.Id">
+    <PlanForm Action="@($"/mise/plan/entries/{Entry.Id}/roast")" Date="Date" class="roast-weight" data-roast-weight="@Entry.Id">
         <label for="@InputId" class="t-small muted">Meat weight</label>
         <span class="input-unit roast-weight__kg">
             <input id="@InputId" class="input input--sm t-num" name="kg" inputmode="decimal" autocomplete="off" value="@Kg" placeholder="2.5" />

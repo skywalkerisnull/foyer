@@ -1,13 +1,13 @@
-@page "/roasts"
+@page "/mise/roasts"
 @inject MiseApiClient Api
 
 <PageTitle>Roasting guides · Mise</PageTitle>
 
 <PageHeader Title="Roasting guides" Sub="Minutes per kilogram, bench and resting times used by recipe roast timers. Tune them to our oven."
-            BackHref="/more" BackLabel="Back to More">
+            BackHref="/mise/more" BackLabel="Back to More">
     <Actions>
         <AuthorizeView Policy="@MisePolicies.Parent">
-            <Button Href="/roasts/new" Icon="IconName.Plus">New guide</Button>
+            <Button Href="/mise/roasts/new" Icon="IconName.Plus">New guide</Button>
         </AuthorizeView>
     </Actions>
 </PageHeader>
@@ -31,7 +31,7 @@
                         </p>
                     </div>
                     <AuthorizeView Policy="@MisePolicies.Parent">
-                        <Button Href="@($"/roasts/{p.Id}/edit")" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Edit">Edit</Button>
+                        <Button Href="@($"/mise/roasts/{p.Id}/edit")" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Edit">Edit</Button>
                     </AuthorizeView>
                 </div>
                 <Table Caption="@($"{p.Name}: timing by doneness")">

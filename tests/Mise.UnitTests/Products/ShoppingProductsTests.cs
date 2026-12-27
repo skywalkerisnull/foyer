@@ -156,8 +156,8 @@ public class ShoppingProductsTests
     [Fact]
     public void Saving_goes_back_only_to_our_own_pages()
     {
-        Assert.Equal("/shopping/2026-12-19", ProductText.Back(null, "2026-12-21"));
-        Assert.Equal($"/recipes/{Curry}/products", ProductText.Back(Curry.ToString(), null));
-        Assert.Equal("/products", ProductText.Back("//evil.example", "https://evil.example"));
+        Assert.Equal("/mise/shopping/2026-12-19", ProductText.Back(null, "2026-12-21"));
+        Assert.Equal($"/mise/recipes/{Curry}/products", ProductText.Back(Curry.ToString(), null));
+        Assert.Equal("/mise/products", ProductText.Back("//evil.example", "https://evil.example"));
     }
 }

@@ -22,7 +22,7 @@ public class PlanRangeJourneyTests(E2eFixture fixture)
     public async Task The_plan_remembers_the_days_chosen(bool javaScript)
     {
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 390, height: 844, planRange: null);
-        await page.GotoAsync(fixture.BaseUrl + "/plan");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/plan");
         var phone = page.Locator(".plan-phone");
         // A device that has never chosen has two days back, today and four ahead.
         await Expect(phone.Locator(".plan-range button[aria-checked=true]")).ToHaveTextAsync("Rolling week");
@@ -32,12 +32,12 @@ public class PlanRangeJourneyTests(E2eFixture fixture)
         await Expect(phone.Locator(".plan-range button[aria-checked=true]")).ToHaveTextAsync("This week");
         await phone.GetByRole(AriaRole.Radio, new() { Name = "Rolling week" }).ClickAsync();
         await Expect(phone.Locator(".plan-range button[aria-checked=true]")).ToHaveTextAsync("Rolling week");
-        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/plan");
+        await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/mise/plan");
         await ExpectDaysAsync(4);
         await ShotAsync(page, $"range-rolling-390-{javaScript}");
 
         // The next visit opens the same way; another week is still whole, with no switch.
-        await page.GotoAsync(fixture.BaseUrl + "/plan");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/plan");
         await ExpectDaysAsync(4);
         await phone.GetByRole(AriaRole.Radio, new() { Name = "Two weeks" }).ClickAsync();
         await ExpectDaysAsync(11);
@@ -60,7 +60,7 @@ public class PlanRangeJourneyTests(E2eFixture fixture)
     {
         var title = "Range pasta " + Guid.NewGuid().ToString("N")[..6];
         var page = await fixture.SignInAsync("aubrey", width: 1440, height: 1000);
-        await page.GotoAsync(fixture.BaseUrl + "/plan");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/plan");
         var desk = page.Locator(".plan-desk");
         await desk.GetByRole(AriaRole.Radio, new() { Name = "Two weeks" }).ClickAsync();
         await Expect(desk.Locator(".board")).ToHaveCountAsync(2);
@@ -76,7 +76,7 @@ public class PlanRangeJourneyTests(E2eFixture fixture)
         await panel.Locator("button[name=mode][value=plan]").ClickAsync();
         await Expect(cell).ToContainTextAsync(title);
         await Expect(desk.Locator(".board")).ToHaveCountAsync(2);
-        await Expect(page).ToHaveURLAsync($"{fixture.BaseUrl}/plan/{PlanUi.WeekOf(PlanUi.Today())}");
+        await Expect(page).ToHaveURLAsync($"{fixture.BaseUrl}/mise/plan/{PlanUi.WeekOf(PlanUi.Today())}");
         await ShotAsync(page, "range-fortnight-1440");
 
         // Its menu works from here too.

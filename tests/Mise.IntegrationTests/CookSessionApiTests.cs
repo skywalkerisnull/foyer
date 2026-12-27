@@ -44,11 +44,11 @@ public class CookSessionApiTests(MiseFixture fixture)
         session["cooks"]?.AsArray().Select(c => Text(c, "personId")).ToList() ?? [];
 
     private static async Task<string> MeAsync(HttpClient client) =>
-        Text(await ReadAsync(await client.PostAsJsonAsync("/v1/people:claim", new { }, Ct)), "id");
+        Text(await ReadAsync(await client.PostAsJsonAsync("/mise/v1/people:claim", new { }, Ct)), "id");
 
     private static async Task<string> RecipeAsync(HttpClient parent, string? title = null)
     {
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = title ?? $"Bolognese {Tag()}",
             servings = 4,
@@ -69,11 +69,11 @@ public class CookSessionApiTests(MiseFixture fixture)
 
     private static async Task<string> EntryAsync(HttpClient parent, string recipeId, int servings = 5, int extraToFreeze = 4,
         string status = "MEAL_ENTRY_STATUS_PLANNED") =>
-        Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = FreshSaturday(), slot = "MEAL_SLOT_DINNER", recipeId, servings, extraToFreeze, status }, Ct)), "id");
 
     private static Task<HttpResponseMessage> StartAsync(HttpClient client, object body) =>
-        client.PostAsJsonAsync("/v1/cook-sessions", body, Ct);
+        client.PostAsJsonAsync("/mise/v1/cook-sessions", body, Ct);
 
     [Fact]
     public async Task Starting_from_a_recipe_returns_its_plan_and_you_as_a_cook()
@@ -97,9 +97,9 @@ public class CookSessionApiTests(MiseFixture fixture)
         Assert.NotEqual("", Text(session["plan"], "startTime"));
         Assert.NotEqual("", Text(session, "createTime"));
 
-        var read = await ReadAsync(await parent.GetAsync($"/v1/cook-sessions/{Text(session, "id")}", Ct));
+        var read = await ReadAsync(await parent.GetAsync($"/mise/v1/cook-sessions/{Text(session, "id")}", Ct));
         Assert.Equal(Text(session["plan"], "startTime"), Text(read["plan"], "startTime"));
-        Assert.Contains(Text(session, "id"), (await ReadAsync(await parent.GetAsync("/v1/cook-sessions", Ct)))["sessions"]!.AsArray()
+        Assert.Contains(Text(session, "id"), (await ReadAsync(await parent.GetAsync("/mise/v1/cook-sessions", Ct)))["sessions"]!.AsArray()
             .Select(s => Text(s, "id")));
     }
 
@@ -134,7 +134,7 @@ public class CookSessionApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
         var me = await MeAsync(parent);
-        var ella = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/people",
+        var ella = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/people",
             new { name = $"Ella{Tag()}", role = "HOUSEHOLD_ROLE_CHILD", portion = 0.75 }, Ct)), "id");
 
         var session = await ReadAsync(await StartAsync(parent, new { recipeId = await RecipeAsync(parent), cookPersonIds = new[] { ella, me } }));
@@ -183,7 +183,7 @@ public class CookSessionApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var recipe = await RecipeAsync(parent);
         var cooked = await EntryAsync(parent, recipe, extraToFreeze: 0);
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{cooked}:cook", new { }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{cooked}:cook", new { }, Ct));
         var candidate = await EntryAsync(parent, recipe, extraToFreeze: 0, status: "MEAL_ENTRY_STATUS_CANDIDATE");
 
         foreach (var entry in new[] { cooked, candidate })
@@ -205,12 +205,12 @@ public class CookSessionApiTests(MiseFixture fixture)
         var mumId = await MeAsync(mum);
         var id = Text(await ReadAsync(await StartAsync(parent, new { recipeId = await RecipeAsync(parent) })), "id");
 
-        await ReadAsync(await mum.PostAsJsonAsync($"/v1/cook-sessions/{id}:join", new { }, Ct));
-        var joined = await ReadAsync(await mum.PostAsJsonAsync($"/v1/cook-sessions/{id}:join", new { }, Ct));
+        await ReadAsync(await mum.PostAsJsonAsync($"/mise/v1/cook-sessions/{id}:join", new { }, Ct));
+        var joined = await ReadAsync(await mum.PostAsJsonAsync($"/mise/v1/cook-sessions/{id}:join", new { }, Ct));
 
         Assert.Equal([dad, mumId], CookIds(joined));
         Assert.Equal(2, joined["version"]!.GetValue<long>());
-        Assert.Equal(HttpStatusCode.NotFound, (await mum.PostAsJsonAsync($"/v1/cook-sessions/{Guid.NewGuid()}:join", new { }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await mum.PostAsJsonAsync($"/mise/v1/cook-sessions/{Guid.NewGuid()}:join", new { }, Ct)).StatusCode);
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public class CookSessionApiTests(MiseFixture fixture)
         Assert.Equal([childId], CookIds(started));
 
         var other = Text(await ReadAsync(await StartAsync(parent, new { recipeId = recipe })), "id");
-        var joined = await ReadAsync(await child.PostAsJsonAsync($"/v1/cook-sessions/{other}:join", new { }, Ct));
+        var joined = await ReadAsync(await child.PostAsJsonAsync($"/mise/v1/cook-sessions/{other}:join", new { }, Ct));
         Assert.Contains(childId, CookIds(joined));
     }
 
@@ -250,12 +250,12 @@ public class CookSessionApiTests(MiseFixture fixture)
             await db.SaveChangesAsync(Ct);
         }
 
-        var list = await ReadAsync(await parent.GetAsync("/v1/cook-sessions", Ct));
+        var list = await ReadAsync(await parent.GetAsync("/mise/v1/cook-sessions", Ct));
         Assert.DoesNotContain(id.ToString(), list["sessions"]?.AsArray().Select(s => Text(s, "id")) ?? []);
 
-        var read = await ReadAsync(await parent.GetAsync($"/v1/cook-sessions/{id}", Ct));
+        var read = await ReadAsync(await parent.GetAsync($"/mise/v1/cook-sessions/{id}", Ct));
         Assert.Equal("COOK_SESSION_STATE_ACTIVE", Text(read, "state"));
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.GetAsync($"/v1/cook-sessions/{Guid.NewGuid()}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.GetAsync($"/mise/v1/cook-sessions/{Guid.NewGuid()}", Ct)).StatusCode);
     }
 
     [Fact]
@@ -263,8 +263,8 @@ public class CookSessionApiTests(MiseFixture fixture)
     {
         var anonymous = await fixture.ApiClientAsync(null);
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/v1/cook-sessions", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/v1/cook-sessions", new { }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/mise/v1/cook-sessions", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync("/mise/v1/cook-sessions", new { }, Ct)).StatusCode);
     }
 
     [Fact]
@@ -274,17 +274,17 @@ public class CookSessionApiTests(MiseFixture fixture)
         var title = $"Goulash {Tag()}";
         var recipe = await RecipeAsync(parent, title);
         var saturday = FreshSaturday();
-        var entry = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries",
+        var entry = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
             new { date = saturday, slot = "MEAL_SLOT_DINNER", recipeId = recipe, servings = 4, extraToFreeze = 3 }, Ct)), "id");
 
-        var cooked = await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{entry}:cook", new { }, Ct));
+        var cooked = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{entry}:cook", new { }, Ct));
 
         Assert.True(cooked["cooked"]!.GetValue<bool>());
-        var batch = (await ReadAsync(await parent.GetAsync("/v1/freezer-batches", Ct)))["batches"]!.AsArray()
+        var batch = (await ReadAsync(await parent.GetAsync("/mise/v1/freezer-batches", Ct)))["batches"]!.AsArray()
             .Single(b => Text(b, "name") == title)!;
         Assert.Equal(3, Int(batch, "portions"));
         Assert.Equal(recipe, Text(batch, "recipeId"));
         Assert.Equal(saturday, Text(batch, "frozenOn"));
-        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PostAsJsonAsync($"/v1/meal-entries/{entry}:cook", new { }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{entry}:cook", new { }, Ct)).StatusCode);
     }
 }

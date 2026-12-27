@@ -172,13 +172,13 @@ public class RecipeComponentTests
     {
         var root = await UiRenderer.RenderAsync<RoastGuideCard>(new Dictionary<string, object?>
         {
-            ["Profile"] = RibEyeProfile(), ["EditHref"] = "/recipes/roast/edit",
+            ["Profile"] = RibEyeProfile(), ["EditHref"] = "/mise/recipes/roast/edit",
         });
 
         var card = root.QuerySelector("section.card.card--plain")!;
         Assert.Equal("Roast guide", card.QuerySelector(".t-small.muted")!.TextContent.Trim());
         Assert.Equal("Beef, rolled rib eye", card.QuerySelector("h2")!.TextContent.Trim());
-        Assert.Equal("Change", card.QuerySelector("a[href='/recipes/roast/edit']")!.TextContent.Trim());
+        Assert.Equal("Change", card.QuerySelector("a[href='/mise/recipes/roast/edit']")!.TextContent.Trim());
         Assert.Equal(3, card.QuerySelectorAll(".roast-guide__stats .stat").Length);
         Assert.Equal(["Start", "220 °C", "for 20 min"], Parts(card, 0));
         Assert.Equal(["Then", "180 °C", "22 min per kg"], Parts(card, 1));
@@ -212,7 +212,7 @@ public class RecipeComponentTests
             ["RecipeId"] = "bolognese", ["RecipeTitle"] = "Spaghetti bolognese", ["Today"] = today,
         });
 
-        var form = root.QuerySelector("form[method=get][action='/plan/2026-12-19/add']")!;
+        var form = root.QuerySelector("form[method=get][action='/mise/plan/2026-12-19/add']")!;
         Assert.Equal("Add to plan", root.QuerySelector("h2")!.TextContent.Trim());
         Assert.Equal("recipe", form.QuerySelector("input[type=hidden][name=kind]")!.GetAttribute("value"));
         Assert.Equal("r:bolognese", form.QuerySelector("input[type=hidden][name=pick]")!.GetAttribute("value"));
@@ -227,7 +227,7 @@ public class RecipeComponentTests
         Assert.Equal(["Breakfast", "Lunch", "Snacks", "Dinner", "Supper"], meals.Select(o => o.TextContent.Trim()));
         Assert.Equal("3", form.QuerySelector("select[name=slot] option[selected]")!.GetAttribute("value"));
         Assert.Equal("Plan it", form.QuerySelector("button[type=submit]")!.TextContent.Trim());
-        Assert.Equal("/plan/2026-12-19/add?kind=recipe&pick=r%3Abolognese&q=Spaghetti%20bolognese", AddToPlanCard.Href("bolognese", "Spaghetti bolognese", today));
+        Assert.Equal("/mise/plan/2026-12-19/add?kind=recipe&pick=r%3Abolognese&q=Spaghetti%20bolognese", AddToPlanCard.Href("bolognese", "Spaghetti bolognese", today));
     }
 
     [Fact]

@@ -7,6 +7,6 @@
   </ItemGroup>
   <ItemGroup>
     <!-- google/api/*.proto are vendored for import only; their C# types come from Google.Api.CommonProtos. -->
-    <Protobuf Include="../../proto/mise/**/*.proto" ProtoRoot="../../proto" GrpcServices="Both" />
+    <Protobuf Include="../../../proto/mise/**/*.proto" ProtoRoot="../../../proto" GrpcServices="Both" />
   </ItemGroup>
 </Project>

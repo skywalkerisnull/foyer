@@ -43,7 +43,7 @@ public class RecipeWarningComponentTests
 
         var card = root.QuerySelector("section.card[aria-labelledby=eating-heading]")!;
         Assert.Equal("Who's eating", card.QuerySelector("h2#eating-heading")!.TextContent);
-        var form = card.QuerySelector("form[method=get][action='/recipes/satay']")!;
+        var form = card.QuerySelector("form[method=get][action='/mise/recipes/satay']")!;
         Assert.Equal("Who's eating", form.QuerySelector("[role=group]")!.GetAttribute("aria-label"));
         var buttons = form.QuerySelectorAll("button.person-toggle[name=eaters]");
         Assert.Equal(["Mum is eating", "Dad is eating", "Ella is eating, allergic to peanuts", "Sam is eating"],

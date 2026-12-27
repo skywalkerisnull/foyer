@@ -1,4 +1,7 @@
 using System.Net;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using Foyer.Host.Auth;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -19,6 +22,16 @@ internal static class Pipeline
 {
     /// <summary>On every answer of ours. js/foyer.js takes one without it (the proxy's 403 away from home) as not being Foyer.</summary>
     public const string Ours = "X-Foyer";
+
+    /// <summary>From every program in it, so any change to one is another build.</summary>
+    public static BuildId Build(IEnumerable<Assembly> programs) => new(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('|',
+        programs.Append(typeof(IModule).Assembly).Select(p => $"{p.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion}:{p.ManifestModule.ModuleVersionId}").Distinct().Order(StringComparer.Ordinal)))))[..12]);
+
+    /// <summary>What the front tells a part in another container, so the page it draws says the build that answers the browser.</summary>
+    public const string BuildHeader = "X-Foyer-Front";
+
+    public static string BuildOf(HttpContext context, BuildId here) =>
+        context.Request.Headers[BuildHeader] is [{ Length: 12 } front] && front.All(char.IsAsciiHexDigitLower) ? front : here.Value;
 
     public static void AddTelemetry(this WebApplicationBuilder builder, string service)
     {
@@ -69,9 +82,9 @@ internal static class Pipeline
     /// Only our own files, and no inline script or style element. Style attributes are allowed because tile colours and bar widths
     /// are data, and forms may lead to the sign-in provider because browsers apply <c>form-action</c> to redirects after a post.
     /// </summary>
-    public static void UseOurHeaders(this WebApplication app, FoyerAuthOptions auth)
+    public static void UseOurHeaders(this WebApplication app, FoyerAuthOptions auth, IEnumerable<string> pictures, BuildId build)
     {
-        var policy = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'; font-src 'self'; manifest-src 'self'; "
+        var policy = $"default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'{string.Concat(pictures.Select(p => " https://" + p))}; font-src 'self'; manifest-src 'self'; "
             + $"connect-src 'self'; form-action 'self' {new Uri(auth.Authority).GetLeftPart(UriPartial.Authority)}; base-uri 'none'; frame-ancestors 'none'";
         app.Use((context, next) =>
         {
@@ -79,7 +92,7 @@ internal static class Pipeline
             context.Response.OnStarting(() =>
             {
                 var headers = context.Response.Headers;
-                headers[Ours] = "1";
+                headers[Ours] = build.Value;
                 headers.ContentSecurityPolicy = policy;
                 headers.XContentTypeOptions = "nosniff";
                 headers.XFrameOptions = "DENY";
@@ -111,11 +124,11 @@ internal static class Pipeline
             var failed = context.Features.Get<IExceptionHandlerPathFeature>()?.Path ?? context.Features.Get<IStatusCodeReExecuteFeature>()?.OriginalPath;
             if (failed is not null)
             {
-                if (ComeBack.IsFragment(failed)) return Task.CompletedTask;
+                if (ComeBack.IsFragment(failed) || ComeBack.WantsNoPage(context.Request)) return Task.CompletedTask;
                 context.Items[FailedPath] = new PathString(failed);
                 context.Request.Method = HttpMethods.Get;
             }
-            else if ((AuthSetup.IsApiRequest(context.Request) || context.Request.Path.StartsWithSegments("/health") || ComeBack.IsFragment(context.Request.Path))
+            else if ((AuthSetup.IsApiRequest(context.Request) || AuthSetup.IsHubRequest(context.Request) || context.Request.Path.StartsWithSegments("/health") || ComeBack.WantsNoPage(context.Request))
                 && context.Features.Get<IStatusCodePagesFeature>() is { } pages)
             {
                 pages.Enabled = false;

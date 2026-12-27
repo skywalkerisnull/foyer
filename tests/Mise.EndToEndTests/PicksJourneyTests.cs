@@ -24,7 +24,7 @@ public class PicksJourneyTests(E2eFixture fixture)
         var tag = Guid.NewGuid().ToString("N")[..6];
         var title = $"Roast {tag}";
         using var api = await fixture.ApiClientAsync("parent");
-        var created = await api.PostAsJsonAsync("v1/recipes", new
+        var created = await api.PostAsJsonAsync("mise/v1/recipes", new
         {
             title,
             servings = 4,
@@ -42,7 +42,7 @@ public class PicksJourneyTests(E2eFixture fixture)
         var recipeId = JsonNode.Parse(text)!["id"]!.GetValue<string>();
 
         var date = FreshWednesday();
-        var planned = await api.PostAsJsonAsync("v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId, servings = 4 },
+        var planned = await api.PostAsJsonAsync("mise/v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId, servings = 4 },
             TestContext.Current.CancellationToken);
         Assert.True(planned.IsSuccessStatusCode, await planned.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         return (title, tag, date);
@@ -59,11 +59,11 @@ public class PicksJourneyTests(E2eFixture fixture)
         var week = PlanUi.WeekOf(date);
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 390, height: 844);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
         await Expect(ItemRow(page, $"pumpkin{tag}")).ToHaveCountAsync(1);
         await Expect(ItemRow(page, $"carrot{tag}")).ToHaveCountAsync(0);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{date}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{date}");
         var meal = PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasText = title });
         var picks = meal.Locator("details.meal-picks");
         await Expect(picks.Locator("summary")).ToHaveTextAsync($"Vegetables: Pumpkin{tag}, parsnip{tag}");
@@ -75,13 +75,13 @@ public class PicksJourneyTests(E2eFixture fixture)
 
         // htmx swapped the plan (closing the sheet); without JavaScript the post came back to the week.
         await Expect(PlanUi.DayPanel(page)).ToHaveCountAsync(0);
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{week}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{week}");
 
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{date}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{date}");
         await Expect(PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasText = title }).Locator("details.meal-picks summary"))
             .ToHaveTextAsync($"Vegetables: Parsnip{tag}, carrot{tag}");
 
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
         await Expect(ItemRow(page, $"lamb{tag}")).ToHaveCountAsync(1);
         await Expect(ItemRow(page, $"carrot{tag}")).ToHaveCountAsync(1);
         await Expect(ItemRow(page, $"parsnip{tag}")).ToHaveCountAsync(1);
@@ -108,8 +108,8 @@ public class PicksJourneyTests(E2eFixture fixture)
                 return JsonNode.Parse(text)!["id"]!.GetValue<string>();
             }
 
-            var beefId = await PostAsync("v1/recipes", new { title = beef, servings = 4, ingredients = new[] { new { name = $"beef{tag}", quantity = 1.0, unit = "kg" } }, steps = new[] { "Fry the beef." } });
-            var vegId = await PostAsync("v1/recipes", new
+            var beefId = await PostAsync("mise/v1/recipes", new { title = beef, servings = 4, ingredients = new[] { new { name = $"beef{tag}", quantity = 1.0, unit = "kg" } }, steps = new[] { "Fry the beef." } });
+            var vegId = await PostAsync("mise/v1/recipes", new
             {
                 title = veg, servings = 4,
                 ingredients = new object[]
@@ -121,13 +121,13 @@ public class PicksJourneyTests(E2eFixture fixture)
                 },
                 steps = new[] { "Roast the vegetables." },
             });
-            var meal = await PostAsync("v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId = beefId, servings = 4 });
-            await PostAsync("v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId = vegId, withEntryId = meal, course = "COURSE_SIDE" });
+            var meal = await PostAsync("mise/v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId = beefId, servings = 4 });
+            await PostAsync("mise/v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId = vegId, withEntryId = meal, course = "COURSE_SIDE" });
         }
 
         var week = PlanUi.WeekOf(date);
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 390, height: 844);
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{date}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{date}");
         await PlanUi.DayPanel(page).GetByRole(AriaRole.Link, new() { Name = "Start cooking", Exact = true }).ClickAsync();
 
         // Under "Cook the whole meal": the dish's vegetables, ticked from its plan (the recipe's defaults).
@@ -159,7 +159,7 @@ public class PicksJourneyTests(E2eFixture fixture)
             await page.Locator(".start-confirm button", new() { HasTextString = "Start cooking" }).ClickAsync();
         }
 
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/cook/sessions/", StringComparison.Ordinal));
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/mise/cook/sessions/", StringComparison.Ordinal));
         var session = new Uri(page.Url).AbsolutePath;
         await page.GotoAsync(fixture.BaseUrl + session + "/ingredients");
         var main = page.Locator("main");
@@ -168,9 +168,9 @@ public class PicksJourneyTests(E2eFixture fixture)
         await Expect(main).Not.ToContainTextAsync($"pumpkin{tag}");
 
         // Saved back to the planned dish: the day sheet and the shopping list match the cook.
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{week}/day/{date}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{week}/day/{date}");
         await Expect(PlanUi.DayPanel(page).Locator("details.meal-picks summary")).ToHaveTextAsync($"Vegetables: Parsnip{tag}, carrot{tag}");
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{week}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{week}");
         await Expect(ItemRow(page, $"carrot{tag}")).ToHaveCountAsync(1);
         await Expect(ItemRow(page, $"pumpkin{tag}")).ToHaveCountAsync(0);
         await page.Context.CloseAsync();

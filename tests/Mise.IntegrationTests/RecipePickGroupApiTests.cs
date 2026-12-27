@@ -24,13 +24,13 @@ public class RecipePickGroupApiTests(MiseFixture fixture)
     public async Task A_pick_one_group_is_parsed_and_kept()
     {
         var parent = await fixture.ApiClientAsync("parent");
-        var parsed = await ReadAsync(await parent.PostAsJsonAsync("/v1/ingredients:parse", new { lines = new[] { "Pick one from Chicken:", "750 g chicken thighs", "? 750 g chicken breast", "", "salt" } }, Ct));
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var parsed = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/ingredients:parse", new { lines = new[] { "Pick one from Chicken:", "750 g chicken thighs", "? 750 g chicken breast", "", "salt" } }, Ct));
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = "Curry " + Guid.NewGuid().ToString("N")[..8], servings = 4, ingredients = parsed["ingredients"]!.DeepClone(), steps = new[] { "Cook." },
         }, Ct));
 
-        var fetched = await ReadAsync(await parent.GetAsync($"/v1/recipes/{created["id"]!.GetValue<string>()}", Ct));
+        var fetched = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{created["id"]!.GetValue<string>()}", Ct));
         Assert.Equal([("chicken thighs", "Chicken", true), ("chicken breast", "Chicken", false), ("salt", "", false)], Lines(fetched));
         Assert.Equal([true, true, false], fetched["ingredients"]!.AsArray().Select(i => i!["pickOne"]?.GetValue<bool>() ?? false));
     }
@@ -41,7 +41,7 @@ public class RecipePickGroupApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var title = "Roast lamb " + Guid.NewGuid().ToString("N")[..8];
 
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title,
             servings = 4,
@@ -58,10 +58,10 @@ public class RecipePickGroupApiTests(MiseFixture fixture)
         List<(string, string, bool)> expected = [("lamb leg", "", false), ("pumpkin", "Vegetables", true), ("carrot", "Vegetables", false), ("salt", "", false)];
         Assert.Equal(expected, Lines(created));
 
-        var fetched = await ReadAsync(await parent.GetAsync($"/v1/recipes/{id}", Ct));
+        var fetched = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{id}", Ct));
         Assert.Equal(expected, Lines(fetched));
 
-        var updated = await ReadAsync(await parent.PutAsJsonAsync($"/v1/recipes/{id}", new
+        var updated = await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/recipes/{id}", new
         {
             id,
             title,
@@ -76,9 +76,9 @@ public class RecipePickGroupApiTests(MiseFixture fixture)
         }, Ct));
         List<(string, string, bool)> after = [("lamb leg", "", false), ("pumpkin", "Vegetables", false), ("parsnip", "Vegetables", true)];
         Assert.Equal(after, Lines(updated));
-        Assert.Equal(after, Lines(await ReadAsync(await parent.GetAsync($"/v1/recipes/{id}", Ct))));
+        Assert.Equal(after, Lines(await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{id}", Ct))));
 
-        await parent.DeleteAsync($"/v1/recipes/{id}", Ct);
+        await parent.DeleteAsync($"/mise/v1/recipes/{id}", Ct);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public class RecipePickGroupApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
 
-        var response = await parent.PostAsJsonAsync("/v1/recipes", new
+        var response = await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = "Too long",
             servings = 4,
@@ -103,7 +103,7 @@ public class RecipePickGroupApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
 
-        var body = await ReadAsync(await parent.PostAsJsonAsync("/v1/ingredients:parse", new
+        var body = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/ingredients:parse", new
         {
             lines = new[] { "1 kg lamb leg", "Pick from Vegetables:", "500g pumpkin", "? 2 carrots, chopped", "", "salt" },
         }, Ct));

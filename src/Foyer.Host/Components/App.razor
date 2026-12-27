@@ -5,6 +5,12 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    @* Which build and whose page this is, for js/offline.js and js/foyer.js. The person is a hash, to compare and nothing else. *@
+    <meta name="foyer-build" content="@Pipeline.BuildOf(Context, Build)" />
+    @if (SignInKey.Of(Context.User) is { } whose)
+    {
+        <meta name="foyer-user" content="@whose" />
+    }
     <link rel="icon" href="@Files.Url("/_foyer/icons/favicon-32.png")" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="@Files.Url("/_foyer/icons/apple-touch-icon.png")" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -19,8 +25,9 @@
         <link rel="stylesheet" href="@Files.Url(sheet)" />
     }
     @* htmx keeps no pages in the browser's storage and needs nothing the Content-Security-Policy refuses. Error pages are pages too. *@
-    <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"globalViewTransitions":true,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}' />
+    <meta name="htmx-config" content='{"historyCacheSize":0,"refreshOnHistoryMiss":true,"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}' />
     <script src="@Files.Url("/_foyer/js/htmx.min.js")" defer></script>
+    <script src="@Files.Url("/_foyer/js/offline.js")" defer></script>
     <script src="@Files.Url("/_foyer/js/foyer.js")" defer></script>
     @foreach (var script in areas.SelectMany(a => a.Info.Scripts ?? []))
     {
@@ -28,18 +35,19 @@
     }
     <HeadOutlet />
 </head>
-<body hx-boost="true" hx-target="#app" hx-select="#app" hx-swap="outerHTML show:window:top">
+<body hx-boost="true" hx-target="#app" hx-select="#app" hx-swap="outerHTML show:window:top transition:true">
     <IconSprite />
     <Router AppAssembly="typeof(App).Assembly" AdditionalAssemblies="Modules.Here.Select(m => m.Pages).Distinct()">
         <Found Context="route">
             <RouteView RouteData="route" DefaultLayout="typeof(MainLayout)" />
         </Found>
     </Router>
-    <p class="said" id="said" role="status"></p>
+    <p class="said" id="said" role="status" popover="manual"></p>
 </body>
 </html>
 
 @code {
+    [Inject] private BuildId Build { get; set; } = null!;
     [Inject] private ModuleSet Modules { get; set; } = null!;
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyList<Area> areas = [];

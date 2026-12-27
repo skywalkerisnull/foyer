@@ -1,4 +1,4 @@
-@page "/recipes/{Id}"
+@page "/mise/recipes/{Id}"
 @inject MiseApiClient Api
 @inject NavigationManager Nav
 @inject TimeProvider Clock
@@ -8,7 +8,7 @@
 {
     <PageTitle>Not found · Mise</PageTitle>
     <EmptyState Title="Recipe not found" Icon="IconName.Book" IsPageTitle="true">
-        <Actions><Button Href="/recipes" Variant="ButtonVariant.Secondary">Back to the recipes</Button></Actions>
+        <Actions><Button Href="/mise/recipes" Variant="ButtonVariant.Secondary">Back to the recipes</Button></Actions>
     </EmptyState>
 }
 else
@@ -16,10 +16,10 @@ else
     <PageTitle>@recipe.Title · Mise</PageTitle>
     <div class="recipe-page">
     <article class="recipe">
-        <PageHeader Title="@recipe.Title" BackHref="/recipes" BackLabel="Back to recipes">
+        <PageHeader Title="@recipe.Title" BackHref="/mise/recipes" BackLabel="Back to recipes">
             <Actions>
                 <AuthorizeView Policy="@MisePolicies.Parent">
-                    <Button Href="@($"/recipes/{recipe.Id}/edit")" Variant="ButtonVariant.Secondary" Icon="IconName.Edit">Edit</Button>
+                    <Button Href="@($"/mise/recipes/{recipe.Id}/edit")" Variant="ButtonVariant.Secondary" Icon="IconName.Edit">Edit</Button>
                 </AuthorizeView>
             </Actions>
         </PageHeader>
@@ -45,7 +45,7 @@ else
             }
             @if (recipe.Tags.Count > 0)
             {
-                <div class="tags">@foreach (var t in recipe.Tags) { <Chip Element="ChipElement.Link" Href="@($"/recipes?q={Uri.EscapeDataString(t)}")">@t</Chip> }</div>
+                <div class="tags">@foreach (var t in recipe.Tags) { <Chip Element="ChipElement.Link" Href="@($"/mise/recipes?q={Uri.EscapeDataString(t)}")">@t</Chip> }</div>
             }
         </div>
 
@@ -59,7 +59,7 @@ else
         @if (roast is not null)
         {
             <AuthorizeView Policy="@MisePolicies.Parent">
-                <Authorized><RoastGuideCard Profile="roast" EditHref="@($"/recipes/{recipe.Id}/edit")" /></Authorized>
+                <Authorized><RoastGuideCard Profile="roast" EditHref="@($"/mise/recipes/{recipe.Id}/edit")" /></Authorized>
                 <NotAuthorized><RoastGuideCard Profile="roast" /></NotAuthorized>
             </AuthorizeView>
         }
@@ -67,8 +67,8 @@ else
         <div class="recipe__body">
             <section class="ingredients" aria-labelledby="ingredients-heading">
                 <h2 class="t-h2" id="ingredients-heading">Ingredients</h2>
-                <form method="get" action="/recipes/@recipe.Id" class="scale"
-                      hx-get="/recipes/@recipe.Id/_ingredients" hx-target="#ingredients" hx-trigger="change, submit">
+                <form method="get" action="/mise/recipes/@recipe.Id" class="scale"
+                      hx-get="/mise/recipes/@recipe.Id/_ingredients" hx-target="#ingredients" hx-trigger="change, submit">
                     <TextField Id="servings" Name="servings" Label="Serves" Type="number" Small="true"
                                Value="@ShownServings.ToString(System.Globalization.CultureInfo.InvariantCulture)" min="1" max="100" />
                     @if (Eaters is not null) { <input type="hidden" name="eaters" value="@Eaters" /> }
@@ -80,7 +80,7 @@ else
                 @if (recipe.Ingredients.Count > 0)
                 {
                     <AuthorizeView Policy="@MisePolicies.Parent">
-                        <p class="t-small"><a class="product-link" href="@($"/recipes/{recipe.Id}/products")">Products we buy for this</a></p>
+                        <p class="t-small"><a class="product-link" href="@($"/mise/recipes/{recipe.Id}/products")">Products we buy for this</a></p>
                     </AuthorizeView>
                 }
             </section>
@@ -94,7 +94,7 @@ else
                 <Button Href="@AddToPlanCard.Href(recipe.Id, recipe.Title, today)" Variant="ButtonVariant.Secondary">Add to plan</Button>
             </AuthorizeView>
             <Button Href="@PrepHref" Size="UiSize.Lg" Icon="IconName.Flame"
-                    data-panel hx-get="@($"/recipes/{recipe.Id}/_prep")" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
+                    data-panel hx-get="@($"/mise/recipes/{recipe.Id}/_prep")" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
         </div>
     </article>
 
@@ -104,7 +104,7 @@ else
             <h2 class="t-h2" id="cook-it-heading">Cook it</h2>
             <p class="t-small muted">Pick who's eating, the servings and a serve time, then cook step by step together.</p>
             <Button Href="@PrepHref" Size="UiSize.Lg" Block="true" Icon="IconName.Flame"
-                    data-panel hx-get="@($"/recipes/{recipe.Id}/_prep")" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
+                    data-panel hx-get="@($"/mise/recipes/{recipe.Id}/_prep")" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
         </Card>
         <AuthorizeView Policy="@MisePolicies.Parent">
             <AddToPlanCard RecipeId="@recipe.Id" RecipeTitle="@recipe.Title" Today="today" />
@@ -133,7 +133,7 @@ else
         : recipe is null ? 1
         : people.Count > 0 ? RecipeEatersQuery.Serves(people, eating, recipe.Servings)
         : recipe.Servings;
-    private string PrepHref => $"/recipes/{recipe!.Id}/prep";
+    private string PrepHref => $"/mise/recipes/{recipe!.Id}/prep";
     private double Factor => recipe is null || recipe.Servings < 1 ? 1 : (double)ShownServings / recipe.Servings;
 
     protected override async Task OnInitializedAsync()

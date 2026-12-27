@@ -1,3 +1,4 @@
+using Icon = Mise.Server.Web.Components.Ui.Icon;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Mise.Contracts.Plans.V1;
@@ -21,8 +22,8 @@ public class PageLayoutComponentTests
         var lists = root.QuerySelectorAll("section.list").ToList();
         var household = Assert.Single(lists);
         var rows = household.QuerySelectorAll("a.row").ToList();
-        var notifications = rows.Single(r => r.GetAttribute("href") == "/notifications");
-        Assert.Equal("/notifications", rows[^1].GetAttribute("href"));
+        var notifications = rows.Single(r => r.GetAttribute("href") == "/mise/notifications");
+        Assert.Equal("/mise/notifications", rows[^1].GetAttribute("href"));
         var bell = await IconMarkupAsync(IconName.Bell);
         Assert.Equal(bell, notifications.QuerySelector(".mag svg")!.InnerHtml);
         Assert.NotEqual(await IconMarkupAsync(IconName.Timer), bell);
@@ -61,7 +62,7 @@ public class PageLayoutComponentTests
     {
         var root = await UiRenderer.RenderAsync<PantryAddForm>();
 
-        var form = root.QuerySelector("form.pantry-add[action='/pantry']")!;
+        var form = root.QuerySelector("form.pantry-add[action='/mise/pantry']")!;
         // Shown by mise.css only while "Where" is Garden (no script needed); the server ignores it for anywhere else.
         var season = form.QuerySelector(".pantry-add__season")!;
         Assert.NotNull(season.QuerySelector("input[type=checkbox][name=inSeason]"));

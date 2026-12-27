@@ -1,8 +1,8 @@
-@page "/cook/sessions/{Id}"
-@page "/cook/sessions/{Id}/steps"
-@page "/cook/sessions/{Id}/ingredients"
-@page "/cook/sessions/{Id}/finish"
-@page "/cook/sessions/{Id}/timeline"
+@page "/mise/cook/sessions/{Id}"
+@page "/mise/cook/sessions/{Id}/steps"
+@page "/mise/cook/sessions/{Id}/ingredients"
+@page "/mise/cook/sessions/{Id}/finish"
+@page "/mise/cook/sessions/{Id}/timeline"
 @layout CookLayout
 @inject MiseApiClient Api
 @inject NavigationManager Navigation
@@ -18,7 +18,7 @@
     {
         <PageTitle>Not found · Mise</PageTitle>
         <EmptyState Title="Cook session not found" Icon="IconName.Flame" IsPageTitle="true">
-            <Actions><Button Href="/cook" Variant="ButtonVariant.Secondary">Back to Cook</Button></Actions>
+            <Actions><Button Href="/mise/cook" Variant="ButtonVariant.Secondary">Back to Cook</Button></Actions>
         </EmptyState>
     }
     else

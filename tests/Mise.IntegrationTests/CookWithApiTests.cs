@@ -26,9 +26,9 @@ public class CookWithApiTests(MiseFixture fixture)
 
     private static async Task<string> RoastAsync(HttpClient parent, string title)
     {
-        var profiles = (await ReadAsync(await parent.GetAsync("/v1/roast-profiles", Ct)))["profiles"]!.AsArray();
+        var profiles = (await ReadAsync(await parent.GetAsync("/mise/v1/roast-profiles", Ct)))["profiles"]!.AsArray();
         var ribEye = Text(profiles.First(p => p!["name"]!.GetValue<string>().StartsWith("Beef: rolled rib eye"))!, "id");
-        return Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        return Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"{title} {Tag()}", servings = 6, roastProfileId = ribEye,
             ingredients = new object[] { new { name = "rolled rib eye", quantity = 2.0, unit = "kg" } },
@@ -42,7 +42,7 @@ public class CookWithApiTests(MiseFixture fixture)
     }
 
     private static async Task<string> VegetablesAsync(HttpClient parent) =>
-        Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Roast vegetables {Tag()}", servings = 6,
             ingredients = new object[]
@@ -55,7 +55,7 @@ public class CookWithApiTests(MiseFixture fixture)
         }, Ct)), "id");
 
     private static async Task<string> GravyAsync(HttpClient parent) =>
-        Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Gravy {Tag()}", servings = 4,
             ingredients = new object[] { new { name = "stock", quantity = 500.0, unit = "ml" } },
@@ -74,7 +74,7 @@ public class CookWithApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var (beef, veg, gravy, lamb) = (await RoastAsync(parent, "Rib eye"), await VegetablesAsync(parent), await GravyAsync(parent), await RoastAsync(parent, "Second roast"));
 
-        var plan = await ReadAsync(await parent.PostAsJsonAsync($"/v1/recipes/{beef}/cook-plan", new
+        var plan = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/recipes/{beef}/cook-plan", new
         {
             servings = 6, weightGrams = 2000, serveTime = Serve(),
             extraDishes = new object[]
@@ -104,7 +104,7 @@ public class CookWithApiTests(MiseFixture fixture)
 
         async Task<string> RefusedAsync(object[] extra)
         {
-            var response = await parent.PostAsJsonAsync($"/v1/recipes/{beef}/cook-plan", new { servings = 4, extraDishes = extra }, Ct);
+            var response = await parent.PostAsJsonAsync($"/mise/v1/recipes/{beef}/cook-plan", new { servings = 4, extraDishes = extra }, Ct);
             var text = await response.Content.ReadAsStringAsync(Ct);
             Assert.True(response.StatusCode == HttpStatusCode.BadRequest, text);
             return text;
@@ -118,7 +118,7 @@ public class CookWithApiTests(MiseFixture fixture)
         Assert.Contains("extra_dishes", await RefusedAsync([new { recipeId = "nonsense" }]));
 
         // The same rules starting a cook.
-        var start = await parent.PostAsJsonAsync("/v1/cook-sessions", new { recipeId = beef, servings = 4, extraDishes = new[] { new { recipeId = lamb } } }, Ct);
+        var start = await parent.PostAsJsonAsync("/mise/v1/cook-sessions", new { recipeId = beef, servings = 4, extraDishes = new[] { new { recipeId = lamb } } }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, start.StatusCode);
     }
 
@@ -128,7 +128,7 @@ public class CookWithApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var (beef, veg, gravy) = (await RoastAsync(parent, "Rib eye"), await VegetablesAsync(parent), await GravyAsync(parent));
 
-        var session = await ReadAsync(await parent.PostAsJsonAsync("/v1/cook-sessions", new
+        var session = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/cook-sessions", new
         {
             recipeId = beef, servings = 6, weightGrams = 2000, serveTime = Serve(),
             extraDishes = new object[] { new { recipeId = veg, picks = new { names = new[] { "pumpkin" } } }, new { recipeId = gravy } },
@@ -139,18 +139,18 @@ public class CookWithApiTests(MiseFixture fixture)
         Assert.DoesNotContain("carrots", Ingredients(session["plan"]!));
 
         // A change to a dish's recipe shows on the next read: the session keeps inputs, not a plan.
-        var gravyRecipe = await ReadAsync(await parent.GetAsync($"/v1/recipes/{gravy}", Ct));
+        var gravyRecipe = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{gravy}", Ct));
         gravyRecipe["method"] = new JsonArray(new JsonObject { ["text"] = "Whisk the gravy.", ["timing"] = new JsonObject { ["kind"] = "STEP_TIMING_KIND_FIXED", ["minutes"] = 5 } });
         gravyRecipe.AsObject().Remove("steps");
-        await ReadAsync(await parent.PutAsJsonAsync($"/v1/recipes/{gravy}", gravyRecipe, Ct));
-        var again = await ReadAsync(await parent.GetAsync($"/v1/cook-sessions/{id}", Ct));
+        await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/recipes/{gravy}", gravyRecipe, Ct));
+        var again = await ReadAsync(await parent.GetAsync($"/mise/v1/cook-sessions/{id}", Ct));
         Assert.Equal([beef, veg, gravy], Dishes(again["plan"]!));
         Assert.Contains("Whisk the gravy.", Steps(again["plan"]!));
         Assert.Contains("Roast the vegetables.", Steps(again["plan"]!));
         Assert.DoesNotContain("carrots", Ingredients(again["plan"]!));
 
         // No meal to mark cooked: finishing just finishes.
-        var finished = await ReadAsync(await parent.PostAsJsonAsync($"/v1/cook-sessions/{id}:finish", new { markCooked = true }, Ct));
+        var finished = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/cook-sessions/{id}:finish", new { markCooked = true }, Ct));
         Assert.Equal("COOK_SESSION_STATE_FINISHED", Text(finished, "state"));
         Assert.False(finished["markedCooked"]?.GetValue<bool>() ?? false);
     }

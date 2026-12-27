@@ -372,7 +372,7 @@ public class StartCookingQueryTests
         var q = new StartCookingQuery { CooksPosted = "1", Cook = ["dad", "ella"], Extra = "4", Entry = "e1", Week = "2026-12-19", When = "at", Serve = "18:30" };
         var model = new StartCookingModel(Bolognese(), null, WithMe(), ResolveAsDad(q, Entry()), null, new Dictionary<string, string>(), At(14, 0), Zone);
 
-        Assert.Equal("/recipes/r1/prep?cooks_posted=1&cook=dad&cook=ella&extra=4&entry=e1&week=2026-12-19&when=at&serve=18%3A30",
+        Assert.Equal("/mise/recipes/r1/prep?cooks_posted=1&cook=dad&cook=ella&extra=4&entry=e1&week=2026-12-19&when=at&serve=18%3A30",
             model.Url(start: false));
     }
 
@@ -382,9 +382,9 @@ public class StartCookingQueryTests
         var q = new StartCookingQuery { EatersPosted = "1", Eater = ["mum", "dad"], Servings = "3", Kg = "2,6", Doneness = "Rare", When = "at", Serve = "18:00" };
         var model = new StartCookingModel(RibEye(), RibEyeProfile(), People(), Resolve(q, roast: true), null, new Dictionary<string, string>(), At(14, 0), Zone);
 
-        Assert.Equal("/recipes/r2/prep?eaters_posted=1&eater=mum&eater=dad&servings=3&kg=2%2C6&doneness=Rare&when=at&serve=18%3A00&start=1",
+        Assert.Equal("/mise/recipes/r2/prep?eaters_posted=1&eater=mum&eater=dad&servings=3&kg=2%2C6&doneness=Rare&when=at&serve=18%3A00&start=1",
             model.Url(start: true));
-        Assert.Equal("/recipes/r2/_prep-sheet?eaters_posted=1&eater=mum&eater=dad&kg=2%2C6&doneness=Rare&when=now",
+        Assert.Equal("/mise/recipes/r2/_prep-sheet?eaters_posted=1&eater=mum&eater=dad&kg=2%2C6&doneness=Rare&when=now",
             model.Url(start: false, path: "_prep-sheet", when: "now", resetServings: true));
     }
 }

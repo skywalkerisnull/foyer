@@ -31,7 +31,7 @@ public class DidntHappenJourneyTests(E2eFixture fixture)
 
     private async Task<string> CreateRecipeAsync(IPage page, string title, string ingredients)
     {
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", ingredients);
@@ -43,7 +43,7 @@ public class DidntHappenJourneyTests(E2eFixture fixture)
     /// <summary>Opens the day page and follows the planned meal's link (e.g. "Didn't happen" or "Move").</summary>
     private async Task OpenFromDayAsync(IPage page, DateOnly day, string title, string link)
     {
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{PlanUi.WeekOf(Text(day))}/day/{Text(day)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{PlanUi.WeekOf(Text(day))}/day/{Text(day)}");
         var entry = PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasTextString = title });
         await entry.GetByRole(AriaRole.Link, new() { Name = link, Exact = true }).ClickAsync();
     }
@@ -61,7 +61,7 @@ public class DidntHappenJourneyTests(E2eFixture fixture)
         await PlanUi.PlanAsync(page, fixture.BaseUrl, Text(week.AddDays(2)), "leftovers", roast);
 
         // The day sheet, then Didn't happen: both open over the plan.
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{Text(week)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{Text(week)}");
         await PlanUi.Tile(page, Text(sunday)).ClickAsync();
         await Expect(PlanUi.DayPanel(page)).ToBeVisibleAsync();
         await PlanUi.DayPanel(page).GetByRole(AriaRole.Link, new() { Name = "Didn't happen", Exact = true }).ClickAsync();
@@ -105,7 +105,7 @@ public class DidntHappenJourneyTests(E2eFixture fixture)
         await Expect(Panel(page).Locator(".alert--warn", new() { HasTextString = "That's 4 days later." })).ToHaveCountAsync(1);
         await Panel(page).GetByRole(AriaRole.Button, new() { Name = $"Move roast to {DayAndDate(thursday)}" }).ClickAsync();
 
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{Text(week)}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{Text(week)}");
         await Expect(PlanUi.Tile(page, Text(thursday)).Locator(".tile__title")).ToHaveTextAsync(roast);
         await Expect(PlanUi.Tile(page, Text(thursday.AddDays(1))).Locator(".tile__sub")).ToHaveTextAsync("Leftovers from Thursday");
     }
@@ -117,7 +117,7 @@ public class DidntHappenJourneyTests(E2eFixture fixture)
         var id = Unique();
         var bolognese = await CreateRecipeAsync(page, $"Spaghetti {id} bolognese", $"500 g mince-{id}");
         var soup = $"Soup {id}";
-        await page.GotoAsync($"{fixture.BaseUrl}/freezer");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/freezer");
         await page.FillAsync("#fz-name", soup);
         await page.FillAsync("#fz-portions", "4");
         await page.ClickAsync("button:has-text('Add to freezer')");
@@ -184,7 +184,7 @@ public class DidntHappenJourneyTests(E2eFixture fixture)
 
         await Expect(Panel(page)).ToHaveCountAsync(0);
         await Expect(PlanUi.Tile(page, Text(monday)).Locator(".tile__sub")).ToHaveTextAsync("Leftovers from Sunday");
-        await page.GotoAsync($"{fixture.BaseUrl}/plan/{Text(week)}/day/{Text(sunday)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{Text(week)}/day/{Text(sunday)}");
         await Expect(PlanUi.DayPanel(page).Locator(".entry.planned", new() { HasTextString = stew }).Locator(".chip--success")).ToHaveTextAsync("Had it");
     }
 
@@ -200,7 +200,7 @@ public class DidntHappenJourneyTests(E2eFixture fixture)
         // Something else that week, so it still shows its days (a week with only skipped meals shows "Nothing planned yet").
         var dal = await CreateRecipeAsync(page, $"Dal {id}", $"1 cup lentils-{id}");
         await PlanUi.PlanAsync(page, fixture.BaseUrl, Text(week), "recipe", dal);
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{Text(week)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(week)}");
         await Expect(page.Locator(".shopping-item", new() { HasTextString = $"chicken-{id}" })).ToHaveCountAsync(1);
 
         await OpenFromDayAsync(page, tuesday, curry, "Didn't happen");
@@ -208,10 +208,10 @@ public class DidntHappenJourneyTests(E2eFixture fixture)
         await Panel(page).GetByRole(AriaRole.Button, new() { Name = "Show what changes" }).ClickAsync();
         await Panel(page).GetByRole(AriaRole.Button, new() { Name = $"Skip {curry}" }).ClickAsync();
 
-        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{Text(week)}");
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{Text(week)}");
         await Expect(PlanUi.Tile(page, Text(tuesday))).ToContainTextAsync($"Skipped: {curry}");
         await Expect(PlanUi.Tile(page, Text(tuesday)).Locator(".tile__title")).ToHaveTextAsync("Nothing yet");
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{Text(week)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(week)}");
         await Expect(page.Locator(".shopping-item", new() { HasTextString = $"chicken-{id}" })).ToHaveCountAsync(0);
     }
 
@@ -227,7 +227,7 @@ public class DidntHappenJourneyTests(E2eFixture fixture)
         await PlanUi.PlanAsync(page, fixture.BaseUrl, Text(tuesday), "recipe", pie);
 
         // Done shopping (htmx): the list says so in place.
-        await page.GotoAsync($"{fixture.BaseUrl}/shopping/{Text(week)}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(week)}");
         await page.GetByRole(AriaRole.Button, new() { Name = "Done shopping" }).ClickAsync();
         await Expect(page.Locator("#shopping-list .alert--success")).ToContainTextAsync("Shopped ");
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Done shopping" })).ToHaveCountAsync(0);
@@ -241,13 +241,13 @@ public class DidntHappenJourneyTests(E2eFixture fixture)
         move = nojs.Locator("dialog[open]#move-to-panel");
         await Night(move, nextTuesday).ClickAsync();
         await move.GetByRole(AriaRole.Button, new() { Name = "Move it" }).ClickAsync();
-        await nojs.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/plan/{Text(week)}");
+        await nojs.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{Text(week)}");
 
-        await nojs.GotoAsync($"{fixture.BaseUrl}/plan/{Text(nextTuesday.AddDays(-3))}");
+        await nojs.GotoAsync($"{fixture.BaseUrl}/mise/plan/{Text(nextTuesday.AddDays(-3))}");
         await Expect(PlanUi.Tile(nojs, Text(nextTuesday)).Locator(".tile__title")).ToHaveTextAsync(pie);
-        await nojs.GotoAsync($"{fixture.BaseUrl}/shopping/{Text(week)}");
+        await nojs.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(week)}");
         await Expect(nojs.Locator(".shopping-item", new() { HasTextString = $"steak-{id}" })).ToHaveCountAsync(1);
-        await nojs.GotoAsync($"{fixture.BaseUrl}/shopping/{Text(week.AddDays(7))}");
+        await nojs.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(week.AddDays(7))}");
         await Expect(nojs.Locator(".shopping-item", new() { HasTextString = $"steak-{id}" })).ToHaveCountAsync(0);
 
         // Not done yet brings the button back.
@@ -265,17 +265,17 @@ public class DidntHappenJourneyTests(E2eFixture fixture)
         var week = FreshWeek();
         var tuesday = week.AddDays(3);
         await PlanUi.PlanAsync(parent, fixture.BaseUrl, Text(tuesday), "recipe", soup);
-        await parent.GotoAsync($"{fixture.BaseUrl}/plan/{Text(week)}/day/{Text(tuesday)}");
+        await parent.GotoAsync($"{fixture.BaseUrl}/mise/plan/{Text(week)}/day/{Text(tuesday)}");
         var path = await PlanUi.DayPanel(parent).Locator(".entry.planned", new() { HasTextString = soup })
             .GetByRole(AriaRole.Link, new() { Name = "Didn't happen" }).GetAttributeAsync("href");
-        Assert.StartsWith("/plan/entries/", path);
+        Assert.StartsWith("/mise/plan/entries/", path);
 
         var kid = await fixture.SignInAsync("child-sam", width: 390, height: 844);
         await kid.GotoAsync(fixture.BaseUrl + path);
-        await Expect(kid.Locator("h1")).ToHaveTextAsync("You can't do that");
+        await Expect(kid.Locator("h1")).ToHaveTextAsync("That isn't open to you");
         await Expect(kid.Locator("#didnt-happen-panel")).ToHaveCountAsync(0);
 
-        await kid.GotoAsync($"{fixture.BaseUrl}/plan/{Text(week)}/day/{Text(tuesday)}");
+        await kid.GotoAsync($"{fixture.BaseUrl}/mise/plan/{Text(week)}/day/{Text(tuesday)}");
         var entry = PlanUi.DayPanel(kid).Locator(".entry.planned", new() { HasTextString = soup });
         await Expect(entry).ToHaveCountAsync(1);
         await Expect(entry.GetByRole(AriaRole.Link, new() { Name = "Move", Exact = true })).ToHaveCountAsync(0);

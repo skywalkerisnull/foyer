@@ -1,5 +1,5 @@
-@page "/products/new"
-@page "/products/{Id}/edit"
+@page "/mise/products/new"
+@page "/mise/products/{Id}/edit"
 @attribute [Authorize(Policy = MisePolicies.Parent)]
 @inject MiseApiClient Api
 @inject NavigationManager Navigation
@@ -15,7 +15,7 @@
     @if (Error is not null) { <Alert Tone="AlertTone.Error">@Error</Alert> }
     else if (Ask) { <Alert>Linked. The address doesn't say how much a pack holds: add it and the list can say how many to buy.</Alert> }
     <Card Variant="CardVariant.Plain">
-        <form method="post" action="/products/save" class="form-stack">
+        <form method="post" action="/mise/products/save" class="form-stack">
             <AntiforgeryToken />
             <input type="hidden" name="id" value="@Id" />
             <input type="hidden" name="recipe" value="@Recipe" />
@@ -62,7 +62,7 @@
     </Card>
     @if (Id is not null)
     {
-        <form method="post" action="/products/@Uri.EscapeDataString(Id)/delete" class="form-stack">
+        <form method="post" action="/mise/products/@Uri.EscapeDataString(Id)/delete" class="form-stack">
             <AntiforgeryToken />
             <input type="hidden" name="recipe" value="@Recipe" />
             <input type="hidden" name="week" value="@Week" />
@@ -105,7 +105,7 @@
         var found = Id is null ? new ProductLink { PackUnit = "g" } : links.FirstOrDefault(l => l.Id == Id);
         if (found is null)
         {
-            Navigation.NavigateTo("/products?error=" + Uri.EscapeDataString("That's no longer there: someone else may have changed it."));
+            Navigation.NavigateTo("/mise/products?error=" + Uri.EscapeDataString("That's no longer there: someone else may have changed it."));
             return;
         }
 

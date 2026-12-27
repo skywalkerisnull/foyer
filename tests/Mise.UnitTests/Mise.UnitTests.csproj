@@ -12,9 +12,10 @@
 
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Mise.Server/Mise.Server.csproj" />
+    <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Foyer" />
   </ItemGroup>
 </Project>

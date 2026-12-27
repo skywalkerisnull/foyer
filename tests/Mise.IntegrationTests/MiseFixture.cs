@@ -33,7 +33,7 @@ public sealed class MiseFixture : IAsyncLifetime
 
     /// <summary>Every push the server sent, instead of a push service.</summary>
     public RecordingPushTransport Pushes => Factory.Pushes;
-    public string Issuer => $"http://{oidc.Hostname}:{oidc.GetMappedPublicPort(8080)}/mise";
+    public string Issuer => $"http://{oidc.Hostname}:{oidc.GetMappedPublicPort(8080)}/foyer";
 
     public async ValueTask InitializeAsync()
     {
@@ -86,7 +86,7 @@ public sealed class MiseFixture : IAsyncLifetime
     {
         // https, so the Secure session and correlation cookies are kept and sent back.
         var client = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
-        var challenge = await client.GetAsync("/plan");
+        var challenge = await client.GetAsync("/mise/plan");
         var authorize = challenge.Headers.Location ?? throw new InvalidOperationException($"No sign-in redirect: {(int)challenge.StatusCode}");
         using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
         var login = await provider.PostAsync(authorize, new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = username }));
@@ -134,7 +134,7 @@ public sealed class MiseFactory(string connectionString, string issuer) : WebApp
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:mise", connectionString);
+        builder.UseSetting("ConnectionStrings:foyer", connectionString);
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
         builder.ConfigureTestServices(services =>
@@ -142,7 +142,6 @@ public sealed class MiseFactory(string connectionString, string issuer) : WebApp
             // The web front end reaches the API over HTTP; in-process, that's the test server.
             services.AddHttpClient<MiseApiClient>(c => c.BaseAddress = new Uri("http://localhost/"))
                 .ConfigurePrimaryHttpMessageHandler(() => Server.CreateHandler());
-            services.AddSingleton<IStartupFilter, FailingRouteFilter>();
             // Never a real push service from a test: pushes are recorded (NotificationApiTests reads them).
             services.AddSingleton<Mise.Server.Notifications.IPushTransport>(Pushes);
         });
@@ -150,23 +149,6 @@ public sealed class MiseFactory(string connectionString, string issuer) : WebApp
 
     /// <summary>Every push the server sent, instead of a push service.</summary>
     public RecordingPushTransport Pushes { get; } = new();
-
-    /// <summary>The message of the failure <see cref="FailingRouteFilter"/> throws: it must never reach the page.</summary>
-    public const string FailureSecret = "kaboom-internal-detail";
-
-    /// <summary>
-    /// Adds <c>/_test/fail</c>, which throws, to the end of the pipeline (after the app's endpoints, so it only runs for
-    /// a request no endpoint takes): the stand-in for any page or form post that fails.
-    /// </summary>
-    private sealed class FailingRouteFilter : IStartupFilter
-    {
-        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
-        {
-            next(app);
-            app.Use((HttpContext context, RequestDelegate rest) =>
-                context.Request.Path == "/_test/fail" ? throw new InvalidOperationException(FailureSecret) : rest(context));
-        };
-    }
 }
 
 [CollectionDefinition(Name)]

@@ -15,7 +15,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
 
     private static ILocator Sheet(IPage page) => page.Locator("dialog#start-panel[open]");
 
-    private static string RecipeId(IPage page) => new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[1];
+    private static string RecipeId(IPage page) => new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[2];
 
     private static async Task SetRuleAsync(IPage page, int step, string rule, string? stage = null, int? minutes = null)
     {
@@ -32,7 +32,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("aubrey");
         var title = $"Roast {Tag()}";
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "6");
         await page.Locator("#roast").SelectOptionAsync(new SelectOptionValue { Label = SeededRibEye });
@@ -51,7 +51,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
     private async Task<string> CreateBologneseAsync()
     {
         var page = await fixture.SignInAsync("aubrey");
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", $"Bolognese {Tag()}");
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", "500 g beef mince\n400 g spaghetti");
@@ -70,13 +70,13 @@ public class StartCookingJourneyTests(E2eFixture fixture)
     {
         var name = $"Cook {Tag()}";
         var admin = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
-        await admin.GotoAsync(fixture.BaseUrl + "/people/new");
+        await admin.GotoAsync(fixture.BaseUrl + "/mise/people/new");
         var panel = admin.Locator("dialog[open].panel-dialog");
         await panel.Locator("#p-name").FillAsync(name);
         await panel.Locator(".segmented--radios label", new() { HasTextRegex = new Regex("^Parent$") }).ClickAsync();
         await panel.Locator(".segmented--radios label", new() { HasTextRegex = new Regex("^1$") }).ClickAsync();
         await panel.GetByRole(AriaRole.Button, new() { Name = "Save person" }).ClickAsync();
-        await admin.WaitForURLAsync(fixture.BaseUrl + "/people");
+        await admin.WaitForURLAsync(fixture.BaseUrl + "/mise/people");
         await admin.Context.CloseAsync();
         return name;
     }
@@ -102,12 +102,12 @@ public class StartCookingJourneyTests(E2eFixture fixture)
     {
         var (id, _) = await CreateRoastAsync();
         var page = await fixture.SignInAsync("aubrey-start-htmx");
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}");
 
         await page.Locator("aside.recipe__aside a", new() { HasTextString = "Start cooking" }).ClickAsync();
         await Expect(Sheet(page)).ToBeVisibleAsync();
         await HtmxIdleAsync(page);
-        Assert.Equal($"/recipes/{id}", new Uri(page.Url).AbsolutePath);
+        Assert.Equal($"/mise/recipes/{id}", new Uri(page.Url).AbsolutePath);
         await Expect(Sheet(page).Locator("#prep-preview")).ToContainTextAsync("Enter the weight to see the timeline and what you'll need.");
 
         await Sheet(page).Locator(".segmented--radios label", new() { HasTextRegex = new Regex("^Rare$") }).ClickAsync();
@@ -116,7 +116,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
         await Expect(preview).ToContainTextAsync("Into the oven at 200 °C");
         await Expect(preview).ToContainTextAsync("1 h 30 min (30 min per kg × 3 kg)");
         await Expect(preview).ToContainTextAsync("Probe 60 °C in the centre");
-        Assert.Equal($"/recipes/{id}", new Uri(page.Url).AbsolutePath);
+        Assert.Equal($"/mise/recipes/{id}", new Uri(page.Url).AbsolutePath);
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
     {
         var (id, title) = await CreateRoastAsync();
         var page = await fixture.SignInAsync("aubrey-start-nojs", javaScript: false);
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}/prep");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep");
 
         await Expect(page.Locator("h1")).ToHaveTextAsync(title);
         var sheet = Sheet(page);
@@ -155,7 +155,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
         var name = await CreatePersonAsync();
 
         var page = await fixture.SignInAsync("aubrey-start-eaters", javaScript: false);
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}/prep?when=now&makes=eaters");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?when=now&makes=eaters");
         var sheet = Sheet(page);
         var keep = page.Locator("span:not(.avatar)", new() { HasTextRegex = new Regex($"^{Regex.Escape(name)}$") });
         var others = sheet.Locator("label.person-check:has(input[name=eater]:checked)").Filter(new() { HasNot = keep });
@@ -175,7 +175,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
     {
         var (id, _) = await CreateRoastAsync();
         var page = await fixture.SignInAsync("aubrey-start-badkg", javaScript: false);
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}/prep");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep");
 
         await Sheet(page).Locator("#kg").FillAsync("40");
         await Sheet(page).GetByRole(AriaRole.Button, new() { Name = "Update the times" }).ClickAsync();
@@ -190,7 +190,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
     {
         var (id, _) = await CreateRoastAsync();
         var page = await fixture.SignInAsync("aubrey-start-badkg-htmx");
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}");
         await page.Locator("aside.recipe__aside a", new() { HasTextString = "Start cooking" }).ClickAsync();
         await Expect(Sheet(page)).ToBeVisibleAsync();
         await HtmxIdleAsync(page);
@@ -217,7 +217,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
         await Sheet(page).Locator("#servings").DispatchEventAsync("change");
         await Expect(Sheet(page)).ToContainTextAsync("You changed it to 9.");
         await Expect(Sheet(page).Locator("a.btn--ghost", new() { HasTextRegex = new Regex("^Reset to \\d+$") })).ToBeVisibleAsync();
-        Assert.Equal($"/recipes/{id}", new Uri(page.Url).AbsolutePath);
+        Assert.Equal($"/mise/recipes/{id}", new Uri(page.Url).AbsolutePath);
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
     {
         var (id, title) = await CreateRoastAsync();
         var page = await fixture.SignInAsync("aubrey-start-now", javaScript: false);
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}/prep");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep");
 
         await Sheet(page).Locator("#kg").FillAsync("3");
         await Sheet(page).Locator(".segmented--radios label", new() { HasTextString = "Start now" }).ClickAsync();
@@ -252,7 +252,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
         var (id, _) = await CreateRoastAsync();
         var name = await CreatePersonAsync();
         var page = await fixture.SignInAsync("aubrey-start-focus");
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}");
         await page.Locator("aside.recipe__aside a", new() { HasTextString = "Start cooking" }).ClickAsync();
         await Expect(Sheet(page)).ToBeVisibleAsync();
         await HtmxIdleAsync(page);
@@ -291,7 +291,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
     public async Task The_timeline_says_when_to_turn_the_oven_on_and_off()
     {
         var page = await fixture.SignInAsync("aubrey");
-        await page.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", $"Bake {Tag()}");
         await page.FillAsync("#servings", "4");
         await StepsUi.FillAsync(page, "Mix it.", "Bake.");
@@ -301,7 +301,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
         await Expect(page.Locator(".method")).ToContainTextAsync("Oven 180 °C");
         var id = RecipeId(page);
 
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}/prep?when=at&serve=23:30");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?when=at&serve=23:30");
         var timeline = Sheet(page).Locator(".start-sheet__timeline");
         await Expect(timeline).ToContainTextAsync("10:30 pm");
         await Expect(timeline).ToContainTextAsync("Turn the oven on to 180 °C");
@@ -315,7 +315,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
     public async Task The_sheet_offers_the_pick_from_these_group_and_cooks_only_whats_ticked(bool javaScript)
     {
         var setup = await fixture.SignInAsync("aubrey");
-        await setup.GotoAsync(fixture.BaseUrl + "/recipes/new");
+        await setup.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await setup.FillAsync("#title", $"Veg {Tag()}");
         await setup.FillAsync("#servings", "6");
         await setup.FillAsync("textarea#ingredients", "2 tbsp olive oil\n\nPick from Vegetables:\n800 g pumpkin\n? 3 carrots");
@@ -326,7 +326,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
         await setup.Context.CloseAsync();
 
         var page = await fixture.SignInAsync("aubrey-start-picks", javaScript: javaScript);
-        await page.GotoAsync($"{fixture.BaseUrl}/recipes/{id}/prep?when=now");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?when=now");
         var sheet = Sheet(page);
         await Expect(sheet.Locator("fieldset.start-sheet__picks")).ToContainTextAsync("Vegetables");
         await Expect(sheet.Locator("[aria-labelledby=start-eating]")).ToBeHiddenAsync(); // the recipe's amount: who's eating isn't asked
@@ -347,9 +347,9 @@ public class StartCookingJourneyTests(E2eFixture fixture)
             await page.Locator(".start-confirm button", new() { HasTextString = "Start cooking" }).ClickAsync();
         }
 
-        await page.WaitForURLAsync(u => u.Contains("/cook/sessions/"));
-        var session = new Uri(page.Url).AbsolutePath.Split('/')[3];
-        await page.GotoAsync($"{fixture.BaseUrl}/cook/sessions/{session}/ingredients");
+        await page.WaitForURLAsync(u => u.Contains("/mise/cook/sessions/"));
+        var session = new Uri(page.Url).AbsolutePath.Split('/')[4];
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/cook/sessions/{session}/ingredients");
         await Expect(page.Locator("main, .cook-body").First).ToContainTextAsync("carrots");
         await Expect(page.Locator("main, .cook-body").First).Not.ToContainTextAsync("pumpkin");
         await page.Context.CloseAsync();

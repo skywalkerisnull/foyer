@@ -38,7 +38,7 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
 
     private async Task<string> RibEyeAsync(HttpClient client)
     {
-        var profiles = (await ReadAsync(await client.GetAsync("/v1/roast-profiles", Ct)))["profiles"]!.AsArray();
+        var profiles = (await ReadAsync(await client.GetAsync("/mise/v1/roast-profiles", Ct)))["profiles"]!.AsArray();
         return Text(profiles.First(p => p!["name"]!.GetValue<string>().StartsWith("Beef: rolled rib eye")), "id");
     }
 
@@ -54,10 +54,10 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
         var roast = await RibEyeAsync(parent);
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes",
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes",
             new { title = $"Rib eye {Tag()}", servings = 6, roastProfileId = roast, method = RuledMethod() }, Ct));
 
-        var got = await ReadAsync(await parent.GetAsync($"/v1/recipes/{Text(created, "id")}", Ct));
+        var got = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{Text(created, "id")}", Ct));
 
         Assert.Equal("STEP_TIMING_KIND_FIXED", Text(Timing(got, 0), "kind"));
         Assert.Equal(8, Int(Timing(got, 0), "minutes"));
@@ -76,7 +76,7 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
         var roast = await RibEyeAsync(parent);
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Roast {Tag()}",
             servings = 4,
@@ -91,7 +91,7 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
         Assert.Equal("STEP_TIMING_KIND_NONE", Text(Timing(created, 0), "kind"));
         Assert.Equal("ROAST_STAGE_OVEN", Text(Timing(created, 1), "roastStage"));
 
-        var stepsOnly = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes",
+        var stepsOnly = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes",
             new { title = $"Toast {Tag()}", servings = 1, steps = new[] { "Toast the bread.", " ", "Butter it." } }, Ct));
         Assert.Equal(["Toast the bread.", "Butter it."], stepsOnly["method"]!.AsArray().Select(s => Text(s, "text")));
         Assert.All(stepsOnly["method"]!.AsArray(), s => Assert.Equal("STEP_TIMING_KIND_NONE", Text(s!["timing"], "kind")));
@@ -102,11 +102,11 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
         var roast = await RibEyeAsync(parent);
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes",
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes",
             new { title = $"Rib eye {Tag()}", servings = 6, roastProfileId = roast, method = RuledMethod() }, Ct));
         var id = Text(created, "id");
 
-        var updated = await ReadAsync(await parent.PutAsJsonAsync($"/v1/recipes/{id}", new
+        var updated = await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/recipes/{id}", new
         {
             id,
             title = Text(created, "title"),
@@ -128,7 +128,7 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
 
-        var response = await parent.PostAsJsonAsync("/v1/recipes", new
+        var response = await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Stew {Tag()}",
             servings = 4,
@@ -143,11 +143,11 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
         var child = await fixture.ApiClientAsync("child");
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes",
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes",
             new { title = $"Stew {Tag()}", servings = 4, method = new[] { new { text = "Simmer" } } }, Ct));
         var id = Text(created, "id");
 
-        var response = await child.PutAsJsonAsync($"/v1/recipes/{id}", new
+        var response = await child.PutAsJsonAsync($"/mise/v1/recipes/{id}", new
         {
             id,
             title = Text(created, "title"),
@@ -156,7 +156,7 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
         }, Ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        var after = await ReadAsync(await parent.GetAsync($"/v1/recipes/{id}", Ct));
+        var after = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{id}", Ct));
         Assert.Equal("STEP_TIMING_KIND_NONE", Text(Timing(after, 0), "kind"));
     }
 
@@ -164,12 +164,12 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
     public async Task Deleting_the_roast_guide_leaves_its_steps_untimed()
     {
         var parent = await fixture.ApiClientAsync("parent");
-        var profile = await ReadAsync(await parent.PostAsJsonAsync("/v1/roast-profiles", new
+        var profile = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/roast-profiles", new
         {
             name = $"Our oven lamb {Tag()}", ovenC = 180, benchMinutes = 30, restMinutes = 15,
             timings = new[] { new { doneness = "DONENESS_MEDIUM_RARE", minutesPerKg = 40.0, targetCoreC = 57 } },
         }, Ct));
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Lamb {Tag()}",
             servings = 6,
@@ -177,9 +177,9 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
             method = new[] { new { text = "Roast", timing = new { kind = "STEP_TIMING_KIND_ROAST_GUIDE", roastStage = "ROAST_STAGE_OVEN" } } },
         }, Ct));
 
-        await ReadAsync(await parent.DeleteAsync($"/v1/roast-profiles/{Text(profile, "id")}", Ct));
+        await ReadAsync(await parent.DeleteAsync($"/mise/v1/roast-profiles/{Text(profile, "id")}", Ct));
 
-        var after = await ReadAsync(await parent.GetAsync($"/v1/recipes/{Text(created, "id")}", Ct));
+        var after = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{Text(created, "id")}", Ct));
         Assert.Equal("", Text(after, "roastProfileId"));
         Assert.Equal("STEP_TIMING_KIND_ROAST_GUIDE", Text(Timing(after, 0), "kind"));
     }
@@ -188,7 +188,7 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
     public async Task A_steps_appliance_and_temperature_round_trip_through_create_get_and_update()
     {
         var parent = await fixture.ApiClientAsync("parent");
-        var created = await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Wedges {Tag()}",
             servings = 4,
@@ -201,7 +201,7 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
         }, Ct));
         var id = Text(created, "id");
 
-        var got = await ReadAsync(await parent.GetAsync($"/v1/recipes/{id}", Ct));
+        var got = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{id}", Ct));
         var method = got["method"]!.AsArray();
         Assert.Equal("APPLIANCE_UNSPECIFIED", Appliance(method[0]));
         Assert.Equal(0, Int(method[0], "celsius"));
@@ -211,7 +211,7 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
         Assert.Equal("APPLIANCE_AIR_FRYER", Appliance(method[2]));
         Assert.Equal(0, Int(method[2], "celsius"));
 
-        await ReadAsync(await parent.PutAsJsonAsync($"/v1/recipes/{id}", new
+        await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/recipes/{id}", new
         {
             id,
             title = Text(created, "title"),
@@ -224,11 +224,11 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
             },
         }, Ct));
 
-        var after = (await ReadAsync(await parent.GetAsync($"/v1/recipes/{id}", Ct)))["method"]!.AsArray();
+        var after = (await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{id}", Ct)))["method"]!.AsArray();
         Assert.Equal([("APPLIANCE_UNSPECIFIED", 0), ("APPLIANCE_OVEN", 220), ("APPLIANCE_AIR_FRYER", 180)], after.Select(s => (Appliance(s), Int(s, "celsius"))));
 
         // A steps-only client keeps what an unchanged step cooks in.
-        var stepsOnly = (await ReadAsync(await parent.PutAsJsonAsync($"/v1/recipes/{id}", new
+        var stepsOnly = (await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/recipes/{id}", new
         {
             id, title = Text(created, "title"), servings = 4, steps = new[] { "Toss in oil", "Bake", "Crisp changed" },
         }, Ct)))["method"]!.AsArray();
@@ -243,7 +243,7 @@ public class RecipeStepRulesApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
 
-        var response = await parent.PostAsJsonAsync("/v1/recipes", new
+        var response = await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Bake {Tag()}",
             servings = 4,

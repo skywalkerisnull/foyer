@@ -27,26 +27,26 @@ public class ShoppingWeekApiTests(MiseFixture fixture)
     }
 
     private static async Task<string> RecipeAsync(HttpClient parent, string title, int servings, params object[] ingredients) =>
-        Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new { title, servings, ingredients }, Ct)), "id");
+        Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new { title, servings, ingredients }, Ct)), "id");
 
     private static async Task<JsonNode> PlanAsync(HttpClient parent, object entry) =>
-        await ReadAsync(await parent.PostAsJsonAsync("/v1/meal-entries", entry, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", entry, Ct));
 
     private static Task<HttpResponseMessage> SkipAsync(HttpClient client, string id, string reason = "") =>
-        client.PostAsJsonAsync($"/v1/meal-entries/{id}:skip", new { reason }, Ct);
+        client.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:skip", new { reason }, Ct);
 
     private static Task<HttpResponseMessage> ShoppedAsync(HttpClient client, DateOnly week, bool shopped) =>
-        client.PostAsJsonAsync($"/v1/weeks/{D(week)}/shopping-list:shopped", new { shopped }, Ct);
+        client.PostAsJsonAsync($"/mise/v1/weeks/{D(week)}/shopping-list:shopped", new { shopped }, Ct);
 
     private static async Task<JsonNode> ListAsync(HttpClient client, DateOnly week) =>
-        await ReadAsync(await client.GetAsync($"/v1/weeks/{D(week)}/shopping-list", Ct));
+        await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{D(week)}/shopping-list", Ct));
 
     private static async Task<JsonNode> WeekAsync(HttpClient client, DateOnly week) =>
-        await ReadAsync(await client.GetAsync($"/v1/weeks/{D(week)}", Ct));
+        await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{D(week)}", Ct));
 
     private static async Task<int> PortionsLeftAsync(HttpClient client, string batchId)
     {
-        var list = await ReadAsync(await client.GetAsync("/v1/freezer-batches?includeEmpty=true", Ct));
+        var list = await ReadAsync(await client.GetAsync("/mise/v1/freezer-batches?includeEmpty=true", Ct));
         var batch = list["batches"]!.AsArray().Single(b => Text(b!, "id") == batchId)!;
         return batch["portions"]?.GetValue<int>() ?? 0;
     }
@@ -96,7 +96,7 @@ public class ShoppingWeekApiTests(MiseFixture fixture)
 
         // Skipped is final in this phase: it can't be skipped or had again.
         await MessageAsync(await SkipAsync(parent, Text(entry, "id")), HttpStatusCode.BadRequest);
-        await MessageAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{Text(entry, "id")}:cook", new { }, Ct), HttpStatusCode.BadRequest);
+        await MessageAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{Text(entry, "id")}:cook", new { }, Ct), HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public class ShoppingWeekApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
         var saturday = FreshSaturday();
-        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/freezer-batches", new { name = $"Lasagne {Tag()}", portions = 5 }, Ct)), "id");
+        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name = $"Lasagne {Tag()}", portions = 5 }, Ct)), "id");
         var entry = await PlanAsync(parent, new { date = D(saturday), slot = "MEAL_SLOT_DINNER", freezerBatchId = batch, servings = 2 });
         Assert.Equal(3, await PortionsLeftAsync(parent, batch));
 
@@ -190,7 +190,7 @@ public class ShoppingWeekApiTests(MiseFixture fixture)
         var parent = await fixture.ColesEnabledApiClientAsync("parent");
         var saturday = FreshSaturday();
 
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/weeks/{D(saturday)}/shopping-list:shopped", new { shopped = true, via = "SHOPPED_VIA_COLES" }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/weeks/{D(saturday)}/shopping-list:shopped", new { shopped = true, via = "SHOPPED_VIA_COLES" }, Ct));
 
         Assert.Equal("SHOPPED_VIA_COLES", Text(await ListAsync(parent, saturday), "shoppedVia"));
     }
@@ -202,7 +202,7 @@ public class ShoppingWeekApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var saturday = FreshSaturday();
 
-        var refused = await parent.PostAsJsonAsync($"/v1/weeks/{D(saturday)}/shopping-list:shopped", new { shopped = true, via = "SHOPPED_VIA_COLES" }, Ct);
+        var refused = await parent.PostAsJsonAsync($"/mise/v1/weeks/{D(saturday)}/shopping-list:shopped", new { shopped = true, via = "SHOPPED_VIA_COLES" }, Ct);
         await MessageAsync(refused, HttpStatusCode.BadRequest);
 
         // Marking it done by hand still works with the integration off.
@@ -229,13 +229,13 @@ public class ShoppingWeekApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var saturday = FreshSaturday();
         var name = $"Noodle Bar {Tag()}";
-        var place = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/takeaway-places", new { name }, Ct)), "id");
+        var place = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/takeaway-places", new { name }, Ct)), "id");
         var entry = await PlanAsync(parent, new { date = D(saturday), slot = "MEAL_SLOT_DINNER", takeawayPlaceId = place });
 
-        var had = await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{Text(entry, "id")}:cook", new { }, Ct));
+        var had = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{Text(entry, "id")}:cook", new { }, Ct));
 
         Assert.True(had["cooked"]!.GetValue<bool>());
-        var freezer = await ReadAsync(await parent.GetAsync("/v1/freezer-batches?includeEmpty=true", Ct));
+        var freezer = await ReadAsync(await parent.GetAsync("/mise/v1/freezer-batches?includeEmpty=true", Ct));
         Assert.DoesNotContain(freezer["batches"]!.AsArray(), b => Text(b!, "name") == name);
     }
 
@@ -244,11 +244,11 @@ public class ShoppingWeekApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
         var saturday = FreshSaturday();
-        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/freezer-batches", new { name = $"Stew {Tag()}", portions = 4, frozenOn = "2026-11-02" }, Ct)), "id");
+        var batch = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name = $"Stew {Tag()}", portions = 4, frozenOn = "2026-11-02" }, Ct)), "id");
         var entry = await PlanAsync(parent, new { date = D(saturday), slot = "MEAL_SLOT_DINNER", freezerBatchId = batch, servings = 2 });
         Assert.Equal("2026-11-02", Text(entry, "frozenOn"));
 
-        var had = await ReadAsync(await parent.PostAsJsonAsync($"/v1/meal-entries/{Text(entry, "id")}:cook", new { }, Ct));
+        var had = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{Text(entry, "id")}:cook", new { }, Ct));
 
         Assert.True(had["cooked"]!.GetValue<bool>());
         Assert.Equal(2, await PortionsLeftAsync(parent, batch));

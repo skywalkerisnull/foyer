@@ -1,4 +1,4 @@
-@page "/what-can-we-make"
+@page "/mise/what-can-we-make"
 @inject MiseApiClient Api
 @inject TimeProvider Clock
 @inject IConfiguration Configuration
@@ -8,16 +8,16 @@
 @* "What can we make?" (m-whatcanwemake, d-whatcanwemake): recipes that use what's in the pantry and garden. Under
    Recipes on phone ("Back to recipes"), its own sidebar item on desktop (flow-sitemap). The old /cook?with= address
    redirects here (Cook.razor). *@
-<PageHeader Title="What can we make?" BackHref="/recipes" BackLabel="Back to recipes">
+<PageHeader Title="What can we make?" BackHref="/mise/recipes" BackLabel="Back to recipes">
     <Actions>
-        <Button Href="/pantry" Variant="ButtonVariant.Secondary" Icon="IconName.Pantry">Update the pantry</Button>
+        <Button Href="/mise/pantry" Variant="ButtonVariant.Secondary" Icon="IconName.Pantry">Update the pantry</Button>
     </Actions>
 </PageHeader>
 
 @if (pantry is not null)
 {
     <Card>
-        <form method="get" action="/what-can-we-make" class="match-form form-stack">
+        <form method="get" action="/mise/what-can-we-make" class="match-form form-stack">
             <fieldset class="fieldset">
                 <legend class="field__label">Use up</legend>
                 @if (pantry.Count == 0)
@@ -57,12 +57,12 @@
                 <Card Tag="li" Variant="CardVariant.Plain" class="match">
                     <div class="card__head">
                         <div class="card__head-text">
-                            <h3 class="t-h3"><a href="/recipes/@m.RecipeId">@m.Title</a></h3>
+                            <h3 class="t-h3"><a href="/mise/recipes/@m.RecipeId">@m.Title</a></h3>
                             <p class="t-small"><strong>Uses:</strong> @string.Join(", ", m.Used)</p>
                         </div>
                         @if (isParent)
                         {
-                            <form method="post" action="/plan/@Weeks.ToText(Weeks.StartOf(today))/entries" class="inline-form">
+                            <form method="post" action="/mise/plan/@Weeks.ToText(Weeks.StartOf(today))/entries" class="inline-form">
                                 <AntiforgeryToken />
                                 <input type="hidden" name="date" value="@Weeks.ToText(today)" />
                                 <input type="hidden" name="slot" value="3" />

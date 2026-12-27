@@ -1,0 +1,247 @@
+// Foyer's service worker (docs/adr/0003). Network first, always: a saved copy is only used when Foyer doesn't answer. Home is
+// saved, and whatever each part's own rules say (its worker.js, which calls self.part). Each page has a stamp, so only what has
+// changed is fetched again.
+//
+// "Doesn't answer" includes answers that aren't Foyer's: a proxy's own refusal, or a café's Wi-Fi sign-in page. Foyer marks every
+// response with X-Foyer, so anything without it counts as offline.
+//
+// Updates are forced. The server writes the build into VERSION, so every deploy is a different worker, and X-Foyer says which build
+// answered: the moment that isn't VERSION, this worker fetches its replacement, which loads every file afresh into a cache of its
+// own, takes over without waiting, deletes the old one and tells every open page to reload. To get rid of it altogether, deploy
+// one that deletes the caches and unregisters.
+//
+// htmx's requests and the API are never touched here; changes made offline are kept and sent by js/offline.js.
+'use strict';
+
+const VERSION = '__BUILD__';
+const PARTS = __PARTS__;
+const FILES = __FILES__;
+const SHELL = 'foyer-shell-' + VERSION;
+const PAGES = 'foyer-pages-v1';
+const SLOW = 5000;
+const OFFLINE = '/_foyer/offline.html';
+
+// A part's rules: { files, data, keyOf(url), standIn(url), always(now), asData(url) }
+//   files          what its pages need without a connection
+//   data           the address listing what to save: { saves: [{ url, stamp }] }
+//   keyOf(url)     what its page is saved as, or null when it isn't
+//   standIn(url)   the page that stands in for it otherwise
+//   always(now)    pages saved every time, with no stamp, and again whenever they're looked at
+//   asData(url)    its data, answered from what's saved
+const parts = [];
+self.part = (rules) => parts.push(rules);
+// One that can't be had (its container is stopped) is left out until the next build.
+for (const at of PARTS) try { importScripts(at); } catch { /* its pages need a connection */ }
+
+// Goes up at sign-out, so a page being saved just then isn't put back.
+let signedOut = 0;
+
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(SHELL);
+    const add = (files) => cache.addAll(files.map((file) => new Request(file, { cache: 'reload' })));
+    await add(FILES);
+    for (const part of parts) await add(part.files ?? []).catch(() => { part.lost = true; });
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    for (const name of await caches.keys()) if (name !== SHELL && name !== PAGES) await caches.delete(name);
+    // The page is asked for while this worker wakes up, which on a phone can take a while (Safari 15.4+, Chrome).
+    await self.registration.navigationPreload?.enable().catch(() => { /* not supported */ });
+    await self.clients.claim();
+    for (const client of await self.clients.matchAll({ type: 'window' })) client.postMessage({ version: VERSION });
+  })());
+});
+
+// A notification (Web Push): { title, body, url, tag }. One with the tag of one still showing replaces it. Every push must show
+// something (iOS stops sending otherwise), so one that can't be read still says it's from Foyer.
+const ours = (path) => typeof path === 'string' && /^\/(?![/\\])/.test(path);
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data?.json() ?? {}; } catch { /* not JSON: shown plainly */ }
+  const options = { body: typeof data.body === 'string' ? data.body : '', icon: '/_foyer/icons/icon-192.png', badge: '/_foyer/icons/icon-192.png', data: { url: ours(data.url) ? data.url : '/' } };
+  if (typeof data.tag === 'string' && data.tag) { options.tag = data.tag; options.renotify = true; }
+  event.waitUntil(self.registration.showNotification(typeof data.title === 'string' && data.title ? data.title : 'Foyer', options));
+});
+
+// Tapped: to Foyer's open window, taken to the notification's page, else a new one.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  event.waitUntil((async () => {
+    const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((client) => new URL(client.url).origin === self.location.origin);
+    if (!open) return self.clients.openWindow(url);
+    const focused = await open.focus();
+    return focused && focused.url !== url && 'navigate' in focused ? focused.navigate(url).catch(() => self.clients.openWindow(url)) : focused;
+  })());
+});
+
+self.addEventListener('message', (event) => { if (event.data === 'save') event.waitUntil(saveAll()); });
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request, url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (request.method === 'POST' && url.pathname === '/signout') {
+    signedOut++;
+    event.waitUntil(caches.delete(PAGES));
+    return;
+  }
+  if (request.headers.has('X-Foyer-Live')) return;
+  if (request.method === 'POST' && request.mode === 'navigate') event.respondWith(post(request));
+  if (request.method !== 'GET') return;
+  if (request.mode === 'navigate') event.respondWith(page(event, url));
+  else if (parts.some((part) => part.data === url.pathname || part.asData?.(url))) event.respondWith(data(request, url.pathname));
+  else if (/^\/(_foyer|[a-z]+\/_assets)\/|^\/manifest\.webmanifest$/.test(url.pathname)) event.respondWith(asset(event));
+});
+
+// Whether Foyer itself answered; and if it's another build than this worker's, get that build's (asked for once).
+let asked = VERSION;
+function isOurs(response) {
+  const version = response.headers.get('X-Foyer');
+  if (version && version !== VERSION && version !== asked) {
+    asked = version;
+    self.registration.update().catch(() => { asked = VERSION; });
+  }
+  return version !== null;
+}
+
+// A file named by its content (?v=) or a font never changes, so a kept one is used without asking.
+async function asset(event) {
+  const cache = await caches.open(SHELL), url = new URL(event.request.url);
+  const fixed = url.searchParams.has('v') || url.pathname.startsWith('/_foyer/fonts/');
+  const kept = fixed && await cache.match(event.request);
+  if (kept) return kept;
+  try {
+    const response = await fetch(event.request, { cache: fixed ? 'default' : 'no-cache' });
+    if (response.ok && isOurs(response)) {
+      // Only what the server says is that content: mid-deploy, the other build answers with its own.
+      if (!url.search || /immutable/.test(response.headers.get('Cache-Control'))) event.waitUntil(cache.put(event.request, response.clone()));
+      return response;
+    }
+    return (await cache.match(url.pathname)) || response;
+  } catch (error) {
+    const saved = await cache.match(url.pathname);
+    if (saved) return saved;
+    throw error;
+  }
+}
+
+// A form post with nobody to answer it: say so in Foyer's own words.
+async function post(request) {
+  try {
+    const response = await fetch(request);
+    if (response.type === 'opaqueredirect' || isOurs(response)) return response;
+  } catch { /* offline */ }
+  return shell(OFFLINE);
+}
+
+async function data(request, key) {
+  try {
+    const response = await fetch(request);
+    if (isOurs(response)) return response;
+  } catch { /* offline */ }
+  return (await (await caches.open(PAGES)).match(key)) || Response.error();
+}
+
+const first = (ask) => { for (const part of parts) { const answer = ask(part); if (answer) return answer; } return null; };
+const keyOf = (url) => (url.pathname === '/' ? '/' : first((part) => part.keyOf?.(url)));
+const always = (now) => ['/', ...parts.flatMap((part) => part.always?.(now) ?? [])];
+
+async function page(event, url) {
+  const key = keyOf(url), started = Date.now(), generation = signedOut;
+  // Asked for by the browser while this worker woke up, where it can (navigation preload).
+  const preloaded = event.preloadResponse ? event.preloadResponse.catch(() => undefined) : Promise.resolve(undefined);
+  const network = preloaded.then((response) => response || fetch(event.request)).then((response) => {
+    // A redirect (to sign in) can't be read here: the browser follows it.
+    if (response.type === 'opaqueredirect') return response;
+    if (!isOurs(response)) return null;
+    if (key && plain(url) && always(new Date()).includes(key)) event.waitUntil(store(key, response.clone(), generation, started));
+    return response;
+  }, () => null);
+
+  const instead = first((part) => part.standIn?.(url));
+  const saved = (key && await load(key)) || (instead ? await shell(instead) : null);
+  const slow = saved ? new Promise((resolve) => setTimeout(resolve, SLOW, null)) : network;
+  if (saved) event.waitUntil(network);
+  return (await Promise.race([network, slow])) || saved || shell(OFFLINE);
+}
+
+// A page with no data of its own, told that it stands in for another.
+async function shell(file) {
+  const saved = await caches.match(file);
+  if (!saved) return Response.error();
+  return new Response((await saved.text()).replace('<html ', '<html data-offline '), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
+
+// Not a page with an error or a search on it.
+const plain = (url) => [...url.searchParams.keys()].every((name) => name === 'view');
+
+// Two saves can overlap: the one asked for last is kept.
+async function store(key, response, generation, started, stamp) {
+  if (!response.ok || response.redirected) return null;
+  const body = await response.text();
+  if (generation !== signedOut) return null;
+  const cache = await caches.open(PAGES), saved = await cache.match(key);
+  if (saved && Date.parse(saved.headers.get('X-Saved')) > started) return null;
+  await cache.put(key, new Response(body, { headers: { 'Content-Type': response.headers.get('Content-Type'), 'X-Saved': new Date(started).toISOString(), 'X-Stamp': stamp || '' } }));
+  return body;
+}
+
+// A saved page says so on <html>, which js/offline.js turns into the "You're offline" bar.
+async function load(key) {
+  const saved = await (await caches.open(PAGES)).match(key);
+  if (!saved) return null;
+  return new Response((await saved.text()).replace('<html ', `<html data-saved="${saved.headers.get('X-Saved')}" `), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
+
+// One at a time; asked again meanwhile, it goes once more at the end.
+let saving = null, again = false;
+function saveAll() {
+  if (saving) {
+    again = true;
+    return saving;
+  }
+  saving = (async () => {
+    do {
+      again = false;
+      await saveOnce();
+    } while (again);
+  })().catch(() => { /* offline, or signed out: keep what's saved */ }).finally(() => { saving = null; });
+  return saving;
+}
+
+async function saveOnce() {
+  const generation = signedOut, cache = await caches.open(PAGES), queue = [], keep = new Set(always(new Date()));
+  const get = async (key, stamp) => {
+    const started = Date.now(), response = await fetch(key, { credentials: 'same-origin' });
+    if (!isOurs(response)) throw new Error('not Foyer');
+    return store(key, response, generation, started, stamp);
+  };
+
+  await Promise.all([...keep].map((key) => get(key)));
+  for (const part of parts) {
+    if (!part.data) continue;
+    const text = await get(part.data);
+    // Its container isn't answering: leave what's saved of it. Not open to this person any more: that goes.
+    if (!text) {
+      if ((await fetch(part.data, { credentials: 'same-origin' })).status < 500) continue;
+      const root = part.data.slice(0, part.data.indexOf('/', 1) + 1);
+      for (const request of await cache.keys()) { const path = new URL(request.url).pathname; if (path.startsWith(root)) keep.add(path); }
+      continue;
+    }
+    keep.add(part.data);
+    for (const { url, stamp } of JSON.parse(text).saves) {
+      keep.add(url);
+      if ((await cache.match(url))?.headers.get('X-Stamp') !== stamp) queue.push([url, stamp]);
+    }
+  }
+
+  // A few at a time, in order; one that fails is tried again next time.
+  await Promise.all([1, 2, 3].map(async () => {
+    while (queue.length > 0 && generation === signedOut) await get(...queue.shift());
+  }));
+  for (const request of await cache.keys()) if (!keep.has(new URL(request.url).pathname)) await cache.delete(request);
+}

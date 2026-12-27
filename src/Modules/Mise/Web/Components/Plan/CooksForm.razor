@@ -7,7 +7,7 @@
         <summary><Icon Name="IconName.People" Size="16" /><span class="meal-cooks__summary">@MealCooksText.Summary(Entry, People)</span></summary>
         @if (!Entry.Cooked)
         {
-            <PlanForm Action="@($"/plan/entries/{Entry.Id}/cooks")" Date="Date" class="meal-cooks__form">
+            <PlanForm Action="@($"/mise/plan/entries/{Entry.Id}/cooks")" Date="Date" class="meal-cooks__form">
                 <fieldset class="fieldset">
                     <legend class="field__label">Who's cooking</legend>
                     <div class="tags">

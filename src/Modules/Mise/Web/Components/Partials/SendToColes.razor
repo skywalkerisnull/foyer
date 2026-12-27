@@ -2,7 +2,7 @@
    that redirects there), which fills the trolley of whoever is signed in to it: Mise sends nothing itself, but remembers what went,
    because Coles adds to what's there. This page then catches up, a moment after the form is posted. *@
 <section class="form-stack send-to-coles" aria-labelledby="send-to-coles-title"
-         hx-get="/shopping/@WeekStart" hx-trigger="submit delay:1500ms" hx-select="#shopping-list" hx-target="#shopping-list" hx-swap="outerHTML">
+         hx-get="/mise/shopping/@WeekStart" hx-trigger="submit delay:1500ms" hx-select="#shopping-list" hx-target="#shopping-list" hx-swap="outerHTML">
     <h2 class="section-title" id="send-to-coles-title">Coles trolley</h2>
     @if (Trolley.Sent.Count > 0)
     {
@@ -10,7 +10,7 @@
     }
     @if (Trolley.Lines.Count > 0)
     {
-        <form method="post" action="/shopping/@WeekStart/coles" target="_blank" rel="noopener">
+        <form method="post" action="/mise/shopping/@WeekStart/coles" target="_blank" rel="noopener">
             <AntiforgeryToken />
             <Button Block="true" Icon="IconName.Cart">Send @Count(Trolley.Lines.Count, Trolley.Sent.Count > 0 ? "more product" : "product") to Coles</Button>
         </form>
@@ -28,7 +28,7 @@
     {
         <details class="send-to-coles__again">
             <summary>Didn't arrive?</summary>
-            <form method="post" action="/shopping/@WeekStart/coles" target="_blank" rel="noopener" class="form-stack">
+            <form method="post" action="/mise/shopping/@WeekStart/coles" target="_blank" rel="noopener" class="form-stack">
                 <AntiforgeryToken />
                 <input type="hidden" name="again" value="true" />
                 <p class="t-small muted">Coles adds to what's in the trolley, so anything that did arrive will be doubled.</p>

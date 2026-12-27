@@ -33,14 +33,14 @@ public class CookHubTests(MiseFixture fixture)
     private async Task<(HttpClient Parent, JsonNode Session)> StartAsync()
     {
         var parent = await fixture.ApiClientAsync("parent");
-        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/v1/recipes", new
+        var recipe = Text(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
             title = $"Bolognese {Tag()}",
             servings = 4,
             ingredients = new object[] { new { quantity = 500.0, unit = "g", name = "beef mince", originalText = "500 g beef mince" } },
             method = new object[] { new { text = "Brown the beef mince." }, new { text = "Simmer the sauce." } },
         }, Ct)), "id");
-        return (parent, await ReadAsync(await parent.PostAsJsonAsync("/v1/cook-sessions", new { recipeId = recipe }, Ct)));
+        return (parent, await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/cook-sessions", new { recipeId = recipe }, Ct)));
     }
 
     /// <summary>A started hub connection that writes every <c>changed</c> it hears to a channel.</summary>
@@ -48,7 +48,7 @@ public class CookHubTests(MiseFixture fixture)
     {
         var token = await fixture.TokenForAsync(role);
         var hub = new HubConnectionBuilder()
-            .WithUrl(new Uri(fixture.Factory.Server.BaseAddress, "hubs/cook"), o =>
+            .WithUrl(new Uri(fixture.Factory.Server.BaseAddress, "mise/hubs/cook"), o =>
             {
                 o.Transports = HttpTransportType.LongPolling;
                 o.HttpMessageHandlerFactory = _ => fixture.Factory.Server.CreateHandler();
@@ -84,7 +84,7 @@ public class CookHubTests(MiseFixture fixture)
         await using var _ = hub;
         await hub.InvokeAsync("Watch", id, Ct);
 
-        var claimed = await ReadAsync(await parent.PostAsJsonAsync($"/v1/cook-sessions/{id}/steps/1:claim", new { }, Ct));
+        var claimed = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/cook-sessions/{id}/steps/1:claim", new { }, Ct));
 
         var change = await NextAsync(heard, TimeSpan.FromSeconds(5));
         Assert.NotNull(change);
@@ -97,7 +97,7 @@ public class CookHubTests(MiseFixture fixture)
         // A page re-fetches after Watch only when something changed since it was rendered (cook-live.js).
         var (parent, session) = await StartAsync();
         var id = Text(session, "id");
-        var claimed = await ReadAsync(await parent.PostAsJsonAsync($"/v1/cook-sessions/{id}/steps/1:claim", new { }, Ct));
+        var claimed = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/cook-sessions/{id}/steps/1:claim", new { }, Ct));
         var (hub, _) = await ConnectAsync("child");
         await using var _hub = hub;
 
@@ -115,7 +115,7 @@ public class CookHubTests(MiseFixture fixture)
         await using var _ = hub;
         await hub.InvokeAsync("Watch", Text(watched, "id"), Ct);
 
-        await ReadAsync(await parent.PostAsJsonAsync($"/v1/cook-sessions/{Text(other, "id")}/steps/1:claim", new { }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/cook-sessions/{Text(other, "id")}/steps/1:claim", new { }, Ct));
 
         Assert.Null(await NextAsync(heard, TimeSpan.FromSeconds(2)));
     }
@@ -137,7 +137,7 @@ public class CookHubTests(MiseFixture fixture)
     {
         var anonymous = await fixture.ApiClientAsync(null);
 
-        var response = await anonymous.PostAsync("/hubs/cook/negotiate?negotiateVersion=1", null, Ct);
+        var response = await anonymous.PostAsync("/mise/hubs/cook/negotiate?negotiateVersion=1", null, Ct);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Null(response.Headers.Location);
@@ -155,10 +155,10 @@ public class CookHubTests(MiseFixture fixture)
 
         var versions = new List<long>
         {
-            Version(await ReadAsync(await child.PostAsJsonAsync($"/v1/cook-sessions/{id}:join", new { }, Ct))),
-            Version(await ReadAsync(await parent.PostAsJsonAsync($"/v1/cook-sessions/{id}/ingredients/0:tick", new { ticked = true }, Ct))),
-            Version(await ReadAsync(await parent.PostAsJsonAsync($"/v1/cook-sessions/{id}/timers:start", new { label = "Garlic bread", minutes = 10 }, Ct))),
-            Version(await ReadAsync(await parent.PostAsJsonAsync($"/v1/cook-sessions/{id}:finish", new { }, Ct))),
+            Version(await ReadAsync(await child.PostAsJsonAsync($"/mise/v1/cook-sessions/{id}:join", new { }, Ct))),
+            Version(await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/cook-sessions/{id}/ingredients/0:tick", new { ticked = true }, Ct))),
+            Version(await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/cook-sessions/{id}/timers:start", new { label = "Garlic bread", minutes = 10 }, Ct))),
+            Version(await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/cook-sessions/{id}:finish", new { }, Ct))),
         };
 
         var announced = new List<long>();

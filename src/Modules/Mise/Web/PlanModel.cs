@@ -133,23 +133,23 @@ public sealed record PlanModel(
     /// <summary>Nothing planned or up for a vote all week (skipped meals don't count).</summary>
     public bool IsEmpty => Days.All(d => d.Entries.All(e => e.Status == MealEntryStatus.Skipped));
 
-    public string ThisWeekUrl => $"/plan/{Weeks.ToText(Weeks.StartOf(Today))}";
+    public string ThisWeekUrl => $"/mise/plan/{Weeks.ToText(Weeks.StartOf(Today))}";
 
-    public string WeekUrl(int weeks) => $"/plan/{Weeks.ToText(Start.AddDays(7 * weeks))}";
+    public string WeekUrl(int weeks) => $"/mise/plan/{Weeks.ToText(Start.AddDays(7 * weeks))}";
 
-    public string DayUrl(DateOnly date) => $"/plan/{WeekOf(date)}/day/{Weeks.ToText(date)}";
+    public string DayUrl(DateOnly date) => $"/mise/plan/{WeekOf(date)}/day/{Weeks.ToText(date)}";
 
-    public string DayFragmentUrl(DateOnly date) => $"/plan/{WeekOf(date)}/_day/{Weeks.ToText(date)}";
+    public string DayFragmentUrl(DateOnly date) => $"/mise/plan/{WeekOf(date)}/_day/{Weeks.ToText(date)}";
 
     /// <summary>The add sheet for another dish of a planned meal.</summary>
     public string AddDishUrl(MealEntry meal, bool fragment = false) =>
-        $"/plan/{(Weeks.TryParse(meal.Date, out var on) ? WeekOf(on) : WeekStart)}/{(fragment ? "_add" : "add")}?date={meal.Date}&slot={(int)meal.Slot}&with={Uri.EscapeDataString(meal.Id)}";
+        $"/mise/plan/{(Weeks.TryParse(meal.Date, out var on) ? WeekOf(on) : WeekStart)}/{(fragment ? "_add" : "add")}?date={meal.Date}&slot={(int)meal.Slot}&with={Uri.EscapeDataString(meal.Id)}";
 
     public string AddUrl(DateOnly date, MealSlot slot = MealSlot.Dinner) => PlanLinks.Add(WeekOf(date), date, slot);
 
     public string AddFragmentUrl(DateOnly date, MealSlot slot = MealSlot.Dinner) => PlanLinks.AddFragment(WeekOf(date), date, slot);
 
-    public string ShoppingUrl => $"/shopping/{WeekStart}";
+    public string ShoppingUrl => $"/mise/shopping/{WeekStart}";
 
     public bool IsThisWeek => WeekLabel == "This week";
 
@@ -160,9 +160,9 @@ public sealed record PlanModel(
 /// <summary>Links into the plan's panels.</summary>
 public static class PlanLinks
 {
-    public static string Add(string weekStart, DateOnly date, MealSlot slot) => $"/plan/{weekStart}/add?date={Weeks.ToText(date)}&slot={(int)slot}";
+    public static string Add(string weekStart, DateOnly date, MealSlot slot) => $"/mise/plan/{weekStart}/add?date={Weeks.ToText(date)}&slot={(int)slot}";
 
-    public static string AddFragment(string weekStart, DateOnly date, MealSlot slot) => $"/plan/{weekStart}/_add?date={Weeks.ToText(date)}&slot={(int)slot}";
+    public static string AddFragment(string weekStart, DateOnly date, MealSlot slot) => $"/mise/plan/{weekStart}/_add?date={Weeks.ToText(date)}&slot={(int)slot}";
 
     /// <summary>The add panel for a shelf item, with no day chosen yet (leftovers start on today, within their fridge window).</summary>
     public static string AddPick(string path, ShelfItem item, DateOnly today)
@@ -171,24 +171,24 @@ public static class PlanLinks
         return item.Kind == Components.Ui.KindTone.Leftovers ? url + $"&date={Weeks.ToText(today)}&slot={(int)MealSlot.Dinner}" : url;
     }
 
-    public static string Out(string weekStart, DateOnly date, MealSlot slot) => $"/plan/{weekStart}/out?date={Weeks.ToText(date)}&slot={(int)slot}";
+    public static string Out(string weekStart, DateOnly date, MealSlot slot) => $"/mise/plan/{weekStart}/out?date={Weeks.ToText(date)}&slot={(int)slot}";
 
-    public static string OutFragment(string weekStart, DateOnly date, MealSlot slot) => $"/plan/{weekStart}/_out?date={Weeks.ToText(date)}&slot={(int)slot}";
+    public static string OutFragment(string weekStart, DateOnly date, MealSlot slot) => $"/mise/plan/{weekStart}/_out?date={Weeks.ToText(date)}&slot={(int)slot}";
 
-    public static string DidntHappen(string weekStart, string entryId) => $"/plan/entries/{Uri.EscapeDataString(entryId)}/didnt-happen?week={weekStart}";
+    public static string DidntHappen(string weekStart, string entryId) => $"/mise/plan/entries/{Uri.EscapeDataString(entryId)}/didnt-happen?week={weekStart}";
 
-    public static string DidntHappenFragment(string weekStart, string entryId) => $"/plan/entries/_didnt-happen?id={Uri.EscapeDataString(entryId)}&week={weekStart}";
+    public static string DidntHappenFragment(string weekStart, string entryId) => $"/mise/plan/entries/_didnt-happen?id={Uri.EscapeDataString(entryId)}&week={weekStart}";
 
     /// <param name="fromShopping">Opened from the shopping list: saving or cancelling goes back there.</param>
     public static string Eaters(string weekStart, string entryId, bool fromShopping = false) =>
-        $"/plan/entries/{Uri.EscapeDataString(entryId)}/eaters?week={weekStart}{(fromShopping ? "&from=shopping" : "")}";
+        $"/mise/plan/entries/{Uri.EscapeDataString(entryId)}/eaters?week={weekStart}{(fromShopping ? "&from=shopping" : "")}";
 
     public static string EatersFragment(string weekStart, string entryId, bool fromShopping = false) =>
-        $"/plan/entries/_eaters?id={Uri.EscapeDataString(entryId)}&week={weekStart}{(fromShopping ? "&from=shopping" : "")}";
+        $"/mise/plan/entries/_eaters?id={Uri.EscapeDataString(entryId)}&week={weekStart}{(fromShopping ? "&from=shopping" : "")}";
 
-    public static string MoveTo(string weekStart, string entryId) => $"/plan/entries/{Uri.EscapeDataString(entryId)}/move-to?week={weekStart}";
+    public static string MoveTo(string weekStart, string entryId) => $"/mise/plan/entries/{Uri.EscapeDataString(entryId)}/move-to?week={weekStart}";
 
-    public static string MoveToFragment(string weekStart, string entryId) => $"/plan/entries/_move-to?id={Uri.EscapeDataString(entryId)}&week={weekStart}";
+    public static string MoveToFragment(string weekStart, string entryId) => $"/mise/plan/entries/_move-to?id={Uri.EscapeDataString(entryId)}&week={weekStart}";
 
     /// <summary>"Mum, Sam (your vote)": who voted for an option, marking the caller's own vote.</summary>
     public static string Voters(MealEntry option, string? myName)
