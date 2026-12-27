@@ -140,4 +140,48 @@ public class OfxParserTests
         Assert.Throws<ImportFileException>(() => Parse("<?xml version=\"1.0\"?>" + string.Concat(Enumerable.Repeat("<a>", 1_000_000))));
         Assert.Throws<ImportFileException>(() => Parse(new string('<', 5_000_000)));
     }
+
+    [Theory]
+    [InlineData("USD", "USD")]
+    [InlineData(" nzd ", "NZD")]
+    [InlineData("12345678", "a currency other than Australian dollars")]
+    public void A_file_in_another_currency_is_refused(string currency, string said)
+    {
+        foreach (var text in (string[])[Sgml.Replace("<CURDEF>AUD", "<CURDEF>" + currency, StringComparison.Ordinal), Xml.Replace("<CURDEF>AUD", "<CURDEF>" + System.Net.WebUtility.HtmlEncode(currency), StringComparison.Ordinal)])
+        {
+            var refused = Assert.Throws<ImportFileException>(() => Parse(text));
+            Assert.Equal($"This file is in {said}. Prospera only keeps Australian dollars.", refused.Message);
+        }
+    }
+
+    [Theory]
+    [InlineData("<CURDEF>aud")]
+    [InlineData("<CURDEF>")]
+    [InlineData("")]
+    public void One_in_Australian_dollars_or_that_does_not_say_is_read(string currency) =>
+        Assert.Equal(2, Parse(Sgml.Replace("<CURDEF>AUD", currency, StringComparison.Ordinal)).Rows.Count);
+
+    /// <summary>Each account of a file says its own.</summary>
+    [Fact]
+    public void One_account_in_another_currency_refuses_the_file_when_it_has_rows()
+    {
+        static string Account(string number, string currency, string rows) =>
+            $"<STMTTRNRS><STMTRS>{currency}<BANKACCTFROM><BANKID>062000<ACCTID>{number}</BANKACCTFROM><BANKTRANLIST>{rows}</BANKTRANLIST></STMTRS></STMTTRNRS>";
+        const string Row = "<STMTTRN><DTPOSTED>20261224<TRNAMT>1.00<NAME>PAY</STMTTRN>";
+        static string File(params string[] accounts) => $"<OFX><BANKMSGSRSV1>{string.Concat(accounts)}</BANKMSGSRSV1></OFX>";
+
+        Assert.Throws<ImportFileException>(() => OfxParser.ParseAll(Encoding.UTF8.GetBytes(File(Account("11112222", "<CURDEF>AUD", Row), Account("33334444", "<CURDEF>USD", Row)))));
+        Assert.Single(OfxParser.ParseAll(Encoding.UTF8.GetBytes(File(Account("33334444", "<CURDEF>USD", ""), Account("11112222", "", Row)))));
+    }
+
+    /// <summary>CURRENCY says what the amount is in. ORIGCURRENCY says what it was before the bank made it dollars.</summary>
+    [Fact]
+    public void A_transaction_in_another_currency_is_a_problem_and_one_already_converted_is_not()
+    {
+        const string From = "<TRNAMT>-4.50";
+        var file = Parse(Sgml.Replace(From, From + "<CURRENCY><CURRATE>1.5<CURSYM>USD</CURRENCY>", StringComparison.Ordinal));
+        Assert.Equal("The amount is in USD, not Australian dollars.", Assert.Single(file.Problems).Reason);
+        Assert.Equal(2, Parse(Sgml.Replace(From, From + "<ORIGCURRENCY><CURRATE>1.5<CURSYM>USD</ORIGCURRENCY>", StringComparison.Ordinal)).Rows.Count);
+        Assert.Equal(2, Parse(Sgml.Replace(From, From + "<CURRENCY><CURRATE>1<CURSYM>AUD</CURRENCY>", StringComparison.Ordinal)).Rows.Count);
+    }
 }

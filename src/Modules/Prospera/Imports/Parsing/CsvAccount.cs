@@ -14,6 +14,7 @@ internal static partial class CsvAccount
     private static readonly string[] BsbNames = ["bsb", "bsb number", "bsb no"];
     private static readonly string[] NameNames = ["account name", "account nickname", "account type", "card name"];
     private static readonly string[] BankNames = ["bank", "bank name", "institution", "financial institution"];
+    private static readonly string[] CurrencyNames = ["currency", "currency code", "account currency"];
 
     /// <summary>
     /// Where the column names are: the first line near the top with three or more cells, one of them naming a date, and none of
@@ -94,6 +95,7 @@ internal static partial class CsvAccount
                     else if (BsbNames.Contains(label)) bsb ??= cells[i + 1];
                     else if (NameNames.Contains(label)) name ??= cells[i + 1];
                     else if (BankNames.Contains(label)) bank ??= cells[i + 1];
+                    else if (CurrencyNames.Contains(label) && FileCurrency.Other(cells[i + 1]) is { } other) throw FileCurrency.Refused(other);
                 }
 
                 // "BSB: 062-000 Account: 12345678" in one.
@@ -103,6 +105,7 @@ internal static partial class CsvAccount
                     else number ??= match.Groups["number"].Value.Trim(' ', '-');
                 }
 
+                if (CurrencyInCell().Match(cells[i]) is { Success: true } said && FileCurrency.Other(said.Groups["code"].Value) is { } inOther) throw FileCurrency.Refused(inOther);
                 if (NamedInCell().Match(cells[i]) is { Success: true } named) name ??= named.Groups["name"].Value;
             }
         }
@@ -111,6 +114,21 @@ internal static partial class CsvAccount
         if (groups.Count > ImportText.MaxAccounts) throw ImportText.TooManyAccounts();
         return [.. groups.Select(g => new Part(
             g.Key.Number.Length == 0 ? FileAccount.Unknown : Of(g.Key.Number, g.Key.Bsb.Length > 0 ? g.Key.Bsb : null, null, bank), g.Lines.ToHashSet()))];
+    }
+
+    /// <summary>
+    /// The column that says which currency each row is in; null when there is none. Refuses the file when the name of a column its
+    /// amounts are read from says another. What an amount was in before it was converted has a longer name, and is passed over.
+    /// </summary>
+    public static int? CurrencyColumn(CsvRecord header, CsvMapping mapping)
+    {
+        foreach (var column in (int?[])[mapping.AmountColumn, mapping.DebitColumn, mapping.CreditColumn])
+        {
+            if (FileCurrency.OtherInName(header.Cell(column)) is { } other) throw FileCurrency.Refused(other);
+        }
+
+        var at = header.Cells.Select(Clean).ToList().FindIndex(n => CurrencyNames.Contains(n));
+        return at < 0 ? null : at;
     }
 
     private static FileAccount Of(string? number, string? bsb, string? name, string? bank)
@@ -139,6 +157,9 @@ internal static partial class CsvAccount
         @"\b(?:bsb(?:\s*(?:number|no\.?))?\s*[:#]?\s*(?<bsb>\d{3}-?\d{3})|(?:account|card)\s*(?:(?:number|no\.?|num|#)\s*)?[:#]?\s*(?<number>[\dxX*•#][\dxX*•#\- ]{3,}))",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex Labelled();
+
+    [GeneratedRegex(@"\bcurrency\s*:\s*(?<code>[A-Za-z]{3})\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex CurrencyInCell();
 
     [GeneratedRegex(@"\baccount\s*name\s*:\s*(?<name>[^,;]+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex NamedInCell();

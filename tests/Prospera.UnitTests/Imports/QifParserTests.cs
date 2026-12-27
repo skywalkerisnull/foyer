@@ -70,4 +70,12 @@ public class QifParserTests
         Assert.Equal([2, 10], file.Rows.Select(r => r.Line));
         Assert.Equal(6, Assert.Single(file.Problems).Line);
     }
+
+    /// <summary>QIF has nowhere to say a currency but in the amounts.</summary>
+    [Theory]
+    [InlineData("US$12.00")]
+    [InlineData("USD 12.00")]
+    [InlineData("12.00 USD")]
+    public void An_amount_in_another_currency_is_a_problem(string amount) =>
+        Assert.Single(QifParser.Parse(Encoding.UTF8.GetBytes($"!Type:Bank\nD01/12/2026\nT{amount}\nPInvented Grocer\n^\n")).Problems);
 }

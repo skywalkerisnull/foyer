@@ -169,11 +169,16 @@ public static class OfxParser
         private string? bankName;
         private bool isOfx;
         private bool inTransactionList;
+        private bool inAmountCurrency; // CURRENCY: what the amount is in, unlike ORIGCURRENCY, what it was before the bank converted it
+        private string? currency; // the statement's own, when it isn't ours
+        private bool hasRows;
 
         public void Open(string tag)
         {
             if (tag == "OFX") isOfx = true;
             if (tag == "BANKTRANLIST") inTransactionList = true;
+            if (tag is "STMTRS" or "CCSTMTRS") (currency, hasRows) = (null, false);
+            if (tag is "CURRENCY" or "ORIGCURRENCY") inAmountCurrency = tag == "CURRENCY";
             if (tag is not ("STMTTRN" or "LEDGERBAL" or "AVAILBAL" or "BANKACCTFROM" or "CCACCTFROM")) return;
             EndSection();
             if (tag == "STMTTRN" && count >= ImportText.MaxRows) throw ImportText.TooManyRows();
@@ -184,6 +189,13 @@ public static class OfxParser
         {
             if (section is null && inTransactionList && tag == "DTEND") current.PeriodEnds.Add(value);
             if (section is null && tag == "ORG") bankName ??= value;
+            if (tag == "CURDEF")
+            {
+                currency ??= FileCurrency.Other(value);
+                if (hasRows) RequireOurs();
+            }
+
+            if (section == "STMTTRN" && inAmountCurrency && tag == "CURSYM") fields.TryAdd(tag, value);
             // The first wins: a payee's or other account's details come nested after a transaction's own.
             if (section is not null && tag is "DTPOSTED" or "TRNAMT" or "FITID" or "NAME" or "MEMO" or "BALAMT" or "DTASOF" or "ACCTID" or "BANKID" or "ACCTTYPE")
             {
@@ -195,6 +207,7 @@ public static class OfxParser
         {
             if (tag == section || tag == "BANKTRANLIST") EndSection();
             if (tag == "BANKTRANLIST") inTransactionList = false;
+            if (tag == "CURRENCY") inAmountCurrency = false;
         }
 
         public IReadOnlyList<ParsedFile> Finish()
@@ -250,6 +263,7 @@ public static class OfxParser
             }
 
             section = null;
+            inAmountCurrency = false;
             fields.Clear();
         }
 
@@ -279,8 +293,16 @@ public static class OfxParser
             };
         }
 
+        /// <summary>Refuses the whole file: leaving an account's rows out would be easy to miss.</summary>
+        private void RequireOurs()
+        {
+            if (currency is not null) throw FileCurrency.Refused(currency);
+        }
+
         private void AddTransaction()
         {
+            hasRows = true;
+            RequireOurs();
             // An account is one of the file's once it has a row.
             if (current.Rows.Count + current.Problems.Count == 0)
             {
@@ -296,6 +318,7 @@ public static class OfxParser
             var number = ++count;
             var problem = date is null ? ImportText.DateProblem
                 : !fields.TryGetValue("TRNAMT", out var amount) ? "There is no amount."
+                : FileCurrency.Other(fields.GetValueOrDefault("CURSYM")) is { } other ? FileCurrency.Problem(other)
                 : MoneyText.Read(amount, out cents);
             if (problem is null && (description = ImportText.Description(fields.GetValueOrDefault("NAME"), fields.GetValueOrDefault("MEMO"))) is null)
             {
