@@ -153,11 +153,18 @@ internal static class Pipeline
         }
         catch (ApiForbiddenException) when (!context.Response.HasStarted)
         {
-            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            Refuse(context, StatusCodes.Status403Forbidden);
         }
         catch (ApiNotFoundException) when (!context.Response.HasStarted)
         {
-            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            Refuse(context, StatusCodes.Status404NotFound);
         }
     });
+
+    /// <summary>The page that asked had begun: with its content type left, the answer would be taken for finished and get no error page.</summary>
+    private static void Refuse(HttpContext context, int status)
+    {
+        context.Response.ContentType = null;
+        context.Response.StatusCode = status;
+    }
 }
