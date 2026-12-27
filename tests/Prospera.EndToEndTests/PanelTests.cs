@@ -245,7 +245,7 @@ public class PanelTests(E2eFixture fixture)
         await form.Locator("[name=name]").FillAsync("Holidays");
         await form.Locator("[name=opening_date]").FillAsync("2026-01-01");
         await form.Locator("[name=opening_balance_cents]").FillAsync("10.00");
-        await form.Locator("label.check").First.ClickAsync();
+        await form.Locator("label.check:has([name=owners])").First.ClickAsync();
 
         var (posts, asked, held) = (0, 0, new TaskCompletionSource());
         await page.RouteAsync(new System.Text.RegularExpressions.Regex("/prospera/accounts/(add|[0-9a-f-]{36})$"), async r =>
@@ -286,7 +286,7 @@ public class PanelTests(E2eFixture fixture)
         await form.Locator("[name=name]").FillAsync("Holidays");
         await form.Locator("[name=opening_date]").FillAsync("2026-01-01");
         await form.Locator("[name=opening_balance_cents]").FillAsync("10.00");
-        await form.Locator("label.check").First.ClickAsync();
+        await form.Locator("label.check:has([name=owners])").First.ClickAsync();
         var over = new TaskCompletionSource();
         // Only as this page asks for it: the browser going there itself is answered.
         await page.RouteAsync(new System.Text.RegularExpressions.Regex("/prospera/accounts/[0-9a-f-]{36}$"), async r =>

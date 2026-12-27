@@ -336,7 +336,7 @@
       // It is saved whatever becomes of the page after it: said here when that is slow to come, and one that never comes isn't waited for.
       var slow = setTimeout(function () { if (over.open) say(said); }, SAID_AFTER), late;
       var longest = new Promise(function (done) { late = setTimeout(function () { done(''); }, LONGEST); });
-      Promise.race([pages().askAfter(then), longest]).then(function (html) { return IS_PANEL.test(html); }, function () { return false; }).then(function (isPanel) {
+      Promise.race([pages().askAfter(new URL(then, location.href).href), longest]).then(function (html) { return IS_PANEL.test(html); }, function () { return false; }).then(function (isPanel) {
         clearTimeout(slow);
         clearTimeout(late);
         if (!isPanel) { close(function () { say(said); pages().go(new URL(then, location.href).href, 'push'); }); return; }
