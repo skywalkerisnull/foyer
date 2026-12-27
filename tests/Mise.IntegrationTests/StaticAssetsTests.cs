@@ -3,7 +3,7 @@ using System.Net;
 namespace Mise.IntegrationTests;
 
 /// <summary>The design system's assets come from our own origin, without a session.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Third)]
 public class StaticAssetsTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

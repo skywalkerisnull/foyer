@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Mise.IntegrationTests;
 
 /// <summary>PlanMealAcrossDays: one meal on several days, cooked once (then leftovers), each time, or from the freezer.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Second)]
 public class PlanAcrossApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

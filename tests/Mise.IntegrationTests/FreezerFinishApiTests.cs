@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Mise.IntegrationTests;
 
 /// <summary>A freezer batch's finishing recipe ("Cook spaghetti" for a frozen ragu): linked, bought for and cooked with the meal.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Second)]
 public class FreezerFinishApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

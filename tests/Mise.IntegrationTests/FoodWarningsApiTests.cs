@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Mise.IntegrationTests;
 
 /// <summary>Recipes and planned meals warn about the allergies and dislikes of who's eating them.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.First)]
 public class FoodWarningsApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

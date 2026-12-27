@@ -6,7 +6,7 @@ using AngleSharp.Html.Parser;
 namespace Mise.IntegrationTests;
 
 /// <summary>The shopping list's meals, and changing a meal's servings from the shopping page.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.First)]
 public class ShoppingServingsTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

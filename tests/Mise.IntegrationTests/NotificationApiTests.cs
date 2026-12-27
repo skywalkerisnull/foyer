@@ -13,7 +13,7 @@ namespace Mise.IntegrationTests;
 /// Notifications over REST (<c>/v1/push-devices</c>, <c>/v1/notification-preferences</c>, <c>:cooks</c>) and the scheduler
 /// against the real database, with pushes recorded instead of sent (<see cref="RecordingPushTransport"/>).
 /// </summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.First)]
 public class NotificationApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

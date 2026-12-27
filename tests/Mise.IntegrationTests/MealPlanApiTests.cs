@@ -5,7 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Mise.IntegrationTests;
 
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.Third)]
 public class MealPlanApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
