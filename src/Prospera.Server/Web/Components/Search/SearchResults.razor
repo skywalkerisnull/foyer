@@ -15,9 +15,10 @@ else if (View.Sections.Count == 0)
 }
 else
 {
-    foreach (var section in View.Sections)
+    <div class="sheet">
+    @foreach (var section in View.Sections)
     {
-        <section class="panel search-group" aria-labelledby="@("found-" + section.Id)">
+        <section class="part search-group" aria-labelledby="@("found-" + section.Id)">
             <h2 id="@("found-" + section.Id)">@section.Title <span class="soft">(@section.Total.ToString("N0", System.Globalization.CultureInfo.InvariantCulture))</span></h2>
             <ul>
                 @foreach (var row in section.Rows)
@@ -25,7 +26,7 @@ else
                     <li>
                         @* What has a panel opens over the results. What was typed is in no address, so no query goes with it. *@
                         <PanelLink Class="search-hit" Href="@row.Href" Query="false">
-                            <Icon Name="@row.Icon" />
+                            <span class="row-ico row-ico--quiet"><Icon Name="@row.Icon" /></span>
                             <span class="search-main">
                                 <span class="search-name">@row.Title</span>
                                 @if (row.What.Length > 0)
@@ -46,9 +47,10 @@ else
                     </li>
                 }
             </ul>
-            @if (section.MoreHref is { } more) { <p><a class="tap" href="@more">@section.MoreLabel</a></p> }
+            @if (section.MoreHref is { } more) { <a class="more" href="@more">@section.MoreLabel</a> }
         </section>
     }
+    </div>
 }
 
 @code {
