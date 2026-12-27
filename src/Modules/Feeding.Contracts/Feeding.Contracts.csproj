@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Google.Api.CommonProtos" />
+    <PackageReference Include="Grpc.AspNetCore" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- google/api/*.proto are Foyer's vendored copies, for import only. -->
+    <Protobuf Include="../../../proto/feeding/**/*.proto" ProtoRoot="../../../proto" GrpcServices="Both" />
+  </ItemGroup>
+</Project>

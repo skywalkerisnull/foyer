@@ -1,0 +1,137 @@
+using Feeding.Contracts.V1;
+using Feeding.Module.Tests;
+using Feeding.Module.Tests.Api;
+using Microsoft.Playwright;
+using Npgsql;
+using static Microsoft.Playwright.Assertions;
+
+namespace Feeding.Module.EndToEndTests;
+
+/// <summary>Two parents, two phones.</summary>
+public class LiveJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
+{
+    private static readonly LocatorAssertionsToContainTextOptions Soon = new() { Timeout = 3_000 };
+
+    [Fact]
+    public async Task What_one_logs_the_other_sees()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var one = await Visit.StartAsync(Browsers, app, true, 390, false);
+        await using var two = await Visit.StartAsync(Browsers, app, true, 1280, false);
+        await using var three = await Visit.StartAsync(Browsers, app, true, 390, true);
+        await three.Page.GotoAsync(app.Address + "feeding/timeline?view=list");
+        foreach (var visit in (Visit[])[one, two, three]) await visit.ListeningAsync();
+
+        await OpenAsync(one.Page, "Feed");
+        await one.Page.GetByRole(AriaRole.Checkbox, new() { Name = "Breast" }).UncheckAsync();
+        await one.Page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).CheckAsync();
+        await one.Page.GetByLabel("Formula, mL").FillAsync("95");
+        await Button(one.Page, "Save").ClickAsync();
+        await Expect(two.Page.Locator("#today .head")).ToContainTextAsync("Formula 95 mL", Soon);
+        await Expect(two.Page.Locator("#today")).ToContainTextAsync("95 mL formula", Soon);
+        await Expect(three.Page.Locator("section[data-day]").First).ToContainTextAsync("1 feed", Soon);
+        // Their own page still says it was saved.
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        await Expect(one.Page.Locator(".done")).ToContainTextAsync("Feed recorded");
+    }
+
+    [Fact]
+    public async Task What_todays_app_logs_is_seen_and_a_form_being_filled_in_is_left_alone()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await visit.ListeningAsync();
+        await OpenAsync(page, "Feed");
+        await page.GetByLabel("Notes").FillAsync("Half way thr");
+        // The panel finishes settling only now, as it can for someone quick.
+        await page.EvaluateAsync("() => { const log = document.getElementById('log'); log.dispatchEvent(new CustomEvent('htmx:afterSettle', { bubbles: true, detail: { target: log } })); }");
+        await Expect(page.GetByLabel("Notes")).ToBeFocusedAsync();
+
+        // As today's app does: save, then say so.
+        await using var db = new NpgsqlConnection(app.Database);
+        await db.OpenAsync(TestContext.Current.CancellationToken);
+        await using var log = new NpgsqlCommand("""
+            INSERT INTO "FeedingEntries" ("DateTime", "IsBF", "IsEBM", "IsIF", "AmountFormula", "VitaminDAdministered", "CreatedAt", "IsDeleted") VALUES (now(), false, false, true, '135', false, now(), false);
+            NOTIFY feeding_changed;
+            """, db);
+        await log.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+
+        await Expect(page.Locator("#today .head")).ToContainTextAsync("Formula 135 mL", Soon);
+        await Expect(page.GetByLabel("Notes")).ToHaveValueAsync("Half way thr");
+        await Expect(page.GetByLabel("Notes")).ToBeFocusedAsync();
+        await page.Keyboard.TypeAsync("ough");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator(".done")).ToContainTextAsync("Feed recorded");
+    }
+
+    [Fact]
+    public async Task A_change_made_before_it_was_listening_is_caught_up_with()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        var held = new TaskCompletionSource();
+        await page.RouteAsync("**/feeding/hub/negotiate**", async r => { await held.Task; await r.ContinueAsync(); });
+        await page.ReloadAsync();
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 120 });
+        await Expect(page.Locator("#today .head")).ToContainTextAsync("No feeds yet");
+        held.SetResult();
+        await Expect(page.Locator("#today .head")).ToContainTextAsync("Formula 120 mL", Soon);
+    }
+
+    [Fact]
+    public async Task An_entry_open_to_be_changed_is_left_alone()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90 });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        await visit.ListeningAsync();
+        await visit.Page.Locator(".over-row").First.ClickAsync();
+        await visit.Page.GetByLabel("Formula, mL").FillAsync("95");
+        feed.FormulaMl = 140;
+        await api.PutAsync<Feed>($"feeds/{feed.Id}", feed);
+        await Task.Delay(1_000, TestContext.Current.CancellationToken);
+        await Expect(visit.Page.GetByLabel("Formula, mL")).ToHaveValueAsync("95");
+    }
+
+    [Fact]
+    public async Task A_page_left_open_past_midnight_becomes_the_new_day()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await page.Clock.InstallAsync();
+        await page.ReloadAsync();
+        await visit.ListeningAsync();
+        // Nobody says so: the only reason to look again is that the day is over.
+        await using var db = new NpgsqlConnection(app.Database);
+        await db.OpenAsync(TestContext.Current.CancellationToken);
+        await using var log = new NpgsqlCommand("""
+            INSERT INTO "FeedingEntries" ("DateTime", "IsBF", "IsEBM", "IsIF", "AmountFormula", "VitaminDAdministered", "CreatedAt", "IsDeleted") VALUES (now(), false, false, true, '135', false, now(), false);
+            """, db);
+        await log.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        await Expect(page.Locator("#today .head")).ToContainTextAsync("No feeds yet");
+        await page.Clock.FastForwardAsync("24:00:00");
+        await Expect(page.Locator("#today .head")).ToContainTextAsync("Formula 135 mL", Soon);
+    }
+
+    [Fact]
+    public async Task A_change_that_arrives_mid_tap_doesnt_lose_the_tap()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await visit.ListeningAsync();
+        await page.Locator(".quick").GetByRole(AriaRole.Link, new() { Name = "Feed" }).HoverAsync();
+        await page.Mouse.DownAsync();
+        using (var api = await app.ApiAsync()) await api.PostAsync<Nappy>("nappies", new Nappy { Wet = NappySize.Small });
+        await Task.Delay(1500, TestContext.Current.CancellationToken);
+        await page.Mouse.UpAsync();
+        await Expect(page.Locator("#log form")).ToBeVisibleAsync();
+        // And the change is shown once it's let go.
+        await Expect(page.Locator("#live-now")).ToContainTextAsync("Wet S");
+    }
+}

@@ -1,0 +1,82 @@
+@using System.Globalization
+@* A plot in HTML, placed in per cents, so words keep their size at any width. charts.js puts what's under a finger in the readout; the table has it all. *@
+<figure class="plot" style="--c1:var(--p@(Of.Colour));--c2:var(--p@(Of.Colour % 3 + 1))">
+    <figcaption><strong>@Of.Name</strong> <small>@Of.Unit</small>
+        @if (Of.Key.Count > 1)
+        {
+            <span class="key">@foreach (var (name, n) in Of.Key.Select((k, n) => (k, n + 1)))
+            {
+                <span><i class="c@(n)"></i>@name</span>
+            }</span>
+        }
+    </figcaption>
+    <p class="readout" role="status">@Latest</p>
+    <div class="area" aria-hidden="true">
+        @foreach (var tick in Of.Ticks)
+        {
+            <span class="tick" style="bottom:@Of.Up(tick)%"><b>@tick.ToString("#,0.##", CultureInfo.InvariantCulture)</b></span>
+        }
+        <div class="marks">
+            @if (Of.Slots.Count > 0)
+            {
+                @foreach (var slot in Of.Slots)
+                {
+                    <span class="slot" data-say="@slot.Say"><span class="heap">
+                        @if (slot.Values is { } values)
+                        {
+                            @for (var n = values.Count; n > 0; n--)
+                            {
+                                if (values[n - 1] > 0)
+                                {
+                                    <i class="c@(n)" style="height:@Of.Up(values[n - 1])%"></i>
+                                }
+                            }
+                        }
+                    </span></span>
+                }
+            }
+            @if (Of.Lines.Count + Of.Measured.Count > 0)
+            {
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+                    @foreach (var line in Of.Lines)
+                    {
+                        <polyline class="@(line.Strong ? "curve middle" : "curve")" points="@Corners(line)" />
+                    }
+                    @foreach (var line in Of.Measured)
+                    {
+                        <polyline class="mine" points="@Corners(line)" />
+                    }
+                </svg>
+                @foreach (var line in Of.Lines.Where(l => l.Name.Length > 0 && l.Points.Count > 0))
+                {
+                    <span class="name" style="bottom:@Of.Up(line.Points[^1].Figure)%">@line.Name</span>
+                }
+            }
+            @if (Of.Limit is { } limit)
+            {
+                <span class="limit" style="bottom:@Of.Up(limit.Figure)%"><b>@limit.Words</b></span>
+            }
+            @foreach (var point in Of.Dots)
+            {
+                <span class="dot" data-say="@point.Say" style="left:@Plot.Percent(point.Across)%;bottom:@Of.Up(point.Figure)%"></span>
+            }
+            @if (Of.Dots.Count == 0)
+            {
+                @foreach (var point in Of.Measured.SelectMany(l => l.Points))
+                {
+                    <span class="dot quiet" data-say="@point.Say" style="left:@Plot.Percent(point.Across)%;bottom:@Of.Up(point.Figure)%"></span>
+                }
+            }
+        </div>
+    </div>
+    <div class="bottom" aria-hidden="true">@foreach (var (across, words) in Of.Bottom)
+    {
+        <span style="left:@Plot.Percent(across)%"><b>@words</b></span>
+    }</div>
+</figure>
+
+@code {
+    [Parameter, EditorRequired] public Plot Of { get; set; } = null!;
+    private string Latest => Of.Slots.LastOrDefault(s => s.Values is not null)?.Say ?? Of.Dots.LastOrDefault()?.Say ?? Of.Measured.LastOrDefault()?.Points[^1].Say ?? "";
+    private string Corners(PlotLine line) => string.Join(' ', line.Points.Select(p => FormattableString.Invariant($"{p.Across * 100:0.##},{(1 - (p.Figure - Of.From) / (Of.To - Of.From)) * 100:0.##}")));
+}

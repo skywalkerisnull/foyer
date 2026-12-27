@@ -1,0 +1,8 @@
+<form method="post" action="@At.Url($"/feeding/timeline/{Kind}/{Id}/restore")"><AntiforgeryToken /><input type="hidden" name="_handler" value="undo" /><button class="btn">@Name</button></form>
+
+@code {
+    [Parameter, EditorRequired] public string Kind { get; set; } = "";
+    [Parameter, EditorRequired] public int Id { get; set; }
+    [Parameter, EditorRequired] public TimelineAt At { get; set; } = null!;
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}

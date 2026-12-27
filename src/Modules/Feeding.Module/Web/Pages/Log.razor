@@ -1,0 +1,37 @@
+@page "/feeding/log/{Kind}"
+@inject Household Home
+@inject Logbook Book
+@inject NavigationManager Nav
+<PageTitle>@LogForm.TitleOf(Kind)</PageTitle>
+@if (posted is not null)
+{
+    <div class="wrap narrow fd" data-zone="@Home.Zone.Id">
+        <div class="head"><h1>@LogForm.TitleOf(Kind)</h1></div>
+        <section><LogForm Kind="@Kind" Posted="posted" Errors="errors" Medicine="Medicine" OnSave="SaveAsync" /></section>
+    </div>
+}
+
+@code {
+    [Parameter] public string Kind { get; set; } = "";
+    [SupplyParameterFromQuery] private int? Medicine { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Posted? posted;
+    private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Logbook.Kinds.Contains(Kind)) throw new ApiNotFoundException();
+        posted = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : Book.Fresh();
+    }
+
+    private async Task SaveAsync()
+    {
+        // Sent later by Foyer's queue, when there was no connection. Only then is the phone's own clock asked when a sleep ended.
+        var later = Context.Request.Headers.ContainsKey("X-Foyer-Change");
+        var outcome = await Book.SaveAsync(later ? posted! : posted!.With("ended", ""), Context.RequestAborted);
+        // The queue takes a page for a success, whatever is written on it.
+        if (outcome.Said is null && later) Nav.NavigateTo($"/feeding/log/{Kind}?error={Uri.EscapeDataString(string.Join(" ", outcome.Errors.Values))}");
+        else if (outcome.Said is null) errors = outcome.Errors;
+        else Nav.NavigateTo("/feeding/today");
+    }
+}

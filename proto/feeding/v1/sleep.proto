@@ -1,0 +1,114 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// Sleeps. The rules on times, client_id, update_time and restoring are FeedService's.
+service SleepService {
+  // Lists sleeps by when they began, newest first.
+  rpc ListSleeps(ListSleepsRequest) returns (ListSleepsResponse) {
+    option (google.api.http) = {get: "/v1/sleeps"};
+  }
+
+  rpc GetSleep(GetSleepRequest) returns (GetSleepResponse) {
+    option (google.api.http) = {
+      get: "/v1/sleeps/{id}"
+      response_body: "sleep"
+    };
+  }
+
+  // Records a sleep that's over: it needs both times.
+  rpc CreateSleep(CreateSleepRequest) returns (CreateSleepResponse) {
+    option (google.api.http) = {
+      post: "/v1/sleeps"
+      body: "sleep"
+      response_body: "sleep"
+    };
+  }
+
+  // Starts a sleep now, or up to six hours ago. If one is already under way, that one is the answer.
+  rpc StartSleep(StartSleepRequest) returns (StartSleepResponse) {
+    option (google.api.http) = {
+      post: "/v1/sleeps:start"
+      body: "*"
+      response_body: "sleep"
+    };
+  }
+
+  // Ends a sleep now. One that has already ended is left as it is.
+  rpc EndSleep(EndSleepRequest) returns (EndSleepResponse) {
+    option (google.api.http) = {
+      post: "/v1/sleeps/{id}:end"
+      response_body: "sleep"
+    };
+  }
+
+  // Replaces a sleep's times. Only one still under way may be left without an end.
+  rpc UpdateSleep(UpdateSleepRequest) returns (UpdateSleepResponse) {
+    option (google.api.http) = {
+      put: "/v1/sleeps/{sleep.id}"
+      body: "sleep"
+      response_body: "sleep"
+    };
+  }
+
+  // Deletes a sleep. One under way is ended too.
+  rpc DeleteSleep(DeleteSleepRequest) returns (DeleteSleepResponse) {
+    option (google.api.http) = {delete: "/v1/sleeps/{id}"};
+  }
+
+  rpc RestoreSleep(RestoreSleepRequest) returns (RestoreSleepResponse) {
+    option (google.api.http) = {
+      post: "/v1/sleeps/{id}:restore"
+      response_body: "sleep"
+    };
+  }
+}
+
+message Sleep {
+  // Set by the server.
+  int32 id = 1;
+  google.protobuf.Timestamp start_time = 2;
+  // Unset while it's under way.
+  google.protobuf.Timestamp end_time = 3;
+  // Read only: whole minutes, once it has ended.
+  optional int32 minutes = 4;
+  google.protobuf.Timestamp update_time = 5;
+  // A UUID made by whoever creates it.
+  string client_id = 6;
+  // Read only.
+  bool deleted = 7;
+}
+
+message ListSleepsRequest {
+  // From this instant, up to but not including the other. Left out: the last seven days. At most 92 days.
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+  bool show_deleted = 3;
+}
+message ListSleepsResponse { repeated Sleep sleeps = 1; }
+message GetSleepRequest { int32 id = 1; }
+message GetSleepResponse { Sleep sleep = 1; }
+message CreateSleepRequest { Sleep sleep = 1; }
+message CreateSleepResponse { Sleep sleep = 1; }
+message StartSleepRequest {
+  google.protobuf.Timestamp start_time = 1;
+  string client_id = 2;
+}
+message StartSleepResponse { Sleep sleep = 1; }
+message EndSleepRequest {
+  int32 id = 1;
+  // When it ended, if that's being said later: after it began, and not in the future. Left out: now.
+  google.protobuf.Timestamp end_time = 2;
+}
+message EndSleepResponse { Sleep sleep = 1; }
+message UpdateSleepRequest { Sleep sleep = 1; }
+message UpdateSleepResponse { Sleep sleep = 1; }
+message DeleteSleepRequest { int32 id = 1; }
+message DeleteSleepResponse {}
+message RestoreSleepRequest { int32 id = 1; }
+message RestoreSleepResponse { Sleep sleep = 1; }

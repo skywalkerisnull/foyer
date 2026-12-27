@@ -1,0 +1,54 @@
+using System.Globalization;
+using Google.Protobuf.WellKnownTypes;
+using Microsoft.Extensions.Configuration;
+
+namespace Feeding.Module.Web;
+
+/// <summary>The clock on the family's wall: Foyer's own setting for where home is.</summary>
+public sealed class Household(IConfiguration configuration, TimeProvider clock)
+{
+    private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-AU");
+
+    public TimeZoneInfo Zone { get; } = TimeZoneInfo.FindSystemTimeZoneById(configuration["Home:TimeZone"] ?? "Australia/Brisbane");
+    public DateTime Now => LocalTimes.ToLocal(clock.GetUtcNow().UtcDateTime, Zone);
+    public DateOnly Today => DateOnly.FromDateTime(Now);
+
+    /// <summary>The server's time, for the page to count from: a phone's clock may be wrong.</summary>
+    public string ServerTime => clock.GetUtcNow().UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+
+    /// <summary>How many seconds are left of today, for the page to know when it's out of date.</summary>
+    public int Left => (int)Math.Ceiling((LocalTimes.StartOf(Today.AddDays(1), Zone) - clock.GetUtcNow().UtcDateTime).TotalSeconds);
+
+    public DateTime Local(Timestamp at) => LocalTimes.ToLocal(at.ToDateTime(), Zone);
+    public string Time(Timestamp at) => Local(at).ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>"11:40", or with its day when that isn't today.</summary>
+    public string When(Timestamp at) => Day(DateOnly.FromDateTime(Local(at))) is { Length: > 0 } day ? $"{day} {Time(at)}" : Time(at);
+
+    /// <summary>Nothing for today; "yesterday", "tomorrow", or "Sat 26 Dec".</summary>
+    public string Day(DateOnly day) => (day.DayNumber - Today.DayNumber) switch { 0 => "", -1 => "yesterday", 1 => "tomorrow", _ => day.ToString(day.Year == Today.Year ? "ddd d MMM" : "dd/MM/yyyy", English) };
+
+    public int MinutesSince(Timestamp at) => Math.Max(0, (int)(clock.GetUtcNow() - at.ToDateTimeOffset()).TotalMinutes);
+
+    /// <summary>"2h 10m". assets/feeding.js writes it the same way.</summary>
+    public static string Span(int minutes) => minutes < 60 ? $"{minutes}m" : minutes % 60 == 0 ? $"{minutes / 60}h" : $"{minutes / 60}h {minutes % 60}m";
+
+    /// <summary>
+    /// What a date box and a time box say, as an instant. A mistake is added under <paramref name="time"/>. One that still reads as
+    /// <paramref name="was"/> is that, to the second, and the same one of an hour that came twice.
+    /// Any other in such an hour is the last that has been.
+    /// </summary>
+    public Timestamp? Instant(Posted posted, string date, string time, Dictionary<string, string> errors, Timestamp? was = null)
+    {
+        if (!DateTime.TryParseExact($"{posted[date]} {posted[time]}", ["yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+        {
+            errors[time] = "Enter a date and a time.";
+            return null;
+        }
+
+        if (was is not null && Local(was) is var before && before.AddTicks(-(before.Ticks % TimeSpan.TicksPerMinute)) == local) return was;
+        if (LocalTimes.TryToPast(local, Zone, clock.GetUtcNow().UtcDateTime, out var utc)) return Timestamp.FromDateTime(utc);
+        errors[time] = $"The clocks went forward past {posted[time]} that day. Choose another time.";
+        return null;
+    }
+}

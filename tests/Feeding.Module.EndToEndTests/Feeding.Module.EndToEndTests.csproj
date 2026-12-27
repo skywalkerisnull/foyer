@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3.mtp-off" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Playwright" />
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
+    <ProjectReference Include="../../src/Modules/Feeding.Module/Feeding.Module.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Compile Include="../Feeding.Module.Tests/Containers.cs;../Feeding.Module.Tests/FeedingApp.cs;../Feeding.Module.Tests/Api/Rest.cs;../Foyer.EndToEndTests/BrowserServer.cs" LinkBase="Support" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

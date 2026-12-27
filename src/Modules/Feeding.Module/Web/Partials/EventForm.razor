@@ -1,0 +1,11 @@
+<LogShell Name="log-event">
+    <Field Name="title" Label="What happened" Max="160" />
+    <Choice Name="category" Label="Kind" Options="Kinds" />
+    <When />
+    <Field Name="notes" Label="Notes" Long="true" Max="2000" />
+</LogShell>
+
+@code {
+    private static readonly IReadOnlyList<(string, string)> Kinds = [("1", "Milestone"), ("2", "Health"), ("3", "Medical"), ("4", "Other")];
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+}

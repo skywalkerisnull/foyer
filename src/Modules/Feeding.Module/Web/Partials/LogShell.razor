@@ -1,0 +1,39 @@
+@* What every logging form has round it. Its client id stays the same however often it's sent, so it's recorded once. *@
+<form method="post" action="@(Of.Action ?? $"/feeding/log/{Of.Kind}")" @formname="@Name" @onsubmit="Of.OnSave" novalidate hx-disabled-elt="find button" @attributes="piece">
+    <AntiforgeryToken />
+    @if (Of.Editing)
+    {
+        <input type="hidden" name="seen" value="@Of.Posted["seen"]" />
+        <input type="hidden" name="opened" value="@Of.Posted["opened"]" />
+    }
+    else
+    {
+        <input type="hidden" name="client_id" value="@(Of.Posted.Form == Name ? Of.Posted["client_id"] : Guid.NewGuid().ToString())" />
+    }
+    @if (Of.Posted.Form == Name && Of.Error("") is { } wrong)
+    {
+        <p class="wrong" role="alert">@wrong</p>
+    }
+    @ChildContent
+    <div class="btns">
+        <button class="btn p">@Save</button>
+        @if (Cancel)
+        {
+            <a class="btn" href="@Of.Back">Cancel</a>
+        }
+    </div>
+</form>
+
+@code {
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public string Save { get; set; } = "Save";
+    [Parameter] public bool Cancel { get; set; } = true;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private Dictionary<string, object>? piece;
+
+    protected override void OnParametersSet() => piece = !Of.Panel ? null : new()
+    {
+        ["hx-post"] = $"/feeding/log/{Of.Kind}/panel", ["hx-target"] = "#today", ["hx-select"] = "unset", ["hx-swap"] = "outerHTML show:#today:top",
+    };
+}

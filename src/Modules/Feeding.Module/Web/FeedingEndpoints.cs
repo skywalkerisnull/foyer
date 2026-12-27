@@ -1,0 +1,49 @@
+using Feeding.Module.Web.Partials;
+using Foyer;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+
+namespace Feeding.Module.Web;
+
+/// <summary>Pieces of pages for htmx: the same components the pages use. Without JavaScript none of these is asked for.</summary>
+internal static class FeedingEndpoints
+{
+    public static void MapPieces(this IEndpointRouteBuilder routes)
+    {
+        MapUndo(routes);
+        routes.MapGet("/log/{kind}/panel", (string kind, int? medicine, Logbook book) => Panel(kind, book.Fresh(), Logbook.NoErrors, medicine));
+
+        // Saved: today again, with what was saved. Not saved: the form again, where it was.
+        routes.MapPost("/log/{kind}/panel", async Task<IResult> (string kind, [FromForm] IFormCollection form, Logbook book, HttpContext http, CancellationToken ct) =>
+        {
+            var posted = Posted.From(form);
+            var outcome = await book.SaveAsync(posted.With("ended", ""), ct);
+            if (outcome.Said is { } said) return new RazorComponentResult<TodayBody>(new { Said = said });
+            http.Response.Headers["HX-Retarget"] = "#log";
+            http.Response.Headers["HX-Reswap"] = "innerHTML show:#log:top";
+            return Panel(kind, posted, outcome.Errors, null);
+        });
+    }
+
+    private static void MapUndo(IEndpointRouteBuilder routes)
+    {
+        routes.MapPost("/medicines/{id:int}/restore", async (int id, [FromForm] IFormCollection form, FeedingClient api, CancellationToken ct) =>
+        {
+            _ = form; // Taking a form is what has its token checked.
+            await api.RestoreAsync("medicine", id, ct);
+            return Results.LocalRedirect("/feeding/medicines?done=restored");
+        });
+        routes.MapPost("/timeline/{kind}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, HttpRequest request, CancellationToken ct) =>
+        {
+            _ = form; // Taking a form is what has its token checked.
+            await api.RestoreAsync(kind, id, ct);
+            return Results.LocalRedirect(TimelineAt.From(request.Query).Url(done: "restored"));
+        });
+    }
+
+    private static RazorComponentResult<LogForm> Panel(string kind, Posted posted, IReadOnlyDictionary<string, string> errors, int? medicine) =>
+        Logbook.Kinds.Contains(kind) ? new(new { Kind = kind, Posted = posted, Errors = errors, Medicine = medicine, Panel = true }) : throw new ApiNotFoundException();
+}

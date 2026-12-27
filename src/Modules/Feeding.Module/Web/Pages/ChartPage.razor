@@ -1,0 +1,103 @@
+@page "/feeding/charts/{Name}"
+@using System.Globalization
+@inject ChartMaker Maker
+@inject Household Home
+@inject Live Live
+@inject NavigationManager Nav
+<PageTitle>@(at?.Title ?? "Charts")</PageTitle>
+@if (at is not null && chart is not null)
+{
+    <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-left="@Home.Left">
+        <div class="head"><h1>@at.Title</h1></div>
+        <div class="tl-bar">
+            <nav class="seg tight" aria-label="How long">
+                @foreach (var (id, name) in at.Ranges)
+                {
+                    <a href="@((at with { Range = id }).Url(Home.Today))" aria-current="@(at.Range == id ? "page" : null)"><Icon Name="check" />@name</a>
+                }
+            </nav>
+            @if (!at.ByAge)
+            {
+                <nav class="btns" aria-label="When">
+                    <a class="btn" href="@((at with { Last = at.First.AddDays(-1) }).Url(Home.Today))">Earlier</a>
+                    @if (at.Last < Home.Today)
+                    {
+                        <a class="btn" href="@((at with { Last = Later }).Url(Home.Today))">Later</a>
+                    }
+                </nav>
+            }
+        </div>
+        @if (at.Views.Count > 0)
+        {
+            <nav class="seg" aria-label="View">
+                @foreach (var (id, name) in at.Views)
+                {
+                    <a href="@((at with { View = id }).Url(Home.Today))" aria-current="@(at.View == id ? "page" : null)"><Icon Name="check" />@name</a>
+                }
+            </nav>
+        }
+        <div class="col" id="live-chart" data-fresh>
+            <section>
+                @if (!at.ByAge)
+                {
+                    <p class="n">@Date(at.First) to @Date(at.Last)</p>
+                }
+                @if (chart.Headline.Length > 0)
+                {
+                    <p class="hero small">@chart.Headline</p>
+                }
+                <p class="@(chart.Headline.Length > 0 ? "n" : "lead")">@chart.About</p>
+                @foreach (var plot in chart.Plots)
+                {
+                    <PlotView Of="plot" />
+                }
+            </section>
+        </div>
+        @if (chart.Rows.Count > 0)
+        {
+            <details class="past figures"><summary>The figures</summary>
+                <div class="over" id="live-figures" data-fresh>
+                    <table><thead><tr>@foreach (var name in chart.Columns)
+                    {
+                        <th scope="col">@name</th>
+                    }</tr></thead><tbody>
+                        @foreach (var row in chart.Rows)
+                        {
+                            <tr>@foreach (var cell in row)
+                            {
+                                <td>@cell</td>
+                            }</tr>
+                        }
+                    </tbody></table>
+                </div>
+            </details>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public string Name { get; set; } = "";
+    [SupplyParameterFromQuery] private string? Range { get; set; }
+    [SupplyParameterFromQuery] private string? View { get; set; }
+    [SupplyParameterFromQuery] private string? To { get; set; }
+    private ChartAt? at;
+    private Chart? chart;
+    private string version = "";
+
+    private DateOnly Later => at!.Last.AddDays(at.Days) is var next && next > Home.Today ? Home.Today : next;
+    private static string Date(DateOnly day) => day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+    protected override async Task OnInitializedAsync()
+    {
+        version = Live.Version;
+        at = ChartAt.Of(Name, Range, View, To, Home.Today);
+        if (at is null)
+        {
+            Nav.NotFound();
+            return;
+        }
+
+        chart = await Maker.MakeAsync(at, Context.RequestAborted);
+    }
+}

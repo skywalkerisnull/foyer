@@ -1,0 +1,56 @@
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Configurations;
+using DotNet.Testcontainers.Containers;
+using Feeding.Data;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Testcontainers.PostgreSql;
+
+[assembly: AssemblyFixture(typeof(Feeding.Module.Tests.Containers))]
+
+namespace Feeding.Module.Tests;
+
+/// <summary>PostgreSQL 15, as Feeding runs on (or what FEEDING_TEST_POSTGRES says: Foyer's is 17), and the mock sign-in provider: one of each for a whole run.</summary>
+public sealed class Containers : IAsyncLifetime
+{
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder(Environment.GetEnvironmentVariable("FEEDING_TEST_POSTGRES") ?? "postgres:15").WithCommand("-c", "max_connections=300", "-c", "fsync=off").Build();
+
+    private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
+        .WithPortBinding(8080, true)
+        .WithResourceMapping(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "mock-oidc.json")), FilePath.Of("/config/mock-oidc.json"))
+        .WithEnvironment("JSON_CONFIG_PATH", "/config/mock-oidc.json")
+        .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPath("/isalive").ForPort(8080)))
+        .Build();
+
+    public string Issuer => $"http://localhost:{oidc.GetMappedPublicPort(8080)}/foyer";
+
+    public async ValueTask InitializeAsync() => await Task.WhenAll(MakeTemplateAsync(), oidc.StartAsync());
+
+    private async Task MakeTemplateAsync()
+    {
+        await postgres.StartAsync();
+        var options = new DbContextOptionsBuilder<FeedingContext>()
+            .UseNpgsql(new NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = Template, Pooling = false }.ConnectionString).Options;
+        await using var context = new FeedingContext(options);
+        await context.Database.MigrateAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await postgres.DisposeAsync();
+        await oidc.DisposeAsync();
+    }
+
+    private const string Template = "feeding_template";
+
+    /// <summary>A database of its own with Feeding's tables, made as today's app makes them, so tests can run side by side.</summary>
+    public async Task<string> NewDatabaseAsync()
+    {
+        var name = "t" + Guid.NewGuid().ToString("N");
+        await using var c = new NpgsqlConnection(postgres.GetConnectionString());
+        await c.OpenAsync();
+        await using var create = new NpgsqlCommand($"CREATE DATABASE {name} TEMPLATE {Template}", c);
+        await create.ExecuteNonQueryAsync();
+        return new NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = name, MaxPoolSize = 8 }.ConnectionString;
+    }
+}

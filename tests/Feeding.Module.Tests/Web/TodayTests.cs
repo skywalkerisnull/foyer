@@ -1,0 +1,195 @@
+using System.Net;
+using Feeding.Contracts.V1;
+using Feeding.Module.Tests.Api;
+
+namespace Feeding.Module.Tests.Web;
+
+public class TodayTests(Containers containers)
+{
+    private const string Zone = "--Home:TimeZone=Australia/Sydney";
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private static readonly TimeZoneInfo Sydney = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
+
+    private async Task<(FeedingApp App, HttpClient Browser, HttpClient Api)> OpenAsync()
+    {
+        var app = await FeedingApp.StartAsync(containers, null, Zone);
+        return (app, await app.SignInAsync("sam"), await app.ApiAsync());
+    }
+
+    [Fact]
+    public async Task A_plain_post_saves_and_goes_to_today()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var form = await browser.PageAsync("/feeding/log/feed");
+        using var saved = await browser.SubmitAsync(form, "log-feed", ("breast", null), ("formula", "true"), ("formula_ml", "125"), ("notes", "Hungry <b>"), ("date", "2026-01-10"), ("time", "09:30"));
+        Assert.Equal((HttpStatusCode.Redirect, "/feeding/today"), (saved.StatusCode, saved.Headers.Location!.IsAbsoluteUri ? saved.Headers.Location.PathAndQuery : saved.Headers.Location.ToString()));
+        var feed = Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds?from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z")).Feeds);
+        // Summer time there, though it's asked in any season.
+        Assert.Equal((false, 125, "Hungry <b>", Rest.At("2026-01-09T22:30Z")), (feed.Breast, feed.FormulaMl, feed.Notes, feed.Time));
+        // Sent again, as a double press or a reload does: still one.
+        using var again = await browser.SubmitAsync(form, "log-feed", ("breast", null), ("formula", "true"), ("formula_ml", "125"));
+        Assert.Equal(HttpStatusCode.Redirect, again.StatusCode);
+        Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds?from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z")).Feeds);
+        Assert.Empty((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
+    }
+
+    [Fact]
+    public async Task Htmx_gets_a_panel_then_today_afresh()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        using var asked = await browser.PieceAsync(HttpMethod.Get, "/feeding/log/feed/panel", "/feeding/today");
+        var panel = await asked.Content.ReadAsStringAsync(Ct);
+        Assert.DoesNotContain("<html", panel);
+        var (_, fields) = Browsing.Form(panel, "log-feed", ("breast", null), ("ebm", "true"), ("ebm_ml", "70"));
+        using var saved = await browser.PieceAsync(HttpMethod.Post, "/feeding/log/feed/panel", "/feeding/today", fields);
+        var today = await saved.Content.ReadAsStringAsync(Ct);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.DoesNotContain("<html", today);
+        Assert.Contains("id=\"today\"", today);
+        Assert.Contains("70 mL", Browsing.Words(today));
+        Assert.Contains("Feed recorded", Browsing.Words(today));
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task What_was_typed_is_kept_and_each_mistake_is_named(bool htmx)
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        (string, string?)[] typed = [("breast", null), ("formula", "true"), ("formula_ml", "lots"), ("notes", "Keep me"), ("date", "2026-10-04"), ("time", "02:30")];
+        HttpResponseMessage answer;
+        if (htmx)
+        {
+            using var asked = await browser.PieceAsync(HttpMethod.Get, "/feeding/log/feed/panel", "/feeding/today");
+            answer = await browser.PieceAsync(HttpMethod.Post, "/feeding/log/feed/panel", "/feeding/today", Browsing.Form(await asked.Content.ReadAsStringAsync(Ct), "log-feed", typed).Fields);
+            Assert.Equal("#log", answer.Headers.GetValues("HX-Retarget").Single());
+        }
+        else
+        {
+            answer = await browser.SubmitAsync(await browser.PageAsync("/feeding/log/feed"), "log-feed", typed);
+            Assert.Contains("<html", await answer.Content.ReadAsStringAsync(Ct));
+        }
+
+        using var __ = answer;
+        var html = await answer.Content.ReadAsStringAsync(Ct);
+        var (___, kept) = Browsing.Form(html, "log-feed");
+        Assert.Equal(("lots", "Keep me", "2026-10-04", "02:30", false), (kept["formula_ml"], kept["notes"], kept["date"], kept["time"], kept.ContainsKey("breast")));
+        Assert.Matches("id=\"formula_ml-error\"[^>]*>Enter a whole number", html);
+        Assert.Matches("id=\"time-error\"[^>]*>The clocks went forward past 02:30 that day", html);
+        Assert.Empty((await api.GetAsync<ListFeedsResponse>("feeds?from=2026-10-01T00:00:00Z&to=2026-11-01T00:00:00Z")).Feeds);
+    }
+
+    [Fact]
+    public async Task A_mistake_only_the_api_knows_is_named_too()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        using var answer = await browser.SubmitAsync(await browser.PageAsync("/feeding/log/feed"), "log-feed", ("breast", null));
+        Assert.Matches("id=\"breast-error\"[^>]*>Choose breast, expressed milk or formula", await answer.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Signed_out_htmx_is_sent_to_sign_in_and_back()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var gone = app.NewBrowser();
+        using var answer = await gone.PieceAsync(HttpMethod.Get, "/feeding/log/feed/panel", "/feeding/today");
+        Assert.Equal((HttpStatusCode.Unauthorized, "/feeding/today"), (answer.StatusCode, answer.Headers.GetValues("HX-Redirect").Single()));
+        Assert.Empty(await answer.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Without_its_token_a_post_is_refused()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        using var answer = await browser.PieceAsync(HttpMethod.Post, "/feeding/log/feed/panel", "/feeding/today", [new("breast", "true")]);
+        Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
+        Assert.Empty((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
+    }
+
+    [Fact]
+    public async Task A_nappy_is_logged()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        // Not dirty: what the form holds about a dirty one is left out.
+        using (await browser.SubmitAsync(await browser.PageAsync("/feeding/log/nappy"), "log-nappy", ("wet", "2"))) { }
+        using (await browser.SubmitAsync(await browser.PageAsync("/feeding/log/nappy"), "log-nappy", ("dirty", "3"), ("colour", "3"))) { }
+        var nappies = (await api.GetAsync<ListNappiesResponse>("nappies")).Nappies;
+        Assert.Equal((NappySize.Large, NappyColour.Yellow, Bowels.Wet), (nappies[0].Dirty, nappies[0].Colour, nappies[0].Bowels));
+        Assert.Equal((NappySize.Medium, NappyColour.Unspecified, Bowels.Unspecified), (nappies[1].Wet, nappies[1].Colour, nappies[1].Bowels));
+    }
+
+    [Fact]
+    public async Task A_sleep_is_started_ended_and_recorded_after()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        using (await browser.SubmitAsync(await browser.PageAsync("/feeding/log/sleep"), "log-start")) { }
+        Assert.Contains("Asleep", Browsing.Words(await browser.PageAsync("/feeding/today")));
+        using (await browser.SubmitAsync(await browser.PageAsync("/feeding/log/sleep"), "log-end")) { }
+        Assert.Contains("Awake", Browsing.Words(await browser.PageAsync("/feeding/today")));
+        // Across midnight, and across the end of summer time: nine hours on the clock, ten asleep.
+        using (await browser.SubmitAsync(await browser.PageAsync("/feeding/log/sleep"), "log-past", ("start_date", "2026-04-04"), ("start_time", "21:00"), ("end_date", "2026-04-05"), ("end_time", "06:00"))) { }
+        Assert.Equal(600, Assert.Single((await api.GetAsync<ListSleepsResponse>("sleeps?from=2026-04-01T00:00:00Z&to=2026-04-10T00:00:00Z")).Sleeps).Minutes);
+        using var wrong = await browser.SubmitAsync(await browser.PageAsync("/feeding/log/sleep"), "log-past", ("start_date", "2026-04-04"), ("start_time", "21:00"), ("end_date", "2026-04-04"), ("end_time", "20:00"));
+        Assert.Matches("id=\"end_time-error\"[^>]*>It has to end after it started", await wrong.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_dose_says_the_wait_in_words()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Active = true });
+        Assert.Contains("May be given now", Browsing.Words(await browser.PageAsync("/feeding/log/dose")));
+        using (await browser.SubmitAsync(await browser.PageAsync($"/feeding/log/dose?medicine={medicine.Id}"), "log-dose")) { }
+        var dose = Assert.Single((await api.GetAsync<ListDosesResponse>("doses")).Doses);
+        var (given, next) = (TimeZoneInfo.ConvertTimeFromUtc(dose.Time.ToDateTime(), Sydney), TimeZoneInfo.ConvertTimeFromUtc(dose.Time.ToDateTime().AddHours(4), Sydney));
+        // From eight in the evening the wait runs past midnight.
+        var until = (next.Date > given.Date ? "tomorrow " : "") + next.ToString("HH:mm");
+        foreach (var page in (string[])["/feeding/log/dose", "/feeding/today"]) Assert.Contains($"Wait until {until}", Browsing.Words(await browser.PageAsync(page)));
+        // It's still a record of what happened: a second one is let through.
+        using var early = await browser.SubmitAsync(await browser.PageAsync("/feeding/log/dose"), "log-dose", ("medicine_id", medicine.Id.ToString()));
+        Assert.Equal(HttpStatusCode.Redirect, early.StatusCode);
+    }
+
+    [Fact]
+    public async Task Today_shows_the_last_of_each_the_day_so_far_and_the_latest()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var empty = Browsing.Words(await browser.PageAsync("/feeding/today"));
+        Assert.Contains("No feeds yet", empty);
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 110, Time = Rest.Ago(0.01) });
+        await api.PostAsync<Nappy>("nappies", new Nappy { Wet = NappySize.Small });
+        var html = await browser.PageAsync("/feeding/today");
+        var words = Browsing.Words(html);
+        Assert.Contains("Last feed " + TimeZoneInfo.ConvertTimeFromUtc(feed.Time.ToDateTime(), Sydney).ToString("HH:mm"), words);
+        Assert.Contains("110 mL", words);
+        Assert.Contains("Wet S", words);
+        // Elapsed times tick from the server's clock, not the phone's.
+        Assert.Matches("data-now=\"[^\"]+Z\"", html);
+        Assert.Matches("<time[^>]*data-since", html);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/feeding/log/elephant", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Awake_for_a_sleep_deleted_meanwhile_is_said_in_the_form()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        var browser = await app.SignInAsync("sam");
+        using var api = await app.ApiAsync();
+        var sleep = await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest());
+        using var asked = await browser.PieceAsync(HttpMethod.Get, "/feeding/log/sleep/panel", "/feeding/today");
+        var (_, fields) = Browsing.Form(await asked.Content.ReadAsStringAsync(Ct), "log-end");
+        await api.SendAsync<DeleteSleepResponse>(HttpMethod.Delete, $"sleeps/{sleep.Id}");
+        using var answer = await browser.PieceAsync(HttpMethod.Post, "/feeding/log/sleep/panel", "/feeding/today", fields);
+        var html = await answer.Content.ReadAsStringAsync(Ct);
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.DoesNotContain("<html", html);
+        Assert.Contains("deleted while you had it open", Browsing.Words(html));
+    }
+}

@@ -1,0 +1,42 @@
+@inject FeedingClient Api
+@inject Household Home
+<LogShell Name="log-feed">
+    <fieldset aria-describedby="breast-error">
+        <legend>What</legend>
+        <div class="seg">
+            @foreach (var (name, label) in new[] { ("breast", "Breast"), ("ebm", "Expressed"), ("formula", "Formula") })
+            {
+                <label><input type="checkbox" name="@name" value="true" checked="@Of.Posted.Ticked(name)" /><span><Icon Name="check" />@label</span></label>
+            }
+        </div>
+        <p class="wrong" id="breast-error">@Of.Error("breast")</p>
+    </fieldset>
+    <Field Name="breast_minutes" Label="Minutes at the breast" Number="true" Max="3" Class="if-breast" />
+    <Choice Name="attachment" Label="Attachment" Class="if-breast" Options="Attachments" />
+    <Field Name="ebm_ml" Label="Expressed milk, mL" Number="true" Max="4" Class="if-ebm" Hint="@Noted("ebm_note")" />
+    <Field Name="formula_ml" Label="Formula, mL" Number="true" Max="4" Class="if-formula" Hint="@(Noted("formula_note") ?? guide)" />
+    <label class="pick"><input type="checkbox" name="vitamin_d" value="true" checked="@Of.Posted.Ticked("vitamin_d")" />Vitamin D given</label>
+    <When />
+    <Field Name="notes" Label="Notes" Long="true" Max="4000" />
+</LogShell>
+
+@code {
+    private static readonly IReadOnlyList<(string, string)> Attachments = [("", "Not said"), ("A", "A, good"), ("B", "B, none"), ("C", "C, no suck"), ("D", "D, uncoordinated"), ("E", "E, good rhythm")];
+    /// <summary>Some older amounts are words, and stay unless a number takes their place.</summary>
+    private string? Noted(string field) => Of.Posted[field] is { Length: > 0 } note ? $"Recorded as “{note}”" : null;
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    private string? guide;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Of.Editing) return;
+        try
+        {
+            if (await Api.FormulaAsync(null, null, Home.Zone.Id, default) is { State: FormulaGuideState.Ready, Settings.Suggest: true, WeighedTime: { } weighed } found && Home.MinutesSince(weighed) <= 28 * 1440) guide = $"The guide is {found.MlPerFeed} mL a feed";
+        }
+        catch (HttpRequestException)
+        {
+            // Never in the way of logging a feed.
+        }
+    }
+}

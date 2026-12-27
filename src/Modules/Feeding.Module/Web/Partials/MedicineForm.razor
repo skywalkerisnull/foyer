@@ -1,0 +1,14 @@
+<LogShell Name="medicine">
+    <Field Name="name" Label="Name" Max="100" />
+    <Field Name="interval_hours" Label="Hours between doses, at least" Number="true" Max="3" Hint="As the label says, or your doctor" />
+    <div class="when">
+        <Field Name="max_doses" Label="Doses, at most" Number="true" Max="3" />
+        <Field Name="period_hours" Label="In how many hours" Number="true" Max="3" />
+    </div>
+    <Field Name="notes" Label="Notes" Long="true" Max="500" Hint="Such as how much, and with food or not" />
+    <label class="pick"><input type="checkbox" name="active" value="true" checked="@Of.Posted.Ticked("active")" />Given now</label>
+</LogShell>
+
+@code {
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+}

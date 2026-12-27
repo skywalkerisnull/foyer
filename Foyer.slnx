@@ -5,6 +5,9 @@
     <Project Path="src/Foyer.Shared/Foyer.Shared.csproj" />
     <Project Path="src/Modules/Mise.Contracts/Mise.Contracts.csproj" />
     <Project Path="src/Modules/Mise/Mise.Server.csproj" />
+    <Project Path="src/Modules/Feeding.Contracts/Feeding.Contracts.csproj" />
+    <Project Path="src/Modules/Feeding.Core/Feeding.Core.csproj" />
+    <Project Path="src/Modules/Feeding.Module/Feeding.Module.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Foyer.EndToEndTests/Foyer.EndToEndTests.csproj" />
@@ -14,5 +17,7 @@
     <Project Path="tests/Mise.EndToEndTests/Mise.EndToEndTests.csproj" />
     <Project Path="tests/Mise.IntegrationTests/Mise.IntegrationTests.csproj" />
     <Project Path="tests/Mise.UnitTests/Mise.UnitTests.csproj" />
+    <Project Path="tests/Feeding.Module.Tests/Feeding.Module.Tests.csproj" />
+    <Project Path="tests/Feeding.Module.EndToEndTests/Feeding.Module.EndToEndTests.csproj" />
   </Folder>
 </Solution>

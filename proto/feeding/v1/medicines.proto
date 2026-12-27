@@ -1,0 +1,181 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// The medicines the household gives, and when each may be given again. The rules on update_time and restoring are FeedService's.
+service MedicineService {
+  // Lists medicines in the household's own order.
+  rpc ListMedicines(ListMedicinesRequest) returns (ListMedicinesResponse) {
+    option (google.api.http) = {get: "/v1/medicines"};
+  }
+
+  rpc GetMedicine(GetMedicineRequest) returns (GetMedicineResponse) {
+    option (google.api.http) = {
+      get: "/v1/medicines/{id}"
+      response_body: "medicine"
+    };
+  }
+
+  // Adds a medicine. Names are unique, ignoring case.
+  rpc CreateMedicine(CreateMedicineRequest) returns (CreateMedicineResponse) {
+    option (google.api.http) = {
+      post: "/v1/medicines"
+      body: "medicine"
+      response_body: "medicine"
+    };
+  }
+
+  rpc UpdateMedicine(UpdateMedicineRequest) returns (UpdateMedicineResponse) {
+    option (google.api.http) = {
+      put: "/v1/medicines/{medicine.id}"
+      body: "medicine"
+      response_body: "medicine"
+    };
+  }
+
+  // Deletes a medicine. Its doses are kept.
+  rpc DeleteMedicine(DeleteMedicineRequest) returns (DeleteMedicineResponse) {
+    option (google.api.http) = {delete: "/v1/medicines/{id}"};
+  }
+
+  rpc RestoreMedicine(RestoreMedicineRequest) returns (RestoreMedicineResponse) {
+    option (google.api.http) = {
+      post: "/v1/medicines/{id}:restore"
+      response_body: "medicine"
+    };
+  }
+}
+
+// Doses given. One given early is still recorded: this is what happened, not what should have. The rules on times, client_id,
+// update_time and restoring are FeedService's.
+service DoseService {
+  // Lists doses, newest first.
+  rpc ListDoses(ListDosesRequest) returns (ListDosesResponse) {
+    option (google.api.http) = {get: "/v1/doses"};
+  }
+
+  rpc GetDose(GetDoseRequest) returns (GetDoseResponse) {
+    option (google.api.http) = {
+      get: "/v1/doses/{id}"
+      response_body: "dose"
+    };
+  }
+
+  rpc CreateDose(CreateDoseRequest) returns (CreateDoseResponse) {
+    option (google.api.http) = {
+      post: "/v1/doses"
+      body: "dose"
+      response_body: "dose"
+    };
+  }
+
+  rpc UpdateDose(UpdateDoseRequest) returns (UpdateDoseResponse) {
+    option (google.api.http) = {
+      put: "/v1/doses/{dose.id}"
+      body: "dose"
+      response_body: "dose"
+    };
+  }
+
+  rpc DeleteDose(DeleteDoseRequest) returns (DeleteDoseResponse) {
+    option (google.api.http) = {delete: "/v1/doses/{id}"};
+  }
+
+  rpc RestoreDose(RestoreDoseRequest) returns (RestoreDoseResponse) {
+    option (google.api.http) = {
+      post: "/v1/doses/{id}:restore"
+      response_body: "dose"
+    };
+  }
+}
+
+enum MedicineState {
+  MEDICINE_STATE_UNSPECIFIED = 0;
+  // It may be given now.
+  MEDICINE_STATE_SAFE = 1;
+  // It's too soon after the last dose.
+  MEDICINE_STATE_WAITING = 2;
+  // The most allowed in the period has been given.
+  MEDICINE_STATE_MAX_REACHED = 3;
+}
+
+message Medicine {
+  // Set by the server.
+  int32 id = 1;
+  string name = 2;
+  // The least time between doses.
+  int32 interval_hours = 3;
+  // The most doses in any period of that many hours. Both or neither.
+  optional int32 max_doses = 4;
+  optional int32 period_hours = 5;
+  string notes = 6;
+  // Offered when giving a dose.
+  bool active = 7;
+  int32 sort_order = 8;
+  // Read only, as of when it was asked for.
+  MedicineStatus status = 9;
+  google.protobuf.Timestamp update_time = 10;
+  // Read only.
+  bool deleted = 11;
+}
+
+message MedicineStatus {
+  MedicineState state = 1;
+  google.protobuf.Timestamp last_dose_time = 2;
+  // When both rules allow another. Unset when it may be given now.
+  google.protobuf.Timestamp next_dose_time = 3;
+  int32 doses_in_period = 4;
+}
+
+message Dose {
+  // Set by the server.
+  int32 id = 1;
+  int32 medicine_id = 2;
+  // Read only.
+  string medicine_name = 3;
+  google.protobuf.Timestamp time = 4;
+  string notes = 5;
+  google.protobuf.Timestamp update_time = 6;
+  // A UUID made by whoever creates it.
+  string client_id = 7;
+  // Read only.
+  bool deleted = 8;
+}
+
+message ListMedicinesRequest { bool show_deleted = 1; }
+message ListMedicinesResponse { repeated Medicine medicines = 1; }
+message GetMedicineRequest { int32 id = 1; }
+message GetMedicineResponse { Medicine medicine = 1; }
+message CreateMedicineRequest { Medicine medicine = 1; }
+message CreateMedicineResponse { Medicine medicine = 1; }
+message UpdateMedicineRequest { Medicine medicine = 1; }
+message UpdateMedicineResponse { Medicine medicine = 1; }
+message DeleteMedicineRequest { int32 id = 1; }
+message DeleteMedicineResponse {}
+message RestoreMedicineRequest { int32 id = 1; }
+message RestoreMedicineResponse { Medicine medicine = 1; }
+
+message ListDosesRequest {
+  // From this instant, up to but not including the other. Left out: the last seven days. At most 92 days.
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+  bool show_deleted = 3;
+  // Left out: every medicine's.
+  int32 medicine_id = 4;
+}
+message ListDosesResponse { repeated Dose doses = 1; }
+message GetDoseRequest { int32 id = 1; }
+message GetDoseResponse { Dose dose = 1; }
+message CreateDoseRequest { Dose dose = 1; }
+message CreateDoseResponse { Dose dose = 1; }
+message UpdateDoseRequest { Dose dose = 1; }
+message UpdateDoseResponse { Dose dose = 1; }
+message DeleteDoseRequest { int32 id = 1; }
+message DeleteDoseResponse {}
+message RestoreDoseRequest { int32 id = 1; }
+message RestoreDoseResponse { Dose dose = 1; }

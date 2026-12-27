@@ -1,0 +1,76 @@
+using Feeding.Data;
+using Feeding.Module.Api;
+using Feeding.Module.Web;
+using Feeding.Module.Web.Partials;
+using Feeding.Services;
+using Foyer;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.FileProviders;
+using Npgsql;
+
+namespace Feeding.Module;
+
+/// <summary>Feeds, sleep, nappies and medicines, as a part of Foyer.</summary>
+public sealed class FeedingModule : IModule, IHasCard
+{
+    public ModuleInfo Info { get; } = new("feeding", "Feeding", "Baby", "feeding", "light-dark(#ffb9a0,#ff9d7d)",
+        [new("/feeding/today", "Today", "home"), new("/feeding/timeline", "Timeline", "list"), new("/feeding/charts", "Charts", "up"),
+            new("/feeding/more", "More", "book", Covers: ["/feeding/medicines", "/feeding/vitamin-d", "/feeding/sleep", "/feeding/observations", "/feeding/formula"])], [], AdultsOnly: true,
+        Stylesheets: ["/feeding/_assets/feeding.css"], Scripts: ["/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js"], Worker: "/feeding/_assets/worker.js");
+
+    public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(FeedingModule).Assembly, "assets");
+
+    public Type Card => typeof(HomeCard);
+
+    public void AddServices(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddDbContextFactory<FeedingContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()));
+        services.AddFeedingCore();
+        services.AddChangeSignal();
+        services.AddSingleton<IRealTimeService, ModuleChanges>();
+        services.AddSignalR();
+        services.AddSingleton<Live>();
+        services.AddSingleton<LiveChanges>();
+        services.AddScoped<ZonedSession>();
+        services.AddScoped<ITimezoneSessionService>(sp => sp.GetRequiredService<ZonedSession>());
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<Records>();
+        services.AddSingleton<FoodBook>();
+        services.AddFoyerApiClient<FeedingClient>(configuration);
+        services.AddSingleton<Household>();
+        services.AddSingleton<Forms>();
+        services.AddScoped<Logbook>();
+        services.AddScoped<Corrections>();
+        services.AddScoped<ChartMaker>();
+        services.AddScoped<IAttention, FeedingAttention>();
+        services.AddScoped<ISearch, FeedingSearch>();
+    }
+
+    /// <summary>On the part's own routes, so REST and gRPC alike are behind Foyer's gate for it.</summary>
+    public void Map(IEndpointRouteBuilder routes)
+    {
+        routes.MapGrpcService<FeedGrpcService>();
+        routes.MapGrpcService<NappyGrpcService>();
+        routes.MapGrpcService<SleepGrpcService>();
+        routes.MapGrpcService<MedicineGrpcService>();
+        routes.MapGrpcService<DoseGrpcService>();
+        routes.MapGrpcService<MeasurementGrpcService>();
+        routes.MapGrpcService<EventGrpcService>();
+        routes.MapGrpcService<VitaminDGrpcService>();
+        routes.MapGrpcService<FormulaGuideGrpcService>();
+        routes.MapGrpcService<ChartGrpcService>();
+        routes.MapGrpcService<FoodGrpcService>();
+        routes.MapGrpcService<MealGrpcService>();
+        routes.MapGrpcService<TodayGrpcService>();
+        routes.MapGrpcService<TimelineGrpcService>();
+        routes.MapPieces();
+        // Nothing asks for it, so it starts with the hub it serves.
+        routes.ServiceProvider.GetRequiredService<LiveChanges>();
+        routes.MapHub<FeedingHub>("/hub");
+    }
+}

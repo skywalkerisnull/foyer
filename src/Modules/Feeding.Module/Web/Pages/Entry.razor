@@ -1,0 +1,77 @@
+@page "/feeding/timeline/{Kind}/{Id:int}"
+@inject Corrections Corrections
+@inject FeedingClient Api
+@inject Household Home
+@inject NavigationManager Nav
+<PageTitle>@Title</PageTitle>
+@if (fields is not null)
+{
+    <div class="wrap narrow fd">
+        <div class="head"><h1>@Title</h1></div>
+        <Clashed With="clash" />
+        <section><LogForm Kind="@Kind" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@at.Url(Here)" Back="@at.Url()" /></section>
+        @if (open is not null)
+        {
+            <section>
+                <h2>Delete it</h2>
+                <p class="n">@open.GoesToo It can be undone.</p>
+                <form method="post" action="@at.Url(Here)" @formname="delete" @onsubmit="DeleteAsync" hx-disabled-elt="find button"><AntiforgeryToken /><div class="btns"><button class="btn danger">Delete</button></div></form>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string Kind { get; set; } = "";
+    [Parameter] public int Id { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private TimelineAt at = null!;
+    private Open? open;
+    private Posted? fields;
+    private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
+    private Clash? clash;
+
+    private string Title => $"Change {(Kind == "event" ? "an" : "a")} {Marks.NameOf(Kind).ToLowerInvariant()}";
+    private string Here => $"/feeding/timeline/{Kind}/{Id}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Logbook.Kinds.Contains(Kind)) throw new ApiNotFoundException();
+        at = TimelineAt.From(Context.Request.Query);
+        var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
+        try
+        {
+            open = await Corrections.OpenAsync(Kind, Id, Context.RequestAborted);
+        }
+        catch (ApiNotFoundException) when (sent is not null)
+        {
+            // Deleted meanwhile: saving says so, beside what was typed.
+        }
+
+        // Delete pressed twice: the first did it, so this one ends in the same place, with its undo.
+        if (open is null && sent is { Form: "delete" }) open = new(new(new Dictionary<string, string>()), at.Day ?? Home.Today, null);
+        if (at.Day is null && open is not null) at = at with { Day = open.Day };
+        fields = sent is { Form: not "delete" } ? sent : open?.Fields ?? throw new ApiNotFoundException();
+    }
+
+    private async Task SaveAsync()
+    {
+        var outcome = await Corrections.SaveAsync(Kind, Id, fields!, Context.RequestAborted);
+        (fields, errors, clash) = (outcome.Fields, outcome.Errors, outcome.Clash);
+        if (outcome.Saved) Nav.NavigateTo(at.Url(done: "saved"));
+    }
+
+    private async Task DeleteAsync()
+    {
+        try
+        {
+            await Api.DeleteAsync(Kind, Id, Context.RequestAborted);
+        }
+        catch (ApiNotFoundException)
+        {
+            // Already deleted, which is what was asked for.
+        }
+
+        Nav.NavigateTo(at.Url(done: $"deleted-{Kind}-{Id}"));
+    }
+}

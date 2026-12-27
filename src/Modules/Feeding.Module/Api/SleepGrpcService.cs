@@ -1,0 +1,136 @@
+using Feeding.Contracts.V1;
+using Feeding.Models;
+using Feeding.Services;
+using Foyer;
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+
+namespace Feeding.Module.Api;
+
+[Authorize(Policy = Policies.Member)]
+internal sealed class SleepGrpcService(Records records, SleepSessionService sleeps) : SleepService.SleepServiceBase
+{
+    private const string What = "Sleep";
+
+    /// <summary>One never ended isn't under way for ever. The shared services use the same limit.</summary>
+    public static readonly TimeSpan Longest = TimeSpan.FromHours(24);
+
+    public override async Task<ListSleepsResponse> ListSleeps(ListSleepsRequest request, ServerCallContext context)
+    {
+        var (from, to) = new Problems().Range(request.From, request.To, records.Now);
+        var rows = await records.ListAsync<SleepSession>(s => s.StartTime >= from && s.StartTime < to, s => s.StartTime, request.ShowDeleted, context.CancellationToken);
+        return new() { Sleeps = { rows.Select(ToContract) } };
+    }
+
+    public override async Task<GetSleepResponse> GetSleep(GetSleepRequest request, ServerCallContext context) =>
+        new() { Sleep = ToContract(await records.GetAsync<SleepSession>(request.Id, What, Any, context.CancellationToken)) };
+
+    public override async Task<CreateSleepResponse> CreateSleep(CreateSleepRequest request, ServerCallContext context)
+    {
+        var sleep = request.Sleep ?? new();
+        var problems = new Problems();
+        var id = problems.ClientId(sleep.ClientId);
+        var start = problems.Time(sleep.StartTime, "start_time", records.Now, required: true);
+        var end = End(sleep, start, problems);
+        problems.Unless(end is not null, "end_time", "Say when it ended, or start a sleep instead.");
+        problems.ThrowIfAny();
+        return new() { Sleep = ToContract(await records.MakeOnceAsync(id, What, Any, () => sleeps.AddHistoricalSessionAsync(start, end, id), context.CancellationToken)) };
+    }
+
+    public override async Task<StartSleepResponse> StartSleep(StartSleepRequest request, ServerCallContext context)
+    {
+        var problems = new Problems();
+        var id = problems.ClientId(request.ClientId);
+        var start = problems.Time(request.StartTime, "start_time", records.Now);
+        problems.ThrowIfAny();
+        return new()
+        {
+            Sleep = ToContract(await records.MakeOnceAsync(id, What, Any, () =>
+            {
+                // Checked only if it's new: an old start sent again is still answered. A minute's grace, for the time it took to arrive.
+                problems.Unless(start >= records.Now.AddHours(-6).AddMinutes(-1), "start_time", "That's more than six hours ago. Add it with both times instead.");
+                problems.ThrowIfAny();
+                return sleeps.StartSleepSessionAsync(start, id);
+            }, context.CancellationToken)),
+        };
+    }
+
+    public override async Task<EndSleepResponse> EndSleep(EndSleepRequest request, ServerCallContext context) => new()
+    {
+        Sleep = ToContract(await records.ChangeAsync<SleepSession>(request.Id, What, Any, s =>
+        {
+            if (s.EndTime is not null) return false;
+            var now = records.Now;
+            if ((request.EndTime?.ToDateTime() ?? now) - s.StartTime > Longest) throw Problems.NotNow("This sleep began more than a day ago. Change it to say when it ended.");
+            var end = now < s.StartTime ? s.StartTime : now;
+            if (request.EndTime is not null)
+            {
+                var problems = new Problems();
+                end = problems.Time(request.EndTime, "end_time", now);
+                problems.Unless(end > s.StartTime, "end_time", "It has to end after it started.");
+                problems.ThrowIfAny();
+            }
+
+            SetTimes(s, s.StartTime, end);
+            return true;
+        }, context.CancellationToken)),
+    };
+
+    public override async Task<UpdateSleepResponse> UpdateSleep(UpdateSleepRequest request, ServerCallContext context)
+    {
+        var sleep = request.Sleep ?? new();
+        return new()
+        {
+            Sleep = ToContract(await records.UpdateAsync<SleepSession>(sleep.Id, sleep.UpdateTime, What, Any, s =>
+            {
+                var problems = new Problems();
+                var start = problems.Time(sleep.StartTime, "start_time", records.Now, required: true);
+                var end = End(sleep, start, problems);
+                problems.Unless(end is not null || s.EndTime is null, "end_time", "Say when it ended.");
+                problems.ThrowIfAny();
+                SetTimes(s, start, end);
+            }, context.CancellationToken)),
+        };
+    }
+
+    public override async Task<DeleteSleepResponse> DeleteSleep(DeleteSleepRequest request, ServerCallContext context)
+    {
+        await records.GetAsync<SleepSession>(request.Id, What, Any, context.CancellationToken);
+        await sleeps.DeleteSleepSessionAsync(request.Id);
+        return new();
+    }
+
+    public override async Task<RestoreSleepResponse> RestoreSleep(RestoreSleepRequest request, ServerCallContext context)
+    {
+        await records.GetAsync<SleepSession>(request.Id, What, Any, context.CancellationToken, evenDeleted: true);
+        await sleeps.RestoreSleepSessionAsync(request.Id);
+        return new() { Sleep = ToContract(await records.GetAsync<SleepSession>(request.Id, What, Any, context.CancellationToken)) };
+    }
+
+    private static bool Any(SleepSession _) => true;
+
+    private DateTime? End(Sleep sleep, DateTime start, Problems problems)
+    {
+        if (sleep.EndTime is null) return null;
+        var end = problems.Time(sleep.EndTime, "end_time", records.Now);
+        problems.Unless(sleep.StartTime is null || end > start, "end_time", "It has to end after it started.");
+        return end;
+    }
+
+    private static void SetTimes(SleepSession s, DateTime start, DateTime? end)
+    {
+        (s.StartTime, s.EndTime) = (start, end);
+        s.DurationMinutes = end is { } at ? (int)(at - start).TotalMinutes : null;
+    }
+
+    public static Sleep ToContract(SleepSession s)
+    {
+        var sleep = new Sleep
+        {
+            Id = s.Id, StartTime = s.StartTime.ToTimestamp(), EndTime = s.EndTime?.ToTimestamp(),
+            UpdateTime = Records.Version(s).ToTimestamp(), ClientId = s.ClientId?.ToString() ?? "", Deleted = s.IsDeleted,
+        };
+        if (s.EndTime is { } end) sleep.Minutes = s.DurationMinutes ?? (int)(end - s.StartTime).TotalMinutes;
+        return sleep;
+    }
+}

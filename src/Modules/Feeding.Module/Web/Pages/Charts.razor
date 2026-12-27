@@ -1,0 +1,11 @@
+@page "/feeding/charts"
+<PageTitle>Charts</PageTitle>
+<div class="wrap narrow fd">
+    <div class="head"><h1>Charts</h1></div>
+    <section>
+        @foreach (var (name, title, about) in ChartAt.All)
+        {
+            <div class="li"><span class="grow"><a class="over-row" href="@($"/feeding/charts/{name}")">@title</a><small>@about</small></span><Icon Name="right" /></div>
+        }
+    </section>
+</div>

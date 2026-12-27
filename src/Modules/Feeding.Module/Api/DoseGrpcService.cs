@@ -1,0 +1,102 @@
+using Feeding.Contracts.V1;
+using Feeding.Data;
+using Feeding.Models.Medications;
+using Feeding.Services;
+using Foyer;
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+
+namespace Feeding.Module.Api;
+
+[Authorize(Policy = Policies.Member)]
+internal sealed class DoseGrpcService(Records records, MedicationService medicines, IDbContextFactory<FeedingContext> contexts) : DoseService.DoseServiceBase
+{
+    private const string What = "Dose";
+
+    public override async Task<ListDosesResponse> ListDoses(ListDosesRequest request, ServerCallContext context)
+    {
+        var (from, to) = new Problems().Range(request.From, request.To, records.Now);
+        var medicine = request.MedicineId;
+        var rows = await records.ListAsync<MedicationDose>(d => d.AdministeredAt >= from && d.AdministeredAt < to && (medicine == 0 || d.MedicineId == medicine), d => d.AdministeredAt, request.ShowDeleted, context.CancellationToken);
+        var names = await NamesAsync(rows, context.CancellationToken);
+        return new() { Doses = { rows.Select(d => ToContract(d, names)) } };
+    }
+
+    public override async Task<GetDoseResponse> GetDose(GetDoseRequest request, ServerCallContext context) =>
+        new() { Dose = await ToContractAsync(await records.GetAsync<MedicationDose>(request.Id, What, Any, context.CancellationToken), context.CancellationToken) };
+
+    public override async Task<CreateDoseResponse> CreateDose(CreateDoseRequest request, ServerCallContext context)
+    {
+        var dose = request.Dose ?? new();
+        var problems = new Problems();
+        var id = problems.ClientId(dose.ClientId);
+        var time = problems.Time(dose.Time, "time", records.Now);
+        var notes = problems.Notes(dose.Notes, null, 500);
+        problems.ThrowIfAny();
+        var made = await records.MakeOnceAsync(id, What, Any, async () =>
+        {
+            // Checked only if it's new: the medicine may have been deleted since it was first sent.
+            problems.Unless(await IsMedicineAsync(dose.MedicineId, context.CancellationToken), "medicine_id", "Choose a medicine.");
+            problems.ThrowIfAny();
+            return await medicines.LogDoseAsync(dose.MedicineId, time, notes, clientId: id);
+        }, context.CancellationToken);
+        return new() { Dose = await ToContractAsync(made, context.CancellationToken) };
+    }
+
+    public override async Task<UpdateDoseResponse> UpdateDose(UpdateDoseRequest request, ServerCallContext context)
+    {
+        var dose = request.Dose ?? new();
+        var known = await IsMedicineAsync(dose.MedicineId, context.CancellationToken);
+        return new()
+        {
+            Dose = await ToContractAsync(await records.UpdateAsync<MedicationDose>(dose.Id, dose.UpdateTime, What, Any, row =>
+            {
+                var problems = new Problems();
+                var time = problems.Time(dose.Time, "time", records.Now, required: true);
+                var notes = problems.Notes(dose.Notes, row.Notes, 500);
+                problems.Unless(known || dose.MedicineId == row.MedicineId, "medicine_id", "Choose a medicine.");
+                problems.ThrowIfAny();
+                (row.MedicineId, row.AdministeredAt, row.Notes) = (dose.MedicineId, time, notes);
+            }, context.CancellationToken), context.CancellationToken),
+        };
+    }
+
+    public override async Task<DeleteDoseResponse> DeleteDose(DeleteDoseRequest request, ServerCallContext context)
+    {
+        await records.GetAsync<MedicationDose>(request.Id, What, Any, context.CancellationToken);
+        await medicines.DeleteDoseAsync(request.Id);
+        return new();
+    }
+
+    public override async Task<RestoreDoseResponse> RestoreDose(RestoreDoseRequest request, ServerCallContext context)
+    {
+        await records.GetAsync<MedicationDose>(request.Id, What, Any, context.CancellationToken, evenDeleted: true);
+        await medicines.RestoreDoseAsync(request.Id);
+        return new() { Dose = await ToContractAsync(await records.GetAsync<MedicationDose>(request.Id, What, Any, context.CancellationToken), context.CancellationToken) };
+    }
+
+    private static bool Any(MedicationDose _) => true;
+
+    private async Task<bool> IsMedicineAsync(int id, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        return await db.Medicines.AnyAsync(m => m.Id == id, ct);
+    }
+
+    /// <summary>Deleted medicines too: a dose still says what it was.</summary>
+    private async Task<Dictionary<int, string>> NamesAsync(IEnumerable<MedicationDose> doses, CancellationToken ct)
+    {
+        var ids = doses.Select(d => d.MedicineId).Distinct().ToList();
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        return await db.Medicines.IgnoreQueryFilters().Where(m => ids.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Name, ct);
+    }
+
+    private async Task<Dose> ToContractAsync(MedicationDose dose, CancellationToken ct) => ToContract(dose, await NamesAsync([dose], ct));
+
+    private static Dose ToContract(MedicationDose d, Dictionary<int, string> names) => new()
+    {
+        Id = d.Id, MedicineId = d.MedicineId, MedicineName = names.GetValueOrDefault(d.MedicineId, ""), Time = d.AdministeredAt.ToTimestamp(), Notes = d.Notes ?? "",
+        UpdateTime = Records.Version(d).ToTimestamp(), ClientId = d.ClientId?.ToString() ?? "", Deleted = d.IsDeleted,
+    };
+}

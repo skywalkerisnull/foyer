@@ -1,0 +1,18 @@
+@inject Household Home
+@* Whether it may be given, in words and a shape as well as a colour. *@
+<small class="state" data-medicine="@Of.Id">
+    @if (Of.Status.State == Feeding.Contracts.V1.MedicineState.Safe)
+    {
+        <Icon Name="check" /><span>May be given now</span>
+    }
+    else
+    {
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@(IsMax ? "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM7.5 12h9" : "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2")" /></svg>
+        <span>@(IsMax ? $"{Of.Status.DosesInPeriod} given in {Of.PeriodHours}h, the most is {Of.MaxDoses}. " : "")Wait until @Home.When(Of.Status.NextDoseTime)</span>
+    }
+</small>
+
+@code {
+    [Parameter, EditorRequired] public Medicine Of { get; set; } = null!;
+    private bool IsMax => Of.Status.State == Feeding.Contracts.V1.MedicineState.MaxReached;
+}

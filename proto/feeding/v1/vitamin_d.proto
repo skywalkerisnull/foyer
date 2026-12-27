@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// Vitamin D is given once a day: ticked with a feed, or as a dose of a medicine called "Vitamin D". Either counts, and both are one day.
+service VitaminDService {
+  rpc GetVitaminD(GetVitaminDRequest) returns (GetVitaminDResponse) {
+    option (google.api.http) = {get: "/v1/vitamin-d"};
+  }
+}
+
+message GetVitaminDRequest {
+  // An IANA name, such as Australia/Sydney: it decides when each day began.
+  string time_zone = 1;
+}
+
+message VitaminDDay {
+  // YYYY-MM-DD.
+  string date = 1;
+  bool given = 2;
+}
+
+message GetVitaminDResponse {
+  // The last 30 days, oldest first. The last is today.
+  repeated VitaminDDay days = 1;
+  int32 days_given = 2;
+  // Up to today, or up to yesterday while it hasn't been given today.
+  int32 days_in_a_row = 3;
+}

@@ -1,0 +1,62 @@
+@page "/feeding/observations"
+@inject FeedingClient Api
+@inject Household Home
+@inject Live Live
+<PageTitle>Observations</PageTitle>
+@if (rows is not null)
+{
+    <div class="wrap narrow fd" id="observations" data-now="@Home.ServerTime" data-version="@version" data-left="@Home.Left">
+        <div class="head"><h1>Observations</h1><p class="n">The last @Days days</p></div>
+        <nav class="seg" aria-label="Kind">
+            @foreach (var (id, name) in Kinds)
+            {
+                <a href="/feeding/observations@(id.Length > 0 ? "?kind=" + id : "")" aria-current="@(id == kind ? "page" : null)"><Icon Name="check" />@name</a>
+            }
+        </nav>
+        <section id="live-observations" data-fresh>
+            @if (rows.Count == 0)
+            {
+                <p class="n">Nothing recorded.</p>
+            }
+            @foreach (var r in rows)
+            {
+                <div class="li"><Icon Name="@Marks.IconOf(r.Entry)" /><span class="grow"><a class="over-row" href="/feeding/timeline/@r.Kind/@r.Id">@r.What</a>
+                    @if (r.Notes.Length > 0)
+                    {
+                        <small class="lines">@r.Notes</small>
+                    }
+                </span><small class="fig">@Home.When(r.Time)</small></div>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    private const int Days = 90;
+    private static readonly IReadOnlyList<(string Id, string Name)> Kinds =
+        [("", "All"), ("temperature", "Temperature"), ("weight", "Weight"), ("length", "Length"), ("head", "Head"), ("medicine", "Medicines"), ("notes", "With notes")];
+
+    private sealed record Row(string Kind, EntryKind Entry, int Id, Google.Protobuf.WellKnownTypes.Timestamp Time, string What, string Notes, params string[] Of);
+
+    [SupplyParameterFromQuery(Name = "kind")] private string? Asked { get; set; }
+    private IReadOnlyList<Row>? rows;
+    private string kind = "", version = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        version = Live.Version;
+        kind = Kinds.Any(k => k.Id == Asked) ? Asked! : "";
+        var from = LocalTimes.StartOf(Home.Today.AddDays(-Days), Home.Zone);
+        var measured = Api.SinceAsync<ListMeasurementsResponse>("measurements", from, default);
+        var doses = Api.SinceAsync<ListDosesResponse>("doses", from, default);
+        var feeds = Api.SinceAsync<ListFeedsResponse>("feeds", from, default);
+        var nappies = Api.SinceAsync<ListNappiesResponse>("nappies", from, default);
+        var all = (await measured).Measurements.Select(m => new Row("measurement", EntryKind.Measurement, m.Id, m.Time, Words.Of(m), m.Notes,
+                m.HasTemperatureC ? "temperature" : "", m.HasWeightKg ? "weight" : "", m.HasLengthCm ? "length" : "", m.HasHeadCm ? "head" : ""))
+            .Concat((await doses).Doses.Select(d => new Row("dose", EntryKind.Dose, d.Id, d.Time, d.MedicineName, d.Notes, "medicine")))
+            .Concat((await feeds).Feeds.Where(f => f.Notes.Length > 0).Select(f => new Row("feed", EntryKind.Feed, f.Id, f.Time, Words.Of(f), f.Notes)))
+            // One recorded with a feed has the same notes, and is there already.
+            .Concat((await nappies).Nappies.Where(n => n.Notes.Length > 0 && !n.WithFeed).Select(n => new Row("nappy", EntryKind.Nappy, n.Id, n.Time, Words.Of(n), n.Notes)));
+        rows = [.. all.Where(r => kind.Length == 0 || (kind == "notes" ? r.Notes.Length > 0 : r.Of.Contains(kind))).OrderByDescending(r => r.Time.ToDateTime())];
+    }
+}

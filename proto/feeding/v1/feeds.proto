@@ -1,0 +1,102 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// Milk feeds. Addresses are under the part's own: /feeding/v1/feeds.
+//
+// For every record here: times are UTC instants, left out on create means now, and none may be in the future. A create sent again
+// with the same client_id gives back the first record, however much later. An update must carry the update_time it was read with,
+// and is refused with ABORTED (HTTP 409) if the record has changed since. A deleted record can be restored.
+service FeedService {
+  // Lists feeds, newest first.
+  rpc ListFeeds(ListFeedsRequest) returns (ListFeedsResponse) {
+    option (google.api.http) = {get: "/v1/feeds"};
+  }
+
+  rpc GetFeed(GetFeedRequest) returns (GetFeedResponse) {
+    option (google.api.http) = {
+      get: "/v1/feeds/{id}"
+      response_body: "feed"
+    };
+  }
+
+  // Records a feed. One given in the last five minutes also ends a sleep that's under way.
+  rpc CreateFeed(CreateFeedRequest) returns (CreateFeedResponse) {
+    option (google.api.http) = {
+      post: "/v1/feeds"
+      body: "feed"
+      response_body: "feed"
+    };
+  }
+
+  // Replaces a feed. A nappy recorded with it is left alone.
+  rpc UpdateFeed(UpdateFeedRequest) returns (UpdateFeedResponse) {
+    option (google.api.http) = {
+      put: "/v1/feeds/{feed.id}"
+      body: "feed"
+      response_body: "feed"
+    };
+  }
+
+  // Deletes a feed, and the nappy recorded with it if there is one (with_nappy).
+  rpc DeleteFeed(DeleteFeedRequest) returns (DeleteFeedResponse) {
+    option (google.api.http) = {delete: "/v1/feeds/{id}"};
+  }
+
+  rpc RestoreFeed(RestoreFeedRequest) returns (RestoreFeedResponse) {
+    option (google.api.http) = {
+      post: "/v1/feeds/{id}:restore"
+      response_body: "feed"
+    };
+  }
+}
+
+message Feed {
+  // Set by the server.
+  int32 id = 1;
+  google.protobuf.Timestamp time = 2;
+  // At least one of these three.
+  bool breast = 3;
+  bool ebm = 4;
+  bool formula = 5;
+  optional int32 breast_minutes = 6;
+  // How the baby attached: A good attachment, B none, C no suck, D uncoordinated, E good rhythm.
+  string attachment = 7;
+  optional int32 ebm_ml = 8;
+  optional int32 formula_ml = 9;
+  // An older amount that isn't a whole number, as it was written. Read only; it's kept until a new amount replaces it.
+  string ebm_note = 10;
+  string formula_note = 11;
+  bool vitamin_d = 12;
+  string notes = 13;
+  // Read only: a nappy was recorded on the same entry.
+  bool with_nappy = 14;
+  google.protobuf.Timestamp update_time = 15;
+  // A UUID made by whoever creates it.
+  string client_id = 16;
+  // Read only.
+  bool deleted = 17;
+}
+
+message ListFeedsRequest {
+  // From this instant, up to but not including the other. Left out: the last seven days. At most 92 days.
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+  bool show_deleted = 3;
+}
+message ListFeedsResponse { repeated Feed feeds = 1; }
+message GetFeedRequest { int32 id = 1; }
+message GetFeedResponse { Feed feed = 1; }
+message CreateFeedRequest { Feed feed = 1; }
+message CreateFeedResponse { Feed feed = 1; }
+message UpdateFeedRequest { Feed feed = 1; }
+message UpdateFeedResponse { Feed feed = 1; }
+message DeleteFeedRequest { int32 id = 1; }
+message DeleteFeedResponse {}
+message RestoreFeedRequest { int32 id = 1; }
+message RestoreFeedResponse { Feed feed = 1; }

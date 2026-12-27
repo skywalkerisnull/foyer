@@ -1,0 +1,59 @@
+using System.Net;
+using Feeding.Contracts.V1;
+
+namespace Feeding.Module.Tests.Api;
+
+public class SleepTests(Containers containers)
+{
+    [Fact]
+    public async Task Started_and_ended()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var start = new StartSleepRequest { StartTime = Rest.Ago(1.5), ClientId = Rest.NewId() };
+        var sleep = await api.PostAsync<Sleep>("sleeps:start", start);
+        Assert.Equal((start.StartTime, null), (sleep.StartTime, sleep.EndTime));
+        // A second start, from this phone or another, is the same sleep.
+        Assert.Equal(sleep.Id, (await api.PostAsync<Sleep>("sleeps:start", start)).Id);
+        Assert.Equal(sleep.Id, (await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest())).Id);
+        var ended = await api.PostAsync<Sleep>($"sleeps/{sleep.Id}:end");
+        Assert.InRange(ended.Minutes, 89, 91);
+        Assert.Equal(ended, await api.PostAsync<Sleep>($"sleeps/{sleep.Id}:end"));
+        // The first start arriving again doesn't begin another.
+        Assert.Equal(ended, await api.PostAsync<Sleep>("sleeps:start", start));
+    }
+
+    [Fact]
+    public async Task A_finished_sleep_is_recorded_changed_deleted_and_restored()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var sent = new Sleep { StartTime = Rest.Ago(5), EndTime = Rest.Ago(4), ClientId = Rest.NewId() };
+        var made = await api.PostAsync<Sleep>("sleeps", sent);
+        Assert.Equal(60, made.Minutes);
+        Assert.Equal(made, await api.PostAsync<Sleep>("sleeps", sent));
+        var stale = made.Clone();
+        made.StartTime = Rest.Ago(6);
+        Assert.InRange((await api.PutAsync<Sleep>($"sleeps/{made.Id}", made)).Minutes, 119, 120);
+        Assert.Equal(HttpStatusCode.Conflict, await api.StatusAsync(HttpMethod.Put, $"sleeps/{made.Id}", stale));
+        await api.SendAsync<DeleteSleepResponse>(HttpMethod.Delete, $"sleeps/{made.Id}");
+        Assert.Empty((await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps);
+        Assert.Equal(made.Id, (await api.PostAsync<Sleep>($"sleeps/{made.Id}:restore")).Id);
+    }
+
+    [Fact]
+    public async Task Bad_input_is_refused_naming_each_field()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        Assert.Equal(["end_time"], (await api.RefusedAsync(HttpMethod.Post, "sleeps", new Sleep { StartTime = Rest.Ago(1) })).Keys);
+        Assert.Equal(["end_time"], (await api.RefusedAsync(HttpMethod.Post, "sleeps", new Sleep { StartTime = Rest.Ago(1), EndTime = Rest.Ago(2) })).Keys);
+        Assert.Equal(["start_time"], (await api.RefusedAsync(HttpMethod.Post, "sleeps", new Sleep { EndTime = Rest.Ago(2) })).Keys);
+        // Today's app quietly moves these; here they're refused.
+        Assert.Equal(["start_time"], (await api.RefusedAsync(HttpMethod.Post, "sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(7) })).Keys);
+        Assert.Equal(["start_time"], (await api.RefusedAsync(HttpMethod.Post, "sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(-1) })).Keys);
+        var over = await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(3), EndTime = Rest.Ago(2) });
+        over.EndTime = null;
+        Assert.Equal(["end_time"], (await api.RefusedAsync(HttpMethod.Put, $"sleeps/{over.Id}", over)).Keys);
+    }
+}

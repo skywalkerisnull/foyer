@@ -1,0 +1,36 @@
+@* The form for logging something: on a page of its own, or as a panel in today. *@
+@if (Panel)
+{
+    <h2 tabindex="-1">@TitleOf(Kind)</h2>
+}
+@* Not fixed: a form sent and refused draws its boxes again with what was wrong. *@
+<CascadingValue Value="this">
+    @switch (Kind)
+    {
+        case "feed": <FeedForm /> break;
+        case "nappy": <NappyForm /> break;
+        case "sleep": <SleepForm /> break;
+        case "dose": <DoseForm /> break;
+        case "measurement": <MeasureForm /> break;
+        case "event": <EventForm /> break;
+        case "medicine": <MedicineForm /> break;
+        case "formula": <FormulaForm /> break;
+    }
+</CascadingValue>
+
+@code {
+    [Parameter, EditorRequired] public string Kind { get; set; } = "";
+    [Parameter, EditorRequired] public Posted Posted { get; set; } = null!;
+    [Parameter] public IReadOnlyDictionary<string, string> Errors { get; set; } = Logbook.NoErrors;
+    [Parameter] public int? Medicine { get; set; }
+    [Parameter] public bool Panel { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
+    /// <summary>For changing one already recorded: where the form goes, and where Cancel does.</summary>
+    [Parameter] public string? Action { get; set; }
+    [Parameter] public string Back { get; set; } = "/feeding/today";
+    public bool Editing => Action is not null;
+
+    public static string TitleOf(string kind) => kind switch { "feed" => "Log a feed", "nappy" => "Log a nappy", "sleep" => "Log a sleep", "dose" => "Give a medicine", "measurement" => "Record a measurement", "event" => "Record an event", _ => "Feeding" };
+
+    public string? Error(string field) => Errors.GetValueOrDefault(field);
+}

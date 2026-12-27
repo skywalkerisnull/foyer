@@ -1,0 +1,67 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Http;
+
+namespace Feeding.Module.Web;
+
+/// <summary>What a form holds, as text, so that a mistake is shown back exactly as it was typed.</summary>
+public sealed class Posted(IReadOnlyDictionary<string, string> values)
+{
+    public static Posted From(IFormCollection form) => new(form.ToDictionary(f => f.Key, f => f.Value.ToString().ReplaceLineEndings("\n")));
+
+    /// <summary>Which form it was; empty for one not sent yet.</summary>
+    public string Form => this["_handler"];
+    public string this[string field] => values.TryGetValue(field, out var value) ? value : "";
+    public Posted With(string field, string value) => new(new Dictionary<string, string>(values) { [field] = value });
+
+    /// <summary>What the form was opened with goes along with it, so that what wasn't touched can be told from what was.</summary>
+    public Posted Opened() => With("opened", System.Text.Json.JsonSerializer.Serialize(values));
+
+    /// <summary>As it was opened. Nothing, if that didn't come back as it was sent.</summary>
+    public Posted Before()
+    {
+        try
+        {
+            return new(System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(this["opened"] is { Length: > 0 } was ? was : "{}") ?? []);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return new(new Dictionary<string, string>());
+        }
+    }
+
+    /// <summary>The same changes, made to the record as it is now.</summary>
+    public Posted Onto(Posted now)
+    {
+        var (before, fields) = (Before(), new Dictionary<string, string>(values));
+        // A box that isn't ticked isn't sent, which is the same as one that wasn't when it was opened.
+        foreach (var field in before.Fields.Where(f => this[f] == before[f])) fields[field] = now[field];
+        (fields["seen"], fields["opened"]) = (now["seen"], now["opened"]);
+        return new(fields);
+    }
+
+    private IEnumerable<string> Fields => values.Keys;
+
+    public bool Ticked(string field) => this[field] == "true";
+
+    public int? Number(string field, Dictionary<string, string> errors)
+    {
+        var text = this[field].Trim();
+        if (text.Length == 0) return null;
+        if (int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n)) return n;
+        errors[field] = "Enter a whole number.";
+        return null;
+    }
+
+    /// <summary>With a point or a comma, and its unit or not: "7.8", "7,8", "7.8 kg".</summary>
+    public double? Figure(string field, string unit, Dictionary<string, string> errors)
+    {
+        var text = this[field].Trim();
+        if (text.EndsWith(unit, StringComparison.OrdinalIgnoreCase)) text = text[..^unit.Length].TrimEnd();
+        if (text.Length == 0) return null;
+        if (double.TryParse(text.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var n)) return n;
+        errors[field] = $"Enter a number of {unit}.";
+        return null;
+    }
+
+    public int Choice(string field) => int.TryParse(this[field], NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
+}

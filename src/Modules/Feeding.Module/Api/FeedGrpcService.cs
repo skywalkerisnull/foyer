@@ -1,0 +1,122 @@
+using System.Globalization;
+using Feeding.Contracts.V1;
+using Feeding.Models;
+using Feeding.Services;
+using Foyer;
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+
+namespace Feeding.Module.Api;
+
+[Authorize(Policy = Policies.Member)]
+internal sealed class FeedGrpcService(Records records, FeedingService feeds) : FeedService.FeedServiceBase
+{
+    private const string What = "Feed";
+
+    public override async Task<ListFeedsResponse> ListFeeds(ListFeedsRequest request, ServerCallContext context)
+    {
+        var (from, to) = new Problems().Range(request.From, request.To, records.Now);
+        var rows = await records.ListAsync<FeedingEntry>(e => (e.IsBF || e.IsEBM || e.IsIF) && e.DateTime >= from && e.DateTime < to, e => e.DateTime, request.ShowDeleted, context.CancellationToken);
+        return new() { Feeds = { rows.Select(ToContract) } };
+    }
+
+    public override async Task<GetFeedResponse> GetFeed(GetFeedRequest request, ServerCallContext context) =>
+        new() { Feed = ToContract(await records.GetAsync<FeedingEntry>(request.Id, What, IsFeed, context.CancellationToken)) };
+
+    public override async Task<CreateFeedResponse> CreateFeed(CreateFeedRequest request, ServerCallContext context)
+    {
+        var feed = request.Feed ?? new();
+        var problems = new Problems();
+        var entry = new FeedingEntry { ClientId = problems.ClientId(feed.ClientId), DateTime = problems.Time(feed.Time, "time", records.Now) };
+        Apply(entry, feed, problems);
+        return new() { Feed = ToContract(await records.MakeOnceAsync(entry.ClientId, What, IsFeed, () => feeds.CreateEntryAsync(entry), context.CancellationToken)) };
+    }
+
+    public override async Task<UpdateFeedResponse> UpdateFeed(UpdateFeedRequest request, ServerCallContext context)
+    {
+        var feed = request.Feed ?? new();
+        return new()
+        {
+            Feed = ToContract(await records.UpdateAsync<FeedingEntry>(feed.Id, feed.UpdateTime, What, IsFeed, entry =>
+            {
+                var problems = new Problems();
+                entry.DateTime = problems.Time(feed.Time, "time", records.Now, required: true);
+                Apply(entry, feed, problems);
+            }, context.CancellationToken)),
+        };
+    }
+
+    public override async Task<DeleteFeedResponse> DeleteFeed(DeleteFeedRequest request, ServerCallContext context)
+    {
+        await records.GetAsync<FeedingEntry>(request.Id, What, IsFeed, context.CancellationToken);
+        await feeds.SoftDeleteEntryAsync(request.Id);
+        return new();
+    }
+
+    public override async Task<RestoreFeedResponse> RestoreFeed(RestoreFeedRequest request, ServerCallContext context)
+    {
+        await records.GetAsync<FeedingEntry>(request.Id, What, IsFeed, context.CancellationToken, evenDeleted: true);
+        await feeds.RestoreEntryAsync(request.Id);
+        return new() { Feed = ToContract(await records.GetAsync<FeedingEntry>(request.Id, What, IsFeed, context.CancellationToken)) };
+    }
+
+    public static bool IsFeed(FeedingEntry e) => e.IsBF || e.IsEBM || e.IsIF;
+
+    /// <summary>Checks and copies a feed's side of an entry. Something already on record is let through as it is.</summary>
+    private static void Apply(FeedingEntry entry, Feed feed, Problems problems)
+    {
+        problems.Unless(feed.Breast || feed.Ebm || feed.Formula, "breast", "Choose breast, expressed milk or formula.");
+        problems.Unless(!feed.HasBreastMinutes || feed.Breast, "breast_minutes", "Minutes are for a breastfeed.");
+        problems.Unless(!feed.HasBreastMinutes || feed.BreastMinutes is >= 0 and <= 600 || feed.BreastMinutes == entry.BFDurationMinutes, "breast_minutes", "Use 0 to 600 minutes.");
+        var attachment = feed.Attachment.Trim();
+        problems.Unless(attachment.Length == 0 || attachment is "A" or "B" or "C" or "D" or "E" || attachment == entry.SuckingCode, "attachment", "Choose A, B, C, D or E.");
+        problems.Unless(attachment.Length == 0 || feed.Breast, "attachment", "Attachment is for a breastfeed.");
+        var ebm = Amount(feed.Ebm, feed.HasEbmMl ? feed.EbmMl : null, entry.AmountEBM, "ebm_ml", "expressed milk", problems);
+        var formula = Amount(feed.Formula, feed.HasFormulaMl ? feed.FormulaMl : null, entry.AmountFormula, "formula_ml", "formula", problems);
+        var notes = problems.Notes(feed.Notes, entry.ClinicalComments, 4000);
+        problems.ThrowIfAny();
+
+        (entry.IsBF, entry.IsEBM, entry.IsIF) = (feed.Breast, feed.Ebm, feed.Formula);
+        entry.BFDurationMinutes = feed.HasBreastMinutes ? feed.BreastMinutes : null;
+        entry.SuckingCode = attachment.Length == 0 ? null : attachment;
+        (entry.AmountEBM, entry.AmountFormula) = (ebm, formula);
+        entry.VitaminDAdministered = feed.VitaminD;
+        entry.ClinicalComments = notes;
+    }
+
+    private static string? Amount(bool given, int? ml, string? was, string field, string of, Problems problems)
+    {
+        var before = Amounts.Read(was);
+        problems.Unless(ml is null || given, field, $"Choose {of} to give it an amount.");
+        problems.Unless(ml is null or (>= 1 and <= 1000) || ml == before.Ml, field, "Use 1 to 1000 mL.");
+        if (!given) return null;
+        if (ml is null) return before.Note.Length > 0 ? was : null;
+        return ml == before.Ml ? was : ml.Value.ToString(CultureInfo.InvariantCulture);
+    }
+
+    public static Feed ToContract(FeedingEntry e)
+    {
+        var (ebm, formula) = (Amounts.Read(e.AmountEBM), Amounts.Read(e.AmountFormula));
+        var feed = new Feed
+        {
+            Id = e.Id, Time = e.DateTime.ToTimestamp(), Breast = e.IsBF, Ebm = e.IsEBM, Formula = e.IsIF, Attachment = e.SuckingCode ?? "",
+            EbmNote = ebm.Note, FormulaNote = formula.Note, VitaminD = e.VitaminDAdministered, Notes = e.ClinicalComments ?? "", WithNappy = NappyGrpcService.IsNappy(e),
+            UpdateTime = Records.Version(e).ToTimestamp(), ClientId = e.ClientId?.ToString() ?? "", Deleted = e.IsDeleted,
+        };
+        if (e.BFDurationMinutes is { } minutes) feed.BreastMinutes = minutes;
+        if (ebm.Ml is { } e1) feed.EbmMl = e1;
+        if (formula.Ml is { } f1) feed.FormulaMl = f1;
+        return feed;
+    }
+}
+
+/// <summary>Amounts are stored as text: mostly whole numbers, some as "90.0", and the odd remark.</summary>
+internal static class Amounts
+{
+    public static (int? Ml, string Note) Read(string? stored)
+    {
+        if (string.IsNullOrWhiteSpace(stored)) return (null, "");
+        return decimal.TryParse(stored, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out var ml)
+            && ml == decimal.Truncate(ml) && ml <= int.MaxValue ? ((int)ml, "") : (null, stored.Trim());
+    }
+}

@@ -1,0 +1,113 @@
+using Feeding.Services;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Npgsql;
+
+namespace Feeding.Module.Tests;
+
+/// <summary>Today's app and the module are two programs on one database. What one changes, the other must not go on denying.</summary>
+public class ChangeSignalTests(Containers containers)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task<IHost> ProgramAsync(string database)
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new());
+        builder.Services.AddLogging();
+        builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(database));
+        new FeedingModule().AddServices(builder.Services, new ConfigurationBuilder().Build());
+        var host = builder.Build();
+        await host.StartAsync(Ct);
+        await UntilAsync(() => host.Services.GetRequiredService<ChangeSignal>().IsListening);
+        return host;
+    }
+
+    private static async Task UntilAsync(Func<bool> met, double seconds = 5)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (!met())
+        {
+            Assert.True(DateTime.UtcNow < until, "It didn't happen in time.");
+            await Task.Delay(25, Ct);
+        }
+    }
+
+    private static async Task SleepAsync(IHost program, Func<SleepSessionService, Task> act)
+    {
+        await using var scope = program.Services.CreateAsyncScope();
+        await act(scope.ServiceProvider.GetRequiredService<SleepSessionService>());
+    }
+
+    private static SleepStateSingleton Kept(IHost program) => program.Services.GetRequiredService<SleepStateSingleton>();
+
+    [Fact]
+    public async Task A_sleep_started_and_ended_in_one_program_shows_in_the_other()
+    {
+        var database = await containers.NewDatabaseAsync();
+        using var one = await ProgramAsync(database);
+        using var other = await ProgramAsync(database);
+
+        await SleepAsync(one, s => s.StartSleepSessionAsync());
+        await UntilAsync(() => Kept(other).IsCurrentlySleeping, 2);
+        Assert.Equal(Kept(one).CurrentStartTimeUtc!.Value, Kept(other).CurrentStartTimeUtc!.Value, TimeSpan.FromMilliseconds(1));
+
+        await SleepAsync(other, s => s.EndCurrentSleepSessionAsync());
+        await UntilAsync(() => !Kept(one).IsCurrentlySleeping, 2);
+    }
+
+    [Fact]
+    public async Task Only_the_others_changes_are_announced()
+    {
+        var database = await containers.NewDatabaseAsync();
+        using var one = await ProgramAsync(database);
+        using var other = await ProgramAsync(database);
+        int atOne = 0, atOther = 0;
+        one.Services.GetRequiredService<ChangeSignal>().Received += () => { Interlocked.Increment(ref atOne); return Task.CompletedTask; };
+        other.Services.GetRequiredService<ChangeSignal>().Received += () => { Interlocked.Increment(ref atOther); return Task.CompletedTask; };
+
+        await one.Services.GetRequiredService<ChangeSignal>().SendAsync();
+        await UntilAsync(() => Volatile.Read(ref atOther) == 1);
+        await other.Services.GetRequiredService<ChangeSignal>().SendAsync();
+        await UntilAsync(() => Volatile.Read(ref atOne) == 1);
+        Assert.Equal((1, 1), (atOne, atOther));
+    }
+
+    [Fact]
+    public async Task What_was_missed_while_cut_off_is_caught_up()
+    {
+        var database = await containers.NewDatabaseAsync();
+        using var one = await ProgramAsync(database);
+        await using var admin = NpgsqlDataSource.Create(database);
+        // Written by something that says nothing, then the listening connection is cut.
+        await using (var c = admin.CreateCommand("""INSERT INTO "SleepSessions" ("StartTime", "CreatedAt", "IsDeleted") VALUES (now(), now(), false)""")) await c.ExecuteNonQueryAsync(Ct);
+        Assert.False(Kept(one).IsCurrentlySleeping);
+        await using (var c = admin.CreateCommand("SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE datname = current_database() AND query ILIKE 'LISTEN%'")) Assert.Equal(1L, await c.ExecuteScalarAsync(Ct));
+        await UntilAsync(() => Kept(one).IsCurrentlySleeping);
+    }
+
+    [Fact]
+    public async Task A_signal_that_cant_be_sent_doesnt_fail_the_save()
+    {
+        await using var nowhere = NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Timeout=1");
+        using var signal = new ChangeSignal(nowhere, () => [], Microsoft.Extensions.Logging.Abstractions.NullLogger<ChangeSignal>.Instance);
+        await signal.SendAsync();
+    }
+
+    [Fact]
+    public async Task Something_kept_in_memory_may_itself_tell_of_changes()
+    {
+        // As today's feature flags do: kept in memory, and saved through the live updates that send the signal.
+        var services = new ServiceCollection().AddLogging().AddSingleton(NpgsqlDataSource.Create(await containers.NewDatabaseAsync())).AddChangeSignal();
+        services.AddSingleton<IRealTimeService, ModuleChanges>().AddSingleton<Flags>().AddSingleton<IKeptInMemory>(sp => sp.GetRequiredService<Flags>());
+        await using var program = services.BuildServiceProvider();
+        await program.GetRequiredService<ChangeSignal>().StartAsync(Ct);
+        await UntilAsync(() => program.GetRequiredService<Flags>().Reloads > 0);
+    }
+
+    private sealed class Flags(IRealTimeService changes) : IKeptInMemory
+    {
+        public int Reloads { get; private set; }
+        public Task ReloadAsync(CancellationToken ct) { Assert.NotNull(changes); Reloads++; return Task.CompletedTask; }
+    }
+}

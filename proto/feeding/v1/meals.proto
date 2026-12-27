@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// Foods that are given together often enough to have a name. The rules on client_id, update_time and restoring are FeedService's.
+service MealService {
+  // Every meal, by name.
+  rpc ListMeals(ListMealsRequest) returns (ListMealsResponse) {
+    option (google.api.http) = {get: "/v1/meals"};
+  }
+
+  rpc GetMeal(GetMealRequest) returns (GetMealResponse) {
+    option (google.api.http) = {
+      get: "/v1/meals/{id}"
+      response_body: "meal"
+    };
+  }
+
+  rpc CreateMeal(CreateMealRequest) returns (CreateMealResponse) {
+    option (google.api.http) = {
+      post: "/v1/meals"
+      body: "meal"
+      response_body: "meal"
+    };
+  }
+
+  // Replaces a meal.
+  rpc UpdateMeal(UpdateMealRequest) returns (UpdateMealResponse) {
+    option (google.api.http) = {
+      put: "/v1/meals/{meal.id}"
+      body: "meal"
+      response_body: "meal"
+    };
+  }
+
+  rpc DeleteMeal(DeleteMealRequest) returns (DeleteMealResponse) {
+    option (google.api.http) = {delete: "/v1/meals/{id}"};
+  }
+
+  rpc RestoreMeal(RestoreMealRequest) returns (RestoreMealResponse) {
+    option (google.api.http) = {
+      post: "/v1/meals/{id}:restore"
+      response_body: "meal"
+    };
+  }
+}
+
+message MealFood {
+  int32 food_id = 1;
+  // How much, in words. At most 200 characters.
+  string amount = 2;
+  // Read only.
+  string name = 3;
+  bool allergen = 4;
+  // The food has been deleted. It may stay in a meal it was in, but not be added to one.
+  bool deleted = 5;
+}
+
+message Meal {
+  // Set by the server.
+  int32 id = 1;
+  // At most 200 characters, and no other meal's.
+  string name = 2;
+  // At most 500 characters.
+  string notes = 3;
+  // In order, at least one, each food once.
+  repeated MealFood foods = 4;
+  google.protobuf.Timestamp update_time = 5;
+  // A UUID made by whoever creates it.
+  string client_id = 6;
+
+  // The rest is read only.
+  bool deleted = 7;
+  string last_given = 8;
+  int32 times_given = 9;
+  // Something in it is suspected of a reaction.
+  bool reacted = 10;
+}
+
+message ListMealsRequest { bool show_deleted = 1; }
+message GetMealRequest { int32 id = 1; }
+message ListMealsResponse { repeated Meal meals = 1; }
+message GetMealResponse { Meal meal = 1; }
+message CreateMealRequest { Meal meal = 1; }
+message CreateMealResponse { Meal meal = 1; }
+message UpdateMealRequest { Meal meal = 1; }
+message UpdateMealResponse { Meal meal = 1; }
+message DeleteMealRequest { int32 id = 1; }
+message DeleteMealResponse {}
+message RestoreMealRequest { int32 id = 1; }
+message RestoreMealResponse { Meal meal = 1; }
