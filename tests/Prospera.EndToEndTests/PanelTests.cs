@@ -260,6 +260,34 @@ public class PanelTests(E2eFixture fixture)
         return answered.Task.WaitAsync(TimeSpan.FromSeconds(20));
     }
 
+    /// <summary>A button in the page swaps the whole of it, with a dialog of its own.</summary>
+    [Fact]
+    public async Task One_opens_over_the_page_after_a_button_in_it_was_used()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var other = await scene.AddAccountAsync("Savings", AccountKind.Savings, 100_000);
+        foreach (var day in new[] { 3, 10, 17 })
+        {
+            foreach (var (account, cents) in new[] { (scene.Everyday, -20_000L - day), (other, 20_000L + day) })
+            {
+                await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Scene.Day(new(2026, 12, day)), AmountCents = cents, Description = "Move" });
+            }
+        }
+
+        var page = await scene.SignInAsync();
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/transfers");
+        await page.EvaluateAsync("window.kept = 1");
+        var pairs = page.Locator(".tr-pairs form button");
+        var before = await pairs.CountAsync();
+        await pairs.First.ClickAsync();
+        await Expect(pairs).Not.ToHaveCountAsync(before);
+
+        await page.Locator("main a[data-panel]").Locator("visible=true").First.ClickAsync();
+        await Expect(page.Locator("#over[open] #panel[data-kind]")).ToBeVisibleAsync();
+        await Expect(page.Locator("#over")).ToHaveCountAsync(1);
+        Assert.Equal(1, await page.EvaluateAsync<int>("window.kept ?? 0"));
+    }
+
     [Fact]
     public async Task A_slow_one_shows_at_once_that_it_is_coming()
     {

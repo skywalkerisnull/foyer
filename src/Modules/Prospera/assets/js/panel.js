@@ -389,4 +389,5 @@
   // A page the shell put in place, or pages.js did.
   document.addEventListener('foyer:page', adopt);
   document.addEventListener('prospera:shown', adopt);
+  document.addEventListener('htmx:afterSwap', adopt); // the answer to a button in the page is the page again
 })();
