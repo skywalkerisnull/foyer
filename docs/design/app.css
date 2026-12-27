@@ -830,7 +830,7 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 /* a scenario's changes are applied in order, so they are numbered */
 .steps { counter-reset: step; }
 /* The last of a list closes with the sheet it is on, not with a line. */
-:is(.list, .account-list) > li:last-child, .panel > :is(.tx, .due, .env, .pair, .offer, .search-hit):last-child, .panel ul:last-child > :is(.tx, .due, .env, .pair, .offer, .imp, .rec-line):last-child, .panel ul > li:last-child > .search-hit, .steps > li:last-child, .table tbody:last-child tr:last-child td { border-bottom: 0; }
+:is(.list, .account-list) > li:last-child, .panel > :is(.tx, .due, .env, .pair, .offer, .search-hit):last-child, .panel ul:last-child > :is(.tx, .due, .env, .pair, .offer, .imp, .rec-line):last-child, .panel ul > li:last-child > .search-hit, .steps > li:last-child, .table tbody:last-child tr:last-child, .table tbody:last-child tr:last-child > :is(td, th) { border-bottom: 0; }
 .steps > li { counter-increment: step; display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--s-1) var(--s-3); padding: var(--s-3) 0; border-bottom: 1px solid var(--c-line); }
 .steps > li::before { content: counter(step); display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: var(--c-sunken); font-weight: var(--fw-bold); font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
 .steps .step-what { font-weight: var(--fw-medium); }
