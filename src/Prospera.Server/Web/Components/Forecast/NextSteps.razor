@@ -113,10 +113,10 @@
     /// <summary>Where the detail is entered. From there, saving comes back.</summary>
     private (string Href, string Text) Link(ForecastGap gap) => gap.Kind switch
     {
-        ForecastGapKind.NoTerms or ForecastGapKind.NoPayingAccount => ($"/accounts/{gap.AccountId}?{ForecastForms.FromForecast}#forecast",
+        ForecastGapKind.NoTerms or ForecastGapKind.NoPayingAccount => ($"/accounts/{gap.AccountId}/terms?{ForecastForms.FromForecast}",
             gap.Kind == ForecastGapKind.NoPayingAccount ? "Choose what pays it" : IsLoan(gap, Names) ? "Add its rate and term" : Names.Account(gap.AccountId)?.Kind == AccountKind.CreditCard ? "Add how it is paid" : "Add its rate"),
         ForecastGapKind.NoBalance => ($"/accounts/{gap.AccountId}", "Record a value"),
-        ForecastGapKind.RentalInterestLeftOut or ForecastGapKind.RentalInterestFromHistory => ($"/accounts/{gap.AccountId}?{ForecastForms.FromForecast}#forecast", "See its details"),
+        ForecastGapKind.RentalInterestLeftOut or ForecastGapKind.RentalInterestFromHistory => ($"/accounts/{gap.AccountId}/terms?{ForecastForms.FromForecast}", "See its details"),
         ForecastGapKind.SpendingOutsideEnvelopes or ForecastGapKind.SetAsideSpent or ForecastGapKind.EnvelopeFreed => ("/week/settings", "See the envelopes"),
         ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed or ForecastGapKind.PayWithoutPerson => ($"/recurring/{gap.ItemId}?{ForecastForms.FromForecast}{(gap.Kind is ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed ? "#pay" : "")}", gap.Kind == ForecastGapKind.PayAmountNotUsed ? "Change pay details" : gap.Kind == ForecastGapKind.NoPayDetails ? "Add pay details" : "Say whose it is"),
         ForecastGapKind.RepaidByTerms => ($"/accounts/{gap.AccountId}#forecast", "See its terms"),
@@ -125,7 +125,7 @@
         ForecastGapKind.SpendingFromHistory when gap.TransferSuggestions > 0 => ("/transfers", "Link transfers"),
         ForecastGapKind.UnsortedSpending => ("/transactions?uncategorised=true", "Sort them"),
         ForecastGapKind.SuperLeftOut => ($"/recurring/{gap.ItemId}?{ForecastForms.FromForecast}#pay", "Choose a super account"),
-        ForecastGapKind.DividendsReinvested => ($"/accounts/{gap.AccountId}?{ForecastForms.FromForecast}#forecast", "Choose an account"),
+        ForecastGapKind.DividendsReinvested => ($"/accounts/{gap.AccountId}/terms?{ForecastForms.FromForecast}", "Choose an account"),
         ForecastGapKind.DueLeftOut when gap.ItemId.Length == 0 => ($"/transactions?account_id={gap.AccountId}", "See its transactions"),
         ForecastGapKind.LateIncome or ForecastGapKind.LatePaidFirst or ForecastGapKind.DueLeftOut => ("/recurring", "See it"),
         ForecastGapKind.EarnedBeforeLeftOut => ($"/transactions?account_id={gap.AccountId}", "See its transactions"),
