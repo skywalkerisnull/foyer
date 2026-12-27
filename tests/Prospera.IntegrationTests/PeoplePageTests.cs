@@ -97,6 +97,8 @@ public class PeoplePageTests(ProsperaFixture fixture)
         Assert.DoesNotContain(typed, await client.ReadPageAsync("/prospera/people/add"));
     }
 
+    private static string Inside(string html) => html[html.IndexOf("<main", StringComparison.Ordinal)..html.IndexOf("</main>", StringComparison.Ordinal)];
+
     [Fact]
     public async Task Deleting_is_offered_without_a_signin_and_unlinking_with_one()
     {
@@ -108,6 +110,10 @@ public class PeoplePageTests(ProsperaFixture fixture)
 
         Assert.DoesNotContain($"/prospera/people/{me.Id}/delete", page);
         Assert.Contains($"href=\"/prospera/people/{me.Id}/unlink\"", page);
+        // Nor is anyone else's.
+        var other = await fixture.LinkAsync(ProsperaFixture.NewSubject("other"));
+        Assert.DoesNotContain($"/prospera/people/{other.Id}/unlink", await client.ReadPageAsync("/prospera/people"));
+        Assert.DoesNotContain("<form", Inside(await client.ReadPageAsync($"/prospera/people/{other.Id}/unlink")));
         Assert.Contains($"href=\"/prospera/people/{sam.Id}/delete\"", page);
         using var deleted = await client.SendFormAsync("/prospera/people", $"/prospera/people/{sam.Id}/delete");
         Assert.DoesNotContain(sam.DisplayName, await client.ReadPageAsync("/prospera/people"));
@@ -125,7 +131,7 @@ public class PeoplePageTests(ProsperaFixture fixture)
         using var refused = await client.SendAsync(Pages.FormRequest(page, $"/prospera/people/{sam.Id}/delete"), TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
-        Assert.Contains("Unlink the sign-in first.", await refused.ReadHtmlAsync());
+        Assert.Contains("They have to unlink their sign-in first.", await refused.ReadHtmlAsync());
     }
 
     [Fact]

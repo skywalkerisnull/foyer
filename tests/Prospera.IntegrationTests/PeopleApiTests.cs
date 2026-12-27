@@ -110,6 +110,27 @@ public class PeopleApiTests(ProsperaFixture fixture)
         Assert.Equal(right.Id, (await MeAsync(client)).Person.Id);
     }
 
+    /// <summary>Otherwise one adult could unlink another and sign in as them.</summary>
+    [Fact]
+    public async Task Nobody_can_unlink_anyone_else_or_take_their_place()
+    {
+        using var alex = await MemberAsync(ProsperaFixture.NewSubject());
+        using var sam = await MemberAsync(ProsperaFixture.NewSubject("sam"));
+        using var stranger = await MemberAsync(ProsperaFixture.NewSubject("stranger"));
+        var me = await LinkAsync(alex, new LinkMeRequest { NewDisplayName = "Alex" });
+        var other = await LinkAsync(sam, new LinkMeRequest { NewDisplayName = "Sam" });
+
+        foreach (var client in new[] { alex, stranger })
+        {
+            await client.CallRawAsync(HttpMethod.Post, $"/prospera/v1/people/{other.Id}:unlink", new UnlinkPersonRequest { Version = other.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+            await client.CallRawAsync(HttpMethod.Delete, $"/prospera/v1/people/{other.Id}").AssertRefusedAsync(StatusCode.FailedPrecondition);
+        }
+
+        await alex.CallAsync<Person>(HttpMethod.Post, $"/prospera/v1/people/{me.Id}:unlink", new UnlinkPersonRequest { Version = me.Version });
+        await LinkRawAsync(alex, new LinkMeRequest { PersonId = other.Id }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        Assert.Equal(other.Id, (await MeAsync(sam)).Person.Id);
+    }
+
     [Fact]
     public async Task Person_with_a_signin_cannot_be_deleted()
     {

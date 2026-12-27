@@ -119,7 +119,7 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
     public override async Task<DeletePersonResponse> DeletePerson(DeletePersonRequest request, ServerCallContext context)
     {
         var person = await FindAsync(RpcErrors.ParseId("id", request.Id), context.CancellationToken);
-        if (person.Subject is not null) throw RpcErrors.Precondition("Someone signs in as this person. Unlink the sign-in first.");
+        if (person.Subject is not null) throw RpcErrors.Precondition("Someone signs in as this person. They have to unlink their sign-in first.");
         await current.GetAsync(context.CancellationToken);
         changes.Record(RecordTypes.Person, person.Id, "deleted", FieldChange.Between(Describe(person), []));
         db.People.Remove(person);
@@ -144,7 +144,7 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
         var person = await FindAsync(RpcErrors.ParseId("id", request.Id), ct);
         if (person.Version != request.Version) throw RpcErrors.Stale();
         if (person.Subject is null) return new() { Person = ToMessage(person) };
-        await current.GetAsync(ct);
+        if ((await current.GetAsync(ct))?.Id != person.Id) throw RpcErrors.Precondition("Only they can unlink their own sign-in.");
         var before = Describe(person);
         (person.Issuer, person.Subject) = (null, null);
         // Everyone's agreement, not only theirs: otherwise unlinking whoever said no would be a way to a yes.
