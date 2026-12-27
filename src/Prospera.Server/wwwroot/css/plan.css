@@ -61,3 +61,7 @@
 :is(.sheet .later, .later .sheet) .panel > h2 { min-height: 1.3rem; font-size: var(--fs-row); font-weight: var(--fw-medium); }
 :is(.sheet .later, .later .sheet) .panel > * + * { margin-top: var(--s-2); }
 @media (max-width: 47.99rem) { .sheet .later .panel { padding-top: var(--s-3); } }
+/* A long name wraps, rather than widening the page. */
+.lead-top > :is(.page-title, .switches) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+:is(.lead .switch, .row-name, .part-head, .month-row) .owner { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.sheet .table .key { min-width: 6rem; white-space: normal; overflow-wrap: anywhere; }
