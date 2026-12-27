@@ -313,7 +313,7 @@ public partial class SharedSpendingTests(ProsperaFixture fixture)
         // Several at once.
         var lunch = await month.Home.SpendAsync(month.AlexCard, Day(2026, 12, 21), -11_00, "Lunch");
         using var several = await browser.SendFormAsync("/transactions", "/transactions/categorise", ("ids", coffee.Id), ("ids", lunch.Id), ("category_id", ""), ("for_budget_id", BudgetScene.Joint));
-        Assert.Contains("2 transactions now say whom it was for", Pages.Words(await browser.ReadPageAsync(several.Headers.Location!.ToString())));
+        Assert.Contains("2 transactions now say whom they were for", Pages.Words(await browser.ReadPageAsync(several.Headers.Location!.ToString())));
         Assert.Equal(40_00, (await month.Api.GetSharingAsync(Ct)).Owed[0].Cents);
 
         var changes = Pages.Words(await browser.ReadPageAsync("/changes"));

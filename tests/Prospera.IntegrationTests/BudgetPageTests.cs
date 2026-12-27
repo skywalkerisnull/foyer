@@ -239,7 +239,8 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         var toSort = await browser.ReadPageAsync(sort);
         Assert.Contains("Not sorted", toSort);
         Assert.DoesNotContain("In none", toSort);
-        Assert.Contains("name=\"category_id\"", await browser.ReadPageAsync(Opens().Match(await browser.ReadPageAsync("/week/transactions?kind=unsorted")).Groups[1].Value));
+        using var sent = await browser.GetAsync(Opens().Match(await browser.ReadPageAsync("/week/transactions?kind=unsorted")).Groups[1].Value, TestContext.Current.CancellationToken);
+        Assert.Contains("name=\"category_id\"", sent.Headers.Location is { } panel ? await browser.ReadPageAsync(panel.OriginalString) : await sent.ReadHtmlAsync());
     }
 
     [Fact]

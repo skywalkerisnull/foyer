@@ -1,0 +1,22 @@
+@page "/import/{id:guid}/undo"
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@if (detail is null) { return; } @* still loading *@
+<PanelPage Title="Remove this import?" Subtitle="@detail.Import.FileName" Back="@($"/import/{Id}")">
+    @if (detail.Import.State == ImportState.Confirmed) { <RemoveImport Detail="detail" AccountName="@accountName" /> }
+    else { <p>@(detail.Import.State == ImportState.Undone ? "It has been removed already." : "Nothing from this file has been saved, so there is nothing to remove.")</p> }
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private GetImportResponse? detail;
+    private string accountName = "the account";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var found = await Api.GetImportAsync(Id.ToString());
+        accountName = (await Api.ListAccountsAsync(true)).FirstOrDefault(a => a.Id == found.Import.AccountId)?.Name ?? accountName;
+        detail = found;
+    }
+}

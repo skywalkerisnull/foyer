@@ -87,7 +87,7 @@ public class ImportRemovalGuardTests(ProsperaFixture fixture)
         var account = await home.AddAsync();
         var first = await ImportAsync(home, account, First, "one.csv");
         await ImportAsync(home, account, Overlap, "two.csv");
-        var page = await browser.ReadPageAsync($"/import/{first.Id}");
+        var page = await browser.ReadPageAsync($"/import/{first.Id}/undo");
 
         using var done = await browser.SendAsync(Pages.FormRequest(page, $"/import/{first.Id}/undo", ("shared", "remove")), Ct);
 

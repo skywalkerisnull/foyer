@@ -102,6 +102,9 @@ internal static class Checks
                 if (!target.checkVisibility({ visibilityProperty: true }) || target.closest('.visually-hidden, .skip')) continue;
                 // A tick box is pressed by its label.
                 const box = (target.matches('[type=checkbox], [type=radio]') ? target.closest('label') ?? target : target).getBoundingClientRect();
+                // A row's link is laid over the whole row.
+                const over = getComputedStyle(target, '::after');
+                if (over.position === 'absolute' && over.content !== 'none') [box.width, box.height] = [Math.max(box.width, parseFloat(over.width)), Math.max(box.height, parseFloat(over.height))];
                 if (box.height >= 43.5 && box.width >= 43.5 || target.matches('a') && withinSentence(target)) continue;
                 const where = target.closest('[class]:not(a, button, summary)');
                 const kind = `${target.tagName.toLowerCase()}.${target.className} in ${where?.tagName.toLowerCase()}.${where?.className}`;

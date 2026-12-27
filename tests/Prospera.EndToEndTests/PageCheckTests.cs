@@ -33,7 +33,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
             Name = "Card payment", Kind = RecurringKind.Transfer, AccountId = scene.Everyday.Id, OtherAccountId = card.Id, AmountCents = -21_247,
             Frequency = Frequency.Weekly, FirstDue = Scene.Day(new(2026, 12, 11)), MatchText = "Card",
         });
-        await scene.SpendAsync(new(2026, 12, 11), -21_247, "Card 4411", "");
+        var linked = await scene.SpendAsync(new(2026, 12, 11), -21_247, "Card 4411", "");
         await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/v1/transactions", new CreateTransactionRequest
             { AccountId = card.Id, Date = Scene.Day(new(2026, 12, 11)), AmountCents = 21_247, Description = "Payment thank you" });
         await scene.SpendAsync(new(2026, 12, 18), -21_247, "Card 9020", "");
@@ -56,8 +56,8 @@ public sealed class PageCheckTests(E2eFixture fixture)
         var asking = new Uri(phone.Url).AbsolutePath;
         await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n"));
         await phone.ChooseAccountAsync("Everyday");
-        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/people/{scene.Alex.Id}")
-            .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned",
+        var addresses = AllPages.Addresses($"/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/people/{scene.Alex.Id}", $"/transactions/{linked.Id}", imported)
+            .Concat([scene.SetAside, "/accounts?by=goals", scene.Offset + "?became=offset", $"/accounts/{scene.Shares.Id}", "/shares/add?kind=already-own", "/shares/add?kind=sell", $"/accounts/{scene.Everyday.Id}", $"/week/settings/accounts/{scene.Everyday.Id}", $"/week?budget={scene.Alex.Id}", $"/week?budget={scene.Alex.Id}&view=month", "/recurring?add=bill", $"/forecast?years=30&who={scene.Alex.Id}", "/search?q=e", "/search?q=zebra", $"/flow?pay={pay.Id}", "/flow?view=planned", "/flow?view=categories", $"/transactions/{bought.Id}", $"/transactions/{bought.Id}/split", "/transactions?tick=all", "/transfers?show=linked", "/transfers?show=confirmed", "/transfers?show=unsure", "/import?show=all",
                 imported, imported + "?remove=true", asking]).ToList();
 
         // What shared spending would change is seen before it is turned on, and every page then has it.
@@ -108,11 +108,11 @@ public sealed class PageCheckTests(E2eFixture fixture)
                 else await page.EvaluateAsync(Checks.CloseEverything);
                 await LookAsync("");
 
-                // Each panel that opens from here, once for each shape of address: over the page this time.
+                // Each panel that opens from here, once for each shape of address: over the page this time. A panel's own page has nothing to open one over.
                 await page.GotoAsync(scene.Host.BaseUrl + url);
                 await page.FiguresAsync();
                 wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.PopoverOff)).Select(p => $"{on} {url}: popover {p}"));
-                foreach (var href in (await page.EvaluateAsync<string[]>("[...document.querySelectorAll('#app a[data-panel]')].map(a => a.getAttribute('href'))"))
+                foreach (var href in (await page.EvaluateAsync<string[]>("[...document.querySelectorAll('#app:not(:has(#panel)) a[data-panel]')].map(a => a.getAttribute('href'))"))
                     .DistinctBy(ShapeOf).Where(h => ShapeOf(url) != "/attention" && !page.Url.EndsWith(h, StringComparison.Ordinal) && opened.TryAdd($"{on} {ShapeOf(h)}", true)))
                 {
                     var link = page.Locator($"#app a[data-panel][href='{href}']").First;
@@ -141,6 +141,8 @@ public sealed class PageCheckTests(E2eFixture fixture)
             async Task LookAsync(string over)
             {
                 await page.EvaluateAsync(Checks.Shorten);
+                // Half faded in, nothing has its own colours.
+                await page.EvaluateAsync("Promise.allSettled(document.getAnimations().filter(a => a.effect.getComputedTiming().iterations !== Infinity).map(a => a.finished))");
                 var axe = await page.RunAxe(new AxeRunOptions { ResultTypes = [ResultType.Violations] });
                 Assert.NotEmpty(axe.Passes);
                 wrong.AddRange(axe.Violations.Select(v => $"{on} {url}{over}: {v.Id}: {v.Help}: {string.Join(" | ", v.Nodes.Take(3).Select(n => n.Html))}"));

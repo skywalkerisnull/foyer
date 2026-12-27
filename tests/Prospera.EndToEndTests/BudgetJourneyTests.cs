@@ -61,8 +61,9 @@ public sealed partial class BudgetJourneyTests(E2eFixture fixture)
         // Some of it was presents.
         await page.GotoAsync(scene.Host.BaseUrl + "/transactions?text=feast");
         var shop = page.Locator(".tx", new() { HasText = "feast" });
-        await shop.Locator(".tx-cat-link").ClickAsync();
-        await shop.GetByRole(AriaRole.Link, new() { NameRegex = SplitLink() }).ClickAsync();
+        await shop.Locator(".tx-cat").ClickAsync();
+        if (!javaScript) await shop.GetByRole(AriaRole.Link, new() { Name = "Choose on its own page" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { NameRegex = SplitLink() }).ClickAsync();
         foreach (var (part, amount, category) in new[] { (0, "300", "Groceries"), (1, "100", "Gifts") })
         {
             var row = page.Locator(".split-part").Nth(part);
@@ -70,7 +71,7 @@ public sealed partial class BudgetJourneyTests(E2eFixture fixture)
             await row.GetByLabel("Category").SelectOptionAsync(new SelectOptionValue { Label = category });
         }
         await page.ClickAsync("button:text-is('Save split')");
-        await Assertions.Expect(page.Locator(".tx", new() { HasText = "feast" }).Locator(".tx-parts")).ToContainTextAsync("Gifts");
+        await Assertions.Expect(page.Locator(".tx", new() { HasText = "feast" }).Locator(".tx-is")).ToContainTextAsync("Gifts");
         await page.GotoAsync(week);
         await Assertions.Expect(groceries.Locator(".env-left")).ToContainTextAsync("Over by $300.00");
 
