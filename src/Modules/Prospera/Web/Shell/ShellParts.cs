@@ -9,7 +9,7 @@ namespace Prospera.Server.Web.Shell;
 
 /// <summary>
 /// Whom Prospera answers when Foyer asks every part. Never a child, whatever Settings says, and never an assistant: what is found has single transactions and
-/// shares in it, which people were told aren't sent. So none of them calls anything for one, and only the calendar's, which has neither, names what it calls.
+/// shares in it, which people were told aren't sent. So no class here has an <see cref="RpcAttribute"/>.
 /// </summary>
 internal static class ShellAsker
 {
@@ -45,7 +45,6 @@ internal sealed class ShellDates(ProsperaApiClient api, HouseholdClock home, Per
 {
     public string Module => ProsperaModule.Id;
 
-    [Rpc("GetMe", "ListOccurrences")]
     public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct)
     {
         if (!ShellAsker.MayBeTold(user)) return [];
