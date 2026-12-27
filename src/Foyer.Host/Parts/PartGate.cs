@@ -22,11 +22,16 @@ internal sealed class PartGate(RequestDelegate next, ModuleSet modules, PartsSto
         }
 
         if (PartOf(context.Request.Path, modules) is { } id && !IsAsset(context.Request.Path)
-            && (context.User.IsMember() || context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
-            && await parts.StateAsync(id, context.User, ct: context.RequestAborted) == PartState.Hidden)
+            && (context.User.IsMember() || context.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null))
         {
-            context.Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
+            if (await parts.StateAsync(id, context.User, ct: context.RequestAborted) == PartState.Hidden)
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            // For the policies that come next, and for pages deciding what to show.
+            if (context.User.IsMember()) context.User.AddIdentity(new Allowed(await parts.PermissionsAsync(id, context.User, context.RequestAborted)));
         }
 
         await next(context);

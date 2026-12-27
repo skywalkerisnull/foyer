@@ -22,7 +22,7 @@ public class EntraAuthOptionsTests
             .Build();
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddFoyerAuth(configuration);
+        services.AddFoyerAuth(configuration, []);
         return services.BuildServiceProvider();
     }
 

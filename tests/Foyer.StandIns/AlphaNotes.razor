@@ -8,9 +8,11 @@
             <p class="li">@note</p>
         }
         <form method="post" action="/alpha/notes/add"><AntiforgeryToken /><div class="field"><label for="text">Note</label><input class="box" id="text" name="text" /></div><button class="btn p">Add</button></form>
+        @if (Context.User.May("alpha.menu")) { <a href="/alpha/menu">Change the menu</a> }
     </section></div>
 
 @code {
+    [CascadingParameter] private Microsoft.AspNetCore.Http.HttpContext Context { get; set; } = null!;
     private IReadOnlyList<string> notes = [];
 
     protected override async Task OnInitializedAsync() => notes = await Api.NotesAsync();

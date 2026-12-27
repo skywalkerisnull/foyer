@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// What each person may open, and what they may do there. Until an adult changes it for someone, a part's own starting point holds:
+// open to everyone or to adults, and each of its permissions had by everyone or by adults. Whether someone is an adult comes from
+// their sign-in.
+//
+// Managing people, parts and access belongs to adults always, and isn't a permission.
+service AccessService {
+  // Gets what one person may open and do. Adults may ask about anyone; others about themselves, as "me".
+  rpc GetPersonAccess(GetPersonAccessRequest) returns (GetPersonAccessResponse) {
+    option (google.api.http) = {
+      get: "/v1/people/{person_id}/access"
+      response_body: "access"
+    };
+  }
+
+  // Changes what one person may open and do. Adults only. What isn't named stays as it is.
+  rpc UpdatePersonAccess(UpdatePersonAccessRequest) returns (UpdatePersonAccessResponse) {
+    option (google.api.http) = {
+      patch: "/v1/people/{person_id}/access"
+      body: "*"
+      response_body: "access"
+    };
+  }
+}
+
+message PersonAccess {
+  string person_id = 1;
+  // The installed parts that are turned on, in the switcher's order.
+  repeated PartAccess parts = 2;
+}
+
+message PartAccess {
+  string id = 1;
+  string name = 2;
+  // Whether they may open it.
+  bool open = 3;
+  // It's open to adults only and they aren't one, so it can't be opened to them alone: PartsService.UpdatePart opens it to children.
+  bool adults_only = 4;
+  // What they may do in it, while it's open to them.
+  repeated PermissionAccess permissions = 5;
+}
+
+message PermissionAccess {
+  // The part's id and a name: "mise.plan".
+  string id = 1;
+  string title = 2;
+  string description = 3;
+  bool allowed = 4;
+}
+
+message GetPersonAccessRequest {
+  // A person's id, or "me".
+  string person_id = 1;
+}
+
+message GetPersonAccessResponse {
+  PersonAccess access = 1;
+}
+
+message UpdatePersonAccessRequest {
+  string person_id = 1;
+  // By a part's id, whether it's open to them; by a permission's, whether they have it.
+  map<string, bool> changes = 2;
+}
+
+message UpdatePersonAccessResponse {
+  PersonAccess access = 1;
+}

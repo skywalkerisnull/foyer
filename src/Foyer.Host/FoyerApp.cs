@@ -30,7 +30,7 @@ public static class FoyerApp
         services.AddModuleDatabase<HomeDbContext>(HomeDbContext.Schema);
         services.AddForwardedHeaders(builder.Configuration);
         services.AddSessionKeys(builder.Configuration);
-        services.AddFoyerAuth(builder.Configuration);
+        services.AddFoyerAuth(builder.Configuration, modules.Known.SelectMany(m => m.Permissions ?? []));
         services.AddAntiforgery(o => { o.Cookie.Name = PartsGateway.FormCookie; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
 
         services.AddSingleton<Assets>();
@@ -109,6 +109,7 @@ public static class FoyerApp
         {
             app.MapGrpcService<PeopleGrpcService>();
             app.MapGrpcService<PartsGrpcService>();
+            app.MapGrpcService<AccessGrpcService>();
             app.MapGrpcService<HomeGrpcService>();
             app.MapGrpcService<NotificationsGrpcService>();
             app.MapMcp(McpSetup.Path).RequireAuthorization(Policies.Member);

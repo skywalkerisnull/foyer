@@ -24,6 +24,13 @@ internal static class HomeEndpoints
             return Results.LocalRedirect("/people");
         }).RequireAuthorization(Policies.Adult);
 
+        // Every switch the page showed is said, on or off, so one that wasn't there isn't taken as off.
+        app.MapPost("/people/access", async ([FromForm] string id, [FromForm] string[]? shown, [FromForm] string[]? on, HomeClient api, CancellationToken ct) =>
+        {
+            await api.SetAccessAsync(id, (shown ?? []).Distinct().ToDictionary(s => s, s => on?.Contains(s) == true), ct);
+            return Results.LocalRedirect($"/people/{Uri.EscapeDataString(id)}?saved=1");
+        }).RequireAuthorization(Policies.Adult);
+
         app.MapPost("/settings/part", async ([FromForm] string id, [FromForm] bool? on, [FromForm] string? who, HomeClient api, CancellationToken ct) =>
         {
             await api.SetPartAsync(id, on ?? false, who switch { "adults" => true, "everyone" => false, _ => null }, ct);

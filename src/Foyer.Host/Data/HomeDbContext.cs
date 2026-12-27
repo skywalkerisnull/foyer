@@ -10,6 +10,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<PersonEntity> People => Set<PersonEntity>();
     public DbSet<PartEntity> Parts => Set<PartEntity>();
 
+    public DbSet<PersonAccessEntity> PersonAccess => Set<PersonAccessEntity>();
     public DbSet<PushDeviceEntity> PushDevices => Set<PushDeviceEntity>();
     public DbSet<NotificationChoiceEntity> NotificationChoices => Set<NotificationChoiceEntity>();
     public DbSet<NotificationSentEntity> NotificationsSent => Set<NotificationSentEntity>();
@@ -28,10 +29,21 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(p => p.Role).HasColumnName("role");
             e.Property(p => p.Colour).HasColumnName("colour");
             e.Property(p => p.Subject).HasColumnName("subject").HasMaxLength(200);
+            e.Property(p => p.SignedInAsAdult).HasColumnName("signed_in_as_adult");
             e.Property(p => p.CreatedAt).HasColumnName("created_at");
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(p => p.NameKey).IsUnique();
             e.HasIndex(p => p.Subject).IsUnique();
+        });
+        model.Entity<PersonAccessEntity>(e =>
+        {
+            e.ToTable("person_access");
+            e.HasKey(a => new { a.PersonId, a.What });
+            e.Property(a => a.PersonId).HasColumnName("person_id");
+            e.Property(a => a.What).HasColumnName("what").HasMaxLength(80);
+            e.Property(a => a.Allowed).HasColumnName("allowed");
+            e.Property(a => a.UpdatedAt).HasColumnName("updated_at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(a => a.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<PartEntity>(e =>
         {
@@ -128,7 +140,19 @@ public sealed class PersonEntity
     public short Colour { get; set; }
     /// <summary>The sign-in's OIDC subject.</summary>
     public string? Subject { get; set; }
+    /// <summary>Whether their latest sign-in was an adult's, for showing what they may do. Null until they sign in.</summary>
+    public bool? SignedInAsAdult { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>What an adult has said of one person. Without a row, the part's own starting point holds.</summary>
+public sealed class PersonAccessEntity
+{
+    public Guid PersonId { get; set; }
+    /// <summary>A part's id, or a permission's.</summary>
+    public required string What { get; set; }
+    public bool Allowed { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
 

@@ -17,7 +17,8 @@ namespace Foyer.StandIns;
 public sealed class Alpha : IModule, IHasCard
 {
     public ModuleInfo Info { get; } = new("alpha", "Alpha", "Meals", "mise", "#ffd34e",
-        [new("/alpha/plan", "Plan", "week"), new("/alpha/notes", "Notes", "list")], ["meals.v1"], Stylesheets: ["/alpha/_assets/alpha.css"], Worker: "/alpha/_assets/worker.js", Notifications: [Dinner]);
+        [new("/alpha/plan", "Plan", "week"), new("/alpha/notes", "Notes", "list")], ["meals.v1"], Stylesheets: ["/alpha/_assets/alpha.css"], Worker: "/alpha/_assets/worker.js", Notifications: [Dinner],
+        Permissions: [new("alpha.notes", "Write notes", "On the notes page.", Everyone: true), new("alpha.menu", "Change the menu", "What's for dinner.")]);
 
     public static NotificationKind Dinner { get; } = new("dinner", "Dinner is ready", "When it's on the table.", Lead: new(1, new TimeOnly(17, 0)));
 
@@ -46,12 +47,13 @@ public sealed class Alpha : IModule, IHasCard
             while (await r.ReadAsync()) notes.Add(r.GetString(0));
             return notes;
         });
+        routes.MapPost("/v1/menu", () => "Changed").RequireAuthorization("alpha.menu");
         routes.MapPost("/v1/notes", async ([FromBody] string text, NpgsqlDataSource data) =>
         {
             await using var c = data.CreateCommand("INSERT INTO alpha.notes (text) VALUES ($1)");
             c.Parameters.Add(new NpgsqlParameter { Value = text });
             await c.ExecuteNonQueryAsync();
-        });
+        }).RequireAuthorization("alpha.notes");
         routes.MapPost("/notes/add", async ([FromForm] string text, AlphaClient api) =>
         {
             await api.AddAsync(text);
