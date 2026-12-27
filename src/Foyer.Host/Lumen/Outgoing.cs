@@ -1,0 +1,125 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Foyer.Host.Lumen;
+
+/// <summary>
+/// What goes to the model for one answer. <see cref="Gateway"/> takes nothing else, and there's no making one without what every part Lumen may look in keeps
+/// back: a name typed or said earlier could be one only the part that isn't answering knows to hide. All that's added has the names taken out here.
+/// </summary>
+internal sealed class Outgoing
+{
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+    private static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private readonly IReadOnlyList<(ModuleInfo Part, Hidden? Hidden)> all;
+    private readonly NameHiding hiding;
+    private readonly JsonArray messages = [];
+
+    private Outgoing(IReadOnlyList<(ModuleInfo Part, Hidden? Hidden)> all)
+    {
+        this.all = all;
+        hiding = new(all.Where(a => a.Hidden is not null).Select(a => (a.Part.Id, a.Hidden!)));
+    }
+
+    /// <summary>The parts whose names it can keep back, and so the only ones anything may come from.</summary>
+    public IReadOnlyList<ModuleInfo> Parts => [.. all.Select(a => a.Part)];
+
+    /// <summary>What's kept back, by part, as a message said under it remembers it.</summary>
+    public string[] Kept => [.. all.Select(a => $"{a.Part.Id}:{NameHiding.KeyOf(a.Hidden)}")];
+
+    /// <summary>Asks each part what to keep back, as the person asking. One that can't say means there's no answer.</summary>
+    public static async Task<Outgoing> OpenAsync(IReadOnlyList<ModuleInfo> parts, Func<ModuleInfo, ILumen> of, IServiceProvider services, CancellationToken ct)
+    {
+        if (parts.Count == 0) throw new NoAnswerException("Lumen can't look in any part for you just now.");
+        var all = new List<(ModuleInfo, Hidden?)>();
+        foreach (var part in parts)
+        {
+            try
+            {
+                all.Add((part, await of(part).HidingAsync(services, ct).WaitAsync(Patience, ct)));
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                throw new NoAnswerException($"{part.Name} isn't answering, so Lumen can't tell which names to keep back. Nothing was sent. Try again in a minute.");
+            }
+        }
+
+        return new(all);
+    }
+
+    public bool Has(string part) => all.Any(a => a.Part.Id == part);
+
+    /// <summary>
+    /// Whether something said before may go: every part Lumen could look in then is one it can now, keeping back the same names. Otherwise there may be a name in it that
+    /// nothing here would take out. One that never got as far as being hidden has only the parts' names: the question being asked may go, and nothing said before it.
+    /// </summary>
+    public bool Covers(string[] kept, bool asking) => kept.Length > 0 && kept.All(k => Kept.Contains(k) || (asking && !k.Contains(':', StringComparison.Ordinal) && Has(k)));
+
+    public string Out(string text) => hiding.Out(text);
+    public string Back(string text) => hiding.Back(text);
+
+    public void Say(string role, string text) => messages.Add(new JsonObject { ["role"] = role, ["content"] = Out(text) });
+
+    /// <summary>What the model asked for, back to it with the answers. Its own words, which had no names in them; <paramref name="text"/> has had them put back.</summary>
+    public void Asked(string text, Ending end)
+    {
+        var asked = new JsonObject { ["role"] = "assistant", ["content"] = text.Length > 0 ? Out(text) : null };
+        if (end.Thinking.Length > 0) asked["reasoning_content"] = end.Thinking;
+        asked["tool_calls"] = new JsonArray([.. end.Tools.Select(t => new JsonObject { ["id"] = t.Id, ["type"] = "function", ["function"] = new JsonObject { ["name"] = t.Name, ["arguments"] = t.Arguments } })]);
+        messages.Add(asked);
+    }
+
+    public void Found(ToolAsk ask, string answer, int most)
+    {
+        var text = Each(answer, Out, out _);
+        messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = ask.Id, ["content"] = text.Length <= most ? text : LumenText.Cut(text, most) + "… (the rest is left out: ask for less)" });
+    }
+
+    /// <summary>A copy, for one request.</summary>
+    public JsonNode Messages() => messages.DeepClone();
+
+    /// <summary>Does something to a text, or to each value in it when it's JSON, where an escape could hide a name.</summary>
+    internal static string Each(string text, Func<string, string> change, out bool json)
+    {
+        var node = Json(text);
+        json = node is not null;
+        return node is null ? change(text) : Walk(node)!.ToJsonString(Plain);
+
+        JsonNode? Walk(JsonNode? of)
+        {
+            switch (of)
+            {
+                case JsonObject o:
+                    var made = new JsonObject();
+                    foreach (var (key, value) in o) made[change(key)] = Walk(value);
+                    return made;
+                case JsonArray a: return new JsonArray([.. a.Select(Walk)]);
+                default: return of?.GetValueKind() == JsonValueKind.String ? JsonValue.Create(change(of.GetValue<string>())) : of?.DeepClone();
+            }
+        }
+    }
+
+    internal static JsonNode? Json(string text)
+    {
+        if (text.AsSpan().TrimStart() is not ['{' or '[', ..]) return null;
+        try
+        {
+            var node = JsonNode.Parse(text);
+            // Reads it through: a key given twice, or half a character, is only noticed then.
+            Read(node);
+            return node;
+        }
+        catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException)
+        {
+            return null;
+        }
+
+        static void Read(JsonNode? of)
+        {
+            if (of is JsonObject o) foreach (var (_, value) in o) Read(value);
+            else if (of is JsonArray a) foreach (var one in a) Read(one);
+            else if (of?.GetValueKind() == JsonValueKind.String) _ = of.GetValue<string>();
+        }
+    }
+}

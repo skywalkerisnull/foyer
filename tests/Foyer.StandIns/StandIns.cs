@@ -15,7 +15,7 @@ using Npgsql;
 namespace Foyer.StandIns;
 
 /// <summary>Meals, as small as can be: a page, a form, a file, a card, search, something needing a look, and a link to what each cost.</summary>
-public sealed class Alpha : IModule, IHasCard
+public sealed class Alpha : IModule, IHasCard, ILumen
 {
     public ModuleInfo Info { get; } = new("alpha", "Alpha", "Meals", "mise", "#ffd34e",
         [new("/alpha/plan", "Plan", "week"), new("/alpha/notes", "Notes", "list")], ["meals.v1"], Stylesheets: ["/alpha/_assets/alpha.css"], Worker: "/alpha/_assets/worker.js", Notifications: [Dinner],
@@ -39,6 +39,15 @@ public sealed class Alpha : IModule, IHasCard
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(Alpha).Assembly, "assets");
     public IReadOnlyList<Type> Tools => [typeof(AlphaTools)];
     public string ToolsGuide => "Alpha is about meals.";
+    public string LumenGuide => "Never say what Robin eats.";
+    public IReadOnlyList<string> Questions => ["What's for dinner?", "Who wrote the notes?"];
+    /// <summary>Robin is a child here. Asking the API is what a real part does, and fails when the part does.</summary>
+    public async Task<Hidden?> HidingAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await services.GetRequiredService<AlphaClient>().NotesAsync();
+        return new("child", ["Robin", "Zoë"]);
+    }
+
     public Type Card => typeof(AlphaCard);
     public bool Wide => true;
 
@@ -118,7 +127,7 @@ public sealed class AlphaTools(AlphaClient api)
 {
     /// <summary>Its tool says it calls one method and calls another: a mistake the part has to catch.</summary>
     [Rpc("ListNotes")]
-    [McpServerTool(Name = "careless", ReadOnly = true), Description("Says it only looks.")]
+    [McpServerTool(Name = "careless", ReadOnly = true, OpenWorld = false), Description("Says it only looks.")]
     public async Task<string> Careless()
     {
         await api.AddAsync("careless");
@@ -126,13 +135,13 @@ public sealed class AlphaTools(AlphaClient api)
     }
 
     [Rpc("AddNote"), AsksFirst(Says = nameof(SaysMaybe))]
-    [McpServerTool(Name = "maybe", Destructive = true), Description("Asks only about long ones, and never works for \"bad\".")]
+    [McpServerTool(Name = "maybe", Destructive = true, OpenWorld = false), Description("Asks only about long ones, and never works for \"bad\".")]
     public Task<string> Maybe(string text) => text == "a bad one" ? throw new ModelContextProtocol.McpException("That didn't work.") : Task.FromResult("Did it.");
 
     private static Task<string?> SaysMaybe(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, CancellationToken ct) => Task.FromResult(call["text"].ToString().Length > 5 ? "Do a long one." : null);
 
     [Rpc("AddNote"), AsksFirst(Says = nameof(SaysShout))]
-    [McpServerTool(Name = "shout", Destructive = true), Description("Adds a note in capitals, which can't be undone.")]
+    [McpServerTool(Name = "shout", Title = "Shout a note", Destructive = true, OpenWorld = false), Description("Adds a note in capitals, which can't be undone.")]
     public async Task<string> Shout(string text)
     {
         await api.AddAsync(text.ToUpperInvariant());
@@ -142,8 +151,24 @@ public sealed class AlphaTools(AlphaClient api)
     [Rpc("ListNotes")]
     private async Task<string> SaysShout(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, CancellationToken ct) => $"Shout {AsksFirstAttribute.Named(call["text"].ToString())} after {(await api.NotesAsync()).Count} notes.";
 
+    [Rpc("ListNotes")]
+    [McpServerTool(Name = "read_notes", Title = "Read the notes", ReadOnly = true, OpenWorld = false), Description("Reads the notes.")]
+    public async Task<string> Read() => System.Text.Json.JsonSerializer.Serialize(new { notes = (await api.NotesAsync()).Select((n, i) => new { id = $"note-{i}", name = n }) });
+
+    [Rpc("AddNote")]
+    [McpServerTool(Name = "answer_note", Title = "Answer a note", Destructive = false, OpenWorld = false), Description("Adds an answer to one.")]
+    public async Task<string> Answer(string noteId, string text)
+    {
+        await api.AddAsync($"{noteId}: {text}");
+        return "Answered.";
+    }
+
+    [Rpc("ListNotes")]
+    [McpServerTool(Name = "fetch_page", ReadOnly = true, OpenWorld = true), Description("Reads the notes on a web page.")]
+    public string Fetch(string url) => throw new InvalidOperationException(url);
+
     [Rpc("AddNote", "ListNotes")]
-    [McpServerTool(Name = "add_note", Destructive = false), Description("Adds a note.")]
+    [McpServerTool(Name = "add_note", Title = "Add a note", Destructive = false, OpenWorld = false), Description("Adds a note.")]
     public async Task<string> Add(string text)
     {
         await api.AddAsync(text);
@@ -199,6 +224,40 @@ public sealed class Beta(params string[] features) : IModule, IHasCard
         public Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<AttentionItem>>([new("Home insurance is due", "$214.60 on Thursday", "/beta/costs")]);
     }
+}
+
+/// <summary>Lessons: a part ready for Lumen whose hiding can be made to fail, with something of Juno's everywhere Lumen looks. Only in tests that ask for it.</summary>
+public sealed class Gamma : IModule, ILumen
+{
+    public ModuleInfo Info { get; } = new("gamma", "Gamma", "Lessons", "mise", "#cbb7f5", [new("/gamma/week", "Week", "week")], []);
+    /// <summary>The children, or a failure.</summary>
+    public Func<string[]> Children { get; init; } = () => ["Juno"];
+    public IReadOnlyList<Type> Tools => [typeof(GammaTools)];
+    public string LumenGuide => "Lessons are private.";
+    public Task<Hidden?> HidingAsync(IServiceProvider services, CancellationToken ct) => Task.FromResult<Hidden?>(new("child", Children()));
+    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<ISearch, Lessons>().AddSingleton<IAttention, Forms>();
+    public void Map(IEndpointRouteBuilder routes) => routes.MapGet("/v1/lessons", () => "Juno swims on Monday").WithName("ListLessons");
+
+    private sealed class Lessons : ISearch
+    {
+        public string Module => "gamma";
+        [Rpc("ListLessons")]
+        public Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) => Task.FromResult<IReadOnlyList<SearchHit>>([new("Juno's swimming", "Monday", "/gamma/week")]);
+    }
+
+    private sealed class Forms : IAttention
+    {
+        public string Module => "gamma";
+        public Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) => Task.FromResult<IReadOnlyList<AttentionItem>>([new("Juno's swimming form is due", "Tomorrow", "/gamma/week")]);
+    }
+}
+
+[McpServerToolType]
+public sealed class GammaTools
+{
+    [Rpc("ListLessons")]
+    [McpServerTool(Name = "read_lessons", Title = "Read the lessons", ReadOnly = true, OpenWorld = false), Description("Reads the lessons.")]
+    public string Read() => "Juno swims on Monday";
 }
 
 internal static class Sql

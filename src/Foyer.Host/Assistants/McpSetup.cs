@@ -69,7 +69,7 @@ internal static class McpSetup
     }
 
     /// <summary>What the assistant is told when the API refuses; null for anything unexpected, which says nothing of itself.</summary>
-    private static string? Explain(Exception e) => e switch
+    internal static string? Explain(Exception e) => e switch
     {
         ApiForbiddenException => "They can't do that in Foyer. An adult can let them, on their page under People.",
         ApiUnauthorizedException => "Foyer refused the call. If it keeps happening, sign in to Foyer again.",
