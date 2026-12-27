@@ -1,0 +1,17 @@
+@* How a job is done: the steps, the tools, what it uses and the manual. *@
+@if (Job.Steps.Count > 0)
+{
+    <ol class="steps">@foreach (var step in Job.Steps) { <li>@step</li> }</ol>
+}
+@if (Job.Tools.Length > 0)
+{
+    <p class="with"><strong>You'll need</strong> @Job.Tools</p>
+}
+@foreach (var use in Job.Uses)
+{
+    <p class="with"><strong>Uses</strong> @use.Amount × @Text.Sized(use.Name, use.Size) <small class="@(use.Left < use.Amount ? "short" : null)">@(use.Left == 0 ? "None left" : $"{use.Left} left{(use.Left < use.Amount ? ", not enough" : "")}")</small></p>
+}
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = null!;
+}

@@ -8,6 +8,7 @@ IModule[] catalogue =
     new Potager.PotagerModule(),
     new Feeding.Module.FeedingModule(),
     new Prospera.Server.ProsperaModule(),
+    new Tablinum.TablinumModule(),
 #if STANDINS
     new Foyer.StandIns.Alpha(), new Foyer.StandIns.Beta(),
 #endif

@@ -1,0 +1,25 @@
+/* Only what Foyer's own styles don't have, inside Tablinum's pages. */
+.tablinum .head.act{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.tablinum .places{grid-column:1/-1;display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));align-items:start}
+.tablinum textarea.box{font:inherit;padding:10px 14px;display:block;resize:vertical}
+.tablinum select.box{padding:0 10px}
+.tablinum .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 14px}
+.tablinum .often{display:flex;flex-wrap:wrap;gap:10px;padding:2px 0 12px 34px}.tablinum .often .box{width:auto;max-width:100%}.tablinum .often input{width:88px!important}
+.tablinum .steps{margin:12px 0;padding-left:26px}.tablinum .steps li{padding:5px 0 5px 4px}.tablinum .steps li::marker{font-weight:720}
+.tablinum .with{margin-top:8px}.tablinum .with strong{font-weight:640;color:var(--soft)}
+.tablinum .short{color:var(--bad);font-weight:640}
+.tablinum .facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;margin:12px 0 0}.tablinum .facts dt{color:var(--soft)}.tablinum .facts dd{margin:0;overflow-wrap:anywhere}
+.tablinum .words-of{white-space:pre-line;overflow-wrap:anywhere;margin-top:4px}
+.tablinum details.more{margin-top:14px;border-top:1px solid var(--line)}.tablinum details.more>summary{min-height:48px;padding:8px 0;display:flex;align-items:center;gap:8px;font-weight:640}.tablinum details.more>summary svg{width:18px;height:18px;transition:rotate .15s}.tablinum details.more[open]>summary svg{rotate:180deg}.tablinum details.more>form{margin-top:6px}
+.tablinum .said-done{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:14px 18px}.tablinum .said-done strong,.tablinum .said-done small{display:block}
+.tablinum .count{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:0 0 12px}.tablinum .count label{font-weight:400;color:var(--soft);font-size:14px}.tablinum .count .box{width:84px}
+.tablinum .li.wraps{flex-wrap:wrap}.tablinum .li.wraps .grow{flex:1 1 160px}
+.tablinum .li form .words{min-height:44px;padding:0 4px}
+.tablinum input[type=file].box{padding:9px 12px;height:auto}
+.tablinum .big{font-size:26px;margin:2px 0 6px}
+.tablinum .li .grow>small,.tablinum summary .grow>small{display:block;font-weight:400}
+.tablinum .facts+.words-of{margin-top:14px}
+.tablinum .ring{white-space:nowrap}
+.tablinum section>.empty-line{margin:4px 0 0}
+/* "Consumables" is a point wider than a quarter of the smallest phones. */
+@media(max-width:340px){.tab[href^="/tablinum/"]{font-size:13px}}

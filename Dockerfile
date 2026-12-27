@@ -15,6 +15,8 @@ COPY src/Modules/Feeding.Module/Feeding.Module.csproj src/Modules/Feeding.Module
 COPY src/Modules/Prospera/Prospera.Server.csproj src/Modules/Prospera/
 COPY src/Modules/Prospera.Contracts/Prospera.Contracts.csproj src/Modules/Prospera.Contracts/
 COPY src/Modules/Prospera.Forecasting/Prospera.Forecasting.csproj src/Modules/Prospera.Forecasting/
+COPY src/Modules/Tablinum/Tablinum.csproj src/Modules/Tablinum/
+COPY src/Modules/Tablinum.Contracts/Tablinum.Contracts.csproj src/Modules/Tablinum.Contracts/
 RUN dotnet restore src/Foyer.Host/Foyer.Host.csproj
 COPY proto/ proto/
 COPY src/ src/

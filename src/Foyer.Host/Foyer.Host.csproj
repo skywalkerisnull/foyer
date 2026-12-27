@@ -10,6 +10,7 @@
     <ProjectReference Include="../Modules/Potager/Potager.csproj" />
     <ProjectReference Include="../Modules/Feeding.Module/Feeding.Module.csproj" />
     <ProjectReference Include="../Modules/Prospera/Prospera.Server.csproj" />
+    <ProjectReference Include="../Modules/Tablinum/Tablinum.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Grpc.JsonTranscoding" />

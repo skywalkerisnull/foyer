@@ -17,6 +17,7 @@
     {
         403 => ("That isn't yours to change", "Ask an adult to do it, or to let you."),
         400 => ("That didn't save", "The page had been open too long. Go back, load it again and try once more."),
+        413 => ("That file is too big", "Nothing was saved. Go back and choose a smaller one."),
         502 or 503 or 504 => ("This part isn't available just now", "It may be busy or restarting. Try again in a moment. The rest of Foyer still works."),
         >= 500 => ("Something went wrong", "Nothing else is affected."),
         _ => ("There's nothing here", "The page may have moved, or its part may be turned off."),

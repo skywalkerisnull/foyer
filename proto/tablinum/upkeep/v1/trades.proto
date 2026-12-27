@@ -1,0 +1,89 @@
+syntax = "proto3";
+
+package tablinum.upkeep.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Tablinum.Contracts.Upkeep.V1";
+
+// The people the household calls in: the plumber, the roofer. Anyone who can open Tablinum can read them; changing them needs the
+// permission tablinum.upkeep.
+service TradeService {
+  // Lists them by name, each with the last thing they did.
+  rpc ListTrades(ListTradesRequest) returns (ListTradesResponse) {
+    option (google.api.http) = {get: "/v1/trades"};
+  }
+
+  // Adds one.
+  rpc CreateTrade(CreateTradeRequest) returns (CreateTradeResponse) {
+    option (google.api.http) = {
+      post: "/v1/trades"
+      body: "trade"
+      response_body: "trade"
+    };
+  }
+
+  // Replaces what's said of one.
+  rpc UpdateTrade(UpdateTradeRequest) returns (UpdateTradeResponse) {
+    option (google.api.http) = {
+      put: "/v1/trades/{trade.id}"
+      body: "trade"
+      response_body: "trade"
+    };
+  }
+
+  // Removes one. The record of what they did keeps their name.
+  rpc DeleteTrade(DeleteTradeRequest) returns (DeleteTradeResponse) {
+    option (google.api.http) = {delete: "/v1/trades/{id}"};
+  }
+}
+
+message Trade {
+  // Set by the server.
+  string id = 1;
+  // 1 to 80 characters.
+  string name = 2;
+  // What they do, up to 60 characters: "Plumber".
+  string does = 3;
+  // Digits, spaces and + ( ) - only, up to 30 characters.
+  string phone = 4;
+  // Up to 1000 characters.
+  string note = 5;
+  // The last thing they did, where and when. Set by the server from here on.
+  string last_work = 6;
+  string last_thing = 7;
+  string last_on = 8;
+  // In cents; 0 when it isn't known or isn't yours to see.
+  int32 last_cost_cents = 9;
+  // Which state of it this is. Send back the one that was read: an update is refused, with a violation of this field, if it's been
+  // changed since. Empty on an update means whatever is there.
+  string revision = 10;
+}
+
+message ListTradesRequest {}
+
+message ListTradesResponse {
+  repeated Trade trades = 1;
+}
+
+message CreateTradeRequest {
+  Trade trade = 1;
+}
+
+message CreateTradeResponse {
+  Trade trade = 1;
+}
+
+message UpdateTradeRequest {
+  Trade trade = 1;
+}
+
+message UpdateTradeResponse {
+  Trade trade = 1;
+}
+
+message DeleteTradeRequest {
+  string id = 1;
+}
+
+message DeleteTradeResponse {}

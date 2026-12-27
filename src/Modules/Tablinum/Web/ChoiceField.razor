@@ -1,0 +1,20 @@
+@* One labelled list to choose from. *@
+<div class="field">
+    <label for="@At">@Label</label>
+    <select class="box" id="@At" name="@Name" aria-invalid="@(string.IsNullOrEmpty(Error) ? null : "true")" aria-describedby="@(At)-error">
+        @foreach (var (value, name) in Options)
+        {
+            <option value="@value" selected="@(value == (Value ?? ""))">@name</option>
+        }
+    </select>
+    <p class="wrong" id="@(At)-error">@Error</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public IEnumerable<(string Value, string Name)> Options { get; set; } = [];
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public string? Error { get; set; }
+    private string At => Name.Replace('.', '-').ToLowerInvariant();
+}

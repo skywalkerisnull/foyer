@@ -23,16 +23,28 @@ public static class PayMaths
         long Tax(long taxable) => TaxCalculator.Assess([new TaxLine(TaxLineKind.Pay, taxable, "", null)], table.ForWithholding()).PayableCents;
     }
 
-    /// <summary>One pay, from the yearly figures in force that day. The share of pay, for leave or part-time, scales all of it.</summary>
+    /// <summary>
+    /// One pay, from the yearly figures in force that day. The share of pay, for leave or part-time, scales the salary and what is
+    /// sacrificed, and the tax is worked out again: less pay is taxed at lower rates. What a payslip took beyond the
+    /// estimate at full pay, or short of it, is scaled too.
+    /// </summary>
     /// <param name="besides">For a pay that comes once: what the person's other pays come to in a year.</param>
     internal static Payslip Slip(Pay pay, long grossYearlyCents, long? netPerPayCents, TaxYearTable table, long besides = 0)
     {
         var perYear = pay.Schedule.PerYear;
         var gross = Scaled(GrossPerPay(grossYearlyCents, perYear));
         var sacrifice = Math.Min(gross, Scaled(pay.SacrificePerPayCents));
-        var net = Scaled(netPerPayCents ?? (perYear == 0 ? EstimatedNetOnce(grossYearlyCents, pay.SacrificePerPayCents, besides, table)
-            : EstimatedNet(grossYearlyCents, perYear, pay.SacrificePerPayCents, table)));
+        var net = Net();
         return new(gross, sacrifice, net, Math.Max(0, gross - sacrifice - net));
+
+        long Net()
+        {
+            if (pay.PercentOfPayBp == 10_000 && netPerPayCents is { } whole) return whole;
+            var estimate = Estimate(Scaled(grossYearlyCents), sacrifice);
+            return netPerPayCents is { } atFull ? Math.Clamp(estimate + Scaled(atFull - Estimate(grossYearlyCents, pay.SacrificePerPayCents)), 0, gross - sacrifice) : estimate;
+        }
+
+        long Estimate(long yearly, long sacrificed) => perYear == 0 ? EstimatedNetOnce(yearly, sacrificed, besides, table) : EstimatedNet(yearly, perYear, sacrificed, table);
 
         long Scaled(long cents) => Rates.Portion(cents, pay.PercentOfPayBp, 10_000);
     }
