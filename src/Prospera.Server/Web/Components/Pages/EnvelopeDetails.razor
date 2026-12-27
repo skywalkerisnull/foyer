@@ -18,7 +18,7 @@
             @if (figures.OverCents > 0) { <p class="big big--short"><Icon Name="alert" /> Over by @MoneyText.Format(figures.OverCents)</p> }
             else { <p class="big">@MoneyText.Format(figures.LeftCents) <small>left</small></p> }
             @if (DaysLeft is not null) { <p>@DaysLeft</p> }
-            @if (figures.Shortfall is { } shortfall) { <p><span class="env-short"><Icon Name="alert" />Short by @MoneyText.Format(shortfall.Cents) for @shortfall.Bill.Name on @BudgetText.Day(shortfall.Bill.Due.ToDay())</span></p> }
+            @if (ahead.Shortfall is { } shortfall) { <p><span class="env-short"><Icon Name="alert" />Short by @MoneyText.Format(shortfall.Cents) for @shortfall.Bill.Name on @BudgetText.Day(shortfall.Bill.Due.ToDay())</span></p> }
             @if (envelope.ArchivedFrom is { } stops) { <p>@(stops.ToDay() <= at.Today ? "It stopped" : "It stops") on @DayText.Short(stops). What it holds then goes back to @BudgetText.NoJob.ToLowerInvariant().</p> }
         </div>
         @if (envelope.Kind != EnvelopeKind.SetAside) { <EnvelopeBar Line="figures" Pace="Pace" /> }
@@ -29,9 +29,9 @@
             <dt>Spent</dt><dd><Money Cents="-figures.SpentCents" /></dd>
             <dt class="sums-total">Left</dt><dd class="sums-total"><Money Cents="figures.LeftCents" /></dd>
         </dl>
-        @if (figures.NextBills.Count > 0)
+        @if (ahead.NextBills.Count > 0)
         {
-            <p class="small">Next: @foreach (var (index, bill) in figures.NextBills.Take(MostBills).Index()) { <text>@(index > 0 ? ", " : "")@bill.Name <Money Cents="Math.Abs(bill.AmountCents)" /> @(bill.Late ? "late from" : "on") @BudgetText.Day(bill.Due.ToDay())</text> }@(figures.NextBills.Count > MostBills ? $" and {figures.NextBills.Count - MostBills} more" : "")</p>
+            <p class="small">Next: @foreach (var (index, bill) in ahead.NextBills.Take(MostBills).Index()) { <text>@(index > 0 ? ", " : "")@bill.Name <Money Cents="Math.Abs(bill.AmountCents)" /> @(bill.Late ? "late from" : "on") @BudgetText.Day(bill.Due.ToDay())</text> }@(ahead.NextBills.Count > MostBills ? $" and {ahead.NextBills.Count - MostBills} more" : "")</p>
         }
         <section aria-labelledby="transactions">
             <div class="part-head"><h2 id="transactions">Spent @BudgetText.Within(at)</h2>
@@ -123,6 +123,8 @@
     [Parameter] public Guid Id { get; set; }
 
     private EnvelopeRead? read;
+    /// <summary>The same envelope among all of its budget's, which is where its next bills are known.</summary>
+    private EnvelopeLine ahead = new();
     private IReadOnlyList<EnvelopeMove> moves = [];
     private IReadOnlyList<GoalProgress> goals = [];
     private Dictionary<string, string> called = [];
@@ -145,7 +147,9 @@
         var ct = Context.RequestAborted;
         var found = await EnvelopeRead.OfAsync(Api, Context.Request, Id, Clock.Today(), ct);
         var (movesRead, goalsRead) = (Api.ListMovesAsync(new() { BudgetId = found.At.Budget.Id, From = found.At.From.ToProto(), To = found.At.To.ToProto() }, ct), Api.ListGoalProgressAsync(found.Envelope.Id, ct));
-        await Task.WhenAll(movesRead, goalsRead);
+        var periodRead = Api.GetBudgetPeriodAsync(new() { BudgetId = found.At.Budget.Id, View = found.At.View, Date = found.At.Date.ToProto() }, ct);
+        await Task.WhenAll(movesRead, goalsRead, periodRead);
+        ahead = (await periodRead).Envelopes.FirstOrDefault(e => e.EnvelopeId == found.Envelope.Id) ?? ahead;
         goals = (await goalsRead).Goals;
         moves = [.. (await movesRead).Where(m => m.FromEnvelopeId == found.Envelope.Id || m.ToEnvelopeId == found.Envelope.Id)];
         called = found.All.ToDictionary(e => e.Id, e => e.Name);

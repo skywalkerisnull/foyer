@@ -18,6 +18,11 @@
 {
     <div class="nudge"><Icon Name="repeat" /><p>@(suggestions == 1 ? "1 likely bill or pay" : $"{suggestions} likely bills and pays") found in your transactions.</p><PanelLink Href="/recurring/found">Look</PanelLink></div>
 }
+@if (items.Count == 0 && suggestions > 0)
+{
+    <p class="soft">Nothing is set up yet. Add the ones that are right, then anything that is missing.</p>
+    return;
+}
 @if (items.Count == 0)
 {
     <EmptyState Title="Nothing recurring yet">

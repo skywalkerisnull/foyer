@@ -23,7 +23,7 @@ h3.group-head, h2.group-head { display: flex; justify-content: space-between; al
 }
 .big--short { color: var(--c-debt); }
 .big--short .icon { width: .8em; height: .8em; }
-.big small { margin-left: .35em; font-size: var(--fs-m); font-weight: var(--fw); letter-spacing: normal; color: var(--c-ink-soft); }
+.big small { font-size: var(--fs-m); font-weight: var(--fw); letter-spacing: normal; color: var(--c-ink-soft); }
 .env-figure { display: grid; gap: var(--s-1); }
 .env-links { display: flex; flex-wrap: wrap; gap: 0 var(--s-5); }
 .folds { border-top: 1px solid var(--c-line); }
@@ -55,3 +55,7 @@ h3.group-head, h2.group-head { display: flex; justify-content: space-between; al
 .pay-ticks { width: 100%; }
 .pay-ticks .check { min-width: 0; }
 .pay-ticks > li { padding-block: 0; }
+[aria-labelledby="hand"] .row { margin-top: var(--s-2); }
+/* The running sum stays above the button while the list is ticked. */
+.over-body [data-pick-left] { position: sticky; bottom: calc(4.5rem - var(--s-5)); z-index: 1; width: 100%; margin: 0; padding-block: var(--s-2); background: var(--c-raised, var(--c-surface)); }
+.main--panel .over-body [data-pick-left] { background: var(--c-surface); }

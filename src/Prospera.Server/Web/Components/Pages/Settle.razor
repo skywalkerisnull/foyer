@@ -27,8 +27,9 @@
                 @if (owed.Cents == 0) { <p class="lead-says">@names.BudgetName(owed.BudgetId) and @SharingText.Them(owed, names) are square</p> }
                 else
                 {
-                    <p class="lead-says">@SharingText.WhoOwes(owed, names) <Explain Label="How to pay it back">Transfer it at your bank from @(SharingText.IsJoint(owed.OtherBudgetId) == owed.Cents > 0 ? "a joint account" : "an account of their own"). Once the transfer is linked, this goes back to nothing.</Explain></p>
+                    <p class="lead-says">@SharingText.WhoOwes(owed, names)</p>
                     <p class="@(sharing.Owed.Count(o => o.Cents != 0) == 1 ? "lead-figure" : "big")">@MoneyText.Format(Math.Abs(owed.Cents))</p>
+                    <p class="soft">Pay it back with a transfer <Explain Label="How to pay it back">Transfer it at your bank from @(SharingText.IsJoint(owed.OtherBudgetId) == owed.Cents > 0 ? "a joint account" : "an account of their own"). Once the transfer is linked, this goes back to nothing.</Explain></p>
                 }
             </div>
         }

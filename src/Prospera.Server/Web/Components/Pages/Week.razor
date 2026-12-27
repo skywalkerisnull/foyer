@@ -13,6 +13,7 @@
 <PageTitle>@BudgetText.Title(at) · Prospera</PageTitle>
 @if (!read.HasAccounts)
 {
+    <h1 class="visually-hidden">@BudgetText.Title(at)</h1>
     <BudgetWhose At="at" Budgets="names.Budgets" />
     <EmptyState Title="@($"No accounts in {BudgetText.Budget(at.Budget.Name)} yet")">
         <p>@(at.Budget.PersonId.Length == 0
