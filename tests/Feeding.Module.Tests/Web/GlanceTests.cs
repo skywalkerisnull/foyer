@@ -1,0 +1,238 @@
+using System.Net;
+using System.Text.RegularExpressions;
+using Feeding.Contracts.V1;
+using Feeding.Module.Tests.Api;
+
+namespace Feeding.Module.Tests.Web;
+
+/// <summary>The figures beside things, and what stands behind them.</summary>
+public class GlanceTests(Containers containers)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    // Never summer time, so an hour ago is an hour ago on the clock.
+    private static readonly TimeZoneInfo Home = TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
+    private static DateTime Today => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, Home).Date;
+    private static string Day(int ahead) => Today.AddDays(ahead).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private static Google.Protobuf.WellKnownTypes.Timestamp On(int daysAgo, double hour) =>
+        Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(TimeZoneInfo.ConvertTimeToUtc(Today.AddDays(-daysAgo).AddHours(hour), Home));
+
+    private async Task<(FeedingApp App, HttpClient Browser, HttpClient Api)> OpenAsync()
+    {
+        var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=Australia/Brisbane");
+        return (app, await app.SignInAsync("sam"), await app.ApiAsync());
+    }
+
+    [Fact]
+    public async Task More_says_how_each_thing_stands()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        // With nothing recorded it says so, and leads everywhere all the same.
+        var empty = Browsing.Words(await browser.PageAsync("/feeding/more"));
+        Assert.Contains("Medicines None yet", empty);
+        Assert.Contains("Sleep None yet today", empty);
+        Assert.Contains("Formula guide Needs a weight", empty);
+        Assert.Contains("The baby Age, details and notes", empty);
+
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren", BirthDate = Day(-140) });
+        await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4 });
+        var drops = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Vitamin D", IntervalHours = 20, Active = true });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = drops.Id });
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(1.5) });
+        await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 6, Time = Rest.Ago(24 * 40) });
+        var egg = await api.FoodAsync("Egg", allergen: true);
+        await api.PostAsync<Reaction>("reactions?time_zone=Australia/Brisbane", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id } });
+        await api.PostAsync<Event>("events", new Event { Title = "First laugh", Category = EventCategory.Milestone, Time = On(3, 9) });
+        var words = Browsing.Words(await browser.PageAsync("/feeding/more"));
+        foreach (var said in (string[])["Wren 4 months old", "Medicines 1 being given, of 2", "Vitamin D Given today", "Reactions 1 in the last 30 days", "Formula guide About 105 mL a feed, from a weight 40 days ago",
+            "Observations 1 measurement and 1 dose in 90 days", "Events 1 recorded, the last ", "Plan Nothing planned", ", asleep now"]) Assert.Contains(said, words);
+        // One that a reaction is recorded to is never said to be due.
+        Assert.DoesNotContain(" due", words);
+    }
+
+    [Fact]
+    public async Task A_medicine_says_what_was_given_and_how_many_are_left()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var made = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Notes = "3 mL", Active = true });
+        Assert.Contains("No dose recorded yet, 0 of 4 in 24h", Browsing.Words(await browser.PageAsync("/feeding/medicines")));
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = made.Id, Time = Rest.Ago(1), Notes = "Half" });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = made.Id, Time = Rest.Ago(30) });
+        var page = await browser.PageAsync("/feeding/medicines");
+        var words = Browsing.Words(page);
+        Assert.Matches("Wait until (tomorrow )?\\d\\d:\\d\\d Last (yesterday )?\\d\\d:\\d\\d, 1 of 4 in 24h, next in (3h|2h 59m)", words);
+        Assert.Contains("--of:4;--used:25%", page);
+        Assert.Contains("1 being given, of 1", words);
+        Assert.Contains("Given lately , 2 in 14 days", words);
+        Assert.Contains("Half", words);
+        Assert.Contains($"href=\"/feeding/log/dose?medicine={made.Id}", page);
+        // What an open page asks for again has all of it, in the one piece that's changed.
+        var piece = Regex.Match(await browser.PageAsync("/feeding/medicines/states"), $"<span class=\"may\" data-medicine=\"{made.Id}\".*", RegexOptions.Singleline).Value;
+        Assert.Contains("class=\"dosed\"", piece);
+        Assert.Contains("next in", piece);
+    }
+
+    [Fact]
+    public async Task What_was_given_counts_by_name_and_vitamin_d_from_feeds()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var old = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Vitamin D", IntervalHours = 20, Active = true });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = old.Id, Time = Rest.Ago(50) });
+        await api.SendAsync<DeleteMedicineResponse>(HttpMethod.Delete, $"medicines/{old.Id}");
+        await api.PostAsync<Medicine>("medicines", new Medicine { Name = "vitamin  d", IntervalHours = 20, Active = true });
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, VitaminD = true, Time = Rest.Ago(26) });
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(3) });
+        var words = Browsing.Words(await browser.PageAsync("/feeding/medicines"));
+        Assert.Contains("Given lately , 2 in 14 days", words);
+        Assert.Contains("With a feed", words);
+    }
+
+    [Fact]
+    public async Task One_is_stopped_and_started_without_opening_it()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var made = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Notes = "3 mL", Active = true });
+        async Task<Medicine> NowAsync() => await api.GetAsync<Medicine>($"medicines/{made.Id}");
+        var page = await browser.PageAsync("/feeding/medicines");
+        // Pressed twice, or by two people, it's still stopped.
+        for (var press = 0; press < 2; press++)
+        {
+            using var stopped = await browser.SubmitAsync(page, $"given-{made.Id}");
+            Assert.EndsWith("/feeding/medicines?done=stopped", stopped.Headers.Location!.ToString());
+        }
+
+        Assert.Equal((false, 4, 4, 24, "3 mL"), await NowAsync() is var m ? (m.Active, m.IntervalHours, m.MaxDoses, m.PeriodHours, m.Notes) : default);
+        page = await browser.PageAsync("/feeding/medicines");
+        Assert.DoesNotContain("data-medicine", page);
+        using (await browser.SubmitAsync(page, $"given-{made.Id}")) { }
+        Assert.True((await NowAsync()).Active);
+        page = await browser.PageAsync("/feeding/medicines");
+        await AccessTests.LeaveAsync(app, browser, "feeding.log");
+        using var refused = await browser.SubmitAsync(page, $"given-{made.Id}");
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.True((await NowAsync()).Active);
+    }
+
+    [Fact]
+    public async Task No_form_is_in_a_part_thats_redrawn()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var made = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Vitamin D", IntervalHours = 20, Active = true });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = made.Id });
+        foreach (var path in (string[])["medicines", "more", "sleep", "vitamin-d", "observations", "today"])
+        {
+            var page = await browser.PageAsync("/feeding/" + path);
+            var parts = Regex.Matches(page, "<(\\w+)[^>]*\\sdata-fresh[^>]*>");
+            Assert.NotEmpty(parts);
+            foreach (Match part in parts)
+            {
+                Assert.Contains(" id=\"", part.Value);
+                // To where its own tag closes, counting those of the same name inside it.
+                var (depth, end) = (0, page.Length);
+                foreach (Match tag in Regex.Matches(page[part.Index..], $"<(/?){part.Groups[1].Value}\\b"))
+                {
+                    depth += tag.Groups[1].Length > 0 ? -1 : 1;
+                    if (depth > 0) continue;
+                    end = part.Index + tag.Index;
+                    break;
+                }
+
+                Assert.DoesNotContain("<form", page[part.Index..end]);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Sleep_today_is_at_the_top()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var nap = await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = On(1, 9), EndTime = On(1, 10) });
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(1) });
+        var page = await browser.PageAsync("/feeding/sleep");
+        var words = Browsing.Words(page);
+        Assert.Matches("Today 1h( 1m)? Asleep now Sleeps today 1 2 sleeps in 30 days On average 1h a day 1 day with sleep, of the last 7", words);
+        // Opened from here, it's back here that saving and deleting lead.
+        var entry = await browser.PageAsync(Regex.Match(page, $"/feeding/timeline/sleep/{nap.Id}[^\"]*").Value);
+        using (var saved = await browser.SubmitAsync(entry, "log-past")) Assert.EndsWith("/feeding/sleep?done=saved", saved.Headers.Location!.ToString());
+        using var deleted = await browser.SubmitAsync(entry, "delete");
+        Assert.EndsWith($"/feeding/sleep?done=deleted-sleep-{nap.Id}", deleted.Headers.Location!.ToString());
+        var after = await browser.PageAsync(deleted.Headers.Location!.ToString());
+        Assert.Contains("Sleep deleted", Browsing.Words(after));
+        using var undone = await browser.SubmitAsync(after, "undo");
+        Assert.EndsWith("/feeding/sleep?done=restored", undone.Headers.Location!.ToString());
+        Assert.Equal(2, (await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps.Count);
+    }
+
+    [Fact]
+    public async Task An_observation_says_what_was_measured_and_keeps_its_place()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        await api.PostAsync<Measurement>("measurements", new Measurement { HeadCm = 41, Time = On(5, 9) });
+        await api.PostAsync<Measurement>("measurements", new Measurement { LengthCm = 61, Time = On(5, 9) });
+        await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 6.2, LengthCm = 62, HeadCm = 42, Time = On(4, 9) });
+        var words = Browsing.Words(await browser.PageAsync("/feeding/observations"));
+        foreach (var said in (string[])["Head: 41 cm", "Length: 61 cm", "Weight and length: 6.2 kg, 62 cm, head 42 cm", "3 in the last 90 days"]) Assert.Contains(said, words);
+        // What the timeline says of a head size on its own.
+        Assert.Contains("head 41 cm", Browsing.Words(await browser.PageAsync($"/feeding/timeline?view=list")));
+        var lengths = await browser.PageAsync("/feeding/observations?kind=length");
+        Assert.Contains("href=\"/feeding/files?kind=Measurements\"", lengths);
+        var entry = await browser.PageAsync(Regex.Match(lengths, "/feeding/timeline/measurement/[^\"]*").Value);
+        Assert.Contains("href=\"/feeding/observations?kind=length\"", entry);
+        // Nowhere but the pages there are.
+        Assert.DoesNotContain("evil", await browser.PageAsync(Regex.Match(lengths, "/feeding/timeline/measurement/\\d+").Value + "?back=//evil.example"));
+    }
+
+    [Fact]
+    public async Task Vitamin_d_says_how_it_was_given_and_gives_it()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        Assert.DoesNotContain("log/dose", await browser.PageAsync("/feeding/vitamin-d"));
+        var drops = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Vit D3 drops", IntervalHours = 1, Active = true });
+        await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Vitamin D", IntervalHours = 20 });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = drops.Id });
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, VitaminD = true });
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, VitaminD = true, Time = On(2, 9) });
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, VitaminD = true, Time = On(3, 9) });
+        var answer = await api.GetAsync<GetVitaminDResponse>("vitamin-d?time_zone=Australia/Brisbane");
+        // Only one that's being given is offered.
+        Assert.Equal((1, 1, drops.Id), (answer.FeedsToday, answer.DosesToday, Assert.Single(answer.MedicineIds)));
+        var page = await browser.PageAsync("/feeding/vitamin-d");
+        var words = Browsing.Words(page);
+        Assert.Contains("Given today , 1 time with a feed and 1 time as a medicine", words);
+        Assert.Contains("10%", words);
+        Assert.Contains($"href=\"/feeding/log/dose?medicine={drops.Id}", page);
+    }
+
+    [Fact]
+    public async Task What_was_deleted_says_when_and_leads_to_where_it_can_be_restored()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = On(2, 9) });
+        await api.SendAsync<DeleteFeedResponse>(HttpMethod.Delete, $"feeds/{feed.Id}");
+        Assert.Matches("Deleted (yesterday )?\\d\\d:\\d\\d, ", Browsing.Words(await browser.PageAsync("/feeding/timeline?view=list&deleted=true")));
+        Assert.Matches("class=\"mk k-feed was\" href=\"/feeding/timeline\\?view=list&amp;deleted=true\"", await browser.PageAsync("/feeding/timeline?deleted=true"));
+    }
+
+    [Fact]
+    public async Task What_was_opened_from_today_goes_back_there()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90 });
+        Assert.Contains($"/feeding/timeline/feed/{feed.Id}?back=today", await browser.PageAsync("/feeding/today"));
+        using var deleted = await browser.SubmitAsync(await browser.PageAsync($"/feeding/timeline/feed/{feed.Id}?back=today"), "delete");
+        var today = await browser.PageAsync(deleted.Headers.Location!.ToString());
+        Assert.Contains("id=\"today\"", today);
+        Assert.Contains("Feed deleted", Browsing.Words(today));
+        using (await browser.SubmitAsync(today, "undo")) { }
+        Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
+    }
+}
