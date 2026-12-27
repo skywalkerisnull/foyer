@@ -40,7 +40,7 @@ public class ChartsTests(Containers containers)
         Assert.Equal(new ChartDay
         {
             Date = "2026-07-10", Feeds = 4, BreastFeeds = 2, EbmFeeds = 1, FormulaFeeds = 2, EbmMl = 20, FormulaMl = 100, UnmeasuredFeeds = 1,
-            BreastMinutes = 15, TimedBreastFeeds = 1, UsualGapMinutes = 150, Wet = 2, Dirty = 1,
+            BreastMinutes = 15, TimedBreastFeeds = 1, ShortestBreastMinutes = 15, LongestBreastMinutes = 15, UsualGapMinutes = 150, Wet = 2, Dirty = 1,
         }, days[1]);
         // The one before the first day isn't known.
         Assert.False(days[0].HasUsualGapMinutes);
@@ -237,6 +237,7 @@ public class ChartsTests(Containers containers)
         var room = await api.GetAsync<ListRoomTemperaturesResponse>($"charts/room?first=2026-07-10&last=2026-07-10{Sydney}");
         Assert.Equal(("Nursery", 15), (room.Sensor, room.MinutesEach));
         Assert.Equal([(Rest.At("2026-07-10T00:00Z"), 20.5), (Rest.At("2026-07-10T00:15Z"), 22)], room.Temperatures.Select(t => (t.Time, t.TemperatureC)));
+        Assert.Equal([2, 1], room.Temperatures.Select(t => t.Readings));
         Assert.Equal((60, 1), await api.GetAsync<ListRoomTemperaturesResponse>($"charts/room?first=2026-07-04&last=2026-07-10{Sydney}") is var hourly ? (hourly.MinutesEach, hourly.Temperatures.Count) : default);
     }
 

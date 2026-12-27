@@ -55,7 +55,12 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
             if (e.IsBF) day.BreastFeeds++;
             if (e.IsEBM) day.EbmFeeds++;
             if (e.IsIF) day.FormulaFeeds++;
-            if (e.IsBF && e.BFDurationMinutes is > 0 and var minutes) (day.BreastMinutes, day.TimedBreastFeeds) = (day.BreastMinutes + minutes, day.TimedBreastFeeds + 1);
+            if (e.IsBF && e.BFDurationMinutes is > 0 and var minutes)
+            {
+                (day.ShortestBreastMinutes, day.LongestBreastMinutes) = (day.TimedBreastFeeds == 0 ? minutes : Math.Min(day.ShortestBreastMinutes, minutes), Math.Max(day.LongestBreastMinutes, minutes));
+                (day.BreastMinutes, day.TimedBreastFeeds) = (day.BreastMinutes + minutes, day.TimedBreastFeeds + 1);
+            }
+
             if (before is { } last)
             {
                 var date = LocalTimes.DayOf(e.DateTime, zone);
@@ -206,7 +211,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         var readings = await db.EnvironmentReadings.Where(r => r.Channel == channel && r.RecordedAt >= from && r.RecordedAt < to).OrderBy(r => r.RecordedAt).Select(r => new { r.RecordedAt, r.TemperatureCelsius, r.SensorName }).ToListAsync(context.CancellationToken);
         answer.Sensor = readings.LastOrDefault()?.SensorName ?? $"Channel {channel}";
         answer.Temperatures.Add(readings.GroupBy(r => (int)(r.RecordedAt - from).TotalMinutes / each)
-            .Select(part => new RoomTemperature { Time = from.AddMinutes(part.Key * each).ToTimestamp(), TemperatureC = (double)Math.Round(part.Average(r => r.TemperatureCelsius), 1) }));
+            .Select(part => new RoomTemperature { Time = from.AddMinutes(part.Key * each).ToTimestamp(), TemperatureC = (double)Math.Round(part.Average(r => r.TemperatureCelsius), 1), Readings = part.Count() }));
         return answer;
     }
 
