@@ -31,7 +31,7 @@ internal sealed record Options
           --authority URL  its mock sign-in; http://localhost:8092/foyer when left out
           --yes            agrees to write to a server that isn't on this machine
           --seed NUMBER    another number gives another household; 20261225 when left out
-          --today DATE     the last day of the history, yyyy-MM-dd; today in Sydney when left out
+          --today DATE     the last day of the history, yyyy-MM-dd; today in Brisbane, as in Foyer, when left out
           --out FOLDER     where to put the bank file to import yourself; demo-import when left out
 
         extend and catch-up go by the server's date, so they take no --seed, --today or --out.
@@ -40,7 +40,7 @@ internal sealed record Options
     public static Options Parse(IReadOnlyList<string> args, TimeProvider clock)
     {
         if (args.Count == 0 || args[0] is not ("load" or "extend" or "catch-up" or "plan")) throw new RefusedException("Start with a command: load, extend, catch-up or plan.");
-        var options = new Options { Command = args[0], Today = SydneyToday(clock) };
+        var options = new Options { Command = args[0], Today = TodayInFoyer(clock) };
         for (var i = 1; i < args.Count; i++)
         {
             var name = args[i];
@@ -77,8 +77,8 @@ internal sealed record Options
     /// <summary>Whether an address is on this machine, so that plain http is safe and nobody else's data is there.</summary>
     public static bool IsLocal(Uri address) => address.IsLoopback;
 
-    private static DateOnly SydneyToday(TimeProvider clock) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney")).DateTime);
+    private static DateOnly TodayInFoyer(TimeProvider clock) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane")).DateTime);
 
     private static Uri Address(string option, string value)
     {
