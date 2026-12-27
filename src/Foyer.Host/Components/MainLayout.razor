@@ -69,7 +69,7 @@
         </header>
         @if (here.Info.Tabs.Count > 1)
         {
-            <nav class="tabs" aria-label="@here.Info.Name" style="--k:@here.Info.Colour">
+            <nav class="tabs" aria-label="@here.Info.Name" style="@TabColours">
                 @foreach (var tab in here.Info.Tabs)
                 {
                     <a class="tab" href="@tab.Path" aria-current="@(tab == current ? "page" : null)"><span><Icon Name="@tab.Icon" /></span>@tab.Name@if (tab.Badge is not null && here.Answering){<em hx-get="@tab.Badge" hx-trigger="load" hx-target="this" hx-select="unset" hx-swap="innerHTML"></em>}</a>
@@ -98,6 +98,8 @@
     private Tab? current;
     private Me me = null!;
 
+    // Home's own is ink, so what's on it is the other way round.
+    private string TabColours => $"--k:{here.Info.Colour}{(here.Info.Id == ShellData.HomeArea.Id ? ";--on-tile:var(--on-ink)" : "")}";
     private bool Own => here.Info.OwnStyles && Failed is null && Context.Request.Path.StartsWithSegments("/" + here.Info.Id);
     private PathString? Failed => Context.Items[Pipeline.FailedPath] as PathString?;
 

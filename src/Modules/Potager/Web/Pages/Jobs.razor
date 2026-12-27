@@ -1,0 +1,66 @@
+@page "/potager/jobs"
+@inject PotagerClient Api
+<PageTitle>Garden jobs</PageTitle>
+@if (jobs is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Jobs</h1></div>
+        @if (jobs.Jobs.Count == 0)
+        {
+            <section class="empty">
+                <h2>@(jobs.DoneToday.Count > 0 ? "All done for today" : "Nothing to do today")</h2>
+                <p>Jobs come up by themselves: watering and feeding as each bed asks, what's ready to pick, and what on your list can be sown.</p>
+            </section>
+        }
+        else
+        {
+            <section>
+                @foreach (var job in jobs.Jobs)
+                {
+                    <div class="li part">
+                        <Icon Name="@Picture(job.Kind)" />
+                        <span class="grow"><strong>@job.Title</strong><small>@job.Detail</small></span>
+                        <div class="btns" style="margin-top:0">
+                        @if (job.Kind == JobKind.Harvest && Context.User.May(PotagerPolicies.Harvests)) { <a class="btn" href="@GardenAttention.Do(job)" aria-label="Record it: @job.Title">Record it</a> }
+                        else if (job.Kind == JobKind.Sow && Context.User.May(PotagerPolicies.Plan)) { <a class="btn" href="@GardenAttention.Do(job)" aria-label="Plant it: @job.Title">Plant it</a> }
+                        @if (may)
+                        {
+                            <form method="post" action="/potager/jobs/done"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><button class="btn" aria-label="Done: @job.Title"><Icon Name="check" />Done</button></form>
+                        }
+                        </div>
+                    </div>
+                }
+            </section>
+        }
+        @if (jobs.DoneToday.Count > 0)
+        {
+            <section>
+                <h2>Done today</h2>
+                @foreach (var job in jobs.DoneToday)
+                {
+                    <div class="li">
+                        <span class="grow"><strong>@job.Title</strong>@if (job.DoneBy.Length > 0) { <small>@job.DoneBy</small> }</span>
+                        @if (may)
+                        {
+                            <form method="post" action="/potager/jobs/undo"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><button class="btn" aria-label="Undo: @job.Title">Undo</button></form>
+                        }
+                    </div>
+                }
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private ListJobsResponse? jobs;
+    private bool may;
+
+    private static string Picture(JobKind kind) => kind switch { JobKind.Water => "drop", JobKind.Feed => "plus", JobKind.Sow => "potager", _ => "box" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        may = Context.User.May(PotagerPolicies.Jobs);
+        jobs = await Api.JobsAsync(Context.RequestAborted);
+    }
+}

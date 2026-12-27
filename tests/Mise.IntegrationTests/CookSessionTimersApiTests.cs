@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace Mise.IntegrationTests;
 
 /// <summary><c>/v1/cook-sessions/{id}/timers</c>: step timers and free timers, shared by every cook.</summary>
-[Collection(MiseCollection.Name)]
+[Collection(MiseCollection.First)]
 public class CookSessionTimersApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;

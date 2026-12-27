@@ -1,0 +1,15 @@
+@* One labelled box, with what's wrong with it beneath. *@
+<div class="field">
+    <label for="@Id">@Label</label>
+    @ChildContent
+    @if (Hint is not null) { <p class="n" id="@(Id)-hint">@Hint</p> }
+    <p class="wrong" id="@(Id)-error">@Error</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

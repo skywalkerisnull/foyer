@@ -1,0 +1,39 @@
+using Potager.Contracts.Garden.V1;
+
+namespace Potager.Web;
+
+/// <summary>The garden's API, for its own pages and tools.</summary>
+public sealed class PotagerClient(HttpClient http) : ApiClient(http)
+{
+    private const string V1 = "potager/v1/";
+    private static string Id(string id) => Uri.EscapeDataString(id);
+
+    public async Task<IReadOnlyList<Bed>> BedsAsync(CancellationToken ct = default) => (await SendAsync<ListBedsResponse>(HttpMethod.Get, V1 + "beds", null, ct)).Beds;
+    public Task<Bed> SaveBedAsync(Bed bed, CancellationToken ct = default) => bed.Id.Length == 0
+        ? SendAsync<Bed>(HttpMethod.Post, V1 + "beds", bed, ct) : SendAsync<Bed>(HttpMethod.Put, V1 + "beds/" + Id(bed.Id), bed, ct);
+    public Task RemoveBedAsync(string id, CancellationToken ct = default) => SendAsync<DeleteBedResponse>(HttpMethod.Delete, V1 + "beds/" + Id(id), null, ct);
+
+    public async Task<IReadOnlyList<Plant>> PlantsAsync(CancellationToken ct = default) => (await SendAsync<ListPlantsResponse>(HttpMethod.Get, V1 + "plants", null, ct)).Plants;
+    public Task<Plant> SavePlantAsync(Plant plant, CancellationToken ct = default) => plant.Id.Length == 0
+        ? SendAsync<Plant>(HttpMethod.Post, V1 + "plants", plant, ct) : SendAsync<Plant>(HttpMethod.Put, V1 + "plants/" + Id(plant.Id), plant, ct);
+    public Task RemovePlantAsync(string id, CancellationToken ct = default) => SendAsync<DeletePlantResponse>(HttpMethod.Delete, V1 + "plants/" + Id(id), null, ct);
+    public Task<GetPlantingGuideResponse> GuideAsync(CancellationToken ct = default) => SendAsync<GetPlantingGuideResponse>(HttpMethod.Get, V1 + "planting-guide", null, ct);
+
+    public async Task<IReadOnlyList<Planting>> PlantingsAsync(bool growing = false, string readyFrom = "", string readyTo = "", CancellationToken ct = default) =>
+        (await SendAsync<ListPlantingsResponse>(HttpMethod.Get, $"{V1}plantings?growing={(growing ? "true" : "false")}&ready_from={Id(readyFrom)}&ready_to={Id(readyTo)}", null, ct)).Plantings;
+    public Task<Planting> SavePlantingAsync(Planting planting, CancellationToken ct = default) => planting.Id.Length == 0
+        ? SendAsync<Planting>(HttpMethod.Post, V1 + "plantings", planting, ct) : SendAsync<Planting>(HttpMethod.Put, V1 + "plantings/" + Id(planting.Id), planting, ct);
+    public Task<Planting> FinishAsync(FinishPlantingRequest finish, CancellationToken ct = default) => SendAsync<Planting>(HttpMethod.Post, $"{V1}plantings/{Id(finish.Id)}:finish", finish, ct);
+    public Task RemovePlantingAsync(string id, CancellationToken ct = default) => SendAsync<DeletePlantingResponse>(HttpMethod.Delete, V1 + "plantings/" + Id(id), null, ct);
+
+    public Task<ListJobsResponse> JobsAsync(CancellationToken ct = default) => SendAsync<ListJobsResponse>(HttpMethod.Get, V1 + "jobs", null, ct);
+    public Task DoneAsync(string id, CancellationToken ct = default) => SendAsync<MarkJobDoneResponse>(HttpMethod.Post, $"{V1}jobs/{Id(id)}:done", new MarkJobDoneRequest(), ct);
+    public Task UndoAsync(string id, CancellationToken ct = default) => SendAsync<UndoJobResponse>(HttpMethod.Post, $"{V1}jobs/{Id(id)}:undo", new UndoJobRequest(), ct);
+
+    public Task<ListHarvestsResponse> HarvestsAsync(string on = "", CancellationToken ct = default) => SendAsync<ListHarvestsResponse>(HttpMethod.Get, $"{V1}harvests?on={Id(on)}", null, ct);
+    public Task<RecordHarvestResponse> RecordAsync(Harvest harvest, bool pantry, CancellationToken ct = default) =>
+        SendAsync<RecordHarvestResponse>(HttpMethod.Post, V1 + "harvests", new RecordHarvestRequest { Harvest = harvest, PutInPantry = pantry }, ct);
+    public Task<PutHarvestInPantryResponse> PutInPantryAsync(string id, CancellationToken ct = default) =>
+        SendAsync<PutHarvestInPantryResponse>(HttpMethod.Post, $"{V1}harvests/{Id(id)}:putInPantry", new PutHarvestInPantryRequest(), ct);
+    public Task RemoveHarvestAsync(string id, CancellationToken ct = default) => SendAsync<DeleteHarvestResponse>(HttpMethod.Delete, V1 + "harvests/" + Id(id), null, ct);
+}

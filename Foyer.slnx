@@ -8,6 +8,8 @@
     <Project Path="src/Modules/Feeding.Contracts/Feeding.Contracts.csproj" />
     <Project Path="src/Modules/Feeding.Core/Feeding.Core.csproj" />
     <Project Path="src/Modules/Feeding.Module/Feeding.Module.csproj" />
+    <Project Path="src/Modules/Potager.Contracts/Potager.Contracts.csproj" />
+    <Project Path="src/Modules/Potager/Potager.csproj" />
     <Project Path="src/Modules/Prospera/Prospera.Server.csproj" />
     <Project Path="src/Modules/Prospera.Contracts/Prospera.Contracts.csproj" />
     <Project Path="src/Modules/Prospera.Forecasting/Prospera.Forecasting.csproj" />
@@ -22,6 +24,9 @@
     <Project Path="tests/Mise.UnitTests/Mise.UnitTests.csproj" />
     <Project Path="tests/Feeding.Module.Tests/Feeding.Module.Tests.csproj" />
     <Project Path="tests/Feeding.Module.EndToEndTests/Feeding.Module.EndToEndTests.csproj" />
+    <Project Path="tests/Potager.EndToEndTests/Potager.EndToEndTests.csproj" />
+    <Project Path="tests/Potager.IntegrationTests/Potager.IntegrationTests.csproj" />
+    <Project Path="tests/Potager.UnitTests/Potager.UnitTests.csproj" />
     <Project Path="tests/Prospera.EndToEndTests/Prospera.EndToEndTests.csproj" />
     <Project Path="tests/Prospera.IntegrationTests/Prospera.IntegrationTests.csproj" />
     <Project Path="tests/Prospera.UnitTests/Prospera.UnitTests.csproj" />
