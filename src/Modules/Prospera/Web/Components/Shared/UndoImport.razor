@@ -1,6 +1,0 @@
-@* The way to remove a confirmed import: its panel says what that would do, and does it. *@
-<PanelLink Href="@($"/prospera/import/{Import.Id}/undo")" Query="false" Class="btn">Remove this import<span class="visually-hidden">, @Import.FileName</span></PanelLink>
-
-@code {
-    [Parameter, EditorRequired] public Import Import { get; set; } = null!;
-}
