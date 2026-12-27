@@ -17,7 +17,7 @@ public sealed class ExportJourneyTests(E2eFixture fixture)
         foreach (var (address, link, file) in new[]
         {
             ("/transactions?text=grocer", "Export to Excel", "transactions"), ($"/week?budget={scene.Alex.Id}&view=month", "Export to Excel", "budget"), ("/forecast", "Export to Excel", "forecast"), ("/goals", "Export to Excel", "goals"),
-            ("/", "Export to Excel", "net-worth"), ("/accounts", "Export to Excel", "accounts"), ($"/accounts/{scene.Loan.Id}/interest", "Export to Excel", "loan-interest"), ("/export", "Export everything", "everything"),
+            ("/net-worth", "Export to Excel", "net-worth"), ("/accounts", "Export to Excel", "accounts"), ($"/accounts/{scene.Loan.Id}/interest", "Export to Excel", "loan-interest"), ("/export", "Export everything", "everything"),
         })
         {
             await page.GotoAsync(scene.Host.BaseUrl + address);
