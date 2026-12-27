@@ -114,7 +114,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
 
         // The later rate is cleared, which removes it.
         using var saved = await browser.SendAsync(Pages.FormRequest(old, action, LoanFields(everyday, ("rates", "5.8"))), Ct);
-        using var stale = await browser.SendAsync(Pages.FormRequest(old, action, LoanFields(everyday)), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), action, LoanFields(everyday)), Ct);
 
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
@@ -122,7 +122,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
 
         using var removed = await browser.SendFormAsync(page, action + "/remove");
         Assert.Equal(AccountTerms.TermsOneofCase.None, (await TermsAsync(loan)).TermsCase);
-        using var again = await browser.SendAsync(Pages.FormRequest(old, action, LoanFields(everyday)), Ct);
+        using var again = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), action, LoanFields(everyday)), Ct);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
     }
 
@@ -193,7 +193,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Contains("This is more than each pay before tax, less what goes into super.", await tooMuch.ReadHtmlAsync());
         (string, string)[] typed = [("gross_yearly_cents", "104,000"), ("net_per_pay_cents", "3,000"), ("sacrifice_per_pay_cents", "100"), ("super_account_id", super.Id)];
         using var saved = await browser.SendAsync(Pages.FormRequest(old, action, typed), Ct);
-        using var stale = await browser.SendAsync(Pages.FormRequest(old, action, typed), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), action, typed), Ct);
 
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
@@ -272,7 +272,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Matches($"value=\"{rent.Id}\" checked", html);
         (string, string)[] typed = [("loan_account_id", loan.Id), ("capital_works_yearly_cents", "4,000"), ("losses_reduce_other_income", "false"), ("item_ids", rent.Id)];
         using var saved = await browser.SendAsync(Pages.FormRequest(old, action, typed), Ct);
-        using var stale = await browser.SendAsync(Pages.FormRequest(old, action, typed), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), action, typed), Ct);
 
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
@@ -297,7 +297,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
         using var wrong = await browser.SendFormAsync(Assumptions, change, Typed("99"));
         Assert.Contains("Enter a rate from 0% to 50%.", await wrong.ReadHtmlAsync());
         using var saved = await browser.SendAsync(Pages.FormRequest(old, change, Typed("2.75")), Ct);
-        using var stale = await browser.SendAsync(Pages.FormRequest(old, change, Typed("4")), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), change, Typed("4")), Ct);
 
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
@@ -324,7 +324,7 @@ public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLif
         using var wrong = await browser.SendFormAsync(Assumptions, action, ("other_deductions_yearly_cents", "-5"));
         Assert.Contains("Enter an amount without a minus sign.", await wrong.ReadHtmlAsync());
         using var saved = await browser.SendAsync(Pages.FormRequest(old, action, ("other_deductions_yearly_cents", "1,300")), Ct);
-        using var stale = await browser.SendAsync(Pages.FormRequest(old, action, ("other_deductions_yearly_cents", "1,400")), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), action, ("other_deductions_yearly_cents", "1,400")), Ct);
 
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);

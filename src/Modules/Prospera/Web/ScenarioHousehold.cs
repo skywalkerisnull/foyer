@@ -7,7 +7,7 @@ namespace Prospera.Server.Web;
 
 /// <summary>Something a change can be about: a bill, income, transfer or pay, the household's own or one that a change adds.</summary>
 /// <param name="Cents">How much each time, or the pay before tax a year.</param>
-public sealed record ScenarioItem(string Id, string Name, long Cents, Frequency Frequency, bool IsPay);
+public sealed record ScenarioItem(string Id, string Name, long Cents, Frequency Frequency, bool IsPay, bool HasOwnNet = false);
 
 /// <summary>Week-to-week spending that the forecast has.</summary>
 /// <param name="WeeklyCents">What its bills and repayments leave, which is what a percentage changes.</param>
@@ -74,7 +74,7 @@ public sealed class ScenarioHousehold
         var added = (scenario?.Changes ?? []).Select(c => c.ChangeCase switch
         {
             ScenarioChange.ChangeOneofCase.AddFlow => new ScenarioItem(c.Id, c.AddFlow.Name, c.AddFlow.AmountCents, c.AddFlow.Frequency, false),
-            ScenarioChange.ChangeOneofCase.AddPay => new ScenarioItem(c.Id, c.AddPay.Name, c.AddPay.GrossYearlyCents, c.AddPay.Frequency, true),
+            ScenarioChange.ChangeOneofCase.AddPay => new ScenarioItem(c.Id, c.AddPay.Name, c.AddPay.GrossYearlyCents, c.AddPay.Frequency, true, c.AddPay.HasNetPerPayCents),
             _ => null,
         }).OfType<ScenarioItem>();
         return new()
@@ -96,7 +96,7 @@ public sealed class ScenarioHousehold
     {
         var items = (await api.ListRecurringItemsAsync(ct: ct)).Where(i => i.NextDue is not null).ToList();
         var pays = await EachAsync(items, i => i.Kind == RecurringKind.Income && i.PersonId.Length > 0 ? ForecastForms.OrNoneAsync(api.GetPayDetailAsync(i.Id, ct)) : Task.FromResult<PayDetail?>(null));
-        return [.. items.Zip(pays, (i, p) => new ScenarioItem(i.Id, i.Name, p?.GrossYearlyCents ?? Math.Abs(i.AmountCents), i.Frequency, p is not null)).OrderByDescending(i => i.IsPay).ThenByDescending(i => i.IsPay ? i.Cents : 0)];
+        return [.. items.Zip(pays, (i, p) => new ScenarioItem(i.Id, i.Name, p?.GrossYearlyCents ?? Math.Abs(i.AmountCents), i.Frequency, p is not null, p?.HasNetPerPayCents == true)).OrderByDescending(i => i.IsPay).ThenByDescending(i => i.IsPay ? i.Cents : 0)];
     }
 
     /// <summary>What the forecast spends each week, called by the envelope and, when there are several budgets, by the budget too.</summary>

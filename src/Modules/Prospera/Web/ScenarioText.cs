@@ -72,7 +72,7 @@ internal sealed class ScenarioText(ScenarioHousehold home)
                 var called = of?.Name ?? Gone(change);
                 var paid = pay.HasPercentBp && pay.PercentBp == 0 ? $"No pay from {called}"
                     : (pay.HasGrossYearlyCents ? $"{called} becomes {MoneyText.Dollars(pay.GrossYearlyCents)} a year" : called) + (pay.HasPercentBp ? $"{(pay.HasGrossYearlyCents ? "," : "")} working {RateText.Format(pay.PercentBp)} of it" : "");
-                return (paid, $"{(of is null ? "" : $"It is {MoneyText.Dollars(of.Cents)} a year before tax now. ")}{Between(pay.From, pay.To)}");
+                return (paid, $"{(of is null ? "" : $"It is {MoneyText.Dollars(of.Cents)} a year before tax now. ")}{Between(pay.From, pay.To)}{(IsOwnNetScaled(pay, of) ? ". A study loan (HELP) repayment isn't worked out again" : "")}");
             case Case.AddPay:
                 var job = change.AddPay;
                 var earner = home.Names.People.FirstOrDefault(p => p.Id == job.PersonId)?.DisplayName ?? "someone since deleted";
@@ -142,6 +142,13 @@ internal sealed class ScenarioText(ScenarioHousehold home)
         var loan = price > deposit ? $"{(down.Length > 0 ? " and" : " with")} a {MoneyText.Dollars(price - deposit)} loan at {RateText.Format(rateBp)} over {term}" : "";
         return $"{down}{loan}{(costs > 0 ? $", and {MoneyText.Dollars(costs)} in costs" : "")}";
     }
+
+    /// <summary>
+    /// Less of a pay is worked while its own pay after tax is used, not an estimate. What a payslip took for a study loan is in that, and is only
+    /// scaled with it, though less is owed on lower pay, or nothing. Another salary is estimated, without a study loan.
+    /// </summary>
+    private bool IsOwnNetScaled(ChangePayChange pay, ScenarioItem? of) => of is { HasOwnNet: true } && pay is { HasPercentBp: true, PercentBp: > 0 and < 10_000, HasGrossYearlyCents: false }
+        && !home.Changes.Any(c => c.ChangePay is { HasGrossYearlyCents: true } other && other.PayId == pay.PayId && other.From.ToDay() <= pay.From.ToDay());
 
     private static string Between(Google.Type.Date from, Google.Type.Date? to) => to is null ? $"From {DayText.Short(from)}" : $"From {DayText.Short(from)} to {DayText.Short(to)}";
     private static string Lower(string text) => char.ToLowerInvariant(text[0]) + text[1..];

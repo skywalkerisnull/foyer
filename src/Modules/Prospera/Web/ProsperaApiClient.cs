@@ -34,6 +34,9 @@ public sealed partial class ProsperaApiClient(HttpClient http)
     /// <summary>Whether to get <see cref="ApiNotReadyException"/> rather than wait for a forecast that has to be worked out.</summary>
     public bool OnlyRemembered { get; set; }
 
+    /// <summary>Whether anything sent that may write a record was accepted.</summary>
+    public bool HasWritten { get; private set; }
+
     /// <summary>Who is signed in; <c>Person</c> is null while the sign-in is linked to nobody.</summary>
     public Task<GetMeResponse> GetMeAsync(CancellationToken ct = default) =>
         SendAsync<GetMeResponse>(HttpMethod.Get, "v1/me", null, ct);
@@ -633,6 +636,7 @@ public sealed partial class ProsperaApiClient(HttpClient http)
         }
 
         response.EnsureSuccessStatusCode();
+        HasWritten |= method != HttpMethod.Get;
         return Parser.Parse<T>(text.Length == 0 ? "{}" : text);
     }
 

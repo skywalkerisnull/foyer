@@ -54,7 +54,12 @@
     var main = document.querySelector('#over[open] .over-body') || document.getElementById('main');
     if (!template || !main) return;
     clear();
-    main.prepend(template.content.cloneNode(true));
+    var notice = template.content.cloneNode(true);
+    var by = event.detail.requestConfig && event.detail.requestConfig.elt || event.detail.elt, form = by && by.closest('form');
+    var once = !!(form && form.querySelector('[name=sent_once]'));
+    notice.querySelector(once ? '[data-unsure]' : '[data-once]').remove();
+    if (once) notice.querySelector('[data-once]').hidden = false;
+    main.prepend(notice);
     document.getElementById('request-failed').focus();
   }
 

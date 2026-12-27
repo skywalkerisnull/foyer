@@ -72,7 +72,7 @@ public class PanelFormTests(ProsperaFixture fixture)
         var address = $"/prospera/people/{sam.Id}/delete";
         var old = await client.ReadPageAsync(address);
         using var deleted = await client.SendAsync(Pages.FormRequest(old, address), Ct);
-        using var twice = await client.SendAsync(Pages.FormRequest(old, address), Ct);
+        using var twice = await client.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), address), Ct);
 
         Assert.Equal("/prospera/people", deleted.Headers.Location!.OriginalString);
         Assert.Equal(HttpStatusCode.Conflict, twice.StatusCode);

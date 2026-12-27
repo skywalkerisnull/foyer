@@ -284,7 +284,7 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         var now = await home.ReadAsync(row);
         Assert.Equal((200, "Changed", "New note", Day(2026, 2, 2)), (now.AmountCents, now.Description, now.Note, now.Date));
 
-        using var stale = await browser.SendAsync(Pages.FormRequest(old, action, Typed("3")), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), action, Typed("3")), Ct);
         await RefusedAsync(stale, HttpStatusCode.Conflict);
 
         using var deleted = await browser.SendFormAsync(page, $"/prospera/transactions/{row.Id}/delete");
@@ -416,7 +416,7 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
         Assert.Contains("28 days earlier", html);
         var action = $"/prospera/transactions/{received.Id}/link/{paid.Id}";
         using var linked = await browser.SendAsync(Pages.FormRequest(html, action), Ct);
-        using var twice = await browser.SendAsync(Pages.FormRequest(html, action), Ct);
+        using var twice = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(html), action), Ct);
 
         Assert.Equal($"{list}&linked=true", linked.Headers.Location!.OriginalString);
         Assert.Contains("This is already a transfer.", await RefusedAsync(twice, HttpStatusCode.UnprocessableEntity));
@@ -451,7 +451,7 @@ public partial class TransactionPageTests(ProsperaFixture fixture)
 
         using var saved = await browser.SendAsync(Pages.FormRequest(html, action, ("parts[0].amount_cents", "120"), ("parts[0].category_id", food.Id), ("parts[1].amount_cents", "$64.50"), ("parts[1].category_id", food.Id), ("parts[1].note", "Party")), Ct);
         Assert.Equal($"{PageOf(account)}&saved=1", saved.Headers.Location!.OriginalString);
-        using var stale = await browser.SendAsync(Pages.FormRequest(html, action, ("parts[0].amount_cents", "100"), ("parts[0].category_id", food.Id), ("parts[1].amount_cents", "84.50"), ("parts[1].category_id", food.Id)), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(html), action, ("parts[0].amount_cents", "100"), ("parts[0].category_id", food.Id), ("parts[1].amount_cents", "84.50"), ("parts[1].category_id", food.Id)), Ct);
         Assert.Contains("This changed since you opened it", await RefusedAsync(stale, HttpStatusCode.Conflict));
 
         var list = await browser.ReadPageAsync(PageOf(account));

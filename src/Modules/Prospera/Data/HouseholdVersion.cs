@@ -20,6 +20,8 @@ internal static class HouseholdVersion
     [
         // The log of what AI assistants asked for: a row for every call, those for a forecast too.
         "assistant_calls",
+        // Which forms were sent: two writes for each, besides what the form itself changes.
+        "sent_forms",
     ];
 
     /// <summary>

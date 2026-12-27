@@ -163,7 +163,7 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLi
         var page = await browser.ReadPageAsync("/prospera/recurring/found?who=joint");
 
         using var dismissed = await browser.SendAsync(Pages.FormRequest(page, action), TestContext.Current.CancellationToken);
-        using var again = await browser.SendAsync(Pages.FormRequest(page, action), TestContext.Current.CancellationToken);
+        using var again = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(page), action), TestContext.Current.CancellationToken);
 
         Assert.Equal("/prospera/recurring?who=joint&done=dismissed", dismissed.Headers.Location!.OriginalString);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);

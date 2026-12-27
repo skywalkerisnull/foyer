@@ -46,10 +46,16 @@ internal static partial class Pages
         };
     }
 
+    /// <summary>The page as another tab has it. Sent twice from the same one, a form is the same one still, and done once.</summary>
+    public static string InAnotherTab(string html) => SentOnce().Replace(html, _ => $"name=\"{SentForms.Field}\" value=\"{Guid.NewGuid()}\"");
+
+    [GeneratedRegex("name=\"sent_once\" value=\"[^\"]*\"")]
+    private static partial Regex SentOnce();
+
     [GeneratedRegex("""<form [^>]*action="(?<action>[^"]*)".*?</form>""", RegexOptions.Singleline)]
     private static partial Regex Form();
 
-    [GeneratedRegex("""<input type="hidden" name="(?<name>[^"]*)" value="(?<value>[^"]*)" ?/?>""")]
+    [GeneratedRegex("""<input type="hidden" name="(?<name>[^"]*)" value="(?<value>[^"]*)"[^>]*>""")]
     private static partial Regex HiddenInput();
 
     /// <summary>What a page says, without its tags and with single spaces.</summary>

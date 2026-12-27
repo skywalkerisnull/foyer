@@ -379,6 +379,22 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
     }
 
     [Fact]
+    public async Task Money_moved_by_a_form_sent_twice_moves_once()
+    {
+        var (groceries, _) = await scene.EnvelopeAsync(28000, name: "Groceries");
+        var (fuel, _) = await scene.EnvelopeAsync(1000, name: "Fuel");
+        var action = $"/prospera/week/envelopes/{fuel.Id}/move";
+        var form = await browser.ReadPageAsync(action);
+        for (var i = 0; i < 2; i++)
+        {
+            using var moved = await browser.SendAsync(Pages.FormRequest(form, action, ("from_envelope_id", groceries.Id), ("to_envelope_id", fuel.Id), ("amount_cents", "20.50"), ("date", "2026-12-25")), TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.Redirect, moved.StatusCode);
+        }
+
+        Assert.Contains("Groceries, $2,219.50 left", await browser.ReadPageAsync("/prospera/week/move"));
+    }
+
+    [Fact]
     public async Task Money_moves_to_cover_an_envelope_that_is_over()
     {
         var (groceries, _) = await scene.EnvelopeAsync(28000, name: "Groceries");
@@ -453,7 +469,7 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         Assert.Matches("<h1[^>]*>Meals out</h1>", await browser.ReadPageAsync(page));
         Assert.Equal(new[] { category.Id, other.Id }.Order(), Assert.Single(await scene.Api.ListEnvelopesAsync(BudgetScene.Joint, ct: Ct)).CategoryIds.Order());
 
-        using var stale = await browser.SendAsync(Pages.FormRequest(old, $"{page}/edit", fields), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), $"{page}/edit", fields), Ct);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
         Assert.Contains("This changed since you opened it", await stale.ReadHtmlAsync());
         using var staleStop = await browser.SendAsync(Pages.FormRequest(oldStop, $"{page}/stop", ("from_week", "2026-12-21")), Ct);
@@ -483,7 +499,7 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
         using var saved = await browser.SendFormAsync(start, start, ("start_week", "2026-10-07"));
         Assert.Equal(Page, saved.Headers.Location!.OriginalString);
         Assert.Contains("Joint 5 Oct 2026", Words(await browser.ReadPageAsync(Page)));
-        using var stale = await browser.SendAsync(Pages.FormRequest(old, start, ("start_week", "2026-10-14")), Ct);
+        using var stale = await browser.SendAsync(Pages.FormRequest(Pages.InAnotherTab(old), start, ("start_week", "2026-10-14")), Ct);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
 
         var card = $"{Page}/accounts/{scene.Card.Id}";
