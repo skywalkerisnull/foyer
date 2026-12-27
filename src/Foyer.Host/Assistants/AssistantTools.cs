@@ -48,9 +48,8 @@ internal sealed class AssistantTools(AssistantStore store, ToolSet tools, Module
         var all = AssistantCalls.Open(Http).Where(t => tools.Find(t.ProtocolTool.Name) is { Free: false }).ToList();
         var asked = (words ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (asked.Length == 0) return string.Join("\n", all.GroupBy(t => tools.Find(t.ProtocolTool.Name)!.Part).Select(g => $"{g.Key}: {string.Join(", ", g.Select(t => t.ProtocolTool.Name))}"));
-        var found = all.Select(t => (Tool: t.ProtocolTool, Score: asked.Sum(w => (t.ProtocolTool.Name.Contains(w, StringComparison.OrdinalIgnoreCase) ? 2 : 0) + ($"{t.ProtocolTool.Title} {t.ProtocolTool.Description}".Contains(w, StringComparison.OrdinalIgnoreCase) ? 1 : 0))))
-            .Where(t => t.Score > 0).OrderByDescending(t => t.Score).Take(8).ToList();
-        return found.Count == 0 ? "Nothing found. Leave the words out for every tool's name." : JsonSerializer.Serialize(found.Select(f => (f.Tool, Facts: tools.Find(f.Tool.Name)!)).Select(f => new
+        var found = ToolSet.Matching(all, asked);
+        return found.Count == 0 ? "Nothing found. Leave the words out for every tool's name." : JsonSerializer.Serialize(found.Select(t => (Tool: t, Facts: tools.Find(t.Name)!)).Select(f => new
         {
             name = f.Tool.Name, part = f.Facts.Part, allowed = AssistantCalls.Allows(grants, f.Facts), asksFirst = f.Facts.AsksFirst is not null, changes = f.Facts.Changes, description = f.Tool.Description, input = f.Tool.InputSchema,
         }));

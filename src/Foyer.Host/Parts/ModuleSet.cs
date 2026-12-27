@@ -9,7 +9,7 @@ public sealed class ModuleSet
     /// <summary>The name in <c>Modules</c> for the front: sign-in, Home, people and settings, and passing requests on.</summary>
     public const string Front = "foyer";
 
-    private static readonly string[] Reserved = [Front, "v1", "error", "denied", "people", "settings", "search", "attention", "theme", "health", "home", "mcp", "signin-oidc", "signout", "signout-oidc", "signout-callback-oidc", "notifications", "assistants", "connections", "calendar"];
+    private static readonly string[] Reserved = [Front, "v1", "error", "denied", "people", "settings", "search", "attention", "theme", "health", "home", "mcp", "signin-oidc", "signout", "signout-oidc", "signout-callback-oidc", "notifications", "assistants", "connections", "calendar", "lumen"];
 
     /// <summary>"Foyer itself", where something belongs to no part.</summary>
     public const string Home = "home";
@@ -19,12 +19,16 @@ public sealed class ModuleSet
 
     // What only whoever runs the container may say.
     private static readonly string[] NotSettings = ["ConnectionStrings", "Auth", "Authentication", "Authorization", "Microsoft365", "DataProtection", "Modules", "Remote", "Self", "Push", "ForwardedHeaders", "Kestrel", "Logging", "AllowedHosts", "Urls"];
+    private static readonly string[] NorThese = [Lumen.LumenOptions.Section, Lumen.LumenOptions.SentToKey];
 
     public bool IsFront { get; }
     public IReadOnlyList<IModule> Here { get; }
     public IReadOnlyDictionary<string, Uri> Remote { get; }
     /// <summary>Every part this image has, wherever it runs, in the switcher's order.</summary>
     public IReadOnlyList<ModuleInfo> Known { get; }
+
+    /// <summary>Those Lumen can be turned on for (<see cref="ILumen"/>).</summary>
+    public IReadOnlySet<string> WithLumen { get; }
 
     private readonly HashSet<string> wide;
 
@@ -41,11 +45,12 @@ public sealed class ModuleSet
         if (permissions.FirstOrDefault(p => !p.Id.StartsWith(p.Part + ".", StringComparison.Ordinal) || p.Id.Length > 80) is { Id: { } wrong }) throw new InvalidOperationException($"A permission can't be called '{wrong}': it starts with its part's id and a dot.");
         if (permissions.CountBy(p => p.Id).FirstOrDefault(c => c.Value > 1) is { Key: { } twice }) throw new InvalidOperationException($"Two permissions are called '{twice}'.");
 
-        Settings = [.. Foyer.Host.Home.HomeSettings.All.Select(s => (Home, s)), .. Known.SelectMany(m => (m.Settings ?? []).Select(s => (m.Id, s)))];
+        WithLumen = catalogue.Where(m => m is ILumen && m.Tools.Count > 0).Select(m => m.Info.Id).ToHashSet(StringComparer.Ordinal);
+        Settings = [.. Foyer.Host.Home.HomeSettings.All.Select(s => (Home, s)), .. Known.SelectMany(m => (m.Settings ?? []).Concat(WithLumen.Contains(m.Id) ? [Lumen.LumenSettings.For(m, configuration[Lumen.LumenOptions.SentToKey])] : []).Select(s => (m.Id, s)))];
         foreach (var (part, s) in Settings)
         {
             if (!s.Id.StartsWith(part + ".", StringComparison.Ordinal) || s.Id.Length > 80) throw new InvalidOperationException($"A setting can't be called '{s.Id}': it starts with its part's id and a dot.");
-            if (NotSettings.Contains(s.Key.Split(':')[0], StringComparer.OrdinalIgnoreCase) || !s.Key.Contains(':')) throw new InvalidOperationException($"'{s.Key}' isn't the household's to set.");
+            if (NotSettings.Contains(s.Key.Split(':')[0], StringComparer.OrdinalIgnoreCase) || NorThese.Any(n => (s.Key + ":").StartsWith(n + ":", StringComparison.OrdinalIgnoreCase)) || !s.Key.Contains(':')) throw new InvalidOperationException($"'{s.Key}' isn't the household's to set.");
             if (s.Read(s.Usual) != s.Usual) throw new InvalidOperationException($"{s.Id} can't usually be '{s.Usual}'.");
         }
 

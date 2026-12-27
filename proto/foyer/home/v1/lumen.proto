@@ -1,0 +1,205 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// Lumen, the household's own assistant (ADR-0011). It looks things up as the caller, in the parts an adult has turned on for it, and never
+// changes anything itself: what it would change is a draft for them to press. Conversations are the caller's alone. Every method answers
+// NOT_FOUND where Lumen isn't set up or is turned off. No outside assistant may call any of them.
+service LumenService {
+  // Where Lumen may look for the caller, who is sent what it finds, and what they've used today.
+  rpc GetLumen(GetLumenRequest) returns (GetLumenResponse) {
+    option (google.api.http) = {get: "/v1/lumen"};
+  }
+
+  // Lists the caller's conversations, the latest first.
+  rpc ListLumenConversations(ListLumenConversationsRequest) returns (ListLumenConversationsResponse) {
+    option (google.api.http) = {get: "/v1/lumen/conversations"};
+  }
+
+  // One conversation, with the answer being written as far as it has got. Ask again each second or so while it's answering.
+  rpc GetLumenConversation(GetLumenConversationRequest) returns (GetLumenConversationResponse) {
+    option (google.api.http) = {
+      get: "/v1/lumen/conversations/{id}"
+      response_body: "conversation"
+    };
+  }
+
+  // Asks something, in a new conversation or one there already, and answers at once with where to look for the answer. It's written whether or
+  // not anyone is looking. FAILED_PRECONDITION while the last question there is being answered, when today's answers are used up, or when Lumen
+  // has nowhere it may look for the caller.
+  rpc AskLumen(AskLumenRequest) returns (AskLumenResponse) {
+    option (google.api.http) = {
+      post: "/v1/lumen/questions"
+      body: "*"
+    };
+  }
+
+  // Deletes a conversation and what it was going to change. It can't be brought back.
+  rpc DeleteLumenConversation(DeleteLumenConversationRequest) returns (DeleteLumenConversationResponse) {
+    option (google.api.http) = {delete: "/v1/lumen/conversations/{id}"};
+  }
+
+  // Does what a draft says, as the caller, or puts it aside. What it's about is looked up again first: when that has changed nothing is done, and there's a new draft instead. It's done once: a draft answered already comes back as it is.
+  rpc AnswerLumenDraft(AnswerLumenDraftRequest) returns (AnswerLumenDraftResponse) {
+    option (google.api.http) = {
+      post: "/v1/lumen/drafts/{id}:answer"
+      body: "*"
+      response_body: "draft"
+    };
+  }
+}
+
+// A part Lumen may look in for the caller.
+message LumenPart {
+  // The part's id: "mise".
+  string id = 1;
+  string name = 2;
+  // Things to ask, in the part's words.
+  repeated string questions = 3;
+}
+
+message LumenConversationSummary {
+  string id = 1;
+  // How its first question begins.
+  string title = 2;
+  // When something was last asked.
+  google.protobuf.Timestamp asked_at = 3;
+}
+
+message LumenConversation {
+  string id = 1;
+  string title = 2;
+  // Oldest first.
+  repeated LumenMessage messages = 3;
+  // Where the last question has got to.
+  LumenState state = 4;
+  // While it's answering: what's written so far, and the titles of the tools used, oldest first.
+  string so_far = 5;
+  repeated string looked_at = 6;
+  // For one that didn't finish: why, in words for the caller.
+  string problem = 7;
+  // For one that didn't finish: the names kept back may have changed since, so asking it again is refused. Offer its text to be sent as a new question.
+  bool ask_afresh = 8;
+}
+
+enum LumenState {
+  LUMEN_STATE_UNSPECIFIED = 0;
+  LUMEN_STATE_ANSWERING = 1;
+  LUMEN_STATE_ANSWERED = 2;
+  // There's no answer, and none is coming. It can be asked again, unless ask_afresh is set.
+  LUMEN_STATE_UNFINISHED = 3;
+}
+
+message LumenMessage {
+  string id = 1;
+  // The caller's question; otherwise Lumen's answer.
+  bool question = 2;
+  // An answer is Markdown somebody else's model wrote: show no pictures or HTML from it, and no link that leaves Foyer.
+  string text = 3;
+  google.protobuf.Timestamp at = 4;
+  // For an answer: the titles of the tools it used.
+  repeated string looked_at = 5;
+  repeated LumenDraft drafts = 6;
+  // It stopped at the longest an answer may be.
+  bool cut_short = 7;
+}
+
+// Something Lumen would change, if the caller says so.
+message LumenDraft {
+  string id = 1;
+  // The part's name.
+  string part_name = 2;
+  // What it's called: "Plan a meal".
+  string title = 3;
+  // What it would do to what. Written by Foyer and the part, never by the model.
+  string says = 4;
+  LumenDraftState state = 5;
+  // For one that didn't work: why.
+  string problem = 6;
+  // Only in the answer to a yes, for one that's OUT_OF_DATE because what it's about has changed: what it would do now, for them to say yes or no to.
+  LumenDraft instead = 7;
+}
+
+enum LumenDraftState {
+  LUMEN_DRAFT_STATE_UNSPECIFIED = 0;
+  LUMEN_DRAFT_STATE_WAITING = 1;
+  LUMEN_DRAFT_STATE_DONE = 2;
+  LUMEN_DRAFT_STATE_FAILED = 3;
+  // The caller said no.
+  LUMEN_DRAFT_STATE_PUT_ASIDE = 4;
+  // It waited a day, or what it would do has changed since. Nothing was done.
+  LUMEN_DRAFT_STATE_OUT_OF_DATE = 5;
+  // It was begun and never heard of again: it may have been done.
+  LUMEN_DRAFT_STATE_UNSURE = 6;
+}
+
+message GetLumenRequest {}
+
+message GetLumenResponse {
+  // None: no part the caller can open is turned on for Lumen.
+  repeated LumenPart parts = 1;
+  // Who receives questions and what's looked up, as whoever runs Foyer wrote it.
+  string sent_to = 2;
+  int32 answers_today = 3;
+  int32 answers_a_day = 4;
+  // Today's, as the gateway counts them: what was sent, and what was written.
+  int64 tokens_sent = 5;
+  int64 tokens_written = 6;
+}
+
+message ListLumenConversationsRequest {
+  // 1 to 100; 30 when left out.
+  int32 page_size = 1;
+  // From the page before.
+  string page_token = 2;
+}
+
+message ListLumenConversationsResponse {
+  repeated LumenConversationSummary conversations = 1;
+  // Empty when there's no more.
+  string next_page_token = 2;
+}
+
+message GetLumenConversationRequest {
+  string id = 1;
+}
+
+message GetLumenConversationResponse {
+  LumenConversation conversation = 1;
+}
+
+message AskLumenRequest {
+  // Empty for a new conversation.
+  string conversation_id = 1;
+  // Required, up to 2000 characters, unless it's asking again.
+  string text = 2;
+  // The id of the part they were in: its tools are at hand from the start. Used for a new conversation. One Lumen can't look in is ignored.
+  string part = 3;
+  // Asks the conversation's last question again, when it has no answer.
+  bool again = 4;
+}
+
+message AskLumenResponse {
+  string conversation_id = 1;
+}
+
+message DeleteLumenConversationRequest {
+  string id = 1;
+}
+
+message DeleteLumenConversationResponse {}
+
+message AnswerLumenDraftRequest {
+  string id = 1;
+  // Do it. Otherwise it's put aside.
+  bool yes = 2;
+}
+
+message AnswerLumenDraftResponse {
+  LumenDraft draft = 1;
+}

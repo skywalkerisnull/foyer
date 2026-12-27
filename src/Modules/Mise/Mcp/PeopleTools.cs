@@ -97,7 +97,7 @@ internal sealed class PeopleTools(MiseApiClient api)
     [Description("Takes the sign-in off a person.")]
     public async Task<string> Unlink([Description(PersonId)] string personId, CancellationToken ct) => McpJson.Of(await api.UnlinkPersonAsync(personId, ct));
 
-    [Rpc("ClaimMyPerson")]
+    [Rpc("ClaimMyPerson"), ForItsAnswer]
     [McpServerTool(Name = "who_am_i", Title = "Who's signed in", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("The person signed in. The first time, links the sign-in to the person with the same first name, or adds them.")]
     public async Task<string> Me(CancellationToken ct) => McpJson.Of(await api.ClaimMyPersonAsync(ct));
@@ -109,7 +109,7 @@ internal sealed class PeopleTools(MiseApiClient api)
         recipeIds.Length == 0 ? throw new McpException("Say which recipes.") : McpJson.Of(("warnings", await api.ListFoodWarningsAsync(recipeIds, personIds, ct)));
 
     [Rpc("ListPeople")]
-    private async Task<string> SaysRemove(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) => $"Remove {await NameAsync(call, "personId", ct)} from the household.";
+    private async Task<string> SaysRemove(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) => $"Remove {await NameAsync(call, "personId", ct)} from the household, the meals they're marked as eating or cooking, and the days they're out.";
 
     [Rpc("ListPeople")]
     private async Task<string> SaysMerge(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
