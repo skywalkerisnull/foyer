@@ -17,7 +17,7 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227110904_Tablinum";
+    public override string LastMigrationId => "20261227134905_DueChosen";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -89,6 +89,10 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
+
+                b.Property<bool>("DueChosen")
+                    .HasColumnType("boolean")
+                    .HasColumnName("due_chosen");
 
                 b.Property<int?>("EveryMonths")
                     .HasColumnType("integer")
@@ -429,6 +433,10 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly?>("DueBefore")
                     .HasColumnType("date")
                     .HasColumnName("due_before");
+
+                b.Property<bool>("DueChosenBefore")
+                    .HasColumnType("boolean")
+                    .HasColumnName("due_chosen_before");
 
                 b.Property<Guid?>("JobId")
                     .HasColumnType("uuid")

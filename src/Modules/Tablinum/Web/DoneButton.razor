@@ -1,8 +1,10 @@
 @* "Done" with nothing more to say. Which round of the job it was goes with it, so a second press or a second person records nothing. *@
-<form method="post" action="/tablinum/upkeep/@Job.Id/done"><AntiforgeryToken /><input type="hidden" name="round" value="@Job.Round" />@if (OnThing) { <input type="hidden" name="thing" value="@Job.ThingId" /> }<button class="btn @(Main ? "p" : null)" aria-label="@(Main ? null : $"Done: {Job.Name}, {Job.ThingName}")">@if (Main) { <Icon Name="check" /> }Done</button></form>
+<form method="post" action="/tablinum/upkeep/@Job.Id/done"><AntiforgeryToken /><input type="hidden" name="round" value="@(Round ?? Job.Round)" />@if (OnThing) { <input type="hidden" name="thing" value="@Job.ThingId" /> }<button class="btn @(Main ? "p" : null)" aria-label="@(Main ? null : $"Done: {Job.Name}, {Job.ThingName}")">@if (Main) { <Icon Name="check" /> }Done</button></form>
 
 @code {
     [Parameter, EditorRequired] public Job Job { get; set; } = null!;
+    /// <summary>The round the page was opened on, when that can be an older one.</summary>
+    [Parameter] public string? Round { get; set; }
     [Parameter] public bool Main { get; set; }
     /// <summary>Pressed on its thing's page, so that's where it goes back to.</summary>
     [Parameter] public bool OnThing { get; set; }

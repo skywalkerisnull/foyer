@@ -199,6 +199,22 @@ public class FoyerTests(Services services)
         await CallAsync("finish_upkeep_job", new() { ["jobId"] = job.Id(), ["round"] = "0" });
         Assert.Equal(House.In(0), (await adult.GetItAsync($"jobs/{job.Id()}")).Say("lastDone"));
 
+        // Asked again after no answer came, or from an old list: nothing twice, and nothing undone.
+        var filter = (await adult.PostItAsync("consumables", new { name = "Battery", left = 1 })).Id();
+        var (bought, repair) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        for (var n = 0; n < 2; n++)
+        {
+            await CallAsync("count_consumable", new() { ["consumableId"] = filter, ["bought"] = 4, ["purchaseId"] = bought });
+            await CallAsync("record_house_work", new() { ["thingId"] = thing, ["what"] = "New bracket", ["id"] = repair });
+        }
+
+        Assert.Equal("5", (await adult.GetItAsync("consumables")).All("consumables").Single().Say("left"));
+        Assert.Single((await adult.GetItAsync("work")).All("work"), w => w.Say("what") == "New bracket");
+        Assert.Contains("Someone changed this", await CallAsync("update_upkeep_job", new() { ["jobId"] = job.Id(), ["revision"] = job.Say("revision"), ["nextDue"] = House.In(0) }));
+        Assert.NotEqual(House.In(0), (await adult.GetItAsync($"jobs/{job.Id()}")).Say("nextDue"));
+        await CallAsync("update_upkeep_job", new() { ["jobId"] = job.Id(), ["revision"] = (await adult.GetItAsync($"jobs/{job.Id()}")).Say("revision"), ["name"] = "Test each one" });
+        Assert.Equal("Test each one", (await adult.GetItAsync($"jobs/{job.Id()}")).Say("name"));
+
         var held = System.Text.RegularExpressions.Regex.Match(await CallAsync("delete_thing", new() { ["thingId"] = thing }), "callId \"([^\"]+)\"").Groups[1].Value;
         await adult.GetItAsync($"things/{thing}");
         var ask = (await adult.GetFromJsonAsync<JsonElement>("/v1/assistant-asks", Ct)).ToString();

@@ -60,7 +60,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         if (there) job.ThingId = thing;
         else check.Wrong("thingId", "Choose a thing.");
         check.Done();
-        job.NextDue = due ?? UpkeepDates.First(job.Rhythm, null, clock.Today);
+        (job.NextDue, job.DueChosen) = (due ?? UpkeepDates.First(job.Rhythm, null, clock.Today), due is not null);
         db.Jobs.Add(job);
         await db.SaveChangesAsync(ct);
         var answer = new CreateJobResponse { Job = await OneAsync(job.Id, context) };
@@ -80,7 +80,8 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         var (rhythm, was) = (job.Rhythm, job.NextDue);
         var (check, due) = await ApplyAsync(job, request.Job, ct);
         check.Done();
-        job.NextDue = due is { } said && !(said == was && job.Rhythm != rhythm) ? said : UpkeepDates.First(job.Rhythm, job.LastDone, clock.Today);
+        if (due is not { } said || (said == was && job.Rhythm != rhythm)) (job.NextDue, job.DueChosen) = (UpkeepDates.First(job.Rhythm, job.LastDone, clock.Today), false);
+        else if (said != was) (job.NextDue, job.DueChosen) = (said, true);
         job.UpdatedAt = clock.Now;
         job.Revision++;
         await db.SaveChangesAsync(ct);
@@ -95,6 +96,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         var ct = context.CancellationToken;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var job = await LockAsync(request.Id, ct);
+        await HoldTradesAsync(job.Id, ct);
         await db.Jobs.Where(j => j.Id == job.Id).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
         return new DeleteJobResponse();
@@ -111,8 +113,8 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         if (request.Round != job.Round.ToString(CultureInfo.InvariantCulture)) throw Checks.Invalid("round", "Somebody has already said this is done.");
         var said = new Work { What = job.Name, DoneOn = request.DoneOn, PersonId = request.PersonId, TradeId = request.TradeId, Note = request.Note, CostCents = request.CostCents };
         var work = await RecordAsync(said, Guid.CreateVersion7(), job.ThingId, context, ct);
-        (work.JobId, work.DueBefore, work.DoneBefore) = (job.Id, job.NextDue, job.LastDone);
-        (job.NextDue, job.LastDone) = UpkeepDates.Finish(job.Rhythm, new(job.NextDue, job.LastDone), work.DoneOn);
+        (work.JobId, work.DueBefore, work.DueChosenBefore, work.DoneBefore) = (job.Id, job.NextDue, job.DueChosen, job.LastDone);
+        (job.NextDue, job.LastDone, job.DueChosen) = UpkeepDates.Finish(job.Rhythm, new(job.NextDue, job.LastDone, job.DueChosen), work.DoneOn);
         work.DueAfter = job.NextDue;
         job.Revision++;
         job.Round++;
@@ -180,6 +182,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         var of = await db.Work.Where(w => w.Id == id).Select(w => new { w.ThingId, w.JobId }).FirstOrDefaultAsync(ct);
         if (of is null || !await db.HoldThingAsync(of.ThingId, ct)) throw Checks.NotFound("Record");
         var job = of.JobId is null ? null : await db.Jobs.FromSql($"SELECT * FROM tablinum.jobs WHERE id = {of.JobId} FOR UPDATE").FirstOrDefaultAsync(ct);
+        if (job is not null) await HoldTradesAsync(job.Id, ct);
         var work = await db.Work.FromSql($"SELECT * FROM tablinum.work WHERE id = {id} FOR UPDATE").AsNoTracking().Include(w => w.Uses).FirstOrDefaultAsync(ct) ?? throw Checks.NotFound("Record");
         if (!MayUndo(work, await household.MeAsync(User(context), ct), context)) throw Checks.NotYours();
         foreach (var use in work.Uses.OrderBy(u => u.ConsumableId))
@@ -192,14 +195,14 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         if (job is not null)
         {
             var all = await db.Work.Where(w => w.JobId == job.Id).OrderBy(w => w.RecordedAt).ThenBy(w => w.Id).ToListAsync(ct);
-            var (rest, now) = UpkeepDates.Without(job.Rhythm, [.. all.Select(w => new Finished(w.Id, w.DoneOn, new(w.DueBefore!.Value, w.DoneBefore), w.DueAfter!.Value))], id, job.NextDue);
+            var (rest, now) = UpkeepDates.Without(job.Rhythm, [.. all.Select(w => new Finished(w.Id, w.DoneOn, new(w.DueBefore!.Value, w.DoneBefore, w.DueChosenBefore), w.DueAfter!.Value))], id, new(job.NextDue, job.LastDone, job.DueChosen), clock.Today);
             foreach (var stays in rest)
             {
                 var record = all.Single(w => w.Id == stays.Id);
-                (record.DueBefore, record.DoneBefore, record.DueAfter) = (stays.Before.Due, stays.Before.Done, stays.DueAfter);
+                (record.DueBefore, record.DoneBefore, record.DueChosenBefore, record.DueAfter) = (stays.Before.Due, stays.Before.Done, stays.Before.Chosen, stays.DueAfter);
             }
 
-            (job.NextDue, job.LastDone) = now;
+            (job.NextDue, job.LastDone, job.DueChosen) = now;
             job.Revision++;
         }
 
@@ -234,6 +237,10 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         if (thing is null || !await db.HoldThingAsync(thing.Value, ct)) throw Checks.NotFound("Job");
         return await db.Jobs.FromSql($"SELECT * FROM tablinum.jobs WHERE id = {id} FOR UPDATE").FirstOrDefaultAsync(ct) ?? throw Checks.NotFound("Job");
     }
+
+    /// <summary>Whoever did a job. Deleting one writes to all it did, and so do an undo and deleting the job: one waits for the other from the start.</summary>
+    private Task<List<TradeEntity>> HoldTradesAsync(Guid job, CancellationToken ct) =>
+        db.Trades.FromSql($"SELECT * FROM tablinum.trades WHERE id IN (SELECT trade_id FROM tablinum.work WHERE job_id = {job}) ORDER BY id FOR KEY SHARE").AsNoTracking().ToListAsync(ct);
 
     /// <summary>All of them, so none goes before what uses them is saved.</summary>
     private Task<List<ConsumableEntity>> HoldConsumablesAsync(CancellationToken ct) => db.Consumables.FromSql($"SELECT * FROM tablinum.consumables ORDER BY id FOR KEY SHARE").AsNoTracking().ToListAsync(ct);

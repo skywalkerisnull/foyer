@@ -235,4 +235,155 @@ public class TogetherTests(Services services)
         await Task.WhenAll(Enumerable.Range(0, 8).Select(n => adult.PaperAsync(thing, content: big, name: $"Paper {n}")));
         Assert.Equal(8, (await adult.GetItAsync("papers")).All("papers").Length);
     }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_refused_form_still_knows_what_it_was_opened_on(bool split)
+    {
+        await using var foyer = await House.StartAsync(services, split);
+        using var adult = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        var job = await adult.JobAsync(await adult.ThingAsync());
+        var form = await alex.FormAsync($"/tablinum/upkeep/{job.Id()}", With("Finish.Note"));
+        await adult.PostItAsync($"jobs/{job.Id()}:finish", House.Finish(job));
+
+        // Refused for its cost, with the cost put right it's still about the time somebody else did.
+        form["Finish.Cost"] = "38,50";
+        var again = await form.AgainAsync(await form.PostAsync(), "Finish.Note");
+        Assert.Contains("point before any cents", again.Words);
+        again["Finish.Cost"] = "38.50";
+        var told = await again.AgainAsync(await again.PostAsync(), "Finish.Note");
+        Assert.Contains("already said this is done", told.Words);
+        Assert.Single((await adult.GetItAsync("work")).All("work"));
+
+        // The short button beside it goes by the same.
+        form = await alex.FormAsync($"/tablinum/upkeep/{job.Id()}", With("Finish.Note"));
+        await adult.PostItAsync($"jobs/{job.Id()}:finish", House.Finish(await adult.GetItAsync($"jobs/{job.Id()}")));
+        form["Finish.Cost"] = "38,50";
+        var button = await PageForm.ReadAsync(alex, "", await form.PostAsync(), To("/done"));
+        Assert.Contains("error=done", (await button.PostAsync()).Headers.Location!.OriginalString);
+        Assert.Equal(2, (await adult.GetItAsync("work")).All("work").Length);
+
+        // Told, and meant: that's another time.
+        (await told.PostAsync()).Is(HttpStatusCode.OK);
+        told = await told.AgainAsync(await told.PostAsync(), "Finish.Note");
+        (await told.PostAsync()).Is(HttpStatusCode.Redirect);
+        Assert.Equal(3, (await adult.GetItAsync("work")).All("work").Length);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_slow_upload_holds_nobody_else_up(bool split)
+    {
+        await using var foyer = await House.StartAsync(services, split);
+        using var adult = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        var thing = await adult.ThingAsync();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        Task<HttpResponseMessage> SlowAsync() => adult.PostAsync($"/tablinum/v1/things/{thing}/papers", new Trickle(), stop.Token);
+        var slow = new[] { SlowAsync(), SlowAsync() };
+        await Task.Delay(1000, Ct);
+        var paper = await alex.FormAsync($"/tablinum/things/{thing}", With("Paper.Name"));
+        (await paper.PostAsync(("file", House.Pdf)).WaitAsync(TimeSpan.FromSeconds(5), Ct)).Is(HttpStatusCode.Redirect);
+        Assert.Single((await adult.GetItAsync("papers")).All("papers"));
+
+        // And each is let go of before long.
+        await Task.WhenAny(slow).WaitAsync(TimeSpan.FromSeconds(25), Ct);
+        await stop.CancelAsync();
+        foreach (var one in slow) await one.ContinueWith(t => t.Exception, TaskScheduler.Default);
+    }
+
+    /// <summary>Ten megabytes, 800 bytes a second.</summary>
+    private sealed class Trickle : HttpContent
+    {
+        public Trickle() => Headers.ContentType = new("application/json");
+        protected override bool TryComputeLength(out long length) => (length = 10_000_000) > 0;
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => SerializeToStreamAsync(stream, context, default);
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken ct)
+        {
+            await stream.WriteAsync("{\"content\":\""u8.ToArray(), ct);
+            while (true)
+            {
+                await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(new string('A', 800)), ct);
+                await stream.FlushAsync(ct);
+                await Task.Delay(1000, ct);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Taken_back_after_the_schedule_changed_only_a_chosen_date_stays()
+    {
+        await using var foyer = await House.StartAsync(services, split: false);
+        using var adult = await foyer.ApiAsync("parent");
+        var thing = await adult.ThingAsync();
+        async Task<string> FinishAsync(string job, int day) => (await adult.PostItAsync($"jobs/{job}:finish", House.Finish(await adult.GetItAsync($"jobs/{job}"), House.In(day)))).GetProperty("work").Id();
+        async Task YearlyAsync(string job)
+        {
+            var now = System.Text.Json.Nodes.JsonNode.Parse((await adult.GetItAsync($"jobs/{job}")).ToString())!;
+            now["schedule"] = new System.Text.Json.Nodes.JsonObject { ["every"] = new System.Text.Json.Nodes.JsonObject { ["count"] = 12, ["unit"] = "UNIT_MONTHS" } };
+            await adult.PutItAsync($"jobs/{job}", now);
+        }
+        async Task<(string, string)> DatesAsync(string job) => await adult.GetItAsync($"jobs/{job}") is var j ? (j.Say("lastDone"), j.Say("nextDue")) : default;
+
+        // Three days overdue, marked done by mistake, made yearly, taken back: overdue again.
+        var overdue = (await adult.JobAsync(thing, due: -3)).Id();
+        var mistake = await FinishAsync(overdue, 0);
+        await YearlyAsync(overdue);
+        await adult.DeleteItAsync($"work/{mistake}");
+        Assert.Equal(("", House.In(-3)), await DatesAsync(overdue));
+
+        // Done before that too: a year from then.
+        var twice = (await adult.JobAsync(thing, due: -30)).Id();
+        await FinishAsync(twice, -20);
+        mistake = await FinishAsync(twice, 0);
+        await YearlyAsync(twice);
+        await adult.DeleteItAsync($"work/{mistake}");
+        Assert.Equal((House.In(-20), House.Iso(House.Today.AddDays(-20).AddMonths(12))), await DatesAsync(twice));
+    }
+
+    [Fact]
+    public async Task Deleting_a_trade_while_its_work_is_taken_back_is_never_a_failure()
+    {
+        await using var foyer = await House.StartAsync(services, split: false);
+        using var adult = await foyer.ApiAsync("parent");
+        var filter = (await adult.PostItAsync("consumables", new { name = "Filter", left = 9 })).Id();
+        var (job, trade, work) = await DoneAsync(await adult.ThingAsync(), new { consumableId = filter, amount = 1 });
+        await using var db = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        // The newest record is kept where an old one was, so the trade's deletion comes to it before those it follows.
+        await adult.DeleteItAsync($"work/{work[0]}");
+        await using (var tidy = db.CreateCommand("VACUUM tablinum.work")) await tidy.ExecuteNonQueryAsync(Ct);
+        await adult.PostItAsync($"jobs/{job}:finish", new { round = "5", tradeId = trade });
+
+        // The undo is stopped half way, at what the job used, and the trade's deletion let catch up with it.
+        await using var held = await db.OpenConnectionAsync(Ct);
+        await using var transaction = await held.BeginTransactionAsync(Ct);
+        await using (var hold = new Npgsql.NpgsqlCommand($"SELECT 1 FROM tablinum.consumables WHERE id = '{filter}' FOR UPDATE", held, transaction)) await hold.ExecuteNonQueryAsync(Ct);
+        var undo = adult.DeleteAsync($"/tablinum/v1/work/{work[4]}", Ct);
+        await Task.Delay(500, Ct);
+        var gone = adult.DeleteAsync($"/tablinum/v1/trades/{trade}", Ct);
+        await Task.Delay(500, Ct);
+        await transaction.CommitAsync(Ct);
+        (await undo).Is(HttpStatusCode.OK);
+        (await gone).Is(HttpStatusCode.OK);
+
+        // And with its job or its thing going at the same moment.
+        for (var round = 0; round < 20; round++)
+        {
+            var thing = await adult.ThingAsync($"Thing {round}");
+            (job, trade, work) = await DoneAsync(thing);
+            var all = await Task.WhenAll(
+                adult.DeleteAsync($"/tablinum/v1/work/{work[0]}", Ct),
+                adult.DeleteAsync($"/tablinum/v1/trades/{trade}", Ct),
+                adult.DeleteAsync(round % 2 == 0 ? $"/tablinum/v1/jobs/{job}" : $"/tablinum/v1/things/{thing}", Ct));
+            Assert.All(all, a => Assert.True((int)a.StatusCode < 500, $"{round}: {a.RequestMessage!.Method} {a.RequestMessage.RequestUri!.AbsolutePath}: {(int)a.StatusCode}"));
+        }
+
+        async Task<(string, string, List<string>)> DoneAsync(string thing, params object[] uses)
+        {
+            var by = (await adult.PostItAsync("trades", new { name = "Pip" })).Id();
+            var one = (await adult.JobAsync(thing, uses: uses)).Id();
+            var done = new List<string>();
+            for (var n = 0; n < 5; n++) done.Add((await adult.PostItAsync($"jobs/{one}:finish", new { round = $"{n}", doneOn = House.In(n - 20), tradeId = by })).GetProperty("work").Id());
+            return (one, by, done);
+        }
+    }
 }

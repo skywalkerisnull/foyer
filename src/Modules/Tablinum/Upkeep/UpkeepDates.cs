@@ -11,7 +11,8 @@ public abstract record Rhythm
 }
 
 /// <summary>When a job is due and when it was last done.</summary>
-public sealed record JobDates(DateOnly Due, DateOnly? Done);
+/// <param name="Chosen">Somebody said when it's due. Otherwise it was worked out, and can be again.</param>
+public sealed record JobDates(DateOnly Due, DateOnly? Done, bool Chosen = false);
 
 /// <summary>One time a job was finished: its dates before, and when that made it due.</summary>
 public sealed record Finished(Guid Id, DateOnly DoneOn, JobDates Before, DateOnly DueAfter);
@@ -57,22 +58,30 @@ public static class UpkeepDates
 
     /// <summary>
     /// A job's records and dates once one record is gone, as if it had never been. The one after it takes over what it began from, and so on.
-    /// A date somebody chose in between, or since, isn't any record's and stays.
+    /// A date somebody chose in between, or since, stays. One that a new schedule made is worked out again.
     /// </summary>
-    public static (IReadOnlyList<Finished> Records, JobDates Dates) Without(Rhythm rhythm, IReadOnlyList<Finished> inOrder, Guid gone, DateOnly dueNow)
+    public static (IReadOnlyList<Finished> Records, JobDates Dates) Without(Rhythm rhythm, IReadOnlyList<Finished> inOrder, Guid gone, JobDates now, DateOnly today)
     {
         var at = inOrder.TakeWhile(f => f.Id != gone).Count();
         var (rest, dates, moved) = (inOrder.Take(at).ToList(), inOrder[at].Before, inOrder[at].DueAfter);
         foreach (var next in inOrder.Skip(at + 1))
         {
-            var before = new JobDates(next.Before.Due == moved ? dates.Due : next.Before.Due, dates.Done);
+            var before = Carry(next.Before, next.DoneOn);
             moved = next.DueAfter;
             // Unchanged, it keeps what it did then: the schedule may have been another.
-            dates = before == next.Before ? new(next.DueAfter, before.Done > next.DoneOn ? before.Done : next.DoneOn) : Finish(rhythm, before, next.DoneOn);
+            dates = before != next.Before ? Finish(rhythm, before, next.DoneOn)
+                : before.Done >= next.DoneOn && next.DueAfter == before.Due ? before
+                : new(next.DueAfter, before.Done > next.DoneOn ? before.Done : next.DoneOn);
             rest.Add(next with { Before = before, DueAfter = dates.Due });
         }
 
-        return (rest, dates with { Due = dueNow == moved ? dates.Due : dueNow });
+        return (rest, Carry(now, today));
+
+        // What a date becomes that came after the one that's gone.
+        JobDates Carry(JobDates was, DateOnly on) =>
+            was.Chosen ? was with { Done = dates.Done }
+            : was.Due == moved || dates.Chosen ? dates
+            : new(First(rhythm, dates.Done, on), dates.Done);
     }
 
     /// <summary>The first one after a day.</summary>

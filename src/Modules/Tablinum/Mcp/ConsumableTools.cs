@@ -36,10 +36,10 @@ internal sealed class ConsumableTools(TablinumClient api)
     [Rpc("CountConsumable")]
     [McpServerTool(Name = "count_consumable", Title = "How many are left", Destructive = false, OpenWorld = false)]
     [Description("Says how many of a consumable were bought, which is added to what's there, or how many are left now.")]
-    public async Task<string> Count([Description(FromList)] string consumableId, int? bought = null, int? left = null, CancellationToken ct = default)
+    public async Task<string> Count([Description(FromList)] string consumableId, int? bought = null, int? left = null, [Description("With bought: a new UUID for this purchase. Send the same one when trying again, and it's added once.")] string? purchaseId = null, CancellationToken ct = default)
     {
         var count = new CountConsumableRequest { Id = consumableId };
-        if (bought is { } more) count.Bought = more; else if (left is { } now) count.Left = now;
+        if (bought is { } more) (count.Bought, count.PurchaseId) = (more, purchaseId ?? ""); else if (left is { } now) count.Left = now;
         return HouseGuide.Json(await api.CountAsync(count, ct));
     }
 

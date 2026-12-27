@@ -80,7 +80,7 @@ public sealed class ConsumableGrpcService(TablinumDbContext db, HomeClock clock)
         var ct = context.CancellationToken;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Deleting a thing takes away what its jobs use, and so does this. One waits for the other from the start.
-        await db.Things.FromSql($"SELECT * FROM tablinum.things ORDER BY id FOR KEY SHARE").AsNoTracking().ToListAsync(ct);
+        await db.HoldThingsAsync(ct);
         if (await db.Consumables.Where(c => c.Id == id).ExecuteDeleteAsync(ct) == 0) throw Checks.NotFound("Consumable");
         await transaction.CommitAsync(ct);
         return new DeleteConsumableResponse();

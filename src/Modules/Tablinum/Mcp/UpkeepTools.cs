@@ -42,8 +42,13 @@ internal sealed class UpkeepTools(TablinumClient api)
     [McpServerTool(Name = "update_upkeep_job", Title = "Change an upkeep job", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a job, or puts it off with another nextDue. Only what's given changes; steps and uses are replaced whole. " + How)]
     public async Task<string> Update([Description(FromList)] string jobId, string? name = null, Repeats? repeats = null, int repeatCount = 1, int month = 0, int day = 0, string[]? steps = null, int? minutes = null, string? tools = null,
-        [Description("From list_household; empty for anyone.")] string? personId = null, [Description("YYYY-MM-DD.")] string? nextDue = null, UseInput[]? uses = null, int? manualPage = null, CancellationToken ct = default) =>
-        HouseGuide.Json(await api.SaveAsync(Apply(await api.JobAsync(jobId, ct), name, repeats, repeatCount, month, day, steps, minutes, tools, personId, nextDue, uses, manualPage), ct));
+        [Description("From list_household; empty for anyone.")] string? personId = null, [Description("YYYY-MM-DD.")] string? nextDue = null, UseInput[]? uses = null, int? manualPage = null,
+        [Description("The job's revision you saw. Refused when somebody has changed it since: look again first.")] string? revision = null, CancellationToken ct = default)
+    {
+        var job = Apply(await api.JobAsync(jobId, ct), name, repeats, repeatCount, month, day, steps, minutes, tools, personId, nextDue, uses, manualPage);
+        if (!string.IsNullOrEmpty(revision)) job.Revision = revision;
+        return HouseGuide.Json(await api.SaveAsync(job, ct));
+    }
 
     [Rpc("DeleteJob"), AsksFirst(Says = nameof(SaysDelete))]
     [McpServerTool(Name = "delete_upkeep_job", Title = "Delete an upkeep job", Destructive = true, Idempotent = true, OpenWorld = false)]
@@ -80,8 +85,9 @@ internal sealed class UpkeepTools(TablinumClient api)
     [Rpc("RecordWork")]
     [McpServerTool(Name = "record_house_work", Title = "Record a repair", Destructive = false, OpenWorld = false)]
     [Description("Records something done to a thing that isn't one of its jobs, such as a repair.")]
-    public async Task<string> Record([Description("From list_things.")] string thingId, [Description("\"Replaced the thermostat\".")] string what, string? doneOn = null, string? personId = null, string? tradeId = null, string? note = null, int costCents = 0, CancellationToken ct = default) =>
-        HouseGuide.Json(await api.RecordAsync(new Work { ThingId = thingId, What = what, DoneOn = doneOn ?? "", PersonId = personId ?? "", TradeId = tradeId ?? "", Note = note ?? "", CostCents = costCents }, ct));
+    public async Task<string> Record([Description("From list_things.")] string thingId, [Description("\"Replaced the thermostat\".")] string what, string? doneOn = null, string? personId = null, string? tradeId = null, string? note = null, int costCents = 0,
+        [Description("A new UUID for this record. Send the same one when trying again, and it's recorded once.")] string? id = null, CancellationToken ct = default) =>
+        HouseGuide.Json(await api.RecordAsync(new Work { Id = id ?? "", ThingId = thingId, What = what, DoneOn = doneOn ?? "", PersonId = personId ?? "", TradeId = tradeId ?? "", Note = note ?? "", CostCents = costCents }, ct));
 
     [Rpc("DeleteWork"), AsksFirst(Says = nameof(SaysUndo))]
     [McpServerTool(Name = "undo_work", Title = "Take a record back", Destructive = true, Idempotent = true, OpenWorld = false)]

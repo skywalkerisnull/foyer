@@ -112,6 +112,9 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
     /// </summary>
     public async Task<bool> HoldThingAsync(Guid id, CancellationToken ct) => await Things.FromSql($"SELECT * FROM tablinum.things WHERE id = {id} FOR KEY SHARE").AsNoTracking().FirstOrDefaultAsync(ct) is not null;
 
+    /// <summary>All of them, for what reaches across things.</summary>
+    public Task HoldThingsAsync(CancellationToken ct) => Things.FromSql($"SELECT * FROM tablinum.things ORDER BY id FOR KEY SHARE").AsNoTracking().ToListAsync(ct);
+
     /// <summary>Until this transaction is done, another adding something by the same id waits: a form sent twice at once.</summary>
     public Task InTurnAsync(Guid id, CancellationToken ct) => Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({id.ToString()}, 0))", ct);
 

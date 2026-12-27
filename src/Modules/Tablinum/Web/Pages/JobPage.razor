@@ -19,13 +19,13 @@
                 @if (MayDone)
                 {
                     @if (errors.ContainsKey("round")) { <p class="wrong" role="alert">Somebody has already said this is done. This is how things are now.</p> }
-                    <div class="btns"><DoneButton Job="job" Main="true" /></div>
+                    <div class="btns"><DoneButton Job="job" Round="@Finish!.Round" Main="true" /></div>
                     <details class="more" open="@(errors.Count > 0 && !errors.ContainsKey("round"))">
                         <summary><Icon Name="down" />Done another day, by somebody else, or with a cost</summary>
                         <form method="post" @onsubmit="FinishAsync" @formname="finish" novalidate>
                             <AntiforgeryToken />
-                            <input type="hidden" name="Finish.Round" value="@job.Round" />
-                            <DoneFields Prefix="Finish" Said="Finish!" Errors="errors" Who="who" Costs="MayCosts" Today="today" />
+                            <input type="hidden" name="Finish.Round" value="@Finish.Round" />
+                            <DoneFields Prefix="Finish" Said="Finish" Errors="errors" Who="who" Costs="MayCosts" Today="today" />
                             <button class="btn p">Save as done</button>
                         </form>
                     </details>
@@ -109,9 +109,10 @@
     {
         var ct = Context.RequestAborted;
         today = Clock.Today;
-        Finish ??= new DoneInput();
         Uses ??= new UseInput();
         var found = await Api.JobAsync(Id.ToString(), ct);
+        // A form sent back for something else keeps the round it was opened on, or it would be about a time somebody has done since.
+        Finish ??= new DoneInput { Round = found.Round };
         manual = (await Api.ThingAsync(found.ThingId, ct)).Papers.FirstOrDefault(p => p.Kind == PaperKind.Manual);
         work = await Api.WorkAsync(ct, job: found.Id, limit: 20);
         if (MayDone) who = await DoneInput.WhoAsync(Api, ct);
@@ -130,6 +131,8 @@
         catch (ApiValidationException ex)
         {
             errors = ex.Fields;
+            // It says so, and shows how things are now. From here it's meant.
+            if (errors.ContainsKey("round")) Finish!.Round = (job = await Api.JobAsync(job!.Id, Context.RequestAborted)).Round;
         }
     }
 

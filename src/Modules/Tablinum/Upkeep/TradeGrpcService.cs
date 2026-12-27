@@ -42,7 +42,12 @@ public sealed class TradeGrpcService(TablinumDbContext db) : TradeService.TradeS
     public override async Task<DeleteTradeResponse> DeleteTrade(DeleteTradeRequest request, ServerCallContext context)
     {
         var id = Checks.Known(request.Id, "Trade");
-        if (await db.Trades.Where(t => t.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 0) throw Checks.NotFound("Trade");
+        var ct = context.CancellationToken;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Deleting a thing takes away what was done to it, and this writes to it. One waits for the other from the start.
+        await db.HoldThingsAsync(ct);
+        if (await db.Trades.Where(t => t.Id == id).ExecuteDeleteAsync(ct) == 0) throw Checks.NotFound("Trade");
+        await transaction.CommitAsync(ct);
         return new DeleteTradeResponse();
     }
 

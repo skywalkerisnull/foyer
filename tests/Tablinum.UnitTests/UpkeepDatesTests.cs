@@ -114,11 +114,11 @@ public class UpkeepDatesTests
         {
             for (var second = 0; second < 3; second++)
             {
-                var (rest, now) = UpkeepDates.Without(rhythm, all, all[first].Id, dates.Due);
+                var (rest, now) = UpkeepDates.Without(rhythm, all, all[first].Id, dates, On(4, 1));
                 Assert.Equal((rest.Max(r => r.DoneOn), rest.Max(r => r.DoneOn).AddMonths(1)), (now.Done, now.Due));
-                (rest, now) = UpkeepDates.Without(rhythm, rest, rest[second].Id, now.Due);
+                (rest, now) = UpkeepDates.Without(rhythm, rest, rest[second].Id, now, On(4, 1));
                 Assert.Equal((rest.Max(r => r.DoneOn), rest.Max(r => r.DoneOn).AddMonths(1)), (now.Done, now.Due));
-                while (rest.Count > 0) (rest, now) = UpkeepDates.Without(rhythm, rest, rest[0].Id, now.Due);
+                while (rest.Count > 0) (rest, now) = UpkeepDates.Without(rhythm, rest, rest[0].Id, now, On(4, 1));
                 Assert.Equal(new JobDates(On(1, 1), null), now);
             }
         }
@@ -129,9 +129,26 @@ public class UpkeepDatesTests
     {
         var rhythm = new Rhythm.Months(1);
         // Done on 5 January, put off from 5 February to 1 June, and done then.
-        Finished first = new(Guid.CreateVersion7(), On(1, 5), new(On(1, 1), null), On(2, 5)), second = new(Guid.CreateVersion7(), On(6, 1), new(On(6, 1), On(1, 5)), On(7, 1));
-        var (rest, now) = UpkeepDates.Without(rhythm, [first, second], first.Id, On(7, 1));
+        Finished first = new(Guid.CreateVersion7(), On(1, 5), new(On(1, 1), null), On(2, 5)), second = new(Guid.CreateVersion7(), On(6, 1), new(On(6, 1), On(1, 5), Chosen: true), On(7, 1));
+        var (rest, now) = UpkeepDates.Without(rhythm, [first, second], first.Id, new(On(7, 1), On(6, 1)), On(6, 2));
         Assert.Equal(new JobDates(On(7, 1), On(6, 1)), now);
-        Assert.Equal(new JobDates(On(6, 1), null), UpkeepDates.Without(rhythm, rest, second.Id, now.Due).Dates);
+        Assert.Equal(new JobDates(On(6, 1), null, Chosen: true), UpkeepDates.Without(rhythm, rest, second.Id, now, On(6, 2)).Dates);
+    }
+
+    [Fact]
+    public void After_a_new_schedule_what_nobody_chose_is_worked_out_again()
+    {
+        var yearly = new Rhythm.Months(12);
+        var now = new JobDates(new(2027, 3, 10), On(3, 10));
+        Finished mistake = new(Guid.CreateVersion7(), On(3, 10), new(On(3, 7), null, Chosen: true), On(4, 10));
+        // It was somebody's date before, and is again.
+        Assert.Equal(new JobDates(On(3, 7), null, Chosen: true), UpkeepDates.Without(yearly, [mistake], mistake.Id, now, On(3, 10)).Dates);
+        // It was the old schedule's: now it's the new one's, from when it was done before that, or from today.
+        mistake = mistake with { Before = new(On(3, 7), On(2, 7)) };
+        Assert.Equal(new JobDates(new(2027, 2, 7), On(2, 7)), UpkeepDates.Without(yearly, [mistake], mistake.Id, now, On(3, 10)).Dates);
+        mistake = mistake with { Before = new(On(3, 7), null) };
+        Assert.Equal(new JobDates(new(2027, 3, 12), null), UpkeepDates.Without(yearly, [mistake], mistake.Id, now, On(3, 12)).Dates);
+        // Chosen since, it stays.
+        Assert.Equal(new JobDates(On(9, 1), null, Chosen: true), UpkeepDates.Without(yearly, [mistake], mistake.Id, new(On(9, 1), On(3, 10), Chosen: true), On(3, 12)).Dates);
     }
 }
