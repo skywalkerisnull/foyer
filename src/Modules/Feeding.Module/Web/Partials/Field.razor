@@ -7,7 +7,7 @@
     }
     else
     {
-        <input class="box" id="@Name" name="@Name" type="@Type" inputmode="@(Number ? "numeric" : Unit is null ? null : "decimal")" data-least="@Least" data-most="@Most" value="@Of.Posted[Name]" maxlength="@Max" autocomplete="off" aria-invalid="@(Of.Error(Name) is null ? null : "true")" aria-describedby="@Name-error" />
+        <input class="box" id="@Name" name="@Name" type="@Type" inputmode="@(Number ? "numeric" : Unit is null ? null : "decimal")" data-least="@Least" data-most="@Most" data-step="@Step" data-from="@From" data-last="@Last" value="@Of.Posted[Name]" maxlength="@Max" autocomplete="off" aria-invalid="@(Of.Error(Name) is null ? null : "true")" aria-describedby="@Name-error" />
     }
     @if (Hint is { Length: > 0 })
     {
@@ -24,6 +24,11 @@
     [Parameter] public bool Number { get; set; }
     /// <summary>For a figure that may have a decimal point.</summary>
     [Parameter] public string? Unit { get; set; }
+    /// <summary>How much a press of less or more changes it by, and where an empty one starts (feeding.js).</summary>
+    [Parameter] public string? Step { get; set; }
+    [Parameter] public string? From { get; set; }
+    /// <summary>What it was last time, to say how it has changed.</summary>
+    [Parameter] public string? Last { get; set; }
     [Parameter] public string? Least { get; set; }
     [Parameter] public string? Most { get; set; }
     /// <summary>For words that may run to several lines.</summary>

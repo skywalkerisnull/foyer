@@ -1,6 +1,17 @@
 @inject FeedingClient Api
 @inject Household Home
 <LogShell Name="log-feed">
+    @if (began is not null)
+    {
+        @* Enter in a box presses a form's first button, and that has to be the plain one. *@
+        <button hidden>Save</button>
+        <div class="going">
+            <p class="state"><Icon Name="clock" /><span>In progress</span></p>
+            <p class="count"><time datetime="@began.ToDateTime().ToString("yyyy-MM-ddTHH:mm:ssZ")" data-clock>@Household.Span(Home.MinutesSince(began))</time></p>
+            <p class="n">Started @Home.When(began)</p>
+            <button class="btn p" name="ended" value="true">End feed, save <Since At="began" /></button>
+        </div>
+    }
     <fieldset aria-describedby="breast-error">
         <legend>What</legend>
         <div class="seg">
@@ -11,10 +22,10 @@
         </div>
         <p class="wrong" id="breast-error">@Of.Error("breast")</p>
     </fieldset>
-    <Field Name="breast_minutes" Label="Minutes at the breast" Number="true" Max="3" Class="if-breast" />
+    <Field Name="breast_minutes" Label="Minutes at the breast" Number="true" Max="3" Class="if-breast" Step="1" From="@(began is null ? null : Home.MinutesSince(began).ToString(System.Globalization.CultureInfo.InvariantCulture))" />
     <Choice Name="attachment" Label="Attachment" Class="if-breast" Options="Attachments" />
-    <Field Name="ebm_ml" Label="Expressed milk, mL" Number="true" Max="4" Class="if-ebm" Hint="@Noted("ebm_note")" />
-    <Field Name="formula_ml" Label="Formula, mL" Number="true" Max="4" Class="if-formula" Hint="@(Noted("formula_note") ?? guide)" />
+    <Field Name="ebm_ml" Label="Expressed milk, mL" Step="10" Number="true" Max="4" Class="if-ebm" Hint="@Noted("ebm_note")" />
+    <Field Name="formula_ml" Label="Formula, mL" Step="10" Number="true" Max="4" Class="if-formula" Hint="@(Noted("formula_note") ?? guide)" />
     <label class="pick"><input type="checkbox" name="vitamin_d" value="true" checked="@Of.Posted.Ticked("vitamin_d")" />Vitamin D given</label>
     <When />
     <Field Name="notes" Label="Notes" Long="true" Max="4000" />
@@ -27,10 +38,17 @@
     private string? Noted(string field) => Of.Posted[field] is { Length: > 0 } note ? $"Recorded as “{note}”" : null;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     private string? guide;
+    /// <summary>When a breastfeed that's still going began.</summary>
+    private Timestamp? began;
 
     protected override async Task OnInitializedAsync()
     {
-        if (Of.Editing) return;
+        if (Of.Editing)
+        {
+            if (Of.Posted.Ticked("breast") && Of.Posted["breast_minutes"].Length == 0 && Home.Instant(Of.Posted, "date", "time", []) is { } at && Home.StillGoing(at)) began = at;
+            return;
+        }
+
         try
         {
             if (await Api.FormulaAsync(null, null, Home.Zone.Id, default) is { State: FormulaGuideState.Ready, Settings.Suggest: true, WeighedTime: { } weighed } found && Home.MinutesSince(weighed) <= 28 * 1440) guide = $"The guide is {found.MlPerFeed} mL a feed";
