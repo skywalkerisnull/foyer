@@ -72,7 +72,11 @@ public static class FoyerApp
         services.AddHttpClient<PartsGateway>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = PartsGateway.Limit });
 
         // The API: gRPC services, served as REST/JSON through google.api.http transcoding.
-        services.AddGrpc(o => o.EnableDetailedErrors = builder.Environment.IsDevelopment()).AddJsonTranscoding(o =>
+        services.AddGrpc(o =>
+        {
+            o.EnableDetailedErrors = builder.Environment.IsDevelopment();
+            o.Interceptors.Add<GoneAway>();
+        }).AddJsonTranscoding(o =>
             o.TypeRegistry = Google.Protobuf.Reflection.TypeRegistry.FromMessages(Google.Rpc.BadRequest.Descriptor));
         services.AddRazorComponents();
         services.AddCascadingAuthenticationState();
