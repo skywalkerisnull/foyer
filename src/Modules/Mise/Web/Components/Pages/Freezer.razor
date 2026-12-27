@@ -1,0 +1,62 @@
+@page "/freezer"
+@inject MiseApiClient Api
+@inject TimeProvider Clock
+@inject IConfiguration Configuration
+
+<PageTitle>Freezer · Mise</PageTitle>
+
+<PageHeader Title="Freezer" Sub="Pre-made meals, oldest first. Plan one from a day on the plan: its portions come out of here." />
+
+@if (batches is not null)
+{
+    <FreezerList Batches="batches" IsParent="isParent" Error="@Error" />
+
+    @if (isParent)
+    {
+        <Card Variant="CardVariant.Plain">
+            <h2 class="t-h3">Put something in the freezer</h2>
+            <form method="post" action="/freezer" class="form-stack">
+                <AntiforgeryToken />
+                <SearchSelect Id="fz-recipe" Label="Recipe" Name="recipeId" Hint="Optional" Options="RecipeOptions" SearchLabel="Search recipes" />
+                <TextField Id="fz-name" Label="Name" Name="name" Hint="Leave it blank to use the recipe's name." maxlength="200" placeholder="Like Mum's lasagne" />
+                <TextField Id="fz-part" Label="What part is frozen?" Name="part" Hint="Leave it blank for the whole meal." maxlength="100" placeholder="Like just the ragu, no pasta" />
+                <SearchSelect Id="fz-finish" Label="Still needs (a recipe that finishes it)" Name="finishRecipeId" Hint="Optional, like Cook spaghetti. Bought for and cooked with the meal."
+                              Options="FinishOptions" SearchLabel="Search recipes" />
+                <div class="field-row">
+                    <TextField Id="fz-containers" Label="Containers" Name="containers" Type="number" Value="1" min="1" max="100" inputmode="numeric" required />
+                    <TextField Id="fz-portions" Label="Portions in each" Name="portions" Type="number" Value="4" min="1" max="100" inputmode="numeric" required />
+                </div>
+                <div class="field-row">
+                    <TextField Id="fz-frozen" Label="Frozen on" Name="frozenOn" Type="date" Value="@Weeks.ToText(today)" max="@Weeks.ToText(today)" />
+                </div>
+                <TextField Id="fz-note" Label="Note" Name="note" maxlength="500" placeholder="Like blue lid, top shelf" />
+                <div class="form-actions">
+                    <Button Icon="IconName.Plus">Add to freezer</Button>
+                </div>
+            </form>
+        </Card>
+    }
+}
+
+@code {
+    [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+
+    private IReadOnlyList<FreezerBatch>? batches;
+    private IReadOnlyList<RecipeOption> recipes = [];
+    private bool isParent;
+    private IReadOnlyList<SelectOption> RecipeOptions =>
+        [new("", "Not from a recipe"), .. recipes.Select(r => new SelectOption(r.Id, r.Title))];
+    private IReadOnlyList<SelectOption> FinishOptions =>
+        [new("", "Nothing more"), .. recipes.Select(r => new SelectOption(r.Id, r.Title))];
+    private DateOnly today;
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Weeks.Today(Clock, Configuration);
+        isParent = PlanView.IsParent(HttpContext.User);
+        var choices = await PlanView.ChoicesAsync(Api, isParent, default);
+        recipes = choices.Recipes;
+        batches = isParent ? choices.Freezer : await Api.ListFreezerBatchesAsync();
+    }
+}

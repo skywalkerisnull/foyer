@@ -1,0 +1,96 @@
+@page "/recipes/{Id}/prep"
+@inject MiseApiClient Api
+@inject TimeProvider Clock
+@inject IConfiguration Configuration
+@inject NavigationManager Nav
+
+@* The start sheet's no-JS page: the recipe's header with the sheet rendered open in #panel-host (panel.js makes it
+   modal). start=1 ("Start cooking") shows "Ready to start" (StartConfirm), whose POST starts the session; "Start now"
+   pins its start in the address first. With anything missing or wrong, or the meal already being cooked, start=1
+   falls back to the sheet showing why. entry= (from the plan and the Cook tab) pre-fills it from the planned meal. *@
+@if (loaded)
+{
+    @if (model is null)
+    {
+        <PageTitle>Not found · Mise</PageTitle>
+        <EmptyState Title="Recipe not found" Icon="IconName.Book" IsPageTitle="true">
+            <Actions><Button Href="/recipes" Variant="ButtonVariant.Secondary">All recipes</Button></Actions>
+        </EmptyState>
+    }
+    else if (Start == 1 && model.Plan is not null && model.Errors.Count == 0 && model.Running is null)
+    {
+        <PageTitle>Ready to start @model.Recipe.Title · Mise</PageTitle>
+        <PageHeader Title="@model.Recipe.Title" BackHref="@model.Url(start: false)" BackLabel="Back to the start sheet" />
+        <StartConfirm Model="model" />
+    }
+    else
+    {
+        <PageTitle>Start cooking @model.Recipe.Title · Mise</PageTitle>
+        <PageHeader Title="@model.Recipe.Title" BackHref="@($"/recipes/{model.Recipe.Id}")" BackLabel="Back to the recipe">
+            <Actions>
+                <Button Href="@($"/recipes/{model.Recipe.Id}")" Variant="ButtonVariant.Secondary" class="only-desktop">Back to the recipe</Button>
+            </Actions>
+        </PageHeader>
+        <div id="panel-host"><StartCookingPanel Model="model" Open="true" /></div>
+    }
+}
+
+@code {
+    [Parameter] public string Id { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "eater")] public string[]? Eater { get; set; }
+    [SupplyParameterFromQuery(Name = "eaters_posted")] public string? EatersPosted { get; set; }
+    [SupplyParameterFromQuery(Name = "servings")] public string? Servings { get; set; }
+    [SupplyParameterFromQuery(Name = "makes")] public string? Makes { get; set; }
+    [SupplyParameterFromQuery(Name = "pick")] public string[]? Pick { get; set; }
+    [SupplyParameterFromQuery(Name = "picks_posted")] public string? PicksPosted { get; set; }
+    [SupplyParameterFromQuery(Name = "dpick")] public string[]? DishPick { get; set; }
+    [SupplyParameterFromQuery(Name = "dpicks_posted")] public string[]? DishPicksPosted { get; set; }
+    [SupplyParameterFromQuery(Name = "kg")] public string? Kg { get; set; }
+    [SupplyParameterFromQuery(Name = "doneness")] public string? Doneness { get; set; }
+    [SupplyParameterFromQuery(Name = "when")] public string? When { get; set; }
+    [SupplyParameterFromQuery(Name = "serve")] public string? Serve { get; set; }
+    [SupplyParameterFromQuery(Name = "started")] public string? Started { get; set; }
+    [SupplyParameterFromQuery(Name = "start")] public string? StartText { get; set; }
+    [SupplyParameterFromQuery(Name = "cook")] public string[]? Cook { get; set; }
+    [SupplyParameterFromQuery(Name = "cooks_posted")] public string? CooksPosted { get; set; }
+    [SupplyParameterFromQuery(Name = "extra")] public string? Extra { get; set; }
+    [SupplyParameterFromQuery(Name = "entry")] public string? Entry { get; set; }
+    [SupplyParameterFromQuery(Name = "week")] public string? Week { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    [SupplyParameterFromQuery(Name = "dishes_posted")] public string? DishesPosted { get; set; }
+    [SupplyParameterFromQuery(Name = "dishes")] public string? Dishes { get; set; }
+    [SupplyParameterFromQuery(Name = "with")] public string[]? With { get; set; }
+    [SupplyParameterFromQuery(Name = "saved")] public string? Saved { get; set; }
+    [SupplyParameterFromQuery(Name = "add")] public string? Add { get; set; }
+    [SupplyParameterFromQuery(Name = "drop")] public string? Drop { get; set; }
+    [SupplyParameterFromQuery(Name = "wpick")] public string[]? WithPick { get; set; }
+    [SupplyParameterFromQuery(Name = "wpicks_posted")] public string[]? WithPicksPosted { get; set; }
+    [SupplyParameterFromQuery(Name = "wkg_for")] public string[]? WithKgFor { get; set; }
+    [SupplyParameterFromQuery(Name = "wkg")] public string[]? WithKg { get; set; }
+    [SupplyParameterFromQuery(Name = "wdone")] public string[]? WithDoneness { get; set; }
+
+    private int? Start => StartText == "1" ? 1 : null;
+    private bool loaded;
+    private StartCookingModel? model;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var query = new StartCookingQuery
+        {
+            Eater = Eater, EatersPosted = EatersPosted, Servings = Servings, Makes = Makes, Pick = Pick, PicksPosted = PicksPosted, DishPick = DishPick, DishPicksPosted = DishPicksPosted, Kg = Kg, Doneness = Doneness, When = When, Serve = Serve,
+            Started = Started, Start = Start, Cook = Cook, CooksPosted = CooksPosted, Extra = Extra, Entry = Entry, Week = Week, Error = Error,
+            DishesPosted = DishesPosted, Dishes = Dishes, With = With, Saved = Saved, Add = Add, Drop = Drop, WithPick = WithPick, WithPicksPosted = WithPicksPosted,
+            WithKgFor = WithKgFor, WithKg = WithKg, WithDoneness = WithDoneness,
+        };
+        model = await StartCookingModel.LoadAsync(Api, Id, query, Clock.GetUtcNow(), Weeks.Zone(Configuration), CancellationToken.None);
+
+        // "Start now": pin the moment in the address, so a reload keeps the same timeline.
+        if (model is { Choices.PinStarted: not null } && Start == 1 && model.Errors.Count == 0)
+        {
+            Nav.NavigateTo(model.Url(start: true));
+            return;
+        }
+
+        loaded = true;
+    }
+}

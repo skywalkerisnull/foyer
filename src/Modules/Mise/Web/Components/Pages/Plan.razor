@@ -1,0 +1,14 @@
+@page "/plan"
+@page "/plan/{Week}"
+
+<PageTitle>Plan · Mise</PageTitle>
+
+<PlanPage Week="@Week" Error="@Error" ShelfQuery="@Q" Earlier="@(Earlier == "1")" />
+<div id="panel-host"></div>
+
+@code {
+    [Parameter] public string? Week { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    [SupplyParameterFromQuery] public string? Earlier { get; set; }
+    [SupplyParameterFromQuery] public string? Q { get; set; }
+}

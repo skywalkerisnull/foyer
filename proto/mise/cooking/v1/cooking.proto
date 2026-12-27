@@ -1,0 +1,420 @@
+syntax = "proto3";
+
+package mise.cooking.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "mise/recipes/v1/recipes.proto";
+
+option csharp_namespace = "Mise.Contracts.Cooking.V1";
+
+// Roasting guides and the timelines worked out from them. A profile holds the
+// timing for one kind of roast (e.g. rolled beef rib eye at 180°C); a recipe can link
+// one. Given the joint's weight, the doneness wanted and when we want to eat, PlanRoast
+// works out when to take it out of the fridge, preheat, put it in, take it out and serve.
+// Times are estimates: the probe temperature is the real test.
+service CookingService {
+  // Lists the roasting profiles, by name.
+  rpc ListRoastProfiles(ListRoastProfilesRequest) returns (ListRoastProfilesResponse) {
+    option (google.api.http) = {get: "/v1/roast-profiles"};
+  }
+
+  // Returns one profile.
+  rpc GetRoastProfile(GetRoastProfileRequest) returns (GetRoastProfileResponse) {
+    option (google.api.http) = {
+      get: "/v1/roast-profiles/{id}"
+      response_body: "profile"
+    };
+  }
+
+  // Adds a profile. Parents only.
+  rpc CreateRoastProfile(CreateRoastProfileRequest) returns (CreateRoastProfileResponse) {
+    option (google.api.http) = {
+      post: "/v1/roast-profiles"
+      body: "profile"
+      response_body: "profile"
+    };
+  }
+
+  // Replaces a profile, e.g. to tune its minutes per kg to our oven. Parents only.
+  rpc UpdateRoastProfile(UpdateRoastProfileRequest) returns (UpdateRoastProfileResponse) {
+    option (google.api.http) = {
+      put: "/v1/roast-profiles/{profile.id}"
+      body: "profile"
+      response_body: "profile"
+    };
+  }
+
+  // Removes a profile; recipes that linked it no longer show a timer. Parents only.
+  rpc DeleteRoastProfile(DeleteRoastProfileRequest) returns (DeleteRoastProfileResponse) {
+    option (google.api.http) = {delete: "/v1/roast-profiles/{id}"};
+  }
+
+  // Works out the timeline for a joint of the given weight and doneness. With
+  // serve_time, every step also gets a clock time; without it, offsets only.
+  rpc PlanRoast(PlanRoastRequest) returns (PlanRoastResponse) {
+    option (google.api.http) = {
+      get: "/v1/roast-profiles/{id}:plan"
+      response_body: "plan"
+    };
+  }
+
+  // Works out how to cook a recipe: its ingredients scaled to the servings, and every
+  // method step timed from its timer rule (and the recipe's roast guide) and placed on the
+  // clock, worked back from serve_time or forward from start_time. Read-only; any member.
+  rpc GetCookPlan(GetCookPlanRequest) returns (GetCookPlanResponse) {
+    option (google.api.http) = {
+      get: "/v1/recipes/{recipe_id}/cook-plan"
+      response_body: "plan"
+      // The same, read-only, for a request a query string can't carry (dish_picks).
+      additional_bindings {
+        post: "/v1/recipes/{recipe_id}/cook-plan"
+        body: "*"
+        response_body: "plan"
+      }
+    };
+  }
+}
+
+// How well done.
+enum Doneness {
+  DONENESS_UNSPECIFIED = 0;
+  DONENESS_RARE = 1;
+  DONENESS_MEDIUM_RARE = 2;
+  DONENESS_MEDIUM = 3;
+  DONENESS_MEDIUM_WELL = 4;
+  // Cooked through. The only choice for poultry and most pork.
+  DONENESS_WELL_DONE = 5;
+}
+
+// The timing for one doneness.
+message RoastTiming {
+  // The doneness. Each appears at most once in a profile.
+  Doneness doneness = 1;
+  // Roasting minutes per kilogram at the profile's oven temperature.
+  double minutes_per_kg = 2;
+  // The core temperature for this doneness in the thickest part (°C), as the guide gives it.
+  // Red meat keeps rising a few degrees while resting, so it can come out a little early.
+  int32 target_core_c = 3;
+}
+
+// A roasting guide for one kind of joint.
+message RoastProfile {
+  // Server-assigned identifier (UUID). Empty on create.
+  string id = 1;
+  // E.g. "Beef: rolled rib eye (scotch fillet) roast". Required.
+  string name = 2;
+  // Oven temperature for the main roast, °C (conventional; fan-forced is usually 20°C lower).
+  int32 oven_c = 3;
+  // Minutes on the bench out of the fridge before it goes in. At most 120: raw meat
+  // shouldn't sit out of the fridge longer than 2 hours (FSANZ 2-hour/4-hour rule).
+  int32 bench_minutes = 4;
+  // Minutes of a fixed first stage before the per-kg roast, e.g. a hot blast for crackling. 0 for none.
+  int32 initial_minutes = 5;
+  // What the first stage is, e.g. "220°C for the crackling".
+  string initial_note = 6;
+  // Minutes to rest after it comes out.
+  int32 rest_minutes = 7;
+  // Timings by doneness. At least one.
+  repeated RoastTiming timings = 8;
+  // Anything else worth knowing, and where the numbers came from.
+  string notes = 9;
+  // When it was last changed. Output only.
+  google.protobuf.Timestamp update_time = 10;
+}
+
+// What a step of the timeline is.
+enum RoastStepKind {
+  ROAST_STEP_KIND_UNSPECIFIED = 0;
+  // Out of the fridge onto the bench.
+  ROAST_STEP_KIND_BENCH = 1;
+  // Turn the oven on.
+  ROAST_STEP_KIND_PREHEAT = 2;
+  // The profile's fixed first stage.
+  ROAST_STEP_KIND_INITIAL = 3;
+  // The per-kg roast.
+  ROAST_STEP_KIND_ROAST = 4;
+  // Out of the oven, resting.
+  ROAST_STEP_KIND_REST = 5;
+  // Carve and serve.
+  ROAST_STEP_KIND_SERVE = 6;
+}
+
+// One step of a roast's timeline.
+message RoastStep {
+  RoastStepKind kind = 1;
+  // What to do, e.g. "Into the oven at 180°C".
+  string label = 2;
+  // How long the step lasts. 0 for SERVE.
+  int32 minutes = 3;
+  // When the step starts, in minutes relative to the roast going in the oven (negative before).
+  int32 offset_minutes = 4;
+  // When the step starts, if a serve time was given.
+  google.protobuf.Timestamp start_time = 5;
+}
+
+// The worked-out timeline.
+message RoastPlan {
+  // The profile used.
+  string profile_id = 1;
+  // The weight used, grams.
+  int32 weight_grams = 2;
+  // The doneness used.
+  Doneness doneness = 3;
+  // The probe reading to take it out at, °C.
+  int32 target_core_c = 4;
+  // Minutes in the oven (initial stage plus roast).
+  int32 oven_minutes = 5;
+  // Steps in order, from the bench to serving.
+  repeated RoastStep steps = 6;
+}
+
+message ListRoastProfilesRequest {}
+
+message ListRoastProfilesResponse {
+  // Profiles, by name.
+  repeated RoastProfile profiles = 1;
+}
+
+message GetRoastProfileRequest {
+  // The profile's id.
+  string id = 1;
+}
+
+message GetRoastProfileResponse {
+  // The profile.
+  RoastProfile profile = 1;
+}
+
+message CreateRoastProfileRequest {
+  // The profile.
+  RoastProfile profile = 1;
+}
+
+message CreateRoastProfileResponse {
+  // The created profile.
+  RoastProfile profile = 1;
+}
+
+message UpdateRoastProfileRequest {
+  // The profile, with its id.
+  RoastProfile profile = 1;
+}
+
+message UpdateRoastProfileResponse {
+  // The updated profile.
+  RoastProfile profile = 1;
+}
+
+message DeleteRoastProfileRequest {
+  // The profile's id.
+  string id = 1;
+}
+
+message DeleteRoastProfileResponse {}
+
+message PlanRoastRequest {
+  // The profile's id.
+  string id = 1;
+  // The joint's weight in grams, as weighed when prepping starts. 100 to 15000.
+  int32 weight_grams = 2;
+  // How well done. Must be one the profile has a timing for; unspecified means its first.
+  Doneness doneness = 3;
+  // When we want to eat. Optional.
+  google.protobuf.Timestamp serve_time = 4;
+}
+
+message PlanRoastResponse {
+  // The timeline.
+  RoastPlan plan = 1;
+}
+
+message GetCookPlanRequest {
+  // The recipe's id.
+  string recipe_id = 1;
+  // How many to cook for, 1 to 100. 0 means the recipe's own servings.
+  int32 servings = 2;
+  // The weight being cooked in grams, 100 to 15000. Required when the recipe links a roast
+  // guide or has a PER_KG or ROAST_GUIDE step, unless meal_entry_id names a meal that keeps
+  // its weight: 0 then means that one. Ignored otherwise.
+  int32 weight_grams = 3;
+  // How well done, for a recipe with a roast guide. Must be one the guide has a timing for;
+  // unspecified means the meal's when its weight is used, else the guide's first.
+  Doneness doneness = 4;
+  // When we want to eat; the plan is worked back from it. At most one of serve_time and
+  // start_time; with neither, the plan starts now.
+  google.protobuf.Timestamp serve_time = 5;
+  // When cooking starts; the plan is worked forward from it. At most one of serve_time and
+  // start_time.
+  google.protobuf.Timestamp start_time = 6;
+  // The planned meal this recipe is for. The other recipes served with it are planned too, so the whole meal is ready
+  // together: one list of steps in clock order. Empty plans the recipe alone.
+  string meal_entry_id = 7;
+  // With meal_entry_id: the servings of each dish that hasn't its own. 0 means servings (leave out any extra to freeze,
+  // which only the main has).
+  int32 dish_servings = 8;
+  // What's picked from the recipe's pick groups. Absent: the meal's picks with
+  // meal_entry_id, else the recipe's defaults. A meal's other dishes use their own unless
+  // dish_picks says otherwise.
+  mise.recipes.v1.IngredientPicks picks = 9;
+  // With meal_entry_id: what's picked for some of the meal's other dishes instead of their
+  // own picks, one per dish, at most 20 (dish_picks: "Pick at most 100 things."). One naming
+  // no dish of this meal is ignored. Repeated messages can't ride in a query string: send
+  // these with the POST form of this call.
+  repeated DishPicks dish_picks = 10;
+  // Other recipes to cook with this one though no planned meal serves them together: the start
+  // sheet's "Cook with…" (a saved meal's other recipes, or a side picked there). Planned after any
+  // of meal_entry_id's dishes, all ready at the same serve time. At most 10 (extra_dishes: "Cook
+  // at most 10 other dishes with it."), each an existing recipe other than recipe_id, given once.
+  // Nothing is planned or bought for them. Send these with the POST form of this call.
+  repeated AdHocDish extra_dishes = 11;
+}
+
+// A recipe cooked alongside the main one that isn't a planned dish of its meal (GetCookPlan and
+// StartCookSession extra_dishes).
+message AdHocDish {
+  // The recipe (extra_dishes: "We can't find one of those recipes.").
+  string recipe_id = 1;
+  // The servings to cook it for, 1 to 100. 0 means the main's (dish_servings, else servings).
+  int32 servings = 2;
+  // What's picked from its pick groups. Absent means the recipe's defaults.
+  mise.recipes.v1.IngredientPicks picks = 3;
+  // Its weight in grams, 100 to 15000, when its recipe asks for one (a roast guide, a PER_KG
+  // step) (extra_dishes: "Weigh the {title} between 0.1 and 15 kg."); ignored otherwise.
+  int32 weight_grams = 4;
+  // How well done, when it links a roast guide: one the guide has a timing for; unspecified
+  // means the guide's default.
+  Doneness doneness = 5;
+}
+
+// What's picked from one of a meal's other dishes' pick groups, in place of the picks
+// stored on that dish (MealEntry.picks). Nothing is saved: SetMealEntryPicks does that.
+message DishPicks {
+  // The dish: a meal entry served with the meal (its with_entry_id is the meal).
+  string meal_entry_id = 1;
+  // What's picked from its recipe's pick groups. Absent means the recipe's defaults.
+  mise.recipes.v1.IngredientPicks picks = 2;
+}
+
+message GetCookPlanResponse {
+  // The plan.
+  CookPlan plan = 1;
+}
+
+// A recipe worked out for one cook: scaled ingredients and its steps on the clock. A cook
+// session (cook_sessions.proto) carries one, re-planned on every read. For a meal of several dishes it covers them all:
+// steps from every recipe in clock order, and each recipe's ingredients in turn. Fields 14 and up are free.
+message CookPlan {
+  // The recipe's id.
+  string recipe_id = 1;
+  // The servings cooked for.
+  int32 servings = 2;
+  // servings divided by the recipe's servings (1 when the recipe gives none).
+  double scale = 3;
+  // The recipe's ingredients with quantities multiplied by scale. Lines without a quantity
+  // are unchanged; original_text is kept as written.
+  repeated mise.recipes.v1.Ingredient ingredients = 4;
+  // The method steps, in order, each with its worked-out timer and start time.
+  repeated CookStep steps = 5;
+  // The roast guide's timeline. Set when the recipe links a roast guide.
+  RoastPlan roast = 6;
+  // When cooking starts: the earliest step or roast step, or serve_time less the recipe's
+  // prep and cook minutes when those are longer.
+  google.protobuf.Timestamp start_time = 7;
+  // When we eat.
+  google.protobuf.Timestamp serve_time = 8;
+  // Minutes from start_time to serve_time.
+  int32 total_minutes = 9;
+  // The weight used, grams. 0 when the recipe needs no weight.
+  int32 weight_grams = 10;
+  // The doneness used. Unspecified when the recipe has no roast guide.
+  Doneness doneness = 11;
+  // The recipes cooked together, the main first. Empty for a recipe by itself.
+  repeated CookPlanDish dishes = 12;
+  // Dishes of the meal that aren't in the plan as they need a weight of their own: cook them by themselves. Only from GetCookPlan.
+  repeated string left_out = 13;
+  // When to turn an appliance on, change its temperature or turn it off, in time order,
+  // worked out from the steps' appliances and temperatures (and the roast guide's, whose
+  // own steps already say when the oven goes on and down, so those aren't repeated here).
+  repeated HeatChange heat = 14;
+  // Two steps wanting one appliance at different temperatures at the same time. The
+  // appliance stays where the earlier one set it.
+  repeated HeatClash clashes = 15;
+}
+
+// One recipe of a meal cooked together. Its ingredients follow those of the dishes before it in CookPlan.ingredients.
+// One change to an appliance's setting.
+message HeatChange {
+  mise.recipes.v1.Appliance appliance = 1;
+  // The new temperature, °C; 0 means turn it off.
+  int32 celsius = 2;
+  // What it was before: 0 means it was off, so this turns it on (early enough to heat up).
+  int32 from_celsius = 3;
+  // When to do it.
+  google.protobuf.Timestamp time = 4;
+  // The dish whose step needs it (the recipe's title).
+  string dish = 5;
+}
+
+// A step that wants an appliance at a temperature while another step has it at a different one.
+message HeatClash {
+  mise.recipes.v1.Appliance appliance = 1;
+  // The step that arrives: its dish and the temperature it wants.
+  string dish = 2;
+  int32 celsius = 3;
+  // The step already in there: its dish and temperature.
+  string with_dish = 4;
+  int32 with_celsius = 5;
+  // When the second step starts.
+  google.protobuf.Timestamp time = 6;
+}
+
+message CookPlanDish {
+  // The recipe's id.
+  string recipe_id = 1;
+  // Its title.
+  string title = 2;
+  // The servings cooked for.
+  int32 servings = 3;
+  // servings divided by the recipe's servings.
+  double scale = 4;
+  // How many of the plan's ingredients are its.
+  int32 ingredient_count = 5;
+}
+
+// One method step of a cook plan. Fields 8 to 10 are filled only inside a cook session.
+// Fields 12 and up are free.
+message CookStep {
+  // 1-based position in the method, or in the whole meal's steps.
+  int32 number = 1;
+  // What to do.
+  string text = 2;
+  // The step's timer rule, as stored on the recipe.
+  mise.recipes.v1.StepTiming timing = 3;
+  // The worked-out timer length in minutes. 0 means no timer (NONE, or a ROAST_GUIDE step
+  // whose recipe no longer links a guide).
+  int32 minutes = 4;
+  // When the step starts.
+  google.protobuf.Timestamp start_time = 5;
+  // How a per-kg length was worked out, e.g. "22 min per kg × 2.6 kg + 20 min". Also set
+  // for a ROAST_GUIDE oven step. Empty for other steps.
+  string timing_note = 6;
+  // The ingredients this step uses: 0-based indexes into CookPlan.ingredients, in ingredient
+  // order. Each ingredient belongs to the first step whose text names it (any word of its
+  // name 3 or more letters long, whole words, plurals folded). An ingredient no step names
+  // belongs to no step.
+  repeated int32 ingredient_indexes = 7;
+  // In a cook session: the person who has claimed the step. Empty when nobody has, when it
+  // is done, or outside a session.
+  string claimed_by_person_id = 8;
+  // In a cook session: the person who ticked the step done. Empty while it isn't done, or
+  // outside a session.
+  string done_by_person_id = 9;
+  // In a cook session: when the step was ticked done. Unset while it isn't done.
+  google.protobuf.Timestamp done_time = 10;
+  // The dish it's for, when several are cooked together. Empty for a recipe by itself.
+  string dish = 11;
+  // The step's appliance and temperature, as the recipe gives them.
+  mise.recipes.v1.Appliance appliance = 12;
+  int32 celsius = 13;
+}

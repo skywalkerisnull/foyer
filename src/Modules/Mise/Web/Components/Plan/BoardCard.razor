@@ -1,0 +1,92 @@
+@* One planned meal on the board: the kind's magnet, title, detail line, "Had it" once had, at most one action, and
+   (parents) a menu with the no-JS ways to move it. Parents can drag it to another cell (board.js). One of several in its
+   cell that nobody is eating yet ("Curry · No one yet": the first meal took everyone) offers parents "Who's eating?". *@
+<div class="board__card" draggable="@(Model.IsParent ? "true" : null)" data-entry-id="@(Model.IsParent ? Entry.Id : null)">
+    <div class="board__card-head">
+        <Magnet Kind="MealText.Tone(Entry)" Icon="MealText.Icon(Entry)" Size="UiSize.Sm" />
+        @if (Model.IsParent)
+        {
+            <Menu Label="@($"Actions for {Entry.RecipeTitle}")" class="board__menu">
+                <MenuItem Text="Move to…" Href="@PlanLinks.MoveTo(PlanModel.WeekOf(date), Entry.Id)"
+                          data-panel hx-get="@PlanLinks.MoveToFragment(PlanModel.WeekOf(date), Entry.Id)" hx-target="#panel-host" hx-swap="innerHTML" />
+                @if (!Entry.Cooked && !Entry.FreezerCook)
+                {
+                    <MenuItem Text="Add a dish" Href="@Model.AddDishUrl(Entry)"
+                              data-panel hx-get="@Model.AddDishUrl(Entry, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML" />
+                }
+                @if (!Entry.Cooked)
+                {
+                    <MenuItem Text="Didn't happen" Href="@PlanLinks.DidntHappen(PlanModel.WeekOf(date), Entry.Id)"
+                              data-panel hx-get="@PlanLinks.DidntHappenFragment(PlanModel.WeekOf(date), Entry.Id)" hx-target="#panel-host" hx-swap="innerHTML" />
+                }
+                <PlanForm Action="@($"/plan/entries/{Uri.EscapeDataString(Entry.Id)}/delete")" Date="date">
+                    <MenuItem Text="Remove" Danger="true" />
+                </PlanForm>
+            </Menu>
+        }
+    </div>
+    <span class="board__title">@EatersText.Title(Entry, inSlot, Model.People)</span>
+    @if (DishText.Line(dishes) is { } served)
+    {
+        <span class="board__with">@served</span>
+    }
+    <span class="board__sub">@MealText.Detail(Entry, Model.People.Count)@(MealText.ServeClock(Entry) is { } serveAt ? " · serve " + serveAt : "")</span>
+    <StillNeeds RecipeId="@Entry.FinishRecipeId" Title="@Entry.FinishRecipeTitle" />
+    @if (Entry.LeftoversPastFridge)
+    {
+        <Chip Variant="ChipVariant.Warn" Icon="IconName.Freezer" class="leftovers-freeze">@LeftoversRules.FreezeWarning</Chip>
+    }
+    @if (Model.IsParent && inSlot > 1 && Model.People.Count > 0 && Entry.EatingIds.Count == 0)
+    {
+        <a class="t-small board__eaters text-link" href="@PlanLinks.Eaters(PlanModel.WeekOf(date), Entry.Id)" aria-label="@($"Who's eating {Entry.RecipeTitle}?")"
+           data-panel hx-get="@PlanLinks.EatersFragment(PlanModel.WeekOf(date), Entry.Id)" hx-target="#panel-host" hx-swap="innerHTML">Who's eating?</a>
+    }
+    @foreach (var (food, group) in WarningText.AllergyGroups([.. Entry.Warnings, .. dishes.SelectMany(d => d.Warnings)]))
+    {
+        <Chip Variant="ChipVariant.Danger" Icon="IconName.Warning" title="@WarningText.Headline(food, group)">@WarningText.Chip(group[0])</Chip>
+    }
+    @if (Entry.Cooked)
+    {
+        <Chip Variant="ChipVariant.Success" Icon="IconName.Check">Had it</Chip>
+    }
+    @if (Entry.Kind == MealKind.Takeaway && TakeawayRules.IsWebLink(Entry.MenuUrl))
+    {
+        <Button Href="@Entry.MenuUrl" Size="UiSize.Sm" target="_blank" rel="noopener noreferrer">Open menu</Button>
+    }
+    else if (StartCookingModel.CookRecipeId(Entry).Length > 0)
+    {
+        @if (StartCooking)
+        {
+            <Button Href="@StartCookingModel.PrepUrl(Entry)" Size="UiSize.Sm" Variant="ButtonVariant.Secondary"
+                    data-panel hx-get="@StartCookingModel.PrepUrl(Entry, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
+        }
+        else
+        {
+            <Button Href="@($"/recipes/{StartCookingModel.CookRecipeId(Entry)}")" Size="UiSize.Sm" Variant="ButtonVariant.Secondary">Recipe</Button>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PlanModel Model { get; set; } = null!;
+    [Parameter, EditorRequired] public MealEntry Entry { get; set; } = null!;
+
+    private DateOnly date;
+
+    private int inSlot;
+
+    private IReadOnlyList<MealEntry> dishes = [];
+
+    protected override void OnParametersSet()
+    {
+        date = Weeks.TryParse(Entry.Date, out var d) ? d : Model.Start;
+        // Several planned meals in the cell: each names who's eating it.
+        dishes = Model.Days.FirstOrDefault(x => x.Date == date)?.Dishes(Entry) ?? [];
+        inSlot = Entry.Status == MealEntryStatus.Planned ? Model.Days.FirstOrDefault(x => x.Date == date)?.Planned(Entry.Slot).Count ?? 1 : 1;
+    }
+
+    /// <summary>Tonight's first dinner, when it is a recipe and not yet had, offers "Start cooking"; other cards link the recipe.</summary>
+    private bool StartCooking =>
+        !Entry.Cooked && date == Model.Today && Entry.Slot == MealSlot.Dinner
+        && Model.Tonight?.Planned(MealSlot.Dinner).FirstOrDefault()?.Id == Entry.Id;
+}

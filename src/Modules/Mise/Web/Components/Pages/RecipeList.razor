@@ -1,0 +1,34 @@
+@page "/recipes"
+@inject MiseApiClient Api
+
+<PageTitle>Recipes · Mise</PageTitle>
+
+<PageHeader Title="Recipes">
+    <Actions>
+        <Button Href="/meals" Variant="ButtonVariant.Secondary">Saved meals</Button>
+        <AuthorizeView Policy="@MisePolicies.Parent">
+            <Button Href="/recipes/new" Icon="IconName.Plus">Add recipe</Button>
+        </AuthorizeView>
+    </Actions>
+</PageHeader>
+
+<form method="get" action="/recipes" class="search-form" role="search">
+    <div class="search">
+        <Icon Name="IconName.Search" Size="18" />
+        <TextField Id="q" Name="q" Value="@Q" Label="Search recipes" HideLabel="true" Type="search"
+                   placeholder="Search recipes, ingredients or tags"
+                   hx-get="/recipes/_results" hx-trigger="input changed delay:300ms, search" hx-target="#results" />
+    </div>
+    <Button Variant="ButtonVariant.Secondary">Search</Button>
+</form>
+
+<div id="results" aria-live="polite">
+    <RecipeResults Recipes="recipes" Query="@Q" />
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? Q { get; set; }
+    private IReadOnlyList<Recipe> recipes = [];
+
+    protected override async Task OnInitializedAsync() => recipes = (await Api.ListRecipesAsync(Q)).Recipes;
+}

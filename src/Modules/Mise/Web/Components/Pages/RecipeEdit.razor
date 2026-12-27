@@ -1,0 +1,206 @@
+@page "/recipes/new"
+@page "/recipes/{Id}/edit"
+@attribute [Authorize(Policy = MisePolicies.Parent)]
+@inject MiseApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>@(IsNew ? "Add recipe" : "Edit recipe") · Mise</PageTitle>
+
+@if (Form is null || Import is null)
+{
+    @* Still loading: static SSR renders once more when OnInitializedAsync completes. *@
+}
+else if (notFound)
+{
+    <EmptyState Title="Recipe not found" Icon="IconName.Book" IsPageTitle="true">
+        <Actions><Button Href="/recipes" Variant="ButtonVariant.Secondary">Back to the recipes</Button></Actions>
+    </EmptyState>
+}
+else
+{
+    <PageHeader Title="@(IsNew ? "Add a recipe" : "Edit recipe")" BackHref="/recipes" BackLabel="Back to recipes" />
+
+    @if (IsNew)
+    {
+        <Card Variant="CardVariant.Plain">
+            <EditForm Model="Import" FormName="import" OnValidSubmit="ImportAsync" class="import form-stack">
+                <div class="field-inline">
+                    <TextField Id="import-url" Label="Import from a website" Hint="Paste a link to a recipe page.">
+                        <InputText id="import-url" type="url" class="input" @bind-Value="Import!.Url" placeholder="https://…" aria-describedby="import-url-hint" />
+                    </TextField>
+                    <Button Variant="ButtonVariant.Secondary">Import</Button>
+                </div>
+                @if (importError is not null) { <Alert Tone="AlertTone.Error">@importError</Alert> }
+                @if (imported) { <Alert Tone="AlertTone.Success">Imported. Check it over, then save.</Alert> }
+            </EditForm>
+        </Card>
+    }
+
+    <Card Variant="CardVariant.Plain">
+        <EditForm Model="Form" FormName="recipe" OnSubmit="SubmitAsync" class="recipe-form form-stack" Enhance="false">
+            <DataAnnotationsValidator />
+            @* The form's default button, first in tree order: Enter in a field saves, rather than "clicking" the first
+               step's move or delete button (they are submit buttons too, and come before "Save recipe"). *@
+            <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true" data-default-submit></button>
+            @if (saveError is not null) { <Alert Tone="AlertTone.Error">@saveError</Alert> }
+
+            <TextField Id="title" Label="Title" Error="@ErrorFor("title")">
+                <InputText id="title" class="input" @bind-Value="Form!.Title" required maxlength="200" aria-describedby="@DescribedBy("title")" />
+                <ValidationMessage For="() => Form!.Title" />
+            </TextField>
+
+            <TextField Id="description" Label="Description" Error="@ErrorFor("description")">
+                <InputTextArea id="description" class="textarea" @bind-Value="Form!.Description" rows="3" maxlength="4000" aria-describedby="@DescribedBy("description")" />
+            </TextField>
+
+            <div class="field-row">
+                <TextField Id="servings" Label="Serves" Error="@ErrorFor("servings")">
+                    <InputNumber id="servings" class="input" @bind-Value="Form!.Servings" min="1" max="100" aria-describedby="@DescribedBy("servings")" />
+                    <ValidationMessage For="() => Form!.Servings" />
+                </TextField>
+                <TextField Id="prep" Label="Prep" Unit="min" Error="@ErrorFor("prep_minutes")">
+                    <InputNumber id="prep" class="input" @bind-Value="Form!.PrepMinutes" min="0" aria-describedby="@DescribedBy("prep", "prep_minutes")" />
+                </TextField>
+                <TextField Id="cook" Label="Cook" Unit="min" Error="@ErrorFor("cook_minutes")">
+                    <InputNumber id="cook" class="input" @bind-Value="Form!.CookMinutes" min="0" aria-describedby="@DescribedBy("cook", "cook_minutes")" />
+                </TextField>
+            </div>
+
+            <IngredientsBox Text="@Form!.IngredientsText" Error="@ErrorFor("ingredients")" />
+
+            <StepsEditor Form="Form!" Profile="@roastProfiles.FirstOrDefault(p => p.Id == Form!.RoastProfileId)"
+                         HasGuide="@(!string.IsNullOrWhiteSpace(Form!.RoastProfileId))" Error="@(ErrorFor("method") ?? ErrorFor("steps"))" />
+
+            <div class="field-row">
+                <TextField Id="tags" Label="Tags" Hint="Comma separated." Error="@ErrorFor("tags")">
+                    <InputText id="tags" class="input" @bind-Value="Form!.TagsText" aria-describedby="@DescribedBy("tags", hint: true)" />
+                </TextField>
+                <TextField Id="source" Label="Source link" Hint="Optional. Where the recipe came from." Error="@ErrorFor("source_url")">
+                    <InputText id="source" type="url" class="input" @bind-Value="Form!.SourceUrl" aria-describedby="@DescribedBy("source", "source_url", hint: true)" />
+                </TextField>
+            </div>
+
+            <SelectField Id="roast" Label="Roast timer" Hint="For recipes built around a roast joint." Error="@ErrorFor("roast_profile_id")">
+                <InputSelect id="roast" class="select" @bind-Value="Form!.RoastProfileId" aria-describedby="@DescribedBy("roast", "roast_profile_id", hint: true)">
+                    <option value="">None</option>
+                    @foreach (var p in roastProfiles) { <option value="@p.Id">@p.Name</option> }
+                </InputSelect>
+            </SelectField>
+
+            <SelectField Id="course" Label="Usually served as" Hint="Where it goes when several dishes make one meal." Error="@ErrorFor("course")">
+                <InputSelect id="course" class="select" @bind-Value="Form!.Course" aria-describedby="@DescribedBy("course", "course", hint: true)">
+                    <option value="0">Not said</option>
+                    @foreach (var (course, name) in DishText.Courses) { <option value="@((int)course)">@name</option> }
+                </InputSelect>
+            </SelectField>
+
+            <label class="check-label recipe-batchable">
+                <InputCheckbox id="batchable" class="sr-only" @bind-Value="Form!.Batchable" />
+                <span class="check" aria-hidden="true"><Icon Name="IconName.Check" Size="16" /></span>
+                Good for batch cooking — cook once, eat over several days
+            </label>
+
+            <div class="form-actions">
+                <Button>Save recipe</Button>
+                <Button Href="@(IsNew ? "/recipes" : $"/recipes/{Id}")" Variant="ButtonVariant.Secondary">Cancel</Button>
+            </div>
+        </EditForm>
+    </Card>
+
+    @if (!IsNew)
+    {
+        <form method="post" action="/recipes/@Id/delete" class="danger-zone">
+            <AntiforgeryToken />
+            <input type="hidden" name="confirm" value="yes" />
+            <Button Variant="ButtonVariant.DangerSecondary" Icon="IconName.Trash">Delete this recipe</Button>
+        </form>
+    }
+}
+
+@code {
+    [Parameter] public string? Id { get; set; }
+    [SupplyParameterFromForm(FormName = "recipe")] public RecipeForm? Form { get; set; }
+    [SupplyParameterFromForm(FormName = "import")] public ImportForm? Import { get; set; }
+
+    private bool IsNew => string.IsNullOrEmpty(Id);
+    private bool notFound;
+    private bool imported;
+    private string? importError;
+    private string? saveError;
+    private IReadOnlyDictionary<string, string> fieldErrors = new Dictionary<string, string>();
+    private IReadOnlyList<RoastProfile> roastProfiles = [];
+
+    public sealed class ImportForm
+    {
+        public string Url { get; set; } = "";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Import ??= new();
+        roastProfiles = await Api.ListRoastProfilesAsync();
+        if (Form is null)
+        {
+            if (IsNew)
+            {
+                Form = RecipeForm.New();
+            }
+            else if (await Api.GetRecipeAsync(Id!) is { } existing)
+            {
+                Form = RecipeForm.From(existing);
+            }
+            else
+            {
+                notFound = true;
+                Form = RecipeForm.New();
+            }
+        }
+    }
+
+    private async Task ImportAsync()
+    {
+        try
+        {
+            Form = RecipeForm.From(await Api.ImportRecipeAsync(Import!.Url));
+            imported = true;
+        }
+        catch (ApiValidationException ex)
+        {
+            importError = ex.Fields.TryGetValue("url", out var m) ? m : ex.Message;
+        }
+    }
+
+    /// <summary>A step command (add, move, delete) or "Make this a choice" re-renders the posted form; anything else is Save.</summary>
+    private async Task SubmitAsync(EditContext editContext)
+    {
+        if (Form!.ApplyCommand()) return;
+        if (Form.Steps.Count == 0) Form.Steps.Add(new StepRow());
+        if (await editContext.ValidateAsync()) await SaveAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        var form = Form!;
+        try
+        {
+            var ingredients = await Api.ParseIngredientsAsync(RecipeForm.Lines(form.IngredientsText));
+            var recipe = form.ToRecipe(Id ?? "", ingredients);
+            var saved = IsNew ? await Api.CreateRecipeAsync(recipe) : await Api.UpdateRecipeAsync(recipe);
+            Nav.NavigateTo($"/recipes/{saved.Id}");
+        }
+        catch (ApiValidationException ex)
+        {
+            fieldErrors = ex.Fields;
+            saveError = "Some details need fixing.";
+        }
+    }
+
+    private string? ErrorFor(string field) => fieldErrors.TryGetValue(field, out var message) ? message : null;
+
+    /// <summary>The aria-describedby for a bound control <paramref name="id"/>: its hint, if it has one, and its server error for <paramref name="field"/>.</summary>
+    private string? DescribedBy(string id, string? field = null, bool hint = false)
+    {
+        var ids = string.Join(' ', new[] { hint ? $"{id}-hint" : null, ErrorFor(field ?? id) is null ? null : $"{id}-error" }.OfType<string>());
+        return ids.Length == 0 ? null : ids;
+    }
+}

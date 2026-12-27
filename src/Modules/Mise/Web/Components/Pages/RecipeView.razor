@@ -1,0 +1,153 @@
+@page "/recipes/{Id}"
+@inject MiseApiClient Api
+@inject NavigationManager Nav
+@inject TimeProvider Clock
+@inject IConfiguration Configuration
+
+@if (recipe is null)
+{
+    <PageTitle>Not found · Mise</PageTitle>
+    <EmptyState Title="Recipe not found" Icon="IconName.Book" IsPageTitle="true">
+        <Actions><Button Href="/recipes" Variant="ButtonVariant.Secondary">Back to the recipes</Button></Actions>
+    </EmptyState>
+}
+else
+{
+    <PageTitle>@recipe.Title · Mise</PageTitle>
+    <div class="recipe-page">
+    <article class="recipe">
+        <PageHeader Title="@recipe.Title" BackHref="/recipes" BackLabel="Back to recipes">
+            <Actions>
+                <AuthorizeView Policy="@MisePolicies.Parent">
+                    <Button Href="@($"/recipes/{recipe.Id}/edit")" Variant="ButtonVariant.Secondary" Icon="IconName.Edit">Edit</Button>
+                </AuthorizeView>
+            </Actions>
+        </PageHeader>
+
+        @if (!string.IsNullOrWhiteSpace(recipe.Description))
+        {
+            <p class="muted">@recipe.Description</p>
+        }
+
+        <div class="recipe__facts">
+            <div class="meta">
+                @if (recipe.PrepMinutes > 0) { <span><Icon Name="IconName.Timer" Size="16" />Prep @Time.Format(recipe.PrepMinutes)</span> }
+                @if (recipe.CookMinutes > 0) { <span><Icon Name="IconName.Flame" Size="16" />Cook @Time.Format(recipe.CookMinutes)</span> }
+                <span><Icon Name="IconName.People" Size="16" />Serves @recipe.Servings</span>
+                @if (!string.IsNullOrWhiteSpace(recipe.SourceUrl))
+                {
+                    <span><Icon Name="IconName.Link" Size="16" /><a href="@recipe.SourceUrl" rel="noopener noreferrer nofollow" target="_blank">Source</a></span>
+                }
+            </div>
+            @if (recipe.Batchable)
+            {
+                <Chip Variant="ChipVariant.Accent" Icon="IconName.Freezer" class="recipe__batchable">Good for batch cooking</Chip>
+            }
+            @if (recipe.Tags.Count > 0)
+            {
+                <div class="tags">@foreach (var t in recipe.Tags) { <Chip Element="ChipElement.Link" Href="@($"/recipes?q={Uri.EscapeDataString(t)}")">@t</Chip> }</div>
+            }
+        </div>
+
+        <FoodAlerts Warnings="eatersWarnings" />
+
+        @if (people.Count > 0)
+        {
+            <RecipeEaters RecipeId="@recipe.Id" People="people" Eating="eating" Warnings="warnings" Serves="ShownServings" />
+        }
+
+        @if (roast is not null)
+        {
+            <AuthorizeView Policy="@MisePolicies.Parent">
+                <Authorized><RoastGuideCard Profile="roast" EditHref="@($"/recipes/{recipe.Id}/edit")" /></Authorized>
+                <NotAuthorized><RoastGuideCard Profile="roast" /></NotAuthorized>
+            </AuthorizeView>
+        }
+
+        <div class="recipe__body">
+            <section class="ingredients" aria-labelledby="ingredients-heading">
+                <h2 class="t-h2" id="ingredients-heading">Ingredients</h2>
+                <form method="get" action="/recipes/@recipe.Id" class="scale"
+                      hx-get="/recipes/@recipe.Id/_ingredients" hx-target="#ingredients" hx-trigger="change, submit">
+                    <TextField Id="servings" Name="servings" Label="Serves" Type="number" Small="true"
+                               Value="@ShownServings.ToString(System.Globalization.CultureInfo.InvariantCulture)" min="1" max="100" />
+                    @if (Eaters is not null) { <input type="hidden" name="eaters" value="@Eaters" /> }
+                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm">Scale</Button>
+                </form>
+                <div id="ingredients">
+                    <IngredientList Ingredients="recipe.Ingredients" Factor="Factor" Warnings="eatersWarnings" Grouped="true" />
+                </div>
+                @if (recipe.Ingredients.Count > 0)
+                {
+                    <AuthorizeView Policy="@MisePolicies.Parent">
+                        <p class="t-small"><a class="product-link" href="@($"/recipes/{recipe.Id}/products")">Products we buy for this</a></p>
+                    </AuthorizeView>
+                }
+            </section>
+
+            <MethodList Steps="recipe.Method" Profile="roast" HasGuide="@(roast is not null)" />
+        </div>
+
+        @* Phone (m-recipe): the sticky action bar above the tabs. *@
+        <div class="actionbar only-phone">
+            <AuthorizeView Policy="@MisePolicies.Parent">
+                <Button Href="@AddToPlanCard.Href(recipe.Id, recipe.Title, today)" Variant="ButtonVariant.Secondary">Add to plan</Button>
+            </AuthorizeView>
+            <Button Href="@PrepHref" Size="UiSize.Lg" Icon="IconName.Flame"
+                    data-panel hx-get="@($"/recipes/{recipe.Id}/_prep")" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
+        </div>
+    </article>
+
+    @* Desktop (d-recipe): the aside. *@
+    <aside class="d-aside recipe__aside only-desktop" aria-label="Cook it">
+        <Card Variant="CardVariant.Outline" aria-labelledby="cook-it-heading">
+            <h2 class="t-h2" id="cook-it-heading">Cook it</h2>
+            <p class="t-small muted">Pick who's eating, the servings and a serve time, then cook step by step together.</p>
+            <Button Href="@PrepHref" Size="UiSize.Lg" Block="true" Icon="IconName.Flame"
+                    data-panel hx-get="@($"/recipes/{recipe.Id}/_prep")" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
+        </Card>
+        <AuthorizeView Policy="@MisePolicies.Parent">
+            <AddToPlanCard RecipeId="@recipe.Id" RecipeTitle="@recipe.Title" Today="today" />
+        </AuthorizeView>
+    </aside>
+    </div>
+    <div id="panel-host"></div>
+}
+
+@code {
+    [Parameter] public string Id { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "servings")] public int? Servings { get; set; }
+    /// <summary>Who's eating ("id,id"; "none" for nobody); absent means everyone in the household.</summary>
+    [SupplyParameterFromQuery(Name = "eaters")] public string? Eaters { get; set; }
+    private Recipe? recipe;
+    private DateOnly today;
+    private RoastProfile? roast;
+    private IReadOnlyList<Person> people = [];
+    private IReadOnlyList<string> eating = [];
+    /// <summary>Everyone's warnings for the recipe, so the toggles can name allergies of people not eating.</summary>
+    private IReadOnlyList<FoodWarning> warnings = [];
+    /// <summary>The warnings for who's eating: the alerts and ingredient chips.</summary>
+    private IReadOnlyList<FoodWarning> eatersWarnings = [];
+
+    private int ShownServings => Servings is >= 1 and <= 100 ? Servings.Value
+        : recipe is null ? 1
+        : people.Count > 0 ? RecipeEatersQuery.Serves(people, eating, recipe.Servings)
+        : recipe.Servings;
+    private string PrepHref => $"/recipes/{recipe!.Id}/prep";
+    private double Factor => recipe is null || recipe.Servings < 1 ? 1 : (double)ShownServings / recipe.Servings;
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Weeks.Today(Clock, Configuration);
+        var loaded = await Api.GetRecipeAsync(Id);
+        if (loaded is { RoastProfileId.Length: > 0 }) roast = await Api.GetRoastProfileAsync(loaded.RoastProfileId);
+        if (loaded is not null)
+        {
+            people = await Api.ListPeopleAsync();
+            eating = RecipeEatersQuery.Parse(Eaters, people);
+            if (people.Count > 0) warnings = await Api.ListFoodWarningsAsync([loaded.Id], null);
+            eatersWarnings = warnings.Where(w => eating.Contains(w.PersonId)).ToList();
+        }
+        recipe = loaded;
+    }
+}

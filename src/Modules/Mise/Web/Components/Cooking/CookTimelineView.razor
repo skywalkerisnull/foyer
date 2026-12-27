@@ -1,0 +1,82 @@
+@* A session's timeline (m-roast-timeline, inside cook mode: CookHeader brings the title and the Live chip): the next
+   thing to do with a countdown, the plan's chips, the clock and, for a plain recipe, the scaled ingredients and the timed
+   method, then the way back. Server-rendered for Now; roast-timer.js keeps the countdown, the done and next rows ticking
+   and chimes. The session's weight and serve time are fixed once it starts, so there is no "Change weight" here. *@
+@{
+    var plan = Plan;
+    var rows = CookPlanText.Rows(plan, Profile, Zone);
+    var next = rows.FirstOrDefault(r => r.Start > Now);
+    var roast = plan.Roast is not null && Profile is not null;
+}
+<div class="cook-view">
+    @if (next is not null)
+    {
+        <section class="timer timer--running cook-view__timer" role="timer" aria-labelledby="next-heading" data-cook-timeline>
+            <span class="timer__label" data-next-label>Next, at @next.Time</span>
+            <h2 class="t-h1" id="next-heading" data-next-title>@next.Title</h2>
+            <span class="timer__time" data-next-left>in @Time.Format(MinutesUntil(next.Start))</span>
+            <span class="muted" data-next-sub>@next.Sub</span>
+        </section>
+    }
+    else
+    {
+        <section class="timer timer--done cook-view__timer" role="timer" aria-labelledby="next-heading" data-cook-timeline>
+            <h2 class="t-h1" id="next-heading" data-next-title>Time to eat.</h2>
+        </section>
+    }
+
+    @foreach (var clash in plan.Clashes)
+    {
+        <Alert Tone="AlertTone.Warn">@CookPlanText.ClashText(clash, Zone)</Alert>
+    }
+
+    <div class="cook-view__chips">
+        @if (roast)
+        {
+            <Chip Icon="IconName.Timer">Probe @plan.Roast!.TargetCoreC °C</Chip>
+            <Chip>@Kg(plan.WeightGrams) kg · @RoastCalculator.DonenessName(plan.Doneness).ToLowerInvariant()</Chip>
+        }
+        else
+        {
+            <Chip>Serves @plan.Servings</Chip>
+            <Chip>@CookPlanText.Scale(plan)</Chip>
+        }
+    </div>
+
+    <section class="cook-view__section" aria-labelledby="timeline-heading">
+        <h2 class="section-title" id="timeline-heading">Timeline · serve @CookPlanText.Clock(plan.ServeTime.ToDateTimeOffset(), Zone)</h2>
+        <CookTimeline Rows="rows" Now="Now" Live="true" />
+    </section>
+
+    @if (!roast)
+    {
+        <section class="cook-view__section" aria-labelledby="ingredients-heading">
+            <h2 class="t-h2" id="ingredients-heading">Ingredients</h2>
+            <IngredientList Ingredients="plan.Ingredients" />
+        </section>
+        @if (plan.Dishes.Count == 0) { <MethodList Steps="Recipe.Method" Times="StepTimes(plan)" /> }
+    }
+
+    <Alert Icon="IconName.Flame">@(roast ? "Screen stays on while you cook. Times are a guide: trust the probe." : "Screen stays on while you cook.")</Alert>
+</div>
+<div class="cook-nav cook-nav--single"><Button Href="@BackHref" Size="UiSize.Lg" Block="true" id="back-to-step">@BackLabel</Button></div>
+
+@code {
+    [Parameter, EditorRequired] public Recipe Recipe { get; set; } = default!;
+    [Parameter] public RoastProfile? Profile { get; set; }
+    [Parameter, EditorRequired] public CookPlan Plan { get; set; } = default!;
+    /// <summary>Where the bottom bar goes back to (the viewer's step), and what it says ("Back to step 4").</summary>
+    [Parameter, EditorRequired] public string BackHref { get; set; } = "";
+    [Parameter] public string BackLabel { get; set; } = "Back";
+    [Parameter] public DateTimeOffset Now { get; set; }
+    [Parameter, EditorRequired] public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Utc;
+
+    // Rounded up, so "in 1 min" lasts until the step starts.
+    private int MinutesUntil(DateTimeOffset start) => Math.Max(1, (int)Math.Ceiling((start - Now).TotalMinutes));
+
+    private static string Kg(int grams) => (grams / 1000.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+    // Each method step's start, by position (the plan's steps follow the recipe's method).
+    private IReadOnlyList<string> StepTimes(CookPlan plan) =>
+        plan.Steps.OrderBy(s => s.Number).Select(s => CookPlanText.Clock(s.StartTime.ToDateTimeOffset(), Zone)).ToList();
+}

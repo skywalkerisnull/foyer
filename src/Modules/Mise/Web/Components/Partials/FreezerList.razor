@@ -1,0 +1,78 @@
+@inject TimeProvider Clock
+@inject IConfiguration Configuration
+
+<div id="freezer-list">
+    @if (Error is not null) { <Alert Tone="AlertTone.Error">@Error</Alert> }
+    @if (Batches.Count == 0)
+    {
+        <EmptyState Title="The freezer is empty" Icon="IconName.Freezer">Cook extra of a planned meal, or add what's already in there.</EmptyState>
+    }
+    else
+    {
+        <ul class="list">
+            @foreach (var b in Batches)
+            {
+                <li class="row freezer-item">
+                    <Magnet Icon="IconName.Freezer" Kind="KindTone.Freezer" />
+                    <div class="row__body">
+                        <span class="row__title">
+                            @if (b.RecipeId.Length > 0) { <a href="/recipes/@b.RecipeId">@b.Name</a> } else { @b.Name }
+                        </span>
+                        @if (b.Part.Length > 0) { <span class="row__sub freezer-item__part">@b.Part</span> }
+                        <StillNeeds RecipeId="@b.FinishRecipeId" Title="@b.FinishRecipeTitle" />
+                        @if (PlanView.Containers(b) is { } packed) { <span class="row__sub freezer-item__containers">@packed</span> }
+                        <span class="row__sub item-sources">@PlanView.Frozen(b.FrozenOn, today)@(b.Note.Length > 0 ? " · " + b.Note : "")</span>
+                        @if (b.Stale && Weeks.TryParse(b.FrozenOn, out var frozen))
+                        {
+                            <Chip Variant="ChipVariant.Warn" Icon="IconName.Warning" title="@($"Frozen more than {FreezerGrpcService.StaleAfterMonths} months ago: eat soon")">@PlanView.Age(frozen, today)</Chip>
+                        }
+                        @if (IsParent)
+                        {
+                            <details class="freezer-item__edit">
+                                <summary aria-label="@($"Edit {b.Name}")">Edit</summary>
+                                <form method="post" action="/freezer/@b.Id" class="form-stack" hx-post="/freezer/@b.Id" hx-target="#freezer-list" hx-swap="outerHTML">
+                                    <AntiforgeryToken />
+                                    <TextField Id="@($"fz-name-{b.Id}")" Label="Name" Name="name" Value="@b.Name" maxlength="200" required />
+                                    <TextField Id="@($"fz-part-{b.Id}")" Label="What part is frozen?" Name="part" Value="@b.Part" Hint="Leave it blank for the whole meal." maxlength="100" />
+                                    @* Its own page: a picker of every recipe in each batch's form would be heavy, and would make every row hold every title. *@
+                                    <a class="t-small freezer-item__finish text-link" href="/freezer/@b.Id/finish">@(b.FinishRecipeId.Length > 0 ? "Change what it still needs" : "Still needs a recipe to finish it?")</a>
+                                    <div class="field-row">
+                                        <TextField Id="@($"fz-left-{b.Id}")" Label="Portions left" Name="portions" Type="number" Value="@Text(b.Portions)" min="0" max="100" inputmode="numeric" required />
+                                        <TextField Id="@($"fz-each-{b.Id}")" Label="Portions in each container" Name="perContainer" Type="number" Value="@(b.PortionsPerContainer > 0 ? Text(b.PortionsPerContainer) : null)" min="1" max="100" inputmode="numeric" />
+                                    </div>
+                                    <TextField Id="@($"fz-note-{b.Id}")" Label="Note" Name="note" Value="@b.Note" maxlength="500" />
+                                    <div class="form-actions"><Button Variant="ButtonVariant.Secondary">Save</Button></div>
+                                </form>
+                            </details>
+                        }
+                    </div>
+                    <div class="row__trail">
+                        <span class="item-amount t-num">@PlanView.Portions(b.Portions)</span>
+                        @if (IsParent)
+                        {
+                            <Stepper Small="true" Label="@($"Portions of {b.Name}")" Value="b.Portions" Min="0" Max="100"
+                                     Action="@($"/freezer/{b.Id}/adjust")" HxTarget="#freezer-list"
+                                     DecreaseLabel="@($"One fewer portion of {b.Name}")" IncreaseLabel="@($"One more portion of {b.Name}")" />
+                            <form method="post" action="/freezer/@b.Id/delete" class="inline-form" hx-post="/freezer/@b.Id/delete" hx-target="#freezer-list" hx-swap="outerHTML">
+                                <AntiforgeryToken />
+                                <IconButton Icon="IconName.Trash" Label="@($"Delete {b.Name}")" />
+                            </form>
+                        }
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<FreezerBatch> Batches { get; set; } = [];
+    [Parameter] public bool IsParent { get; set; }
+    [Parameter] public string? Error { get; set; }
+
+    private DateOnly today;
+
+    private static string Text(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    protected override void OnInitialized() => today = Weeks.Today(Clock, Configuration);
+}

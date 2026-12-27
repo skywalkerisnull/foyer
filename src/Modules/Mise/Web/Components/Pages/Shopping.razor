@@ -1,0 +1,47 @@
+@page "/shopping"
+@page "/shopping/{Week}"
+@inject MiseApiClient Api
+@inject TimeProvider Clock
+@inject IConfiguration Configuration
+
+<PageTitle>Shopping · Mise</PageTitle>
+
+@if (list is not null)
+{
+    @* The week is the week nav's trigger (‹ Sat 19 – Fri 25 December ›), as in m-shopping and d-shopping; the tab bar
+       and the sidebar already lead back to the plan. *@
+    <PageHeader Title="Shopping">
+        <Actions>
+            <WeekNav BasePath="/shopping" Start="start" Today="today" />
+        </Actions>
+    </PageHeader>
+    <Alert>Tick what we already have at home.</Alert>
+    <ShoppingListView WeekStart="@list.WeekStart" Items="list.Items" Meals="list.Meals" People="people" Error="@Error" Coles="list.ColesTrolley" IsParent="PlanView.IsParent(HttpContext.User)"
+                      ShoppedOn="@(list.ShoppedTime is { } t ? Weeks.LocalDate(t.ToDateTimeOffset(), Configuration) : null)" View="view" />
+    @* "Feeds 4 · Everyone" opens who's eating here as a sheet. *@
+    <div id="panel-host"></div>
+}
+
+@code {
+    [Parameter] public string? Week { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    /// <summary>"all" or "meal" (the view switch without JS): shown, and remembered from here on.</summary>
+    [SupplyParameterFromQuery(Name = "view")] public string? ViewQuery { get; set; }
+    [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
+    private ShoppingList? list;
+    private IReadOnlyList<Person> people = [];
+    private DateOnly start;
+    private DateOnly today;
+    private ShoppingView view;
+
+    protected override async Task OnInitializedAsync()
+    {
+        today = Weeks.Today(Clock, Configuration);
+        view = ShoppingByMeal.ViewFrom(ViewQuery, HttpContext.Request.Cookies[ShoppingByMeal.CookieName]);
+        if (ShoppingByMeal.Parse(ViewQuery) is { } chosen && !HttpContext.Response.HasStarted) WebEndpoints.RememberShoppingView(HttpContext, chosen, Clock);
+        var requested = Weeks.TryParse(Week, out var w) ? w : today;
+        start = Weeks.StartOf(requested);
+        list = await Api.GetShoppingListAsync(Weeks.ToText(start));
+        people = await Api.ListPeopleAsync();
+    }
+}

@@ -1,0 +1,341 @@
+syntax = "proto3";
+
+package mise.recipes.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Mise.Contracts.Recipes.V1";
+
+// The family's recipe book. Reading needs any household role; changing it needs
+// the parent role.
+service RecipeService {
+  // Lists recipes, newest first, optionally filtered by a free-text query over
+  // title, description, tags and ingredient names.
+  rpc ListRecipes(ListRecipesRequest) returns (ListRecipesResponse) {
+    option (google.api.http) = {get: "/v1/recipes"};
+  }
+
+  // Returns one recipe with its ingredients and steps.
+  rpc GetRecipe(GetRecipeRequest) returns (GetRecipeResponse) {
+    option (google.api.http) = {
+      get: "/v1/recipes/{id}"
+      response_body: "recipe"
+    };
+  }
+
+  // Creates a recipe. The server assigns id and timestamps; any supplied are ignored.
+  rpc CreateRecipe(CreateRecipeRequest) returns (CreateRecipeResponse) {
+    option (google.api.http) = {
+      post: "/v1/recipes"
+      body: "recipe"
+      response_body: "recipe"
+    };
+  }
+
+  // Replaces a recipe's content in full. Ingredients and steps are replaced as a
+  // whole, in the order given.
+  rpc UpdateRecipe(UpdateRecipeRequest) returns (UpdateRecipeResponse) {
+    option (google.api.http) = {
+      put: "/v1/recipes/{recipe.id}"
+      body: "recipe"
+      response_body: "recipe"
+    };
+  }
+
+  // Deletes a recipe permanently.
+  rpc DeleteRecipe(DeleteRecipeRequest) returns (DeleteRecipeResponse) {
+    option (google.api.http) = {delete: "/v1/recipes/{id}"};
+  }
+
+  // Fetches a public web page and extracts its schema.org Recipe as an unsaved
+  // draft. Nothing is stored: the caller reviews the draft and creates it.
+  rpc ImportRecipe(ImportRecipeRequest) returns (ImportRecipeResponse) {
+    option (google.api.http) = {
+      post: "/v1/recipes:import"
+      body: "*"
+    };
+  }
+
+  // "What can we make": ranks recipes by how many of the given ingredients they use,
+  // then by how few other ingredients we'd need that aren't on hand (see PantryService).
+  // An ingredient matches when all its words appear in a recipe ingredient's name,
+  // ignoring case and plurals ("zucchinis" matches "large zucchini, grated").
+  rpc MatchRecipes(MatchRecipesRequest) returns (MatchRecipesResponse) {
+    option (google.api.http) = {get: "/v1/recipes:match"};
+  }
+
+  // Parses free-text ingredient lines ("2 cups flour, sifted") into structured
+  // ingredients. Stateless.
+  rpc ParseIngredients(ParseIngredientsRequest) returns (ParseIngredientsResponse) {
+    option (google.api.http) = {
+      post: "/v1/ingredients:parse"
+      body: "*"
+    };
+  }
+}
+
+// Which part of a meal a dish usually is.
+enum Course {
+  COURSE_UNSPECIFIED = 0;
+  // Before the main.
+  COURSE_ENTREE = 1;
+  COURSE_MAIN = 2;
+  COURSE_SAUCE = 3;
+  COURSE_SIDE = 4;
+  COURSE_DESSERT = 5;
+}
+
+// A recipe in the family book.
+message Recipe {
+  // Server-assigned identifier (UUID). Empty on create.
+  string id = 1;
+  // Display title. Required, at most 200 characters.
+  string title = 2;
+  // Short description or family notes.
+  string description = 3;
+  // How many people the quantities serve. Must be at least 1.
+  int32 servings = 4;
+  // Preparation time in minutes; 0 when unknown.
+  int32 prep_minutes = 5;
+  // Cooking time in minutes; 0 when unknown.
+  int32 cook_minutes = 6;
+  // Where the recipe came from, if anywhere.
+  string source_url = 7;
+  // Ingredients in the order they are listed.
+  repeated Ingredient ingredients = 8;
+  // Method steps in order, one instruction each. A plain-text mirror of method, kept for
+  // clients that predate timers: on output steps[i] is always method[i].text. On input it
+  // is read only when method is empty; each non-blank string becomes a step, and on update
+  // a step keeps the stored timer of the step at the same position with the same text.
+  repeated string steps = 9;
+  // Free-form tags, lower-cased, e.g. "dinner", "vegetarian".
+  repeated string tags = 10;
+  // When the recipe was created. Server-assigned.
+  google.protobuf.Timestamp create_time = 11;
+  // When the recipe was last changed. Server-assigned.
+  google.protobuf.Timestamp update_time = 12;
+  // The roasting profile (mise.cooking.v1) for the joint this recipe roasts, if any: the
+  // recipe page then offers a timer from the weight and doneness. Empty for none.
+  string roast_profile_id = 13;
+  // Method steps in order, each with its timer rule. Always filled on GetRecipe, Create and
+  // Update output (omitted by ListRecipes, like steps). On input a non-empty method wins and
+  // steps is ignored; blank steps are dropped. At most 200 steps of 4000 characters.
+  repeated RecipeStep method = 14;
+  // Good for batch cooking: cooked once and eaten over several days. When the meal planner
+  // spreads this recipe over several days it suggests cooking once (the later days become
+  // leftovers); a parent can still choose to cook it each time. Defaults to false.
+  bool batchable = 15;
+  // Which part of a meal it usually is, so the planner knows where it goes when several dishes
+  // make one meal. Unspecified when nobody has said.
+  Course course = 16;
+}
+
+// One step of a recipe's method.
+message RecipeStep {
+  // The instruction, e.g. "Brown the beef in batches." Required; blank steps are dropped.
+  string text = 1;
+  // How long the step takes, if it has a timer. Absent means no timer.
+  StepTiming timing = 2;
+  // What the step cooks in, when the timeline should keep track of it (the oven's
+  // temperature, the air fryer). Unspecified for anything else.
+  Appliance appliance = 3;
+  // The temperature the appliance is set to for this step, °C as the household's own
+  // appliance reads (fan-forced or not). 0 means whatever it is already at. 30 to 300;
+  // only with an appliance.
+  int32 celsius = 4;
+}
+
+// What a step cooks in, when the cook plan should keep track of its temperature.
+enum Appliance {
+  // None, or nothing the timeline tracks (the stove, the bench).
+  APPLIANCE_UNSPECIFIED = 0;
+  // The oven. A meal's dishes share the one oven.
+  APPLIANCE_OVEN = 1;
+  // The air fryer.
+  APPLIANCE_AIR_FRYER = 2;
+}
+
+// How a step's timer is worked out.
+enum StepTimingKind {
+  // Not set. Read as STEP_TIMING_KIND_NONE on input; never returned.
+  STEP_TIMING_KIND_UNSPECIFIED = 0;
+  // No timer.
+  STEP_TIMING_KIND_NONE = 1;
+  // A fixed number of minutes (StepTiming.minutes).
+  STEP_TIMING_KIND_FIXED = 2;
+  // Minutes per kilogram of the weight being cooked, plus a fixed extra
+  // (StepTiming.minutes_per_kg and plus_minutes).
+  STEP_TIMING_KIND_PER_KG = 3;
+  // Timed by the recipe's roast guide (Recipe.roast_profile_id) for one stage of the
+  // roast (StepTiming.roast_stage). Needs the recipe to link a roast guide. If the guide
+  // is later deleted the step keeps this kind and is treated as untimed.
+  STEP_TIMING_KIND_ROAST_GUIDE = 4;
+}
+
+// Which stage of a roast guide times a ROAST_GUIDE step.
+enum RoastStage {
+  // Not set. Read as ROAST_STAGE_OVEN on input for a ROAST_GUIDE step; returned only
+  // for steps of other kinds.
+  ROAST_STAGE_UNSPECIFIED = 0;
+  // Out of the fridge, resting on the bench before roasting.
+  ROAST_STAGE_BENCH = 1;
+  // In the oven: the guide's optional first stage plus its per-kg roast.
+  ROAST_STAGE_OVEN = 2;
+  // Out of the oven, resting before carving.
+  ROAST_STAGE_REST = 3;
+}
+
+// A step's timer rule. Fields that don't belong to the kind are zero on output.
+message StepTiming {
+  // The kind of timer. Unspecified on input means none.
+  StepTimingKind kind = 1;
+  // FIXED: the step's length in minutes, 1 to 1440.
+  int32 minutes = 2;
+  // PER_KG: minutes per kilogram, more than 0 and at most 600 (two decimal places kept).
+  double minutes_per_kg = 3;
+  // PER_KG: minutes added to the per-kg time, 0 to 1440.
+  int32 plus_minutes = 4;
+  // ROAST_GUIDE: which stage of the roast guide times the step. Unspecified on input
+  // means oven.
+  RoastStage roast_stage = 5;
+}
+
+// One ingredient line of a recipe.
+message Ingredient {
+  // Amount, when the line has one ("2", "1/2", "1.5"). Absent for "salt, to taste".
+  optional double quantity = 1;
+  // Canonical unit: g, kg, ml, l, tsp, tbsp, cup, or a count word such as
+  // "clove". Empty when the quantity is a plain count ("3 eggs").
+  string unit = 2;
+  // What the ingredient is ("plain flour"). Required.
+  string name = 3;
+  // Preparation or qualifier ("sifted", "to taste").
+  string note = 4;
+  // The line as originally written, kept so nothing is lost by parsing.
+  string original_text = 5;
+  // The "pick from these" group the line belongs to, e.g. "Vegetables": whoever plans or
+  // cooks the recipe picks some of the lines sharing it, and only those are bought and
+  // cooked. Empty for a line that's always used. At most 50 characters.
+  string pick_group = 6;
+  // In a pick group: picked unless someone picks otherwise. Ignored outside a group.
+  bool picked_by_default = 7;
+  // In a pick group: exactly one of its lines is used ("chicken thighs or breast"), set on
+  // each of them. The usual one is the first picked by default (else the first line); with
+  // picks, the first picked line that isn't the usual one, else the usual one. So a group
+  // the picks say nothing about still gives its usual. Ignored outside a group.
+  bool pick_one = 8;
+}
+
+// Which lines of a recipe's pick groups were picked. Absent wherever it's used means the
+// recipe's defaults (Ingredient.picked_by_default).
+message IngredientPicks {
+  // The picked lines' names (Ingredient.name), at most 100. A name no longer in the
+  // recipe is ignored; lines outside a pick group are always used.
+  repeated string names = 1;
+}
+
+message ListRecipesRequest {
+  // Free-text filter; empty lists everything.
+  string query = 1;
+  // Maximum recipes to return; 0 means the default of 50, maximum 200.
+  int32 page_size = 2;
+  // Token from a previous response's next_page_token.
+  string page_token = 3;
+}
+
+message ListRecipesResponse {
+  // Matching recipes. Ingredients and steps are omitted; call GetRecipe for them.
+  repeated Recipe recipes = 1;
+  // Pass as page_token to get the next page; empty when there are no more.
+  string next_page_token = 2;
+}
+
+message GetRecipeRequest {
+  // The recipe's id.
+  string id = 1;
+}
+
+message GetRecipeResponse {
+  // The recipe.
+  Recipe recipe = 1;
+}
+
+message CreateRecipeRequest {
+  // The recipe to create.
+  Recipe recipe = 1;
+}
+
+message CreateRecipeResponse {
+  // The created recipe, with its id and timestamps.
+  Recipe recipe = 1;
+}
+
+message UpdateRecipeRequest {
+  // The recipe's new content; recipe.id names the recipe to replace.
+  Recipe recipe = 1;
+}
+
+message UpdateRecipeResponse {
+  // The recipe as stored.
+  Recipe recipe = 1;
+}
+
+message DeleteRecipeRequest {
+  // The recipe's id.
+  string id = 1;
+}
+
+message DeleteRecipeResponse {}
+
+message ImportRecipeRequest {
+  // An http or https URL of a public recipe page.
+  string url = 1;
+}
+
+message ImportRecipeResponse {
+  // The extracted recipe, not yet saved.
+  Recipe draft = 1;
+}
+
+message ParseIngredientsRequest {
+  // Ingredient lines, at most 200 that aren't blank. A line "Pick from <Group>:" starts a
+  // pick group (it isn't an ingredient): the lines after it belong to the group, until a
+  // blank line or the next such line. In a group, a line starting "?" is offered but not
+  // picked by default; the group's other lines are picked by default. A line "Pick one
+  // from <Group>:" starts a group only one line of is used (pick_one). Outside a group,
+  // blank lines are ignored.
+  repeated string lines = 1;
+}
+
+message ParseIngredientsResponse {
+  // One parsed ingredient per ingredient line, in order, with pick_group and
+  // picked_by_default set from any "Pick from" heading and "?".
+  repeated Ingredient ingredients = 1;
+}
+
+message MatchRecipesRequest {
+  // The ingredients to use up, e.g. ["zucchini", "tomato"]. At least one, at most 20.
+  repeated string ingredients = 1;
+  // Maximum results; 0 means 20, at most 100.
+  int32 page_size = 2;
+}
+
+message MatchRecipesResponse {
+  // Recipes using at least one of the ingredients, best first.
+  repeated RecipeMatch matches = 1;
+}
+
+// A recipe that uses some of the requested ingredients.
+message RecipeMatch {
+  // The recipe's id.
+  string recipe_id = 1;
+  // The recipe's title.
+  string title = 2;
+  // Which of the requested ingredients it uses, as requested.
+  repeated string used = 3;
+  // Ingredient names it needs that aren't requested and aren't on hand.
+  repeated string missing = 4;
+  // How many ingredient lines the recipe has.
+  int32 ingredient_count = 5;
+}

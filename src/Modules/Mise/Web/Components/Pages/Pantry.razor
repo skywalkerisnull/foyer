@@ -1,0 +1,27 @@
+@page "/pantry"
+@inject MiseApiClient Api
+
+<PageTitle>Pantry · Mise</PageTitle>
+
+<PageHeader Title="What we have" Sub="Anything here is ticked off the shopping list for you, and counts when finding recipes. Frozen ingredients like peas count too; meals we've frozen live on the Freezer page. Garden produce counts once it's ready to pick.">
+    <Actions>
+        <Button Href="/what-can-we-make" Variant="ButtonVariant.Secondary" Icon="IconName.Search">What can we make?</Button>
+    </Actions>
+</PageHeader>
+
+@if (items is not null)
+{
+    <Card Variant="CardVariant.Plain">
+        <h2 class="t-h3">We've got…</h2>
+        <PantryAddForm />
+    </Card>
+
+    <PantryList Items="items" Error="@Error" />
+}
+
+@code {
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    private IReadOnlyList<PantryItem>? items;
+
+    protected override async Task OnInitializedAsync() => items = await Api.ListPantryItemsAsync();
+}

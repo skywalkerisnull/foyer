@@ -1,0 +1,8 @@
+@* To the products for an ingredient, to pick one from (ProductSearch.razor). *@
+<Button Href="@ProductText.Search(Ingredient, Recipe, Week)" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Find {Ingredient} on Coles")">Find on Coles</Button>
+
+@code {
+    [Parameter, EditorRequired] public string Ingredient { get; set; } = "";
+    [Parameter] public string? Recipe { get; set; }
+    [Parameter] public string? Week { get; set; }
+}

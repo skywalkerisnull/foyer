@@ -1,0 +1,891 @@
+syntax = "proto3";
+
+package mise.plans.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "mise/cooking/v1/cooking.proto";
+import "mise/plans/v1/food_warning.proto";
+import "mise/products/v1/products.proto";
+import "mise/recipes/v1/recipes.proto";
+
+option csharp_namespace = "Mise.Contracts.Plans.V1";
+
+// The household's weekly meal plan and the shopping list it produces. Weeks run
+// Saturday to Friday. Reading and voting need any household role; changing the
+// plan needs the parent role.
+service MealPlanService {
+  // Returns the week containing week_start (any date in the week is accepted and
+  // normalised to its Saturday), with every planned meal and vote candidate.
+  rpc GetWeek(GetWeekRequest) returns (GetWeekResponse) {
+    option (google.api.http) = {
+      get: "/v1/weeks/{week_start}"
+      response_body: "week"
+    };
+  }
+
+  // Adds a meal to a day's slot, either as planned or as a candidate to vote on. The meal
+  // has a kind, and exactly one id matching it is set: a recipe (recipe_id), a pre-made
+  // freezer meal (freezer_batch_id), leftovers of an earlier meal (leftovers_of_entry_id) or
+  // a saved takeaway place (takeaway_place_id). Leave kind unspecified to infer it from the
+  // id. Planning a freezer meal takes its servings out of the batch; a candidate takes
+  // nothing until chosen.
+  rpc CreateMealEntry(CreateMealEntryRequest) returns (CreateMealEntryResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries"
+      body: "entry"
+      response_body: "entry"
+    };
+  }
+
+  // Plans one meal on several days and slots at once (a batch): a recipe or a freezer batch, set by
+  // exactly one of recipe_id and freezer_batch_id. All of it is planned or none of it (one
+  // transaction). Parents only.
+  //
+  // A recipe cooked once: the earliest day and slot is a RECIPE meal and every later one is
+  // LEFTOVERS of it, so the shopping list buys for every day once (that meal's servings plus each
+  // leftovers day's, plus extra_to_freeze). Leftovers follow their usual rules: after the cooking
+  // day, at most 6 days on (INVALID_ARGUMENT otherwise), flagged leftovers_past_fridge after 3.
+  // A recipe cooked each time: a RECIPE meal on every day, each bought for. Unspecified cooking
+  // follows the recipe's batchable flag.
+  //
+  // A freezer batch: a FREEZER meal on every day, each taking its portions from the batch; refused
+  // (FAILED_PRECONDITION) when the batch can't cover them all, saying how many days it can.
+  rpc PlanMealAcrossDays(PlanMealAcrossDaysRequest) returns (PlanMealAcrossDaysResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries:planAcross"
+      body: "*"
+    };
+  }
+
+  // Plans a saved meal (SavedMealService): its main as a planned meal and the rest as dishes served with it.
+  // All of it or none.
+  rpc PlanSavedMeal(PlanSavedMealRequest) returns (PlanSavedMealResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries:planSaved"
+      body: "*"
+    };
+  }
+
+  // Removes a planned meal or a candidate, with its votes. A planned freezer meal's
+  // portions go back into its batch. Refused while leftovers come from it
+  // (FAILED_PRECONDITION): remove the leftovers first.
+  rpc DeleteMealEntry(DeleteMealEntryRequest) returns (DeleteMealEntryResponse) {
+    option (google.api.http) = {delete: "/v1/meal-entries/{id}"};
+  }
+
+  // Casts the caller's vote for a candidate. Each person has one vote per day and
+  // slot: voting for another candidate there moves the vote. Voting again for the
+  // same candidate withdraws it.
+  rpc VoteForMealEntry(VoteForMealEntryRequest) returns (VoteForMealEntryResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:vote"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Settles a vote: the chosen candidate becomes planned and the other candidates
+  // for that day and slot are removed. A freezer meal's portions are taken from its batch.
+  // Leftovers are re-checked against their meal (FAILED_PRECONDITION if no longer allowed).
+  rpc ChooseMealEntry(ChooseMealEntryRequest) returns (ChooseMealEntryResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:choose"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Marks a planned meal as had. For a recipe meal that means cooked: its extra_to_freeze
+  // portions, if any, become a new freezer batch.
+  rpc CookMealEntry(CookMealEntryRequest) returns (CookMealEntryResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:cook"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // The week's planned meals as one shopping list: each recipe meal whose shopping_week is
+  // this week, scaled to its planned servings plus any extra to freeze, plus servings for
+  // planned leftovers made from it (whatever week the leftovers fall in), like ingredients
+  // combined. A planned freezer meal buys only the recipe that finishes it (its batch's
+  // finish_recipe_id), for its servings_needed. Candidates, skipped meals, other freezer meals,
+  // takeaway and the leftovers entries themselves buy nothing. Carries when the list was marked shopped, if it was, and the
+  // week's planned meals with what each buys for; a parent changes a meal's servings with
+  // SetMealEntryEaters.
+  rpc GetShoppingList(GetShoppingListRequest) returns (GetShoppingListResponse) {
+    option (google.api.http) = {
+      get: "/v1/weeks/{week_start}/shopping-list"
+      response_body: "shopping_list"
+    };
+  }
+
+  // Marks a shopping list item, or several at once, as already in the pantry (checked) or needed.
+  rpc SetShoppingItemChecked(SetShoppingItemCheckedRequest) returns (SetShoppingItemCheckedResponse) {
+    option (google.api.http) = {
+      post: "/v1/weeks/{week_start}/shopping-list:check"
+      body: "*"
+    };
+  }
+
+  // Marks a planned meal as skipped: it didn't happen and won't be moved. It stays in the
+  // week for history but is no longer bought for. A planned freezer meal that wasn't had
+  // puts its portions back. Only planned meals can be skipped (FAILED_PRECONDITION), and
+  // not while leftovers come from it.
+  rpc SkipMealEntry(SkipMealEntryRequest) returns (SkipMealEntryResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:skip"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Moves a meal (with its votes) to another day and slot. Parents only. Leftovers made from it
+  // move with it by the same number of days. With swap, the target slot's planned meals go to
+  // this meal's old day and slot, or to the next free night if that day has passed. A planned
+  // meal moved into a slot with open options closes that vote. Each moved meal stays on its
+  // shopping list if that week was shopped, otherwise it moves to its new week's list. reason
+  // records why ("Didn't happen"). Refused (FAILED_PRECONDITION) if any leftovers would end up
+  // outside 1 to 6 days after their meal.
+  rpc MoveMealEntry(MoveMealEntryRequest) returns (MoveMealEntryResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:move"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Sets who's eating a meal, and optionally its servings. Parents only. An empty eater_ids
+  // means everyone home who isn't on another planned meal in that slot; servings 0 means work
+  // them out from who's eating. A planned freezer meal takes more portions from its batch, or
+  // puts some back, to match (FAILED_PRECONDITION when the freezer is short). Refused
+  // (FAILED_PRECONDITION) for a skipped meal.
+  rpc SetMealEntryEaters(SetMealEntryEatersRequest) returns (SetMealEntryEatersResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:eaters"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Sets which lines of a planned recipe meal's pick groups are used ("pick from these":
+  // the roast vegetables, the toppings). Anyone in the household may. Refused
+  // (FAILED_PRECONDITION) once the meal is cooked or skipped; INVALID_ARGUMENT for a meal
+  // that isn't a recipe.
+  rpc SetMealEntryPicks(SetMealEntryPicksRequest) returns (SetMealEntryPicksResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:picks"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Sets (or, empty, clears) when a planned meal is served, as HH:mm. Anyone in the household
+  // may. Setting it on a dish sets it on the meal the dish goes with. Refused
+  // (FAILED_PRECONDITION) once the meal is cooked or skipped.
+  rpc SetMealEntryServeTime(SetMealEntryServeTimeRequest) returns (SetMealEntryServeTimeResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:serveTime"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Sets (or, with weight_grams 0, clears) how heavy a planned roast is and how well done it's wanted, so cooking
+  // it can work back from its serve time before anyone opens the start sheet. Anyone in the household may, like
+  // the serve time. A dish's weight is its own (a dish can be a roast too), not its meal's. INVALID_ARGUMENT when
+  // the meal isn't a recipe that asks for a weight (weight_grams) or its guide has no timing for the doneness;
+  // FAILED_PRECONDITION once the meal is cooked or skipped.
+  rpc SetMealEntryRoast(SetMealEntryRoastRequest) returns (SetMealEntryRoastResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:roast"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Sets (or, empty, clears) who's cooking a planned meal (person ids, at most 20). Anyone in the household may
+  // (offering to cook is like a vote). Setting it on a dish sets it on the meal the dish goes with. Start-by and
+  // thaw reminders go to the meal's cooks, or to everyone who has them on when nobody is named. Refused
+  // (FAILED_PRECONDITION) once the meal is cooked or skipped; INVALID_ARGUMENT for someone not in the household.
+  rpc SetMealEntryCooks(SetMealEntryCooksRequest) returns (SetMealEntryCooksResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:cooks"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Sets how many extra portions a planned RECIPE meal cooks for the freezer (0 to 100), on top
+  // of what it serves; the shopping list buys for them and cooking it freezes them as a batch.
+  // Parents only. Refused (FAILED_PRECONDITION) once the meal is cooked or skipped; INVALID_ARGUMENT
+  // for a meal that isn't a recipe, or 0 on a meal cooked just for the freezer.
+  rpc SetMealEntryExtraToFreeze(SetMealEntryExtraToFreezeRequest) returns (SetMealEntryExtraToFreezeResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:extraToFreeze"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Marks a week's shopping as done (shopped true) or not done yet (false). Once a week is
+  // shopped, meals moved out of it stay on its list rather than being bought again in their
+  // new week. Safe to repeat: marking a shopped week again keeps when it was shopped and
+  // records only how (so the Coles extension can mark a week a parent already finished).
+  rpc SetShoppingListShopped(SetShoppingListShoppedRequest) returns (SetShoppingListShoppedResponse) {
+    option (google.api.http) = {
+      post: "/v1/weeks/{week_start}/shopping-list:shopped"
+      body: "*"
+    };
+  }
+
+  // Gives the address that adds what's still to buy to the Coles trolley of whoever opens it, and
+  // remembers those packs as sent. Coles adds to what's already in the trolley, so calling it again
+  // gives only what's new since. Parents only. FAILED_PRECONDITION when there's nothing (more) to
+  // send, or while the Coles integration is off (the "Coles" feature flag, ADR-0001).
+  rpc SendToColes(SendToColesRequest) returns (SendToColesResponse) {
+    option (google.api.http) = {
+      post: "/v1/weeks/{week_start}/shopping-list:sendToColes"
+      body: "*"
+    };
+  }
+}
+
+// Which meal of the day an entry is for.
+enum MealSlot {
+  MEAL_SLOT_UNSPECIFIED = 0;
+  MEAL_SLOT_BREAKFAST = 1;
+  MEAL_SLOT_LUNCH = 2;
+  MEAL_SLOT_DINNER = 3;
+  // Between lunch and dinner.
+  MEAL_SLOT_SNACKS = 4;
+  // A late bite after dinner.
+  MEAL_SLOT_SUPPER = 5;
+}
+
+// What sort of meal an entry is.
+enum MealKind {
+  MEAL_KIND_UNSPECIFIED = 0;
+  // Cooked from a recipe; bought for on the shopping list.
+  MEAL_KIND_RECIPE = 1;
+  // A pre-made meal from the freezer.
+  MEAL_KIND_FREEZER = 2;
+  // Leftovers of a meal cooked earlier.
+  MEAL_KIND_LEFTOVERS = 3;
+  // Takeaway from one of the household's saved places.
+  MEAL_KIND_TAKEAWAY = 4;
+  // Something that needs no recipe, said in words ("Steamed greens"). Buys nothing.
+  MEAL_KIND_NOTE = 5;
+}
+
+// Whether an entry is decided or still up for a vote.
+enum MealEntryStatus {
+  MEAL_ENTRY_STATUS_UNSPECIFIED = 0;
+  // On the plan; counted in the shopping list.
+  MEAL_ENTRY_STATUS_PLANNED = 1;
+  // One of the options for a day and slot that the family votes on.
+  MEAL_ENTRY_STATUS_CANDIDATE = 2;
+  // Planned but didn't happen. Kept for history; not on any shopping list.
+  MEAL_ENTRY_STATUS_SKIPPED = 3;
+}
+
+// How a week's shopping was done.
+enum ShoppedVia {
+  SHOPPED_VIA_UNSPECIFIED = 0;
+  // A parent pressed "Done shopping".
+  SHOPPED_VIA_DONE = 1;
+  // The list was sent to the Coles trolley. Accepted only when the Coles integration is enabled (the
+  // "Coles" feature flag, ADR-0001); otherwise SetShoppingListShopped fails with FAILED_PRECONDITION.
+  SHOPPED_VIA_COLES = 2;
+}
+
+// How a recipe planned on several days is cooked.
+enum BatchCooking {
+  // Not chosen: follow the recipe's batchable flag (cook once when it's batchable).
+  BATCH_COOKING_UNSPECIFIED = 0;
+  // Cooked once on the first day; the later days are its leftovers.
+  BATCH_COOKING_COOK_ONCE = 1;
+  // Cooked fresh on every day.
+  BATCH_COOKING_EACH_TIME = 2;
+}
+
+// A day and slot to plan a meal on.
+message MealDay {
+  // The day, as YYYY-MM-DD.
+  string date = 1;
+  // Breakfast, lunch or dinner. Required.
+  MealSlot slot = 2;
+}
+
+// One week of the plan.
+message Week {
+  // The Saturday the week starts on, as YYYY-MM-DD.
+  string week_start = 1;
+  // Every entry in the week, ordered by date, then slot, then the slot's order (place_time), so a
+  // meal that joins a slot comes last.
+  repeated MealEntry entries = 2;
+  // When the week's shopping list was marked shopped; unset if it hasn't been.
+  google.protobuf.Timestamp shopped_time = 3;
+}
+
+// A meal placed on a day's slot: a recipe, a freezer meal, leftovers or takeaway.
+message MealEntry {
+  // Server-assigned identifier (UUID). Empty on create.
+  string id = 1;
+  // The day, as YYYY-MM-DD.
+  string date = 2;
+  // Which meal of the day. Required, unless with_entry_id is set.
+  MealSlot slot = 3;
+  // The recipe's id, for a RECIPE meal. On output a freezer meal also carries the recipe
+  // its batch was made from, when there is one. Exactly one of recipe_id, freezer_batch_id,
+  // leftovers_of_entry_id and takeaway_place_id is set on create, matching kind.
+  string recipe_id = 4;
+  // What the meal is called: the recipe's current title, the freezer batch's name, or the
+  // name the meal had when it was added (a takeaway place's name, "Leftovers: ..."). Output only.
+  string recipe_title = 5;
+  // How many it serves: typed by a parent (kept as given), else worked out from who's eating:
+  // their portions added up and rounded up. 0 on create means work it out. With nobody in the
+  // household yet, the recipe's own servings (4 for leftovers and takeaway). For a planned
+  // freezer meal, the portions taken from the batch.
+  int32 servings = 6;
+  // Planned or candidate. Unspecified on create means planned.
+  MealEntryStatus status = 7;
+  // Who has voted for this candidate: the linked person's current name, else the name the
+  // vote was cast under. Output only; empty for planned meals.
+  repeated string voter_names = 8;
+  // Whether the caller has voted for this candidate. Output only.
+  bool voted_by_me = 9;
+  // When the entry was added. Output only.
+  google.protobuf.Timestamp create_time = 10;
+  // The freezer batch this meal comes from, instead of cooking a recipe.
+  string freezer_batch_id = 11;
+  // Extra portions to cook and freeze, on top of servings. Recipe meals only.
+  int32 extra_to_freeze = 12;
+  // Whether the meal has been marked cooked. Output only.
+  bool cooked = 13;
+  // What sort of meal this is. Unspecified on create means "infer it from the one id set";
+  // always set on output.
+  MealKind kind = 14;
+  // The planned meal these are the leftovers of, for a LEFTOVERS meal. It must be a PLANNED
+  // RECIPE meal 1 to 6 days earlier, in any week; more than 3 days on, some portions should be
+  // frozen (see leftovers_past_fridge). A leftovers meal's servings
+  // (default 4) are added to that meal's on the shopping list once the leftovers are planned.
+  string leftovers_of_entry_id = 15;
+  // The saved takeaway place, for a TAKEAWAY meal. Empty once the place is deleted.
+  string takeaway_place_id = 16;
+  // Free text for any kind of meal, at most 200 characters, e.g. "Two large, one garlic bread".
+  // On creating a NOTE meal it says what the meal is, and becomes recipe_title.
+  string note = 17;
+  // Who's eating, as a parent chose (person ids). Empty, on the first planned meal in the slot's
+  // order with none, means everyone home who isn't named on another planned meal in the same day
+  // and slot; on a later one it means nobody (until a parent says who, or types servings), so two
+  // meals never both buy for everyone. People out for the meal are left out on read.
+  repeated string eater_ids = 18;
+  // The Saturday of the week whose shopping list buys for this meal, as YYYY-MM-DD. Its own
+  // week, unless it moved out of a week that was already shopped. Output only.
+  string shopping_week = 19;
+  // The date the meal was on before its last move, as YYYY-MM-DD; empty if it never moved.
+  // Output only.
+  string moved_from = 20;
+  // Why the meal was moved or skipped, e.g. "Ate out"; empty if not given. Output only.
+  string reason = 21;
+  // The planned leftovers made from this meal, by date. Output only.
+  repeated LeftoversUse leftovers = 22;
+  // For a LEFTOVERS meal, the date of the meal they come from, as YYYY-MM-DD. Output only.
+  string leftovers_source_date = 23;
+  // For a FREEZER meal, the date its batch was frozen, as YYYY-MM-DD; empty once the batch is
+  // gone. Output only.
+  string frozen_on = 24;
+  // The takeaway place's menu link, for a TAKEAWAY meal. Output only.
+  string menu_url = 25;
+  // The person behind each of voter_names, in the same order; empty for a vote no person is
+  // linked to. Output only.
+  repeated string voter_ids = 28;
+  // Who is actually eating (person ids, in the household's order), after absences and
+  // defaults. Output only.
+  repeated string eating_ids = 26;
+  // Whether servings were typed by a parent and so don't follow who's eating. Output only.
+  bool servings_fixed = 27;
+  // The servings who's eating works out to: their portions added up and rounded up (for a
+  // freezer meal, the portions it should take). Output only.
+  int32 servings_needed = 30;
+  // Allergies and dislikes of who's eating found in the meal's recipe: the recipe itself, the
+  // recipe a freezer batch was made from (and the one that finishes it), or the recipe of the meal
+  // leftovers come from. Empty
+  // for takeaway and for freezer meals with no recipe. Output only.
+  repeated FoodWarning warnings = 29;
+  // When it was put in its day and slot (added, chosen or moved there): the slot's order, which
+  // decides the first planned meal with nobody named, who gets everyone else. Output only.
+  google.protobuf.Timestamp place_time = 31;
+  // For a LEFTOVERS meal, whether it's more than 3 days after the meal it comes from (the
+  // fridge's limit), so some portions should be frozen: worth adding extra_to_freeze to that
+  // meal. A flag, never a refusal. Output only.
+  bool leftovers_past_fridge = 32;
+  // Cooked just for the freezer: a PLANNED RECIPE meal nobody eats ("bulk cook"). It feeds nobody
+  // and takes nobody from the other meals in its slot (servings 0, no eaters), buys for
+  // extra_to_freeze (at least 1) only, and cooking it freezes those portions as a batch. Set on
+  // create only.
+  bool freezer_cook = 33;
+  // For a FREEZER meal, which part of the meal is in the freezer (FreezerBatch.part), e.g.
+  // "Just the ragu, no pasta"; empty for the whole meal or once the batch is gone. Output only.
+  string frozen_part = 34;
+  // The planned meal this dish is served with, for a dish of a pick-and-mix meal: the pepper
+  // sauce, mash and vegetables beside the roast. Its day and slot are that meal's (date and slot
+  // are ignored on create), everyone eating that meal eats it unless eater_ids says otherwise,
+  // and it moves, is skipped, is had and is removed with it. The meal must be PLANNED and not
+  // itself a dish. Empty for a meal in its own right. Set on create only.
+  string with_entry_id = 35;
+  // Which part of the meal it is. Unspecified on create takes the recipe's usual course, and a
+  // dish that has none is a SIDE. A course given for a recipe with no usual course becomes it.
+  mise.recipes.v1.Course course = 36;
+  // What the meal in with_entry_id is called. Output only.
+  string with_title = 37;
+  // For a recipe with pick groups: what was picked (absent: the recipe's defaults). The
+  // shopping list buys only these, and cooking the meal uses them. Set with :picks.
+  mise.recipes.v1.IngredientPicks picks = 38;
+  // When the meal is to be served, as HH:mm on its date in the household's time zone; empty when
+  // nobody has said. Cooking works back from it (when to start, when the oven goes on). A dish
+  // reports its meal's time. Set on create (a meal in its own right only) or with :serveTime.
+  string serve_time = 39;
+  // Who's cooking it (person ids, in the household's order); empty when nobody has said. A dish reports its
+  // meal's cooks. Set with :cooks.
+  repeated string cook_person_ids = 40;
+  // For a FREEZER meal, the recipe that finishes it (FreezerBatch.finish_recipe_id), e.g. "Cook spaghetti": it is on
+  // the shopping list for this meal's servings, and cooking the meal cooks it. Empty when the batch needs nothing more
+  // or is gone. Output only.
+  string finish_recipe_id = 41;
+  // The finishing recipe's title. Output only.
+  string finish_recipe_title = 42;
+  // For a RECIPE meal whose recipe asks for a weight (it links a roast guide or has a PER_KG step): how heavy
+  // the meat is, in grams, 100 to 15000; 0 when nobody has said. Cooking the meal starts from it (the start
+  // sheet, when to start, start-by reminders), and a dish with one is cooked with its meal. A dish's weight is
+  // its own: a dish can be a roast too. Set on create or with :roast.
+  int32 weight_grams = 43;
+  // How well done the roast is wanted, with weight_grams: one its roast guide has a timing for. Unspecified
+  // means the guide's default (medium rare, else medium, else its first). Set on create or with :roast.
+  mise.cooking.v1.Doneness doneness = 44;
+}
+
+// A planned leftovers meal made from a cooked meal.
+message LeftoversUse {
+  // The leftovers entry's id.
+  string entry_id = 1;
+  // The day the leftovers are eaten, as YYYY-MM-DD.
+  string date = 2;
+  // How many the leftovers serve; bought for with the meal they come from.
+  int32 servings = 3;
+}
+
+// One line of the shopping list: an ingredient, combined across the week's meals.
+message ShoppingItem {
+  // Stable identifier for the ingredient within the week (its normalised name).
+  string key = 1;
+  // Display name.
+  string name = 2;
+  // Combined amounts, one per unit that could not be merged (e.g. 500 g and 2 tbsp).
+  repeated Amount amounts = 3;
+  // True when at least one recipe lists this ingredient without a quantity ("salt, to taste").
+  bool has_unquantified = 4;
+  // Titles of the planned recipes that use it.
+  repeated string recipe_titles = 5;
+  // Whether it's ticked off as already had. Items on hand (see PantryService) start
+  // ticked; ticking or unticking by hand overrides that for the week.
+  bool checked = 6;
+  // Where we have it, when it's on hand: "Pantry", "Fridge" or "Garden". Empty otherwise.
+  string on_hand = 7;
+  // The planned meals (entry ids) whose recipes use it, in the list's meal order.
+  repeated string entry_ids = 8;
+  // Whether someone ticked or unticked it by hand this week, so checked is their answer rather
+  // than the pantry's guess. Output only.
+  bool answered = 9;
+  // Why the list asks "do we have this?" before it's bought: it's on hand (on_hand says
+  // where; it starts ticked), it's a usual pantry staple, or it grows in the garden but is out of
+  // season (both start unticked). Unspecified when it simply needs buying. Output only.
+  ShoppingItemCheck check = 10;
+  // Each planned meal's share of it, in entry_ids order: what its recipe needs at that meal's
+  // servings. The item's amounts are these added up. Output only.
+  repeated ShoppingItemShare shares = 11;
+  // The shop product it's bought as, when it's linked to one (see ProductLinkService). The same
+  // ingredient is a line of its own for each product: the lasagne's passata isn't the curry's
+  // diced tomatoes. Output only.
+  ShoppingProduct product = 12;
+}
+
+// The shop product a shopping item is bought as.
+message ShoppingProduct {
+  // The product link's id.
+  string link_id = 1;
+  // The shop.
+  mise.products.v1.Store store = 2;
+  // The product's name.
+  string name = 3;
+  // The product's page, http or https.
+  string url = 4;
+  // The store's product code, for Coles and Woolworths; empty otherwise.
+  string stockcode = 5;
+  // How many packs cover the item's amounts, rounded up after adding the meals together. 0 when
+  // that can't be worked out (no pack size, or amounts it can't be compared with).
+  int32 packs = 6;
+}
+
+// One planned meal's share of a shopping item.
+message ShoppingItemShare {
+  // The planned meal (entry id).
+  string entry_id = 1;
+  // What its recipe needs at the meal's servings, one per unit that could not be merged.
+  repeated Amount amounts = 2;
+  // True when its recipe lists the ingredient without a quantity.
+  bool has_unquantified = 3;
+}
+
+// Why a shopping item is worth checking at home before it's bought.
+enum ShoppingItemCheck {
+  // Nothing to check: it needs buying.
+  SHOPPING_ITEM_CHECK_UNSPECIFIED = 0;
+  // On the pantry list: in the pantry or fridge, or in the garden and in season.
+  SHOPPING_ITEM_CHECK_ON_HAND = 1;
+  // Not on the pantry list, but usually in a pantry (salt, olive oil, rice...).
+  SHOPPING_ITEM_CHECK_STAPLE = 2;
+  // On the pantry list as garden produce that's out of season.
+  SHOPPING_ITEM_CHECK_GARDEN_OUT_OF_SEASON = 3;
+}
+
+// A quantity in a unit. An empty unit is a plain count.
+message Amount {
+  double quantity = 1;
+  string unit = 2;
+}
+
+// The combined shopping list for a week.
+message ShoppingList {
+  // The Saturday the week starts on, as YYYY-MM-DD.
+  string week_start = 1;
+  // Items ordered by name.
+  repeated ShoppingItem items = 2;
+  // When the list was marked shopped; unset if it hasn't been.
+  google.protobuf.Timestamp shopped_time = 3;
+  // How it was shopped; unspecified if it hasn't been.
+  ShoppedVia shopped_via = 4;
+  // The planned meals whose shopping_week is this week, by day and slot: the recipe meals it
+  // buys for, and the freezer, leftovers and takeaway meals, which buy nothing themselves.
+  repeated ShoppingMeal meals = 5;
+  // What's still to buy, ready for the Coles trolley. Set only for a parent, and only while the
+  // Coles integration is enabled (the "Coles" feature flag, ADR-0001). Output only.
+  ColesTrolley coles_trolley = 6;
+}
+
+// What a week's list would put in the Coles trolley.
+message ColesTrolley {
+  // Was the address itself: SendToColes gives it, so what's sent is remembered.
+  reserved 1;
+  reserved "url";
+  // The products still to send, one per product code, in the list's order: what's needed less
+  // what was already sent.
+  repeated ColesTrolleyLine lines = 2;
+  // Names of the items still to buy that it can't add: they have no Coles product (see
+  // ProductLinkService).
+  repeated string left_out = 3;
+  // Items that may already be at home and nobody has answered for yet (ShoppingItem.check). They
+  // aren't sent until someone says they need buying.
+  int32 to_check = 4;
+  // What was already sent for this week (SendToColes), by name.
+  repeated ColesTrolleyLine sent = 5;
+}
+
+// One product for the Coles trolley.
+message ColesTrolleyLine {
+  // The product's code at Coles.
+  string stockcode = 1;
+  // The product's name.
+  string name = 2;
+  // How many packs, at least 1.
+  int32 quantity = 3;
+  // True when the packs couldn't be worked out (no pack size, or amounts it can't be compared
+  // with), so quantity is a guess at one.
+  bool quantity_unknown = 4;
+}
+
+// A planned meal as the shopping list sees it.
+message ShoppingMeal {
+  // The meal, with who's eating, its servings and the planned leftovers made from it.
+  MealEntry entry = 1;
+  // The servings its ingredients are bought for: a recipe meal's servings plus extra to freeze
+  // plus its planned leftovers' servings; for a freezer meal with a finishing recipe, the servings
+  // it should feed. 0 for a meal that buys nothing (another freezer meal, takeaway, leftovers, or a
+  // meal nobody is eating).
+  int32 servings_to_buy = 2;
+}
+
+message GetWeekRequest {
+  // Any date in the week, as YYYY-MM-DD.
+  string week_start = 1;
+}
+
+message GetWeekResponse {
+  // The week.
+  Week week = 1;
+}
+
+message CreateMealEntryRequest {
+  // The entry to add: date, slot, the id for its kind (recipe_id, freezer_batch_id,
+  // leftovers_of_entry_id or takeaway_place_id), and optionally kind, servings, status and note.
+  MealEntry entry = 1;
+}
+
+message CreateMealEntryResponse {
+  // The created entry.
+  MealEntry entry = 1;
+}
+
+message DeleteMealEntryRequest {
+  // The entry's id.
+  string id = 1;
+}
+
+message DeleteMealEntryResponse {}
+
+message VoteForMealEntryRequest {
+  // The candidate's id.
+  string id = 1;
+}
+
+message VoteForMealEntryResponse {
+  // The candidate after the vote.
+  MealEntry entry = 1;
+}
+
+message ChooseMealEntryRequest {
+  // The candidate's id.
+  string id = 1;
+}
+
+message ChooseMealEntryResponse {
+  // The entry, now planned.
+  MealEntry entry = 1;
+}
+
+message CookMealEntryRequest {
+  // The planned meal's id.
+  string id = 1;
+}
+
+message CookMealEntryResponse {
+  // The meal, now cooked.
+  MealEntry entry = 1;
+}
+
+message GetShoppingListRequest {
+  // Any date in the week, as YYYY-MM-DD.
+  string week_start = 1;
+}
+
+message GetShoppingListResponse {
+  // The list.
+  ShoppingList shopping_list = 1;
+}
+
+message SetShoppingItemCheckedRequest {
+  // Any date in the week, as YYYY-MM-DD.
+  string week_start = 1;
+  // The item's key.
+  string key = 2;
+  // True when it's already in the pantry.
+  bool checked = 3;
+  // More items' keys to answer the same way, all or none of them: at most 500. key may be empty
+  // when there are some.
+  repeated string keys = 4;
+}
+
+message SetShoppingItemCheckedResponse {}
+
+message SkipMealEntryRequest {
+  // The planned meal's id.
+  string id = 1;
+  // Why it was skipped, e.g. "Ate out". Optional, at most 200 characters.
+  string reason = 2;
+}
+
+message SkipMealEntryResponse {
+  // The meal, now skipped.
+  MealEntry entry = 1;
+}
+
+message SetShoppingListShoppedRequest {
+  // Any date in the week, as YYYY-MM-DD.
+  string week_start = 1;
+  // True to mark the week's shopping done, false to mark it not done yet.
+  bool shopped = 2;
+  // How it was shopped. Unspecified means DONE. Ignored when shopped is false.
+  ShoppedVia via = 3;
+}
+
+message SetShoppingListShoppedResponse {}
+
+message SendToColesRequest {
+  // Any date in the week, as YYYY-MM-DD.
+  string week_start = 1;
+  // Forget what was sent before and send everything still to buy: for when it never arrived.
+  bool again = 2;
+}
+
+message SendToColesResponse {
+  // The coles.com.au address to open, in the browser that's signed in to Coles.
+  string url = 1;
+  // What it adds.
+  repeated ColesTrolleyLine lines = 2;
+}
+
+message MoveMealEntryRequest {
+  // The meal's id: a planned meal or an option up for a vote.
+  string id = 1;
+  // The day to move it to, as YYYY-MM-DD.
+  string date = 2;
+  // The slot to move it to. Required.
+  MealSlot slot = 3;
+  // Why it moved, e.g. "Didn't happen". Optional, at most 200 characters.
+  string reason = 4;
+  // True to swap: the target slot's planned meals take this meal's old place (planned meals only).
+  bool swap = 5;
+}
+
+message MoveMealEntryResponse {
+  // The meal, moved.
+  MealEntry entry = 1;
+}
+
+message SetMealEntryEatersRequest {
+  // The meal's id.
+  string id = 1;
+  // Who's eating (person ids, at most 20). Empty means everyone home who isn't on another
+  // planned meal in that slot if this is the slot's first planned meal with none, else nobody.
+  repeated string eater_ids = 2;
+  // Servings typed by a parent (1 to 100), which then don't follow who's eating; 0 means work
+  // them out.
+  int32 servings = 3;
+}
+
+message SetMealEntryPicksRequest {
+  // The meal's id.
+  string id = 1;
+  // What's picked. Absent puts the recipe's defaults back.
+  mise.recipes.v1.IngredientPicks picks = 2;
+}
+
+message SetMealEntryPicksResponse {
+  // The meal, with its picks.
+  MealEntry entry = 1;
+}
+
+message SetMealEntryServeTimeRequest {
+  // The meal's id (a dish's id sets its meal's time).
+  string id = 1;
+  // When it's served, as HH:mm (00:00 to 23:59); empty clears it.
+  string serve_time = 2;
+}
+
+message SetMealEntryServeTimeResponse {
+  // The meal, with its serve time: the main meal when the id was a dish's.
+  MealEntry entry = 1;
+}
+
+message SetMealEntryRoastRequest {
+  // The meal's id (a dish's id sets the dish's own).
+  string id = 1;
+  // How heavy the meat is, in grams, 100 to 15000 (weight_grams: "Weigh it between 0.1 and 15 kg."); 0 clears
+  // the weight and the doneness.
+  int32 weight_grams = 2;
+  // How well done: one the recipe's roast guide has a timing for. Unspecified means the guide's default; ignored
+  // for a recipe with no guide (a PER_KG step only) and when clearing.
+  mise.cooking.v1.Doneness doneness = 3;
+}
+
+message SetMealEntryRoastResponse {
+  // The meal, with its weight and doneness.
+  MealEntry entry = 1;
+}
+
+message SetMealEntryCooksRequest {
+  // The meal's id (a dish's id sets its meal's cooks).
+  string id = 1;
+  // Who's cooking (person ids); empty clears it.
+  repeated string person_ids = 2;
+}
+
+message SetMealEntryCooksResponse {
+  // The meal, with its cooks: the main meal when the id was a dish's.
+  MealEntry entry = 1;
+}
+
+message SetMealEntryEatersResponse {
+  // The meal, with its eaters and servings.
+  MealEntry entry = 1;
+}
+
+message SetMealEntryExtraToFreezeRequest {
+  // The meal's id.
+  string id = 1;
+  // Extra portions to cook and freeze, 0 to 100 (at least 1 for a meal cooked just for the freezer).
+  int32 extra_to_freeze = 2;
+}
+
+message SetMealEntryExtraToFreezeResponse {
+  // The meal, with its extra to freeze.
+  MealEntry entry = 1;
+}
+
+message PlanMealAcrossDaysRequest {
+  // The recipe to plan, or empty when planning a freezer batch.
+  string recipe_id = 1;
+  // The freezer batch to plan, or empty when planning a recipe.
+  string freezer_batch_id = 2;
+  // The days and slots, in any order (1 to 14, each once; repeats are ignored).
+  repeated MealDay days = 3;
+  // For a recipe: cook once or each time. Unspecified follows the recipe's batchable flag.
+  // Ignored for a freezer batch.
+  BatchCooking cooking = 4;
+  // Servings typed by a parent for each day (1 to 100); 0 works each day out from who's eating.
+  int32 servings = 5;
+  // Extra portions to cook and freeze (0 to 100): on the cooking day when cooked once, else on
+  // the first day. Recipes only.
+  int32 extra_to_freeze = 6;
+  // Who's eating on each day (person ids, at most 20); empty means each day's default (everyone
+  // home who isn't on another planned meal in that slot, for the slot's first such meal).
+  repeated string eater_ids = 7;
+  // A note on each meal, at most 200 characters.
+  string note = 8;
+  // For a recipe with pick groups: what's picked, copied to every day it's cooked (leftovers
+  // follow their meal). Absent means the recipe's defaults (picks: as SetMealEntryPicks).
+  // A freezer batch has nothing to pick (picks: "Only a recipe meal has anything to pick from.").
+  mise.recipes.v1.IngredientPicks picks = 9;
+}
+
+message PlanMealAcrossDaysResponse {
+  // The meals planned, by date then slot.
+  repeated MealEntry entries = 1;
+  // How the recipe was cooked: COOK_ONCE or EACH_TIME; unspecified for a freezer batch.
+  BatchCooking cooking = 2;
+  // Cooked once: the servings the cooking day is bought for (every day's servings plus
+  // extra_to_freeze). 0 otherwise.
+  int32 cook_servings = 3;
+}
+
+message PlanSavedMealRequest {
+  // The saved meal's id.
+  string saved_meal_id = 1;
+  // The day, as YYYY-MM-DD.
+  string date = 2;
+  // Which meal of the day.
+  MealSlot slot = 3;
+  // Servings typed by a parent (1 to 100); 0 works them out from who's eating.
+  int32 servings = 4;
+  // Who's eating (person ids, at most 20); empty means everyone home who isn't on another planned meal in the slot.
+  repeated string eater_ids = 5;
+  // Extra portions of the main to cook and freeze (0 to 100), when the main is a recipe.
+  int32 extra_to_freeze = 6;
+}
+
+message PlanSavedMealResponse {
+  // The meal planned, then the dishes served with it.
+  repeated MealEntry entries = 1;
+}

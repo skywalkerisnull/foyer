@@ -1,0 +1,233 @@
+syntax = "proto3";
+
+package mise.products.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Mise.Contracts.Products.V1";
+
+// Which shop product an ingredient is bought as. A link is the household's default for an
+// ingredient, or one recipe's own choice ("canned tomatoes" is the 400 g can, but the lasagne
+// uses the 700 g passata). An ingredient can be linked at several stores; one is the usual.
+// A link is only an address: no shop is contacted, so Coles ones don't need the Coles integration
+// (the "Coles" feature flag, ADR-0001) to be on.
+service ProductLinkService {
+  // Lists the links, by ingredient: every one, or one recipe's own.
+  rpc ListProductLinks(ListProductLinksRequest) returns (ListProductLinksResponse) {
+    option (google.api.http) = {get: "/v1/product-links"};
+  }
+
+  // Links an ingredient to a product. The store and stockcode are read from the address, and the
+  // name and pack size too when they're left empty. Linking the same ingredient (for the same recipe)
+  // at the same store again replaces that link. Parents only.
+  rpc CreateProductLink(CreateProductLinkRequest) returns (CreateProductLinkResponse) {
+    option (google.api.http) = {
+      post: "/v1/product-links"
+      body: "link"
+      response_body: "link"
+    };
+  }
+
+  // Changes a link's address, name, pack size and usual flag. Its ingredient and recipe stay. Parents only.
+  rpc UpdateProductLink(UpdateProductLinkRequest) returns (UpdateProductLinkResponse) {
+    option (google.api.http) = {
+      put: "/v1/product-links/{link.id}"
+      body: "link"
+      response_body: "link"
+    };
+  }
+
+  // Removes a link. Parents only.
+  rpc DeleteProductLink(DeleteProductLinkRequest) returns (DeleteProductLinkResponse) {
+    option (google.api.http) = {delete: "/v1/product-links/{id}"};
+  }
+
+  // How the links cover the recipes' ingredients: those with no product yet, the most used first, each with links
+  // it might be another name for; and what each link covers. Water is left out.
+  rpc GetProductCoverage(GetProductCoverageRequest) returns (GetProductCoverageResponse) {
+    option (google.api.http) = {get: "/v1/product-links:coverage"};
+  }
+
+  // Says an ingredient isn't the same as one a link is for ("sea salt" isn't "salt"), so GetProductCoverage stops suggesting
+  // it; or takes that back. Parents only.
+  rpc SetProductNotSame(SetProductNotSameRequest) returns (SetProductNotSameResponse) {
+    option (google.api.http) = {
+      post: "/v1/product-links:notSame"
+      body: "*"
+    };
+  }
+
+  // Looks for an ingredient among Coles products, the likeliest first, to link one. The words go to the
+  // product search the household has set up (Coles:SearchPartner), nothing else does; FAILED_PRECONDITION
+  // when there's none, UNAVAILABLE when it doesn't answer. What's found is kept: the same words
+  // are answered from it for 30 days (a day when nothing was found), so prices can be that old. Parents only.
+  rpc SearchProducts(SearchProductsRequest) returns (SearchProductsResponse) {
+    option (google.api.http) = {get: "/v1/products:search"};
+  }
+}
+
+// The shop a product is sold at.
+enum Store {
+  STORE_UNSPECIFIED = 0;
+  STORE_COLES = 1;
+  STORE_WOOLWORTHS = 2;
+  STORE_ALDI = 3;
+  STORE_IGA = 4;
+  // Any other shop: an address and a name only.
+  STORE_OTHER = 5;
+}
+
+// An ingredient linked to a product.
+message ProductLink {
+  // Server-assigned identifier (UUID). Empty on create.
+  string id = 1;
+  // The ingredient, e.g. "canned tomatoes". It does for the same thing written another way ("melted butter" for "butter")
+  // unless that has a link of its own. Required on create.
+  string ingredient = 2;
+  // The ingredient as recipes and the shopping list match it: lower case, singular. Output only.
+  string ingredient_key = 3;
+  // The recipe this link is for; empty for the household's default.
+  string recipe_id = 4;
+  // The store, read from the address. Output only.
+  Store store = 5;
+  // The product's page, http or https. Required.
+  string url = 6;
+  // The store's product code, for Coles and Woolworths; empty otherwise. Output only.
+  string stockcode = 7;
+  // The product's name. Read from the address when empty.
+  string name = 8;
+  // How much one pack holds, in pack_unit. 0 when not known: the list can't say how many to buy.
+  double pack_quantity = 9;
+  // g, kg, ml or l; empty when the pack is counted (12 eggs).
+  string pack_unit = 10;
+  // The one to buy when the ingredient is linked at several stores. The first link is it.
+  bool usual = 11;
+  // The recipe's title, for a recipe's own link. Output only.
+  string recipe_title = 12;
+}
+
+message ListProductLinksRequest {
+  // Only this recipe's own links; empty lists every link.
+  string recipe_id = 1;
+}
+
+message ListProductLinksResponse {
+  // The links, by ingredient, the household's default first, then the usual store first.
+  repeated ProductLink links = 1;
+}
+
+message CreateProductLinkRequest {
+  // The link.
+  ProductLink link = 1;
+}
+
+message CreateProductLinkResponse {
+  // The link as stored.
+  ProductLink link = 1;
+}
+
+message UpdateProductLinkRequest {
+  // The link, with its id.
+  ProductLink link = 1;
+}
+
+message UpdateProductLinkResponse {
+  // The link as stored.
+  ProductLink link = 1;
+}
+
+message DeleteProductLinkRequest {
+  // The link's id.
+  string id = 1;
+}
+
+message DeleteProductLinkResponse {}
+
+message GetProductCoverageRequest {}
+
+message GetProductCoverageResponse {
+  // Ingredients without a product, used by the most recipes first.
+  repeated UnlinkedIngredient unlinked = 1;
+  // What each link is used for; a link no recipe uses isn't here.
+  repeated LinkedIngredient linked = 2;
+}
+
+// An ingredient of at least one recipe that has no product there. Different ways of writing it are one.
+message UnlinkedIngredient {
+  // The way it's most often written, to link it by.
+  string ingredient = 1;
+  // Every way it's written, the commonest first.
+  repeated string names = 2;
+  // How many recipes use it without a product.
+  int32 recipe_count = 3;
+  // The household's links for something like it ("white sugar" for "sugar"), the closest first; at most 3.
+  // A suggestion only: link it to the same product when it's right.
+  repeated string similar_link_ids = 4;
+  // Where it's used without a product, by recipe title.
+  repeated IngredientUse uses = 5;
+}
+
+// One recipe's use of an ingredient.
+message IngredientUse {
+  // The recipe.
+  string recipe_id = 1;
+  // The recipe's title.
+  string recipe_title = 2;
+  // The line as the recipe writes it, e.g. "1 cup sugar".
+  string text = 3;
+}
+
+// What a link covers.
+message LinkedIngredient {
+  // The link.
+  string link_id = 1;
+  // Every way the recipes write what it's used for, the commonest first.
+  repeated string names = 2;
+  // How many recipes use it.
+  int32 recipe_count = 3;
+  // Where it's used, by recipe title.
+  repeated IngredientUse uses = 4;
+}
+
+message SetProductNotSameRequest {
+  // The ingredient without a product, however it's written. Required.
+  string ingredient = 1;
+  // The link suggested for it. Required.
+  string link_id = 2;
+  // True for not the same; false to suggest it again.
+  bool not_same = 3;
+}
+
+message SetProductNotSameResponse {}
+
+message SearchProductsRequest {
+  // What to look for, e.g. "cocoa powder". Required, 200 characters or fewer.
+  string query = 1;
+}
+
+message SearchProductsResponse {
+  // The products found, the likeliest first; at most 30.
+  repeated ShopProduct products = 1;
+  // The words that found them: fewer than asked for when all of them found nothing.
+  string query = 2;
+}
+
+// A product at a shop, not yet linked to anything.
+message ShopProduct {
+  // The store.
+  Store store = 1;
+  // The store's product code.
+  string stockcode = 2;
+  // The product's name with its brand and size, e.g. "Coles Cocoa Powder 250g".
+  string name = 3;
+  // An address for the product, to link it with (CreateProductLink).
+  string url = 4;
+  // How much one pack holds, in pack_unit; 0 when not known.
+  double pack_quantity = 5;
+  // g, kg, ml or l; empty when the pack is counted.
+  string pack_unit = 6;
+  // The price in cents, as a guide: it differs between stores. 0 when not known.
+  int32 price_cents = 7;
+  // The address of a photo of it, on the store's own site; there may be nothing there. Empty when not known.
+  string image_url = 8;
+}

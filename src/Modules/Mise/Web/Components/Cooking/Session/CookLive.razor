@@ -1,0 +1,61 @@
+@* The single swap target of cook mode: the page renders it, every action's htmx answer replaces it, and cook-live.js
+   (Task 8) re-fetches it from data-live-url when the hub says the session changed. It carries the header and the
+   view's body. A finished session shows its read-only summary whichever view asked (data-state=finished stops
+   cook-live.js watching). Kitchen timers sit in it too, so a timer change (timersChanged on the hub) re-fetches it. *@
+<div id="cook-live" class="cook-live" data-session="@Model.Session.Id" data-version="@Model.Session.Version" data-live-url="@Model.LiveUrl" data-state="@(Model.Finished ? "finished" : "active")">
+    @if (Model.Finished)
+    {
+        <CookHeader Model="Model" />
+        <CookFinish Model="Model" />
+    }
+    else
+    {
+        @if (Model.Error is { Length: > 0 } error)
+        {
+            <Alert Tone="AlertTone.Error" class="cook-error">@error</Alert>
+        }
+        <CookHeader Model="Model" />
+        @if (Model.Session.WithFreezer.Length > 0)
+        {
+            <p class="cook-freezer t-small"><Icon Name="IconName.Freezer" Size="16" />@StartCookingModel.WithFreezerLine(Model.Session.WithFreezer)</p>
+        }
+        @if (Model.Kitchen is { } kitchen && Model.View != CookView.Finish)
+        {
+            @* The desktop step view keeps its timers in the right-hand column (CookTimersAside). *@
+            <KitchenTimerStrip Model="kitchen" Class="@(Model.View == CookView.Step ? "only-phone" : null)" />
+        }
+        @switch (Model.View)
+        {
+            case CookView.Steps:
+                <CookStepList Model="Model" />
+                break;
+            case CookView.Ingredients:
+                <div class="cook-body cook-ingredients"><CookIngredients Model="Model" /></div>
+                <CookBackBar Model="Model" />
+                break;
+            case CookView.Finish:
+                <CookFinish Model="Model" />
+                break;
+            case CookView.Timeline:
+                @if (Model.Recipe is not null && Model.Session.Plan is not null)
+                {
+                    <CookTimelineView Recipe="Model.Recipe" Profile="Model.Profile" Plan="Model.Session.Plan" BackHref="@Model.StepUrl(Model.Step)"
+                                      BackLabel="@($"Back to step {Model.Step}")" Now="Model.Now" Zone="Model.Zone" />
+                }
+                else
+                {
+                    <div class="cook-body"><p class="muted">The recipe has gone, so there is no timeline to show.</p></div>
+                    <CookBackBar Model="Model" />
+                }
+                break;
+            default:
+                <CookStepView Model="Model" />
+                <CookBoard Model="Model" />
+                break;
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CookSessionModel Model { get; set; } = null!;
+}

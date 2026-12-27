@@ -1,0 +1,126 @@
+@inherits LayoutComponentBase
+@inject MiseApiClient Api
+@inject NavigationManager Navigation
+@inject TimeProvider Clock
+@inject IConfiguration Configuration
+
+<a class="sr-only sr-only--focusable" href="#main">Skip to content</a>
+@* The tab bar and sidebar swap the whole of #app in place (htmx boost): the page, its styles and scripts stay, so a tab
+   shows as soon as it arrives. Without JavaScript they are plain links; js/pwa.js falls back to an ordinary load when
+   Mise doesn't answer, so the worker can show what is saved. *@
+<div class="app" id="app">
+    @if (member)
+    {
+        <aside class="sidebar only-desktop" hx-boost="true" hx-target="#app" hx-select="#app" hx-swap="outerHTML show:window:top">
+            <a class="wordmark" href="/plan">mise</a>
+            <nav class="nav" aria-label="Main">
+                @foreach (var item in AppNav.Sidebar(parent))
+                {
+                    var active = AppNav.IsActive(item, path);
+                    <a class="@(active ? "nav-item nav-item--active" : "nav-item")" href="@item.Href" aria-current="@(active ? "page" : null)"><Magnet Icon="item.Icon" Size="UiSize.Sm" class="@AppNav.Tone(item)" />@item.Text@if (item.Href == "/shopping"){@ToBuyCount}@if (item.Href == "/cook"){@TimerCount}</a>
+                }
+            </nav>
+            <div class="sidebar__foot">
+                @* Appearance and sign out are on this page. *@
+                <a class="@(AppNav.IsActive(AccountItem, path) ? "nav-item nav-item--active" : "nav-item")" href="/more" title="Profile and settings" aria-current="@(AppNav.IsActive(AccountItem, path) ? "page" : null)"><Avatar Name="@name" class="avatar--sm" />@name<span class="sr-only">, profile and settings</span></a>
+            </div>
+        </aside>
+        <header class="m-header only-phone">
+            <a class="wordmark" href="/plan">mise</a>
+            <a class="avatar-link" href="/more" aria-label="Signed in as @name"><Avatar Name="@name" /></a>
+        </header>
+    }
+    else
+    {
+        <header class="m-header"><span class="wordmark">mise</span></header>
+    }
+    <main id="main" class="app__main">
+        @* Shown by js/pwa.js when Mise can't be reached. *@
+        <p id="offline-bar" class="offline-bar" role="status" hidden></p>
+        @* A new version is waiting for something half typed to be finished with. *@
+        <p id="update-bar" class="offline-bar" role="status" hidden>Mise has been updated. <button type="button" class="link-btn" id="update-now">Update now</button></p>
+        @Body
+    </main>
+    @if (member)
+    {
+        @* Not for a form here: it sets the antiforgery cookie with the first page after signing in. Left to the first page with
+           a form, the pages js/pwa.js saves at the same moment each set their own, and that form is refused. *@
+        <AntiforgeryToken />
+        <nav class="tabbar only-phone" aria-label="Main" hx-boost="true" hx-target="#app" hx-select="#app" hx-swap="outerHTML show:window:top">
+            @foreach (var item in AppNav.Tabs)
+            {
+                <a class="@AppNav.Tone(item)" href="@item.Href" aria-current="@(AppNav.IsActive(item, path) ? "page" : null)"><Icon Name="item.Icon" Size="22" />@item.Text@if (item.Href == "/shopping"){@ToBuyCount}@if (item.Href == "/cook"){@TimerCount}</a>
+            }
+        </nav>
+    }
+    @* Shown by js/errors.js when an htmx request fails (an error status, or no answer); without JavaScript a failed
+       form post gets the error page instead. *@
+    <Toast id="error-toast" Icon="IconName.Warning" class="toast--error" popover="manual">Couldn't reach Mise. Your changes weren't saved. Check the Wi-Fi, then try again.</Toast>
+</div>
+
+@code {
+    private static readonly NavItem AccountItem = new("Settings", "/more", IconName.Settings, ["/more", "/settings"]);
+
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+
+    private bool member;
+    private bool parent;
+    private string name = "You";
+    private string path = "/";
+    private int? toBuy;
+    private int timersRunning;
+    private int timersDone;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // "/" + the base-relative path, without the query, for the active item.
+        var relative = Navigation.ToBaseRelativePath(Navigation.Uri).Split('#')[0];
+        path = "/" + relative.Split('?')[0];
+
+        if (HttpContext is null)
+        {
+            return;
+        }
+
+        var user = HttpContext.User;
+        member = SignedIn.IsMember(user);
+        parent = SignedIn.IsParent(user);
+        name = SignedIn.Name(user);
+
+        if (member)
+        {
+            // The count is a nicety: any failure hides it rather than failing the page.
+            try
+            {
+                var week = Weeks.ToText(Weeks.StartOf(Weeks.Today(Clock, Configuration)));
+                var list = await Api.GetShoppingListAsync(week, HttpContext.RequestAborted);
+                toBuy = list.Items.Count(i => !i.Checked);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                toBuy = null;
+            }
+
+            // So is the Cook tab's timer indicator.
+            try
+            {
+                var list = await Api.ListKitchenTimersAsync(HttpContext.RequestAborted);
+                var now = list.Now?.ToDateTimeOffset() ?? Clock.GetUtcNow();
+                var timers = new KitchenTimersModel(list.Timers, now, Weeks.Zone(Configuration), list.Stamp);
+                timersDone = timers.Alarms.Count;
+                timersRunning = timers.Counting.Count(t => timers.StateOf(t) == Mise.Contracts.Cooking.V1.KitchenTimerState.Running);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                timersRunning = timersDone = 0;
+            }
+        }
+    }
+
+    // The Cook tab's kitchen timer indicator: how many are counting, or that one has run out.
+    private RenderFragment TimerCount => @<text>@if (timersDone > 0){<span class="count count--alarm" title="@TimerTitle"><span class="sr-only">, </span>@timersDone<span class="sr-only"> @(timersDone == 1 ? "timer" : "timers") done</span></span>}else if (timersRunning > 0){<span class="count count--timer" title="@TimerTitle"><span class="sr-only">, </span>@timersRunning<span class="sr-only"> @(timersRunning == 1 ? "timer" : "timers") running</span></span>}</text>;
+
+    private string TimerTitle => timersDone > 0 ? $"{timersDone} kitchen {(timersDone == 1 ? "timer" : "timers")} done" : $"{timersRunning} kitchen {(timersRunning == 1 ? "timer" : "timers")} running";
+
+    private RenderFragment ToBuyCount => @<text>@if (toBuy is > 0){<span class="count"><span class="sr-only">, </span>@toBuy<span class="sr-only"> to buy</span></span>}</text>;
+}
