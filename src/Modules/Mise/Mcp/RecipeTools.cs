@@ -248,7 +248,7 @@ internal sealed class RecipeTools(MiseApiClient api)
         // Its meals go with it, had and to come.
         var days = (await api.ListMealEntriesOfRecipeAsync(it.Id, ct)).Select(m => m.Date).Distinct().ToList();
         var meals = days.Count switch { 0 => "", <= 6 => $", and take it off the plan on {string.Join(", ", days)}", var n => $", and take it off the plan on {n} days from {days[0]} to {days[^1]}" };
-        return $"Delete the recipe {AsksFirstAttribute.Named(it.Title)} for good{meals}.";
+        return $"Delete the recipe {AsksFirstAttribute.Named(it.Title)} for good{meals}.{(days.Count == 0 ? "" : " Dishes served with it then, and leftovers of it, stay on the plan.")}";
     }
 
     /// <summary>Small changes needn't ask. The whole list of ingredients or steps can't be got back.</summary>

@@ -264,6 +264,9 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
     private async Task<string?> SaysRemove(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
         var (it, others) = await MealAsync(call, ct);
+        // It would be refused after the yes. Leftovers that are part of the meal go with it.
+        var left = others.Prepend(it).SelectMany(m => m.Leftovers).Where(l => others.All(o => o.Id != l.EntryId)).MinBy(l => l.Date, StringComparer.Ordinal);
+        if (left is not null && Weeks.TryParse(left.Date, out var day)) throw new McpException(LeftoversRules.InUseMessage(day));
         return others.Count == 0 ? null : $"Remove {Named(it)} and what's served with it: {string.Join(", ", others.Select(Named))}.";
     }
 

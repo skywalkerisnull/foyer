@@ -85,6 +85,26 @@ public class LumenTests
     }
 
     [Theory]
+    [InlineData("D'Arcy", "D' Arcy", "D ' Arcy", "D\\'Arcy", "D''Arcy", "D’ Arcy", "Darcy")]
+    [InlineData("ONeil", "O'Neil", "O’Neil", "O\\'Neil", "O' Neil", "Oneil")]
+    [InlineData("Darcy", "D'Arcy", "D’Arcy", "Darcy")]
+    public void An_apostrophe_goes_astray_in_a_name(string name, params string[] said)
+    {
+        foreach (var one in said) Assert.Equal("Did mise-child-1's eat?", Hide(name).Out($"Did {one}'s eat?"));
+    }
+
+    [Fact]
+    public void A_word_with_a_name_at_its_start_is_still_a_word()
+    {
+        const string words = "I don't, can’t and won't, ma'am. Don\\'t. The don'ts";
+        var hiding = Hide("Can", "Don", "Ma", "Won");
+        Assert.Equal(words, hiding.Out(words));
+        Assert.Equal("mise-child-2'll, mise-child-1's, 'mise-child-4' and mise-child-3 am", hiding.Out("Don'll, Can's, 'Won' and Ma am"));
+        // Quoted side by side, they're two people.
+        Assert.Equal("'Anna' 'Lee'", Hide("Anna Lee").Out("'Anna' 'Lee'"));
+    }
+
+    [Theory]
     [InlineData("James", "the Jameses", "the mise-child-1es")]
     [InlineData("Max", "Maxes' and Max's", "mise-child-1es' and mise-child-1's")]
     [InlineData("Josh", "Joshes", "mise-child-1es")]

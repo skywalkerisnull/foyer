@@ -85,11 +85,15 @@ internal sealed class NameHiding
                 {
                     // D'Arcy, Darcy and D Arcy are one. So are "St. Clair" and "St Clair", but "I saw Anna. Lee came" isn't Anna Lee.
                     var between = folded[ended..from];
-                    pattern.Append(between != "'" && between.Trim(Gap).Length > 0 ? @"[^\p{L}\p{N}]*" : Regex.Match(pattern.ToString(), @"[\p{L}\p{N}]{4}\z").Success ? @"(?:'|(?:[ *~·]|\.(?! ))*)" : "(?:'|[ *~·.]*)");
+                    pattern.Append(between != "'" && between.Trim(Gap).Length > 0 ? @"[^\p{L}\p{N}]*"
+                        // The apostrophe may have a space beside it, a stroke before it or another after it. Elsewhere 'Anna' 'Lee' are two people.
+                        : between == "'" || key.Length == 1 ? @"(?:[ *~·.'\\]{0,3}| *)" : Regex.Match(pattern.ToString(), @"[\p{L}\p{N}]{4}\z").Success ? @"(?:'|(?:[ *~·]|\.(?! ))*)" : "(?:'|[ *~·.]*)");
                 }
 
+                var word = Regex.Escape(folded[from..i]);
+                // O'Neil and D'Arcy, saved without.
+                pattern.Append(key.Length == 0 && word.Length > 2 && word[0] is ('o' or 'd') ? $@"{word[0]}(?:[ \\]?' ?)?{word[1..]}" : word);
                 key.Append(folded[from..i]);
-                pattern.Append(Regex.Escape(folded[from..i]));
                 ended = i;
             }
 
@@ -104,7 +108,9 @@ internal sealed class NameHiding
         var plural = all.Length == 1 ? "" : Regex.IsMatch(all, "(?:[sxz]|[cs]h)$") ? "(?:es|s)?" : "s?";
         // "It's" isn't about a child called S.
         var cut = all is "s" or "t" or "d" or "m" or "ll" or "re" or "ve" ? @"(?<!\p{L}')" : "";
-        return (all, $@"(?<!\p{{L}}){cut}{made}(?={plural}(?!\p{{L}}))", head, tail);
+        // Nor is "don't" about one called Don.
+        var whole = all is "don" or "can" or "won" or "ain" or "shan" or "aren" or "isn" or "didn" or "hasn" ? @"(?![ \\]*'ts?(?!\p{L}))" : all == "ma" ? @"(?![ \\]*'am(?!\p{L}))" : "";
+        return (all, $@"(?<!\p{{L}}){cut}{made}{whole}(?={plural}(?!\p{{L}}))", head, tail);
     }
 
     /// <summary>Which of them are part of a letter or a digit.</summary>

@@ -723,10 +723,19 @@ public class LumenTests(Services services)
 
         // A recipe takes its meals with it.
         var delete = await DraftAsync("delete_recipe", new { recipeId = recipe });
-        Assert.Equal($"Delete the recipe “Satay” for good, and take it off the plan on {day}.\nRecipe: “Satay”", delete.GetProperty("says").GetString());
+        Assert.Equal($"Delete the recipe “Satay” for good, and take it off the plan on {day}. Dishes served with it then, and leftovers of it, stay on the plan.\nRecipe: “Satay”", delete.GetProperty("says").GetString());
         Assert.Equal("LUMEN_DRAFT_STATE_DONE", (await PressAsync(parent, instead)).GetProperty("state").GetString());
         Assert.DoesNotContain("Peas", await parent.GetStringAsync("/mise/v1/weeks/" + day, Ct));
         Assert.Equal("Delete the recipe “Satay” for good.\nRecipe: “Satay”", (await PressAsync(parent, delete)).GetProperty("instead").GetProperty("says").GetString());
+
+        // One with leftovers planned from it can't go before they do, and that's said before anyone is asked.
+        var source = await PlanAsync(new { date = day, slot = "MEAL_SLOT_DINNER", recipeId = recipe });
+        await DishAsync(source, "Rice");
+        var next = DateTime.UtcNow.AddDays(3);
+        await PlanAsync(new { date = next.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), slot = "MEAL_SLOT_DINNER", kind = "MEAL_KIND_LEFTOVERS", leftoversOfEntryId = source });
+        foyer.Gateway.Does = (_, found) => found switch { 0 => new(Asks: [("get_week", new { date = day })]), 1 => new(Asks: [("remove_meal", new { mealId = source })]), _ => new("They have to go first.") };
+        Assert.Empty(Drafts(await AnswerAsync(parent, "Remove it", part: "mise")));
+        Assert.Contains($"{next.DayOfWeek}'s leftovers come from this meal: remove them first.", MockGateway.LastFound(foyer.Gateway.Asked.Last()));
 
         // Choosing one suggestion drops the others.
         var one = await PlanAsync(new { date = day, slot = "MEAL_SLOT_LUNCH", recipeId = recipe, status = "MEAL_ENTRY_STATUS_CANDIDATE" });
