@@ -379,6 +379,22 @@ public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLif
     }
 
     [Fact]
+    public async Task Money_moved_by_a_form_sent_twice_moves_once()
+    {
+        var (groceries, _) = await scene.EnvelopeAsync(28000, name: "Groceries");
+        var (fuel, _) = await scene.EnvelopeAsync(1000, name: "Fuel");
+        var action = $"/prospera/week/envelopes/{fuel.Id}/move";
+        var form = await browser.ReadPageAsync(action);
+        for (var i = 0; i < 2; i++)
+        {
+            using var moved = await browser.SendAsync(Pages.FormRequest(form, action, ("from_envelope_id", groceries.Id), ("to_envelope_id", fuel.Id), ("amount_cents", "20.50"), ("date", "2026-12-25")), TestContext.Current.CancellationToken);
+            Assert.Equal(HttpStatusCode.Redirect, moved.StatusCode);
+        }
+
+        Assert.Contains("Groceries, $2,219.50 left", await browser.ReadPageAsync("/prospera/week/move"));
+    }
+
+    [Fact]
     public async Task Money_moves_to_cover_an_envelope_that_is_over()
     {
         var (groceries, _) = await scene.EnvelopeAsync(28000, name: "Groceries");

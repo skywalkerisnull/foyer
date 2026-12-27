@@ -5,6 +5,7 @@
 {
     <form method="post" action="@Address" @attributes="Htmx">
         <AntiforgeryToken />
+        @if (!Asks) { <input type="hidden" name="@SentForms.Field" value="@Guid.NewGuid()" autocomplete="off" /> }
         @ChildContent
         <button class="@(Icon is not null ? "btn btn--icon" : Quiet ? "btn btn--quiet" : "btn")" type="submit" aria-label="@(Says ?? (Icon is null ? null : Label))">@if (Icon is null) {@Label} else {<Icon Name="@Icon" />}</button>
     </form>

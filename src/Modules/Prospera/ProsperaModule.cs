@@ -82,6 +82,8 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddScoped<RecurringGrpcService>();
         services.AddHostedService<ImportDraftCleaner>();
         services.AddHostedService<AssistantCallCleaner>();
+        services.AddSingleton<SentForms>();
+        services.AddHostedService<SentFormCleaner>();
 
         // Prospera's own services only: a failure's message can quote what it was about, so it goes neither to the caller nor to the log.
         var grpc = services.AddGrpc();

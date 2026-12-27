@@ -1,0 +1,34 @@
+using Microsoft.EntityFrameworkCore;
+using Prospera.Server.Data;
+
+namespace Prospera.Server.Web;
+
+/// <summary>Forgets which forms were sent after 60 days. Runs at start-up and every hour.</summary>
+internal sealed class SentFormCleaner(IServiceProvider services, TimeProvider clock, ILogger<SentFormCleaner> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromHours(1), clock);
+        do
+        {
+            try
+            {
+                await RoundAsync(services, stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Forgetting old sent forms failed.");
+            }
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    /// <summary>Not while Prospera is turned off. What is past its time then goes in the first round after.</summary>
+    public static async Task RoundAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await using var scope = services.CreateAsyncScope();
+        if (!await scope.ServiceProvider.GetRequiredService<IParts>().IsOnAsync(ProsperaModule.Id, ct)) return;
+        var before = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow() - SentFormEntity.KeptFor;
+        await Telemetry.RoundAsync(ProsperaModule.Id, "forget old sent forms", () => scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().SentForms.Where(s => s.At <= before).ExecuteDeleteAsync(ct));
+    }
+}
