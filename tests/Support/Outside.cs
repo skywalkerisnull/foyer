@@ -19,6 +19,8 @@ public sealed class Outside : HttpMessageHandler
     public string? OddState { get; set; }
     /// <summary>Graph refuses this many calls that have a token, as it does one taken back early.</summary>
     public int GraphRefuses { get; set; }
+    /// <summary>What Microsoft answers a sign-in's code with, when it isn't a token.</summary>
+    public string? CodeRefused { get; set; }
     /// <summary>What Microsoft says to a refresh token: null for yes.</summary>
     public string? RefreshRefused { get; set; }
     public System.Collections.Concurrent.ConcurrentQueue<(string Path, string Body)> Heard { get; } = new();
@@ -59,6 +61,7 @@ public sealed class Outside : HttpMessageHandler
         }
 
         TokenRequests.Enqueue(body);
+        if (CodeRefused is { } refusal && body.Contains("grant_type=authorization_code", StringComparison.Ordinal)) return Say(HttpStatusCode.BadRequest, refusal);
         if (RefreshRefused is { } why && body.Contains("grant_type=refresh_token", StringComparison.Ordinal)) return Say(HttpStatusCode.BadRequest, $$"""{"error":"{{why}}"}""");
         using var again = new HttpRequestMessage(request.Method, request.RequestUri) { Content = new StringContent(body, Encoding.UTF8, new MediaTypeHeaderValue("application/x-www-form-urlencoded")) };
         return await provider.SendAsync(again, ct);
