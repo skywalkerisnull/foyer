@@ -59,7 +59,7 @@
                 @if (group.Count > 1)
                 {
                     <details class="data-table"><summary>@(group.Count == 2 ? "Once more" : $"{group.Count - 1} more times")</summary>
-                        @foreach (var again in group.Skip(1)) { <span class="row-meta">@Said(again).More</span> }
+                        @foreach (var again in group.Skip(1)) { <span class="row-meta">@Said(again).More@if (Link(again) is var (its, words) && its != link?.Href) { <text> </text><a class="tap" href="@its">@words</a> }</span> }
                     </details>
                 }
             </span>
