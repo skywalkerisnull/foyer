@@ -159,6 +159,8 @@ public class LumenTests(Containers containers)
     [InlineData("D'Arcy", "D’Arcy slept, D'Arcy's nap", "the baby slept, the baby's nap")]
     [InlineData("小美", "小美今天吐了", "the baby今天吐了")]
     [InlineData("美", "美吐了", "the baby吐了")]
+    [InlineData("지민", "지민이가 잤다", "the baby이가 잤다")]
+    [InlineData("Mia — Rose", "Mia — asleep, e.g. now", "the baby — asleep, e.g. now")]
     [InlineData("Mia van Dyk", "Mia van Dyk and the van", "the baby van the baby and the van")]
     public void The_name_goes_however_its_written(string name, string said, string sent) =>
         Assert.Equal(sent, Feeding.Services.Lumen.BabyNames.Of(name, [])!.Without(said));
@@ -201,25 +203,27 @@ public class LumenTests(Containers containers)
     }
 
     /// <summary>The model knows it without the name, and what it plans is still that food: one with a reaction is still left out.</summary>
-    [Fact]
-    public async Task A_food_called_after_the_baby_can_be_planned_and_is_known_when_it_was_reacted_to()
+    [Theory]
+    [InlineData("'")]
+    [InlineData("’")]
+    public async Task A_food_called_after_the_baby_can_be_planned_and_is_known_when_it_was_reacted_to(string apostrophe)
     {
         await using var model = await ModelGateway.StartAsync();
         await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
         using var api = await app.ApiAsync();
         await NamedAsync(api, "Mia");
-        await api.FoodAsync("Mia's mash");
-        var bad = await api.FoodAsync("Mia's custard", allergen: true);
+        await api.FoodAsync($"Mia{apostrophe}s mash");
+        var bad = await api.FoodAsync($"Mia{apostrophe}s custard", allergen: true);
         await api.PostAsync<Reaction>($"reactions?time_zone={Sydney}", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { bad.Id } });
         var day = $"{DateTime.UtcNow.AddDays(3):yyyy-MM-dd}";
         model.Uses("get_catalog", new { }).Uses("propose_meal_plan", new { entries = new[] { new { date = day, meal = "Lunch", item = "the baby's mash" }, new { date = day, meal = "Dinner", item = "The baby's custard" } } });
         var draft = (await AnsweredAsync(api, Question("Plan it"))).Messages[^1].Draft;
-        Assert.Contains("the baby's mash", Read(model));
+        Assert.Contains($"the baby{apostrophe}s mash", Read(model));
         Assert.DoesNotContain("Mia", Read(model));
         var good = Assert.Single(draft.Rows, r => r.Chosen);
-        Assert.Equal("Mia's mash", good.Name);
+        Assert.Equal($"Mia{apostrophe}s mash", good.Name);
         Assert.DoesNotContain("New", good.About);
-        Assert.Contains(draft.Notes, n => n.Contains("Mia's custard", StringComparison.Ordinal) && n.Contains("reaction", StringComparison.Ordinal));
+        Assert.Contains(draft.Notes, n => n.Contains($"Mia{apostrophe}s custard", StringComparison.Ordinal) && n.Contains("reaction", StringComparison.Ordinal));
     }
 
     [Theory, InlineData("BABY_SEX_FEMALE", true), InlineData("BABY_SEX_MALE", true), InlineData("BABY_SEX_UNSPECIFIED", false)]

@@ -49,7 +49,7 @@ public sealed partial class BabyNames
         {
             // A food's own name, and not a "Clementine's mash".
             if (only.Matches(k).All(m => Foods.Contains(m.Value) && !Regex.IsMatch(k[(m.Index + m.Length)..], "^['’]s"))) kept.Add(k);
-            else if (only.Replace(k, Instead) is var called && !all.Contains(called)) back.TryAdd(called, k);
+            else if (only.Replace(k, Instead) is var called && !all.Contains(called)) back.TryAdd(called.Replace('’', '\''), k);
         }
 
         // One that is the name and nothing more can't be told from it in a sentence: only where it's a value by itself.
@@ -61,7 +61,7 @@ public sealed partial class BabyNames
     public static BabyNames? Of(string? name, IEnumerable<string> known)
     {
         var all = Whole(name ?? "").Split([' ', '\t', '-', ',', '.', '"', '(', ')'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(p => p.Length > 1 || !char.IsAscii(p[0])).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            .Where(p => p.Length > 1 || Unspaced().IsMatch(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         // "Al" is somebody's whole name.
         var parts = all.Where(p => !Small.Contains(p)).ToList() is { Count: > 0 } some ? some : all;
         return parts.Count == 0 ? null : new(parts, known);
@@ -109,8 +109,8 @@ public sealed partial class BabyNames
     /// <summary>With any apostrophe: phones type a curly one.</summary>
     private static string Written(string word) => Regex.Replace(Regex.Escape(word), "['’‘ʼ]", "['’‘ʼ]");
 
-    /// <summary>Thai, Lao, Burmese, Khmer, Japanese and Chinese.</summary>
-    [GeneratedRegex(@"[\u0E00-\u0EFF\u1000-\u109F\u1780-\u17FF\u3040-\u30FF\u3400-\u9FFF]")]
+    /// <summary>Thai, Lao, Burmese, Khmer, Japanese and Chinese; and Korean, where endings join on.</summary>
+    [GeneratedRegex(@"[\u0E00-\u0EFF\u1000-\u109F\u1780-\u17FF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]")]
     private static partial Regex Unspaced();
 
     private static string Capital(string word) => word[..1].ToUpperInvariant() + word[1..].ToLowerInvariant();
