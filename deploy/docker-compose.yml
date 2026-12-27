@@ -9,6 +9,9 @@ services:
       # Which assistants may connect, a line each: Auth__Assistants__<client id>=<the name people see>
       - path: assistants.env
         required: false
+      # Feeding's camera, language model and room sensors: the names are in src/Modules/Feeding.Module/CLAUDE.md. Without it, it has none of the three.
+      - path: feeding.env
+        required: false
     container_name: foyer
     restart: unless-stopped
     # Nothing is written but its keys. Uploads too big for memory go to /tmp, which is memory too: a bank's file never reaches the disk.
@@ -25,7 +28,7 @@ services:
       - "0.0.0.0:5620:8080"
     environment:
       DOTNET_GCHeapHardLimitPercent: "3C"
-      Modules: foyer,mise,prospera,potager,tablinum
+      Modules: ${FOYER_MODULES:-foyer,mise,prospera,potager,tablinum,feeding}
       ConnectionStrings__foyer: "Host=postgres;Port=5432;Database=foyer;Username=foyer;Password=${FOYER_DB_PASSWORD:?set FOYER_DB_PASSWORD}"
       Auth__Authority: ${FOYER_AUTH_AUTHORITY:?set FOYER_AUTH_AUTHORITY}
       Auth__ClientId: ${FOYER_AUTH_CLIENT_ID:?set FOYER_AUTH_CLIENT_ID}
@@ -48,10 +51,50 @@ services:
       - ${FOYER_CERTIFICATE:?set FOYER_CERTIFICATE}:/etc/foyer/certs/entra.pfx:ro
     networks:
       - shared
+      - feeding
+
+  # Feeding's camera and language model, each only with its profile (deploy/feeding/README.md). Foyer alone can reach them.
+  feeding-camera:
+    profiles: [camera]
+    image: bluenviron/mediamtx:1.18.2
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    environment:
+      MTX_PATHS_NURSERY_SOURCE: ${FEEDING_CAMERA_SOURCE:-}
+      MTX_AUTHINTERNALUSERS_0_PASS: ${FEEDING_CAMERA_PASSWORD:-sha256:unset}
+      # What a browser is told to ask for the picture: a container's own address is no use to it.
+      MTX_WEBRTCADDITIONALHOSTS: ${FEEDING_CAMERA_HOST:-192.168.1.10}
+    volumes:
+      - ./feeding/mediamtx.yml:/mediamtx.yml:ro
+    ports:
+      # The picture itself, encrypted for whoever Foyer let ask. The signalling (8889) isn't published.
+      - "0.0.0.0:3478:3478/udp"
+    networks:
+      - feeding
+
+  feeding-lumen:
+    profiles: [lumen]
+    image: ghcr.io/berriai/litellm@sha256:a50b02a6056095da29308310bb608f0509e08ddcd1d105bae9c21007d82b0e95
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    # It needs over 1 GB just to start.
+    mem_limit: 2g
+    environment:
+      LITELLM_MASTER_KEY: ${FEEDING_LITELLM_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+    volumes:
+      - ./feeding/litellm.yaml:/app/config.yaml:ro
+    networks:
+      - feeding
 
 networks:
   shared:
     external: true
+  feeding:
 
 volumes:
   foyer-keys:

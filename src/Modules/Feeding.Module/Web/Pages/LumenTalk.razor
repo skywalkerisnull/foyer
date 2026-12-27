@@ -1,0 +1,75 @@
+@page "/feeding/lumen/{Id:int}"
+@inject FeedingClient Api
+@inject Household Home
+@inject LumenSettings Lumen
+@inject NavigationManager Nav
+@inject Rights Rights
+<PageTitle>@(all?.Summary.Title ?? "Lumen")</PageTitle>
+@if (all is not null)
+{
+    <div class="wrap narrow fd" data-talk="@Id">
+        <div class="head"><h1>@all.Summary.Title</h1></div>
+        @if (Said is { } said)
+        {
+            <p class="wrong" role="alert">@said</p>
+        }
+        <section class="talk">
+            @foreach (var m in before)
+            {
+                <LumenSaid Of="m" In="Id" />
+            }
+            <div aria-live="polite"><LumenReply Id="Id" Read="all" /></div>
+        </section>
+        @if (Rights.Lumen && Lumen.On)
+        {
+            <section>
+                <form method="post" action="/feeding/lumen/@Id" @formname="ask" @onsubmit="AskAsync" novalidate hx-disabled-elt="find button">
+                    <AntiforgeryToken /><input type="hidden" name="client_id" value="@(posted?["client_id"] ?? Guid.NewGuid().ToString())" />
+                    <LumenAsk Label="Ask something else" Text="@(posted?["text"] ?? "")" Wrong="@wrong" />
+                    <div class="btns"><button class="btn p">Ask</button></div>
+                </form>
+            </section>
+        }
+        <p class="n">Lumen offers guidance, not medical advice. Talk to your doctor or child health nurse about any worry. In an emergency phone 000.</p>
+        <div class="btns"><a class="btn" href="/feeding/lumen">All conversations</a>
+            @if (Rights.Lumen)
+            {
+                <form method="post" action="/feeding/lumen/@Id/pin"><AntiforgeryToken /><input type="hidden" name="_handler" value="pin" /><input type="hidden" name="pinned" value="@(all.Summary.Pinned ? "no" : "yes")" /><button class="btn">@(all.Summary.Pinned ? "Take the pin away" : "Pin it")</button></form>
+                <form method="post" action="/feeding/lumen/@Id/delete"><AntiforgeryToken /><input type="hidden" name="_handler" value="delete" /><button class="btn danger">Delete</button></form>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "said")] private string? Code { get; set; }
+    private Conversation? all;
+    private IReadOnlyList<LumenMessage> before = [];
+    private Posted? posted;
+    private string? wrong;
+    private string? Said => Code switch { "choose" => "Choose at least one to confirm.", "old" => "That draft can't be saved any more. Ask again.", _ => null };
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!HttpMethods.IsGet(Context.Request.Method)) Rights.NeedLumen();
+        if (Context.Request.HasFormContentType) posted = Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted));
+        all = await Api.ConversationAsync(Id, Home.Zone.Id, Context.RequestAborted);
+        // What came of the last question is a part of its own, as it can still be on its way.
+        before = all.Messages.LastOrDefault() is { Question: false } ? [.. all.Messages.SkipLast(1)] : all.Messages;
+    }
+
+    private async Task AskAsync()
+    {
+        try
+        {
+            await Api.AskAsync(new() { ConversationId = Id, Text = posted!["text"], TimeZone = Home.Zone.Id, ClientId = posted["client_id"] }, Context.RequestAborted);
+            Nav.NavigateTo($"/feeding/lumen/{Id}");
+        }
+        catch (ApiValidationException e)
+        {
+            wrong = e.Fields.Count > 0 ? string.Join(" ", e.Fields.Values) : e.Message;
+        }
+    }
+}

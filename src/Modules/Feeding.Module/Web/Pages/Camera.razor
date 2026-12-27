@@ -1,0 +1,20 @@
+@page "/feeding/camera"
+@inject IConfiguration Configuration
+@inject Household Home
+<PageTitle>Camera</PageTitle>
+<div class="wrap narrow fd" data-now="@Home.ServerTime">
+    <div class="head"><h1>Camera</h1></div>
+    @if (Configuration.Gateway() is null)
+    {
+        <section><p class="n">No camera has been set up.</p></section>
+    }
+    else
+    {
+        <section data-camera data-live>
+            <video class="cam" playsinline controls aria-label="The baby's room, live"></video>
+            <p class="state" role="status" data-said>The camera needs JavaScript.</p>
+            <div class="btns"><button class="btn p" type="button" data-sound hidden>Turn the sound on</button><button class="btn" type="button" data-pip hidden>Keep it on top</button><button class="btn" type="button" data-again hidden>Try again</button></div>
+        </section>
+    }
+    <RoomNow />
+</div>

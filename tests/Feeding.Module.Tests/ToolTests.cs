@@ -1,0 +1,302 @@
+using System.Reflection;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Feeding.Contracts.V1;
+using Feeding.Module.Tests.Api;
+using Foyer;
+using Google.Protobuf.Reflection;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+
+namespace Feeding.Module.Tests;
+
+/// <summary>Feeding for assistants, through Foyer's /mcp and the SDK's own client.</summary>
+public class ToolTests(Containers containers)
+{
+    private const string Sydney = "Australia/Sydney";
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private sealed class Helper(FeedingApp app, McpClient client) : IAsyncDisposable
+    {
+        public McpClient Client => client;
+
+        public async Task<(bool Failed, string Text)> TryAsync(string tool, object? arguments = null)
+        {
+            var values = arguments?.GetType().GetProperties().ToDictionary(p => p.Name, p => p.GetValue(arguments));
+            var result = await client.CallToolAsync(tool, values, cancellationToken: Ct);
+            return (result.IsError == true, string.Join("\n", result.Content.OfType<TextContentBlock>().Select(c => c.Text)));
+        }
+
+        public async Task<JsonNode> ReadAsync(string tool, object? arguments = null)
+        {
+            var (failed, text) = await TryAsync(tool, arguments);
+            Assert.False(failed, $"{tool}: {text}");
+            Assert.False(text.StartsWith("Held:", StringComparison.Ordinal), $"{tool}: {text}");
+            return JsonNode.Parse(text)!;
+        }
+
+        /// <summary>Held until the person says yes. What they're asked, and the answer once they have.</summary>
+        public async Task<(string Asked, string Text)> AskAsync(string tool, object arguments)
+        {
+            var (_, held) = await TryAsync(tool, arguments);
+            Assert.StartsWith("Held:", held);
+            using var person = await app.ApiAsync();
+            var ask = Assert.Single(JsonNode.Parse(await person.GetStringAsync("/v1/assistant-asks", Ct))!["asks"]!.AsArray())!;
+            (await person.PostAsync($"/v1/assistant-asks/{ask["id"]}:answer", new StringContent("{\"yes\":true}", Encoding.UTF8, "application/json"), Ct)).EnsureSuccessStatusCode();
+            var (failed, text) = await TryAsync("check_on_call", new { callId = Regex.Match(held, "callId \"([^\"]+)\"").Groups[1].Value });
+            Assert.False(failed, text);
+            return ((string)ask["says"]!, text);
+        }
+
+        public ValueTask DisposeAsync() => client.DisposeAsync();
+    }
+
+    private static async Task<Helper> ConnectAsync(FeedingApp app, bool changes = true) => new(app, await McpClient.CreateAsync(
+        new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(app.Address, "mcp"), TransportMode = HttpTransportMode.StreamableHttp }, await app.AssistantAsync(changes), ownsHttpClient: true), cancellationToken: Ct));
+
+    [Fact]
+    public void Everything_the_api_does_has_a_tool()
+    {
+        var methods = typeof(TodayReflection).Assembly.GetTypes().Where(t => t.Name.EndsWith("Reflection", StringComparison.Ordinal))
+            .Select(t => (FileDescriptor)t.GetProperty("Descriptor")!.GetValue(null)!).SelectMany(f => f.Services).SelectMany(s => s.Methods).Select(m => m.Name).ToHashSet();
+        var tools = new FeedingModule().Tools.SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttribute<RpcAttribute>()?.Names ?? []).ToHashSet();
+        // A file is more than an assistant can send in a call.
+        Assert.Equal(["ImportRecords"], methods.Except(tools));
+        Assert.Empty(tools.Except(methods));
+    }
+
+    [Fact]
+    public async Task Lumen_is_asked_and_its_draft_saved_only_when_the_person_agrees()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, ["--Home:TimeZone=" + Sydney, .. model.Settings]);
+        await using var helper = await ConnectAsync(app);
+        Assert.True((bool)(await helper.ReadAsync("get_lumen"))["on"]!);
+        Assert.Equal("last 7 days", (string)(await helper.ReadAsync("preview_lumen", new { range = "Week" }))["range"]!);
+        model.Uses("propose_event", new { events = new[] { new { category = "Milestone", title = "First crawl" }, new { category = "Health", title = "Fever" } } });
+        var (asked, text) = await helper.AskAsync("ask_lumen", new { question = "Log a crawl", range = "Week" });
+        Assert.Contains("“Log a crawl”", asked);
+        var answered = JsonNode.Parse(text)!;
+        var id = (int)answered["summary"]!["id"]!;
+        for (var i = 0; i < 50 && answered["answering"] is not null; i++)
+        {
+            await Task.Delay(100, Ct);
+            answered = await helper.ReadAsync("get_lumen_conversation", new { id });
+        }
+
+        // Its words once, not as a page's HTML too.
+        Assert.Null(answered["messages"]![1]!["html"]);
+        var draft = (int)answered["messages"]![1]!["draft"]!["id"]!;
+        var (says, saved) = await helper.AskAsync("confirm_lumen_draft", new { conversationId = id, draftId = draft, rows = new[] { 1 } });
+        Assert.Contains("“Fever. Health, ", says);
+        Assert.DoesNotContain("First crawl", says);
+        Assert.Contains("Logged 1 event", saved);
+        await helper.TryAsync("pin_lumen_conversation", new { id, pinned = true });
+        Assert.True((bool)(await helper.ReadAsync("list_lumen_conversations", new { words = "crawl" }))["conversations"]![0]!["pinned"]!);
+        Assert.Contains("Deleted", (await helper.TryAsync("delete_lumen_conversation", new { id })).Text);
+        Assert.Contains("Restored", (await helper.TryAsync("restore_lumen_conversation", new { id })).Text);
+    }
+
+    [Fact]
+    public async Task Every_tool_says_what_it_does_and_the_guide_says_how_to_be_careful()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        var tools = (await helper.Client.ListToolsAsync(cancellationToken: Ct)).ToList();
+        var ours = new FeedingModule().Tools.SelectMany(t => t.GetMethods()).Select(m => m.GetCustomAttribute<ModelContextProtocol.Server.McpServerToolAttribute>()?.Name).OfType<string>().ToList();
+        Assert.Empty(ours.Except(tools.Select(t => t.Name)));
+        Assert.All(tools.Where(t => ours.Contains(t.Name)), t =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(t.Description), t.Name);
+            Assert.False(string.IsNullOrWhiteSpace(t.ProtocolTool.Annotations?.Title ?? t.ProtocolTool.Title), t.Name);
+            Assert.True(t.ProtocolTool.Annotations?.ReadOnlyHint == true || t.ProtocolTool.Annotations?.DestructiveHint is not null, t.Name);
+        });
+        foreach (var said in (string[])["get_today", "000", "reaction", "Never work it", "wheeze", "hoarse", "swollen tongue", "swollen or tight throat", "collapse", "pale and floppy"]) Assert.Contains(said, helper.Client.ServerInstructions, StringComparison.Ordinal);
+    }
+
+    /// <summary>The tools run in the front, wherever the part does.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Today_is_read_and_a_day_is_logged_in_the_familys_own_time(bool split)
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, split, "--Home:TimeZone=" + Sydney);
+        await using var helper = await ConnectAsync(app);
+        var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(Sydney));
+        var (today, hourAgo) = (now.ToString("yyyy-MM-dd"), now.AddHours(-1));
+        var feed = await helper.ReadAsync("log_feed", new { breastMinutes = 12, formulaMl = 60, vitaminD = true, time = hourAgo.ToString("yyyy-MM-dd HH:mm") });
+        // With its offset, so nobody takes it for another zone's.
+        Assert.Equal(hourAgo.ToString("yyyy-MM-ddTHH:mm:00zzz"), (string)feed["time"]!);
+        await helper.ReadAsync("log_nappy", new { wet = "Large", dirty = "Small", colour = "Yellow" });
+        var start = await helper.ReadAsync("start_sleep");
+        Assert.Null(start["endTime"]);
+        var read = await helper.ReadAsync("get_today");
+        Assert.StartsWith(today, (string)read["now"]!);
+        // Just after midnight an hour ago was yesterday, and so was its vitamin D.
+        Assert.Equal((60, hourAgo.Date == now.Date), ((int)read["today"]!["lastFeed"]!["formulaMl"]!, (bool)read["today"]!["vitaminD"]!));
+        Assert.NotNull(read["today"]!["currentSleep"]);
+        Assert.NotNull((await helper.ReadAsync("end_sleep"))["endTime"]);
+        Assert.Contains("No sleep", (await helper.TryAsync("end_sleep")).Text);
+        await helper.ReadAsync("log_measurement", new { weightKg = 6.4 });
+        await helper.ReadAsync("log_event", new { title = "First laugh", category = "Milestone" });
+        await helper.ReadAsync("log_sleep", new { start = now.AddHours(-5).ToString("yyyy-MM-dd HH:mm"), end = now.AddHours(-4).ToString("yyyy-MM-dd HH:mm") });
+        var entries = (await helper.ReadAsync("get_timeline", new { from = now.AddDays(-1).ToString("yyyy-MM-dd"), to = today }))["entries"]!.AsArray();
+        Assert.Equal(["Event", "Feed", "Measurement", "Nappy", "Sleep", "Sleep"], entries.Select(e => (string)e!["kind"]!).Order());
+
+        // Only what's given changes.
+        var changed = await helper.ReadAsync("change_feed", new { id = (int)feed["id"]!, formulaMl = 90 });
+        Assert.Equal((90, 12), ((int)changed["formulaMl"]!, (int)changed["breastMinutes"]!));
+        Assert.Equal((string)feed["time"]!, (string)changed["time"]!);
+        Assert.Contains("Deleted", (await helper.TryAsync("delete_entry", new { kind = "Feed", id = (int)feed["id"]! })).Text);
+        Assert.Contains("Restored", (await helper.TryAsync("restore_entry", new { kind = "Feed", id = (int)feed["id"]! })).Text);
+        Assert.Equal(90, (int)(await helper.ReadAsync("get_entry", new { kind = "Feed", id = (int)feed["id"]! }))["formulaMl"]!);
+        Assert.Single((await helper.ReadAsync("list_entries", new { kind = "Nappy", from = today, to = today }))["entries"]!.AsArray());
+        Assert.True((await helper.TryAsync("log_feed", new { formulaMl = 60, time = "half past two" })).Failed);
+    }
+
+    [Fact]
+    public async Task What_could_hurt_is_asked_first_in_words()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        var (asked, made) = await helper.AskAsync("add_medicine", new { name = "Paracetamol", hoursBetween = 4, maxDoses = 4, periodHours = 24 });
+        Assert.Contains("“Paracetamol”", asked);
+        Assert.Contains("4h apart, at most 4 in 24h", asked);
+        var id = (int)JsonNode.Parse(made)!["id"]!;
+        // Giving one is what happened, so it's kept, with when the next may be.
+        var dose = await helper.ReadAsync("log_dose", new { medicineId = id });
+        Assert.Equal("MEDICINE_STATE_WAITING", (string)dose["medicine"]!["status"]!["state"]!);
+        Assert.NotNull(dose["medicine"]!["status"]!["nextDoseTime"]);
+        // Another so soon is theirs to say yes to, with why. Sent again, it's the same one and isn't asked about.
+        var again = Guid.NewGuid().ToString();
+        var (early, _) = await helper.AskAsync("log_dose", new { medicineId = id, clientId = again });
+        Assert.Contains("“Paracetamol” was given at", early);
+        Assert.Contains("needs 4h between doses", early);
+        await helper.ReadAsync("log_dose", new { medicineId = id, clientId = again });
+        // The same id on another kind of record says nothing about this one.
+        var onAFeed = Guid.NewGuid().ToString();
+        await helper.ReadAsync("log_feed", new { breastMinutes = 5, vitaminD = true, time = $"{DateTime.UtcNow.AddDays(-3):yyyy-MM-dd} 10:00", clientId = onAFeed });
+        var (alike, _) = await helper.AskAsync("log_dose", new { medicineId = id, clientId = onAFeed });
+        Assert.StartsWith("Record that", alike);
+        await helper.AskAsync("add_medicine", new { name = "Vitamin D", hoursBetween = 20 });
+        await helper.ReadAsync("log_feed", new { breastMinutes = 5, vitaminD = true });
+        var (second, _) = await helper.AskAsync("log_feed", new { breastMinutes = 6, vitaminD = true });
+        Assert.Contains("needs 20h between doses", second);
+        await helper.ReadAsync("log_feed", new { breastMinutes = 7 });
+        var (guide, _) = await helper.AskAsync("change_formula_settings", new { feedsPerDay = 6, adjustmentPercent = 20 });
+        Assert.Contains("Feeds a day: 6. It was: ", guide);
+        Assert.Contains("Adjustment: 20%. It was: 0%.", guide);
+        await helper.ReadAsync("change_formula_settings", new { feedsPerDay = 6 });
+        // Its notes are where an amount is kept, so they're seen whole, however long.
+        var amount = string.Concat(Enumerable.Repeat("With food. ", 12)) + "10 mL";
+        var (told, baby) = await helper.AskAsync("change_baby", new { birthDate = "2026-06-01", notes = "Eczema" });
+        Assert.Contains("Date of birth: “01/06/2026”. It was: “Not said”.", told);
+        Assert.DoesNotContain("Name:", told);
+        Assert.Contains("2026-06-01", baby);
+        var noted = await helper.AskAsync("change_medicine", new { id, notes = amount });
+        Assert.Contains("10 mL", noted.Asked);
+        Assert.Equal(amount, (string)JsonNode.Parse(noted.Text)!["notes"]!);
+        noted = await helper.AskAsync("change_medicine", new { id, notes = "" });
+        Assert.Contains("10 mL", noted.Asked);
+        Assert.Contains("2.5 mL", (await helper.AskAsync("add_medicine", new { name = "Drops", hoursBetween = 6, notes = "2.5 mL" })).Asked);
+        Assert.Contains("6h apart", (await helper.AskAsync("change_medicine", new { id, hoursBetween = 6 })).Asked);
+        Assert.Contains("Paracetamol", (await helper.AskAsync("delete_entry", new { kind = "Dose", id = (int)dose["dose"]!["id"]! })).Asked);
+        Assert.Contains("“Paracetamol”", (await helper.AskAsync("delete_medicine", new { id })).Asked);
+        // With another of its name since, there'd be two, each with its own limits.
+        using var api = await app.ApiAsync();
+        var other = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "paracetamol", Active = true, IntervalHours = 8 });
+        Assert.Contains("already", (await helper.TryAsync("restore_medicine", new { id })).Text);
+        Assert.Equal(["name"], (await api.RefusedAsync(HttpMethod.Post, $"medicines/{id}:restore")).Keys);
+        using (await api.DeleteAsync($"/feeding/v1/medicines/{other.Id}", Ct)) { }
+        // What it brings back is a limit, so it's seen.
+        Assert.Contains("6h apart", (await helper.AskAsync("restore_medicine", new { id })).Asked);
+
+        var egg = (int)(await helper.ReadAsync("add_food", new { name = "Egg", allergen = true }))["id"]!;
+        var toast = (int)(await helper.ReadAsync("add_food", new { name = "Eggy toast", madeFrom = new[] { egg } }))["id"]!;
+        var reaction = await helper.ReadAsync("log_reaction", new { description = "Hives", severity = "Mild", foodIds = new[] { egg } });
+        // Nothing it may be in is planned by an assistant.
+        var (failed, why) = await helper.TryAsync("plan_solids", new { date = "2031-05-04", meal = "Lunch", foodIds = new[] { toast }, mealIds = Array.Empty<int>() });
+        Assert.True(failed);
+        Assert.Contains("Eggy toast", why);
+        Assert.Contains("reaction", why);
+        Assert.Contains("“Hives”", (await helper.AskAsync("delete_entry", new { kind = "Reaction", id = (int)reaction["id"]! })).Asked);
+        Assert.Contains("“Egg”", (await helper.AskAsync("delete_food", new { id = egg })).Asked);
+        Assert.StartsWith("Not found", (await helper.TryAsync("delete_food", new { id = 99999 })).Text);
+    }
+
+    [Fact]
+    public async Task The_same_thing_sent_again_is_logged_once()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        using var api = await app.ApiAsync();
+        var medicine = (await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Paracetamol", Active = true, IntervalHours = 4 })).Id;
+        var egg = (await api.FoodAsync("Egg")).Id;
+        var foods = new[] { new { foodId = egg } };
+        var past = DateTime.UtcNow.Year - 1;
+        string New() => Guid.NewGuid().ToString();
+        foreach (var (tool, call) in new (string, object)[]
+        {
+            ("log_feed", new { formulaMl = 60, clientId = New() }), ("log_nappy", new { wet = "Large", clientId = New() }), ("start_sleep", new { clientId = New() }),
+            ("log_sleep", new { start = $"{past}-05-01 10:00", end = $"{past}-05-01 11:00", clientId = New() }), ("log_dose", new { medicineId = medicine, clientId = New() }),
+            ("log_measurement", new { weightKg = 6.4, clientId = New() }), ("log_event", new { title = "First laugh", category = "Milestone", clientId = New() }),
+            ("log_solids", new { foodIds = new[] { egg }, clientId = New() }), ("log_reaction", new { description = "Hives", severity = "Mild", clientId = New() }),
+            ("add_food", new { name = "Pear", clientId = New() }), ("add_baby_meal", new { name = "Brunch", foods, clientId = New() }),
+        })
+        {
+            static string Id(JsonNode of) => ((of["dose"] ?? of["servings"]?[0] ?? of)["id"]!).ToString();
+            Assert.Equal(Id(await helper.ReadAsync(tool, call)), Id(await helper.ReadAsync(tool, call)));
+        }
+
+        Assert.Single((await api.GetAsync<ListDosesResponse>("doses")).Doses);
+        Assert.True((await helper.TryAsync("log_feed", new { formulaMl = 60, clientId = "again" })).Failed);
+    }
+
+    [Fact]
+    public async Task Foods_meals_and_the_plan_are_looked_after()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        var oats = (int)(await helper.ReadAsync("add_food", new { name = "Oats", everyDays = 7 }))["id"]!;
+        Assert.True((bool)(await helper.ReadAsync("change_food", new { id = oats, allergen = true }))["allergen"]!);
+        var porridge = await helper.ReadAsync("add_baby_meal", new { name = "Porridge", foods = new[] { new { foodId = oats, amount = "2 tbsp" } } });
+        var id = (int)porridge["id"]!;
+        Assert.Equal("2 tbsp", (string)(await helper.ReadAsync("change_baby_meal", new { id, notes = "Warm" }))["foods"]![0]!["amount"]!);
+        var planned = await helper.ReadAsync("plan_solids", new { date = "2031-05-04", meal = "Breakfast", foodIds = Array.Empty<int>(), mealIds = new[] { id } });
+        Assert.Equal("Porridge", (string)planned["items"]![0]!["name"]!);
+        Assert.Single((await helper.ReadAsync("get_solids_plan", new { from = "2031-05-01", to = "2031-05-07" }))["plannedMeals"]!.AsArray());
+        // Again, over what's there: the version is the tool's to know.
+        await helper.ReadAsync("plan_solids", new { date = "2031-05-04", meal = "Breakfast", foodIds = new[] { oats }, mealIds = Array.Empty<int>() });
+
+        var eaten = (await helper.ReadAsync("log_solids", new { mealIds = new[] { id }, newFoods = new[] { new { name = "Kiwi", allergen = false } }, meal = "Breakfast" }))["servings"]!.AsArray();
+        Assert.Equal(2, eaten.Count);
+        var kiwi = eaten.Single(e => (string)e!["name"]! == "Kiwi")!;
+        Assert.Equal("Loved it", (string)(await helper.ReadAsync("change_solids", new { id = (string)kiwi["id"]!, notes = "Loved it" }))["notes"]!);
+        Assert.Contains((await helper.ReadAsync("list_foods", new { name = "kiw" }))["foods"]!.AsArray(), f => (int)f!["timesGiven"]! == 1);
+        Assert.Contains((await helper.ReadAsync("list_allergens"))["allergens"]!.AsArray(), a => (string)a!["name"]! == "Oats");
+        Assert.Single((await helper.ReadAsync("list_baby_meals"))["meals"]!.AsArray());
+        await helper.AskAsync("delete_baby_meal", new { id });
+        await helper.ReadAsync("restore_baby_meal", new { id });
+        await helper.ReadAsync("get_food", new { id = oats });
+        await helper.ReadAsync("get_baby_meal", new { id });
+        await helper.ReadAsync("list_food_kinds");
+    }
+
+    [Fact]
+    public async Task Every_figure_on_the_pages_can_be_asked_for()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app, changes: false);
+        using var api = await app.ApiAsync();
+        foreach (var tool in (string[])["get_vitamin_d", "get_formula_guide", "get_growth", "list_medicines"]) await helper.ReadAsync(tool);
+        foreach (var tool in (string[])["get_daily_totals", "get_dose_totals", "get_solids_weeks", "get_room_temperatures"]) await helper.ReadAsync(tool, new { from = "2026-12-01", to = "2026-12-14" });
+        await helper.ReadAsync("find_events", new { words = "tooth" });
+        // Through Foyer's own tools too.
+        await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Paracetamol", Active = true, IntervalHours = 4 });
+        Assert.Contains("Paracetamol", (await helper.TryAsync("search_foyer", new { words = "parac" })).Text);
+        Assert.Contains("Vitamin D", (await helper.TryAsync("needs_a_look")).Text);
+        // Allowed only to look.
+        var (_, text) = await helper.TryAsync("log_feed", new { formulaMl = 60 });
+        Assert.DoesNotContain("\"id\"", text);
+        Assert.Empty((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
+    }
+}

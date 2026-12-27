@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// What's been measured: weight, length, head and temperature, in metric. The rules on times, client_id, update_time and restoring are FeedService's.
+service MeasurementService {
+  // Lists measurements, newest first.
+  rpc ListMeasurements(ListMeasurementsRequest) returns (ListMeasurementsResponse) {
+    option (google.api.http) = {get: "/v1/measurements"};
+  }
+
+  rpc GetMeasurement(GetMeasurementRequest) returns (GetMeasurementResponse) {
+    option (google.api.http) = {
+      get: "/v1/measurements/{id}"
+      response_body: "measurement"
+    };
+  }
+
+  // Records one measurement. Weight and length may be together, and the head with both. A temperature is on its own.
+  rpc CreateMeasurement(CreateMeasurementRequest) returns (CreateMeasurementResponse) {
+    option (google.api.http) = {
+      post: "/v1/measurements"
+      body: "measurement"
+      response_body: "measurement"
+    };
+  }
+
+  // Replaces a measurement. The same things have to be measured: record another for anything else.
+  rpc UpdateMeasurement(UpdateMeasurementRequest) returns (UpdateMeasurementResponse) {
+    option (google.api.http) = {
+      put: "/v1/measurements/{measurement.id}"
+      body: "measurement"
+      response_body: "measurement"
+    };
+  }
+
+  rpc DeleteMeasurement(DeleteMeasurementRequest) returns (DeleteMeasurementResponse) {
+    option (google.api.http) = {delete: "/v1/measurements/{id}"};
+  }
+
+  rpc RestoreMeasurement(RestoreMeasurementRequest) returns (RestoreMeasurementResponse) {
+    option (google.api.http) = {
+      post: "/v1/measurements/{id}:restore"
+      response_body: "measurement"
+    };
+  }
+}
+
+message Measurement {
+  // Set by the server.
+  int32 id = 1;
+  google.protobuf.Timestamp time = 2;
+  // Without clothes. 0.3 to 40.
+  optional double weight_kg = 3;
+  // 20 to 130.
+  optional double length_cm = 4;
+  // Round the head. 15 to 65.
+  optional double head_cm = 5;
+  // 30 to 45.
+  optional double temperature_c = 6;
+  string notes = 7;
+  google.protobuf.Timestamp update_time = 8;
+  // A UUID made by whoever creates it.
+  string client_id = 9;
+  // Read only.
+  bool deleted = 10;
+  // Read only: what was taken off the scales' figure for clothes.
+  optional double clothing_grams = 11;
+}
+
+message ListMeasurementsRequest {
+  // From this instant, up to but not including the other. Left out: the last seven days. At most 92 days.
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+  bool show_deleted = 3;
+}
+message ListMeasurementsResponse { repeated Measurement measurements = 1; }
+message GetMeasurementRequest { int32 id = 1; }
+message GetMeasurementResponse { Measurement measurement = 1; }
+message CreateMeasurementRequest { Measurement measurement = 1; }
+message CreateMeasurementResponse { Measurement measurement = 1; }
+message UpdateMeasurementRequest { Measurement measurement = 1; }
+message UpdateMeasurementResponse { Measurement measurement = 1; }
+message DeleteMeasurementRequest { int32 id = 1; }
+message DeleteMeasurementResponse {}
+message RestoreMeasurementRequest { int32 id = 1; }
+message RestoreMeasurementResponse { Measurement measurement = 1; }

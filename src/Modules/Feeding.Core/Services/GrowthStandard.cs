@@ -1,0 +1,154 @@
+namespace Feeding.Services;
+
+/// <summary>
+/// The World Health Organization's child growth standards, birth to 24 months: L, M and S by month, as the CDC publishes them
+/// (www.cdc.gov/growthcharts/who-data-files.htm), and by week for the first three months, from the WHO (www.who.int/tools/child-growth-standards/standards).
+/// </summary>
+public static class GrowthStandard
+{
+    public enum Of { Weight, Length, Head }
+
+    public const int LastMonth = 24;
+
+    /// <summary>The figure at a number of standard deviations from the middle, at an age in months.</summary>
+    public static double At(Of what, bool girl, double months, double z)
+    {
+        var (l, m, s) = Lms(what, girl, months);
+        return Math.Abs(l) < 1e-6 ? m * Math.Exp(z * s) : m * Math.Pow(1 + z * l * s, 1 / l);
+    }
+
+    /// <summary>How many standard deviations a figure is from the middle, at an age in months.</summary>
+    public static double Z(Of what, bool girl, double months, double figure)
+    {
+        var (l, m, s) = Lms(what, girl, months);
+        return Math.Abs(l) < 1e-6 ? Math.Log(figure / m) / s : (Math.Pow(figure / m, l) - 1) / (l * s);
+    }
+
+    /// <summary>Between two months, part way between their figures.</summary>
+    public static (double L, double M, double S) Lms(Of what, bool girl, double months)
+    {
+        var table = Tables[(what, girl)];
+        var next = Array.FindIndex(Ages, age => age > months);
+        if (next < 0) return table[^1];
+        if (next == 0) return table[0];
+        var part = (months - Ages[next - 1]) / (Ages[next] - Ages[next - 1]);
+        var (a, b) = (table[next - 1], table[next]);
+        return (a.L + part * (b.L - a.L), a.M + part * (b.M - a.M), a.S + part * (b.S - a.S));
+    }
+
+    // Babies lose weight, then regain it, so from month to month is too far apart at first: up to nine percentiles out in the second week.
+    // These are from the WHO's own tables by day. With them it's within one percentile of those at every age.
+    private const double DaysInMonth = 30.4375;
+    private static readonly int[] EarlyDays = [1, 7, 14, 21, 28, 35, 42, 49, 56, 63, 70, 77, 84, 91];
+
+    private static readonly (double L, double M, double S)[] BoysWeight =
+    [
+        (0.3487, 3.3464, 0.14602), (0.2297, 4.4709, 0.13395), (0.197, 5.5675, 0.12385), (0.1738, 6.3762, 0.11727), (0.1553, 7.0023, 0.11316),
+        (0.1395, 7.5105, 0.1108), (0.1257, 7.934, 0.10958), (0.1134, 8.297, 0.10902), (0.1021, 8.6151, 0.10882), (0.0917, 8.9014, 0.10881),
+        (0.082, 9.1649, 0.10891), (0.073, 9.4122, 0.10906), (0.0644, 9.6479, 0.10925), (0.0563, 9.8749, 0.10949), (0.0487, 10.0953, 0.10976),
+        (0.0413, 10.3108, 0.11007), (0.0343, 10.5228, 0.11041), (0.0275, 10.7319, 0.11079), (0.0211, 10.9385, 0.11119), (0.0148, 11.143, 0.11164),
+        (0.0087, 11.3462, 0.11211), (0.0029, 11.5486, 0.11261), (-0.0028, 11.7504, 0.11314), (-0.0083, 11.9514, 0.11369), (-0.0137, 12.1515, 0.11426),
+    ];
+
+    private static readonly (double L, double M, double S)[] BoysLength =
+    [
+        (1, 49.8842, 0.03795), (1, 54.7244, 0.03557), (1, 58.4249, 0.03424), (1, 61.4292, 0.03328), (1, 63.886, 0.03257),
+        (1, 65.9026, 0.03204), (1, 67.6236, 0.03165), (1, 69.1645, 0.03139), (1, 70.5994, 0.03124), (1, 71.9687, 0.03117),
+        (1, 73.2812, 0.03118), (1, 74.5388, 0.03125), (1, 75.7488, 0.03137), (1, 76.9186, 0.03154), (1, 78.0497, 0.03174),
+        (1, 79.1458, 0.03197), (1, 80.2113, 0.03222), (1, 81.2487, 0.0325), (1, 82.2587, 0.03279), (1, 83.2418, 0.0331),
+        (1, 84.1996, 0.03342), (1, 85.1348, 0.03376), (1, 86.0477, 0.0341), (1, 86.941, 0.03445), (1, 87.8161, 0.03479),
+    ];
+
+    private static readonly (double L, double M, double S)[] BoysHead =
+    [
+        (1, 34.4618, 0.03686), (1, 37.2759, 0.03133), (1, 39.1285, 0.02997), (1, 40.5135, 0.02918), (1, 41.6317, 0.02868),
+        (1, 42.5576, 0.02837), (1, 43.3306, 0.02817), (1, 43.9803, 0.02804), (1, 44.53, 0.02796), (1, 44.9998, 0.02792),
+        (1, 45.4051, 0.0279), (1, 45.7573, 0.02789), (1, 46.0661, 0.02789), (1, 46.3395, 0.02789), (1, 46.5844, 0.02791),
+        (1, 46.806, 0.02792), (1, 47.0088, 0.02795), (1, 47.1962, 0.02797), (1, 47.3711, 0.028), (1, 47.5357, 0.02803),
+        (1, 47.6919, 0.02806), (1, 47.8408, 0.0281), (1, 47.9833, 0.02813), (1, 48.1201, 0.02817), (1, 48.2515, 0.02821),
+    ];
+
+    private static readonly (double L, double M, double S)[] GirlsWeight =
+    [
+        (0.3809, 3.2322, 0.14171), (0.1714, 4.1873, 0.13724), (0.0962, 5.1282, 0.13), (0.0402, 5.8458, 0.12619), (-0.005, 6.4237, 0.12402),
+        (-0.043, 6.8985, 0.12274), (-0.0756, 7.297, 0.12204), (-0.1039, 7.6422, 0.12178), (-0.1288, 7.9487, 0.12181), (-0.1507, 8.2254, 0.12199),
+        (-0.17, 8.48, 0.12223), (-0.1872, 8.7192, 0.12247), (-0.2024, 8.9481, 0.12268), (-0.2158, 9.1699, 0.12283), (-0.2278, 9.387, 0.12294),
+        (-0.2384, 9.6008, 0.12299), (-0.2478, 9.8124, 0.12303), (-0.2562, 10.0226, 0.12306), (-0.2637, 10.2315, 0.12309), (-0.2703, 10.4393, 0.12315),
+        (-0.2762, 10.6464, 0.12323), (-0.2815, 10.8534, 0.12335), (-0.2862, 11.0608, 0.1235), (-0.2903, 11.2688, 0.12369), (-0.2941, 11.4775, 0.1239),
+    ];
+
+    private static readonly (double L, double M, double S)[] GirlsLength =
+    [
+        (1, 49.1477, 0.0379), (1, 53.6872, 0.0364), (1, 57.0673, 0.03568), (1, 59.8029, 0.0352), (1, 62.0899, 0.03486),
+        (1, 64.0301, 0.03463), (1, 65.7311, 0.03448), (1, 67.2873, 0.03441), (1, 68.7498, 0.0344), (1, 70.1435, 0.03444),
+        (1, 71.4818, 0.03452), (1, 72.771, 0.03464), (1, 74.015, 0.03479), (1, 75.2176, 0.03496), (1, 76.3817, 0.03514),
+        (1, 77.5099, 0.03534), (1, 78.6055, 0.03555), (1, 79.671, 0.03576), (1, 80.7079, 0.03598), (1, 81.7182, 0.0362),
+        (1, 82.7036, 0.03643), (1, 83.6654, 0.03666), (1, 84.604, 0.03688), (1, 85.5202, 0.03711), (1, 86.4153, 0.03734),
+    ];
+
+    private static readonly (double L, double M, double S)[] GirlsHead =
+    [
+        (1, 33.8787, 0.03496), (1, 36.5463, 0.0321), (1, 38.2521, 0.03168), (1, 39.5328, 0.0314), (1, 40.5817, 0.03119),
+        (1, 41.459, 0.03102), (1, 42.1995, 0.03087), (1, 42.829, 0.03075), (1, 43.3671, 0.03063), (1, 43.83, 0.03053),
+        (1, 44.2319, 0.03044), (1, 44.5844, 0.03035), (1, 44.8965, 0.03027), (1, 45.1752, 0.03019), (1, 45.4265, 0.03012),
+        (1, 45.6551, 0.03006), (1, 45.865, 0.02999), (1, 46.0598, 0.02993), (1, 46.2424, 0.02987), (1, 46.4152, 0.02982),
+        (1, 46.5801, 0.02977), (1, 46.7384, 0.02972), (1, 46.8913, 0.02967), (1, 47.0391, 0.02962), (1, 47.1822, 0.02957),
+    ];
+
+    private static readonly (double L, double M, double S)[] BoysWeightEarly =
+    [
+        (0.3127, 3.3174, 0.14693), (0.2776, 3.4879, 0.14483), (0.2581, 3.7529, 0.14142), (0.2442, 4.0603, 0.13807), (0.2331, 4.3671, 0.13497),
+        (0.2237, 4.659, 0.13215), (0.2155, 4.9303, 0.1296), (0.2081, 5.1817, 0.12729), (0.2014, 5.4149, 0.1252), (0.1952, 5.6319, 0.1233),
+        (0.1894, 5.8346, 0.12157), (0.184, 6.0242, 0.12001), (0.1789, 6.2019, 0.1186), (0.174, 6.369, 0.11732),
+    ];
+
+    private static readonly (double L, double M, double S)[] BoysLengthEarly =
+    [
+        (1, 50.0601, 0.03785), (1, 51.1152, 0.03723), (1, 52.3461, 0.03652), (1, 53.3905, 0.03609), (1, 54.3881, 0.0357),
+        (1, 55.3374, 0.03534), (1, 56.2357, 0.03501), (1, 57.0851, 0.0347), (1, 57.8889, 0.03442), (1, 58.6536, 0.03416),
+        (1, 59.3872, 0.03392), (1, 60.0894, 0.03369), (1, 60.7605, 0.03348), (1, 61.4013, 0.03329),
+    ];
+
+    private static readonly (double L, double M, double S)[] BoysHeadEarly =
+    [
+        (1, 34.562, 0.03656), (1, 35.1634, 0.03472), (1, 35.8649, 0.03258), (1, 36.5216, 0.03197), (1, 37.0926, 0.03148),
+        (1, 37.601, 0.03107), (1, 38.0609, 0.03072), (1, 38.4824, 0.03041), (1, 38.8724, 0.03014), (1, 39.2368, 0.0299),
+        (1, 39.5797, 0.02969), (1, 39.9033, 0.0295), (1, 40.2096, 0.02933), (1, 40.5008, 0.02918),
+    ];
+
+    private static readonly (double L, double M, double S)[] GirlsWeightEarly =
+    [
+        (0.3259, 3.1957, 0.14578), (0.2671, 3.3388, 0.146), (0.2304, 3.5693, 0.14339), (0.2024, 3.8352, 0.1406), (0.1789, 4.0987, 0.13805),
+        (0.1582, 4.3476, 0.13583), (0.1395, 4.5793, 0.13392), (0.1224, 4.795, 0.13228), (0.1065, 4.9959, 0.13087), (0.0918, 5.1842, 0.12966),
+        (0.0779, 5.3618, 0.12861), (0.0648, 5.5295, 0.1277), (0.0525, 5.6883, 0.12691), (0.0407, 5.8393, 0.12622),
+    ];
+
+    private static readonly (double L, double M, double S)[] GirlsLengthEarly =
+    [
+        (1, 49.3166, 0.03783), (1, 50.3298, 0.03742), (1, 51.512, 0.03694), (1, 52.4695, 0.03669), (1, 53.3809, 0.03647),
+        (1, 54.2454, 0.03627), (1, 55.0642, 0.03609), (1, 55.8406, 0.03593), (1, 56.5767, 0.03578), (1, 57.2761, 0.03564),
+        (1, 57.9436, 0.03552), (1, 58.5816, 0.0354), (1, 59.1922, 0.0353), (1, 59.7773, 0.0352),
+    ];
+
+    private static readonly (double L, double M, double S)[] GirlsHeadEarly =
+    [
+        (1, 33.975, 0.03479), (1, 34.5529, 0.03374), (1, 35.2272, 0.03251), (1, 35.843, 0.03231), (1, 36.3761, 0.03215),
+        (1, 36.8472, 0.03202), (1, 37.2711, 0.03191), (1, 37.6584, 0.03182), (1, 38.0167, 0.03173), (1, 38.3516, 0.03166),
+        (1, 38.6673, 0.03158), (1, 38.9661, 0.03152), (1, 39.2501, 0.03146), (1, 39.521, 0.0314),
+    ];
+
+    // Last, as they're made from the ones above.
+    private static readonly double[] Ages = [.. EarlyDays.Select(day => day / DaysInMonth).Concat(Enumerable.Range(0, LastMonth + 1).Select(month => (double)month)).Order()];
+
+    private static readonly Dictionary<(Of, bool), (double L, double M, double S)[]> Tables = new()
+    {
+        [(Of.Weight, false)] = Together(BoysWeight, BoysWeightEarly), [(Of.Length, false)] = Together(BoysLength, BoysLengthEarly), [(Of.Head, false)] = Together(BoysHead, BoysHeadEarly),
+        [(Of.Weight, true)] = Together(GirlsWeight, GirlsWeightEarly), [(Of.Length, true)] = Together(GirlsLength, GirlsLengthEarly), [(Of.Head, true)] = Together(GirlsHead, GirlsHeadEarly),
+    };
+
+    /// <summary>The ages in months the standard is given at: closer together in the first three.</summary>
+    public static IReadOnlyList<double> AgesInMonths => Ages;
+
+    private static (double L, double M, double S)[] Together((double L, double M, double S)[] byMonth, (double L, double M, double S)[] early) =>
+        [.. early.Zip(EarlyDays, (row, day) => (Age: day / DaysInMonth, Row: row)).Concat(byMonth.Select((row, month) => (Age: (double)month, Row: row))).OrderBy(r => r.Age).Select(r => r.Row)];
+}

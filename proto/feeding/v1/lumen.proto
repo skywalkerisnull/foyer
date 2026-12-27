@@ -1,0 +1,229 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// Lumen answers questions about the baby's records, through a language model. Asking sends some of those records to whoever runs the
+// model. What it wants to record is a draft until a person confirms it.
+service LumenService {
+  // Whether it can be asked, and what to begin with.
+  rpc GetLumen(GetLumenRequest) returns (GetLumenResponse) {
+    option (google.api.http) = {get: "/v1/lumen"};
+  }
+
+  // What's sent along with a question about a subject, before anything is asked.
+  rpc GetLumenPreview(GetLumenPreviewRequest) returns (GetLumenPreviewResponse) {
+    option (google.api.http) = {get: "/v1/lumen/preview"};
+  }
+
+  // Lists conversations, pinned ones first and then by the latest message. At most 50.
+  rpc ListConversations(ListConversationsRequest) returns (ListConversationsResponse) {
+    option (google.api.http) = {get: "/v1/lumen/conversations"};
+  }
+
+  // A conversation, with as much of an answer as there is so far.
+  rpc GetConversation(GetConversationRequest) returns (GetConversationResponse) {
+    option (google.api.http) = {
+      get: "/v1/lumen/conversations/{id}"
+      response_body: "conversation"
+    };
+  }
+
+  // Asks, and returns before the answer: get the conversation until "answering" is gone. FAILED_PRECONDITION while the last question
+  // is still being answered.
+  rpc Ask(AskRequest) returns (AskResponse) {
+    option (google.api.http) = {
+      post: "/v1/lumen:ask"
+      body: "*"
+      response_body: "conversation"
+    };
+  }
+
+  rpc PinConversation(PinConversationRequest) returns (PinConversationResponse) {
+    option (google.api.http) = {
+      post: "/v1/lumen/conversations/{id}:pin"
+      body: "*"
+    };
+  }
+
+  rpc DeleteConversation(DeleteConversationRequest) returns (DeleteConversationResponse) {
+    option (google.api.http) = {delete: "/v1/lumen/conversations/{id}"};
+  }
+
+  rpc RestoreConversation(RestoreConversationRequest) returns (RestoreConversationResponse) {
+    option (google.api.http) = {post: "/v1/lumen/conversations/{id}:restore"};
+  }
+
+  // Records what's chosen of a draft. Once: asked again, it says what was done. Also needs the permission to record such things.
+  rpc ConfirmDraft(ConfirmDraftRequest) returns (ConfirmDraftResponse) {
+    option (google.api.http) = {
+      post: "/v1/lumen/drafts/{id}:confirm"
+      body: "*"
+      response_body: "draft"
+    };
+  }
+}
+
+enum LumenRange {
+  // The last 24 hours.
+  LUMEN_RANGE_UNSPECIFIED = 0;
+  LUMEN_RANGE_WEEK = 1;
+  LUMEN_RANGE_MONTH = 2;
+  LUMEN_RANGE_THREE_MONTHS = 3;
+  LUMEN_RANGE_ALL = 4;
+  // Since midnight.
+  LUMEN_RANGE_TODAY = 5;
+}
+
+// What a conversation is about.
+message LumenSubject {
+  LumenRange range = 1;
+  // YYYY-MM-DD: that day, whatever the range.
+  string day = 2;
+  // Where it was asked from, such as "Sleep chart". Lumen is told. At most 120 characters.
+  string label = 3;
+}
+
+message GetLumenRequest {}
+message GetLumenResponse {
+  // Whether questions can be asked.
+  bool on = 1;
+  // Why not.
+  string why = 2;
+  // Questions to begin with.
+  repeated string starters = 3;
+}
+
+message GetLumenPreviewRequest {
+  LumenSubject subject = 1;
+  // An IANA name. UTC when left out.
+  string time_zone = 2;
+}
+message GetLumenPreviewResponse {
+  message Total {
+    string name = 1;
+    int32 amount = 2;
+  }
+  // Such as "last 7 days".
+  string range = 1;
+  // Those that aren't zero.
+  repeated Total totals = 2;
+  // The latest 40 at most, each as it's sent.
+  repeated string lines = 3;
+}
+
+message ConversationSummary {
+  int32 id = 1;
+  string title = 2;
+  string label = 3;
+  // Of the last message.
+  google.protobuf.Timestamp time = 4;
+  int32 messages = 5;
+  bool pinned = 6;
+}
+
+message Conversation {
+  ConversationSummary summary = 1;
+  repeated LumenMessage messages = 2;
+  // The answer under way, if there is one.
+  LumenAnswer answering = 3;
+  // The last question has no answer and none is under way. Ask again.
+  bool unfinished = 4;
+}
+
+message LumenMessage {
+  int32 id = 1;
+  // Who asked. Empty for Lumen's own.
+  string from = 2;
+  // A question as it was typed. An answer as Markdown.
+  string text = 3;
+  // An answer as HTML, with nothing in it that runs or loads. Empty for a question.
+  string html = 4;
+  // How an answer was come to.
+  repeated string steps = 5;
+  google.protobuf.Timestamp time = 6;
+  LumenDraft draft = 7;
+  bool question = 8;
+}
+
+message LumenAnswer {
+  // So far.
+  string text = 1;
+  string html = 2;
+  repeated string steps = 3;
+}
+
+// What Lumen would record. Nothing is, until it's confirmed.
+message LumenDraft {
+  message Row {
+    string name = 1;
+    // When, and what else is known of it.
+    string about = 2;
+    // Why to look twice, such as one like it that's already there.
+    string warning = 3;
+    // Whether it's chosen to begin with.
+    bool chosen = 4;
+  }
+  int32 id = 1;
+  string title = 2;
+  repeated Row rows = 3;
+  // Such as what it replaces, or left out.
+  repeated string notes = 4;
+  // Needed to confirm it: feeding.log or feeding.food.
+  string permission = 5;
+  // Set once it's been confirmed.
+  google.protobuf.Timestamp confirm_time = 6;
+  string confirmed_by = 7;
+  string outcome = 8;
+  // More than a day old, so it can't be confirmed any more.
+  bool stale = 9;
+}
+
+message ListConversationsRequest {
+  // Only those with these words, or something like them, in the title or a message.
+  string query = 1;
+}
+message ListConversationsResponse {
+  repeated ConversationSummary conversations = 1;
+  // There are more than were given.
+  bool more = 2;
+}
+message GetConversationRequest {
+  int32 id = 1;
+  string time_zone = 2;
+}
+message GetConversationResponse { Conversation conversation = 1; }
+message AskRequest {
+  // Left out: a new conversation about the subject.
+  int32 conversation_id = 1;
+  LumenSubject subject = 2;
+  // At most 4000 characters.
+  string text = 3;
+  string time_zone = 4;
+  // A UUID made by whoever asks. Sent again, it's still asked once.
+  string client_id = 5;
+  // Answer the last question again, when it's unfinished. Text is left out.
+  bool again = 6;
+}
+message AskResponse { Conversation conversation = 1; }
+message PinConversationRequest {
+  int32 id = 1;
+  // False takes the pin away.
+  bool pinned = 2;
+}
+message PinConversationResponse {}
+message DeleteConversationRequest { int32 id = 1; }
+message DeleteConversationResponse {}
+message RestoreConversationRequest { int32 id = 1; }
+message RestoreConversationResponse {}
+message ConfirmDraftRequest {
+  int32 id = 1;
+  // Which of its rows, counted from 0.
+  repeated int32 rows = 2;
+  string time_zone = 3;
+}
+message ConfirmDraftResponse { LumenDraft draft = 1; }

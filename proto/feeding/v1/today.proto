@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "feeding/v1/feeds.proto";
+import "feeding/v1/medicines.proto";
+import "feeding/v1/nappies.proto";
+import "feeding/v1/sleep.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// How the baby's day is going, in one answer.
+service TodayService {
+  rpc GetToday(GetTodayRequest) returns (GetTodayResponse) {
+    option (google.api.http) = {get: "/v1/today"};
+  }
+}
+
+message GetTodayRequest {
+  // An IANA name, such as Australia/Sydney: it decides when today began.
+  string time_zone = 1;
+}
+
+message GetTodayResponse {
+  // Today there, as YYYY-MM-DD.
+  string date = 1;
+  // The latest of each, whatever day it was.
+  Feed last_feed = 2;
+  Nappy last_nappy = 3;
+  // The sleep under way, or when the last one ended.
+  Sleep current_sleep = 4;
+  google.protobuf.Timestamp awake_since = 5;
+  // Since midnight.
+  int32 feeds = 6;
+  int32 breast_minutes = 7;
+  int32 ebm_ml = 8;
+  int32 formula_ml = 9;
+  bool vitamin_d = 10;
+  int32 nappies = 11;
+  int32 wet = 12;
+  int32 dirty = 13;
+  // Sleeps that began today, each counted whole; one under way counts up to now.
+  int32 sleeps = 14;
+  int32 sleep_minutes = 15;
+  // The active ones.
+  repeated Medicine medicines = 16;
+}

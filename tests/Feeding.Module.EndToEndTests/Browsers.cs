@@ -1,0 +1,90 @@
+using Feeding.Module.Tests;
+using Foyer.EndToEndTests;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+[assembly: AssemblyFixture(typeof(Feeding.Module.EndToEndTests.Browsers))]
+
+namespace Feeding.Module.EndToEndTests;
+
+/// <summary>One Chromium for a whole run.</summary>
+public sealed class Browsers : IAsyncLifetime
+{
+    private readonly BrowserServer server = new();
+    private IPlaywright playwright = null!;
+    public IBrowser Chromium { get; private set; } = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        await server.StartAsync();
+        playwright = await Playwright.CreateAsync();
+        Chromium = await server.ConnectAsync(playwright);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        playwright?.Dispose();
+        await server.DisposeAsync();
+    }
+}
+
+/// <summary>Someone signed in, on a phone or a desktop. Whatever the browser complains of is kept, and fails the test at the end.</summary>
+public sealed class Visit : IAsyncDisposable
+{
+    private readonly List<string> problems = [];
+    public IPage Page { get; private init; } = null!;
+
+    /// <summary>The server is stopped on purpose: the browser saying so isn't a fault.</summary>
+    public bool Away { get; set; }
+
+    /// <summary>Part of an address that's meant to fail: the browser saying so isn't a fault.</summary>
+    public string? Failing { get; set; }
+
+    public static async Task<Visit> StartAsync(Browsers browsers, FeedingApp app, bool script, int width, bool dark, DateTime? clock = null)
+    {
+        var context = await browsers.Chromium.NewContextAsync(new()
+        {
+            JavaScriptEnabled = script, ViewportSize = new() { Width = width, Height = 844 }, ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
+        });
+        context.SetDefaultTimeout(6_000);
+        if (clock is { } at) await context.Clock.InstallAsync(new() { TimeDate = at });
+        var visit = new Visit { Page = await context.NewPageAsync() };
+        visit.Page.PageError += (_, e) => visit.problems.Add(e);
+        await visit.Page.GotoAsync(app.Address + "feeding/today");
+        await visit.Page.Locator("input[name=username]").FillAsync("sam");
+        await visit.Page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(visit.Page.Locator("#today")).ToBeVisibleAsync();
+        visit.Page.Console += (_, m) => { if (m.Type == "error" && !(visit.Failing is { } failing && m.Location.Contains(failing, StringComparison.Ordinal)) && !(visit.Away && (m.Text.Contains("ERR_", StringComparison.Ordinal) || m.Text.StartsWith("Failed to load resource", StringComparison.Ordinal) || m.Text.StartsWith("htmx:sendError", StringComparison.Ordinal) || m.Text.StartsWith("htmx:timeout", StringComparison.Ordinal) || m.Text.StartsWith("htmx:afterRequest", StringComparison.Ordinal)))) visit.problems.Add($"{m.Text} {m.Location}"); };
+        return visit;
+    }
+
+    /// <summary>Waits until the page would hear of a change.</summary>
+    public Task ListeningAsync() => Expect(Page.Locator("html")).ToHaveAttributeAsync("data-feeding-live", "on");
+
+    /// <summary>Nothing runs off the side, and nothing to press is too small for a thumb. Keeps a picture when FEEDING_SHOTS names a folder.</summary>
+    public async Task LooksRightAsync(string name)
+    {
+        // Not a page half way through changing into the next.
+        await Page.WaitForFunctionAsync("() => !document.getAnimations().some(a => a.playState === 'running')");
+        if (Environment.GetEnvironmentVariable("FEEDING_SHOTS") is { Length: > 0 } folder) await Page.ScreenshotAsync(new() { Path = Path.Combine(folder, name + ".png") });
+        // As a string, evaluated by the browser's tools: works with the page's own scripts off.
+        var wrong = await Page.EvaluateAsync<string[]>("""
+            () => {
+              const main = document.getElementById('main'), out = [];
+              if (main.scrollWidth > main.clientWidth) out.push(`main is ${main.scrollWidth} wide in ${main.clientWidth}`);
+              for (const e of main.querySelectorAll('a.btn, button, summary, .seg label, .pick, .quick a')) {
+                const r = e.getBoundingClientRect();
+                if (r.width && (r.height < 44 || r.right > innerWidth + 1)) out.push(`${e.outerHTML.slice(0, 80)}: ${r.width}x${r.height}`);
+              }
+              return out;
+            }
+            """);
+        Assert.Empty(wrong);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await Page.Context.DisposeAsync();
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+}

@@ -1,0 +1,72 @@
+using System.Net.Mime;
+using System.Security.Claims;
+using Feeding.Contracts.V1;
+using Foyer;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Caching.Memory;
+
+namespace Feeding.Module.Web;
+
+/// <summary>Files to keep, named and sent as such.</summary>
+internal static class FileEndpoints
+{
+    public static void MapFiles(this IEndpointRouteBuilder routes)
+    {
+        routes.MapGet("/files/export", async (string? kind, string? first, string? last, FeedingClient api, Household home, HttpContext http, CancellationToken ct) =>
+        {
+            var what = Enum.TryParse<FileKind>(kind, out var chosen) && Enum.IsDefined(chosen) ? chosen : FileKind.Unspecified;
+            try
+            {
+                var (data, type) = await api.ExportAsync(what, first ?? "", last ?? "", home.Zone.Id, ct);
+                return File(http, data, type, what.ToString().ToLowerInvariant(), what == FileKind.Everything ? "json" : "csv", home);
+            }
+            catch (ApiValidationException e)
+            {
+                // There's no page to say it on but the one it was asked from.
+                return Results.LocalRedirect($"/feeding/files?kind={what}&first={Uri.EscapeDataString(first ?? "")}&last={Uri.EscapeDataString(last ?? "")}&wrong={(e.Fields.ContainsKey("kind") ? "kind" : "days")}");
+            }
+        });
+        routes.MapPost("/files/bring", async ([FromForm] IFormCollection form, FeedingClient api, IMemoryCache held, HttpContext http, CancellationToken ct) =>
+        {
+            var key = Key(http.User);
+            if (!held.TryGetValue(key, out (string Id, byte[] Data) file) || file.Id != form["ready"].ToString()) return Results.LocalRedirect("/feeding/files?wrong=gone#file");
+            try
+            {
+                var brought = await api.ImportAsync(file.Data, save: true, ct);
+                held.Remove(key);
+                return Results.LocalRedirect($"/feeding/files?added={brought.Kinds.Sum(k => k.Added)}");
+            }
+            catch (ApiValidationException)
+            {
+                return Results.LocalRedirect("/feeding/files?wrong=file#file");
+            }
+        });
+        routes.MapGet("/charts/{name}/figures", async (string name, string? range, string? view, string? to, ChartMaker maker, Household home, HttpContext http, CancellationToken ct) =>
+        {
+            if (ChartAt.Of(name, range, view, to, home.Today) is not { } at) return Results.NotFound();
+            var chart = await maker.MakeAsync(at, ct);
+            return File(http, Csv.Of(chart.Columns, chart.Rows), Csv.ContentType, name, "csv", home);
+        });
+    }
+
+    /// <summary>Held for ten minutes, for whoever sent it, so that it needn't be chosen twice. One each: the next takes its place.</summary>
+    public static string Hold(IMemoryCache held, ClaimsPrincipal person, byte[] file)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        held.Set(Key(person), (id, file), TimeSpan.FromMinutes(10));
+        return id;
+    }
+
+    private static object Key(ClaimsPrincipal person) => ("feeding.file", SignInKey.Of(person) ?? throw new ApiUnauthorizedException());
+
+    private static IResult File(HttpContext http, byte[] data, string type, string what, string ending, Household home)
+    {
+        // The family's own, so not kept by anything on the way.
+        http.Response.Headers.CacheControl = "no-store";
+        http.Response.Headers.ContentDisposition = new ContentDisposition { FileName = $"feeding-{what}-{home.Today:yyyy-MM-dd}.{ending}", DispositionType = "attachment" }.ToString();
+        return Results.Bytes(data, type == Csv.ContentType ? type + "; charset=utf-8" : type);
+    }
+}

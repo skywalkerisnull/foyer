@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/api/httpbody.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// The records as files, to keep, to give to a clinic, or to bring back.
+service FileService {
+  // The file itself. Over gRPC it can be more than the 4 MB a client takes by default.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetExport(GetExportRequest) returns (google.api.HttpBody) {
+    option (google.api.http) = {get: "/v1/files/export"};
+  }
+
+  // Brings in what isn't there yet from a file of EVERYTHING, made here or by today's app: feeds and nappies, measurements, sleeps and
+  // events. Something of the same kind at the same time is taken to be there already, deleted or not. Nothing there is changed or taken
+  // away. If any of it can't be read, none of it is brought in. At most 25 MB.
+  rpc ImportRecords(ImportRecordsRequest) returns (ImportRecordsResponse) {
+    option (google.api.http) = {
+      post: "/v1/files:import"
+      body: "file"
+    };
+  }
+}
+
+enum FileKind {
+  FILE_KIND_UNSPECIFIED = 0;
+  // JSON of all that's recorded, deleted or not, but for talks with Lumen and the nursery's temperatures.
+  FILE_KIND_EVERYTHING = 1;
+  // CSV, a line each, oldest first, without what's deleted. Times are the household's own, such as 2026-12-27 14:05.
+  FILE_KIND_FEEDS = 2;
+  FILE_KIND_NAPPIES = 3;
+  FILE_KIND_SLEEPS = 4;
+  FILE_KIND_SOLIDS = 5;
+  FILE_KIND_REACTIONS = 6;
+  FILE_KIND_DOSES = 7;
+  FILE_KIND_MEASUREMENTS = 8;
+  FILE_KIND_EVENTS = 9;
+}
+
+message GetExportRequest {
+  FileKind kind = 1;
+  // YYYY-MM-DD, both included. Left out: from the beginning, or to the end. EVERYTHING takes neither.
+  string first = 2;
+  string last = 3;
+  // An IANA name. Left out: UTC.
+  string time_zone = 4;
+}
+
+message ImportRecordsRequest {
+  google.api.HttpBody file = 1;
+  // False: only counts what there is to bring in.
+  bool save = 2;
+}
+
+message ImportedKind {
+  // In words, such as "Feeds and nappies".
+  string name = 1;
+  // Brought in, or that would be.
+  int32 added = 2;
+  int32 already_there = 3;
+}
+
+message ImportRecordsResponse {
+  repeated ImportedKind kinds = 1;
+  // What's in the file that isn't brought in, in words. Empty when that's nothing.
+  repeated string left_out = 2;
+}

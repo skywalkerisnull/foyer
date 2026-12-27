@@ -1,0 +1,124 @@
+using Feeding.Contracts.V1;
+using Feeding.Data;
+using Feeding.Module.Tests;
+using Feeding.Module.Tests.Api;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace Feeding.Module.EndToEndTests;
+
+public class SolidsJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
+{
+    private static ILocator Food(IPage page, string name) => page.GetByRole(AriaRole.Checkbox, new() { Name = name });
+    private static ILocator Finder(IPage page) => page.GetByRole(AriaRole.Searchbox);
+
+    /// <summary>Fruit and others, so that each kind is folded away under its own name.</summary>
+    private static async Task StockAsync(FeedingApp app)
+    {
+        // Kinds are made in today's app.
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken);
+        var fruit = db.FoodClassifications.Add(new() { Name = "Fruit" }).Entity;
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        using var api = await app.ApiAsync();
+        foreach (var name in (string[])["Pear", "Apple", "Banana", "Açaí"]) await api.PostAsync<Food>("foods", new Food { Name = name, Tier = FoodTier.Food, KindIds = { fruit.Id } });
+        await api.FoodAsync("Egg", allergen: true);
+    }
+
+    [Theory, MemberData(nameof(Ways))]
+    public async Task From_a_plan_to_a_reaction(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await StockAsync(app);
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+
+        // Plan it.
+        await page.GotoAsync(app.Address + "feeding/solids/plan");
+        await visit.LooksRightAsync(Named("plan", script, width));
+        await page.GetByRole(AriaRole.Link, new() { Name = "Dinner, Today" }).ClickAsync();
+        await page.Locator("summary", new() { HasText = "Fruit" }).ClickAsync();
+        await Food(page, "Banana").CheckAsync();
+        await visit.LooksRightAsync(Named("plan-meal", script, width));
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#live-plan")).ToContainTextAsync("Banana");
+
+        // Log it from today, with something else and something new.
+        await page.GotoAsync(app.Address + "feeding/today");
+        await Expect(page.Locator("#live-now")).ToContainTextAsync("Planned for dinner");
+        await visit.LooksRightAsync(Named("today-planned", script, width));
+        await OpenAsync(page, "Solids");
+        await Expect(Food(page, "Banana")).ToBeVisibleAsync();
+        await Food(page, "Banana").CheckAsync();
+        if (script)
+        {
+            await Finder(page).FillAsync("acai");
+            await Expect(Food(page, "Açaí")).ToBeVisibleAsync();
+            await Expect(Food(page, "Banana")).ToBeHiddenAsync();
+            // Enter finds, and doesn't save.
+            await Finder(page).PressAsync("Enter");
+            await Food(page, "Açaí").CheckAsync();
+            await Finder(page).FillAsync("kiwi");
+            await Expect(page.Locator(".sift [role=status]")).ToContainTextAsync("None called that. Add it below");
+            await Finder(page).FillAsync("");
+            await Expect(Food(page, "Banana")).ToBeCheckedAsync();
+        }
+        else
+        {
+            await Expect(Finder(page)).ToBeHiddenAsync();
+            await page.Locator("summary", new() { HasText = "Fruit" }).ClickAsync();
+            await Food(page, "Açaí").CheckAsync();
+        }
+
+        await page.GetByLabel("Something new").FillAsync("Kiwi");
+        await visit.LooksRightAsync(Named("solids-log", script, width));
+        await Button(page, "Save").ClickAsync();
+        if (script) await Expect(page.Locator("#today .head")).ToContainTextAsync("and Kiwi recorded");
+        await Expect(page.Locator("#live-day")).ToContainTextAsync("Kiwi");
+        await Expect(page.Locator("#live-now")).Not.ToContainTextAsync("Planned for");
+
+        await page.GotoAsync(app.Address + "feeding/solids");
+        await Expect(page.Locator("#live-week")).ToContainTextAsync("Kiwi");
+        await visit.LooksRightAsync(Named("solids", script, width));
+
+        // It didn't agree with them.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Record a reaction" }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Phone 000" })).ToBeInViewportAsync();
+        await page.GetByLabel("What you saw").FillAsync("Hives");
+        await page.GetByRole(AriaRole.Radio, new() { Name = "Moderate" }).CheckAsync();
+        await Food(page, "Kiwi").CheckAsync();
+        await visit.LooksRightAsync(Named("reaction", script, width));
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#live-day")).ToContainTextAsync("Hives");
+        await page.GotoAsync(app.Address + "feeding/reactions");
+        await Expect(page.Locator("#live-reactions")).ToContainTextAsync("Kiwi");
+        await visit.LooksRightAsync(Named("reactions", script, width));
+
+        await page.GotoAsync(app.Address + "feeding/foods");
+        await visit.LooksRightAsync(Named("foods", script, width));
+        await page.GetByRole(AriaRole.Link, new() { Name = "Kiwi" }).ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("Ask your doctor before giving it again");
+        await visit.LooksRightAsync(Named("food", script, width));
+    }
+
+    [Fact]
+    public async Task The_reaction_panel_says_when_to_phone_and_finding_lasts_through_a_refresh()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await StockAsync(app);
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await OpenAsync(page, "Reaction");
+        await Expect(page.Locator("#log").GetByRole(AriaRole.Heading, new() { Name = "Phone 000" })).ToBeVisibleAsync();
+
+        await page.GotoAsync(app.Address + "feeding/foods");
+        await visit.ListeningAsync();
+        await Finder(page).FillAsync("pea");
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Apple" })).ToBeHiddenAsync();
+        using var api = await app.ApiAsync();
+        await api.FoodAsync("Peach");
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Peach" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Apple" })).ToBeHiddenAsync();
+    }
+}

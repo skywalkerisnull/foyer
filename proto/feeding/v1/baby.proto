@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// Who all of this is about. Today's app uses the same details.
+service BabyService {
+  // Empty where nothing has been said.
+  rpc GetBaby(GetBabyRequest) returns (GetBabyResponse) {
+    option (google.api.http) = {
+      get: "/v1/baby"
+      response_body: "baby"
+    };
+  }
+
+  // Replaces the details. Send the update_time they were read with: ABORTED if they have changed since.
+  rpc UpdateBaby(UpdateBabyRequest) returns (UpdateBabyResponse) {
+    option (google.api.http) = {
+      put: "/v1/baby"
+      body: "baby"
+      response_body: "baby"
+    };
+  }
+}
+
+enum BabySex {
+  BABY_SEX_UNSPECIFIED = 0;
+  BABY_SEX_FEMALE = 1;
+  BABY_SEX_MALE = 2;
+  BABY_SEX_OTHER = 3;
+}
+
+message Baby {
+  // At most 60 characters.
+  string name = 1;
+  // YYYY-MM-DD, in the last six years. Ages, the formula guide and the growth curves come from it.
+  string birth_date = 2;
+  // Which of the WHO's growth curves are drawn. They have none for OTHER.
+  BabySex sex = 3;
+  // 0.3 to 8.
+  optional double birth_weight_kg = 4;
+  // 20 to 70.
+  optional double birth_length_cm = 5;
+  // Allergies, conditions, and what whoever looks after the baby should know. At most 2000 characters.
+  string notes = 6;
+  // Unset until something is saved.
+  google.protobuf.Timestamp update_time = 7;
+}
+
+message GetBabyRequest {}
+message GetBabyResponse { Baby baby = 1; }
+message UpdateBabyRequest { Baby baby = 1; }
+message UpdateBabyResponse { Baby baby = 1; }

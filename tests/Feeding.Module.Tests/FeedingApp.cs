@@ -1,0 +1,138 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using Foyer.Host;
+using Foyer.Tests;
+using Microsoft.AspNetCore.Builder;
+
+namespace Feeding.Module.Tests;
+
+/// <summary>Foyer with Feeding in it, listening on a real port, on a database of its own.</summary>
+public sealed class FeedingApp : IAsyncDisposable
+{
+    private readonly Containers containers;
+    private readonly string keys = Directory.CreateTempSubdirectory("feeding-keys-").FullName;
+    private readonly int port = Ports.Free();
+    private WebApplication app = null!;
+    private WebApplication? own; // Feeding's own server, when split
+
+    public Uri Address => new($"http://localhost:{port}/");
+    public string Database { get; }
+
+    /// <summary>The same, for a test's own SQL: Feeding's tables by their plain names.</summary>
+    public string Tables => Containers.Plainly(Database);
+    public IServiceProvider Services => app.Services;
+
+    private FeedingApp(Containers containers, string database) => (this.containers, Database) = (containers, database);
+
+    public static Task<FeedingApp> StartAsync(Containers containers, string? database = null, params string[] extra) => StartAsync(containers, database, false, extra);
+
+    /// <summary>Whole, or <paramref name="split"/>: Feeding in a server of its own behind Foyer's, whose address is still the only one used.</summary>
+    public static async Task<FeedingApp> StartAsync(Containers containers, string? database, bool split, params string[] extra)
+    {
+        var f = new FeedingApp(containers, database ?? await containers.NewDatabaseAsync());
+        if (!split)
+        {
+            f.app = await f.ServeAsync(f.port, extra);
+            return f;
+        }
+
+        // Together, as containers start.
+        var port = Ports.Free();
+        var (front, own) = (f.ServeAsync(f.port, ["--Modules=foyer", $"--Remote:feeding=http://127.0.0.1:{port}", .. extra]), f.ServeAsync(port, ["--Modules=feeding", .. extra]));
+        (f.app, f.own) = (await front, await own);
+        // Longer than each keeps what it knows of the parts.
+        await Task.Delay(TimeSpan.FromSeconds(1.2));
+        return f;
+    }
+
+    private async Task<WebApplication> ServeAsync(int at, string[] extra)
+    {
+        var server = FoyerApp.Create(
+        [
+            "--environment=Testing", $"--urls=http://127.0.0.1:{at};http://[::1]:{at}", $"--Self:BaseUrl=http://127.0.0.1:{at}/",
+            $"--ConnectionStrings:foyer={Database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={containers.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Auth:Assistants:helper=Helper",
+            $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
+        ], [new FeedingModule()]);
+        await server.StartFoyerAsync();
+        return server;
+    }
+
+    /// <summary>A browser as far as cookies go, signed in through the provider. "child-robin" is a child; anyone else is an adult.</summary>
+    public async Task<HttpClient> SignInAsync(string username)
+    {
+        var browser = NewBrowser();
+        var challenge = await browser.GetAsync("/");
+        using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        var login = await provider.PostAsync(challenge.Headers.Location, new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = username }));
+        var signedIn = await browser.GetAsync(login.Headers.Location);
+        return signedIn.StatusCode == HttpStatusCode.Redirect ? browser : throw new InvalidOperationException($"The callback didn't sign in: {(int)signedIn.StatusCode}");
+    }
+
+    public HttpClient NewBrowser() => new(new Cookies()) { BaseAddress = Address };
+
+    /// <summary>An API client whose role comes from the scope asked for: "parent" or "child".</summary>
+    public Task<HttpClient> ApiAsync(string scope = "parent") => TokenAsync(scope, "tests");
+
+    /// <summary>An assistant, and the person it's for has let it use Feeding: to look, or to make changes too.</summary>
+    public async Task<HttpClient> AssistantAsync(bool changes = true)
+    {
+        using (var person = await ApiAsync()) (await person.GetAsync("/v1/assistants")).EnsureSuccessStatusCode();
+        await using var data = Npgsql.NpgsqlDataSource.Create(Database);
+        await using var grant = data.CreateCommand("INSERT INTO home.assistant_grants SELECT id, 'helper', p, $1, NULL, now() FROM home.people, unnest(ARRAY['feeding','home']) p WHERE subject = 'test-parent' ON CONFLICT DO NOTHING");
+        grant.Parameters.Add(new Npgsql.NpgsqlParameter { Value = changes });
+        await grant.ExecuteNonQueryAsync();
+        return await TokenAsync("assistant parent", "helper");
+    }
+
+    private async Task<HttpClient> TokenAsync(string scope, string client)
+    {
+        using var http = new HttpClient();
+        var answer = await http.PostAsync(containers.Issuer + "/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials", ["client_id"] = client, ["client_secret"] = "unused", ["scope"] = "openid " + scope,
+        }));
+        using var json = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
+        return new HttpClient { BaseAddress = Address, DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Bearer", json.RootElement.GetProperty("access_token").GetString()) } };
+    }
+
+    /// <summary>Stops answering, as when a phone has no signal, until <see cref="ReturnAsync"/>. Its database and sessions are kept.</summary>
+    public async Task GoAsync()
+    {
+        await app.StopAsync();
+        await app.DisposeAsync();
+    }
+
+    public async Task ReturnAsync() => app = await ServeAsync(port, []);
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var server in (WebApplication?[])[app, own])
+        {
+            if (server is null) continue;
+            await server.StopAsync();
+            await server.DisposeAsync();
+        }
+
+        Directory.Delete(keys, true);
+    }
+
+    /// <summary>Keeps every cookie and sends them all. .NET's own jar won't send a Secure one over http, as a browser does to localhost.</summary>
+    private sealed class Cookies() : DelegatingHandler(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        private readonly Dictionary<string, string> jar = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (jar.Count > 0) request.Headers.TryAddWithoutValidation("Cookie", string.Join("; ", jar.Select(c => $"{c.Key}={c.Value}")));
+            var response = await base.SendAsync(request, ct);
+            foreach (var set in response.Headers.TryGetValues("Set-Cookie", out var all) ? all : [])
+            {
+                var pair = set.Split(';')[0].Split('=', 2);
+                if (pair[1].Length == 0) jar.Remove(pair[0]); else jar[pair[0]] = pair[1];
+            }
+
+            return response;
+        }
+    }
+}

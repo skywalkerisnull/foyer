@@ -1,0 +1,20 @@
+# Lumen's way to a language model. No database and nothing published: only Foyer can reach it, with the key both are given.
+model_list:
+  # Answers without asking anyone, to try Lumen before there's a provider's key.
+  - model_name: lumen-mock
+    litellm_params:
+      model: openai/gpt-4o-mini
+      mock_response: "This is the test model. Set Lumen__LiteLlm__DefaultModel to deepseek for real answers."
+  # It always reasons, out of the same allowance as its answer: "low" leaves room for one.
+  - model_name: deepseek
+    litellm_params:
+      model: deepseek/deepseek-v4-flash
+      api_key: os.environ/DEEPSEEK_API_KEY
+      reasoning_effort: low
+
+litellm_settings:
+  drop_params: true
+  telemetry: false
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

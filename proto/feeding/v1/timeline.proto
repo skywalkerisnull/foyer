@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// Everything recorded, of every kind, newest first.
+service TimelineService {
+  rpc ListTimeline(ListTimelineRequest) returns (ListTimelineResponse) {
+    option (google.api.http) = {get: "/v1/timeline"};
+  }
+}
+
+enum EntryKind {
+  ENTRY_KIND_UNSPECIFIED = 0;
+  ENTRY_KIND_FEED = 1;
+  ENTRY_KIND_NAPPY = 2;
+  ENTRY_KIND_SLEEP = 3;
+  ENTRY_KIND_SOLIDS = 4;
+  ENTRY_KIND_MEAL = 5;
+  ENTRY_KIND_DOSE = 6;
+  ENTRY_KIND_MEASUREMENT = 7;
+  ENTRY_KIND_REACTION = 8;
+  ENTRY_KIND_EVENT = 9;
+}
+
+message TimelineEntry {
+  EntryKind kind = 1;
+  // The record's id among its kind.
+  int32 id = 2;
+  // When it happened; for a sleep, when it ended, or began if it's under way.
+  google.protobuf.Timestamp time = 3;
+  // The day that falls on there, as YYYY-MM-DD.
+  string date = 4;
+  string title = 5;
+  string detail = 6;
+  bool deleted = 7;
+  // When a sleep began; nothing else has one.
+  google.protobuf.Timestamp start_time = 8;
+  // A sleep that hasn't ended yet.
+  bool under_way = 9;
+}
+
+message ListTimelineRequest {
+  // The first and last days wanted, as YYYY-MM-DD. At most 31 days.
+  string from = 1;
+  string to = 2;
+  // An IANA name, such as Australia/Sydney: it decides when each day begins.
+  string time_zone = 3;
+  bool show_deleted = 4;
+}
+
+message ListTimelineResponse { repeated TimelineEntry entries = 1; }

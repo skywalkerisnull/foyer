@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// How much formula to expect a baby to take, by weight and age, for one fed only on formula. A guide, not a target.
+service FormulaGuideService {
+  rpc GetFormulaGuide(GetFormulaGuideRequest) returns (GetFormulaGuideResponse) {
+    option (google.api.http) = {
+      get: "/v1/formula-guide"
+      response_body: "guide"
+    };
+  }
+
+  // Replaces the household's settings. Today's app uses the same ones.
+  rpc UpdateFormulaSettings(UpdateFormulaSettingsRequest) returns (UpdateFormulaSettingsResponse) {
+    option (google.api.http) = {
+      put: "/v1/formula-guide/settings"
+      body: "settings"
+      response_body: "settings"
+    };
+  }
+}
+
+enum FormulaGuideState {
+  FORMULA_GUIDE_STATE_UNSPECIFIED = 0;
+  FORMULA_GUIDE_STATE_READY = 1;
+  // Nothing has been weighed, and no weight was sent.
+  FORMULA_GUIDE_STATE_NO_WEIGHT = 2;
+  // Under 5 days: amounts build up day by day, and aren't by weight alone.
+  FORMULA_GUIDE_STATE_FIRST_DAYS = 3;
+  // 12 months or more: there's no published amount by weight.
+  FORMULA_GUIDE_STATE_TOO_OLD = 4;
+  // The weight can't be right for the age, or beside the one before it, so nothing is worked out from it.
+  FORMULA_GUIDE_STATE_CHECK_WEIGHT = 5;
+}
+
+message FormulaSettings {
+  // 1 to 24.
+  double feeds_per_day = 1;
+  // -50 to 50.
+  int32 adjustment_percent = 2;
+  // Amounts for a feed are to the nearest 1, 5 or 10 mL.
+  int32 round_to_ml = 3;
+  // Whether the amount is mentioned where a feed is logged.
+  bool suggest = 4;
+}
+
+message FormulaGuide {
+  FormulaGuideState state = 1;
+  double weight_kg = 2;
+  // When that was weighed. Unset for a weight that was sent.
+  google.protobuf.Timestamp weighed_time = 3;
+  // What was sent, or from the date of birth, or without one from the first measurement.
+  int32 age_months = 4;
+  // These are 0 unless the state is READY. The adjustment is in the last two only.
+  int32 ml_per_kg = 5;
+  int32 ml_per_day = 6;
+  int32 ml_per_feed = 7;
+  FormulaSettings settings = 8;
+  // YYYY-MM-DD, from the baby's profile. Empty when it isn't recorded there.
+  string birth_date = 9;
+}
+
+message GetFormulaGuideRequest {
+  // Left out: the latest weight, without clothes. 0.3 to 40.
+  optional double weight_kg = 1;
+  // Left out: worked out. 0 to 60.
+  optional int32 age_months = 2;
+  // An IANA name, such as Australia/Sydney: it decides what day it is. Left out: UTC.
+  string time_zone = 3;
+}
+message GetFormulaGuideResponse { FormulaGuide guide = 1; }
+message UpdateFormulaSettingsRequest { FormulaSettings settings = 1; }
+message UpdateFormulaSettingsResponse { FormulaSettings settings = 1; }

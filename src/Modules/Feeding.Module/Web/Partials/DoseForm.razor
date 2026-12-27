@@ -1,0 +1,48 @@
+@inject FeedingClient Api
+@inject Household Home
+@if (medicines is { Count: 0 })
+{
+    <p>There are no medicines to give yet.</p>
+}
+else if (medicines is not null)
+{
+    <LogShell Name="log-dose">
+        <fieldset aria-describedby="medicine_id-error">
+            <legend>Medicine</legend>
+            @foreach (var m in medicines)
+            {
+                <label class="pick med"><input type="radio" name="medicine_id" value="@m.Id" checked="@(m.Id == chosen)" /><span class="grow"><strong>@m.Name</strong>
+                    @if (!Of.Editing)
+                    {
+                        <MedicineState Of="m" />
+                    }
+                </span></label>
+            }
+            <p class="wrong" id="medicine_id-error">@Of.Error("medicine_id")</p>
+        </fieldset>
+        @if (Of.Editing)
+        {
+            <input type="hidden" name="was_medicine_id" value="@Of.Posted["was_medicine_id"]" />
+            <input type="hidden" name="was_medicine" value="@Of.Posted["was_medicine"]" />
+        }
+        <When />
+        <Field Name="notes" Label="Notes" Long="true" Max="500" />
+        <AskSure />
+    </LogShell>
+}
+
+@code {
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    private IReadOnlyList<Medicine>? medicines;
+    private int chosen;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var all = (await Api.TodayAsync(Home.Zone.Id, default)).Medicines;
+        // Which one is never guessed when there's more than one.
+        chosen = Of.Editing || Of.Posted.Form.Length > 0 ? Of.Posted.Choice("medicine_id") : Of.Medicine ?? (all.Count == 1 ? all[0].Id : 0);
+        // One that's no longer given is still what this dose was of.
+        if (Of.Editing && all.All(m => m.Id != Of.Posted.Choice("was_medicine_id"))) all.Insert(0, new() { Id = Of.Posted.Choice("was_medicine_id"), Name = Of.Posted["was_medicine"] });
+        medicines = all;
+    }
+}

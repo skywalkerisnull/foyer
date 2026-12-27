@@ -1,0 +1,8 @@
+@page "/feeding/medicines/new"
+@page "/feeding/medicines/{Id:int}"
+<EditRecord Kind="medicine" One="a medicine" Id="Id" At="/feeding/medicines" List="/feeding/medicines" Fresh="Fresh" Instead="If it's only that you've stopped giving it, untick “Given now” instead." />
+
+@code {
+    private static readonly Dictionary<string, string> Fresh = new() { ["active"] = "true" };
+    [Parameter] public int? Id { get; set; }
+}

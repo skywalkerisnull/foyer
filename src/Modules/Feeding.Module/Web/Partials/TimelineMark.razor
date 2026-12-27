@@ -1,0 +1,19 @@
+@inject Rights Rights
+@* An entry on a day's strip: a block for a sleep, a mark for a moment. Its words are there for a screen reader and on hover. *@
+@if (Link)
+{
+    <a class="mk k-@Marks.Id(Of)" href="@At.Url($"/feeding/timeline/{Marks.Id(Of)}/{Of.Id}")" data-entry="@($"{Marks.Id(Of)}-{Of.Id}")" style="@Place" title="@Words" aria-label="@Words"></a>
+}
+else
+{
+    <span class="mk k-@Marks.Id(Of) @(Of.Deleted ? "was" : null)" data-entry="@($"{Marks.Id(Of)}-{Of.Id}")" style="@Place" title="@Words" role="img" aria-label="@Words"></span>
+}
+
+@code {
+    [Parameter, EditorRequired] public TimelineEntry Of { get; set; } = null!;
+    [Parameter, EditorRequired] public TimelineAt At { get; set; } = null!;
+    [Parameter, EditorRequired] public string Place { get; set; } = "";
+    [Parameter, EditorRequired] public string Time { get; set; } = "";
+    private bool Link => Rights.Log && !Of.Deleted && Corrections.Kinds.Contains(Marks.Id(Of));
+    private string Words => $"{Of.Title}, {Web.Words.List(Of.Detail, Time)}{(Of.Deleted ? ", deleted" : "")}";
+}

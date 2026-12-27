@@ -1,0 +1,6 @@
+@inject Household Home
+<time datetime="@At.ToDateTime().ToString("yyyy-MM-ddTHH:mm:ssZ")" data-since>@Household.Span(Home.MinutesSince(At))</time>
+
+@code {
+    [Parameter, EditorRequired] public Timestamp At { get; set; } = null!;
+}

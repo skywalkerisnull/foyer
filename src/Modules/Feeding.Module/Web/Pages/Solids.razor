@@ -1,0 +1,74 @@
+@page "/feeding/solids"
+@inject FeedingClient Api
+@inject Household Home
+@inject Live Live
+@inject Rights Rights
+<PageTitle>Solids</PageTitle>
+@if (allergens is not null)
+{
+    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
+        <div class="head"><h1>Solids</h1></div>
+        <div class="btns">@if (Rights.Log)
+        {
+            <a class="btn p" href="/feeding/log/solids"><Icon Name="plus" />Log solids</a>
+        }<a class="btn" href="/feeding/solids/plan">Plan</a><a class="btn" href="/feeding/foods">Foods and meals</a>@if (Rights.Log)
+        {
+            <a class="btn" href="/feeding/log/reaction">Record a reaction</a>
+        }<LumenLink Label="Solids" Range="LumenRange.Month" Text="How are solids going, and what could we offer next?" /></div>
+        <section id="live-allergens" data-fresh>
+            <div class="sh"><h2>Allergens</h2></div>
+            <p class="n">Once your baby has had one with no reaction, ASCIA suggests at least once a week.</p>
+            @if (allergens.Count == 0)
+            {
+                <p>No food is marked as an allergen yet.</p>
+            }
+            @foreach (var a in allergens)
+            {
+                <div class="li"><span class="grow"><a class="over-row" href="/feeding/foods/@a.FoodId">@a.Name</a><FoodStateLine Is="a.State" />
+                    <small>@(a.State == FoodState.Reacted ? "Reaction recorded. Ask your doctor before giving it again." : a.LastGiven.Length == 0 ? "" : $"Last had {Day(a.LastGiven)}, {Words.Count(a.TimesThisWeek, "time", "times")} in 7 days")</small></span></div>
+            }
+        </section>
+        <section id="live-week" data-fresh>
+            <div class="sh"><h2>The last 7 days</h2><a href="/feeding/charts/solids">Chart</a></div>
+            @if (servings.Count == 0)
+            {
+                <p class="n">@(allergens.Any(a => a.LastGiven.Length > 0) ? "Nothing eaten in this time." : "Nothing eaten yet.")</p>
+            }
+            @foreach (var day in servings.GroupBy(s => s.Date))
+            {
+                <h3>@Named(day.Key)</h3>
+                @foreach (var meal in day.GroupBy(s => s.MealOfDay).OrderBy(g => g.Min(s => s.Time.ToDateTime())))
+                {
+                    <div class="li"><span class="grow"><strong>@(meal.Key == MealOfDay.Unspecified ? "Some time" : meal.Key.ToString())</strong>
+                        <span class="tags">@foreach (var s in meal)
+                        {
+                            if (!Rights.Log)
+                            {
+                                <span>@s.Name</span>
+                                continue;
+                            }
+
+                            <a href="/feeding/timeline/@(s.HasMealId ? "meal" : "solids")/@s.Id[5..]">@s.Name</a>
+                        }</span></span></div>
+                }
+            }
+        </section>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Allergen>? allergens;
+    private IReadOnlyList<Serving> servings = [];
+    private string version = "";
+    private string Day(string date) => Home.Day(DateOnly.ParseExact(date, "yyyy-MM-dd")) is { Length: > 0 } day ? day : "today";
+    private string Named(string date) => Day(date) is var day ? char.ToUpperInvariant(day[0]) + day[1..] : "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        version = Live.Version;
+        servings = await Api.ServingsAsync(Home.Today.AddDays(-6), Home.Today, Context.RequestAborted);
+        // What wants doing first.
+        allergens = [.. (await Api.AllergensAsync(Home.Zone.Id, Context.RequestAborted)).OrderBy(a => a.State switch { FoodState.Overdue => 0, FoodState.Due => 1, FoodState.DueSoon => 2, FoodState.NotYet => 3, FoodState.Fine => 4, _ => 5 }).ThenBy(a => a.Name)];
+    }
+}

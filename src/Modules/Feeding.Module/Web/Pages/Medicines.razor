@@ -1,0 +1,88 @@
+@page "/feeding/medicines"
+@inject FeedingClient Api
+@inject Household Home
+@inject Live Live
+@inject Rights Rights
+<PageTitle>Medicines</PageTitle>
+@if (medicines is not null)
+{
+    <div class="wrap narrow fd" id="medicines" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
+        <div class="head"><h1>Medicines</h1></div>
+        @if (said is not null)
+        {
+            <div class="done" role="status"><Icon Name="@(Done == "taken" ? "bell" : "check")" /><span>@said</span>
+                @if (undo is { } gone)
+                {
+                    @Restore(gone, "Undo")
+                }
+            </div>
+        }
+        @* Not redrawn while there are forms in it. *@
+        <section id="live-medicines" data-fresh="@(!Deleted)">
+            @if (medicines.Count == 0)
+            {
+                <p class="n">There are none yet.</p>
+            }
+            @foreach (var m in medicines)
+            {
+                <div class="li @(m.Deleted ? "was" : null)">
+                    <span class="grow">
+                        @if (m.Deleted)
+                        {
+                            <strong>@m.Name</strong><small>Deleted</small>
+                        }
+                        else
+                        {
+                            <RowLink To="@(Rights.Medicines ? $"/feeding/medicines/{m.Id}" : null)">@m.Name</RowLink>
+                            <small>@Words.Rules(m)</small>
+                            @if (m.Notes.Length > 0)
+                            {
+                                <small class="lines">@m.Notes</small>
+                            }
+                            @if (m.Active)
+                            {
+                                <MedicineState Of="m" />
+                            }
+                            else
+                            {
+                                <small class="state"><Icon Name="off" />No longer given</small>
+                            }
+                        }
+                    </span>
+                    @if (m.Deleted && Rights.Medicines)
+                    {
+                        @Restore(m.Id, "Restore")
+                    }
+                </div>
+            }
+        </section>
+        <div class="btns">
+            @if (Rights.Medicines)
+            {
+                <a class="btn p" href="/feeding/medicines/new"><Icon Name="plus" />Add a medicine</a>
+            }
+            <a class="btn" href="/feeding/medicines@(Deleted ? "" : "?deleted=true")">@(Deleted ? "Hide" : "Show") what's been deleted</a></div>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery] private string? Done { get; set; }
+    [SupplyParameterFromQuery(Name = "deleted")] private string? WithDeleted { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Medicine>? medicines;
+    private string version = "";
+    private string? said;
+    private int? undo;
+    private bool Deleted => WithDeleted == "true";
+
+    protected override async Task OnInitializedAsync()
+    {
+        version = Live.Version;
+        if (Done?.Split('-') is ["deleted", "medicine", var id] && int.TryParse(id, out var gone)) (said, undo) = ("Medicine deleted", gone);
+        else said = Done switch { "saved" => "Saved", "restored" => "Restored", "taken" => "There's another called that now, so it wasn't restored", _ => null };
+        var all = Deleted ? await Api.MedicinesWithDeletedAsync(Context.RequestAborted) : await Api.MedicinesAsync(Context.RequestAborted);
+        medicines = [.. all.OrderBy(m => m.Deleted).ThenByDescending(m => m.Active)];
+    }
+
+    private static RenderFragment Restore(int id, string name) => @<form method="post" action="@($"/feeding/medicines/{id}/restore")"><AntiforgeryToken /><input type="hidden" name="_handler" value="undo" /><button class="btn">@name</button></form>;
+}

@@ -1,0 +1,26 @@
+# Feeding's nursery camera: its stream, passed to a browser as WebRTC. Foyer reaches the signalling on a network the two share alone; the picture goes straight to the browser.
+# The camera's address, with its password in it, is FEEDING_CAMERA_SOURCE in .env.
+logLevel: info
+api: no
+rtsp: no
+rtmp: no
+hls: no
+srt: no
+
+# Foyer alone, which asks who's watching first. The password is FEEDING_CAMERA_PASSWORD in .env; without one it lets nobody in.
+authInternalUsers:
+  - user: foyer
+    pass: sha256:unset
+    permissions:
+      - action: read
+        path: nursery
+
+webrtc: yes
+webrtcAddress: :8889
+# The port for a picture. 3478 is the usual one: a router may stop the same traffic on another.
+webrtcLocalUDPAddress: :3478
+
+paths:
+  nursery:
+    # Only while someone watches.
+    sourceOnDemand: yes

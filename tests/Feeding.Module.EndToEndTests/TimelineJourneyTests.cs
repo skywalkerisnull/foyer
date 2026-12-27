@@ -1,0 +1,97 @@
+using Feeding.Contracts.V1;
+using Feeding.Module.Tests;
+using Feeding.Module.Tests.Api;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace Feeding.Module.EndToEndTests;
+
+public class LookBackJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
+{
+    [Theory, MemberData(nameof(Ways))]
+    public async Task Looking_back_over_a_week(bool script, int width, bool dark)
+    {
+        // Home is where it's evening, so that now starts off a phone's screen.
+        await using var app = await FeedingApp.StartAsync(Containers, null, "--Home:TimeZone=" + TimeZoneInfo.GetSystemTimeZones().First(z => z.HasIanaId && z.Id.Contains('/') && TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, z).Hour is 21 or 22).Id);
+        using var api = await app.ApiAsync();
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        for (var day = 0; day < 3; day++)
+        {
+            var ago = 24 * day;
+            await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(ago + 14), EndTime = Rest.Ago(ago + 6) });
+            for (var n = 0; n < 5; n++) await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90 + n, Time = Rest.Ago(ago + 0.5 + n * 3) });
+            for (var n = 0; n < 4; n++) await api.PostAsync<Nappy>("nappies", new Nappy { Wet = NappySize.Medium, Time = Rest.Ago(ago + 1 + n * 3.5) });
+            await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(ago + 2) });
+        }
+
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        // The tabs are the way there.
+        await page.Locator("nav.tabs").GetByRole(AriaRole.Link, new() { Name = "Timeline" }).ClickAsync();
+        await Expect(page.Locator(".strip.ribbon").First).ToBeVisibleAsync();
+        await visit.LooksRightAsync(Named("ribbon", script, width));
+        // Today opens at now, not at midnight. (Without scripts it's a swipe away.)
+        if (script) await Expect(page.Locator(".now").First).ToBeInViewportAsync();
+
+        await page.GetByRole(AriaRole.Navigation, new() { Name = "View" }).GetByRole(AriaRole.Link, new() { Name = "Lanes" }).ClickAsync();
+        var strip = page.Locator(".over").First;
+        await Expect(page.Locator(".strip.lanes").First).ToBeVisibleAsync();
+        await visit.LooksRightAsync(Named("lanes", script, width));
+        if (width == 390)
+        {
+            // It scrolls as anything does: by a wheel or a finger, with no script of ours.
+            await strip.HoverAsync();
+            await page.Mouse.WheelAsync(300, 0);
+            // Asked from here: Playwright's own waiting needs the page's scripts.
+            for (var tries = 0; await strip.EvaluateAsync<double>("e => e.scrollLeft") <= 100; tries++)
+            {
+                Assert.True(tries < 40, "The strip didn't scroll.");
+                await Task.Delay(50, TestContext.Current.CancellationToken);
+            }
+        }
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "Earlier" }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Later" })).ToBeVisibleAsync();
+        await page.ReloadAsync();
+        await Expect(page.Locator("nav.seg [aria-current=page]")).ToHaveTextAsync("Lanes");
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Later" })).ToBeVisibleAsync();
+    }
+}
+
+public class CorrectJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
+{
+    [Theory, MemberData(nameof(Ways))]
+    public async Task Changing_deleting_and_undoing(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90, Time = Rest.Ago(0.1) });
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/timeline?view=list");
+        var row = page.Locator($"[data-entry=feed-{feed.Id}]").First;
+        await visit.LooksRightAsync(Named("list", script, width));
+        await row.GetByRole(AriaRole.Link).ClickAsync();
+        await Expect(page.GetByLabel("Formula, mL")).ToHaveValueAsync("90");
+
+        // The other parent gets in first.
+        feed.FormulaMl = 140;
+        await api.PutAsync<Feed>($"feeds/{feed.Id}", feed);
+        await page.GetByLabel("Formula, mL").FillAsync("95");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator(".clash")).ToContainTextAsync("Formula 140 mL");
+        await Expect(page.Locator(".clash")).ToContainTextAsync("Formula 95 mL");
+        await visit.LooksRightAsync(Named("clash", script, width));
+        await Button(page, "Save").ClickAsync();
+        await Expect(row).ToContainTextAsync("95 mL");
+
+        await row.GetByRole(AriaRole.Link).ClickAsync();
+        await Button(page, "Delete").ClickAsync();
+        await Expect(page.Locator(".done")).ToContainTextAsync("Feed deleted");
+        await Expect(row).ToHaveCountAsync(0);
+        await visit.LooksRightAsync(Named("deleted", script, width));
+        await Button(page, "Undo").ClickAsync();
+        await Expect(row).ToContainTextAsync("95 mL");
+        await Expect(page.Locator("nav.seg [aria-current=page]")).ToHaveTextAsync("List");
+    }
+}

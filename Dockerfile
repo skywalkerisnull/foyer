@@ -9,6 +9,9 @@ COPY src/Modules/Mise/Mise.Server.csproj src/Modules/Mise/
 COPY src/Modules/Mise.Contracts/Mise.Contracts.csproj src/Modules/Mise.Contracts/
 COPY src/Modules/Potager/Potager.csproj src/Modules/Potager/
 COPY src/Modules/Potager.Contracts/Potager.Contracts.csproj src/Modules/Potager.Contracts/
+COPY src/Modules/Feeding.Contracts/Feeding.Contracts.csproj src/Modules/Feeding.Contracts/
+COPY src/Modules/Feeding.Core/Feeding.Core.csproj src/Modules/Feeding.Core/
+COPY src/Modules/Feeding.Module/Feeding.Module.csproj src/Modules/Feeding.Module/
 COPY src/Modules/Prospera/Prospera.Server.csproj src/Modules/Prospera/
 COPY src/Modules/Prospera.Contracts/Prospera.Contracts.csproj src/Modules/Prospera.Contracts/
 COPY src/Modules/Prospera.Forecasting/Prospera.Forecasting.csproj src/Modules/Prospera.Forecasting/

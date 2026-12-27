@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// Moments worth keeping: firsts, falls, illnesses, appointments. The rules on times, client_id, update_time and restoring are FeedService's.
+service EventService {
+  // Lists events, newest first.
+  rpc ListEvents(ListEventsRequest) returns (ListEventsResponse) {
+    option (google.api.http) = {get: "/v1/events"};
+  }
+
+  rpc GetEvent(GetEventRequest) returns (GetEventResponse) {
+    option (google.api.http) = {
+      get: "/v1/events/{id}"
+      response_body: "event"
+    };
+  }
+
+  // Records an event.
+  rpc CreateEvent(CreateEventRequest) returns (CreateEventResponse) {
+    option (google.api.http) = {
+      post: "/v1/events"
+      body: "event"
+      response_body: "event"
+    };
+  }
+
+  // Replaces an event.
+  rpc UpdateEvent(UpdateEventRequest) returns (UpdateEventResponse) {
+    option (google.api.http) = {
+      put: "/v1/events/{event.id}"
+      body: "event"
+      response_body: "event"
+    };
+  }
+
+  rpc DeleteEvent(DeleteEventRequest) returns (DeleteEventResponse) {
+    option (google.api.http) = {delete: "/v1/events/{id}"};
+  }
+
+  rpc RestoreEvent(RestoreEventRequest) returns (RestoreEventResponse) {
+    option (google.api.http) = {
+      post: "/v1/events/{id}:restore"
+      response_body: "event"
+    };
+  }
+}
+
+enum EventCategory {
+  EVENT_CATEGORY_UNSPECIFIED = 0;
+  EVENT_CATEGORY_MILESTONE = 1;
+  EVENT_CATEGORY_HEALTH = 2;
+  EVENT_CATEGORY_MEDICAL = 3;
+  EVENT_CATEGORY_OTHER = 4;
+}
+
+message Event {
+  // Set by the server.
+  int32 id = 1;
+  google.protobuf.Timestamp time = 2;
+  EventCategory category = 3;
+  // At most 160 characters.
+  string title = 4;
+  string notes = 5;
+  google.protobuf.Timestamp update_time = 6;
+  // A UUID made by whoever creates it.
+  string client_id = 7;
+  // Read only.
+  bool deleted = 8;
+}
+
+message ListEventsRequest {
+  // From this instant, up to but not including the other. Left out: the last seven days. At most 92 days.
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+  bool show_deleted = 3;
+  // Only those with these words in the title or notes, ignoring case. Then "from" left out is the beginning, any span may be asked for,
+  // and the 50 newest are given.
+  string query = 4;
+}
+message ListEventsResponse { repeated Event events = 1; }
+message GetEventRequest { int32 id = 1; }
+message GetEventResponse { Event event = 1; }
+message CreateEventRequest { Event event = 1; }
+message CreateEventResponse { Event event = 1; }
+message UpdateEventRequest { Event event = 1; }
+message UpdateEventResponse { Event event = 1; }
+message DeleteEventRequest { int32 id = 1; }
+message DeleteEventResponse {}
+message RestoreEventRequest { int32 id = 1; }
+message RestoreEventResponse { Event event = 1; }

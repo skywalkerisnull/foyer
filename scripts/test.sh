@@ -5,4 +5,6 @@ cd "$(dirname "$0")/.."
 declare -A P=([unit]=UnitTests [integration]=IntegrationTests [e2e]=EndToEndTests)
 [ "${1:-all}" = all ] && set -- unit integration e2e
 dotnet build Foyer.slnx --nologo -v q || exit 1
-code=0; for t in "$@"; do for app in Foyer Mise Potager Prospera Tablinum; do dotnet test "tests/$app.${P[$t]:?unknown tier $t}" --no-build --nologo -v q || code=1; done; done; exit $code
+# Feeding's rules are tested through its API, so it has two tiers under names of its own.
+declare -A F=([integration]=Feeding.Module.Tests [e2e]=Feeding.Module.EndToEndTests)
+code=0; for t in "$@"; do for tests in {Foyer,Mise,Potager,Prospera,Tablinum}."${P[$t]:?unknown tier $t}" ${F[$t]:-}; do dotnet test "tests/$tests" --no-build --nologo -v q || code=1; done; done; exit $code

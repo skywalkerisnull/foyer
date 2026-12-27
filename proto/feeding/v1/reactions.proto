@@ -1,0 +1,110 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// What a food may have done. While one names a food, nothing says that food, or its allergen, is due. The rules on client_id,
+// update_time and restoring are FeedService's.
+service ReactionService {
+  // Every reaction, newest first.
+  rpc ListReactions(ListReactionsRequest) returns (ListReactionsResponse) {
+    option (google.api.http) = {get: "/v1/reactions"};
+  }
+
+  rpc GetReaction(GetReactionRequest) returns (GetReactionResponse) {
+    option (google.api.http) = {
+      get: "/v1/reactions/{id}"
+      response_body: "reaction"
+    };
+  }
+
+  rpc CreateReaction(CreateReactionRequest) returns (CreateReactionResponse) {
+    option (google.api.http) = {
+      post: "/v1/reactions"
+      body: "reaction"
+      response_body: "reaction"
+    };
+  }
+
+  // Replaces a reaction.
+  rpc UpdateReaction(UpdateReactionRequest) returns (UpdateReactionResponse) {
+    option (google.api.http) = {
+      put: "/v1/reactions/{reaction.id}"
+      body: "reaction"
+      response_body: "reaction"
+    };
+  }
+
+  rpc DeleteReaction(DeleteReactionRequest) returns (DeleteReactionResponse) {
+    option (google.api.http) = {delete: "/v1/reactions/{id}"};
+  }
+
+  rpc RestoreReaction(RestoreReactionRequest) returns (RestoreReactionResponse) {
+    option (google.api.http) = {
+      post: "/v1/reactions/{id}:restore"
+      response_body: "reaction"
+    };
+  }
+}
+
+enum ReactionSeverity {
+  REACTION_SEVERITY_UNSPECIFIED = 0;
+  REACTION_SEVERITY_MILD = 1;
+  REACTION_SEVERITY_MODERATE = 2;
+  REACTION_SEVERITY_SEVERE = 3;
+}
+
+message SuspectedFood {
+  int32 id = 1;
+  string name = 2;
+  bool deleted = 3;
+}
+
+message Reaction {
+  // Set by the server.
+  int32 id = 1;
+  // When it was seen. Left out when creating: now.
+  google.protobuf.Timestamp time = 2;
+  ReactionSeverity severity = 3;
+  // What was seen. At most 1000 characters.
+  string description = 4;
+  // At most 1000 characters.
+  string notes = 5;
+  // The foods it may have been. None is allowed, as it isn't always known.
+  repeated int32 food_ids = 6;
+  google.protobuf.Timestamp update_time = 7;
+  // A UUID made by whoever creates it.
+  string client_id = 8;
+
+  // The rest is read only.
+  bool deleted = 9;
+  // The family's day it was seen on, YYYY-MM-DD.
+  string date = 10;
+  repeated SuspectedFood foods = 11;
+  // Something today's app lets be written. It's kept as it is.
+  string suspected_cause = 12;
+}
+
+message ListReactionsRequest { bool show_deleted = 1; }
+message GetReactionRequest { int32 id = 1; }
+message ListReactionsResponse { repeated Reaction reactions = 1; }
+message GetReactionResponse { Reaction reaction = 1; }
+message CreateReactionRequest {
+  Reaction reaction = 1;
+  // Whose day it is, such as Australia/Sydney.
+  string time_zone = 2;
+}
+message CreateReactionResponse { Reaction reaction = 1; }
+message UpdateReactionRequest {
+  Reaction reaction = 1;
+  string time_zone = 2;
+}
+message UpdateReactionResponse { Reaction reaction = 1; }
+message DeleteReactionRequest { int32 id = 1; }
+message DeleteReactionResponse {}
+message RestoreReactionRequest { int32 id = 1; }
+message RestoreReactionResponse { Reaction reaction = 1; }

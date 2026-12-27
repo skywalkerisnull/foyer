@@ -1,0 +1,25 @@
+@inject FeedingClient Api
+@inject Household Home
+<LogShell Name="plan">
+    <FoodPicker Label="What to give" Foods="foods" Meals="meals" Kinds="kinds" First="first" />
+</LogShell>
+
+@code {
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    private IReadOnlyList<Food> foods = [];
+    private IReadOnlyList<Meal> meals = [];
+    private IReadOnlyList<FoodKind> kinds = [];
+    private IReadOnlyList<FoodPicker.Group> first = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (all, whole, sorts) = (Api.FoodsAsync(Home.Zone.Id, default, deleted: true), Api.MealsAsync(default, deleted: true), Api.FoodKindsAsync(default));
+        (foods, meals, kinds) = (await all, await whole, await sorts);
+        var (now, set) = (Of.Posted.Ids("food_ids"), Of.Posted.Ids("meal_ids"));
+        first =
+        [
+            new("Planned now", [.. foods.Where(f => now.Contains(f.Id))], [.. meals.Where(m => set.Contains(m.Id))]),
+            new("Due", [.. foods.Where(f => f.State is FoodState.Overdue or FoodState.Due or FoodState.DueSoon).OrderByDescending(f => f.State)], []),
+        ];
+    }
+}

@@ -1,0 +1,22 @@
+@page "/feeding/more"
+<PageTitle>More</PageTitle>
+<div class="wrap narrow fd">
+    <div class="head"><h1>More</h1></div>
+    <section>
+        @foreach (var (path, name, about, icon) in Pages)
+        {
+            <div class="li"><Icon Name="@icon" /><span class="grow"><a class="over-row" href="@($"/feeding/{path}")">@name</a><small>@about</small></span><Icon Name="right" /></div>
+        }
+    </section>
+</div>
+
+@code {
+    private static readonly IReadOnlyList<(string, string, string, string)> Pages =
+    [
+        ("baby", "The baby", "Age, details and notes", "people"), ("lumen", "Lumen", "Ask about the records", "search"), ("camera", "Camera", "The baby's room, live", "home"),
+        ("solids", "Solids", "Allergens, and what was eaten this week", "mise"), ("solids/plan", "Plan", "Solids for the next two weeks", "week"), ("foods", "Foods and meals", "What there is to give", "pantry"),
+        ("reactions", "Reactions", "What was seen, and to what", "bell"),
+        ("medicines", "Medicines", "What's given, and how often", "pill"), ("vitamin-d", "Vitamin D", "The last 30 days", "check"), ("sleep", "Sleep", "The last 30 days", "moon"),
+        ("observations", "Observations", "Measurements, doses and notes, for a clinic visit", "list"), ("formula", "Formula guide", "How much, by weight and age", "drop"), ("files", "Files", "Take records out, or bring them in", "down"),
+    ];
+}

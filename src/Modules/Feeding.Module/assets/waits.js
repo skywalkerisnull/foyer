@@ -1,0 +1,202 @@
+// Logging with no connection. The shell's js/offline.js keeps the forms and sends them later; this says which can wait, puts the
+// time right on a page that was saved earlier, and shows on today and beside the medicines what hasn't been sent yet.
+(() => {
+  'use strict';
+  const LOG = /^\/feeding\/log\/(feed|nappy|sleep|dose|measurement|event|solids|reaction)$/;
+  const value = (form, name) => form.elements[name]?.value ?? '';
+  const zone = () => document.querySelector('.fd[data-zone]')?.dataset.zone;
+  const MEASURES = [['weight_kg', 'kg'], ['length_cm', 'cm'], ['head_cm', 'cm'], ['temperature_c', '°C']];
+  // "2026-12-27 03:10" where home is.
+  const at = when => new Intl.DateTimeFormat('sv-SE', { timeZone: zone(), dateStyle: 'short', timeStyle: 'short' }).format(when);
+  const time = when => at(when).slice(11);
+
+  const label = form => {
+    const kind = LOG.exec(form.getAttribute('action'))[1], when = value(form, 'time');
+    switch (value(form, '_handler')) {
+      case 'log-end': return `Awake at ${time(new Date())}`;
+      case 'log-start': return `Asleep from ${when}`;
+      case 'log-past': return `Sleep ${value(form, 'start_time')} to ${value(form, 'end_time')}`;
+    }
+    if (kind === 'dose') return `${form.querySelector('[name=medicine_id]:checked')?.closest('label').querySelector('strong').textContent ?? 'Medicine'} ${when}`;
+    if (kind === 'solids') return `${[...form.querySelectorAll('[name=food_ids]:checked, [name=meal_ids]:checked')].map(one => one.closest('label').querySelector('.name').textContent).concat(value(form, 'new_food').trim() || []).join(', ')} ${when}`;
+    if (kind === 'reaction') return `Reaction: ${value(form, 'description').trim()} ${when}`;
+    if (kind === 'event') return `${value(form, 'title').trim()} ${when}`;
+    if (kind === 'measurement') return `${MEASURES.map(([name, unit]) => [value(form, name).replace(unit, '').trim(), unit]).filter(([figure]) => figure).map(measure => measure.join(' ')).join(', ')} ${when}`;
+    if (kind === 'nappy') return `Nappy ${when}`;
+    const had = [['breast', 'Breast'], ['ebm', 'EBM'], ['formula', 'Formula']].filter(([name]) => form.elements[name]?.checked)
+      .map(([name, words]) => { const ml = name === 'breast' ? '' : value(form, name + '_ml'); return ml ? `${words} ${ml} mL` : words; });
+    return `Feed ${when}, ${[...had, ...(form.elements.vitamin_d?.checked ? ['Vitamin D'] : [])].join(' and ')}`;
+  };
+
+  const shown = box => box.getClientRects().length > 0;
+
+  // What would certainly be refused. Later is too late to put it right.
+  const mistake = form => {
+    const ticked = names => names.some(name => form.elements[name]?.checked);
+    if (value(form, '_handler') === 'log-feed' && !ticked(['breast', 'ebm', 'formula'])) return [form.elements.breast, 'Choose what it was.'];
+    if (value(form, '_handler') === 'log-nappy' && !Number(value(form, 'wet')) && !Number(value(form, 'dirty'))) return [form.elements.wet[0], 'Say whether it was wet or dirty.'];
+    if (value(form, '_handler') === 'log-dose' && !value(form, 'medicine_id')) return [form.querySelector('[name=medicine_id]'), 'Choose a medicine.'];
+    if (value(form, '_handler') === 'log-solids' && !form.querySelector('[name=food_ids]:checked, [name=meal_ids]:checked') && !value(form, 'new_food').trim()) return [form.elements.new_food, 'Choose what was eaten.'];
+    if (value(form, '_handler') === 'log-reaction' && !value(form, 'description').trim()) return [form.elements.description, 'Say what you saw.'];
+    if (value(form, '_handler') === 'log-reaction' && !value(form, 'severity')) return [form.querySelector('[name=severity]'), 'Say how bad it was.'];
+    if (value(form, '_handler') === 'log-event' && !value(form, 'title').trim()) return [form.elements.title, 'Say what happened.'];
+    if (value(form, '_handler') === 'log-measurement') {
+      const filled = MEASURES.map(([name]) => name).filter(name => value(form, name).trim());
+      if (filled.length === 0) return [form.elements.weight_kg, 'Enter what was measured.'];
+      if (filled.length > 1 && filled.includes('temperature_c')) return [form.elements.temperature_c, 'Record a temperature on its own.'];
+      if (filled.join() === 'weight_kg,head_cm') return [form.elements.head_cm, 'Add the length too, or record this on its own.'];
+      if (filled.join() === 'length_cm,head_cm') return [form.elements.head_cm, 'Add the weight too, or record this on its own.'];
+      for (const [name, unit] of MEASURES) {
+        const box = form.elements[name], figure = Number(box.value.trim().replace(/(kg|cm|°c)$/i, '').trim().replace(',', '.'));
+        if (filled.includes(name) && !(figure >= Number(box.dataset.least) && figure <= Number(box.dataset.most))) return [box, `Use ${box.dataset.least} to ${box.dataset.most} ${unit}.`];
+      }
+    }
+    for (const box of form.querySelectorAll('input[type=date], input[type=time]')) if (!box.value) return [box, 'Enter a date and a time.'];
+    for (const box of form.querySelectorAll('input[inputmode=numeric]')) if (shown(box) && box.value.trim() && !/^\d+$/.test(box.value.trim())) return [box, 'Enter a whole number.'];
+    if (value(form, '_handler') === 'log-past' && `${value(form, 'start_date')} ${value(form, 'start_time')}` >= `${value(form, 'end_date')} ${value(form, 'end_time')}`) return [form.elements.end_time, 'It has to end after it started.'];
+    return null;
+  };
+
+  // Before the shell's own listener, which takes what the form holds.
+  let sent = null;
+  window.addEventListener('submit', event => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !LOG.test(form.getAttribute('action') ?? '')) return;
+    sent = form;
+    if (form.elements.ended) form.elements.ended.value = new Date().toISOString();
+    const wrong = foyer.offline() && mistake(form);
+    if (!wrong) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    wrong[0].setCustomValidity(wrong[1]);
+    wrong[0].reportValidity();
+    form.addEventListener('input', () => wrong[0].setCustomValidity(''), { once: true });
+  }, true);
+
+  foyer.canWait([{
+    url: LOG, label,
+    show: form => {
+      // Also called for a form on a page just opened, about something kept earlier.
+      if (form !== sent) return;
+      sent = null;
+      const panel = form.closest('#log');
+      if (!panel) { location.assign('/feeding/today'); return; }
+      panel.replaceChildren();
+      // Noted now: the signal may be back before another page is opened.
+      setTimeout(() => { waiting(); late(); });
+    },
+  }]);
+
+  // Doses sent from here once there was a connection. Each is recorded whatever it was, and then said if it was early or over the most.
+  // Only their ids are kept, over the reload that follows, until they've been read.
+  const SENT = 'feeding.doses';
+  const late = async () => {
+    const queued = foyer.waiting().filter(change => LOG.exec(change.url)?.[1] === 'dose' || foyer.field(change, 'vitamin_d') === 'true').map(change => foyer.field(change, 'client_id'));
+    const ids = [...new Set([...JSON.parse(sessionStorage.getItem(SENT) ?? '[]'), ...queued])];
+    if (ids.length === 0) return;
+    sessionStorage.setItem(SENT, JSON.stringify(ids));
+    const gone = ids.filter(id => !queued.includes(id));
+    if (gone.length === 0 || foyer.offline()) return;
+    try {
+      const answer = await fetch(`/feeding/doses/late?${gone.map(id => `id=${id}`).join('&')}`, { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
+      if (!answer.ok || answer.redirected || !answer.headers.has('X-Foyer')) return;
+      const said = [...new DOMParser().parseFromString(await answer.text(), 'text/html').querySelectorAll('p')].map(p => p.textContent);
+      const read = () => sessionStorage.setItem(SENT, JSON.stringify(JSON.parse(sessionStorage.getItem(SENT) ?? '[]').filter(id => !gone.includes(id))));
+      document.getElementById('late-doses')?.remove();
+      if (said.length === 0) { read(); return; }
+      const box = Object.assign(document.createElement('div'), { id: 'late-doses', className: 'fd late' });
+      box.setAttribute('role', 'alert');
+      for (const words of said) box.append(Object.assign(document.createElement('p'), { textContent: words }));
+      const ok = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'OK' });
+      ok.addEventListener('click', () => { read(); box.remove(); });
+      box.append(ok);
+      document.getElementById('sync-bar')?.after(box);
+    } catch { /* asked again on the next page */ }
+  };
+
+  let unanswered = false;
+  document.addEventListener('feeding:states', event => { unanswered = !event.detail.asked; waiting(); });
+
+  // Asleep or awake as this phone has it, though the page was kept before that was pressed.
+  const formOf = handler => document.querySelector(`.fd form:has(input[name=_handler][value=${handler}])`);
+  const slept = () => {
+    const last = foyer.waiting().filter(change => LOG.exec(change.url)?.[1] === 'sleep' && /^log-(start|end)$/.test(foyer.field(change, '_handler'))).pop();
+    if (!last) return;
+    const start = foyer.field(last, '_handler') === 'log-start', want = start ? 'log-end' : 'log-start';
+    if (!formOf(want)) {
+      const other = document.querySelector(`template[data-sleep="${want}"]`);
+      if (!other) return;
+      formOf(start ? 'log-start' : 'log-end')?.replaceWith(other.content.cloneNode(true));
+    }
+    const form = formOf(want);
+    if (!start || !form) return;
+    form.elements.sleep_id.value = '';
+    form.elements.start_client.value = foyer.field(last, 'client_id');
+    form.querySelector('.lead').textContent = `Asleep since ${foyer.field(last, 'time')}, kept on this phone`;
+  };
+
+  // Back shows a form as it was when it was sent. What's saved from it now is another record.
+  const renew = () => { for (const box of document.querySelectorAll('.fd form [name=client_id]')) if (LOG.test(box.form.getAttribute('action') ?? '')) box.value = crypto.randomUUID(); };
+  window.addEventListener('pageshow', event => { if (event.persisted || performance.getEntriesByType('navigation')[0]?.type === 'back_forward') renew(); });
+  document.addEventListener('htmx:historyRestore', renew);
+
+  const waiting = () => {
+    const mine = foyer.waiting().filter(change => LOG.test(change.url)), today = document.getElementById('today');
+    today?.querySelector('.waits')?.remove();
+    if (today && mine.length > 0) {
+      const box = document.createElement('div'), list = document.createElement('ul');
+      box.className = 'waits';
+      box.setAttribute('role', 'status');
+      box.append(Object.assign(document.createElement('p'), { textContent: 'Kept on this phone, not sent yet' }), list);
+      for (const change of mine) list.append(Object.assign(document.createElement('li'), { textContent: change.label }));
+      today.querySelector('.head').append(box);
+    }
+
+    const [date] = at(new Date()).split(' '), vitaminD = document.querySelector('[data-vitamin-d]');
+    if (vitaminD && mine.some(change => foyer.field(change, 'vitamin_d') === 'true' && foyer.field(change, 'date') === date)) vitaminD.textContent = 'Given, not sent yet';
+
+    for (const state of document.querySelectorAll('[data-medicine]')) {
+      const words = state.querySelector('span'), given = mine.filter(change => foyer.field(change, 'medicine_id') === state.dataset.medicine).pop();
+      if (given) {
+        words.textContent = `Given at ${foyer.field(given, 'time')} on this phone. Check how long to wait before giving more.`;
+        // Not a tick beside it.
+        state.querySelector('svg')?.remove();
+      } else if (((foyer.saved && foyer.offline()) || unanswered) && words && !state.dataset.asOf) {
+        state.dataset.asOf = state.dataset.at;
+        words.textContent = `As of ${time(new Date(state.dataset.at))}: ${words.textContent[0].toLowerCase()}${words.textContent.slice(1)}. A dose given since may not show.`;
+      }
+    }
+  };
+
+  foyer.onPage(() => {
+    waiting();
+    late();
+    // A form still open when the signal came back holds what was typed, and its answers are the server's own.
+    if (!foyer.saved || !foyer.offline()) return;
+    slept();
+    // Saved some time ago, and shown each time: a new record and the time now, or two feeds would count as one.
+    const [date, now] = at(new Date()).split(' ');
+    if (at(new Date(foyer.saved)).slice(0, 10) !== date) for (const title of document.querySelectorAll('.fd .sub')) if (title.textContent === 'Planned for today') title.textContent = 'Planned for the day this page was kept';
+    for (const form of document.querySelectorAll('.fd form')) {
+      if (!LOG.test(form.getAttribute('action') ?? '')) continue;
+      for (const [name, is] of [['client_id', crypto.randomUUID()], ['date', date], ['time', now], ['start_date', date], ['end_date', date], ['end_time', now]]) if (form.elements[name]) form.elements[name].value = is;
+      const asked = new URLSearchParams(location.search).get('medicine');
+      for (const one of form.querySelectorAll('[name=medicine_id]')) if (one.value === asked) one.checked = true;
+    }
+  });
+  for (const changed of ['feeding:fresh', 'htmx:afterSettle']) document.addEventListener(changed, waiting);
+  document.addEventListener('foyer:back', () => { waiting(); late(); });
+
+  // A panel has to be fetched; its page is kept.
+  const panel = link => link?.matches?.('a[data-panel][href^="/feeding/log/"]') && link;
+  window.addEventListener('click', event => {
+    const link = foyer.offline() && panel(event.target.closest?.('a'));
+    if (!link || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    location.assign(link.href);
+  }, true);
+  // One bar of signal, or a phone just woken: don't wait on it.
+  document.addEventListener('htmx:beforeSend', event => { if (panel(event.detail.elt)) event.detail.xhr.timeout = 4000; });
+  for (const lost of ['htmx:sendError', 'htmx:timeout', 'htmx:responseError']) document.addEventListener(lost, event => { if (panel(event.detail.elt)) location.assign(event.detail.elt.href); });
+})();

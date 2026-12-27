@@ -1,0 +1,15 @@
+@* What a row is, and the way to it for someone who has one. *@
+@if (To is null)
+{
+    <strong>@ChildContent</strong>
+}
+else
+{
+    <a class="over-row" href="@To" aria-label="@Label">@ChildContent</a>
+}
+
+@code {
+    [Parameter, EditorRequired] public string? To { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

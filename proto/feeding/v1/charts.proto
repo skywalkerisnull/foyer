@@ -1,0 +1,196 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// What the charts are drawn from. Every date is YYYY-MM-DD where the family is, first and last are both included, and are at most 366 days
+// apart. time_zone is an IANA name, such as Australia/Sydney.
+service ChartService {
+  // Feeds, sleep and nappies, added up by day.
+  rpc ListDays(ListDaysRequest) returns (ListDaysResponse) {
+    option (google.api.http) = {get: "/v1/charts/days"};
+  }
+
+  // Doses by medicine and day.
+  rpc ListDoseDays(ListDoseDaysRequest) returns (ListDoseDaysResponse) {
+    option (google.api.http) = {get: "/v1/charts/doses"};
+  }
+
+  // Everything measured of a baby's size, beside the World Health Organization's standards.
+  rpc GetGrowth(GetGrowthRequest) returns (GetGrowthResponse) {
+    option (google.api.http) = {get: "/v1/charts/growth"};
+  }
+
+  // Solid food by week, from Monday.
+  rpc ListSolidsWeeks(ListSolidsWeeksRequest) returns (ListSolidsWeeksResponse) {
+    option (google.api.http) = {get: "/v1/charts/solids"};
+  }
+
+  // The nursery's temperature, averaged over each part of a day.
+  rpc ListRoomTemperatures(ListRoomTemperaturesRequest) returns (ListRoomTemperaturesResponse) {
+    option (google.api.http) = {get: "/v1/charts/room"};
+  }
+}
+
+message ListDaysRequest {
+  string first = 1;
+  string last = 2;
+  string time_zone = 3;
+}
+
+message ChartDay {
+  string date = 1;
+  // One feed can be of more than one kind.
+  int32 feeds = 2;
+  int32 breast_feeds = 3;
+  int32 ebm_feeds = 4;
+  int32 formula_feeds = 5;
+  int32 ebm_ml = 6;
+  int32 formula_ml = 7;
+  // Bottles with no amount recorded.
+  int32 unmeasured_feeds = 8;
+  int32 breast_minutes = 9;
+  // Of breast_feeds, those with minutes.
+  int32 timed_breast_feeds = 10;
+  // The middle one of the times since the feed before, for the day's feeds. Unset without two feeds.
+  optional int32 usual_gap_minutes = 11;
+  int32 sleeps = 12;
+  // A sleep belongs to the day it ended, and to the night if it began from 18:00 to before 06:00. One under way counts up to now.
+  int32 night_minutes = 13;
+  int32 day_minutes = 14;
+  int32 longest_sleep_minutes = 15;
+  int32 wet = 16;
+  int32 dirty = 17;
+  // Bottles whose amount isn't a whole number, as some of the old ones aren't. They're feeds, and not in the mL.
+  int32 unreadable_feeds = 18;
+  // Said to be longer than a day, so one of the times is wrong. They're not in the other figures.
+  int32 overlong_sleeps = 19;
+}
+
+message ListDaysResponse {
+  // Oldest first, and only those with something recorded.
+  repeated ChartDay days = 1;
+  // For each hour from midnight, how much of it was slept on a usual day, 0 to 1. Today is left out unless it's all there is. Empty
+  // without a sleep.
+  repeated double asleep_by_hour = 2;
+}
+
+message ListDoseDaysRequest {
+  string first = 1;
+  string last = 2;
+  string time_zone = 3;
+}
+
+message DoseDay {
+  string date = 1;
+  int32 doses = 2;
+  // The most in any one stretch of the medicine's period that ended with one of the day's doses. It can take in the day before.
+  int32 most_in_period = 3;
+}
+
+message MedicineDoses {
+  int32 medicine_id = 1;
+  string name = 2;
+  // As the medicine's rules are now. max_doses is unset when there's no limit; the period is then 24.
+  optional int32 max_doses = 3;
+  int32 period_hours = 4;
+  // Oldest first, and only those with a dose.
+  repeated DoseDay days = 5;
+}
+
+message ListDoseDaysResponse {
+  // By name, and only those given in that time.
+  repeated MedicineDoses medicines = 1;
+}
+
+message GetGrowthRequest { string time_zone = 1; }
+
+enum GrowthMeasure {
+  GROWTH_MEASURE_UNSPECIFIED = 0;
+  // In kg, without clothes.
+  GROWTH_MEASURE_WEIGHT = 1;
+  // In cm.
+  GROWTH_MEASURE_LENGTH = 2;
+  // Round the head, in cm.
+  GROWTH_MEASURE_HEAD = 3;
+}
+
+enum GrowthState {
+  GROWTH_STATE_UNSPECIFIED = 0;
+  GROWTH_STATE_READY = 1;
+  // The baby's profile has no date of birth, so there are no ages, percentiles or curves.
+  GROWTH_STATE_NO_BIRTH_DATE = 2;
+  // The profile doesn't say boy or girl, and the standards differ, so there are no percentiles or curves.
+  GROWTH_STATE_NO_SEX = 3;
+}
+
+message GrowthPoint {
+  GrowthMeasure measure = 1;
+  int32 measurement_id = 2;
+  google.protobuf.Timestamp time = 3;
+  double figure = 4;
+  // Unset without a date of birth.
+  optional double age_months = 5;
+  // 0 to 100. Unset without a standard to compare with: they end at 24 months.
+  optional double percentile = 6;
+}
+
+message GrowthCurve {
+  GrowthMeasure measure = 1;
+  // 3, 15, 50, 85 or 97.
+  int32 percentile = 2;
+  // One for each of ages_months.
+  repeated double figures = 3;
+  // From birth to 24: closer together in the first three months, when the curves bend.
+  repeated double ages_months = 4;
+}
+
+message GetGrowthResponse {
+  GrowthState state = 1;
+  // Oldest first.
+  repeated GrowthPoint points = 2;
+  repeated GrowthCurve curves = 3;
+}
+
+message ListSolidsWeeksRequest {
+  // The weeks these are in are whole.
+  string first = 1;
+  string last = 2;
+}
+
+message SolidsWeek {
+  // Its Monday.
+  string date = 1;
+  // Different foods.
+  int32 foods = 2;
+  // Of those, the ones that are common allergens.
+  int32 allergens = 3;
+  int32 reactions = 4;
+}
+
+// Oldest first, and only weeks with something recorded.
+message ListSolidsWeeksResponse { repeated SolidsWeek weeks = 1; }
+
+message ListRoomTemperaturesRequest {
+  string first = 1;
+  string last = 2;
+  string time_zone = 3;
+}
+
+message RoomTemperature {
+  // When the part of the day it averages began.
+  google.protobuf.Timestamp time = 1;
+  double temperature_c = 2;
+}
+
+message ListRoomTemperaturesResponse {
+  // The sensor's own name. Empty when none is chosen for the nursery.
+  string sensor = 1;
+  // 15 for up to 2 days, 60 for up to 14, then 360.
+  int32 minutes_each = 2;
+  repeated RoomTemperature temperatures = 3;
+}

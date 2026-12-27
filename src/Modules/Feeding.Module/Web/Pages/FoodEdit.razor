@@ -1,0 +1,69 @@
+@page "/feeding/foods/new"
+@page "/feeding/foods/{Id:int}"
+@inject FeedingClient Api
+@inject Household Home
+@inject Rights Rights
+@if (ready)
+{
+    <EditRecord Kind="food" One="a food" Id="Id" At="/feeding/foods" List="/feeding/foods" Fresh="Fresh">
+        @if (food is not null)
+        {
+            <section>
+                <h2>@food.Name</h2>
+                <p>@Given</p>
+                @if (food.State is not (FoodState.Fine or FoodState.NotYet))
+                {
+                    <FoodStateLine Is="food.State" />
+                }
+                @if (food.State == FoodState.Reacted)
+                {
+                    <p class="n">Ask your doctor before giving it again. <a href="/feeding/reactions">Reactions</a></p>
+                }
+                @Links("Made from", food.MadeFrom.Select(id => ((string?)$"/feeding/foods/{id}", names.GetValueOrDefault(id, ""))))
+                @Links("Found in", food.UsedIn.Select(id => ((string?)$"/feeding/foods/{id}", names.GetValueOrDefault(id, ""))))
+                @Links("In these meals", meals.Where(m => food.MealIds.Contains(m.Id)).Select(m => (Rights.Food ? $"/feeding/meals/{m.Id}" : null, m.Name)))
+            </section>
+        }
+    </EditRecord>
+}
+
+@code {
+    private static readonly Dictionary<string, string> Fresh = new() { ["tier"] = "1" };
+    [Parameter] public int? Id { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Food? food;
+    private bool ready;
+    private Dictionary<int, string> names = [];
+    private IReadOnlyList<Meal> meals = [];
+
+    private string Given => food!.TimesGiven switch { 0 => "Not given yet.", 1 => $"Given once, {Day(food.LastGiven)}.", _ => $"Given {food.TimesGiven} times. First {Day(food.FirstGiven)}, last {Day(food.LastGiven)}." };
+    private string Day(string date) => Home.Day(DateOnly.ParseExact(date, "yyyy-MM-dd")) is { Length: > 0 } day ? day : "today";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id is { } id)
+        {
+            var all = await Api.FoodsAsync(Home.Zone.Id, Context.RequestAborted);
+            (food, names) = (all.FirstOrDefault(f => f.Id == id), all.ToDictionary(f => f.Id, f => f.Name));
+            if (food is { MealIds.Count: > 0 }) meals = await Api.MealsAsync(Context.RequestAborted);
+        }
+
+        ready = true;
+    }
+
+    private static RenderFragment Links(string title, IEnumerable<(string? Url, string Name)> links) => @<text>@if (links.Any())
+    {
+        <p class="sub">@title</p>
+        <p class="tags">@foreach (var (url, name) in links)
+        {
+            if (url is null)
+            {
+                <span>@name</span>
+            }
+            else
+            {
+                <a class="btn" href="@url">@name</a>
+            }
+        }</p>
+    }</text>;
+}

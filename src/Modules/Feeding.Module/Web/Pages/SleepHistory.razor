@@ -1,0 +1,59 @@
+@page "/feeding/sleep"
+@using System.Globalization
+@inject FeedingClient Api
+@inject Household Home
+@inject Live Live
+@inject Rights Rights
+<PageTitle>Sleep</PageTitle>
+@if (sleeps is not null)
+{
+    <div class="wrap narrow fd" id="sleep" data-now="@Home.ServerTime" data-version="@version" data-left="@Home.Left">
+        <div class="head"><h1>Sleep</h1></div>
+        <div class="col" id="live-sleep" data-fresh>
+            <section>
+                @if (average is { } minutes)
+                {
+                    <p class="hero small">@Household.Span(minutes) a day</p>
+                    <p class="n">On average, over @Words.Count(counted, "day", "days") with sleep recorded in the last 7, without today.</p>
+                }
+                else
+                {
+                    <p class="n">Nothing recorded in the last 7 days to average.</p>
+                }
+            </section>
+            @foreach (var day in sleeps.GroupBy(DayOf).Where(d => d.Key > Home.Today.AddDays(-Days)).OrderByDescending(d => d.Key))
+            {
+                <section>
+                    <div class="sh"><h2>@(Home.Day(day.Key) is { Length: > 0 } name ? char.ToUpperInvariant(name[0]) + name[1..] : "Today")</h2><small>@Words.Count(day.Count(), "sleep", "sleeps"), @Household.Span(day.Sum(Minutes))</small></div>
+                    @foreach (var s in day.OrderByDescending(s => s.StartTime.ToDateTime()))
+                    {
+                        <div class="li slept"><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/sleep/{s.Id}" : null)">@Home.Time(s.StartTime) to @(s.EndTime is null ? UnderWay(s) ? "now" : "not said" : Home.Time(s.EndTime))</RowLink>
+                            <i style="width:@((Math.Min(720, Minutes(s)) / 7.2).ToString("0.#", CultureInfo.InvariantCulture))%"></i></span><small class="fig">@Household.Span(Minutes(s))</small></div>
+                    }
+                </section>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private const int Days = 30;
+    private IReadOnlyList<Sleep>? sleeps;
+    private string version = "";
+    private int? average;
+    private int counted;
+
+    protected override async Task OnInitializedAsync()
+    {
+        version = Live.Version;
+        // One that ended on the first day may have begun the day before.
+        sleeps = (await Api.SinceAsync<ListSleepsResponse>("sleeps", LocalTimes.StartOf(Home.Today.AddDays(-Days), Home.Zone), default)).Sleeps;
+        var week = sleeps.GroupBy(DayOf).Where(d => d.Key < Home.Today && d.Key >= Home.Today.AddDays(-7)).Select(d => d.Sum(Minutes)).ToList();
+        (counted, average) = (week.Count, week.Count == 0 ? null : (int)Math.Round(week.Average()));
+    }
+
+    private DateOnly DayOf(Sleep s) => s.EndTime is null && UnderWay(s) ? Home.Today : DateOnly.FromDateTime(Home.Local(s.EndTime ?? s.StartTime));
+    /// <summary>One never ended, from days ago, isn't still going.</summary>
+    private bool UnderWay(Sleep s) => s.EndTime is null && Home.MinutesSince(s.StartTime) <= 24 * 60;
+    private int Minutes(Sleep s) => s.HasMinutes ? s.Minutes : UnderWay(s) ? Home.MinutesSince(s.StartTime) : 0;
+}

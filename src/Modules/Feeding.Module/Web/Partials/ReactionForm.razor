@@ -1,0 +1,32 @@
+@inject FeedingClient Api
+@inject Household Home
+<LogShell Name="log-reaction">
+    <Field Name="description" Label="What you saw" Long="true" Max="1000" Hint="Such as hives, vomiting, or swollen lips, and how soon after eating" />
+    <Choice Name="severity" Label="How bad it was" Options="Severities" />
+    <When />
+    <FoodPicker Label="What it may have been" Foods="foods" Kinds="kinds" First="first" />
+    <p class="n">While this is recorded, these foods and the allergens in them are never said to be due.</p>
+    @if (Of.Posted["cause"] is { Length: > 0 } cause)
+    {
+        <p>Suspected cause, from before: @cause</p>
+        <input type="hidden" name="cause" value="@cause" />
+    }
+    <Field Name="notes" Label="Notes" Long="true" Max="1000" />
+</LogShell>
+
+@code {
+    private static readonly IReadOnlyList<(string, string)> Severities = [("1", "Mild"), ("2", "Moderate"), ("3", "Severe")];
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    private IReadOnlyList<Food> foods = [];
+    private IReadOnlyList<FoodKind> kinds = [];
+    private IReadOnlyList<FoodPicker.Group> first = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (all, sorts) = (Api.FoodsAsync(Home.Zone.Id, default, deleted: true), Api.FoodKindsAsync(default));
+        (foods, kinds) = (await all, await sorts);
+        var chosen = Of.Posted.Ids("food_ids");
+        var since = $"{Home.Today.AddDays(-3):yyyy-MM-dd}";
+        first = [new("Chosen", [.. foods.Where(f => chosen.Contains(f.Id))], []), new("Given in the last 3 days", [.. foods.Where(f => string.CompareOrdinal(f.LastGiven, since) >= 0)], [])];
+    }
+}

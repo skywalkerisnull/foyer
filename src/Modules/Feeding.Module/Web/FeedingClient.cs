@@ -1,0 +1,139 @@
+using System.Net;
+using Feeding.Contracts.V1;
+using Foyer;
+using Google.Protobuf;
+
+namespace Feeding.Module.Web;
+
+/// <summary>The record has changed since it was read.</summary>
+public sealed class ApiChangedException() : Exception("The record has changed since it was read.");
+
+/// <summary>The API, for Feeding's own pages: the same routes any other client uses.</summary>
+public sealed class FeedingClient(HttpClient http) : ApiClient(http)
+{
+    private const string At = "feeding/v1/";
+    /// <summary>For files, which aren't messages.</summary>
+    private readonly HttpClient files = http;
+
+    public Task<GetTodayResponse> TodayAsync(string zone, CancellationToken ct) => SendAsync<GetTodayResponse>(HttpMethod.Get, $"{At}today?time_zone={Uri.EscapeDataString(zone)}", null, ct);
+    public async Task<IReadOnlyList<TimelineEntry>> TimelineAsync(DateOnly from, DateOnly to, string zone, bool deleted, CancellationToken ct) =>
+        (await SendAsync<ListTimelineResponse>(HttpMethod.Get, $"{At}timeline?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&time_zone={Uri.EscapeDataString(zone)}{(deleted ? "&show_deleted=true" : "")}", null, ct)).Entries;
+
+    public async Task<IReadOnlyList<Medicine>> MedicinesAsync(CancellationToken ct) => (await SendAsync<ListMedicinesResponse>(HttpMethod.Get, At + "medicines", null, ct)).Medicines;
+
+    /// <summary><paramref name="onlyIfDue"/> is about its vitamin D, as for a dose.</summary>
+    public Task<Feed> AddAsync(Feed feed, CancellationToken ct, bool onlyIfDue = false) => SendAsync<Feed>(HttpMethod.Post, At + (onlyIfDue ? "feeds?only_if_due=true" : "feeds"), feed, ct);
+    public Task<Nappy> AddAsync(Nappy nappy, CancellationToken ct) => SendAsync<Nappy>(HttpMethod.Post, At + "nappies", nappy, ct);
+    public Task<Sleep> AddAsync(Sleep sleep, CancellationToken ct) => SendAsync<Sleep>(HttpMethod.Post, At + "sleeps", sleep, ct);
+    /// <summary><paramref name="onlyIfDue"/>: refused, for "only_if_due", when it's too soon or over the most.</summary>
+    public Task<Dose> AddAsync(Dose dose, CancellationToken ct, bool onlyIfDue = false) => SendAsync<Dose>(HttpMethod.Post, At + (onlyIfDue ? "doses?only_if_due=true" : "doses"), dose, ct);
+    public Task<GetDoseCheckResponse> DoseCheckAsync(int medicine, DateTime? at, CancellationToken ct) => SendAsync<GetDoseCheckResponse>(HttpMethod.Get, $"{At}doses:check?medicine_id={medicine}{(at is { } t ? "&time=" + Iso(t) : "")}", null, ct);
+    public Task<GetDoseCheckResponse> VitaminDCheckAsync(DateTime? at, CancellationToken ct) => SendAsync<GetDoseCheckResponse>(HttpMethod.Get, $"{At}doses:check?vitamin_d=true{(at is { } t ? "&time=" + Iso(t) : "")}", null, ct);
+    public Task<GetDoseCheckResponse> DoseCheckAsync(Guid client, CancellationToken ct) => SendAsync<GetDoseCheckResponse>(HttpMethod.Get, $"{At}doses:check?client_id={client}", null, ct);
+    public Task<Measurement> AddAsync(Measurement measured, CancellationToken ct) => SendAsync<Measurement>(HttpMethod.Post, At + "measurements", measured, ct);
+    public Task<Event> AddAsync(Event happened, CancellationToken ct) => SendAsync<Event>(HttpMethod.Post, At + "events", happened, ct);
+    public async Task<IReadOnlyList<Event>> EventsAsync(string words, CancellationToken ct) => (await SendAsync<ListEventsResponse>(HttpMethod.Get, $"{At}events?query={Uri.EscapeDataString(words)}", null, ct)).Events;
+    public Task<Medicine> AddAsync(Medicine medicine, CancellationToken ct) => SendAsync<Medicine>(HttpMethod.Post, At + "medicines", medicine, ct);
+    public async Task<IReadOnlyList<Medicine>> MedicinesWithDeletedAsync(CancellationToken ct) => (await SendAsync<ListMedicinesResponse>(HttpMethod.Get, At + "medicines?show_deleted=true", null, ct)).Medicines;
+
+    /// <summary>A list of records from an instant until now: 92 days at most.</summary>
+    public Task<T> SinceAsync<T>(string list, DateTime from, CancellationToken ct) where T : IMessage, new() => SendAsync<T>(HttpMethod.Get, $"{At}{list}?from={Iso(from)}", null, ct);
+    public Task<GetVitaminDResponse> VitaminDAsync(string zone, CancellationToken ct) => SendAsync<GetVitaminDResponse>(HttpMethod.Get, $"{At}vitamin-d?time_zone={Uri.EscapeDataString(zone)}", null, ct);
+    public Task<GetRoomResponse> RoomAsync(CancellationToken ct) => SendAsync<GetRoomResponse>(HttpMethod.Get, At + "room", null, ct);
+    public Task<FormulaGuide> FormulaAsync(double? weight, int? months, string zone, CancellationToken ct) => SendAsync<FormulaGuide>(HttpMethod.Get,
+        FormattableString.Invariant($"{At}formula-guide?time_zone={Uri.EscapeDataString(zone)}{(weight is null ? "" : FormattableString.Invariant($"&weight_kg={weight}"))}{(months is null ? "" : $"&age_months={months}")}"), null, ct);
+    public Task<T> BetweenAsync<T>(string list, DateTime from, DateTime to, CancellationToken ct) where T : IMessage, new() => SendAsync<T>(HttpMethod.Get, $"{At}{list}?from={Iso(from)}&to={Iso(to)}", null, ct);
+    public Task<ListDaysResponse> ChartDaysAsync(DateOnly first, DateOnly last, string zone, CancellationToken ct) => ChartAsync<ListDaysResponse>("days", first, last, zone, ct);
+    public Task<ListDoseDaysResponse> ChartDosesAsync(DateOnly first, DateOnly last, string zone, CancellationToken ct) => ChartAsync<ListDoseDaysResponse>("doses", first, last, zone, ct);
+    public Task<ListRoomTemperaturesResponse> ChartRoomAsync(DateOnly first, DateOnly last, string zone, CancellationToken ct) => ChartAsync<ListRoomTemperaturesResponse>("room", first, last, zone, ct);
+    public Task<ListSolidsWeeksResponse> ChartSolidsAsync(DateOnly first, DateOnly last, CancellationToken ct) => SendAsync<ListSolidsWeeksResponse>(HttpMethod.Get, $"{At}charts/solids?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", null, ct);
+    public Task<GetGrowthResponse> GrowthAsync(string zone, CancellationToken ct) => SendAsync<GetGrowthResponse>(HttpMethod.Get, $"{At}charts/growth?time_zone={Uri.EscapeDataString(zone)}", null, ct);
+    private Task<T> ChartAsync<T>(string of, DateOnly first, DateOnly last, string zone, CancellationToken ct) where T : IMessage, new() =>
+        SendAsync<T>(HttpMethod.Get, $"{At}charts/{of}?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}&time_zone={Uri.EscapeDataString(zone)}", null, ct);
+
+    public Task<FormulaSettings> ChangeAsync(FormulaSettings settings, CancellationToken ct) => SendAsync<FormulaSettings>(HttpMethod.Put, At + "formula-guide/settings", settings, ct);
+
+    private static string Iso(DateTime utc) => Uri.EscapeDataString(utc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>Every kind that's logged here is read, changed, deleted and restored the same way.</summary>
+    public Task<T> GetAsync<T>(string kind, int id, CancellationToken ct) where T : IMessage, new() => SendAsync<T>(HttpMethod.Get, One(kind, id), null, ct);
+    public Task DeleteAsync(string kind, int id, CancellationToken ct) => SendAsync<Google.Protobuf.WellKnownTypes.Empty>(HttpMethod.Delete, One(kind, id), null, ct);
+    public Task RestoreAsync(string kind, int id, CancellationToken ct) => SendAsync<Google.Protobuf.WellKnownTypes.Empty>(HttpMethod.Post, One(kind, id) + ":restore", null, ct);
+    /// <summary>The zone decides which day a changed time falls on.</summary>
+    public Task ChangeAsync<T>(string kind, int id, T record, string zone, CancellationToken ct) where T : IMessage, new() =>
+        PutAsync(One(kind, id) + (kind is "solids" or "meal" or "reaction" ? $"?time_zone={Uri.EscapeDataString(zone)}" : ""), record, ct);
+    public Task SetPlanAsync(PlannedMeal planned, CancellationToken ct) => PutAsync(At + "plans", planned, ct);
+
+    public async Task<IReadOnlyList<Food>> FoodsAsync(string zone, CancellationToken ct, bool deleted = false) =>
+        (await SendAsync<ListFoodsResponse>(HttpMethod.Get, $"{At}foods?time_zone={Uri.EscapeDataString(zone)}{(deleted ? "&show_deleted=true" : "")}", null, ct)).Foods;
+    public Task<Food> FoodAsync(int id, string zone, CancellationToken ct) => SendAsync<Food>(HttpMethod.Get, $"{One("food", id)}?time_zone={Uri.EscapeDataString(zone)}", null, ct);
+    public async Task<IReadOnlyList<FoodKind>> FoodKindsAsync(CancellationToken ct) => (await SendAsync<ListFoodKindsResponse>(HttpMethod.Get, At + "food-kinds", null, ct)).Kinds;
+    public async Task<IReadOnlyList<Allergen>> AllergensAsync(string zone, CancellationToken ct) => (await SendAsync<ListAllergensResponse>(HttpMethod.Get, $"{At}allergens?time_zone={Uri.EscapeDataString(zone)}", null, ct)).Allergens;
+    public async Task<IReadOnlyList<Meal>> MealsAsync(CancellationToken ct, bool deleted = false) => (await SendAsync<ListMealsResponse>(HttpMethod.Get, $"{At}meals{(deleted ? "?show_deleted=true" : "")}", null, ct)).Meals;
+    public async Task<IReadOnlyList<Serving>> ServingsAsync(DateOnly first, DateOnly last, CancellationToken ct) => (await SendAsync<ListServingsResponse>(HttpMethod.Get, $"{At}servings?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", null, ct)).Servings;
+    public async Task<IReadOnlyList<PlannedMeal>> PlanAsync(DateOnly first, DateOnly last, CancellationToken ct) => (await SendAsync<ListPlannedMealsResponse>(HttpMethod.Get, $"{At}plans?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", null, ct)).PlannedMeals;
+    public async Task<IReadOnlyList<Reaction>> ReactionsAsync(CancellationToken ct) => (await SendAsync<ListReactionsResponse>(HttpMethod.Get, At + "reactions", null, ct)).Reactions;
+    public async Task<IReadOnlyList<Serving>> AddAsync(CreateServingsRequest sitting, CancellationToken ct) => (await SendAsync<CreateServingsResponse>(HttpMethod.Post, At + "servings", sitting, ct)).Servings;
+    public Task<Reaction> AddAsync(Reaction reaction, string zone, CancellationToken ct) => SendAsync<Reaction>(HttpMethod.Post, $"{At}reactions?time_zone={Uri.EscapeDataString(zone)}", reaction, ct);
+    public Task<Food> AddAsync(Food food, CancellationToken ct) => SendAsync<Food>(HttpMethod.Post, At + "foods", food, ct);
+    public Task<Meal> AddAsync(Meal meal, CancellationToken ct) => SendAsync<Meal>(HttpMethod.Post, At + "meals", meal, ct);
+
+    private async Task PutAsync<T>(string path, T record, CancellationToken ct) where T : IMessage, new()
+    {
+        try
+        {
+            await SendAsync<T>(HttpMethod.Put, path, record, ct);
+        }
+        catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.Conflict)
+        {
+            throw new ApiChangedException();
+        }
+    }
+
+    /// <summary>There's one baby, so that has no number.</summary>
+    private static string One(string kind, int id) => kind == "baby" ? At + "baby" : At + kind switch
+    {
+        "feed" => "feeds/", "nappy" => "nappies/", "sleep" => "sleeps/", "dose" => "doses/", "measurement" => "measurements/", "event" => "events/", "medicine" => "medicines/", "reaction" => "reactions/",
+        // A food or a meal as it was given, and then as something to give.
+        "solids" => "servings/food-", "meal" => "servings/meal-", "food" => "foods/", "recipe" => "meals/", "lumen" => "lumen/conversations/", _ => throw new ApiNotFoundException(),
+    } + id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    public Task<Sleep> StartSleepAsync(StartSleepRequest start, CancellationToken ct) => SendAsync<Sleep>(HttpMethod.Post, At + "sleeps:start", start, ct);
+    public Task<Sleep> EndSleepAsync(int id, Google.Protobuf.WellKnownTypes.Timestamp? at, CancellationToken ct, string startedAs = "") =>
+        SendAsync<Sleep>(HttpMethod.Post, $"{At}sleeps/{id}:end?start_client_id={Uri.EscapeDataString(startedAs)}{(at is null ? "" : "&end_time=" + Iso(at.ToDateTime()))}", null, ct);
+
+    public async Task<(byte[] Data, string Type)> ExportAsync(FileKind kind, string first, string last, string zone, CancellationToken ct)
+    {
+        var url = $"{At}files/export?kind={(int)kind}&first={Uri.EscapeDataString(first)}&last={Uri.EscapeDataString(last)}&time_zone={Uri.EscapeDataString(zone)}";
+        using var response = await files.GetAsync(url, ct);
+        // What it refuses is said as for any other call.
+        if (!response.IsSuccessStatusCode) await SendAsync<Google.Protobuf.WellKnownTypes.Empty>(HttpMethod.Get, url, null, ct);
+        return (await response.Content.ReadAsByteArrayAsync(ct), response.Content.Headers.ContentType?.MediaType ?? "");
+    }
+
+    public async Task<ImportRecordsResponse> ImportAsync(byte[] file, bool save, CancellationToken ct)
+    {
+        using var content = new ByteArrayContent(file) { Headers = { ContentType = new("application/json") } };
+        using var response = await files.PostAsync($"{At}files:import?save={(save ? "true" : "false")}", content, ct);
+        var text = await response.Content.ReadAsStringAsync(ct);
+        switch (response.StatusCode)
+        {
+            case HttpStatusCode.Unauthorized: throw new ApiUnauthorizedException();
+            case HttpStatusCode.Forbidden: throw new ApiForbiddenException();
+            case HttpStatusCode.BadRequest: throw new ApiValidationException(System.Text.Json.Nodes.JsonNode.Parse(text)?["message"]?.GetValue<string>() ?? "That file can't be read.", new Dictionary<string, string>());
+        }
+
+        response.EnsureSuccessStatusCode();
+        return JsonParser.Default.Parse<ImportRecordsResponse>(text);
+    }
+
+    public Task<GetLumenResponse> LumenAsync(CancellationToken ct) => SendAsync<GetLumenResponse>(HttpMethod.Get, At + "lumen", null, ct);
+    public Task<GetLumenPreviewResponse> LumenPreviewAsync(LumenSubject about, string zone, CancellationToken ct) =>
+        SendAsync<GetLumenPreviewResponse>(HttpMethod.Get, $"{At}lumen/preview?time_zone={Uri.EscapeDataString(zone)}&subject.range={(int)about.Range}&subject.day={Uri.EscapeDataString(about.Day)}&subject.label={Uri.EscapeDataString(about.Label)}", null, ct);
+    public Task<ListConversationsResponse> ConversationsAsync(string words, CancellationToken ct) => SendAsync<ListConversationsResponse>(HttpMethod.Get, $"{At}lumen/conversations?query={Uri.EscapeDataString(words)}", null, ct);
+    public Task<Conversation> ConversationAsync(int id, string zone, CancellationToken ct) => SendAsync<Conversation>(HttpMethod.Get, $"{One("lumen", id)}?time_zone={Uri.EscapeDataString(zone)}", null, ct);
+    public Task<Conversation> AskAsync(AskRequest question, CancellationToken ct) => SendAsync<Conversation>(HttpMethod.Post, At + "lumen:ask", question, ct);
+    public Task PinAsync(int id, bool pinned, CancellationToken ct) => SendAsync<PinConversationResponse>(HttpMethod.Post, One("lumen", id) + ":pin", new PinConversationRequest { Pinned = pinned }, ct);
+    public Task<LumenDraft> ConfirmAsync(int draft, IEnumerable<int> rows, string zone, CancellationToken ct) =>
+        SendAsync<LumenDraft>(HttpMethod.Post, $"{At}lumen/drafts/{draft}:confirm", new ConfirmDraftRequest { Rows = { rows }, TimeZone = zone }, ct);
+}

@@ -1,0 +1,107 @@
+using System.Globalization;
+using Feeding.Contracts.V1;
+using Feeding.Data;
+using Feeding.Models.Solids;
+using Feeding.Services;
+using Microsoft.EntityFrameworkCore;
+using FoodState = Feeding.Contracts.V1.FoodState;
+using FoodTier = Feeding.Contracts.V1.FoodTier;
+
+namespace Feeding.Module.Api;
+
+/// <summary>Every food with what's known of it. What one food is depends on the others: what's made from it, and what's been reacted to.</summary>
+internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
+{
+    public sealed record Given(DateOnly First, DateOnly Last, int Times, int Lately);
+
+    public sealed class Page(IReadOnlyList<SolidFood> all, IReadOnlyDictionary<int, Given> given, IReadOnlySet<int> suspected, ILookup<int, int> meals, DateOnly today)
+    {
+        private IReadOnlyList<AllergenGroup>? groups;
+        private IReadOnlySet<int>? reacted;
+        private Dictionary<int, SolidFood>? byId;
+
+        public IReadOnlyList<SolidFood> All => all;
+        /// <summary>Worked out with the deleted foods, as a reaction to one is still a reaction, and one given was still given.</summary>
+        public IReadOnlyList<AllergenGroup> Groups => groups ??= FoodRules.Groups(all, suspected);
+        public IReadOnlySet<int> Reacted => reacted ??= FoodRules.Reacted(all, suspected);
+        private Dictionary<int, SolidFood> ById => byId ??= all.ToDictionary(f => f.Id);
+        public SolidFood? Find(int id) => ById.GetValueOrDefault(id);
+
+        public Food ToContract(SolidFood f)
+        {
+            var food = new Food
+            {
+                Id = f.Id, Name = f.Name, Tier = f.Tier == Models.Solids.FoodTier.Ingredient ? FoodTier.Ingredient : FoodTier.Food, Allergen = FoodRules.IsAllergen(f), Deleted = f.IsDeleted,
+                KindIds = { f.Classifications.Where(c => !IsAllergen(c)).OrderBy(c => c.Name).Select(c => c.Id) },
+                MadeFrom = { Names(f.HierarchyAsChild.Select(l => l.ParentId)) }, UsedIn = { Names(f.HierarchyAsParent.Select(l => l.ChildId)) }, MealIds = { meals[f.Id].Order() },
+                UpdateTime = Records.Version(f).ToTimestamp(), ClientId = f.ClientId?.ToString() ?? "",
+            };
+            if (f.DefaultFrequencyDays is { } own) food.EveryDays = own;
+            // Yoghurt isn't due because it's an allergen: milk is, and yoghurt is one way to give it.
+            var usual = f.DefaultFrequencyDays is null && Groups.Any(g => g.Top.Id != f.Id && g.Foods.Any(o => o.Id == f.Id)) ? null : FoodRules.EveryDays(f);
+            if (usual is { } days) food.UsualEveryDays = days;
+            if (given.TryGetValue(f.Id, out var itself)) (food.FirstGiven, food.LastGiven, food.TimesGiven) = (Text(itself.First), Text(itself.Last), itself.Times);
+            var last = Last(FoodRules.AndMadeFrom(all, [f.Id]));
+            food.LastHad = Text(last);
+            food.State = ToContract(FoodRules.State(last, usual, today, Reacted.Contains(f.Id)));
+            return food;
+        }
+
+        public Allergen ToContract(AllergenGroup g)
+        {
+            var ids = g.Foods.Select(f => f.Id).ToHashSet();
+            var (last, every) = (Last(ids), FoodRules.EveryDays(g.Top));
+            var state = FoodRules.State(last, every, today, g.Reacted);
+            return new()
+            {
+                FoodId = g.Top.Id, Name = g.Top.Name, State = ToContract(state), LastGiven = Text(last), EveryDays = every ?? 0,
+                DueDate = state != Feeding.Services.FoodState.Reacted && last is { } day && every is > 0 ? Text(day.AddDays(every.Value)) : "",
+                TimesThisWeek = ids.Sum(id => given.GetValueOrDefault(id)?.Lately ?? 0),
+                Foods = { g.Foods.Where(f => !f.IsDeleted).OrderByDescending(f => given.GetValueOrDefault(f.Id)?.Last ?? DateOnly.MinValue).ThenBy(f => f.Name).Select(ToContract) },
+            };
+        }
+
+        private DateOnly? Last(IEnumerable<int> ids) => ids.Select(id => given.GetValueOrDefault(id)?.Last).Max();
+        private IEnumerable<int> Names(IEnumerable<int> ids) => ids.Where(id => Find(id) is { IsDeleted: false }).OrderBy(id => Find(id)!.Name);
+        private static string Text(DateOnly? day) => day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
+
+        private static FoodState ToContract(Feeding.Services.FoodState state) => state switch
+        {
+            Feeding.Services.FoodState.NotYet => FoodState.NotYet, Feeding.Services.FoodState.Fine => FoodState.Fine, Feeding.Services.FoodState.DueSoon => FoodState.DueSoon,
+            Feeding.Services.FoodState.Due => FoodState.Due, Feeding.Services.FoodState.Overdue => FoodState.Overdue, _ => FoodState.Reacted,
+        };
+    }
+
+    public static bool IsAllergen(FoodClassification kind) => string.Equals(kind.Name, "Allergen", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The kind that says a food's an allergen, made if there isn't one. As today's app sets it: at least once a week, which is ASCIA's advice.</summary>
+    public static async Task<FoodClassification> AllergenAsync(FeedingContext db, DateTime now, CancellationToken ct) =>
+        db.FoodClassifications.Local.FirstOrDefault(IsAllergen) ?? (await db.FoodClassifications.ToListAsync(ct)).FirstOrDefault(IsAllergen)
+        ?? db.Add(new FoodClassification { Name = "Allergen", DefaultFrequencyDays = 7, CreatedAt = now }).Entity;
+
+    public async Task<Page> OpenAsync(DateOnly today, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        var foods = await db.SolidFoods.AsNoTrackingWithIdentityResolution().IgnoreQueryFilters()
+            .Include(f => f.Classifications.Where(c => !c.IsDeleted)).Include(f => f.HierarchyAsChild).Include(f => f.HierarchyAsParent).AsSplitQuery()
+            .OrderBy(f => f.Name.ToLower()).ThenBy(f => f.Id).ToListAsync(ct);
+        var week = today.AddDays(-6);
+        var given = await db.SolidFoodLogs.GroupBy(l => l.FoodId)
+            .Select(g => new { g.Key, First = g.Min(l => l.LogDate), Last = g.Max(l => l.LogDate), Times = g.Count(), Lately = g.Count(l => l.LogDate >= week && l.LogDate <= today) })
+            .ToDictionaryAsync(g => g.Key, g => new Given(g.First, g.Last, g.Times, g.Lately), ct);
+        var suspected = (await db.FoodReactions.IgnoreQueryFilters().Where(r => !r.IsDeleted).SelectMany(r => r.SuspectedFoods.Select(f => f.Id)).Distinct().ToListAsync(ct)).ToHashSet();
+        // One deleted and added again, or down twice, is the same food to a baby.
+        var names = foods.Where(f => suspected.Contains(f.Id)).Select(f => f.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        suspected.UnionWith(foods.Where(f => names.Contains(f.Name.Trim())).Select(f => f.Id));
+        var meals = (await db.Meals.SelectMany(m => m.Components.Select(c => new { c.FoodId, c.MealId })).ToListAsync(ct)).ToLookup(c => c.FoodId, c => c.MealId);
+        return new(foods, given, suspected, meals, today);
+    }
+
+    public static DateOnly Today(DateTime now, string timeZone)
+    {
+        var (problems, zone) = (new Problems(), TimeZoneInfo.Utc);
+        problems.Unless(timeZone.Length == 0 || LocalTimes.TryZone(timeZone, out zone), "time_zone", "Send a time zone, such as Australia/Sydney.");
+        problems.ThrowIfAny();
+        return LocalTimes.DayOf(now, zone);
+    }
+}

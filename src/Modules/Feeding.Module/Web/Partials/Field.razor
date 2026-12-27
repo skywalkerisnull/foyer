@@ -1,0 +1,34 @@
+@* A box with its label, and what's wrong with it. *@
+<div class="field @Class">
+    <label for="@Name">@Label</label>
+    @if (Long)
+    {
+        <textarea class="box" id="@Name" name="@Name" rows="2" maxlength="@Max" aria-invalid="@(Of.Error(Name) is null ? null : "true")" aria-describedby="@Name-error">@Of.Posted[Name]</textarea>
+    }
+    else
+    {
+        <input class="box" id="@Name" name="@Name" type="@Type" inputmode="@(Number ? "numeric" : Unit is null ? null : "decimal")" data-least="@Least" data-most="@Most" value="@Of.Posted[Name]" maxlength="@Max" autocomplete="off" aria-invalid="@(Of.Error(Name) is null ? null : "true")" aria-describedby="@Name-error" />
+    }
+    @if (Hint is { Length: > 0 })
+    {
+        <p class="n">@Hint</p>
+    }
+    <p class="wrong" id="@Name-error">@Of.Error(Name)</p>
+</div>
+
+@code {
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string Type { get; set; } = "text";
+    [Parameter] public bool Number { get; set; }
+    /// <summary>For a figure that may have a decimal point.</summary>
+    [Parameter] public string? Unit { get; set; }
+    [Parameter] public string? Least { get; set; }
+    [Parameter] public string? Most { get; set; }
+    /// <summary>For words that may run to several lines.</summary>
+    [Parameter] public bool Long { get; set; }
+    [Parameter] public int? Max { get; set; }
+    [Parameter] public string? Hint { get; set; }
+    [Parameter] public string? Class { get; set; }
+}

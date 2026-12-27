@@ -1,0 +1,37 @@
+@inject FeedingClient Api
+@inject Household Home
+@inject Rights Rights
+@* Feeding on Foyer's Home. Its root is a section, as Foyer asks. *@
+@if (today is not null)
+{
+    <section class="fd" data-now="@Home.ServerTime">
+        <div class="sh"><h2>Feeding</h2><a href="/feeding/today">Today</a></div>
+        @if (today.LastFeed is { } feed)
+        {
+            <p>Last feed</p>
+            <div class="hero small">@Home.Time(feed.Time)</div>
+            <p class="lead">@Words.Of(feed), @Words.Before(Home.Day(DateOnly.FromDateTime(Home.Local(feed.Time))))<Since At="feed.Time" /> ago</p>
+        }
+        else
+        {
+            <p class="lead">No feeds yet</p>
+        }
+        @if (today.CurrentSleep is { } asleep)
+        {
+            <p class="state"><Icon Name="moon" /><span>Asleep <Since At="asleep.StartTime" />, since @Home.When(asleep.StartTime)</span></p>
+        }
+        else if (today.AwakeSince is { } woke)
+        {
+            <p class="state"><Icon Name="moon" /><span>Awake <Since At="woke" />, since @Home.When(woke)</span></p>
+        }
+        @if (Rights.Log)
+        {
+            <div class="btns"><a class="btn" href="/feeding/log/feed"><Icon Name="plus" />Log a feed</a></div>
+        }
+    </section>
+}
+
+@code {
+    private GetTodayResponse? today;
+    protected override async Task OnInitializedAsync() => today = await Api.TodayAsync(Home.Zone.Id, default);
+}

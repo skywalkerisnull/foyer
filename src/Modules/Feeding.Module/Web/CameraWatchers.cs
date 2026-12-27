@@ -1,0 +1,55 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace Feeding.Module.Web;
+
+/// <summary>
+/// Who is watching the camera. The picture goes straight from the gateway to the browser, so Foyer's gate isn't on its way: a browser says every
+/// half a minute that it's still watching, through that gate, and one that can't any more has its picture ended at the gateway.
+/// </summary>
+internal sealed class CameraWatchers(IHttpClientFactory clients, TimeProvider clock, ILogger<CameraWatchers> log) : BackgroundService
+{
+    /// <summary>Long enough for a page behind others, which a browser wakes once a minute.</summary>
+    public static readonly TimeSpan Longest = TimeSpan.FromSeconds(150);
+    private const int Most = 10;
+    private readonly ConcurrentDictionary<string, (string Person, string At, long Seen)> watching = new();
+
+    /// <summary>One the gateway has just begun.</summary>
+    public void Began(string session, string person, string at) => watching[session] = (person, at, clock.GetTimestamp());
+
+    /// <summary>False when it's someone else's. One not known here was begun before this server was, if it looks like the gateway's: more than a few aren't.</summary>
+    public bool Saw(string session, string person, string at)
+    {
+        if (!watching.ContainsKey(session) && (!Guid.TryParse(session, out _) || watching.Count(w => w.Value.Person == person) >= Most)) return false;
+        var now = watching.AddOrUpdate(session, _ => (person, at, clock.GetTimestamp()), (_, was) => was.Person == person ? was with { Seen = clock.GetTimestamp() } : was);
+        return now.Person == person;
+    }
+
+    public void Left(string session) => watching.TryRemove(session, out _);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30), clock);
+        while (await timer.WaitForNextTickAsync(stoppingToken)) await EndAsync(Longest, stoppingToken);
+    }
+
+    /// <summary>Ends those not heard from for that long. One the gateway doesn't answer about is tried again next time.</summary>
+    public async Task EndAsync(TimeSpan after, CancellationToken ct)
+    {
+        foreach (var one in watching.Where(w => clock.GetElapsedTime(w.Value.Seen) >= after))
+        {
+            try
+            {
+                using var answer = await clients.CreateClient(CameraEndpoints.Client).DeleteAsync($"{one.Value.At}/{one.Key}", ct);
+                // Not there, or never was, is as good as ended.
+                if (answer.IsSuccessStatusCode || answer.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Gone) watching.TryRemove(one);
+                else log.LogWarning("The camera's gateway wouldn't end a picture: {Status}", (int)answer.StatusCode);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                log.LogWarning(e, "The camera's gateway couldn't be asked to end a picture");
+            }
+        }
+    }
+}

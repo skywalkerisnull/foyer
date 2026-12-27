@@ -1,0 +1,85 @@
+@page "/feeding/timeline"
+@inject FeedingClient Api
+@inject Household Home
+@inject Live Live
+<PageTitle>Timeline</PageTitle>
+@if (entries is not null)
+{
+    <div class="wrap fd" id="timeline" data-now="@Home.ServerTime" data-version="@version" data-left="@Home.Left">
+        <div class="head"><h1>Timeline</h1></div>
+        @if (said is not null)
+        {
+            <div class="done" role="status"><Icon Name="check" /><span>@said</span>
+                @if (undo is { } gone)
+                {
+                    <UndoButton Kind="@gone.Kind" Id="gone.Id" At="at" Name="Undo" />
+                }
+            </div>
+        }
+        <div class="tl-bar">
+            <nav class="seg" aria-label="View">
+                @foreach (var (id, name) in TimelineAt.Views)
+                {
+                    <a href="@((at with { View = id }).Url())" aria-current="@(at.View == id ? "page" : null)"><Icon Name="check" />@name</a>
+                }
+            </nav>
+            <nav class="btns" aria-label="Days">
+                <a class="btn" href="@((at with { Day = last.AddDays(-Days) }).Url())">Earlier</a>
+                @if (last < Home.Today)
+                {
+                    <a class="btn" href="@((at with { Day = Later }).Url())">Later</a>
+                }
+            </nav>
+        </div>
+        <div class="wrap" id="live-days" data-fresh>
+        @foreach (var day in Enumerable.Range(0, Days).Select(n => last.AddDays(-n)))
+        {
+            <TimelineDay Day="day" Entries="entries" At="at" />
+        }
+        </div>
+        <details class="past" open="@(at.Kind > 0 || at.Deleted)">
+            <summary>Choose what's shown</summary>
+            <form method="get" action="/feeding/timeline">
+                <input type="hidden" name="view" value="@at.View" />
+                <div class="field"><label for="day">Back from</label><input class="box" id="day" type="date" name="day" value="@last.ToString("yyyy-MM-dd")" /></div>
+                <div class="field"><label for="kind">Kind</label>
+                    <select class="box" id="kind" name="kind">
+                        @foreach (var (kind, name) in Marks.Kinds.Prepend((EntryKind.Unspecified, "Everything")))
+                        {
+                            <option value="@((int)kind)" selected="@(at.Kind == (int)kind)">@name</option>
+                        }
+                    </select>
+                </div>
+                <label class="pick"><input type="checkbox" name="deleted" value="true" checked="@at.Deleted" />What's been deleted too</label>
+                <button class="btn">Show</button>
+            </form>
+        </details>
+    </div>
+}
+
+@code {
+    private const int Days = 7;
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] private string? Done { get; set; }
+    private TimelineAt at = null!;
+    private string version = "";
+    private DateOnly last;
+    private IReadOnlyList<TimelineEntry>? entries;
+    private string? said;
+    private (string Kind, int Id)? undo;
+
+    private DateOnly? Later => last.AddDays(Days) is var day && day < Home.Today ? day : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        version = Live.Version;
+        at = TimelineAt.From(Context.Request.Query);
+        last = at.Day is { } day && day < Home.Today ? day : Home.Today;
+        var parts = Done?.Split('-') ?? [];
+        if (parts is ["deleted", var kind, var id] && Corrections.Kinds.Contains(kind) && int.TryParse(id, out var gone)) (said, undo) = ($"{Marks.NameOf(kind)} deleted", (kind, gone));
+        else said = Done switch { "saved" => "Saved", "restored" => "Restored", _ => null };
+        // A day more at each end: a sleep is listed by when it ended, and shown on every day it was part of.
+        var found = await Api.TimelineAsync(last.AddDays(-Days), last.AddDays(1), Home.Zone.Id, at.Deleted, Context.RequestAborted);
+        entries = [.. found.Where(e => at.Kind == 0 || (int)e.Kind == at.Kind)];
+    }
+}

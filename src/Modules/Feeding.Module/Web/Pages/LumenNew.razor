@@ -1,0 +1,104 @@
+@page "/feeding/lumen/new"
+@using System.Globalization
+@inject FeedingClient Api
+@inject Household Home
+@inject NavigationManager Nav
+@inject Rights Rights
+<PageTitle>Ask Lumen</PageTitle>
+@if (lumen is not null && posted is not null)
+{
+    <div class="wrap narrow fd">
+        <div class="head"><h1>Ask Lumen</h1></div>
+        @if (!lumen.On)
+        {
+            <p class="state"><Icon Name="off" /><span>@lumen.Why</span></p>
+        }
+        else
+        {
+            @if (posted["text"].Length == 0)
+            {
+                <nav class="btns" aria-label="To begin with">@foreach (var starter in lumen.Starters)
+                {
+                    <a class="btn" href="/feeding/lumen/new?text=@Uri.EscapeDataString(starter)">@starter.TrimEnd(' ', ':')</a>
+                }</nav>
+            }
+            <section>
+                <form method="post" action="/feeding/lumen/new" @formname="ask" @onsubmit="AskAsync" novalidate hx-disabled-elt="find button">
+                    <AntiforgeryToken />
+                    @foreach (var name in (string[])["client_id", "label", "day"])
+                    {
+                        <input type="hidden" name="@name" value="@posted[name]" />
+                    }
+                    <LumenAsk Text="@posted["text"]" Wrong="@wrong" />
+                    @if (day is { } about)
+                    {
+                        <p>About @about.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)</p>
+                    }
+                    else
+                    {
+                        <fieldset><legend>Starting from</legend><div class="seg">
+                            @foreach (var (value, name) in Ranges)
+                            {
+                                <label><input type="radio" name="range" value="@value" checked="@(value == range)" /><span><Icon Name="check" />@name</span></label>
+                            }
+                        </div></fieldset>
+                    }
+                    <p class="n">This sends the records it starts from, and any others it looks up to answer, to the language model's provider.</p>
+                    <div class="btns"><button class="btn p">Ask</button><button class="btn" name="see" value="yes">See what's sent first</button></div>
+                </form>
+            </section>
+            @if (preview is not null)
+            {
+                <section id="preview"><h2>Sent with the question</h2>
+                    <p class="n">From @(preview.Range): @(preview.Totals.Count == 0 ? "nothing recorded" : string.Join(", ", preview.Totals.Select(t => $"{t.Amount} {t.Name}"))).</p>
+                    <ul class="sent">@foreach (var line in preview.Lines)
+                    {
+                        <li>@line</li>
+                    }</ul>
+                </section>
+            }
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private static readonly IReadOnlyList<(LumenRange, string)> Ranges =
+        [(LumenRange.Unspecified, "24 hours"), (LumenRange.Today, "Today"), (LumenRange.Week, "7 days"), (LumenRange.Month, "30 days"), (LumenRange.ThreeMonths, "90 days"), (LumenRange.All, "All of it")];
+    private GetLumenResponse? lumen;
+    private GetLumenPreviewResponse? preview;
+    private Posted? posted;
+    private LumenRange range;
+    private DateOnly? day;
+    private string? wrong;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Rights.NeedLumen();
+        posted = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted))
+            : new Posted(Context.Request.Query.ToDictionary(q => q.Key, q => q.Value.ToString())).With("client_id", Guid.NewGuid().ToString());
+        range = System.Enum.TryParse<LumenRange>(posted["range"], out var asked) && System.Enum.IsDefined(asked) ? asked : default;
+        day = DateOnly.TryParseExact(posted["day"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var on) ? on : null;
+        lumen = await Api.LumenAsync(Context.RequestAborted);
+    }
+
+    private async Task AskAsync()
+    {
+        var about = new LumenSubject { Range = range, Day = day?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "", Label = posted!["label"] };
+        try
+        {
+            if (posted["see"].Length > 0)
+            {
+                preview = await Api.LumenPreviewAsync(about, Home.Zone.Id, Context.RequestAborted);
+                return;
+            }
+
+            var made = await Api.AskAsync(new() { Text = posted["text"], Subject = about, TimeZone = Home.Zone.Id, ClientId = posted["client_id"] }, Context.RequestAborted);
+            Nav.NavigateTo($"/feeding/lumen/{made.Summary.Id}");
+        }
+        catch (ApiValidationException e)
+        {
+            wrong = e.Fields.Count > 0 ? string.Join(" ", e.Fields.Values) : e.Message;
+        }
+    }
+}

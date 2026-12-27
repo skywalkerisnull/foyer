@@ -1,0 +1,103 @@
+@using System.Globalization
+@inject Household Home
+@inject Rights Rights
+<section data-day="@Day.ToString("yyyy-MM-dd")">
+    <div class="sh"><h2>@Name</h2><small>@Words.List(Words.Count(mine.Count(e => Counts(e, EntryKind.Feed)), "feed", "feeds"), Words.Count(mine.Count(e => Counts(e, EntryKind.Nappy)), "nappy", "nappies"), $"{Household.Span(asleep)} sleep")</small></div>
+    @if (mine.Count == 0)
+    {
+        <p class="n">Nothing recorded.</p>
+    }
+    else if (At.View == "list")
+    {
+        <LumenLink Label="Timeline" Day="Day" Text="@($"Summarise {Day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}.")" />
+        @foreach (var e in mine)
+        {
+            <div class="li @(e.Deleted ? "was" : null)" data-entry="@($"{Marks.Id(e)}-{e.Id}")">
+                <Icon Name="@Marks.IconOf(e.Kind)" />
+                <span class="grow">
+                    @if (Rights.Log && !e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
+                    {
+                        <a class="over-row" href="@At.Url($"/feeding/timeline/{Marks.Id(e)}/{e.Id}")">@e.Title</a>
+                    }
+                    else
+                    {
+                        <strong>@e.Title</strong>
+                    }
+                    <small>@(e.Deleted ? Words.Before("Deleted") : "")@e.Detail</small>
+                </span>
+                @if (Rights.Log && e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
+                {
+                    <UndoButton Kind="@Marks.Id(e)" Id="e.Id" At="At" Name="Restore" />
+                }
+                <small class="fig">@TimeOf(e)</small>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="over" tabindex="0" role="group" aria-label="@Name, midnight to midnight">
+            <div class="strip @At.View">
+                @if (At.View == "ribbon")
+                {
+                    <div class="lane">@Track(mine)</div>
+                }
+                else
+                {
+                    @foreach (var (kind, name) in Marks.Kinds.Where(k => k.Kind is EntryKind.Sleep or EntryKind.Feed or EntryKind.Nappy || mine.Any(e => e.Kind == k.Kind)))
+                    {
+                        <div class="lane"><span class="lane-name"><Icon Name="@Marks.IconOf(kind)" />@name</span>@Track(mine.Where(e => e.Kind == kind))</div>
+                    }
+                }
+                <div class="hours" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+            </div>
+        </div>
+        @if (At.View == "ribbon")
+        {
+            <p class="key">
+                @foreach (var (kind, name) in Marks.Kinds.Where(k => mine.Any(e => e.Kind == k.Kind)))
+                {
+                    <span><i class="mk k-@(kind.ToString().ToLowerInvariant())"></i>@name</span>
+                }
+            </p>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public DateOnly Day { get; set; }
+    /// <summary>Of any day: this shows those that were some part of its own.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<TimelineEntry> Entries { get; set; } = [];
+    [Parameter, EditorRequired] public TimelineAt At { get; set; } = null!;
+    private List<TimelineEntry> mine = [];
+    private int asleep;
+
+    private string Name => Home.Day(Day) is { Length: > 0 } day ? char.ToUpperInvariant(day[0]) + day[1..] : "Today";
+    private DateTime From => Day.ToDateTime(TimeOnly.MinValue);
+    private static bool Counts(TimelineEntry e, EntryKind kind) => e.Kind == kind && !e.Deleted;
+
+    protected override void OnParametersSet()
+    {
+        mine = [.. Entries.Where(e => DateOnly.FromDateTime(Start(e)) <= Day && DateOnly.FromDateTime(End(e)) >= Day)];
+        asleep = (int)mine.Where(e => Counts(e, EntryKind.Sleep)).Sum(e => (Clamp(End(e)) - Clamp(Start(e))).TotalMinutes);
+    }
+
+    private DateTime Start(TimelineEntry e) => Home.Local(e.StartTime ?? e.Time);
+    private DateTime End(TimelineEntry e) => e.UnderWay ? Home.Now : Home.Local(e.Time);
+    private DateTime Clamp(DateTime at) => at < From ? From : at > From.AddDays(1) ? From.AddDays(1) : at;
+    private string TimeOf(TimelineEntry e) => e.UnderWay ? "Now" : DateOnly.FromDateTime(End(e)) == Day ? Home.Time(e.Time) : Home.Time(e.StartTime ?? e.Time);
+    private string Percent(DateTime at) => ((Clamp(at) - From).TotalDays * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%";
+    private string Place(TimelineEntry e) => e.Kind == EntryKind.Sleep
+        ? $"left:{Percent(Start(e))};width:{((Clamp(End(e)) - Clamp(Start(e))).TotalDays * 100).ToString("0.##", CultureInfo.InvariantCulture)}%"
+        : $"left:{Percent(Start(e))}";
+
+    private RenderFragment Track(IEnumerable<TimelineEntry> entries) => @<div class="track">
+        @foreach (var e in entries.OrderBy(Start))
+        {
+            <TimelineMark Of="e" At="At" Place="@Place(e)" Time="@(e.Kind == EntryKind.Sleep ? "" : Home.Time(e.Time))" />
+        }
+        @if (Day == Home.Today)
+        {
+            <i class="now" style="left:@Percent(Home.Now)"></i>
+        }
+    </div>;
+}

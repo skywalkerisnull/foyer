@@ -1,0 +1,21 @@
+@* Someone else's change beside this one. *@
+@if (With is { } clash)
+{
+    <section class="clash" role="alert">
+        <h2>This changed while you had it open</h2>
+        <p>Nothing of yours is saved yet. Save again to add your changes to it as it is now, or cancel to leave it.</p>
+        <div class="over"><table>
+            <thead><tr><th></th><th>As it is now</th><th>With your changes</th></tr></thead>
+            <tbody>
+                @foreach (var (name, now, after) in clash.Lines)
+                {
+                    <tr><th>@name</th><td>@now</td><td>@after</td></tr>
+                }
+            </tbody>
+        </table></div>
+    </section>
+}
+
+@code {
+    [Parameter] public Clash? With { get; set; }
+}

@@ -1,0 +1,40 @@
+@page "/feeding/reactions"
+@inject FeedingClient Api
+@inject Household Home
+@inject Live Live
+@inject Rights Rights
+<PageTitle>Reactions</PageTitle>
+@if (reactions is not null)
+{
+    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
+        <div class="head"><h1>Reactions</h1></div>
+        <PhoneFirst />
+        <section id="live-reactions" data-fresh>
+            @if (reactions.Count == 0)
+            {
+                <p class="n">None recorded.</p>
+            }
+            @foreach (var r in reactions)
+            {
+                <div class="li"><Icon Name="bell" /><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/reaction/{r.Id}" : null)">@r.Description</RowLink>
+                    <small>@Words.List([r.Severity.ToString(), .. r.Foods.Select(f => f.Name)])@(r.FoodIds.Count == 0 ? ". No food chosen, so reminders carry on" : "")</small></span><small class="fig">@Home.When(r.Time)</small></div>
+            }
+        </section>
+        @if (Rights.Log)
+        {
+            <div class="btns"><a class="btn p" href="/feeding/log/reaction"><Icon Name="plus" />Record a reaction</a></div>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Reaction>? reactions;
+    private string version = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        version = Live.Version;
+        reactions = await Api.ReactionsAsync(Context.RequestAborted);
+    }
+}

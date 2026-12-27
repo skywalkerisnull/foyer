@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "feeding/v1/servings.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// What's meant to be given, by day and meal of the day. A date is the family's, YYYY-MM-DD.
+service PlanService {
+  // The soonest first, and only those with something planned.
+  rpc ListPlannedMeals(ListPlannedMealsRequest) returns (ListPlannedMealsResponse) {
+    option (google.api.http) = {get: "/v1/plans"};
+  }
+
+  // Replaces what's planned for one meal of one day. With nothing in it, nothing is planned.
+  rpc SetPlannedMeal(SetPlannedMealRequest) returns (SetPlannedMealResponse) {
+    option (google.api.http) = {
+      put: "/v1/plans"
+      body: "planned_meal"
+      response_body: "planned_meal"
+    };
+  }
+}
+
+message PlannedItem {
+  // One or the other.
+  optional int32 food_id = 1;
+  optional int32 meal_id = 2;
+
+  // The rest is read only.
+  string name = 3;
+  // It was given that day, at whichever meal.
+  bool given = 4;
+  // It, or something in it, is suspected of a reaction.
+  bool reacted = 5;
+  bool deleted = 6;
+}
+
+message PlannedMeal {
+  string date = 1;
+  MealOfDay meal_of_day = 2;
+  // Each once, and at most 20.
+  repeated PlannedItem items = 3;
+  // As it was read, or empty if nothing was planned. If it has changed since, setting it is refused.
+  string version = 4;
+}
+
+message ListPlannedMealsRequest {
+  string first = 1;
+  // At most 92 days.
+  string last = 2;
+}
+message ListPlannedMealsResponse { repeated PlannedMeal planned_meals = 1; }
+message SetPlannedMealRequest { PlannedMeal planned_meal = 1; }
+message SetPlannedMealResponse { PlannedMeal planned_meal = 1; }

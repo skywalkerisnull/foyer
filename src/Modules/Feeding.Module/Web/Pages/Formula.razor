@@ -1,0 +1,123 @@
+@page "/feeding/formula"
+@using System.Globalization
+@inject FeedingClient Api
+@inject Household Home
+@inject NavigationManager Nav
+@inject Rights Rights
+<PageTitle>Formula guide</PageTitle>
+@if (guide is not null)
+{
+    <div class="wrap narrow fd">
+        <div class="head"><h1>Formula guide</h1></div>
+        @if (Done == "saved")
+        {
+            <div class="done" role="status"><Icon Name="check" /><span>Saved</span></div>
+        }
+        <section>
+            @switch (guide.State)
+            {
+                case FormulaGuideState.Ready:
+                    <p class="hero small">About @guide.MlPerFeed mL a feed</p>
+                    <p class="lead">@guide.MlPerDay mL a day over @Words.Figure(guide.Settings.FeedsPerDay) feeds</p>
+                    <p>@guide.MlPerKg mL for each kg a day at @(guide.AgeMonths == 0 ? "under a month, from 5 days old" : Words.Count(guide.AgeMonths, "month", "months"))@(guide.AgeMonths >= 6 ? ", as solids take over: 90 to 120 is usual" : "")@(guide.Settings.AdjustmentPercent is not 0 and var by ? $", {by:+0;-0}%" : "").</p>
+                    break;
+                case FormulaGuideState.NoWeight:
+                    <p class="lead">Record a weight, or enter one below.</p>
+                    @if (Rights.Log)
+                    {
+                        <div class="btns"><a class="btn" href="/feeding/log/measurement">Record a weight</a></div>
+                    }
+                    break;
+                case FormulaGuideState.FirstDays:
+                    <p class="lead">In the first 5 days amounts build up day by day. Ask your midwife or nurse.</p>
+                    break;
+                case FormulaGuideState.CheckWeight:
+                    <p class="lead">Check the weight. @Words.Figure(guide.WeightKg) kg doesn't fit @(guide.WeighedTime is null ? $"a baby of {Words.Count(guide.AgeMonths, "month", "months")}" : "the baby's age, or the weight before it"), so no amount is worked out from it.</p>
+                    @if (guide.WeighedTime is not null)
+                    {
+                        <div class="btns"><a class="btn" href="/feeding/observations?kind=weight">See the weights</a></div>
+                    }
+                    break;
+                default:
+                    <p class="lead">There's no amount by weight from 12 months.</p>
+                    break;
+            }
+            @if (guide.WeighedTime is { } weighed)
+            {
+                var days = Home.MinutesSince(weighed) / 1440;
+                <p class="n">@Words.Figure(guide.WeightKg) kg, weighed @(days == 0 ? "in the last day" : Words.Count(days, "day", "days") + " ago").@(days > 28 ? " Weigh again for a better guide." : "")</p>
+            }
+            <p class="n">For a baby fed only on formula. Every baby differs: follow hunger, and ask a nurse or doctor if you're unsure.</p>
+        </section>
+        <section>
+            <h2>For another weight or age</h2>
+            <form method="get" action="/feeding/formula">
+                <div class="when">
+                    <div class="field"><label for="weight_kg">Weight, kg</label><input class="box" id="weight_kg" name="weight_kg" inputmode="decimal" value="@asked["weight_kg"]" /><p class="wrong">@wrong.GetValueOrDefault("weight_kg")</p></div>
+                    <div class="field"><label for="age_months">Age, months</label><input class="box" id="age_months" name="age_months" inputmode="numeric" value="@asked["age_months"]" /><p class="wrong">@wrong.GetValueOrDefault("age_months")</p></div>
+                </div>
+                <p class="n">@(guide.BirthDate.Length > 0 ? $"Left empty, the age is from the date of birth, {DateOnly.ParseExact(guide.BirthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}." : "There's no date of birth on the baby's profile, so the age is from the first measurement.")</p>
+                <button class="btn">Work it out</button>
+            </form>
+        </section>
+        @if (Rights.Medicines)
+        {
+            <section><h2>Settings</h2><LogForm Kind="formula" Posted="fields!" Errors="errors" OnSave="SaveAsync" Action="/feeding/formula" /></section>
+        }
+        <section>
+            <h2>By age</h2>
+            <table><thead><tr><th>Age</th><th>mL for each kg a day</th></tr></thead><tbody>
+                <tr><td>5 days to 3 months</td><td>150</td></tr><tr><td>3 to 6 months</td><td>120</td></tr><tr><td>6 to 12 months</td><td>90 to 120</td></tr>
+            </tbody></table>
+        </section>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] private string? Done { get; set; }
+    private FormulaGuide? guide;
+    private Posted asked = null!;
+    private Posted? fields;
+    private Dictionary<string, string> wrong = [];
+    private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        if (!HttpMethods.IsGet(Context.Request.Method)) Rights.Need("formula");
+        asked = new(Context.Request.Query.ToDictionary(q => q.Key, q => q.Value.ToString()));
+        var (weight, months) = (asked.Figure("weight_kg", "kg", wrong), asked.Number("age_months", wrong));
+        try
+        {
+            guide = await Api.FormulaAsync(weight, months, Home.Zone.Id, ct);
+        }
+        catch (ApiValidationException e)
+        {
+            foreach (var (field, words) in e.Fields) wrong[field] = words;
+            guide = await Api.FormulaAsync(null, null, Home.Zone.Id, ct);
+        }
+
+        fields = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(ct)) : Forms.Of(guide.Settings);
+    }
+
+    private async Task SaveAsync()
+    {
+        var mistakes = new Dictionary<string, string>();
+        var settings = Forms.Settings(fields!, mistakes);
+        try
+        {
+            if (mistakes.Count == 0)
+            {
+                await Api.ChangeAsync(settings, Context.RequestAborted);
+                Nav.NavigateTo("/feeding/formula?done=saved");
+            }
+        }
+        catch (ApiValidationException e)
+        {
+            mistakes = new(e.Fields);
+        }
+
+        errors = mistakes;
+    }
+}

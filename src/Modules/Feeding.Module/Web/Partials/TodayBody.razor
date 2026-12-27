@@ -1,0 +1,155 @@
+@inject FeedingClient Api
+@inject Household Home
+@inject Live Live
+@inject Rights Rights
+@* What changes by itself is in the regions marked data-fresh; the forms, and what was just said, are outside them. *@
+@if (today is not null)
+{
+    <div class="wrap two fd" id="today" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
+        <h1 class="unseen">Today</h1>
+        <div class="head">
+            @if (Said is not null)
+            {
+                <p class="done" role="status"><Icon Name="check" />@Said</p>
+            }
+            <div id="live-last" data-fresh>
+            @if (today.LastFeed is { } feed)
+            {
+                <p>Last feed</p>
+                <div class="hero">@Home.Time(feed.Time)</div>
+                <p class="lead">@Words.Of(feed), @Words.Before(Home.Day(DateOnly.FromDateTime(Home.Local(feed.Time))))<Since At="feed.Time" /> ago</p>
+            }
+            else
+            {
+                <p class="lead">No feeds yet</p>
+            }
+            </div>
+        </div>
+        <div class="col">
+            @if (Rights.Log)
+            {
+                <section>
+                    <div class="sh"><h2>Log</h2></div>
+                    <div class="quick" id="live-quick" data-fresh>
+                        @foreach (var (kind, name, icon) in new[] { ("feed", "Feed", "drop"), ("nappy", "Nappy", "box"), ("sleep", today.CurrentSleep is null ? "Sleep" : "Awake", "moon"), ("dose", "Medicine", "pill"), ("measurement", "Measure", "up"), ("event", "Event", "book"), ("solids", "Solids", "mise"), ("reaction", "Reaction", "bell") })
+                        {
+                            <LogLink Kind="@kind"><span class="tile s" style="--k:var(--t-feeding)"><Icon Name="@icon" /></span>@name</LogLink>
+                        }
+                    </div>
+                    <div id="log"></div>
+                </section>
+            }
+            <div class="col" id="live-now" data-fresh>
+            <section>
+                <div class="sh"><h2>Now</h2></div>
+                <div class="li"><Icon Name="moon" /><span class="grow">
+                    @if (today.CurrentSleep is { } asleep)
+                    {
+                        <strong>Asleep <Since At="asleep.StartTime" /></strong><small>Since @Home.When(asleep.StartTime)</small>
+                    }
+                    else if (today.AwakeSince is { } woke)
+                    {
+                        <strong>Awake <Since At="woke" /></strong><small>Since @Home.When(woke)</small>
+                    }
+                    else
+                    {
+                        <strong>No sleeps yet</strong>
+                    }
+                </span></div>
+                <div class="li"><Icon Name="box" /><span class="grow">
+                    @if (today.LastNappy is { } nappy)
+                    {
+                        <strong>Nappy <Since At="nappy.Time" /> ago</strong><small>@Words.Of(nappy), @Home.When(nappy.Time)</small>
+                    }
+                    else
+                    {
+                        <strong>No nappies yet</strong>
+                    }
+                </span></div>
+            </section>
+            <RoomNow />
+            @if (planned is not null || due.Count > 0)
+            {
+                <section>
+                    <div class="sh"><h2>Solids</h2><a href="/feeding/solids">All</a></div>
+                    @if (planned is not null)
+                    {
+                        <div class="li"><Icon Name="week" /><span class="grow"><strong>Planned for @planned.MealOfDay.ToString().ToLowerInvariant()</strong><small>@string.Join(", ", planned.Items.Where(i => !i.Given).Select(i => i.Name + (i.Reacted ? " (reaction recorded)" : "")))</small></span></div>
+                    }
+                    @foreach (var a in due)
+                    {
+                        <div class="li"><span class="grow"><a class="over-row" href="/feeding/foods/@a.FoodId">@a.Name</a><FoodStateLine Is="a.State" /></span></div>
+                    }
+                </section>
+            }
+            @if (today.Medicines.Count > 0)
+            {
+                <section>
+                    <div class="sh"><h2>Medicines</h2></div>
+                    @foreach (var m in today.Medicines)
+                    {
+                        <div class="li"><span class="grow"><strong>@m.Name</strong><MedicineState Of="m" /></span><LogLink Kind="dose" Medicine="m.Id" Class="btn">Give<span class="unseen"> @m.Name</span></LogLink></div>
+                    }
+                </section>
+            }
+            </div>
+        </div>
+        <div class="col" id="live-day" data-fresh>
+            <section>
+                <div class="sh"><h2>So far today</h2></div>
+                <dl class="sums">
+                    <div><dt>Feeds</dt><dd><b>@today.Feeds</b><small>@Words.List(today.BreastMinutes > 0 ? $"{Household.Span(today.BreastMinutes)} breast" : "", today.EbmMl > 0 ? $"{today.EbmMl} mL expressed" : "", today.FormulaMl > 0 ? $"{today.FormulaMl} mL formula" : "")</small></dd></div>
+                    <div><dt>Nappies</dt><dd><b>@today.Nappies</b><small>@Words.List(today.Wet > 0 ? $"{today.Wet} wet" : "", today.Dirty > 0 ? $"{today.Dirty} dirty" : "")</small></dd></div>
+                    <div><dt>Sleep</dt><dd><b>@Household.Span(today.SleepMinutes)</b><small>@(today.Sleeps == 1 ? "1 sleep" : $"{today.Sleeps} sleeps")</small></dd></div>
+                    <div><dt>Vitamin D</dt><dd><b data-vitamin-d>@(today.VitaminD ? "Given" : "Not yet")</b></dd></div>
+                </dl>
+            </section>
+            <section>
+                <div class="sh"><h2>Latest</h2><a href="/feeding/timeline">Timeline</a></div>
+                @if (latest.Count == 0)
+                {
+                    <p class="n">Nothing since yesterday.</p>
+                }
+                @foreach (var e in latest)
+                {
+                    <div class="li"><Icon Name="@Marks.IconOf(e.Kind)" /><span class="grow">
+                        @if (Rights.Log && Corrections.Kinds.Contains(Marks.Id(e)))
+                        {
+                            <a class="over-row" href="/feeding/timeline/@Marks.Id(e)/@e.Id">@e.Title</a>
+                        }
+                        else
+                        {
+                            <strong>@e.Title</strong>
+                        }
+                        <small>@e.Detail</small></span><small class="fig">@Home.When(e.Time)</small></div>
+                }
+                <LumenLink Label="Today" Range="LumenRange.Today" Text="Summarise today so far." />
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>What was just saved, if something was.</summary>
+    [Parameter] public string? Said { get; set; }
+    private GetTodayResponse? today;
+    private string version = "";
+    private IReadOnlyList<TimelineEntry> latest = [];
+    private IReadOnlyList<Allergen> due = [];
+    private PlannedMeal? planned;
+
+    protected override async Task OnInitializedAsync()
+    {
+        version = Live.Version; // Before reading: behind is only a look too many, ahead would be a change missed.
+        var entries = Api.TimelineAsync(Home.Today.AddDays(-1), Home.Today, Home.Zone.Id, false, default);
+        var answer = await Api.TodayAsync(Home.Zone.Id, default);
+        var (allergens, plan) = (Api.AllergensAsync(Home.Zone.Id, default), Api.PlanAsync(Home.Today, Home.Today, default));
+        due = [.. (await allergens).Where(a => a.State is FoodState.Overdue or FoodState.Due).OrderByDescending(a => a.State == FoodState.Overdue).ThenBy(a => a.Name)];
+        // The next of today's that hasn't all been given: this meal's, by the hour, or one after it.
+        MealOfDay[] order = [MealOfDay.Breakfast, MealOfDay.Lunch, MealOfDay.Snack, MealOfDay.Dinner];
+        var now = Home.Now.Hour switch { < 10 => 0, < 14 => 1, < 17 => 2, _ => 3 };
+        planned = (await plan).Where(m => Array.IndexOf(order, m.MealOfDay) >= now && m.Items.Any(i => !i.Given)).MinBy(m => Array.IndexOf(order, m.MealOfDay));
+        latest = [.. (await entries).Take(8)];
+        today = answer;
+    }
+}

@@ -1,0 +1,38 @@
+@inject FeedingClient Api
+@inject Household Home
+<LogShell Name="food">
+    <Field Name="name" Label="Name" Max="200" />
+    <Choice Name="tier" Label="What it is" Options="Tiers" />
+    <label class="pick"><input type="checkbox" name="allergen" value="true" checked="@Of.Posted.Ticked("allergen")" />An allergen: egg, nuts, milk, wheat, soy, sesame, fish or shellfish</label>
+    @if (kinds.Count > 0)
+    {
+        <fieldset aria-describedby="kind_ids-error"><legend>Kinds</legend>
+            @foreach (var k in kinds)
+            {
+                <label class="pick"><input type="checkbox" name="kind_ids" value="@k.Id" checked="@Of.Posted.Ids("kind_ids").Contains(k.Id)" />@k.Name</label>
+            }
+            <p class="wrong" id="kind_ids-error">@Of.Error("kind_ids")</p>
+        </fieldset>
+    }
+    <Field Name="every_days" Label="Give it every so many days" Number="true" Max="3" Hint="Leave it empty to go by its kinds. 0 is once only." />
+    @if (foods.Count > 0)
+    {
+        <FoodPicker Label="Made from" Foods="foods" Kinds="kinds" First="first" />
+    }
+</LogShell>
+
+@code {
+    private static readonly IReadOnlyList<(string, string)> Tiers = [("1", "Food"), ("2", "Ingredient")];
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    private IReadOnlyList<Food> foods = [];
+    private IReadOnlyList<FoodKind> kinds = [];
+    private IReadOnlyList<FoodPicker.Group> first = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        kinds = await Api.FoodKindsAsync(default);
+        // It can't be made from itself, so it isn't there to choose.
+        foods = [.. (await Api.FoodsAsync(Home.Zone.Id, default)).Where(f => !(Of.Action ?? "").EndsWith($"/{f.Id}", StringComparison.Ordinal))];
+        first = [new("Chosen", [.. foods.Where(f => Of.Posted.Ids("food_ids").Contains(f.Id))], [])];
+    }
+}

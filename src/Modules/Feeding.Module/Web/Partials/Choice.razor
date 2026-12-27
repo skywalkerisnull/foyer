@@ -1,0 +1,19 @@
+@* One of a few, side by side. The chosen one is filled and ticked, so it doesn't rest on colour. *@
+<fieldset class="@Class" aria-describedby="@Name-error">
+    <legend>@Label</legend>
+    <div class="seg">
+        @foreach (var (value, name) in Options)
+        {
+            <label><input type="radio" name="@Name" value="@value" checked="@(Of.Posted[Name] == value)" /><span><Icon Name="check" />@name</span></label>
+        }
+    </div>
+    <p class="wrong" id="@Name-error">@Of.Error(Name)</p>
+</fieldset>
+
+@code {
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<(string Value, string Name)> Options { get; set; } = [];
+    [Parameter] public string? Class { get; set; }
+}
