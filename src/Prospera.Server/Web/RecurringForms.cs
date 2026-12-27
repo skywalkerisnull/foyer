@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
+using Prospera.Server.Infrastructure;
 using Prospera.Server.Recurring;
 using Prospera.Server.Web.Components.Shared;
 
@@ -10,10 +11,11 @@ namespace Prospera.Server.Web;
 internal static class RecurringForms
 {
     public const string Page = "/recurring";
+    public const string ItemPage = "/recurring/{id:guid}";
 
     public static void MapRecurringForms(this WebApplication app)
     {
-        app.MapForm("/recurring/add", Page, async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/recurring/add", Page, async (HttpContext context, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
         {
             var typed = await new RecurringInput(context.Request.Form).ReadAsync(null, api, ct);
             var added = "";
@@ -22,6 +24,14 @@ internal static class RecurringForms
                 Name = typed.Name, Kind = typed.Kind, AccountId = typed.AccountId, OtherAccountId = typed.OtherAccountId, CategoryId = typed.CategoryId, PersonId = typed.PersonId,
                 AmountCents = typed.AmountCents, Varies = typed.Varies, Frequency = typed.Frequency, FirstDue = typed.FirstDue, LastDue = typed.LastDue, MatchText = typed.MatchText,
             }, ct)).Id);
+            if (context.Request.IsFromPanel() && await api.ListRecurringItemsAsync(ct: ct) is var all && all.FirstOrDefault(i => i.Id == added) is { } item
+                && await RecurringRead.RecogniseAsync(api, item, clock.Today(), ct) is { IsDoubtful: true })
+            {
+                // Its own panel says what is doubtful about its text.
+                context.Say("Added");
+                return Results.Redirect(Item(added) + context.Request.QueryString);
+            }
+
             return Back(context, "added", ("new", added));
         });
 
@@ -52,7 +62,7 @@ internal static class RecurringForms
                 AmountCents = before.AmountCents, Varies = before.Varies, Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = item.LastDue, MatchText = item.MatchText,
                 AmountFrom = change.From,
             }, ct);
-            return Back(context, "kept");
+            return Stay(context, "kept", Item(id));
         });
 
         app.MapForm("/recurring/{id}/end", Page, async (HttpContext context, string id, [FromForm] uint version, [FromForm(Name = "last_due")] string? lastDue, ProsperaApiClient api, CancellationToken ct) =>
@@ -74,7 +84,7 @@ internal static class RecurringForms
         {
             var suggestion = (await api.ListRecurringSuggestionsAsync(ct)).FirstOrDefault(s => SuggestionItem.IdOf(s) == transactionId) ?? throw new ApiNotFoundException();
             await api.DismissRecurringSuggestionAsync(new() { AccountId = suggestion.AccountId, Key = suggestion.Key }, ct);
-            return Back(context, "dismissed");
+            return Stay(context, "dismissed", "/recurring/found");
         });
 
         app.MapForm("/recurring/{id}/{due}/skip", Page, async (HttpContext context, string id, string due, ProsperaApiClient api, CancellationToken ct) =>
@@ -103,6 +113,27 @@ internal static class RecurringForms
         return query.Count == 0 ? Page : $"{Page}?{string.Join('&', query)}";
     }
 
+    /// <summary>The panel of one item.</summary>
+    public static string Item(string id) => $"{Page}/{id}";
+
+    /// <summary>The panel of one date it is due, to say what paid it or to skip it.</summary>
+    public static string OccurrencePage(string id, DateOnly due) => $"{Page}/{id}/{DayText.ForInput(due)}";
+
+    /// <summary>What was just done, in words; null for anything else.</summary>
+    public static string? Told(string? done) => done switch
+    {
+        "added" => "Added.",
+        "saved" => "Saved.",
+        "kept" => "Cancelled. The amount won't change then.",
+        "ended" => "Ended. Earlier dates stay as they were.",
+        "deleted" => "Deleted.",
+        "skipped" => "Skipped. It isn't counted as due any more.",
+        "matched" => "Marked as paid.",
+        "dismissed" => "It won't be suggested again. You can still add it yourself.",
+        "cleared" => "Undone. Prospera looks for its transaction again.",
+        _ => null,
+    };
+
     /// <summary>"Every four weeks".</summary>
     public static string Words(this Frequency frequency) => Frequencies.FromProto(frequency)?.Words() ?? "";
 
@@ -122,8 +153,21 @@ internal static class RecurringForms
         return day;
     }
 
-    private static IResult Back(HttpContext context, string done, params (string Name, string Value)[] more) =>
-        Results.Redirect(LocalUrl.Safe(Url(context.Request.Query["who"], [("done", done), .. more])));
+    /// <summary>To the page under the panel, which says what was done in words over it; without scripts the page says so itself.</summary>
+    private static IResult Back(HttpContext context, string done, params (string Name, string Value)[] more)
+    {
+        if (!context.Request.IsFromPanel()) return Results.Redirect(LocalUrl.Safe(Url(context.Request.Query["who"], [("show", context.Request.Query["show"].ToString()), ("done", done), .. more])));
+        context.Say(Told(done)!);
+        return Results.Empty;
+    }
+
+    /// <summary>The same, but a panel stays open, brought up to date.</summary>
+    private static IResult Stay(HttpContext context, string done, string panel)
+    {
+        if (!context.Request.IsFromPanel()) return Back(context, done);
+        context.Say(Told(done)!);
+        return Results.Redirect(panel + context.Request.QueryString);
+    }
 }
 
 /// <summary>What was typed about a recurring item. A transfer's <c>account_id</c> is where the money leaves from. The amount has no sign: the kind, or which account is which, gives it.</summary>

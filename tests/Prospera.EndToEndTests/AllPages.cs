@@ -16,8 +16,10 @@ internal static class AllPages
     /// <param name="person">The address that a person's panels are under.</param>
     /// <param name="transaction">The address of a transaction's panel, which its others are under.</param>
     /// <param name="imported">The address of a file that has gone in.</param>
-    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string transaction, string imported)
+    /// <param name="due">The address of one date a recurring item is due, which has the item's own before it; null when there is none.</param>
+    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string transaction, string imported, string? due = null)
     {
+        var item = due?[..due.LastIndexOf('/')] ?? "/recurring";
         // One with a parameter needs an address here.
         var addresses = new Dictionary<string, string>
         {
@@ -34,6 +36,16 @@ internal static class AllPages
             ["/people/{Id}/unlink"] = person + "/unlink",
             ["/people/{Id}/delete"] = person + "/delete",
             ["/error/{Status:int}"] = "/error/404",
+            ["/week/envelopes/{id:guid}/move"] = envelope + "/move",
+            ["/week/envelopes/{id:guid}/amount"] = envelope + "/amount",
+            ["/week/envelopes/{id:guid}/edit"] = envelope + "/edit",
+            ["/week/envelopes/{id:guid}/stop"] = envelope + "/stop",
+            ["/week/settings/{budgetId:guid}/start"] = $"/week/settings/{Prospera.Server.Data.BudgetEntity.JointId}/start",
+            ["/recurring/{id:guid}"] = item,
+            ["/recurring/{id:guid}/{due}"] = due ?? item,
+            ["/recurring/{id:guid}/edit"] = due is null ? item : item + "/edit",
+            ["/recurring/{id:guid}/end"] = due is null ? item : item + "/end",
+            ["/recurring/{id:guid}/delete"] = due is null ? item : item + "/delete",
             ["/transactions/{id:guid}"] = transaction,
             ["/transactions/{id:guid}/split"] = transaction + "/split",
             ["/transactions/{id:guid}/unsplit"] = transaction + "/unsplit",

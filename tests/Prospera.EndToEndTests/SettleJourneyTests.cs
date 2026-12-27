@@ -15,8 +15,8 @@ public sealed class SettleJourneyTests(E2eFixture fixture)
         await scene.PayCardAsync(card, new(2026, 12, 12), 6_050);
         var page = await scene.SignInAsync(phone: true);
 
-        await page.GotoAsync(scene.Host.BaseUrl + "/week");
-        await page.GetByRole(AriaRole.Link, new() { Name = "Settle it" }).ClickAsync();
+        await page.GotoAsync(scene.Host.BaseUrl + "/attention");
+        await page.GetByRole(AriaRole.Link, new() { NameRegex = new("^Settle:") }).ClickAsync();
         await Assertions.Expect(page.Locator("[aria-labelledby=settled]")).ToContainTextAsync("Settled by Prospera: the only 3 purchases in 14 days that come to it.");
         await page.Locator("[aria-labelledby=waiting]").GetByRole(AriaRole.Link).ClickAsync();
         await Assertions.Expect(page.Locator("[aria-labelledby=sets]")).ToContainTextAsync("2 sets of purchases come to exactly this");
@@ -34,7 +34,7 @@ public sealed class SettleJourneyTests(E2eFixture fixture)
         await Assertions.Expect(page.Locator("[aria-labelledby=waiting]")).ToContainTextAsync("Prospera asks because someone took this back before.");
 
         // One tap confirms the one that fits, from the list.
-        await page.Locator("[aria-labelledby=waiting]").GetByRole(AriaRole.Button).ClickAsync();
+        await page.Locator("[aria-labelledby=waiting]").GetByRole(AriaRole.Button, new() { NameRegex = new("^It was these") }).ClickAsync();
         await Assertions.Expect(page.Locator("[aria-labelledby=waiting]")).ToHaveCountAsync(0);
     }
 

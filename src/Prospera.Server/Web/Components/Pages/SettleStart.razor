@@ -1,0 +1,188 @@
+@page "/settle/start"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject HouseholdClock Clock
+@if (names is null) { return; } @* still loading *@
+<PanelPage Title="@(sharing.On ? "When it starts" : "Choose how it starts")" Subtitle="@(sharing.On ? $"Started on {DayText.Short(sharing.From)}" : "Nothing changes until you have seen what would.")" Back="/settle">
+    @if (sharing.On) { <p class="soft small">What is bought before the start stays as it was, and what was owed on that day is worked out again when it changes.</p> }
+    <form class="form" method="get" action="/settle/start">
+        <div class="field">
+            <label for="from">Starts on a Monday</label>
+            <input class="input" id="from" name="from" type="date" value="@(asked || !sharing.On ? fromText : DayText.ForInput(sharing.From.ToDay()))" min="@DayText.ForInput(sharing.Earliest.ToDay())" aria-describedby="from-hint" />
+            <span class="hint" id="from-hint">Any day in its week. The joint budget starts on @DayText.Short(sharing.Earliest).</span>
+        </div>
+        @if (!sharing.On)
+        {
+            <fieldset class="checks">
+                <legend>Which categories are always for the household?</legend>
+                @if (offers.Count == 0) { <p class="small">None of the joint budget's categories was bought in on your own accounts. You can add some later.</p> }
+                @foreach (var offer in offers)
+                {
+                    <input type="hidden" name="offered" value="@offer.Id" />
+                    <label class="check"><input type="checkbox" name="category" value="@offer.Id" checked="@offer.Ticked" /> <span>@(names.Category(offer.Id)?.Name ?? "Another category")@if (offer.Cents > 0) { <br /><small class="soft">@MoneyText.Format(offer.Cents) on your own accounts</small> }</span></label>
+                }
+                @if (sharing.Categories.Where(c => c.ForBudgetId != Joint).ToList() is { Count: > 0 } others)
+                {
+                    <p class="small">Kept from before: @AccountText.List([.. others.Select(c => $"{names.Category(c.Id)?.Name ?? "a deleted category"} for {SharingText.For(c.ForBudgetId, names)}")]). You can change that once it is on.</p>
+                }
+            </fieldset>
+            @foreach (var account in budgetAccounts.Where(a => a.Owners.Count == 1 && a.Kind == AccountKind.CreditCard))
+            {
+                var chosen = choice?.Accounts.FirstOrDefault(a => a.Id == account.Id)?.ForBudgetId ?? sharing.Accounts.FirstOrDefault(a => a.Id == account.Id)?.ForBudgetId;
+                <div class="field">
+                    <label for="@("account-" + account.Id)">What is bought on @account.Name is usually for</label>
+                    <select class="select" id="@("account-" + account.Id)" name="@("account-" + account.Id)"><ForOptions Names="names" None="@names.PersonName(account.Owners[0].PersonId)" Selected="@chosen" /></select>
+                </div>
+            }
+        }
+        <div class="actions"><button class="@(preview is null ? "btn btn--primary" : "btn")" type="submit">See what changes</button></div>
+    </form>
+    @if (wrong is not null) { <Notice Tone="Notice.NoticeTone.Error"><p>@wrong</p></Notice> }
+    @if (preview is not null && choice is not null) { @Changes }
+    @if (preview is not null && choice is not null)
+    {
+        <PostForm Action="@(sharing.On ? "/settle/change" : "/settle/on")" Submit="@(sharing.On ? "Save the start" : "Turn shared spending on")" Said="@(sharing.On ? "Start saved" : "Shared spending is on")">
+            <input type="hidden" name="version" value="@sharing.Version" />
+            <input type="hidden" name="from" value="@fromText" />
+            @foreach (var category in choice!.Categories) { <input type="hidden" name="@(category.ForBudgetId.Length > 0 ? "category" : "offered")" value="@category.Id" /> }
+            @foreach (var account in choice.Accounts) { <input type="hidden" name="@("account-" + account.Id)" value="@account.ForBudgetId" /> }
+            @if (preview.Opening.Count > 0)
+            {
+                <h3>What was owed on that day already</h3>
+                <p>@Worked Change them if you know better: you then see the new figures before anything is saved.</p>
+                @foreach (var opening in preview.Opening) { @Opening(opening.BudgetId, opening.Cents) }
+            }
+            @foreach (var between in preview.OpeningBetween) { <p>@names!.BudgetName(between.FromBudgetId) owed @names.BudgetName(between.ToBudgetId) @MoneyText.Format(between.Cents) on that day. That is kept.</p> }
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private static readonly string Joint = Data.BudgetEntity.JointId.ToString();
+    private HouseholdNames? names;
+    private SharedSpending sharing = new();
+    private SharingChoice? choice;
+    private PreviewSharingResponse? preview;
+    private IReadOnlyList<(string Id, long Cents, bool Ticked)> offers = [];
+    private IReadOnlyList<Account> budgetAccounts = [];
+    private readonly Dictionary<string, string> envelopes = [];
+    private string fromText = "";
+    /// <summary>Whether the address or a refused form says when it is to start.</summary>
+    private bool asked;
+    private string? wrong;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var (known, read) = (HouseholdNames.LoadAsync(Api, ct), Api.GetSharingAsync(ct));
+        await Task.WhenAll(known, read);
+        (var called, sharing) = (await known, await read);
+        var counted = called.Budgets.SelectMany(b => b.AccountIds).ToHashSet();
+        budgetAccounts = [.. called.Accounts.Where(a => a.ClosedOn is null && counted.Contains(a.Id))];
+        asked = SharingForms.IsAsking(Context.Request) || Context.Request.Query.ContainsKey("from") || State.Refused is { Action: "/settle/on" or "/settle/change" };
+        if (!sharing.On || asked) await PreviewAsync(called, ct);
+        names = called;
+    }
+
+    /// <summary>What the address asks about, or what was offered before anything is asked.</summary>
+    private async Task PreviewAsync(HouseholdNames called, CancellationToken ct)
+    {
+        // A form that was refused has the same names as the address of its preview.
+        var posted = State.Refused is { Action: "/settle/on" or "/settle/change" } refused ? refused.Values : SharingForms.IsAsking(Context.Request) ? Context.Request.Form : null;
+        var today = Clock.Today();
+        fromText = posted is not null ? posted["from"].ToString() : asked ? Context.Request.Query["from"].ToString() : DayText.ForInput(sharing.Earliest.ToDay());
+        try
+        {
+            var typed = new TypedFields();
+            var wanted = SharingForms.Read(posted ?? (IEnumerable<KeyValuePair<string, Microsoft.Extensions.Primitives.StringValues>>)Context.Request.Query, typed);
+            if (!asked) wanted = new() { On = true, From = sharing.Earliest };
+            else typed.ThrowIfWrong();
+            var found = await Api.PreviewSharingAsync(wanted, ct);
+            // Those that were ticked before and that nobody has bought in lately, too.
+            var kept = sharing.Categories.Where(c => c.ForBudgetId == Joint && !found.Offers.Any(o => o.CategoryId == c.Id)).Select(c => (c.Id, 0L));
+            offers = [.. found.Offers.Select(o => (o.CategoryId, o.SpentCents)).Concat(kept).Select(o => (o.Item1, o.Item2, !asked || wanted.Categories.Any(c => c.Id == o.Item1 && c.ForBudgetId == Joint)))];
+            if (!asked) return;
+            (choice, preview) = (wanted, found);
+            foreach (var budget in called.Budgets)
+            {
+                foreach (var envelope in await Api.ListEnvelopesAsync(budget.Id, includeArchived: true, ct)) envelopes[envelope.Id] = envelope.Name;
+            }
+        }
+        catch (ApiValidationException ex)
+        {
+            wrong = ex.Fields.Values.FirstOrDefault() ?? ex.Message;
+        }
+    }
+
+    /// <summary>What was owed at the start: worked out, with what is saved now beside it to choose when that is something else.</summary>
+    private RenderFragment Opening(string budgetId, long worked)
+    {
+        var saved = sharing.On ? sharing.Owed.FirstOrDefault(o => o.BudgetId == budgetId && SharingText.IsJoint(o.OtherBudgetId))?.OpeningCents ?? 0 : 0;
+        var stays = sharing.On && choice!.From.ToDay() == sharing.From.ToDay();
+        var used = choice!.Opening.FirstOrDefault(o => o.BudgetId == budgetId)?.Cents ?? (stays ? saved : worked);
+        var byCards = stays ? worked : preview!.OpeningByCards.FirstOrDefault(o => o.BudgetId == budgetId)?.Cents;
+        var hint = "Put a minus in front if it was the other way round." + (used != worked ? $" Prospera works out {MoneyText.Format(worked)}." : "")
+            + (!stays && saved != 0 && saved != used ? $" {MoneyText.Format(saved)} is saved for the start on {DayText.Short(sharing.From)}." : "");
+        return @<text>
+            <input type="hidden" name="@(SharingForms.Shown + budgetId)" value="@MoneyText.ForInput(used)" />
+            <Field Name="@("owed-" + budgetId)" Label="@($"The household owed {names!.BudgetName(budgetId)}")" Money="true" Value="@MoneyText.ForInput(used)" Hint="@hint" autocomplete="off" />
+            @if (byCards is { } cards && cards != used)
+            {
+                <p><Icon Name="alert" /> The newest purchases still unpaid on the cards then come to @MoneyText.Format(cards). Older ones may have come in since it was saved. <PanelLink Class="tap" Href="@With(budgetId, cards)" Query="false">Use @MoneyText.Format(cards)</PanelLink></p>
+            }
+        </text>;
+    }
+
+    /// <summary>The address of this preview with another amount for one person.</summary>
+    private string With(string budgetId, long cents)
+    {
+        var query = new List<KeyValuePair<string, string?>> { new("from", fromText) };
+        query.AddRange(choice!.Categories.Select(c => KeyValuePair.Create(c.ForBudgetId.Length > 0 ? "category" : "offered", (string?)c.Id)));
+        query.AddRange(choice.Accounts.Select(a => KeyValuePair.Create("account-" + a.Id, (string?)a.ForBudgetId)));
+        query.AddRange(choice.Opening.Where(o => o.BudgetId != budgetId).Append(new OwedAmount { BudgetId = budgetId, Cents = cents }).Select(o => KeyValuePair.Create("owed-" + o.BudgetId, (string?)MoneyText.ForInput(o.Cents))));
+        return Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString("/settle/start", query);
+    }
+
+    /// <summary>Where the amounts come from.</summary>
+    private string Worked => preview!.OpeningFrom is not { } since ? "Prospera worked these out from the newest purchases still unpaid on each card then."
+        : since.ToDay() == choice!.From.ToDay() ? "These were saved when it started on that day before."
+        : $"Prospera worked these out from what was saved for the start on {DayText.Short(since)}, and what was bought and paid back until that day.";
+
+    private RenderFragment Changes =>
+        @<section aria-labelledby="changes">
+            <h2 id="changes">What it changes</h2>
+            @if (preview!.Changes.Count == 0) { <p>No figure so far would change.</p> }
+            else
+            {
+                <p>These are totals since each budget started. No transaction changes, and turning shared spending off puts every figure back.</p>
+                @foreach (var budget in preview.Changes.GroupBy(c => c.BudgetId))
+                {
+                    <h3>@(SharingText.IsJoint(budget.Key) ? "The joint budget" : $"{names!.BudgetName(budget.Key)}'s budget")</h3>
+                    <table class="table flow">
+                        <thead><tr><th scope="col">Counts as</th><th scope="col" class="r">Now</th><th scope="col" class="r">After</th></tr></thead>
+                        <tbody>
+                            @foreach (var change in budget)
+                            {
+                                <tr>
+                                    <th scope="row">@(change.Kind == LineKind.Envelope ? envelopes.GetValueOrDefault(change.EnvelopeId, "An envelope") : BudgetText.Name(change.Kind))@if (change.EnvelopeId.Length > 0) { <br /><small class="soft">Left now <Money Cents="change.LeftBeforeCents" />, after <Money Cents="change.LeftAfterCents" /></small> }</th>
+                                    <td class="r"><span class="money">@HoldingText.Amount(change.Kind, change.BeforeCents)</span></td>
+                                    <td class="r"><span class="money">@HoldingText.Amount(change.Kind, change.AfterCents)</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            }
+            @foreach (var passing in preview.Passing)
+            {
+                <Notice Tone="Notice.NoticeTone.Warn">
+                    <p>@names!.AccountName(passing.AccountId) is in no budget, and passes money from one budget to another: @MoneyText.Format(passing.OutCents) in the last thirteen weeks. What it pays a card for the household would count twice. Count it in a budget first.</p>
+                    <PanelLink Class="btn" Href="@($"/week/settings/accounts/{passing.AccountId}")" Query="false">Count it in a budget</PanelLink>
+                </Notice>
+            }
+        </section>;
+}

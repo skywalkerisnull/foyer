@@ -70,7 +70,8 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         var imports = api.ListImportsAsync(ct: ct);
         var worth = api.GetNetWorthAsync(ct);
         var statements = api.ListReconcileAccountsAsync(ct);
-        await Task.WhenAll(periods, occurrences, shortfalls, unlinked, missing, uncategorised, payments, imports, worth, statements);
+        var recurring = api.ListRecurringSuggestionsAsync(ct);
+        await Task.WhenAll(recurring, periods, occurrences, shortfalls, unlinked, missing, uncategorised, payments, imports, worth, statements);
 
         var found = new List<AttentionItem>();
         foreach (var each in await shortfalls)
@@ -97,12 +98,17 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
             var (last, count) = (late.MaxBy(o => o.Due.ToDay())!, late.Count());
             found.Add(new(AttentionAbout.Budget, false, "clock", count == 1 ? $"{last.Name} hasn't been seen" : $"{last.Name} hasn't been seen {count} times",
                 $"{(count == 1 ? "It was" : "The last was")} due on {BudgetText.Day(last.Due.ToDay())}, {MoneyText.Format(last.PlannedCents)}.",
-                RecurringForms.Url(null, ("item", last.ItemId), ("due", DayText.ForInput(last.Due.ToDay()))), "Fix"));
+                RecurringForms.OccurrencePage(last.ItemId, last.Due.ToDay()), "Fix"));
         }
 
         if ((await payments).WaitingCount is > 0 and var waiting)
         {
             found.Add(new(AttentionAbout.Budget, false, "people", waiting == 1 ? "1 card payment waits for you to say what it paid for" : $"{waiting} card payments wait for you to say what they paid for", null, "/settle", "Settle"));
+        }
+
+        if ((await recurring).Count is > 0 and var likely)
+        {
+            found.Add(new(AttentionAbout.Budget, false, "repeat", likely == 1 ? "1 likely bill or pay found in your transactions" : $"{likely} likely bills and pays found in your transactions", null, "/recurring/found", "Look"));
         }
 
         if ((await unlinked).Count is > 0 and var pairs)

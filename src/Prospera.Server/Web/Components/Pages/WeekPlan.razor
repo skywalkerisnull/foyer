@@ -1,0 +1,88 @@
+@page "/week/plan"
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Web.Components.Budgets
+@inject ProsperaApiClient Api
+@inject HouseholdClock Clock
+@{
+    // Rendered before everything is read, too.
+    if (read is null) return;
+    var (at, period) = (read.At, read.Period);
+}
+<PanelPage Title="The plan" Subtitle="@($"{at.Budget.Name}, {BudgetText.Title(at).ToLowerInvariant()[..1]}{BudgetText.Title(at)[1..]}")" Back="/week">
+    <PlanPanel Plan="period.WeeklyPlan" Budget="at.Budget" Names="read.Names" NoEnvelope="@([.. (read.Now?.SafeToSpend.Scheduled ?? []).Where(d => d.AmountCents < 0 && !d.Late && d.CountsAs is LineKind.NoEnvelope or LineKind.Unsorted).Select(d => d.Name).Distinct()])" />
+    <section aria-labelledby="actual">
+        <h2 id="actual">Planned against actual</h2>
+        <table class="table flow">
+            <thead><tr><th scope="col"><span class="visually-hidden">What</span></th><th scope="col" class="r">Planned</th><th scope="col" class="r">Actual</th></tr></thead>
+            <tbody>
+                @foreach (var (kind, planned, cents) in BudgetText.Actual(period))
+                {
+                    <tr>
+                        <th scope="row">@BudgetText.Row(kind)</th>
+                        <td class="r">@if (planned is { } amount) { <Money Cents="amount" /> }</td>
+                        <td class="r"><PanelLink Href="@at.Lines(kind)"><Money Cents="cents" /></PanelLink></td>
+                    </tr>
+                }
+                @if (period.BillsPlannedCents != 0 || period.BillsActualCents != 0)
+                {
+                    <tr>
+                        <th scope="row"><a href="/recurring">Bills due</a><small class="soft"> counted above too</small></th>
+                        <td class="r"><Money Cents="period.BillsPlannedCents" /></td><td class="r"><Money Cents="period.BillsActualCents" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (read.NextPay is { } pay) { <p class="small soft">No pay or contribution is due @BudgetText.Within(at). The next is on @SafeText.LongDay(pay).</p> }
+        @if (period.AsAt is { } asAt) { <p class="small soft">Up to @DayText.Short(asAt). Transfers between this budget's own accounts, such as paying off its card, count as nothing.</p> }
+    </section>
+    @if (period.Envelopes.Count > 0)
+    {
+        <section aria-labelledby="all">
+            <h2 id="all">All envelopes together</h2>
+            <dl class="sums">
+                <dt>Carried in</dt><dd><Money Cents="period.Envelopes.Sum(e => e.CarriedInCents)" /></dd>
+                <dt>Budget</dt><dd><Money Cents="period.Envelopes.Sum(e => e.BudgetCents)" /></dd>
+                <dt>Spent</dt><dd><PanelLink Href="@at.Lines(LineKind.Envelope)"><Money Cents="period.Envelopes.Sum(e => e.SpentCents)" /></PanelLink></dd>
+                @if (period.Envelopes.Sum(e => e.MovedCents) is not 0 and var moved) { <dt>Moved @(moved > 0 ? "in" : "out")</dt><dd><Money Cents="moved" /></dd> }
+                <dt class="sums-total">Left in all envelopes</dt><dd class="sums-total"><Money Cents="period.Envelopes.Sum(e => e.LeftCents)" /></dd>
+            </dl>
+            @if (read.AgainstTheWeek() is { } words) { <p class="small soft">@words</p> }
+        </section>
+    }
+    @if (period.Weeks.Count > 0 && period.Envelopes.Any(e => e.Kind == EnvelopeKind.Spending))
+    {
+        <section aria-labelledby="by-week">
+            <h2 id="by-week">Spending envelopes by week</h2>
+            <table class="table flow">
+                <thead><tr><th scope="col">Week</th><th scope="col" class="r">Budget</th><th scope="col" class="r">Spent</th></tr></thead>
+                <tbody>
+                    @foreach (var part in period.Weeks)
+                    {
+                        <tr>
+                            <th scope="row"><a href="@((at with { View = BudgetView.Week, Date = part.From.ToDay() }).Url)">@WeekName(part)</a></th>
+                            <td class="r"><Money Cents="part.BudgetCents" /></td>
+                            <td class="r"><Money Cents="part.SpentCents" />@if (part.SpentCents > 0) { <span class="bar bar--now" style="width:@BudgetText.Percent((double)part.SpentCents / period.Weeks.Max(w => w.SpentCents))" aria-hidden="true"></span> }</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot><tr><th scope="row">@BudgetText.MonthName(at.From)</th><td class="r"><Money Cents="period.Weeks.Sum(w => w.BudgetCents)" /></td><td class="r"><Money Cents="period.Weeks.Sum(w => w.SpentCents)" /></td></tr></tfoot>
+            </table>
+        </section>
+    }
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    private BudgetRead? read;
+
+    protected override async Task OnInitializedAsync() => read = await BudgetRead.OfAsync(Api, Context.Request, Clock.Today(), Context.RequestAborted);
+
+    /// <summary>"1 to 6 Dec", for the days of a week that are in the month.</summary>
+    private string WeekName(PeriodWeek part)
+    {
+        var (from, to) = (part.From.ToDay(), part.To.ToDay());
+        return (from == to ? BudgetText.Day(to) : $"{from.Day} to {BudgetText.Day(to)}") + (from <= read!.At.Today && read.At.Today < to ? ", so far" : "");
+    }
+}
