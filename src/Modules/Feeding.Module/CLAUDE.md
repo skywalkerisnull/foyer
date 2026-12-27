@@ -7,6 +7,8 @@ The baby's part of Foyer: feeds, nappies, sleep, medicines, measurements, solids
 - Every route is a method in `proto/feeding/v1` first. Every changing method names a permission in `Auth/FeedingPolicies.cs`, and every method has a tool in `Mcp/`. What could hurt the baby if it were wrong has `[AsksFirst]`.
 - **Nothing here may suggest a food after a reaction to it**, or anything it's part of: `FoodRules` in Core decides, and Lumen's drafts ask it again as they're saved.
 - Every page works without JavaScript. A part of a page with `data-fresh` and an id keeps itself up to date; never put a form in one.
+- An entry opened from a page other than the timeline says so (`?back=sleep`, `TimelineAt.FromPage`), and that page shows `<Said>` when it's come back to.
+- A medicine's `<MedicineState>` is one piece, asked for again every half minute: any figure that ages (how many, how long yet) goes inside it.
 - `assets/worker.js` says which pages are kept for being offline, and `assets/waits.js` which forms wait.
 - Times are kept in UTC and shown in the household's zone. Metric, DD/MM/YYYY, 24 hours. Never red and green, or colour alone, to tell things apart.
 - `Api/Answers.cs` writes Lumen's answers out of any request, `Api/RoomReadings.cs` reads the sensors: with several servers one does each round.

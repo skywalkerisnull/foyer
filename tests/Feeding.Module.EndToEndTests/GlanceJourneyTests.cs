@@ -67,7 +67,7 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.GetByLabel("Weight, kg", new() { Exact = true }).BlurAsync();
         await Expect(page.Locator("#weight_kg-error")).ToContainTextAsync("Use 0.3 to 40 kg");
 
-        await page.GetByText("Hours between feeds", new() { Exact = true }).First.ClickAsync();
+        await page.GetByRole(AriaRole.Radio, new() { Name = "Hours between feeds" }).CheckAsync();
         await Expect(page.GetByLabel("Feeds a day", new() { Exact = true }).And(page.Locator(".box"))).ToBeHiddenAsync();
         await Press("More: Hours between feeds").ClickAsync();
         await Press("Less: More or less than the guide, %").ClickAsync();
