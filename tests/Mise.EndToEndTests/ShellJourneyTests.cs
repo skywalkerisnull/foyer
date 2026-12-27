@@ -83,6 +83,9 @@ public partial class ShellJourneyTests(E2eFixture fixture)
         await Expect(toast).ToBeVisibleAsync();
         await Expect(toast).ToHaveTextAsync("That didn't save. Check your connection, then try again.");
         await Expect(toast).ToHaveAttributeAsync("role", "status");
+        // Something the page asks for by itself doesn't take it away again.
+        await page.EvaluateAsync("async () => { await htmx.ajax('GET', '/attention/count', { target: document.createElement('div'), swap: 'none' }); }");
+        await Expect(toast).ToBeVisibleAsync();
         await Expect(page).ToHaveURLAsync(fixture.BaseUrl + "/mise/pantry");
         await Expect(page.Locator(".pantry-item", new() { HasText = item })).ToHaveCountAsync(0);
 

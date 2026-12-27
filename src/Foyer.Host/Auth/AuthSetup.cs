@@ -12,6 +12,7 @@ namespace Foyer.Host.Auth;
 internal static class AuthSetup
 {
     public const string Smart = "smart";
+    private const string TriedCookie = "foyer.tried";
 
     /// <summary>
     /// Browsers sign in with OIDC authorization code + PKCE into a cookie; the API takes bearer tokens only
@@ -134,6 +135,18 @@ internal static class AuthSetup
                         context.HandleResponse();
                     }
 
+                    return Task.CompletedTask;
+                };
+                // Come back to in another browser, or after too long, a sign-in can't be finished. The provider knows them by now, so trying
+                // again usually goes through without a word. Once: after that it's theirs to ask for.
+                oidc.Events.OnRemoteFailure = context =>
+                {
+                    context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AuthSetup)).LogWarning("A sign-in didn't finish.");
+                    var tried = context.Request.Cookies.ContainsKey(TriedCookie);
+                    if (tried) context.Response.Cookies.Delete(TriedCookie);
+                    else context.Response.Cookies.Append(TriedCookie, "1", new CookieOptions { MaxAge = TimeSpan.FromMinutes(1), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
+                    context.Response.Redirect(tried ? "/denied?unfinished=1" : "/");
+                    context.HandleResponse();
                     return Task.CompletedTask;
                 };
                 // The provider knows them and won't let them in. Asking it again would go round and round.

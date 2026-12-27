@@ -266,8 +266,7 @@ public partial class BoundaryTests(Services services)
         var refused = await stranger.GetAsync("/signin-oidc?error=access_denied&state=" + Uri.EscapeDataString(state!), Ct);
         Assert.Equal("/denied", refused.Headers.Location!.OriginalString);
         var broken = await foyer.NewBrowser().GetAsync("/signin-oidc", Ct);
-        Assert.Equal(HttpStatusCode.InternalServerError, broken.StatusCode);
-        Assert.Contains("Something went wrong", await broken.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("/", broken.Headers.Location!.OriginalString);
 
         // Signed in with no role: no bell to fetch this very page into itself, and a way to sign out.
         var nobody = await foyer.SignInAsync("norole-x");
@@ -426,6 +425,50 @@ public partial class BoundaryTests(Services services)
         // Every script and style a page asks for is among them.
         var page = await (await foyer.SignInAsync("alex")).GetStringAsync("/", Ct);
         foreach (Match asked in PageFile().Matches(page)) Assert.Contains(asked.Groups[1].Value, files);
+    }
+
+    /// <summary>The API can stop taking a session's token before the session ends. The change waits for them to sign in again.</summary>
+    [Fact]
+    public async Task A_change_the_api_refused_to_hear_isnt_counted_as_done()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, "--Auth:Audience=someone-else");
+        var alex = await foyer.SignInAsync("alex");
+        var token = TokenField().Match(await alex.GetStringAsync("/denied", Ct)).Groups[1].Value;
+        var id = Guid.NewGuid().ToString();
+        async Task<HttpResponseMessage> SendAsync()
+        {
+            using var post = new HttpRequestMessage(HttpMethod.Post, "/settings/part") { Content = new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), KeyValuePair.Create("id", "alpha"), KeyValuePair.Create("on", "false")]) };
+            post.Headers.Add("X-Foyer-Change", id);
+            return await alex.SendAsync(post, Ct);
+        }
+
+        Assert.Equal(HttpStatusCode.Redirect, (await SendAsync()).StatusCode);
+        // Signed out by that: asked to sign in, and never told it's already done.
+        alex = await foyer.SignInAsync("alex");
+        token = TokenField().Match(await alex.GetStringAsync("/denied", Ct)).Groups[1].Value;
+        Assert.Equal(HttpStatusCode.Redirect, (await SendAsync()).StatusCode);
+    }
+
+    /// <summary>A sign-in come back to in another browser has nothing to finish: it's tried again once, then left to the person.</summary>
+    [Fact]
+    public async Task A_sign_in_that_cant_be_finished_is_tried_again_once()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var browser = foyer.NewBrowser();
+        async Task<string> ComeBackAsync() => (await browser.GetAsync("/signin-oidc?code=x&state=y", Ct)).Headers.Location!.OriginalString;
+        Assert.Equal("/", await ComeBackAsync());
+        Assert.Equal("/denied?unfinished=1", await ComeBackAsync());
+        Assert.Contains("Sign in again", await browser.GetStringAsync("/denied?unfinished=1", Ct));
+        Assert.Equal("/", await ComeBackAsync());
+    }
+
+    [Fact]
+    public async Task Signing_out_takes_the_forms_own_token()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var alex = await foyer.SignInAsync("alex");
+        Assert.Equal(HttpStatusCode.BadRequest, (await alex.PostAsync("/signout", null, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/", Ct)).StatusCode);
     }
 
     [GeneratedRegex("\"(/(?:_foyer/|manifest)[^\"?]+\\.[a-z0-9]+)\"")]

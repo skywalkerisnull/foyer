@@ -17,7 +17,7 @@ namespace Foyer.StandIns;
 public sealed class Alpha : IModule, IHasCard
 {
     public ModuleInfo Info { get; } = new("alpha", "Alpha", "Meals", "mise", "#ffd34e",
-        [new("/alpha/plan", "Plan", "week"), new("/alpha/notes", "Notes", "list")], ["meals.v1"], Stylesheets: ["/alpha/_assets/alpha.css"], Notifications: [Dinner]);
+        [new("/alpha/plan", "Plan", "week"), new("/alpha/notes", "Notes", "list")], ["meals.v1"], Stylesheets: ["/alpha/_assets/alpha.css"], Worker: "/alpha/_assets/worker.js", Notifications: [Dinner]);
 
     public static NotificationKind Dinner { get; } = new("dinner", "Dinner is ready", "When it's on the table.", Lead: new(1, new TimeOnly(17, 0)));
 

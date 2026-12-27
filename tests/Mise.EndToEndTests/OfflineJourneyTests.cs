@@ -89,6 +89,16 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
     private static ILocator Bar(IPage page) => page.Locator("#offline-bar");
 
+    /// <summary>A phone that dropped the page loads it again, by then perhaps with a connection.</summary>
+    [Fact]
+    public async Task A_cook_started_offline_can_be_opened_again_online()
+    {
+        var page = await fixture.SignInAsync("alex", width: 390, height: 844);
+        var answer = await page.GotoAsync(fixture.BaseUrl + "/mise/cook/offline?id=phone-x");
+        Assert.Equal(200, answer!.Status);
+        await Expect(page).ToHaveTitleAsync(new System.Text.RegularExpressions.Regex("Cook"));
+    }
+
     [Fact]
     public async Task The_plan_and_list_open_away_from_home_and_ticks_are_sent_on_return()
     {
@@ -206,7 +216,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         const string shells = "async () => (await caches.keys()).filter(k => k.startsWith('foyer-shell-')).join()";
         await page.GotoAsync(fixture.BaseUrl + "/mise/recipes");
         await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
-        Assert.Equal("foyer-shell-" + await page.Locator("meta[name=foyer-build]").GetAttributeAsync("content"), await page.EvaluateAsync<string>(shells));
+        Assert.StartsWith("foyer-shell-" + await page.Locator("meta[name=foyer-build]").GetAttributeAsync("content") + "-", await page.EvaluateAsync<string>(shells));
         await page.EvaluateAsync("window.before = true");
 
         // A deploy; then anything the worker fetches tells it, with nobody touching the page.
@@ -214,7 +224,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.EvaluateAsync("fetch('/mise/_assets/css/mise.css')");
 
         await page.WaitForFunctionAsync("() => window.before === undefined");
-        await UntilAsync(page, "async () => (await caches.keys()).filter(k => k.startsWith('foyer-shell-')).join() === 'foyer-shell-newer'");
+        await UntilAsync(page, "async () => (await caches.keys()).filter(k => k.startsWith('foyer-shell-')).every(k => k.startsWith('foyer-shell-newer-'))");
 
         // Once, not over and over.
         await page.EvaluateAsync("window.before = true");

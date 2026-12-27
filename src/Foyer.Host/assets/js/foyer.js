@@ -132,7 +132,9 @@
   }, true);
   document.addEventListener('submit', event => { if (event.target instanceof HTMLFormElement && event.target.method === 'post') foyer.forgetAhead(); });
   document.addEventListener('htmx:afterRequest', event => {
-    if (event.detail.requestConfig?.verb !== 'get') foyer.forgetAhead();
+    // What the page asks for by itself says nothing about the change that failed.
+    if (event.detail.requestConfig?.verb === 'get') return;
+    foyer.forgetAhead();
     if (event.detail.successful) quiet();
   });
 

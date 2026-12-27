@@ -71,11 +71,7 @@ internal static class Pipeline
     public static NpgsqlDataSource DataSource(IConfiguration configuration)
     {
         var said = configuration.GetConnectionString("foyer") ?? throw new InvalidOperationException("ConnectionStrings:foyer is not configured.");
-        var c = new NpgsqlConnectionStringBuilder(said);
-        // ARCH-025/026: an explicit pool and a client timeout, overridable.
-        if (!said.Contains("Maximum Pool Size", StringComparison.OrdinalIgnoreCase)) c.MaxPoolSize = 20;
-        if (!said.Contains("Command Timeout", StringComparison.OrdinalIgnoreCase)) c.CommandTimeout = 15;
-        return new NpgsqlDataSourceBuilder(c.ConnectionString).Build();
+        return new NpgsqlDataSourceBuilder(ModuleDatabase.Limited(said, 20).ConnectionString).Build();
     }
 
     /// <summary>

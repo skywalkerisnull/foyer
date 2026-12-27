@@ -19,6 +19,7 @@ namespace Mise.Server.Web;
 /// </summary>
 internal static class OfflineEndpoints
 {
+    private static readonly Microsoft.Extensions.FileProviders.IFileInfo OfflinePage = new MiseModule().Assets.GetFileInfo("offline-cook.html");
     private static readonly JsonFormatter Json = new(JsonFormatter.Settings.Default.WithFormatDefaultValues(true));
 
     public static void MapOfflineEndpoints(this IEndpointRouteBuilder app)
@@ -95,6 +96,13 @@ internal static class OfflineEndpoints
         {
             http.Response.Headers.CacheControl = "no-store";
             return await api.GetRecipeAsync(id, ct) is { } recipe ? Results.Text(Json.Format(recipe), "application/json") : Results.NotFound();
+        }).RequireAuthorization(MisePolicies.Member);
+
+        // A cook started on the phone carries on at this address once Mise is back. The page itself holds nothing of ours.
+        app.MapGet("/cook/offline", (HttpContext http) =>
+        {
+            http.Response.Headers.CacheControl = "no-cache";
+            return Results.Stream(OfflinePage.CreateReadStream(), "text/html; charset=utf-8");
         }).RequireAuthorization(MisePolicies.Member);
     }
 
