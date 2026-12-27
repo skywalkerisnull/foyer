@@ -49,10 +49,49 @@ services:
       - ${FOYER_CERTIFICATE:?set FOYER_CERTIFICATE}:/etc/foyer/certs/entra.pfx:ro
     networks:
       - shared
+      - feeding
+
+  # Feeding's camera and language model, each only with its profile (deploy/feeding/README.md). Foyer alone can reach them.
+  feeding-camera:
+    profiles: [camera]
+    image: bluenviron/mediamtx:1.18.2
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    environment:
+      MTX_PATHS_NURSERY_SOURCE: ${FEEDING_CAMERA_SOURCE:-}
+      # What a browser is told to ask for the picture: a container's own address is no use to it.
+      MTX_WEBRTCADDITIONALHOSTS: ${FEEDING_CAMERA_HOST:-192.168.1.10}
+    volumes:
+      - ./feeding/mediamtx.yml:/mediamtx.yml:ro
+    ports:
+      # The picture itself, encrypted for whoever Foyer let ask. The signalling (8889) isn't published.
+      - "0.0.0.0:3478:3478/udp"
+    networks:
+      - feeding
+
+  feeding-lumen:
+    profiles: [lumen]
+    image: ghcr.io/berriai/litellm@sha256:a50b02a6056095da29308310bb608f0509e08ddcd1d105bae9c21007d82b0e95
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    # It needs over 1 GB just to start.
+    mem_limit: 2g
+    environment:
+      LITELLM_MASTER_KEY: ${FEEDING_LITELLM_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+    volumes:
+      - ./feeding/litellm.yaml:/app/config.yaml:ro
+    networks:
+      - feeding
 
 networks:
   shared:
     external: true
+  feeding:
 
 volumes:
   foyer-keys:
