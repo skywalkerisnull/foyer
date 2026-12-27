@@ -29,8 +29,8 @@ public sealed class ReadyNotices(PotagerDbContext db, INotifier notifier, Garden
                 var due = GardenClock.At(p.ReadyOn.AddDays(-lead.DaysBefore), lead.Time, zone);
                 if (due > now || now - due > Kind.GoodFor) continue;
                 var notice = new Notice(p.ReadyOn <= today ? $"{p.Name}: ready to pick" : $"{p.Name}: ready {JobRules.Day(p.ReadyOn, today)}", p.Bed is null ? "In the garden." : $"In {p.Bed}.", "/potager/jobs", $"ready-{p.Id}");
-                // Remembered by the clock on the wall, so changing the household's time zone doesn't say it twice.
-                if (await notifier.SendOnceAsync(PotagerModule.Id, Kind, to.Subject, p.Id.ToString(), new DateTimeOffset(TimeZoneInfo.ConvertTime(due, zone).DateTime, TimeSpan.Zero), notice, ct)) sent++;
+                // Remembered by its day, so another time or time zone for the reminder doesn't say it twice.
+                if (await notifier.SendOnceAsync(PotagerModule.Id, Kind, to.Subject, p.Id.ToString(), new DateTimeOffset(p.ReadyOn, TimeOnly.MinValue, TimeSpan.Zero), notice, ct)) sent++;
             }
         }
 

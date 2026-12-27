@@ -61,7 +61,7 @@ public partial class ShellTests(Services services)
         (await api.PostAsJsonAsync("/v1/push-devices", new { endpoint = "https://web.push.apple.com/" + Guid.NewGuid().ToString("N"), p256dh = Base64Url.EncodeToString([0x04, .. RandomNumberGenerator.GetBytes(64)]), auth = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) }, Ct)).EnsureSuccessStatusCode();
         // Just now, by the clock at home, so it's due whenever this runs.
         var now = DateTime.UtcNow.AddHours(10);
-        (await api.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "potager.ready", enabled = true, lead = new { daysBefore = 0, time = now.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) } } } }, Ct)).EnsureSuccessStatusCode();
+        await AtAsync(now);
         var bed = await api.BedAsync("Trellis");
         await api.PlantingAsync("Beans", bed, 60, 0);
         await api.PlantingAsync("Carrots", bed, 60, 5);
@@ -69,6 +69,13 @@ public partial class ShellTests(Services services)
         Assert.Equal(1, await RunAsync());
         Assert.Equal(0, await RunAsync());
         Assert.Equal(("Beans: ready to pick", "In Trellis.", "/potager/jobs"), (foyer.Pushes.Sent.Single().Notice.Title, foyer.Pushes.Sent.Single().Notice.Body, foyer.Pushes.Sent.Single().Notice.Path));
+
+        // Moving the reminder isn't another day.
+        await AtAsync(now.AddMinutes(-3));
+        Assert.Equal(0, await RunAsync());
+
+        async Task AtAsync(DateTime time) =>
+            (await api.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "potager.ready", enabled = true, lead = new { daysBefore = 0, time = time.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) } } } }, Ct)).EnsureSuccessStatusCode();
 
         async Task<int> RunAsync()
         {
