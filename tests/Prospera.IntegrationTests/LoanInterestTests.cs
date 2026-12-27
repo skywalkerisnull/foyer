@@ -140,7 +140,7 @@ public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
         Assert.Contains("strong hint, not proof", words);
         Assert.Matches("1 May 2026 30 days at 6\\.09% Charged \\$2,364\\.07, should be \\$2,270\\.85 \\$93\\.22 too much ((?!should be).)*Likely cause: the charge is what it would be if the rate was 6\\.34%, not 6\\.09%\\.", words);
         Assert.Contains("if Rainy offset wasn't taken off what was owed.", words);
-        Assert.Contains("$3.70 too much No cause was found.", words);
+        Assert.Matches("\\$3\\.70 too much ((?!should be).)*No cause was found\\.", words);
         // January by hand: 460,000 for 21 nights and 459,000 for 10, at 6.09%.
         Assert.Contains("1 Jan 2026 to 21 Jan 2026 21 $500,000.00 $40,000.00 6.09% $1,611.7644", words);
         Assert.Contains("22 Jan 2026 to 31 Jan 2026 10 $500,000.00 $41,000.00 6.09% $765.8384", words);

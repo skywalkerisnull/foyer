@@ -104,6 +104,8 @@
 .acc-sums { font-size: var(--fs-s); }
 
 /* A name may be long and unbroken, and a sum large. */
+:is(.acc-cols, .cols) .part-head > :is(h2, strong) :is(a, .money) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+:is(.acc-cols, .cols) .part-head > strong { min-width: 0; text-align: right; }
 :is(.acc-cols, .cols, .sheet, .lead, .acc-loan-head) :is(.who, .owner) { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 :is(.acc-cols, .acc-loan-head, .acc-held, .acc-owners, .acc-sides, .acc-meta) :is(.money, .amount, .badge, .delta) { white-space: normal; overflow-wrap: anywhere; }
 .lead .big, .acc-about dd, .acc-facts dd { min-width: 0; overflow-wrap: anywhere; }
@@ -111,3 +113,4 @@
 .acc-cols .part { padding-bottom: var(--s-2); }
 .part-head > h2 + a:not(:last-child) { margin-left: auto; }
 #rec-all { margin-top: var(--s-2); }
+.acc-held .row-name { min-width: 0; overflow-wrap: anywhere; }

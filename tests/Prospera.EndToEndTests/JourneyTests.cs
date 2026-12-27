@@ -29,7 +29,7 @@ public class JourneyTests(E2eFixture fixture)
         await Assertions.Expect(mine.Locator("dd").Nth(1)).ToContainTextAsync("$250.00");
         await Assertions.Expect(page.Locator("#over .networth-total")).ToContainTextAsync("$");
         await mine.Locator("dd a").Nth(1).ClickAsync();
-        await Assertions.Expect(page.Locator(".account-name")).ToHaveTextAsync(["Card " + tag]);
+        await Assertions.Expect(page.Locator(".acc-cols .row-name")).ToHaveTextAsync(["Card " + tag]);
     }
 
     [Theory]
@@ -59,7 +59,7 @@ public class JourneyTests(E2eFixture fixture)
         await page.ClickAsync("a:text-is('Categorise them')");
         await Assertions.Expect(page.Locator(".tx-desc")).ToHaveTextAsync(["Corner Store " + tag]);
         await page.GotoAsync(fixture.BaseUrl + "/accounts");
-        await Assertions.Expect(page.Locator(".account", new() { HasText = "Everyday " + tag })).ToContainTextAsync("$80.00");
+        await Assertions.Expect(page.Locator(".acc-cols li", new() { HasText = "Everyday " + tag })).ToContainTextAsync("$80.00");
     }
 
     [Fact]
