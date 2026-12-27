@@ -51,12 +51,58 @@ public class ChartsJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.GetByText("The figures").ClickAsync();
         await Expect(page.Locator(".figures td").First).ToBeVisibleAsync();
 
-        foreach (var at in (string[])["intake?range=30", "intake?range=year", "feeds", "feeds?view=gap", "breastfeeding", "sleep", "sleep?range=90", "sleep?view=hours", "nappies", "medicines", "temperature?range=30", "growth", "solids?range=90", "nursery"])
+        foreach (var at in (string[])["intake?range=30", "intake?range=year", "intake?view=side", "intake?view=each", "feeds", "feeds?view=clock", "feeds?view=clock&range=90", "feeds?view=gap", "feeds?view=gaps", "breastfeeding", "breastfeeding?view=each", "sleep", "sleep?view=grid", "sleep?view=grid&range=30", "sleep?range=90", "sleep?view=hours", "nappies", "medicines", "temperature?range=30", "growth", "solids?range=90", "nursery", "nursery?range=7"])
         {
             await page.GotoAsync($"{app.Address}feeding/charts/{at}");
             await Expect(page.Locator(".area").First).ToBeVisibleAsync();
-            await visit.LooksRightAsync(Named("chart-" + at.Replace("?", "-", StringComparison.Ordinal).Replace("=", "-", StringComparison.Ordinal), script, width));
+            await visit.LooksRightAsync(Named("chart-" + at.Replace("?", "-", StringComparison.Ordinal).Replace("=", "-", StringComparison.Ordinal).Replace("&", "-", StringComparison.Ordinal), script, width));
         }
+    }
+
+    [Theory, MemberData(nameof(Ways))]
+    public async Task Turning_a_kind_off_and_choosing_the_dates(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await FillAsync(app);
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        await page.GotoAsync($"{app.Address}feeding/charts/feeds");
+        var expressed = page.Locator("#show-ebm");
+        await Expect(page.Locator(".heap .c2").First).ToBeVisibleAsync();
+        // As far down as it goes with the chip still in sight.
+        var down = script ? await page.EvaluateAsync<double>("() => { const m = document.getElementById('main'); m.scrollTop = 60; return m.scrollTop; }") : 0;
+        await expressed.ClickAsync();
+        await Expect(page.Locator(".heap .c2")).ToHaveCountAsync(0);
+        await Expect(page.Locator(".heap .c3").First).ToBeVisibleAsync();
+        await Expect(expressed).ToHaveAccessibleNameAsync("Expressed is hidden: show it");
+        if (script)
+        {
+            await Expect(expressed).ToBeFocusedAsync();
+            Assert.Equal(down, await page.EvaluateAsync<double>("() => document.getElementById('main').scrollTop"));
+        }
+
+        await visit.LooksRightAsync(Named("chart-feeds-off", script, width));
+        // Another view keeps it off, and so do other dates.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Time of day" }).ClickAsync();
+        await Expect(page.Locator(".area.rows .dot").First).ToBeVisibleAsync();
+        await Expect(page.Locator(".dot.c2")).ToHaveCountAsync(0);
+        await page.GetByText("Choose the dates").ClickAsync();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        await page.GetByLabel("From", new() { Exact = true }).FillAsync($"{today.AddDays(-14):yyyy-MM-dd}");
+        await page.GetByLabel("To", new() { Exact = true }).FillAsync($"{today.AddDays(-3):yyyy-MM-dd}");
+        await visit.LooksRightAsync(Named("chart-dates", script, width));
+        await Button(page, "Show").ClickAsync();
+        await Expect(page.Locator("#live-chart")).ToContainTextAsync($"{today.AddDays(-14):dd/MM/yyyy} to {today.AddDays(-3):dd/MM/yyyy}");
+        await Expect(page.Locator(".dot.c2")).ToHaveCountAsync(0);
+        await expressed.ClickAsync();
+        await Expect(page.Locator(".dot.c2").First).ToBeVisibleAsync();
+        if (!script) return;
+        // On the clock the nearest is the nearest both ways: what's pointed at is what's said.
+        var dot = page.Locator(".rows .dot.c3").First;
+        await dot.EvaluateAsync("e => e.scrollIntoView({ block: 'center', behavior: 'instant' })");
+        var box = (await dot.BoundingBoxAsync())!;
+        await page.Mouse.MoveAsync(box.X + box.Width / 2, box.Y + box.Height / 2);
+        await Expect(page.Locator(".readout")).ToHaveTextAsync((await dot.GetAttributeAsync("data-say"))!);
     }
 
     private static async Task FillAsync(FeedingApp app)

@@ -7,6 +7,7 @@ The baby's part of Foyer: feeds, nappies, sleep, medicines, measurements, solids
 - Every route is a method in `proto/feeding/v1` first. Every changing method names a permission in `Auth/FeedingPolicies.cs`, and every method has a tool in `Mcp/`. What could hurt the baby if it were wrong has `[AsksFirst]`.
 - **Nothing here may suggest a food after a reaction to it**, or anything it's part of: `FoodRules` in Core decides, and Lumen's drafts ask it again as they're saved.
 - Every page works without JavaScript. A part of a page with `data-fresh` and an id keeps itself up to date; never put a form in one.
+- Charts: `ChartAt` is the address, `ChartMaker` the figures (`ChartsOfEach.cs` for a mark per feed or hour), `PlotView` the drawing. What can be turned off is a `ChartPart`: it's drawn as nothing and stays in what's said and in the table. Colours are the `--k-` ones, checked for colour-blind readers, and a mark has its kind's own shape too.
 - `assets/worker.js` says which pages are kept for being offline, and `assets/waits.js` which forms wait.
 - Times are kept in UTC and shown in the household's zone. Metric, DD/MM/YYYY, 24 hours. Never red and green, or colour alone, to tell things apart.
 - `Api/Answers.cs` writes Lumen's answers out of any request, `Api/RoomReadings.cs` reads the sensors: with several servers one does each round.

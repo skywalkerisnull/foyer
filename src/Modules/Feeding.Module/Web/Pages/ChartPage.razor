@@ -13,16 +13,16 @@
             <nav class="seg tight" aria-label="How long">
                 @foreach (var (id, name) in at.Ranges)
                 {
-                    <a href="@((at with { Range = id }).Url(Home.Today))" aria-current="@(at.Range == id ? "page" : null)"><Icon Name="check" />@name</a>
+                    <a href="@((at with { Range = id, From = null }).Url(Home.Today))" aria-current="@(at.Range == id ? "page" : null)"><Icon Name="check" />@name</a>
                 }
             </nav>
             @if (!at.ByAge)
             {
                 <nav class="btns" aria-label="When">
-                    <a class="btn" href="@((at with { Last = at.First.AddDays(-1) }).Url(Home.Today))">Earlier</a>
+                    <a class="btn" href="@(at.Moved(-1, Home.Today).Url(Home.Today))">Earlier</a>
                     @if (at.Last < Home.Today)
                     {
-                        <a class="btn" href="@((at with { Last = Later }).Url(Home.Today))">Later</a>
+                        <a class="btn" href="@(at.Moved(1, Home.Today).Url(Home.Today))">Later</a>
                     }
                 </nav>
             }
@@ -36,17 +36,54 @@
                 }
             </nav>
         }
+        @if (!at.ByAge)
+        {
+            <details class="sift-by" id="dates" open="@(at.From is not null)">
+                <summary><Icon Name="week" />Choose the dates</summary>
+                <form method="get" action="/feeding/charts/@at.Name">
+                    <input type="hidden" name="range" value="@ChartAt.Own" />
+                    @if (at.View.Length > 0)
+                    {
+                        <input type="hidden" name="view" value="@at.View" />
+                    }
+                    @foreach (var part in at.Off)
+                    {
+                        <input type="hidden" name="off" value="@part" />
+                    }
+                    <div class="when">
+                        <div class="field"><label for="from">From</label><input class="box" id="from" type="date" name="from" required max="@Iso(Home.Today)" value="@Iso(at.First)" /></div>
+                        <div class="field"><label for="to">To</label><input class="box" id="to" type="date" name="to" required max="@Iso(Home.Today)" value="@Iso(at.Last)" /></div>
+                    </div>
+                    <p class="n">Up to @(at.Each ? "90 days here" : "a year"), counted back from the last day.</p>
+                    <div class="btns"><button class="btn p">Show</button></div>
+                </form>
+            </details>
+        }
         <div class="col" id="live-chart" data-fresh>
             <section>
                 @if (!at.ByAge)
                 {
-                    <p class="n">@Date(at.First) to @Date(at.Last)</p>
+                    <p class="n">@(at.Days > 1 ? $"{Date(at.First)} to {Date(at.Last)}" : at is { Name: "nursery" } && at.Last == Home.Today ? "The last 24 hours" : Date(at.Last))</p>
                 }
                 @if (chart.Headline.Length > 0)
                 {
                     <p class="hero small">@chart.Headline</p>
                 }
                 <p class="@(chart.Headline.Length > 0 ? "n" : "lead")">@chart.About</p>
+                @if (chart.Sums.Count > 0)
+                {
+                    <dl class="sums" style="--k:var(--k-@ChartAt.MarkOf(at.Name).Kind)">@foreach (var (name, figure) in chart.Sums)
+                    {
+                        <div><dt>@name</dt><dd><b>@figure</b></dd></div>
+                    }</dl>
+                }
+                @if (chart.Parts.Count > 0)
+                {
+                    <nav class="chips" aria-label="Show or hide">@foreach (var part in chart.Parts)
+                    {
+                        <a id="show-@part.Id" class="@(at.Shows(part.Id) ? null : "off")" href="@at.Turned(part.Id).Url(Home.Today)"><i class="@part.Look" style="@(part.Colour.Length > 0 ? $"--c1:var(--k-{part.Colour})" : null)"></i><span>@part.Name</span><span class="unseen">@(at.Shows(part.Id) ? "is shown: hide it" : "is hidden: show it")</span></a>
+                    }</nav>
+                }
                 @foreach (var plot in chart.Plots)
                 {
                     <PlotView Of="plot" />
@@ -84,20 +121,23 @@
     [Parameter] public string Name { get; set; } = "";
     [SupplyParameterFromQuery] private string? Range { get; set; }
     [SupplyParameterFromQuery] private string? View { get; set; }
+    [SupplyParameterFromQuery] private string? From { get; set; }
     [SupplyParameterFromQuery] private string? To { get; set; }
-    private LumenRange Over => at!.ByAge ? LumenRange.All : at.Range switch { "30" => LumenRange.Month, "90" => LumenRange.ThreeMonths, "year" => LumenRange.All, _ => LumenRange.Week };
+    [SupplyParameterFromQuery] private string[]? Off { get; set; }
+    private LumenRange Over => at!.ByAge ? LumenRange.All : at.Days switch { <= 7 => LumenRange.Week, <= 30 => LumenRange.Month, <= 90 => LumenRange.ThreeMonths, _ => LumenRange.All };
     private string Asked => at!.Last < Home.Today && !at.ByAge ? $", {Date(at.First)} to {Date(at.Last)}" : "";
     private ChartAt? at;
     private Chart? chart;
     private string version = "";
 
-    private DateOnly Later => at!.Last.AddDays(at.Days) is var next && next > Home.Today ? Home.Today : next;
     private static string Date(DateOnly day) => day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+    private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
-        at = ChartAt.Of(Name, Range, View, To, Home.Today);
+        at = ChartAt.Of(Name, Range, View, To, Home.Today, From, Off);
         if (at is null)
         {
             Nav.NotFound();
