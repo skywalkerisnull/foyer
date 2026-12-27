@@ -173,6 +173,32 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Expect(page.GetByText("Doctor")).ToBeVisibleAsync();
     }
 
+    /// <summary>ADR-0010: a school's calendar, by the address it gives.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task A_calendar_is_added_by_its_address_and_removed(bool script)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        foyer.Outside.Calendars["/school.ics"] = (System.Net.HttpStatusCode.OK,
+            $"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Hill School\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART;VALUE=DATE:{DateTime.UtcNow.AddDays(2):yyyyMMdd}\r\nSUMMARY:Sports day\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+        var page = await SignInAsync(foyer, "alex", new() { JavaScriptEnabled = script, ViewportSize = new() { Width = 390, Height = 844 } });
+        await page.GotoAsync(foyer.Address + "calendar");
+        await page.GetByLabel("Its address").FillAsync("https://calendars.example/none.ics");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Add", Exact = true }).ClickAsync();
+        await Expect(page.GetByText("There's no calendar at that address.")).ToBeInViewportAsync();
+        Assert.DoesNotContain("none.ics", page.Url);
+
+        await page.GetByLabel("Its address").FillAsync("webcal://calendars.example/school.ics");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Add", Exact = true }).ClickAsync();
+        await Expect(page.GetByText("Added.")).ToBeInViewportAsync();
+        await Expect(page.GetByText("Sports day")).ToBeVisibleAsync();
+        await Expect(page.GetByText("All day · Hill School")).ToBeVisibleAsync();
+        if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, $"web-calendar-{(script ? "a" : "b")}.png"), FullPage = true });
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove Hill School" }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Your calendars" })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Hill School")).ToHaveCountAsync(0);
+    }
+
     /// <summary>ADR-0008: with a script it's saved as it's changed; without, with a button, and an unticked switch is off.</summary>
     [Theory, InlineData(true), InlineData(false)]
     public async Task A_setting_is_changed_and_says_by_whom(bool script)

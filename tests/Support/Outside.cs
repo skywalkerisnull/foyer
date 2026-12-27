@@ -24,6 +24,9 @@ public sealed class Outside : HttpMessageHandler
     public System.Collections.Concurrent.ConcurrentQueue<string> GraphAsked { get; } = new();
     /// <summary>What Microsoft answers a sign-in's code with, when it isn't a token.</summary>
     public string? CodeRefused { get; set; }
+    /// <summary>What calendars.example answers, by path: a calendar's text, or a status in place of one.</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, (HttpStatusCode Status, string Text)> Calendars { get; } = new();
+    public HttpRequestMessage? CalendarAsked { get; private set; }
     /// <summary>What Microsoft says to a refresh token: null for yes.</summary>
     public string? RefreshRefused { get; set; }
     public System.Collections.Concurrent.ConcurrentQueue<(string Path, string Body)> Heard { get; } = new();
@@ -47,6 +50,13 @@ public sealed class Outside : HttpMessageHandler
                 _ when path.StartsWith("/api/events/", StringComparison.Ordinal) => Say(HttpStatusCode.OK, """{"message":"Event fired."}"""),
                 _ => Say(HttpStatusCode.NotFound, """{"message":"Entity not found."}"""),
             };
+        }
+
+        if (host == "calendars.example")
+        {
+            CalendarAsked = request;
+            var (status, text) = Calendars.TryGetValue(request.RequestUri.PathAndQuery, out var there) ? there : (HttpStatusCode.NotFound, "Nothing here");
+            return Say(status, text);
         }
 
         if (host == "192.168.1.30") return Say(HttpStatusCode.OK, "<html>A printer</html>");

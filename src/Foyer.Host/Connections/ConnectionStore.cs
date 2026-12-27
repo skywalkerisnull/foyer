@@ -66,7 +66,7 @@ internal sealed class ConnectionStore(IServiceScopeFactory scopes, IDataProtecti
         await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
         // First, so anything being kept just then is finished and goes too.
         await db.Connections.Where(c => c.Service == service && c.PersonId == person).ExecuteDeleteAsync(CancellationToken.None);
-        if (service == Microsoft365) await db.Calendars.Where(c => c.PersonId == person).ExecuteDeleteAsync(CancellationToken.None);
+        if (service == Microsoft365) await db.Calendars.Where(c => c.PersonId == person && c.Address == null).ExecuteDeleteAsync(CancellationToken.None);
         await transaction.CommitAsync(CancellationToken.None);
         return true;
     });

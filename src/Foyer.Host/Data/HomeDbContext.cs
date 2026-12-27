@@ -95,6 +95,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(c => c.Sharing).HasColumnName("sharing");
             e.Property(c => c.IsListed).HasColumnName("is_listed");
             e.Property(c => c.ReadAt).HasColumnName("read_at");
+            e.Property(c => c.Address).HasColumnName("address");
+            e.Property(c => c.Problem).HasColumnName("problem").HasMaxLength(200);
             e.HasIndex(c => new { c.PersonId, c.SourceId }).IsUnique();
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
         });

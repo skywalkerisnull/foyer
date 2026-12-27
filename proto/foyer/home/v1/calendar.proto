@@ -28,6 +28,22 @@ service CalendarService {
       response_body: "calendar"
     };
   }
+
+  // Adds a calendar by its address on the web, as a school, a club or Google gives one (iCalendar), as the caller's own. It's read at once:
+  // an address without a calendar at it is refused, with a violation of address that says why. After that it's read every hour.
+  rpc CreateCalendar(CreateCalendarRequest) returns (CreateCalendarResponse) {
+    option (google.api.http) = {
+      post: "/v1/calendars"
+      body: "*"
+      response_body: "calendar"
+    };
+  }
+
+  // Removes one of the caller's own that was added by its address, with everything kept of it. A connected service's can't be: it's
+  // shared as nothing, or the service is disconnected.
+  rpc DeleteCalendar(DeleteCalendarRequest) returns (DeleteCalendarResponse) {
+    option (google.api.http) = {delete: "/v1/calendars/{id}"};
+  }
 }
 
 enum CalendarSharing {
@@ -46,6 +62,10 @@ message Calendar {
   CalendarSharing sharing = 3;
   // When it was last read. Left out until it has been.
   google.protobuf.Timestamp read_time = 4;
+  // Whether it was added by its address. The address itself is never given back: for many calendars, whoever has it can read them.
+  bool from_web = 5;
+  // Why it couldn't be read the last time, in words for its owner. Empty when it could.
+  string problem = 6;
 }
 
 message CalendarEntry {
@@ -65,6 +85,8 @@ message CalendarEntry {
   // The part it's from, and its page's address on the web. Empty for a calendar's.
   string part = 9;
   string path = 10;
+  // The calendar's name, for one added by its address: a school's isn't anybody's in particular. Empty for others.
+  string calendar_name = 11;
 }
 
 // Someone with a calendar that hasn't been read lately: what's shown of theirs is as it was then, or isn't all there yet.
@@ -72,6 +94,8 @@ message CalendarBehind {
   string person_name = 1;
   // Left out when one hasn't been read at all as it's shared now.
   google.protobuf.Timestamp read_time = 2;
+  // Which one, for a calendar added by its address. Empty for a person's own.
+  string calendar_name = 3;
 }
 
 message ListCalendarEntriesRequest {
@@ -104,3 +128,22 @@ message UpdateCalendarRequest {
 message UpdateCalendarResponse {
   Calendar calendar = 1;
 }
+
+message CreateCalendarRequest {
+  // https:// or webcal://, on the internet: an address inside the home isn't fetched. Up to 2,000 characters.
+  string address = 1;
+  // Up to 60 characters. Empty means what it calls itself.
+  string name = 2;
+  // Required: how much of it the household sees.
+  CalendarSharing sharing = 3;
+}
+
+message CreateCalendarResponse {
+  Calendar calendar = 1;
+}
+
+message DeleteCalendarRequest {
+  string id = 1;
+}
+
+message DeleteCalendarResponse {}

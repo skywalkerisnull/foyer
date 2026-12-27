@@ -17,6 +17,10 @@ public sealed class CalendarEntity
     public bool IsListed { get; set; }
     /// <summary>Null until it has been read as it's shared now.</summary>
     public DateTimeOffset? ReadAt { get; set; }
+    /// <summary>Encrypted, for one added by its address on the web: whoever has the address can often read it. Null for a connected service's.</summary>
+    public string? Address { get; set; }
+    /// <summary>Why it couldn't be read the last time, for its owner.</summary>
+    public string? Problem { get; set; }
 }
 
 /// <summary>Something in a calendar, holding only what its owner shares.</summary>

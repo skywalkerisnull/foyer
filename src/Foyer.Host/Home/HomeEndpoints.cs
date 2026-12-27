@@ -102,6 +102,32 @@ internal static class HomeEndpoints
             }
         });
 
+        app.MapPost("/calendar/add", async ([FromForm] string? address, [FromForm] string? name, [FromForm] int sharing, HomeClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                var added = await api.AddCalendarAsync(address ?? "", name ?? "", (Contracts.Home.V1.CalendarSharing)sharing, ct);
+                return Results.LocalRedirect($"/calendar?added={Uri.EscapeDataString(added.Id)}#c-{Uri.EscapeDataString(added.Id)}");
+            }
+            catch (ApiValidationException ex)
+            {
+                // Not with what was typed: an address is as good as its calendar's password, and this one would be in the browser's history.
+                return Results.LocalRedirect($"/calendar?refused={Uri.EscapeDataString(ex.Message)}#add");
+            }
+        });
+        app.MapPost("/calendar/remove", async ([FromForm] string id, HomeClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                await api.RemoveCalendarAsync(id, ct);
+                return Results.LocalRedirect("/calendar#yours");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect($"/calendar?error={Uri.EscapeDataString(ex.Message)}");
+            }
+        });
+
         app.MapPost("/theme", ([FromForm] string? theme, HttpContext http) =>
         {
             if (theme is "light" or "dark")

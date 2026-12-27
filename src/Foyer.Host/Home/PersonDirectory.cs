@@ -68,6 +68,7 @@ public sealed class PersonDirectory(HomeDbContext db, TimeProvider clock)
                     if (await db.People.Where(p => p.Subject == gone).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(CancellationToken.None) is { } them)
                     {
                         await services.GetRequiredService<Connections.ConnectionStore>().RemoveAsync(Connections.ConnectionStore.Microsoft365, them);
+                        await db.Calendars.Where(c => c.PersonId == them).ExecuteDeleteAsync(CancellationToken.None);
                     }
                 }
 

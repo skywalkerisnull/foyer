@@ -167,7 +167,8 @@
   document.addEventListener('htmx:afterSettle', e => {
     if (!e.detail.boosted || !isPage(e)) return;
     document.dispatchEvent(new CustomEvent('foyer:page'));
-    const back = stay && document.getElementById(stay);
+    // Or where the page says to look: htmx is never told what came after an address's #.
+    const back = (stay && document.getElementById(stay)) || document.querySelector('#main [data-land]');
     stay = null;
     if (back) {
       back.focus({ preventScroll: true });
