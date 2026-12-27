@@ -8,6 +8,8 @@
       const words = span(Math.max(0, Math.floor((Date.now() - ahead - Date.parse(t.dateTime)) / 60000)));
       if (t.textContent !== words) t.textContent = words;
     }
+    // After three hours it was only never timed, as Household.StillGoing has it.
+    for (const link of document.querySelectorAll('.fd [data-going]')) link.hidden = Date.now() - ahead - Date.parse(link.querySelector('time').dateTime) >= 3 * 3600000;
     for (const one of document.querySelectorAll('.fd [data-of]')) {
       const hours = (Date.now() - ahead - Date.parse(one.dataset.of)) / 3600000, band = hours >= one.dataset.red ? 'red' : hours >= one.dataset.amber ? 'amber' : '';
       if ((one.dataset.band ?? '') === band) continue;
