@@ -9,6 +9,7 @@
     }
     else if (At.View == "list")
     {
+        <LumenLink Label="Timeline" Day="Day" Text="@($"Summarise {Day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}.")" />
         @foreach (var e in mine)
         {
             <div class="li @(e.Deleted ? "was" : null)" data-entry="@($"{Marks.Id(e)}-{e.Id}")">

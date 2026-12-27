@@ -1,3 +1,4 @@
+using Feeding.Models.Solids;
 using Feeding.Helpers;
 using Feeding.Models;
 using Feeding.Models.Chat;
@@ -74,13 +75,17 @@ public sealed class LumenContextService
             return (startUtc, endUtc, $"Timeline · {localDay:dd/MM/yyyy}", rangeKey!);
         }
 
+        if (rangeKey == "Today" || (kind == LumenSourceKind.Today && rangeKey is not ("Last7Days" or "Last30Days" or "Last90Days" or "AllTime")))
+        {
+            return (_tz.ConvertUserLocalToUtc(_tz.ConvertUtcToUserLocal(nowUtc).Date), nowUtc, "today so far", "Today");
+        }
+
         var (days, label, key) = rangeKey switch
         {
             "Last7Days" => (7, "last 7 days", "Last7Days"),
             "Last30Days" => (30, "last 30 days", "Last30Days"),
             "Last90Days" => (90, "last 90 days", "Last90Days"),
             "AllTime" => (3650, "all time", "AllTime"),
-            _ when kind == LumenSourceKind.Today => (1, "today so far", "Today"),
             _ => (1, "last 24 hours", "Last24h"),
         };
         return (nowUtc.AddDays(-days), nowUtc, label, key);
@@ -157,7 +162,7 @@ public sealed class LumenContextService
                 $"{LocalTime(first.LoggedAt)} — Solids ({meal}): {(foods.Length > 0 ? foods : "logged")}"));
         }
         foreach (var r in reactions)
-            rows.Add((r.ObservedAt, $"{LocalTime(r.ObservedAt)} — Reaction: {r.Severity}: {ClampText(r.Description)}"));
+            rows.Add((r.ObservedAt, $"{LocalTime(r.ObservedAt)} — Reaction: {r.Severity.InWords()}: {ClampText(r.Description)}"));
         foreach (var ev in events)
             rows.Add((ev.OccurredAt, $"{LocalTime(ev.OccurredAt)} — Event ({ev.Category}): {ev.Title}"
                 + (string.IsNullOrWhiteSpace(ev.Notes) ? "" : $" — {ClampText(ev.Notes, 60)}")));
@@ -174,7 +179,7 @@ public sealed class LumenContextService
         // them. The seed is just the opened-window data context.
         var statLine = string.Join(", ", stats.Where(s => s.Item2 != 0).Select(s => $"{s.Item2} {s.Item1}"));
         var seed =
-            $"Data context — {label} ({LocalTime(fromUtc)} {fromUtc:dd/MM} to {LocalTime(toUtc)} {toUtc:dd/MM}, local time).\n" +
+            $"Data context — {label} ({LocalTime(fromUtc)} {LocalDate(fromUtc)[..5]} to {LocalTime(toUtc)} {LocalDate(toUtc)[..5]}, local time).\n" +
             $"Totals: {(string.IsNullOrEmpty(statLine) ? "no records in this window" : statLine)}.\n" +
             (previewLines.Count > 0
                 ? "Entries (newest first):\n" + string.Join("\n", previewLines)
@@ -271,13 +276,13 @@ public sealed class LumenContextService
 
         try
         {
-            var from = DateOnly.FromDateTime(_tz.ConvertUtcToUserLocal(DateTime.UtcNow.AddDays(-180)));
+            var from = DateOnly.MinValue; // A reaction doesn't lapse.
             var to = DateOnly.FromDateTime(_tz.ConvertUtcToUserLocal(DateTime.UtcNow));
             var reactions = await _reactions.GetReactionsInRangeAsync(from, to);
             if (reactions.Count > 0)
             {
-                var causes = reactions.Select(r => r.SuspectedCause)
-                    .Where(c => !string.IsNullOrWhiteSpace(c)).Distinct().Take(4).ToList();
+                var causes = reactions.SelectMany(r => r.SuspectedFoods.Select(f => (string?)f.Name).Append(r.SuspectedCause))
+                    .Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 var causeStr = causes.Count > 0 ? $" (suspected: {string.Join(", ", causes)})" : "";
                 parts.Add($"Logged reactions: {reactions.Count}{causeStr}.");
             }

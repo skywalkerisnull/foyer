@@ -10,12 +10,14 @@ public static class FeedingPolicies
     public const string Log = "feeding.log";
     public const string Medicines = "feeding.medicines";
     public const string Food = "feeding.food";
+    public const string Lumen = "feeding.lumen";
 
     public static IReadOnlyList<Permission> All { get; } =
     [
         new(Log, "Log what happens", "Add, change and delete feeds, sleeps, nappies, doses, measurements, events, solids and reactions."),
         new(Medicines, "Change medicines", "Which there are and how often they may be given, and the formula guide's settings."),
         new(Food, "Look after foods and the plan", "Foods, meals, and what's planned."),
+        new(Lumen, "Ask Lumen", "Asking sends some of the baby's records to the language model's provider. Saving what it drafts needs the permission for that too."),
     ];
 }
 
@@ -27,6 +29,15 @@ public sealed class Rights(IHttpContextAccessor accessor)
     public bool Log => User?.May(FeedingPolicies.Log) == true;
     public bool Medicines => User?.May(FeedingPolicies.Medicines) == true;
     public bool Food => User?.May(FeedingPolicies.Food) == true;
+
+    public bool Lumen => User?.May(FeedingPolicies.Lumen) == true;
+
+    public bool May(string permission) => User?.May(permission) == true;
+
+    public void NeedLumen()
+    {
+        if (!Lumen) throw new ApiForbiddenException();
+    }
 
     /// <summary>By the kind of form.</summary>
     public bool Change(string kind) => kind switch { "medicine" or "formula" => Medicines, "food" or "recipe" or "plan" => Food, _ => Log };

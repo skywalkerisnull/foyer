@@ -1,0 +1,46 @@
+@inject Household Home
+@inject Rights Rights
+@* What Lumen drafted: rows to choose from until someone confirms it, and then what came of it. *@
+<section class="draft" id="draft-@Of.Id">
+    <h2>@Of.Title</h2>
+    @foreach (var note in Of.Notes)
+    {
+        <p class="n">@note</p>
+    }
+    @if (Open)
+    {
+        <form method="post" action="/feeding/lumen/@In/drafts/@Of.Id" hx-disabled-elt="find button">
+            <AntiforgeryToken /><input type="hidden" name="_handler" value="draft" />
+            @* Counted from 1 here, as Posted takes 0 for nothing. *@
+            @for (var i = 0; i < Of.Rows.Count; i++)
+            {
+                var (row, n) = (Of.Rows[i], i + 1);
+                <label class="pick"><input type="checkbox" name="row_ids" value="@n" checked="@row.Chosen" /><span><strong>@row.Name</strong><small>@row.About</small>@Warned(row)</span></label>
+            }
+            <p class="n">Nothing is saved until you confirm it.</p>
+            <div class="btns"><button class="btn p">Confirm</button></div>
+        </form>
+    }
+    else
+    {
+        @foreach (var row in Of.Rows)
+        {
+            <div class="li"><span class="grow"><strong>@row.Name</strong><small>@row.About</small>@(Of.ConfirmTime is null ? Warned(row) : null)</span></div>
+        }
+        @if (Of.ConfirmTime is { } at)
+        {
+            <p class="state"><span>@Of.Outcome <small>@Of.ConfirmedBy, @Home.When(at)</small></span></p>
+        }
+        else
+        {
+            <p class="n">@(Of.Stale ? "This is more than a day old, so it can't be saved any more. Ask again." : "Not saved. Someone who may change this can confirm it.")</p>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public LumenDraft Of { get; set; } = null!;
+    [Parameter, EditorRequired] public int In { get; set; }
+    private bool Open => Of.ConfirmTime is null && !Of.Stale && Rights.Lumen && Rights.May(Of.Permission);
+    private static RenderFragment? Warned(LumenDraft.Types.Row row) => row.Warning.Length == 0 ? null : @<span class="state"><Icon Name="bell" /><span>@row.Warning</span></span>;
+}

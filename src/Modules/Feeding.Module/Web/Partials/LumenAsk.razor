@@ -1,0 +1,12 @@
+@* The box a question is typed in. *@
+<div class="field">
+    <label for="text">@Label</label>
+    <textarea class="box" id="text" name="text" rows="3" maxlength="4000" aria-invalid="@(Wrong is null ? null : "true")" aria-describedby="text-error">@Text</textarea>
+    <p class="wrong" id="text-error" role="@(Wrong is null ? null : "alert")">@Wrong</p>
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "Your question";
+    [Parameter] public string Text { get; set; } = "";
+    [Parameter] public string? Wrong { get; set; }
+}

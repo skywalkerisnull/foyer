@@ -53,6 +53,7 @@
                 }
             </section>
         </div>
+        <div class="btns"><LumenLink Label="@($"{at.Title} chart{Asked}")" Range="Over" Text="@($"What does the {at.Title.ToLowerInvariant()} chart show{Asked}?")" /></div>
         @if (chart.Rows.Count > 0)
         {
             <details class="past figures"><summary>The figures</summary>
@@ -81,6 +82,8 @@
     [SupplyParameterFromQuery] private string? Range { get; set; }
     [SupplyParameterFromQuery] private string? View { get; set; }
     [SupplyParameterFromQuery] private string? To { get; set; }
+    private LumenRange Over => at!.ByAge ? LumenRange.All : at.Range switch { "30" => LumenRange.Month, "90" => LumenRange.ThreeMonths, "year" => LumenRange.All, _ => LumenRange.Week };
+    private string Asked => at!.Last < Home.Today && !at.ByAge ? $", {Date(at.First)} to {Date(at.Last)}" : "";
     private ChartAt? at;
     private Chart? chart;
     private string version = "";

@@ -1,3 +1,4 @@
+using Feeding.Models.Solids;
 using System.Text.Json;
 using Feeding.Models;
 using Feeding.Models.Chat;
@@ -246,8 +247,9 @@ public sealed class GetReactionsTool : LumenToolBase
             reactions = list.OrderBy(r => r.ObservedAt).Select(r => new
             {
                 time = Local(r.ObservedAt),
-                severity = r.Severity.ToString(),
+                severity = r.Severity.InWords(),
                 description = r.Description,
+                foods = r.SuspectedFoods.Select(x => x.Name),
                 suspected = r.SuspectedCause,
             }),
         });

@@ -121,7 +121,7 @@ public sealed class ChatService
         return convo;
     }
 
-    public async Task<List<ConversationSummary>> ListConversationsAsync(string? search = null)
+    public async Task<List<ConversationSummary>> ListConversationsAsync(string? search = null, int most = int.MaxValue)
     {
         using var db = _factory.CreateDbContext();
         var q = db.ChatConversations.AsNoTracking();
@@ -156,6 +156,7 @@ public sealed class ChatService
         return await q
             .OrderByDescending(c => c.IsPinned)
             .ThenByDescending(c => c.UpdatedAt ?? c.CreatedAt)
+            .Take(most)
             .Select(c => new ConversationSummary(
                 c.Id, c.Title, c.SourceLabel, c.SourceKind, c.RangeKey,
                 c.UpdatedAt ?? c.CreatedAt,
@@ -218,9 +219,46 @@ public sealed class ChatService
             yield break;
         }
 
+        if (await AskAsync(conversationId, userText, authorName, null, ct) is not { } question) yield break;
+        await foreach (var chunk in AnswerAsync(question.Id, ct)) yield return chunk;
+    }
+
+    /// <summary>Keeps a question, to be answered by <see cref="AnswerAsync"/>. Null when its conversation is gone.</summary>
+    public async Task<ChatMessage?> AskAsync(int conversationId, string userText, string? authorName, Guid? clientId, CancellationToken ct = default)
+    {
         using var db = _factory.CreateDbContext();
-        var convo = await db.ChatConversations.Include(c => c.Messages)
-            .FirstOrDefaultAsync(c => c.Id == conversationId, ct);
+        var convo = await db.ChatConversations.FirstOrDefaultAsync(c => c.Id == conversationId, ct);
+        if (convo is null) return null;
+        var first = !await db.ChatMessages.AnyAsync(m => m.ConversationId == conversationId && m.Role == ChatRole.User, ct);
+        return await AddQuestionAsync(db, convo, first, userText, authorName, clientId, ct);
+    }
+
+    /// <summary>The same in a new conversation, which is only there if the question is.</summary>
+    public async Task<ChatMessage> AskAsync(ChatConversation about, string userText, Guid? clientId, CancellationToken ct = default)
+    {
+        using var db = _factory.CreateDbContext();
+        about.ModelAlias = _options.DefaultModel;
+        db.ChatConversations.Add(about);
+        return await AddQuestionAsync(db, about, true, userText, about.CreatedByName, clientId, ct);
+    }
+
+    private static async Task<ChatMessage> AddQuestionAsync(FeedingContext db, ChatConversation convo, bool first, string text, string? author, Guid? clientId, CancellationToken ct)
+    {
+        var question = new ChatMessage { Conversation = convo, Role = ChatRole.User, Content = text, AuthorName = author, ClientId = clientId };
+        db.ChatMessages.Add(question);
+        if (first) convo.Title = Truncate(text, 60);
+        convo.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return question;
+    }
+
+    /// <summary>Answers a question that's been kept, knowing what was said before it.</summary>
+    public async IAsyncEnumerable<LumenChunk> AnswerAsync(int questionId, [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        using var db = _factory.CreateDbContext();
+        var question = await db.ChatMessages.AsNoTracking().FirstOrDefaultAsync(m => m.Id == questionId && m.Role == ChatRole.User, ct);
+        var convo = question is null ? null : await db.ChatConversations.Include(c => c.Messages)
+            .FirstOrDefaultAsync(c => c.Id == question.ConversationId, ct);
         if (convo is null) yield break;
 
         var model = string.IsNullOrWhiteSpace(convo.ModelAlias) ? _options.DefaultModel : convo.ModelAlias!;
@@ -231,20 +269,10 @@ public sealed class ChatService
         var seed = await _context.BuildAsync(convo.SourceKind, convo.RangeKey, ct);
         messages.Add(new LlmMessage { Role = "system", Content = await BuildSystemPromptAsync(convo, seed, toolCapable) });
         messages.AddRange(convo.Messages
-            .Where(m => (m.Role == ChatRole.User || m.Role == ChatRole.Assistant) && !string.IsNullOrEmpty(m.Content))
+            .Where(m => m.Id < questionId && (m.Role == ChatRole.User || m.Role == ChatRole.Assistant) && !string.IsNullOrEmpty(m.Content))
             .OrderBy(m => m.CreatedAt)
             .Select(m => new LlmMessage { Role = m.Role == ChatRole.User ? "user" : "assistant", Content = m.Content }));
-        messages.Add(new LlmMessage { Role = "user", Content = userText });
-
-        // Persist the user message.
-        var firstUser = !convo.Messages.Any(m => m.Role == ChatRole.User);
-        db.ChatMessages.Add(new ChatMessage
-        {
-            ConversationId = convo.Id, Role = ChatRole.User, Content = userText, AuthorName = authorName,
-        });
-        if (firstUser) convo.Title = Truncate(userText, 60);
-        convo.UpdatedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+        messages.Add(new LlmMessage { Role = "user", Content = question!.Content });
 
         var tools = toolCapable ? _registry.GetToolDefinitions().ToList() : null;
         if (tools is not null)
@@ -431,7 +459,10 @@ public sealed class ChatService
                 var label = ToolLabel(tc.Function.Name);
                 working.Add(label);
                 yield return new LumenChunk(LumenChunkKind.Activity, label);
-                var result = await _registry.ExecuteAsync(tc.Function.Name, tc.Function.Arguments, ct);
+                // It may name one it wasn't offered, such as a draft the family has turned off.
+                var result = tools!.Any(t => string.Equals(t.Function.Name, tc.Function.Name, StringComparison.OrdinalIgnoreCase))
+                    ? await _registry.ExecuteAsync(tc.Function.Name, tc.Function.Arguments, ct)
+                    : JsonSerializer.Serialize(new { error = "That tool isn't available." }, Json);
                 messages.Add(new LlmMessage { Role = "tool", ToolCallId = tc.Id, Name = tc.Function.Name, Content = result });
                 db.ChatMessages.Add(new ChatMessage
                 {
@@ -633,7 +664,7 @@ public sealed class ChatService
                 sb.AppendLine("- Plan meals: call `propose_meal_plan` (entries of date+meal+item; item is an existing meal, food, OR single ingredient — check get_catalog) to fill/edit up to 14 days; replaceExisting to overwrite.");
                 sb.AppendLine("  Don't only schedule whole meals — mix in individual foods and especially single ALLERGEN INGREDIENTS (peanut, egg, sesame…). Use get_food_introductions to keep up regular exposure to allergens already introduced (their due dates) and to introduce not-yet-tried groups — ONE new allergen at a time, spaced apart (not two new allergens the same day), as general guidance (watch for a reaction, defer to the child-health nurse).");
                 sb.AppendLine("  Check what each planned meal/food already CONTAINS — get_catalog lists every item's `allergens` (resolved through the ingredient hierarchy) — so you don't double up the same allergen on one day, and note that a single food or meal can already cover several allergen groups (e.g. a multi-nut flour) and may not need a separate ingredient.");
-                sb.AppendLine("  Make it COMPREHENSIVE: cover every requested day and meal slot, vary the foods/meals day to day (avoid repeating the same thing), spread distinct allergens across the window, and avoid anything in reactionsToAvoid. Check get_plan_adherence first to see what's already planned (build on it / fill gaps) and how past plans were followed.");
+                sb.AppendLine("  Make it COMPREHENSIVE: cover every requested day and meal slot, vary the foods/meals day to day (avoid repeating the same thing), spread distinct allergens across the window, and never plan anything in doNotSuggest or reactionsToAvoid. Check get_plan_adherence first to see what's already planned (build on it / fill gaps) and how past plans were followed.");
                 sb.AppendLine("  You MAY suggest NEW items not yet in the catalog (e.g. to introduce an allergen they hasn't had) — they're clearly marked NEW and added on confirm; for a new item give its `tier` (Food/Ingredient) and allergen `classifications`. Be explicit in your reply about which suggestions are new vs already in the catalog.");
                 sb.AppendLine("  EDITING an existing plan: call get_plan first, then change ONLY the slots they ask about — replaceExisting to swap a slot, clearSlots to remove one, leaving everything else untouched. The caregiver can also un-tick individual rows on the confirm card to accept just part of a proposal.");
             }
@@ -641,7 +672,7 @@ public sealed class ChatService
         if (toolCapable && await _caps.CanSuggestAsync())
         {
             sb.AppendLine();
-            sb.AppendLine("RECOMMENDATIONS — for \"meal ideas\" / \"what should they eat\" / \"what new foods to try\": first call get_catalog + get_food_introductions, then suggest grounded in THEIR data — existing meals they hasn't had lately, foods they're tolerated recombined, and allergen groups / foods NOT yet introduced. AVOID anything in reactionsToAvoid. Frame as general guidance only: age-appropriate textures, choking awareness, introduce ONE new allergen at a time and watch for a reaction, and defer to the child-health nurse / GP — never a prescriptive nutrition plan. You can offer to add a chosen meal via propose_catalog_change.");
+            sb.AppendLine("RECOMMENDATIONS — for \"meal ideas\" / \"what should they eat\" / \"what new foods to try\": first call get_catalog + get_food_introductions, then suggest grounded in THEIR data — existing meals they hasn't had lately, foods they're tolerated recombined, and allergen groups / foods NOT yet introduced. NEVER suggest anything in doNotSuggest or reactionsToAvoid, or marked `reaction` in the catalog: only their doctor decides whether those are given again. Frame as general guidance only: age-appropriate textures, choking awareness, introduce ONE new allergen at a time and watch for a reaction, and defer to the child-health nurse / GP — never a prescriptive nutrition plan. You can offer to add a chosen meal via propose_catalog_change.");
         }
         sb.AppendLine();
         sb.AppendLine(seed.SeedText);
@@ -663,16 +694,16 @@ public sealed class ChatService
         "get_solids" => "Checked solids",
         "get_reactions" => "Checked reactions",
         "get_events" => "Checked events",
-        "get_status" => "Checked their current status",
+        "get_status" => "Checked how things are now",
         "get_environment" => "Checked room conditions",
         "get_daily_summary" => "Checked the daily summary",
         "get_day_rollup" => "Computed daily totals",
         "get_growth_percentiles" => "Checked growth centiles",
         "get_health_summary" => "Built a health summary",
-        "forecast" => "Forecasted from their pattern",
-        "get_rhythm" => "Checked their usual rhythm",
+        "forecast" => "Worked it out from the usual pattern",
+        "get_rhythm" => "Checked the usual rhythm",
         "get_catalog" => "Checked the food catalog",
-        "get_food_introductions" => "Checked what they're tried",
+        "get_food_introductions" => "Checked what's been tried",
         "get_plan" => "Checked the current plan",
         "get_plan_adherence" => "Checked plan adherence",
         "propose_meal_plan" => "Drafted a meal plan",

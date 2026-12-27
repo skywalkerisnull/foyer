@@ -7,6 +7,12 @@ public enum ReactionSeverity
     Reaction
 }
 
+public static class ReactionSeverities
+{
+    /// <summary>As people say it: the worst is kept under a name that doesn't say so.</summary>
+    public static string InWords(this ReactionSeverity severity) => severity == ReactionSeverity.Reaction ? "Severe" : severity.ToString();
+}
+
 public class FoodReaction : IMadeOnce
 {
     public int Id { get; set; }

@@ -66,6 +66,38 @@ public class ToolTests(Containers containers)
     }
 
     [Fact]
+    public async Task Lumen_is_asked_and_its_draft_saved_only_when_the_person_agrees()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, ["--Home:TimeZone=" + Sydney, .. model.Settings]);
+        await using var helper = await ConnectAsync(app);
+        Assert.True((bool)(await helper.ReadAsync("get_lumen"))["on"]!);
+        Assert.Equal("last 7 days", (string)(await helper.ReadAsync("preview_lumen", new { range = "Week" }))["range"]!);
+        model.Uses("propose_event", new { events = new[] { new { category = "Milestone", title = "First crawl" }, new { category = "Health", title = "Fever" } } });
+        var (asked, text) = await helper.AskAsync("ask_lumen", new { question = "Log a crawl", range = "Week" });
+        Assert.Contains("“Log a crawl”", asked);
+        var answered = JsonNode.Parse(text)!;
+        var id = (int)answered["summary"]!["id"]!;
+        for (var i = 0; i < 50 && answered["answering"] is not null; i++)
+        {
+            await Task.Delay(100, Ct);
+            answered = await helper.ReadAsync("get_lumen_conversation", new { id });
+        }
+
+        // Its words once, not as a page's HTML too.
+        Assert.Null(answered["messages"]![1]!["html"]);
+        var draft = (int)answered["messages"]![1]!["draft"]!["id"]!;
+        var (says, saved) = await helper.AskAsync("confirm_lumen_draft", new { conversationId = id, draftId = draft, rows = new[] { 1 } });
+        Assert.Contains("“Fever. Health, ", says);
+        Assert.DoesNotContain("First crawl", says);
+        Assert.Contains("Logged 1 event", saved);
+        await helper.TryAsync("pin_lumen_conversation", new { id, pinned = true });
+        Assert.True((bool)(await helper.ReadAsync("list_lumen_conversations", new { words = "crawl" }))["conversations"]![0]!["pinned"]!);
+        Assert.Contains("Deleted", (await helper.TryAsync("delete_lumen_conversation", new { id })).Text);
+        Assert.Contains("Restored", (await helper.TryAsync("restore_lumen_conversation", new { id })).Text);
+    }
+
+    [Fact]
     public async Task Every_tool_says_what_it_does_and_the_guide_says_how_to_be_careful()
     {
         await using var app = await FeedingApp.StartAsync(containers);

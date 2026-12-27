@@ -1,0 +1,31 @@
+@inject FeedingClient Api
+@* The baby's room, or nothing when no sensor is said to be there. Asked for again as often as the sensor is read. *@
+@if (room is { State: not RoomState.NoSensor })
+{
+    <section id="room" hx-get="/feeding/room" hx-trigger="every 300s" hx-swap="outerHTML" hx-select="unset">
+        <div class="sh"><h2>@(room.Sensor.Length > 0 ? room.Sensor : "Nursery")</h2><a href="/feeding/charts/nursery">Chart</a></div>
+        @if (room.State == RoomState.NoReading)
+        {
+            <p class="n">Nothing from the sensor yet.</p>
+        }
+        else if (room.State == RoomState.Old)
+        {
+            <p class="state"><Icon Name="off" /><span>No reading for <Since At="room.Time" />. It was @Figure then.</span></p>
+        }
+        else
+        {
+            var (icon, band) = Band(room.TemperatureC);
+            <div class="li"><Icon Name="@icon" /><span class="grow"><strong>@Figure</strong><small><span>@band</span>@(room.HasHumidityPercent ? $", {room.HumidityPercent}% humidity" : ""), read <Since At="room.Time" /> ago</small></span></div>
+        }
+    </section>
+}
+
+@code {
+    private GetRoomResponse? room;
+    private string Figure => $"{room!.TemperatureC.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} °C";
+
+    protected override async Task OnInitializedAsync() => room = await Api.RoomAsync(default);
+
+    /// <summary>As today's app has them. Never by colour.</summary>
+    private static (string Icon, string Name) Band(double c) => c switch { < 16 => ("down", "Cool"), < 22 => ("check", "Comfortable"), < 25 => ("up", "Warm"), _ => ("flame", "Too warm") };
+}

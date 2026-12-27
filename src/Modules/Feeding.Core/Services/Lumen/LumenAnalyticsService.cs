@@ -1,3 +1,4 @@
+using Feeding.Models.Solids;
 using Feeding.Models;
 using Feeding.Services.Ui;
 
@@ -149,8 +150,8 @@ public sealed class LumenAnalyticsService
             solids = new { foodsIntroduced = foods.Count, foods, meals = solids.Count },
             reactions = reactions.OrderByDescending(r => r.ObservedAt).Select(r => new
             {
-                date = LocalDateStr(r.ObservedAt), severity = r.Severity.ToString(),
-                suspected = r.SuspectedCause, description = r.Description,
+                date = LocalDateStr(r.ObservedAt), severity = r.Severity.InWords(),
+                foods = r.SuspectedFoods.Select(f => f.Name), suspected = r.SuspectedCause, description = r.Description,
             }),
             medications = new { active = activeMeds.Select(m => m.Name), dosesInWindow = doses.Count },
             milestones = events.OrderBy(e => e.OccurredAt).Select(e => new

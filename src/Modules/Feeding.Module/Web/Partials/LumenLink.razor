@@ -1,0 +1,16 @@
+@inject LumenSettings Lumen
+@inject Rights Rights
+@* Asks Lumen about what's on the page: the question is written there, to be changed or sent. Nothing for someone who can't ask. *@
+@if (Lumen.On && Rights.Lumen)
+{
+    <a class="@Class" href="@($"/feeding/lumen/new?label={Uri.EscapeDataString(Label)}&range={Range}&day={Day?.ToString("yyyy-MM-dd")}&text={Uri.EscapeDataString(Text)}")">Ask Lumen</a>
+}
+
+@code {
+    /// <summary>Where it's asked from, in a few words. Lumen is told.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    [Parameter] public LumenRange Range { get; set; }
+    [Parameter] public DateOnly? Day { get; set; }
+    [Parameter] public string Class { get; set; } = "btn";
+}

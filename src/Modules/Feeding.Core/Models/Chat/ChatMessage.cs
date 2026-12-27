@@ -46,6 +46,16 @@ public class ChatMessage
     /// </summary>
     public string? WorkingJson { get; set; }
 
+    /// <summary>For a question: made by whoever asks, before sending, so that it's asked once. Null for anything today's app asked.</summary>
+    public Guid? ClientId { get; set; }
+
+    /// <summary>For a tool's draft: when and by whom it was confirmed, and what came of it. Written once.</summary>
+    public DateTime? DraftConfirmedAt { get; set; }
+
+    [MaxLength(200)]
+    public string? DraftConfirmedBy { get; set; }
+    public string? DraftOutcome { get; set; }
+
     public int? PromptTokens { get; set; }
     public int? CompletionTokens { get; set; }
 

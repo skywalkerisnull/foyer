@@ -1,0 +1,64 @@
+@page "/feeding/lumen"
+@inject FeedingClient Api
+@inject Household Home
+@inject Live Live
+@inject Rights Rights
+<PageTitle>Lumen</PageTitle>
+@if (all is not null && lumen is not null)
+{
+    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
+        <div class="head"><h1>Lumen</h1></div>
+        @if (Deleted is { } gone)
+        {
+            <div class="done" role="status"><Icon Name="check" /><span>Conversation deleted</span>
+                @if (Rights.Lumen)
+                {
+                    <form method="post" action="/feeding/lumen/@gone/restore"><AntiforgeryToken /><input type="hidden" name="_handler" value="undo" /><button class="btn">Undo</button></form>
+                }
+            </div>
+        }
+        @if (!lumen.On)
+        {
+            <p class="state"><Icon Name="off" /><span>@lumen.Why</span></p>
+        }
+        else if (Rights.Lumen)
+        {
+            <div class="btns"><a class="btn p" href="/feeding/lumen/new"><Icon Name="plus" />Ask something</a></div>
+        }
+        @if (all.Conversations.Count > 0 || Q is { Length: > 0 })
+        {
+            <form method="get" action="/feeding/lumen" role="search"><div class="field"><label for="q">Find a conversation</label><input class="box" type="search" id="q" name="q" value="@Q" autocomplete="off" /></div><div class="btns"><button class="btn">Find</button></div></form>
+        }
+        <section id="live-lumen" data-fresh>
+            <div class="sh"><h2>@(Q is { Length: > 0 } ? "Found" : "Asked before")</h2></div>
+            @if (all.Conversations.Count == 0)
+            {
+                <p class="n">@(Q is { Length: > 0 } ? "Nothing like that." : "Nothing has been asked yet.")</p>
+            }
+            @foreach (var c in all.Conversations)
+            {
+                <div class="li"><span class="grow"><a class="over-row" href="/feeding/lumen/@c.Id">@c.Title</a><small>@Words.List([c.Pinned ? "Pinned" : "", c.Label, Words.Count(c.Messages, "message", "messages")])</small></span><small class="fig">@Home.When(c.Time)</small></div>
+            }
+            @if (all.More)
+            {
+                <p class="n">There are more. Find older ones by their words.</p>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] private string? Q { get; set; }
+    [SupplyParameterFromQuery] private int? Deleted { get; set; }
+    private ListConversationsResponse? all;
+    private GetLumenResponse? lumen;
+    private string version = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        version = Live.Version;
+        lumen = await Api.LumenAsync(Context.RequestAborted);
+        all = await Api.ConversationsAsync(Q ?? "", Context.RequestAborted);
+    }
+}

@@ -7,6 +7,9 @@ public enum FoodState { NotYet, Fine, DueSoon, Due, Overdue, Reacted }
 /// <summary>An allergen, everything made from it, and whether a reaction may have been to it.</summary>
 public sealed record AllergenGroup(SolidFood Top, IReadOnlyList<SolidFood> Foods, bool Reacted);
 
+/// <summary>Everything a reaction may have been to: the ids, and the foods themselves, deleted ones too.</summary>
+public sealed record ReactedFoods(IReadOnlySet<int> Ids, IReadOnlyList<SolidFood> Foods);
+
 /// <summary>What counts as an allergen's, how often it's meant to be given, and whether it's due. Foods come with their kinds and links.</summary>
 public static class FoodRules
 {
@@ -47,6 +50,23 @@ public static class FoodRules
 
     /// <summary>These, and everything made from them.</summary>
     public static IReadOnlySet<int> AndMadeFrom(IReadOnlyCollection<SolidFood> foods, IReadOnlyCollection<int> these) => From(these, Below(foods));
+
+    /// <summary>
+    /// The first of <paramref name="foods"/> that <paramref name="name"/> has in it by its words: "Scrambled eggs" has egg, "Eggplant" and "Egg-free pancakes" haven't. For what's only a name,
+    /// or was never said to be made from anything.
+    /// </summary>
+    public static SolidFood? NamedIn(string name, IEnumerable<SolidFood> foods)
+    {
+        var words = Words(name);
+        return foods.FirstOrDefault(f =>
+        {
+            var its = Words(f.Name);
+            return its.Length > 0 && Enumerable.Range(0, Math.Max(0, words.Length - its.Length + 1)).Any(i => words.AsSpan(i, its.Length).SequenceEqual(its) && (i + its.Length == words.Length || words[i + its.Length] != "free"));
+        });
+
+        // One and many alike.
+        static string[] Words(string text) => [.. System.Text.RegularExpressions.Regex.Split(text.ToLowerInvariant(), @"[^\p{L}\p{N}]+").Where(w => w.Length > 0).Select(w => w.Length > 2 ? w.TrimEnd('s') : w)];
+    }
 
     public static FoodState State(DateOnly? last, int? everyDays, DateOnly today, bool reacted)
     {

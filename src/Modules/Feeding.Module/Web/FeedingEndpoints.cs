@@ -15,6 +15,7 @@ internal static class FeedingEndpoints
     public static void MapPieces(this IEndpointRouteBuilder routes)
     {
         MapUndo(routes);
+        routes.MapGet("/room", () => new RazorComponentResult<RoomNow>());
         routes.MapGet("/log/{kind}/panel", (string kind, int? medicine, Logbook book, Rights rights) =>
         {
             rights.Need(kind);

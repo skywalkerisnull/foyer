@@ -37,6 +37,9 @@ public sealed class Visit : IAsyncDisposable
     /// <summary>The server is stopped on purpose: the browser saying so isn't a fault.</summary>
     public bool Away { get; set; }
 
+    /// <summary>Part of an address that's meant to fail: the browser saying so isn't a fault.</summary>
+    public string? Failing { get; set; }
+
     public static async Task<Visit> StartAsync(Browsers browsers, FeedingApp app, bool script, int width, bool dark, DateTime? clock = null)
     {
         var context = await browsers.Chromium.NewContextAsync(new()
@@ -51,7 +54,7 @@ public sealed class Visit : IAsyncDisposable
         await visit.Page.Locator("input[name=username]").FillAsync("sam");
         await visit.Page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
         await Expect(visit.Page.Locator("#today")).ToBeVisibleAsync();
-        visit.Page.Console += (_, m) => { if (m.Type == "error" && !(visit.Away && (m.Text.Contains("ERR_", StringComparison.Ordinal) || m.Text.StartsWith("Failed to load resource", StringComparison.Ordinal) || m.Text.StartsWith("htmx:sendError", StringComparison.Ordinal) || m.Text.StartsWith("htmx:timeout", StringComparison.Ordinal) || m.Text.StartsWith("htmx:afterRequest", StringComparison.Ordinal)))) visit.problems.Add($"{m.Text} {m.Location}"); };
+        visit.Page.Console += (_, m) => { if (m.Type == "error" && !(visit.Failing is { } failing && m.Location.Contains(failing, StringComparison.Ordinal)) && !(visit.Away && (m.Text.Contains("ERR_", StringComparison.Ordinal) || m.Text.StartsWith("Failed to load resource", StringComparison.Ordinal) || m.Text.StartsWith("htmx:sendError", StringComparison.Ordinal) || m.Text.StartsWith("htmx:timeout", StringComparison.Ordinal) || m.Text.StartsWith("htmx:afterRequest", StringComparison.Ordinal)))) visit.problems.Add($"{m.Text} {m.Location}"); };
         return visit;
     }
 

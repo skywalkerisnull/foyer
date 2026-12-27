@@ -54,9 +54,7 @@ public sealed class LumenProposalService
         var title = Clamp(Str(args, "title"), 160) ?? "";
         var notes = Clamp(Str(args, "notes"), 2000);
 
-        var occurredUtc = DateTime.UtcNow;
-        if (Str(args, "occurredAt") is { } when && DateTime.TryParse(when, out var local))
-            occurredUtc = _tz.ConvertUserLocalToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified));
+        if (!TryWhen(args, out var occurredUtc)) return CantRead(args);
 
         // Same-day hint so an accidental re-log is visible.
         var localDay = _tz.ConvertUtcToUserLocal(occurredUtc).Date;
@@ -68,6 +66,28 @@ public sealed class LumenProposalService
         var proposal = new EventProposal(category.ToString(), title, notes, occurredUtc, sameDay);
         return Envelope(LumenProposalMarker.Event, proposal);
     }
+
+    /// <summary>Local unless it says how far from UTC it is, day first when it's not year first, and now only when nothing was said.</summary>
+    private bool TryWhen(JsonElement of, out DateTime utc)
+    {
+        utc = DateTime.UtcNow;
+        if (Str(of, "occurredAt") is not { } said || string.IsNullOrWhiteSpace(said)) return true;
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        said = said.Trim();
+        if (DateTime.TryParseExact(said, LocalForms, culture, System.Globalization.DateTimeStyles.None, out var local))
+            utc = _tz.ConvertUserLocalToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified));
+        else if (DateTimeOffset.TryParseExact(said, OffsetForms, culture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at))
+            utc = at.UtcDateTime;
+        else return false;
+        return true;
+    }
+
+    private static readonly string[] LocalForms = [.. from day in new[] { "yyyy-MM-dd", "d/M/yyyy" } from time in new[] { "", "'T'H:mm", "'T'H:mm:ss", "'T'H:mm:ss.FFFFFFF", " H:mm", " H:mm:ss" } select day + time];
+    private static readonly string[] OffsetForms = [.. from form in LocalForms.Where(f => f.Contains("H:mm")) from zone in new[] { "zzz", "'Z'" } select form + zone];
+
+    /// <summary>Back to the model, which can ask or work it out. A guess would be saved as what happened.</summary>
+    private static string CantRead(JsonElement of) =>
+        JsonSerializer.Serialize(new { error = $"Nothing was drafted: the time '{Str(of, "occurredAt")}' can't be read. Send occurredAt as local time, YYYY-MM-DDTHH:MM, or ask the caregiver when it was." }, Json);
 
     public async Task<ProposalCommitResult> CommitEventAsync(EventProposal p)
     {
@@ -98,9 +118,7 @@ public sealed class LumenProposalService
             if (string.IsNullOrWhiteSpace(title)) continue;
             var category = ParseCategory(Str(item, "category")).ToString();
             var notes = Clamp(Str(item, "notes"), 2000);
-            var occurredUtc = DateTime.UtcNow;
-            if (Str(item, "occurredAt") is { } when && DateTime.TryParse(when, out var local))
-                occurredUtc = _tz.ConvertUserLocalToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified));
+            if (!TryWhen(item, out var occurredUtc)) return CantRead(item);
             rows.Add((category, title!, notes, occurredUtc));
         }
 
@@ -181,6 +199,7 @@ public sealed class LumenProposalService
 
         var existingFoods = await _solids.GetFoodsAsync();
         var existingClasses = await _solids.GetClassificationsAsync();
+        var reacted = await _solids.GetReactedAsync();
 
         var ingredients = new List<ProposedIngredient>();
         if (args.TryGetProperty("ingredients", out var arr) && arr.ValueKind == JsonValueKind.Array)
@@ -203,8 +222,9 @@ public sealed class LumenProposalService
                         // unmatched classifications are dropped (model may not invent groups)
                     }
                 }
+                var bad = match is not null && reacted.Ids.Contains(match.Id) || FoodRules.NamedIn(match?.Name ?? name!, reacted.Foods) is not null;
                 ingredients.Add(new ProposedIngredient(
-                    match?.Name ?? name!, IsNew: match is null, match?.Id, tags));
+                    match?.Name ?? name!, IsNew: match is null, match?.Id, tags, Include: !bad, Reacted: bad));
             }
         }
 
@@ -257,6 +277,8 @@ public sealed class LumenProposalService
         var meals = await _meals.GetMealsAsync();
         var existingClasses = await _solids.GetClassificationsAsync();
 
+        var reacted = await _solids.GetReactedAsync();
+        var leftOut = new List<string>();
         var entries = new List<PlanProposalEntry>();
         if (args.TryGetProperty("entries", out var arr) && arr.ValueKind == JsonValueKind.Array)
         {
@@ -270,12 +292,23 @@ public sealed class LumenProposalService
 
                 var d = date.ToString("yyyy-MM-dd");
                 var mealMatch = meals.FirstOrDefault(m => Norm(m.Name) == Norm(item));
+                if (mealMatch is not null && (mealMatch.Components.Any(c => reacted.Ids.Contains(c.FoodId)) || FoodRules.NamedIn(mealMatch.Name, reacted.Foods) is not null))
+                {
+                    leftOut.Add(mealMatch.Name);
+                    continue;
+                }
                 if (mealMatch is not null)
                 {
                     entries.Add(new PlanProposalEntry(d, meal.ToString(), mealMatch.Name, "meal", null, mealMatch.Id));
                     continue;
                 }
                 var foodMatch = foods.FirstOrDefault(f => Norm(f.Name) == Norm(item));
+                // By name as well: "Scrambled eggs" is egg whether or not anyone has said so, and one deleted since its reaction would look new.
+                if (foodMatch is not null && reacted.Ids.Contains(foodMatch.Id) || FoodRules.NamedIn(foodMatch?.Name ?? item!, reacted.Foods) is not null)
+                {
+                    leftOut.Add(foodMatch?.Name ?? item!);
+                    continue;
+                }
                 if (foodMatch is not null)
                 {
                     // Distinguish a single ingredient (allergen unit) from a derived food.
@@ -306,7 +339,11 @@ public sealed class LumenProposalService
                 clears.Add(new PlanSlotRef(d.ToString("yyyy-MM-dd"), m.ToString()));
             }
 
-        return Envelope(LumenProposalMarker.Plan, new PlanProposal(replace, entries, clears));
+        leftOut = [.. leftOut.Distinct()];
+        // Nothing to confirm, so no draft: the model hears why.
+        if (entries.Count == 0 && clears.Count == 0 && leftOut.Count > 0)
+            return JsonSerializer.Serialize(new { planned = 0, leftOut, why = "A reaction to these, or to something in them, is on record. Don't suggest them: the child's doctor decides whether they're given again." }, Json);
+        return Envelope(LumenProposalMarker.Plan, new PlanProposal(replace, entries, clears, leftOut));
     }
 
     public async Task<ProposalCommitResult> CommitPlanAsync(PlanProposal p)
@@ -316,13 +353,22 @@ public sealed class LumenProposalService
             if (DateOnly.TryParse(e.Date, out var d) && Enum.TryParse<MealType>(e.Meal, true, out var m))
                 parsed.Add((d, m, e));
 
+        // Again now: a reaction may have been recorded since it was drafted.
+        var reacted = await _solids.GetReactedAsync();
+        var mealsWithIt = (await _meals.GetMealsAsync()).Where(x => x.Components.Any(c => reacted.Ids.Contains(c.FoodId))).Select(x => x.Id).ToHashSet();
+        bool Bad(PlanProposalEntry e) => e.FoodId is { } f && reacted.Ids.Contains(f) || e.MealId is { } m && mealsWithIt.Contains(m)
+            || FoodRules.NamedIn(e.ItemName, reacted.Foods) is not null;
+        var leftOut = parsed.Where(x => Bad(x.E)).Select(x => x.E.ItemName).Distinct().ToList();
+        parsed.RemoveAll(x => Bad(x.E));
+        var without = leftOut.Count == 0 ? "" : $" Left out, as a reaction is on record: {string.Join(", ", leftOut)}.";
+
         var clearSlots = new HashSet<(DateOnly, MealType)>();
         foreach (var s in (p.ClearSlots ?? Array.Empty<PlanSlotRef>()).Where(s => s.Include))
             if (DateOnly.TryParse(s.Date, out var d) && Enum.TryParse<MealType>(s.Meal, true, out var m))
                 clearSlots.Add((d, m));
 
         if (parsed.Count == 0 && clearSlots.Count == 0)
-            return new ProposalCommitResult(false, "Nothing to change.");
+            return new ProposalCommitResult(false, "Nothing to change." + without);
 
         // Slots to clear first: explicit clears + (when replacing) every slot we're adding to.
         var toClear = new HashSet<(DateOnly, MealType)>(clearSlots);
@@ -371,7 +417,7 @@ public sealed class LumenProposalService
         if (added > 0) parts.Add($"planned {added} item{(added == 1 ? "" : "s")}" + (created > 0 ? $" ({created} new added to your catalog)" : ""));
         if (removed > 0) parts.Add($"removed {removed}");
         var msg = parts.Count > 0 ? char.ToUpper(parts[0][0]) + string.Join(", ", parts)[1..] + "." : "No changes.";
-        return new ProposalCommitResult(true, msg);
+        return new ProposalCommitResult(true, msg + without);
     }
 
     // ── helpers ────────────────────────────────────────────────────────────────

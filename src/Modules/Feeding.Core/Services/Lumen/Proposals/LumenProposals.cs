@@ -54,7 +54,9 @@ public sealed record ProposedIngredient(
     bool IsNew,
     int? ExistingId,
     IReadOnlyList<ProposedTag> Classifications,
-    bool Include = true);
+    bool Include = true,
+    // A reaction to it, or to what it's named after, is on record.
+    bool Reacted = false);
 
 /// <summary>A proposed allergen/nutrient classification — only ever an EXISTING group.</summary>
 public sealed record ProposedTag(
@@ -67,7 +69,9 @@ public sealed record ProposedTag(
 public sealed record PlanProposal(
     bool ReplaceExisting,
     IReadOnlyList<PlanProposalEntry> Entries,
-    IReadOnlyList<PlanSlotRef>? ClearSlots = null);
+    IReadOnlyList<PlanSlotRef>? ClearSlots = null,
+    // What was asked for and isn't in it, as a reaction to it, or to something in it, is on record.
+    IReadOnlyList<string>? LeftOut = null);
 
 /// <summary>A (day, meal) slot to clear — for removing planned items via chat.</summary>
 public sealed record PlanSlotRef(string Date, string Meal, bool Include = true);

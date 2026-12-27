@@ -67,6 +67,7 @@
                     }
                 </span></div>
             </section>
+            <RoomNow />
             @if (planned is not null || due.Count > 0)
             {
                 <section>
@@ -122,6 +123,7 @@
                         }
                         <small>@e.Detail</small></span><small class="fig">@Home.When(e.Time)</small></div>
                 }
+                <LumenLink Label="Today" Range="LumenRange.Today" Text="Summarise today so far." />
             </section>
         </div>
     </div>

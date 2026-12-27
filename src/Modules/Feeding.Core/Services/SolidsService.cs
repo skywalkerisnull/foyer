@@ -91,6 +91,17 @@ public class SolidsService
         await context.SaveChangesAsync();
     }
 
+    /// <summary>What a reaction on record, however old, may have been to, with everything <see cref="FoodRules.Reacted"/> adds. Deleted foods are in it.</summary>
+    public async Task<ReactedFoods> GetReactedAsync()
+    {
+        var foods = await GetFoodsAsync(includeDeleted: true);
+        using var context = _contextFactory.CreateDbContext();
+        // From the reactions, and past the filter: a food deleted since is still what it was to.
+        var suspected = await context.FoodReactions.IgnoreQueryFilters().Where(r => !r.IsDeleted).SelectMany(r => r.SuspectedFoods.Select(f => f.Id)).Distinct().ToListAsync();
+        var ids = FoodRules.Reacted(foods, suspected);
+        return new(ids, [.. foods.Where(f => ids.Contains(f.Id))]);
+    }
+
     // ── Foods ────────────────────────────────────────────────────────────────
 
     public async Task<List<SolidFood>> GetFoodsAsync(bool includeDeleted = false)

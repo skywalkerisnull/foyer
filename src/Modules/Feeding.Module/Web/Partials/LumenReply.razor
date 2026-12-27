@@ -1,0 +1,54 @@
+@inject FeedingClient Api
+@inject Household Home
+@* What came of the last question. While it's being answered, this is asked for each second in place of itself. *@
+@if (all is not null)
+{
+    <div id="reply" aria-busy="@(all.Answering is null ? null : "true")" @attributes="again">
+        @if (all.Answering is { } answering)
+        {
+            <article class="say">
+                <p class="by">Lumen is answering…</p>
+                @if (answering.Text.Length > 0)
+                {
+                    <div class="md">@((MarkupString)answering.Html)</div>
+                }
+                else if (Doing(answering.Steps) is { } doing)
+                {
+                    <p class="n">@doing</p>
+                }
+            </article>
+            <noscript><a class="btn" href="/feeding/lumen/@Id">See if it's finished</a></noscript>
+        }
+        else if (all.Unfinished)
+        {
+            <p class="state"><Icon Name="off" /><span>Lumen didn't finish.</span></p>
+            @if (Rights.Lumen && Lumen.On)
+            {
+                <form method="post" action="/feeding/lumen/@Id/again" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="_handler" value="again" /><button class="btn">Ask again</button></form>
+            }
+        }
+        else if (all.Messages.LastOrDefault() is { Question: false } last)
+        {
+            <LumenSaid Of="last" In="Id" />
+        }
+    </div>
+}
+
+@code {
+    [Inject] private Rights Rights { get; set; } = null!;
+    [Inject] private LumenSettings Lumen { get; set; } = null!;
+    [Parameter, EditorRequired] public int Id { get; set; }
+    /// <summary>If it's been read already.</summary>
+    [Parameter] public Conversation? Read { get; set; }
+    private Conversation? all;
+    private Dictionary<string, object>? again;
+
+    protected override async Task OnInitializedAsync()
+    {
+        all = Read ?? await Api.ConversationAsync(Id, Home.Zone.Id, default);
+        again = all.Answering is null ? null : new() { ["hx-get"] = $"/feeding/lumen/{Id}/reply", ["hx-trigger"] = "every 1s", ["hx-swap"] = "outerHTML", ["hx-target"] = "this", ["hx-select"] = "unset" };
+    }
+
+    /// <summary>What it's doing, not its longer notes to itself: those are there when it's finished.</summary>
+    private static string? Doing(IReadOnlyList<string> steps) => steps.LastOrDefault(s => s.Length < 60 && !s.Contains('\n'));
+}

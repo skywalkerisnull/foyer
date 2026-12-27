@@ -1,0 +1,303 @@
+using Feeding.Module.Tests.Web;
+using System.Net;
+using Feeding.Contracts.V1;
+using Npgsql;
+
+namespace Feeding.Module.Tests.Api;
+
+public class LumenTests(Containers containers)
+{
+    private const string Sydney = "Australia/Sydney";
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static AskRequest Question(string text, int conversation = 0, LumenSubject? subject = null) => new() { ConversationId = conversation, Text = text, Subject = subject, TimeZone = Sydney, ClientId = Rest.NewId() };
+
+    private static Task<Conversation> GetAsync(HttpClient api, int id) => api.GetAsync<Conversation>($"lumen/conversations/{id}?time_zone={Sydney}");
+
+    private static async Task<Conversation> UntilAsync(HttpClient api, int id, Func<Conversation, bool> so)
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            var now = await GetAsync(api, id);
+            if (so(now)) return now;
+            await Task.Delay(100, Ct);
+        }
+
+        throw new Xunit.Sdk.XunitException($"It never came to that: {await GetAsync(api, id)}");
+    }
+
+    private static async Task<Conversation> AnsweredAsync(HttpClient api, AskRequest question) => await UntilAsync(api, (await api.PostAsync<Conversation>("lumen:ask", question)).Summary.Id, c => c.Answering is null);
+
+    private static async Task RunAsync(FeedingApp app, string sql)
+    {
+        await using var data = NpgsqlDataSource.Create(app.Database);
+        await using var command = data.CreateCommand(sql);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+
+    [Fact]
+    public async Task A_question_is_answered_from_the_records_and_kept()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90, Time = Rest.Ago(1) });
+        Assert.True((await api.GetAsync<GetLumenResponse>("lumen")).On);
+        var preview = await api.GetAsync<GetLumenPreviewResponse>($"lumen/preview?time_zone={Sydney}&subject.range=LUMEN_RANGE_WEEK");
+        Assert.Equal(("last 7 days", 1), (preview.Range, preview.Totals.Single(c => c.Name == "feeds").Amount));
+        Assert.Contains("90 mL", Assert.Single(preview.Lines));
+
+        model.Uses("get_feeds", new { }).Says("One bottle, 90 mL.").Says("**One** feed", ", of 90 mL.");
+        var done = await AnsweredAsync(api, Question("How many feeds?", subject: new() { Range = LumenRange.Week, Label = "Milk chart" }));
+        Assert.Equal(("How many feeds?", "Milk chart", 2), (done.Summary.Title, done.Summary.Label, done.Summary.Messages));
+        Assert.False(done.Unfinished);
+        var (asked, answer) = (done.Messages[0], done.Messages[1]);
+        Assert.True(asked is { Question: true, Text: "How many feeds?", Html: "" } && asked.From.Length > 0);
+        Assert.Equal((false, "", "**One** feed, of 90 mL."), (answer.Question, answer.From, answer.Text));
+        Assert.Contains("<strong>One</strong> feed", answer.Html);
+        Assert.Contains("One bottle, 90 mL.", answer.Steps);
+        // What it was told is what was shown.
+        var told = model.Asked[0]!["messages"]![0]!["content"]!.ToString();
+        Assert.Contains(preview.Lines[0], told);
+        Assert.Contains("Milk chart", told);
+
+        model.Says("Yes.");
+        var more = await AnsweredAsync(api, Question("Is that all?", done.Summary.Id));
+        Assert.Equal(4, more.Messages.Count);
+        Assert.Contains("How many feeds?", model.Asked[^1]!["messages"]!.ToJsonString());
+        Assert.Equal("How many feeds?", Assert.Single((await api.GetAsync<ListConversationsResponse>("lumen/conversations?query=bottle")).Conversations.Concat((await api.GetAsync<ListConversationsResponse>("lumen/conversations?query=90")).Conversations).DistinctBy(c => c.Id)).Title);
+        Assert.Empty((await api.GetAsync<ListConversationsResponse>("lumen/conversations?query=zebra")).Conversations);
+    }
+
+    [Fact]
+    public async Task One_question_at_a_time_and_a_question_sent_twice_is_asked_once()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, [.. model.Settings, "--Lumen:LiteLlm:DefaultModel=plain"]);
+        using var api = await app.ApiAsync();
+        var go = new TaskCompletionSource();
+        model.Waits("Well, ", go.Task, "yes.");
+        var question = Question("Is it?");
+        var first = await api.PostAsync<Conversation>("lumen:ask", question);
+        var half = await UntilAsync(api, first.Summary.Id, c => c.Answering?.Text.Length > 0);
+        Assert.Equal("Well,", half.Answering.Text.Trim());
+        Assert.False(half.Unfinished);
+        Assert.Equal(first.Summary.Id, (await api.PostAsync<Conversation>("lumen:ask", question)).Summary.Id);
+        Assert.Equal(HttpStatusCode.BadRequest, await api.StatusAsync(HttpMethod.Post, "lumen:ask", Question("And this?", first.Summary.Id)));
+        go.SetResult();
+        var done = await UntilAsync(api, first.Summary.Id, c => c.Answering is null);
+        Assert.Equal(["Is it?", "Well, yes."], done.Messages.Select(m => m.Text));
+        Assert.Equal(done, await api.PostAsync<Conversation>("lumen:ask", question));
+        Assert.Single(model.Asked);
+        Assert.Single((await api.GetAsync<ListConversationsResponse>("lumen/conversations")).Conversations);
+    }
+
+    [Fact]
+    public async Task An_answer_that_never_came_can_be_asked_for_again()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        model.Fails().Says("Better now.");
+        var failed = await AnsweredAsync(api, Question("Well?"));
+        Assert.True(failed.Unfinished);
+        Assert.Single(failed.Messages);
+        var again = new AskRequest { ConversationId = failed.Summary.Id, Again = true, TimeZone = Sydney };
+        var done = await AnsweredAsync(api, again);
+        Assert.Equal(["Well?", "Better now."], done.Messages.Select(m => m.Text));
+        Assert.False(done.Unfinished);
+        // There's nothing to ask again now.
+        Assert.Equal(HttpStatusCode.BadRequest, await api.StatusAsync(HttpMethod.Post, "lumen:ask", again));
+        Assert.Equal(2, model.Asked.Count);
+    }
+
+    [Fact]
+    public async Task A_draft_is_recorded_once_and_only_what_was_chosen()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Event>("events", new Event { Title = "First laugh", Category = EventCategory.Milestone, Time = Rest.Ago(20) });
+        model.Uses("propose_event", new { events = new[] { new { category = "Milestone", title = "First laugh" }, new { category = "Health", title = "Fever" }, new { category = "Medical", title = "Needles" } } });
+        var asked = await AnsweredAsync(api, Question("Log these"));
+        var draft = asked.Messages[^1].Draft;
+        Assert.Equal((3, "feeding.log", null), (draft.Rows.Count, draft.Permission, draft.ConfirmTime));
+        Assert.Equal([false, true, true], draft.Rows.Select(r => r.Chosen));
+        Assert.Contains("First laugh", draft.Rows[0].Warning);
+        Assert.Single((await api.GetAsync<ListEventsResponse>("events")).Events);
+
+        Assert.Contains("rows", (await api.RefusedAsync(HttpMethod.Post, $"lumen/drafts/{draft.Id}:confirm", new ConfirmDraftRequest { TimeZone = Sydney })).Keys);
+        Assert.Contains("rows", (await api.RefusedAsync(HttpMethod.Post, $"lumen/drafts/{draft.Id}:confirm", new ConfirmDraftRequest { Rows = { 3 }, TimeZone = Sydney })).Keys);
+        var both = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => api.PostAsync<LumenDraft>($"lumen/drafts/{draft.Id}:confirm", new ConfirmDraftRequest { Rows = { 1 }, TimeZone = Sydney })));
+        Assert.All(both, d => Assert.NotNull(d.ConfirmTime));
+        var after = await api.PostAsync<LumenDraft>($"lumen/drafts/{draft.Id}:confirm", new ConfirmDraftRequest { Rows = { 2 }, TimeZone = Sydney });
+        Assert.Equal("Logged 1 event.", after.Outcome);
+        Assert.True(after.ConfirmedBy.Length > 0);
+        Assert.Equal(["Fever", "First laugh"], (await api.GetAsync<ListEventsResponse>("events")).Events.Select(e => e.Title).Order());
+        Assert.Equal(after, (await GetAsync(api, asked.Summary.Id)).Messages[^1].Draft);
+    }
+
+    [Fact]
+    public async Task Each_kind_of_draft_says_what_it_would_do()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        var pear = await api.FoodAsync("Pear");
+        var egg = await api.FoodAsync("Egg", allergen: true);
+        await api.PostAsync<Reaction>($"reactions?time_zone={Sydney}", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id } });
+        var day = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(3));
+
+        model.Uses("propose_event", new { category = "Milestone", title = "First crawl", occurredAt = "2026-12-20T09:30" });
+        var one = (await AnsweredAsync(api, Question("Log it"))).Messages[^1].Draft;
+        Assert.Equal(("First crawl", "Milestone, 20/12/2026 09:30", true), (one.Rows.Single().Name, one.Rows.Single().About, one.Rows.Single().Chosen));
+        await api.PostAsync<LumenDraft>($"lumen/drafts/{one.Id}:confirm", new ConfirmDraftRequest { Rows = { 0 }, TimeZone = Sydney });
+        Assert.Equal(Rest.At("2026-12-19T22:30Z"), Assert.Single((await api.GetAsync<ListEventsResponse>("events?query=crawl")).Events).Time);
+
+        model.Uses("propose_catalog_change", new { mealName = "Mash", ingredients = new[] { new { name = "Pears" }, new { name = "Swede" } } });
+        var meal = (await AnsweredAsync(api, Question("Add it"))).Messages[^1].Draft;
+        Assert.Equal(("feeding.food", "Pear", "Swede"), (meal.Permission, meal.Rows[0].Name, meal.Rows[1].Name));
+        Assert.Contains("Mash", meal.Title);
+        Assert.Contains("New", meal.Rows[1].About);
+        await api.PostAsync<LumenDraft>($"lumen/drafts/{meal.Id}:confirm", new ConfirmDraftRequest { Rows = { 0, 1 }, TimeZone = Sydney });
+        Assert.Equal(["Pear", "Swede"], Assert.Single((await api.GetAsync<ListMealsResponse>("meals")).Meals).Foods.Select(f => f.Name).Order());
+
+        model.Uses("propose_meal_plan", new { replaceExisting = true, entries = new[] { new { date = $"{day:yyyy-MM-dd}", meal = "Lunch", item = "Pear" }, new { date = $"{day:yyyy-MM-dd}", meal = "Dinner", item = "Egg" } }, clearSlots = new[] { new { date = $"{day:yyyy-MM-dd}", meal = "Breakfast" } } });
+        var plan = (await AnsweredAsync(api, Question("Plan it"))).Messages[^1].Draft;
+        Assert.Equal(2, plan.Rows.Count);
+        Assert.Contains(plan.Rows, r => r.Name == "Pear" && r.About.Contains($"{day:dd/MM/yyyy}, lunch", StringComparison.Ordinal));
+        Assert.Contains(plan.Notes, n => n.Contains("Egg", StringComparison.Ordinal) && n.Contains("reaction", StringComparison.Ordinal));
+        Assert.Contains(plan.Notes, n => n.Contains("replace", StringComparison.OrdinalIgnoreCase));
+        await api.PostAsync<LumenDraft>($"lumen/drafts/{plan.Id}:confirm", new ConfirmDraftRequest { Rows = { plan.Rows.IndexOf(plan.Rows.Single(r => r.Name == "Pear")) }, TimeZone = Sydney });
+        Assert.Equal(pear.Id, Assert.Single(Assert.Single((await api.GetAsync<ListPlannedMealsResponse>($"plans?first={day:yyyy-MM-dd}&last={day:yyyy-MM-dd}")).PlannedMeals).Items).FoodId);
+    }
+
+    [Fact]
+    public async Task Saving_that_was_cut_off_is_never_called_done()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        model.Uses("propose_event", new { category = "Milestone", title = "First crawl" });
+        var asked = await AnsweredAsync(api, Question("Log it"));
+        // As a restart in the middle leaves it.
+        await RunAsync(app, "UPDATE \"ChatMessages\" SET \"DraftConfirmedAt\" = now(), \"DraftConfirmedBy\" = 'Sam' WHERE \"ToolResultJson\" IS NOT NULL");
+        Assert.Equal("Being saved.", (await GetAsync(api, asked.Summary.Id)).Messages[^1].Draft.Outcome);
+        await RunAsync(app, "UPDATE \"ChatMessages\" SET \"DraftConfirmedAt\" = now() - interval '2 minutes' WHERE \"ToolResultJson\" IS NOT NULL");
+        Assert.Contains("didn't finish", (await GetAsync(api, asked.Summary.Id)).Messages[^1].Draft.Outcome);
+        var page = Browsing.Words(await (await app.SignInAsync("sam")).PageAsync($"/feeding/lumen/{asked.Summary.Id}"));
+        Assert.Contains("didn't finish", page);
+        Assert.DoesNotContain("Confirmed.", page);
+    }
+
+    [Fact]
+    public async Task How_bad_a_reaction_was_is_said_to_the_model_in_our_words()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        var egg = await api.FoodAsync("Egg", allergen: true);
+        await api.PostAsync<Reaction>($"reactions?time_zone={Sydney}", new Reaction { Description = "Swollen face", Severity = ReactionSeverity.Severe, FoodIds = { egg.Id } });
+        foreach (var tool in (string[])["get_reactions", "get_food_introductions", "get_health_summary"])
+        {
+            model.Uses(tool, new { }).Says("Yes.");
+            var said = await AnsweredAsync(api, Question("Any reactions?"));
+            Assert.Contains("Severe", model.Asked[^1].ToString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_day_old_draft_is_only_to_look_at()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        model.Uses("propose_event", new { category = "Milestone", title = "First crawl" });
+        var asked = await AnsweredAsync(api, Question("Log it"));
+        await RunAsync(app, "UPDATE \"ChatMessages\" SET \"CreatedAt\" = \"CreatedAt\" - interval '25 hours'");
+        var draft = (await GetAsync(api, asked.Summary.Id)).Messages[^1].Draft;
+        Assert.True(draft.Stale);
+        Assert.Equal(HttpStatusCode.BadRequest, await api.StatusAsync(HttpMethod.Post, $"lumen/drafts/{draft.Id}:confirm", new ConfirmDraftRequest { Rows = { 0 }, TimeZone = Sydney }));
+        Assert.Empty((await api.GetAsync<ListEventsResponse>("events")).Events);
+    }
+
+    [Fact]
+    public async Task Conversations_are_pinned_deleted_and_restored()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        var one = (await AnsweredAsync(api, Question("One"))).Summary.Id;
+        await AnsweredAsync(api, Question("Two"));
+        async Task<string[]> TitlesAsync() => [.. (await api.GetAsync<ListConversationsResponse>("lumen/conversations")).Conversations.Select(c => c.Title)];
+        Assert.Equal(["Two", "One"], await TitlesAsync());
+        await api.PostAsync<PinConversationResponse>($"lumen/conversations/{one}:pin", new PinConversationRequest { Pinned = true });
+        Assert.Equal(["One", "Two"], await TitlesAsync());
+        await api.PostAsync<PinConversationResponse>($"lumen/conversations/{one}:pin", new PinConversationRequest());
+        Assert.Equal(["Two", "One"], await TitlesAsync());
+        Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(HttpMethod.Delete, $"lumen/conversations/{one}"));
+        Assert.Equal(["Two"], await TitlesAsync());
+        foreach (var (method, path) in (ValueTuple<HttpMethod, string>[])[(HttpMethod.Get, ""), (HttpMethod.Delete, ""), (HttpMethod.Post, ":pin")]) Assert.Equal(HttpStatusCode.NotFound, await api.StatusAsync(method, $"lumen/conversations/{one}{path}", path == ":pin" ? new PinConversationRequest() : null));
+        Assert.Equal(HttpStatusCode.NotFound, await api.StatusAsync(HttpMethod.Post, "lumen:ask", Question("More", one)));
+        await api.PostAsync<RestoreConversationResponse>($"lumen/conversations/{one}:restore");
+        Assert.Equal(["Two", "One"], await TitlesAsync());
+        Assert.Equal(HttpStatusCode.NotFound, await api.StatusAsync(HttpMethod.Post, "lumen/conversations/9999:restore"));
+    }
+
+    [Fact]
+    public async Task What_cant_be_asked_is_refused_in_words()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        Assert.Contains("text", (await api.RefusedAsync(HttpMethod.Post, "lumen:ask", Question("  "))).Keys);
+        Assert.Contains("text", (await api.RefusedAsync(HttpMethod.Post, "lumen:ask", Question(new string('a', 4001)))).Keys);
+        Assert.Contains("subject.day", (await api.RefusedAsync(HttpMethod.Post, "lumen:ask", Question("Hm", subject: new() { Day = "27/12/2026" }))).Keys);
+        Assert.Contains("subject.label", (await api.RefusedAsync(HttpMethod.Post, "lumen:ask", Question("Hm", subject: new() { Label = new string('a', 121) }))).Keys);
+        Assert.Contains("time_zone", (await api.RefusedAsync(HttpMethod.Post, "lumen:ask", new AskRequest { Text = "Hm", TimeZone = "Mars/Base" })).Keys);
+        Assert.Empty(model.Asked);
+        Assert.Empty((await api.GetAsync<ListConversationsResponse>("lumen/conversations")).Conversations);
+    }
+
+    /// <summary>Off, or with no model to ask, what was said before can still be read.</summary>
+    [Theory, InlineData("--Feeding:Lumen:Enabled=false"), InlineData("--Lumen:LiteLlm:BaseUrl=")]
+    public async Task Switched_off_it_says_why_and_sends_nothing(string off)
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, [.. model.Settings, off]);
+        using var api = await app.ApiAsync();
+        var lumen = await api.GetAsync<GetLumenResponse>("lumen");
+        Assert.False(lumen.On);
+        Assert.NotEmpty(lumen.Why);
+        Assert.Equal(HttpStatusCode.BadRequest, await api.StatusAsync(HttpMethod.Post, "lumen:ask", Question("Hello?")));
+        Assert.Empty(model.Asked);
+        Assert.Empty((await api.GetAsync<ListConversationsResponse>("lumen/conversations")).Conversations);
+    }
+
+    [Fact]
+    public async Task It_drafts_only_what_the_household_lets_it()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, [.. model.Settings, "--Feeding:Lumen:Events=false", "--Feeding:Lumen:Plan=false"]);
+        using var api = await app.ApiAsync();
+        // The model may name a tool it wasn't offered.
+        model.Uses("propose_event", new { category = "Milestone", title = "First crawl" }).Says("I can't.").Says("I can't log that.");
+        var done = await AnsweredAsync(api, Question("Log it"));
+        var offered = model.Asked[0]!["tools"]!.AsArray().Select(t => t!["function"]!["name"]!.ToString()).ToList();
+        Assert.Contains("propose_catalog_change", offered);
+        Assert.DoesNotContain("propose_event", offered);
+        Assert.DoesNotContain("propose_meal_plan", offered);
+        Assert.All(done.Messages, m => Assert.Null(m.Draft));
+    }
+
+    [Fact]
+    public async Task An_answer_is_told_the_familys_own_dates()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        await AnsweredAsync(api, Question("Today?", subject: new() { Range = LumenRange.Today }));
+        var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(Sydney));
+        Assert.Contains($"(00:00 {now:dd/MM} to ", model.Asked[0]!["messages"]![0]!["content"]!.ToString());
+    }
+}

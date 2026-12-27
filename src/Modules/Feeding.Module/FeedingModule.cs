@@ -22,8 +22,8 @@ public sealed class FeedingModule : IModule, IHasCard
 {
     public ModuleInfo Info { get; } = new("feeding", "Feeding", "Baby", "feeding", "light-dark(#ffb9a0,#ff9d7d)",
         [new("/feeding/today", "Today", "home"), new("/feeding/timeline", "Timeline", "list"), new("/feeding/charts", "Charts", "up"),
-            new("/feeding/more", "More", "book", Covers: ["/feeding/solids", "/feeding/foods", "/feeding/meals", "/feeding/reactions", "/feeding/medicines", "/feeding/vitamin-d", "/feeding/sleep", "/feeding/observations", "/feeding/formula"])], [], AdultsOnly: true,
-        Stylesheets: ["/feeding/_assets/feeding.css"], Scripts: ["/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js", "/feeding/_assets/foods.js"], Worker: "/feeding/_assets/worker.js", Permissions: FeedingPolicies.All);
+            new("/feeding/more", "More", "book", Covers: ["/feeding/solids", "/feeding/foods", "/feeding/meals", "/feeding/reactions", "/feeding/medicines", "/feeding/vitamin-d", "/feeding/sleep", "/feeding/observations", "/feeding/formula", "/feeding/camera", "/feeding/lumen"])], [], AdultsOnly: true,
+        Stylesheets: ["/feeding/_assets/feeding.css"], Scripts: ["/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js", "/feeding/_assets/foods.js", "/feeding/_assets/camera.js", "/feeding/_assets/lumen.js"], Worker: "/feeding/_assets/worker.js", Permissions: FeedingPolicies.All, Settings: LumenSettings.All);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(FeedingModule).Assembly, "assets");
 
@@ -40,9 +40,14 @@ public sealed class FeedingModule : IModule, IHasCard
         services.AddSingleton<LiveChanges>();
         services.AddScoped<ZonedSession>();
         services.AddScoped<ITimezoneSessionService>(sp => sp.GetRequiredService<ZonedSession>());
+        services.AddLumen(configuration);
+        services.AddSingleton<LumenSettings>();
+        services.AddSingleton<Feeding.Services.FeatureFlags.IChatbotCapabilities>(sp => sp.GetRequiredService<LumenSettings>());
+        services.AddSingleton<Answers>();
         services.AddSingleton<Records>();
         services.AddSingleton<FoodBook>();
         AddClient(services, configuration);
+        services.AddHttpClient(CameraEndpoints.Client, c => c.Timeout = TimeSpan.FromSeconds(10)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddSingleton<Rights>();
         services.AddSingleton<Forms>();
         services.AddScoped<Logbook>();
@@ -84,7 +89,11 @@ public sealed class FeedingModule : IModule, IHasCard
         routes.MapGrpcService<PlanGrpcService>();
         routes.MapGrpcService<TodayGrpcService>();
         routes.MapGrpcService<TimelineGrpcService>();
+        routes.MapGrpcService<RoomGrpcService>();
+        routes.MapGrpcService<LumenGrpcService>();
         routes.MapPieces();
+        routes.MapCamera();
+        routes.MapLumen();
         // Nothing asks for it, so it starts with the hub it serves.
         routes.ServiceProvider.GetRequiredService<LiveChanges>();
         routes.MapHub<FeedingHub>("/hub");

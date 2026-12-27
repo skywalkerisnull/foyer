@@ -1,0 +1,61 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+
+namespace Feeding.Module.Tests.Web;
+
+public class CameraTests(Containers containers)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static HttpRequestMessage Say(HttpMethod method, string path, string type = "application/sdp", string body = "v=0 offer") =>
+        new(method, path) { Content = new StringContent(body, Encoding.ASCII, new MediaTypeHeaderValue(type)) };
+
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Signalling_goes_to_the_camera_and_comes_back_and_nothing_else_does(bool split)
+    {
+        await using var gateway = await CameraGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, split, "--Camera:Gateway=" + gateway.Address);
+        var browser = await app.SignInAsync("sam");
+        Assert.Contains("data-camera", await browser.PageAsync("/feeding/camera"));
+        using var answer = await browser.SendAsync(Say(HttpMethod.Post, "/feeding/camera/whep"), Ct);
+        Assert.Equal((HttpStatusCode.Created, "v=0 answer", "/feeding/camera/whep/5e55-10"), (answer.StatusCode, await answer.Content.ReadAsStringAsync(Ct), answer.Headers.Location!.OriginalString));
+        using var trickle = await browser.SendAsync(Say(HttpMethod.Patch, "/feeding/camera/whep/5e55-10", "application/trickle-ice-sdpfrag", "a=x"), Ct);
+        using var done = await browser.DeleteAsync("/feeding/camera/whep/5e55-10", Ct);
+        // The session stays here.
+        Assert.Equal(["POST /nursery/whep application/sdp v=0 offer 0", "PATCH /nursery/whep/5e55-10 application/trickle-ice-sdpfrag a=x 0", "DELETE /nursery/whep/5e55-10   0"], gateway.Asked);
+
+        foreach (var (method, path, body) in new[] { (HttpMethod.Post, "/feeding/camera/whep/../../garden/whep", "x"), (HttpMethod.Delete, "/feeding/camera/whep/a%2f..%2fb", ""), (HttpMethod.Post, "/feeding/camera/whep", new string('x', 70_000)) })
+        {
+            using var refused = await browser.SendAsync(Say(method, path, body: body), Ct);
+            Assert.False(refused.IsSuccessStatusCode, path);
+        }
+
+        using var stranger = app.NewBrowser();
+        using var out1 = await stranger.SendAsync(Say(HttpMethod.Post, "/feeding/camera/whep"), Ct);
+        Assert.NotEqual(HttpStatusCode.Created, out1.StatusCode);
+        var child = await app.SignInAsync("child-robin");
+        using var out2 = await child.SendAsync(Say(HttpMethod.Post, "/feeding/camera/whep"), Ct);
+        Assert.Equal(HttpStatusCode.NotFound, out2.StatusCode);
+        Assert.Equal(3, gateway.Asked.Count);
+        gateway.Answer = 404;
+        using var off = await browser.SendAsync(Say(HttpMethod.Post, "/feeding/camera/whep"), Ct);
+        Assert.Equal(HttpStatusCode.BadGateway, off.StatusCode);
+    }
+
+    [Fact]
+    public async Task Without_a_camera_or_with_it_unplugged_its_said()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        var browser = await app.SignInAsync("sam");
+        var page = await browser.PageAsync("/feeding/camera");
+        Assert.Contains("No camera has been set up", page);
+        Assert.DoesNotContain("data-camera", page);
+        using var none = await browser.SendAsync(Say(HttpMethod.Post, "/feeding/camera/whep"), Ct);
+        Assert.Equal(HttpStatusCode.NotFound, none.StatusCode);
+        await using var gone = await FeedingApp.StartAsync(containers, null, "--Camera:Gateway=http://127.0.0.1:9/nursery/whep");
+        var other = await gone.SignInAsync("sam");
+        using var down = await other.SendAsync(Say(HttpMethod.Post, "/feeding/camera/whep"), Ct);
+        Assert.Equal(HttpStatusCode.BadGateway, down.StatusCode);
+    }
+}

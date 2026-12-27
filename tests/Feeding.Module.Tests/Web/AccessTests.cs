@@ -17,10 +17,10 @@ namespace Feeding.Module.Tests.Web;
 public class AccessTests(Containers containers)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-    private static readonly string[] All = ["feeding.log", "feeding.medicines", "feeding.food"];
+    private static readonly string[] All = ["feeding.log", "feeding.medicines", "feeding.food", "feeding.lumen"];
 
     /// <summary>Sam has only what's named.</summary>
-    private static async Task LeaveAsync(FeedingApp app, HttpClient browser, params string[] permissions)
+    internal static async Task LeaveAsync(FeedingApp app, HttpClient browser, params string[] permissions)
     {
         using var api = await app.ApiAsync();
         using (await browser.GetAsync("/feeding/today", Ct)) { }
@@ -44,7 +44,8 @@ public class AccessTests(Containers containers)
             else
             {
                 var what = name.EndsWith("Medicine", StringComparison.Ordinal) || name.EndsWith("FormulaSettings", StringComparison.Ordinal) ? "feeding.medicines"
-                    : name.EndsWith("Food", StringComparison.Ordinal) || name.EndsWith("Meal", StringComparison.Ordinal) ? "feeding.food" : "feeding.log";
+                    : name.EndsWith("Food", StringComparison.Ordinal) || name.EndsWith("Meal", StringComparison.Ordinal) ? "feeding.food"
+                    : name.EndsWith("Conversation", StringComparison.Ordinal) || name is "Ask" or "ConfirmDraft" ? "feeding.lumen" : "feeding.log";
                 Assert.True(policies is [var only] && only == what, $"{name}: {string.Join(",", policies)}");
             }
         }

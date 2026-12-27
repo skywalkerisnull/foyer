@@ -518,7 +518,9 @@ public class FeedingContext : DbContext
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
             entity.Property(e => e.DeletedAt).HasColumnType("timestamp with time zone");
             entity.HasQueryFilter(e => !e.IsDeleted);
+            entity.Property(e => e.DraftConfirmedAt).HasColumnType("timestamp with time zone");
             entity.HasIndex(e => e.ConversationId);
+            entity.HasIndex(e => e.ClientId).IsUnique();
 
             // Full-text search over message content (GIN-indexed tsvector).
             // Npgsql-only; the in-memory provider (tests/local) can't do tsvector.

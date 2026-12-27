@@ -1,0 +1,31 @@
+@inject Household Home
+@* One message: a question as it was typed, or an answer with how it was come to and what it drafted. *@
+<article class="say @(Of.Question ? "asked" : null)" id="said-@Of.Id">
+    <p class="by">@(Of.Question ? Of.From : "Lumen"), @Home.When(Of.Time)</p>
+    @if (Of.Question)
+    {
+        <p class="lines">@Of.Text</p>
+    }
+    else
+    {
+        @* Made by the API with nothing in it that runs or loads. *@
+        <div class="md">@((MarkupString)Of.Html)</div>
+        @if (Of.Steps.Count > 0)
+        {
+            <details class="past"><summary>How it got there</summary><ol>@foreach (var step in Of.Steps)
+            {
+                <li class="lines">@step</li>
+            }</ol></details>
+        }
+    }
+</article>
+@if (Of.Draft is { } draft)
+{
+    <LumenDraftForm Of="draft" In="In" />
+}
+
+@code {
+    [Parameter, EditorRequired] public LumenMessage Of { get; set; } = null!;
+    /// <summary>Its conversation.</summary>
+    [Parameter, EditorRequired] public int In { get; set; }
+}

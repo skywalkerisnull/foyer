@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package feeding.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Feeding.Contracts.V1";
+
+// The baby's room, as its sensor last read it. ChartService has how it has been.
+service RoomService {
+  rpc GetRoom(GetRoomRequest) returns (GetRoomResponse) {
+    option (google.api.http) = {get: "/v1/room"};
+  }
+}
+
+enum RoomState {
+  ROOM_STATE_UNSPECIFIED = 0;
+  // None of the house's sensors is said to be the baby's.
+  ROOM_STATE_NO_SENSOR = 1;
+  // There's a sensor, and nothing from it yet.
+  ROOM_STATE_NO_READING = 2;
+  ROOM_STATE_READY = 3;
+  // The last reading is more than 30 minutes old, so it says nothing about now.
+  ROOM_STATE_OLD = 4;
+}
+
+message GetRoomRequest {}
+
+message GetRoomResponse {
+  RoomState state = 1;
+  // The sensor's own name.
+  string sensor = 2;
+  // These are the last reading's, however old.
+  optional double temperature_c = 3;
+  optional int32 humidity_percent = 4;
+  google.protobuf.Timestamp time = 5;
+}

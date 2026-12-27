@@ -32,6 +32,7 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
     /// <summary>A list of records from an instant until now: 92 days at most.</summary>
     public Task<T> SinceAsync<T>(string list, DateTime from, CancellationToken ct) where T : IMessage, new() => SendAsync<T>(HttpMethod.Get, $"{At}{list}?from={Iso(from)}", null, ct);
     public Task<GetVitaminDResponse> VitaminDAsync(string zone, CancellationToken ct) => SendAsync<GetVitaminDResponse>(HttpMethod.Get, $"{At}vitamin-d?time_zone={Uri.EscapeDataString(zone)}", null, ct);
+    public Task<GetRoomResponse> RoomAsync(CancellationToken ct) => SendAsync<GetRoomResponse>(HttpMethod.Get, At + "room", null, ct);
     public Task<FormulaGuide> FormulaAsync(double? weight, int? months, string zone, CancellationToken ct) => SendAsync<FormulaGuide>(HttpMethod.Get,
         FormattableString.Invariant($"{At}formula-guide?time_zone={Uri.EscapeDataString(zone)}{(weight is null ? "" : FormattableString.Invariant($"&weight_kg={weight}"))}{(months is null ? "" : $"&age_months={months}")}"), null, ct);
     public Task<T> BetweenAsync<T>(string list, DateTime from, DateTime to, CancellationToken ct) where T : IMessage, new() => SendAsync<T>(HttpMethod.Get, $"{At}{list}?from={Iso(from)}&to={Iso(to)}", null, ct);
@@ -86,10 +87,20 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
     {
         "feed" => "feeds/", "nappy" => "nappies/", "sleep" => "sleeps/", "dose" => "doses/", "measurement" => "measurements/", "event" => "events/", "medicine" => "medicines/", "reaction" => "reactions/",
         // A food or a meal as it was given, and then as something to give.
-        "solids" => "servings/food-", "meal" => "servings/meal-", "food" => "foods/", "recipe" => "meals/", _ => throw new ApiNotFoundException(),
+        "solids" => "servings/food-", "meal" => "servings/meal-", "food" => "foods/", "recipe" => "meals/", "lumen" => "lumen/conversations/", _ => throw new ApiNotFoundException(),
     } + id.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     public Task<Sleep> StartSleepAsync(StartSleepRequest start, CancellationToken ct) => SendAsync<Sleep>(HttpMethod.Post, At + "sleeps:start", start, ct);
     public Task<Sleep> EndSleepAsync(int id, Google.Protobuf.WellKnownTypes.Timestamp? at, CancellationToken ct) =>
         SendAsync<Sleep>(HttpMethod.Post, $"{At}sleeps/{id}:end{(at is null ? "" : "?end_time=" + Iso(at.ToDateTime()))}", null, ct);
+
+    public Task<GetLumenResponse> LumenAsync(CancellationToken ct) => SendAsync<GetLumenResponse>(HttpMethod.Get, At + "lumen", null, ct);
+    public Task<GetLumenPreviewResponse> LumenPreviewAsync(LumenSubject about, string zone, CancellationToken ct) =>
+        SendAsync<GetLumenPreviewResponse>(HttpMethod.Get, $"{At}lumen/preview?time_zone={Uri.EscapeDataString(zone)}&subject.range={(int)about.Range}&subject.day={Uri.EscapeDataString(about.Day)}&subject.label={Uri.EscapeDataString(about.Label)}", null, ct);
+    public Task<ListConversationsResponse> ConversationsAsync(string words, CancellationToken ct) => SendAsync<ListConversationsResponse>(HttpMethod.Get, $"{At}lumen/conversations?query={Uri.EscapeDataString(words)}", null, ct);
+    public Task<Conversation> ConversationAsync(int id, string zone, CancellationToken ct) => SendAsync<Conversation>(HttpMethod.Get, $"{One("lumen", id)}?time_zone={Uri.EscapeDataString(zone)}", null, ct);
+    public Task<Conversation> AskAsync(AskRequest question, CancellationToken ct) => SendAsync<Conversation>(HttpMethod.Post, At + "lumen:ask", question, ct);
+    public Task PinAsync(int id, bool pinned, CancellationToken ct) => SendAsync<PinConversationResponse>(HttpMethod.Post, One("lumen", id) + ":pin", new PinConversationRequest { Pinned = pinned }, ct);
+    public Task<LumenDraft> ConfirmAsync(int draft, IEnumerable<int> rows, string zone, CancellationToken ct) =>
+        SendAsync<LumenDraft>(HttpMethod.Post, $"{At}lumen/drafts/{draft}:confirm", new ConfirmDraftRequest { Rows = { rows }, TimeZone = zone }, ct);
 }

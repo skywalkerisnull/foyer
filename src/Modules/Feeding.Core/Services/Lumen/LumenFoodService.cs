@@ -30,6 +30,7 @@ public sealed class LumenFoodService
         var logs = await _solids.GetLogsInRangeAsync(today.AddDays(-180), today);
         var lastByFood = logs.GroupBy(l => l.FoodId).ToDictionary(g => g.Key, g => g.Max(x => x.LogDate));
         var byId = foods.ToDictionary(f => f.Id);
+        var reacted = (await _solids.GetReactedAsync()).Ids;
 
         return new
         {
@@ -43,6 +44,8 @@ public sealed class LumenFoodService
                 allergens = m.Components.Where(c => c.Food is not null)
                     .SelectMany(c => EffectiveAllergens(c.Food!, byId))
                     .Distinct().OrderBy(n => n).ToList(),
+                // Something in it may have caused a reaction: never to be suggested.
+                reaction = m.Components.Any(c => reacted.Contains(c.FoodId)),
             }),
             foods = foods.Select(f => new
             {
@@ -52,6 +55,7 @@ public sealed class LumenFoodService
                 // inherited via the ingredient hierarchy (e.g. Bread → Flour → Gluten,
                 // or a multi-nut flour covering several nut groups).
                 allergens = EffectiveAllergens(f, byId).OrderBy(n => n).ToList(),
+                reaction = reacted.Contains(f.Id),
                 lastEaten = lastByFood.TryGetValue(f.Id, out var d) ? d.ToString("dd/MM/yyyy") : null,
             }),
         };
@@ -66,7 +70,9 @@ public sealed class LumenFoodService
         var foods = await _solids.GetFoodsAsync();
         var allLogs = await _solids.GetLogsInRangeAsync(today.AddDays(-3650), today);
         var triedIds = allLogs.Select(l => l.FoodId).ToHashSet();
-        var reactions = await _reactions.GetReactionsInRangeAsync(today.AddDays(-365), today);
+        // However long ago: a reaction doesn't lapse.
+        var reactions = await _reactions.GetReactionsInRangeAsync(DateOnly.MinValue, today);
+        var reacted = (await _solids.GetReactedAsync()).Ids;
 
         return new
         {
@@ -75,18 +81,25 @@ public sealed class LumenFoodService
                 group = a.RootNode?.Name,
                 introduced = a.IsIntroduced,
                 lastGiven = a.LastGivenDate?.ToString("dd/MM/yyyy"),
-                dueForMaintenance = a.DueDate?.ToString("dd/MM/yyyy"),
+                // Never due after a reaction to it, to something made from it, or to what it's in.
+                dueForMaintenance = Reacted(a) ? null : a.DueDate?.ToString("dd/MM/yyyy"),
+                reaction = Reacted(a),
             }),
-            allergenGroupsNotYetIntroduced = allergens.Where(a => !a.IsIntroduced).Select(a => a.RootNode?.Name).Where(n => n is not null),
+            allergenGroupsNotYetIntroduced = allergens.Where(a => !a.IsIntroduced && !Reacted(a)).Select(a => a.RootNode?.Name).Where(n => n is not null),
             recentFirsts = firsts.Select(f => new { food = f.Root?.Name, date = f.Date.ToString("dd/MM/yyyy"), via = f.ViaMeal ?? f.ViaFood }),
-            foodsNotYetTried = foods.Where(f => !triedIds.Contains(f.Id)).Select(f => f.Name),
+            foodsNotYetTried = foods.Where(f => !triedIds.Contains(f.Id) && !reacted.Contains(f.Id)).Select(f => f.Name),
+            // By name: everything a reaction may have been to, and all that's made from it.
+            doNotSuggest = foods.Where(f => reacted.Contains(f.Id)).Select(f => f.Name),
             reactionsToAvoid = reactions.OrderByDescending(r => r.ObservedAt).Select(r => new
             {
+                foods = r.SuspectedFoods.Select(f => f.Name),
                 suspected = r.SuspectedCause,
-                severity = r.Severity.ToString(),
+                severity = r.Severity.InWords(),
                 date = _tz.ConvertUtcToUserLocal(r.ObservedAt).ToString("dd/MM/yyyy"),
             }),
         };
+
+        bool Reacted(AllergenGroupSummary a) => a.RootNode is { } root && reacted.Contains(root.Id);
     }
 
     /// <summary>A food's full allergen/classification set: its own groups plus every

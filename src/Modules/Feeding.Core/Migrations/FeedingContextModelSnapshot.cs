@@ -17,7 +17,7 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227093907_AddSolidsClientIds";
+    public override string LastMigrationId => "20261227113526_AddLumenClientIds";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -171,6 +171,9 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(200)
                     .HasColumnType("character varying(200)");
 
+                b.Property<Guid?>("ClientId")
+                    .HasColumnType("uuid");
+
                 b.Property<int?>("CompletionTokens")
                     .HasColumnType("integer");
 
@@ -186,6 +189,16 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("DraftConfirmedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("DraftConfirmedBy")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<string>("DraftOutcome")
+                    .HasColumnType("text");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -223,6 +236,9 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text");
 
                 b.HasKey("Id");
+
+                b.HasIndex("ClientId")
+                    .IsUnique();
 
                 var index = b.HasIndex("Content");
 

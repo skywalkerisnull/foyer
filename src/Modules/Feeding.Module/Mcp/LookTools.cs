@@ -68,6 +68,11 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
     public async Task<string> Events(string words, CancellationToken ct) =>
         string.IsNullOrWhiteSpace(words) ? throw new McpException("Say what to look for.") : tell.List("events", await api.EventsAsync(words.Trim(), ct));
 
+    [Rpc("GetRoom")]
+    [McpServerTool(Name = "get_room", Title = "The baby's room now", ReadOnly = true, OpenWorld = false)]
+    [Description("The temperature in °C and humidity of the baby's room, as its sensor last read them. ROOM_STATE_OLD means the reading says nothing about now.")]
+    public async Task<string> RoomNow(CancellationToken ct) => tell.Of(await api.RoomAsync(ct));
+
     [Rpc("GetVitaminD")]
     [McpServerTool(Name = "get_vitamin_d", Title = "Vitamin D", ReadOnly = true, OpenWorld = false)]
     [Description("Which of the last 30 days vitamin D was given, and how many in a row.")]

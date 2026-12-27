@@ -3,7 +3,7 @@ namespace Feeding.Module.Mcp;
 /// <summary>Feeding for assistants, offered with the other parts' at <c>/mcp</c>. Every tool calls the API as the person asking.</summary>
 internal static class FeedingGuide
 {
-    public static readonly Type[] Tools = [typeof(LookTools), typeof(LogTools), typeof(MedicineTools), typeof(FoodTools)];
+    public static readonly Type[] Tools = [typeof(LookTools), typeof(LogTools), typeof(MedicineTools), typeof(FoodTools), typeof(LumenTools)];
 
     public const string Text =
         """

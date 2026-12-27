@@ -142,7 +142,8 @@ public sealed class LiteLlmClient : ILiteLlmClient
         if (!response.IsSuccessStatusCode)
         {
             var body = await response.Content.ReadAsStringAsync(ct);
-            _logger.LogError("LiteLLM returned {Status}: {Body}", (int)response.StatusCode, body);
+            // Not what it said: that can repeat the question, and the records sent with it.
+            _logger.LogError("LiteLLM returned {Status}", (int)response.StatusCode);
             throw new LiteLlmException((int)response.StatusCode, body);
         }
 
@@ -289,10 +290,9 @@ public sealed class LiteLlmException : Exception
     public int StatusCode { get; }
 
     public LiteLlmException(int statusCode, string body)
-        : base($"LiteLLM gateway error {statusCode}: {Truncate(body)}")
+        // Not what it said: that can repeat the question, and errors are logged.
+        : base($"LiteLLM gateway error {statusCode} ({body.Length} characters)")
     {
         StatusCode = statusCode;
     }
-
-    private static string Truncate(string s) => s.Length > 300 ? s[..300] : s;
 }
