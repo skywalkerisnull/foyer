@@ -79,8 +79,15 @@ public class PlusJourneyTests(Containers containers, Browsers browsers) : Journe
     [Fact]
     public async Task The_main_screen_filled_in()
     {
-        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var app = await FeedingApp.StartAsync(Containers, null, "--Ecowitt:NurseryChannel=1");
         using var api = await app.ApiAsync();
+        await using (var db = new Npgsql.NpgsqlConnection(app.Tables))
+        {
+            await db.OpenAsync(TestContext.Current.CancellationToken);
+            await using var read = new Npgsql.NpgsqlCommand("""INSERT INTO "EnvironmentReadings" ("RecordedAt", "Channel", "SensorName", "TemperatureCelsius", "HumidityPercent", "Source") VALUES (now(), 1, 'Nursery', 20.4, 48, 'Ecowitt')""", db);
+            await read.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
         await api.PostAsync<Feed>("feeds", new Feed { Breast = true, BreastMinutes = 12, Formula = true, FormulaMl = 110, Time = Rest.Ago(3.5) });
         await api.PostAsync<Nappy>("nappies", new Nappy { Wet = NappySize.Small, Time = Rest.Ago(6.5) });
         await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(3), EndTime = Rest.Ago(1.2) });
@@ -94,6 +101,9 @@ public class PlusJourneyTests(Containers containers, Browsers browsers) : Journe
         {
             await using var visit = await Visit.StartAsync(Browsers, app, true, width, dark);
             await visit.LooksRightAsync($"main-{width}-{(dark ? "dark" : "light")}");
+            // How it stands, what to log and the day so far, all without scrolling, as in today's app.
+            var (sums, tabs) = (await visit.Page.Locator(".sums").BoundingBoxAsync(), await visit.Page.Locator("nav.tabs").BoundingBoxAsync());
+            Assert.True(sums!.Y + sums.Height <= (width == 390 ? tabs!.Y : 844), $"The day so far ends at {sums.Y + sums.Height}, and the tabs begin at {tabs!.Y}.");
             var cell = visit.Page.Locator("details.al", new() { HasText = "Egg" });
             await cell.Locator("summary").ClickAsync();
             await Expect(cell).ToContainTextAsync("Last had today");
