@@ -156,7 +156,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
                     await Assertions.Expect(page.Locator("#over[open] #panel[data-kind]")).ToBeVisibleAsync();
                     await Assertions.Expect(page.Locator("#look-ahead [data-quiet]")).ToHaveCountAsync(0);
                     // A tooltip is placed on the screen, so not while the panel is still sliding in.
-                    await page.EvaluateAsync("Promise.all(document.getElementById('over').getAnimations().map(a => a.finished))");
+                    await page.EvaluateAsync("Promise.allSettled(document.getElementById('over').getAnimations().map(a => a.finished))");
                     await page.EvaluateAsync(Checks.OpenEverything);
                     wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.TooWide)).Select(p => $"{on} {url}{over}: {p}"));
                     wrong.AddRange((await page.EvaluateAsync<string[]>(Checks.NoTooltip)).Select(p => $"{on} {url}{over}: {p}"));
