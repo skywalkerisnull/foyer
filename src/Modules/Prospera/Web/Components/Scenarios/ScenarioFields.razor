@@ -71,6 +71,7 @@
             <Field Name="from" Label="From" Type="date" Value="@DayOf(pay.From)" />
             <Field Name="to" Label="Until (optional)" Type="date" Value="@DayOf(pay.To)" Hint="Leave empty if it lasts." />
         </div>
+        @if (Home.Items.Any(i => i.HasOwnNet)) { <p class="small soft">If less is worked, a study loan (HELP) repayment isn't worked out again.</p> }
         break;
     case Case.AddPay:
         var job = Change.AddPay;
