@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Feeding.Data;
 using Feeding.Models.Environment;
 using Feeding.Module.Tests;
@@ -40,8 +41,8 @@ public class CameraJourneyTests(Containers containers, Browsers browsers) : Jour
     }
 
     /// <summary>A sign-in lasts about an hour, and a night is longer. The picture here is drawn by the page, as there's no camera to send one.</summary>
-    [Theory, InlineData(false), InlineData(true)]
-    public async Task When_the_sign_in_ends_the_picture_comes_back_and_when_its_taken_away_it_doesnt(bool taken)
+    [Theory, InlineData(null), InlineData("part"), InlineData("permission")]
+    public async Task When_the_sign_in_ends_the_picture_comes_back_and_when_its_taken_away_it_doesnt(string? taken)
     {
         await using var gateway = await CameraGateway.StartAsync();
         await using var app = await FeedingApp.StartAsync(Containers, null, "--Camera:Gateway=" + gateway.Address);
@@ -71,7 +72,16 @@ public class CameraJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.Clock.RunForAsync(31_000);
         await Expect(page.Locator("[data-said]")).ToHaveTextAsync("Live");
         await page.EvaluateAsync("() => { window.before = true; }");
-        if (taken)
+        if (taken == "permission")
+        {
+            using var api = await app.ApiAsync();
+            var people = (await api.GetFromJsonAsync<System.Text.Json.JsonElement>("/v1/people", TestContext.Current.CancellationToken)).GetProperty("people").EnumerateArray();
+            var sam = people.Single(p => string.Equals(p.GetProperty("name").GetString(), "sam", StringComparison.OrdinalIgnoreCase)).GetProperty("id").GetString();
+            using var changed = await api.PatchAsJsonAsync($"/v1/people/{sam}/access", new { changes = new Dictionary<string, bool> { ["feeding.camera"] = false } }, TestContext.Current.CancellationToken);
+            Assert.True(changed.IsSuccessStatusCode);
+            await Task.Delay(1500, TestContext.Current.CancellationToken);
+        }
+        else if (taken == "part")
         {
             await using var data = Npgsql.NpgsqlDataSource.Create(app.Database);
             await using var off = data.CreateCommand("UPDATE home.parts SET is_on = false WHERE id = 'feeding'");
@@ -85,7 +95,7 @@ public class CameraJourneyTests(Containers containers, Browsers browsers) : Jour
 
         await page.Clock.RunForAsync(31_000);
         await page.WaitForFunctionAsync("() => !window.before");
-        if (taken)
+        if (taken is not null)
         {
             await Expect(page.Locator("[data-camera]")).ToHaveCountAsync(0);
             return;

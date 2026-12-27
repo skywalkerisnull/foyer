@@ -1,6 +1,7 @@
 @page "/feeding/camera"
 @inject IConfiguration Configuration
 @inject Household Home
+@inject Rights Rights
 <PageTitle>Camera</PageTitle>
 <div class="wrap narrow fd" data-now="@Home.ServerTime">
     <div class="head"><h1>Camera</h1></div>
@@ -18,3 +19,7 @@
     }
     <RoomNow />
 </div>
+
+@code {
+    protected override void OnInitialized() => Rights.NeedCamera();
+}

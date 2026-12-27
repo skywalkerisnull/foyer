@@ -121,4 +121,46 @@ public class CameraTests(Containers containers)
         await watchers.EndAsync(TimeSpan.Zero, Ct);
         Assert.Equal(asked, gateway.Asked.Count);
     }
+
+    /// <summary>Without its permission there's no camera: not at any address, and nowhere it could be read of.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Whoever_may_not_see_the_camera_isnt_told_of_one(bool split)
+    {
+        await using var gateway = await CameraGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, split, "--Camera:Gateway=" + gateway.Address);
+        var (browser, alex) = (await app.SignInAsync("sam"), await app.SignInAsync("alex"));
+        // Adults may to begin with, and assistants never.
+        Assert.Contains("/feeding/camera", await browser.PageAsync("/feeding/more"));
+        Assert.False(new FeedingModule().Info.Permissions!.Single(p => p.Id == "feeding.camera") is { Everyone: true } or { Assistants: true });
+        using (var begun = await browser.SendAsync(Say(HttpMethod.Post, "/feeding/camera/whep"), Ct)) Assert.Equal(HttpStatusCode.Created, begun.StatusCode);
+
+        await AccessTests.LeaveAsync(app, browser, "feeding.log", "feeding.medicines", "feeding.food", "feeding.baby", "feeding.lumen");
+        var asked = gateway.Asked.Count;
+        foreach (var (method, path) in new[] { (HttpMethod.Post, "/whep"), (HttpMethod.Patch, "/whep/5e55-10"), (HttpMethod.Delete, "/whep/5e55-10"), (HttpMethod.Post, "/whep/5e55-10/still") })
+        {
+            using var refused = await browser.SendAsync(Say(method, "/feeding/camera" + path), Ct);
+            Assert.True(refused.StatusCode == HttpStatusCode.NotFound, $"{method} {path}: {refused.StatusCode}");
+        }
+
+        Assert.Equal(asked, gateway.Asked.Count);
+        using (var page = await browser.GetAsync("/feeding/camera", Ct))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, page.StatusCode);
+            Assert.DoesNotContain("data-camera", await page.Content.ReadAsStringAsync(Ct));
+        }
+
+        foreach (var path in (string[])["/", "/feeding/today", "/feeding/more", "/feeding/charts", "/feeding/timeline"])
+        {
+            var page = await browser.PageAsync(path);
+            Assert.DoesNotContain("href=\"/feeding/camera", page);
+            Assert.DoesNotContain("camera", Browsing.Words(page), StringComparison.OrdinalIgnoreCase);
+        }
+
+        // The rest of the room is still theirs, and the camera still everyone else's.
+        Assert.Contains("data-camera", await alex.PageAsync("/feeding/camera"));
+        if (split) return;
+        // The picture they had is ended the next time anybody looks, and not only once it's been quiet.
+        await app.Services.GetRequiredService<CameraWatchers>().EndAsync(CameraWatchers.Longest, Ct);
+        Assert.Equal(1, gateway.Asked.Count(a => a.StartsWith("DELETE /nursery/whep/5e55-10", StringComparison.Ordinal)));
+    }
 }

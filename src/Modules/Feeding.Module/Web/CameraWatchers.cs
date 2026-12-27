@@ -13,17 +13,23 @@ internal sealed class CameraWatchers(IHttpClientFactory clients, TimeProvider cl
     /// <summary>Long enough for a page behind others, which a browser wakes once a minute.</summary>
     public static readonly TimeSpan Longest = TimeSpan.FromSeconds(150);
     private const int Most = 10;
-    private readonly ConcurrentDictionary<string, (string Person, string At, long Seen)> watching = new();
+    private readonly ConcurrentDictionary<string, (string Person, string At, long Seen, bool Shut)> watching = new();
 
     /// <summary>One the gateway has just begun.</summary>
-    public void Began(string session, string person, string at) => watching[session] = (person, at, clock.GetTimestamp());
+    public void Began(string session, string person, string at) => watching[session] = (person, at, clock.GetTimestamp(), false);
 
     /// <summary>False when it's someone else's. One not known here was begun before this server was, if it looks like the gateway's: more than a few aren't.</summary>
     public bool Saw(string session, string person, string at)
     {
         if (!watching.ContainsKey(session) && (!Guid.TryParse(session, out _) || watching.Count(w => w.Value.Person == person) >= Most)) return false;
-        var now = watching.AddOrUpdate(session, _ => (person, at, clock.GetTimestamp()), (_, was) => was.Person == person ? was with { Seen = clock.GetTimestamp() } : was);
+        var now = watching.AddOrUpdate(session, _ => (person, at, clock.GetTimestamp(), false), (_, was) => was.Person == person ? was with { Seen = clock.GetTimestamp() } : was);
         return now.Person == person;
+    }
+
+    /// <summary>They may no longer look: all of theirs are ended the next time round, within half a minute.</summary>
+    public void Shut(string person)
+    {
+        foreach (var one in watching.Where(w => w.Value.Person == person)) watching.TryUpdate(one.Key, one.Value with { Shut = true }, one.Value);
     }
 
     public void Left(string session) => watching.TryRemove(session, out _);
@@ -34,10 +40,10 @@ internal sealed class CameraWatchers(IHttpClientFactory clients, TimeProvider cl
         while (await timer.WaitForNextTickAsync(stoppingToken)) await EndAsync(Longest, stoppingToken);
     }
 
-    /// <summary>Ends those not heard from for that long. One the gateway doesn't answer about is tried again next time.</summary>
+    /// <summary>Ends those shut out, and those not heard from for that long. One the gateway doesn't answer about is tried again next time.</summary>
     public async Task EndAsync(TimeSpan after, CancellationToken ct)
     {
-        foreach (var one in watching.Where(w => clock.GetElapsedTime(w.Value.Seen) >= after))
+        foreach (var one in watching.Where(w => w.Value.Shut || clock.GetElapsedTime(w.Value.Seen) >= after))
         {
             try
             {
