@@ -1,6 +1,6 @@
 # ADR-0001: Modules in one build, run whole or split
 
-**Status:** Proposed, 27 December 2026. Replaces the first draft, which kept the apps separate behind a front door.
+**Status:** Accepted, 27 December 2026. Replaces the first draft, which kept the apps separate behind a front door.
 **Follows:** ARCH-080, ARCH-081, ARCH-082
 
 ## Context
