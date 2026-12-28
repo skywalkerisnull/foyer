@@ -179,6 +179,8 @@ public sealed class RequestLimitsTests : IDisposable
         foreach (var limit in RequestLimits.All)
         {
             Assert.Equal((SettingLevel.Platform, SettingLevel.Platform, Takes.Live), (limit.Highest, limit.Lowest, limit.Takes));
+            // Too low could shut people out, so it's tried first.
+            Assert.True(limit.Risky);
             HttpContext One() => Asked(limit == RequestLimits.SignIn ? "/signin-oidc" : "/alpha/plan", limit == RequestLimits.Person ? Someone("alex") : limit == RequestLimits.Assistant ? Someone("alex", assistant: "helper") : null);
             int Go(int tries) => Enumerable.Range(0, tries).Count(_ => limits.Take((limits.BeforeSignIn(One()) ?? limits.Now(One()))!.Value) is null);
             Go(settings.Get((Setting<int>)limit) * 2);

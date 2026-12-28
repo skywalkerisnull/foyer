@@ -26,7 +26,7 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
 
     // Each default is several times what a busy home was reckoned to need, and none can be set so low that the pages stop working, or be turned off.
     private static Setting<int> PerMinute(string id, string key, string title, string description, int usual, int least, int most) =>
-        Setting.Number(id, key, title, description, usual, least, most) with { Highest = SettingLevel.Platform, Lowest = SettingLevel.Platform, Group = Group };
+        Setting.Number(id, key, title, description, usual, least, most) with { Highest = SettingLevel.Platform, Lowest = SettingLevel.Platform, Risky = true, Group = Group };
 
     public static Setting<int> Person { get; } = PerMinute("home.rate_requests", "Home:RateRequests", "Requests from one person", "A minute, from all of their devices together. The camera's picture and pages that wait for news aren't counted.", 3000, 600, 12000);
     public static Setting<int> Assistant { get; } = PerMinute("home.rate_assistants", "Home:RateAssistants", "Requests from one assistant", "A minute, for one person. It never uses up the person's own.", 600, 60, 3000);
