@@ -8,9 +8,9 @@ internal static class WeekStartText
 {
     public static IReadOnlyList<string> Changes(DayOfWeek starts) =>
     [
-        $"Weeks run from {starts} to {(DayOfWeek)(((int)starts + 6) % 7)}, past ones too, so each week's totals are for other days.",
-        "What's left this week and what's safe to spend can change, because the week ends on another day.",
-        "Whether an envelope or a goal keeps up is counted in the new weeks, so what it says it needs can change a little.",
+        $"Weeks run from {starts} to {(DayOfWeek)(((int)starts + 6) % 7)}, past ones too.",
+        "What's left this week and what's safe to spend, because the week ends on another day.",
+        "What an envelope or a goal says it needs each week, a little.",
         "New weekly amounts start on the new first day. Those you have already keep their dates.",
     ];
 

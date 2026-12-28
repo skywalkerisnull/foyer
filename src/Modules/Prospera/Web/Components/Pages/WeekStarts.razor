@@ -20,12 +20,10 @@
     @if (then == now.Starts.ToDay()) { <p>Your budget weeks already start on @then.</p> }
     else if (preview is not null)
     {
-        <section aria-labelledby="changes">
-            <h2 id="changes">What changes</h2>
-            <ul>@foreach (var line in WeekStartText.Changes(then!.Value)) { <li>@line</li> }</ul>
-            @foreach (var budget in preview.Budgets)
-            {
-                <h3>@Capital(BudgetText.Budget(names!.BudgetName(budget.BudgetId)))</h3>
+        @foreach (var budget in preview.Budgets)
+        {
+            <section>
+                <h2>@Capital(BudgetText.Budget(names!.BudgetName(budget.BudgetId)))</h2>
                 <table class="table flow">
                     <thead><tr><th scope="col">This week</th><th scope="col" class="r">Now<br />@WeekStartText.Days(budget.Now)</th><th scope="col" class="r">After<br />@WeekStartText.Days(budget.Then)</th></tr></thead>
                     <tbody>
@@ -35,9 +33,15 @@
                         }
                     </tbody>
                 </table>
-            }
+            </section>
+        }
+        <section>
             <h2>What stays the same</h2>
-            <ul>@foreach (var line in WeekStartText.Stays) { <li>@line</li> }</ul>
+            <ul class="bullets">@foreach (var line in WeekStartText.Stays) { <li>@line</li> }</ul>
+        </section>
+        <section>
+            <h2>What changes</h2>
+            <ul class="bullets">@foreach (var line in WeekStartText.Changes(then!.Value)) { <li>@line</li> }</ul>
         </section>
         <PostForm Action="/prospera/week/starts/change" Submit="@($"Start weeks on {then}")" Cancel="true">
             <input type="hidden" name="starts" value="@then" />
