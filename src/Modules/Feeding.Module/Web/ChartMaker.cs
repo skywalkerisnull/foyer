@@ -56,8 +56,9 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
         }
 
         var apart = days.Where(d => d.Value.HasUsualGapMinutes).ToDictionary();
-        if (apart.Count == 0) return Chart.Nothing("Two feeds are needed to say how far apart they are.");
-        return new($"{Span(Mean(apart, d => d.UsualGapMinutes))} apart", "The middle one of each day's gaps, from the start of one feed to the start of the next. " + Average,
+        var left = LeftOut(days.Values.Sum(d => d.LongGaps));
+        if (apart.Count == 0) return Chart.Nothing("Two feeds are needed to say how far apart they are." + left);
+        return new($"{Span(Mean(apart, d => d.UsualGapMinutes))} apart", "The middle one of each day's gaps, from the start of one feed to the start of the next. " + Average + left,
             [new Plot("Usual time between feeds", "hours", ["Hours apart"]) { Slots = Slots(at, apart, [("", d => d.UsualGapMinutes / 60d)], v => $"{Span(v[0] * 60)} apart"), Bottom = Dates(at) }.Scaled()],
             ["Day", "Usually apart", "Feeds"], Rows(days, (_, d) => [Apart(d), $"{d.Feeds}"]));
 
@@ -116,6 +117,9 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
                 ], [.. columns, .. RunningColumn(at)], Rows(days, (day, d) => [Household.Span(d.NightMinutes), Household.Span(d.DayMinutes), Household.Span(d.NightMinutes + d.DayMinutes), Household.Span(d.LongestSleepMinutes), .. RunningCell(at, wide, day, d => d.NightMinutes + d.DayMinutes, Span)]))
             { Parts = [Bar("night", "Night"), Bar("nap", "Day"), .. RunningPart(at)] };
     }
+
+    /// <summary>More than a day without a feed is more likely days nobody wrote down.</summary>
+    private static string LeftOut(int gaps) => gaps > 0 ? $" {Words.Count(gaps, "gap", "gaps")} of more than a day {(gaps == 1 ? "is" : "are")} left out, as feeds may not have been written down." : "";
 
     private static string Overlong(int sleeps) => sleeps > 0 ? $" {Words.Count(sleeps, "sleep is", "sleeps are")} down as longer than a day, so {(sleeps == 1 ? "isn't" : "aren't")} counted: one of the times must be wrong." : "";
 
@@ -189,20 +193,17 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
             [
                 new Plot("Temperature", "°C", ["Temperature"])
                 {
-                    Colours = ["measurement"], Dots = points, Measured = at.Shows("line") ? [new(points)] : [], Bottom = Along(at, from, to), Limit = at.Shows("fever") ? (38, "38 °C") : null, Band = at.Shows("usual") ? Usual : null,
+                    Colours = ["measurement"], Dots = points, Measured = at.Shows("line") ? [new(points)] : [], Bottom = Along(at, from, to), Limit = at.Shows("fever") ? (38, "38 °C") : null,
                 }.Scaled(fromNought: false, least: 38.5),
             ],
             ["When", "°C", "Taken"], [.. Enumerable.Reverse(taken).Select(m => (IReadOnlyList<string>)[Moment(m.Time), $"{m.TemperatureC:0.0}", Taken(m.TemperatureSite)])])
         {
-            Parts = [new("line", "Joined up", "line", "measurement"), new("usual", $"Normal, {Usual.From} to {Usual.To} °C", "band"), new("fever", "Fever, 38 °C", "dashes")],
+            Parts = [new("line", "Joined up", "line", "measurement"), new("fever", "Fever, 38 °C", "dashes")],
             Sums = [("Readings", $"{taken.Count}"), ("Average", $"{taken.Average(m => m.TemperatureC):0.0} °C"), ("Lowest", $"{taken.Min(m => m.TemperatureC):0.0} °C")],
         };
 
         static string Taken(TemperatureSite site) => site switch { TemperatureSite.Mouth => "Mouth", TemperatureSite.Ear => "Ear", TemperatureSite.Forehead => "Forehead", TemperatureSite.Bottom => "Bottom", TemperatureSite.NoContact => "No contact", TemperatureSite.UnderArm => "Under the arm", _ => "–" };
     }
-
-    /// <summary>The band the family's app has always drawn behind the temperatures.</summary>
-    private static readonly (double From, double To) Usual = (36.1, 37.2);
 
     private async Task<Chart> GrowthAsync(ChartAt at, CancellationToken ct)
     {

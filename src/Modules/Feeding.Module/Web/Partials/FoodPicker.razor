@@ -87,8 +87,8 @@
     {
         if (i.Allergen) yield return "allergens";
         if (i.Due) yield return "due";
-        if (i.State == FoodState.NotYet) yield return "never";
-        if ((i.State != FoodState.Reacted || Of.Kind == "reaction") && string.CompareOrdinal(i.Last, $"{Home.Today.AddDays(-Lately):yyyy-MM-dd}") >= 0) yield return "lately";
+        if (i.State == FoodState.NotYet && !i.Named) yield return "never";
+        if ((!i.Reacted || Of.Kind == "reaction") && string.CompareOrdinal(i.Last, $"{Home.Today.AddDays(-Lately):yyyy-MM-dd}") >= 0) yield return "lately";
     }
 
     private static string? Said(FoodItem i) => i.Allergen ? i.Marked : null;

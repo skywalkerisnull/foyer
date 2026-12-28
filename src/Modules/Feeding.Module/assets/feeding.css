@@ -119,6 +119,11 @@
 .fd section > h2:has(+ form), .fd section > h2:has(+ p) { margin-bottom: .75rem; }
 .fd form > .n + .field { margin-top: 1.25rem; }
 .fd .when.even { grid-template-columns: repeat(auto-fit, minmax(9.75rem, 1fr)); }
+/* Two with less and more side by side only where each has room for its figure: 24 hours mustn't read as 2. */
+.fd .when.even:has(.steps) { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
+.fd .when.even .steps { gap: 4px; }
+.fd .when.even .steps .btn { width: 48px; }
+.fd .when.even .steps .box { padding-inline: 4px; }
 .fd .li > .grow > small { display: block; }
 .fd .grid{table-layout:fixed;margin-top:4px}.fd .grid th,.fd .grid td{padding:2px;vertical-align:middle;overflow-wrap:anywhere}.fd .grid th[scope=col]{text-align:center;font-variant-numeric:tabular-nums}.fd .grid thead th:first-child{width:30%;text-align:left}.fd .grid small{display:block;font-weight:400}.fd .grid thead small{font-size:12px}
 .fd .grid td>*{display:grid;place-items:center;min-height:44px;border-radius:10px;border:1.5px solid var(--line);color:var(--ink)}.fd .grid td>a:hover{background:var(--sunken)}.fd .grid td[data-given]>*{background:color-mix(in srgb,var(--k-solids) 26%,var(--surface));border-color:var(--k-solids)}

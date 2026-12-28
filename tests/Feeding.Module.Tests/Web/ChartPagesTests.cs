@@ -231,6 +231,29 @@ public partial class ChartPagesTests(Containers containers)
         Assert.Contains("8h 30m apart on average", Browsing.Words(gaps));
     }
 
+    /// <summary>Three days nobody wrote down aren't one long time without a feed.</summary>
+    [Fact]
+    public async Task Days_nobody_wrote_down_arent_time_between_feeds()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        var yesterday = await YesterdayAsync(app);
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            var day = TimeZoneInfo.ConvertTimeToUtc(yesterday.AddDays(-4).ToDateTime(new(7, 0)), TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney"));
+            db.AddRange(new FeedingEntry { DateTime = day, IsBF = true }, new FeedingEntry { DateTime = day.AddHours(3), IsBF = true });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        // 3h, then 6h and 11h yesterday; and one of more than three days.
+        var each = await browser.PageAsync("/feeding/charts/feeds?view=gaps");
+        Assert.Equal(3, Dot.Count(each));
+        Assert.Matches("6h 40m apart on average.*1 gap of more than a day is left out", Browsing.Words(each));
+        Assert.Matches("Longest 11h", Browsing.Words(each));
+        // 3h on the one day, and between 6h and 11h on the other.
+        Assert.Matches("5h 45m apart.*1 gap of more than a day is left out", Browsing.Words(await browser.PageAsync("/feeding/charts/feeds?view=gap")));
+    }
+
     [Fact]
     public async Task The_feed_clock_puts_each_feed_at_its_hour_on_its_day()
     {
@@ -358,9 +381,11 @@ public partial class ChartPagesTests(Containers containers)
 
         await api.PostAsync<Measurement>("measurements", new Measurement { TemperatureC = 36.9, TemperatureSite = TemperatureSite.Ear, Time = Rest.Ago(30) });
         var page = await browser.PageAsync("/feeding/charts/temperature");
-        Assert.Contains("class=\"usual\"", page);
         Assert.Matches("<td>36.9</td>\\s*<td>Ear</td>", page);
-        Assert.DoesNotContain("class=\"usual\"", await browser.PageAsync("/feeding/charts/temperature?off=usual"));
+        // What's usual for a baby isn't said until there's a source for it. A fever is.
+        Assert.DoesNotContain("class=\"usual\"", page);
+        Assert.DoesNotContain("Normal", Browsing.Words(page));
+        Assert.Contains("Fever, 38 °C", Browsing.Words(page));
     }
 
     [Fact]

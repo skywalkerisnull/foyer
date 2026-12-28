@@ -64,8 +64,15 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
             if (before is { } last)
             {
                 var date = LocalTimes.DayOf(e.DateTime, zone);
-                if (!gaps.TryGetValue(date, out var its)) gaps[date] = its = [];
-                its.Add((e.DateTime - last).TotalMinutes);
+                if (e.DateTime - last > TooLong)
+                {
+                    day.LongGaps++;
+                }
+                else
+                {
+                    if (!gaps.TryGetValue(date, out var its)) gaps[date] = its = [];
+                    its.Add((e.DateTime - last).TotalMinutes);
+                }
             }
 
             before = e.DateTime;
