@@ -24,6 +24,9 @@ public partial class MapJourneyTests
         await phone.DragAsync(await phone.AtAsync(100, 550), await phone.AtAsync(700, 550));
         await Expect(page.Locator("#x1")).Not.ToHaveValueAsync("");
         await phone.PictureAsync("fence-drawn");
+        // The bed's name is there once, styled as on any map.
+        Assert.Equal(["middle"], await page.EvaluateAsync<string[]>("[...document.querySelectorAll('.map text')].filter(t => t.textContent === 'Box 1' && t.getBoundingClientRect().width > 0).map(t => getComputedStyle(t).textAnchor)"));
+        Assert.Equal(0, await page.Locator(".map .frame use").CountAsync());
         double Metres(string text) => double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
         var first = Metres(await page.Locator("#x1").InputValueAsync());
         Assert.InRange(first, 0.8, 1.2);
@@ -47,7 +50,16 @@ public partial class MapJourneyTests
         await undo.TapAsync();
         await Expect(page.Locator("#x1")).ToHaveValueAsync("");
         await Expect(undo).ToBeHiddenAsync();
+        // With nothing drawn, saving says so where it's seen.
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).TapAsync();
+        await Expect(page.GetByText("There's no line yet.")).ToBeInViewportAsync();
+        await Expect(undo).ToBeHiddenAsync();
+        await phone.DragAsync(await phone.AtAsync(100, 550), await phone.AtAsync(700, 550));
+        await undo.TapAsync();
+        await Expect(page.Locator("#x1")).ToHaveValueAsync("");
+        // Undoing doesn't take the map out of sight: there's no scrolling back to draw again.
         await phone.DragAsync(await phone.AtAsync(100, 550), await phone.AtAsync(500, 550));
+        await Expect(page.Locator("#x1")).Not.ToHaveValueAsync("");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).TapAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "To climb", Exact = true })).ToBeVisibleAsync();
         var fence = Assert.Single(await SupportsAsync(phone.Api));

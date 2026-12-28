@@ -25,6 +25,8 @@ public sealed class MapDrawingTests
         return XElement.Parse(html.Replace(" hidden", " hidden=\"\"", StringComparison.Ordinal).Replace(" data-drawn", " data-drawn=\"\"", StringComparison.Ordinal));
     }
 
+    private static bool Names(XElement e) => ((string?)e.Attribute("class"))?.StartsWith("names", StringComparison.Ordinal) == true;
+
     private static Bed Bed(string id, BedKind kind, params Mark[] marks) => new()
     {
         Id = id, Name = "Bed " + id, Kind = kind, Shape = kind == BedKind.Tree ? BedShape.Round : BedShape.Rectangle, WidthCm = 200, LengthCm = kind == BedKind.Tree ? 200 : 100, Placement = new() { XCm = 300, YCm = 200, TurnDeg = 45 },
@@ -39,8 +41,8 @@ public sealed class MapDrawingTests
         Assert.Equal(["b raised", "b tree"], beds.Select(b => ((string)b.Attribute("class")!).Trim()));
         Assert.Equal("translate(300 200) rotate(45)", (string)beds[0].Descendants("g").First(g => (string?)g.Attribute("class") == "body").Attribute("transform")!);
         // Its number is there for when the name doesn't fit.
-        Assert.Equal(["Bed 1", "Basil", "1"], beds[0].Descendants("text").Select(t => t.Value));
-        Assert.Equal(["#i-drop", "#i-check"], beds[0].Descendants("use").Select(u => (string)u.Attribute("href")!));
+        Assert.Equal(["Bed 1", "Basil", "1"], map.Descendants("g").First(Names).Descendants("text").Select(t => t.Value));
+        Assert.Equal(["#i-drop", "#i-check"], map.Descendants("g").First(Names).Descendants("use").Select(u => (string)u.Attribute("href")!));
         Assert.Equal(("0", "100"), ((string)beds[0].Descendants("rect").Single().Attribute("rx")!, (string)beds[1].Descendants("rect").Single().Attribute("rx")!));
         Assert.DoesNotContain(map.Descendants(), e => e.Attribute("data-grip") is not null);
     }
@@ -60,12 +62,11 @@ public sealed class MapDrawingTests
         });
         XElement[] all = [.. map.Descendants()];
         int At(Func<XElement, bool> which) => Array.FindLastIndex(all, e => which(e));
-        var names = all.Single(e => (string?)e.Attribute("id") == "names-1");
-        Assert.Equal((1, edit || drawing ? 0 : 1), (names.Descendants("text").Count(t => t.Value == "Bed 1"), names.Descendants("use").Count()));
-        var over = At(e => (string?)e.Attribute("href") == "#names-1");
-        Assert.True(over > At(e => ((string?)e.Attribute("class"))?.StartsWith("support", StringComparison.Ordinal) == true || e.Name == "polygon"));
-        // With nothing across it there's nothing to do again.
-        Assert.DoesNotContain((await DrawAsync(edit, null, Bed("1", BedKind.Raised))).Descendants("use"), u => (string?)u.Attribute("class") == "on-top");
+        var names = all.Single(Names);
+        // Once, and really there: a copy made with "use" isn't styled by the map's rules.
+        Assert.Equal((1, edit || drawing ? 0 : 1), (map.Descendants("text").Count(t => t.Value == "Bed 1"), names.Descendants("use").Count()));
+        Assert.DoesNotContain(map.Descendants("use"), u => !((string)u.Attribute("href")!).StartsWith("#i-", StringComparison.Ordinal));
+        Assert.True(At(Names) > At(e => ((string?)e.Attribute("class"))?.StartsWith("support", StringComparison.Ordinal) == true || e.Name == "polygon"));
     }
 
     [Fact]
@@ -75,7 +76,7 @@ public sealed class MapDrawingTests
         bed.Growing[0].PlantingId = "basil";
         bed.Growing[0].Patch = new() { XCm = 100, YCm = 0, WidthCm = 100, LengthCm = 100 };
         bed.Placement.TurnDeg = 90;
-        string[] Links(XElement map) => [.. map.Descendants("g").Single(g => ((string?)g.Attribute("class"))?.StartsWith("b ", StringComparison.Ordinal) == true).Descendants("a").Select(a => (string)a.Attribute("href")!)];
+        string[] Links(XElement map) => [.. map.Descendants("g").Where(g => Names(g) || ((string?)g.Attribute("class"))?.StartsWith("b ", StringComparison.Ordinal) == true).SelectMany(g => g.Descendants("a")).Select(a => (string)a.Attribute("href")!)];
 
         var map = await DrawAsync(false, null, mayPlant: true, [bed]);
         Assert.Equal(["/potager/plantings/new?bed=1", "/potager/plantings/basil", "/potager/beds/1"], Links(map));

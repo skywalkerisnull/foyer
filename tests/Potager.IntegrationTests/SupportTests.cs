@@ -346,7 +346,7 @@ public sealed partial class SupportTests(Services services)
     [Fact]
     public async Task The_page_says_whats_wrong_and_leaves_it_where_it_is()
     {
-        var (foyer, api, _, bed) = await StartAsync();
+        var (foyer, api, area, bed) = await StartAsync();
         await using var _1 = foyer;
         using var _2 = api;
         using var alex = await foyer.SignInAsync("alex");
@@ -379,6 +379,11 @@ public sealed partial class SupportTests(Services services)
         Assert.Equal(220, (int)(await OneAsync(api, id))["heightCm"]!);
         var pot = await api.BedAsync(also: new { name = "Pot", kind = "BED_KIND_POT", shape = "BED_SHAPE_ROUND", widthCm = 40 });
         await PostAsync("/potager/supports/new", new() { ["Form.Id"] = Guid.CreateVersion7().ToString(), ["Form.Kind"] = "Stakes", ["Form.Where"] = pot, ["Form.Along"] = "North", ["Form.High"] = "1.5" });
+        Assert.Equal(2, (await api.ReadAsync(Supports)).All("supports").Count);
+
+        // Standing by itself, with no line drawn: it says so, by the map and not only under a box further down.
+        var nowhere = await PostAsync("/potager/supports/new", new() { ["Form.Id"] = Guid.CreateVersion7().ToString(), ["Form.Kind"] = "Fence", ["Form.Where"] = "area:" + area, ["Form.High"] = "1.8", ["Form.Name"] = "Side" });
+        Assert.Matches("(?s)There's no line yet.*?data-map=\"line\".*?value=\"Side\"", nowhere);
         Assert.Equal(2, (await api.ReadAsync(Supports)).All("supports").Count);
 
         // What it was for is removed meanwhile: it says so, and sent again it's added once, by itself.
