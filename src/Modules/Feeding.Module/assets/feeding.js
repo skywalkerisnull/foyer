@@ -376,17 +376,28 @@
 
   // The other parent may press Awake first: what's offered here then isn't what's so. What's being filled in is only told.
   document.addEventListener('input', event => { const now = event.target.closest?.('.fd [data-sleeping]'); if (now) now.dataset.typed = 'yes'; });
-  document.addEventListener('feeding:heard', async () => {
+  // What was sent from here may have been saved though its answer was lost, so whoever did it isn't said to be someone else.
+  document.addEventListener('submit', event => { const now = event.target.closest?.('.fd [data-sleeping]'); if (now) now.dataset.sent = 'yes'; }, true);
+  const slept = async () => {
     const now = document.querySelector('.fd [data-sleeping]'), quiet = () => now.isConnected && !now.querySelector('.htmx-request') && !window.foyer?.waiting().some(change => change.url.includes('/log/sleep'));
+    if (now && window.foyer?.waiting().some(change => change.url.includes('/log/sleep'))) now.dataset.sent = 'yes';
     if (!now || !quiet()) return;
     try {
       const answer = await fetch('/feeding/log/sleep/panel', { cache: 'no-store', headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
       if (!answer.ok || answer.redirected) return;
       const fresh = new DOMParser().parseFromString(await answer.text(), 'text/html').querySelector('[data-sleeping]');
-      if (!fresh || !quiet() || fresh.dataset.sleeping === now.dataset.sleeping) return;
-      const ended = fresh.dataset.sleeping === '0', next = document.importNode(fresh, true), says = now.parentElement.querySelector('.sleep-says');
-      says.textContent = ended ? 'The sleep was ended elsewhere.' : 'A sleep was started elsewhere.';
-      if (now.dataset.typed) return;
+      if (!fresh || !quiet()) return;
+      const says = now.parentElement.querySelector('.sleep-says');
+      if (fresh.dataset.sleeping === now.dataset.sleeping) {
+        // It was told of something that's since been put back.
+        if (now.dataset.told) { says.textContent = ''; delete now.dataset.told; }
+        return;
+      }
+      const ended = fresh.dataset.sleeping === '0', next = document.importNode(fresh, true);
+      says.textContent = now.dataset.sent ? (ended ? 'The sleep has ended.' : 'A sleep is under way.') : ended ? 'The sleep was ended elsewhere.' : 'A sleep was started elsewhere.';
+      now.dataset.told = 'yes';
+      // A phone's picker closes when the box it was opened from goes. It's looked at again once they leave it.
+      if (now.dataset.typed || now.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')) return;
       now.replaceWith(next);
       // Its button isn't the one a finger on its way down was for.
       for (const press of next.querySelectorAll('.btn.p')) { press.setAttribute('aria-disabled', 'true'); setTimeout(() => press.removeAttribute('aria-disabled'), 800); }
@@ -394,7 +405,9 @@
       came();
       clocks();
     } catch { /* no connection: Save says so */ }
-  });
+  };
+  document.addEventListener('feeding:heard', slept);
+  document.addEventListener('focusout', event => { if (event.target.closest?.('.fd [data-sleeping][data-told]:not([data-typed])')) setTimeout(slept); });
 
   const came = () => { ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); arrived(); };
   came();

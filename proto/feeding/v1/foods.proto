@@ -147,6 +147,8 @@ message Allergen {
   repeated Food foods = 8;
   // Read only. As Food's: then it's never due.
   bool named_reacted = 9;
+  // Read only. As Food's: then it's never due either.
+  bool within_reacted = 10;
 }
 
 message ListFoodsRequest {

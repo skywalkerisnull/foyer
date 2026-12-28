@@ -19,6 +19,8 @@ internal static class FeedingEndpoints
         routes.MapFoods();
         // Asked again by a page that's open, for a form too: nothing else in one is ever changed (live.js).
         routes.MapGet("/medicines/states", () => new RazorComponentResult<MedicineStates>());
+        // And the last feed, over a page that has nothing else to keep up.
+        routes.MapGet("/last-feed", () => new RazorComponentResult<LastFeed>());
         // What was given with no connection and has now been sent (waits.js).
         routes.MapGet("/doses/late", ([FromQuery] Guid[] id) => new RazorComponentResult<LateDoses>(new { Ids = id.Take(50).ToArray() }));
         routes.MapGet("/room", (bool? tile) => new RazorComponentResult<RoomNow>(new { Tile = tile ?? false }));

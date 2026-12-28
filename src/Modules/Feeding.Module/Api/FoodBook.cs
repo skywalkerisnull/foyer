@@ -111,12 +111,12 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         public Allergen ToContract(AllergenGroup g)
         {
             var ids = g.Foods.Select(f => f.Id).ToHashSet();
-            var named = NamedReacted(g.Top.Id);
-            var (last, every) = (Last(ids), named ? null : FoodRules.EveryDays(g.Top));
+            var (named, within) = (NamedReacted(g.Top.Id), Within.Contains(g.Top.Id));
+            var (last, every) = (Last(ids), named || within ? null : FoodRules.EveryDays(g.Top));
             var state = FoodRules.State(last, every, today, g.Reacted);
             return new()
             {
-                FoodId = g.Top.Id, Name = g.Top.Name, NamedReacted = named, State = ToContract(state), LastGiven = Text(last), EveryDays = every ?? 0,
+                FoodId = g.Top.Id, Name = g.Top.Name, NamedReacted = named, WithinReacted = within, State = ToContract(state), LastGiven = Text(last), EveryDays = every ?? 0,
                 DueDate = state != Feeding.Services.FoodState.Reacted && last is { } day && every is > 0 ? Text(day.AddDays(every.Value)) : "",
                 TimesThisWeek = ids.Sum(id => given.GetValueOrDefault(id)?.Lately ?? 0),
                 Foods = { g.Foods.Where(f => !f.IsDeleted).OrderByDescending(f => given.GetValueOrDefault(f.Id)?.Last ?? DateOnly.MinValue).ThenBy(f => f.Name).Select(ToContract) },

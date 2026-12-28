@@ -61,8 +61,7 @@
       if (pressed) await Promise.race([pressed, new Promise(done => setTimeout(done, 5000))]);
       // They may have gone to another page meanwhile.
       if (!next || root() !== page || location.href !== address) return;
-      // And in the row above it (RoundAbove).
-      for (const old of [...page.querySelectorAll('[data-fresh]'), ...document.querySelectorAll('.above [data-fresh]')]) {
+      for (const old of page.querySelectorAll('[data-fresh]')) {
         const fresh = whole.querySelector('#' + old.id);
         if (fresh) swap(old, document.importNode(fresh, true));
       }
@@ -73,6 +72,29 @@
     } catch { /* no connection: it's looked at again when there is */ } finally {
       busy = false;
       if (latest !== asked || owed) refresh();
+    }
+  };
+
+  // The last feed, over every page (LastFeed). Where there's no room for it, it isn't asked for.
+  let looking = false, fed = false;
+  const row = () => { const last = document.getElementById('live-round'); return last?.offsetParent ? last : null; };
+  const lastFeed = async () => {
+    const old = row();
+    if (looking || !old || document.hidden || !fed && (!latest || old.dataset.at === latest)) return;
+    looking = true;
+    fed = false;
+    const asked = latest;
+    let came = false;
+    try {
+      const answer = await fetch('/feeding/last-feed', { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
+      if (!answer.ok || answer.redirected) return;
+      const fresh = new DOMParser().parseFromString(await answer.text(), 'text/html').getElementById('live-round');
+      if (!fresh) return;
+      if (old.isConnected) swap(old, document.importNode(fresh, true));
+      came = true;
+    } catch { /* no connection: it's looked at again when there is */ } finally {
+      looking = false;
+      if (came && (latest !== asked || fed)) lastFeed();
     }
   };
 
@@ -100,11 +122,11 @@
   };
 
   const listen = async () => {
-    if (!root() || !window.signalR) return;
+    if (!root() && !row() || !window.signalR) return;
     if (!hub) {
       hub = new signalR.HubConnectionBuilder().withUrl('/feeding/hubs/live').configureLogging(signalR.LogLevel.None)
         .withAutomaticReconnect({ nextRetryDelayInMilliseconds: c => Math.min(30000, 1000 * 2 ** c.previousRetryCount) }).build();
-      hub.on('changed', version => { latest = version; refresh(); states(); document.dispatchEvent(new CustomEvent('feeding:heard')); });
+      hub.on('changed', version => { latest = version; refresh(); lastFeed(); states(); document.dispatchEvent(new CustomEvent('feeding:heard')); });
       hub.onreconnecting(() => { delete document.documentElement.dataset.feedingLive; });
       hub.onreconnected(() => { document.documentElement.dataset.feedingLive = 'on'; });
     }
@@ -116,16 +138,18 @@
   };
 
   // Something was saved from the sheet over this page: shown without waiting to be told.
-  for (const saved of ['feeding:logged', 'feeding:changed']) document.addEventListener(saved, () => { owed = true; refresh(); });
+  for (const saved of ['feeding:logged', 'feeding:changed']) document.addEventListener(saved, () => { owed = fed = true; refresh(); lastFeed(); });
   // Its address was changed where it is, and it's to show that (foods.js).
   document.addEventListener('feeding:look', () => { owed = true; refresh(); });
 
   listen();
   refresh();
-  setInterval(() => { refresh(); states(); }, 30000);
+  setInterval(() => { refresh(); lastFeed(); states(); }, 30000);
+  // There's room for the row now, as when a phone is turned.
+  window.addEventListener('resize', () => { listen(); lastFeed(); });
   document.addEventListener('foyer:back', states);
   window.addEventListener('offline', states);
   window.addEventListener('pageshow', event => { if (event.persisted) states(); });
-  for (const came of ['htmx:afterSettle', 'htmx:historyRestore']) document.addEventListener(came, () => { listen(); refresh(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { listen(); refresh(); states(); } });
+  for (const came of ['htmx:afterSettle', 'htmx:historyRestore']) document.addEventListener(came, () => { listen(); refresh(); lastFeed(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { listen(); refresh(); lastFeed(); states(); } });
 })();

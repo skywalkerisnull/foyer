@@ -142,6 +142,34 @@ public class FoodsPagesTests(Containers containers)
         Assert.DoesNotMatch("Pear|Fruit puree", First(await browser.PageAsync("/feeding/log/solids")));
     }
 
+    /// <summary>Bread may be an allergen where nobody has said the flour in it is. What Foods holds back isn't due anywhere else.</summary>
+    [Fact]
+    public async Task An_allergen_a_reaction_may_have_been_to_is_never_due()
+    {
+        const string Says = "Could be what a reaction was to";
+        var (app, browser, api, _) = await OpenAsync();
+        await using var __ = app;
+        var flour = await api.FoodAsync("Flour");
+        var bread = await api.PostAsync<Food>("foods", new Food { Name = "Bread", Tier = FoodTier.Food, Allergen = true, EveryDays = 2, MadeFrom = { flour.Id } });
+        var crumble = await api.FoodAsync("Crumble", from: flour.Id);
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { FoodIds = { bread.Id }, TimeZone = Sydney, Time = Rest.Ago(24 * 9) });
+        async Task<Allergen> ItAsync() => (await api.GetAsync<ListAllergensResponse>($"allergens?time_zone={Sydney}")).Allergens.Single(a => a.FoodId == bread.Id);
+        Assert.Equal((FoodState.Overdue, false), await ItAsync() is var before ? (before.State, before.WithinReacted) : default);
+        Assert.Contains("2 due", Browsing.Words(await browser.PageAsync("/feeding/more")));
+        await ReactAsync(api, crumble.Id);
+        Assert.Equal((FoodState.Fine, true, 0, ""), await ItAsync() is var it ? (it.State, it.WithinReacted, it.EveryDays, it.DueDate) : default);
+        Assert.Contains("1 due", Browsing.Words(await browser.PageAsync("/feeding/more")));
+        var today = await browser.PageAsync("/feeding/today");
+        var tile = Browsing.Words(Regex.Match(today, $"(?s)<details class=\"al\" id=\"allergen-{bread.Id}\" name=\"allergen\" data-state=\"reacted\".*?</details>").Value);
+        Assert.Contains(Says, tile);
+        Assert.Contains("Ask your doctor before giving it", tile);
+        Assert.Contains($"{Says} (1)", Browsing.Words(today));
+        Assert.DoesNotContain("Overdue", tile);
+        var row = Browsing.Words(Regex.Match(await browser.PageAsync("/feeding/solids"), $"(?s)<div class=\"li\"><span class=\"grow\"><a class=\"over-row\" href=\"/feeding/foods/{bread.Id}\".*?</div>").Value);
+        Assert.Matches($"Bread {Says}.*Ask your doctor before giving it", row);
+        Assert.DoesNotContain("Overdue", row);
+    }
+
     /// <summary>A reaction to egg counts for the omelette, and says nothing of the milk in it. An allergen that's kept up is still asked for.</summary>
     [Fact]
     public async Task What_else_is_in_something_made_from_a_reacted_food_is_still_offered()

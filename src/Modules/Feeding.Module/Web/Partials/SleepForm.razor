@@ -8,7 +8,7 @@ else if (ready)
 {
     <p class="n sleep-says" role="status"></p>
     @* It follows what's pressed elsewhere (feeding.js), and what's typed below isn't in it. *@
-    <div data-sleeping="@(asleep?.Id ?? 0)">
+    <div data-sleeping="@(asleep?.Id ?? 0)" data-typed="@(Of.Posted.Form.Length > 0 ? "yes" : null)">
     @* The form that was sent is always here to answer, even if the sleep has started or ended elsewhere since. *@
     @if (asleep is not null || Of.Posted.Form == "log-end")
     {
