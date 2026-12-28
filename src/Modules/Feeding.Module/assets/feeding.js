@@ -111,11 +111,22 @@
     }
   };
   // A tap on a figure chooses all of it, so what's typed takes its place: 5 after 60 would be 605 mL. A second tap is to change a part.
-  let held = null;
+  // Taking a figure off still takes off the last one: an amount left empty is saved as not known.
+  let held = null, tapped = null;
   document.addEventListener('pointerdown', () => { held = document.activeElement; }, true);
   document.addEventListener('click', event => {
     const box = event.target;
-    if (box !== held && box.matches?.('.fd input:is([inputmode=numeric], [inputmode=decimal], [data-step])') && box.selectionStart === box.selectionEnd) box.setSelectionRange(0, box.value.length);
+    tapped = null;
+    if (box !== held && box.matches?.('.fd input:is([inputmode=numeric], [inputmode=decimal], [data-step])') && box.selectionStart === box.selectionEnd) { box.setSelectionRange(0, box.value.length); tapped = box; }
+  });
+  document.addEventListener('keydown', event => { if (event.key !== 'Backspace') tapped = null; });
+  document.addEventListener('input', () => { tapped = null; });
+  document.addEventListener('beforeinput', event => {
+    const box = event.target;
+    if (box !== tapped || event.inputType !== 'deleteContentBackward' || !event.cancelable || box.selectionEnd - box.selectionStart !== box.value.length) return;
+    event.preventDefault();
+    box.value = box.value.slice(0, -1);
+    box.dispatchEvent(new Event('input', { bubbles: true }));
   });
   // The time in a few taps, on the clock where home is. As a plain date and time, moved as if it were UTC, so no zone of the phone's gets in.
   const nowAtHome = box => { const at = new Intl.DateTimeFormat('sv-SE', { timeZone: box.closest('[data-zone]').dataset.zone, dateStyle: 'short', timeStyle: 'short' }).format(Date.now() - ahead); return Date.parse(at.replace(' ', 'T') + 'Z'); };
@@ -130,8 +141,18 @@
         row.append(press);
       }
       when.after(row);
+      still(when);
     }
   };
+  // With no time yet there's nothing to move, and moving from now would change the day chosen.
+  const still = when => {
+    const [day, time] = when.querySelectorAll('input');
+    for (const press of when.nextElementSibling.querySelectorAll('button')) press.disabled = press.dataset.move !== '0' && !(day.value && time.value);
+  };
+  document.addEventListener('input', event => {
+    const when = event.target.closest?.('.fd .when[data-zone]');
+    if (when?.nextElementSibling?.matches('.moves')) still(when);
+  });
   document.addEventListener('click', event => {
     const press = event.target.closest?.('.fd .moves button');
     if (!press) return;
@@ -140,14 +161,14 @@
     [day.value, time.value] = [next.slice(0, 10), next.slice(11, 16)];
     for (const box of [day, time]) for (const kind of ['input', 'change']) box.dispatchEvent(new Event(kind, { bubbles: true }));
   });
-  // How it has changed, or what a temperature is called: today's app's own words and limits.
+  // How it has changed, or that it's a fever, from where the chart draws it.
   const say = box => {
     const says = box.closest('.field')?.querySelector('.says'), now = number(box);
     if (!says) return;
     let words = '';
     if (box.value.trim() && Number.isFinite(now)) {
       if (box.name === 'temperature_c') {
-        if (now >= 30 && now <= 45) words = (now < 36 ? 'Below normal' : now <= 37.5 ? 'Normal' : now <= 38.5 ? 'Mild fever' : 'High fever') + (now >= 38 ? '. Under 3 months old, see a doctor straight away.' : '');
+        if (now >= 30 && now <= 45) words = now >= 38 ? 'Fever. Under 3 months old, see a doctor straight away.' : '';
       } else if (box.dataset.last && now >= box.dataset.least && now <= box.dataset.most) {
         // Without the clothes, as the last one is.
         const worn = box.name === 'weight_kg' ? Number(box.form.querySelector('[name=clothing_grams]:checked')?.value ?? 0) / 1000 : 0;
