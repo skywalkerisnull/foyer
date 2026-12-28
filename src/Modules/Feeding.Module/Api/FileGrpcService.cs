@@ -70,13 +70,16 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         // The household's, as what's cleared out is.
         using var all = WhoseRecords.Everyone();
-        return await Kept.ReadAsync(db, records.Now - Clearing.Kept, ct);
+        await WhoseAsync(db, request.OnlyBabyId, ct);
+        return await Kept.ReadAsync(db, records.Now - Clearing.Kept, request.OnlyBabyId, ct);
     }
 
     [Authorize(Policy = FeedingPolicies.Clear)]
     public override async Task<ClearDeletedResponse> ClearDeleted(ClearDeletedRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
+        // What someone was given stays given when they're no longer an adult.
+        if (!context.GetHttpContext().User.IsAdult()) throw new RpcException(new(StatusCode.PermissionDenied, "Only an adult can clear records out."));
         var problems = new Problems();
         problems.Unless(request.Confirm == "DELETE", "confirm", "Type DELETE.");
         problems.Unless(request.DeletedBefore is { } sent && sent.ToDateTime() <= records.Now - Clearing.Kept, "deleted_before", $"Only what was deleted over {Clearing.Days} days ago can be cleared out.");
@@ -87,12 +90,25 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.import'))", ct);
         // Every child's: a food nobody else's records point to may have been another's.
         using var all = WhoseRecords.Everyone();
+        var whose = await WhoseAsync(db, request.OnlyBabyId, ct);
         var answer = new ClearDeletedResponse();
-        foreach (var kind in await new Clearing(db, request.DeletedBefore.ToDateTime()).FindAsync(hold: true, ct))
+        foreach (var kind in await new Clearing(db, request.DeletedBefore.ToDateTime(), request.OnlyBabyId).FindAsync(hold: true, ct))
             if (await kind.ClearAsync(ct) is > 0 and var cleared) answer.Kinds.Add(new ClearedKind { Name = Kept.Names[kind.Of], Cleared = cleared });
+        if (answer.Kinds.Count > 0) await Kept.NoteAsync(db, new() { Time = records.Now.ToTimestamp(), By = LumenGrpcService.Name(context), Kinds = { answer.Kinds }, Whose = whose }, ct);
         await held.CommitAsync(ct);
         if (answer.Kinds.Count > 0) await changes.NotifyDataChanged();
         return answer;
+    }
+
+    /// <summary>The name of the only one it's for, or nothing for every child.</summary>
+    private static async Task<string> WhoseAsync(FeedingContext db, int only, CancellationToken ct)
+    {
+        if (only == 0) return "";
+        var name = (await ChildNames.ReadAsync(db, ct)).FirstOrDefault(b => b.Id == only).Name;
+        var problems = new Problems();
+        problems.Unless(name is not null, "only_baby_id", "Choose one of the children.");
+        problems.ThrowIfAny();
+        return name!;
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]

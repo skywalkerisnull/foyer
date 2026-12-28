@@ -136,7 +136,10 @@ message GetExportCountsResponse {
   int32 medicines = 4;
 }
 
-message GetRecordsKeptRequest {}
+message GetRecordsKeptRequest {
+  // Whose clearable and held are counted. Left out: every child's, and what they share, such as foods.
+  int32 only_baby_id = 1;
+}
 
 message KindKept {
   // In words, such as "Feeds and nappies".
@@ -159,6 +162,17 @@ message GetRecordsKeptResponse {
   google.protobuf.Timestamp deleted_before = 4;
   // How many days a deleted record is kept at least.
   int32 days_kept = 5;
+  // Every time something was cleared out, the latest first. There's nothing else to say that it was ever here.
+  repeated PastClearing cleared = 6;
+}
+
+message PastClearing {
+  google.protobuf.Timestamp time = 1;
+  // The name of whoever asked for it, as it was then.
+  string by = 2;
+  repeated ClearedKind kinds = 3;
+  // The name of the only child whose records they were. Left out: every child's.
+  string whose = 4;
 }
 
 message ClearDeletedRequest {
@@ -166,6 +180,8 @@ message ClearDeletedRequest {
   string confirm = 1;
   // From GetRecordsKept, so that what's taken away is what was counted. No later than that.
   google.protobuf.Timestamp deleted_before = 2;
+  // Whose. Left out: every child's, and what they share, such as foods, which goes with nobody's alone.
+  int32 only_baby_id = 3;
 }
 
 message ClearedKind {

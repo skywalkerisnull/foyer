@@ -98,6 +98,48 @@ public class ClearTests(Containers containers)
         static async Task<List<string>> NamesAsync(IQueryable<string> names) => await names.IgnoreQueryFilters().ToListAsync(Ct);
     }
 
+    /// <summary>It can't be undone, so that it was done is kept: by whom, when and how much.</summary>
+    [Fact]
+    public async Task Who_cleared_what_out_is_kept_and_a_second_press_says_there_was_nothing()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var browser = await app.SignInAsync("sam");
+        await app.GiveAsync("feeding.clear", "sam");
+        await using var db = await ContextAsync(app);
+        db.AddRange(Feed("long ago", 40), Feed("long ago too", 40), Food("Kiwi", 40));
+        await db.SaveChangesAsync(Ct);
+        const string Page = "/feeding/files/clear";
+        var page = await browser.PageAsync(Page);
+        Assert.Empty((await api.GetAsync<GetRecordsKeptResponse>("files/kept")).Cleared);
+        using var done = await browser.SubmitAsync(page, "clear", ("confirm", "DELETE"));
+        Assert.Contains("3 cleared out for good", Browsing.Words(await browser.PageAsync(done.Headers.Location!.OriginalString)));
+        using var twice = await browser.SubmitAsync(page, "clear", ("confirm", "DELETE"));
+        var second = Browsing.Words(await browser.PageAsync(twice.Headers.Location!.OriginalString));
+        Assert.DoesNotContain("0 cleared out", second);
+        Assert.Contains("There was nothing left to clear out", second);
+        var once = Assert.Single((await api.GetAsync<GetRecordsKeptResponse>("files/kept")).Cleared);
+        Assert.Equal("sam", once.By, ignoreCase: true);
+        Assert.True(DateTime.UtcNow - once.Time.ToDateTime() < TimeSpan.FromMinutes(1));
+        Assert.Equal([("Feeds and nappies", 2), ("Foods", 1)], once.Kinds.Select(k => (k.Name, k.Cleared)).Order());
+        Assert.Matches("(?i)Cleared out before.*by sam.*2 feeds and nappies, 1 foods", Browsing.Words(await browser.PageAsync(Page)));
+    }
+
+    /// <summary>What someone was given while they were an adult isn't enough once they're not.</summary>
+    [Fact]
+    public async Task Only_an_adult_even_who_was_given_it()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var child = await app.ApiAsync("child");
+        using (await child.GetAsync("/v1/assistants", Ct)) { }
+        await app.GiveAsync("feeding", "test-child");
+        await app.GiveAsync("feeding.log", "test-child");
+        await app.GiveAsync("feeding.clear", "test-child");
+        // What they were given does count.
+        Assert.Equal(HttpStatusCode.OK, await child.StatusAsync(HttpMethod.Post, "feeds", new Feed { Breast = true }));
+        Assert.Equal(HttpStatusCode.Forbidden, await child.StatusAsync(HttpMethod.Post, Clear, new ClearDeletedRequest { Confirm = "DELETE", DeletedBefore = Ago(31).ToTimestamp() }));
+    }
+
     [Fact]
     public async Task All_of_it_goes_or_none()
     {

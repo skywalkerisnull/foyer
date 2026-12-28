@@ -176,10 +176,10 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     public Task<GetExportCountsResponse> ExportCountsAsync(string first, string last, string zone, CancellationToken ct) =>
         SendAsync<GetExportCountsResponse>(HttpMethod.Get, $"{At}files/counts?first={Uri.EscapeDataString(first)}&last={Uri.EscapeDataString(last)}&time_zone={Uri.EscapeDataString(zone)}", null, ct);
 
-    public Task<GetRecordsKeptResponse> RecordsKeptAsync(CancellationToken ct) => SendAsync<GetRecordsKeptResponse>(HttpMethod.Get, At + "files/kept", null, ct);
+    public Task<GetRecordsKeptResponse> RecordsKeptAsync(CancellationToken ct, int only = 0) => SendAsync<GetRecordsKeptResponse>(HttpMethod.Get, At + "files/kept" + (only == 0 ? "" : $"?only_baby_id={only}"), null, ct);
 
-    public Task<ClearDeletedResponse> ClearDeletedAsync(string confirm, Google.Protobuf.WellKnownTypes.Timestamp? before, CancellationToken ct) =>
-        SendAsync<ClearDeletedResponse>(HttpMethod.Post, At + "files:clearDeleted", new ClearDeletedRequest { Confirm = confirm, DeletedBefore = before }, ct);
+    public Task<ClearDeletedResponse> ClearDeletedAsync(string confirm, Google.Protobuf.WellKnownTypes.Timestamp? before, int only, CancellationToken ct) =>
+        SendAsync<ClearDeletedResponse>(HttpMethod.Post, At + "files:clearDeleted", new ClearDeletedRequest { OnlyBabyId = only, Confirm = confirm, DeletedBefore = before }, ct);
 
     public async Task<ImportRecordsResponse> ImportAsync(byte[] file, bool save, string zone, CancellationToken ct)
     {

@@ -463,6 +463,50 @@ public class ChildrenTests(Containers containers)
         Assert.Equal("Fig", Assert.Single((await api.GetAsync<ListServingsResponse>($"servings?first={day:yyyy-MM-dd}&last={day:yyyy-MM-dd}&baby_id={second}")).Servings).Name);
     }
 
+    [Fact]
+    public async Task Clearing_out_asks_whose_and_leaves_the_others()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var second = await SecondAsync(api, "Jay");
+        var (day, gone) = (DateTime.UtcNow.AddDays(-90), DateTime.UtcNow.AddDays(-40));
+        async Task<int> LeftAsync(int baby)
+        {
+            using var _ = WhoseRecords.Of(baby);
+            await using var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct);
+            return await db.FeedingEntries.IgnoreQueryFilters([FeedingContext.Deleted]).CountAsync(Ct);
+        }
+
+        foreach (var baby in (int[])[1, second])
+        {
+            using var _ = WhoseRecords.Of(baby);
+            await using var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct);
+            db.Add(new Models.FeedingEntry { DateTime = day, IsBF = true, IsDeleted = true, DeletedAt = gone });
+            if (baby == 1) db.Add(new Models.Solids.SolidFood { Name = "Fig", IsDeleted = true, DeletedAt = gone });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var browser = await app.SignInAsync("sam");
+        await app.GiveAsync("feeding.clear", "sam");
+        const string Page = "/feeding/files/clear";
+        // Nothing can be pressed until it's said.
+        var asks = await browser.PageAsync($"{Page}?baby=1");
+        Assert.Contains("Whose?", Browsing.Words(asks), StringComparison.Ordinal);
+        Assert.DoesNotContain("name=\"confirm\"", asks, StringComparison.Ordinal);
+        var theirs = await browser.PageAsync($"{Page}?whose={second}&baby=1");
+        Assert.DoesNotMatch("Foods\\s+1 to clear out", Browsing.Words(theirs));
+        using var done = await browser.SubmitAsync(theirs, "clear", ("confirm", "DELETE"));
+        Assert.Contains("1 cleared out for good", Browsing.Words(await browser.PageAsync(done.Headers.Location!.ToString())), StringComparison.Ordinal);
+        Assert.Equal((1, 0), (await LeftAsync(1), await LeftAsync(second)));
+        Assert.Matches("by sam, Jay only", Browsing.Words(await browser.PageAsync($"{Page}?baby=1")).Replace("Sam", "sam", StringComparison.Ordinal));
+        var all = await browser.PageAsync($"{Page}?whose=0&baby=1");
+        Assert.Matches("Foods\\s+1 to clear out", Browsing.Words(all));
+        using var rest = await browser.SubmitAsync(all, "clear", ("confirm", "DELETE"));
+        Assert.Contains("2 cleared out for good", Browsing.Words(await browser.PageAsync(rest.Headers.Location!.ToString())), StringComparison.Ordinal);
+        Assert.Equal(0, await LeftAsync(1));
+    }
+
     /// <summary>Another child's doses would count towards this one's limits, and could only be taken away one at a time.</summary>
     [Fact]
     public async Task A_table_says_whose_it_is_and_is_refused_for_another()

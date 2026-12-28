@@ -224,6 +224,33 @@ public class TableFilesTests(Containers containers)
         }
     }
 
+    /// <summary>The files written before how it was taken was in them. The first there is to choose is the mouth, which nobody said.</summary>
+    [Fact]
+    public async Task A_temperature_from_a_file_that_doesnt_say_how_it_was_taken_isnt_said_to_be_from_anywhere()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        const string Says = "say how a temperature was taken";
+        var old = await BringAsync(api, "When,Weight kg,Length cm,Head cm,Temperature °C,Notes\n2026-12-01 10:00,,,,38.2,Hot\n2026-12-02 10:00,7.1,,,,\n");
+        Assert.Equal([("Measurements", 2, 0)], Kinds(old));
+        Assert.Contains(old.Warnings, w => w.Contains(Says, StringComparison.Ordinal));
+        async Task<Measurement> HotAsync(string from = "2026-11-30") => (await api.GetAsync<ListMeasurementsResponse>($"measurements?from={from}T00:00:00Z&to=2026-12-09T00:00:00Z")).Measurements.Single(m => m.HasTemperatureC);
+        var hot = await HotAsync();
+        Assert.Equal((38.2, TemperatureSite.Unspecified), (hot.TemperatureC, hot.TemperatureSite));
+        // Nor once something else of it is changed, nor in the file it's taken out to.
+        hot.Notes = "Very hot";
+        Assert.Equal(TemperatureSite.Unspecified, (await api.PutAsync<Measurement>($"measurements/{hot.Id}", hot)).TemperatureSite);
+        Assert.DoesNotContain("Under the arm", await api.GetStringAsync("/feeding/v1/files/export?kind=FILE_KIND_MEASUREMENTS&time_zone=UTC", Ct));
+        hot = await HotAsync();
+        hot.TemperatureSite = TemperatureSite.Ear;
+        Assert.Equal(TemperatureSite.Ear, (await api.PutAsync<Measurement>($"measurements/{hot.Id}", hot)).TemperatureSite);
+        Assert.Equal(TemperatureSite.Ear, (await HotAsync()).TemperatureSite);
+        // One that does say has nothing to warn of.
+        var said = await BringAsync(api, "When,Weight kg,Length cm,Head cm,Temperature °C,Notes,Taken\n2026-12-03 10:00,,,,37,,Mouth\n");
+        Assert.DoesNotContain(said.Warnings, w => w.Contains(Says, StringComparison.Ordinal));
+        Assert.Equal(TemperatureSite.Mouth, (await HotAsync("2026-12-02")).TemperatureSite);
+    }
+
     /// <summary>A workbook as somebody means harm with it. Any sheet can say what it likes of itself.</summary>
     private static byte[] Trap(Action<ZipArchive> with)
     {
@@ -267,6 +294,12 @@ public class TableFilesTests(Containers containers)
             ("can't be read", Trap(zip => Rewrite(zip, Sheet1, x => "<!DOCTYPE lolz [<!ENTITY a \"ha\"><!ENTITY b \"&a;&a;&a;&a;\">]>" + x[(x.IndexOf("?>", StringComparison.Ordinal) + 2)..]))),
             ("1904", Trap(zip => Rewrite(zip, "xl/workbook.xml", x => x.Contains("<workbookPr", StringComparison.Ordinal) ? x.Replace("<workbookPr", "<workbookPr date1904=\"1\"") : x.Replace("<bookViews", "<workbookPr date1904=\"1\"/><bookViews")))),
             ("can't be read", [.. "PK"u8, 3, 4, .. new byte[200]]),
+            // One word a sheet's every heading is a copy of; the same a little at a time; an attribute as long; one sheet named thousands of times.
+            (much, Trap(zip => Rewrite(zip, Sheet1, x => x.Replace("</sheetData>", $"<row r=\"9\"><c r=\"A9\" t=\"inlineStr\"><is><t>{new string('x', 2_000_000)}</t></is></c></row></sheetData>")))),
+            (much, Trap(zip => Rewrite(zip, Sheet1, x => x.Replace("</sheetData>", $"<row r=\"9\"><c r=\"A9\" t=\"inlineStr\"><is>{string.Concat(Enumerable.Repeat($"<r><t>{new string('x', 30_000)}</t></r>", 60))}</is></c></row></sheetData>")))),
+            (much, Trap(zip => Rewrite(zip, Sheet1, x => x.Replace("</sheetData>", $"<row r=\"9\"><c r=\"A9\" t=\"{new string('[', 1_000_000)}\"/></row></sheetData>")))),
+            // White space first doesn't hide that it's to be looked through.
+            (much, Trap(zip => Rewrite(zip, Sheet1, x => new string(' ', 100) + x[(x.IndexOf("?>", StringComparison.Ordinal) + 2)..].Replace("</sheetData>", "</sheetData><mergeCells count=\"1\"><mergeCell ref=\"A1:XFD1048576\"/></mergeCells>")))),
             ("password", [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, .. new byte[600]]),
             ("50,000 rows", Encoding.UTF8.GetBytes("When,Kind,What,Notes\n" + string.Concat(Enumerable.Repeat("2026-12-01 10:00,Other,Cake,\n", 50_010)))),
             ("never closed", "When,Kind,What,Notes\n2026-12-01 10:00,Other,\"Cake,\n"u8.ToArray()),
@@ -287,6 +320,10 @@ public class TableFilesTests(Containers containers)
         // As many rows as a sheet can have, each with next to nothing in it.
         var long_ = Trap(zip => Rewrite(zip, Sheet1, x => x.Replace("</sheetData>", string.Concat(Enumerable.Range(3, 300_000).Select(r => $"<row r=\"{r}\"><c r=\"A{r}\"><v>1</v></c></row>")) + "</sheetData>")));
         Assert.Contains(much, (await SendAsync(api, long_, save: true)).Text);
+        // A sheet named again and again is read once.
+        var again = await BringAsync(api, Trap(zip => Rewrite(zip, "xl/workbook.xml", x => System.Text.RegularExpressions.Regex.Replace(x, "<sheet [^>]*/>", m => m.Value + string.Concat(Enumerable.Range(100, 5000).Select(n =>
+            System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(m.Value, "sheetId=\"\\d+\"", $"sheetId=\"{n}\""), " name=\"[^\"]*\"", $" name=\"E{n}\"")))))), save: false);
+        Assert.Equal([("Events", 1, 0)], Kinds(again));
         // A cell far away is one cell.
         var far = await BringAsync(api, Trap(zip => Rewrite(zip, Sheet1, x => x.Replace("</sheetData>", "<row r=\"1048576\"><c r=\"XFD1048576\" t=\"str\"><v>x</v></c></row></sheetData>"))), save: false);
         Assert.Equal([("Events", 1, 0)], Kinds(far));

@@ -10,36 +10,58 @@
     @if (kept is not null)
     {
         <section>
-            @if (several)
+            @if (children.Count > 1)
             {
-                <p>Every child's, not only one's.</p>
+                <h2>Whose?</h2>
+                <nav class="seg mini" aria-label="Whose">
+                    <a href="@Api.To($"{Here}?whose=0")" aria-current="@(only == 0 ? "page" : null)">Every child</a>
+                    @foreach (var child in children)
+                    {
+                        <a href="@Api.To($"{Here}?whose={child.Id}")" aria-current="@(only == child.Id ? "page" : null)">@Words.Name(children, child)</a>
+                    }
+                </nav>
+                <p class="n">What they share, such as foods and medicines, goes only with every child's.</p>
             }
-            @if (kept.Kinds.Any(k => k.Clearable > 0))
+            @if (only is not null)
             {
-                <p>Deleted before @Home.Local(kept.DeletedBefore).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), over @kept.DaysKept days ago:</p>
-            }
-            @foreach (var kind in kept.Kinds.Where(k => k.Clearable + k.Held > 0))
-            {
-                <div class="li"><span class="grow">@kind.Name@if (kind.Held > 0) {<small>@kind.Held @(kind.Clearable > 0 ? "more " : "")@(kind.Held == 1 ? "stays: something kept still points to it" : "stay: something kept still points to them")</small>}</span><strong class="fig">@kind.Clearable to clear out</strong></div>
-            }
-            @if (kept.Kinds.Any(k => k.Clearable > 0))
-            {
-                <p><strong>This can't be undone.</strong> What was deleted since then can still be brought back, and isn't touched.</p>
-                <p class="n">Files taken out before now still have these records in them.</p>
-                <form method="post" action="/feeding/files/clear" @formname="clear" @onsubmit="ClearAsync" hx-disabled-elt="find button"><AntiforgeryToken /><Whose />
-                    @* What was counted is what goes, though it's a day later by the time they press. *@
-                    <input type="hidden" name="before" value="@kept.DeletedBefore.ToDateTime().ToString("O", CultureInfo.InvariantCulture)" />
-                    <div class="field"><label for="confirm">Type DELETE to clear them out</label><input class="box" id="confirm" name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-invalid="@(wrong is null ? null : "true")" aria-describedby="confirm-error" />
-                        <p class="wrong" id="confirm-error" role="@(wrong is null ? null : "alert")">@wrong</p></div>
-                    <div class="btns"><button class="btn danger">Clear them out for good</button><a class="btn" href="@Api.To("/feeding/files")">Cancel</a></div>
-                </form>
-            }
-            else
-            {
-                <p>Nothing was deleted over @kept.DaysKept days ago@(kept.Kinds.Any(k => k.Held > 0) ? " that can go" : "").</p>
-                <div class="btns"><a class="btn" href="@Api.To("/feeding/files")">Back to Files</a></div>
+                @if (kept.Kinds.Any(k => k.Clearable > 0))
+                {
+                    <p>Deleted before @Home.Local(kept.DeletedBefore).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), over @kept.DaysKept days ago:</p>
+                }
+                @foreach (var kind in kept.Kinds.Where(k => k.Clearable + k.Held > 0))
+                {
+                    <div class="li"><span class="grow">@kind.Name@if (kind.Held > 0) {<small>@kind.Held @(kind.Clearable > 0 ? "more " : "")@(kind.Held == 1 ? "stays: something kept still points to it" : "stay: something kept still points to them")</small>}</span><strong class="fig">@kind.Clearable to clear out</strong></div>
+                }
+                @if (kept.Kinds.Any(k => k.Clearable > 0))
+                {
+                    <p><strong>This can't be undone.</strong> What was deleted since then can still be brought back, and isn't touched.</p>
+                    <p class="n">Files taken out before now still have these records in them.</p>
+                    <form method="post" action="/feeding/files/clear" @formname="clear" @onsubmit="ClearAsync" hx-disabled-elt="find button"><AntiforgeryToken /><Whose />
+                        @* What was counted is what goes, though it's a day later by the time they press. *@
+                        <input type="hidden" name="whose" value="@only" />
+                        <input type="hidden" name="before" value="@kept.DeletedBefore.ToDateTime().ToString("O", CultureInfo.InvariantCulture)" />
+                        <div class="field"><label for="confirm">Type DELETE to clear them out</label><input class="box" id="confirm" name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-invalid="@(wrong is null ? null : "true")" aria-describedby="confirm-error" />
+                            <p class="wrong" id="confirm-error" role="@(wrong is null ? null : "alert")">@wrong</p></div>
+                        <div class="btns"><button class="btn danger">Clear them out for good</button><a class="btn" href="@Api.To("/feeding/files")">Cancel</a></div>
+                    </form>
+                }
+                else
+                {
+                    <p>Nothing was deleted over @kept.DaysKept days ago@(kept.Kinds.Any(k => k.Held > 0) ? " that can go" : "").</p>
+                    <div class="btns"><a class="btn" href="@Api.To("/feeding/files")">Back to Files</a></div>
+                }
             }
         </section>
+        @if (kept.Cleared.Count > 0)
+        {
+            <section>
+                <h2>Cleared out before</h2>
+                @foreach (var past in kept.Cleared)
+                {
+                    <div class="li"><span class="grow">@Home.When(past.Time), by @past.By@(past.Whose.Length > 0 ? $", {past.Whose} only" : "")<small>@string.Join(", ", past.Kinds.Select(k => $"{k.Cleared} {k.Name.ToLowerInvariant()}"))</small></span></div>
+                }
+            </section>
+        }
     }
 </div>
 
@@ -47,23 +69,34 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private GetRecordsKeptResponse? kept;
     private string? wrong;
-    private bool several;
+    private const string Here = "/feeding/files/clear";
+    [SupplyParameterFromQuery] private int? Whose { get; set; }
+    private IReadOnlyList<Baby> children = [];
+    /// <summary>The child whose records go, or 0 for every child's. Null until it's been said, when there are several.</summary>
+    private int? only;
 
     protected override async Task OnInitializedAsync()
     {
         Rights.Need("clear");
-        kept = await Api.RecordsKeptAsync(Context.RequestAborted);
-        several = await Api.OneOfSeveralAsync() is not null;
+        children = await Api.BabiesAsync();
+        only = HttpMethods.IsPost(Context.Request.Method) ? int.TryParse(Context.Request.Form["whose"], NumberStyles.None, CultureInfo.InvariantCulture, out var sent) ? sent : null
+            : Whose == 0 || children.Any(c => c.Id == Whose) ? Whose : children.Count > 1 ? null : 0;
+        // A form from before there were two didn't ask.
+        if (only is null && children.Count < 2) only = 0;
+        kept = await Api.RecordsKeptAsync(Context.RequestAborted, only ?? 0);
+        // Pressed twice: the first press took the form away with what there was to clear out.
+        if (HttpMethods.IsPost(Context.Request.Method) && only is not null && !kept.Kinds.Any(k => k.Clearable > 0)) Nav.NavigateTo(await Api.ToAsync("/feeding/files?cleared=0"));
     }
 
     private async Task ClearAsync()
     {
+        if (only is not { } whose) return;
         var form = Context.Request.Form;
         int cleared;
         try
         {
             var before = DateTime.TryParse(form["before"], CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var said) ? Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(said) : null;
-            cleared = (await Api.ClearDeletedAsync(form["confirm"].ToString().Trim(), before, Context.RequestAborted)).Kinds.Sum(k => k.Cleared);
+            cleared = (await Api.ClearDeletedAsync(form["confirm"].ToString().Trim(), before, whose, Context.RequestAborted)).Kinds.Sum(k => k.Cleared);
         }
         catch (ApiValidationException e)
         {

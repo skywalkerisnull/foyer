@@ -12,7 +12,7 @@ namespace Feeding.Module.Api;
 /// What was deleted long enough ago to be taken away for good, less whatever something that stays still points to: a food that was eaten, or that's in another; a medicine with doses; a feed a measurement
 /// was made at. What stays is all that isn't taken away here, so also what was deleted lately and may still be restored.
 /// </summary>
-internal sealed class Clearing(FeedingContext db, DateTime before)
+internal sealed class Clearing(FeedingContext db, DateTime before, int only = 0)
 {
     /// <summary>How long something deleted can still be brought back. Whatever says it takes it from here.</summary>
     public const int Days = 30;
@@ -64,7 +64,15 @@ internal sealed class Clearing(FeedingContext db, DateTime before)
             Of<FoodPlan>(plans, plans), Of<Meal>(meals, mealsGo), Of<SolidFood>(foods, foodsGo), Of<Medicine>(medicines, medicinesGo),
         ];
 
+        // What the children share is nobody's alone.
         async Task<List<int>> OldAsync<T>() where T : class, IRecord
+        {
+            var all = await EveryOldAsync<T>();
+            if (only == 0 || all.Count == 0) return all;
+            return typeof(IOfABaby).IsAssignableFrom(typeof(T)) ? await All<T>().Where(r => all.Contains(r.Id) && EF.Property<int>(r, nameof(IOfABaby.BabyId)) == only).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync(ct) : [];
+        }
+
+        async Task<List<int>> EveryOldAsync<T>() where T : class, IRecord
         {
             if (!hold) return await All<T>().Where(r => r.IsDeleted && EF.Property<DateTime?>(r, "DeletedAt") < before).Select(r => r.Id).ToListAsync(ct);
             var table = db.Model.FindEntityType(typeof(T))!.GetTableName();
