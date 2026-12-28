@@ -22,7 +22,7 @@ internal static class FileEndpoints
             try
             {
                 var (data, type) = await api.ExportAsync(what, first ?? "", last ?? "", home.Zone.Id, ct);
-                return File(http, data, type, what.ToString().ToLowerInvariant(), what == FileKind.Everything ? "json" : "csv", home);
+                return File(http, data, type, what == FileKind.Workbook ? "records" : what.ToString().ToLowerInvariant(), what switch { FileKind.Everything => "json", FileKind.Workbook => "xlsx", _ => "csv" }, home);
             }
             catch (ApiValidationException e)
             {

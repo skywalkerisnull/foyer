@@ -132,6 +132,45 @@ public class FilesTests(Containers containers)
     }
 
     [Fact]
+    public async Task A_workbook_has_a_sheet_for_each_kind_with_real_dates_and_figures_and_no_sums()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=Australia/Sydney");
+        using var api = await app.ApiAsync();
+        await FillAsync(api);
+        await api.PostAsync<Event>("events", new Event { Time = Rest.At("2026-12-18T02:00Z"), Title = "@SUM(A1)", Notes = "-2+3", Category = EventCategory.Other });
+        using var book = await BookAsync(api);
+        Assert.Equal(["Feeds", "Nappies", "Sleeps", "Solids", "Reactions", "Doses", "Measurements", "Events", "About"], book.Workbook.Worksheets.Select(w => w.Name));
+        var feeds = book.Workbook.Worksheets["Feeds"];
+        // The same columns as the CSV file's.
+        Assert.Equal((await FileAsync(api, FileKind.Feeds)).TrimStart('\uFEFF').Split("\r\n")[0].Split(','), Enumerable.Range(1, feeds.Dimension.Columns).Select(c => feeds.Cells[1, c].Text));
+        Assert.Equal(("21/12/2026 01:30", new DateTime(2026, 12, 21, 1, 30, 0), 120.0), (feeds.Cells["A2"].Text, feeds.Cells["A2"].GetValue<DateTime>(), feeds.Cells["E2"].Value));
+        Assert.Equal(7.85, book.Workbook.Worksheets["Measurements"].Cells["B2"].Value);
+        // Words as they were written, and marked as words.
+        Assert.Equal("=1+1, \"quoted\"\nand more", feeds.Cells["J2"].Value);
+        var events = book.Workbook.Worksheets["Events"];
+        Assert.Equal(("@SUM(A1)", "-2+3"), (events.Cells["C3"].Value, events.Cells["D3"].Value));
+        Assert.All((OfficeOpenXml.ExcelRange[])[feeds.Cells["J2"], events.Cells["C3"], events.Cells["D3"]], c => Assert.True(c.Style.QuotePrefix));
+        foreach (var sheet in book.Workbook.Worksheets) Assert.All(sheet.Cells, c => Assert.Equal("", c.Formula));
+        Assert.Contains(book.Workbook.Worksheets["About"].Cells, c => c.Text == "Australia/Sydney");
+        using var day = await BookAsync(api, "&first=2026-12-21&last=2026-12-21");
+        Assert.Equal((2, 1), (day.Workbook.Worksheets["Feeds"].Dimension.Rows, day.Workbook.Worksheets["Events"].Dimension.Rows));
+
+        var browser = await app.SignInAsync("sam");
+        Assert.Contains("value=\"Workbook\"", await browser.PageAsync("/feeding/files"));
+        using var file = await browser.GetAsync("/feeding/files/export?kind=Feeds&first=&last=&all=Workbook", Ct);
+        Assert.Equal($"feeding-records-{Today()}.xlsx", file.Content.Headers.ContentDisposition!.FileName);
+    }
+
+    private static async Task<OfficeOpenXml.ExcelPackage> BookAsync(HttpClient api, string more = "")
+    {
+        OfficeOpenXml.ExcelPackage.License.SetNonCommercialPersonal("Tests");
+        using var response = await api.GetAsync($"/feeding/v1/files/export?kind=10&time_zone=Australia/Sydney{more}", Ct);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", response.Content.Headers.ContentType!.MediaType);
+        return new(new MemoryStream(await response.Content.ReadAsByteArrayAsync(Ct)));
+    }
+
+    [Fact]
     public async Task How_much_there_is_is_counted_before_its_taken_out()
     {
         await using var app = await FeedingApp.StartAsync(containers);

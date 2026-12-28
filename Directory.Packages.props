@@ -46,6 +46,8 @@
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.1" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.1" />
     <!-- Feeding -->
+    <!-- Polyform Noncommercial 1.0.0: free for a family's own use. Anything commercial needs a licence bought from EPPlus Software. -->
+    <PackageVersion Include="EPPlus" Version="8.7.4" />
     <PackageVersion Include="Markdig" Version="1.8.0" />
   </ItemGroup>
 </Project>

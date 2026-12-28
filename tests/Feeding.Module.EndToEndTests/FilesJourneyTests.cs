@@ -64,6 +64,8 @@ public class FilesJourneyTests(Containers containers, Browsers browsers) : Journ
             await visit.LooksRightAsync(Named("files", script, width));
             var table = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Download", Exact = true }).ClickAsync());
             Assert.EndsWith(".csv", table.SuggestedFilename);
+            var book = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Download for Excel" }).ClickAsync());
+            Assert.EndsWith(".xlsx", book.SuggestedFilename);
             var all = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Download everything" }).ClickAsync());
             Assert.EndsWith(".json", all.SuggestedFilename);
             using var reader = new StreamReader(await all.CreateReadStreamAsync());

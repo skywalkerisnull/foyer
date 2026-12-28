@@ -45,6 +45,8 @@ enum FileKind {
   FILE_KIND_DOSES = 7;
   FILE_KIND_MEASUREMENTS = 8;
   FILE_KIND_EVENTS = 9;
+  // An Excel workbook with a sheet for each of the kinds from FEEDS to EVENTS, as their CSV files have them.
+  FILE_KIND_WORKBOOK = 10;
 }
 
 message GetExportRequest {

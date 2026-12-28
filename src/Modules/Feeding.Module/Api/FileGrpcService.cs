@@ -31,6 +31,13 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         // One moment of all the tables.
         await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         if (request.Kind == FileKind.Everything) return File("application/json", await Everything.WriteAsync(db, records.Now, days, ct));
+        if (request.Kind == FileKind.Workbook)
+        {
+            List<Table> sheets = [];
+            foreach (var kind in Tables.Kinds) sheets.Add(await Tables.ReadAsync(db, kind, days, zone, ct));
+            return File(Excel.ContentType, Excel.Write(sheets, days, zone, records.Now));
+        }
+
         var table = await Tables.ReadAsync(db, request.Kind, days, zone, ct);
         return File(Csv.ContentType, Csv.Of(table.Columns, table.Rows.Select(r => r.Select(Table.Say).ToList())));
 
