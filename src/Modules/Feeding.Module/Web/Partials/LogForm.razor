@@ -1,3 +1,4 @@
+@inject Uses Uses
 @* The form for logging something: on a page of its own, or in the sheet over any page. *@
 @if (Panel && !Editing)
 {
@@ -13,6 +14,12 @@
 }
 @* Not fixed: a form sent and refused draws its boxes again with what was wrong. *@
 <CascadingValue Value="this">
+    @if (off is not null)
+    {
+        <OffForm Off="@off" />
+    }
+    else if (on is not null)
+    {
     @switch (Kind)
     {
         case "feed": <FeedForm /> break;
@@ -29,6 +36,7 @@
         case "medicine": <MedicineForm /> break;
         case "formula": <FormulaForm /> break;
         case "baby": <BabyForm /> break;
+    }
     }
 </CascadingValue>
 
@@ -47,6 +55,16 @@
     [Parameter] public string? Action { get; set; }
     [Parameter] public string Back { get; set; } = "/feeding/today";
     public bool Editing => Action is not null;
+    /// <summary>What's on for its child.</summary>
+    public Used On => on!;
+    private Used? on;
+    private string? off;
+
+    protected override async Task OnInitializedAsync()
+    {
+        on = await Uses.OfAsync();
+        off = on.Kind(Kind) ? null : Switches.OfKind(Kind);
+    }
 
     public static string TitleOf(string kind) => kind switch { "feed" => "Log a feed", "nappy" => "Log a nappy", "sleep" => "Log a sleep", "dose" => "Give a medicine", "measurement" => "Record a measurement", "event" => "Record an event", "solids" => "Log solids", "reaction" => "Record a reaction", _ => "Feeding" };
 

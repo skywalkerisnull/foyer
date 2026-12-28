@@ -48,4 +48,6 @@ message GetTodayResponse {
   int32 sleep_minutes = 15;
   // The medicines this child is given.
   repeated Medicine medicines = 16;
+  // What's turned off for this child, by id, such as feeding.sleep. Nothing is said of it above, which isn't the same as there being none.
+  repeated string turned_off = 17;
 }

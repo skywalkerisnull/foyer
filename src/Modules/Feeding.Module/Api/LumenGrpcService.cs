@@ -17,7 +17,7 @@ using ConversationSummary = Feeding.Contracts.V1.ConversationSummary;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
+[Authorize(Policy = Policies.Member), NoFeature("It has settings of its own.")]
 internal sealed class LumenGrpcService(
     IDbContextFactory<FeedingContext> contexts, ChatService chat, LumenProposalService proposals, Answers answers, LumenSettings settings, ZonedSession session, IRealTimeService changes, TimeProvider clock)
     : LumenService.LumenServiceBase

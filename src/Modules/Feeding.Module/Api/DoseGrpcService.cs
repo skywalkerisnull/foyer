@@ -11,10 +11,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class DoseGrpcService(Records records, Turns turns, MedicationService medicines, IDbContextFactory<FeedingContext> contexts) : DoseService.DoseServiceBase
+internal sealed class DoseGrpcService(Records records, Turns turns, MedicationService medicines, IFeatures features, IDbContextFactory<FeedingContext> contexts) : DoseService.DoseServiceBase
 {
     private const string What = "Dose";
 
+    [NeedsFeature(Switches.Medicines)]
     public override async Task<ListDosesResponse> ListDoses(ListDosesRequest request, ServerCallContext context)
     {
         var (from, to) = new Problems().Range(request.From, request.To, records.Now);
@@ -24,9 +25,11 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
         return new() { Doses = { rows.Select(d => ToContract(d, names)) } };
     }
 
+    [NeedsFeature(Switches.Medicines)]
     public override async Task<GetDoseResponse> GetDose(GetDoseRequest request, ServerCallContext context) =>
         new() { Dose = await ToContractAsync(await records.GetAsync<MedicationDose>(request.Id, What, Any, context.CancellationToken), context.CancellationToken) };
 
+    [NoFeature("Of medicines or vitamin D, as it's asked. One that's recorded is always looked at: it says a dose was too soon.")]
     public override async Task<GetDoseCheckResponse> GetDoseCheck(GetDoseCheckRequest request, ServerCallContext context)
     {
         var problems = new Problems();
@@ -41,6 +44,9 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
             else throw Problems.NotFound(What);
         }
 
+        // Before it's given, only what can be.
+        if (id is null && features.Here() is var used && (vitaminD ? Switches.VitaminD : Switches.Medicines) is var of && !used[of]) throw Problems.NotNow(await WhoseInterceptor.SaysAsync(features, db, of, context.CancellationToken));
+
         // One recorded may be of a medicine deleted since. One still to be given can't.
         var medicine = vitaminD ? null : await db.Medicines.AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(m => m.Id == which && (itself != null || !m.IsDeleted), context.CancellationToken);
         problems.Unless(vitaminD || medicine is not null, "medicine_id", "Choose a medicine.");
@@ -53,6 +59,7 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
+    [NeedsFeature(Switches.Medicines)]
     public override async Task<CreateDoseResponse> CreateDose(CreateDoseRequest request, ServerCallContext context)
     {
         var dose = request.Dose ?? new();
@@ -76,6 +83,7 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
+    [NeedsFeature(Switches.Medicines)]
     public override async Task<UpdateDoseResponse> UpdateDose(UpdateDoseRequest request, ServerCallContext context)
     {
         var dose = request.Dose ?? new();
@@ -95,6 +103,7 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
+    [NeedsFeature(Switches.Medicines)]
     public override async Task<DeleteDoseResponse> DeleteDose(DeleteDoseRequest request, ServerCallContext context)
     {
         await records.GetAsync<MedicationDose>(request.Id, What, Any, context.CancellationToken);
@@ -103,6 +112,7 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
+    [NeedsFeature(Switches.Medicines)]
     public override async Task<RestoreDoseResponse> RestoreDose(RestoreDoseRequest request, ServerCallContext context)
     {
         await records.GetAsync<MedicationDose>(request.Id, What, Any, context.CancellationToken, evenDeleted: true);

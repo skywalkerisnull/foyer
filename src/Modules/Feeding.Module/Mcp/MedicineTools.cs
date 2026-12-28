@@ -9,7 +9,7 @@ using ModelContextProtocol.Server;
 namespace Feeding.Module.Mcp;
 
 /// <summary>Which medicines there are and how often they may be given. A wrong limit could harm, so each one is the person's to approve.</summary>
-[McpServerToolType]
+[McpServerToolType, NeedsFeature(Switches.Medicines)]
 internal sealed class MedicineTools(FeedingClient api, Telling tell)
 {
     private const string Hours = "The least time between doses, from the label, a pharmacist or a doctor. Never your own figure.";
@@ -112,6 +112,7 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
         return $"Bring back the medicine {AsksFirstAttribute.Named(medicine.Name)}. {All(medicine)}";
     }
 
+    [NeedsFeature(Switches.Formula)]
     [Rpc("GetFormulaGuide", "UpdateFormulaSettings", "ListBabies")]
     [AsksFirst(Says = nameof(SaysFormula))]
     [McpServerTool(Name = "change_formula_settings", Title = "Change the formula guide's settings", Destructive = true, Idempotent = true, OpenWorld = false)]

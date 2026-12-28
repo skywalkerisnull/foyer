@@ -2,14 +2,17 @@
 @inject Household Home
 @inject Live Live
 @inject Rights Rights
+@inject Uses Uses
 @* As today's app has its main screen. What changes by itself is in the regions marked data-fresh. *@
-@if (today is not null)
+@if (today is not null && on is not null)
 {
     <div class="wrap two fd" id="today" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <h1 class="unseen">Today</h1>
         <div class="head"><WhosePage />
             <Said Done="@Done" Back="today" />
-            <div class="nows" id="live-last" data-fresh>
+            <div class="nows" id="live-last" data-tiles="@tiles" style="--tiles:@tiles" data-fresh>
+                @if (on[Switches.Sleep])
+                {
                 <NowTile Kind="sleep">
                     @if (today.CurrentSleep is { } asleep)
                     {
@@ -24,6 +27,9 @@
                         <small><Icon Name="moon" />Now</small><b>–</b><small>No sleeps yet</small>
                     }
                 </NowTile>
+                }
+                @if (on[Switches.Feeds])
+                {
                 <NowTile Kind="feed">
                     <small><Icon Name="feeding" /><span>Last feed</span></small>
                     @if (today.LastFeed is { } feed)
@@ -35,6 +41,9 @@
                         <b>–</b><small>No feeds yet</small>
                     }
                 </NowTile>
+                }
+                @if (on[Switches.Nappies])
+                {
                 <NowTile Kind="nappy">
                     <small><Icon Name="nappy" /><span>Last nappy</span></small>
                     @if (today.LastNappy is { } nappy)
@@ -46,6 +55,7 @@
                         <b>–</b><small>No nappies yet</small>
                     }
                 </NowTile>
+                }
                 <RoomNow Tile="true" />
                 @if (Rights.Log && today.LastFeed is { Breast: true, HasBreastMinutes: false } going && Home.StillGoing(going.Time))
                 {
@@ -62,17 +72,38 @@
                 </section>
             }
             <div class="col" id="live-now" data-fresh data-ages="@(today.CurrentSleep is not null)">
+            @if (sums > 0 || on[Switches.VitaminD])
+            {
             <section>
                 <div class="sh"><h2>So far today</h2><small>@Home.Today.ToString("dddd", System.Globalization.CultureInfo.InvariantCulture)</small><LumenLink Class="" Label="Today" Range="LumenRange.Today" Text="Summarise today so far." /></div>
-                <dl class="sums">
-                    <div style="@Marks.Colour("feed")"><dt>Feeds</dt><dd><b>@today.Feeds</b><small>@Words.List(today.EbmMl + today.FormulaMl > 0 ? $"{today.EbmMl + today.FormulaMl} mL" : "", today.BreastMinutes > 0 ? $"{Household.Span(today.BreastMinutes)} breast" : "")</small></dd></div>
-                    <div style="@Marks.Colour("nappy")"><dt>Nappies</dt><dd><b>@today.Nappies</b><small>@Words.List(today.Wet > 0 ? $"{today.Wet} wet" : "", today.Dirty > 0 ? $"{today.Dirty} dirty" : "")</small></dd></div>
-                    <div style="@Marks.Colour("sleep")"><dt>Sleep</dt><dd><b>@Household.Span(today.SleepMinutes)</b><small>@Words.Count(today.Sleeps, "sleep", "sleeps")</small></dd></div>
-                    <div style="@Marks.Colour("solids")"><dt>Meals</dt><dd><b>@sittings.Count(s => s != MealOfDay.Snack)</b><small>@Words.List(sittings.Count(s => s == MealOfDay.Snack) is > 0 and var snacks ? Words.Count(snacks, "snack", "snacks") : "", allergensToday > 0 ? Words.Count(allergensToday, "allergen", "allergens") : "")</small></dd></div>
-                    <div class="line" style="@Marks.Colour("dose")"><dt>Vitamin D</dt><dd><b data-vitamin-d>@(today.VitaminD ? "Given" : "Not yet")</b></dd></div>
+                <dl class="sums" style="@($"--n:{sums + (on[Switches.VitaminD] ? 1 : 0)};--few:{Math.Max(1, sums)}")">
+                    @if (on[Switches.Feeds])
+                    {
+                        <div style="@Marks.Colour("feed")"><dt>Feeds</dt><dd><b>@today.Feeds</b><small>@Words.List(today.EbmMl + today.FormulaMl > 0 ? $"{today.EbmMl + today.FormulaMl} mL" : "", today.BreastMinutes > 0 ? $"{Household.Span(today.BreastMinutes)} breast" : "")</small></dd></div>
+                    }
+                    @if (on[Switches.Nappies])
+                    {
+                        <div style="@Marks.Colour("nappy")"><dt>Nappies</dt><dd><b>@today.Nappies</b><small>@Words.List(today.Wet > 0 ? $"{today.Wet} wet" : "", today.Dirty > 0 ? $"{today.Dirty} dirty" : "")</small></dd></div>
+                    }
+                    @if (on[Switches.Sleep])
+                    {
+                        <div style="@Marks.Colour("sleep")"><dt>Sleep</dt><dd><b>@Household.Span(today.SleepMinutes)</b><small>@Words.Count(today.Sleeps, "sleep", "sleeps")</small></dd></div>
+                    }
+                    @if (on[Switches.Solids])
+                    {
+                        <div style="@Marks.Colour("solids")"><dt>Meals</dt><dd><b>@sittings.Count(s => s != MealOfDay.Snack)</b><small>@Words.List(sittings.Count(s => s == MealOfDay.Snack) is > 0 and var snacks ? Words.Count(snacks, "snack", "snacks") : "", allergensToday > 0 ? Words.Count(allergensToday, "allergen", "allergens") : "")</small></dd></div>
+                    }
+                    @if (on[Switches.VitaminD])
+                    {
+                        <div class="line" style="@Marks.Colour("dose")"><dt>Vitamin D</dt><dd><b data-vitamin-d>@(today.VitaminD ? "Given" : "Not yet")</b></dd></div>
+                    }
                 </dl>
             </section>
-            @if (allergens.Count > 0)
+            }
+            @if (!on[Switches.Solids])
+            {
+            }
+            else if (allergens.Count > 0)
             {
                 <AllergenGrid Of="allergens" />
             }
@@ -80,6 +111,8 @@
             {
                 <section><div class="sh"><h2>Allergens</h2><a href="@Api.To("/feeding/foods")">Foods</a></div><p class="n">No allergens tracked. Tick "Allergen" on a food to start.</p></section>
             }
+            @if (on[Switches.Medicines])
+            {
             <section>
                 <div class="sh"><h2>Medicines</h2><a href="@Api.To("/feeding/medicines")">Manage</a></div>
                 @if (today.Medicines.Count == 0)
@@ -91,9 +124,12 @@
                     <div class="li"><span class="tile s" style="@Marks.Colour("dose")"><Icon Name="pill" /></span><span class="grow"><strong>@m.Name</strong><MedicineState Of="m" /></span><LogLink Kind="dose" Medicine="m.Id" Class="btn give"><Icon Name="plus" />Give<span class="unseen"> @m.Name</span></LogLink></div>
                 }
             </section>
+            }
             </div>
         </div>
         <div class="col" id="live-day" data-fresh>
+            @if (on[Switches.Solids])
+            {
             <section>
                 <div class="sh"><h2>Solids</h2><a href="@Api.To("/feeding/solids")">All</a></div>
                 @if (overdue.Count > 0)
@@ -123,6 +159,7 @@
                 }
                 <div class="btns"><a class="btn" href="@Api.To("/feeding/solids/plan")">@(Rights.Food ? "Change the plan" : "The plan")</a></div>
             </section>
+            }
             <section>
                 <div class="sh"><h2>Latest</h2><a href="@Api.To("/feeding/timeline")">Timeline</a></div>
                 @if (latest.Count == 0)
@@ -173,6 +210,9 @@
     private const int Most = 15;
     private static readonly MealOfDay[] Order = [MealOfDay.Breakfast, MealOfDay.Lunch, MealOfDay.Snack, MealOfDay.Dinner];
     private GetTodayResponse? today;
+    private Used? on;
+    /// <summary>How many there are at the top, but for the room, and of the figures, but for vitamin D: what the rows are laid out by.</summary>
+    private int tiles, sums;
     private string version = "";
     private IReadOnlyList<IReadOnlyList<TimelineEntry>> latest = [];
     private IReadOnlyList<Allergen> allergens = [];
@@ -189,8 +229,12 @@
     {
         version = Live.Version; // Before reading: behind is only a look too many, ahead would be a change missed.
         var day = $"{Home.Today:yyyy-MM-dd}";
-        var (entries, plan, eaten) = (Api.TimelineAsync(Home.Today.AddDays(-2), Home.Today, Home.Zone.Id, false, default), Api.PlanAsync(Home.Today, Home.Today.AddDays(13), default), Api.ServingsAsync(Home.Today, Home.Today, default));
-        var (all, foods) = (Api.AllergensAsync(Home.Zone.Id, default), Api.FoodsAsync(Home.Zone.Id, default));
+        var used = await Uses.OfAsync();
+        var solids = used[Switches.Solids];
+        (tiles, sums) = (used.Count(Switches.Sleep, Switches.Feeds, Switches.Nappies), used.Count(Switches.Sleep, Switches.Feeds, Switches.Nappies, Switches.Solids));
+        var entries = Api.TimelineAsync(Home.Today.AddDays(-2), Home.Today, Home.Zone.Id, false, default);
+        var (plan, eaten) = (If(() => Api.PlanAsync(Home.Today, Home.Today.AddDays(13), default)), If(() => Api.ServingsAsync(Home.Today, Home.Today, default)));
+        var (all, foods) = (If(() => Api.AllergensAsync(Home.Zone.Id, default)), If(() => Api.FoodsAsync(Home.Zone.Id, default)));
         var answer = await Api.TodayAsync(Home.Zone.Id, default);
         allergens = [.. (await all).OrderBy(a => a.Name)];
         allergensToday = allergens.Count(a => a.LastGiven == day);
@@ -202,7 +246,9 @@
         var now = Home.Now.Hour switch { < 10 => 0, < 14 => 1, < 17 => 2, _ => 3 };
         planned = [.. (await plan).Where(m => (m.Date != day || Array.IndexOf(Order, m.MealOfDay) >= now) && m.Items.Any(i => !i.Given)).OrderBy(m => m.Date, StringComparer.Ordinal).ThenBy(m => Array.IndexOf(Order, m.MealOfDay)).Take(3)];
         latest = [.. (await entries).GroupBy(e => e.Kind is EntryKind.Solids or EntryKind.Meal ? $"{e.Time} {Meal(e)}" : $"{e.Kind} {e.Id}").Select(g => (IReadOnlyList<TimelineEntry>)[.. g]).Take(Most)];
-        today = answer;
+        (today, on) = (answer, used);
+
+        Task<IReadOnlyList<T>> If<T>(Func<Task<IReadOnlyList<T>>> ask) => solids ? ask() : Task.FromResult<IReadOnlyList<T>>([]);
     }
 
     /// <summary>"Lunch · Egg", as the timeline has it: which meal, and what of.</summary>

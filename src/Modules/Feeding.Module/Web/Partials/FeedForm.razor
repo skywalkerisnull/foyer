@@ -15,7 +15,7 @@
     <fieldset aria-describedby="breast-error">
         <legend>What</legend>
         <div class="seg">
-            @foreach (var (name, label) in new[] { ("breast", "Breast"), ("ebm", "Expressed"), ("formula", "Formula") })
+            @foreach (var (name, label) in new[] { ("breast", "Breast"), ("ebm", "Expressed"), ("formula", "Formula") }.Where(w => w.Item1 != "formula" || Formula))
             {
                 <label><input type="checkbox" name="@name" value="true" checked="@Of.Posted.Ticked(name)" /><span><Icon Name="check" />@label</span></label>
             }
@@ -25,13 +25,23 @@
     <Field Name="breast_minutes" Label="Minutes at the breast" Number="true" Max="3" Class="if-breast" Step="1" From="@(began is null ? null : Home.MinutesSince(began).ToString(System.Globalization.CultureInfo.InvariantCulture))" />
     <Choice Name="attachment" Label="Attachment" Class="if-breast" Options="Attachments" />
     <Field Name="ebm_ml" Label="Expressed milk, mL" Step="10" Number="true" Max="4" Class="if-ebm" Hint="@(Noted("ebm_note") ?? expressed)" Suggest="suggestedExpressed" />
+    @if (Formula)
+    {
     <Field Name="formula_ml" Label="Formula, mL" Step="10" Number="true" Max="4" Class="if-formula" Hint="@(Noted("formula_note") ?? guide)" Suggest="suggested" />
+    }
+    @if (VitaminD)
+    {
     <div class="vit"><label><input type="checkbox" name="vitamin_d" value="true" checked="@Of.Posted.Ticked("vitamin_d")" aria-describedby="@(given is null ? null : "vitamin-d-now")" /><Icon Name="drop" /><span>Vitamin D given</span></label>
         @if (given is { } times)
         {
             <p class="n" id="vitamin-d-now" data-given="@(times > 0)">@(times switch { 0 => "Not given yet today", 1 => "Already given today", 2 => "Already given twice today", _ => $"Already given {times} times today" })</p>
         }
+        @if (Of.Error("vitamin_d") is { } wrong)
+        {
+            <p class="wrong" role="alert">@wrong</p>
+        }
     </div>
+    }
     <When />
     <Field Name="notes" Label="Notes" Long="true" Placeholder="Such as settling, or position" Max="4000" />
     <AskSure Before="Vitamin D: " Label="Vitamin D was given" />
@@ -42,6 +52,9 @@
     /// <summary>Some older amounts are words, and stay unless a number takes their place.</summary>
     private string? Noted(string field) => Of.Posted[field] is { Length: > 0 } note ? $"Recorded as “{note}”" : null;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
+    /// <summary>Off, it isn't offered. On a feed that has it already it's still shown, so that changing something else doesn't take it off.</summary>
+    private bool Formula => Of.On[Switches.Formula] || Of.Posted.Ticked("formula");
+    private bool VitaminD => Of.On[Switches.VitaminD] || Of.Posted.Ticked("vitamin_d");
     private string? guide, expressed;
     private int? suggested, suggestedExpressed;
     /// <summary>How many times vitamin D has been given today, if that's known.</summary>
@@ -59,9 +72,13 @@
 
         try
         {
-            var vitaminD = await Api.VitaminDAsync(Home.Zone.Id, default);
-            given = vitaminD.FeedsToday + vitaminD.DosesToday;
-            if (await Api.FormulaAsync(null, null, Home.Zone.Id, default) is { State: FormulaGuideState.Ready, Settings.Suggest: true, WeighedTime: { } weighed } found && Home.MinutesSince(weighed) <= 28 * 1440)
+            if (Of.On[Switches.VitaminD])
+            {
+                var vitaminD = await Api.VitaminDAsync(Home.Zone.Id, default);
+                given = vitaminD.FeedsToday + vitaminD.DosesToday;
+            }
+
+            if (Of.On[Switches.Formula] && await Api.FormulaAsync(null, null, Home.Zone.Id, default) is { State: FormulaGuideState.Ready, Settings.Suggest: true, WeighedTime: { } weighed } found && Home.MinutesSince(weighed) <= 28 * 1440)
                 (guide, suggested, expressed, suggestedExpressed) = ($"The guide is {found.MlPerFeed} mL a feed, for {Words.Figure(found.WeightKg)} kg", found.MlPerFeed, $"The formula guide is {found.ExpressedMlPerFeed} mL a feed, for {Words.Figure(found.WeightKg)} kg", found.ExpressedMlPerFeed);
         }
         catch (HttpRequestException)

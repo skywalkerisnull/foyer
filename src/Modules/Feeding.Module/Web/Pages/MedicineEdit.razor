@@ -1,5 +1,6 @@
 @page "/feeding/medicines/new"
 @page "/feeding/medicines/{Id:int}"
+@attribute [NeedsFeature(Switches.Medicines)]
 @inject FeedingClient Api
 @inject Rights Rights
 <EditRecord Kind="medicine" One="a medicine" Id="Id" At="/feeding/medicines" List="/feeding/medicines" Fresh="Fresh" Above="Switch" Instead="@($"If it's only that you've stopped giving it, press “Stop giving it{To}” instead.")" />

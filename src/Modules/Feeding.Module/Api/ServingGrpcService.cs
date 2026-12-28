@@ -16,8 +16,8 @@ using MealRow = Feeding.Models.Solids.Meal;
 namespace Feeding.Module.Api;
 
 /// <summary>What was eaten. A food on its own is one kind of row and a meal another, so an id says which.</summary>
-[Authorize(Policy = Policies.Member)]
-internal sealed partial class ServingGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes) : ServingService.ServingServiceBase
+[Authorize(Policy = Policies.Member), NeedsFeature(Switches.Solids)]
+internal sealed partial class ServingGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IFeatures features) : ServingService.ServingServiceBase
 {
     private const string What = "Serving";
     private const int Most = 40;
@@ -112,7 +112,7 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
         problems.ThrowIfAny();
 
         var others = children.Where(c => c.Id != WhoseRecords.Baby).ToList();
-        AlsoFor.RefusePutAway(others);
+        AlsoFor.RefusePutAway(others, features);
         await AskAsync(db, others, [.. foodIds, .. meals.SelectMany(m => m.Components).Select(c => c.FoodId)], added, LocalTimes.DayOf(at, zone), request.AlsoIfReacted, ct);
 
         foreach (var food in await NamedAsync(db, added, first ? id : null, now, ct))

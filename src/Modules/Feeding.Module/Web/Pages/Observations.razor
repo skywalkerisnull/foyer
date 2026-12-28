@@ -1,4 +1,5 @@
 @page "/feeding/observations"
+@attribute [AnyFeature(Switches.Measurements, Switches.Medicines, Switches.Feeds, Switches.Nappies)]
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
@@ -11,12 +12,16 @@
             <a class="btn" href="@Api.To($"/feeding/files{(kind == "medicine" ? "?kind=Doses" : kind is "" or "notes" ? "" : "?kind=Measurements")}")"><Icon Name="down" />Export</a></div>
         <Said Done="@Done" Back="@Here" />
         <nav class="seg mini run" aria-label="Kind">
-            @foreach (var (id, name, all) in Kinds)
+            @foreach (var (id, name, all) in Offered)
             {
                 <a href="@Api.To($"/feeding/observations{(id.Length > 0 ? "?kind=" + id : "")}")" aria-label="@all" aria-current="@(id == kind ? "page" : null)">@name</a>
             }
         </nav>
         <section id="live-observations" data-fresh>
+            @if (kind == "medicine" && !On[Switches.Feeds])
+            {
+                <p class="n">Vitamin D ticked with a feed isn't listed while feeds are turned off.</p>
+            }
             @if (rows.Count == 0)
             {
                 <p class="n">Nothing recorded.</p>
@@ -39,6 +44,9 @@
     private static readonly IReadOnlyList<(string Id, string Name, string All)> Kinds =
         [("", "All", "All"), ("temperature", "Temp", "Temperature"), ("weight", "Weight", "Weight"), ("length", "Length", "Length"), ("head", "Head", "Head"), ("medicine", "Meds", "Medicines"), ("notes", "Notes", "With notes")];
 
+    /// <summary>Those there may be something of.</summary>
+    private IEnumerable<(string Id, string Name, string All)> Offered => Kinds.Where(k => k.Id switch { "" or "notes" => true, "medicine" => On[Switches.Medicines], _ => On[Switches.Measurements] });
+
     private sealed record Row(string Kind, EntryKind Entry, int Id, string Name, Google.Protobuf.WellKnownTypes.Timestamp Time, string What, string Notes, params string[] Of);
 
     [SupplyParameterFromQuery(Name = "kind")] private string? Asked { get; set; }
@@ -53,18 +61,18 @@
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
-        kind = Kinds.Any(k => k.Id == Asked) ? Asked! : "";
+        kind = Offered.Any(k => k.Id == Asked) ? Asked! : "";
         var from = LocalTimes.StartOf(Home.Today.AddDays(-Days), Home.Zone);
-        var measured = Api.SinceAsync<ListMeasurementsResponse>("measurements", from, default);
-        var doses = Api.SinceAsync<ListDosesResponse>("doses", from, default);
-        var feeds = Api.SinceAsync<ListFeedsResponse>("feeds", from, default);
-        var nappies = Api.SinceAsync<ListNappiesResponse>("nappies", from, default);
+        var measured = On[Switches.Measurements] ? Api.SinceAsync<ListMeasurementsResponse>("measurements", from, default) : Task.FromResult(new ListMeasurementsResponse());
+        var doses = On[Switches.Medicines] ? Api.SinceAsync<ListDosesResponse>("doses", from, default) : Task.FromResult(new ListDosesResponse());
+        var feeds = On[Switches.Feeds] ? Api.SinceAsync<ListFeedsResponse>("feeds", from, default) : Task.FromResult(new ListFeedsResponse());
+        var nappies = On[Switches.Nappies] ? Api.SinceAsync<ListNappiesResponse>("nappies", from, default) : Task.FromResult(new ListNappiesResponse());
         var all = (await measured).Measurements.Select(m => new Row("measurement", EntryKind.Measurement, m.Id, Words.NameOf(m), m.Time, Figures(m), m.Notes,
                 m.HasTemperatureC ? "temperature" : "", m.HasWeightKg ? "weight" : "", m.HasLengthCm ? "length" : "", m.HasHeadCm ? "head" : ""))
             .Concat((await doses).Doses.Select(d => new Row("dose", EntryKind.Dose, d.Id, "Medicine", d.Time, d.MedicineName, d.Notes, "medicine")))
             .Concat((await feeds).Feeds.Where(f => f.Notes.Length > 0).Select(f => new Row("feed", EntryKind.Feed, f.Id, "Feed", f.Time, Words.Of(f), f.Notes)))
             // Vitamin D ticked on a feed was given as much as a dose was. Among everything it would be most of the list.
-            .Concat((await feeds).Feeds.Where(f => f.VitaminD && kind == "medicine").Select(f => new Row("feed", EntryKind.Feed, f.Id, "Medicine", f.Time, "Vitamin D, with a feed", f.Notes, "medicine")))
+            .Concat((await feeds).Feeds.Where(f => f.VitaminD && kind == "medicine" && On[Switches.VitaminD]).Select(f => new Row("feed", EntryKind.Feed, f.Id, "Medicine", f.Time, "Vitamin D, with a feed", f.Notes, "medicine")))
             // One recorded with a feed has the same notes, and is there already.
             .Concat((await nappies).Nappies.Where(n => n.Notes.Length > 0 && !n.WithFeed).Select(n => new Row("nappy", EntryKind.Nappy, n.Id, "Nappy", n.Time, Words.Of(n), n.Notes)));
         rows = [.. all.Where(r => kind.Length == 0 || (kind == "notes" ? r.Notes.Length > 0 : r.Of.Contains(kind))).OrderByDescending(r => r.Time.ToDateTime())];

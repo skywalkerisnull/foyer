@@ -15,8 +15,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
-internal sealed class FileGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes) : FileService.FileServiceBase
+[Authorize(Policy = Policies.Member), NoFeature("Taking records out has everything, whatever is off. Bringing them in looks at what they are.")]
+internal sealed class FileGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IFeatures features) : FileService.FileServiceBase
 {
     public const int Most = 25 * 1024 * 1024;
 
@@ -127,6 +127,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         // One file at a time, so that the same one sent twice finds itself there.
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.import'))", ct);
         var answer = new ImportRecordsResponse();
+        var (used, off) = (features.Here(), new SortedSet<string>(StringComparer.Ordinal));
         if (sent is not null)
         {
             answer.LeftOut.Add(sent.LeftOut);
@@ -175,6 +176,13 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
             answer.ProblemCount = table.Problems.Count;
         }
 
+        // Said before anyone brings it in, too. What's here already is as it was, off or not.
+        if (off.Count > 0)
+        {
+            problems.Add("file", $"There's something in it that can't be brought in while it's turned off. {string.Join(' ', off.Select(Switches.Says))}");
+            problems.ThrowIfAny();
+        }
+
         if (!request.Save) return answer;
         try
         {
@@ -210,6 +218,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
                 }
             }
 
+            if (kind.Added > 0) off.UnionWith(used.Off(Switches.Medicines));
             if (kind.Added + kind.AlreadyThere > 0) answer.Kinds.Add(kind);
         }
 
@@ -260,9 +269,19 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
             }
 
             kind.Added = added.Count;
+            foreach (var row in added) off.UnionWith(used.Off(OfRow(row)));
             answer.Kinds.Add(kind);
         }
     }
+
+    /// <summary>What a record is of. A feed with a nappy is of both, and vitamin D or formula on it too.</summary>
+    private static IEnumerable<string> OfRow(object row) => row switch
+    {
+        FeedingEntry e => new[] { (FeedGrpcService.IsFeed(e), Switches.Feeds), (NappyGrpcService.IsNappy(e), Switches.Nappies), (e.VitaminDAdministered, Switches.VitaminD), (e.IsIF, Switches.Formula) }.Where(o => o.Item1).Select(o => o.Item2),
+        SleepSession => [Switches.Sleep], BaseMeasurement => [Switches.Measurements], Models.Events.BabyEvent => [Switches.Events], Models.Medications.MedicationDose => [Switches.Medicines],
+        SolidFoodLog or MealLog or FoodReaction => [Switches.Solids],
+        _ => throw new ArgumentException($"Say what a {row.GetType().Name} is of.", nameof(row)),
+    };
 
     /// <summary>Whose the records are to be, and which others there are here.</summary>
     private static async Task<Everything.Who> WhoAsync(FeedingContext db, CancellationToken ct)

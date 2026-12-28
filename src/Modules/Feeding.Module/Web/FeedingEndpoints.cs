@@ -18,22 +18,22 @@ internal static class FeedingEndpoints
         MapUndo(routes);
         routes.MapFoods();
         // Asked again by a page that's open, for a form too: nothing else in one is ever changed (live.js).
-        routes.MapGet("/medicines/states", () => new RazorComponentResult<MedicineStates>());
+        routes.MapGet("/medicines/states", () => new RazorComponentResult<MedicineStates>()).WithMetadata(new NeedsFeatureAttribute(Switches.Medicines));
         // And the last feed, over a page that has nothing else to keep up.
-        routes.MapGet("/last-feed", () => new RazorComponentResult<LastFeed>());
+        routes.MapGet("/last-feed", () => new RazorComponentResult<LastFeed>()).WithMetadata(new NoFeatureAttribute("Empty when feeds are off."));
         // What was given with no connection and has now been sent (waits.js).
-        routes.MapGet("/doses/late", ([FromQuery] Guid[] id) => new RazorComponentResult<LateDoses>(new { Ids = id.Take(50).ToArray() }));
-        routes.MapGet("/room", (bool? tile) => new RazorComponentResult<RoomNow>(new { Tile = tile ?? false }));
+        routes.MapGet("/doses/late", ([FromQuery] Guid[] id) => new RazorComponentResult<LateDoses>(new { Ids = id.Take(50).ToArray() })).WithMetadata(new NoFeatureAttribute("What was given too soon is said, whatever has been turned off since."));
+        routes.MapGet("/room", (bool? tile) => new RazorComponentResult<RoomNow>(new { Tile = tile ?? false })).WithMetadata(new NoFeatureAttribute("Empty when the room is off, so that it goes from a page that's open."));
         routes.MapGet("/log/panel", (Rights rights) =>
         {
             rights.Need("feed");
             return new RazorComponentResult<LogMenu>();
-        });
+        }).WithMetadata(new NoFeatureAttribute("Offers what's on."));
         routes.MapGet("/log/{kind}/panel", (string kind, int? medicine, int[]? food, int? meal, string? date, string? time, Logbook book, Rights rights) =>
         {
             rights.Need(kind);
             return Panel(kind, book.Fresh(food, date, time, meal), Logbook.NoErrors, medicine);
-        });
+        }).WithMetadata(new ByKindAttribute());
 
         // Saved: said, and the page it was opened over sees to itself (feeding.js, live.js). Not saved: the form again, where it was.
         routes.MapPost("/log/{kind}/panel", async Task<IResult> (string kind, [FromForm] IFormCollection form, Logbook book, Rights rights, HttpContext http, CancellationToken ct) =>
@@ -59,7 +59,7 @@ internal static class FeedingEndpoints
 
             Again(http);
             return Panel(kind, outcome.Left ?? posted, outcome.Errors, null);
-        });
+        }).WithMetadata(new ByKindAttribute());
         MapChanging(routes);
     }
 
@@ -74,7 +74,7 @@ internal static class FeedingEndpoints
             if (alone != true && await sittings.TogetherAsync(kind, id, ct) is { } all) return Whole(all.Id, at, all, sittings.Of(all));
             var open = await corrections.OpenAsync(kind, id, ct);
             return One(kind, id, at, open, new(false, open.Fields, Logbook.NoErrors));
-        });
+        }).WithMetadata(new ByKindAttribute());
         routes.MapPost("/timeline/{kind}/{id:int}/panel", async Task<IResult> (string kind, int id, [FromForm] IFormCollection form, HttpContext http, Corrections corrections, Rights rights, CancellationToken ct) =>
         {
             if (!Corrections.Kinds.Contains(kind)) throw new ApiNotFoundException();
@@ -83,13 +83,13 @@ internal static class FeedingEndpoints
             if (outcome.Saved) return Saved(http);
             Again(http);
             return One(kind, id, TimelineAt.Of(http.Request.Query), await OrGoneAsync(corrections.OpenAsync(kind, id, ct)), outcome);
-        });
+        }).WithMetadata(new ByKindAttribute());
         routes.MapGet("/solids/sitting/{id}/panel", async (string id, HttpRequest request, FeedingClient api, Sittings sittings, Rights rights, CancellationToken ct) =>
         {
             rights.Need(Sittings.Kind);
             var all = await api.SittingAsync(id, ct);
             return Whole(id, Sittings.From(request.Query), all, sittings.Of(all));
-        });
+        }).WithMetadata(new ByKindAttribute(Sittings.Kind));
         routes.MapPost("/solids/sitting/{id}/panel", async Task<IResult> (string id, [FromForm] IFormCollection form, HttpContext http, FeedingClient api, Sittings sittings, Rights rights, CancellationToken ct) =>
         {
             var (posted, at) = (Posted.From(form), Sittings.From(http.Request.Query));
@@ -104,7 +104,7 @@ internal static class FeedingEndpoints
             // To the list, where it can be put back.
             http.Response.Headers["HX-Redirect"] = at.Url(done: Sittings.Done(outcome));
             return Results.Text("");
-        });
+        }).WithMetadata(new ByKindAttribute(Sittings.Kind));
     }
 
     private static readonly IReadOnlyDictionary<string, string> NotYours = new Dictionary<string, string> { [""] = "This isn't yours to change any more. Ask an adult to do it, or to let you." };
@@ -115,7 +115,8 @@ internal static class FeedingEndpoints
         {
             return await asked;
         }
-        catch (ApiNotFoundException)
+        // Or turned off meanwhile, which the form says.
+        catch (Exception e) when (e is ApiNotFoundException or ApiValidationException)
         {
             return null;
         }
@@ -151,7 +152,7 @@ internal static class FeedingEndpoints
             }
 
             return Results.LocalRedirect(await api.ToAsync("/feeding/medicines?done=restored"));
-        });
+        }).WithMetadata(new NeedsFeatureAttribute(Switches.Medicines));
         // Stopping one, or giving it again, for the child it says, without opening it. What it's to be is said, so that pressed twice is the same as once.
         routes.MapPost("/medicines/{id:int}/given", async (int id, [FromForm] IFormCollection form, FeedingClient api, Household home, Rights rights, HttpContext http, CancellationToken ct) =>
         {
@@ -184,7 +185,7 @@ internal static class FeedingEndpoints
                 http.Response.Headers["HX-Trigger"] = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["feeding:logged"] = new { said } });
                 return Results.Text("");
             }
-        });
+        }).WithMetadata(new NeedsFeatureAttribute(Switches.Medicines));
         routes.MapPost("/foods/{kind:regex(^(food|recipe)$)}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, CancellationToken ct) =>
         {
             _ = form; // Taking a form is what has its token checked.
@@ -199,7 +200,7 @@ internal static class FeedingEndpoints
             }
 
             return Results.LocalRedirect(await api.ToAsync("/feeding/foods?done=restored"));
-        });
+        }).WithMetadata(new NeedsFeatureAttribute(Switches.Solids));
         routes.MapPost("/timeline/{kind}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, HttpRequest request, CancellationToken ct) =>
         {
             _ = form; // Taking a form is what has its token checked.
@@ -207,7 +208,7 @@ internal static class FeedingEndpoints
             if (kind is $"{Sittings.Kind}-food" or $"{Sittings.Kind}-meal") await api.RestoreSittingAsync($"{kind[(Sittings.Kind.Length + 1)..]}-{id}", ct);
             else await api.RestoreAsync(kind, id, ct);
             return Results.LocalRedirect(TimelineAt.Of(request.Query).Url(done: "restored"));
-        });
+        }).WithMetadata(new ByKindAttribute());
     }
 
     private static RazorComponentResult<LogForm> Panel(string kind, Posted posted, IReadOnlyDictionary<string, string> errors, int? medicine) =>

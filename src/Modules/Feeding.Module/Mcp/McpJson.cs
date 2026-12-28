@@ -43,7 +43,7 @@ public enum Posture { NotSaid, Lying, Standing }
 public enum DayMeal { Breakfast = 1, Lunch, Dinner, Snack }
 
 /// <summary>What the tools share: times as the family says them, and the API's own messages in proto JSON.</summary>
-internal sealed class Telling(FeedingClient api, Household home, TimeProvider clock)
+internal sealed class Telling(FeedingClient api, Uses uses, Household home, TimeProvider clock)
 {
     private static readonly JsonFormatter Whole = new(JsonFormatter.Settings.Default.WithFormatDefaultValues(true));
 
@@ -67,7 +67,15 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
     /// The child a tool was told of, for its calls to be about (<see cref="Only"/>). Null when none was said and there's only one. With several it's refused, saying who there are: one who's put away counts,
     /// as what's meant could be theirs.
     /// </summary>
-    public async Task<Baby?> ChildAsync(string? said)
+    /// <param name="feature">What the tool is of, where the API would answer it all the same: refused when that's off for this child.</param>
+    public async Task<Baby?> ChildAsync(string? said, string? feature = null)
+    {
+        var child = await FoundAsync(said);
+        if (feature is null || (child ?? (await api.BabiesAsync()).FirstOrDefault()) is not { } theirs || uses.Of(theirs)[feature]) return child;
+        using (api.Only(theirs)) throw new McpException(await uses.SaysAsync(feature));
+    }
+
+    private async Task<Baby?> FoundAsync(string? said)
     {
         var all = await api.BabiesAsync();
         if (string.IsNullOrWhiteSpace(said))
@@ -187,10 +195,29 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
 
     public string Of(params (string Name, IMessage Value)[] parts) => Told(new JsonObject(parts.Select(p => KeyValuePair.Create(p.Name, (JsonNode?)Node(p.Value)))));
 
-    public string List<T>(string name, IEnumerable<T> all) where T : IMessage => Told(new JsonObject { [name] = new JsonArray([.. all.Select(m => Node(m))]) });
+    /// <param name="off">What's turned off, by id: said, as nothing of it isn't none.</param>
+    public string List<T>(string name, IEnumerable<T> all, IReadOnlyList<string>? off = null) where T : IMessage
+    {
+        var answer = new JsonObject { [name] = new JsonArray([.. all.Select(m => Node(m))]) };
+        if (off is { Count: > 0 }) answer["turnedOff"] = new JsonArray([.. off.Select(f => (JsonNode)f)]);
+        return Told(answer);
+    }
 
     /// <summary>With every field, so that "not yet" is said and not left out.</summary>
-    public string Day(GetTodayResponse today) => Told(new JsonObject { ["now"] = Now, ["today"] = Tidy(JsonNode.Parse(Whole.Format(today))!) });
+    public string Day(GetTodayResponse today)
+    {
+        var day = Tidy(JsonNode.Parse(Whole.Format(today))!).AsObject();
+        // Of what's turned off nothing is said but that: a nought would be taken for none.
+        foreach (var name in today.TurnedOff.SelectMany(f => Days.GetValueOrDefault(f, []))) day.Remove(name);
+        if (today.TurnedOff.Count == 0) day.Remove("turnedOff");
+        return Told(new JsonObject { ["now"] = Now, ["today"] = day });
+    }
+
+    private static readonly IReadOnlyDictionary<string, string[]> Days = new Dictionary<string, string[]>
+    {
+        [Switches.Feeds] = ["lastFeed", "feeds", "breastMinutes", "ebmMl", "formulaMl"], [Switches.Nappies] = ["lastNappy", "nappies", "wet", "dirty"], [Switches.Sleep] = ["currentSleep", "awakeSince", "sleeps", "sleepMinutes"],
+        [Switches.VitaminD] = ["vitaminD"], [Switches.Medicines] = ["medicines"],
+    };
 
     /// <summary>The same for figures: none is said as 0.</summary>
     public string Figures(IMessage figures) => Told(Tidy(JsonNode.Parse(Whole.Format(figures))!).AsObject());

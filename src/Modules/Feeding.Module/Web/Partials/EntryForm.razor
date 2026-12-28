@@ -1,11 +1,12 @@
 @inject Sittings Sittings
+@inject Uses Uses
 @* One entry to be changed or deleted: on a page of its own, or in the sheet over the page it was opened from. *@
 @if (Panel)
 {
     <h2 tabindex="-1">@TitleOf(Kind)</h2>
 }
 <Clashed With="Clash" />
-@if (Kind is "solids" or "meal")
+@if (Kind is "solids" or "meal" && on)
 {
     <EatenWith Id="@($"{(Kind == "meal" ? "meal" : "food")}-{Id}")" At="At" />
 }
@@ -31,6 +32,9 @@
     [Parameter] public bool Panel { get; set; }
     [Parameter] public EventCallback OnSave { get; set; }
     [Parameter] public EventCallback OnDelete { get; set; }
+
+    private bool on;
+    protected override async Task OnInitializedAsync() => on = (await Uses.OfAsync()).Kind(Kind);
 
     public static string TitleOf(string kind) => $"Change {(kind == "event" ? "an" : "a")} {Marks.NameOf(kind).ToLowerInvariant()}";
     private string Here => $"/feeding/timeline/{Kind}/{Id}";

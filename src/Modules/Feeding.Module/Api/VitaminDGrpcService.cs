@@ -9,7 +9,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
+/// <remarks>For medicines too: what was ticked with a feed counts towards when that medicine may next be given.</remarks>
+[Authorize(Policy = Policies.Member), AnyFeature(Switches.VitaminD, Switches.Medicines)]
 internal sealed class VitaminDGrpcService(Records records, IDbContextFactory<FeedingContext> contexts) : VitaminDService.VitaminDServiceBase
 {
     private const int Days = 30;
@@ -30,15 +31,17 @@ internal sealed class VitaminDGrpcService(Records records, IDbContextFactory<Fee
         var doses = await db.MedicationDoses.Where(d => d.AdministeredAt >= from && d.AdministeredAt < to).Select(d => d.MedicineId).ToListAsync(context.CancellationToken);
         var names = await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).Where(m => doses.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Name, context.CancellationToken);
         var days = Enumerable.Range(0, Days).Select(n => today.AddDays(n + 1 - Days)).ToList();
+        var start = LocalTimes.StartOf(days[0], zone);
+        var feeds = await db.FeedingEntries.Where(e => e.VitaminDAdministered && e.DateTime >= start && e.DateTime < to).OrderByDescending(e => e.DateTime).Select(e => new { e.Id, e.DateTime }).ToListAsync(context.CancellationToken);
         return new()
         {
             Days = { days.Select(d => new VitaminDDay { Date = d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Given = given.Contains(d) }) },
             DaysGiven = days.Count(given.Contains),
             // Today isn't over.
             DaysInARow = Enumerable.Reverse(days).Skip(given.Contains(today) ? 0 : 1).TakeWhile(given.Contains).Count(),
-            FeedsToday = await db.FeedingEntries.CountAsync(e => e.VitaminDAdministered && e.DateTime >= from && e.DateTime < to, context.CancellationToken),
+            FeedsToday = feeds.Count(f => f.DateTime >= from),
             DosesToday = doses.Count(id => MedicineNames.IsVitaminD(names.GetValueOrDefault(id, ""))),
-            MedicineIds = { called.Where(id => theirs.GetValueOrDefault(id) is { Given: true }) }, UnsaidMedicineIds = { called.Where(id => !theirs.ContainsKey(id)) },
+            MedicineIds = { called.Where(id => theirs.GetValueOrDefault(id) is { Given: true }) }, Feeds = { feeds.Select(f => new VitaminDFeed { FeedId = f.Id, Time = f.DateTime.ToTimestamp() }) }, UnsaidMedicineIds = { called.Where(id => !theirs.ContainsKey(id)) },
         };
     }
 

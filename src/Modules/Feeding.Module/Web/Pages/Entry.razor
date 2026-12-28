@@ -1,4 +1,5 @@
 @page "/feeding/timeline/{Kind}/{Id:int}"
+@attribute [ByKind]
 @inject Corrections Corrections
 @inject FeedingClient Api
 @inject Household Home
@@ -44,9 +45,9 @@
 
             open = await Corrections.OpenAsync(Kind, Id, Context.RequestAborted);
         }
-        catch (ApiNotFoundException) when (sent is not null)
+        catch (Exception e) when (sent is not null && e is ApiNotFoundException or ApiValidationException)
         {
-            // Deleted meanwhile: saving says so, beside what was typed.
+            // Deleted or turned off meanwhile: saving says so, beside what was typed.
         }
 
         // Delete pressed twice: the first did it, so this one ends in the same place, with its undo.
@@ -71,6 +72,12 @@
         catch (ApiNotFoundException)
         {
             // Already deleted, which is what was asked for.
+        }
+        catch (ApiValidationException e)
+        {
+            // Turned off meanwhile.
+            errors = new Dictionary<string, string> { [""] = e.Message };
+            return;
         }
 
         Nav.NavigateTo(at.Url(done: $"deleted-{Kind}-{Id}"));

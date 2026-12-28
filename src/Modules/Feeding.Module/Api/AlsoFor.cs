@@ -1,4 +1,5 @@
 using Feeding.Data;
+using Foyer;
 using Microsoft.EntityFrameworkCore;
 
 namespace Feeding.Module.Api;
@@ -32,10 +33,11 @@ internal static class AlsoFor
     }
 
     /// <summary>Only of those there's something new to record for: sent again, it may have been recorded before they were put away.</summary>
-    public static void RefusePutAway(IEnumerable<Child> others)
+    public static void RefusePutAway(IEnumerable<Child> others, IFeatures features)
     {
         var problems = new Problems();
         if (others.Where(c => c.PutAway).Select(c => c.Name).ToList() is { Count: > 0 } away) problems.Add(Field, $"{string.Join(", ", away)} {(away.Count > 1 ? "have" : "has")} been put away. Choose who it's for again.");
+        if (others.Where(c => !new Used(features, c.Id)[Switches.Solids]).Select(c => c.Name).ToList() is { Count: > 0 } off) problems.Add(Field, $"{Switches.SaysOf(Switches.Solids, string.Join(" and ", off))} Choose who it's for again.");
         problems.ThrowIfAny();
     }
 

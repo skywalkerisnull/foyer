@@ -1,6 +1,7 @@
 @inject FeedingClient Api
 @inject IConfiguration Configuration
 @inject Rights Rights
+@inject IFeatures Features
 @* The baby's room, or nothing when no sensor is said to be there. Asked for again as often as the sensor is read. *@
 @if (room is { State: not RoomState.NoSensor } && Tile)
 {
@@ -49,7 +50,7 @@ else if (room is { State: not RoomState.NoSensor })
     private GetRoomResponse? room;
     private string Figure => $"{room!.TemperatureC.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} °C";
 
-    protected override async Task OnInitializedAsync() => room = await Api.RoomAsync(default);
+    protected override async Task OnInitializedAsync() => room = Features.On(Switches.Room) ? await Api.RoomAsync(default) : null;
 
     /// <summary>As today's app has them. Never by colour.</summary>
     private static (string Icon, string Name) Band(double c) => c switch { < 16 => ("down", "Cool"), < 22 => ("check", "Comfortable"), < 25 => ("up", "Warm"), _ => ("flame", "Too warm") };

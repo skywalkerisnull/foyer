@@ -14,6 +14,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
     private const string First = "The first day, YYYY-MM-DD.";
     private const string Last = "The last day, YYYY-MM-DD.";
 
+    [NoFeature("Says what's on, and what isn't.")]
     [Rpc("GetToday", "ListBabies")]
     [McpServerTool(Name = "get_today", Title = "Today", ReadOnly = true, OpenWorld = false)]
     [Description("What the time is there, the last feed, nappy and sleep, today's totals since midnight, and each medicine with when it may next be given.")]
@@ -23,15 +24,18 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
         return tell.Day(await api.TodayAsync(tell.Zone, ct));
     }
 
+    [NoFeature("Says what's on, and what isn't.")]
     [Rpc("ListTimeline", "ListBabies")]
     [McpServerTool(Name = "get_timeline", Title = "The timeline", ReadOnly = true, OpenWorld = false)]
     [Description("Everything that happened on some days, of every kind, in a line each. At most 93 days.")]
     public async Task<string> Timeline([Description(First)] string from, [Description(Last)] string to, [Description("With what's been deleted.")] bool deleted = false, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
         using var whose = tell.Only(await tell.ChildAsync(child));
-        return tell.List("entries", await api.TimelineAsync(Telling.Date(from), Telling.Date(to), tell.Zone, deleted, ct));
+        var found = await api.TimelineAnswerAsync(Telling.Date(from), Telling.Date(to), tell.Zone, deleted, ct);
+        return tell.List("entries", found.Entries, found.TurnedOff);
     }
 
+    [ByKind]
     [Rpc("ListFeeds", "ListNappies", "ListSleeps", "ListDoses", "ListMeasurements", "ListEvents", "ListServings", "ListReactions", "ListBabies")]
     [McpServerTool(Name = "list_entries", Title = "What was logged", ReadOnly = true, OpenWorld = false)]
     [Description("Everything recorded about one kind of thing on some days. At most 92 days. Solids and Meal both give all solid food.")]
@@ -53,6 +57,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
         };
     }
 
+    [ByKind]
     [Rpc("GetFeed", "GetNappy", "GetSleep", "GetDose", "GetMeasurement", "GetEvent", "GetServing", "GetReaction", "ListBabies")]
     [McpServerTool(Name = "get_entry", Title = "One thing that was logged", ReadOnly = true, OpenWorld = false)]
     [Description("Everything recorded about one thing.")]
@@ -74,6 +79,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
     });
     }
 
+    [NeedsFeature(Switches.Events)]
     [Rpc("ListEvents", "ListBabies")]
     [McpServerTool(Name = "find_events", Title = "Find an event", ReadOnly = true, OpenWorld = false)]
     [Description("Milestones, health notes and other events with these words in them, whenever they were. The 50 newest.")]
@@ -83,20 +89,23 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
         return string.IsNullOrWhiteSpace(words) ? throw new McpException("Say what to look for.") : tell.List("events", await api.EventsAsync(words.Trim(), ct));
     }
 
+    [NeedsFeature(Switches.Room)]
     [Rpc("GetRoom")]
     [McpServerTool(Name = "get_room", Title = "The baby's room now", ReadOnly = true, OpenWorld = false)]
     [Description("The temperature in °C and humidity of the baby's room, as its sensor last read them. ROOM_STATE_OLD means the reading says nothing about now.")]
     public async Task<string> RoomNow(CancellationToken ct) => tell.Of(await api.RoomAsync(ct));
 
+    [NeedsFeature(Switches.VitaminD)]
     [Rpc("GetVitaminD", "ListBabies")]
     [McpServerTool(Name = "get_vitamin_d", Title = "Vitamin D", ReadOnly = true, OpenWorld = false)]
     [Description("Which of the last 30 days vitamin D was given, and how many in a row.")]
     public async Task<string> VitaminD([Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
-        using var whose = tell.Only(await tell.ChildAsync(child));
+        using var whose = tell.Only(await tell.ChildAsync(child, Switches.VitaminD));
         return tell.Of(await api.VitaminDAsync(tell.Zone, ct));
     }
 
+    [NeedsFeature(Switches.Formula)]
     [Rpc("GetFormulaGuide", "ListBabies")]
     [McpServerTool(Name = "get_formula_guide", Title = "The formula guide", ReadOnly = true, OpenWorld = false)]
     [Description("About how much formula in a day and in a feed, from published amounts by weight and age. A guide only: a baby may want more or less. The state says when it can't tell.")]
@@ -106,6 +115,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
         return tell.Of(await api.FormulaAsync(weightKg, ageMonths, tell.Zone, ct));
     }
 
+    [AnyFeature(Switches.Feeds, Switches.Sleep, Switches.Nappies)]
     [Rpc("ListDays", "ListBabies")]
     [McpServerTool(Name = "get_daily_totals", Title = "Day by day", ReadOnly = true, OpenWorld = false)]
     [Description("Feeds, sleep and nappies added up for each day. A sleep belongs to the day it ended.")]
@@ -115,6 +125,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
         return tell.Of(await api.ChartDaysAsync(Telling.Date(from), Telling.Date(to), tell.Zone, ct));
     }
 
+    [NeedsFeature(Switches.Medicines)]
     [Rpc("ListDoseDays", "ListBabies")]
     [McpServerTool(Name = "get_dose_totals", Title = "Doses by day", ReadOnly = true, OpenWorld = false)]
     [Description("How many doses of each medicine were given each day, and the most in any one of its periods.")]
@@ -124,6 +135,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
         return tell.Of(await api.ChartDosesAsync(Telling.Date(from), Telling.Date(to), tell.Zone, ct));
     }
 
+    [NeedsFeature(Switches.Measurements)]
     [Rpc("GetGrowth", "ListBabies")]
     [McpServerTool(Name = "get_growth", Title = "Growth", ReadOnly = true, OpenWorld = false)]
     [Description("Every weight, length and head measurement, with its percentile by the World Health Organization's standards. The state says when there can be none.")]
@@ -135,6 +147,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
         return tell.Of(growth);
     }
 
+    [NeedsFeature(Switches.Solids)]
     [Rpc("ListSolidsWeeks", "ListBabies")]
     [McpServerTool(Name = "get_solids_weeks", Title = "Solids by week", ReadOnly = true, OpenWorld = false)]
     [Description("How many different foods and allergens were eaten each week, from Monday, and reactions.")]
@@ -144,11 +157,13 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
         return tell.Of(await api.ChartSolidsAsync(Telling.Date(from), Telling.Date(to), ct));
     }
 
+    [NeedsFeature(Switches.Room)]
     [Rpc("ListRoomTemperatures")]
     [McpServerTool(Name = "get_room_temperatures", Title = "The nursery's temperature", ReadOnly = true, OpenWorld = false)]
     [Description("The nursery's temperature in °C, averaged over parts of each day, with the lowest and highest read in each: a figure for each 5 minutes when at most 2 days are asked for, 15 minutes for 7, an hour for 30, and 3 hours for more. minutesEach says which. Ask for few days: a night is one or two.")]
     public async Task<string> Room([Description(First)] string from, [Description(Last)] string to, CancellationToken ct) => tell.Of(await api.ChartRoomAsync(Telling.Date(from), Telling.Date(to), tell.Zone, ct));
 
+    [NoFeature("Counts what's kept, off or not.")]
     [Rpc("GetExportCounts", "ListBabies")]
     [McpServerTool(Name = "count_records", Title = "How many records", ReadOnly = true, OpenWorld = false)]
     [Description("How much was recorded on some days, and how many foods and medicines there are.")]
@@ -158,17 +173,19 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
         return tell.Figures(await api.ExportCountsAsync(from, to, tell.Zone, ct));
     }
 
+    [NoFeature("Counts what's kept, off or not.")]
     [Rpc("GetRecordsKept")]
     [McpServerTool(Name = "get_records_kept", Title = "What's kept", ReadOnly = true, OpenWorld = false)]
     [Description("How many of each kind of record are kept and how many were deleted, how much room Feeding takes up, and when a record last changed.")]
     public async Task<string> Kept(CancellationToken ct) => tell.Figures(await api.RecordsKeptAsync(ct));
 
+    [ByKind]
     [Rpc("GetExport", "ListBabies")]
     [McpServerTool(Name = "export_records", Title = "Records as a table", ReadOnly = true, OpenWorld = false)]
     [Description("One kind of record on some days as CSV, a line each, in the household's own time. At most 92 days. list_entries has the ids; this is for a table.")]
     public async Task<string> Export(Entry kind, [Description(First)] string from, [Description(Last)] string to, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
-        using var whose = tell.Only(await tell.ChildAsync(child));
+        using var whose = tell.Only(await tell.ChildAsync(child, Switches.OfKind(kind.ToString().ToLowerInvariant())));
         if (Telling.Date(to).DayNumber - Telling.Date(from).DayNumber >= 92) throw new McpException("Ask for 92 days or fewer.");
         var file = kind switch { Entry.Feed => FileKind.Feeds, Entry.Nappy => FileKind.Nappies, Entry.Sleep => FileKind.Sleeps, Entry.Dose => FileKind.Doses, Entry.Measurement => FileKind.Measurements, Entry.Reaction => FileKind.Reactions, Entry.Event => FileKind.Events, _ => FileKind.Solids };
         return System.Text.Encoding.UTF8.GetString((await api.ExportAsync(file, from, to, tell.Zone, ct)).Data).TrimStart('\uFEFF');

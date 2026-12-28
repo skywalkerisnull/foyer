@@ -8,8 +8,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
-internal sealed class TodayGrpcService(Records records, MedicationService medicines, IDbContextFactory<FeedingContext> contexts) : TodayService.TodayServiceBase
+[Authorize(Policy = Policies.Member), NoFeature("Of all of them: it leaves out what's off, and says so.")]
+internal sealed class TodayGrpcService(Records records, MedicationService medicines, IFeatures features, IDbContextFactory<FeedingContext> contexts) : TodayService.TodayServiceBase
 {
     public override async Task<GetTodayResponse> GetToday(GetTodayRequest request, ServerCallContext context)
     {
@@ -36,25 +36,41 @@ internal sealed class TodayGrpcService(Records records, MedicationService medici
 
         var feeds = entries.Where(FeedGrpcService.IsFeed).ToList();
         var nappies = entries.Where(NappyGrpcService.IsNappy).ToList();
-        return new()
+        var used = features.Here();
+        var (feeding, changing, sleeping) = (used[Switches.Feeds], used[Switches.Nappies], used[Switches.Sleep]);
+        var answer = new GetTodayResponse
         {
             Date = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-            LastFeed = lastFeed is null ? null : FeedGrpcService.ToContract(lastFeed),
-            LastNappy = lastNappy is null ? null : NappyGrpcService.ToContract(lastNappy),
-            CurrentSleep = asleep is null ? null : SleepGrpcService.ToContract(asleep),
-            AwakeSince = woke?.ToTimestamp(),
-            Feeds = feeds.Count,
-            BreastMinutes = feeds.Where(e => e.IsBF).Sum(e => e.BFDurationMinutes ?? 0),
-            EbmMl = feeds.Sum(e => Amounts.Read(e.AmountEBM).Ml ?? 0),
-            FormulaMl = feeds.Sum(e => Amounts.Read(e.AmountFormula).Ml ?? 0),
-            VitaminD = (await VitaminDGrpcService.GivenAsync(db, day, day, zone, ct)).Count > 0,
-            Nappies = nappies.Count,
-            Wet = nappies.Count(e => e.WetNappies is not null),
-            Dirty = nappies.Count(e => e.DirtyNappies is not null),
-            Sleeps = sleeps.Count,
-            // By its times, as everywhere: the length kept beside them has been wrong.
-            SleepMinutes = sleeps.Sum(s => Math.Max(0, (int)((s.EndTime ?? now) - s.StartTime).TotalMinutes)),
-            Medicines = { (await medicines.GetActiveStatusesAsync()).Select(MedicineGrpcService.ToContract) },
+            TurnedOff = { used.Off(Switches.All.Select(f => f.Id)) },
         };
+        if (feeding)
+        {
+            answer.LastFeed = lastFeed is null ? null : FeedGrpcService.ToContract(lastFeed);
+            answer.Feeds = feeds.Count;
+            answer.BreastMinutes = feeds.Where(e => e.IsBF).Sum(e => e.BFDurationMinutes ?? 0);
+            answer.EbmMl = feeds.Sum(e => Amounts.Read(e.AmountEBM).Ml ?? 0);
+            answer.FormulaMl = feeds.Sum(e => Amounts.Read(e.AmountFormula).Ml ?? 0);
+        }
+
+        if (changing)
+        {
+            answer.LastNappy = lastNappy is null ? null : NappyGrpcService.ToContract(lastNappy);
+            answer.Nappies = nappies.Count;
+            answer.Wet = nappies.Count(e => e.WetNappies is not null);
+            answer.Dirty = nappies.Count(e => e.DirtyNappies is not null);
+        }
+
+        if (sleeping)
+        {
+            answer.CurrentSleep = asleep is null ? null : SleepGrpcService.ToContract(asleep);
+            answer.AwakeSince = woke?.ToTimestamp();
+            answer.Sleeps = sleeps.Count;
+            // By its times, as everywhere: the length kept beside them has been wrong.
+            answer.SleepMinutes = sleeps.Sum(s => Math.Max(0, (int)((s.EndTime ?? now) - s.StartTime).TotalMinutes));
+        }
+
+        if (used[Switches.VitaminD]) answer.VitaminD = (await VitaminDGrpcService.GivenAsync(db, day, day, zone, ct)).Count > 0;
+        if (used[Switches.Medicines]) answer.Medicines.Add((await medicines.GetActiveStatusesAsync()).Select(MedicineGrpcService.ToContract));
+        return answer;
     }
 }

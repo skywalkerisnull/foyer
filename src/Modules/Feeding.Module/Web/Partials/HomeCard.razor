@@ -1,12 +1,16 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject Rights Rights
+@inject Uses Uses
 @* Feeding on Foyer's Home. Its root is a section, as Foyer asks. *@
-@if (today is not null)
+@if (today is not null && on is not null && on.Any(Switches.Feeds, Switches.Sleep))
 {
     <section class="fd" data-now="@Home.ServerTime">
         <div class="sh"><h2>Feeding@(name.Length > 0 ? $", {name}" : "")</h2><a href="/feeding/today@(whose)">Today</a></div>
-        @if (today.LastFeed is { } feed)
+        @if (!on[Switches.Feeds])
+        {
+        }
+        else if (today.LastFeed is { } feed)
         {
             <p>Last feed</p>
             <div class="hero small">@Home.Time(feed.Time)</div>
@@ -24,7 +28,7 @@
         {
             <p class="state"><Icon Name="moon" /><span>Awake <Since At="woke" />, since @Home.When(woke)</span></p>
         }
-        @if (Rights.Log)
+        @if (Rights.Log && on[Switches.Feeds])
         {
             <div class="btns"><a class="btn" href="/feeding/log/feed@(whose)"><Icon Name="plus" />Log a feed</a></div>
         }
@@ -33,10 +37,14 @@
 
 @code {
     private GetTodayResponse? today;
+    private Used? on;
     private string whose = "", name = "";
 
     protected override async Task OnInitializedAsync()
     {
+        on = await Uses.OfAsync();
+        // With neither there's nothing to say here, and Foyer leaves the card out.
+        if (!on.Any(Switches.Feeds, Switches.Sleep)) return;
         today = await Api.TodayAsync(Home.Zone.Id, default);
         if (await Api.AddressAsync() is not { Length: > 0 } address) return;
         // Not left to be guessed when there's more than one.

@@ -1,4 +1,5 @@
 @page "/feeding/formula"
+@attribute [NeedsFeature(Switches.Formula)]
 @using System.Globalization
 @inject FeedingClient Api
 @inject Household Home
@@ -31,7 +32,7 @@
                     break;
                 case FormulaGuideState.NoWeight:
                     <p class="lead">Record a weight, or enter one below.</p>
-                    @if (Rights.Log)
+                    @if (Rights.Log && On[Switches.Measurements])
                     {
                         <div class="btns"><a class="btn" href="@Api.To("/feeding/log/measurement")">Record a weight</a></div>
                     }
@@ -41,7 +42,7 @@
                     break;
                 case FormulaGuideState.CheckWeight:
                     <p class="lead">Check the weight. @Words.Figure(guide.WeightKg) kg doesn't fit @(guide.WeighedTime is null ? $"a baby of {Words.Count(guide.AgeMonths, "month", "months")}" : "the baby's age, or the weight before it"), so no amount is worked out from it.</p>
-                    @if (guide.WeighedTime is not null)
+                    @if (guide.WeighedTime is not null && On[Switches.Measurements])
                     {
                         <div class="btns"><a class="btn" href="@Api.To("/feeding/observations?kind=weight")">See the weights</a></div>
                     }

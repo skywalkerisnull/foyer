@@ -1,4 +1,5 @@
 @page "/feeding/baby"
+@attribute [NoFeature("Who they are is always there.")]
 @using System.Globalization
 @inject Corrections Corrections
 @inject FeedingClient Api
@@ -10,7 +11,11 @@
 {
     <div class="wrap narrow fd">
         <div class="head"><Up /><h1>@(baby.Name.Length > 0 ? baby.Name : "The baby")</h1></div>
-        @if (Done == "saved")
+        @if (Done == "feature-not")
+        {
+            <div class="done" role="status"><Icon Name="bell" /><span>That wasn't changed. Try again.</span></div>
+        }
+        else if (Done is "saved" or "feature")
         {
             <div class="done" role="status"><Icon Name="check" /><span>Saved</span></div>
         }
@@ -43,6 +48,10 @@
                 }
             </section>
         }
+        @if (Context.User.IsAdult())
+        {
+            <FeatureSwitches Baby="baby.Id" />
+        }
     </div>
 }
 
@@ -61,6 +70,7 @@
         if (!HttpMethods.IsGet(Context.Request.Method)) Rights.Need("baby");
         baby = await Api.GetAsync<Baby>("baby", 0, ct);
         fields = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(ct)) : Forms.Of(baby);
+        if (!On[Switches.Measurements]) return;
         var points = (await Api.GrowthAsync(Home.Zone.Id, ct)).Points;
         measured = [.. new[] { Latest("Weight", GrowthMeasure.Weight, "kg", baby.HasBirthWeightKg ? baby.BirthWeightKg : null), Latest("Length", GrowthMeasure.Length, "cm", baby.HasBirthLengthCm ? baby.BirthLengthCm : null), Latest("Head", GrowthMeasure.Head, "cm", null) }.OfType<(string, string, string)>()];
 

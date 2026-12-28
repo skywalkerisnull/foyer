@@ -21,6 +21,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     private const string Notes = "Leave out to keep them; empty takes them away.";
     private const string Attached = "How the baby attached: A good attachment, B none, C no suck, D uncoordinated, E good rhythm.";
 
+    [NeedsFeature(Switches.Feeds)]
     [Rpc("CreateFeed", "GetDoseCheck", "ListBabies")]
     [McpServerTool(Name = "log_feed", Title = "Log a feed", Destructive = false, OpenWorld = false)]
     [AsksFirst(Says = nameof(SaysFeed))]
@@ -43,6 +44,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         return check.Fine ? null : tell.Say($"Record a feed with vitamin D, given at {tell.Said(check.Time)}. {tell.Against(check)}");
     }
 
+    [NeedsFeature(Switches.Feeds)]
     [Rpc("GetFeed", "UpdateFeed", "ListBabies")]
     [McpServerTool(Name = "change_feed", Title = "Change a feed", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a feed. Only what's given changes.")]
@@ -76,6 +78,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         f.Notes = notes ?? f.Notes;
     }
 
+    [NeedsFeature(Switches.Nappies)]
     [Rpc("CreateNappy", "ListBabies")]
     [McpServerTool(Name = "log_nappy", Title = "Log a nappy", Destructive = false, OpenWorld = false)]
     [Description("Logs a nappy that was wet, dirty or both, and how much. Stool and colour are for a dirty one. One in the last five minutes also ends a sleep that's under way.")]
@@ -88,6 +91,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         }, ct));
     }
 
+    [NeedsFeature(Switches.Nappies)]
     [Rpc("GetNappy", "UpdateNappy", "ListBabies")]
     [McpServerTool(Name = "change_nappy", Title = "Change a nappy", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a nappy. Only what's given changes.")]
@@ -106,6 +110,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         }, ct));
     }
 
+    [NeedsFeature(Switches.Sleep)]
     [Rpc("StartSleep", "ListBabies")]
     [McpServerTool(Name = "start_sleep", Title = "The baby is asleep", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Starts a sleep now, or up to six hours ago. If one is already under way, that one is the answer and nothing changes.")]
@@ -115,15 +120,17 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         return tell.Of(await api.StartSleepAsync(new() { StartTime = tell.At(time), ClientId = Telling.IdOr(clientId) }, ct));
     }
 
+    [NeedsFeature(Switches.Sleep)]
     [Rpc("GetToday", "EndSleep", "ListBabies")]
     [McpServerTool(Name = "end_sleep", Title = "The baby is awake", Destructive = false, OpenWorld = false)]
     [Description("Ends the sleep that's under way, now or at a time since it began.")]
     public async Task<string> EndSleep([Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
-        using var whose = tell.Only(await tell.ChildAsync(child));
+        using var whose = tell.Only(await tell.ChildAsync(child, Switches.Sleep));
         return (await api.TodayAsync(tell.Zone, ct)).CurrentSleep is { } asleep ? tell.Of(await api.EndSleepAsync(asleep.Id, tell.At(time), ct)) : throw new McpException(tell.Say("No sleep is under way."));
     }
 
+    [NeedsFeature(Switches.Sleep)]
     [Rpc("CreateSleep", "ListBabies")]
     [McpServerTool(Name = "log_sleep", Title = "Log a past sleep", Destructive = false, OpenWorld = false)]
     [Description("Logs a sleep that's over.")]
@@ -133,6 +140,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         return tell.Of(await api.AddAsync(new Sleep { ClientId = Telling.IdOr(clientId), StartTime = tell.At(start), EndTime = tell.At(end) }, ct));
     }
 
+    [NeedsFeature(Switches.Sleep)]
     [Rpc("GetSleep", "UpdateSleep", "ListBabies")]
     [McpServerTool(Name = "change_sleep", Title = "Change a sleep", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes when a sleep began or ended. Only what's given changes.")]
@@ -142,6 +150,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         return tell.Of(await tell.ChangeAsync<Sleep>("sleep", id, s => (s.StartTime, s.EndTime) = (tell.At(start) ?? s.StartTime, tell.At(end) ?? s.EndTime), ct));
     }
 
+    [NeedsFeature(Switches.Medicines)]
     [Rpc("CreateDose", "GetDoseCheck", "GetMedicine", "ListBabies")]
     [McpServerTool(Name = "log_dose", Title = "Log a dose", Destructive = false, OpenWorld = false)]
     [AsksFirst(Says = nameof(SaysDose))]
@@ -179,6 +188,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         }
     }
 
+    [NeedsFeature(Switches.Medicines)]
     [Rpc("GetDose", "UpdateDose", "ListBabies")]
     [McpServerTool(Name = "change_dose", Title = "Change a dose", Destructive = true, Idempotent = true, OpenWorld = false)]
     [AsksFirst(Says = nameof(SaysChangeDose))]
@@ -201,6 +211,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         return tell.Say($"Change the dose of {AsksFirstAttribute.Named(dose.MedicineName)} given {tell.Said(dose.Time)} to {AsksFirstAttribute.Named(name)}, given {tell.Said(time)}.");
     }
 
+    [NeedsFeature(Switches.Measurements)]
     [Rpc("CreateMeasurement", "ListBabies")]
     [McpServerTool(Name = "log_measurement", Title = "Log a measurement", Destructive = false, OpenWorld = false)]
     [Description("Logs a weight without clothes, a length, a head measurement, or those together; or a temperature on its own. A temperature of 38 or more in a baby under 3 months needs a doctor straight away: say so.")]
@@ -212,6 +223,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         return tell.Of(await api.AddAsync(measured, ct));
     }
 
+    [NeedsFeature(Switches.Measurements)]
     [Rpc("GetMeasurement", "UpdateMeasurement", "ListBabies")]
     [McpServerTool(Name = "change_measurement", Title = "Change a measurement", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a measurement. The same things have to be measured: log another for anything else. Only what's given changes.")]
@@ -240,6 +252,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         if (temperatureC is { } temperature) m.TemperatureC = temperature;
     }
 
+    [NeedsFeature(Switches.Events)]
     [Rpc("CreateEvent", "ListBabies")]
     [McpServerTool(Name = "log_event", Title = "Log an event", Destructive = false, OpenWorld = false)]
     [Description("Logs a milestone, something about the baby's health, a medical visit, or anything else worth keeping. A reaction to food has its own tool.")]
@@ -249,6 +262,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         return tell.Of(await api.AddAsync(new Event { ClientId = Telling.IdOr(clientId), Title = title, Category = (EventCategory)(int)category, Notes = notes ?? "", Time = tell.At(time) }, ct));
     }
 
+    [NeedsFeature(Switches.Events)]
     [Rpc("GetEvent", "UpdateEvent", "ListBabies")]
     [McpServerTool(Name = "change_event", Title = "Change an event", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes an event. Only what's given changes.")]
@@ -262,6 +276,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         }, ct));
     }
 
+    [NeedsFeature(Switches.Solids)]
     [Rpc("CreateServings", "ListBabies")]
     [AsksFirst(Says = nameof(SaysSolids))]
     [McpServerTool(Name = "log_solids", Title = "Log solids", Destructive = false, OpenWorld = false)]
@@ -300,6 +315,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         return $"Log {Telling.Named(names)}{await tell.ForAsync([first, .. others])}. {question}";
     }
 
+    [NeedsFeature(Switches.Solids)]
     [Rpc("GetServing", "UpdateServing", "ListBabies")]
     [McpServerTool(Name = "change_solids", Title = "Change solids", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes when solids were given, which meal of the day it was, or the notes. change_sitting changes what was eaten, or everything eaten then at once. Only what's given changes.")]
@@ -319,6 +335,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         }, ct));
     }
 
+    [NeedsFeature(Switches.Solids)]
     [Rpc("CreateReaction", "ListBabies")]
     [McpServerTool(Name = "log_reaction", Title = "Record a reaction", Destructive = false, OpenWorld = false)]
     [Description("Records a reaction, and the foods it may have been to. Those are then never said to be due. If the baby has any of the guide's signs of an emergency, tell them to phone 000 first.")]
@@ -328,6 +345,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         return tell.Of(await api.AddAsync(new Reaction { ClientId = Telling.IdOr(clientId), Description = description, Severity = (ReactionSeverity)(int)severity, Notes = notes ?? "", Time = tell.At(time), FoodIds = { foodIds ?? [] } }, tell.Zone, ct));
     }
 
+    [NeedsFeature(Switches.Solids)]
     [Rpc("GetReaction", "UpdateReaction", "ListBabies")]
     [McpServerTool(Name = "change_reaction", Title = "Change a reaction", Destructive = true, Idempotent = true, OpenWorld = false)]
     [AsksFirst(Says = nameof(SaysChangeReaction))]
@@ -355,6 +373,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         return off.Count == 0 ? null : tell.Say($"Say the reaction {AsksFirstAttribute.Named(reaction.Description)} wasn't to {Words.And(off)}, so it may be said to be due again.");
     }
 
+    [ByKind]
     [Rpc("DeleteFeed", "DeleteNappy", "DeleteSleep", "DeleteDose", "DeleteMeasurement", "DeleteEvent", "DeleteServing", "DeleteReaction", "ListBabies")]
     [McpServerTool(Name = "delete_entry", Title = "Delete something logged", Destructive = true, Idempotent = true, OpenWorld = false)]
     [AsksFirst(Says = nameof(SaysDelete))]
@@ -383,6 +402,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         }
     }
 
+    [ByKind]
     [Rpc("RestoreFeed", "RestoreNappy", "RestoreSleep", "RestoreDose", "RestoreMeasurement", "RestoreEvent", "RestoreServing", "RestoreReaction", "ListBabies")]
     [McpServerTool(Name = "restore_entry", Title = "Restore something deleted", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Brings back one thing that was deleted. get_timeline with deleted has them.")]

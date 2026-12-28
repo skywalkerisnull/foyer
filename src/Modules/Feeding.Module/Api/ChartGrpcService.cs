@@ -13,7 +13,7 @@ using Microsoft.Extensions.Configuration;
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class ChartGrpcService(Records records, BabyProfileService profile, IDbContextFactory<FeedingContext> contexts, IConfiguration configuration) : ChartService.ChartServiceBase
+internal sealed class ChartGrpcService(Records records, BabyProfileService profile, IDbContextFactory<FeedingContext> contexts, IConfiguration configuration, IFeatures features) : ChartService.ChartServiceBase
 {
     private const int MostDays = 366;
     private const string Iso = "yyyy-MM-dd";
@@ -22,15 +22,18 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
     /// <summary>How many standard deviations each of those is from the middle.</summary>
     private static readonly double[] Deviations = [-1.880794, -1.036433, 0, 1.036433, 1.880794];
 
+    [AnyFeature(Switches.Feeds, Switches.Sleep, Switches.Nappies)]
     public override async Task<ListDaysResponse> ListDays(ListDaysRequest request, ServerCallContext context)
     {
         var (zone, _, _, from, to) = Range(request.First, request.Last, request.TimeZone);
         var (ct, now) = (context.CancellationToken, records.Now);
         await using var db = await contexts.CreateDbContextAsync(ct);
+        var used = features.Here();
+        var (feeds, nappies) = (used[Switches.Feeds], used[Switches.Nappies]);
         var entries = await db.FeedingEntries.AsNoTracking().Where(e => e.DateTime >= from && e.DateTime < to).OrderBy(e => e.DateTime).ThenBy(e => e.Id).ToListAsync(ct);
         var before = await db.FeedingEntries.Where(e => e.DateTime < from && e.DateTime >= from.AddDays(-1) && (e.IsBF || e.IsEBM || e.IsIF)).MaxAsync(e => (DateTime?)e.DateTime, ct);
         var recent = now - SleepGrpcService.Longest;
-        var slept = await db.SleepSessions.AsNoTracking().Where(s => s.EndTime == null ? s.StartTime >= recent && s.StartTime < to : s.EndTime >= from && s.EndTime < to).ToListAsync(ct);
+        var slept = !used[Switches.Sleep] ? [] : await db.SleepSessions.AsNoTracking().Where(s => s.EndTime == null ? s.StartTime >= recent && s.StartTime < to : s.EndTime >= from && s.EndTime < to).ToListAsync(ct);
 
         var days = new SortedDictionary<DateOnly, ChartDay>();
         ChartDay Day(DateTime at)
@@ -42,7 +45,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         var gaps = new Dictionary<DateOnly, List<double>>();
         foreach (var e in entries)
         {
-            var (feed, nappy) = (FeedGrpcService.IsFeed(e), NappyGrpcService.IsNappy(e));
+            var (feed, nappy) = (feeds && FeedGrpcService.IsFeed(e), nappies && NappyGrpcService.IsNappy(e));
             if (!feed && !nappy) continue;
             var day = Day(e.DateTime);
             if (nappy) (day.Wet, day.Dirty) = (day.Wet + (e.WetNappies is null ? 0 : 1), day.Dirty + (e.DirtyNappies is null ? 0 : 1));
@@ -114,11 +117,12 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
             }
         }
 
-        var answer = new ListDaysResponse { Days = { days.Values } };
+        var answer = new ListDaysResponse { Days = { days.Values }, TurnedOff = { used.Off(Switches.Feeds, Switches.Sleep, Switches.Nappies) } };
         if (over.Count > 0) answer.AsleepByHour.Add(hours.Select(h => Math.Round(Math.Min(1, h / over.Count), 3)));
         return answer;
     }
 
+    [NeedsFeature(Switches.Medicines)]
     public override async Task<ListDoseDaysResponse> ListDoseDays(ListDoseDaysRequest request, ServerCallContext context)
     {
         var (zone, _, _, from, to) = Range(request.First, request.Last, request.TimeZone);
@@ -149,6 +153,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         return answer;
     }
 
+    [NeedsFeature(Switches.Measurements)]
     public override async Task<GetGrowthResponse> GetGrowth(GetGrowthRequest request, ServerCallContext context)
     {
         var problems = new Problems();
@@ -188,6 +193,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         return answer;
     }
 
+    [NeedsFeature(Switches.Solids)]
     public override async Task<ListSolidsWeeksResponse> ListSolidsWeeks(ListSolidsWeeksRequest request, ServerCallContext context)
     {
         var (_, first, last, _, _) = Range(request.First, request.Last, "UTC");
@@ -210,6 +216,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         };
     }
 
+    [NeedsFeature(Switches.Room)]
     public override async Task<ListRoomTemperaturesResponse> ListRoomTemperatures(ListRoomTemperaturesRequest request, ServerCallContext context)
     {
         var (_, first, last, from, to) = Range(request.First, request.Last, request.TimeZone);

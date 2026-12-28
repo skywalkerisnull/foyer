@@ -1,4 +1,5 @@
 @inject FeedingClient Api
+@inject Uses Uses
 @* The other children who had the same, or are to: each gets a record of their own. None is ticked to begin with, and with one child there's nothing here. *@
 @if (others.Count > 0 || Of.Error("also_for") is not null)
 {
@@ -35,7 +36,7 @@
     {
         var (all, whose) = (await Api.BabiesAsync(), await Api.WhoseAsync());
         // A form that doesn't say whose it is can't say who else's.
-        if (whose is not null) others = [.. all.Where(b => !b.PutAway && b.Id != whose).Select(b => (b.Id, Words.Name(all, b)))];
+        if (whose is not null) others = [.. all.Where(b => !b.PutAway && b.Id != whose && Uses.Of(b)[Switches.Solids]).Select(b => (b.Id, Words.Name(all, b)))];
     }
 
     public static string[] Yes(Posted p) => p[Sure].Split(',', StringSplitOptions.RemoveEmptyEntries);

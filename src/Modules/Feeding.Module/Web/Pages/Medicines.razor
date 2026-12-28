@@ -1,4 +1,5 @@
 @page "/feeding/medicines"
+@attribute [NeedsFeature(Switches.Medicines)]
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
@@ -95,7 +96,7 @@
                         <p class="n">@(lately.Count > 0 ? $"Given lately, {lately.Count} in {Days} days" : $"Not given in {Days} days")</p>
                         @foreach (var g in lately.Take(Most))
                         {
-                            <div class="li"><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/{g.Kind}/{g.Id}?back=medicines" : null)">@Home.When(g.Time)</RowLink>
+                            <div class="li"><span class="grow"><RowLink To="@(Rights.Log && On.Kind(g.Kind) ? $"/feeding/timeline/{g.Kind}/{g.Id}?back=medicines" : null)">@Home.When(g.Time)</RowLink>
                                 @if (g.Notes.Length > 0)
                                 {
                                     <small class="lines">@g.Notes</small>
@@ -151,7 +152,7 @@
         var all = Deleted ? await Api.MedicinesWithDeletedAsync(ct) : await Api.MedicinesAsync(ct);
         given = (await doses).Doses.ToLookup(d => Key(d.MedicineName), d => new Given("dose", d.Id, d.Time, d.Notes));
         vitaminD = [.. (await asked).MedicineIds, .. (await asked).UnsaidMedicineIds];
-        if (vitaminD.Count > 0) onFeeds = [.. (await Api.SinceAsync<ListFeedsResponse>("feeds", from, ct)).Feeds.Where(f => f.VitaminD).Select(f => new Given("feed", f.Id, f.Time, "With a feed"))];
+        if (vitaminD.Count > 0) onFeeds = [.. (await asked).Feeds.Where(f => f.Time.ToDateTime() >= from).Select(f => new Given("feed", f.FeedId, f.Time, "With a feed"))];
         medicines = [.. all.OrderBy(m => m.Deleted)];
     }
 

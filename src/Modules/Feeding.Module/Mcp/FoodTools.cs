@@ -18,7 +18,7 @@ namespace Feeding.Module.Mcp;
 public sealed record FoodInMeal(int FoodId, string? Amount = null);
 
 /// <summary>Foods, meals, allergens and the plan.</summary>
-[McpServerToolType]
+[McpServerToolType, NeedsFeature(Switches.Solids)]
 internal sealed class FoodTools(FeedingClient api, Telling tell)
 {
     private const string FoodId = "From list_foods.";
@@ -33,7 +33,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [Description("The foods there are, when each was last given, and whether it's due. FOOD_STATE_REACTED is one suspected of a reaction, or made from one, " + Unsure + " Never suggest any of them.")]
     public async Task<string> List([Description("Only those with this in their name.")] string? name = null, [Description("With what's been deleted.")] bool deleted = false, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
-        using var whose = tell.Only(await tell.ChildAsync(child));
+        using var whose = tell.Only(await tell.ChildAsync(child, Switches.Solids));
         return tell.List("foods", (await api.FoodsAsync(tell.Zone, ct, deleted)).Where(f => name is null || f.Name.Contains(name.Trim(), StringComparison.CurrentCultureIgnoreCase)));
     }
 
@@ -42,7 +42,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [Description("Everything about one food. FOOD_STATE_REACTED is one suspected of a reaction, or made from one, " + Unsure + " Never suggest any of them.")]
     public async Task<string> One([Description(FoodId), IdOf("food")] int id, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
-        using var whose = tell.Only(await tell.ChildAsync(child));
+        using var whose = tell.Only(await tell.ChildAsync(child, Switches.Solids));
         return tell.Of(await api.FoodAsync(id, tell.Zone, ct));
     }
 
@@ -178,7 +178,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [Description("The meals there are and what's in each. reacted means something in it is suspected of a reaction, " + Unsure + " Never suggest any of them.")]
     public async Task<string> Meals([Description("With what's been deleted.")] bool deleted = false, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
-        using var whose = tell.Only(await tell.ChildAsync(child));
+        using var whose = tell.Only(await tell.ChildAsync(child, Switches.Solids));
         return tell.List("meals", await api.MealsAsync(ct, deleted));
     }
 
@@ -187,7 +187,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [Description("Everything about one meal. reacted means something in it is suspected of a reaction, " + Unsure + " Never suggest any of them.")]
     public async Task<string> OneMeal([Description(MealId), IdOf("meal")] int id, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
-        using var whose = tell.Only(await tell.ChildAsync(child));
+        using var whose = tell.Only(await tell.ChildAsync(child, Switches.Solids));
         return tell.Of(await api.GetAsync<Meal>("recipe", id, ct));
     }
 

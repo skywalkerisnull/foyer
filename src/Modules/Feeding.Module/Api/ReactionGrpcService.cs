@@ -12,7 +12,7 @@ using Stored = Feeding.Models.Solids.ReactionSeverity;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
+[Authorize(Policy = Policies.Member), NeedsFeature(Switches.Solids)]
 internal sealed class ReactionGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes) : ReactionService.ReactionServiceBase
 {
     private const string What = "Reaction";

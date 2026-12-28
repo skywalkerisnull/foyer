@@ -62,6 +62,37 @@ public class ToolTests(Containers containers)
         new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(app.Address, "mcp"), TransportMode = HttpTransportMode.StreamableHttp }, await app.AssistantAsync(changes), ownsHttpClient: true), cancellationToken: Ct));
 
     [Fact]
+    public async Task Whats_off_for_a_child_is_refused_and_said_to_be_off_rather_than_none()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.FoodAsync("Egg");
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        await api.PostAsync<Sleep>($"sleeps:start?baby_id={second}", new StartSleepRequest { BabyId = second, StartTime = Rest.Ago(1), ClientId = Rest.NewId() });
+        foreach (var off in (string[])[Switches.Sleep, Switches.Solids, Switches.VitaminD]) await app.TurnAsync(off, false, second);
+        await using var helper = await ConnectAsync(app);
+        var today = (await helper.ReadAsync("get_today", new { child = "Jay" }))["today"]!.AsObject();
+        Assert.Equal([Switches.Sleep, Switches.VitaminD, Switches.Solids], today["turnedOff"]!.AsArray().Select(f => (string)f!));
+        foreach (var gone in (string[])["currentSleep", "awakeSince", "sleeps", "sleepMinutes", "vitaminD"]) Assert.False(today.ContainsKey(gone), gone);
+        Assert.Equal(0, (int)today["feeds"]!);
+        foreach (var (tool, arguments) in new (string, object)[]
+        {
+            ("end_sleep", new { child = "Jay" }), ("start_sleep", new { child = "Jay" }), ("list_foods", new { child = "Jay" }), ("list_allergens", new { child = "Jay" }), ("get_vitamin_d", new { child = "Jay" }),
+            ("log_solids", new { child = "Jay", foods = new[] { "Egg" } }), ("export_records", new { kind = "Sleep", from = "2026-12-01", to = "2026-12-02", child = "Jay" }), ("list_entries", new { kind = "Reaction", from = "2026-12-01", to = "2026-12-02", child = "Jay" }),
+        })
+        {
+            var (failed, text) = await helper.TryAsync(tool, arguments);
+            Assert.True(failed && (text.Contains("turned off for Jay", StringComparison.Ordinal) || tool == "log_solids"), $"{tool}: {text}");
+        }
+
+        // The other child's are as ever, and one with nothing off isn't told so.
+        var theirs = (await helper.ReadAsync("get_today", new { child = "1" }))["today"]!.AsObject();
+        Assert.False(theirs.ContainsKey("turnedOff"));
+        Assert.True(theirs.ContainsKey("sleeps"));
+        await helper.ReadAsync("list_foods", new { child = "1" });
+    }
+
+    [Fact]
     public void Everything_the_api_does_has_a_tool()
     {
         var methods = typeof(TodayReflection).Assembly.GetTypes().Where(t => t.Name.EndsWith("Reflection", StringComparison.Ordinal))

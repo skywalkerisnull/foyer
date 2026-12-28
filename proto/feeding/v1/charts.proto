@@ -84,6 +84,8 @@ message ListDaysResponse {
   // For each hour from midnight, how much of it was slept on a usual day, 0 to 1. Today is left out unless it's all there is. Empty
   // without a sleep.
   repeated double asleep_by_hour = 2;
+  // What's turned off for this child, of feeding.feeds, feeding.sleep and feeding.nappies. Its figures are left out, and aren't nought.
+  repeated string turned_off = 3;
 }
 
 message ListDoseDaysRequest {

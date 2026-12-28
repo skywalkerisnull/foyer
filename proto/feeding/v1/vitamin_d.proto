@@ -3,6 +3,7 @@ syntax = "proto3";
 package feeding.v1;
 
 import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
 
 option csharp_namespace = "Feeding.Contracts.V1";
 
@@ -26,6 +27,12 @@ message VitaminDDay {
   bool given = 2;
 }
 
+// A feed it was ticked with.
+message VitaminDFeed {
+  int32 feed_id = 1;
+  google.protobuf.Timestamp time = 2;
+}
+
 message GetVitaminDResponse {
   // The last 30 days, oldest first. The last is today.
   repeated VitaminDDay days = 1;
@@ -39,4 +46,6 @@ message GetVitaminDResponse {
   repeated int32 medicine_ids = 6;
   // The household's others of that name, while nobody has said whether this child has them.
   repeated int32 unsaid_medicine_ids = 7;
+  // The feeds it was ticked with on those days, newest first. They count towards when it may next be given, whatever is turned off.
+  repeated VitaminDFeed feeds = 8;
 }

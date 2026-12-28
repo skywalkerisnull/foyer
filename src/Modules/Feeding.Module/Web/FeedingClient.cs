@@ -73,7 +73,9 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     /// <summary>However long ago it was, and nothing else of the day.</summary>
     public async Task<Feed?> LastFeedAsync(CancellationToken ct) => (await SendAsync<ListFeedsResponse>(HttpMethod.Get, At + "feeds?latest=1", null, ct)).Feeds.FirstOrDefault();
     public async Task<IReadOnlyList<TimelineEntry>> TimelineAsync(DateOnly from, DateOnly to, string zone, bool deleted, CancellationToken ct) =>
-        (await SendAsync<ListTimelineResponse>(HttpMethod.Get, $"{At}timeline?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&time_zone={Uri.EscapeDataString(zone)}{(deleted ? "&show_deleted=true" : "")}", null, ct)).Entries;
+        (await TimelineAnswerAsync(from, to, zone, deleted, ct)).Entries;
+    public Task<ListTimelineResponse> TimelineAnswerAsync(DateOnly from, DateOnly to, string zone, bool deleted, CancellationToken ct) =>
+        SendAsync<ListTimelineResponse>(HttpMethod.Get, $"{At}timeline?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&time_zone={Uri.EscapeDataString(zone)}{(deleted ? "&show_deleted=true" : "")}", null, ct);
 
     public async Task<IReadOnlyList<Medicine>> MedicinesAsync(CancellationToken ct) => (await SendAsync<ListMedicinesResponse>(HttpMethod.Get, At + "medicines", null, ct)).Medicines;
 

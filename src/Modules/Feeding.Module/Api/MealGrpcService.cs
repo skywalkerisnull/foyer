@@ -11,7 +11,7 @@ using MealRow = Feeding.Models.Solids.Meal;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
+[Authorize(Policy = Policies.Member), NeedsFeature(Switches.Solids), EveryChilds]
 internal sealed class MealGrpcService(Records records, FoodBook book, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes) : Contracts.V1.MealService.MealServiceBase
 {
     private const string What = "Meal";

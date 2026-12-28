@@ -25,7 +25,7 @@ internal static class FoodEndpoints
         {
             rights.Need("solids");
             return await BackAsync(api, request, await LogAsync(form["what"].ToString(), Guid.TryParse(form["client_id"], out var page) ? page : Guid.NewGuid(), api, home, ct));
-        });
+        }).WithMetadata(new NeedsFeatureAttribute(Switches.Solids));
         routes.MapPost("/foods/log/{kind:regex(^(food|meal)$)}-{id:int}/undo", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, Rights rights, HttpRequest request, CancellationToken ct) =>
         {
             _ = form; // Taking a form is what has its token checked.
@@ -40,7 +40,7 @@ internal static class FoodEndpoints
             }
 
             return await BackAsync(api, request, "unlogged");
-        });
+        }).WithMetadata(new NeedsFeatureAttribute(Switches.Solids));
     }
 
     /// <summary>What to say of it on the page that's come back to.</summary>

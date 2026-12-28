@@ -15,7 +15,7 @@ using BabyRow = Feeding.Models.Baby;
 namespace Feeding.Module.Api;
 
 /// <summary>The children. Which one GetBaby and UpdateBaby are about is settled as for any other call; the rest are about them all.</summary>
-[Authorize(Policy = Policies.Member)]
+[Authorize(Policy = Policies.Member), NoFeature("Who they are is always there.")]
 internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes) : BabyService.BabyServiceBase
 {
     private const string What = "Child", OneAtATime = "babies";

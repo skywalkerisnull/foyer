@@ -1,14 +1,15 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject Rights Rights
+@inject Uses Uses
 @* The row over each of Feeding's pages, as today's app has it: any of six is one tap away. On a phone that's all there's room for. Drawn apart from the page (IHasAround). *@
 @* The time here too: not every page under it says what it is, and a device may have it wrong (feeding.js). *@
 <div class="fd round" data-now="@Home.ServerTime" data-baby="@baby">
     <LastFeed Within="left" />
-    @if (Rights.Log)
+    @if (Rights.Log && six.Count > 0)
     {
         <nav class="six" aria-label="Log something">
-            @foreach (var (kind, name, icon) in Marks.ToLog.Take(6))
+            @foreach (var (kind, name, icon) in six)
             {
                 <LogLink Kind="@kind" style="@Marks.Colour(kind)"><Icon Name="@icon" /><span>@name</span></LogLink>
             }
@@ -19,6 +20,7 @@
 @code {
     /// <summary>Asked first: this is drawn apart from the page, before anything else has.</summary>
     private int? baby;
+    private IReadOnlyList<(string Kind, string Name, string Icon)> six = [];
     /// <summary>What's left of the time is the last feed's. With none left it's empty, rather than perhaps another child's, and the page asks for it (live.js).</summary>
     private TimeSpan left = TimeSpan.FromMilliseconds(500);
 
@@ -34,6 +36,8 @@
             // The rest of the row is still drawn.
         }
 
+        var on = Uses.Of(baby);
+        six = [.. Marks.ToLog.Where(k => on.Kind(k.Kind)).Take(6)];
         left = left > began.Elapsed ? left - began.Elapsed : TimeSpan.Zero;
     }
 }

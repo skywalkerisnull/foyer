@@ -28,7 +28,7 @@ internal static class FileEndpoints
                 // There's no page to say it on but the one it was asked from.
                 return Results.LocalRedirect(await api.ToAsync($"/feeding/files?kind={Uri.EscapeDataString(kind ?? "")}&first={Uri.EscapeDataString(first ?? "")}&last={Uri.EscapeDataString(last ?? "")}&wrong={(e.Fields.ContainsKey("kind") ? "kind" : "days")}"));
             }
-        });
+        }).WithMetadata(new NoFeatureAttribute("A person's files have everything."));
         routes.MapPost("/files/bring", async ([FromForm] IFormCollection form, FeedingClient api, Household home, IMemoryCache held, HttpContext http, CancellationToken ct) =>
         {
             var key = Key(http.User);
@@ -43,13 +43,13 @@ internal static class FileEndpoints
             {
                 return Results.LocalRedirect(await api.ToAsync("/feeding/files?wrong=file") + "#file");
             }
-        });
+        }).WithMetadata(new NoFeatureAttribute("The API looks at what's in it."));
         routes.MapGet("/charts/{name}/figures", async (string name, string? range, string? view, string? from, string? to, ChartMaker maker, FeedingClient api, Household home, HttpContext http, CancellationToken ct) =>
         {
             if (ChartAt.Of(name, range, view, to, home.Today, from) is not { } at) return Results.NotFound();
             var chart = await maker.MakeAsync(at, ct);
             return File(http, Csv.Of(chart.Columns, chart.Rows), Csv.ContentType, name, "csv", home, await api.NameAsync());
-        });
+        }).WithMetadata(new ByChartAttribute());
     }
 
     /// <summary>Held for ten minutes, for whoever sent it, so that it needn't be chosen twice. One each: the next takes its place.</summary>

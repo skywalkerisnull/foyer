@@ -8,7 +8,7 @@ using ModelContextProtocol.Server;
 namespace Feeding.Module.Mcp;
 
 /// <summary>Who all of this is about.</summary>
-[McpServerToolType]
+[McpServerToolType, NoFeature("Who they are is always there.")]
 internal sealed class BabyTools(FeedingClient api, Telling tell)
 {
     [Rpc("GetBaby", "ListBabies")]

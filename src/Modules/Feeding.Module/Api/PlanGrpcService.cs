@@ -10,8 +10,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
-internal sealed class PlanGrpcService(Records records, FoodBook book, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes) : PlanService.PlanServiceBase
+[Authorize(Policy = Policies.Member), NeedsFeature(Switches.Solids)]
+internal sealed class PlanGrpcService(Records records, FoodBook book, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IFeatures features) : PlanService.PlanServiceBase
 {
     private const int Most = 20;
     // Which of PostgreSQL's locks is the plan's: any number nothing else uses.
@@ -61,7 +61,7 @@ internal sealed class PlanGrpcService(Records records, FoodBook book, IDbContext
             // Sent again after an answer was lost, it's as it was wanted already, and that's no clash.
             if (mine.Any && sent.Version != mine.Version) throw Problems.Changed();
             planned.RemoveAll(c => !c.Any);
-            AlsoFor.RefusePutAway(planned.Where(c => c != mine).Select(c => c.Of));
+            AlsoFor.RefusePutAway(planned.Where(c => c != mine).Select(c => c.Of), features);
             await AskAsync(db, date, planned, children, sent.EvenIfReacted, request.AlsoIfReacted, ct);
             foreach (var change in planned)
             {

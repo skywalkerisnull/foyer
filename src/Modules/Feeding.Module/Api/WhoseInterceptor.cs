@@ -1,9 +1,11 @@
 using Feeding.Contracts.V1;
 using Feeding.Data;
+using Foyer;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
 using Grpc.Core;
 using Grpc.Core.Interceptors;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
 namespace Feeding.Module.Api;
@@ -11,8 +13,9 @@ namespace Feeding.Module.Api;
 /// <summary>
 /// Which child a call is about, settled before its method runs. A request with <c>baby_id</c> is about one, and nothing in it can then read
 /// or write another's. One without is about none, and fails if it tries.
+/// What's turned off for that child is refused here too. Foyer has refused already what's off for the household.
 /// </summary>
-internal sealed class WhoseInterceptor(IDbContextFactory<FeedingContext> contexts) : Interceptor
+internal sealed class WhoseInterceptor(IDbContextFactory<FeedingContext> contexts, IFeatures features) : Interceptor
 {
     public const string Field = "baby_id";
 
@@ -29,6 +32,7 @@ internal sealed class WhoseInterceptor(IDbContextFactory<FeedingContext> context
         using var whose = request is IMessage message && message.Descriptor.FindFieldByName(Field) is { } field
             ? WhoseRecords.Of(await OneAsync((int)field.Accessor.GetValue(message), context))
             : WhoseRecords.Nobody();
+        await RefuseOffAsync(context);
         try
         {
             return await continuation(request, context);
@@ -38,6 +42,18 @@ internal sealed class WhoseInterceptor(IDbContextFactory<FeedingContext> context
             throw Problems.NotFound("Child");
         }
     }
+
+    private async Task RefuseOffAsync(ServerCallContext context)
+    {
+        if (context.GetHttpContext().GetEndpoint()?.Metadata is not { } says || says.GetMetadata<EveryChildsAttribute>() is not null) return;
+        if (new Used(features, WhoseRecords.BabyOrNull).OffIn(says) is not { } off) return;
+        await using var db = await contexts.CreateDbContextAsync(context.CancellationToken);
+        throw Problems.NotNow(await SaysAsync(features, db, off, context.CancellationToken));
+    }
+
+    /// <summary>What a refusal says: whose it's off for, when that's one of several.</summary>
+    public static async Task<string> SaysAsync(IFeatures features, FeedingContext db, string off, CancellationToken ct) =>
+        Switches.SaysOf(off, features.On(off) && WhoseRecords.BabyOrNull is not null ? ChildNames.OneOfSeveral(await ChildNames.ReadAsync(db, ct)) ?? "" : "");
 
     private async Task<int> OneAsync(int said, ServerCallContext context)
     {

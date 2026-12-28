@@ -8,7 +8,7 @@ using ModelContextProtocol.Server;
 namespace Feeding.Module.Mcp;
 
 /// <summary>Everything eaten together, changed as one.</summary>
-[McpServerToolType]
+[McpServerToolType, NeedsFeature(Switches.Solids)]
 internal sealed class SittingTools(FeedingClient api, Telling tell)
 {
     private const string Id = "Anything eaten in it, as list_entries gives it, such as food-12 or meal-7.";

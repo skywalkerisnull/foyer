@@ -1,4 +1,5 @@
 @page "/feeding/log/{Kind}"
+@attribute [ByKind]
 @inject FeedingClient Api
 @inject Household Home
 @inject Logbook Book
@@ -47,17 +48,22 @@
         if (!Logbook.Kinds.Contains(Kind)) throw new ApiNotFoundException();
         Rights.Need(Kind);
         if (Unsaid) children = await Api.BabiesAsync();
-        if (Context.Request.HasFormContentType && await Api.WhoseAsync() is null) Nav.NavigateTo($"/feeding/log/{Kind}?{(Later ? "error=" + Uri.EscapeDataString("It doesn't say which child it's for. Enter it again.") : "unsaid=true")}");
+        if (Context.Request.HasFormContentType && await Api.WhoseAsync() is null) Nav.NavigateTo($"/feeding/log/{Kind}?{(Later(Context) ? "error=" + Uri.EscapeDataString("It doesn't say which child it's for. Enter it again.") : "unsaid=true")}");
         posted = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : Book.Fresh(Food, Date, Time, Meal);
     }
-
-    private bool Later => Context.Request.Headers.ContainsKey("X-Foyer-Change");
 
     private async Task SaveAsync()
     {
         // Sent later by Foyer's queue, when there was no connection. Only then is the phone's own clock asked when a sleep ended.
-        var later = Later;
+        var later = Later(Context);
         var outcome = await Book.SaveAsync(later ? posted!.With("later", "true") : posted!.With("ended", "").With("later", ""), Context.RequestAborted);
+        // It, or something in it, was turned off since. It may have happened, and that may be on again: so the phone keeps it.
+        if (outcome.Said is null && later && (TurnedOff is not null || Kind == "feed" && (posted!.Ticked("vitamin_d") && !On[Switches.VitaminD] || posted.Ticked("formula") && !On[Switches.Formula])))
+        {
+            Nav.NavigateTo(KeptWith(string.Join(" ", outcome.Errors.Values)));
+            return;
+        }
+
         // The queue takes a page for a success, whatever is written on it.
         if (outcome.Said is null && later) Nav.NavigateTo($"/feeding/log/{Kind}?error={Uri.EscapeDataString(string.Join(" ", outcome.Errors.Values))}");
         else if (outcome.Said is null) (posted, errors) = (outcome.Left ?? posted, outcome.Errors);

@@ -15,8 +15,8 @@ using MedicineStatus = Feeding.Contracts.V1.MedicineStatus;
 namespace Feeding.Module.Api;
 
 /// <summary>The household's medicines, each with what's this child's own of it: whether they have it, whether it's being given, and any limits a doctor gave for them.</summary>
-[Authorize(Policy = Policies.Member)]
-internal sealed class MedicineGrpcService(Records records, Turns turns, MedicationService medicines, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes) : MedicineService.MedicineServiceBase
+[Authorize(Policy = Policies.Member), NeedsFeature(Switches.Medicines)]
+internal sealed class MedicineGrpcService(Records records, Turns turns, MedicationService medicines, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IFeatures features) : MedicineService.MedicineServiceBase
 {
     private const string What = "Medicine";
     private const string Names = "medicines";
@@ -47,6 +47,7 @@ internal sealed class MedicineGrpcService(Records records, Turns turns, Medicati
             var problems = new Problems();
             await using var db = await contexts.CreateDbContextAsync(ct);
             problems.Unless(also.Count == 0 || await db.Babies.CountAsync(b => also.Contains(b.Id), ct) == also.Count, "also_baby_ids", "Choose from the children there are.");
+            problems.Unless(also.All(b => new Used(features, b)[Switches.Medicines]), "also_baby_ids", "Medicines is turned off for one of them in Foyer's settings.");
             var row = new MedicineRow();
             var theirs = new TheirsRow { BabyId = baby, Given = sent.Active };
             if (sent.ForBaby is { } own) ApplyOwn(theirs, own, problems);

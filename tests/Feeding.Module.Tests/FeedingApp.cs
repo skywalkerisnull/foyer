@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Foyer;
 using Foyer.Host;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Builder;
@@ -32,6 +33,9 @@ public sealed class FeedingApp : IAsyncDisposable
         }
     }
 
+    /// <summary>Of the server Feeding itself runs in.</summary>
+    public IServiceProvider Own => (own ?? app)!.Services;
+
     private FeedingApp(Containers containers, string database) => (this.containers, Database) = (containers, database);
 
     public static Task<FeedingApp> StartAsync(Containers containers, string? database = null, params string[] extra) => StartAsync(containers, database, false, extra);
@@ -48,7 +52,7 @@ public sealed class FeedingApp : IAsyncDisposable
 
         // Together, as containers start.
         var port = Ports.Free();
-        var (front, own) = (f.ServeAsync(f.port, ["--Modules=foyer", $"--Remote:feeding=http://127.0.0.1:{port}", .. extra]), f.ServeAsync(port, ["--Modules=feeding", .. extra]));
+        var (front, own) = (f.ServeAsync(f.port, ["--Modules=foyer", $"--Remote:feeding=http://127.0.0.1:{port}", .. extra]), f.ServeAsync(port, ["--Modules=feeding", $"--Self:FrontUrl=http://127.0.0.1:{f.port}/", .. extra]));
         (f.app, f.own) = (await front, await own);
         // Longer than each keeps what it knows of the parts.
         await Task.Delay(TimeSpan.FromSeconds(1.2));
@@ -90,6 +94,23 @@ public sealed class FeedingApp : IAsyncDisposable
         give.Parameters.Add(new Npgsql.NpgsqlParameter { Value = to });
         if (await give.ExecuteNonQueryAsync() != 1) throw new InvalidOperationException($"There's no {to} here.");
         await Task.Delay(1500); // What someone may do is a second old at most.
+    }
+
+    /// <summary>Turns one of Feeding's features off or on, for the household or one child, as an adult does in Foyer's settings, and waits until every server here goes by it.</summary>
+    public async Task TurnAsync(string feature, bool on, int? child = null)
+    {
+        using var adult = await ApiAsync();
+        using var answer = await adult.PutAsync("/v1/features/" + feature, new StringContent(JsonSerializer.Serialize(child is null ? new { on } : (object)new { on, subject = $"{child}" }), System.Text.Encoding.UTF8, "application/json"));
+        if (!answer.IsSuccessStatusCode) throw new InvalidOperationException($"{feature}: {(int)answer.StatusCode} {await answer.Content.ReadAsStringAsync()}");
+        foreach (var server in new[] { app, own }.OfType<WebApplication>())
+        {
+            var features = (IFeatures)server.Services.GetService(typeof(IFeatures))!;
+            for (var tries = 0; (child is null ? features.On(feature) : features.On(feature, $"{child}")) != on; tries++)
+            {
+                if (tries > 200) throw new TimeoutException($"{feature} isn't {(on ? "on" : "off")} yet.");
+                await Task.Delay(50);
+            }
+        }
     }
 
     public HttpClient NewBrowser() => new(new Cookies()) { BaseAddress = Address };

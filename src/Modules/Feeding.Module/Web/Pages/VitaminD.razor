@@ -1,4 +1,5 @@
 @page "/feeding/vitamin-d"
+@attribute [NeedsFeature(Switches.VitaminD)]
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
@@ -41,8 +42,14 @@
                     {
                         <LogLink Kind="dose" Medicine="m.Id" Class="btn p"><Icon Name="plus" />Give @m.Name</LogLink>
                     }
-                    <LogLink Kind="feed" Class="btn"><Icon Name="feeding" />Log a feed</LogLink>
-                    @if (medicines.Count == 0 && Rights.Medicines && answer.UnsaidMedicineIds.Count > 0)
+                    @if (On[Switches.Feeds])
+                    {
+                        <LogLink Kind="feed" Class="btn"><Icon Name="feeding" />Log a feed</LogLink>
+                    }
+                    @if (!On[Switches.Medicines])
+                    {
+                    }
+                    else if (medicines.Count == 0 && Rights.Medicines && answer.UnsaidMedicineIds.Count > 0)
                     {
                         <a class="btn named" href="@Api.To("/feeding/medicines")">Say whether @name has it as a medicine</a>
                     }
@@ -53,7 +60,7 @@
                 </div>
             }
         </section>
-        <p class="n">Tick it when you log a feed, or give a medicine called “Vitamin D”.</p>
+        <p class="n">@(On[Switches.Feeds] ? On[Switches.Medicines] ? "Tick it when you log a feed, or give a medicine called “Vitamin D”." : "Tick it when you log a feed." : On[Switches.Medicines] ? "Give a medicine called “Vitamin D”." : "It can't be recorded while feeds and medicines are both turned off.")</p>
     </div>
 }
 
@@ -69,6 +76,6 @@
         version = Live.Version;
         name = await Api.NameAsync() is { Length: > 0 } called ? called : "this child";
         answer = await Api.VitaminDAsync(Home.Zone.Id, default);
-        if (answer.MedicineIds.Count > 0) medicines = [.. (await Api.MedicinesAsync(default)).Where(m => answer.MedicineIds.Contains(m.Id))];
+        if (answer.MedicineIds.Count > 0 && On[Switches.Medicines]) medicines = [.. (await Api.MedicinesAsync(default)).Where(m => answer.MedicineIds.Contains(m.Id))];
     }
 }
