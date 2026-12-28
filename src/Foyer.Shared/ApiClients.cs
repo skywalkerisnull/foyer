@@ -46,10 +46,11 @@ public static class ApiClients
 }
 
 /// <summary>Calls the API as whoever is asking: the signed-in session's access token, or the one an app sent.</summary>
-public sealed class AccessTokenHandler(IHttpContextAccessor accessor) : DelegatingHandler
+public sealed class AccessTokenHandler(IHttpContextAccessor accessor, OwnCall? own = null) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
+        if (own is not null) request.Headers.TryAddWithoutValidation(OwnCall.Header, own.Word());
         if (accessor.HttpContext is { } context && await TokenAsync(context) is { } token)
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

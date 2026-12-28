@@ -249,7 +249,8 @@ async function saveOnce() {
   const generation = signedOut, cache = await caches.open(PAGES), queue = [], keep = new Set(always(new Date()));
   const get = async (key, stamp) => {
     const started = Date.now(), response = await ask(key);
-    if (!isOurs(response)) throw new Error('not Foyer');
+    // Asked for too much at once: what's saved stays, and it's asked for again.
+    if (!isOurs(response) || response.status === 429) throw new Error('not now');
     // Not there, or not theirs to open any more: one permission taken away sends its pages to /denied (and so does a sign-in that didn't finish).
     const to = new URL(response.url), denied = response.redirected && to.pathname === '/denied' && !to.searchParams.has('unfinished');
     if (denied || response.status === 403 || response.status === 404) keep.delete(key);

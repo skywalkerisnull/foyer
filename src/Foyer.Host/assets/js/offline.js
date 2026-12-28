@@ -149,6 +149,8 @@
   async function live(url, options = {}, wait = 8000) {
     const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(wait), ...options, headers: { 'X-Foyer-Live': '1', ...options.headers } });
     if (!response.headers.has('X-Foyer')) throw new Error('not Foyer');
+    // Too much at once isn't a no: what waits is kept, and goes later.
+    if (response.status === 429) throw new Error('not now');
     return { response, text: await response.text() };
   }
 
