@@ -175,7 +175,7 @@
         {
             under = [.. (current?.Under ?? []).Where(u => Shown(u.Needs, u.Feature))];
             at = under.Where(u => path.StartsWithSegments(u.Path)).MaxBy(u => u.Path.Length);
-            (above, beside) = await Around.OfAsync(here.Info.Id, Context.RequestAborted);
+            (above, beside) = await Around.OfAsync(here.Info.Id, Context, Context.RequestAborted);
         }
 
         areas = open;
