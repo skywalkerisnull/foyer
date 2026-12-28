@@ -38,6 +38,8 @@ internal sealed class FilePlan(Guid id)
     public int Problems { get; set; }
     public int Possible { get; set; }
     public ImportRepeats Repeats { get; set; }
+    /// <summary>Its rows that look like repeats and that its balance counts.</summary>
+    public IReadOnlyList<ParsedRow> Counted { get; set; } = [];
     public long InCents { get; set; }
     public long OutCents { get; set; }
     public (DateOnly Date, long Cents)? NewOpening { get; set; }
@@ -60,6 +62,9 @@ internal sealed class AccountFiles(AccountNow? account)
 {
     /// <summary>A quiet week isn't a gap.</summary>
     private const int QuietDays = 7;
+
+    /// <summary>The most of one purchase on a day that a difference is put down to.</summary>
+    private const int MostAlike = 9;
 
     private readonly List<FilePlan> files = [];
     private List<ParsedRow> rows = [];
@@ -133,6 +138,8 @@ internal sealed class AccountFiles(AccountNow? account)
         plan.Hold = next.Disagrees ? ImportHold.Mismatch : plan.Problems > 0 ? ImportHold.Problems : next.Elsewhere > plan.AlreadyHere ? ImportHold.Elsewhere : ImportHold.Unspecified;
         // A row is missing inside the file itself.
         if (plan.Hold == ImportHold.Unspecified && file.ClosingBalanceCents - file.ImpliedOpeningCents - file.Rows.Sum(r => r.AmountCents) is not (null or 0) and var inside) (plan.Hold, plan.OutByCents) = (ImportHold.Balance, inside);
+        // The same rows as the only other file, and another balance: one of them isn't this account's, or is wrong.
+        if (plan.Hold == ImportHold.Unspecified && isOpen && file.Settles && closing is { } others && file.ClosingBalanceCents is { } its && its != others && plan.NewRows + plan.Possible == 0 && plan.AlreadyHere == rows.Count) (plan.Hold, plan.OutByCents) = (ImportHold.Balance, its - others);
         // By its words it has nothing new, but by its balance some of what it has is another purchase, and it isn't sure enough which.
         if (plan.Hold == ImportHold.Unspecified && plan.NewRows + plan.Possible == 0 && OutByItsOwn(plan, file, next.Existing) is { } own) (plan.Hold, plan.OutByCents) = (ImportHold.Balance, own);
         if (plan.Hold != ImportHold.Unspecified) return;
@@ -218,8 +225,8 @@ internal sealed class AccountFiles(AccountNow? account)
     {
         List<ExistingRow> here = [.. existing, .. before];
         var opens = isOpen ? (first, (closing ?? 0) - rows.Sum(r => r.AmountCents)) : opening;
-        // With a file of an account that is here waiting, something may be missing from it, and that can be as much as a row.
-        var isInDoubt = !isOpen && files.Exists(f => f != plan && f.Hold != ImportHold.Unspecified);
+        // With a file of an account that is here waiting, or one that said the account is out, something may be missing from it, and that can be as much as a row.
+        var isInDoubt = !isOpen && (outBefore is not null || files.Exists(f => f != plan && f.Hold != ImportHold.Unspecified));
         var planned = ImportPlanner.Separate(file, ImportPlanner.Plan(file.Rows, here), here, opens, isInDoubt ? null : Now(plan));
         plan.NewRows = planned.Count(p => p.State == RowState.New);
         plan.AlreadyHere = planned.Count(p => p.State == RowState.AlreadyImported);
@@ -239,8 +246,8 @@ internal sealed class AccountFiles(AccountNow? account)
         ParsedFile[] ways = file.Settles ? [file] : [file, Turned(file)];
         var differences = ways.SelectMany(f => now.Select(n => f.ClosingBalanceCents - n)).ToList();
         if (differences.Contains(0)) return null;
-        // Any number of times: more of them may be in no file at all.
-        return differences.Where(d => file.Rows.Any(r => r.Date == plan.To && r.AmountCents != 0 && d % r.AmountCents == 0 && d / r.AmountCents > 0)).MinBy(d => Math.Abs(d!.Value));
+        // More of them may be in no file at all, but not any number: a row of $1.00 would explain every whole dollar.
+        return differences.Where(d => file.Rows.Any(r => r.Date == plan.To && r.AmountCents != 0 && d % r.AmountCents == 0 && d / r.AmountCents is > 0 and <= MostAlike)).MinBy(d => Math.Abs(d!.Value));
     }
 
     /// <summary>
@@ -304,6 +311,12 @@ internal sealed class AccountFiles(AccountNow? account)
                     return;
                 }
             }
+            // It ends another way than the others, within their days, and fits on neither side of them. Of several that are the same, which it has can't be told.
+            else if (closing is not null && says != closing && from >= first && to <= last && follows != 0 && leads != 0 && HasSeveralAlike(planned))
+            {
+                (plan.Hold, plan.OutByCents) = (ImportHold.Balance, follows ?? says - closing);
+                return;
+            }
             else if ((planned.Count(p => p is { State: RowState.AlreadyImported, RepeatsInFile: false }) >= rows.Count && (closing is null || news.Count > 0)) || follows == 0) next = says; // it has all of theirs and more, or follows them
             // The latest only when nothing of the others can be after it.
             else if (closing is null) next = to > last || (to == last && HasAllUpTo(last, planned)) ? says : null;
@@ -365,6 +378,15 @@ internal sealed class AccountFiles(AccountNow? account)
         var sum = news.Sum(r => r.AmountCents);
         return (plan.To >= last ? file.ClosingBalanceCents - closing - sum : null,
             plan.From <= first && plan.To <= last ? closing - rows.Sum(r => r.AmountCents) - file.ImpliedOpeningCents - sum : null);
+    }
+
+    /// <summary>Whether a row that is here already has others like it, in the file or here: the same day, amount and words.</summary>
+    private bool HasSeveralAlike(IReadOnlyList<PlannedRow> planned)
+    {
+        var several = rows.Concat(planned.Where(p => p.State != RowState.AlreadyImported).Select(p => p.Row)).CountBy(Alike).Where(c => c.Value > 1).Select(c => c.Key).ToHashSet();
+        return planned.Any(p => p.State == RowState.AlreadyImported && several.Contains(Alike(p.Row)));
+
+        static (DateOnly, long, string) Alike(ParsedRow row) => (row.Date, row.AmountCents, MatchText.From(row.Description));
     }
 
     /// <summary>Whether a file has every row that the files so far have up to a day. One dated earlier can have been processed on the last day, or after.</summary>
@@ -441,7 +463,12 @@ internal sealed class AccountFiles(AccountNow? account)
     {
         plan.Repeats = differences.Select(d => Settle(d, planned)).FirstOrDefault(r => r != ImportRepeats.Unspecified);
         if (plan.Repeats == ImportRepeats.Unspecified) plan.Hold = ImportHold.Repeats;
-        else if (plan.Repeats == ImportRepeats.Separate) news = [.. planned.Where(p => p.State != RowState.AlreadyImported).Select(p => p.Row)];
+        else if (plan.Repeats == ImportRepeats.Separate)
+        {
+            news = [.. planned.Where(p => p.State != RowState.AlreadyImported).Select(p => p.Row)];
+            plan.Counted = [.. planned.Where(p => p.State == RowState.PossibleDuplicate).Select(p => p.Row)];
+        }
+
         return plan.Hold == ImportHold.Unspecified;
     }
 

@@ -164,7 +164,7 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
     public async Task The_same_purchase_twice_in_a_day_is_saved_twice_from_two_files_and_never_again()
     {
         await DropTogetherAsync(("noon.csv", Noon), ("evening.csv", Evening));
-        Assert.Contains("1 looks like a repeat, but the bank’s balance counts it.", Pages.Words(await browser.ReadPageAsync(ImportsTogether.Address)));
+        Assert.Contains("“Coffee cart” −$5.00 looks like a repeat, but the bank’s balance counts it.", Pages.Words(await browser.ReadPageAsync(ImportsTogether.Address)));
         await ImportAsync();
         await HasBothAsync();
 

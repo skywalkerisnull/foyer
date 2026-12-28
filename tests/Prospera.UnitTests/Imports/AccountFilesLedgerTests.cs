@@ -169,8 +169,11 @@ public class AccountFilesLedgerTests(ITestOutputHelper output)
     {
         var count = int.TryParse(Environment.GetEnvironmentVariable("PROSPERA_LEDGERS"), CultureInfo.InvariantCulture, out var asked) ? asked : 40_000;
         var (outcomes, examples) = (new ConcurrentDictionary<string, int>(), new ConcurrentDictionary<string, string>());
-        Parallel.For(0, count, new() { MaxDegreeOfParallelism = 4 }, seed =>
+        // Those that were wrong once, and then as many as asked for.
+        int[] once = [69_049, 204_787, 245_161, 7_054_758, 7_230_435, 7_483_443, 7_485_003];
+        Parallel.For(0, count + once.Length, new() { MaxDegreeOfParallelism = 4 }, at =>
         {
+            var seed = at < count ? at : once[at - count];
             var random = new Random(seed);
             var ledger = Invent(random, returnsToZero: seed % 4 >= 2, sharesDays: seed % 3 == 0, isDatedBefore: seed % 5 == 0, repeats: seed % 7 < 3);
             var cuts = CutUp(random, ledger.Rows.Count, joinsUp: seed % 2 == 0);
