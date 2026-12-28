@@ -154,6 +154,8 @@
     (fresh(href) ?? get(href)).page.then(got => {
       if (mine !== taps) return; // another was tapped meanwhile
       delete ahead[href];
+      // A choice this device keeps (the calendar's view): the tabs fetched ahead are from before it.
+      if (a.hasAttribute('data-keeps')) foyer.forgetAhead();
       const swap = () => {
         htmx.swap('#app', got.html, { swapStyle: 'outerHTML' }, { select: '#app' });
         history.pushState({ htmx: true }, '', got.href);
@@ -267,6 +269,15 @@
 
   // A switch in Settings saves as it's changed.
   document.addEventListener('change', e => { if (e.target.closest?.('form.now')) { stay = e.target.id; e.target.form.requestSubmit(); } });
+
+  // The calendar's line for now, on a page that stays open. A page as tall as its hours are minutes: a pixel is one.
+  setInterval(() => {
+    for (const line of document.querySelectorAll('.now[data-now]')) {
+      const top = Number(line.dataset.now) + Math.max(0, Math.floor((Date.now() - Number(line.dataset.at)) / 60000));
+      line.style.top = top + 'px';
+      line.hidden = top > line.parentElement.clientHeight;
+    }
+  }, 30000);
 
   // After the parts' scripts, which have things to add. A deferred script runs with the page already 'interactive'.
   const start = () => { arrived(); foyer.start(); };

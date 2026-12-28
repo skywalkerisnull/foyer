@@ -54,6 +54,7 @@ public static class FoyerApp
         services.AddScoped<ClearedAttention>();
         services.AddScoped<LettingIn>();
         services.AddSingleton<IZones, Zones>();
+        services.AddSingleton<IWeeks, HouseWeeks>();
         services.AddSingleton<AssistantProof>();
         services.AddScoped<AssistantStore>();
         services.AddSingleton<ModelChoices>();

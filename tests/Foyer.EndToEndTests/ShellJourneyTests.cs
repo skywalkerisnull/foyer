@@ -261,8 +261,11 @@ public class ShellJourneyTests(Services services, Browser browser)
         foyer.Outside.Graph.Add(("me/calendars?", """{"value":[{"id":"main","name":"Calendar","isDefaultCalendar":true}]}"""));
         var page = await SignInAsync(foyer, "alex", new() { JavaScriptEnabled = script });
         await page.GetByRole(AriaRole.Link, new() { Name = "Calendar", Exact = true }).ClickAsync();
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Calendar", Exact = true, Level = 1 })).ToBeVisibleAsync();
+        await Expect(page.Locator("main table")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "List", Exact = true }).ClickAsync();
         await Expect(page.GetByText("Roast chicken")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Your calendars" }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Your calendars", Level = 1 })).ToBeVisibleAsync();
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Connections" })).ToBeVisibleAsync();
 
         // Connected by the API: the way there and back through Microsoft has tests of its own.
@@ -274,18 +277,21 @@ public class ShellJourneyTests(Services services, Browser browser)
             scope.ServiceProvider.GetRequiredService<Host.Connections.AccessTokens>().Keep(db.Connections.Single().Id, new string('t', 40), DateTimeOffset.UtcNow.AddHours(1), DateTimeOffset.UtcNow);
         }
 
-        await page.ReloadAsync();
+        // The device keeps the view: this is the list.
+        await page.GotoAsync(foyer.Address + "calendar");
         await Expect(page.GetByText("Busy", new() { Exact = true })).ToBeVisibleAsync();
         await Expect(page.GetByText("Doctor")).ToHaveCountAsync(0);
+        await page.GotoAsync(foyer.Address + "calendar/calendars");
         await page.GetByRole(AriaRole.Combobox, new() { Name = "Calendar" }).SelectOptionAsync("Everything");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save Calendar" }).ClickAsync();
-        await Expect(page.GetByText("Doctor")).ToBeVisibleAsync();
         await Expect(page.GetByRole(AriaRole.Combobox, new() { Name = "Calendar" })).ToHaveValueAsync("3");
         await Expect(page.GetByText("Saved.")).ToBeInViewportAsync();
         // What's on the lit tab can be read: it isn't written in its own colour.
         Assert.True(await page.Locator(".tab[aria-current]").EvaluateAsync<bool>("e => getComputedStyle(e).color !== getComputedStyle(e).backgroundColor"));
         if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, $"calendar-{(script ? "a" : "b")}.png"), FullPage = true });
-        await page.GetByRole(AriaRole.Link, new() { Name = "Later" }).ClickAsync();
+        await page.GotoAsync(foyer.Address + "calendar");
+        await Expect(page.GetByText("Doctor")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Next", Exact = true }).ClickAsync();
         await Expect(page.GetByText("Doctor")).ToHaveCountAsync(0);
         await page.GetByRole(AriaRole.Link, new() { Name = "Today", Exact = true }).Last.ClickAsync();
         await Expect(page.GetByText("Doctor")).ToBeVisibleAsync();
@@ -299,7 +305,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         foyer.Outside.Calendars["/school.ics"] = (System.Net.HttpStatusCode.OK,
             $"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Hill School\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART;VALUE=DATE:{DateTime.UtcNow.AddDays(2):yyyyMMdd}\r\nSUMMARY:Sports day\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
         var page = await SignInAsync(foyer, "alex", new() { JavaScriptEnabled = script, ViewportSize = new() { Width = 390, Height = 844 } });
-        await page.GotoAsync(foyer.Address + "calendar");
+        await page.GotoAsync(foyer.Address + "calendar/calendars");
         await page.GetByLabel("Its address").FillAsync("https://calendars.example/none.ics");
         await page.GetByRole(AriaRole.Button, new() { Name = "Add", Exact = true }).ClickAsync();
         await Expect(page.GetByText("There's no calendar at that address.")).ToBeInViewportAsync();
@@ -308,12 +314,14 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GetByLabel("Its address").FillAsync("webcal://calendars.example/school.ics");
         await page.GetByRole(AriaRole.Button, new() { Name = "Add", Exact = true }).ClickAsync();
         await Expect(page.GetByText("Added.")).ToBeInViewportAsync();
+        await page.GotoAsync(foyer.Address + "calendar?view=list");
         await Expect(page.GetByText("Sports day")).ToBeVisibleAsync();
         await Expect(page.GetByText("All day · Hill School")).ToBeVisibleAsync();
         if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, $"web-calendar-{(script ? "a" : "b")}.png"), FullPage = true });
 
+        await page.GotoAsync(foyer.Address + "calendar/calendars");
         await page.GetByRole(AriaRole.Button, new() { Name = "Remove Hill School" }).ClickAsync();
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Your calendars" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "What the family sees" })).ToBeVisibleAsync();
         await Expect(page.GetByText("Hill School")).ToHaveCountAsync(0);
     }
 
@@ -480,7 +488,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         {
             var (width, height, scheme) = size;
             var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = width, Height = height }, ColorScheme = scheme });
-            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "connections", "calendar", "time-zone", "weather", "weather/place", "lumen", "lumen/00000000-0000-0000-0000-000000000001", "nothing" })
+            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "connections", "calendar", "calendar?view=week", "calendar?view=list", "calendar/calendars", "time-zone", "weather", "weather/place", "lumen", "lumen/00000000-0000-0000-0000-000000000001", "nothing" })
             {
                 await page.GotoAsync(foyer.Address + path);
                 await page.EvaluateAsync("document.fonts.ready");
@@ -500,7 +508,7 @@ public class ShellJourneyTests(Services services, Browser browser)
                     // Those with more to say than fits are seen whole.
                     var tall = shots is not null && menu is null && (path == "settings" || path.StartsWith("lumen", StringComparison.Ordinal));
                     if (tall) await page.SetViewportSizeAsync(width, 3000);
-                    if (shots is not null && (menu is null || path == "")) await page.ScreenshotAsync(new() { Path = $"{shots}/{width}{scheme}-{path.Split('?')[0].Replace('/', '_')}{menu?.TrimStart('#')}.png" });
+                    if (shots is not null && (menu is null || path == "")) await page.ScreenshotAsync(new() { Path = $"{shots}/{width}{scheme}-{path.Replace("?view=", "-").Split('?')[0].Replace('/', '_')}{menu?.TrimStart('#')}.png" });
                     if (tall) await page.SetViewportSizeAsync(width, height);
                 }
             }

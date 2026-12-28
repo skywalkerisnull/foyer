@@ -99,7 +99,7 @@ message CalendarBehind {
 }
 
 message ListCalendarEntriesRequest {
-  // The first and last day, as YYYY-MM-DD: 62 at most. Calendars are read from a week ago to three months ahead.
+  // The first and last day, as YYYY-MM-DD: 62 at most. Calendars are read from six weeks ago to three months ahead.
   string first_day = 1;
   string last_day = 2;
 }

@@ -150,17 +150,16 @@ internal static class HomeEndpoints
             }
         }).RequireAuthorization(Policies.Adult);
 
-        app.MapPost("/calendar/sharing", async ([FromForm] string id, [FromForm] int sharing, [FromForm] string? first, HomeClient api, CancellationToken ct) =>
+        app.MapPost("/calendar/sharing", async ([FromForm] string id, [FromForm] int sharing, HomeClient api, CancellationToken ct) =>
         {
-            var from = DateOnly.TryParseExact(first, "yyyy-MM-dd", out var day) ? "from=" + day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "";
             try
             {
                 await api.ShareCalendarAsync(id, (Contracts.Home.V1.CalendarSharing)sharing, ct);
-                return Results.LocalRedirect($"/calendar?{from}&saved={Uri.EscapeDataString(id)}#s-{Uri.EscapeDataString(id)}");
+                return Results.LocalRedirect($"/calendar/calendars?saved={Uri.EscapeDataString(id)}#s-{Uri.EscapeDataString(id)}");
             }
             catch (ApiValidationException ex)
             {
-                return Results.LocalRedirect($"/calendar?{from}&error={Uri.EscapeDataString(ex.Message)}");
+                return Results.LocalRedirect($"/calendar/calendars?error={Uri.EscapeDataString(ex.Message)}");
             }
         });
 
@@ -169,12 +168,12 @@ internal static class HomeEndpoints
             try
             {
                 var added = await api.AddCalendarAsync(address ?? "", name ?? "", (Contracts.Home.V1.CalendarSharing)sharing, ct);
-                return Results.LocalRedirect($"/calendar?added={Uri.EscapeDataString(added.Id)}#c-{Uri.EscapeDataString(added.Id)}");
+                return Results.LocalRedirect($"/calendar/calendars?added={Uri.EscapeDataString(added.Id)}#c-{Uri.EscapeDataString(added.Id)}");
             }
             catch (ApiValidationException ex)
             {
                 // Not with what was typed: an address is as good as its calendar's password, and this one would be in the browser's history.
-                return Results.LocalRedirect($"/calendar?refused={Uri.EscapeDataString(ex.Message)}#add");
+                return Results.LocalRedirect($"/calendar/calendars?refused={Uri.EscapeDataString(ex.Message)}#add");
             }
         });
         app.MapPost("/calendar/remove", async ([FromForm] string id, HomeClient api, CancellationToken ct) =>
@@ -182,11 +181,11 @@ internal static class HomeEndpoints
             try
             {
                 await api.RemoveCalendarAsync(id, ct);
-                return Results.LocalRedirect("/calendar#yours");
+                return Results.LocalRedirect("/calendar/calendars#yours");
             }
             catch (ApiValidationException ex)
             {
-                return Results.LocalRedirect($"/calendar?error={Uri.EscapeDataString(ex.Message)}");
+                return Results.LocalRedirect($"/calendar/calendars?error={Uri.EscapeDataString(ex.Message)}");
             }
         });
 

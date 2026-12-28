@@ -1,0 +1,23 @@
+@* One thing on a grid. A part's goes to its page; one from a calendar opens its details (CalendarDetails), which needs no script. *@
+@if (Of.Entry.Path.StartsWith('/'))
+{
+    <a class="@Class" style="@Style" href="@Of.Entry.Path">@Inside</a>
+}
+else
+{
+    <button type="button" class="@Class" style="@Style" popovertarget="e-@Of.At.Id">@Inside</button>
+}
+
+@code {
+    [Parameter, EditorRequired] public Shown Of { get; set; } = null!;
+    /// <summary>What's said of when, for those who see it; the rest is in the whole of it.</summary>
+    [Parameter] public string At { get; set; } = "";
+    [Parameter] public bool Before { get; set; }
+    [Parameter] public bool After { get; set; }
+    [Parameter] public string Place { get; set; } = "";
+
+    private string Class => "on" + (Of.At.Starts is null || Of.At.First != Of.At.Last ? " all" : "") + (Before ? " before" : "") + (After ? " after" : "");
+    private string Style => Of.Colours + Place;
+
+    private RenderFragment Inside => @<text><span class="by" aria-hidden="true">@if (Of.Part is { } part) { <Icon Name="@part.Icon" /> } else if (CalendarLook.Whose(Of.Entry) is { Length: > 0 } n) { @char.ToUpperInvariant(n[0]) }</span><span class="what">@if (At.Length > 0) { <span class="at">@At</span>  }@CalendarLook.Name(Of.Entry)</span><span class="unseen">, @string.Join(", ", new[] { CalendarLook.Whose(Of.Entry), CalendarLook.Whole(Of) }.Where(s => s.Length > 0))</span></text>;
+}

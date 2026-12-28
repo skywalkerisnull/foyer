@@ -173,11 +173,12 @@ internal sealed class WebCalendars(HomeDbContext db, IHttpClientFactory http, ID
     }
 }
 
-/// <summary>Reads each again every hour, and one whose choice has changed within ten minutes.</summary>
+/// <summary>Reads each again every hour, and one whose choice has changed within ten minutes. All of them as Foyer starts: a new version may read more days.</summary>
 internal sealed class WebCalendarWatch(IServiceScopeFactory scopes, TimeProvider clock, ILogger<WebCalendarWatch> log) : BackgroundService
 {
     private static readonly TimeSpan Unread = TimeSpan.FromMinutes(10);
     private readonly Dictionary<Guid, DateTimeOffset> tried = [];
+    private readonly DateTimeOffset began = clock.GetUtcNow();
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
@@ -209,7 +210,7 @@ internal sealed class WebCalendarWatch(IServiceScopeFactory scopes, TimeProvider
             .OrderBy(c => c.ReadAt != null).ThenBy(c => c.ReadAt).Select(c => new { c.Id, c.ReadAt }).ToListAsync(ct);
         var now = clock.GetUtcNow();
         foreach (var gone in tried.Keys.Except(all.Select(c => c.Id)).ToList()) tried.Remove(gone);
-        var due = all.Where(c => (c.ReadAt is null || now - c.ReadAt >= WebCalendars.Every) && (!tried.TryGetValue(c.Id, out var last) || now - last >= (c.ReadAt is null ? Unread : WebCalendars.Every))).ToList();
+        var due = all.Where(c => (c.ReadAt is null || c.ReadAt < began || now - c.ReadAt >= WebCalendars.Every) && (!tried.TryGetValue(c.Id, out var last) || now - last >= (c.ReadAt is null ? Unread : WebCalendars.Every))).ToList();
         if (due.Count == 0) return;
         await Telemetry.RoundAsync("home", "read web calendars", async () =>
         {

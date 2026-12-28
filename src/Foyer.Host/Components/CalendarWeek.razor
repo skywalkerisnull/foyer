@@ -1,0 +1,90 @@
+@* A week by the hour. A phone has a strip of its days, and draws only the one chosen. *@
+<section class="week">
+    <nav class="strip" aria-label="Days">
+        @for (var c = 0; c < 7; c++)
+        {
+            var day = Of.First.AddDays(c);
+            <a class="@Class("pick", day)" id="p-@CalendarLook.Key(day)" href="@Of.To(Of.First, day)" hx-get="@Of.To(Of.First, day)" hx-target="#cal" hx-select="#cal" hx-swap="outerHTML" hx-replace-url="true" aria-current="@(day == Of.Day ? "true" : null)">
+                <small aria-hidden="true">@day.ToString("ddd", CalendarLook.Words)</small>
+                <span class="day" aria-hidden="true">@day.Day</span>
+                <span class="marks" aria-hidden="true">@foreach (var one in Of.OnDay(day).Take(4)) { <i style="@one.Colours"></i> }</span>
+                <span class="unseen">@Of.Sums(day, row.Counts[c])</span>
+            </a>
+        }
+    </nav>
+    <h2 class="its-day">@Of.Say(Of.Day)</h2>
+    <div class="its-day whole">
+        @foreach (var one in Of.OnDay(Of.Day).Where(o => o.At.IsWhole)) { <CalendarOne Of="one" At="@(one.At.Starts is null ? "" : CalendarLook.When(one, Of.Day))" /> }
+    </div>
+    @if (Far(Of.Day)) { <p class="n its-day">Appointments aren't read this far away.</p> }
+    else if (row.Counts[Of.Day.DayNumber - Of.First.DayNumber] == 0) { <p class="n its-day">Nothing on.</p> }
+    <div class="heads">
+        <span></span>
+        @for (var c = 0; c < 7; c++)
+        {
+            var day = Of.First.AddDays(c);
+            <h2 id="w-@c" class="@(day == Of.Today ? "today" : null)"><span aria-hidden="true">@day.ToString("ddd", CalendarLook.Words) <span class="day">@day.Day</span></span><span class="unseen">@Of.Sums(day, row.Counts[c])</span></h2>
+        }
+    </div>
+    @if (row.Bars.Count > 0)
+    {
+        <div class="across" role="group" aria-label="All day">
+            <small aria-hidden="true">All day</small>
+            @foreach (var bar in row.Bars)
+            {
+                <CalendarOne Of="Of.Of(bar.Id)" At="@(Of.Of(bar.Id).At.Starts is { } at && !bar.Before ? CalendarLook.Short(at) : "")" Before="bar.Before" After="bar.After" Place="@($";grid-area:{bar.Lane + 1}/{bar.Column + 2}/auto/span {bar.Span}")" />
+            }
+        </div>
+    }
+    <div class="hours" style="--tall:@((to - from) * 60)px">
+        <div class="clock" aria-hidden="true">@for (var h = from; h < to; h++) { <small style="top:@((h - from) * 60)px">@CalendarLook.Short(DateTime.MinValue.AddHours(h))</small> }</div>
+        @for (var c = 0; c < 7; c++)
+        {
+            var (column, day) = (c, Of.First.AddDays(c));
+            <div class="@Class("col", day)" role="group" aria-label="@Of.Say(day)">
+                @foreach (var b in blocks.Where(b => b.Column == column))
+                {
+                    var one = Of.Of(b.Id);
+                    <CalendarOne Of="one" At="@(one.At.First == day ? CalendarLook.Short(one.At.Starts!.Value) : CalendarLook.When(one, day))" Place="@Place(b)" />
+                }
+                @if (day == Of.Today)
+                {
+                    @* js/foyer.js moves it on while the page stays open. *@
+                    <div class="now" style="top:@(now - from * 60)px" data-now="@(now - from * 60)" data-at="@At.ToUnixTimeMilliseconds()"><span class="unseen">Now</span></div>
+                }
+            </div>
+        }
+    </div>
+</section>
+@if (Enumerable.Range(0, 7).Any(c => Far(Of.First.AddDays(c))))
+{
+    <p class="n">Appointments are read from @Of.Today.AddDays(1 - Host.Calendar.CalendarReader.Back).ToString("d MMMM", CalendarLook.Words) to @Of.Today.AddDays(Host.Calendar.CalendarReader.Ahead - 2).ToString("d MMMM", CalendarLook.Words). A striped day may have more on than it shows.</p>
+}
+@if (Of.WholeDay || (from, to) != (0, 24))
+{
+    <div class="btns"><a class="btn" id="hours" href="@Of.To(Of.First, Of.Day, !Of.WholeDay)" hx-get="@Of.To(Of.First, Of.Day, !Of.WholeDay)" hx-target="#cal" hx-select="#cal" hx-swap="outerHTML" hx-replace-url="true">@(Of.WholeDay ? "Show only the hours in use" : "Show all 24 hours")</a></div>
+}
+
+@code {
+    [Parameter, EditorRequired] public CalendarLook Of { get; set; } = null!;
+    /// <summary>The moment it was drawn.</summary>
+    [Parameter, EditorRequired] public DateTimeOffset At { get; set; }
+    private WeekRow row = null!;
+    private IReadOnlyList<Block> blocks = [];
+    private int from, to, now;
+
+    protected override void OnParametersSet()
+    {
+        var all = Of.On.Select(o => o.At).ToList();
+        var whole = CalendarGrid.Week(all.Where(p => p.IsWhole), Of.First);
+        row = whole with { Counts = CalendarGrid.Week(all, Of.First).Counts };
+        blocks = CalendarGrid.Blocks(all, Of.First);
+        now = CalendarGrid.Minutes(Of.Now);
+        var here = Of.Today >= Of.First && Of.Today < Of.First.AddDays(7);
+        (from, to) = CalendarGrid.Hours(blocks, here ? now : null, Of.WholeDay);
+    }
+
+    private bool Far(DateOnly day) => !Host.Calendar.CalendarReader.Covers(day, Of.Today);
+    private string Class(string of, DateOnly day) => of + (day == Of.Day ? " chosen" : "") + (day == Of.Today ? " today" : "") + (Far(day) ? " far" : "");
+    private string Place(Block b) => FormattableString.Invariant($";top:{b.From - from * 60}px;height:{b.To - b.From}px;left:{100.0 * b.Lane / b.Lanes:0.###}%;width:{100.0 / b.Lanes:0.###}%");
+}

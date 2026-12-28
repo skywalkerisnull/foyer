@@ -8,13 +8,16 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Calendar;
 
 /// <summary>
-/// Copies people's calendars from Microsoft 365: a week back and three months ahead. The owner's choice is applied to what's asked for,
+/// Copies people's calendars from Microsoft 365: six weeks back, which is all of this month as a grid, and three months ahead. The owner's choice is applied to what's asked for,
 /// so what they don't share is neither read nor kept. One that can't be read keeps its last copy.
 /// </summary>
 internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connections, Microsoft365Link microsoft, TimeProvider clock, ILogger<CalendarReader> log)
 {
-    public const int Back = 7, Ahead = 92;
-    private const int MostPages = 20;
+    public const int Back = 45, Ahead = 92;
+    private const int MostPages = 28;
+
+    /// <summary>Whether all of a day is read, wherever the person looking is: the days at each end may only be in part.</summary>
+    public static bool Covers(DateOnly day, DateOnly today) => day > today.AddDays(-Back) && day < today.AddDays(Ahead - 1);
 
     /// <summary>Reads all of someone's, or only one. False when any of it couldn't be.</summary>
     public async Task<bool> ReadAsync(Guid person, CancellationToken ct, Guid? only = null)
