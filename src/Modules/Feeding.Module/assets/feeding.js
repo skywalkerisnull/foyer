@@ -46,14 +46,14 @@
   // The sheet a form opens in, over any page: from the plus, or a tile. First in the page, so its boxes are found before any of the
   // page's own with the same names, and emptied when it closes.
   let typed = false;
-  const sheet = () => document.querySelector('dialog.sheet');
+  const sheet = () => document.querySelector('dialog.fd-sheet');
   // Emptied at once: htmx says afterSwap even when nothing is to be swapped, and would open it again.
   const close = () => { sheet()?.querySelector('#log').replaceChildren(); sheet()?.close(); };
   const ready = () => {
     const main = document.getElementById('main');
     if (!main || !document.querySelector('a[data-panel][href^="/feeding/log"]')) return;
     if (!sheet()) {
-      const box = Object.assign(document.createElement('dialog'), { className: 'fd sheet' });
+      const box = Object.assign(document.createElement('dialog'), { className: 'fd fd-sheet' });
       box.setAttribute('aria-label', 'Log');
       box.innerHTML = '<button type="button" class="ib" data-close aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button><div id="log"></div>';
       box.addEventListener('close', () => { typed = false; box.querySelector('#log').replaceChildren(); });
@@ -71,7 +71,7 @@
     window.htmx?.process(plus);
   };
   document.addEventListener('click', event => {
-    if (!event.target.closest?.('dialog.sheet [data-close]') || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!event.target.closest?.('dialog.fd-sheet [data-close]') || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
     event.stopPropagation();
     close();
