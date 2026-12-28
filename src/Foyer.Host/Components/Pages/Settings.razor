@@ -54,8 +54,16 @@
         @foreach (var group in settings.GroupBy(s => s.Part))
         {
             <section>
-                <h2>@(Modules.Known.FirstOrDefault(m => m.Id == group.Key)?.Name ?? "Foyer")</h2>
+                <h2>@NameOf(group.Key)</h2>
                 @foreach (var s in group) { <SettingRowForm Of="s" Zone="zone" /> }
+            </section>
+        }
+        @foreach (var group in features.GroupBy(f => f.Part))
+        {
+            <section>
+                <h2>What's used in @NameOf(group.Key)</h2>
+                @foreach (var f in group) { <FeatureRow Of="f" Part="@NameOf(f.Part)" Zone="zone" /> }
+                <p class="n">What's off is hidden and takes nothing new. Nothing is deleted: turned on again, it's all there.</p>
             </section>
         }
     </div>
@@ -67,14 +75,18 @@
     private IReadOnlyList<Part>? parts;
     private string me = "";
     private IReadOnlyList<Contracts.Home.V1.Setting> settings = [];
+    private IReadOnlyList<Contracts.Home.V1.Feature> features = [];
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
     protected override async Task OnInitializedAsync()
     {
         zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
         settings = await Api.SettingsAsync(Context.RequestAborted);
+        features = await Api.FeaturesAsync(Context.RequestAborted);
         var all = await Api.PartsAsync(Context.RequestAborted);
         if (all.Any(p => p.YoursToEnter)) me = (await Api.AccessAsync("me", Context.RequestAborted)).PersonId;
         parts = all;
     }
+
+    private string NameOf(string part) => Modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? "Foyer";
 }

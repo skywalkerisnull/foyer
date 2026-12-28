@@ -208,6 +208,33 @@ public class MapJourneyTests(Services services, Browser browser)
     }
 
     [Fact]
+    public async Task What_is_sent_on_leaving_never_goes_over_someone_elses_move()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden");
+        await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true }).ClickAsync();
+        await page.Locator("a.b").ClickAsync();
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+        // The first one gets no answer.
+        var (held, sent) = (new TaskCompletionSource(), new TaskCompletionSource<string>());
+        await page.RouteAsync("**/potager/garden/edit*", async route =>
+        {
+            if (route.Request.Method != "POST" || held.Task.IsCompleted) { if (route.Request.Method == "POST") sent.TrySetResult(route.Request.PostData ?? ""); await route.ContinueAsync(); }
+            else held.SetResult();
+        });
+        await Button(page, "Right 10 cm").ClickAsync();
+        await held.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var bed = (await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]![0]!;
+        await AddAsync(phone.Api, $"beds/{bed["id"]}:place", new { placement = new { xCm = 600, yCm = 500 } });
+        await Button(page, "Right 10 cm").ClickAsync();
+        await page.EvaluateAsync("history.back()");
+        Assert.Contains((string)bed["revision"]!, await sent.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct), StringComparison.Ordinal);
+        await Task.Delay(1000, Ct);
+        Assert.Equal("600 500 0 300 200", await phone.WhereAsync("Box 1"));
+    }
+
+    [Fact]
     public async Task A_page_that_goes_under_a_finger_doesnt_hold_the_next_map()
     {
         await using var phone = await StartAsync();

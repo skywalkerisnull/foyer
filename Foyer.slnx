@@ -17,6 +17,7 @@
     <Project Path="src/Modules/Tablinum/Tablinum.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Foyer.Chores/Foyer.Chores.csproj" />
     <Project Path="tests/Foyer.EndToEndTests/Foyer.EndToEndTests.csproj" />
     <Project Path="tests/Foyer.IntegrationTests/Foyer.IntegrationTests.csproj" />
     <Project Path="tests/Foyer.StandIns/Foyer.StandIns.csproj" />

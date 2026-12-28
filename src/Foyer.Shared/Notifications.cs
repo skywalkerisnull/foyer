@@ -8,7 +8,8 @@ namespace Foyer;
 /// <param name="Lead">For one that comes ahead of its day: how long before, until a person says otherwise.</param>
 /// <param name="Urgent">Wakes a sleeping phone: something is happening now.</param>
 /// <param name="GoodFor">How long it's worth delivering to a phone that's off; an hour when not said.</param>
-public sealed record NotificationKind(string Id, string Title, string Description, bool DefaultOn = true, NotificationLead? Lead = null, bool Urgent = false, TimeSpan? GoodFor = null);
+/// <param name="Feature">The feature it's part of: off for the household, it's sent to nobody. For one subject the part asks <see cref="IFeatures"/>.</param>
+public sealed record NotificationKind(string Id, string Title, string Description, bool DefaultOn = true, NotificationLead? Lead = null, bool Urgent = false, TimeSpan? GoodFor = null, string? Feature = null);
 
 public sealed record NotificationLead(int DaysBefore, TimeOnly Time)
 {
