@@ -48,7 +48,9 @@ public class RunningJourneyTests(Services services, Browser browser)
         var page = await SignInAsync(foyer, script);
         // A value typed without the tick is told of, not dropped.
         await SayAsync(page, foyer, Seats, "5");
-        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Nothing was changed.");
+        await Expect(Of(page, Seats).GetByRole(AriaRole.Alert)).ToContainTextAsync("Nothing was changed.");
+        await Expect(page.GetByRole(AriaRole.Alert)).ToBeInViewportAsync();
+        if (script) await Expect(page.GetByRole(AriaRole.Alert)).ToBeFocusedAsync();
         await SayAsync(page, foyer, Seats, "4", most: "8");
         await Expect(Of(page, Seats).GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
         await Expect(Of(page, Seats)).ToContainTextAsync("Here: at most 8.");
