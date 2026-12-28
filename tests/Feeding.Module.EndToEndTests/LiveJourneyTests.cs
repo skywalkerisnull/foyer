@@ -204,6 +204,27 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await Expect(page.Locator("#live-food")).ToContainTextAsync("Ask your doctor");
     }
 
+    /// <summary>The row over the page is drawn without knowing whose it is when that takes too long. The page does know.</summary>
+    [Fact]
+    public async Task A_last_feed_asked_for_again_is_the_pages_own_childs()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var second = (await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() })).Id;
+        await api.PostAsync<Feed>("feeds?baby_id=1", new Feed { Formula = true, FormulaMl = 90, Time = Rest.Ago(3) });
+        await api.PostAsync<Feed>($"feeds?baby_id={second}", new Feed { Formula = true, FormulaMl = 90, Time = Rest.Ago(1) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 1100, false);
+        var (page, other) = (visit.Page, await visit.Page.Context.NewPageAsync());
+        await page.GotoAsync(app.Address + "feeding/today?baby=1");
+        await visit.ListeningAsync();
+        await other.GotoAsync(app.Address + $"feeding/today?baby={second}");
+        await page.BringToFrontAsync();
+        await page.EvaluateAsync("() => { const last = document.getElementById('live-round'); last.closest('[data-baby]').removeAttribute('data-baby'); last.dataset.at = ''; last.textContent = ''; }");
+        await api.PostAsync<Nappy>("nappies?baby_id=1", new Nappy { Wet = NappySize.Medium });
+        await Expect(page.Locator("#live-round")).ToContainTextAsync("Wren: last feed 3h", new() { Timeout = 5_000 });
+    }
+
     [Fact]
     public async Task An_entry_open_to_be_changed_is_left_alone()
     {
