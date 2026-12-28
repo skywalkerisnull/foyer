@@ -37,7 +37,7 @@ public class MedicinesJourneyTests(Containers containers, Browsers browsers) : J
         async Task SeeAsync(string name, string path)
         {
             await page.GotoAsync($"{app.Address}feeding/{path}{(path.Contains('?') ? '&' : '?')}baby={jay}");
-            await Expect(page.Locator("#main .lead").First).ToContainTextAsync("Maximiliana-Rose");
+            await Expect(page.Locator("#main :is(.lead, .kids [aria-current])").First).ToContainTextAsync("Maximiliana-Rose");
             await visit.LooksRightAsync($"med-{name}-{way}");
             await ApartAsync(name);
         }
@@ -45,8 +45,10 @@ public class MedicinesJourneyTests(Containers containers, Browsers browsers) : J
         // LooksRightAsync sees what runs off the side, not one thing lying on another.
         async Task ApartAsync(string name) => Assert.Equal([], (await page.EvaluateAsync<string[]>("""
             () => {
-              const main = document.getElementById('main'), out = [], seen = [...main.querySelectorAll('a, button, summary, h1, .lead, #live-count')].filter(e => e.checkVisibility() && !e.closest('dialog'));
+              const main = document.getElementById('main'), out = [], seen = [...main.querySelectorAll('a, button, summary, h1, .lead, .kids, #live-count')].filter(e => e.checkVisibility() && !e.closest('dialog'));
               const box = e => e.getBoundingClientRect(), says = e => e.innerText.trim().slice(0, 40);
+              // Less and more start where what they're for does: the shell has had a list called "steps" too.
+              for (const row of main.querySelectorAll('.steps')) if (row.checkVisibility() && Math.abs(box(row.firstElementChild).left - box(row.parentElement).left) > 1) out.push(`${says(row.parentElement)} isn't in line`);
               seen.forEach((a, i) => {
                 const p = box(a), card = a.closest('section'), s = card && getComputedStyle(card);
                 if (p.top < box(main).top) out.push(`${says(a)} is over the top bar`);
