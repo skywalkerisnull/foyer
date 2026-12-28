@@ -1,0 +1,70 @@
+@page "/feeding/files/clear"
+@using System.Globalization
+@inject FeedingClient Api
+@inject Household Home
+@inject NavigationManager Nav
+@inject Rights Rights
+<PageTitle>Clear out deleted records</PageTitle>
+<div class="wrap narrow fd">
+    <div class="head"><h1>Clear out deleted records</h1></div>
+    @if (kept is not null)
+    {
+        <section>
+            @if (kept.Kinds.Any(k => k.Clearable > 0))
+            {
+                <p>Deleted before @Home.Local(kept.DeletedBefore).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), over 30 days ago:</p>
+            }
+            @foreach (var kind in kept.Kinds.Where(k => k.Clearable + k.Held > 0))
+            {
+                <div class="li"><span class="grow">@kind.Name@if (kind.Held > 0) {<small>@kind.Held @(kind.Clearable > 0 ? "more " : "")@(kind.Held == 1 ? "stays: something kept still points to it" : "stay: something kept still points to them")</small>}</span><strong class="fig">@kind.Clearable to clear out</strong></div>
+            }
+            @if (kept.Kinds.Any(k => k.Clearable > 0))
+            {
+                <p><strong>This can't be undone.</strong> What was deleted since then can still be brought back, and isn't touched.</p>
+                <p class="n">Files taken out before now still have these records in them.</p>
+                <form method="post" action="/feeding/files/clear" @formname="clear" @onsubmit="ClearAsync" hx-disabled-elt="find button"><AntiforgeryToken />
+                    @* What was counted is what goes, though it's a day later by the time they press. *@
+                    <input type="hidden" name="before" value="@kept.DeletedBefore.ToDateTime().ToString("O", CultureInfo.InvariantCulture)" />
+                    <div class="field"><label for="confirm">Type DELETE to clear them out</label><input class="box" id="confirm" name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-invalid="@(wrong is null ? null : "true")" aria-describedby="confirm-error" />
+                        <p class="wrong" id="confirm-error" role="@(wrong is null ? null : "alert")">@wrong</p></div>
+                    <div class="btns"><button class="btn danger">Clear them out for good</button><a class="btn" href="/feeding/files">Cancel</a></div>
+                </form>
+            }
+            else
+            {
+                <p>Nothing was deleted over 30 days ago@(kept.Kinds.Any(k => k.Held > 0) ? " that can go" : "").</p>
+                <div class="btns"><a class="btn" href="/feeding/files">Back to Files</a></div>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private GetRecordsKeptResponse? kept;
+    private string? wrong;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Rights.Need("clear");
+        kept = await Api.RecordsKeptAsync(Context.RequestAborted);
+    }
+
+    private async Task ClearAsync()
+    {
+        var form = Context.Request.Form;
+        int cleared;
+        try
+        {
+            var before = DateTime.TryParse(form["before"], CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var said) ? Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(said) : null;
+            cleared = (await Api.ClearDeletedAsync(form["confirm"].ToString().Trim(), before, Context.RequestAborted)).Kinds.Sum(k => k.Cleared);
+        }
+        catch (ApiValidationException e)
+        {
+            wrong = e.Message;
+            return;
+        }
+
+        Nav.NavigateTo($"/feeding/files?cleared={cleared}");
+    }
+}

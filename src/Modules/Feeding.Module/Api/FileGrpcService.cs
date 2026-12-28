@@ -67,7 +67,27 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         var ct = context.CancellationToken;
         await using var db = await contexts.CreateDbContextAsync(ct);
         await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-        return await Kept.ReadAsync(db, ct);
+        return await Kept.ReadAsync(db, records.Now - Clearing.Kept, ct);
+    }
+
+    [Authorize(Policy = FeedingPolicies.Clear)]
+    public override async Task<ClearDeletedResponse> ClearDeleted(ClearDeletedRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var problems = new Problems();
+        problems.Unless(request.Confirm == "DELETE", "confirm", "Type DELETE.");
+        problems.Unless(request.DeletedBefore is { } sent && sent.ToDateTime() <= records.Now - Clearing.Kept, "deleted_before", "Only what was deleted over 30 days ago can be cleared out.");
+        problems.ThrowIfAny();
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        await using var held = await db.Database.BeginTransactionAsync(ct);
+        // Not while a file is brought in, which looks at what was deleted too.
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.import'))", ct);
+        var answer = new ClearDeletedResponse();
+        foreach (var kind in await new Clearing(db, request.DeletedBefore.ToDateTime()).FindAsync(hold: true, ct))
+            if (await kind.ClearAsync(ct) is > 0 and var cleared) answer.Kinds.Add(new ClearedKind { Name = Kept.Names[kind.Of], Cleared = cleared });
+        await held.CommitAsync(ct);
+        if (answer.Kinds.Count > 0) await changes.NotifyDataChanged();
+        return answer;
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]

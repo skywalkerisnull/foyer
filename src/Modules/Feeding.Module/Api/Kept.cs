@@ -21,11 +21,13 @@ internal static class Kept
         [typeof(Models.Medications.Medicine)] = "Medicines",
     };
 
-    public static async Task<GetRecordsKeptResponse> ReadAsync(FeedingContext db, CancellationToken ct)
+    public static async Task<GetRecordsKeptResponse> ReadAsync(FeedingContext db, DateTime before, CancellationToken ct)
     {
+        var old = (await new Clearing(db, before).FindAsync(hold: false, ct)).ToDictionary(k => k.Of);
         DateTime? last = null;
         GetRecordsKeptResponse kept = new()
         {
+            DeletedBefore = before.ToTimestamp(),
             Kinds =
             {
                 await CountAsync<FeedingEntry>(), await CountAsync<SleepSession>(), await CountAsync<BaseMeasurement>(), await CountAsync<BabyEvent>(), await CountAsync<MedicationDose>(), await CountAsync<FoodReaction>(),
@@ -44,7 +46,7 @@ internal static class Kept
                 Kept = g.Count(r => !r.IsDeleted), Deleted = g.Count(r => r.IsDeleted), Made = g.Max(r => (DateTime?)r.CreatedAt), Changed = g.Max(r => r.UpdatedAt), Gone = g.Max(r => EF.Property<DateTime?>(r, "DeletedAt")),
             }).SingleOrDefaultAsync(ct);
             foreach (var when in (DateTime?[])[all?.Made, all?.Changed, all?.Gone]) if (last is null || when > last) last = when;
-            return new() { Name = Names[typeof(T)], Kept = all?.Kept ?? 0, Deleted = all?.Deleted ?? 0 };
+            return new() { Name = Names[typeof(T)], Kept = all?.Kept ?? 0, Deleted = all?.Deleted ?? 0, Clearable = old[typeof(T)].Ids.Count, Held = old[typeof(T)].Held };
         }
     }
 }

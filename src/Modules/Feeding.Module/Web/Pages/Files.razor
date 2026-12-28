@@ -12,6 +12,10 @@
     {
         <div class="done" role="status"><Icon Name="check" /><span>@added brought in</span></div>
     }
+    @if (Cleared is { } cleared)
+    {
+        <div class="done" role="status"><Icon Name="check" /><span>@cleared cleared out for good</span></div>
+    }
     @* What was found in a file is all there is to look at until it's answered. *@
     @if (ready is null)
     {
@@ -124,6 +128,10 @@
                 {
                     <div class="li"><span class="grow">@kind.Name@if (kind.Deleted > 0) {<small>@kind.Deleted deleted</small>}</span><strong class="fig">@kind.Kept kept</strong></div>
                 }
+                @if (Rights.Clear && kept.Kinds.Any(k => k.Deleted > 0))
+                {
+                    <div class="btns"><a class="btn" href="/feeding/files/clear">Clear out what was deleted long ago</a></div>
+                }
             }
         </section>
     }
@@ -138,6 +146,7 @@
     [SupplyParameterFromQuery] private string? Last { get; set; }
     [SupplyParameterFromQuery] private string? Wrong { get; set; }
     [SupplyParameterFromQuery] private int? Added { get; set; }
+    [SupplyParameterFromQuery] private int? Cleared { get; set; }
     [SupplyParameterFromQuery] private int? Days { get; set; }
     /// <summary>How many, and today is one of them. None is all of them.</summary>
     private static readonly IReadOnlyList<(int Days, string Name, string Said)> Ranges = [(7, "7d", "7 days"), (30, "30d", "30 days"), (90, "90d", "90 days"), (0, "All", "All days")];

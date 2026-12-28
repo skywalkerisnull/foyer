@@ -1,6 +1,9 @@
 using Feeding.Contracts.V1;
+using Feeding.Data;
 using Feeding.Module.Tests;
 using Feeding.Module.Tests.Api;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -104,5 +107,36 @@ public class FilesJourneyTests(Containers containers, Browsers browsers) : Journ
         await Expect(there.GetByText("1 brought in")).ToBeVisibleAsync();
         await there.GotoAsync(empty.Address + "feeding");
         await Expect(there.GetByText("120").First).ToBeVisibleAsync();
+    }
+
+    [Theory, MemberData(nameof(Ways))]
+    public async Task What_was_deleted_long_ago_is_cleared_out_once_the_word_is_typed(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            DateTime At(int days) => DateTime.UtcNow.AddDays(-days);
+            db.AddRange(new Feeding.Models.FeedingEntry { DateTime = At(60), IsBF = true, IsDeleted = true, DeletedAt = At(40) }, new Feeding.Models.FeedingEntry { DateTime = At(50), IsBF = true });
+            db.Add(new Feeding.Models.Solids.SolidFoodLog { Food = new() { Name = "Egg", IsDeleted = true, DeletedAt = At(40) }, LogDate = DateOnly.FromDateTime(At(50)), LoggedAt = At(50) });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/files");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Clear out what was deleted long ago" }).ClickAsync();
+        await Expect(page.GetByText("1 stays: something kept still points to it")).ToBeVisibleAsync();
+        await visit.LooksRightAsync(Named("files-clear", script, width));
+        await page.GetByLabel("Type DELETE").FillAsync("yes");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Clear them out for good" }).ClickAsync();
+        await Expect(page.GetByLabel("Type DELETE")).ToHaveAttributeAsync("aria-invalid", "true");
+        await visit.LooksRightAsync(Named("files-clear-refused", script, width));
+        await page.GetByLabel("Type DELETE").FillAsync("DELETE");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Clear them out for good" }).ClickAsync();
+        await Expect(page.GetByText("1 cleared out for good")).ToBeVisibleAsync();
+        await Expect(page.GetByText("2 kept, 1 deleted")).ToBeVisibleAsync();
+        await page.GotoAsync(app.Address + "feeding/files/clear");
+        await Expect(page.GetByText("Nothing was deleted over 30 days ago that can go.")).ToBeVisibleAsync();
+        await Expect(page.GetByLabel("Type DELETE")).ToHaveCountAsync(0);
     }
 }

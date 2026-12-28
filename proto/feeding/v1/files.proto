@@ -34,9 +34,18 @@ service FileService {
     option (google.api.http) = {get: "/v1/files/counts"};
   }
 
-  // How much is kept, of each kind and altogether.
+  // How much is kept, and what of it was deleted long enough ago to be cleared out.
   rpc GetRecordsKept(GetRecordsKeptRequest) returns (GetRecordsKeptResponse) {
     option (google.api.http) = {get: "/v1/files/kept"};
+  }
+
+  // Takes away for good what was deleted over 30 days ago: all of it, or nothing if that fails. What something kept still points to stays, such
+  // as a food that was eaten or a medicine with doses. It can't be undone, and no assistant may do it.
+  rpc ClearDeleted(ClearDeletedRequest) returns (ClearDeletedResponse) {
+    option (google.api.http) = {
+      post: "/v1/files:clearDeleted"
+      body: "*"
+    };
   }
 }
 
@@ -128,6 +137,10 @@ message KindKept {
   string name = 1;
   int32 kept = 2;
   int32 deleted = 3;
+  // Of those deleted, how many ClearDeleted would take away.
+  int32 clearable = 4;
+  // Of those deleted, how many are as old and stay, since something kept still points to them.
+  int32 held = 5;
 }
 
 message GetRecordsKeptResponse {
@@ -136,4 +149,23 @@ message GetRecordsKeptResponse {
   int64 size_bytes = 2;
   // When a record was last added, changed or deleted. Left out when there are none.
   google.protobuf.Timestamp last_write_time = 3;
+  // Clearable is what was deleted before this.
+  google.protobuf.Timestamp deleted_before = 4;
+}
+
+message ClearDeletedRequest {
+  // The word DELETE, as whoever asks for it typed it.
+  string confirm = 1;
+  // From GetRecordsKept, so that what's taken away is what was counted. At least 30 days ago.
+  google.protobuf.Timestamp deleted_before = 2;
+}
+
+message ClearedKind {
+  string name = 1;
+  int32 cleared = 2;
+}
+
+message ClearDeletedResponse {
+  // Only the kinds there were any of.
+  repeated ClearedKind kinds = 1;
 }

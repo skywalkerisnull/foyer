@@ -67,8 +67,8 @@ public class ToolTests(Containers containers)
         var methods = typeof(TodayReflection).Assembly.GetTypes().Where(t => t.Name.EndsWith("Reflection", StringComparison.Ordinal))
             .Select(t => (FileDescriptor)t.GetProperty("Descriptor")!.GetValue(null)!).SelectMany(f => f.Services).SelectMany(s => s.Methods).Select(m => m.Name).ToHashSet();
         var tools = new FeedingModule().Tools.SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttribute<RpcAttribute>()?.Names ?? []).ToHashSet();
-        // A file is more than an assistant can send in a call.
-        Assert.Equal(["ImportRecords"], methods.Except(tools));
+        // A file is more than an assistant can send in a call. Clearing out can't be undone, so its permission is never an assistant's: a tool for it could only be refused.
+        Assert.Equal(["ClearDeleted", "ImportRecords"], methods.Except(tools).Order());
         Assert.Empty(tools.Except(methods));
     }
 

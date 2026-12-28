@@ -123,6 +123,9 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
 
     public Task<GetRecordsKeptResponse> RecordsKeptAsync(CancellationToken ct) => SendAsync<GetRecordsKeptResponse>(HttpMethod.Get, At + "files/kept", null, ct);
 
+    public Task<ClearDeletedResponse> ClearDeletedAsync(string confirm, Google.Protobuf.WellKnownTypes.Timestamp? before, CancellationToken ct) =>
+        SendAsync<ClearDeletedResponse>(HttpMethod.Post, At + "files:clearDeleted", new ClearDeletedRequest { Confirm = confirm, DeletedBefore = before }, ct);
+
     public async Task<ImportRecordsResponse> ImportAsync(byte[] file, bool save, string zone, CancellationToken ct)
     {
         using var content = new ByteArrayContent(file) { Headers = { ContentType = new("application/octet-stream") } };

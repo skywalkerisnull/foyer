@@ -4,7 +4,7 @@ The baby's part of Foyer: feeds, nappies, sleep, medicines, measurements, solids
 
 - `Feeding.Core` is data, models, migrations and services. `Feeding.Module` is pages, API and tools. Pages use only the API client (`FeedingClient`), never a service or a context: a test reads for it.
 - **It was an application of its own**, so its tables keep their plain names in the schema `feeding`, by a connection that looks there first. `dotnet ef migrations add <Name> --project src/Modules/Feeding.Core`; the module applies them as it starts.
-- Every route is a method in `proto/feeding/v1` first. Every changing method names a permission in `Auth/FeedingPolicies.cs`, and every method has a tool in `Mcp/`. What could hurt the baby if it were wrong has `[AsksFirst]`.
+- Every route is a method in `proto/feeding/v1` first. Every changing method names a permission in `Auth/FeedingPolicies.cs`, and every method has a tool in `Mcp/`, but for sending a file and clearing out. What could hurt the baby if it were wrong has `[AsksFirst]`.
 - **Nothing here may suggest a food after a reaction to it**, or anything it's part of: `FoodRules` in Core decides, and Lumen's drafts ask it again as they're saved. A person may still choose to
   give it: the API asks first (`FoodBook.Page.Ask`), and `even_if_reacted` carries the ids they were asked about. A tool sends those only from its own `[AsksFirst]` (`Telling.Yes`).
 - Foods to look through or choose from are `FoodItem`s, on the foods page and in `FoodPicker` alike; what the foods page shows is in its address (`FoodsAt`). `LogFood` is the only way from a food to logging it. Whether it may be offered is decided in it (`May`), and in one press it's a button for the form `LogNow` puts on the page, outside what's `data-fresh`.
@@ -17,6 +17,8 @@ The baby's part of Foyer: feeds, nappies, sleep, medicines, measurements, solids
 - `assets/worker.js` says which pages are kept for being offline, and `assets/waits.js` which forms wait.
 - The timeline's form sends a `kind=0` always, so that every tick taken off is none and not everything. A button for a row that's redrawn belongs to a form outside it (`form="given"`, Medicines).
 - What's tried on the formula guide is worked out in `FormulaTried`, as the API does it; nothing is kept until Save.
+- Records taken out: which happened on which days is asked for only in `Api/Happened.cs`, and what each kind is as a table only in `Api/Tables.cs`, for CSV and Excel alike. A column added there has to be read again in `Api/TableFile.cs`, which also knows the old application's files.
+- Deleting only marks a record. `Api/Clearing.cs` takes away what was deleted over 30 days ago, and says what still holds a record back: whatever comes to point to a food, a meal, a medicine or a feed has to be asked about there. Its permission, `feeding.clear`, is never an assistant's, so it has no tool.
 - Times are kept in UTC and shown in the household's zone. Metric, DD/MM/YYYY, 24 hours. Never red and green, or colour alone, to tell things apart.
 - `Api/Answers.cs` writes Lumen's answers out of any request, `Api/RoomReadings.cs` reads the sensors: with several servers one does each round.
 - The camera has a permission of its own, `feeding.camera`. Without it every address of it answers 404, and no page may mention it: ask `Rights.Camera`.
