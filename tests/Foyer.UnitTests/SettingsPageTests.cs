@@ -296,6 +296,22 @@ public sealed partial class SettingsPageTests
         Assert.Contains("9 was chosen, and isn't allowed here now.", row);
     }
 
+    [Fact]
+    public async Task Fixed_on_the_home_may_still_have_a_feature_off()
+    {
+        var rota = Rota("false", "false");
+        (rota.Fixed, rota.Source, rota.ChangedBy, rota.ChangedAt) = (true, SettingSource.Household, "Alex", Timestamp.FromDateTimeOffset(new(2026, 12, 27, 0, 0, 0, TimeSpan.Zero)));
+        var row = Drawn(await RowAsync(rota));
+        Assert.Contains("Changed by Alex on 27 December.", row);
+        Assert.DoesNotContain("Fixed by", row);
+        Assert.Contains("/settings/reset", row);
+        rota = Rota("true");
+        (rota.Fixed, rota.Source) = (true, SettingSource.Platform);
+        row = Drawn(await RowAsync(rota));
+        Assert.Contains("Fixed by whoever runs Foyer.", row);
+        Assert.Contains("role=\"switch\"", row);
+    }
+
     /// <summary>A number for one child: the same control as the home's, called by what it is and whose.</summary>
     [Fact]
     public async Task A_child_may_have_a_number_of_their_own()

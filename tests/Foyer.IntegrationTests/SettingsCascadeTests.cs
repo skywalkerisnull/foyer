@@ -181,6 +181,31 @@ public sealed class SettingsCascadeTests(Services services)
         Assert.Contains("chores.most-value", await (await foyer.SignInAsync("gran")).GetStringAsync("/settings", Ct));
     }
 
+    /// <summary>Turned off for the home, and then fixed on in the server's files: still off, still the home's to put back. Fixed off, there's nothing to choose.</summary>
+    [Fact]
+    public async Task Fixed_on_the_homes_off_holds_and_is_put_back()
+    {
+        await using var before = await StartAsync(split: false);
+        using (var alex = await before.SignInAsync("alex")) await PostAsync(alex, "/settings/value", ("id", Rota), ("value", "false"));
+        await using var foyer = await Arrangement.StartOnAsync(before.Database, services, split: false, ["alpha", "chores"], () => [new Alpha(), new ChoresPart()], null, "--Foyer:Fixed=" + Rota);
+        using var parent = await foyer.ApiAsync("parent");
+        async Task<(string?, bool, bool)> NowAsync()
+        {
+            var s = (await parent.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == Rota);
+            return (s.GetProperty("value").GetString(), s.TryGetProperty("fixed", out var f) && f.GetBoolean(), s.TryGetProperty("yoursToChange", out var y) && y.GetBoolean());
+        }
+
+        Assert.Equal(("false", true, true), await NowAsync());
+        using var again = await foyer.SignInAsync("alex");
+        await PostAsync(again, "/settings/reset", ("id", Rota), ("seen", "false"));
+        Assert.Equal(("true", true, true), await NowAsync());
+        // From a page opened before this version, and one with nobody in it is never the home's.
+        await PostAsync(again, "/settings/feature", ("id", Rota), ("subject", ""), ("on", "false"));
+        Assert.Equal("true", (await NowAsync()).Item1);
+        await PostAsync(again, "/settings/feature", ("id", Rota), ("on", "false"));
+        Assert.Equal("false", (await NowAsync()).Item1);
+    }
+
     /// <summary>One that isn't on or off, chosen for one child: over the home's, in every container, told in the history by name and put back to the home's.</summary>
     [Theory, InlineData(false), InlineData(true)]
     public async Task One_child_may_have_another_than_the_home(bool split)

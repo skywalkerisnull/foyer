@@ -137,7 +137,8 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
             Feature = modules.Features.ContainsKey(setting.Id), ForEachSubject = setting.Lowest == SettingLevel.Subject,
         };
         var may = SettingRules.MaySet(setting, From.Household, who);
-        contract.YoursToChange = may && !contract.Fixed;
+        // Fixed on, the home may still have it off, as it may for one child. Fixed off, there's nothing left to choose.
+        contract.YoursToChange = may && (!contract.Fixed || setting.Narrowing && contract.UsualValue == "true");
         if (!may && setting.Needs is { } needs) contract.Needs = modules.Known.SelectMany(m => m.Permissions ?? []).First(p => p.Id == needs).Title;
         if (row?.Value is { } chosen) contract.Chosen = chosen;
         if (next != worked.Value) contract.AfterRestart = next;

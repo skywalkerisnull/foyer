@@ -85,7 +85,8 @@ internal static class SettingsLook
     public static string Where(Contract s, TimeZoneInfo zone)
     {
         var said = new List<string>();
-        if (s.Fixed) said.Add("Fixed by whoever runs Foyer.");
+        // What's fixed on and off here is the home's own doing.
+        if (s.Fixed && s.Source != SettingSource.Household) said.Add("Fixed by whoever runs Foyer.");
         else
         {
             said.Add(s.Source switch
