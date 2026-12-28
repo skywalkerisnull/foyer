@@ -43,13 +43,13 @@ internal static class LumenSettings
     public static IReadOnlyList<Setting> Ours { get; } =
     [
         Setting.Flag("home.lumen", OnKey, "AI models", "Off, nothing is sent to any model, whatever is on in the parts, and Lumen answers nobody. Conversations are kept.", on: false),
-        Setting.Number("home.lumen_rounds", RoundsKey, "Lumen: looking things up", "How many times it may look things up for one answer.", 6, 1, 12) with { Highest = SettingLevel.Platform },
-        Setting.Number("home.lumen_length", LengthKey, "Lumen: longest answer", "In tokens, about four letters each. Models that think first use it for that too.", 8000, 500, 16000) with { Highest = SettingLevel.Platform },
-        Setting.Number("home.lumen_daily", DailyKey, "Lumen: questions a day", "For each person. One that was sent and not answered counts too.", 30, 1, 500) with { Highest = SettingLevel.Platform },
+        Setting.Number("home.lumen_rounds", RoundsKey, "Lumen: looking things up", "How many times it may look things up for one answer.", 6, 1, 12) with { Measure = "times", Highest = SettingLevel.Platform },
+        Setting.Number("home.lumen_length", LengthKey, "Lumen: longest answer", "In tokens, about four letters each. Models that think first use it for that too.", 8000, 500, 16000) with { Measure = "tokens", Highest = SettingLevel.Platform },
+        Setting.Number("home.lumen_daily", DailyKey, "Lumen: questions a day", "For each person. One that was sent and not answered counts too.", 30, 1, 500) with { Measure = "a day", Highest = SettingLevel.Platform },
     ];
 
     /// <summary>How often one of a part's other uses may be asked for, by everyone together.</summary>
-    public static Setting ADayOf(ModelUse use) => Setting.Number(use.Id + "_daily", ADayKey(use.Id), use.Title + ": times a day", "How often it may ask a model, answered or not. Then not until tomorrow.", use.ADay, 0, 500) with { Highest = SettingLevel.Platform, NoneIsOff = true };
+    public static Setting ADayOf(ModelUse use) => Setting.Number(use.Id + "_daily", ADayKey(use.Id), use.Title + ": times a day", "How often it may ask a model, answered or not. Then not until tomorrow.", use.ADay, 0, 500) with { Measure = "a day", Highest = SettingLevel.Platform, NoneIsOff = true };
 
     public static string ADayKey(string use) => "Lumen:UsesADay:" + use;
     public static bool IsOne(Setting setting) => setting.Key?.StartsWith("Lumen:", StringComparison.OrdinalIgnoreCase) == true;

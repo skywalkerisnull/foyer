@@ -21,6 +21,6 @@
     private PlanModel? model;
 
     protected override async Task OnInitializedAsync() =>
-        model = Model ?? await PlanLoader.LoadAsync(Api, Week, Weeks.Today(Clock, Configuration), PlanMay.Of(HttpContext.User), Error,
-            default, SignedIn.Name(HttpContext.User), ShelfQuery, PlanRanges.FromRequest(HttpContext.Request), Earlier);
+        model = Model ?? await PlanLoader.LoadAsync(Api, Week, Weeks.Today(Clock, Configuration), PlanMay.Of(HttpContext.User), PlanWays.For(HttpContext), Error,
+            default, SignedIn.Name(HttpContext.User), ShelfQuery, PlanRanges.For(HttpContext), Earlier);
 }

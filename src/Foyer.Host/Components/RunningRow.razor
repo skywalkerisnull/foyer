@@ -1,7 +1,7 @@
 @* One setting as whoever runs Foyer sees it: what it is and why, and folded under that, what they can say of it. *@
 @using Kind = Foyer.Contracts.Home.V1.SettingKind
 <details class="running" id="@Of.Id" open="@(Saved == Of.Id || Wrong is not null || Of.Trial is not null)">
-    <summary><span class="grow"><strong>@Of.Title</strong><small>@RunningLook.Now(Of)@(Of.HasAfterRestart ? " Another after a restart." : "")@(Of.Says is { Locked: true } ? " Nobody below may change it." : "")</small></span></summary>
+    <summary><span class="grow"><strong>@Of.Title</strong><small>@RunningLook.Now(Of)@(Of.HasAfterRestart ? " Another after a restart." : "")@(Of.Says is { Locked: true } ? " The home and its people can't change this." : "")</small></span></summary>
     @if (Saved == Of.Id) { <p role="status">@(Of.Trial is null ? "Saved." : "In use, and not kept yet.")</p> }
     @if (Of.Trial is { } trial)
     {
@@ -10,7 +10,7 @@
             <ViewFields Of="View" />
             <input type="hidden" name="id" value="@Of.Id" />
             <input type="hidden" name="trial" value="@trial.Id" />
-            <p>Being tried until @TimeZoneInfo.ConvertTime(trial.Until.ToDateTimeOffset(), Zone).ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture). Then it goes back to @RunningLook.Words(Of, trial.Before), unless you keep it.</p>
+            <p>Being tried until @TimeZoneInfo.ConvertTime(trial.Until.ToDateTimeOffset(), Zone).ToString("h:mm tt", SettingsLook.Au). Then it goes back to @RunningLook.Words(Of, trial.Before), unless you keep it.</p>
             @if (Open) { <button class="btn p" id="@(Of.Id + "-keep")">Keep it<span class="unseen"> as it is: @Of.Title.ToLowerInvariant()</span></button> }
         </form>
     }
@@ -25,15 +25,15 @@
             <input type="hidden" name="id" value="@Of.Id" />
             <input type="hidden" name="seen" value="@RunningLook.Mark(Of)" />
             <span class="grow"><strong id="@Title">@(Of.YoursToChoose ? Of.Title : "Fix it at")</strong></span>
-            <SettingControl Kind="Of.Kind" Value="@Shown" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Input="@(Of.Id + "-value")" Title="@Title" About="@About" />
+            <SettingControl Kind="Of.Kind" Value="@Shown" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Measure="@Of.Measure" Input="@(Of.Id + "-value")" Title="@Title" About="@About" />
             @if (Of.SetBelow)
             {
-                <label class="pick"><input type="checkbox" name="locked" value="true" checked="@(Of.Says?.Locked == true)" id="@(Of.Id + "-locked")" /> Nobody below may change it</label>
+                <label class="pick"><input type="checkbox" name="locked" value="true" checked="@(Of.Says?.Locked == true)" id="@(Of.Id + "-locked")" /> The home and its people can't change this</label>
                 @if (Of.Kind is Kind.Number or Kind.Duration or Kind.Size or Kind.Numbers or Kind.TimeOfDay)
                 {
                     var (each, unit) = RunningLook.Unit(Of);
                     <fieldset class="limits">
-                        <legend>What those below may choose@(unit.Length > 0 ? $", in {(unit.EndsWith('s') || Of.Kind == Kind.Size ? unit : unit + "s")}" : "")</legend>
+                        <legend>What the home may choose@(unit.Length == 0 ? "" : unit.StartsWith("a ", StringComparison.Ordinal) ? ", " + unit : $", in {(unit.EndsWith('s') || Of.Kind == Kind.Size ? unit : unit + "s")}")</legend>
                         <input type="hidden" name="each" value="@each" />
                         <label>From <input class="box" type="@Box" name="least" value="@Limit(Of.Says is { HasLeast: true } l ? l.Least : Of.Least, each)" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" /></label>
                         <label>To <input class="box" type="@Box" name="most" value="@Limit(Of.Says is { HasMost: true } m ? m.Most : Of.Most, each)" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" /></label>
@@ -42,7 +42,7 @@
                 else if (Of.Kind is Kind.Choice or Kind.Weekday)
                 {
                     <fieldset class="limits">
-                        <legend>What those below may choose</legend>
+                        <legend>What the home may choose</legend>
                         <input type="hidden" name="picks" value="true" />
                         @foreach (var c in Of.Choices) { <label class="pick"><input type="checkbox" name="only" value="@c.Value" checked="@(Of.Says is null || Of.Says.Choices.Count == 0 || Of.Says.Choices.Contains(c.Value))" /> @c.Name</label> }
                     </fieldset>

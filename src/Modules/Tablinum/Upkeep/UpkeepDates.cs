@@ -27,19 +27,17 @@ public sealed record Finished(Guid Id, DateOnly DoneOn, JobDates Before, DateOnl
 /// <summary>The date rules for upkeep, and nothing else: no clock, no database.</summary>
 public static class UpkeepDates
 {
-    /// <summary>Done this close before its day of the year, a job counts as that year's.</summary>
-    public const int EarlyDays = 60;
-
     /// <summary>
     /// When a job is next due after being done. Counted from the day it was done, late or early; a month without that day ends sooner
     /// (31 January and a month is 28 February). For a day of the year it's always the one after the one it was due for, so a job done early
-    /// isn't asked for again days later; and one done so late that the next is less than <see cref="EarlyDays"/> away has done that one too.
+    /// isn't asked for again days later; and one done so late that the next is less than <paramref name="early"/> days away has done that one too
+    /// (<see cref="TablinumSettings.EarlyCounts"/>).
     /// </summary>
-    public static DateOnly Next(Rhythm rhythm, DateOnly doneOn, DateOnly wasDue) => rhythm switch
+    public static DateOnly Next(Rhythm rhythm, DateOnly doneOn, DateOnly wasDue, int early) => rhythm switch
     {
         Rhythm.Weeks w => doneOn.AddDays(7 * w.Count),
         Rhythm.Months m => doneOn.AddMonths(m.Count),
-        Rhythm.Yearly y => After(y, Later(wasDue, doneOn.AddDays(EarlyDays))),
+        Rhythm.Yearly y => After(y, Later(wasDue, doneOn.AddDays(early))),
         _ => throw new ArgumentOutOfRangeException(nameof(rhythm)),
     };
 
@@ -47,27 +45,27 @@ public static class UpkeepDates
     /// When a job is due that has just been set up or changed: counted from when it was last done, or from today when it hasn't been. What's
     /// overdue by that stays so.
     /// </summary>
-    public static DateOnly First(Rhythm rhythm, DateOnly? lastDone, DateOnly today) => rhythm switch
+    public static DateOnly First(Rhythm rhythm, DateOnly? lastDone, DateOnly today, int early) => rhythm switch
     {
-        Rhythm.Yearly y when lastDone is { } done => After(y, Later(done.AddDays(EarlyDays), today.AddDays(-1))),
+        Rhythm.Yearly y when lastDone is { } done => After(y, Later(done.AddDays(early), today.AddDays(-1))),
         Rhythm.Yearly y => After(y, today.AddDays(-1)),
-        _ => Next(rhythm, lastDone ?? today, today),
+        _ => Next(rhythm, lastDone ?? today, today, early),
     };
 
     /// <summary>What a job's dates are once it's been done on a day. Writing down an older time changes neither.</summary>
-    public static JobDates Finish(Rhythm rhythm, JobDates was, DateOnly doneOn)
+    public static JobDates Finish(Rhythm rhythm, JobDates was, DateOnly doneOn, int early)
     {
         if (was.Done > doneOn) return was;
         // The same day again, and already past that: a day of the year would skip one.
         if (rhythm is Rhythm.Yearly && was.Done == doneOn && was.Due > doneOn) return was;
-        return new(Next(rhythm, doneOn, was.Due), doneOn);
+        return new(Next(rhythm, doneOn, was.Due, early), doneOn);
     }
 
     /// <summary>
     /// A job's records and dates once one record is gone, as if it had never been. The one after it takes over what it began from, and so on.
     /// A date somebody chose in between, or since, stays. One that a new schedule made is worked out again.
     /// </summary>
-    public static (IReadOnlyList<Finished> Records, JobDates Dates) Without(Rhythm rhythm, IReadOnlyList<Finished> inOrder, Guid gone, JobDates now)
+    public static (IReadOnlyList<Finished> Records, JobDates Dates) Without(Rhythm rhythm, IReadOnlyList<Finished> inOrder, Guid gone, JobDates now, int early)
     {
         var at = inOrder.TakeWhile(f => f.Id != gone).Count();
         var (rest, dates) = (inOrder.Take(at).ToList(), inOrder[at].Before);
@@ -75,7 +73,7 @@ public static class UpkeepDates
         {
             var before = Carry(next.Before);
             // Unchanged, it keeps what it did then: the schedule may have been another.
-            dates = before != next.Before ? Finish(rhythm, before, next.DoneOn)
+            dates = before != next.Before ? Finish(rhythm, before, next.DoneOn, early)
                 : before.Done >= next.DoneOn && next.DueAfter == before.Due ? before
                 : new(next.DueAfter, before.Done > next.DoneOn ? before.Done : next.DoneOn);
             rest.Add(next with { Before = before, DueAfter = dates.Due });
@@ -89,19 +87,19 @@ public static class UpkeepDates
             : was.By == DueBy.Done ? dates
             : was.Done == dates.Done ? was
             : dates.By == DueBy.Person ? dates
-            : new(Rescheduled(rhythm, was, dates.Done), dates.Done, DueBy.Schedule);
+            : new(Rescheduled(rhythm, was, dates.Done, early), dates.Done, DueBy.Schedule);
     }
 
     /// <summary>
     /// The date a new schedule made, once the last time the job was done turns out to be another, or never. Never done, a job counted in weeks or
     /// months keeps the one it has: there's nothing else to count from.
     /// </summary>
-    private static DateOnly Rescheduled(Rhythm rhythm, JobDates was, DateOnly? done)
+    private static DateOnly Rescheduled(Rhythm rhythm, JobDates was, DateOnly? done, int early)
     {
-        if (rhythm is not Rhythm.Yearly y) return done is { } day ? Next(rhythm, day, was.Due) : was.Due;
+        if (rhythm is not Rhythm.Yearly y) return done is { } day ? Next(rhythm, day, was.Due, early) : was.Due;
         // The year before's was passed over only because the job had just been done.
         var before = On(y, was.Due.Year - 1);
-        return was.Done is { } gone && before >= gone && before <= gone.AddDays(EarlyDays) && !(done?.AddDays(EarlyDays) >= before) ? before : was.Due;
+        return was.Done is { } gone && before >= gone && before <= gone.AddDays(early) && !(done?.AddDays(early) >= before) ? before : was.Due;
     }
 
     /// <summary>The first one after a day.</summary>

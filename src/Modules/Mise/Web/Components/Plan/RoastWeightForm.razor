@@ -36,5 +36,5 @@
 
     private string Kg => Entry.WeightGrams > 0 ? MealRoasts.KgText(Entry.WeightGrams) : "";
 
-    private Doneness Chosen => Profile is null ? Doneness.Unspecified : RoastCalculator.DonenessOr(Profile, Entry.Doneness);
+    private Doneness Chosen => Profile is null ? Doneness.Unspecified : RoastCalculator.DonenessOr(Profile, Entry.Doneness, Entry.LikedDoneness);
 }

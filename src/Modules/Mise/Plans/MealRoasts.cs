@@ -35,11 +35,11 @@ public static class MealRoasts
 
     /// <summary>
     /// The weight and doneness a stored roast is cooked with, or null when it can't be: none kept, or out of range. The doneness
-    /// is the stored one when the guide (if any) still has it, else the guide's default; unspecified without a guide.
+    /// is the stored one when the guide (if any) still has it, else the one <paramref name="liked"/>, else the guide's default; unspecified without a guide.
     /// </summary>
-    public static (int Grams, Doneness Doneness)? Stored(int? grams, short? doneness, RoastProfile? profile)
+    public static (int Grams, Doneness Doneness)? Stored(int? grams, short? doneness, RoastProfile? profile, Doneness liked = Doneness.Unspecified)
     {
         if (grams is not { } g || !IsWeight(g)) return null;
-        return (g, profile is null ? Doneness.Unspecified : RoastCalculator.DonenessOr(profile, (Doneness)(doneness ?? 0)));
+        return (g, profile is null ? Doneness.Unspecified : RoastCalculator.DonenessOr(profile, (Doneness)(doneness ?? 0), liked));
     }
 }

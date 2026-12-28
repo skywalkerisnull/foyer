@@ -11,10 +11,9 @@ namespace Mise.Server.Plans;
 
 /// <summary>Hand-written handlers behind the generated <c>FreezerService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class FreezerGrpcService(MiseDbContext db, TimeProvider clock, IConfiguration configuration) : FreezerService.FreezerServiceBase
+public sealed class FreezerGrpcService(MiseDbContext db, TimeProvider clock, IConfiguration configuration, ISettings settings) : FreezerService.FreezerServiceBase
 {
     /// <summary>Frozen longer than this, a batch is flagged to eat soon.</summary>
-    public const int StaleAfterMonths = 3;
 
     public const int MaxPart = 100;
 
@@ -129,9 +128,9 @@ public sealed class FreezerGrpcService(MiseDbContext db, TimeProvider clock, ICo
         if (part.Trim().Length > MaxPart) errors[partField] = $"Keep what's frozen under {MaxPart} characters.";
     }
 
-    public static bool IsStale(DateOnly frozenOn, DateOnly today) => frozenOn < today.AddMonths(-StaleAfterMonths);
+    public static bool IsStale(DateOnly frozenOn, DateOnly today, int months) => frozenOn < today.AddMonths(-months);
 
-    private static FreezerBatch ToContract(FreezerBatchEntity b, DateOnly today) => new()
+    private FreezerBatch ToContract(FreezerBatchEntity b, DateOnly today) => new()
     {
         Id = b.Id.ToString(),
         Name = b.Name,
@@ -143,7 +142,7 @@ public sealed class FreezerGrpcService(MiseDbContext db, TimeProvider clock, ICo
         FinishRecipeTitle = b.FinishRecipe?.Title ?? "",
         FrozenOn = Weeks.ToText(b.FrozenOn),
         Note = b.Note,
-        Stale = IsStale(b.FrozenOn, today),
+        Stale = IsStale(b.FrozenOn, today, settings.Get(MiseSettings.FreezerStale)),
         CreateTime = Timestamp.FromDateTimeOffset(b.CreatedAt),
     };
 }

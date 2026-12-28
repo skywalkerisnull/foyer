@@ -114,7 +114,7 @@ public sealed partial class SettingsPageTests
     [Fact]
     public async Task What_was_just_saved_says_so()
     {
-        Assert.Contains("<small role=\"status\">Saved.</small>", await DrawAsync<SettingRowForm>(new() { ["Of"] = Seats(), ["Zone"] = Brisbane, ["Saved"] = "alpha.seats" }));
+        Assert.Contains("<small role=\"status\"> Saved.</small>", await DrawAsync<SettingRowForm>(new() { ["Of"] = Seats(), ["Zone"] = Brisbane, ["Saved"] = "alpha.seats" }));
         Assert.DoesNotContain("Saved.", await DrawAsync<SettingRowForm>(new() { ["Of"] = Seats(), ["Zone"] = Brisbane, ["Saved"] = "alpha.style" }));
     }
 

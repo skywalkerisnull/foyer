@@ -12,14 +12,11 @@ namespace Mise.Server.Recipes;
 
 /// <summary>Hand-written handlers behind the generated <c>RecipeService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class RecipeGrpcService(MiseDbContext db, RecipeImporter importer, TimeProvider clock) : RecipeService.RecipeServiceBase
+public sealed class RecipeGrpcService(MiseDbContext db, RecipeImporter importer, TimeProvider clock, ISettings settings) : RecipeService.RecipeServiceBase
 {
-    private const int DefaultPageSize = 50;
-    private const int MaxPageSize = 200;
-
     public override async Task<ListRecipesResponse> ListRecipes(ListRecipesRequest request, ServerCallContext context)
     {
-        var pageSize = request.PageSize switch { <= 0 => DefaultPageSize, > MaxPageSize => MaxPageSize, var n => n };
+        var pageSize = Math.Min(request.PageSize > 0 ? request.PageSize : settings.Get(MiseSettings.RecipesPage, Whom.Platform), settings.Get(MiseSettings.RecipesPageMost, Whom.Platform));
         var offset = DecodePageToken(request.PageToken);
 
         IQueryable<RecipeEntity> query = db.Recipes.AsNoTracking();

@@ -17,12 +17,15 @@ namespace Mise.Server.Cooking;
 /// at once add two minutes, and is announced on the hub once committed (ADR-0004 D6).
 /// </summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class KitchenTimerGrpcService(MiseDbContext db, PersonDirectory people, CookSessionNotifier notifier, Listeners listeners, TimeProvider clock)
+public sealed class KitchenTimerGrpcService(MiseDbContext db, PersonDirectory people, CookSessionNotifier notifier, Listeners listeners, TimeProvider clock, ISettings settings)
     : KitchenTimerService.KitchenTimerServiceBase
 {
     private const int MaxLabel = 40;
     private const int MaxListed = 50;
     private const int MaxAdd = 3600;
+
+    /// <summary>A done timer drops off the list this long after it ended.</summary>
+    private TimeSpan DoneListedFor => TimeSpan.FromHours(settings.Get(MiseSettings.TimersListed));
 
     public override async Task<CreateKitchenTimerResponse> CreateKitchenTimer(CreateKitchenTimerRequest request, ServerCallContext context)
     {
@@ -43,7 +46,7 @@ public sealed class KitchenTimerGrpcService(MiseDbContext db, PersonDirectory pe
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
 
         var now = Now();
-        var since = now - KitchenTimers.DoneListedFor;
+        var since = now - DoneListedFor;
         var listed = await db.KitchenTimers.CountAsync(t => t.State != KitchenTimerEntity.Dismissed && (t.EndsAt == null || t.EndsAt > since), ct);
         if (listed >= MaxListed) throw RpcErrors.FailedPrecondition($"That's {MaxListed} timers already: dismiss one first.");
 
@@ -58,14 +61,14 @@ public sealed class KitchenTimerGrpcService(MiseDbContext db, PersonDirectory pe
     {
         var ct = context.CancellationToken;
         var now = Now();
-        var since = now - KitchenTimers.DoneListedFor;
+        var since = now - DoneListedFor;
         var stored = await db.KitchenTimers.AsNoTracking()
             .Where(t => t.State != KitchenTimerEntity.Dismissed && (t.EndsAt == null || t.EndsAt > since))
             .ToListAsync(ct);
         var latest = await db.KitchenTimers.MaxAsync(t => (DateTimeOffset?)t.UpdatedAt, ct);
 
         var response = new ListKitchenTimersResponse { Now = Timestamp.FromDateTimeOffset(now), Stamp = latest is { } at ? KitchenTimers.Stamp(at) : 0 };
-        response.Timers.AddRange(KitchenTimers.Order(stored.Where(t => KitchenTimers.IsListed(t, now)), now).Select(t => ToContract(t, now)));
+        response.Timers.AddRange(KitchenTimers.Order(stored.Where(t => KitchenTimers.IsListed(t, now, DoneListedFor)), now).Select(t => ToContract(t, now)));
         return response;
     }
 

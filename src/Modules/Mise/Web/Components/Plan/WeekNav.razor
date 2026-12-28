@@ -1,15 +1,16 @@
 @* Planning ahead in one compact row: ‹ (previous week), the week as the trigger of "Week of…" (a disclosure of links to
-   each of the next four weeks), › (next week), and a small "This week" link only while another week is shown. Plain
+   each of the next few weeks, as many as the home chose), › (next week), and a small "This week" link only while another week is shown. Plain
    links and a <details>, so it needs no JavaScript. Used by the plan (phone and board) and the shopping page, each with
    its own BasePath (/plan, /shopping): every week keeps its own plan and its own list. The three controls sit in one
    nowrap row; only the "This week" chip may wrap below it on a narrow phone. *@
+@inject ISettings Settings
 <nav class="week-nav" aria-label="Weeks">
     <div class="week-nav__row">
         <IconButton Icon="IconName.ChevronLeft" Label="Previous week" Href="@Url(Start.AddDays(-7))" />
         <details class="menu-wrap week-nav__jump">
             <summary class="week-nav__trigger"><span class="week-nav__label">@(Label ?? PlanView.WeekRange(Start))</span><Icon Name="IconName.ChevronDown" Size="16" /></summary>
             <div class="menu">
-                @for (var i = 1; i <= JumpWeeks; i++)
+                @for (var i = 1; i <= Settings.Get(MiseSettings.WeeksToJump); i++)
                 {
                     var week = ThisWeek.AddDays(7 * i);
                     <MenuItem Text="@($"Week of {week.ToString("d MMMM", Au)}")" Href="@Url(week)" aria-current="@(week == Start ? "date" : null)" />
@@ -25,9 +26,6 @@
 </nav>
 
 @code {
-    /// <summary>How far ahead "Week of…" reaches.</summary>
-    public const int JumpWeeks = 4;
-
     private static readonly System.Globalization.CultureInfo Au = System.Globalization.CultureInfo.GetCultureInfo("en-AU");
 
     /// <summary>Where a week lives: "/mise/plan" or "/mise/shopping", followed by its Saturday.</summary>

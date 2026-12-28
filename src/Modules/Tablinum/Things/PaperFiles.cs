@@ -6,9 +6,10 @@ namespace Tablinum.Things;
 /// </summary>
 public static class PaperFiles
 {
-    public const int MaxBytes = 10 * 1024 * 1024;
-    public const int MaxPerThing = 50;
     public const string Pdf = "application/pdf";
+
+    /// <summary>"That file is bigger than 10 MB."</summary>
+    public static string TooBig(int most) => $"That file is bigger than {Web.Text.Size(most)}.";
 
     /// <summary>Null when it isn't one we keep.</summary>
     public static string? TypeOf(ReadOnlySpan<byte> content) =>

@@ -63,6 +63,9 @@ public record Setting(string Id, string? Key, string Title, string Description, 
     /// <summary>For a figure whose least is nought: at nought, what it's for doesn't happen at all.</summary>
     public bool NoneIsOff { get; init; }
 
+    /// <summary>What a number counts, as it's said after it: "days", or "a minute". With one of them the "s" goes.</summary>
+    public string Measure { get; init; } = "";
+
     /// <summary>What it's listed under on the page.</summary>
     public string Group { get; init; } = "";
     /// <summary>Among the few most people change, shown first. Eight a part at most.</summary>

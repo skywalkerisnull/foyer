@@ -27,7 +27,7 @@
     protected override async Task OnInitializedAsync()
     {
         var today = Weeks.Today(Clock, Configuration);
-        model = await DidntHappenModel.LoadAsync(Api, Id ?? "", Week, What, To, today, HttpContext.User.May(MisePolicies.Freezer), default);
+        model = await DidntHappenModel.LoadAsync(Api, Id ?? "", Week, What, To, today, HttpContext.User.May(MisePolicies.Freezer), PlanWays.For(HttpContext), default);
         if (model is null) Nav.NavigateTo(PlanPanels.Gone(Week, today));
     }
 }

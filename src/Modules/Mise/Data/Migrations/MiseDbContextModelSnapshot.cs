@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227063417_NotificationsAreFoyers";
+    public override string LastMigrationId => "20261228180719_CookKeepsItsOven";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -143,7 +143,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue((short)0)
                     .HasColumnName("doneness");
 
-                b.Property<string[]>("Picks")
+                b.PrimitiveCollection<string[]>("Picks")
                     .HasColumnType("text[]")
                     .HasColumnName("picks");
 
@@ -174,6 +174,10 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<int?>("AirFryerHeats")
+                    .HasColumnType("integer")
+                    .HasColumnName("air_fryer_heats");
 
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone")
@@ -211,7 +215,11 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue("")
                     .HasColumnName("note");
 
-                b.Property<string[]>("Picks")
+                b.Property<int?>("OvenHeats")
+                    .HasColumnType("integer")
+                    .HasColumnName("oven_heats");
+
+                b.PrimitiveCollection<string[]>("Picks")
                     .HasColumnType("text[]")
                     .HasColumnName("picks");
 
@@ -626,7 +634,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue("")
                     .HasColumnName("note");
 
-                b.Property<string[]>("Picks")
+                b.PrimitiveCollection<string[]>("Picks")
                     .HasColumnType("text[]")
                     .HasColumnName("picks");
 
@@ -821,7 +829,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
-                b.Property<string[]>("Allergies")
+                b.PrimitiveCollection<string[]>("Allergies")
                     .IsRequired()
                     .HasColumnType("text[]")
                     .HasColumnName("allergies");
@@ -842,7 +850,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
 
-                b.Property<string[]>("Dislikes")
+                b.PrimitiveCollection<string[]>("Dislikes")
                     .IsRequired()
                     .HasColumnType("text[]")
                     .HasColumnName("dislikes");
@@ -1093,7 +1101,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(2000)")
                     .HasColumnName("source_url");
 
-                b.Property<string[]>("Tags")
+                b.PrimitiveCollection<string[]>("Tags")
                     .IsRequired()
                     .HasColumnType("text[]")
                     .HasColumnName("tags");

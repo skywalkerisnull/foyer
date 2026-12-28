@@ -13,8 +13,8 @@
 // - Count down: four times a second (so each new second shows within 250 ms), every
 //   [data-timer-state=running][data-timer-end] gets its .timer__time ("m:ss", or "h:mm:ss" from an hour) and its
 //   aria-label (data-timer-aria with "{left}" read out) from the server's end time, so every screen agrees. At zero it
-//   turns timer--done, chimes and re-fetches, so the server renders "Stop alarm". A done timer chimes again every 10
-//   seconds while the page is visible, for up to 2 minutes after it ended.
+//   turns timer--done, chimes and re-fetches, so the server renders "Stop alarm". A done timer chimes again every so
+//   often while the page is visible, for a while after it ended (cook-sound.js says how often and how long).
 // - Kitchen timers (ADR-0004 D6): #cook-live holds them too, so it also calls WatchKitchen, and a timersChanged stamp newer
 //   than the region's data-kt-stamp re-fetches it. kitchen-timers.js counts them down and rings, and asks for a
 //   re-fetch (window.miseCookLive.refresh) when one runs out.
@@ -26,9 +26,7 @@
   "use strict";
 
   if (!window.htmx) return;
-  var sound = window.miseCook || { chime: function () {}, keepAwake: function () {} };
-
-  var REPEAT_MS = 10000, ALARM_FOR_MS = 120000;
+  var sound = window.miseCook || { chime: function () {}, keepAwake: function () {}, rings: function () { return false; } };
 
   function root() { return document.getElementById("cook-live"); }
   function active(r) { return !!r && r.getAttribute("data-state") === "active"; }
@@ -171,9 +169,7 @@
   var chimedAt = {}, zeroRefreshes = {};
 
   function ring(id, end, now) {
-    if (document.hidden || now - end > ALARM_FOR_MS) return;
-    var last = chimedAt[id];
-    if (last && now - last < REPEAT_MS) return;
+    if (document.hidden || !sound.rings(end, chimedAt[id], now)) return;
     chimedAt[id] = now;
     sound.chime();
   }

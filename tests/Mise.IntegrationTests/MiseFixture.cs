@@ -92,10 +92,10 @@ public sealed class MiseFixture : IAsyncLifetime
     /// A browser-like client signed in to the pages (cookie session) as <paramref name="username"/>, through the real
     /// code + PKCE sign-in against the mock provider. A username starting "child-" signs in as a child.
     /// </summary>
-    public async Task<HttpClient> PageClientAsync(string username)
+    public async Task<HttpClient> PageClientAsync(string username, WebApplicationFactory<Program>? on = null)
     {
         // https, so the Secure session and correlation cookies are kept and sent back.
-        var client = Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        var client = (on ?? Factory).CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
         var challenge = await client.GetAsync("/mise/plan");
         var authorize = challenge.Headers.Location ?? throw new InvalidOperationException($"No sign-in redirect: {(int)challenge.StatusCode}");
         using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });

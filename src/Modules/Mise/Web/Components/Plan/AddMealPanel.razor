@@ -106,7 +106,7 @@
                                   placeholder="@Placeholder" />
                     @if (Model.Picked is { Day: not null } source)
                     {
-                        <Alert Tone="AlertTone.Info" data-leftovers-alert>@source.Day will cook @(Model.Servings ?? Model.BlankServings ?? LeftoversRules.DefaultServings) more so there's enough.</Alert>
+                        <Alert Tone="AlertTone.Info" data-leftovers-alert>@source.Day will cook @(Model.Servings ?? Model.BlankServings ?? Model.Ways.Serves) more so there's enough.</Alert>
                     }
                     break;
 
