@@ -9,7 +9,7 @@ public static class BankWords
     private static readonly string[] ColumnNames = ["category", "categories"];
 
     /// <summary>The usual words of banks for the categories a new household starts with. Only where there is one meaning: anything else is asked.</summary>
-    private static readonly Dictionary<string, string> Meanings = new[]
+    private static readonly Dictionary<string, string> Meanings = new (string Category, string Words)[]
     {
         ("Salary", "salary and wages, wages, salary or wages, pay"),
         ("Dividends", "dividend"),
@@ -28,7 +28,7 @@ public static class BankWords
         ("Subscriptions", "subscription"),
         ("Holidays", "travel, holiday, travel and holidays"),
         ("Fees", "bank fees, fees and charges, fees and interest charges, bank fees and charges"),
-    }.SelectMany(m => m.Item2.Split(", ").Select(word => (word, m.Item1))).ToDictionary(m => m.word, m => m.Item1, StringComparer.Ordinal);
+    }.SelectMany(m => m.Words.Split(", ").Select(word => (Word: word, m.Category))).ToDictionary(m => m.Word, m => m.Category, StringComparer.Ordinal);
 
     /// <summary>The column that has them, by its name; null when none does.</summary>
     internal static int? Column(CsvRecord header)

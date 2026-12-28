@@ -18,6 +18,10 @@
             <dt class="sums-total">Difference</dt><dd class="sums-total"><Money Cents="Difference!.Value" /></dd>
         }
     </dl>
+    @if (Counts.Problems > 0 && Check.HasFileBalanceCents)
+    {
+        <p class="small"><strong>@ImportWords.Count(Counts.Problems, "row") couldn’t be read</strong>, so the file’s own last balance may differ.</p>
+    }
     @if (Difference is not null and not 0)
     {
         <p class="small">You can still import. @Reasons</p>
