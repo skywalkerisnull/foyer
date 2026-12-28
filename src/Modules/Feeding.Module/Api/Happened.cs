@@ -40,7 +40,8 @@ internal sealed class Happened(FeedingContext db, Span days, bool withDeleted = 
 {
     /// <summary>Feeds and nappies, which are one record when they were one visit.</summary>
     public IQueryable<FeedingEntry> Feeds => Between<FeedingEntry>(e => e.DateTime >= days.From && e.DateTime < days.To);
-    public IQueryable<SleepSession> Sleeps => Between<SleepSession>(s => s.StartTime >= days.From && s.StartTime < days.To);
+    /// <summary>On the day it was over, as on every page. One that isn't over has only its beginning.</summary>
+    public IQueryable<SleepSession> Sleeps => Between<SleepSession>(s => (s.EndTime ?? s.StartTime) >= days.From && (s.EndTime ?? s.StartTime) < days.To);
     public IQueryable<BabyEvent> Events => Between<BabyEvent>(e => e.OccurredAt >= days.From && e.OccurredAt < days.To);
     public IQueryable<MedicationDose> Doses => Between<MedicationDose>(d => d.AdministeredAt >= days.From && d.AdministeredAt < days.To);
     public IQueryable<PumpSession> Pumping => Between<PumpSession>(p => p.StartTime >= days.From && p.StartTime < days.To);

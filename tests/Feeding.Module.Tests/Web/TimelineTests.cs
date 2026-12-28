@@ -52,7 +52,7 @@ public class TimelineTests(Containers containers)
             Assert.Matches($"<a[^>]*view={view}[^>]*aria-current=\"page\"|aria-current=\"page\"[^>]*view={view}", html);
             // 19:00 to midnight on the 1st: five of its hours.
             Assert.Contains($"sleep-{before.Id}", On(html, "2026-07-01"));
-            Assert.Contains("1 feed, 1 nappy, 9h sleep", Browsing.Words(html));
+            Assert.Contains("1 feed, 1 nappy, 11h sleep", Browsing.Words(html));
         }
 
         // Halfway through nothing: the first of the lanes' and ribbon's blocks starts at the day's start and is six hours long.

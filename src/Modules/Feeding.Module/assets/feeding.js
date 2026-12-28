@@ -272,6 +272,15 @@
   const put = (says, words, wrong) => { if (says.textContent !== words) says.textContent = words; says.classList.toggle('wrong', wrong); };
   // How long ago a sleep is said to have begun, and how long one that's over was.
   const lengths = () => {
+    // The phone shows a date its own way, which doesn't say that it's today.
+    for (const when of document.querySelectorAll('.fd .when[data-zone]')) {
+      const on = when.closest('fieldset').querySelector('[data-on]'), day = when.querySelector('input[type=date]')?.value;
+      const was = back => new Intl.DateTimeFormat('sv-SE', { timeZone: 'UTC' }).format(Date.parse(new Intl.DateTimeFormat('sv-SE', { timeZone: when.dataset.zone }).format(Date.now() - ahead) + 'T12:00Z') - back * 864e5);
+      if (on) put(on, day && day === was(0) ? 'Today' : day && day === was(1) ? 'Yesterday' : '', false);
+      // Folded away, it's still said.
+      const at = when.closest('details')?.querySelector('summary [data-at]'), time = when.querySelector('input[type=time]')?.value;
+      if (at && time) put(at, time, false);
+    }
     for (const says of document.querySelectorAll('.fd [data-ago]')) {
       const ago = Math.floor((Date.now() - ahead - timeOf(says.closest('fieldset').querySelector('.when'))) / 60000);
       put(says, Number.isNaN(ago) ? '' : ago < -1 ? 'That is later than now.' : ago < 1 ? 'Starting now' : `Back-timed ${span(ago)}`, ago < -1);

@@ -134,6 +134,25 @@ public class ToolTests(Containers containers)
         foreach (var said in (string[])["get_today", "000", "reaction", "Never work it", "wheeze", "hoarse", "swollen tongue", "swollen or tight throat", "collapse", "pale and floppy"]) Assert.Contains(said, helper.Client.ServerInstructions, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_night_is_listed_on_the_day_it_ended()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=" + Sydney);
+        using var api = await app.ApiAsync();
+        await using var helper = await ConnectAsync(app);
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.At("2026-12-10T10:00Z"), EndTime = Rest.At("2026-12-10T19:00Z") });
+        Assert.Empty(await SleepsAsync("2026-12-10", "2026-12-10"));
+        Assert.Single(await SleepsAsync("2026-12-11", "2026-12-11"));
+        // As many days as it says it gives.
+        Assert.Single(await SleepsAsync("2026-09-20", "2026-12-20"));
+        // Under way, it's today's, whenever it began.
+        var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(Sydney)).ToString("yyyy-MM-dd");
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(5) });
+        Assert.Null(Assert.Single(await SleepsAsync(now, now))!["endTime"]);
+
+        async Task<JsonArray> SleepsAsync(string from, string to) => (await helper.ReadAsync("list_entries", new { kind = "Sleep", from, to }))["entries"]!.AsArray();
+    }
+
     /// <summary>The tools run in the front, wherever the part does.</summary>
     [Theory, InlineData(false), InlineData(true)]
     public async Task Today_is_read_and_a_day_is_logged_in_the_familys_own_time(bool split)

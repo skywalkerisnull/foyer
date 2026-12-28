@@ -16,7 +16,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
 
     [Rpc("GetToday")]
     [McpServerTool(Name = "get_today", Title = "Today", ReadOnly = true, OpenWorld = false)]
-    [Description("What the time is there, the last feed, nappy and sleep, today's totals since midnight, and each medicine with when it may next be given.")]
+    [Description("What the time is there, the last feed, nappy and sleep, today's totals, with each sleep counted on the day it ended, and each medicine with when it may next be given.")]
     public async Task<string> Today(CancellationToken ct) => tell.Day(await api.TodayAsync(tell.Zone, ct));
 
     [Rpc("ListTimeline")]
@@ -27,7 +27,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
 
     [Rpc("ListFeeds", "ListNappies", "ListSleeps", "ListDoses", "ListMeasurements", "ListEvents", "ListServings", "ListReactions")]
     [McpServerTool(Name = "list_entries", Title = "What was logged", ReadOnly = true, OpenWorld = false)]
-    [Description("Everything recorded about one kind of thing on some days. At most 92 days. Solids and Meal both give all solid food.")]
+    [Description("Everything recorded about one kind of thing on some days. At most 92 days. A sleep belongs to the day it ended. Solids and Meal both give all solid food.")]
     public async Task<string> Entries(Entry kind, [Description(First)] string from, [Description(Last)] string to, CancellationToken ct = default)
     {
         var (start, end) = tell.Span(from, to);
@@ -36,7 +36,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
         {
             Entry.Feed => tell.List("entries", (await api.BetweenAsync<ListFeedsResponse>("feeds", start, end, ct)).Feeds),
             Entry.Nappy => tell.List("entries", (await api.BetweenAsync<ListNappiesResponse>("nappies", start, end, ct)).Nappies),
-            Entry.Sleep => tell.List("entries", (await api.BetweenAsync<ListSleepsResponse>("sleeps", start, end, ct)).Sleeps),
+            Entry.Sleep => tell.List("entries", await tell.SleepsAsync(start, end, ct)),
             Entry.Dose => tell.List("entries", (await api.BetweenAsync<ListDosesResponse>("doses", start, end, ct)).Doses),
             Entry.Measurement => tell.List("entries", (await api.BetweenAsync<ListMeasurementsResponse>("measurements", start, end, ct)).Measurements),
             Entry.Event => tell.List("entries", (await api.BetweenAsync<ListEventsResponse>("events", start, end, ct)).Events),
