@@ -222,8 +222,12 @@ public partial class BoundaryTests(Services services)
         Assert.Equal(["Test", "Sam", "sam 2"], list.Select(p => p.GetProperty("name").GetString()));
         Assert.All(list, p => Assert.True(p.GetProperty("hasSignIn").GetBoolean()));
 
-        // On the pages: a mistake is shown on the form, a good one saved, and nobody removes themselves.
+        // Until another adult says it's Sam, they can change nobody.
         var id = sam.GetProperty("id").GetString()!;
+        Assert.Equal(HttpStatusCode.Redirect, (await me.GetAsync("/people/new", Ct)).StatusCode);
+        (await api.PostAsJsonAsync($"/v1/people/{id}/sign-in:confirm", new { }, Ct)).EnsureSuccessStatusCode();
+
+        // On the pages: a mistake is shown on the form, a good one saved, and nobody removes themselves.
         var wrong = await PostAsync(me, "/people/new", "/people/new", ("_handler", "person"), ("Form.Name", "Sam"), ("Form.Role", "1"), ("Form.Colour", "2"));
         Assert.Contains("already someone called Sam", await wrong.Content.ReadAsStringAsync(Ct));
         Assert.Equal(HttpStatusCode.Redirect, (await PostAsync(me, "/people/new", "/people/new", ("_handler", "person"), ("Form.Name", "Robin"), ("Form.Role", "2"), ("Form.Colour", "3"))).StatusCode);
