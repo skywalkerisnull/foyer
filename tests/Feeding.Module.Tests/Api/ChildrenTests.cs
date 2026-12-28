@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Feeding.Contracts.V1;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
+using Npgsql;
 
 namespace Feeding.Module.Tests.Api;
 
@@ -15,6 +16,13 @@ public class ChildrenTests(Containers containers)
 
     /// <summary>The first child, and one added after.</summary>
     internal static async Task<int> SecondAsync(HttpClient api, string name = "Second") => (await api.PostAsync<Baby>("babies", new Baby { Name = name, ClientId = Rest.NewId() })).Id;
+
+    internal static async Task PutAwayAsync(HttpClient api, int id)
+    {
+        var away = await api.GetAsync<Baby>($"baby?baby_id={id}");
+        away.PutAway = true;
+        Assert.True((await api.PutAsync<Baby>($"baby?baby_id={id}", away)).PutAway);
+    }
 
     private static IEnumerable<MethodDescriptor> Methods() => typeof(TodayReflection).Assembly.GetTypes().Where(t => t.Name.EndsWith("Reflection", StringComparison.Ordinal))
         .Select(t => (FileDescriptor)t.GetProperty("Descriptor")!.GetValue(null)!).SelectMany(f => f.Services).SelectMany(s => s.Methods);
@@ -65,12 +73,30 @@ public class ChildrenTests(Containers containers)
         // What's about them all still answers.
         Assert.Equal([1, second], (await api.GetAsync<ListBabiesResponse>("babies")).Babies.Select(b => b.Id));
         Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(HttpMethod.Get, "food-kinds"));
-        // One put away isn't one to choose between, and can still be asked about.
-        var away = await api.GetAsync<Baby>($"baby?baby_id={second}");
-        away.PutAway = true;
-        Assert.True((await api.PutAsync<Baby>($"baby?baby_id={second}", away)).PutAway);
-        Assert.Equal(feed.Id, Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds).Id);
+        // One put away still has records, so it's still to be said.
+        await PutAwayAsync(api, second);
+        foreach (var path in (string[])["feeds", "sleeps"]) Assert.Equal("Say which child.", (await api.RefusedAsync(HttpMethod.Get, path))["baby_id"]);
+        Assert.Equal(feed.Id, Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds?baby_id=1")).Feeds).Id);
         Assert.Empty((await api.GetAsync<ListFeedsResponse>($"feeds?baby_id={second}")).Feeds);
+    }
+
+    /// <summary>Said where it isn't read, it would be as if nobody had said, and another child's.</summary>
+    [Fact]
+    public async Task A_child_said_in_the_wrong_place_is_refused()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        foreach (var said in (string[])["baby_id=99", "babyId=99", "baby_id=1"]) Assert.Equal(["baby_id"], (await api.RefusedAsync(HttpMethod.Post, $"sleeps:start?{said}", new StartSleepRequest())).Keys);
+        var second = await SecondAsync(api);
+        await PutAwayAsync(api, second);
+        Assert.Equal(["baby_id"], (await api.RefusedAsync(HttpMethod.Post, $"sleeps:start?baby_id={second}", new StartSleepRequest())).Keys);
+        using var inside = await api.PostAsync("feeding/v1/feeds", new StringContent($$"""{"breast":true,"babyId":{{second}}}""", Encoding.UTF8, "application/json"), Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, inside.StatusCode);
+        foreach (var baby in (int[])[1, second])
+        {
+            Assert.Empty((await api.GetAsync<ListFeedsResponse>($"feeds?baby_id={baby}")).Feeds);
+            Assert.Empty((await api.GetAsync<ListSleepsResponse>($"sleeps?baby_id={baby}")).Sleeps);
+        }
     }
 
     /// <summary>What the page of one child can't do to another's record, whatever number it's sent.</summary>
@@ -188,11 +214,58 @@ public class ChildrenTests(Containers containers)
         var first = await api.GetAsync<Baby>("baby?baby_id=1");
         first.PutAway = true;
         await api.PutAsync<Baby>("baby?baby_id=1", first);
-        // And now the other is the only one, and stays.
-        var last = await api.GetAsync<Baby>("baby");
-        Assert.Equal(second.Id, last.Id);
+        // And now the other is the only one shown, and stays.
+        var last = await api.GetAsync<Baby>($"baby?baby_id={second.Id}");
         last.PutAway = true;
-        Assert.Equal(HttpStatusCode.BadRequest, await api.StatusAsync(HttpMethod.Put, "baby", last));
+        Assert.Equal(HttpStatusCode.BadRequest, await api.StatusAsync(HttpMethod.Put, $"baby?baby_id={second.Id}", last));
+    }
+
+    /// <summary>A form for a child is on its way while someone else deletes them: it's refused, and not kept where nobody sees it.</summary>
+    [Fact]
+    public async Task Nothing_is_recorded_of_a_child_being_deleted()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var second = await SecondAsync(api);
+        await using var data = NpgsqlDataSource.Create(app.Tables);
+        await using var other = await data.OpenConnectionAsync(Ct);
+        await using var deleting = await other.BeginTransactionAsync(Ct);
+        // As DeleteBaby does, between finding no records and being done.
+        await using (var gone = new NpgsqlCommand($"SELECT 1 FROM \"Babies\" WHERE \"Id\" = {second} FOR UPDATE; UPDATE \"Babies\" SET \"IsDeleted\" = true WHERE \"Id\" = {second}", other, deleting)) await gone.ExecuteNonQueryAsync(Ct);
+        var sent = api.StatusAsync(HttpMethod.Post, $"feeds?baby_id={second}", new Feed { Breast = true });
+        // Until it waits for that.
+        await using var waits = data.CreateCommand("SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE NOT l.granted AND a.datname = current_database()");
+        for (var tries = 0; !sent.IsCompleted && (long)(await waits.ExecuteScalarAsync(Ct))! == 0; tries++)
+        {
+            Assert.True(tries < 200, "It never came to the child.");
+            await Task.Delay(50, Ct);
+        }
+
+        Assert.False(sent.IsCompleted);
+        await deleting.CommitAsync(Ct);
+        Assert.Equal(HttpStatusCode.NotFound, await sent);
+        await using var kept = data.CreateCommand($"SELECT count(*) FROM \"FeedingEntries\" WHERE \"BabyId\" = {second}");
+        Assert.Equal(0L, await kept.ExecuteScalarAsync(Ct));
+    }
+
+    /// <summary>Told apart, or a brother's illness would be this child's.</summary>
+    [Fact]
+    public async Task Lumen_can_tell_another_child_from_the_baby()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, model.Settings);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wrenlock" });
+        await SecondAsync(api, "Jaybird");
+        await api.PostAsync<Event>("events?baby_id=1", new Event { Title = "Jaybird had a seizure, Wrenlock is fine", Category = EventCategory.Medical });
+        model.Uses("get_events", new { }).Says("No.").Says("No.");
+        var id = (await api.PostAsync<Conversation>("lumen:ask", new AskRequest { BabyId = 1, TimeZone = Sydney, ClientId = Rest.NewId(), Text = "Did the baby have a seizure?" })).Summary.Id;
+        while ((await api.GetAsync<Conversation>($"lumen/conversations/{id}?time_zone={Sydney}&baby_id=1")).Answering is not null) await Task.Delay(100, Ct);
+        var sent = string.Concat(model.Asked.Select(a => a.ToJsonString()));
+        Assert.Contains("another child had a seizure, the baby is fine", sent, StringComparison.Ordinal);
+        Assert.DoesNotContain("the baby had a seizure", sent, StringComparison.Ordinal);
+        Assert.DoesNotContain("Jaybird", sent, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Wrenlock", sent, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Written out of any request, side by side: each is told of its own child, and neither of the other's name.</summary>
@@ -270,5 +343,44 @@ public class ChildrenTests(Containers containers)
         unsaid["feedingEntries"]!.AsArray().Add(JsonNode.Parse("""{"DateTime":"2026-12-20T14:30:00Z","IsIF":true,"AmountFormula":"60"}"""));
         Assert.Contains("of another child", (await BringAsync(api, unsaid.ToJsonString(), "&baby_id=1")).Text, StringComparison.Ordinal);
         Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds?baby_id=1&show_deleted=true")).Feeds);
+    }
+
+    /// <summary>From before there were several children it doesn't say whose it is, but the numbers of its records may.</summary>
+    [Fact]
+    public async Task A_file_of_another_child_here_is_refused_though_it_doesnt_say_so()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Feed>("feeds", new Feed { ClientId = Rest.NewId(), Formula = true, FormulaMl = 111 });
+        await api.PostAsync<Measurement>("measurements", new Measurement { ClientId = Rest.NewId(), WeightKg = 6 });
+        var file = JsonNode.Parse(await FileAsync(api, ""))!.AsObject();
+        file.Remove("babies");
+        foreach (var row in file.Where(p => p.Value is JsonArray).SelectMany(p => p.Value!.AsArray()).OfType<JsonObject>()) row.Remove("BabyId");
+        var second = await SecondAsync(api);
+        foreach (var save in (string[])["false", "true"])
+        {
+            using var answer = await api.PostAsync($"feeding/v1/files:import?save={save}&baby_id={second}", new StringContent(file.ToJsonString(), Encoding.UTF8, "application/json"), Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
+            Assert.Contains("about another child here", await answer.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        }
+
+        Assert.Empty((await api.GetAsync<ListFeedsResponse>($"feeds?baby_id={second}")).Feeds);
+        Assert.Equal(0, (await api.GetAsync<FormulaGuide>($"formula-guide?baby_id={second}")).WeightKg);
+        var (status, text) = await BringAsync(api, file.ToJsonString(), "&baby_id=1");
+        Assert.True(status == HttpStatusCode.OK, text);
+        Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds?baby_id=1")).Feeds);
+    }
+
+    [Fact]
+    public async Task A_child_added_without_a_number_gets_one_and_their_own_file_is_theirs()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var second = await api.PostAsync<Baby>("babies", new Baby { Name = "Second" });
+        Assert.True(Guid.TryParse(second.ClientId, out _), second.ClientId);
+        await api.PostAsync<Feed>($"feeds?baby_id={second.Id}", new Feed { Breast = true });
+        var (status, text) = await BringAsync(api, await FileAsync(api, $"&baby_id={second.Id}"), $"&baby_id={second.Id}");
+        Assert.True(status == HttpStatusCode.OK, text);
+        Assert.Single((await api.GetAsync<ListFeedsResponse>($"feeds?baby_id={second.Id}")).Feeds);
     }
 }

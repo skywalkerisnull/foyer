@@ -18,11 +18,11 @@ public static class Children
     }
 
     /// <summary>
-    /// Every name a child here is or was called, put away and deleted ones too. The one place they're read for hiding them from a model: a
-    /// nickname, if there's ever one, belongs here.
+    /// Every name a child here is or was called, and whose, put away and deleted ones too. The one place they're read for hiding them from a
+    /// model: a nickname, if there's ever one, belongs here.
     /// </summary>
-    public static async Task<IReadOnlyList<string>> NamesAsync(FeedingContext db, CancellationToken ct) =>
-        [.. (await db.Babies.IgnoreQueryFilters([FeedingContext.Deleted]).OrderBy(b => b.Id).Select(b => b.Name).ToListAsync(ct)).Where(n => n.Trim().Length > 0).Distinct()];
+    public static async Task<IReadOnlyList<(int Baby, string Name)>> NamesAsync(FeedingContext db, CancellationToken ct) =>
+        [.. (await db.Babies.IgnoreQueryFilters([FeedingContext.Deleted]).OrderBy(b => b.Id).Select(b => new { b.Id, b.Name }).ToListAsync(ct)).Where(b => b.Name.Trim().Length > 0).Select(b => (b.Id, b.Name))];
 
     public static Task<List<int>> IdsAsync(FeedingContext db, CancellationToken ct) => db.Babies.OrderBy(b => b.SortOrder).ThenBy(b => b.Id).Select(b => b.Id).ToListAsync(ct);
 }
