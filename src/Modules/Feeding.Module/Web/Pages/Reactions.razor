@@ -10,7 +10,7 @@
         <div class="head"><Up /><h1>Reactions</h1><WhosePage /></div>
         @if (Rights.Log)
         {
-            <div class="btns"><a class="btn p" href="/feeding/log/reaction"><Icon Name="plus" />Record a reaction</a></div>
+            <div class="btns"><a class="btn p" href="@Api.To("/feeding/log/reaction")"><Icon Name="plus" />Record a reaction</a></div>
         }
         <section id="live-reactions" data-fresh>
             @if (reactions.Count == 0)

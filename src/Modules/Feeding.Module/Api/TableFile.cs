@@ -84,6 +84,10 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
     public List<string> LeftOut { get; } = [];
     public List<string> Warnings { get; } = [];
 
+    /// <summary>Whose the rows say they are.</summary>
+    public HashSet<string> Children { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool EveryRowSays { get; private set; } = true;
+
     /// <summary>An instant as this file could have said it.</summary>
     public Func<DateTime, DateTime> Told { get; private set; } = t => t;
 
@@ -117,7 +121,7 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
                 continue;
             }
 
-            var its = shape < Shape.OldCsv;
+            var (its, whose) = (shape < Shape.OldCsv, headings.IndexOf(Heading(Tables.Child)));
             (ours, old) = (ours || its, old || !its);
             // To the second in its workbook, and whole in its CSV file.
             if (shape > Shape.OldCsv) Told = t => new(t.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond);
@@ -126,6 +130,8 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
             foreach (var (number, cells) in sheet.Rows.Skip(1))
             {
                 if (cells.All(string.IsNullOrWhiteSpace)) continue;
+                if (whose >= 0 && whose < cells.Length && cells[whose]?.Trim() is { Length: > 0 } child) Children.Add(child);
+                else EveryRowSays = false;
                 try
                 {
                     Add(shape, new(headings, cells, its, its ? home : TimeZoneInfo.Utc, now));

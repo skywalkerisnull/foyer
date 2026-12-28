@@ -11,7 +11,7 @@
     <div class="head"><h1>More</h1></div>
     <div class="menu" id="live-more" data-fresh data-ages="@asleep">
         <section class="whose">
-            <div class="li"><span class="tile" style="@Marks.Colour("feed")"><Icon Name="people" /></span><span class="grow"><a class="over-row" href="/feeding/baby">@baby.Name</a><small>@baby.About</small></span><Icon Name="right" /></div>
+            <div class="li"><span class="tile" style="@Marks.Colour("feed")"><Icon Name="people" /></span><span class="grow"><a class="over-row" href="@Api.To("/feeding/baby")">@baby.Name</a><small>@baby.About</small></span><Icon Name="right" /></div>
         </section>
         @foreach (var (heading, pages) in Groups)
         {

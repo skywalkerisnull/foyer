@@ -94,12 +94,12 @@
                 {
                     <p>Nothing that's here changes. What comes in can only be taken away again one at a time.</p>
                     <form method="post" action="/feeding/files/bring" hx-disabled-elt="find button"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="bring" /><input type="hidden" name="ready" value="@ready" />
-                        <div class="btns"><button class="btn p">Bring in @some</button><a class="btn" href="/feeding/files">Cancel</a></div></form>
+                        <div class="btns"><button class="btn p">Bring in @some@(name.Length > 0 ? $" for {name}" : "")</button><a class="btn" href="@Api.To("/feeding/files")">Cancel</a></div></form>
                 }
                 else
                 {
                     <p>There's nothing new in it.</p>
-                    <div class="btns"><a class="btn" href="/feeding/files">Choose another</a></div>
+                    <div class="btns"><a class="btn" href="@Api.To("/feeding/files")">Choose another</a></div>
                 }
             }
             else
@@ -135,7 +135,7 @@
                 }
                 @if (Rights.Clear && kept.Kinds.Any(k => k.Deleted > 0))
                 {
-                    <div class="btns"><a class="btn" href="/feeding/files/clear">Clear out what was deleted long ago</a></div>
+                    <div class="btns"><a class="btn" href="@Api.To("/feeding/files/clear")">Clear out what was deleted long ago</a></div>
                 }
             }
         </section>
@@ -157,6 +157,7 @@
     private static readonly IReadOnlyList<(int Days, string Name, string Said)> Ranges = [(7, "7d", "7 days"), (30, "30d", "30 days"), (90, "90d", "90 days"), (0, "All", "All days")];
     private GetExportCountsResponse? counts;
     private GetRecordsKeptResponse? kept;
+    private string name = "";
     private string chosen = nameof(FileKind.Feeds);
     private ImportRecordsResponse? found;
     private string? ready;
@@ -172,6 +173,7 @@
         (First, Last) = (First ?? "", Last ?? "");
         kept = await Api.RecordsKeptAsync(Context.RequestAborted);
         several = await Api.OneOfSeveralAsync() is not null;
+        name = await Api.NameAsync();
         try
         {
             counts = await Api.ExportCountsAsync(First, Last, Home.Zone.Id, Context.RequestAborted);

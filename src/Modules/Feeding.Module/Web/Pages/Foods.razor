@@ -10,7 +10,7 @@
         <div class="head"><Up /><h1>Foods and meals</h1><WhosePage />
             @if (Rights.Food)
             {
-                <div class="btns"><a class="btn p" href="/feeding/foods/new"><Icon Name="plus" />Food<span class="unseen">: add one</span></a><a class="btn" href="/feeding/foods/new?tier=2"><Icon Name="plus" />Ingredient<span class="unseen">: add one</span></a><a class="btn" href="/feeding/meals/new"><Icon Name="plus" />Meal<span class="unseen">: add one</span></a></div>
+                <div class="btns"><a class="btn p" href="@Api.To("/feeding/foods/new")"><Icon Name="plus" />Food<span class="unseen">: add one</span></a><a class="btn" href="@Api.To("/feeding/foods/new?tier=2")"><Icon Name="plus" />Ingredient<span class="unseen">: add one</span></a><a class="btn" href="@Api.To("/feeding/meals/new")"><Icon Name="plus" />Meal<span class="unseen">: add one</span></a></div>
             }
         </div>
         <LogNow At="@at.Query()" Done="@Done" />
@@ -47,7 +47,7 @@
         @* Open where there's room for it beside the rest (foods.css, foods.js). With the script, each choice is shown at once. *@
         <details class="sift-by" open="@(at.Filters > 0)">
             <summary><Icon Name="search" />Filter<span id="live-on" data-fresh>@(at.Filters > 0 ? $": {at.Filters} on" : "")</span></summary>
-            <form method="get" action="/feeding/foods">
+            <form method="get" action="/feeding/foods">@if (Api.OneOfSeveral is { } theirs) {<input type="hidden" name="baby" value="@theirs" />}
                 <input type="hidden" name="view" value="@at.View" />
                 <input type="hidden" name="show" value="@at.Show" />
                 <input type="hidden" name="sort" value="@at.Sort" />

@@ -396,10 +396,12 @@
     if (now && window.foyer?.waiting().some(change => change.url.includes('/log/sleep'))) now.dataset.sent = 'yes';
     if (!now || !quiet()) return;
     try {
-      const answer = await fetch('/feeding/log/sleep/panel', { cache: 'no-store', headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
+      // For the child this form is about: another tab may have gone on to another since.
+      const theirs = part => part.querySelector('[name=baby]')?.value ?? '', baby = theirs(now);
+      const answer = await fetch(`/feeding/log/sleep/panel${baby && `?baby=${baby}`}`, { cache: 'no-store', headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
       if (!answer.ok || answer.redirected) return;
       const fresh = new DOMParser().parseFromString(await answer.text(), 'text/html').querySelector('[data-sleeping]');
-      if (!fresh || !quiet()) return;
+      if (!fresh || theirs(fresh) !== baby || !quiet()) return;
       const says = now.parentElement.querySelector('.sleep-says');
       if (fresh.dataset.sleeping === now.dataset.sleeping) {
         // It was told of something that's since been put back.

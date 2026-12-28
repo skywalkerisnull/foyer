@@ -7,11 +7,11 @@
         <Icon Name="feeding" />
         <span>@if (feed is not null)
         {
-            <text>Last feed <Since At="feed.Time" /> ago</text>
+            <text>@Whose("Last feed", "last feed") <Since At="feed.Time" /> ago</text>
         }
         else
         {
-            <text>No feeds yet</text>
+            <text>@Whose("No feeds yet", "no feeds yet")</text>
         }</span>
     }
 </p>
@@ -20,14 +20,15 @@
     /// <summary>How long it may take, when something else is waiting for it. Then it's empty, and the page asks again.</summary>
     [Parameter] public TimeSpan? Within { get; set; }
     private Feed? feed;
-    private string version = "";
+    private string version = "", name = "";
+    private string Whose(string alone, string after) => name.Length > 0 ? $"{name}: {after}" : alone;
 
     protected override async Task OnInitializedAsync()
     {
         var asked = Live.Version; // Before reading: behind is only a look too many.
         if (Within is not { } most)
         {
-            feed = await Api.LastFeedAsync(default);
+            (feed, name) = (await Api.LastFeedAsync(default), await Api.NameAsync());
             version = asked;
             return;
         }
@@ -35,7 +36,7 @@
         using var limit = new CancellationTokenSource(most);
         try
         {
-            feed = await Api.LastFeedAsync(limit.Token).WaitAsync(limit.Token);
+            (feed, name) = (await Api.LastFeedAsync(limit.Token).WaitAsync(limit.Token), await Api.NameAsync().WaitAsync(limit.Token));
             version = asked;
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException)

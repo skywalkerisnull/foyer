@@ -39,7 +39,7 @@
         {
             made = await Api.GetAsync<Serving>(kind == "food" ? "solids" : kind, id, Context.RequestAborted);
             already = how == "already";
-            said = $"{made.Name} {(already ? "was already recorded" : "recorded")}, {Home.When(made.Time)}";
+            said = $"{made.Name} {(already ? "was already recorded" : "recorded")}{(await Api.NameAsync() is { Length: > 0 } name ? $" for {name}" : "")}, {Home.When(made.Time)}";
         }
         catch (ApiNotFoundException)
         {

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using Feeding.Contracts.V1;
+using Feeding.Module.Tests.Web;
 using Feeding.Data;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
@@ -462,15 +463,87 @@ public class ChildrenTests(Containers containers)
         Assert.Equal("Fig", Assert.Single((await api.GetAsync<ListServingsResponse>($"servings?first={day:yyyy-MM-dd}&last={day:yyyy-MM-dd}&baby_id={second}")).Servings).Name);
     }
 
-    /// <summary>A table says nothing of whose it is: it's for whoever was chosen, and what's another's isn't there already.</summary>
+    /// <summary>Another child's doses would count towards this one's limits, and could only be taken away one at a time.</summary>
+    [Fact]
+    public async Task A_table_says_whose_it_is_and_is_refused_for_another()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(5) });
+        async Task<byte[]> TakeAsync(FileKind kind, int baby) => await api.GetByteArrayAsync($"feeding/v1/files/export?kind={(int)kind}&time_zone=UTC&baby_id={baby}", Ct);
+        async Task<(HttpStatusCode Status, string Text)> ToAsync(byte[] file, int baby)
+        {
+            using var sent = new ByteArrayContent(file) { Headers = { ContentType = new("application/octet-stream") } };
+            using var answer = await api.PostAsync($"feeding/v1/files:import?save=true&time_zone=UTC&baby_id={baby}", sent, Ct);
+            return (answer.StatusCode, await answer.Content.ReadAsStringAsync(Ct));
+        }
+
+        var before = await TakeAsync(FileKind.Doses, 1);
+        Assert.DoesNotContain("Child", System.Text.Encoding.UTF8.GetString(before), StringComparison.Ordinal);
+        var second = await SecondAsync(api, "Jay");
+        foreach (var kind in (FileKind[])[FileKind.Doses, FileKind.Workbook])
+        {
+            var (status, text) = await ToAsync(await TakeAsync(kind, 1), second);
+            Assert.True(status == HttpStatusCode.BadRequest && text.Contains("another child", StringComparison.Ordinal), $"{kind}: {status} {text}");
+            (status, text) = await ToAsync(await TakeAsync(kind, 1), 1);
+            Assert.True(status == HttpStatusCode.OK && !text.Contains("whose", StringComparison.Ordinal), $"{kind}: {status} {text}");
+        }
+
+        Assert.Empty((await api.GetAsync<ListDosesResponse>($"doses?baby_id={second}")).Doses);
+        // One from before there were two doesn't say, so they're told who it would be for.
+        var (fine, said) = await ToAsync(before, second);
+        Assert.Equal(HttpStatusCode.OK, fine);
+        Assert.Contains("doesn't say whose", said.Replace("\\u0027", "'", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.Contains("Jay", said, StringComparison.Ordinal);
+
+        // The file is called by their name too, and so are a chart's figures.
+        var browser = await app.SignInAsync("sam");
+        foreach (var path in (string[])["/feeding/files/export?kind=Doses&", "/feeding/charts/intake/figures?"])
+        {
+            using var file = await browser.GetAsync($"{path}baby={second}", Ct);
+            Assert.Contains("Jay", file.Content.Headers.ContentDisposition!.FileNameStar ?? file.Content.Headers.ContentDisposition.FileName, StringComparison.Ordinal);
+        }
+
+        Assert.Matches("data-picture=\"feeding-intake-Jay-", await browser.PageAsync($"/feeding/charts/intake?baby={second}"));
+    }
+
+    /// <summary>Foods and meals are the household's, so what's put in one is given to whoever it's planned for.</summary>
+    [Fact]
+    public async Task Changing_a_shared_meal_or_food_asks_about_every_childs_reactions()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var second = await SecondAsync(api, "Jay");
+        var (egg, pear, nut) = (await api.PostAsync<Food>("foods?baby_id=1", new Food { Name = "Egg", Tier = FoodTier.Ingredient }), await api.PostAsync<Food>("foods?baby_id=1", new Food { Name = "Pear", Tier = FoodTier.Ingredient }),
+            await api.PostAsync<Food>("foods?baby_id=1", new Food { Name = "Peanut", Tier = FoodTier.Ingredient }));
+        await api.PostAsync<Reaction>($"reactions?time_zone=UTC&baby_id={second}", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id }, Time = Rest.Ago(1) });
+        await api.PostAsync<Reaction>("reactions?time_zone=UTC&baby_id=1", new Reaction { Description = "Rash", Severity = ReactionSeverity.Mild, FoodIds = { nut.Id }, Time = Rest.Ago(1) });
+        var fritters = await api.PostAsync<Meal>("meals?baby_id=1", new Meal { Name = "Fritters", Foods = { new MealFood { FoodId = pear.Id } } });
+        fritters.Foods.Add(new MealFood { FoodId = egg.Id });
+        fritters.Foods.Add(new MealFood { FoodId = nut.Id });
+        var asked = await api.RefusedAsync(HttpMethod.Put, $"meals/{fritters.Id}?baby_id=1", fritters);
+        Assert.Contains("Jay: A reaction to Egg is recorded", asked["foods"], StringComparison.Ordinal);
+        Assert.Contains("Wren: A reaction to Peanut is recorded", asked["foods"], StringComparison.Ordinal);
+        Assert.Equal($"{egg.Id},{nut.Id}", asked["even_if_reacted"]);
+        fritters.EvenIfReacted.Add([egg.Id]);
+        Assert.Contains("foods", (await api.RefusedAsync(HttpMethod.Put, $"meals/{fritters.Id}?baby_id=1", fritters)).Keys);
+        fritters.EvenIfReacted.Add([nut.Id]);
+        Assert.Equal(3, (await api.PutAsync<Meal>($"meals/{fritters.Id}?baby_id=1", fritters)).Foods.Count);
+        Assert.Contains("Jay: The name has Egg in it.", (await api.RefusedAsync(HttpMethod.Post, "foods?baby_id=1", new Food { Name = "Scrambled egg", Tier = FoodTier.Food }))["name"], StringComparison.Ordinal);
+    }
+
+    /// <summary>One from before there were two says nothing of whose it is: it's for whoever was chosen, and what's another's isn't there already.</summary>
     [Fact]
     public async Task A_table_is_brought_in_for_the_child_chosen_and_counts_are_one_childs()
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 111, Time = Rest.Ago(5) });
+        var table = await api.GetStringAsync($"feeding/v1/files/export?kind={(int)FileKind.Feeds}&time_zone=UTC", Ct);
         var second = await SecondAsync(api);
-        await api.PostAsync<Feed>("feeds?baby_id=1", new Feed { Formula = true, FormulaMl = 111, Time = Rest.Ago(5) });
-        var table = await api.GetStringAsync($"feeding/v1/files/export?kind={(int)FileKind.Feeds}&time_zone=UTC&baby_id=1", Ct);
         for (var turn = 0; turn < 2; turn++)
         {
             foreach (var baby in (int[])[1, second])

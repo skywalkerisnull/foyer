@@ -1,4 +1,3 @@
-using System.Net.Mime;
 using System.Security.Claims;
 using Feeding.Contracts.V1;
 using Foyer;
@@ -22,7 +21,7 @@ internal static class FileEndpoints
             try
             {
                 var (data, type) = await api.ExportAsync(what, first ?? "", last ?? "", home.Zone.Id, ct);
-                return File(http, data, type, what == FileKind.Workbook ? "records" : what.ToString().ToLowerInvariant(), what switch { FileKind.Everything => "json", FileKind.Workbook => "xlsx", _ => "csv" }, home);
+                return File(http, data, type, what == FileKind.Workbook ? "records" : what.ToString().ToLowerInvariant(), what switch { FileKind.Everything => "json", FileKind.Workbook => "xlsx", _ => "csv" }, home, what == FileKind.Everything ? "" : await api.NameAsync());
             }
             catch (ApiValidationException e)
             {
@@ -45,11 +44,11 @@ internal static class FileEndpoints
                 return Results.LocalRedirect(await api.ToAsync("/feeding/files?wrong=file") + "#file");
             }
         });
-        routes.MapGet("/charts/{name}/figures", async (string name, string? range, string? view, string? from, string? to, ChartMaker maker, Household home, HttpContext http, CancellationToken ct) =>
+        routes.MapGet("/charts/{name}/figures", async (string name, string? range, string? view, string? from, string? to, ChartMaker maker, FeedingClient api, Household home, HttpContext http, CancellationToken ct) =>
         {
             if (ChartAt.Of(name, range, view, to, home.Today, from) is not { } at) return Results.NotFound();
             var chart = await maker.MakeAsync(at, ct);
-            return File(http, Csv.Of(chart.Columns, chart.Rows), Csv.ContentType, name, "csv", home);
+            return File(http, Csv.Of(chart.Columns, chart.Rows), Csv.ContentType, name, "csv", home, await api.NameAsync());
         });
     }
 
@@ -63,11 +62,21 @@ internal static class FileEndpoints
 
     private static object Key(ClaimsPrincipal person) => ("feeding.file", SignInKey.Of(person) ?? throw new ApiUnauthorizedException());
 
-    private static IResult File(HttpContext http, byte[] data, string type, string what, string ending, Household home)
+    /// <summary>A name as part of a file's, whatever is in it.</summary>
+    public static string InAFile(string child) => child.Length == 0 ? "" : string.Join('-', new string([.. child.Select(c => char.IsLetterOrDigit(c) ? c : ' ')]).Split(' ', StringSplitOptions.RemoveEmptyEntries)) + "-";
+
+    private static string Named(string file)
+    {
+        var said = new Microsoft.Net.Http.Headers.ContentDispositionHeaderValue("attachment");
+        said.SetHttpFileName(file);
+        return said.ToString();
+    }
+
+    private static IResult File(HttpContext http, byte[] data, string type, string what, string ending, Household home, string child)
     {
         // The family's own, so not kept by anything on the way.
         http.Response.Headers.CacheControl = "no-store";
-        http.Response.Headers.ContentDisposition = new ContentDisposition { FileName = $"feeding-{what}-{home.Today:yyyy-MM-dd}.{ending}", DispositionType = "attachment" }.ToString();
+        http.Response.Headers.ContentDisposition = Named($"feeding-{what}-{InAFile(child)}{home.Today:yyyy-MM-dd}.{ending}");
         return Results.Bytes(data, type == Csv.ContentType ? type + "; charset=utf-8" : type);
     }
 }

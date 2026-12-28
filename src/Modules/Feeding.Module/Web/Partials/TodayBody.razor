@@ -49,7 +49,7 @@
                 <RoomNow Tile="true" />
                 @if (Rights.Log && today.LastFeed is { Breast: true, HasBreastMinutes: false } going && Home.StillGoing(going.Time))
                 {
-                    <a class="btn wide" data-going href="/feeding/timeline/feed/@going.Id?back=today"><Icon Name="clock" />Still feeding? End it, <Since At="going.Time" /></a>
+                    <a class="btn wide" data-going href="@Api.To($"/feeding/timeline/feed/{going.Id}?back=today")"><Icon Name="clock" />Still feeding? End it, <Since At="going.Time" /></a>
                 }
             </div>
         </div>
@@ -78,10 +78,10 @@
             }
             else
             {
-                <section><div class="sh"><h2>Allergens</h2><a href="/feeding/foods">Foods</a></div><p class="n">No allergens tracked. Tick "Allergen" on a food to start.</p></section>
+                <section><div class="sh"><h2>Allergens</h2><a href="@Api.To("/feeding/foods")">Foods</a></div><p class="n">No allergens tracked. Tick "Allergen" on a food to start.</p></section>
             }
             <section>
-                <div class="sh"><h2>Medicines</h2><a href="/feeding/medicines">Manage</a></div>
+                <div class="sh"><h2>Medicines</h2><a href="@Api.To("/feeding/medicines")">Manage</a></div>
                 @if (today.Medicines.Count == 0)
                 {
                     <p class="n">None is being given.</p>
@@ -95,10 +95,10 @@
         </div>
         <div class="col" id="live-day" data-fresh>
             <section>
-                <div class="sh"><h2>Solids</h2><a href="/feeding/solids">All</a></div>
+                <div class="sh"><h2>Solids</h2><a href="@Api.To("/feeding/solids")">All</a></div>
                 @if (overdue.Count > 0)
                 {
-                    <a class="late-foods" href="/feeding/solids"><strong>@overdue.Count</strong><FoodStateLine Is="FoodState.Overdue" /><span>@Words.And(overdue)</span></a>
+                    <a class="late-foods" href="@Api.To("/feeding/solids")"><strong>@overdue.Count</strong><FoodStateLine Is="FoodState.Overdue" /><span>@Words.And(overdue)</span></a>
                 }
                 <h3>Next planned</h3>
                 @if (planned.Count == 0)
@@ -116,15 +116,15 @@
                 }
                 @foreach (var f in introduced)
                 {
-                    <div class="li"><span class="grow"><a class="over-row" href="/feeding/foods/@f.Id">@f.Name</a>@if (f.FirstHadVia.Length > 0)
+                    <div class="li"><span class="grow"><a class="over-row" href="@Api.To($"/feeding/foods/{f.Id}")">@f.Name</a>@if (f.FirstHadVia.Length > 0)
                     {
                         <small>via @f.FirstHadVia</small>
                     }</span><small class="fig">@Named(f.FirstHad)</small></div>
                 }
-                <div class="btns"><a class="btn" href="/feeding/solids/plan">@(Rights.Food ? "Change the plan" : "The plan")</a></div>
+                <div class="btns"><a class="btn" href="@Api.To("/feeding/solids/plan")">@(Rights.Food ? "Change the plan" : "The plan")</a></div>
             </section>
             <section>
-                <div class="sh"><h2>Latest</h2><a href="/feeding/timeline">Timeline</a></div>
+                <div class="sh"><h2>Latest</h2><a href="@Api.To("/feeding/timeline")">Timeline</a></div>
                 @if (latest.Count == 0)
                 {
                     <p class="n">Nothing in the last 3 days.</p>
@@ -141,13 +141,13 @@
                             {
                                 <span class="tags">@foreach (var t in together)
                                 {
-                                    <a href="/feeding/timeline/@Marks.Id(t)/@t.Id?back=today">@Eaten(t)</a>
-                                }<a href="@Sittings.Address($"{(e.Kind == EntryKind.Meal ? "meal" : "food")}-{e.Id}")">Change all</a></span>
+                                    <a href="@Api.To($"/feeding/timeline/{Marks.Id(t)}/{t.Id}?back=today")">@Eaten(t)</a>
+                                }<a href="@Api.To(Sittings.Address($"{(e.Kind == EntryKind.Meal ? "meal" : "food")}-{e.Id}"))">Change all</a></span>
                             }
                         }
                         else if (Rights.Log && Corrections.Kinds.Contains(Marks.Id(e)))
                         {
-                            <a class="over-row" href="/feeding/timeline/@Marks.Id(e)/@e.Id?back=today">@e.Title</a>
+                            <a class="over-row" href="@Api.To($"/feeding/timeline/{Marks.Id(e)}/{e.Id}?back=today")">@e.Title</a>
                         }
                         else
                         {

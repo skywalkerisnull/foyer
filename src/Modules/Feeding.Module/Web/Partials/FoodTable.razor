@@ -1,3 +1,4 @@
+@inject FeedingClient Api
 @inject Household Home
 @* All of it in one list, by whichever column is pressed. *@
 <section>
@@ -31,7 +32,7 @@
                             }
                             else
                             {
-                                <a href="/feeding/foods/@f.FoodId">@f.Name</a>
+                                <a href="@Api.To($"/feeding/foods/{f.FoodId}")">@f.Name</a>
                             }<small> @f.Amount</small>@if (f.Allergen)
                             {
                                 <small><b class="alg">Allergen</b></small>

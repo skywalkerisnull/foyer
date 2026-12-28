@@ -177,7 +177,7 @@ public class ChildrenPagesTests(Containers containers)
             await browser.PageAsync("/feeding/today?baby=1");
             using var sent = await browser.SubmitAsync(page, form);
             gone = sent.Headers.Location?.ToString() ?? "";
-            Assert.True(gone.Contains("done=", StringComparison.Ordinal) && gone.EndsWith(whose, StringComparison.Ordinal), $"{path} {form}: {sent.StatusCode} {gone}");
+            Assert.True(gone.Contains("done=", StringComparison.Ordinal) && Regex.IsMatch(gone, $"[?&]{whose}(&|$)"), $"{path} {form}: {sent.StatusCode} {gone}");
         }
 
         // And so is the way back.
@@ -198,7 +198,7 @@ public class ChildrenPagesTests(Containers containers)
         await api.PostAsync<Feed>("feeds?baby_id=1", new Feed { Formula = true, FormulaMl = 111 });
         string[] pages = ["/feeding/charts/intake", "/feeding/charts/sleep", "/feeding/timeline?view=list&days=30"];
         var browser = await app.SignInAsync("sam");
-        foreach (var path in pages) Assert.DoesNotMatch("[?;]baby=|<form method=\"get\"[^>]*>\\s*<input type=\"hidden\" name=\"baby\"", await browser.PageAsync(path));
+        foreach (var path in pages) Assert.DoesNotMatch("[?;]baby=|<form [^>]*method=\"get\"[^>]*>\\s*<input type=\"hidden\" name=\"baby\"", await browser.PageAsync(path));
         var second = await ChildrenTests.SecondAsync(api);
         await api.PostAsync<Feed>($"feeds?baby_id={second}", new Feed { Formula = true, FormulaMl = 222 });
         await browser.PageAsync($"/feeding/today?baby={second}");
@@ -208,7 +208,7 @@ public class ChildrenPagesTests(Containers containers)
             var html = await browser.PageAsync(path + (path.Contains('?', StringComparison.Ordinal) ? "&" : "?") + "baby=1");
             var main = html[html.IndexOf("<div class=\"wrap", StringComparison.Ordinal)..];
             links.AddRange(Regex.Matches(main, "href=\"(/feeding/(?:charts|timeline|lumen)[^\"]*)\"").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)));
-            if (path.Contains("timeline", StringComparison.Ordinal)) Assert.Matches("<form method=\"get\"[^>]*>\\s*<input type=\"hidden\" name=\"baby\" value=\"1\"", main);
+            if (path.Contains("timeline", StringComparison.Ordinal)) Assert.Matches("<form [^>]*method=\"get\"[^>]*>\\s*<input type=\"hidden\" name=\"baby\" value=\"1\"", main);
         }
 
         Assert.True(links.Count > 15, $"{links.Count}");
@@ -217,6 +217,110 @@ public class ChildrenPagesTests(Containers containers)
         var figures = await browser.PageAsync(links.Single(l => l.StartsWith("/feeding/charts/intake/figures", StringComparison.Ordinal)));
         Assert.Matches(@"(?<!\d)111(?!\d)", figures);
         Assert.DoesNotMatch(@"(?<!\d)222(?!\d)", figures);
+    }
+
+    /// <summary>Whatever another tab has gone on to, and for one who's put away, who is only shown when the address says so.</summary>
+    [Fact]
+    public async Task Every_way_on_from_a_page_stays_with_its_child()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren", BirthDate = "2026-05-01" });
+        var egg = await api.FoodAsync("Egg", allergen: true);
+        var cake = await api.PostAsync<Food>("foods", new Food { Name = "Cake", Tier = FoodTier.Food, MadeFrom = { egg.Id } });
+        var pear = await api.FoodAsync("Pear");
+        var meal = await api.PostAsync<Meal>("meals", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = pear.Id } } });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { FoodIds = { egg.Id, pear.Id }, TimeZone = "Australia/Brisbane" });
+        await api.PostAsync<Reaction>("reactions?time_zone=UTC", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id }, Time = Rest.Ago(1) });
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id });
+        await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 7.1 });
+        await api.PostAsync<Event>("events", new Event { Title = "Rolled over", Category = EventCategory.Other });
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        var browser = await app.SignInAsync("sam");
+        await browser.PageAsync($"/feeding/today?baby={second}");
+        List<string> lost = [];
+        var ways = 0;
+        foreach (var path in (string[])["today", "timeline", "timeline?view=list", "more", "solids", "solids/plan", "foods", "foods?view=table", "foods?view=tree", "foods?view=graph", $"foods/{egg.Id}", $"foods/{pear.Id}", $"foods/{cake.Id}", $"meals/{meal.Id}", "reactions",
+            "events", "observations", "observations?kind=weight", "medicines", $"medicines/{medicine.Id}", "vitamin-d", "formula", "sleep", "charts", "charts/growth", "files", "baby", "log", "log/dose", "log/solids"])
+        {
+            using var got = await browser.GetAsync($"/feeding/{path}{(path.Contains('?', StringComparison.Ordinal) ? '&' : '?')}baby=1", Ct);
+            if (got.StatusCode == HttpStatusCode.NotFound) { lost.Add($"{path} isn't there"); continue; }
+            var html = await got.Content.ReadAsStringAsync(Ct);
+            var main = html[html.IndexOf("id=\"main\"", StringComparison.Ordinal)..];
+            // The next asks for no child, whatever this page did.
+            await browser.PageAsync($"/feeding/today?baby={second}");
+            foreach (Match m in Regex.Matches(main, " (?:href|hx-get)=\"(/feeding/[^\"]*)\""))
+            {
+                var to = WebUtility.HtmlDecode(m.Groups[1].Value);
+                ways++;
+                if (!Regex.IsMatch(to, $"[?&]baby=(1|{second})(&|#|$)")) lost.Add($"{path}: {to}");
+            }
+
+            foreach (Match m in Regex.Matches(main, "<form [^>]*method=\"get\".*?</form>", RegexOptions.Singleline)) if (!m.Value.Contains("name=\"baby\" value=\"1\"", StringComparison.Ordinal)) lost.Add($"{path}: a form");
+        }
+
+        Assert.True(ways > 150, $"{ways}");
+        Assert.True(lost.Count == 0, string.Join('\n', lost.Distinct()));
+    }
+
+    /// <summary>A food's page is one child's: what they reacted to, and a button that records it at once.</summary>
+    [Fact]
+    public async Task A_foods_page_and_what_was_logged_from_it_say_whose()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var pear = await api.FoodAsync("Pear");
+        var meal = await api.PostAsync<Meal>("meals", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = pear.Id } } });
+        var browser = await app.SignInAsync("sam");
+        const string Lead = "<p class=\"lead\"[^>]*>{0}</p>";
+        Assert.DoesNotMatch(string.Format(System.Globalization.CultureInfo.InvariantCulture, Lead, "Wren"), await browser.PageAsync($"/feeding/foods/{pear.Id}"));
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        foreach (var path in (string[])[$"foods/{pear.Id}", $"meals/{meal.Id}"])
+        {
+            var page = await browser.PageAsync($"/feeding/{path}?baby={second}");
+            Assert.Contains($"data-baby=\"{second}\"", page[page.IndexOf("id=\"main\"", StringComparison.Ordinal)..], StringComparison.Ordinal);
+            Assert.Matches(string.Format(System.Globalization.CultureInfo.InvariantCulture, Lead, "Jay"), page);
+            var what = Regex.Match(page, "form=\"log-now\"[^>]*name=\"what\" value=\"([^\"]+)\"|name=\"what\" value=\"([^\"]+)\"[^>]*form=\"log-now\"");
+            Assert.True(what.Success);
+            using var logged = await browser.SubmitAsync(page, "log-now", ("what", what.Groups[1].Value + what.Groups[2].Value));
+            Assert.Matches("recorded for Jay", Browsing.Words(await browser.PageAsync(logged.Headers.Location!.ToString())));
+        }
+    }
+
+    [Fact]
+    public async Task The_last_feed_over_a_page_is_its_childs_and_says_so()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var browser = await app.SignInAsync("sam");
+        static string Row(string html) => Regex.Match(html, "<div class=\"fd round\".*?</p>", RegexOptions.Singleline).Value;
+        Assert.DoesNotContain("Wren", Row(await browser.PageAsync("/feeding/today")), StringComparison.Ordinal);
+        await ChildrenTests.SecondAsync(api, "Jay");
+        for (var turn = 0; turn < 5; turn++)
+        {
+            var row = Row(await browser.PageAsync("/feeding/today?baby=1"));
+            Assert.Contains("data-baby=\"1\"", row, StringComparison.Ordinal);
+            Assert.Contains("Wren", row, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>There's one list of them for the household, until each child has a list of their own.</summary>
+    [Fact]
+    public async Task Changing_a_medicine_says_its_for_every_child()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        var browser = await app.SignInAsync("sam");
+        const string Says = "for every child";
+        foreach (var path in (string[])["/feeding/medicines", $"/feeding/medicines/{medicine.Id}", "/feeding/medicines/new"]) Assert.DoesNotContain(Says, Browsing.Words(await browser.PageAsync(path)), StringComparison.Ordinal);
+        await ChildrenTests.SecondAsync(api, "Jay");
+        foreach (var path in (string[])["/feeding/medicines", $"/feeding/medicines/{medicine.Id}", "/feeding/medicines/new"]) Assert.Contains(Says, Browsing.Words(await browser.PageAsync(path)), StringComparison.Ordinal);
+        Assert.Matches("Stop\\s+giving Panadol for every child", Browsing.Words(await browser.PageAsync("/feeding/medicines")));
+        Assert.Matches("Stop giving it, for every child", Browsing.Words(await browser.PageAsync($"/feeding/medicines/{medicine.Id}")));
     }
 
     [Fact]
@@ -256,7 +360,7 @@ public class ChildrenPagesTests(Containers containers)
         var root = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(root, "buf.yaml"))) root = Path.GetDirectoryName(root)!;
         var web = Path.Combine(root, "src/Modules/Feeding.Module/Web");
-        var forms = Directory.EnumerateFiles(web, "*.razor", SearchOption.AllDirectories).SelectMany(f => Regex.Matches(File.ReadAllText(f), "<form method=\"post\".*?</form>", RegexOptions.Singleline).Select(m => (File: Path.GetFileName(f), m.Value))).ToList();
+        var forms = Directory.EnumerateFiles(web, "*.razor", SearchOption.AllDirectories).SelectMany(f => Regex.Matches(File.ReadAllText(f), "<form [^>]*method=\"post\".*?</form>", RegexOptions.Singleline).Select(m => (File: Path.GetFileName(f), m.Value))).ToList();
         Assert.True(forms.Count >= 15, $"{forms.Count}");
         Assert.All(forms, f => Assert.True(f.Value.Contains("<Whose />", StringComparison.Ordinal), f.File));
     }

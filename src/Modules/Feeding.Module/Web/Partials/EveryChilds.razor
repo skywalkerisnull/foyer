@@ -1,0 +1,11 @@
+@inject FeedingClient Api
+@* The medicines are the household's: with several children, what's changed for one is changed for all. *@
+@if (several)
+{
+    <p class="n">There's one list of medicines, for every child. What you change or stop here changes for all of them. When each was last given is kept for each child.</p>
+}
+
+@code {
+    private bool several;
+    protected override async Task OnInitializedAsync() => several = await Api.OneOfSeveralAsync() is not null;
+}

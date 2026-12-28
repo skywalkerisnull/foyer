@@ -21,6 +21,9 @@ public sealed class CurrentBaby(IHttpContextAccessor accessor)
     /// <summary>Known once anything has been asked of the API.</summary>
     public int? Known => only.Value ?? (found is { IsCompletedSuccessfully: true } id ? id.Result : null);
 
+    /// <summary>The same, when there are several to tell apart, or nobody has asked how many.</summary>
+    public int? OneOfSeveral => babies is { IsCompletedSuccessfully: true, Result.Count: 1 } ? null : Known;
+
     /// <summary>For what goes child by child: until it's disposed, every call is about this one.</summary>
     public IDisposable Only(int baby)
     {

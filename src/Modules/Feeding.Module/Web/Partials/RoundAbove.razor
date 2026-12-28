@@ -3,7 +3,7 @@
 @inject Rights Rights
 @* The row over each of Feeding's pages, as today's app has it: any of six is one tap away. On a phone that's all there's room for. Drawn apart from the page (IHasAround). *@
 @* The time here too: not every page under it says what it is, and a device may have it wrong (feeding.js). *@
-<div class="fd round" data-now="@Home.ServerTime" data-baby="@Api.Baby">
+<div class="fd round" data-now="@Home.ServerTime" data-baby="@baby">
     <LastFeed Within="TimeSpan.FromMilliseconds(500)" />
     @if (Rights.Log)
     {
@@ -15,3 +15,9 @@
         </nav>
     }
 </div>
+
+@code {
+    /// <summary>Asked first: this is drawn apart from the page, before anything else has.</summary>
+    private int? baby;
+    protected override async Task OnInitializedAsync() => baby = await Api.WhoseAsync();
+}

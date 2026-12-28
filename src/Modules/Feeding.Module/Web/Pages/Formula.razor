@@ -33,7 +33,7 @@
                     <p class="lead">Record a weight, or enter one below.</p>
                     @if (Rights.Log)
                     {
-                        <div class="btns"><a class="btn" href="/feeding/log/measurement">Record a weight</a></div>
+                        <div class="btns"><a class="btn" href="@Api.To("/feeding/log/measurement")">Record a weight</a></div>
                     }
                     break;
                 case FormulaGuideState.FirstDays:
@@ -43,7 +43,7 @@
                     <p class="lead">Check the weight. @Words.Figure(guide.WeightKg) kg doesn't fit @(guide.WeighedTime is null ? $"a baby of {Words.Count(guide.AgeMonths, "month", "months")}" : "the baby's age, or the weight before it"), so no amount is worked out from it.</p>
                     @if (guide.WeighedTime is not null)
                     {
-                        <div class="btns"><a class="btn" href="/feeding/observations?kind=weight">See the weights</a></div>
+                        <div class="btns"><a class="btn" href="@Api.To("/feeding/observations?kind=weight")">See the weights</a></div>
                     }
                     break;
                 default:
@@ -60,7 +60,7 @@
         <section>
             <h2>For another weight or age</h2>
             @* Each press of a stepper asks again, and so does each change to the settings below, which are sent along and not kept. Without JavaScript the buttons do. *@
-            <form method="get" action="/feeding/formula" hx-get="/feeding/formula" hx-trigger="change delay:300ms, submit@(Rights.Medicines ? ", change from:#settings delay:200ms" : "")" hx-target="#guide" hx-select="#guide" hx-swap="outerHTML" hx-select-oob="#by-age,#weight_kg-error,#age_months-error@(Rights.Medicines ? ",#tried,#feeds_per_day-error,#hours_between_feeds-error,#adjustment_percent-error,#round_to_ml-error" : "")" hx-include="@(Rights.Medicines ? "#settings" : null)" hx-params="@FormulaTried.Sent" hx-sync="this:replace">
+            <form method="get" action="/feeding/formula" hx-get="/feeding/formula" hx-trigger="change delay:300ms, submit@(Rights.Medicines ? ", change from:#settings delay:200ms" : "")" hx-target="#guide" hx-select="#guide" hx-swap="outerHTML" hx-select-oob="#by-age,#weight_kg-error,#age_months-error@(Rights.Medicines ? ",#tried,#feeds_per_day-error,#hours_between_feeds-error,#adjustment_percent-error,#round_to_ml-error" : "")" hx-include="@(Rights.Medicines ? "#settings" : null)" hx-params="@FormulaTried.Sent" hx-sync="this:replace">@if (Api.OneOfSeveral is { } theirs) {<input type="hidden" name="baby" value="@theirs" />}
                 <div class="when even">
                     <div class="field"><label for="weight_kg">Weight, kg</label><input class="box" id="weight_kg" name="weight_kg" inputmode="decimal" autocomplete="off" data-step="0.1" data-least="0.3" data-most="40" data-from="@Words.Figure(Math.Round(guide.WeightKg > 0 ? guide.WeightKg : 3.5, 1))" value="@asked["weight_kg"]" /><p class="wrong" id="weight_kg-error" role="status">@wrong.GetValueOrDefault("weight_kg")</p></div>
                     <div class="field"><label for="age_months">Age, months</label><input class="box" id="age_months" name="age_months" inputmode="numeric" autocomplete="off" data-step="1" data-least="0" data-most="60" data-from="@guide.AgeMonths" value="@asked["age_months"]" /><p class="wrong" id="age_months-error" role="status">@wrong.GetValueOrDefault("age_months")</p></div>

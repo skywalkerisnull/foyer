@@ -6,7 +6,7 @@
     <p>There are no medicines to give yet.</p>
     @if (Rights.Medicines)
     {
-        <div class="btns"><a class="btn p" href="/feeding/medicines/new"><Icon Name="plus" />Add a medicine</a></div>
+        <div class="btns"><a class="btn p" href="@Api.To("/feeding/medicines/new")"><Icon Name="plus" />Add a medicine</a></div>
     }
 }
 else if (medicines is not null)
@@ -25,7 +25,7 @@ else if (medicines is not null)
             }
             @if (!Of.Editing && Rights.Medicines)
             {
-                <a class="add" href="/feeding/medicines/new"><Icon Name="plus" />Add a medicine</a>
+                <a class="add" href="@Api.To("/feeding/medicines/new")"><Icon Name="plus" />Add a medicine</a>
             }
             <p class="wrong" id="medicine_id-error">@Of.Error("medicine_id")</p>
         </fieldset>

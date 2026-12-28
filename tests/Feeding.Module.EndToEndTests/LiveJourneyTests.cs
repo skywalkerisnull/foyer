@@ -166,6 +166,44 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await Expect(page.Locator("#log [data-sleeping]").GetByRole(AriaRole.Button, new() { Name = "Asleep" })).ToBeVisibleAsync();
     }
 
+    /// <summary>Another tab went on to the other child since, who's asleep. "Awake now" here would end their sleep.</summary>
+    [Fact]
+    public async Task An_open_sleep_form_and_a_foods_page_stay_with_their_child()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var egg = await api.PostAsync<Food>("foods", new Food { Name = "Egg", Tier = FoodTier.Ingredient });
+        await api.PostAsync<Reaction>("reactions?time_zone=UTC", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id }, Time = Rest.Ago(1) });
+        var second = (await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() })).Id;
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var (page, other) = (visit.Page, await visit.Page.Context.NewPageAsync());
+        await page.GotoAsync(app.Address + "feeding/log/sleep?baby=1");
+        await visit.ListeningAsync();
+        await api.PostAsync<Sleep>($"sleeps:start?baby_id={second}", new StartSleepRequest { StartTime = Rest.Ago(1) });
+        await other.GotoAsync(app.Address + $"feeding/today?baby={second}");
+        await page.BringToFrontAsync();
+        await api.PostAsync<Nappy>($"nappies?baby_id={second}", new Nappy { Wet = NappySize.Medium });
+        await Task.Delay(2_000, TestContext.Current.CancellationToken);
+        await Expect(page.Locator("[data-sleeping]").GetByRole(AriaRole.Button, new() { Name = "Asleep" })).ToBeVisibleAsync();
+        await Expect(page.Locator("[data-sleeping] [name=baby]").First).ToHaveValueAsync("1");
+        await Expect(page.Locator(".sleep-says")).ToHaveTextAsync("");
+        // Theirs does change it.
+        await api.PostAsync<Sleep>("sleeps:start?baby_id=1", new StartSleepRequest { StartTime = Rest.Ago(0.5) });
+        await Expect(page.Locator(".sleep-says")).ToHaveTextAsync("A sleep was started elsewhere.");
+        await Expect(page.Locator("[data-sleeping] [name=baby]").First).ToHaveValueAsync("1");
+
+        await page.GotoAsync(app.Address + $"feeding/foods/{egg.Id}?baby=1");
+        await visit.ListeningAsync();
+        await other.GotoAsync(app.Address + $"feeding/today?baby={second}");
+        await page.BringToFrontAsync();
+        await Expect(page.Locator("#live-food")).ToContainTextAsync("Ask your doctor");
+        await page.EvaluateAsync("() => { document.getElementById('live-food').dataset.old = 'yes'; }");
+        await api.PostAsync<Nappy>($"nappies?baby_id={second}", new Nappy { Wet = NappySize.Medium });
+        await Expect(page.Locator("#live-food[data-old]")).ToHaveCountAsync(0);
+        await Expect(page.Locator("#live-food")).ToContainTextAsync("Ask your doctor");
+    }
+
     [Fact]
     public async Task An_entry_open_to_be_changed_is_left_alone()
     {

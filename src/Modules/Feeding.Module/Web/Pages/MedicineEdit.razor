@@ -12,7 +12,7 @@
 
     /// <summary>In one press, whatever else is on the form: that's for its rules.</summary>
     private RenderFragment? Switch => medicine is null ? null : @<section class="switch"><p class="state"><Icon Name="@(medicine.Active ? "check" : "off")" /><strong>@(medicine.Active ? "Being given" : "No longer given")</strong></p>
-        <form method="post" action="/feeding/medicines/@medicine.Id/given" hx-boost="false"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="given" /><input type="hidden" name="given" value="@(medicine.Active ? "false" : "true")" /><button class="btn">@(medicine.Active ? "Stop giving it" : "Start giving it again")</button></form></section>;
+        <form method="post" action="/feeding/medicines/@medicine.Id/given" hx-boost="false"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="given" /><input type="hidden" name="given" value="@(medicine.Active ? "false" : "true")" /><button class="btn">@(medicine.Active ? "Stop giving it" : "Start giving it again")@(Api.OneOfSeveral is null ? "" : ", for every child")</button></form></section>;
 
     protected override async Task OnInitializedAsync()
     {

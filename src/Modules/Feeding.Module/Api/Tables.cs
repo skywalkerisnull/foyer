@@ -27,6 +27,8 @@ internal static class Tables
 {
     public static readonly IReadOnlyList<FileKind> Kinds = [FileKind.Feeds, FileKind.Nappies, FileKind.Sleeps, FileKind.Solids, FileKind.Reactions, FileKind.Doses, FileKind.Measurements, FileKind.Events];
 
+    public const string Child = "Child";
+
     public static readonly IReadOnlyDictionary<FileKind, IReadOnlyList<string>> Columns = new Dictionary<FileKind, IReadOnlyList<string>>
     {
         [FileKind.Feeds] = ["When", "Breast", "Minutes", "Expressed", "Expressed mL", "Formula", "Formula mL", "Attachment", "Vitamin D", "Notes"],
@@ -39,7 +41,7 @@ internal static class Tables
         [FileKind.Events] = ["When", "Kind", "What", "Notes"],
     };
 
-    public static async Task<Table> ReadAsync(FeedingContext db, FileKind kind, Span days, TimeZoneInfo zone, CancellationToken ct)
+    public static async Task<Table> ReadAsync(FeedingContext db, FileKind kind, Span days, TimeZoneInfo zone, string? child, CancellationToken ct)
     {
         var happened = new Happened(db, days);
         IEnumerable<IReadOnlyList<object?>> rows = kind switch
@@ -64,7 +66,8 @@ internal static class Tables
             FileKind.Events => (await happened.Events.OrderBy(e => e.OccurredAt).ToListAsync(ct)).Select(e => Row(At(e.OccurredAt), e.Category.ToString(), e.Title, e.Notes)),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a table."),
         };
-        return new(kind.ToString(), Columns[kind], [.. rows]);
+        // Told apart when there are several: one child's doses brought in for another would count towards their limits.
+        return child is null ? new(kind.ToString(), Columns[kind], [.. rows]) : new(kind.ToString(), [.. Columns[kind], Child], [.. rows.Select(r => (IReadOnlyList<object?>)[.. r, child])]);
 
         Task<List<FeedingEntry>> FeedsAsync() => happened.Feeds.OrderBy(e => e.DateTime).ThenBy(e => e.Id).ToListAsync(ct);
         object At(DateTime utc) => LocalTimes.ToLocal(utc, zone);

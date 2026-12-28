@@ -32,14 +32,15 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         // One moment of all the tables.
         await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         if (request.Kind == FileKind.Everything) return File("application/json", await Everything.WriteAsync(db, records.Now, days, ct));
+        var child = ChildNames.OneOfSeveral(await ChildNames.ReadAsync(db, ct));
         if (request.Kind == FileKind.Workbook)
         {
             List<Table> sheets = [];
-            foreach (var kind in Tables.Kinds) sheets.Add(await Tables.ReadAsync(db, kind, days, zone, ct));
-            return File(Excel.ContentType, Excel.Write(sheets, days, zone, records.Now));
+            foreach (var kind in Tables.Kinds) sheets.Add(await Tables.ReadAsync(db, kind, days, zone, child, ct));
+            return File(Excel.ContentType, Excel.Write(sheets, days, zone, records.Now, child));
         }
 
-        var table = await Tables.ReadAsync(db, request.Kind, days, zone, ct);
+        var table = await Tables.ReadAsync(db, request.Kind, days, zone, child, ct);
         return File(Csv.ContentType, Csv.Of(table.Columns, table.Rows.Select(r => r.Select(Table.Say).ToList())));
 
         static HttpBody File(string type, byte[] data) => new() { ContentType = type, Data = UnsafeByteOperations.UnsafeWrap(data) };
@@ -124,6 +125,13 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
             var table = new TableFile(names, zone, records.Now);
             problems.Unless(table.Read(sheets!), "file", NotOurs);
             problems.ThrowIfAny();
+            var babies = await ChildNames.ReadAsync(db, ct);
+            var mine = babies.Single(b => b.Id == WhoseRecords.Baby).Name;
+            var others = table.Children.Where(c => !string.Equals(c, mine, StringComparison.OrdinalIgnoreCase)).ToList();
+            problems.Unless(!others.Any(o => babies.Any(b => string.Equals(b.Name, o, StringComparison.OrdinalIgnoreCase))), "file", Everything.AnothersFile);
+            problems.ThrowIfAny();
+            if (others.Count > 0) table.Warnings.Insert(0, $"This file is about {string.Join(", ", others)}, and nobody here is called that. It would be brought in for {mine}.");
+            else if (babies.Count > 1 && !table.EveryRowSays) table.Warnings.Insert(0, $"This file doesn't say whose records these are. They'd be brought in for {mine}.");
             var told = table.Told;
             await PutAsync("Feeds and nappies", table.Visits, e => (told(e.DateTime), e.IsBF, e.IsEBM, e.IsIF, e.WetNappies is not null, e.DirtyNappies is not null));
             // A feed with a nappy is one record here and a row in each of the tables.

@@ -14,9 +14,10 @@
             }</div>
             @if (Rights.Medicines)
             {
-                <a class="btn p" href="/feeding/medicines/new"><Icon Name="plus" />Add<span class="unseen"> a medicine</span></a>
+                <a class="btn p" href="@Api.To("/feeding/medicines/new")"><Icon Name="plus" />Add<span class="unseen"> a medicine</span></a>
             }
         </div>
+        <EveryChilds />
         @if (said is not null)
         {
             <div class="done" role="status"><Icon Name="@(Done is "taken" or "rules" ? "bell" : "check")" /><span>@said</span>
@@ -71,7 +72,7 @@
                     @if (Rights.Medicines)
                     {
                         var to = $"/feeding/medicines/{m.Id}/given";
-                        <button class="btn stop" form="given" formaction="@to" name="given" value="@(m.Active ? "false" : "true")" hx-post="@(Deleted ? null : to)" hx-include="#given" hx-swap="none">@(m.Active ? "Stop" : "Start again")<span class="unseen"> giving @m.Name</span></button>
+                        <button class="btn stop" form="given" formaction="@to" name="given" value="@(m.Active ? "false" : "true")" hx-post="@(Deleted ? null : to)" hx-include="#given" hx-swap="none">@(m.Active ? "Stop" : "Start again")<span class="unseen"> giving @m.Name</span>@(Api.OneOfSeveral is null ? "" : " for every child")</button>
                     }
                     <details class="past given" id="given-@m.Id">
                         <summary>Rules and doses<span class="unseen"> of @m.Name</span></summary>
@@ -92,7 +93,7 @@
                         }
                         @if (lately.Count > Most)
                         {
-                            <div class="btns"><a class="btn" href="/feeding/observations?kind=medicine">Every dose in 90 days</a></div>
+                            <div class="btns"><a class="btn" href="@Api.To("/feeding/observations?kind=medicine")">Every dose in 90 days</a></div>
                         }
                     </details>
                 </div>
@@ -104,7 +105,7 @@
             <form id="given" method="post" action="/feeding/medicines" hx-boost="false" hidden><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="given" /></form>
         }
         <div class="btns">
-            <a class="btn" href="/feeding/medicines@(Deleted ? "" : "?deleted=true")">@(Deleted ? "Hide" : "Show") what's been deleted</a></div>
+            <a class="btn" href="@Api.To($"/feeding/medicines{(Deleted ? "" : "?deleted=true")}")">@(Deleted ? "Hide" : "Show") what's been deleted</a></div>
     </div>
 }
 

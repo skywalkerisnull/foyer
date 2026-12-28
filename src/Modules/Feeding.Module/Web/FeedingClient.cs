@@ -49,6 +49,17 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     /// <summary>To a page of the same child's: another tab may have gone on to another since.</summary>
     public async Task<string> ToAsync(string address) => await AddressAsync() is { Length: > 0 } which ? $"{address}{(address.Contains('?', StringComparison.Ordinal) ? '&' : '?')}{which}" : address;
 
+    /// <summary>For a form that only looks, to carry. Known once the page has been answered.</summary>
+    public int? OneOfSeveral => whose.OneOfSeveral;
+
+    /// <summary>The same for a link, once the page has been answered about its child, which it has when there's anything to draw.</summary>
+    public string To(string address)
+    {
+        if (whose.OneOfSeveral is not { } baby) return address;
+        var (path, part) = address.Split('#', 2) is [var before, var after] ? (before, "#" + after) : (address, "");
+        return $"{path}{(path.Contains('?', StringComparison.Ordinal) ? '&' : '?')}{CurrentBaby.Field}={baby}{part}";
+    }
+
     /// <summary>What the child is called where it has to be said, or nothing.</summary>
     public async Task<string> NameAsync() => await OneOfSeveralAsync() is { } id && await BabiesAsync() is var all && all.FirstOrDefault(b => b.Id == id) is { } baby ? Words.Name(all, baby) + (baby.PutAway ? ", put away" : "") : "";
 

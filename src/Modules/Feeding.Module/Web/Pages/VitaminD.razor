@@ -44,7 +44,7 @@
                     <LogLink Kind="feed" Class="btn"><Icon Name="feeding" />Log a feed</LogLink>
                     @if (medicines.Count == 0 && Rights.Medicines)
                     {
-                        <a class="btn" href="/feeding/medicines/new"><Icon Name="plus" />Add it as a medicine</a>
+                        <a class="btn" href="@Api.To("/feeding/medicines/new")"><Icon Name="plus" />Add it as a medicine</a>
                     }
                 </div>
             }

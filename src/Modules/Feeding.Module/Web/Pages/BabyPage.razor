@@ -27,7 +27,7 @@
             }
             @foreach (var (name, now, since) in measured)
             {
-                <div class="li"><span class="grow"><a class="over-row" href="/feeding/charts/growth">@name</a><small>@since</small></span><strong class="fig">@now</strong></div>
+                <div class="li"><span class="grow"><a class="over-row" href="@Api.To("/feeding/charts/growth")">@name</a><small>@since</small></span><strong class="fig">@now</strong></div>
             }
         </section>
         @if (Rights.Baby)

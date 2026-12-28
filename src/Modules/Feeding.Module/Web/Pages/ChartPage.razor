@@ -8,7 +8,7 @@
 <PageTitle>@(at?.Title ?? "Charts")</PageTitle>
 @if (at is not null && chart is not null)
 {
-    <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-left="@Left" data-picture="feeding-@at.Name-@Iso(Home.Today)">
+    <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-left="@Left" data-picture="feeding-@at.Name-@(FileEndpoints.InAFile(name) + Iso(Home.Today))">
         <div class="head"><Up /><h1>@at.Title</h1><WhosePage /></div>
         <nav class="seg tight" aria-label="How long">
             @foreach (var (id, name) in at.Ranges)
@@ -134,6 +134,7 @@
     private ChartAt? at;
     private Chart? chart;
     private string version = "";
+    private string name = "";
 
     private static string Date(DateOnly day) => day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
@@ -143,6 +144,7 @@
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
+        name = await Api.NameAsync();
         at = ChartAt.Of(Name, Range, View, To, Home.Today, From, Off);
         if (at is null)
         {
