@@ -5,15 +5,12 @@ using System.Text.RegularExpressions;
 using Foyer.Chores;
 using Foyer.StandIns;
 using Foyer.Tests;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Foyer.UnitTests;
+namespace Foyer.IntegrationTests;
 
-/// <summary>ADR-0012, as the household meets it: chosen in one place, and so wherever the part runs. These start PostgreSQL and a sign-in provider.</summary>
-public sealed partial class FeaturesTests(Services services) : IClassFixture<Services>
+/// <summary>ADR-0012, as the household meets it: chosen in one place, and so wherever the part runs.</summary>
+public sealed partial class FeaturesTests(Services services)
 {
     private const string Rota = ChoresPart.Rota, Stars = ChoresPart.Stars, Page = "/chores/rota", Turns = "/chores/v1/turns";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -323,27 +320,5 @@ public sealed partial class FeaturesTests(Services services) : IClassFixture<Ser
         Assert.DoesNotContain("alpha.", await parent.GetStringAsync("/v1/features", Ct));
 
         static string Without(string page) => TokenField().Replace(page, "");
-    }
-
-    /// <summary>A name mistyped where an address asks for it, or features for each of nothing: found as it starts, before the database.</summary>
-    [Theory]
-    [InlineData(true, "needs a feature called 'mistake.typo'")]
-    [InlineData(false, "registers one IFeatureSubjects")]
-    public async Task A_mistake_stops_the_container_starting(bool typo, string said)
-    {
-        var app = Host.FoyerApp.Create(["--environment=Testing", "--Auth:Authority=http://localhost:1/foyer", "--ConnectionStrings:foyer=Host=unused", "--Logging:LogLevel:Default=None"], [new Mistaken(typo)]);
-        await using var _ = app;
-        Assert.Contains(said, (await Assert.ThrowsAsync<InvalidOperationException>(() => Host.FoyerApp.StartFoyerAsync(app, Ct))).Message);
-    }
-
-    private sealed class Mistaken(bool typo) : IModule
-    {
-        public ModuleInfo Info => new("mistake", "Mistake", "", "list", "#fff", [new("/mistake/one", "One", "list")], [], Switches: [new("mistake.thing", "Thing", "", ForEach: !typo)]);
-        public System.Reflection.Assembly Pages => typeof(Feature).Assembly;
-        public void AddServices(IServiceCollection services, IConfiguration configuration) { }
-        public void Map(IEndpointRouteBuilder routes)
-        {
-            if (typo) routes.MapGet("/v1/thing", [NeedsFeature("mistake.typo")] () => "");
-        }
     }
 }

@@ -2,13 +2,14 @@ using Foyer.Chores;
 using Foyer.Host.Home;
 using Foyer.Host.Parts;
 using Foyer.StandIns;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Foyer.UnitTests;
 
-/// <summary>ADR-0012: what's on, and what stops a container starting. The rest needs a database (FeaturesTests).</summary>
+/// <summary>ADR-0012: what's on, and what stops a container starting. The rest needs a database: FeaturesTests, among the integration tests.</summary>
 public class FeatureRulesTests
 {
     private const string Rota = ChoresPart.Rota, Stars = ChoresPart.Stars;
@@ -103,4 +104,26 @@ public class FeatureRulesTests
     [Theory, MemberData(nameof(Mistakes), DisableDiscoveryEnumeration = true)]
     public void A_mistake_in_what_a_part_lists_stops_it_starting(IModule part, string said) =>
         Assert.Contains(said, Assert.Throws<InvalidOperationException>(() => new ModuleSet([part, new ChoresPart()], new ConfigurationBuilder().Build())).Message);
+
+    /// <summary>A name mistyped where an address asks for it, or features for each of nothing: found as it starts, before the database.</summary>
+    [Theory]
+    [InlineData(true, "needs a feature called 'mistake.typo'")]
+    [InlineData(false, "registers one IFeatureSubjects")]
+    public async Task A_mistake_stops_the_container_starting(bool typo, string said)
+    {
+        var app = Host.FoyerApp.Create(["--environment=Testing", "--Auth:Authority=http://localhost:1/foyer", "--ConnectionStrings:foyer=Host=unused", "--Logging:LogLevel:Default=None"], [new Mistaken(typo)]);
+        await using var _ = app;
+        Assert.Contains(said, (await Assert.ThrowsAsync<InvalidOperationException>(() => Host.FoyerApp.StartFoyerAsync(app, TestContext.Current.CancellationToken))).Message);
+    }
+
+    private sealed class Mistaken(bool typo) : IModule
+    {
+        public ModuleInfo Info => new("mistake", "Mistake", "", "list", "#fff", [new("/mistake/one", "One", "list")], [], Switches: [new("mistake.thing", "Thing", "", ForEach: !typo)]);
+        public System.Reflection.Assembly Pages => typeof(Feature).Assembly;
+        public void AddServices(IServiceCollection services, IConfiguration configuration) { }
+        public void Map(IEndpointRouteBuilder routes)
+        {
+            if (typo) routes.MapGet("/v1/thing", [NeedsFeature("mistake.typo")] () => "");
+        }
+    }
 }

@@ -9,8 +9,6 @@
     <PackageReference Include="xunit.v3.mtp-off" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <PackageReference Include="ReportPortal.VSTest.TestLogger" />
-    <PackageReference Include="Testcontainers" />
-    <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
@@ -19,9 +17,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
-    <Compile Include="../Support/*.cs" LinkBase="Support" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
