@@ -22,6 +22,10 @@ Every part already has tools for outside assistants (ADR-0005, 0006), each a cli
   would be given. Each thing has the name the tool gives it, at every depth, and a call with any other isn't suggested. Ids are shown as the names the parts' own answers gave them, so a change to something not looked
   up in the same answer isn't suggested. What's emptied, or left out where that clears something, is said in the tool's own words, and what's nought in a long list's items is
   said once under it. A removal that takes more with it says what: a meal's dishes, a recipe's days on the plan, the other suggestions. What outside assistants ask (ADR-0006) is shown the same way, with an id as it is.
+- **A number is shown by name only as what it is.** An id that's a number is known by its part and its kind: `medicineId` 3 is Panadol because an answer had it under `medicines`, or beside `medicineName`. It's never
+  taken for food 3 or for 3 mL. Where a name doesn't say the kind (`id`, `madeFrom`), the part does with `IdOf`. One nobody can name isn't suggested. An outside assistant's call shows the number and that it's an id.
+- **What would be settled when it's pressed is settled when it's suggested.** A time that means now when it's left out (`NowIfLeftOut`) is written in and shown, as the yes may come a day later. Foyer makes the `clientId` a thing is done once
+  by, and doesn't show it. An outside assistant's own is kept.
 - **What a draft is about is looked up again when it's pressed**, by the same calls that named it. If it would say anything else now, nothing is done and there's a new draft to say yes or no to. If it can't be looked up, it
   waits. A draft lasts a day.
 - **A tool called for its answer isn't Lumen's** (`ForItsAnswer`): a draft has nowhere to show it. "Send to Coles" gives a link and counts the packs as sent, so without the link they'd never be bought.
