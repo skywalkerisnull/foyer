@@ -81,6 +81,7 @@ public class PartsMatrixTests(Services services)
         Is(true, (await Get("/people")).Status == 200, "People");
         Is(true, (await Get("/settings")).Status == 200, "Settings");
         Is(adult, (await Get("/settings/changes")).Status == 200, "past changes");
+        Is(false, (await Get("/running")).Status == 200, "Running Foyer, which nobody is named for");
         Is(true, (await Get("/weather")).Status == 200, "the weather");
         Is(adult, (await Get("/weather/place")).Status == 200, "where home is");
         Is(true, (await Get("/nothing-like-this")).Status == 404, "an address that isn't one");

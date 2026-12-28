@@ -18,6 +18,7 @@
   const root = document.documentElement;
   const saved = root.dataset.saved;                 // sw.js: this is a copy from then
   const standIn = root.dataset.offline !== undefined; // sw.js: this stands in for another page
+  const busy = root.dataset.busy !== undefined;      // sw.js: and it's shown because Foyer was asked for too much at once
   const user = document.querySelector('meta[name=foyer-user]')?.content ?? '';
   const kinds = [], takers = [], senders = [], pages = [], kept = new Set();
   let offline = saved !== undefined || standIn, sending = false, stuck = false;
@@ -78,7 +79,7 @@
     if (!el) return;
     el.hidden = !offline;
     if (!offline) return;
-    let text = "You're offline.";
+    let text = busy ? 'Foyer has been asked for too much at once.' : "You're offline.";
     if (saved) {
       const at = new Date(saved), time = at.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
       const day = at.toDateString() === new Date().toDateString() ? 'today' : at.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -137,8 +138,11 @@
   // Here first (js/foyer.js says "That didn't save" about the rest): a change that can wait is kept instead.
   for (const lost of ['htmx:sendError', 'htmx:timeout', 'htmx:responseError']) {
     document.addEventListener(lost, event => {
-      if (event.detail.xhr?.getResponseHeader('X-Foyer')) return; // Foyer answered, with an error
-      wentOffline();
+      const xhr = event.detail.xhr;
+      // Too much at once, and it's the form itself that was turned away: nothing was done, so it can go later and only once. Of the page after it Foyer says "GET", and then it's saved.
+      const later = xhr?.status === 429 && xhr.getResponseHeader('X-Foyer-Refused') === 'POST';
+      if (!later && xhr?.getResponseHeader('X-Foyer')) return; // Foyer answered, with an error
+      if (!later) wentOffline();
       if (take(event.detail.elt)) event.stopImmediatePropagation();
     });
   }
@@ -149,6 +153,8 @@
   async function live(url, options = {}, wait = 8000) {
     const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(wait), ...options, headers: { 'X-Foyer-Live': '1', ...options.headers } });
     if (!response.headers.has('X-Foyer')) throw new Error('not Foyer');
+    // Too much at once isn't a no: what waits is kept, and goes later.
+    if (response.status === 429) throw Object.assign(new Error('not now'), { busy: true });
     return { response, text: await response.text() };
   }
 
@@ -211,8 +217,9 @@
       if (!document.dispatchEvent(new CustomEvent('foyer:back', { cancelable: true }))) return;
       // The saved copy makes way for the real page, but not while someone is typing or has a sheet open.
       if ((saved || standIn || (some && !document.querySelector('[data-live]'))) && !foyer.busy()) location.reload();
-    } catch {
-      wentOffline();
+    } catch (error) {
+      // Foyer is there. What waits goes at the next look.
+      if (!error?.busy) wentOffline();
     } finally {
       sending = false;
     }
@@ -299,7 +306,8 @@
     refresh: bar,
     // Called by js/foyer.js once a page is up, loaded or swapped in.
     arrived() { kept.clear(); bar(); showChanges(); offer(); for (const ready of pages) ready(); save(true); },
-    start() { reconnect(); },
+    // Shown because there was too much at once, asking again straight away would only be more: the next look does.
+    start() { if (!busy) reconnect(); },
     updated() { sessionStorage.removeItem(SAVED_AT); }, // the new build's pages are saved once things are quiet
   };
 })();
