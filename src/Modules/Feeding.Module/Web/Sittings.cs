@@ -20,7 +20,7 @@ public sealed class Sittings(FeedingClient api, Household home)
 
     public Posted Of(Sitting s) => new Posted(new Dictionary<string, string>
     {
-        ["seen"] = s.Version, ["date"] = home.Local(s.Time).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ["time"] = home.Time(s.Time), ["meal_of_day"] = ((int)s.MealOfDay).ToString(CultureInfo.InvariantCulture), ["notes"] = s.Notes,
+        ["seen"] = s.Version, ["date"] = s.Date, ["time"] = home.Time(s.Time), ["meal_of_day"] = ((int)s.MealOfDay).ToString(CultureInfo.InvariantCulture), ["notes"] = s.Notes,
         ["food_ids"] = Posted.Text(Foods(s)), ["meal_ids"] = Posted.Text(Meals(s)),
     }).Opened();
 
@@ -71,7 +71,7 @@ public sealed class Sittings(FeedingClient api, Household home)
     {
         var asked = new UpdateSittingRequest
         {
-            Id = now.Id, Version = p["seen"], Time = home.Instant(p, "date", "time", errors, now.Time), TimeZone = home.Zone.Id, MealOfDay = (MealOfDay)p.Choice("meal_of_day"),
+            Id = now.Id, Version = p["seen"], Time = home.Instant(p, now.Date, now.Time, errors), TimeZone = home.Zone.Id, MealOfDay = (MealOfDay)p.Choice("meal_of_day"),
             FoodIds = { p.Ids("food_ids") }, MealIds = { p.Ids("meal_ids") },
         };
         // Where each has notes of its own, an empty box says nothing about them.

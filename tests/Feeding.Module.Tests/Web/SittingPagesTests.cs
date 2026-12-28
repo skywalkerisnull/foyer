@@ -1,7 +1,10 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Feeding.Contracts.V1;
+using Feeding.Data;
 using Feeding.Module.Tests.Api;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Feeding.Module.Tests.Web;
 
@@ -153,5 +156,77 @@ public class SittingPagesTests(Containers containers)
         Assert.Contains($"name=\"time\" value=\"{when:HH:mm}\"", await piece.Content.ReadAsStringAsync(Ct));
         Assert.Contains("name=\"date\" value=\"2025-01-02\"", await browser.PageAsync("/feeding/log/reaction?date=2025-01-02&time=09:30"));
         Assert.DoesNotContain("value=\"09:3\"", await browser.PageAsync("/feeding/log/reaction?date=2999-01-02&time=09:3"));
+    }
+
+    /// <summary>A tap on a past day in today's app's grid keeps that day, with the time it was then.</summary>
+    [Fact]
+    public async Task What_was_put_down_for_a_past_day_stays_on_it()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(Sydney);
+        var at = Rest.Ago(1).ToDateTime();
+        var day = LocalTimes.DayOf(at, zone).AddDays(-2);
+        var (egg, pear) = (await api.FoodAsync("Egg"), await api.FoodAsync("Pear"));
+        int eggs, pears;
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct))
+        {
+            var rows = new[] { (egg.Id, at), (pear.Id, at.AddSeconds(7)) }.Select(f => db.SolidFoodLogs.Add(new() { FoodId = f.Id, LogDate = day, LoggedAt = f.Item2 }).Entity).ToList();
+            await db.SaveChangesAsync(Ct);
+            (eggs, pears) = (rows[0].Id, rows[1].Id);
+        }
+
+        // A reaction to it was that day too.
+        var link = $"food={egg.Id}&date={day:yyyy-MM-dd}&";
+        Assert.Contains(link, Plain(await browser.PageAsync("/feeding/solids")));
+        Assert.Contains(link, Plain(await browser.PageAsync($"/feeding/timeline/solids/{eggs}")));
+        foreach (var (address, form, id) in (ValueTuple<string, string, int>[])[($"/feeding/solids/sitting/food-{eggs}", "sitting", eggs), ($"/feeding/timeline/solids/{pears}", "log-solids", pears)])
+        {
+            Task<Serving> NowAsync() => api.GetAsync<Serving>($"servings/food-{id}");
+            var was = await NowAsync();
+            var page = await browser.PageAsync(address);
+            Assert.Contains($"name=\"date\" value=\"{day:yyyy-MM-dd}\"", page);
+            using var noted = await browser.SubmitAsync(page, form, ("notes", "Half"));
+            var now = await NowAsync();
+            Assert.Equal(("Half", was.Date, was.Time), (now.Notes, now.Date, now.Time));
+            using var timed = await browser.SubmitAsync(await browser.PageAsync(address), form, ("time", "12:05"));
+            now = await NowAsync();
+            Assert.Equal(($"{day:yyyy-MM-dd}", $"{day:yyyy-MM-dd} 12:05"), (now.Date, $"{LocalTimes.ToLocal(now.Time.ToDateTime(), zone):yyyy-MM-dd HH:mm}"));
+        }
+    }
+
+    [Fact]
+    public async Task A_reaction_can_be_to_a_food_thats_been_deleted_since()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var egg = await api.FoodAsync("Egg", allergen: true);
+        var id = (await ServeAsync(api, 2, [egg.Id]))[0].Id;
+        await api.SendAsync<DeleteFoodResponse>(HttpMethod.Delete, $"foods/{egg.Id}");
+        var page = await browser.PageAsync("/feeding/solids/sitting/" + id);
+        var link = Regex.Match(Plain(page), "href=\"(/feeding/log/reaction[^\"]*)\"").Groups[1].Value;
+        using var saved = await browser.SubmitAsync(await browser.PageAsync(link), "log-reaction", ("severity", "2"), ("description", "Hives"));
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        Assert.Equal("Egg", Assert.Single(Assert.Single((await api.GetAsync<ListReactionsResponse>("reactions")).Reactions).Foods).Name);
+    }
+
+    [Fact]
+    public async Task Whats_in_a_meal_says_which_is_an_allergen_and_a_plan_from_before_a_reaction_isnt_offered_first()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var (oats, milk, pear) = (await api.FoodAsync("Oats"), await api.FoodAsync("Milk", allergen: true), await api.FoodAsync("Pear"));
+        var porridge = await api.PostAsync<Meal>("meals", new Meal { Name = "Porridge", Foods = { new MealFood { FoodId = oats.Id }, new MealFood { FoodId = milk.Id } } });
+        var id = (await ServeAsync(api, 1, [], porridge.Id))[0].Id;
+        Assert.Contains("Porridge had Oats and Milk (allergen).", Browsing.Words(await browser.PageAsync("/feeding/solids/sitting/" + id)));
+        var today = LocalTimes.DayOf(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(Sydney));
+        await api.PutAsync<PlannedMeal>("plans", new PlannedMeal { Date = $"{today:yyyy-MM-dd}", MealOfDay = MealOfDay.Dinner, Items = { new PlannedItem { FoodId = milk.Id }, new PlannedItem { MealId = porridge.Id }, new PlannedItem { FoodId = pear.Id } } });
+        await api.PostAsync<Reaction>($"reactions?time_zone={Sydney}", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { milk.Id } });
+        var page = await browser.PageAsync("/feeding/log/solids");
+        var first = Regex.Match(page, "(?s)Planned for today</p>(.*?)<p class=\"sub\"").Groups[1].Value;
+        Assert.Contains("Pear", first);
+        Assert.DoesNotContain("Milk", first);
+        Assert.DoesNotContain("Porridge", first);
+        Assert.Contains("Milk", page);
     }
 }

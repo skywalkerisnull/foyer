@@ -13,16 +13,16 @@
         @if (sitting is not null)
         {
             <section>
-                <div class="sh"><h2>@Web.Sittings.Meal(sitting.MealOfDay), @Home.When(sitting.Time)</h2></div>
+                <div class="sh"><h2>@Web.Sittings.Meal(sitting.MealOfDay), @Home.When(sitting.Date, sitting.Time)</h2></div>
                 @foreach (var s in sitting.Servings.Where(s => s.HasMealId))
                 {
-                    <p class="n">@s.Name had @Words.And([.. s.Foods.Select(f => f.Name)]).</p>
+                    <p class="n">@s.Name had @Words.And([.. s.Foods.Select(f => f.Name + (allergens.Contains(f.FoodId) ? " (allergen)" : ""))]).</p>
                 }
                 @if (reacted.Count > 0)
                 {
                     <p class="n">A reaction is recorded that may have been to @Words.And(reacted). It stays, whatever is changed here.</p>
                 }
-                <div class="btns"><LogLink Kind="reaction" Had="(sitting.Servings.SelectMany(s => s.Foods).Select(f => f.FoodId), sitting.Time)" Class="btn"><Icon Name="bell" />Log a reaction</LogLink></div>
+                <div class="btns"><LogLink Kind="reaction" Had="(sitting.Servings.SelectMany(s => s.Foods).Select(f => f.FoodId), sitting.Date, sitting.Time)" Class="btn"><Icon Name="bell" />Log a reaction</LogLink></div>
             </section>
         }
         <section>
@@ -51,6 +51,7 @@
     private Sitting? sitting;
     private Posted? fields;
     private IReadOnlyList<string> reacted = [];
+    private HashSet<int> allergens = [];
     private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
     private Clash? clash;
 
@@ -62,7 +63,8 @@
         {
             sitting = await Api.SittingAsync(Id, Context.RequestAborted);
             var ids = sitting.Servings.SelectMany(s => s.Foods).Select(f => f.FoodId).ToHashSet();
-            reacted = [.. (await Api.FoodsAsync(Home.Zone.Id, Context.RequestAborted, deleted: true)).Where(f => ids.Contains(f.Id) && f.State == FoodState.Reacted).Select(f => f.Name)];
+            var foods = (await Api.FoodsAsync(Home.Zone.Id, Context.RequestAborted, deleted: true)).Where(f => ids.Contains(f.Id)).ToList();
+            (reacted, allergens) = ([.. foods.Where(f => f.State == FoodState.Reacted).Select(f => f.Name)], [.. foods.Where(f => f.Allergen).Select(f => f.Id)]);
         }
         catch (ApiNotFoundException) when (sent is not null)
         {

@@ -41,7 +41,8 @@
             // Come from the grid, with the food chosen.
             new("Chosen", Whole || Of.Posted.Form.Length > 0 ? [] : [.. foods.Where(f => Of.Posted.Ids("food_ids").Contains(f.Id))], []),
             new("Eaten then", [.. foods.Where(f => Whole && was.Ids("food_ids").Contains(f.Id))], [.. meals.Where(m => Whole && was.Ids("meal_ids").Contains(m.Id))]),
-            new("Planned for today", [.. foods.Where(f => planned.Any(i => i.HasFoodId && i.FoodId == f.Id))], [.. meals.Where(m => planned.Any(i => i.HasMealId && i.MealId == m.Id))]),
+            // Planned before a reaction to it, it's no longer to be offered: it's below, with that said.
+            new("Planned for today", [.. foods.Where(f => f.State != FoodState.Reacted && planned.Any(i => i.HasFoodId && i.FoodId == f.Id))], [.. meals.Where(m => !m.Reacted && planned.Any(i => i.HasMealId && i.MealId == m.Id))]),
             new("Lately", [.. foods.Where(f => string.CompareOrdinal(f.LastGiven, since) >= 0 && f.State != FoodState.Reacted).OrderByDescending(f => f.LastGiven, StringComparer.Ordinal).ThenByDescending(f => f.TimesGiven).Take(Lately)], []),
         ];
     }

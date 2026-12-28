@@ -21,6 +21,10 @@ public sealed class Household(IConfiguration configuration, TimeProvider clock)
     /// <summary>How many seconds are left of today, for the page to know when it's out of date.</summary>
     public int Left => (int)Math.Ceiling((LocalTimes.StartOf(Today.AddDays(1), Zone) - clock.GetUtcNow().UtcDateTime).TotalSeconds);
 
+    /// <summary>When something was eaten, or only its day if the time is of another.</summary>
+    public string When(string day, Timestamp at) => IsOn(day, at) ? When(at) : Day(DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture)) is { Length: > 0 } said ? said : "today";
+    public bool IsOn(string day, Timestamp at) => Local(at).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) == day;
+
     public DateTime Local(Timestamp at) => LocalTimes.ToLocal(at.ToDateTime(), Zone);
     public string Time(Timestamp at) => Local(at).ToString("HH:mm", CultureInfo.InvariantCulture);
 
@@ -63,4 +67,11 @@ public sealed class Household(IConfiguration configuration, TimeProvider clock)
         errors[time] = $"The clocks went forward past {posted[time]} that day. Choose another time.";
         return null;
     }
+
+    /// <summary>
+    /// The same for something eaten, on the day it was put down for: today's app can tick a past day with the time it was then. That day is the
+    /// one shown and changed, and with neither box touched it stays exactly as it was.
+    /// </summary>
+    public Timestamp? Instant(Posted posted, string day, Timestamp was, Dictionary<string, string> errors) =>
+        posted["date"] == day && posted["time"] == Time(was) ? was : Instant(posted, "date", "time", errors, IsOn(day, was) ? was : null);
 }
