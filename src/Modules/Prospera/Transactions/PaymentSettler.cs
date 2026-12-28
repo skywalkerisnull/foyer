@@ -46,33 +46,69 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
         var sharing = await lines.SharingAsync(ct);
         if (!sharing.IsOn) return;
         if (clock.Today() is var today && last > today) last = today;
-        var payments = (await PaymentsAsync(sharing, db.Transactions.Where(t => accountIds.Contains(t.AccountId) && t.Date >= first && t.Date <= last && t.Settling == Settling.None), ct))
-            .Where(p => p.Payer == BudgetEntity.JointId).OrderBy(p => p.Row.Date).ThenBy(p => p.Row.Id).ToList();
+        var rules = TransferRules.ByItself(home);
+        // What was owed goes by more of them than what is looked for does.
+        TransferRules[] owedBy = [.. new[] { TransferRules.Usually, TransferRules.Of(home) }.Distinct()];
+        var payments = await OpenAsync(db.Transactions.Where(t => accountIds.Contains(t.AccountId) && t.Date >= first && t.Date <= last));
         if (payments.Count == 0) return;
-        // By the home's days and by the usual ones: a purchase that only one of them reaches may be what it was for.
+        // By the usual days first, and then by the home's: a purchase that only one of them reaches may be what it was for.
         var searches = new List<Func<CardPaymentRow, SettleSearch>>();
-        foreach (var days in TransferRules.ByItself(home).Each.Select(r => r.SettleDays).Distinct()) searches.Add(await SearchAsync(sharing, payments, days, 0, ct));
-        Owing? owing = null;
-        // Whose cards have one that would usually be settled and is asked about: what it was for is then open, and so is what the later ones were for.
+        foreach (var days in rules.Each.Select(r => r.SettleDays).Distinct()) searches.Add(await SearchAsync(sharing, payments, days, 0, ct));
+        var owing = new Dictionary<TransferRules, Owing>();
+        // Whose cards have one that would usually be settled and is asked about: what it was for is then open, and so is what the others were for.
         var held = new HashSet<Guid>();
+        if (owedBy.Length > 1) await HoldAsync();
         foreach (var payment in payments)
         {
+            var whose = sharing.BudgetByAccount[payment.Row.AccountId];
             var ways = searches.ConvertAll(search => (Found: search(payment), Only: Certain(payment, search(payment))));
-            if (ways.TrueForAll(w => w.Only is null)) continue;
             var (found, only) = ways[0];
-            if (only is null || !ways.TrueForAll(w => w.Only is { } other && other.Select(f => f.Id).ToHashSet().SetEquals(only.Select(f => f.Id))))
+            if (only is null || held.Contains(whose)) continue;
+            var chosen = only.Select(f => f.Id).ToHashSet();
+            if (!ways.TrueForAll(w => w.Only is { } other && chosen.SetEquals(other.Select(f => f.Id))))
             {
-                if (only is not null) held.Add(sharing.BudgetByAccount[payment.Row.AccountId]);
+                held.Add(whose);
                 continue;
             }
 
-            if (held.Contains(sharing.BudgetByAccount[payment.Row.AccountId])) continue;
-            if (!only.All(f => f.AlreadyTheirs) && PaidWhatWasOwed(sharing, payment, owing ??= await lines.OwingAsync(sharing, payments[^1].Row.Date, ct))) continue;
-            var chosen = only.Select(f => f.Id).ToHashSet();
+            if (await WasOwedAsync(payment, only, TransferRules.Usually)) continue;
+            if (await WasOwedAsync(payment, only, owedBy[^1]))
+            {
+                held.Add(whose);
+                continue;
+            }
+
             Settle(payment, [.. found.Candidates.Where(c => chosen.Contains(c.Row.Id)).Select(c => c.Row)], Settling.Prospera);
             await db.SaveChangesAsync(ct);
             // Its purchases are owed for now, which the next payment may be for.
-            owing = null;
+            owing.Clear();
+        }
+
+        async Task<List<CardPaymentRow>> OpenAsync(IQueryable<TransactionEntity> among) =>
+            [.. (await PaymentsAsync(sharing, among.Where(t => t.Settling == Settling.None), ct, owedBy)).Where(p => p.Payer == BudgetEntity.JointId).OrderBy(p => p.Row.Date).ThenBy(p => p.Row.Id)];
+
+        async Task<bool> WasOwedAsync(CardPaymentRow payment, IReadOnlyList<FitCandidate> only, TransferRules by)
+        {
+            if (only.All(f => f.AlreadyTheirs)) return false;
+            if (!owing.TryGetValue(by, out var owed)) owing[by] = owed = await lines.OwingAsync(sharing, payments[^1].Row.Date, ct, by);
+            return PaidWhatWasOwed(sharing, payment, owed);
+        }
+
+        // Those that an earlier run asked about hold the others back in this one too: on any card of the same person, as near as one purchase could be for either.
+        async Task HoldAsync()
+        {
+            var (whose, looked) = (payments.Select(p => sharing.BudgetByAccount[p.Row.AccountId]).ToHashSet(), payments.Select(p => p.Row.Id).ToHashSet());
+            var theirs = sharing.BudgetByAccount.Where(a => whose.Contains(a.Value)).Select(a => a.Key).ToArray();
+            var (from, to) = (first.AddDays(-rules.Wide.SettleDays), last.AddDays(rules.Wide.SettleDays));
+            if (to > clock.Today()) to = clock.Today();
+            var others = (await OpenAsync(db.Transactions.Where(t => theirs.Contains(t.AccountId) && t.Date >= from && t.Date <= to))).FindAll(p => !looked.Contains(p.Row.Id));
+            if (others.Count == 0) return;
+            var search = await SearchAsync(sharing, others, TransferRules.Usually.SettleDays, 0, ct);
+            var owed = await lines.OwingAsync(sharing, others[^1].Row.Date, ct, TransferRules.Usually);
+            foreach (var other in others)
+            {
+                if (Certain(other, search(other)) is { } only && (only.All(f => f.AlreadyTheirs) || !PaidWhatWasOwed(sharing, other, owed))) held.Add(sharing.BudgetByAccount[other.Row.AccountId]);
+            }
         }
     }
 
@@ -104,7 +140,11 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
     /// joint card is a contribution, and says nothing about whom its purchases were for. One that left before the start was for what was owed then, so it is
     /// only among them when what it was for is said already.
     /// </summary>
-    public async Task<IReadOnlyList<CardPaymentRow>> PaymentsAsync(Sharing sharing, IQueryable<TransactionEntity> among, CancellationToken ct)
+    /// <param name="sharing">How spending is shared.</param>
+    /// <param name="among">The transactions.</param>
+    /// <param name="ct">Stops it.</param>
+    /// <param name="by">What makes two marked sides one transfer. One that left before the start by any of these did; null for what the home chose.</param>
+    public async Task<IReadOnlyList<CardPaymentRow>> PaymentsAsync(Sharing sharing, IQueryable<TransactionEntity> among, CancellationToken ct, IReadOnlyList<TransferRules>? by = null)
     {
         if (sharing.From is not { } start) return [];
         var inBudgets = sharing.BudgetByAccount.Keys.ToArray();
@@ -113,7 +153,8 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
             && (t.Date >= start || db.Transactions.Any(p => p.SettledBy == t.Id && p.Date >= start))).ToListAsync(ct);
         if (rows.Exists(IsOpen))
         {
-            var early = (await lines.CrossingsAsync(sharing, ct)).Where(c => c.Date < start).SelectMany(c => c.In).Select(i => i.Id).ToHashSet();
+            var early = new HashSet<Guid>();
+            foreach (var each in by ?? [TransferRules.Of(home)]) early.UnionWith((await lines.CrossingsAsync(sharing, ct, by: each)).Where(c => c.Date < start).SelectMany(c => c.In).Select(i => i.Id));
             rows.RemoveAll(r => IsOpen(r) && early.Contains(r.Id));
         }
 

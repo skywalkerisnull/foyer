@@ -75,10 +75,72 @@ public partial class SharedSpendingTests
         Assert.Equal(1, payments.WaitingCount);
     }
 
+    /// <summary>
+    /// $84.30 was bought on 20 November and on 8 December, and paid on 10 December: looking back 28 days, either may be what it was for. Paid again on the 21st, from where only the later one is
+    /// in reach, it's still open whose that is.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_an_earlier_payment_may_have_been_for_isnt_settled_by_a_later_one(bool byFile)
+    {
+        await using var month = await MonthAsync();
+        await month.TurnOnAsync();
+        await ChooseAsync(month, ("settle_before", 28));
+        await month.Home.SpendAsync(month.SamCard, Day(2026, 11, 20), -84_30, "Fuel");
+        await month.Home.SpendAsync(month.SamCard, Day(2026, 12, 8), -84_30, "Fuel");
+        await month.Scene.TransferAsync(month.Scene.Everyday, month.SamCard, Day(2026, 12, 10), 84_30);
+        Assert.Empty((await month.Api.ListCardPaymentsAsync(ct: Ct)).Settled);
+
+        if (byFile)
+        {
+            await MarkAsync(month, await month.Home.SpendAsync(month.Scene.Everyday, Day(2026, 12, 21), -84_30, "Card"), month.SamCard);
+            Assert.Equal(1, (await ImportAsync(month, month.SamCard, (new(2026, 12, 21), 84_30, "Payment"))).LinkedCount);
+        }
+        else await month.Scene.TransferAsync(month.Scene.Everyday, month.SamCard, Day(2026, 12, 21), 84_30);
+
+        var payments = await month.Api.ListCardPaymentsAsync(ct: Ct);
+        Assert.Empty(payments.Settled);
+        Assert.Equal(2, payments.WaitingCount);
+    }
+
+    /// <summary>
+    /// $1,000.00 was owed and paid, and $960.00 of it arrived. Then $84.30 was owed and paid. The same was also bought on the card, by chance. Where $40.00 counts as a fee it is still owed, so the
+    /// second payment no longer looks like exactly what was.
+    /// </summary>
+    [Theory]
+    [InlineData("transfer_fee", 33)]
+    [InlineData("transfer_fee", 17)]
+    public async Task A_payment_of_what_is_usually_owed_is_asked_about_whatever_counts_as_a_fee(string setting, int value)
+    {
+        await using var month = await MonthAsync();
+        await month.TurnOnAsync(month.Choice(Day(2026, 11, 23)));
+        await ChooseAsync(month, (setting, value));
+        // $80.00 was owed when it started.
+        await OweAsync(month, Day(2026, 12, 1), 920_00);
+        await MarkAsync(month, await month.Home.SpendAsync(month.Scene.Everyday, Day(2026, 12, 2), -1000_00, "Card"), month.SamCard);
+        await MarkAsync(month, await month.Home.SpendAsync(month.SamCard, Day(2026, 12, 3), 960_00, "Payment"), month.Scene.Everyday);
+        await OweAsync(month, Day(2026, 12, 8), 84_30);
+        await month.Home.SpendAsync(month.SamCard, Day(2026, 12, 7), -84_30, "Shoes");
+
+        await month.Scene.TransferAsync(month.Scene.Everyday, month.SamCard, Day(2026, 12, 10), 84_30);
+
+        Assert.Empty((await month.Api.ListCardPaymentsAsync(ct: Ct)).Settled);
+    }
+
+    private static Task<Transaction> MarkAsync(Month month, Transaction row, Account other) =>
+        month.Home.PostAsync<Transaction>($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = other.Id });
+
+    /// <summary>Sam buys something for the household, not on the card.</summary>
+    private static async Task OweAsync(Month month, Google.Type.Date on, long cents) =>
+        await month.Api.SetForAsync(new() { Ids = { (await month.Home.SpendAsync(month.SamEveryday, on, -cents, "For us")).Id }, ForBudgetId = BudgetScene.Joint }, Ct);
+
     private static readonly (string Setting, int Tight, int Loose)[] Bounds =
     [
-        ("match_before", 0, 14), ("match_loan_before", 0, 14), ("match_after", 0, 6), ("match_amount", 0, 20), ("transfer_apart", 2, 6), ("transfer_waits", 7, 20), ("settle_before", 7, 28),
+        ("match_before", 0, 14), ("match_loan_before", 0, 14), ("match_after", 0, 6), ("match_amount", 0, 20), ("transfer_apart", 2, 6), ("transfer_waits", 7, 20), ("settle_before", 7, 28), ("transfer_fee", 66, 17),
     ];
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, Lazy<Task<HashSet<string>>>> UsuallyDone = new();
 
     /// <summary>An invented household, the same each time, in a home that chose nothing, in one with every setting at its tightest, and in one with each at its loosest.</summary>
     [Theory]
@@ -90,9 +152,25 @@ public partial class SharedSpendingTests
     [InlineData(6)]
     public async Task At_its_tightest_and_its_loosest_nothing_is_hidden_that_isnt_usually(int seed)
     {
-        var usual = await ByItselfAsync(seed, []);
+        await SameOrLessAsync(seed, [.. Bounds.Select(b => (b.Setting, b.Tight))], [.. Bounds.Select(b => (b.Setting, b.Loose))]);
+    }
+
+    public static TheoryData<string, int> EachAlone => [.. from bound in Bounds from seed in new[] { 1, 2, 3 } select (bound.Setting, seed)];
+
+    /// <summary>One at a time: with all of them at once, one can hide what another does.</summary>
+    [Theory]
+    [MemberData(nameof(EachAlone))]
+    public async Task With_any_one_of_them_changed_nothing_is_hidden_that_isnt_usually(string setting, int seed)
+    {
+        var (_, tight, loose) = Bounds.Single(b => b.Setting == setting);
+        await SameOrLessAsync(seed, [(setting, tight)], [(setting, loose)]);
+    }
+
+    private async Task SameOrLessAsync(int seed, params (string Setting, int Value)[][] choices)
+    {
+        var usual = await UsuallyDone.GetOrAdd(seed, s => new(() => ByItselfAsync(s, []))).Value;
         Assert.NotEmpty(usual);
-        foreach (var chosen in new[] { Bounds.Select(b => (b.Setting, b.Tight)).ToArray(), [.. Bounds.Select(b => (b.Setting, b.Loose))] })
+        foreach (var chosen in choices)
         {
             var more = (await ByItselfAsync(seed, chosen)).Except(usual).Order().ToList();
             Assert.True(more.Count == 0, $"With {string.Join(", ", chosen)}, also:\n{string.Join('\n', more)}");
@@ -144,8 +222,17 @@ public partial class SharedSpendingTests
         {
             if (!rows.TryAdd((0, on, -cents), "CARD")) continue;
             var row = await home.SpendAsync(joint, Day(on.Year, on.Month, on.Day), -cents, "CARD");
-            await home.PostAsync<Transaction>($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = month.SamCard.Id });
+            await MarkAsync(month, row, month.SamCard);
         }
+
+        // Some of it arrives a little short, and some is owed for what isn't on a card.
+        foreach (var (on, cents) in waits.Where((_, i) => i % 2 == 0))
+        {
+            var (day, less) = (on.AddDays(random.Next(4)), cents * 96 / 100);
+            if (day <= new DateOnly(2026, 12, 25) && rows.TryAdd((2, day, less), "CARD")) await MarkAsync(month, await home.SpendAsync(month.SamCard, Day(day.Year, day.Month, day.Day), less, "CARD"), joint);
+        }
+
+        for (var i = 0; i < 4; i++) await OweAsync(month, Day(2026, 12, 1 + random.Next(20)), Sum());
 
         // Each account's file comes when it comes, a fortnight or so at a time.
         var files = rows.Where(r => r.Value != "CARD").GroupBy(r => (r.Key.Account, Part: (r.Key.On.DayNumber - first.DayNumber + 5) / 13)).OrderBy(g => g.Key.Part).ThenBy(_ => random.Next()).ToList();

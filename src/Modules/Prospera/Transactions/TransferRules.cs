@@ -14,11 +14,15 @@ public sealed record TransferRules(int DaysApart, int WaitingDays, int FeePart, 
     public static TransferRules Of(HomeChoices home) => new(home.Get(ProsperaSettings.TransferApart), home.Get(ProsperaSettings.TransferWaits), home.Get(ProsperaSettings.TransferFee),
         home.Get(ProsperaSettings.SettleBefore), home.Get(ProsperaSettings.SettleOlder), home.Get(ProsperaSettings.SettleAfter));
 
+    /// <summary>The rules of a home that chose nothing.</summary>
+    public static TransferRules Usually { get; } = new(ProsperaSettings.TransferApart.Usually(), ProsperaSettings.TransferWaits.Usually(), ProsperaSettings.TransferFee.Usually(),
+        ProsperaSettings.SettleBefore.Usually(), ProsperaSettings.SettleOlder.Usually(), ProsperaSettings.SettleAfter.Usually());
+
     /// <summary>What Prospera links and settles by itself goes by. Nothing else of the rules has a say in that.</summary>
     public static ByItself<TransferRules> ByItself(HomeChoices home)
     {
         var chosen = Of(home);
-        var usual = chosen with { DaysApart = UsualApart, WaitingDays = UsualWaiting, SettleDays = ProsperaSettings.SettleBefore.Usually() };
+        var usual = chosen with { DaysApart = UsualApart, WaitingDays = UsualWaiting, SettleDays = Usually.SettleDays };
         return new(Between(Math.Min), usual, Between(Math.Max));
 
         TransferRules Between(Func<int, int, int> which) => chosen with
@@ -33,6 +37,6 @@ public sealed record TransferRules(int DaysApart, int WaitingDays, int FeePart, 
     /// <summary>In how many days another that fits makes a suggestion unclear. Never fewer than usual, so looking nearer hides none.</summary>
     public int RivalDays => Math.Max(DaysApart, UsualApart);
 
-    private static int UsualApart => ProsperaSettings.TransferApart.Usually();
-    private static int UsualWaiting => ProsperaSettings.TransferWaits.Usually();
+    private static int UsualApart => Usually.DaysApart;
+    private static int UsualWaiting => Usually.WaitingDays;
 }
