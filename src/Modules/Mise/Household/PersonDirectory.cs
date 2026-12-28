@@ -11,7 +11,7 @@ namespace Mise.Server.Household;
 /// Finds the caller's person, making a new one when their sign-in has none. Never somebody already here by
 /// their name: they'd have that person's allergies and votes. An adult moves the sign-in there instead.
 /// </summary>
-public sealed class PersonDirectory(MiseDbContext db, IPeople foyer, TimeProvider clock)
+public sealed class PersonDirectory(MiseDbContext db, IPeople foyer, TimeProvider clock, ISettings settings)
 {
     // Serialises claiming across requests and instances, so one sign-in can't become two people.
     private const long ClaimLock = 0x4d697365_50656f70; // "MisePeop"
@@ -62,7 +62,7 @@ public sealed class PersonDirectory(MiseDbContext db, IPeople foyer, TimeProvide
             Name = name,
             NameKey = PeopleRules.NameKey(name),
             Role = (short)signIn.Role,
-            Portion = PeopleRules.DefaultPortion(signIn.Role),
+            Portion = PeopleRules.DefaultPortion(signIn.Role, settings),
             AvatarColour = (short)PeopleRules.NextColour(people.Select(p => (int)p.AvatarColour)),
             Subject = signIn.Subject,
             SubjectName = signIn.DisplayName.Length > 200 ? signIn.DisplayName[..200] : signIn.DisplayName,

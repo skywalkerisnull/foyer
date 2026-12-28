@@ -55,7 +55,7 @@ public class JourneyTests(E2eFixture fixture)
         await page.ClickAsync("button:text-is('Import ticked rows')");
 
         await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("Imported");
-        await Assertions.Expect(page.Locator("main .notice")).ToContainTextAsync($"1 transaction saved to Everyday {tag}.");
+        await Assertions.Expect(page.Locator("main .notice", new() { HasText = $"1 transaction saved to Everyday {tag}." })).ToBeVisibleAsync();
         await page.ClickAsync("a:text-is('Categorise them')");
         await Assertions.Expect(page.Locator(".tx-desc")).ToHaveTextAsync(["Corner Store " + tag]);
         await page.GotoAsync(fixture.BaseUrl + "/prospera/accounts");

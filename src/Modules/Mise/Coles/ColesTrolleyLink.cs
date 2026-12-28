@@ -10,13 +10,11 @@ namespace Mise.Server.Coles;
 /// </summary>
 public static class ColesTrolleyLink
 {
-    private const int MostPacks = 99;
-
     /// <summary>
     /// The items not ticked off that are bought as a Coles product, one line per product code, less what was already
-    /// <paramref name="sent"/>: Coles adds to what's in the trolley, so sending a line twice would double it.
+    /// <paramref name="sent"/>: Coles adds to what's in the trolley, so sending a line twice would double it. No line has more than <paramref name="most"/> packs.
     /// </summary>
-    public static ColesTrolley Build(IEnumerable<ShoppingItem> items, IReadOnlyCollection<ColesTrolleyLine> sent)
+    public static ColesTrolley Build(IEnumerable<ShoppingItem> items, IReadOnlyCollection<ColesTrolleyLine> sent, int most)
     {
         var trolley = new ColesTrolley { Sent = { sent } };
         var lines = new Dictionary<string, ColesTrolleyLine>(StringComparer.Ordinal);
@@ -39,7 +37,7 @@ public static class ColesTrolleyLink
                 line = lines[code] = new ColesTrolleyLine { Stockcode = code, Name = product.Name };
             }
 
-            line.Quantity = Math.Min(line.Quantity + Math.Max(product.Packs, 1), MostPacks);
+            line.Quantity = Math.Min(line.Quantity + Math.Max(product.Packs, 1), most);
             line.QuantityUnknown |= product.Packs <= 0;
         }
 

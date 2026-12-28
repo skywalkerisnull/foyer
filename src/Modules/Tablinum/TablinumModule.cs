@@ -22,7 +22,7 @@ public sealed class TablinumModule : IModule, IHasCard
             new("/tablinum/upkeep", "Upkeep", "tool", ["/tablinum/trades"]),
             new("/tablinum/consumables", "Consumables", "cart"),
         ],
-        [], Stylesheets: ["/tablinum/_assets/css/tablinum.css"], Scripts: ["/tablinum/_assets/js/tablinum.js"], Notifications: Reminders.All, Permissions: TablinumPermissions.All, AboutPeople: true);
+        [], Stylesheets: ["/tablinum/_assets/css/tablinum.css"], Scripts: ["/tablinum/_assets/js/tablinum.js"], Notifications: Reminders.All, Permissions: TablinumPermissions.All, Settings: TablinumSettings.All, AboutPeople: true);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(TablinumModule).Assembly, "assets");
     public Type Card => typeof(Web.HomeCard);
@@ -35,8 +35,8 @@ public sealed class TablinumModule : IModule, IHasCard
     {
         services.AddModuleDatabase<TablinumDbContext>(Id);
         services.AddSingleton<HomeClock>();
-        // A file and what's said of it, for an app that speaks gRPC; over HTTP the service's own limit says no more kindly.
-        services.AddGrpc().AddServiceOptions<PaperGrpcService>(o => o.MaxReceiveMessageSize = PaperFiles.MaxBytes + 4096);
+        // The largest that could be chosen, and what's said of it: fixed as Foyer starts. The service refuses one over what was chosen, more kindly.
+        services.AddGrpc().AddServiceOptions<PaperGrpcService>(o => o.MaxReceiveMessageSize = TablinumSettings.PaperSize.Most + 4096);
         services.AddScoped<IAttention, HouseAttention>();
         services.AddScoped<IAboutPeople, HousePeople>();
         services.AddScoped<IDates, HouseDates>();
@@ -49,7 +49,7 @@ public sealed class TablinumModule : IModule, IHasCard
     public void Map(IEndpointRouteBuilder routes)
     {
         routes.MapGrpcService<ThingGrpcService>();
-        routes.MapGrpcService<PaperGrpcService>().TwoAtATime();
+        routes.MapGrpcService<PaperGrpcService>().AFewAtATime(routes.ServiceProvider.GetRequiredService<ISettings>());
         routes.MapGrpcService<UpkeepGrpcService>();
         routes.MapGrpcService<ConsumableGrpcService>();
         routes.MapGrpcService<TradeGrpcService>();

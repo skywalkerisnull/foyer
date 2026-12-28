@@ -130,5 +130,5 @@ public class ShoppingByMealTests
     [InlineData("nonsense", null, ShoppingView.All)]
     [InlineData(null, null, ShoppingView.All)]
     public void The_view_comes_from_the_query_then_the_cookie_then_all_items(string? query, string? cookie, ShoppingView view) =>
-        Assert.Equal(view, ShoppingByMeal.ViewFrom(query, cookie));
+        Assert.Equal(view, ShoppingByMeal.ViewFrom(query, Asking.With(new Chosen(), "mise-shopping-view", cookie)));
 }

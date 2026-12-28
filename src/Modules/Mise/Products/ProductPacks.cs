@@ -5,11 +5,17 @@ namespace Mise.Server.Products;
 /// <summary>How many packs cover what the week's meals need. Pure.</summary>
 public static class ProductPacks
 {
+    /// <summary>An Australian tablespoon, in mL. Everyone else's is 15.</summary>
+    public const decimal Australian = 20m;
+
+    /// <summary>The tablespoon the home measures with, from its setting's value.</summary>
+    public static decimal Tablespoon(string chosen) => decimal.Parse(chosen, System.Globalization.CultureInfo.InvariantCulture);
+
     // Australian metric spoons and cup.
     private static readonly Dictionary<string, (string Base, decimal Factor)> Units = new(StringComparer.OrdinalIgnoreCase)
     {
         ["mg"] = ("g", 0.001m), ["g"] = ("g", 1m), ["kg"] = ("g", 1000m),
-        ["ml"] = ("ml", 1m), ["l"] = ("ml", 1000m), ["tsp"] = ("ml", 5m), ["tbsp"] = ("ml", 20m), ["cup"] = ("ml", 250m),
+        ["ml"] = ("ml", 1m), ["l"] = ("ml", 1000m), ["tsp"] = ("ml", 5m), ["tbsp"] = ("ml", Australian), ["cup"] = ("ml", 250m),
         [""] = ("", 1m),
     };
 
@@ -20,7 +26,7 @@ public static class ProductPacks
     };
 
     /// <summary>Whole packs, rounded up after adding up; 0 when the amounts and the pack size can't be compared.</summary>
-    public static int Needed(IReadOnlyList<Amount> amounts, decimal? packQuantity, string packUnit)
+    public static int Needed(IReadOnlyList<Amount> amounts, decimal? packQuantity, string packUnit, decimal tablespoon = Australian)
     {
         if (amounts.Count == 0) return 0;
         var packs = 0m;
@@ -34,7 +40,7 @@ public static class ProductPacks
             else if (packQuantity is > 0 and var pack && Units.TryGetValue(amount.Unit, out var need) && Units.TryGetValue(packUnit, out var holds)
                      && need.Base == holds.Base)
             {
-                packs += quantity * need.Factor / (pack * holds.Factor);
+                packs += quantity * (amount.Unit.Equals("tbsp", StringComparison.OrdinalIgnoreCase) ? tablespoon : need.Factor) / (pack * holds.Factor);
             }
             else
             {

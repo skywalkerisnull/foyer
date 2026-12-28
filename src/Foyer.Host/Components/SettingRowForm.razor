@@ -7,8 +7,8 @@
         <AntiforgeryToken />
         <input type="hidden" name="id" value="@Of.Id" />
         <ViewFields Of="View" />
-        <span class="grow"><strong id="@Title">@Of.Title</strong><small id="@About">@Of.Description @SettingsLook.Where(Of, Zone)</small>@if (Saved == Of.Id) { <small role="status">Saved.</small> }</span>
-        <SettingControl Kind="Of.Kind" Value="@(Of.HasAfterRestart ? Of.AfterRestart : Of.Value)" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Input="@Input" Title="@Title" About="@About" />
+        <span class="grow"><strong id="@Title">@Of.Title</strong><small id="@About">@Of.Description @SettingsLook.Where(Of, Zone)</small>@if (Saved == Of.Id) { <small role="status"> Saved.</small> }</span>
+        <SettingControl Kind="Of.Kind" Value="@(Of.HasAfterRestart ? Of.AfterRestart : Of.Value)" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Measure="@Of.Measure" Input="@Input" Title="@Title" About="@About" />
         <button class="btn save" id="@(Of.Id + "-save")" aria-label="Save @Of.Title.ToLowerInvariant()">Save</button>
         @if (Of.HasChosen && !Of.OnlyOff)
         {
@@ -49,8 +49,8 @@ else
                         <input type="hidden" name="id" value="@Of.Id" />
                         <input type="hidden" name="subject" value="@s.Id" />
                         <ViewFields Of="View" />
-                        <span class="grow">@s.Name<small id="@(id + "-about")">@SettingsLook.Where(Of, s, Zone)</small>@if (Saved == id) { <small role="status">Saved.</small> }</span>
-                        <SettingControl Kind="Of.Kind" Value="@s.Value" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Input="@(id + "-value")" Title="" Name="@name" About="@(id + "-about")" />
+                        <span class="grow">@s.Name<small id="@(id + "-about")">@SettingsLook.Where(Of, s, Zone)</small>@if (Saved == id) { <small role="status"> Saved.</small> }</span>
+                        <SettingControl Kind="Of.Kind" Value="@s.Value" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Measure="@Of.Measure" Input="@(id + "-value")" Title="" Name="@name" About="@(id + "-about")" />
                         <button class="btn save" id="@(id + "-save")" aria-label="Save @Of.Title.ToLowerInvariant() for @s.Name">Save</button>
                         @if (s.HasChosen && !Of.OnlyOff)
                         {

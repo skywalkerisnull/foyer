@@ -50,7 +50,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(r => r.PrepMinutes).HasColumnName("prep_minutes");
             e.Property(r => r.CookMinutes).HasColumnName("cook_minutes");
             e.Property(r => r.SourceUrl).HasColumnName("source_url").HasMaxLength(2000).IsRequired();
-            e.Property(r => r.Tags).HasColumnName("tags").HasColumnType("text[]").IsRequired();
+            e.PrimitiveCollection(r => r.Tags).HasColumnName("tags").HasColumnType("text[]").IsRequired();
             e.Property(r => r.RoastProfileId).HasColumnName("roast_profile_id");
             e.Property(r => r.Batchable).HasColumnName("batchable").HasDefaultValue(false);
             e.Property(r => r.Course).HasColumnName("course").HasDefaultValue((short)0);
@@ -117,7 +117,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(m => m.Slot).HasColumnName("slot");
             e.Property(m => m.RecipeId).HasColumnName("recipe_id");
             e.Property(m => m.ServingsOverride).HasColumnName("servings_override");
-            e.Property(m => m.Picks).HasColumnName("picks").HasColumnType("text[]");
+            e.PrimitiveCollection(m => m.Picks).HasColumnName("picks").HasColumnType("text[]");
             e.Property(m => m.ServeTime).HasColumnName("serve_time").HasColumnType("time");
             e.Property(m => m.WeightGrams).HasColumnName("weight_grams");
             e.Property(m => m.Doneness).HasColumnName("doneness");
@@ -359,8 +359,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(p => p.NameKey).HasColumnName("name_key").HasMaxLength(40);
             e.Property(p => p.Role).HasColumnName("role");
             e.Property(p => p.Portion).HasColumnName("portion").HasColumnType("numeric(3,2)");
-            e.Property(p => p.Allergies).HasColumnName("allergies").HasColumnType("text[]").IsRequired();
-            e.Property(p => p.Dislikes).HasColumnName("dislikes").HasColumnType("text[]").IsRequired();
+            e.PrimitiveCollection(p => p.Allergies).HasColumnName("allergies").HasColumnType("text[]").IsRequired();
+            e.PrimitiveCollection(p => p.Dislikes).HasColumnName("dislikes").HasColumnType("text[]").IsRequired();
             e.Property(p => p.AvatarColour).HasColumnName("avatar_colour");
             e.Property(p => p.BirthYear).HasColumnName("birth_year");
             e.Property(p => p.Subject).HasColumnName("subject").HasMaxLength(200);
@@ -464,7 +464,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
                 + " AND NOT (serve_time IS NOT NULL AND start_time IS NOT NULL)"));
             e.HasKey(s => s.Id);
             e.Property(s => s.Id).HasColumnName("id");
-            e.Property(s => s.Picks).HasColumnName("picks").HasColumnType("text[]");
+            e.PrimitiveCollection(s => s.Picks).HasColumnName("picks").HasColumnType("text[]");
             e.Property(s => s.RecipeId).HasColumnName("recipe_id");
             e.Property(s => s.MealEntryId).HasColumnName("meal_entry_id");
             e.Property(s => s.Servings).HasColumnName("servings");
@@ -473,6 +473,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(s => s.Doneness).HasColumnName("doneness");
             e.Property(s => s.ServeTime).HasColumnName("serve_time");
             e.Property(s => s.StartTime).HasColumnName("start_time");
+            e.Property(s => s.OvenHeats).HasColumnName("oven_heats");
+            e.Property(s => s.AirFryerHeats).HasColumnName("air_fryer_heats");
             e.Property(s => s.State).HasColumnName("state");
             e.Property(s => s.Version).HasColumnName("version").HasDefaultValue(1L);
             e.Property(s => s.StartedBy).HasColumnName("started_by");
@@ -505,7 +507,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(d => d.Position).HasColumnName("position");
             e.Property(d => d.RecipeId).HasColumnName("recipe_id");
             e.Property(d => d.Servings).HasColumnName("servings");
-            e.Property(d => d.Picks).HasColumnName("picks").HasColumnType("text[]");
+            e.PrimitiveCollection(d => d.Picks).HasColumnName("picks").HasColumnType("text[]");
             e.Property(d => d.WeightGrams).HasColumnName("weight_grams").HasDefaultValue(0);
             e.Property(d => d.Doneness).HasColumnName("doneness").HasDefaultValue((short)0);
             e.HasOne<RecipeEntity>().WithMany().HasForeignKey(d => d.RecipeId).OnDelete(DeleteBehavior.Cascade);

@@ -1,5 +1,5 @@
-// What of Mise is kept for when there's no connection (the shell's sw.js; ADR-0006, ADR-0007): this and next week's plan and
-// shopping list, and everything /mise/offline/data lists. Cooking needs sums, not pages: the Cook tab, the start sheet and cook
+// What of Mise is kept for when there's no connection (the shell's sw.js; ADR-0006, ADR-0007): this week's plan and
+// shopping list, and everything (the weeks after it too, as many as the home keeps) /mise/offline/data lists. Cooking needs sums, not pages: the Cook tab, the start sheet and cook
 // mode get offline-cook.html, which works them out on the phone (js/cook-calc.js, js/offline-cook.js).
 'use strict';
 (() => {
@@ -26,6 +26,6 @@
       const match = /^\/mise(?:\/(plan|shopping)(?:\/(\d{4})-(\d\d)-(\d\d))?)?\/?$/.exec(url.pathname);
       return match && `/mise/${match[1] ?? 'plan'}/` + weekOf(match[2] ? new Date(+match[2], match[3] - 1, +match[4]) : new Date());
     },
-    always: (now) => [now, new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7)].flatMap((day) => [`/mise/shopping/${weekOf(day)}`, `/mise/plan/${weekOf(day)}`]),
+    always: (now) => [`/mise/shopping/${weekOf(now)}`, `/mise/plan/${weekOf(now)}`],
   });
 })();

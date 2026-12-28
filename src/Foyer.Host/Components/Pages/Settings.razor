@@ -8,7 +8,7 @@
 <PageTitle>Settings</PageTitle>
 @if (ready)
 {
-    <div class="wrap narrow">
+    <div class="wrap narrow settings-page">
         <div class="head"><h1>Settings</h1></div>
         @if (Error is { Length: > 0 })
         {
@@ -49,7 +49,7 @@
                         <ViewFields Of="view" />
                         <input type="hidden" name="id" value="@p.Id" />
                         <AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" />
-                        <span class="grow"><strong>@p.Name</strong><small>@(p.On && !p.Answering ? "Not running just now" : p.About)</small>@if (Saved == "part-" + p.Id) { <small role="status">Saved.</small> }</span>
+                        <span class="grow"><strong>@p.Name</strong><small>@(p.On && !p.Answering ? "Not running just now" : p.About)</small>@if (Saved == "part-" + p.Id) { <small role="status"> Saved.</small> }</span>
                         <label class="only"><span class="unseen">Who can open @p.Name</span>
                             <select id="who-@p.Id" name="who">@if (!p.NoChildren) { <option value="everyone" selected="@(!p.LetInOnly && !p.AdultsOnly)">Everyone</option> }<option value="adults" selected="@(!p.LetInOnly && p.AdultsOnly)">Adults</option><option value="let-in" selected="@p.LetInOnly">Only those let in</option></select>
                         </label>
@@ -64,7 +64,7 @@
                     {
                         <details><summary>Who's been let into @p.Name</summary>
                             <ul>
-                                @foreach (var c in p.Changes) { <li>@(c.Allowed ? $"{c.Who} was let in by {c.By}" : $"{c.Who} was put out by {c.By}"), @TimeZoneInfo.ConvertTime(c.At.ToDateTimeOffset(), zone).ToString("d MMMM yyyy, h:mm tt", System.Globalization.CultureInfo.InvariantCulture)</li> }
+                                @foreach (var c in p.Changes) { <li>@(c.Allowed ? $"{c.Who} was let in by {c.By}" : $"{c.Who} was put out by {c.By}"), @TimeZoneInfo.ConvertTime(c.At.ToDateTimeOffset(), zone).ToString("d MMMM yyyy, h:mm tt", SettingsLook.Au)</li> }
                             </ul>
                         </details>
                     }

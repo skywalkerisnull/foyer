@@ -13,7 +13,7 @@ namespace Tablinum.Things;
 
 /// <summary>Files are kept in the database: a container's disk is read-only, and the nightly backup is of the database.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class PaperGrpcService(TablinumDbContext db, HomeClock clock) : PaperService.PaperServiceBase
+public sealed class PaperGrpcService(TablinumDbContext db, HomeClock clock, ISettings settings) : PaperService.PaperServiceBase
 {
     private const short Receipt = (short)PaperKind.Receipt;
 
@@ -42,7 +42,7 @@ public sealed class PaperGrpcService(TablinumDbContext db, HomeClock clock) : Pa
         var name = check.Text("name", request.Name, 120);
         var type = PaperFiles.TypeOf(request.Content.Span);
         if (request.Content.IsEmpty) check.Wrong("content", "Choose a file.");
-        else if (request.Content.Length > PaperFiles.MaxBytes) check.Wrong("content", "That file is bigger than 10 MB.");
+        else if (settings.Get(TablinumSettings.PaperSize, Whom.Platform) is var most && request.Content.Length > most) check.Wrong("content", PaperFiles.TooBig(most));
         else if (type is null) check.Wrong("content", "Choose a PDF, or a JPEG, PNG or WebP photo.");
         check.Done();
         if (name.Length == 0) name = kind == PaperKind.Other ? "Paper" : kind.ToString();
@@ -53,7 +53,8 @@ public sealed class PaperGrpcService(TablinumDbContext db, HomeClock clock) : Pa
             return (there.ThingId, there.Kind, there.Name) == (id, (short)kind, name) && hash.AsSpan().SequenceEqual(there.Sha256) ? new AddPaperResponse { Paper = ToContract(there, thing.Name, clock) } : throw Checks.Invalid("id", Checks.Saved);
         }
 
-        if (await db.Papers.CountAsync(p => p.ThingId == id, ct) >= PaperFiles.MaxPerThing) throw Checks.Invalid("content", $"This already has {PaperFiles.MaxPerThing} papers. Remove one first.");
+        var each = settings.Get(TablinumSettings.PapersEach, Whom.Platform);
+        if (await db.Papers.CountAsync(p => p.ThingId == id, ct) is var has && has >= each) throw Checks.Invalid("content", $"This already has {has} papers. {(has == each ? "Remove one first." : $"Up to {each} are kept now, so it can't take another.")}");
 
         var paper = new PaperEntity
         {

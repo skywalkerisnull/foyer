@@ -38,12 +38,12 @@ public static class CookText
 
     /// <summary>
     /// The weight and doneness the Cook tab plans a meal's recipe with: none for a recipe that needs no weight, the one kept on the
-    /// meal for a roast (its doneness, else the guide's default); null for a roast with no weight kept, which can't be worked back.
+    /// meal for a roast (its doneness, else as roasts are <paramref name="liked"/>); null for a roast with no weight kept, which can't be worked back.
     /// </summary>
-    public static (int Grams, Doneness Doneness)? RoastInput(Recipe recipe, RoastProfile? profile, MealEntry meal)
+    public static (int Grams, Doneness Doneness)? RoastInput(Recipe recipe, RoastProfile? profile, MealEntry meal, Doneness liked = Doneness.Unspecified)
     {
-        if (!CookPlanner.NeedsWeight(recipe)) return (0, profile is null ? Doneness.Unspecified : RoastCalculator.DefaultDoneness(profile));
-        return MealRoasts.Stored(meal.WeightGrams, (short)meal.Doneness, profile);
+        if (!CookPlanner.NeedsWeight(recipe)) return (0, profile is null ? Doneness.Unspecified : RoastCalculator.DonenessOr(profile, liked));
+        return MealRoasts.Stored(meal.WeightGrams, (short)meal.Doneness, profile, liked);
     }
 
     /// <summary>"Serve 6:00 pm · set the weight to see when to start": a roast can't be worked back until it's weighed.</summary>

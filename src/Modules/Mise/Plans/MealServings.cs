@@ -9,16 +9,13 @@ namespace Mise.Server.Plans;
 /// Works out who's eating and the servings of plan entries on read, from the household, its absences and every
 /// other meal in the same days and slots. Reads what's saved: save changes before resolving.
 /// </summary>
-public sealed class MealServings(MiseDbContext db, TimeProvider clock, IConfiguration configuration)
+public sealed class MealServings(MiseDbContext db, TimeProvider clock, IConfiguration configuration, ISettings settings)
 {
     private const short Planned = (short)MealEntryStatus.Planned;
     private const short Skipped = (short)MealEntryStatus.Skipped;
     private const short FreezerKind = (short)MealKind.Freezer;
     private const short RecipeKind = (short)MealKind.Recipe;
     private const short TakeawayKind = (short)MealKind.Takeaway;
-
-    /// <summary>What leftovers, takeaway and a newly planned freezer meal serve while the household has nobody in it.</summary>
-    public const int DefaultServings = 4;
 
     /// <summary>Today, as the plan sees it (for the freezer adjustments that follow who's eating).</summary>
     public DateOnly Today => Weeks.Today(clock, configuration);
@@ -58,6 +55,8 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IConfigur
                 .ToListAsync(ct))
             .ToLookup(a => (a.Date, a.Slot), a => a.PersonId);
 
+        // What leftovers, takeaway and a newly planned freezer meal serve while the household has nobody in it.
+        var unknown = settings.Get(MiseSettings.ServesWhenUnknown);
         var result = new Dictionary<Guid, Eating>();
         foreach (var slot in rows.GroupBy(r => (r.Date, r.Slot)))
         {
@@ -68,12 +67,12 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IConfigur
                 r.ServingsOverride,
                 r.Kind switch
                 {
-                    RecipeKind => r.RecipeServings ?? DefaultServings,
+                    RecipeKind => r.RecipeServings ?? unknown,
                     // A planned freezer meal holding portions serves what it took; one just planned or chosen (none
-                    // taken yet), and an option, up to 4 of what's left.
+                    // taken yet), and an option, up to that many of what's left.
                     FreezerKind when r.Status == Planned && r.PortionsTaken > 0 => r.PortionsTaken,
-                    FreezerKind => Math.Clamp(r.BatchPortions ?? 0, 1, DefaultServings),
-                    _ => DefaultServings,
+                    FreezerKind => Math.Clamp(r.BatchPortions ?? 0, 1, unknown),
+                    _ => unknown,
                 }, r.FreezerCook, r.WithEntryId)).ToList();
             foreach (var (id, eating) in WhoIsEating.Resolve(meals, household, away[slot.Key].ToHashSet()))
             {

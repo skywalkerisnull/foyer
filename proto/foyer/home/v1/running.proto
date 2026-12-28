@@ -107,6 +107,8 @@ message RunningSetting {
   google.protobuf.Timestamp changed_at = 24;
   // What it would be if the household hadn't chosen, once anything waiting for a restart is in use.
   string without_household = 25;
+  // What a number counts, as it's said after it: "days", or "a minute". Often empty.
+  string measure = 26;
 }
 
 message RunningTrial {

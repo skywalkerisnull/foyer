@@ -18,7 +18,7 @@ public sealed class CookSessionEntity
     public int Servings { get; set; }
     public int ExtraToFreeze { get; set; }
     public int WeightGrams { get; set; }
-    /// <summary>The <c>Doneness</c>; 0 = the guide's first.</summary>
+    /// <summary>The <c>Doneness</c>, settled when it started; 0 where there's no guide.</summary>
     public short Doneness { get; set; }
     /// <summary>Work back from this. At most one of <see cref="ServeTime"/> and <see cref="StartTime"/>.</summary>
     public DateTimeOffset? ServeTime { get; set; }
@@ -26,6 +26,10 @@ public sealed class CookSessionEntity
     public DateTimeOffset? StartTime { get; set; }
     /// <summary>1 active, 2 finished.</summary>
     public short State { get; set; }
+    /// <summary>Minutes the oven took to heat in this home when it started, so changing that moves no cook under way; null for the usual, as before it was kept.</summary>
+    public int? OvenHeats { get; set; }
+    /// <summary>The air fryer's, the same.</summary>
+    public int? AirFryerHeats { get; set; }
     /// <summary>Goes up by one with every change; bumping it takes the row lock that serialises cooks.</summary>
     public long Version { get; set; } = 1;
     public Guid? StartedBy { get; set; }
