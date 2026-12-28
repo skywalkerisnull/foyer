@@ -156,6 +156,57 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
         Assert.DoesNotContain(await api.ListImportsAsync(ct: Ct), i => i.State == ImportState.Draft);
     }
 
+    // One file ends at noon, after the first coffee, and the other goes on with the second.
+    private static string Noon => File("111122223", 100, Winter[0], Winter[1]);
+    private static string Evening => File("111122223", 74.90m, Winter[2], Winter[3]);
+
+    [Fact]
+    public async Task The_same_purchase_twice_in_a_day_is_saved_twice_from_two_files_and_never_again()
+    {
+        await DropTogetherAsync(("noon.csv", Noon), ("evening.csv", Evening));
+        Assert.Contains("1 looks like a repeat, but the bank’s balance counts it.", Pages.Words(await browser.ReadPageAsync(ImportsTogether.Address)));
+        await ImportAsync();
+        await HasBothAsync();
+
+        await DropTogetherAsync(("noon again.csv", Noon), ("evening again.csv", Evening));
+        await ImportAsync();
+        await HasBothAsync();
+        Assert.DoesNotContain(await api.ListImportsAsync(ct: Ct), i => i.State == ImportState.Draft);
+
+        // Without the first file, the other's coffee stays.
+        foreach (var name in new[] { "evening again.csv", "noon again.csv", "noon.csv" })
+        {
+            var id = (await api.ListImportsAsync(ct: Ct)).Single(i => i.FileName == name).Id;
+            await api.UndoImportAsync(id, (await api.GetImportAsync(id, Ct)).PlanToken, ct: Ct);
+        }
+
+        var left = await home.TransactionsAsync(await OnlyAccountAsync());
+        Assert.Equal([-5_00L, 812_40L], left.Select(t => t.AmountCents).Order());
+
+        async Task HasBothAsync()
+        {
+            var account = await OnlyAccountAsync();
+            Assert.Equal([-20_10L, -5_00L, -5_00L, 812_40L], (await home.TransactionsAsync(account)).Select(t => t.AmountCents).Order());
+            Assert.Equal((100_00L, 882_30L), (account.OpeningBalanceCents, (await home.AccountAsync(account.Id)).BalanceCents));
+        }
+    }
+
+    [Fact]
+    public async Task The_second_of_two_the_same_is_asked_about_on_its_files_own_page()
+    {
+        await DropTogetherAsync(("noon.csv", Noon), ("other.csv", File("999988887", 5, ("03 Mar 26", 1, "Interest", ""))));
+        await ImportAsync();
+        using var one = await DropAsync(("evening.csv", Evening));
+
+        var preview = await api.GetImportPreviewAsync(one.Headers.Location!.OriginalString.Split('/')[^1], Ct);
+        var coffee = Assert.Single(preview.Rows, r => r.State == ImportRowState.PossibleDuplicate);
+        Assert.Equal((ImportRepeats.Separate, -5_00L), (preview.Repeats, coffee.AmountCents));
+        await api.ConfirmImportAsync(new() { Id = preview.Import.Id, Version = preview.Import.Version, PlanToken = preview.PlanToken, IncludeLines = { coffee.Line } }, Ct);
+
+        var account = (await api.ListAccountsAsync(true, Ct)).Single(a => a.LastFour == "2223");
+        Assert.Equal((4, 882_30L), ((await home.TransactionsAsync(account)).Count, (await home.AccountAsync(account.Id)).BalanceCents));
+    }
+
     [Fact]
     public async Task An_earlier_file_dropped_later_moves_the_opening_back()
     {

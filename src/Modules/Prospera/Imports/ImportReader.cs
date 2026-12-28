@@ -71,13 +71,16 @@ internal static class ImportReader
     /// <summary>Whether a CSV file has anything on any line.</summary>
     public static bool HasRecords(byte[] content) => CsvReader.Read(ImportText.Decode(content)).Any();
 
-    public static async Task<ImportReading> PlanAsync(ProsperaDbContext db, Guid accountId, ParsedFile file, CancellationToken ct, IReadOnlySet<int>? insisted = null)
+    /// <param name="stands">What the account opens with, and comes to on the file's last date; without it the file's balance has no say.</param>
+    public static async Task<ImportReading> PlanAsync(
+        ProsperaDbContext db, Guid accountId, ParsedFile file, CancellationToken ct, IReadOnlySet<int>? insisted = null, ((DateOnly, long) Opening, long? Balance)? stands = null)
     {
         var (existing, isFirst) = await ExistingAsync(db, accountId, file, ct);
-        return new(file, ImportPlanner.Plan(file.Rows, existing, insisted), isFirst);
+        var plan = ImportPlanner.Plan(file.Rows, existing, insisted);
+        return new(file, stands is var (opening, balance) ? ImportPlanner.Separate(file, plan, existing, opening, balance) : plan, isFirst);
     }
 
-    /// <summary>What the account has that the file's rows could be, and whether it has no transactions at all.</summary>
+    /// <summary>What the account has that the file's rows could be, with its last transaction, and whether it has no transactions at all.</summary>
     public static async Task<(IReadOnlyList<ExistingRow> Rows, bool IsFirst)> ExistingAsync(ProsperaDbContext db, Guid accountId, ParsedFile file, CancellationToken ct)
     {
         var transactions = db.Transactions.Where(t => t.AccountId == accountId);
@@ -94,13 +97,16 @@ internal static class ImportReader
                 .Select(t => new ExistingRow(t.Id, t.Date, t.AmountCents, t.MatchText, t.BankId, t.Occurrence, false)).ToListAsync(ct));
         }
 
-        var empty = existing.Count == 0 && !await transactions.AnyAsync(ct);
+        // The last one there is as well, which says whether the file goes on from there.
+        var latest = await transactions.OrderByDescending(t => t.Date).ThenByDescending(t => t.Id)
+            .Select(t => new ExistingRow(t.Id, t.Date, t.AmountCents, t.MatchText, t.BankId, t.Occurrence, false)).FirstOrDefaultAsync(ct);
+        if (latest is not null && !existing.Exists(e => e.Id == latest.Id)) existing.Add(latest);
         // What people have said before about rows like these.
         existing.AddRange(await db.ImportAnswers
             .Where(a => ((a.Date >= from && a.Date <= to) || bankIds.Contains(a.BankId)) && transactions.Any(t => t.Id == a.TransactionId))
             .OrderBy(a => a.Id)
             .Select(a => new ExistingRow(a.TransactionId, a.Date, a.AmountCents, a.MatchText, a.BankId, 0, true)).ToListAsync(ct));
-        return (existing, empty);
+        return (existing, latest is null);
     }
 
     /// <summary>What each column holds, for choosing a mapping. Account numbers are reduced, as they are in descriptions.</summary>
