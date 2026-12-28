@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Foyer;
 using Google.Protobuf;
 using Grpc.Core;
@@ -21,6 +22,14 @@ public sealed class WeekStartTests(ProsperaFixture fixture) : IClassFixture<Pros
 
     private static Task<WeekStart> ChangeAsync(BudgetScene scene, DayOfWeek starts, uint number) =>
         scene.Api.ChangeWeekStartAsync(new() { Starts = starts.ToProto(), Number = number }, Ct);
+
+    private async Task<HttpClient> BrowserAsync(BudgetScene scene)
+    {
+        var subject = ProsperaFixture.NewSubject("Kim");
+        using (var api = await fixture.ApiClientAsync(scene.Host, ProsperaRoles.Member, subject))
+            await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
+        return await ProsperaFixture.PageClientAsync(scene.Host, subject);
+    }
 
     /// <summary>The worked example with its bills, shared spending, a goal, a personal budget, an envelope that starts later and one that has stopped.</summary>
     private static async Task<(string Goal, Envelope Eating)> FillAsync(BudgetScene scene)
@@ -151,12 +160,15 @@ public sealed class WeekStartTests(ProsperaFixture fixture) : IClassFixture<Pros
             var preview = await scene.Api.PreviewWeekStartAsync(then.ToProto(), Ct);
             Assert.Equal((number, 2), (preview.Now.Number, preview.Budgets.Count));
             await ChangeAsync(scene, then, number);
+            Assert.Contains(preview.Budgets, b => b.Then.HasSafeCents);
             foreach (var budget in preview.Budgets)
             {
                 var week = await scene.WeekAsync(budget.BudgetId);
                 var spending = week.Envelopes.Where(e => e.Kind == EnvelopeKind.Spending).ToList();
                 Assert.Equal((budget.Then.From, budget.Then.To, budget.Then.BudgetCents, budget.Then.SpentCents, budget.Then.LeftCents),
                     (week.From, week.To, spending.Sum(e => e.BudgetCents), spending.Sum(e => e.SpentCents), spending.Sum(e => e.LeftCents)));
+                var safe = await scene.Api.GetSafeToSpendAsync(budget.BudgetId, Ct);
+                Assert.Equal(safe.Basis == SafeToSpendBasis.NothingSetUp ? null : safe.SafeCents, budget.Then.HasSafeCents ? budget.Then.SafeCents : (long?)null);
             }
         }
     }
@@ -180,6 +192,84 @@ public sealed class WeekStartTests(ProsperaFixture fixture) : IClassFixture<Pros
         await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = 210_00, FromWeek = Day(2026, 12, 21), WeekNumber = 2 }, Ct);
         Assert.Equal((70_00L, 210_00L, 210_00L), (await WeekOfAsync(14), await WeekOfAsync(21), await WeekOfAsync(28)));
         Assert.Contains((await scene.Home.ChangesAsync(envelope.Id)).SelectMany(c => c.Fields), f => f.OldValue == "14000" && f.NewValue == "21000");
+    }
+
+    [Fact]
+    public async Task What_began_inside_a_week_is_named_before_it_is_replaced_and_in_the_answer()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var (envelope, _) = await scene.EnvelopeAsync(100_00);
+        using var browser = await BrowserAsync(scene);
+        var form = $"/prospera/week/envelopes/{envelope.Id}/amount";
+        Assert.DoesNotContain("this also replaces", await browser.ReadPageAsync(form));
+
+        await ChangeAsync(scene, DayOfWeek.Thursday, 0);
+        Assert.Empty((await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = 150_00, FromWeek = Day(2026, 12, 31), WeekNumber = 1 }, Ct)).Replaced);
+        Assert.DoesNotContain("this also replaces", await browser.ReadPageAsync(form));
+        await ChangeAsync(scene, DayOfWeek.Monday, 1);
+
+        Assert.Contains("Set for the week of Mon 28 Dec 2026, this also replaces $150.00 from Thu 31 Dec 2026.", await browser.ReadPageAsync(form));
+        // Another week leaves it alone.
+        Assert.Empty((await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = 110_00, FromWeek = Day(2026, 12, 21), WeekNumber = 2 }, Ct)).Replaced);
+        var answer = await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = 120_00, FromWeek = Day(2026, 12, 28), WeekNumber = 2 }, Ct);
+        Assert.Equal([new EnvelopeAmount { FromWeek = Day(2026, 12, 31), WeeklyCents = 150_00 }], answer.Replaced);
+        Assert.Equal(120_00, answer.Envelope.Amounts.Single(a => a.FromWeek.Equals(Day(2026, 12, 31))).WeeklyCents);
+    }
+
+    [Fact]
+    public async Task Every_form_that_names_a_week_says_which_weeks_it_was_drawn_up_with()
+    {
+        await using var scene = await BudgetScene.CreateAsync(fixture);
+        var holidays = (await scene.WorkedExampleAsync())[3].Envelope;
+        var goal = await scene.Api.CreateGoalAsync(new() { Name = "Big trip", EnvelopeId = holidays.Id, TargetCents = 9_000_00, TargetDate = Day(2027, 6, 30) }, Ct);
+        var loose = await scene.Home.AddCategoryAsync();
+        foreach (var day in new[] { 5, 12, 19, 26 }) await scene.Home.SpendAsync(scene.Card, Day(2026, 11, day), -50_00, categoryId: loose.Id);
+        using var browser = await BrowserAsync(scene);
+        await ChangeAsync(scene, DayOfWeek.Sunday, 0);
+
+        var start = "/prospera/settle/start?from=2026-11-08";
+        var pages = new Dictionary<string, (string Page, string Action)>
+        {
+            ["/prospera/week/add"] = ("/prospera/week/add", "/prospera/week/add"),
+            ["/prospera/week/setup"] = ("/prospera/week/setup", "/prospera/week/setup"),
+            ["/prospera/week/envelopes/{id:guid}/amount"] = ($"/prospera/week/envelopes/{holidays.Id}/amount", $"/prospera/week/envelopes/{holidays.Id}/amount"),
+            ["/prospera/week/envelopes/{id:guid}/stop"] = ($"/prospera/week/envelopes/{holidays.Id}/stop", $"/prospera/week/envelopes/{holidays.Id}/stop"),
+            ["/prospera/week/settings/{budgetId:guid}/start"] = ($"/prospera/week/settings/{BudgetScene.Joint}/start", $"/prospera/week/settings/{BudgetScene.Joint}/start"),
+            ["/prospera/week/starts/change"] = ("/prospera/week/starts?starts=Friday", "/prospera/week/starts/change"),
+            ["/prospera/goals/{id:guid}/amount"] = ($"/prospera/goals/{goal.Id}/amount", $"/prospera/goals/{goal.Id}/amount"),
+            ["/prospera/settle/on"] = (start, "/prospera/settle/on"),
+            ["/prospera/settle/change"] = (start, "/prospera/settle/change"),
+        };
+        // Every form whose address calls a method that names a week. Turning sharing off names none.
+        Assert.Equal(pages.Keys.Append("/prospera/settle/off").Order(StringComparer.Ordinal), FormsThatNameAWeek().Order(StringComparer.Ordinal));
+        foreach (var (address, (page, action)) in pages)
+        {
+            if (address == "/prospera/settle/change")
+                await scene.Api.SetSharingAsync(new() { Version = (await scene.Api.GetSharingAsync(Ct)).Version, Choice = new() { On = true, From = Day(2026, 11, 8), WeekNumber = 1 } }, Ct);
+            var form = Regex.Match(await browser.ReadPageAsync(page), $"<form[^>]*action=\"{Regex.Escape(action)}(\\?[^\"]*)?\".*?</form>", RegexOptions.Singleline).Value;
+            Assert.True(form.Contains("name=\"week_number\" value=\"1\"", StringComparison.Ordinal), $"{address}: {(form.Length == 0 ? "no such form" : "no week_number")}");
+        }
+
+        // A goal's is saved after one change, and after it's put back.
+        foreach (var (amount, back) in new[] { (300_00L, true), (301_00L, false) })
+        {
+            using var raised = await browser.SendFormAsync($"/prospera/goals/{goal.Id}/amount", $"/prospera/goals/{goal.Id}/amount", ("weekly_cents", (amount / 100).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            Assert.True((int)raised.StatusCode < 400, raised.StatusCode.ToString());
+            Assert.Equal(amount, (await scene.Api.ListEnvelopesAsync(BudgetScene.Joint, ct: Ct)).Single(e => e.Id == holidays.Id).WeeklyCents);
+            if (!back) break;
+            await scene.Api.SetEnvelopeAmountAsync(new() { Id = holidays.Id, WeeklyCents = 100_00, WeekNumber = 1 }, Ct);
+            await ChangeAsync(scene, DayOfWeek.Monday, 1);
+        }
+
+        static IEnumerable<string> FormsThatNameAWeek()
+        {
+            var root = new DirectoryInfo(AppContext.BaseDirectory);
+            while (!File.Exists(Path.Combine(root!.FullName, "Foyer.slnx"))) root = root.Parent;
+            return Directory.EnumerateFiles(Path.Combine(root.FullName, "src/Modules/Prospera/Web"), "*.cs", SearchOption.AllDirectories)
+                .SelectMany(f => File.ReadAllText(f).Split("app.MapForm(").Skip(1))
+                .Where(f => Regex.IsMatch(f, @"api\.(SetEnvelopeAmount|CreateEnvelope|ArchiveEnvelope|UpdateBudget|SetSharing|ChangeWeekStart)Async\("))
+                .Select(f => Regex.Match(f, "\"([^\"]+)\"").Groups[1].Value);
+        }
     }
 
     [Fact]
@@ -254,10 +344,7 @@ public sealed class WeekStartTests(ProsperaFixture fixture) : IClassFixture<Pros
     {
         await using var scene = await BudgetScene.CreateAsync(fixture);
         await scene.WorkedExampleAsync();
-        var subject = ProsperaFixture.NewSubject("Kim");
-        using (var api = await fixture.ApiClientAsync(scene.Host, ProsperaRoles.Member, subject))
-            await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
-        using var browser = await ProsperaFixture.PageClientAsync(scene.Host, subject);
+        using var browser = await BrowserAsync(scene);
 
         var page = await browser.ReadPageAsync("/prospera/week/starts?starts=Sunday");
         Assert.Contains("Mon 21 Dec to Sun 27 Dec", page);

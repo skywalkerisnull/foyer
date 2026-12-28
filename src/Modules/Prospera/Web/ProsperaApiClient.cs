@@ -501,8 +501,8 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     public Task<Envelope> UpdateEnvelopeAsync(UpdateEnvelopeRequest request, CancellationToken ct = default) =>
         SendAsync<Envelope>(HttpMethod.Put, $"v1/envelopes/{Uri.EscapeDataString(request.Id)}", request, ct);
 
-    public Task<Envelope> SetEnvelopeAmountAsync(SetEnvelopeAmountRequest request, CancellationToken ct = default) =>
-        SendAsync<Envelope>(HttpMethod.Post, $"v1/envelopes/{Uri.EscapeDataString(request.Id)}:setAmount", request, ct);
+    public Task<SetEnvelopeAmountResponse> SetEnvelopeAmountAsync(SetEnvelopeAmountRequest request, CancellationToken ct = default) =>
+        SendAsync<SetEnvelopeAmountResponse>(HttpMethod.Post, $"v1/envelopes/{Uri.EscapeDataString(request.Id)}:setAmount", request, ct);
 
     public Task<Envelope> ArchiveEnvelopeAsync(ArchiveEnvelopeRequest request, CancellationToken ct = default) =>
         SendAsync<Envelope>(HttpMethod.Post, $"v1/envelopes/{Uri.EscapeDataString(request.Id)}:archive", request, ct);

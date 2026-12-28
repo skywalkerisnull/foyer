@@ -59,6 +59,7 @@ public partial class _20261228221629_WeekStartsOn : Migration
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        // Fails once any week has begun on another day. Going back is starting the older version, which reads these tables as they are, not this.
         migrationBuilder.DropTable(
             name: "week_changes");
 

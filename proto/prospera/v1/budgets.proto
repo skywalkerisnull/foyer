@@ -182,12 +182,12 @@ service BudgetService {
   }
 
   // Sets an envelope's weekly amount from a week until the next week an amount is set for. Earlier weeks keep
-  // theirs.
+  // theirs. An amount that begins inside that week, from when weeks started on another day, is replaced too, and
+  // the answer says what it was.
   rpc SetEnvelopeAmount(SetEnvelopeAmountRequest) returns (SetEnvelopeAmountResponse) {
     option (google.api.http) = {
       post: "/v1/envelopes/{id}:setAmount"
       body: "*"
-      response_body: "envelope"
     };
   }
 
@@ -958,6 +958,8 @@ message SetEnvelopeAmountRequest {
 message SetEnvelopeAmountResponse {
   // The changed envelope.
   Envelope envelope = 1;
+  // The amounts that began inside the week and were replaced along with it, as they were, in order.
+  repeated EnvelopeAmount replaced = 2;
 }
 
 // Stops an envelope.

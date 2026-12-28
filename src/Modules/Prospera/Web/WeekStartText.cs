@@ -35,5 +35,30 @@ internal static class WeekStartText
         if (now.HasSafeCents && then.HasSafeCents) yield return ("Safe to spend", MoneyText.Format(now.SafeCents), MoneyText.Format(then.SafeCents));
     }
 
+    /// <summary>
+    /// The amounts that begin inside a week, from when weeks started on another day. Setting that week's amount replaces them too, so the forms name them first. The API's rule is in
+    /// <see cref="Budgets.BudgetGrpcService.SetEnvelopeAmount"/>.
+    /// </summary>
+    public static IEnumerable<ReplacedAmount> Replaced(Envelope envelope, Budget budget)
+    {
+        var begins = envelope.StartWeek.ToDay();
+        foreach (var amount in envelope.Amounts.OrderBy(a => a.FromWeek.ToDay()))
+        {
+            var from = amount.FromWeek.ToDay();
+            var first = Budgets.BudgetCalendar.WeekStart(from, budget.WeekStarts.ToDay());
+            if (from > first && from > begins) yield return new(first, from, amount.WeeklyCents);
+        }
+    }
+
+    /// <summary>"Set for the week of Mon 28 Dec 2026, this also replaces $150.00 from Thu 31 Dec 2026."</summary>
+    public static string Replaces(ReplacedAmount goes) => $"Set for the week of {Dated(goes.Week)}, this also replaces {MoneyText.Format(goes.WeeklyCents)} from {Dated(goes.From)}.";
+
+    private static string Dated(DateOnly day) => day.ToString("ddd d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+
     private static string Day(DateOnly day) => day.ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture);
 }
+
+/// <param name="Week">The first day of the week it begins inside.</param>
+/// <param name="From">The day it begins.</param>
+/// <param name="WeeklyCents">What it is.</param>
+internal sealed record ReplacedAmount(DateOnly Week, DateOnly From, long WeeklyCents);

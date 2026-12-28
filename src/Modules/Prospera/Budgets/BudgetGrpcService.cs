@@ -193,17 +193,20 @@ public sealed partial class BudgetGrpcService(
         }
 
         // One that starts inside the week, from when weeks started on another day, would otherwise take over a few days in. What it was is in the list of changes.
+        var response = new SetEnvelopeAmountResponse();
         var last = BudgetCalendar.WeekStart(week, starts).AddDays(6);
         foreach (var inside in envelope.Amounts.Where(a => a.FromWeek > week && a.FromWeek <= last && a.WeeklyCents != weekly).OrderBy(a => a.FromWeek))
         {
             Record(inside.FromWeek, inside.WeeklyCents);
+            response.Replaced.Add(new EnvelopeAmount { FromWeek = inside.FromWeek.ToProto(), WeeklyCents = inside.WeeklyCents });
             inside.WeeklyCents = weekly;
         }
 
         await db.SaveChangesAsync(ct);
 
         await transaction.CommitAsync(ct);
-        return new() { Envelope = await ToMessageAsync(envelope.Id, budget.Id, ct) };
+        response.Envelope = await ToMessageAsync(envelope.Id, budget.Id, ct);
+        return response;
 
         void Record(DateOnly from, long was) => changes.Record(RecordTypes.Envelope, envelope.Id, "amount_set",
         [
