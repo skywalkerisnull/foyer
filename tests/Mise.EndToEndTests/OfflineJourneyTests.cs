@@ -302,6 +302,61 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.Context.CloseAsync();
     }
 
+    /// <summary>What's saved is only for when Foyer doesn't answer: a phone that can't read it, or never finishes reading, still opens every page.</summary>
+    [Theory]
+    [InlineData("fails")]
+    [InlineData("hangs")]
+    public async Task Pages_open_when_the_phone_cant_read_what_it_saved(string storage)
+    {
+        var page = await SignInAsync();
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
+        await StorageGoesAsync(page, storage);
+
+        foreach (var (path, title) in new[] { ("/mise/recipes", "Recipes"), ("/mise/pantry", "What we have"), ("/mise/recipes", "Recipes") })
+        {
+            var answer = await page.GotoAsync(fixture.BaseUrl + path, new() { Timeout = 10_000 });
+            Assert.True(answer!.FromServiceWorker);
+            await Expect(page.Locator("h1")).ToContainTextAsync(title);
+            await Expect(page.Locator("html[data-saved], html[data-offline]")).ToHaveCountAsync(0);
+            Assert.NotEqual("none", await page.EvaluateAsync<string>("getComputedStyle(document.querySelector('.tabs')).borderTopStyle")); // styled
+        }
+
+        await page.Context.CloseAsync();
+    }
+
+    /// <summary>Reading what's kept takes longer than the worker waits before it asks Foyer too, and asking gets nowhere: a signal too weak to answer, or none. The kept file still comes.</summary>
+    [Theory]
+    [InlineData("slow-silent")]
+    [InlineData("slow-offline")]
+    public async Task A_kept_file_is_used_however_slowly_its_read_when_asking_gets_nowhere(string storage)
+    {
+        var page = await SignInAsync();
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
+        // Mise's own: Feeding has one on every page. Kept as this page asked for it: it isn't one of those the worker fetches by its plain name.
+        var script = (await page.Locator("script[src*='/mise/_assets/js/signalr.min.js?v=']").GetAttributeAsync("src"))!;
+        await page.WaitForFunctionAsync("async (file) => !!(await caches.match(file))", script);
+        await StorageGoesAsync(page, storage);
+
+        Assert.Equal("200", await page.EvaluateAsync<string>("""
+            (file) => Promise.race([fetch(file).then((r) => String(r.status), () => 'failed'), new Promise((r) => setTimeout(r, 8000, 'never came'))])
+            """, script));
+        await page.Context.CloseAsync();
+    }
+
+    /// <summary>From here the worker has the trouble with what it saved that <see cref="AwayFromHome"/> has by this name.</summary>
+    private async Task StorageGoesAsync(IPage page, string how)
+    {
+        await page.Context.AddCookiesAsync([new() { Name = "test-storage", Value = how, Url = fixture.BaseUrl }]);
+        await page.EvaluateAsync("""
+            async () => {
+              const registration = await navigator.serviceWorker.ready, old = registration.active;
+              await registration.update();
+              while (registration.active === old || registration.active.state !== 'activated') await new Promise((r) => setTimeout(r, 50));
+            }
+            """);
+    }
+
     [Fact]
     public async Task A_tab_is_one_request_for_its_page_and_nothing_else()
     {

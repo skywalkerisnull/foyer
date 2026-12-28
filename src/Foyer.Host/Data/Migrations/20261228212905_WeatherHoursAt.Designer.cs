@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20261228174218_SignInUsername")]
-partial class _20261228174218_SignInUsername
+[Migration("20261228212905_WeatherHoursAt")]
+partial class _20261228212905_WeatherHoursAt
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1457,11 +1457,6 @@ partial class _20261228174218_SignInUsername
                     .HasDefaultValue(false)
                     .HasColumnName("unconfirmed");
 
-                b.Property<string>("Username")
-                    .HasMaxLength(320)
-                    .HasColumnType("character varying(320)")
-                    .HasColumnName("username");
-
                 b.HasKey("Id");
 
                 b.HasIndex("PersonId")
@@ -1661,6 +1656,10 @@ partial class _20261228174218_SignInUsername
                     .HasMaxLength(255)
                     .HasColumnType("character varying(255)")
                     .HasColumnName("gust_sensor");
+
+                b.Property<DateTimeOffset?>("HoursAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("hours_at");
 
                 b.Property<string>("HouseCredit")
                     .HasMaxLength(200)

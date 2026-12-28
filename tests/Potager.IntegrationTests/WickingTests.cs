@@ -282,7 +282,7 @@ public sealed partial class WickingTests(Services services)
         await FillAsync(api, box, new { filledAt = Ago(2) });
         Assert.False((bool)(await WaterAsync(api))["weatherStale"]!);
         await using var data = NpgsqlDataSource.Create(foyer.Database);
-        await using var older = data.CreateCommand("UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours 5 minutes'");
+        await using var older = data.CreateCommand("UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours 5 minutes', hours_at = now() - interval '7 hours 5 minutes'");
         await older.ExecuteNonQueryAsync(Ct);
         var water = await WaterAsync(api);
         Assert.Equal((true, true), ((bool)water["known"]!, (bool)water["weatherStale"]!));

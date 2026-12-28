@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20261228174310_Merges")]
-partial class _20261228174310_Merges
+[Migration("20261228215314_SignInUsername")]
+partial class _20261228215314_SignInUsername
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -768,93 +768,6 @@ partial class _20261228174310_Merges
                     {
                         t.HasCheckConstraint("ck_memberships_kind", "kind IN (1, 2, 3)");
                     });
-            });
-
-        modelBuilder.Entity("Foyer.Host.Data.MergeEntity", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid")
-                    .HasColumnName("id");
-
-                b.Property<DateTimeOffset>("At")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("at");
-
-                b.Property<string>("ByIssuer")
-                    .HasMaxLength(300)
-                    .HasColumnType("character varying(300)")
-                    .HasColumnName("by_issuer");
-
-                b.Property<string>("ByName")
-                    .IsRequired()
-                    .HasMaxLength(40)
-                    .HasColumnType("character varying(40)")
-                    .HasColumnName("by_name");
-
-                b.Property<string>("ByObjectId")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
-                    .HasColumnName("by_object_id");
-
-                b.Property<string>("BySubject")
-                    .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
-                    .HasColumnName("by_subject");
-
-                b.Property<Guid>("OtherId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("other_id");
-
-                b.Property<string>("OtherName")
-                    .IsRequired()
-                    .HasMaxLength(40)
-                    .HasColumnType("character varying(40)")
-                    .HasColumnName("other_name");
-
-                b.Property<Guid>("PersonId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("person_id");
-
-                b.HasKey("Id");
-
-                b.HasIndex("PersonId");
-
-                b.ToTable("merges", "home");
-            });
-
-        modelBuilder.Entity("Foyer.Host.Data.MergeRequestEntity", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid")
-                    .HasColumnName("id");
-
-                b.Property<DateTimeOffset>("AskedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("asked_at");
-
-                b.Property<Guid>("AskedBy")
-                    .HasColumnType("uuid")
-                    .HasColumnName("asked_by");
-
-                b.Property<Guid>("KeepId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("keep_id");
-
-                b.Property<Guid>("OtherId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("other_id");
-
-                b.HasKey("Id");
-
-                b.HasIndex("AskedBy")
-                    .IsUnique();
-
-                b.HasIndex("KeepId");
-
-                b.HasIndex("OtherId");
-
-                b.ToTable("merge_requests", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.ModelUseEntity", b =>
@@ -1749,6 +1662,10 @@ partial class _20261228174310_Merges
                     .HasColumnType("character varying(255)")
                     .HasColumnName("gust_sensor");
 
+                b.Property<DateTimeOffset?>("HoursAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("hours_at");
+
                 b.Property<string>("HouseCredit")
                     .HasMaxLength(200)
                     .HasColumnType("character varying(200)")
@@ -1989,36 +1906,6 @@ partial class _20261228174310_Merges
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
                     .WithMany()
                     .HasForeignKey("PersonId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Foyer.Host.Data.MergeEntity", b =>
-            {
-                b.HasOne("Foyer.Host.Data.PersonEntity", null)
-                    .WithMany()
-                    .HasForeignKey("PersonId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Foyer.Host.Data.MergeRequestEntity", b =>
-            {
-                b.HasOne("Foyer.Host.Data.PersonEntity", null)
-                    .WithMany()
-                    .HasForeignKey("AskedBy")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("Foyer.Host.Data.PersonEntity", null)
-                    .WithMany()
-                    .HasForeignKey("KeepId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("Foyer.Host.Data.PersonEntity", null)
-                    .WithMany()
-                    .HasForeignKey("OtherId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

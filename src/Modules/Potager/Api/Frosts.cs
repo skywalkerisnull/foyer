@@ -22,9 +22,10 @@ public sealed class Frosts(PotagerDbContext db, GardenClock clock, IWeather weat
     /// <summary>What's likely each night. One the weather's too old to say anything of isn't there.</summary>
     public async Task<(HomeWeather? Home, IReadOnlyDictionary<DateOnly, NightAhead> Nights)> OnAsync(IReadOnlyCollection<DateOnly> nights, CancellationToken ct)
     {
-        var home = await weather.GetAsync(nights.Min(), nights.Max().AddDays(1), ct);
+        var all = await weather.GetAsync(nights.Min(), nights.Max().AddDays(1), ct);
         var known = new Dictionary<DateOnly, NightAhead>();
-        if (home?.FetchedAt is not { } at || clock.Now - at >= HomeWeather.Stale) return (home, known);
+        // By its hours if they're fresh, else by its days if those are.
+        if (all?.Within(HomeWeather.Stale, clock.Now) is not { } home) return (null, known);
         List<InTheCold>? growing = null;
         var below = settings.Get(GardenSettings.FrostBelow);
         foreach (var night in nights.Distinct())

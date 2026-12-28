@@ -1,0 +1,58 @@
+@page "/mise/week"
+@attribute [Authorize(Policy = MisePolicies.Adult)]
+@attribute [Authorize(Policy = MisePolicies.Plan)]
+@inject MiseApiClient Api
+
+@* The setting mise.week_starts: choose a day, see what it would do, then change it. Foyer's settings page leads here. *@
+<PageTitle>Week starts on · Mise</PageTitle>
+
+@if (now is not null)
+{
+    <div class="week-starts">
+        <PageHeader Title="Week starts on" />
+        @if (Error is { Length: > 0 }) { <Alert Tone="AlertTone.Error">@(Error.Length > 300 ? Error[..300] : Error)</Alert> }
+        @if (Done) { <Alert Tone="AlertTone.Success" id="week-changed">Your weeks start on @now.Starts now.</Alert> }
+        <Card>
+            <form method="get" action="/mise/week" class="form-stack" id="week-choose">
+                <SelectField Id="starts" Name="starts" Label="First day of the plan's weeks" Value="@(preview?.Starts ?? now.Starts)" Options="Days" />
+                <Button Variant="ButtonVariant.Secondary">See what will happen</Button>
+            </form>
+        </Card>
+        @if (preview is { Refused.Length: > 0 })
+        {
+            <Alert Tone="AlertTone.Warn" id="week-refused">@preview.Refused</Alert>
+        }
+        else if (preview is not null)
+        {
+            <Card>
+                <form method="post" action="/mise/week" class="form-stack" id="week-change">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="starts" value="@preview.Starts" />
+                    <input type="hidden" name="number" value="@preview.Number" />
+                    @foreach (var list in preview.Begun) { <input type="hidden" name="begun" value="@list.WeekStart" /> }
+                    <h2 class="t-h3">What will happen</h2>
+                    <ul>@foreach (var line in WeekStartText.Lines(preview)) { <li>@line</li> }</ul>
+                    <Button>Change to @preview.Starts</Button>
+                </form>
+            </Card>
+        }
+        <p><a class="text-link" href="/settings#mise.week_starts">Back to Settings</a></p>
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery] public string? Starts { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    [SupplyParameterFromQuery] public bool Done { get; set; }
+
+    private static readonly IReadOnlyList<SelectOption> Days = [.. MiseSettings.WeekStarts.Choices!.Select(c => new SelectOption(c.Value, c.Name))];
+    private GetWeekStartResponse? now;
+    private PreviewWeekStartResponse? preview;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var current = await Api.GetWeekStartAsync();
+        if (MiseSettings.WeekStarts.Read(Starts) is { } day) preview = await Api.PreviewWeekStartAsync(day);
+        now = current;
+    }
+}

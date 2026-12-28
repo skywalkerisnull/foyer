@@ -75,7 +75,7 @@ public static class ProductText
 
     /// <summary>Where a saved link goes back to: the shopping list, the recipe's products, or all the products.</summary>
     public static string Back(string? recipe, string? week) =>
-        Weeks.TryParse(week, out var date) ? $"/mise/shopping/{Weeks.ToText(Weeks.StartOf(date))}"
+        Weeks.TryParse(week, out var date) ? $"/mise/shopping/{Weeks.ToText(date)}"
         : Guid.TryParse(recipe, out var id) ? $"/mise/recipes/{id}/products"
         : "/mise/products";
 

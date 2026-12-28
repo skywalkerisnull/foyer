@@ -1,3 +1,4 @@
+using Mise.Server.Plans;
 using AngleSharp.Dom;
 using Mise.Contracts.Plans.V1;
 using Mise.Server.Web;
@@ -186,7 +187,7 @@ public class DidntHappenPanelTests
         });
 
         var open = await Render(true, null);
-        var form = open.QuerySelector($"form[action='/mise/shopping/{WeekStart}/shopped'][hx-target='#shopping-list']")!;
+        var form = open.QuerySelector($"form[action='/mise/shopping/{Weeks.ToText(Weeks.Middle(DateOnly.Parse(WeekStart, null)))}/shopped'][hx-target='#shopping-list']")!;
         Assert.Equal("true", form.QuerySelector("input[name=shopped]")!.GetAttribute("value"));
         Assert.Equal("Done shopping", form.QuerySelector("button.btn--secondary.btn--block")!.TextContent.Trim());
         Assert.Contains("Meals moved to another week after this stay on this list.", form.TextContent);

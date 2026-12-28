@@ -261,11 +261,14 @@ internal sealed partial class HouseholdSettings(NpgsqlDataSource data, ModuleSet
         while (await read.ReadAsync(ct)) said[read.GetString(0)] = new(read.IsDBNull(1) ? null : read.GetString(1), null, read.IsDBNull(2) ? null : read.GetString(2), read.IsDBNull(3) ? null : read.GetFieldValue<DateTimeOffset>(3));
         foreach (var setting in modules.Settings.Select(s => s.Setting))
         {
-            if (reader.Files(setting.Id) is not null) said[setting.Id] = (said.GetValueOrDefault(setting.Id) ?? new(null, null, null, null)) with { Usual = UsualOf(setting) };
+            if (HasStarted(reader, setting)) said[setting.Id] = (said.GetValueOrDefault(setting.Id) ?? new(null, null, null, null)) with { Usual = UsualOf(setting) };
         }
 
         return said;
     }
+
+    /// <summary>Whether its part has started with this version, by what that wrote down of its files. One without a key is in no file, so nothing is written down for it and it's taken as started.</summary>
+    internal static bool HasStarted(SettingsReader reader, Setting setting) => setting.Key is null || reader.Files(setting.Id) is not null;
 
     /// <summary>What it is while the home hasn't chosen.</summary>
     private string UsualOf(Setting setting) => reader.Work(setting, Whom.Platform).Value;

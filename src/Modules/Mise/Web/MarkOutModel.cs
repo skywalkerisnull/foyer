@@ -85,7 +85,7 @@ public static class MarkOutPanels
     public static async Task<MarkOutModel> LoadAsync(MiseApiClient api, DateOnly date, int? slot, bool canPlan, Posted? posted, CancellationToken ct)
     {
         var meal = SlotOf(slot);
-        var weekStart = Weeks.ToText(Weeks.StartOf(date));
+        var weekStart = Weeks.ToText(date);
         var people = api.ListPeopleAsync(ct);
         var absences = api.ListAbsencesAsync(Weeks.ToText(date), Weeks.ToText(date), ct);
         return posted is null
