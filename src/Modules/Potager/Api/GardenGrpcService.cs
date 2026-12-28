@@ -17,11 +17,17 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     public override async Task<GetGardenResponse> GetGarden(GetGardenRequest request, ServerCallContext context)
     {
         var (today, now, ct) = (clock.Today, clock.Now, context.CancellationToken);
+        var problems = new Problems();
+        var on = problems.Past(request.On, today) is { } asked && asked < today ? asked : (DateOnly?)null;
+        problems.Throw();
         var beds = await db.Beds.AsNoTracking().OrderBy(b => b.NameKey).ToListAsync(ct);
-        var growing = (await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId != null).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.BedId!.Value);
+        var plantings = db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.BedId != null);
+        var growing = (await (on is { } day ? plantings.InOn(day) : plantings.Where(p => p.FinishedOn == null)).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.BedId!.Value);
+        var garden = await db.Garden.AsNoTracking().FirstOrDefaultAsync(ct) is { } said ? ToContract(said) : null;
+        if (on is { } then) return new() { On = then.Day(), Garden = garden, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], then)) } };
         var wicking = await boxes.NowAsync(ct);
         var due = await DueAsync(wicking, ct);
-        var response = new GetGardenResponse { Garden = await db.Garden.AsNoTracking().FirstOrDefaultAsync(ct) is { } garden ? ToContract(garden) : null, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, Marks(due, b.Id, growing[b.Id]), Water(wicking, b.Id))) } };
+        var response = new GetGardenResponse { Garden = garden, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, Marks(due, b.Id, growing[b.Id]), Water(wicking, b.Id))) } };
         if (wicking.Weather is { } home)
         {
             (response.WeatherLine, response.WeatherStale, response.Credit, response.CreditUrl) = (WeatherLine.Of(home, now, today), home.FetchedAt is { } at && now - at >= HomeWeather.Stale, home.Credit, home.CreditUrl);
@@ -62,6 +68,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
             Bed = BedGrpcService.ToContract(bed, growing, today, Marks(await DueAsync(wicking, ct), id, growing), Water(wicking, id)),
             Free = { bed.Kind == (short)BedKind.Tree ? [] : BedPlots.Free(bed, growing, garden) },
             Before = { all.Where(p => p.FinishedOn is not null).OrderByDescending(p => p.FinishedOn).ThenByDescending(p => p.StartedOn).Select(p => PlantingGrpcService.ToContract(p, today, garden)) },
+            Families = { !Rotation.In((BedKind)bed.Kind) ? [] : Rotation.Waiting(today, BedPlots.Grown(all)).Select(g => new FamilyHere { Family = g.Family, FamilyName = Rotation.Name(g.Family), PlantName = g.Plant, LastOn = g.To.Day(), ClearOn = Rotation.Clear(g).Day() }) },
         };
     }
 

@@ -191,6 +191,8 @@ message Growing {
   Area area = 6;
   // How many plants. Zero when it isn't said.
   int32 count = 7;
+  // "Tomato family". Empty when nobody has said.
+  string family_name = 8;
 }
 
 message ListBedsRequest {}

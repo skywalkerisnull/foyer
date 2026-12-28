@@ -52,7 +52,7 @@
       same: () => false,
       show: goTo('/potager/garden'),
       added: change => {
-        if (location.pathname === '/potager/garden') document.getElementById('bed-' + foyer.field(change, 'Form.Bed').split(':')[0])?.append(line(change.label, WAITS));
+        if (location.pathname === '/potager/garden' && !new URLSearchParams(location.search).has('on')) document.getElementById('bed-' + foyer.field(change, 'Form.Bed').split(':')[0])?.append(line(change.label, WAITS));
       } },
     { url: FINISH,
       label: form => `Finished: ${form.closest('.wrap').querySelector('h1').textContent}`,

@@ -134,6 +134,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             {
                 t.HasCheckConstraint("ck_plants_start", "start BETWEEN 0 AND 4");
                 t.HasCheckConstraint("ck_plants_window", "(sow_from IS NULL) = (sow_to IS NULL) AND sow_from BETWEEN 1 AND 12 AND sow_to BETWEEN 1 AND 12");
+                t.HasCheckConstraint("ck_plants_family", "family BETWEEN 0 AND 13");
                 t.HasCheckConstraint("ck_plants_seed", "seed_keeps_years BETWEEN 1 AND 50");
             });
             e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
@@ -151,6 +152,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.Source).HasColumnName("source").HasMaxLength(200);
             e.Property(p => p.PantryNote).HasColumnName("pantry_note").HasMaxLength(200).HasDefaultValue("");
             e.Property(p => p.SeedKeepsYears).HasColumnName("seed_keeps_years");
+            e.Property(p => p.Family).HasColumnName("family").HasDefaultValue((short)0);
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(p => p.NameKey).IsUnique();
         });

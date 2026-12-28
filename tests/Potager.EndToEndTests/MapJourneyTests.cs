@@ -356,6 +356,23 @@ public class MapJourneyTests(Services services, Browser browser)
     }
 
     [Fact]
+    public async Task The_garden_on_another_day_is_only_looked_at()
+    {
+        await using var phone = await StartAsync();
+        await PlantedAsync(phone);
+        var page = phone.Page;
+        await phone.GoAsync("garden");
+        var before = page.Locator("section", new() { HasText = "Another day" }).Locator("a").Nth(3);
+        await before.ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("The garden on 15 ");
+        await Expect(page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true })).ToHaveCountAsync(0);
+        await Expect(page.Locator("a.bare, a.plot")).ToHaveCountAsync(0);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Back to today" }).ClickAsync();
+        await Expect(page.Locator("a.plot")).Not.ToHaveCountAsync(0);
+        Assert.Empty(phone.Problems);
+    }
+
+    [Fact]
     public async Task The_map_is_worked_by_keyboard()
     {
         await using var phone = await StartAsync();

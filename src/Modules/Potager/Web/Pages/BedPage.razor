@@ -38,6 +38,17 @@
                 }
             </section>
         }
+        @if (found.Families.Count > 0)
+        {
+            <section>
+                <h2>Give these a rest here</h2>
+                <p class="n">Related plants share pests and diseases that stay in the soil, so three years between them is best.</p>
+                @foreach (var f in found.Families)
+                {
+                    <div class="li"><span class="grow"><strong>@f.FamilyName</strong><small>@f.PlantName, until @Month(f.LastOn)</small></span><span>Clear @Month(f.ClearOn)</span></div>
+                }
+            </section>
+        }
         <p><a href="/potager/garden">The garden</a></p>
     </div>
 }
@@ -48,6 +59,7 @@
     private GetBedResponse? found;
     private Bed? bed;
     [SupplyParameterFromQuery(Name = "kept")] private string? Kept { get; set; }
+    private static string Month(string day) => Rotation.Month(GardenText.Day(day)!.Value);
     private bool may, mayFill;
     private IReadOnlyList<Fill> fills = [];
 

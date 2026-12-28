@@ -56,6 +56,14 @@ internal sealed class Problems
         return null;
     }
 
+    /// <summary>Today, or a day before it.</summary>
+    public DateOnly? Past(string value, DateOnly today)
+    {
+        var day = Day(value, "on");
+        Check(!(day > today), "on", "That day hasn't come yet.");
+        return day;
+    }
+
     public void Throw()
     {
         if (found.Count == 0) return;

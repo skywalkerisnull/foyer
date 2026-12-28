@@ -26,14 +26,26 @@ internal static class BedPlots
 
     public static Area ToContract(Plot p) => new() { XCm = p.X, YCm = p.Y, WidthCm = p.Width, LengthCm = p.Length };
 
-    /// <summary>What's worth knowing about each that's growing: which others its place lies over.</summary>
+    /// <summary>What was in the ground that day. What was finished on it had gone, as today's has.</summary>
+    public static IQueryable<PlantingEntity> InOn(this IQueryable<PlantingEntity> plantings, DateOnly day) => plantings.Where(p => p.StartedOn <= day && (p.FinishedOn == null || p.FinishedOn > day));
+
+    /// <summary>What's finished, for the rotation.</summary>
+    public static IEnumerable<Grown> Grown(IEnumerable<PlantingEntity> plantings) => plantings.Where(p => p.FinishedOn is not null).Select(p => new Grown((Family)p.Plant.Family, p.Plant.Name, p.StartedOn, p.FinishedOn!.Value, p.Area));
+
+    /// <summary>What's worth knowing about each that's growing: which others its place lies over, and whether its family was there too lately.</summary>
     public static async Task<ILookup<Guid, string>> WarningsAsync(PotagerDbContext db, IEnumerable<PlantingEntity> plantings, CancellationToken ct)
     {
-        PlantingEntity[] placed = [.. plantings.Where(p => p is { FinishedOn: null, Area: not null, BedId: not null })];
-        if (placed.Length == 0) return Array.Empty<PlantingEntity>().ToLookup(p => p.Id, _ => "");
-        Guid?[] beds = [.. placed.Select(p => p.BedId).Distinct()];
-        var there = (await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && beds.Contains(p.BedId) && p.AreaXCm != null).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.BedId);
-        return placed.Select(p => (p.Id, Over: there[p.BedId].Where(o => o.Id != p.Id && o.Area!.Value.Overlaps(p.Area!.Value)).Select(o => JobRules.Name(o.Plant.Name)).Distinct().ToList()))
-            .Where(p => p.Over.Count > 0).ToLookup(p => p.Id, p => $"This overlaps the {(p.Over.Count == 1 ? p.Over[0] : string.Join(", ", p.Over[..^1]) + " and the " + p.Over[^1])}.");
+        PlantingEntity[] growing = [.. plantings.Where(p => p is { FinishedOn: null, BedId: not null })];
+        if (growing.Length == 0) return Array.Empty<PlantingEntity>().ToLookup(p => p.Id, _ => "");
+        Guid?[] beds = [.. growing.Select(p => p.BedId).Distinct()];
+        var there = (await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => beds.Contains(p.BedId)).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.BedId);
+        return growing.SelectMany(p => About(p, [.. there[p.BedId]]).Select(says => (p.Id, says))).ToLookup(p => p.Id, p => p.says);
+    }
+
+    private static IEnumerable<string> About(PlantingEntity p, PlantingEntity[] there)
+    {
+        var over = p.Area is not { } area ? [] : there.Where(o => o.Id != p.Id && o.FinishedOn is null && o.Area?.Overlaps(area) == true).Select(o => JobRules.Name(o.Plant.Name)).Distinct().ToList();
+        if (over.Count > 0) yield return $"This overlaps the {(over.Count == 1 ? over[0] : string.Join(", ", over[..^1]) + " and the " + over[^1])}.";
+        if (Rotation.In((BedKind)p.Bed!.Kind) && Rotation.Before((Family)p.Plant.Family, p.StartedOn, p.Area, Grown(there)) is { } before) yield return Rotation.Says(before);
     }
 }

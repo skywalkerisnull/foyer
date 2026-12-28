@@ -5,6 +5,7 @@ package potager.garden.v1;
 import "google/api/annotations.proto";
 import "potager/garden/v1/beds.proto";
 import "potager/garden/v1/plantings.proto";
+import "potager/garden/v1/plants.proto";
 
 option csharp_namespace = "Potager.Contracts.Garden.V1";
 
@@ -58,13 +59,18 @@ message Garden {
   string revision = 7;
 }
 
-message GetGardenRequest {}
+message GetGardenRequest {
+  // A day before today, for what was in the ground then, in the beds as they are now. There are no marks, water, weather or last_move. Empty: today.
+  string on = 1;
+}
 
 message GetGardenResponse {
   // Absent until someone has said how big it is.
   Garden garden = 1;
   // By name, with today's marks.
   repeated Bed beds = 2;
+  // The day it's of. Empty: today.
+  string on = 5;
   // "24° · wind 9 km/h · no rain today". Empty with no weather, or with none from the last day.
   string weather_line = 6;
   // When it was fetched, RFC 3339 in UTC. Empty: not yet.
@@ -96,6 +102,20 @@ message GetBedResponse {
   repeated FreeSpace free = 2;
   // What was in it and is finished, the latest first.
   repeated Planting before = 3;
+  // The families best not grown here again yet, though part of the bed may be clear. None for a pot or a tree.
+  repeated FamilyHere families = 4;
+}
+
+// The last of a family to grow in a bed.
+message FamilyHere {
+  Family family = 1;
+  // "Tomato family".
+  string family_name = 2;
+  string plant_name = 3;
+  // When it was finished.
+  string last_on = 4;
+  // When the three years are up.
+  string clear_on = 5;
 }
 
 message SetGardenRequest {

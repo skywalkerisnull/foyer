@@ -92,6 +92,8 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock) : P
         plant.SpacingToCm = problems.Number(said.SpacingToCm, "spacing_to_cm", 2000);
         problems.Check(plant.SpacingToCm is null || plant.SpacingToCm >= (plant.SpacingFromCm ?? short.MaxValue), "spacing_to_cm", "The second number can't be less than the first.");
         plant.SeedKeepsYears = problems.Number(said.SeedKeepsYears, "seed_keeps_years", 50);
+        problems.Check(Enum.IsDefined(said.Family), "family", "Choose its family.");
+        plant.Family = (short)said.Family;
         plant.Note = problems.Text(said.Note, "note", 500);
         plant.Source = problems.Text(said.Source, "source", 200);
         problems.Throw();
@@ -103,6 +105,6 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock) : P
     internal static Plant ToContract(PlantEntity p) => new()
     {
         Id = p.Id.ToString(), Name = p.Name, Chosen = p.Chosen, Start = (Start)p.Start, SowFrom = p.SowFrom ?? 0, SowTo = p.SowTo ?? 0, DaysFrom = p.DaysFrom ?? 0, DaysTo = p.DaysTo ?? 0,
-        SpacingFromCm = p.SpacingFromCm ?? 0, SpacingToCm = p.SpacingToCm ?? 0, Note = p.Note, Source = p.Source, SeedKeepsYears = p.SeedKeepsYears ?? 0,
+        SpacingFromCm = p.SpacingFromCm ?? 0, SpacingToCm = p.SpacingToCm ?? 0, Note = p.Note, Source = p.Source, SeedKeepsYears = p.SeedKeepsYears ?? 0, Family = (Family)p.Family,
     };
 }

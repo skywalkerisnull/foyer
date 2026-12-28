@@ -14,7 +14,7 @@ internal sealed class MapTools(PotagerClient api)
 
     [Rpc("GetGarden")]
     [McpServerTool(Name = "get_garden_map", Title = "The garden's map", ReadOnly = true, OpenWorld = false), Description("The garden's size and which way it faces, every bed with where it is on the map and what it needs today, the weather in a line, and the change last_move that undo_map_change would undo. All in centimetres from the map's top left corner.")]
-    public async Task<string> Map(CancellationToken ct) => Of(await api.GardenAsync(ct));
+    public async Task<string> Map([Description("A day before today, YYYY-MM-DD, for what was in the ground then. Leave out for today.")] string? on = null, CancellationToken ct = default) => Of(await api.GardenOnAsync(on ?? "", ct));
 
     [Rpc("GetGarden", "SetGarden")]
     [McpServerTool(Name = "set_garden_size", Title = "Say how big the garden is", Destructive = true, Idempotent = true, OpenWorld = false), Description("Says how big the garden's map is. Only what's given changes. Never guess a size.")]

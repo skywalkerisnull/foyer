@@ -118,6 +118,7 @@ public sealed class PlantEntity
     public string PantryNote { get; set; } = "";
     /// <summary>How long its seed keeps, in years.</summary>
     public short? SeedKeepsYears { get; set; }
+    public short Family { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
 

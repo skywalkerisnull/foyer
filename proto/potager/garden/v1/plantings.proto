@@ -125,7 +125,7 @@ message Planting {
   int32 row_spacing_cm = 22;
   // How many plants, up to 10000. Zero on create means as many as fit in its place, when that and the spacing are known.
   int32 count = 23;
-  // Worth knowing, and never in the way: "This overlaps the basil." Output only, while it's growing.
+  // Worth knowing, and never in the way: "This overlaps the basil.", or that its family was there less than three years before. Output only, while it's growing.
   repeated string warnings = 24;
   // Its place in words: "north end", "south-west corner", "middle", "all of it". Empty when it isn't said. Output only.
   string where = 25;
@@ -138,6 +138,8 @@ message ListPlantingsRequest {
   string ready_from = 2;
   // Only what's expected on or before this day.
   string ready_to = 3;
+  // Only what was in the ground that day, today or before.
+  string on = 4;
   // Only what's in, or was in, this bed.
   string bed_id = 5;
 }

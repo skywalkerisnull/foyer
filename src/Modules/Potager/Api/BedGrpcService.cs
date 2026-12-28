@@ -93,6 +93,6 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         Id = b.Id.ToString(), Name = b.Name, Kind = (BedKind)b.Kind, Size = b.Size, Sun = (Sun)b.Sun, Note = b.Note, WaterEveryDays = b.WaterEveryDays ?? 0, FeedEveryWeeks = b.FeedEveryWeeks ?? 0, ReservoirLitres = b.ReservoirLitres ?? 0, Water = water,
         Shape = (BedShape)b.Shape, WidthCm = b.WidthCm ?? 0, LengthCm = b.LengthCm ?? 0, Placement = b is { XCm: { } x, YCm: { } y, TurnDeg: { } turn } ? new() { XCm = x, YCm = y, TurnDeg = turn } : null,
         Revision = Revisions.Of(b.UpdatedAt), Marks = { marks ?? [] },
-        Growing = { growing.Select(p => new Growing { PlantingId = p.Id.ToString(), PlantName = p.Plant.Name, ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today), Variety = p.Variety, Area = p.Area is { } area ? BedPlots.ToContract(area) : null, Count = p.Count ?? 0 }) },
+        Growing = { growing.Select(p => new Growing { PlantingId = p.Id.ToString(), PlantName = p.Plant.Name, ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today), Variety = p.Variety, Area = p.Area is { } area ? BedPlots.ToContract(area) : null, Count = p.Count ?? 0, FamilyName = Rotation.Name((Family)p.Plant.Family) }) },
     };
 }

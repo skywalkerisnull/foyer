@@ -13,6 +13,7 @@ internal static class GardenText
     public static (BedKind Value, string Name)[] Kinds { get; } = [(BedKind.Bed, "Bed, in the ground"), (BedKind.Raised, "Raised bed"), (BedKind.Pot, "Pot"), (BedKind.Tree, "Tree")];
     public static (Sun Value, string Name)[] Suns { get; } = [(Sun.Unspecified, "Not said"), (Sun.Full, "Full sun"), (Sun.Part, "Part shade"), (Sun.Shade, "Shade")];
     public static (Start Value, string Name)[] Starts { get; } = [(Start.Unspecified, "Not said"), (Start.Direct, "Seed, where it grows"), (Start.Tray, "Seed in a tray"), (Start.Seedling, "Seedling"), (Start.Cutting, "Clove, tuber, runner or cutting")];
+    public static (Family Value, string Name)[] Families { get; } = [.. Enum.GetValues<Family>().Select(f => (f, f == Family.Unspecified ? "Not said" : Rotation.Name(f)))];
     public static (Outcome Value, string Name)[] Outcomes { get; } = [(Outcome.Well, "Went well"), (Outcome.SoSo, "So-so"), (Outcome.Failed, "Didn't work")];
     public static (HarvestUnit Value, string Name)[] Units { get; } = [(HarvestUnit.Gram, "Grams"), (HarvestUnit.Kilogram, "Kilograms"), (HarvestUnit.Each, "Just a number"), (HarvestUnit.Bunch, "Bunches")];
 

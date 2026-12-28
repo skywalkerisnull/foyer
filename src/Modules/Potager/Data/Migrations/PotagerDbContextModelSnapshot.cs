@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228041102_Wicking";
+    public override string LastMigrationId => "20261228042625_Families";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -450,6 +450,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("days_to");
 
+                b.Property<short>("Family")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("family");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(60)
@@ -517,6 +523,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("plants", "potager", t =>
                     {
+                        t.HasCheckConstraint("ck_plants_family", "family BETWEEN 0 AND 13");
+
                         t.HasCheckConstraint("ck_plants_seed", "seed_keeps_years BETWEEN 1 AND 50");
 
                         t.HasCheckConstraint("ck_plants_start", "start BETWEEN 0 AND 4");

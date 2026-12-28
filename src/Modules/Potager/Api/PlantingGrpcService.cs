@@ -16,6 +16,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     {
         var problems = new Problems();
         var (from, to) = (problems.Day(request.ReadyFrom, "ready_from"), problems.Day(request.ReadyTo, "ready_to"));
+        var on = problems.Past(request.On, clock.Today);
         problems.Throw();
         var asked = db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).AsQueryable();
         if (request.BedId.Length > 0)
@@ -25,6 +26,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         }
 
         if (request.Growing) asked = asked.Where(p => p.FinishedOn == null);
+        if (on is { } day) asked = asked.InOn(day);
         if (from is not null) asked = asked.Where(p => p.ReadyOn >= from);
         if (to is not null) asked = asked.Where(p => p.ReadyOn <= to);
         var found = await asked.OrderByDescending(p => p.StartedOn).ThenByDescending(p => p.Id).ToListAsync(context.CancellationToken);

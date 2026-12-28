@@ -46,6 +46,37 @@ service PlantService {
 }
 
 // How it's started.
+// What it's related to, for not growing the same family in the same place too soon.
+enum Family {
+  // Nobody has said.
+  FAMILY_UNSPECIFIED = 0;
+  // Tomatoes, capsicums, potatoes, eggplant.
+  FAMILY_TOMATO = 1;
+  // Broccoli, cabbage, kale, radishes.
+  FAMILY_CABBAGE = 2;
+  // Beans and peas.
+  FAMILY_PEA = 3;
+  // Garlic, onions, leeks.
+  FAMILY_ONION = 4;
+  // Carrots, parsley, coriander.
+  FAMILY_CARROT = 5;
+  // Beetroot, silverbeet, spinach.
+  FAMILY_BEET = 6;
+  // Pumpkins, cucumbers, zucchini.
+  FAMILY_PUMPKIN = 7;
+  // Lettuce, sunflowers.
+  FAMILY_DAISY = 8;
+  // Basil, mint, rosemary.
+  FAMILY_MINT = 9;
+  // Sweet corn.
+  FAMILY_GRASS = 10;
+  // Strawberries, apples.
+  FAMILY_ROSE = 11;
+  // Sweet potatoes.
+  FAMILY_MORNING_GLORY = 12;
+  FAMILY_OTHER = 13;
+}
+
 enum Start {
   START_UNSPECIFIED = 0;
   // Sown where it will grow.
@@ -85,6 +116,7 @@ message Plant {
   string source = 12;
   // How long its seed keeps, in years. Zero when it isn't known.
   int32 seed_keeps_years = 13;
+  Family family = 14;
 }
 
 message ListPlantsRequest {}

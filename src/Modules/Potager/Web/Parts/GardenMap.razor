@@ -77,6 +77,8 @@
     /// <summary>Whether bare ground offers to plant something there.</summary>
     [Parameter] public bool MayPlant { get; set; }
     [Parameter] public int Zoom { get; set; } = 1;
+    /// <summary>The day it's of, when that isn't today.</summary>
+    [Parameter] public string On { get; set; } = "";
 
     private Garden garden = new();
     private double unit, pad;
@@ -154,5 +156,5 @@
     private static string Within(Bed bed) => Short(string.Join(", ", bed.Growing.Select(g => g.PlantName).Distinct()), 20);
 
     private string Href(Bed bed) => Edit ? $"/potager/garden/edit?bed={bed.Id}" : $"/potager/beds/{bed.Id}";
-    private string ZoomTo(int zoom) => $"/potager/garden{(Edit ? "/edit" : "")}?{(Edit && Chosen is not null ? $"bed={Chosen}&" : "")}zoom={Math.Clamp(zoom, 1, 8)}";
+    private string ZoomTo(int zoom) => $"/potager/garden{(Edit ? "/edit" : "")}?{(Edit && Chosen is not null ? $"bed={Chosen}&" : "")}{(On.Length > 0 ? $"on={On}&" : "")}zoom={Math.Clamp(zoom, 1, 8)}";
 }
