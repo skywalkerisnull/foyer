@@ -14,7 +14,7 @@ public sealed class PotagerModule : IModule, IHasCard
 {
     public const string Id = "potager";
 
-    public ModuleInfo Info { get; } = new(Id, "Potager", "Garden", "potager", "light-dark(#d9c4f5,#bd9df0)",
+    public ModuleInfo Info { get; } = new(Id, "Potager", "Garden", "potager", "light-dark(#9ccc4f,#a8d65c)",
         [
             new("/potager/garden", "Garden", "potager", ["/potager/beds", "/potager/plantings"]),
             new("/potager/jobs", "Jobs", "check", Badge: "/potager/_parts/jobs"),

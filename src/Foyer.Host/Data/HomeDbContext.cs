@@ -26,6 +26,10 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<LumenMessageEntity> LumenMessages => Set<LumenMessageEntity>();
     public DbSet<LumenDraftEntity> LumenDrafts => Set<LumenDraftEntity>();
     public DbSet<LumenUseEntity> LumenUse => Set<LumenUseEntity>();
+    public DbSet<ModelUseEntity> ModelUse => Set<ModelUseEntity>();
+    public DbSet<NoticeEntity> Notices => Set<NoticeEntity>();
+    public DbSet<HeardBackEntity> HeardBack => Set<HeardBackEntity>();
+    public DbSet<ClearedAttentionEntity> ClearedAttention => Set<ClearedAttentionEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -197,6 +201,14 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(u => u.TokensWritten).HasColumnName("tokens_written");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(u => u.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
+        model.Entity<ModelUseEntity>(e =>
+        {
+            e.ToTable("model_use");
+            e.HasKey(u => new { u.Use, u.Day });
+            e.Property(u => u.Use).HasColumnName("use").HasMaxLength(80);
+            e.Property(u => u.Day).HasColumnName("day");
+            e.Property(u => u.Asked).HasColumnName("asked");
+        });
         model.Entity<AssistantGrantEntity>(e =>
         {
             e.ToTable("assistant_grants");
@@ -286,6 +298,54 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasIndex(d => d.PersonId);
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(d => d.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
+        model.Entity<ClearedAttentionEntity>(e =>
+        {
+            e.ToTable("cleared_attention");
+            e.HasKey(c => new { c.PersonId, c.Part, c.Item });
+            e.Property(c => c.PersonId).HasColumnName("person_id");
+            e.Property(c => c.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(c => c.Item).HasColumnName("item").HasMaxLength(64);
+            e.Property(c => c.At).HasColumnName("at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<NoticeEntity>(e =>
+        {
+            e.ToTable("notices");
+            e.HasKey(n => n.Id);
+            e.Property(n => n.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(n => n.PersonId).HasColumnName("person_id");
+            e.Property(n => n.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(n => n.Kind).HasColumnName("kind").HasMaxLength(80);
+            e.Property(n => n.Tag).HasColumnName("tag").HasMaxLength(Notice.LongestAbout);
+            e.Property(n => n.Item).HasColumnName("item").HasMaxLength(64);
+            e.Property(n => n.About).HasColumnName("about").HasMaxLength(Notice.LongestAbout);
+            e.Property(n => n.Occasion).HasColumnName("occasion").HasMaxLength(Notice.LongestAbout);
+            e.Property(n => n.Words).HasColumnName("words");
+            e.Property(n => n.At).HasColumnName("at");
+            e.Property(n => n.Until).HasColumnName("until");
+            e.HasIndex(n => new { n.PersonId, n.Part, n.Tag }).IsUnique();
+            e.HasIndex(n => new { n.Part, n.About });
+            e.HasIndex(n => n.Until);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(n => n.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<HeardBackEntity>(e =>
+        {
+            e.ToTable("heard_back");
+            e.HasKey(h => h.Id);
+            e.Property(h => h.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(h => h.Turn).HasColumnName("turn").UseIdentityAlwaysColumn();
+            e.Property(h => h.PersonId).HasColumnName("person_id");
+            e.Property(h => h.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(h => h.What).HasColumnName("what");
+            e.Property(h => h.Kind).HasColumnName("kind").HasMaxLength(80);
+            e.Property(h => h.About).HasColumnName("about").HasMaxLength(Notice.LongestAbout);
+            e.Property(h => h.Occasion).HasColumnName("occasion").HasMaxLength(Notice.LongestAbout);
+            e.Property(h => h.At).HasColumnName("at");
+            e.Property(h => h.Tries).HasColumnName("tries");
+            e.Property(h => h.NextAt).HasColumnName("next_at");
+            e.HasIndex(h => new { h.Part, h.Turn });
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(h => h.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
         model.Entity<NotificationChoiceEntity>(e =>
         {
             e.ToTable("notification_choices", t => t.HasCheckConstraint("ck_notification_choices_lead", "lead_days BETWEEN 0 AND 7"));
@@ -342,7 +402,7 @@ public sealed class PersonEntity
     public short Colour { get; set; }
     /// <summary>The sign-in's OIDC subject.</summary>
     public string? Subject { get; set; }
-    /// <summary>Whether their latest sign-in was an adult's, for showing what they may do. Null until they sign in.</summary>
+    /// <summary>Whether their latest sign-in was an adult's, for showing what they may do and for what they're told. Null until they sign in, and again once they do with no role here.</summary>
     public bool? SignedInAsAdult { get; set; }
     /// <summary>The zone they chose, or null to go by where their device is.</summary>
     public string? TimeZone { get; set; }

@@ -77,7 +77,7 @@ public class QuickFormTests(Containers containers)
         var browser = await app.SignInAsync("sam");
         var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(12.2 / 60) });
         var at = $"/feeding/timeline/feed/{feed.Id}";
-        Assert.Matches($"href=\"{at}\"[^>]*>[^<]*(<[^>]*>[^<]*)*?Still feeding", await browser.PageAsync("/feeding/today"));
+        Assert.Matches($"href=\"{at}\\?back=today\"[^>]*>[^<]*(<[^>]*>[^<]*)*?Still feeding", await browser.PageAsync("/feeding/today"));
         var page = await browser.PageAsync(at);
         Assert.Contains("End feed", Browsing.Words(page));
         using var ended = await browser.SubmitAsync(page, "log-feed", ("ended", "true"));

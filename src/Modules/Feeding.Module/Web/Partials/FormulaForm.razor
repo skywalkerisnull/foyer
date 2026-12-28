@@ -1,6 +1,8 @@
 <LogShell Name="formula" Cancel="false">
-    <Field Name="feeds_per_day" Label="Feeds a day" Unit="feeds" Max="4" />
-    <Field Name="adjustment_percent" Label="More or less than the guide, %" Max="3" Hint="Such as -10 or 5. Talk to your clinician before a big change." />
+    <Choice Name="schedule" Label="Said as" Options="@([("feeds", "Feeds a day"), ("hours", "Hours between feeds")])" />
+    <Field Name="feeds_per_day" Label="Feeds a day" Unit="feeds" Max="4" Step="1" Least="1" Most="24" From="7" Class="if-feeds" />
+    <Field Name="hours_between_feeds" Label="Hours between feeds" Unit="hours" Max="4" Step="0.5" Least="1" Most="24" From="3" Class="if-hours" />
+    <Field Name="adjustment_percent" Label="More or less than the guide, %" Max="3" Step="5" Least="-50" Most="50" Hint="Such as -10 or 5. Talk to your clinician before a big change." />
     <Choice Name="round_to_ml" Label="To the nearest" Options="@([("1", "1 mL"), ("5", "5 mL"), ("10", "10 mL")])" />
     <label class="pick"><input type="checkbox" name="suggest" value="true" checked="@Of.Posted.Ticked("suggest")" />Mention it where a feed is logged</label>
 </LogShell>

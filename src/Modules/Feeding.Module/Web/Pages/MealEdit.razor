@@ -1,7 +1,78 @@
 @page "/feeding/meals/new"
 @page "/feeding/meals/{Id:int}"
-<EditRecord Kind="recipe" One="a meal" Id="Id" At="/feeding/meals" List="/feeding/foods" />
+@inject FeedingClient Api
+@inject Household Home
+@inject Rights Rights
+@if (ready)
+{
+    <EditRecord Kind="recipe" One="a meal" Id="Id" At="/feeding/meals" List="/feeding/foods" Fresh="fresh">
+        @if (meal is not null && item is not null)
+        {
+            <section id="live-meal" data-fresh>
+                <h2>@meal.Name</h2>
+                <p>@(meal.TimesGiven switch { 0 => "Not given yet.", 1 => $"Given once, {Home.Day(meal.LastGiven)}.", _ => $"Given {meal.TimesGiven} times, last {Home.Day(meal.LastGiven)}." })</p>
+                <p class="n">@(allergens.Count == 0 ? "None of its foods is marked as an allergen." : $"Allergens: {allergens.Count} of {Words.Count(meal.Foods.Count, "food", "foods")}. {string.Join(", ", item.Allergens)}.")</p>
+                @if (meal.Reacted)
+                {
+                    <FoodStateLine Is="FoodState.Reacted" />
+                    <p class="n">To something in it. Ask your doctor before giving it again. <a href="/feeding/reactions">Reactions</a></p>
+                }
+                <div class="btns"><LogFood Of="item" Says="Log now" /></div>
+                <p class="sub">What's in it</p>
+                <p class="tags">@foreach (var f in meal.Foods)
+                {
+                    <span>@if (f.Deleted)
+                    {
+                        @f.Name
+                    }
+                    else
+                    {
+                        <a class="fname" href="/feeding/foods/@f.FoodId">@f.Name</a>
+                    }<small> @f.Amount</small>
+                    @if (allergens.Contains(f.FoodId))
+                    {
+                        <small><b class="alg">Allergen</b></small>
+                    }</span>
+                }</p>
+                <GivenLately Name="@meal.Name" Meal="true" Servings="given" />
+            </section>
+        }
+        else if (from is not null)
+        {
+            <p class="n">@from stays as a food too. Delete it there if you only want the meal.</p>
+        }
+    </EditRecord>
+}
 
 @code {
     [Parameter] public int? Id { get; set; }
+    /// <summary>For a new one: a food to make it of, with what it's made from.</summary>
+    [SupplyParameterFromQuery] private int? From { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private bool ready;
+    private Meal? meal;
+    private FoodItem? item;
+    private HashSet<int> allergens = [];
+    private IReadOnlyList<Serving> given = [];
+    private IReadOnlyDictionary<string, string> fresh = Logbook.NoErrors;
+    private string? from;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Rights.Need("recipe");
+        var ct = Context.RequestAborted;
+        if (Id is { } id && (meal = (await Api.MealsAsync(ct)).FirstOrDefault(m => m.Id == id)) is not null)
+        {
+            item = FoodItem.Of(await Api.FoodsAsync(Home.Zone.Id, ct), [meal]).Single(i => i.Meal is not null);
+            allergens = [.. meal.Foods.Where(f => f.Allergens.Count > 0).Select(f => f.FoodId)];
+            if (meal.TimesGiven > 0) given = [.. (await Api.ServingsAsync(Home.Today.AddDays(-91), Home.Today, ct)).Where(s => s.HasMealId && s.MealId == id)];
+        }
+        else if (Id is null && From is { } of && (await Api.FoodsAsync(Home.Zone.Id, ct)).FirstOrDefault(f => f.Id == of) is { } food)
+        {
+            from = food.Name;
+            fresh = new Dictionary<string, string> { ["name"] = food.Name, ["food_ids"] = Posted.Text(food.MadeFrom.Count > 0 ? food.MadeFrom : [food.Id]) };
+        }
+
+        ready = true;
+    }
 }

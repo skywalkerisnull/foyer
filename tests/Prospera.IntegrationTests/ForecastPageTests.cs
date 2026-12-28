@@ -8,8 +8,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>/prospera/forecast and /forecast/events. Each test has a database of its own, because a forecast is of everything in it.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private readonly ProsperaFactory host = fixture.OnNewDatabase(new DateOnly(2026, 12, 25));
     private Household home = null!;

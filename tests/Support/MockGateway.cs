@@ -21,6 +21,12 @@ public sealed class MockGateway : HttpMessageHandler
     public ConcurrentQueue<JsonObject> Asked { get; } = new();
     public ConcurrentQueue<string?> Keys { get; } = new();
 
+    /// <summary>The models it has. Null for a gateway that doesn't say.</summary>
+    public string[]? Aliases { get; set; } = ["mock"];
+
+    /// <summary>What happens before it says which models it has.</summary>
+    public Func<CancellationToken, Task>? Listing { get; set; }
+
     /// <summary>What it does with a request, given how many tools' answers it holds since the last question.</summary>
     public Func<JsonObject, int, Turn> Does { get; set; } = (_, _) => new("Hello.");
 
@@ -34,13 +40,19 @@ public sealed class MockGateway : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
+        if (request.RequestUri!.AbsoluteUri == "http://gateway.example:4000/v1/models")
+        {
+            if (Listing is { } listing) await listing(ct);
+            return Aliases is null ? new(HttpStatusCode.BadGateway) : new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { data = Aliases.Select(a => new { id = a }) })) };
+        }
+
         if (request.RequestUri!.AbsoluteUri != "http://gateway.example:4000/v1/chat/completions") throw new InvalidOperationException("Not the gateway: " + request.RequestUri);
         var asked = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!.AsObject();
         Asked.Enqueue(asked);
         Keys.Enqueue(request.Headers.Authorization?.Parameter);
         var found = asked["messages"]!.AsArray().Reverse().TakeWhile(m => m!["role"]!.GetValue<string>() != "user").Count(m => m!["role"]!.GetValue<string>() == "tool");
         var turn = Does(asked, found);
-        if (turn.Down) throw new HttpRequestException("Connection refused");
+        if (turn.Down) throw new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused");
         // A real one's refusal says the question back.
         if (turn.Status != HttpStatusCode.OK) return new(turn.Status) { Content = new StringContent(asked.ToJsonString()) };
         var pipe = new Pipe();

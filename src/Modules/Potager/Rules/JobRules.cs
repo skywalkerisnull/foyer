@@ -25,7 +25,8 @@ public sealed record PlantToSow(Guid Id, string Name, bool Whole, SowingWindow? 
 
 public sealed record PlantToPick(Guid PlantingId, string Name, string? Bed, DateOnly? ReadyOn, DateOnly? LastPicked);
 
-public sealed record DueJob(JobKey Key, string Title, string Detail, bool Pressing);
+/// <param name="From">The first day of this time round. It stays while the job waits, and is another when it comes round again.</param>
+public sealed record DueJob(JobKey Key, string Title, string Detail, bool Pressing, DateOnly From);
 
 /// <summary>
 /// What there is to do today, worked out from the garden each time it's asked for. Nothing is stored but the ticks, so a job can't be left over
@@ -59,12 +60,12 @@ public static class JobRules
         if (today < ready)
         {
             // Looked at already, or picked early.
-            return last >= ready.AddDays(-PlantingRules.Soon) ? null : new(key, $"{Name(p.Name, true)}: nearly ready", $"{where}From {Day(ready, today)}", false);
+            return last >= ready.AddDays(-PlantingRules.Soon) ? null : new(key, $"{Name(p.Name, true)}: nearly ready", $"{where}From {Day(ready, today)}", false, ready);
         }
 
         // A look before it was ready doesn't count now that it is.
         if (last >= ready && today < last.Value.AddDays(PlantingRules.PickAgainAfter)) return null;
-        return new(key, $"Pick {Name(p.Name)}", where + (last >= ready ? $"Last picked {Day(last.Value, today)}" : ready == today ? "Ready from today" : $"Ready since {Day(ready, today)}"), true);
+        return new(key, $"Pick {Name(p.Name)}", where + (last >= ready ? $"Last picked {Day(last.Value, today)}" : ready == today ? "Ready from today" : $"Ready since {Day(ready, today)}"), true, last >= ready ? last.Value.AddDays(PlantingRules.PickAgainAfter) : ready);
     }
 
     private static DueJob? Sow(PlantToSow p, DateOnly? ticked, DateOnly today)
@@ -72,7 +73,7 @@ public static class JobRules
         // What can go in all year has no time it must.
         if (p.Window is not { } window || window.Around(today) is not { } open || p.LastStarted >= open.First || ticked >= open.First) return null;
         var pressing = window.IsLastWeeks(today);
-        return new(new(JobSort.Sow, p.Id), SowTitle(p.Name, p.Whole), $"{(pressing ? "Last weeks: until" : "Until")} {Day(open.Last, today)}", pressing);
+        return new(new(JobSort.Sow, p.Id), SowTitle(p.Name, p.Whole), $"{(pressing ? "Last weeks: until" : "Until")} {Day(open.Last, today)}", pressing, open.First);
     }
 
     public static string SowTitle(string plant, bool whole) => $"{(whole ? "Plant" : "Sow")} {Name(plant)}";
@@ -84,7 +85,7 @@ public static class JobRules
         var last = ticked >= since ? ticked : null;
         if (last is { } done ? today < done.AddDays(days.Value) : today < since) return null;
         var how = every == 1 ? $"Every {unit}" : $"Every {every} {unit}s";
-        return new(new(sort, bed.Id), $"{verb} {bed.Name}", $"{(bed.Growing.Count == 0 ? "" : string.Join(", ", bed.Growing) + ". ")}{how}{(last is null ? "" : $", last done {Day(last.Value, today)}")}", false);
+        return new(new(sort, bed.Id), $"{verb} {bed.Name}", $"{(bed.Growing.Count == 0 ? "" : string.Join(", ", bed.Growing) + ". ")}{how}{(last is null ? "" : $", last done {Day(last.Value, today)}")}", false, last?.AddDays(days.Value) ?? since);
     }
 
     /// <summary>"yesterday", "Thursday 3 December", with the year when it's another.</summary>

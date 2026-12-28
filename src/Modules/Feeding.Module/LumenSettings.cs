@@ -1,26 +1,19 @@
 using Feeding.Services.FeatureFlags;
-using Foyer;
 using Microsoft.Extensions.Configuration;
 
 namespace Feeding.Module;
 
-/// <summary>What the household lets Lumen do (Foyer's ADR-0008). Read each time, as a change holds from then.</summary>
-public sealed class LumenSettings(IConfiguration configuration) : IChatbotCapabilities
+/// <summary>
+/// What Feeding's own Lumen may do: nothing, until it moves to Foyer's (ADR-0013). It knows nothing of the switch over all AI models, nor of who the household has agreed may receive its records, so it
+/// doesn't start whatever is set, and has no switches. What was said before can still be read.
+/// </summary>
+/// <param name="starts">Only its own tests say so.</param>
+public sealed class LumenSettings(IConfiguration configuration, bool starts = false) : IChatbotCapabilities
 {
     private const string Section = "Feeding:Lumen:";
 
-    public static IReadOnlyList<Setting> All { get; } =
-    [
-        Setting.Flag("feeding.lumen", Section + "Enabled", "Lumen", "Answers questions about the baby's records. Asking sends the question and what it looks up, with the baby's age, weight, medicines and notes, to the company that runs the language model.", on: false),
-        Setting.Flag("feeding.lumen.patterns", Section + "Patterns", "Lumen points out patterns", "Says what it notices, such as a long gap between feeds, without being asked.", on: true),
-        Setting.Flag("feeding.lumen.foods", Section + "Foods", "Lumen suggests foods", "New foods and meals to try, as general guidance.", on: true),
-        Setting.Flag("feeding.lumen.events", Section + "Events", "Lumen drafts events", "Firsts, falls and appointments. Nothing is saved until someone confirms it.", on: true),
-        Setting.Flag("feeding.lumen.catalog", Section + "Catalog", "Lumen drafts foods and meals", "Nothing is saved until someone confirms it.", on: true),
-        Setting.Flag("feeding.lumen.plan", Section + "Plan", "Lumen drafts the solids plan", "Nothing is saved until someone confirms it.", on: true),
-    ];
-
     /// <summary>Why it can't be asked, or null when it can.</summary>
-    public string? Off => !Is("Enabled", false) ? "Lumen is turned off. An adult can turn it on in Settings." : string.IsNullOrWhiteSpace(configuration["Lumen:LiteLlm:BaseUrl"]) ? "Lumen has no language model to ask yet." : null;
+    public string? Off => !starts || !Is("Enabled", false) ? "Lumen is turned off in Feeding until it moves to the one Foyer has." : string.IsNullOrWhiteSpace(configuration["Lumen:LiteLlm:BaseUrl"]) ? "Lumen has no language model to ask yet." : null;
     public bool On => Off is null;
     /// <summary>It answers as well without it. A name someone typed in a note still goes with the note.</summary>
     public bool NamesTheBaby => false;

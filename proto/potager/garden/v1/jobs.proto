@@ -55,8 +55,11 @@ message Job {
   bool pressing = 6;
   // Who ticked it off, for one done today. Empty when they aren't known.
   string done_by = 7;
+  // The first day of this time round: when it was ready or due, or its sowing time began. The same for as long as it waits, and another when it
+  // comes round again. Empty for one done today.
+  string due_from = 8;
   // The day it was ticked off, to give UndoJob. Empty for one still to do.
-  string done_on = 8;
+  string done_on = 9;
 }
 
 message ListJobsRequest {}

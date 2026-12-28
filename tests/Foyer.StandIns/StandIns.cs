@@ -15,10 +15,10 @@ using Npgsql;
 namespace Foyer.StandIns;
 
 /// <summary>Meals, as small as can be: a page, a form, a file, a card, search, something needing a look, and a link to what each cost.</summary>
-public sealed class Alpha : IModule, IHasCard, ILumen
+public sealed class Alpha : IModule, IHasCard, IHasAround, ILumen
 {
     public ModuleInfo Info { get; } = new("alpha", "Alpha", "Meals", "mise", "#ffd34e",
-        [new("/alpha/plan", "Plan", "week"), new("/alpha/notes", "Notes", "list")], ["meals.v1"], Stylesheets: ["/alpha/_assets/alpha.css"], Worker: "/alpha/_assets/worker.js", Notifications: [Dinner],
+        [new("/alpha/plan", "Plan", "week", Covers: ["/alpha/soon"], Under: [new("/alpha/soon", "Coming soon"), new("/alpha/plan/menu", "Change the menu", Needs: "alpha.menu")]), new("/alpha/notes", "Notes", "list")], ["meals.v1"], Stylesheets: ["/alpha/_assets/alpha.css"], Worker: "/alpha/_assets/worker.js", Notifications: [Dinner],
         Permissions: [new("alpha.notes", "Write notes", "On the notes page.", Everyone: true), new("alpha.menu", "Change the menu", "What's for dinner.")],
         Settings:
         [
@@ -26,7 +26,10 @@ public sealed class Alpha : IModule, IHasCard, ILumen
             new("alpha.style", "Alpha:Style", "Cooking", "What dinner is mostly.", SettingKind.Choice, "roast", [("roast", "Roasts"), ("curry", "Curries")]),
             Setting.Number("alpha.seats", "Alpha:Seats", "Seats", "At the table.", 4, 1, 12),
             new("alpha.motto", "Alpha:Motto", "Motto", "On the menu.", SettingKind.Text, ""),
-        ]);
+        ], Models: [new("alpha.tidy", "Tidying notes", "Sends the notes to be put in order.")],
+        Shortcuts: [new("Tonight", "/alpha/plan")]);
+
+    public sealed record Tidied(string Best, int Count);
 
     public sealed class Options
     {
@@ -48,6 +51,8 @@ public sealed class Alpha : IModule, IHasCard, ILumen
         return new("child", ["Robin", "Zoë"]);
     }
 
+    public Type? Above => typeof(AlphaAbove);
+    public Type? Beside => typeof(AlphaBeside);
     public Type Card => typeof(AlphaCard);
     public bool Wide => true;
 
@@ -73,6 +78,11 @@ public sealed class Alpha : IModule, IHasCard, ILumen
             while (await r.ReadAsync()) notes.Add(r.GetString(0));
             return notes;
         }).WithName("ListNotes");
+        routes.MapGet("/v1/tidied", async (IModels models, NpgsqlDataSource data, CancellationToken ct) =>
+        {
+            var (state, answer) = (await models.StateAsync("alpha.tidy", ct), await models.AskAsync<Tidied>("alpha.tidy", new("Say which note is best, and how many there are.", "Robin wrote: more peas", new("child", ["Robin"])), ct));
+            return $"{(state.Ready ? "ready" : state.Why)}, {answer.Value?.Best ?? answer.Why.ToString()}, {answer.SentTo}";
+        });
         routes.MapPost("/v1/menu", () => "Changed").RequireAuthorization("alpha.menu");
         routes.MapPost("/v1/notes", async ([FromBody] string text, NpgsqlDataSource data) =>
         {
@@ -226,10 +236,56 @@ public sealed class Beta(params string[] features) : IModule, IHasCard
     }
 }
 
+/// <summary>Reminders that a test sets as it goes. Only in tests that ask for it.</summary>
+public sealed class Delta(Delta.Board board, string id = "delta") : IModule
+{
+    /// <summary>What's waiting, for whichever container has the part.</summary>
+    public sealed class Board
+    {
+        public IReadOnlyList<AttentionItem> Waiting { get; set; } = [];
+
+        /// <summary>What it's been told people did.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<HeardBack> Heard { get; } = new();
+
+        /// <summary>How many times it fails at that before it manages.</summary>
+        public int Fails;
+
+        /// <summary>What it waits for before it has heard.</summary>
+        public Task Held { get; set; } = Task.CompletedTask;
+    }
+
+    public static NotificationKind Due { get; } = new("due", "Something is due", "At its time.", ListedFor: TimeSpan.FromHours(2));
+    public static NotificationKind News { get; } = new("news", "News", "Only on your phone.", ListedFor: TimeSpan.Zero);
+
+    public ModuleInfo Info { get; init; } = new(id, id == "delta" ? "Delta" : id, "Reminders", "mise", "#cbb7f5", [new($"/{id}/week", "Week", "week")], [], Notifications: [Due, News], HearsBack: true);
+    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<IAttention>(new Reminders(board, id)).AddSingleton<IHearsBack>(new Hearing(board, id));
+
+    private sealed class Hearing(Board board, string id) : IHearsBack
+    {
+        public string Module => id;
+
+        public async Task HeardAsync(HeardBack news, CancellationToken ct)
+        {
+            if (Interlocked.Decrement(ref board.Fails) >= 0) throw new InvalidOperationException("Not now");
+            await board.Held.WaitAsync(ct);
+            board.Heard.Enqueue(news);
+        }
+    }
+
+    public void Map(IEndpointRouteBuilder routes) { }
+
+    private sealed class Reminders(Board board, string id) : IAttention
+    {
+        public string Module => id;
+        // As a part that tells an assistant less than its person.
+        public Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) => Task.FromResult(user.IsAssistant() ? [] : board.Waiting);
+    }
+}
+
 /// <summary>Lessons: a part ready for Lumen whose hiding can be made to fail, with something of Juno's everywhere Lumen looks. Only in tests that ask for it.</summary>
 public sealed class Gamma : IModule, ILumen
 {
-    public ModuleInfo Info { get; } = new("gamma", "Gamma", "Lessons", "mise", "#cbb7f5", [new("/gamma/week", "Week", "week")], []);
+    public ModuleInfo Info { get; init; } = new("gamma", "Gamma", "Lessons", "mise", "#cbb7f5", [new("/gamma/week", "Week", "week")], []);
     /// <summary>The children, or a failure.</summary>
     public Func<string[]> Children { get; init; } = () => ["Juno"];
     public IReadOnlyList<Type> Tools => [typeof(GammaTools)];

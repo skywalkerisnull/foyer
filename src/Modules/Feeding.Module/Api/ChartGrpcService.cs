@@ -55,12 +55,24 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
             if (e.IsBF) day.BreastFeeds++;
             if (e.IsEBM) day.EbmFeeds++;
             if (e.IsIF) day.FormulaFeeds++;
-            if (e.IsBF && e.BFDurationMinutes is > 0 and var minutes) (day.BreastMinutes, day.TimedBreastFeeds) = (day.BreastMinutes + minutes, day.TimedBreastFeeds + 1);
+            if (e.IsBF && e.BFDurationMinutes is > 0 and var minutes)
+            {
+                (day.ShortestBreastMinutes, day.LongestBreastMinutes) = (day.TimedBreastFeeds == 0 ? minutes : Math.Min(day.ShortestBreastMinutes, minutes), Math.Max(day.LongestBreastMinutes, minutes));
+                (day.BreastMinutes, day.TimedBreastFeeds) = (day.BreastMinutes + minutes, day.TimedBreastFeeds + 1);
+            }
+
             if (before is { } last)
             {
                 var date = LocalTimes.DayOf(e.DateTime, zone);
-                if (!gaps.TryGetValue(date, out var its)) gaps[date] = its = [];
-                its.Add((e.DateTime - last).TotalMinutes);
+                if (e.DateTime - last > TooLong)
+                {
+                    day.LongGaps++;
+                }
+                else
+                {
+                    if (!gaps.TryGetValue(date, out var its)) gaps[date] = its = [];
+                    its.Add((e.DateTime - last).TotalMinutes);
+                }
             }
 
             before = e.DateTime;
@@ -203,10 +215,11 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         // As today's app is set: which of the house's sensors is the baby's.
         if (configuration.GetValue<int?>("Ecowitt:NurseryChannel") is not { } channel) return answer;
         await using var db = await contexts.CreateDbContextAsync(context.CancellationToken);
-        var readings = await db.EnvironmentReadings.Where(r => r.Channel == channel && r.RecordedAt >= from && r.RecordedAt < to).OrderBy(r => r.RecordedAt).Select(r => new { r.RecordedAt, r.TemperatureCelsius, r.SensorName }).ToListAsync(context.CancellationToken);
-        answer.Sensor = readings.LastOrDefault()?.SensorName ?? $"Channel {channel}";
+        var readings = await db.EnvironmentReadings.Where(r => r.Channel == channel && r.RecordedAt >= from && r.RecordedAt < to).OrderBy(r => r.RecordedAt).Select(r => new { r.RecordedAt, r.TemperatureCelsius }).ToListAsync(context.CancellationToken);
+        // Asked for by itself: a year is a hundred thousand readings, each with the name.
+        answer.Sensor = await db.EnvironmentReadings.Where(r => r.Channel == channel && r.RecordedAt >= from && r.RecordedAt < to).OrderByDescending(r => r.RecordedAt).Select(r => r.SensorName).FirstOrDefaultAsync(context.CancellationToken) ?? $"Channel {channel}";
         answer.Temperatures.Add(readings.GroupBy(r => (int)(r.RecordedAt - from).TotalMinutes / each)
-            .Select(part => new RoomTemperature { Time = from.AddMinutes(part.Key * each).ToTimestamp(), TemperatureC = (double)Math.Round(part.Average(r => r.TemperatureCelsius), 1) }));
+            .Select(part => new RoomTemperature { Time = from.AddMinutes(part.Key * each).ToTimestamp(), TemperatureC = (double)Math.Round(part.Average(r => r.TemperatureCelsius), 1), Readings = part.Count(), LowestC = (double)part.Min(r => r.TemperatureCelsius), HighestC = (double)part.Max(r => r.TemperatureCelsius) }));
         return answer;
     }
 

@@ -10,8 +10,7 @@ namespace Prospera.IntegrationTests;
 /// What a what-if does to week-to-week money, to accounts that run out and to goals, from the API and in the pages' words, where today
 /// is Monday 28 December 2026. The expected figures are worked out by hand from the household below. Each test has a database of its own.
 /// </summary>
-[Collection(ProsperaCollection.Name)]
-public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed partial class WhatIfBudgetTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private readonly ProsperaFactory host = fixture.OnNewDatabase(new DateOnly(2026, 12, 28));
     private Household home = null!;
