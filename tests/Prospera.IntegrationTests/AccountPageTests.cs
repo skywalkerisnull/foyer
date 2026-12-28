@@ -82,6 +82,46 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IClassFi
         Assert.Matches($"""id="accounts-add-share_{home.Alex.Id}"[^>]* value="60" """.TrimEnd(), html);
     }
 
+    [Theory]
+    [InlineData("-2,653.26", false, -2653_26)]
+    [InlineData("2,653.26", false, -2653_26)]
+    [InlineData("-10", true, 10_00)]
+    public async Task What_is_owed_is_the_same_with_or_without_a_minus(string typed, bool inCredit, long cents)
+    {
+        (string, string)[] credit = inCredit ? [("in_credit", "true")] : [];
+        using var added = await AddAsync([.. Fields(("kind", "CreditCard"), ("opening_balance_cents", typed)), .. credit]);
+
+        Assert.Equal(cents, (await AddedAsync(added)).OpeningBalanceCents);
+    }
+
+    [Fact]
+    public async Task Correcting_the_balance_moves_the_opening_and_nothing_else()
+    {
+        var account = await home.AddAsync(AccountKind.CreditCard, opening: -100_00);
+        await home.SpendAsync(account, Household.Day(2026, 2, 3), -20_00);
+        var page = $"/prospera/accounts/{account.Id}";
+        Assert.Contains($"{page}/balance", await browser.ReadPageAsync(page));
+
+        using var saved = await browser.SendFormAsync($"{page}/balance", $"{page}/balance", ("balance_cents", "-150.50"));
+
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        var now = await home.AccountAsync(account.Id);
+        Assert.Equal((-150_50, -130_50, account.OpeningDate), (now.BalanceCents, now.OpeningBalanceCents, now.OpeningDate));
+        Assert.Equal(-20_00, Assert.Single(await home.TransactionsAsync(account)).AmountCents);
+
+        // Asked for the day its transactions go up to, as the bank may have later ones.
+        Assert.Contains("How much was owed at the end of 3 Feb 2026?", await browser.ReadPageAsync($"{page}/balance"));
+        var open = await browser.ReadPageAsync($"{page}/balance");
+        var late = await home.SpendAsync(account, Household.Day(2026, 2, 4), -1_00);
+        using var moved = await browser.SendAsync(Pages.FormRequest(open, $"{page}/balance", ("balance_cents", "1")), Ct);
+        Assert.Equal(HttpStatusCode.Conflict, moved.StatusCode);
+        (await home.DeleteRawAsync($"/prospera/v1/transactions/{late.Id}")).Dispose();
+
+        using var back = await browser.SendFormAsync($"{page}/balance", $"{page}/balance", ("balance_cents", "120"));
+        Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
+        Assert.Equal(account.OpeningBalanceCents, (await home.AccountAsync(account.Id)).OpeningBalanceCents);
+    }
+
     [Fact]
     public async Task The_apis_own_errors_land_beside_their_fields()
     {

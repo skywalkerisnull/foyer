@@ -402,8 +402,8 @@ public sealed partial class ImportGrpcService
             if (draft.Format == ImportFormat.Csv && account is not null && draft.AccountId != account.Id) mapping = ImportReader.MappingFor(mapping, draft.MappingChosen, remembered, content, today);
             if (draft.Format == ImportFormat.Csv && mapping is null) return (null, true);
             var file = ImportReader.Read(draft.Format, content, mapping, today, draft.Section);
-            // A balance no account can have says nothing.
-            return (file with { ClosingBalanceCents = Possible(file.ClosingBalanceCents), ImpliedOpeningCents = Possible(file.ImpliedOpeningCents) }, true);
+            // A balance no account can have says nothing, nor one worked out without a row that couldn't be read.
+            return (file with { ClosingBalanceCents = file.IsWhole ? Possible(file.ClosingBalanceCents) : null, ImpliedOpeningCents = file.IsWhole ? Possible(file.ImpliedOpeningCents) : null }, true);
         }
         catch (ImportFileException)
         {

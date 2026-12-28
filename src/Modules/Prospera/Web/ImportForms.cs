@@ -97,7 +97,10 @@ internal static class ImportForms
         app.MapForm(Draft + "/new-account", Draft, async (Guid id, [FromForm(Name = "draft_version")] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new AccountFormReader(form);
-            var (request, _) = typed.New();
+            var draft = await api.GetImportPreviewAsync(id.ToString(), ct);
+            // Before the account is made, not after.
+            if (draft.Import.Version != version) throw new ApiStaleException("The draft changed.");
+            var request = draft.Summary.From is null ? typed.New().Request : typed.NewFor(draft.Summary);
             typed.ThrowIfInvalid();
             if (request.Source != BalanceSource.Transactions)
             {

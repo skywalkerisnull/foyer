@@ -17,6 +17,15 @@ public class ImportPlannerTests
     private static IEnumerable<(RowState, int)> States(IEnumerable<PlannedRow> plan) => plan.Select(p => (p.State, p.Occurrence));
 
     [Fact]
+    public void The_total_is_of_the_rows_that_are_saved()
+    {
+        ParsedRow[] rows = [Row(1, -500, bankId: "a"), Row(1, -500, bankId: "a"), Row(2, -300, bankId: "a"), Row(1, -100), Row(1, -100)];
+
+        Assert.Equal(-1000, ImportPlanner.Total(rows));
+        Assert.Equal(-1000, ImportPlanner.Plan(rows, []).Where(p => p.State == RowState.New).Sum(p => p.Row.AmountCents));
+    }
+
+    [Fact]
     public void Identical_rows_are_counted()
     {
         var plan = ImportPlanner.Plan([Row(1, -500), Row(1, -500, " COFFEE "), Row(1, -500)], [Here(1, -500), Here(1, -500, occurrence: 2)]);

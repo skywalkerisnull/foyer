@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
 using Prospera.Server.Accounts;
@@ -53,6 +54,22 @@ internal static class AccountForms
             };
             typed.ThrowIfInvalid();
             await api.RecordValueAsync(request, ct);
+        });
+
+        // The opening moves by as much as its balance is out, and every balance since with it.
+        app.MapForm("/prospera/accounts/{id:guid}/balance", AccountPage, async (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new AccountFormReader(form);
+            var account = await api.GetAccountAsync(id.ToString(), ct);
+            var now = typed.Balance("balance_cents", account.IsDebt, required: true) ?? 0;
+            typed.ThrowIfInvalid();
+            // A transaction added since would be counted twice. Its account's version doesn't change with it.
+            if (form["shown_cents"] != account.BalanceCents.ToString(CultureInfo.InvariantCulture)) throw new ApiStaleException("The balance changed.");
+            await api.UpdateAccountAsync(new()
+            {
+                Id = account.Id, Version = version, Name = account.Name, Institution = account.Institution, Kind = account.Kind, LastFour = account.LastFour, Source = account.Source,
+                OpeningDate = account.OpeningDate, OpeningBalanceCents = account.OpeningBalanceCents + now - account.BalanceCents, Owners = { account.Owners },
+            }, ct);
         });
 
         app.MapForm("/prospera/accounts/{id:guid}/values/{date}/delete", AccountPage, async (Guid id, string date, ProsperaApiClient api, CancellationToken ct) =>
@@ -141,6 +158,32 @@ internal sealed class AccountFormReader(IFormCollection form)
         };
         return (request, fromValues ? balance : null);
     }
+
+    /// <summary>
+    /// The account to add for a bank file. What matters is what is in it now, so its opening balance is worked back from the balance
+    /// after the file's last row, which the form fills in when the file settles it.
+    /// </summary>
+    public CreateAccountRequest NewFor(ImportFileSummary file)
+    {
+        var (kind, _) = Kind();
+        var latest = Balance(LatestBalance, kind.IsDebt(), required: true) ?? 0;
+        // Filled in as an amount owed, without its minus, and then the kind was changed to one that isn't a debt.
+        if (!kind.IsDebt() && file.HasClosingBalanceCents && latest == -file.ClosingBalanceCents) latest = file.ClosingBalanceCents;
+        return new()
+        {
+            Name = Name(),
+            Institution = Text("institution"),
+            Kind = kind,
+            LastFour = Text("last_four"),
+            Source = BalanceSource.Transactions,
+            OpeningDate = file.From,
+            OpeningBalanceCents = latest - file.TotalCents,
+            Owners = { Owners() },
+        };
+    }
+
+    /// <summary>The input for the balance after a file's last row.</summary>
+    public const string LatestBalance = "latest_balance_cents";
 
     public UpdateAccountRequest Edit(Account account, uint version)
     {
