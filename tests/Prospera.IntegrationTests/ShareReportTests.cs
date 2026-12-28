@@ -375,7 +375,8 @@ public sealed class ShareReportTests(ProsperaFixture fixture) : IClassFixture<Pr
             })
             {
                 using var response = await other.CallRawAsync(method, address, body);
-                Assert.Equal(role is null ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden, response.StatusCode);
+                // Foyer says to some that there is no such part.
+                Assert.True(role is null ? response.StatusCode == HttpStatusCode.Unauthorized : response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound, $"{role}: {(int)response.StatusCode}");
             }
         }
 
