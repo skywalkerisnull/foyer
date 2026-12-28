@@ -194,6 +194,40 @@ public class FormulaTests(Containers containers)
         Assert.Equal(0, (await GuideAsync(api)).Settings.AdjustmentPercent);
     }
 
+    /// <summary>Today's app has the switch, and it changes nothing there.</summary>
+    [Fact]
+    public async Task More_or_less_than_the_guide_can_leave_expressed_milk_alone()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        await api.PutAsync<Feeding.Contracts.V1.FormulaSettings>("formula-guide/settings", new Feeding.Contracts.V1.FormulaSettings { FeedsPerDay = 6, AdjustmentPercent = -10, RoundToMl = 5, Suggest = true });
+        const string Baby = "?weight_kg=6&age_months=4";
+        Assert.Equal((true, 110, 110), await GuideAsync(api, Baby) is var both ? (both.Settings.AdjustExpressed, both.MlPerFeed, both.ExpressedMlPerFeed) : default);
+        var page = await browser.PageAsync("/feeding/formula");
+        Assert.Equal("true", Browsing.Form(page, "formula").Fields["adjust_expressed"]);
+        using (await browser.SubmitAsync(page, "formula", ("adjust_expressed", null))) { }
+        Assert.Equal((false, 110, 120), await GuideAsync(api, Baby) is var one ? (one.Settings.AdjustExpressed, one.MlPerFeed, one.ExpressedMlPerFeed) : default);
+        // Left out, by a tool or a page from before it was here, it stays.
+        await api.PutAsync<Feeding.Contracts.V1.FormulaSettings>("formula-guide/settings", new Feeding.Contracts.V1.FormulaSettings { FeedsPerDay = 6, AdjustmentPercent = -10, RoundToMl = 5, Suggest = true });
+        Assert.False((await GuideAsync(api)).Settings.AdjustExpressed);
+        using (await browser.SubmitAsync(await browser.PageAsync("/feeding/formula"), "formula", ("asks_expressed", null), ("adjust_expressed", null))) { }
+        Assert.False((await GuideAsync(api)).Settings.AdjustExpressed);
+        // Said where the amount is, as the two aren't the same.
+        Assert.Contains("Expressed milk: about 120 mL a feed, without the -10%", Browsing.Words(await browser.PageAsync("/feeding/formula" + Baby)));
+        using (await browser.SubmitAsync(await browser.PageAsync("/feeding/formula"), "formula", ("adjust_expressed", "true"))) { }
+        using (await browser.SubmitAsync(await browser.PageAsync("/feeding/formula"), "formula", ("asks_expressed", null), ("adjust_expressed", null))) { }
+        Assert.True((await GuideAsync(api)).Settings.AdjustExpressed);
+        Assert.DoesNotContain("Expressed milk: about", Browsing.Words(await browser.PageAsync("/feeding/formula" + Baby)));
+        using (await browser.SubmitAsync(await browser.PageAsync("/feeding/formula"), "formula", ("adjust_expressed", null))) { }
+        await using (var scope = app.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<BabyProfileService>().SaveAsync(new() { DateOfBirth = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(-4).AddDays(-3) });
+        await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 6, Time = Rest.Ago(24) });
+        var feed = Browsing.Words(await browser.PageAsync("/feeding/log/feed"));
+        var guide = await GuideAsync(api);
+        Assert.NotEqual(guide.MlPerFeed, guide.ExpressedMlPerFeed);
+        Assert.Contains($"The guide is {guide.MlPerFeed} mL a feed", feed);
+        Assert.Contains($"The formula guide is {guide.ExpressedMlPerFeed} mL a feed", feed);
+    }
+
     [Fact]
     public async Task Its_settings_are_todays_apps_and_keep_what_isnt_here()
     {

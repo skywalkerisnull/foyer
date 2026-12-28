@@ -5,8 +5,7 @@ using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
 
-[Collection(ProsperaCollection.Name)]
-public class CategoryApiTests(ProsperaFixture fixture)
+public class CategoryApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static Task<CategoryRule> RuleAsync(Household home, string text, Category category, Account account) =>
         home.PostAsync<CategoryRule>("/prospera/v1/rules", new CreateRuleRequest { Text = text, CategoryId = category.Id, AccountId = account.Id });

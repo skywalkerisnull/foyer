@@ -247,6 +247,12 @@ public class FoodsJourneyTests(Containers containers, Browsers browsers) : Journ
         await sheet.GetByRole(AriaRole.Searchbox).FillAsync("Rice");
         await Button(page, "Add \u201cRice\u201d").ClickAsync();
         await Expect(newer).Not.ToBeCheckedAsync();
+        // Nor when its name is rubbed out.
+        await newer.CheckAsync(new() { Force = true });
+        await page.Locator("#log [name^=new_food]").First.FillAsync("");
+        await page.Locator("#log [name=notes]").FocusAsync();
+        await Expect(newer).Not.ToBeCheckedAsync();
+        await page.Locator("#log [name^=new_food]").First.FillAsync("Rice");
         await sheet.GetByRole(AriaRole.Button, new() { Name = "Take out Rice" }).ClickAsync();
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#said")).ToContainTextAsync("Banana recorded");

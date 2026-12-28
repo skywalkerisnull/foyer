@@ -17,8 +17,7 @@ namespace Prospera.IntegrationTests;
 /// The tool's <c>extend</c> on a household that was loaded with its history only and used by hand since, on a later day. The
 /// history here is what every earlier version of the tool loaded, for the same seed and day.
 /// </summary>
-[Collection(DemoDataCollection.Name)]
-public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private static readonly DateOnly LoadedOn = new(2026, 12, 25);
 

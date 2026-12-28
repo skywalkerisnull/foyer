@@ -5,8 +5,7 @@ using Prospera.Server.Auth;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Pages reach the API as the person signed in, and a failure tells the browser and the log nothing.</summary>
-[Collection(ProsperaCollection.Name)]
-public class PageTests(ProsperaFixture fixture)
+public class PageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 

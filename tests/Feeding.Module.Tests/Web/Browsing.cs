@@ -54,6 +54,9 @@ internal static partial class Browsing
     }
 
     /// <summary>The words of a page, without its tags.</summary>
+    /// <summary>The page itself, without what's round every page.</summary>
+    public static string Inside(string html) => html[Math.Max(0, html.IndexOf("<main", StringComparison.Ordinal))..];
+
     public static string Words(string html) => WebUtility.HtmlDecode(Spaces().Replace(Tags().Replace(html, " "), " "));
 
     private static string? Attribute(string tag, string name) => Regex.Match(tag, $"\\s{name}=\"([^\"]*)\"") is { Success: true } m ? WebUtility.HtmlDecode(m.Groups[1].Value) : null;

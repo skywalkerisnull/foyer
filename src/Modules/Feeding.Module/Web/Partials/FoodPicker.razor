@@ -88,12 +88,12 @@
     {
         if (i.Allergen) yield return "allergens";
         if (i.Due) yield return "due";
-        if (i.State == FoodState.NotYet && !i.Named) yield return "never";
-        if ((!i.Reacted || Of.Kind == "reaction") && string.CompareOrdinal(i.Last, $"{Home.Today.AddDays(-Lately):yyyy-MM-dd}") >= 0) yield return "lately";
+        if (i.State == FoodState.NotYet && LogFood.May(i)) yield return "never";
+        if ((LogFood.May(i) || Of.Kind == "reaction") && string.CompareOrdinal(i.Last, $"{Home.Today.AddDays(-Lately):yyyy-MM-dd}") >= 0) yield return "lately";
     }
 
     /// <summary>To put in order by. What's been reacted to comes last there, but for finding what caused a reaction.</summary>
-    private string Last(FoodItem i) => !i.Reacted || Of.Kind == "reaction" ? i.Last : "";
+    private string Last(FoodItem i) => LogFood.May(i) || Of.Kind == "reaction" ? i.Last : "";
     private static string? Said(FoodItem i) => i.Allergen ? i.Marked : null;
     /// <summary>For the eye. A screen reader is told in the box's description, and the food keeps its plain name.</summary>
     private static RenderFragment Mark(FoodItem i) => @<text>@if (Said(i) is { } said)
@@ -109,9 +109,9 @@
             <small>@i.Inside</small>
         }
         @Mark(i)
-        @if (i.Reacted || i.Due)
+        @if (i.Reacted || i.Within || i.Due)
         {
-            <FoodStateLine Is="i.State" Named="i.Named" />
+            <FoodStateLine Is="i.State" Named="i.Named" Within="i.Within" />
         }
         </span></label>;
 }

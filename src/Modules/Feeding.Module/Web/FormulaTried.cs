@@ -6,18 +6,23 @@ namespace Feeding.Module.Web;
 internal static class FormulaTried
 {
     /// <summary>What a try sends, and nothing else of the form.</summary>
-    public const string Sent = "weight_kg,age_months,schedule,feeds_per_day,hours_between_feeds,adjustment_percent,round_to_ml,suggest";
+    public const string Sent = "weight_kg,age_months,schedule,feeds_per_day,hours_between_feeds,adjustment_percent,round_to_ml,suggest,asks_expressed,adjust_expressed";
 
     public static FormulaGuide With(this FormulaGuide guide, FormulaSettings settings)
     {
         guide = guide.Clone();
-        guide.Settings = settings.Clone();
+        var was = guide.Settings.AdjustExpressed;
+        guide.Settings = settings = settings.Clone();
+        if (!settings.HasAdjustExpressed) settings.AdjustExpressed = was;
         if (settings.HasHoursBetweenFeeds) guide.Settings.FeedsPerDay = (double)(24 / (decimal)settings.HoursBetweenFeeds);
         if (guide.State != FormulaGuideState.Ready) return guide;
         var day = (decimal)guide.WeightKg * guide.MlPerKg * (1 + settings.AdjustmentPercent / 100m);
         guide.MlPerDay = (int)decimal.Round(day, MidpointRounding.AwayFromZero);
-        guide.MlPerFeed = (int)decimal.Round(day / (decimal)guide.Settings.FeedsPerDay / settings.RoundToMl, MidpointRounding.AwayFromZero) * settings.RoundToMl;
+        guide.MlPerFeed = ForAFeed(day);
+        guide.ExpressedMlPerFeed = settings.AdjustExpressed ? guide.MlPerFeed : ForAFeed((decimal)guide.WeightKg * guide.MlPerKg);
         return guide;
+
+        int ForAFeed(decimal amount) => (int)decimal.Round(amount / (decimal)guide.Settings.FeedsPerDay / settings.RoundToMl, MidpointRounding.AwayFromZero) * settings.RoundToMl;
     }
 
     /// <summary>What the API would refuse, in its words.</summary>
@@ -32,5 +37,5 @@ internal static class FormulaTried
     /// <summary>The form shows a tenth of a feed, so less than that isn't a change.</summary>
     public static bool Same(FormulaSettings a, FormulaSettings b) =>
         a.HasHoursBetweenFeeds == b.HasHoursBetweenFeeds && (a.HasHoursBetweenFeeds ? a.HoursBetweenFeeds == b.HoursBetweenFeeds : Math.Abs(a.FeedsPerDay - b.FeedsPerDay) < 0.051)
-        && (a.AdjustmentPercent, a.RoundToMl, a.Suggest) == (b.AdjustmentPercent, b.RoundToMl, b.Suggest);
+        && (a.AdjustmentPercent, a.RoundToMl, a.Suggest, a.AdjustExpressed) == (b.AdjustmentPercent, b.RoundToMl, b.Suggest, b.AdjustExpressed);
 }

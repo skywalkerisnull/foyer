@@ -24,7 +24,8 @@ internal sealed class TodayGrpcService(Records records, MedicationService medici
 
         await using var db = await contexts.CreateDbContextAsync(ct);
         var entries = await db.FeedingEntries.AsNoTracking().Where(e => e.DateTime >= from && e.DateTime < to).ToListAsync(ct);
-        var sleeps = await db.SleepSessions.AsNoTracking().Where(s => s.StartTime >= from && s.StartTime < to).ToListAsync(ct);
+        // On the day it began, as today's app has it here. Over a day long, one of its times is wrong, so it isn't counted.
+        var sleeps = (await db.SleepSessions.AsNoTracking().Where(s => s.StartTime >= from && s.StartTime < to).ToListAsync(ct)).Where(s => s.EndTime is null || s.EndTime - s.StartTime <= SleepGrpcService.Longest).ToList();
         var newest = db.FeedingEntries.AsNoTracking().OrderByDescending(e => e.DateTime).ThenByDescending(e => e.Id);
         var lastFeed = await newest.FirstOrDefaultAsync(e => e.IsBF || e.IsEBM || e.IsIF, ct);
         var lastNappy = await newest.FirstOrDefaultAsync(e => e.WetNappies != null || e.DirtyNappies != null, ct);
@@ -50,8 +51,8 @@ internal sealed class TodayGrpcService(Records records, MedicationService medici
             Wet = nappies.Count(e => e.WetNappies is not null),
             Dirty = nappies.Count(e => e.DirtyNappies is not null),
             Sleeps = sleeps.Count,
-            // One never ended counts only while it's the one under way.
-            SleepMinutes = sleeps.Sum(s => s.EndTime is null && s.Id != asleep?.Id ? 0 : s.DurationMinutes ?? Math.Max(0, (int)((s.EndTime ?? now) - s.StartTime).TotalMinutes)),
+            // By its times, as everywhere: the length kept beside them has been wrong. One never ended counts only while it's the one under way.
+            SleepMinutes = sleeps.Sum(s => s.EndTime is null && s.Id != asleep?.Id ? 0 : Math.Max(0, (int)((s.EndTime ?? now) - s.StartTime).TotalMinutes)),
             Medicines = { (await medicines.GetActiveStatusesAsync()).Select(s => MedicineGrpcService.ToContract(s.Medicine, s)) },
         };
     }

@@ -12,7 +12,7 @@ namespace Foyer.Host.Home;
 
 /// <summary>Whom a feature is for is asked of its part each time, as the person asking: someone it's closed to never hears a name.</summary>
 [Authorize(Policy = Policies.Adult)]
-internal sealed class FeaturesGrpcService(HouseholdSettings settings, ModuleSet modules, PartsGateway gateway, HomeDbContext db) : FeaturesService.FeaturesServiceBase
+internal sealed class FeaturesGrpcService(HouseholdSettings settings, ModuleSet modules, LettingIn letting, PartsGateway gateway, HomeDbContext db) : FeaturesService.FeaturesServiceBase
 {
     public override async Task<ListFeaturesResponse> ListFeatures(ListFeaturesRequest request, ServerCallContext context) =>
         new() { Features = { await ReadAsync(f => request.Part.Length == 0 || f.Part == request.Part, request.Part, context) } };
@@ -20,8 +20,8 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, ModuleSet 
     public override async Task<SetFeatureResponse> SetFeature(SetFeatureRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        if (!modules.Features.TryGetValue(request.Feature, out var found) || !modules.IsInstalled(found.Part)) throw RpcErrors.NotFound("Feature");
         var user = context.GetHttpContext().User;
+        if (Theirs(modules, await letting.ClosedToAsync(user, ct)).FirstOrDefault(f => f.Feature.Id == request.Feature) is not { Feature: not null } found) throw RpcErrors.NotFound("Feature");
         if ((await settings.RowsAsync(ct)).GetValueOrDefault(found.Feature.Id)?.Usual is null) throw RpcErrors.FailedPrecondition("The part it belongs to hasn't started with this version yet.");
         if (request.HasSubject)
         {
@@ -36,13 +36,19 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, ModuleSet 
         return new() { Feature = (await ReadAsync(f => f.Feature == found.Feature, found.Part, context)).Single() };
     }
 
+    /// <summary>What an adult may turn on and off. Of a part closed to them, nothing: what it can do is its own affair, as its settings are.</summary>
+    internal static IReadOnlyList<(string Part, Foyer.Feature Feature)> Theirs(ModuleSet modules, IReadOnlySet<string> closed) =>
+        [.. modules.Features.Values.Where(f => modules.IsInstalled(f.Part) && !closed.Contains(f.Part))];
+
     private async Task<List<Contract>> ReadAsync(Func<(string Part, Foyer.Feature Feature), bool> which, string part, ServerCallContext context)
     {
         var ct = context.CancellationToken;
         var (rows, choices) = (await settings.RowsAsync(ct), await settings.FeatureRowsAsync(ct));
-        var subjects = (await gateway.SubjectsAsync(context.GetHttpContext().User, ct, part.Length == 0 ? null : part)).ToDictionary(p => p.Part.Id, p => p.Answer);
-        return [.. from f in modules.Features.Values
-                   where which(f) && modules.IsInstalled(f.Part) && rows.GetValueOrDefault(f.Feature.Id)?.Usual is not null
+        var user = context.GetHttpContext().User;
+        var theirs = Theirs(modules, await letting.ClosedToAsync(user, ct));
+        var subjects = (await gateway.SubjectsAsync(user, ct, part.Length == 0 ? null : part)).ToDictionary(p => p.Part.Id, p => p.Answer);
+        return [.. from f in theirs
+                   where which(f) && rows.GetValueOrDefault(f.Feature.Id)?.Usual is not null
                    select ToContract(f.Part, f.Feature, rows[f.Feature.Id], subjects.GetValueOrDefault(f.Part), choices)];
     }
 

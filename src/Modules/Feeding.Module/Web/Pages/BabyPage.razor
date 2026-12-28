@@ -9,7 +9,7 @@
 @if (baby is not null && fields is not null)
 {
     <div class="wrap narrow fd">
-        <div class="head"><h1>@(baby.Name.Length > 0 ? baby.Name : "The baby")</h1></div>
+        <div class="head"><Up /><h1>@(baby.Name.Length > 0 ? baby.Name : "The baby")</h1></div>
         @if (Done == "saved")
         {
             <div class="done" role="status"><Icon Name="check" /><span>Saved</span></div>

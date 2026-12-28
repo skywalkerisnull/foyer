@@ -20,7 +20,7 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
     public sealed class Page(IReadOnlyList<SolidFood> all, IReadOnlyDictionary<int, Given> given, IReadOnlySet<int> suspected, ILookup<int, int> meals, DateOnly today)
     {
         private IReadOnlyList<AllergenGroup>? groups;
-        private IReadOnlySet<int>? reacted;
+        private IReadOnlySet<int>? reacted, within;
         private IReadOnlyList<SolidFood>? reactedFoods;
         private IReadOnlySet<int>? onlyNamed;
         private Dictionary<int, SolidFood>? byId;
@@ -52,15 +52,21 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         /// <summary>What's in it that's an allergen, by name: these foods, and all they're made from. Deleting one takes it out of nothing.</summary>
         public IReadOnlyList<string> AllergensIn(IEnumerable<int> ids)
         {
-            var (seen, next, found) = (new HashSet<int>(), new Queue<int>(ids), new List<string>());
+            return [.. AllIn(ids).Where(FoodRules.IsAllergen).Select(f => f.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+        }
+
+        private IEnumerable<int> From(int id) => Find(id)?.HierarchyAsChild.Select(l => l.ParentId).Order() ?? Enumerable.Empty<int>();
+
+        /// <summary>These, and all they're made from, each once.</summary>
+        private IEnumerable<SolidFood> AllIn(IEnumerable<int> ids)
+        {
+            var (seen, next) = (new HashSet<int>(), new Queue<int>(ids));
             while (next.TryDequeue(out var id))
             {
                 if (!seen.Add(id) || Find(id) is not { } food) continue;
-                if (FoodRules.IsAllergen(food)) found.Add(food.Name.Trim());
-                foreach (var from in food.HierarchyAsChild.Select(l => l.ParentId).Order()) next.Enqueue(from);
+                yield return food;
+                foreach (var from in From(id)) next.Enqueue(from);
             }
-
-            return [.. found.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
         }
 
         /// <summary>Called after something that's been reacted to, as Lumen's drafts ask too. For what nobody said was made from it.</summary>
@@ -68,6 +74,9 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
 
         /// <summary>So called, or made from one that is, and not itself counted with what was reacted to. It may not be asked for either.</summary>
         public bool NamedReacted(int id) => !Reacted.Contains(id) && (onlyNamed ??= FoodRules.AndMadeFrom(all, [.. all.Where(f => !Reacted.Contains(f.Id) && NamedReacted(f.Name)).Select(f => f.Id)])).Contains(id);
+
+        /// <summary>What's in the foods reactions are recorded to, and isn't counted with them: it may have been that. What's only made from the culprit, or called after it, says nothing of the rest in it.</summary>
+        public IReadOnlySet<int> Within => within ??= AllIn(suspected.SelectMany(From)).Select(f => f.Id).Where(id => !Reacted.Contains(id)).ToHashSet();
 
         /// <summary>Every one of them: what's left out of a question hasn't been asked.</summary>
         public string Named(IEnumerable<int> ids) => string.Join(", ", ids.Select(id => Find(id)?.Name).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase));
@@ -80,13 +89,13 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
                 KindIds = { f.Classifications.Where(c => !IsAllergen(c)).OrderBy(c => c.Name).Select(c => c.Id) },
                 MadeFrom = { Names(f.HierarchyAsChild.Select(l => l.ParentId)) }, UsedIn = { Names(f.HierarchyAsParent.Select(l => l.ChildId)) }, MealIds = { meals[f.Id].Order() },
                 UpdateTime = Records.Version(f).ToTimestamp(), ClientId = f.ClientId?.ToString() ?? "",
-                MadeFromAllergens = { AllergensIn(f.HierarchyAsChild.Select(l => l.ParentId).Where(id => id != f.Id)) }, NamedReacted = NamedReacted(f.Id),
+                MadeFromAllergens = { AllergensIn(f.HierarchyAsChild.Select(l => l.ParentId).Where(id => id != f.Id)) }, NamedReacted = NamedReacted(f.Id), WithinReacted = Within.Contains(f.Id),
             };
             if (f.DefaultFrequencyDays is { } own) food.EveryDays = own;
             // Yoghurt isn't due because it's an allergen: milk is, and yoghurt is one way to give it.
             var usual = f.DefaultFrequencyDays is null && Groups.Any(g => g.Top.Id != f.Id && g.Foods.Any(o => o.Id == f.Id)) ? null : FoodRules.EveryDays(f);
             // Due would be asking for it.
-            if (food.NamedReacted) usual = null;
+            if (food.NamedReacted || food.WithinReacted) usual = null;
             if (usual is { } days) food.UsualEveryDays = days;
             if (given.TryGetValue(f.Id, out var itself)) (food.FirstGiven, food.LastGiven, food.TimesGiven) = (Text(itself.First), Text(itself.Last), itself.Times);
             var ways = FoodRules.AndMadeFrom(all, [f.Id]);

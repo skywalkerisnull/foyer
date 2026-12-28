@@ -18,6 +18,8 @@ public sealed record FoodItem(int Id, string Name, FoodState State, bool Allerge
 
     /// <summary>It's called after something that's been reacted to, though nobody said it's made from that.</summary>
     public bool Named { get; init; }
+    /// <summary>It's in something that's been reacted to, which may have been to this. Until someone knows, it isn't offered in a press.</summary>
+    public bool Within { get; init; }
     /// <summary>Nothing here may suggest giving it.</summary>
     public bool Reacted => State == FoodState.Reacted || Named;
 
@@ -47,14 +49,14 @@ public sealed record FoodItem(int Id, string Name, FoodState State, bool Allerge
             {
                 var above = Above([f.Id], byId).Skip(1).ToList();
                 return new FoodItem(f.Id, f.Name, f.State, f.Allergen || f.MadeFromAllergens.Count > 0, f.Allergen, f.MadeFromAllergens, [.. above.Prepend(f).SelectMany(a => a.KindIds).Distinct()], f.TimesGiven, f.LastGiven,
-                    f.LastHad, f.HasUsualEveryDays && f.State != FoodState.Reacted ? f.UsualEveryDays : null, f.Tier, null) { Named = f.NamedReacted };
+                    f.LastHad, f.HasUsualEveryDays && f.State != FoodState.Reacted ? f.UsualEveryDays : null, f.Tier, null) { Named = f.NamedReacted, Within = f.WithinReacted };
             }),
             .. meals.Select(m =>
             {
                 var inside = Above(m.Foods.Select(f => f.FoodId), byId).ToList();
                 var from = m.Foods.SelectMany(f => f.Allergens).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 var state = m.Reacted ? FoodState.Reacted : m.TimesGiven == 0 ? FoodState.NotYet : FoodState.Fine;
-                return new FoodItem(m.Id, m.Name, state, from.Count > 0, false, from, [.. inside.SelectMany(f => f.KindIds).Distinct()], m.TimesGiven, m.LastGiven, m.LastGiven, null, FoodTier.Food, m) { Named = m.NamedReacted };
+                return new FoodItem(m.Id, m.Name, state, from.Count > 0, false, from, [.. inside.SelectMany(f => f.KindIds).Distinct()], m.TimesGiven, m.LastGiven, m.LastGiven, null, FoodTier.Food, m) { Named = m.NamedReacted, Within = m.WithinReacted };
             }),
         ];
     }

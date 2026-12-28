@@ -9,6 +9,8 @@
         <p class="n" id="adjustment_percent-hint"><noscript>From -50 to 50. </noscript>Talk to your clinician before a big change.</p>
         <p class="wrong" id="adjustment_percent-error">@Of.Error("adjustment_percent")</p>
     </div>
+    <input type="hidden" name="asks_expressed" value="true" />
+    <label class="pick"><input type="checkbox" name="adjust_expressed" value="true" checked="@Of.Posted.Ticked("adjust_expressed")" />That much more or less for expressed milk too</label>
     <Choice Name="round_to_ml" Label="To the nearest" Options="@([("1", "1 mL"), ("5", "5 mL"), ("10", "10 mL")])" />
     <label class="pick"><input type="checkbox" name="suggest" value="true" checked="@Of.Posted.Ticked("suggest")" />Mention it where a feed is logged</label>
     <noscript><div class="btns"><button class="btn" name="see" value="yes">See the amount first</button></div></noscript>

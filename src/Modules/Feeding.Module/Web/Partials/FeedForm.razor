@@ -24,7 +24,7 @@
     </fieldset>
     <Field Name="breast_minutes" Label="Minutes at the breast" Number="true" Max="3" Class="if-breast" Step="1" From="@(began is null ? null : Home.MinutesSince(began).ToString(System.Globalization.CultureInfo.InvariantCulture))" />
     <Choice Name="attachment" Label="Attachment" Class="if-breast" Options="Attachments" />
-    <Field Name="ebm_ml" Label="Expressed milk, mL" Step="10" Number="true" Max="4" Class="if-ebm" Hint="@(Noted("ebm_note") ?? guide?.Replace("The guide", "The formula guide", StringComparison.Ordinal))" Suggest="suggested" />
+    <Field Name="ebm_ml" Label="Expressed milk, mL" Step="10" Number="true" Max="4" Class="if-ebm" Hint="@(Noted("ebm_note") ?? expressed)" Suggest="suggestedExpressed" />
     <Field Name="formula_ml" Label="Formula, mL" Step="10" Number="true" Max="4" Class="if-formula" Hint="@(Noted("formula_note") ?? guide)" Suggest="suggested" />
     <div class="vit"><label><input type="checkbox" name="vitamin_d" value="true" checked="@Of.Posted.Ticked("vitamin_d")" aria-describedby="@(given is null ? null : "vitamin-d-now")" /><Icon Name="drop" /><span>Vitamin D given</span></label>
         @if (given is { } times)
@@ -42,8 +42,8 @@
     /// <summary>Some older amounts are words, and stay unless a number takes their place.</summary>
     private string? Noted(string field) => Of.Posted[field] is { Length: > 0 } note ? $"Recorded as “{note}”" : null;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
-    private string? guide;
-    private int? suggested;
+    private string? guide, expressed;
+    private int? suggested, suggestedExpressed;
     /// <summary>How many times vitamin D has been given today, if that's known.</summary>
     private int? given;
     /// <summary>When a breastfeed that's still going began.</summary>
@@ -62,7 +62,7 @@
             var vitaminD = await Api.VitaminDAsync(Home.Zone.Id, default);
             given = vitaminD.FeedsToday + vitaminD.DosesToday;
             if (await Api.FormulaAsync(null, null, Home.Zone.Id, default) is { State: FormulaGuideState.Ready, Settings.Suggest: true, WeighedTime: { } weighed } found && Home.MinutesSince(weighed) <= 28 * 1440)
-                (guide, suggested) = ($"The guide is {found.MlPerFeed} mL a feed, for {Words.Figure(found.WeightKg)} kg", found.MlPerFeed);
+                (guide, suggested, expressed, suggestedExpressed) = ($"The guide is {found.MlPerFeed} mL a feed, for {Words.Figure(found.WeightKg)} kg", found.MlPerFeed, $"The formula guide is {found.ExpressedMlPerFeed} mL a feed, for {Words.Figure(found.WeightKg)} kg", found.ExpressedMlPerFeed);
         }
         catch (HttpRequestException)
         {

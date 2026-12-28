@@ -74,6 +74,20 @@ public class DaysTests(Containers containers)
         Assert.Equal((2, 12, 60, 110, true), (today.Feeds, today.BreastMinutes, today.EbmMl, today.FormulaMl, today.VitaminD));
         Assert.Equal((2, 2, 1), (today.Nappies, today.Wet, today.Dirty));
         Assert.Equal((1, 60, null, slept.EndTime), (today.Sleeps, today.SleepMinutes, today.CurrentSleep, today.AwakeSince));
+        // By its times, as on the Sleep page: the length kept beside them has been wrong. Over a day long, one of its times is.
+        await using (var db = new Npgsql.NpgsqlConnection(app.Tables))
+        {
+            await db.OpenAsync(TestContext.Current.CancellationToken);
+            await using var odd = new Npgsql.NpgsqlCommand("""UPDATE "SleepSessions" SET "DurationMinutes" = 5""", db);
+            await odd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+            Assert.Equal((1, 60), await api.GetAsync<GetTodayResponse>(path) is var right ? (right.Sleeps, right.SleepMinutes) : default);
+            await using var over = new Npgsql.NpgsqlCommand("""UPDATE "SleepSessions" SET "EndTime" = "StartTime" + interval '25 hours'""", db);
+            await over.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+            Assert.Equal((0, 0), await api.GetAsync<GetTodayResponse>(path) is var without ? (without.Sleeps, without.SleepMinutes) : default);
+            await using var back = new Npgsql.NpgsqlCommand("""UPDATE "SleepSessions" SET "EndTime" = "StartTime" + interval '1 hour', "DurationMinutes" = 60""", db);
+            await back.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
         Assert.Equal(last, today.LastFeed);
         Assert.Equal("Panadol", Assert.Single(today.Medicines).Name);
 

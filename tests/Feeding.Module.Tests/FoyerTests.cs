@@ -35,6 +35,8 @@ public class FoyerTests(Containers containers)
         using var api = await app.ApiAsync();
         const string words = "Vitamin D, not given yet";
         Assert.Contains(words, Browsing.Words(await browser.PageAsync("/attention")));
+        // Known by its day, so clearing today's leaves tomorrow's.
+        Assert.Contains($"\"occasion\":\"{TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Sydney):yyyy-MM-dd}\"", await browser.GetStringAsync("/feeding/_parts/attention", Ct));
         await api.PostAsync<Feed>("feeds", new Feed { Breast = true, VitaminD = true });
         Assert.DoesNotContain(words, Browsing.Words(await browser.PageAsync("/attention")));
     }

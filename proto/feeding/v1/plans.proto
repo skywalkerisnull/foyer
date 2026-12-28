@@ -38,6 +38,8 @@ message PlannedItem {
   bool deleted = 6;
   // As Food's and Meal's: it was planned before that was so, and nothing may suggest giving it.
   bool named_reacted = 7;
+  // As Food's and Meal's.
+  bool within_reacted = 8;
 }
 
 message PlannedMeal {

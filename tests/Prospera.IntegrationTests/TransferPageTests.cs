@@ -5,8 +5,7 @@ using Date = Google.Type.Date;
 
 namespace Prospera.IntegrationTests;
 
-[Collection(ProsperaCollection.Name)]
-public class TransferPageTests(ProsperaFixture fixture)
+public class TransferPageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 

@@ -27,7 +27,7 @@
     window.htmx?.process(fresh);
   };
 
-  window.addEventListener('click', event => { if (event.target.closest?.('.fd button[formaction][aria-disabled=true]')) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
+  window.addEventListener('click', event => { if (event.target.closest?.('.fd button:is([formaction], [type=submit], :not([type]))[aria-disabled=true]')) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
 
   // Whether the day it was drawn on is over. Measured from when it came, as a phone's clock may be wrong.
   const over = page => {
@@ -57,12 +57,13 @@
       // As a boosted link asks, so a session that has ended is a plain refusal here and not another site's page.
       const answer = await fetch(address, { headers: { 'HX-Request': 'true', 'HX-Boosted': 'true' } });
       if (!answer.ok) return;
-      const next = new DOMParser().parseFromString(await answer.text(), 'text/html').querySelector('.fd[data-version]');
+      const whole = new DOMParser().parseFromString(await answer.text(), 'text/html'), next = whole.querySelector('.fd[data-version]');
       if (pressed) await Promise.race([pressed, new Promise(done => setTimeout(done, 5000))]);
       // They may have gone to another page meanwhile.
       if (!next || root() !== page || location.href !== address) return;
-      for (const old of page.querySelectorAll('[data-fresh]')) {
-        const fresh = next.querySelector('#' + old.id);
+      // And in the row above it (RoundAbove).
+      for (const old of [...page.querySelectorAll('[data-fresh]'), ...document.querySelectorAll('.above [data-fresh]')]) {
+        const fresh = whole.querySelector('#' + old.id);
         if (fresh) swap(old, document.importNode(fresh, true));
       }
       page.dataset.version = next.dataset.version;
@@ -103,7 +104,7 @@
     if (!hub) {
       hub = new signalR.HubConnectionBuilder().withUrl('/feeding/hubs/live').configureLogging(signalR.LogLevel.None)
         .withAutomaticReconnect({ nextRetryDelayInMilliseconds: c => Math.min(30000, 1000 * 2 ** c.previousRetryCount) }).build();
-      hub.on('changed', version => { latest = version; refresh(); states(); });
+      hub.on('changed', version => { latest = version; refresh(); states(); document.dispatchEvent(new CustomEvent('feeding:heard')); });
       hub.onreconnecting(() => { delete document.documentElement.dataset.feedingLive; });
       hub.onreconnected(() => { document.documentElement.dataset.feedingLive = 'on'; });
     }
