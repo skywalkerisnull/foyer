@@ -120,8 +120,13 @@ internal sealed class AccountFiles(AccountNow? account)
         if (plan.Hold != ImportHold.Unspecified) return;
         if (isOpen) AddToNew(plan, file, next.Existing);
         else AddToKnown(plan, file, next.Existing);
-        if (plan.Hold == ImportHold.Unspecified && (LastRow is null || plan.To >= LastRow.Date)) LastRow = ImportPlanner.Last(file.Rows).Row;
+        if (plan.Hold != ImportHold.Unspecified) return;
+        // Of two that end on the same day, one may have been made before the day was over: the other has more of it.
+        var (row, sameDay) = ImportPlanner.Last(file.Rows);
+        if (LastRow is null || (row.Date, sameDay).CompareTo((LastRow.Date, lastRowDay)) >= 0) (LastRow, lastRowDay) = (row, sameDay);
     }
+
+    private int lastRowDay;
 
     /// <summary>The last row of the files that don't wait, to ask for the balance beside it.</summary>
     public ParsedRow? LastRow { get; private set; }
@@ -195,8 +200,14 @@ internal sealed class AccountFiles(AccountNow? account)
     private void AddToNew(FilePlan plan, ParsedFile file, IReadOnlyList<ExistingRow> existing)
     {
         var planned = Read(plan, file, existing);
-        var (from, to, says) = (plan.From!.Value, plan.To!.Value, file.ClosingBalanceCents);
         var news = planned.Where(p => p.State == RowState.New).Select(p => p.Row).ToList();
+        if (!file.Settles && !IsBorneOut(plan, file, news))
+        {
+            file = file with { ClosingBalanceCents = null, ImpliedOpeningCents = null };
+            (plan.HasOpening, plan.ClosingCents) = (false, null);
+        }
+
+        var (from, to, says) = (plan.From!.Value, plan.To!.Value, file.ClosingBalanceCents);
         var next = says;
         if (rows.Count > 0)
         {
@@ -251,6 +262,17 @@ internal sealed class AccountFiles(AccountNow? account)
         (first, last) = rows.Count == 0 ? (from, to) : (from < first ? from : first, to > last ? to : last);
         closing = next;
         Take(plan, planned, news);
+    }
+
+    /// <summary>
+    /// Whether the files before it bear out the balance of a file that can't settle one by itself, such as one with a single row: it may be the
+    /// wrong way round, and nothing in the file would show it.
+    /// </summary>
+    private bool IsBorneOut(FilePlan plan, ParsedFile file, List<ParsedRow> news)
+    {
+        if (rows.Count == 0 || closing is not { } latest || plan.Possible > 0) return false;
+        var sum = news.Sum(r => r.AmountCents);
+        return file.ClosingBalanceCents - latest == sum || latest - rows.Sum(r => r.AmountCents) - file.ImpliedOpeningCents == sum;
     }
 
     /// <summary>A file of an account that has transactions, or an opening someone gave.</summary>

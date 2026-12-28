@@ -212,4 +212,52 @@ public class AccountFilesTests
         Assert.Equal(guessed, ImportReader.MappingFor(guessed, true, remembered, content, today));
         Assert.Equal(guessed, ImportReader.MappingFor(null, false, null, content, today));
     }
+
+    /// <summary>A card that shows its debt as positive: 100 owed, a purchase of 10, 110 shown. Read as it stands, it says the card is 110 in credit.</summary>
+    [Theory]
+    [InlineData(110_00, 120_00)]
+    [InlineData(-110_00, -100_00)]
+    public void One_rows_balance_never_says_what_an_account_nobody_gave_an_opening_opens_with(long shown, long before)
+    {
+        var one = new ParsedFile([new(1, Day(12, 5), -10_00, "Fuel", null)], [], shown, before) { Settles = false };
+
+        foreach (var account in new[] { null, new AccountNow(new(2026, 12, 1), 0, true) })
+        {
+            var plan = Plan(account, New(one));
+
+            Assert.Null(plan.Opening);
+            Assert.Null(Assert.Single(plan.Files).NewOpening);
+            Assert.False(plan.Files[0].HasOpening);
+            Assert.Equal(-10_00, Assert.Single(plan.Rows).AmountCents);
+            Assert.Null(plan.Ending()!.Value.OutBy);
+        }
+    }
+
+    [Fact]
+    public void One_rows_balance_counts_once_another_file_bears_it_out()
+    {
+        var before = File(100_00, (12, 1, 50_00, "Pay"), (12, 2, -20_00, "Shop"));
+        var one = new ParsedFile([new(1, Day(12, 5), -10_00, "Fuel", null)], [], 120_00, 130_00) { Settles = false };
+        Assert.Equal((Day(12, 1), 100_00L), Plan(null, New(before), New(one)).Opening);
+
+        // It doesn't follow from the other's, so the latest balance is asked for.
+        Assert.Null(Plan(null, New(before), New(one with { ClosingBalanceCents = -120_00, ImpliedOpeningCents = -110_00 })).Opening);
+    }
+
+    [Fact]
+    public void One_rows_balance_checks_an_account_with_an_opening()
+    {
+        var one = new ParsedFile([new(1, Day(4, 5), -10_00, "Fuel", null)], [], 490_00, 500_00) { Settles = false };
+        Assert.Equal([ImportHold.Unspecified], Holds(Plan(April, New(one))));
+        Assert.Equal([ImportHold.Balance], Holds(Plan(April, New(one with { ClosingBalanceCents = 480_00, ImpliedOpeningCents = 490_00 }))));
+    }
+
+    [Fact]
+    public void Of_files_that_end_the_same_day_the_one_with_more_of_it_gives_the_last_row()
+    {
+        var whole = New(File(null, (12, 1, 1_00, "A"), (12, 5, 2_00, "B"), (12, 5, 3_00, "Latest")));
+        var part = New(File(null, (12, 2, 4_00, "C"), (12, 5, 2_00, "B")));
+
+        Assert.Equal("Latest", Plan(null, whole, part).LastRow!.Description);
+    }
 }

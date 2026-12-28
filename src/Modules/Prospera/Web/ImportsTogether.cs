@@ -213,7 +213,8 @@ internal static class ImportsTogether
         try
         {
             var preview = await api.GetImportPreviewAsync(file.Import.Id, ct);
-            if (preview.Import.AccountId != accountId || !Agrees(file, preview)) return null;
+            var opening = file.NewOpening is null ? (long?)null : (await api.GetAccountAsync(accountId, ct)).OpeningBalanceCents;
+            if (preview.Import.AccountId != accountId || !Agrees(file, preview, opening)) return null;
             // One whose rows are all here already is confirmed as well: the account then knows that this file has them too.
             var request = new ConfirmImportRequest { Id = file.Import.Id, Version = preview.Import.Version, PlanToken = preview.PlanToken, NewOpening = file.NewOpening };
             if (file.Repeats == ImportRepeats.Separate) request.IncludeLines.Add(preview.Rows.Where(r => r.State == ImportRowState.PossibleDuplicate).Select(r => r.Line));
@@ -227,14 +228,18 @@ internal static class ImportsTogether
     }
 
     /// <summary>Whether confirming a draft does what the plan says: the same rows, the same money in and out, and no change to later balances.</summary>
-    internal static bool Agrees(ImportPlanFile file, ImportPreview preview)
+    /// <param name="openingCents">What the account opens with now, for a file that would move it.</param>
+    internal static bool Agrees(ImportPlanFile file, ImportPreview preview, long? openingCents = null)
     {
         var saved = preview.Rows.Where(r => r.State == ImportRowState.New || (r.State == ImportRowState.PossibleDuplicate && file.Repeats == ImportRepeats.Separate)).ToList();
         if (preview.Mismatch.Length > 0 || preview.Counts.Problems > 0 || preview.Counts.PossibleDuplicates != file.PossibleDuplicates || saved.Count != file.NewRows
             || saved.Where(r => r.AmountCents > 0).Sum(r => r.AmountCents) != file.MoneyInCents || -saved.Where(r => r.AmountCents < 0).Sum(r => r.AmountCents) != file.MoneyOutCents) return false;
         if (saved.Count == 0) return true;
         // That the balance comes out is the plan's to say, from all the files together.
-        return file.NewOpening is null ? preview.RowsBeforeOpening == 0 : !(file.NewOpening.Equals(preview.SuggestedOpening) && preview is { HasSuggestedOpeningShiftCents: true, SuggestedOpeningShiftCents: not 0 });
+        if (file.NewOpening is null) return preview.RowsBeforeOpening == 0;
+        // One that the file by itself suggests, or that with its rows comes to exactly what the account opens with now.
+        return file.NewOpening.Equals(preview.SuggestedOpening) ? preview is not { HasSuggestedOpeningShiftCents: true, SuggestedOpeningShiftCents: not 0 }
+            : openingCents is { } present && file.NewOpening.BalanceCents + saved.Sum(r => r.AmountCents) == present;
     }
 
     private static async Task<IResult> UndoAsync(Guid id, [FromForm] string? shown, HttpContext context, ProsperaApiClient api, CancellationToken ct)

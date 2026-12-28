@@ -77,6 +77,15 @@ public class ImportsTogetherTests
         (file.NewOpening, preview.SuggestedOpening, preview.SuggestedOpeningShiftCents) = (new() { BalanceCents = 1 }, new() { BalanceCents = 1 }, -250_00);
         Assert.False(ImportsTogether.Agrees(file, preview));
 
+        // One that the file itself doesn't suggest, unless it leads exactly to the opening there is: 5.00 in and 3.00 out.
+        (file, preview) = Agreed();
+        file.NewOpening = new() { BalanceCents = 120_00 };
+        Assert.False(ImportsTogether.Agrees(file, preview));
+        Assert.False(ImportsTogether.Agrees(file, preview, 0));
+        Assert.True(ImportsTogether.Agrees(file, preview, 122_00));
+        preview.SuggestedOpening = new() { BalanceCents = 120_00 };
+        Assert.True(ImportsTogether.Agrees(file, preview));
+
         (file, preview) = Agreed();
         preview.Mismatch = "Another number.";
         Assert.False(ImportsTogether.Agrees(file, preview));

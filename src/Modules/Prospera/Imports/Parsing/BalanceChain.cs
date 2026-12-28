@@ -26,8 +26,8 @@ internal static class BalanceChain
         };
     }
 
-    /// <summary>The most days between when a purchase is made and when the bank processes it.</summary>
-    private const int SlowestDays = 7;
+    /// <summary>The most days between when a purchase is made and when the bank processes it: refunds and purchases overseas are the slowest.</summary>
+    private const int SlowestDays = 14;
 
     /// <summary>1 when the opening is clearly before the closing by date, -1 when it is clearly after, and 0 when it can't be said.</summary>
     private static int Runs(IReadOnlyList<ParsedRow> rows, IReadOnlyList<long?> balances, (long Opening, long Closing) ends)

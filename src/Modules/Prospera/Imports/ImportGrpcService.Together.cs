@@ -403,8 +403,8 @@ public sealed partial class ImportGrpcService
             if (draft.Format == ImportFormat.Csv && account is not null && draft.AccountId != account.Id) mapping = ImportReader.MappingFor(mapping, draft.MappingChosen, remembered, content, today);
             if (draft.Format == ImportFormat.Csv && mapping is null) return (null, true);
             var file = ImportReader.Read(draft.Format, content, mapping, today, draft.Section);
-            // A balance no account can have says nothing, nor one worked out without a row that couldn't be read. One row's is only good for checking an account that is here.
-            var counts = file.Settles || (account is not null && file.Problems.Count == 0);
+            // A balance no account can have says nothing, nor one worked out without a row that couldn't be read. AccountFiles knows when one row's counts.
+            var counts = file.Problems.Count == 0;
             return (file with { ClosingBalanceCents = counts ? Possible(file.ClosingBalanceCents) : null, ImpliedOpeningCents = counts ? Possible(file.ImpliedOpeningCents) : null }, true);
         }
         catch (ImportFileException)
