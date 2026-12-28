@@ -7,7 +7,7 @@
 <PageHead Title="@(IsAll ? "Your files" : "Import")" />
 @if (IsTooLarge && State.Refused is null)
 {
-    <Notice Tone="Notice.NoticeTone.Error" Focus="true"><p>@ImportForms.TooLarge Nothing was uploaded.</p></Notice>
+    <Notice Tone="Notice.NoticeTone.Error" Focus="true"><p>@ImportForms.AllTooLarge Nothing was uploaded.</p></Notice>
 }
 @if (choices.Count == 0 && people.Count == 0)
 {
@@ -22,12 +22,16 @@ else if (!IsAll)
             @if (aimed is not null)
             {
                 <input type="hidden" name="account_id" value="@aimed.Id" />
-                <p>This file goes into <strong>@NameOf(aimed)</strong>. <a class="tap" href="/prospera/import">Work it out from the file instead</a></p>
+                <p>These files go into <strong>@NameOf(aimed)</strong>. <a class="tap" href="/prospera/import">Work it out from the files instead</a></p>
             }
-            <FileDrop />
+            <FileDrop Next="@next" />
         </PostForm>
-        <p class="part-note imp-how">Nothing is saved until you confirm.<Explain Label="How importing works">Download a file from your bank: CSV, OFX or QIF, up to 5 MB and 20,000 rows. Prospera works out which account it is from, or asks you. You then check its rows, and choose which to save. Any import can be removed later.</Explain></p>
+        <p class="part-note imp-how">Nothing is saved until you confirm.<Explain Label="How importing works">Download a file from your bank: CSV, OFX or QIF, up to 5 MB and 20,000 rows each, 20 files at a time. Prospera works out which account it is from, or asks you. You then check its rows, and choose which to save. Any import can be removed later.</Explain></p>
     </div></section>
+}
+@if (!IsAll && next is null && waiting > 1)
+{
+    <Notice Icon="import"><p><strong>@waiting files are waiting to be checked.</strong> They are kept for a day.</p><a class="btn btn--primary" href="@ImportsTogether.Address">Check them together</a></Notice>
 }
 @if (all.Count > 0)
 {
@@ -101,6 +105,10 @@ else if (!IsAll)
     private Dictionary<string, string> names = [];
     private List<Import> shown = [];
 
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private string? next;
+    private int waiting;
+
     private readonly Dictionary<string, int> menus = [];
 
     /// <summary>The list of every file, or of every one for an account, instead of where to drop one.</summary>
@@ -119,6 +127,8 @@ else if (!IsAll)
         aimed = choices.FirstOrDefault(a => a.Id == AccountId);
         people = (await Api.ListPeopleAsync()).ToDictionary(p => p.Id, p => p.DisplayName);
         all = await Api.ListImportsAsync();
+        next = Context.Items[ImportForms.ReadItem] as string;
+        waiting = all.Count(i => i.State == ImportState.Draft);
         names = all.ToDictionary(i => i.Id, i => i.FileName);
         filters = [.. listed.Where(a => all.Any(i => i.AccountId == a.Id))];
         imports = [.. all.Where(i => string.IsNullOrEmpty(ShowAccount) || i.AccountId == ShowAccount)];

@@ -12,7 +12,7 @@
         @if (CanCategorise)
         {
             <button class="@("tx-cat" + (category is null ? " tx-cat--none" : ""))" popovertarget="@Pop" autofocus="@Focus" aria-label="@(category is null ? "Choose category" : null)">
-                <span>@if (category is null) { <text>Choose</text> } else { @category.Name }@if (Row.CategorisedByRule) { <span class="visually-hidden"> by a rule</span> }</span>
+                <span>@if (category is null) { <text>Choose</text> } else { @category.Name }@if (Row.CategorisedByRule) { <span class="visually-hidden"> by a rule</span> }@if (Row.CategorisedByBank) { <span class="visually-hidden"> by the bank’s word</span> }</span>
             </button><div class="@(Row.AmountCents > 0 ? "pop tx-pop tx-pop--in" : "pop tx-pop")" id="@Pop" popover hx-get="@($"{Panel}/choices{Query}")" hx-trigger="toggle once"><a href="@(Panel + Query)">Choose on its own page</a></div>
         }
         else if (IsSplit)

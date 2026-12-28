@@ -23,6 +23,23 @@ internal static class ImportWords
         return string.Join(' ', parts);
     }
 
+    /// <summary>What removing imports takes with their transactions: "3 have a category and 1 has a note"; empty when nothing.</summary>
+    public static string Lost(IReadOnlyCollection<Import> imports)
+    {
+        var parts = new List<string>();
+        Add(i => i.CategorisedCount, "has a category", "have a category");
+        Add(i => i.TransferCount, "is one side of a transfer", "are one side of a transfer");
+        Add(i => i.SplitCount, "is split", "are split");
+        Add(i => i.NotedCount, "has a note", "have a note");
+        Add(i => i.ReconciledCount, "is on a reconciled statement", "are on reconciled statements");
+        return parts.Count < 2 ? string.Concat(parts) : string.Join(", ", parts[..^1]) + " and " + parts[^1];
+
+        void Add(Func<Import, int> of, string one, string many)
+        {
+            if (imports.Sum(of) is > 0 and var count) parts.Add(Count(count, one, many));
+        }
+    }
+
     private static string Number(int count) => count.ToString("N0", CultureInfo.InvariantCulture);
 
     /// <summary>What confirming did, in one line.</summary>

@@ -75,6 +75,9 @@ public sealed partial class FileAccount
         };
     }
 
+    /// <summary>A long number as a spreadsheet writes it once the file has been saved from one, such as 1.23E+08: most of it is gone.</summary>
+    internal static bool IsShortened(string? text) => Shortened().IsMatch((text ?? "").Trim().Trim('=', '"', '\'').Trim());
+
     /// <summary>The kind the words suggest; null when they don't.</summary>
     internal static AccountKind? KindOf(string? text)
     {
@@ -117,6 +120,9 @@ public sealed partial class FileAccount
 
     [GeneratedRegex(@"^[0-9xX*•# \-.]*[xX*•#][0-9xX*•# \-.]*$", RegexOptions.CultureInvariant)]
     private static partial Regex Masked();
+
+    [GeneratedRegex(@"^[0-9](?:[.,][0-9]+)?E\+?[0-9]{1,2}$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex Shortened();
 
     // Four digits at the very end of a hidden number.
     [GeneratedRegex(@"[0-9]{4}$", RegexOptions.CultureInvariant)]

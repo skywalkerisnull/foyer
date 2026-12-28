@@ -81,6 +81,10 @@ public sealed class ImportEntity
     public int KeptCount { get; set; }
     /// <summary>Whether it was confirmed by a version that records which rows it found already there.</summary>
     public bool RecordsShared { get; set; }
+    /// <summary>Shared by the drafts prepared together and the imports they become; null otherwise.</summary>
+    public Guid? BatchId { get; set; }
+    /// <summary>Its account was added for it, so undoing all of the batch takes that away too.</summary>
+    public bool MadeAccount { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
 }
@@ -140,6 +144,8 @@ internal sealed class ImportConfiguration : IEntityTypeConfiguration<ImportEntit
         e.Property(i => i.RemovedCount).HasColumnName("removed_count");
         e.Property(i => i.KeptCount).HasColumnName("kept_count");
         e.Property(i => i.RecordsShared).HasColumnName("records_shared");
+        e.Property(i => i.BatchId).HasColumnName("batch_id");
+        e.Property(i => i.MadeAccount).HasColumnName("made_account").HasDefaultValue(false);
         e.Property(i => i.Version).IsRowVersion();
         // Transactions keep their import, so only an account without any can go, and its old imports with it.
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Cascade);
