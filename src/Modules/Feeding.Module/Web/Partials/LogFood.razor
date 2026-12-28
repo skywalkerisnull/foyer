@@ -20,7 +20,7 @@
 
 @code {
     /// <summary>Whether it may be offered at all. Everything that offers one, or logs one in a press, asks here.</summary>
-    public static bool May(FoodItem of) => !of.Reacted;
+    public static bool May(FoodItem of) => !of.Reacted && !of.Within;
     [Parameter, EditorRequired] public FoodItem Of { get; set; } = null!;
     /// <summary>In one press as well. The page has a LogNow for it.</summary>
     [Parameter] public bool Now { get; set; }

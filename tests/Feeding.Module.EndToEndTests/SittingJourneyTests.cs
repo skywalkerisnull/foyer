@@ -69,4 +69,32 @@ public class SittingJourneyTests(Containers containers, Browsers browsers) : Jou
         await Button(page, "Undo").ClickAsync();
         await Expect(page.Locator("#live-week")).ToContainTextAsync("Yoghurt");
     }
+
+    /// <summary>A link in the sheet puts another form there, so what was changed is asked about first.</summary>
+    [Fact]
+    public async Task What_was_changed_in_the_sheet_isnt_lost_to_a_link_in_it()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var pear = await api.FoodAsync("Pear");
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { FoodIds = { pear.Id }, TimeZone = "Australia/Sydney", Time = Rest.Ago(0.5) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/timeline?view=list");
+        await page.Locator("#live-days").GetByRole(AriaRole.Link, new() { Name = "Pear" }).ClickAsync();
+        var (notes, link) = (page.Locator("#log [name=notes]"), page.Locator("#log").GetByRole(AriaRole.Link, new() { Name = "Log a reaction" }));
+        await notes.FillAsync("Half of it");
+        var asked = new List<string>();
+        var stay = true;
+        page.Dialog += async (_, d) => { asked.Add(d.Message); await (stay ? d.DismissAsync() : d.AcceptAsync()); };
+        await link.ClickAsync();
+        await Expect(notes).ToHaveValueAsync("Half of it");
+        Assert.Equal("Leave this without saving what you've changed?", Assert.Single(asked));
+        stay = false;
+        await link.ClickAsync();
+        await Expect(page.Locator("#log [name=description]")).ToBeVisibleAsync();
+        // Nothing changed here yet, so nothing's asked.
+        await page.Locator("dialog.fd-sheet [data-close]").First.ClickAsync();
+        Assert.Equal(2, asked.Count);
+    }
 }

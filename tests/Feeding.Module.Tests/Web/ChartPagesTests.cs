@@ -179,7 +179,7 @@ public partial class ChartPagesTests(Containers containers)
         Assert.Equal(5, Regex.Count(page, "class=\"curve"));
         Assert.Matches("6.4 kg, 5[0-4](th|st|nd|rd) percentile", Browsing.Words(page));
         Assert.Equal(["3rd", "25th", "50th", "75th", "97th"], Named(page));
-        Assert.Contains("3rd, 25th, 50th, 75th and 97th percentiles", Browsing.Words(page));
+        Assert.Contains("The 3rd, 50th and 97th percentiles are the WHO's. The 25th and 75th are worked out from its figures.", Browsing.Words(page));
         Assert.Equal(["3rd", "15th", "50th", "85th", "97th"], Named(await browser.PageAsync("/feeding/charts/growth?range=6&view=outer")));
 
         static IEnumerable<string> Named(string page) => Regex.Matches(page, "class=\"name\"[^>]*>([^<]*)<").Select(m => m.Groups[1].Value);

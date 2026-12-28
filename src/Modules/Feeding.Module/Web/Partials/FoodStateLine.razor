@@ -1,10 +1,13 @@
 @* Whether a food is due, in words and a shape as well as a colour. *@
-<small class="state"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@ShapeOf(Is, Named)" /></svg><span>@Say(Is, Named)</span></small>
+<small class="state"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@ShapeOf(Is, Named || Within)" /></svg><span>@(Within && !Named && Is != FoodState.Reacted ? Inside : Say(Is, Named))</span></small>
 
 @code {
     [Parameter, EditorRequired] public FoodState Is { get; set; }
     /// <summary>It's only called after something reacted to, or made from what is.</summary>
     [Parameter] public bool Named { get; set; }
+    /// <summary>Something it's in was reacted to.</summary>
+    [Parameter] public bool Within { get; set; }
+    public const string Inside = "Something with it in was reacted to";
     public static string Say(FoodState state, bool named = false) => named ? "Named like something reacted to" : state switch { FoodState.Reacted => "Reaction recorded", FoodState.Overdue => "Overdue", FoodState.Due => "Due today", FoodState.DueSoon => "Due soon", FoodState.NotYet => "Not given yet", _ => "Not due" };
     public static string ShapeOf(FoodState state, bool named = false) => (named ? FoodState.Reacted : state) switch
     {

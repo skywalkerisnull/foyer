@@ -32,7 +32,7 @@
         said = Done switch
         {
             "unlogged" => "Taken off again", "gone" => "That's been deleted, so it wasn't logged.",
-            "reacted" => "A reaction to it, or to something in it, has been recorded. It wasn't logged.", _ => null,
+            "reacted" => "A reaction to it, or to something in it or made with it, has been recorded. It wasn't logged.", _ => null,
         };
         if (Done?.Split('-') is not [("logged" or "already") and var how, ("food" or "meal") and var kind, var number] || !int.TryParse(number, out var id)) return;
         try
