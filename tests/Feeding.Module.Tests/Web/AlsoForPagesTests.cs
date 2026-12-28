@@ -163,6 +163,14 @@ public class AlsoForPagesTests(Containers containers)
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
         Assert.Contains($"value=\"1-{home.Egg},{home.Jay}-{home.Egg}\"", Box(await again.Content.ReadAsStringAsync(Ct)), StringComparison.Ordinal);
         Assert.Single((await api.GetAsync<Meal>($"meals/{meal.Id}?baby_id=1")).Foods);
+
+        // Save pressed twice with the yes: the first did it, and the second isn't someone else's change.
+        page = await browser.PageAsync($"/feeding/meals/{meal.Id}?baby=1");
+        for (var n = 0; n < 2; n++)
+        {
+            using var pressed = await browser.SubmitAsync(page, "recipe", ("food_ids", $"{home.Egg},{home.Pear}"), (Yes, $"1-{home.Egg},{home.Jay}-{home.Egg}"));
+            Assert.Equal(HttpStatusCode.Redirect, pressed.StatusCode);
+        }
     }
 
     /// <summary>A phone's queue takes a page for a success, so what's wrong is in the address, in words, and nobody's is recorded.</summary>
