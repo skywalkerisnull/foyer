@@ -10,7 +10,7 @@
         {
             <section id="live-food" data-fresh>
                 <h2>@food.Name</h2>
-                <p>@Given</p>
+                <p>@Given@(food.TimesGiven > 0 && item.InOthers(Home).Length > 0 ? $" Had in other foods since, last {Home.Day(food.LastHad)}." : "")</p>
                 <p class="n"><FoodMarks Of="item" Kinds="kinds" /></p>
                 @if (item.Often.Length > 0)
                 {
@@ -61,15 +61,16 @@
         if (Id is { } id)
         {
             var ct = Context.RequestAborted;
-            var all = await Api.FoodsAsync(Home.Zone.Id, ct);
+            var ever = await Api.FoodsAsync(Home.Zone.Id, ct, deleted: true);
+            var all = ever.Where(f => !f.Deleted).ToList();
             food = all.FirstOrDefault(f => f.Id == id);
             items = FoodItem.Of(all, await Api.MealsAsync(ct)).ToDictionary(i => i.Key);
             item = items.GetValueOrDefault($"food-{id}");
             kinds = (await Api.FoodKindsAsync(ct)).ToDictionary(k => k.Id, k => k.Name);
-            // In what's made from it, too.
+            // In what's made from it, too, and what was and has been deleted since.
             var its = new HashSet<int> { id };
             for (var next = new Queue<int>([id]); next.TryDequeue(out var one);)
-                foreach (var made in all.Where(f => f.MadeFrom.Contains(one) && its.Add(f.Id))) next.Enqueue(made.Id);
+                foreach (var made in ever.Where(f => f.MadeFrom.Contains(one) && its.Add(f.Id))) next.Enqueue(made.Id);
             if (food is { LastHad.Length: > 0 }) given = [.. (await Api.ServingsAsync(Home.Today.AddDays(-91), Home.Today, ct)).Where(s => s.Foods.Any(f => its.Contains(f.FoodId)))];
         }
 

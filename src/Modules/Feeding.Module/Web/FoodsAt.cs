@@ -27,7 +27,7 @@ public sealed record FoodsAt(string View, string Show, string Type, IReadOnlyLis
         Shows.Any(s => s.Id == query["show"]) ? query["show"].ToString() : "",
         Types.Any(t => t.Id == query["type"]) ? query["type"].ToString() : "",
         [.. query["kind"].Select(Number).OfType<int>().Distinct().Order()],
-        Number(query["every"]), Columns.Contains(query["sort"].ToString().TrimStart('-')) ? query["sort"].ToString() : Columns[0], query["deleted"] == "true");
+        Number(query["every"]), Columns.Any(c => query["sort"] == c || query["sort"] == "-" + c) ? query["sort"].ToString() : Columns[0], query["deleted"] == "true");
 
     private static int? Number(string? sent) => int.TryParse(sent, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : null;
 

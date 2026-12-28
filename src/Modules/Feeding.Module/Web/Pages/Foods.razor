@@ -46,6 +46,10 @@
                 <input type="hidden" name="view" value="@at.View" />
                 <input type="hidden" name="show" value="@at.Show" />
                 <input type="hidden" name="sort" value="@at.Sort" />
+                @if (at.Deleted)
+                {
+                    <input type="hidden" name="deleted" value="true" />
+                }
                 <fieldset>
                     <legend>What it is</legend>
                     <div class="seg tight">
@@ -132,6 +136,7 @@
         if (Done?.Split('-') is ["deleted", ("food" or "recipe") and var kind, var id] && int.TryParse(id, out var was)) (said, undo) = (kind == "food" ? "Food deleted" : "Meal deleted", (kind, was));
         else said = Done switch { "saved" => "Saved", "restored" => "Restored", "taken" => "There's another called that now. Rename it, then restore this one.", _ => null };
         kinds = await Api.FoodKindsAsync(Context.RequestAborted);
+        at = at with { Kinds = [.. at.Kinds.Where(id => kinds.Any(k => k.Id == id))] };
         var meals = await Api.MealsAsync(Context.RequestAborted, at.Deleted);
         var all = await Api.FoodsAsync(Home.Zone.Id, Context.RequestAborted, at.Deleted);
         foods = [.. all.Where(f => !f.Deleted)];

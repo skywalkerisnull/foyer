@@ -194,4 +194,92 @@ public class FoodsPagesTests(Containers containers)
         Assert.Contains("lately", Box(has.Pear.Id));
         Assert.DoesNotContain("data-only=\"due\"", page);
     }
+
+    [Fact]
+    public async Task What_was_had_only_in_something_else_since_says_so()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        // Egg by itself a month ago, and in an omelette today: it isn't due, and the page has to say why.
+        var omelette = await api.FoodAsync("Omelette", from: has.Egg.Id);
+        await ServeAsync(api, 0.1, omelette.Id);
+        Assert.Matches("×1 last .*, in other foods (today|yesterday), every 7 days", Tile(await browser.PageAsync("/feeding/foods"), "Egg"));
+        var list = await browser.PageAsync("/feeding/foods?view=list");
+        string Row(string name) => Browsing.Words(list.Split("<tr").Single(r => r.Contains($">{name}</a>", StringComparison.Ordinal)));
+        Assert.Matches("Not due.*[Ii]n other foods (today|yesterday)", Row("Egg"));
+        // "Never" beside "Not due" was wrong: it had been had.
+        Assert.DoesNotContain("Never", Row("Milk"));
+        Assert.Contains("In other foods", Row("Milk"));
+        Assert.Contains("Never", Row("Leek"));
+        Assert.Matches("Given once.*Had in other foods since, last (today|yesterday)", Browsing.Words(await browser.PageAsync($"/feeding/foods/{has.Egg.Id}")));
+
+        // What it was in may be deleted since. It was still had.
+        using (await api.DeleteAsync($"/feeding/v1/foods/{omelette.Id}", Ct)) { }
+        Assert.Contains("in Omelette", Browsing.Words(await browser.PageAsync($"/feeding/foods/{has.Egg.Id}")));
+    }
+
+    [Fact]
+    public async Task After_a_reaction_nothing_says_how_often_to_give_it()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        await ReactAsync(api, has.Pear.Id);
+        foreach (var path in (string[])["foods?type=ingredient&show=reacted", "foods?view=list&show=reacted", $"foods/{has.Pear.Id}"])
+        {
+            var page = await browser.PageAsync("/feeding/" + path);
+            Assert.Contains("Reaction recorded", page);
+            Assert.DoesNotContain("every 10 days", Browsing.Words(page[page.IndexOf("id=\"main\"", StringComparison.Ordinal)..]), StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.DoesNotContain("Pear", Names(await browser.PageAsync("/feeding/foods?every=10")));
+        // It was given lately, which is a reason to ask of it after a reaction, and none to give it again.
+        string Is(string page) => Regex.Match(page, $"<label class=\"pick\"[^>]*data-is=\"([^\"]*)\"[^>]*>\\s*<input[^>]*name=\"food_ids\" value=\"{has.Pear.Id}\"").Groups[1].Value;
+        Assert.DoesNotContain("lately", Is(await browser.PageAsync("/feeding/log/solids")));
+        Assert.Contains("lately", Is(await browser.PageAsync("/feeding/log/reaction")));
+    }
+
+    [Fact]
+    public async Task Nothing_goes_missing_for_having_lost_what_it_was_made_of()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        // The meal's page can't call it free of allergens for only having none marked.
+        var plain = await api.PostAsync<Meal>("meals", new Meal { Name = "Leek mash", Foods = { new MealFood { FoodId = has.Leek.Id } } });
+        Assert.Contains("None of its foods is marked as an allergen", Browsing.Words(await browser.PageAsync($"/feeding/meals/{plain.Id}")));
+        using (await api.DeleteAsync($"/feeding/v1/foods/{has.Leek.Id}", Ct)) { }
+        Assert.Contains("Leek mash", Names(await browser.PageAsync("/feeding/foods?view=from")));
+
+        // One that's an allergen itself still says which others are in it.
+        await api.FoodAsync("Custard", allergen: true, from: [has.Milk.Id, has.Egg.Id]);
+        Assert.Contains("Allergen, has Egg and Milk", Tile(await browser.PageAsync("/feeding/foods"), "Custard"));
+
+        // A kind there isn't is as if it weren't said, and looking at what's deleted outlasts a filter.
+        Assert.NotEmpty(Names(await browser.PageAsync("/feeding/foods?kind=99999")));
+        Assert.Matches("<form method=\"get\"(?s:.*?)name=\"deleted\" value=\"true\"", await browser.PageAsync("/feeding/foods?deleted=true"));
+    }
+
+    [Fact]
+    public async Task A_meal_named_as_its_food_is_isnt_taken_for_it()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var meal = await api.PostAsync<Meal>("meals", new Meal { Name = "Leek", Foods = { new MealFood { FoodId = has.Leek.Id } } });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { Time = Rest.Ago(1), TimeZone = Sydney, MealIds = { meal.Id } });
+        Assert.Contains("in Leek", Browsing.Words(await browser.PageAsync($"/feeding/foods/{has.Leek.Id}")));
+        Assert.DoesNotContain("in Leek", Browsing.Words(await browser.PageAsync($"/feeding/meals/{meal.Id}")));
+    }
+
+    [Fact]
+    public async Task Late_in_the_evening_before_and_after_the_clocks_change_is_still_that_day()
+    {
+        // Sydney went forward at 2 am on Sunday 4 October 2026: 11 pm the night before is 13:00 UTC, and 11 pm on the day 12:00.
+        await using var app = await FeedingApp.StartAsync(containers, null, $"--Home:TimeZone={Sydney}");
+        using var api = await app.ApiAsync();
+        var browser = await app.SignInAsync("sam");
+        var pear = await api.FoodAsync("Pear");
+        foreach (var at in (DateTime[])[new(2026, 10, 3, 13, 0, 0, DateTimeKind.Utc), new(2026, 10, 4, 12, 0, 0, DateTimeKind.Utc)])
+            await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { Time = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(at), TimeZone = Sydney, FoodIds = { pear.Id } });
+        var said = Browsing.Words(await browser.PageAsync($"/feeding/foods/{pear.Id}"));
+        Assert.Matches("Given 2 times. First (Sat 3 Oct|03/10/2026), last (Sun 4 Oct|04/10/2026)", said);
+    }
 }

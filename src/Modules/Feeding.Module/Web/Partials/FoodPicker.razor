@@ -82,16 +82,16 @@
         rest = [.. foods.GroupBy(f => items[$"food-{f.Id}"].Kinds.Select(id => names.GetValueOrDefault(id)).FirstOrDefault(n => n is not null)).OrderBy(g => g.Key is null).ThenBy(g => g.Key).Select(g => (g.Key ?? (names.Count == 0 ? "All foods" : "Other"), g.ToList()))];
     }
 
-    /// <summary>What's been reacted to is among the allergens, which say so, and never what's due or still to try.</summary>
+    /// <summary>What's been reacted to is among the allergens, which say so, and never what's due or still to try. That it was given lately matters only to what caused a reaction.</summary>
     private IEnumerable<string> Sorts(FoodItem i)
     {
         if (i.Allergen) yield return "allergens";
         if (i.Due) yield return "due";
         if (i.State == FoodState.NotYet) yield return "never";
-        if (string.CompareOrdinal(i.Last, $"{Home.Today.AddDays(-Lately):yyyy-MM-dd}") >= 0) yield return "lately";
+        if ((i.State != FoodState.Reacted || Of.Kind == "reaction") && string.CompareOrdinal(i.Last, $"{Home.Today.AddDays(-Lately):yyyy-MM-dd}") >= 0) yield return "lately";
     }
 
-    private static string? Said(FoodItem i) => i.Itself ? "Allergen" : i.Allergen ? $"Has {Words.And(i.Allergens)}" : null;
+    private static string? Said(FoodItem i) => i.Allergen ? i.Marked : null;
     /// <summary>For the eye. A screen reader is told in the box's description, and the food keeps its plain name.</summary>
     private static RenderFragment Mark(FoodItem i) => @<text>@if (Said(i) is { } said)
     {

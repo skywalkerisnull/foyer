@@ -30,7 +30,10 @@
                     }
                 </th>
                 <td><FoodStateLine Is="i.State" /></td>
-                <td>@When(i)</td>
+                <td>@When(i)@if (i.InOthers(Home) is { Length: > 0 } others)
+                {
+                    <small>@(i.Last.Length == 0 ? char.ToUpperInvariant(others[0]) + others[1..] : others)</small>
+                }</td>
                 <td class="fig">×@i.Times</td>
                 <td><LogFood Of="i" /></td>
             </tr>
@@ -46,5 +49,5 @@
     [Parameter, EditorRequired] public FoodsAt At { get; set; } = null!;
     private Dictionary<int, string> names = [];
     protected override void OnParametersSet() => names = Kinds.ToDictionary(k => k.Id, k => k.Name);
-    private string When(FoodItem i) => i.Last.Length == 0 ? "Never" : Home.Day(i.Last) is var day ? char.ToUpperInvariant(day[0]) + day[1..] : "";
+    private string When(FoodItem i) => i.Last.Length == 0 ? i.Had.Length == 0 ? "Never" : "" : Home.Day(i.Last) is var day ? char.ToUpperInvariant(day[0]) + day[1..] : "";
 }

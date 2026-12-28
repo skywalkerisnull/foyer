@@ -11,7 +11,7 @@
             <section id="live-meal" data-fresh>
                 <h2>@meal.Name</h2>
                 <p>@(meal.TimesGiven switch { 0 => "Not given yet.", 1 => $"Given once, {Home.Day(meal.LastGiven)}.", _ => $"Given {meal.TimesGiven} times, last {Home.Day(meal.LastGiven)}." })</p>
-                <p class="n">@(allergens.Count == 0 ? "No allergens in it." : $"Allergens: {allergens.Count} of {Words.Count(meal.Foods.Count, "food", "foods")}. {string.Join(", ", item.Allergens)}.")</p>
+                <p class="n">@(allergens.Count == 0 ? "None of its foods is marked as an allergen." : $"Allergens: {allergens.Count} of {Words.Count(meal.Foods.Count, "food", "foods")}. {string.Join(", ", item.Allergens)}.")</p>
                 @if (meal.Reacted)
                 {
                     <FoodStateLine Is="FoodState.Reacted" />
@@ -34,7 +34,7 @@
                         <small><b class="alg">Allergen</b></small>
                     }</span>
                 }</p>
-                <GivenLately Name="@meal.Name" Servings="given" />
+                <GivenLately Name="@meal.Name" Meal="true" Servings="given" />
             </section>
         }
         else if (from is not null)

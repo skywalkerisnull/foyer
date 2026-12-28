@@ -7,6 +7,7 @@ namespace Feeding.Module.Web;
 /// <param name="Allergen">It is one, or has one in it.</param>
 /// <param name="Kinds">Its own, and then those of what it's made from.</param>
 /// <param name="Last">When it was last given, YYYY-MM-DD. <paramref name="Had"/> counts what's made from it too.</param>
+/// <param name="Every">How often it's meant to be given, in days. Not said of what's been reacted to.</param>
 public sealed record FoodItem(int Id, string Name, FoodState State, bool Allergen, bool Itself, IReadOnlyList<string> Allergens, IReadOnlyList<int> Kinds, int Times, string Last, string Had, int? Every, FoodTier Tier, Meal? Meal)
 {
     /// <summary>One, and what's made with it.</summary>
@@ -24,8 +25,13 @@ public sealed record FoodItem(int Id, string Name, FoodState State, bool Allerge
     public string Inside => string.Join(", ", Meal?.Foods.Select(f => f.Name) ?? []);
     public string Often => Every switch { null => "", 0 => "once only", 1 => "every day", var days => $"every {days} days" };
 
+    /// <summary>What it says of allergens, or nothing.</summary>
+    public string Marked => (Itself, Allergens.Count > 0) switch { (true, true) => $"Allergen, has {Words.And(Allergens)}", (true, _) => "Allergen", (_, true) => $"Has {Words.And(Allergens)}", _ => "" };
+
     /// <summary>When it was last had, in words, or nothing for never.</summary>
-    public string When(Household home) => Last.Length > 0 ? $"last {home.Day(Last)}" : Had.Length > 0 ? $"in other foods {home.Day(Had)}" : "";
+    public string When(Household home) => Words.List(Last.Length > 0 ? $"last {home.Day(Last)}" : "", InOthers(home));
+    /// <summary>When it was had in something made from it, if that's later than by itself: it's why it isn't due.</summary>
+    public string InOthers(Household home) => string.CompareOrdinal(Had, Last) > 0 ? $"in other foods {home.Day(Had)}" : "";
 
     public static IReadOnlyList<FoodItem> Of(IReadOnlyList<Food> foods, IReadOnlyList<Meal> meals)
     {
@@ -37,7 +43,7 @@ public sealed record FoodItem(int Id, string Name, FoodState State, bool Allerge
                 var above = Above([f.Id], byId).Skip(1).ToList();
                 var from = above.Where(a => a.Allergen).Select(a => a.Name).ToList();
                 return new FoodItem(f.Id, f.Name, f.State, f.Allergen || from.Count > 0, f.Allergen, from, [.. above.Prepend(f).SelectMany(a => a.KindIds).Distinct()], f.TimesGiven, f.LastGiven,
-                    f.LastHad, f.HasUsualEveryDays ? f.UsualEveryDays : null, f.Tier, null);
+                    f.LastHad, f.HasUsualEveryDays && f.State != FoodState.Reacted ? f.UsualEveryDays : null, f.Tier, null);
             }),
             .. meals.Select(m =>
             {
@@ -75,6 +81,8 @@ public sealed record FoodItem(int Id, string Name, FoodState State, bool Allerge
         // Two each made from the other have no top, so whatever wasn't reached starts one of its own.
         foreach (var top in foods.OrderBy(f => f.MadeFrom.Count > 0).Select(f => byKey[$"food-{f.Id}"]))
             if (!seen.Contains(top.Key) && Grow(top, []) is { } branch) roots.Add(branch);
+        // And a meal whose foods have all been deleted.
+        roots.AddRange(items.Where(i => i.Meal is not null && !seen.Contains(i.Key)).Select(i => Grow(i, [])).OfType<Branch>());
         return roots;
 
         Branch? Grow(FoodItem item, IReadOnlyList<string> path)

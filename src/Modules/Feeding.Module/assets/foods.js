@@ -62,6 +62,17 @@
     for (const box of some.querySelectorAll('input')) box.disabled = box.closest('.field').hidden = !ids.includes(box.name);
     some.hidden = on.length === 0;
   };
+  // A form kept on the phone was kept with nothing chosen, so what its address asks for is chosen here, once.
+  const asked = all => {
+    if (!document.documentElement.dataset.saved || !location.pathname.startsWith('/feeding/log/') || all.dataset.asked) return;
+    all.dataset.asked = 'yes';
+    for (const [name, id] of new URLSearchParams(location.search)) {
+      if (!['food', 'meal'].includes(name) || !/^\d+$/.test(id)) continue;
+      const box = all.querySelector(`[name="${name}_ids"][value="${id}"]`);
+      if (box) box.checked = true;
+      else all.querySelector('.sift [role=status]').textContent = `That ${name} isn't in the list kept on this device. Say what it was in the notes`;
+    }
+  };
   // Which groups someone has folded away, over a refresh: what comes has them all open.
   const held = new Map();
   document.addEventListener('feeding:swapped', event => { for (const kind of event.detail.old.querySelectorAll('.shelf[id]')) held.set(kind.id, kind.dataset.was ?? String(kind.open)); });
@@ -72,6 +83,7 @@
       const field = all.querySelector('.sift');
       if (!field) continue;
       field.hidden = false;
+      asked(all);
       tray(all);
       if (field.querySelector('input').value || field.querySelector('[data-only][aria-pressed=true]')?.dataset.only) find(all);
     }

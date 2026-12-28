@@ -19,11 +19,12 @@
 
 @code {
     private const int Few = 5;
-    /// <summary>What the page is about: another thing it was in is named.</summary>
+    /// <summary>What the page is about, a food or a meal: another thing it was in is named, though it be called the same.</summary>
     [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public bool Meal { get; set; }
     [Parameter, EditorRequired] public IReadOnlyList<Serving> Servings { get; set; } = [];
 
     private RenderFragment Row(Serving s) => @<div class="li"><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/{(s.HasMealId ? "meal" : "solids")}/{s.Id[5..]}" : null)">@Said(Home.Day(s.Date))</RowLink>
-        <small>@Words.List(s.MealOfDay == MealOfDay.Unspecified ? "" : s.MealOfDay.ToString(), s.Name == Name ? "" : $"in {s.Name}", s.Notes)</small></span></div>;
+        <small>@Words.List(s.MealOfDay == MealOfDay.Unspecified ? "" : s.MealOfDay.ToString(), s.Name == Name && s.HasMealId == Meal ? "" : $"in {s.Name}", s.Notes)</small></span></div>;
     private static string Said(string day) => char.ToUpperInvariant(day[0]) + day[1..];
 }
