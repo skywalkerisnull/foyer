@@ -7,8 +7,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>A bank id that turns up again on a row that says something else. The figures are invented.</summary>
-[Collection(ProsperaCollection.Name)]
-public partial class ImportIdTests(ProsperaFixture fixture)
+public partial class ImportIdTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

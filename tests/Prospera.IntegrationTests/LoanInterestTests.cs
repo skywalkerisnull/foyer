@@ -11,8 +11,7 @@ namespace Prospera.IntegrationTests;
 /// each 1st, and an offset account of $40,000 gains $1,000 on each 22nd. The figures are from the script named in
 /// InterestCheckerTests, with three errors planted: April at 6.34%, not 6.09%; May without the offset; and $3.70 on August's.
 /// </summary>
-[Collection(ProsperaCollection.Name)]
-public sealed class LoanInterestTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class LoanInterestTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private static readonly long[] Charged = [237760, 213887, 235648, 236407, 256567, 225248, 222175, 221514, 213020, 219033, 210966];
     private readonly ProsperaFactory host = fixture.OnNewDatabase(new(2026, 12, 5));

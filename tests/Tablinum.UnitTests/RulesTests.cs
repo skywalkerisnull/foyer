@@ -95,6 +95,30 @@ public class RulesTests
         Assert.Single(HouseAttention.For(now, false, false));
     }
 
+    /// <summary>What someone cleared in Foyer is known by its path, title and occasion.</summary>
+    [Fact]
+    public void Whats_waiting_is_the_same_thing_from_day_to_day_but_once_when_its_late_and_until_it_comes_round_again()
+    {
+        static GetOverviewResponse On(string today, string due, int shortBy = 1) => new()
+        {
+            Today = today,
+            Due = { new Job { Id = "a", Name = "Clean the filter", ThingName = "Dishwasher", NextDue = due, Schedule = new Schedule { Every = new Every { Count = 3, Unit = Unit.Months } } } },
+            WarrantiesEnding = { new WarrantyEnding { ThingId = "t", ThingName = "Dishwasher", Until = "2026-12-29" } },
+            ToBuy = { new ToBuy { ConsumableId = "c", Name = "Filter", ShortBy = shortBy, NeededBy = "2026-12-29", NeededFor = "Replace the filter" } },
+        };
+        static object[] Same(GetOverviewResponse now) => [.. HouseAttention.For(now, true, true).Select(a => (a.Path, a.Title, a.Occasion))];
+        Assert.All(Same(On("2026-12-27", "2026-12-27")), a => Assert.NotNull((((string, string, string?))a).Item3));
+        // The job is another once, the day after it was due. The rest isn't.
+        Assert.NotEqual(Same(On("2026-12-27", "2026-12-27"))[0], Same(On("2026-12-28", "2026-12-27"))[0]);
+        Assert.Equal(Same(On("2026-12-27", "2026-12-27"))[1..], Same(On("2026-12-28", "2026-12-27"))[1..]);
+        Assert.Equal(Same(On("2026-12-28", "2026-12-27")), Same(On("2026-12-29", "2026-12-27")));
+        Assert.Equal(Same(On("2026-12-28", "2026-12-27"))[0], Same(On("2027-02-01", "2026-12-27"))[0]);
+        // More to buy is something new, with the title that counts them or without.
+        Assert.NotEqual(HouseAttention.For(On("2026-12-27", "2026-12-27"), true, true)[2].Occasion, HouseAttention.For(On("2026-12-27", "2026-12-27", 2), true, true)[2].Occasion);
+        Assert.NotEqual(Same(On("2026-12-27", "2026-12-27"))[0], Same(On("2027-03-27", "2027-03-27"))[0]);
+        Assert.StartsWith("That's tomorrow.", HouseAttention.For(On("2026-12-28", "2026-12-27"), true, true)[1].Detail);
+    }
+
     [Theory]
     [InlineData("2026-12-26T06:59:00Z", false)]
     [InlineData("2026-12-26T07:00:00Z", true)] // 5 pm in Brisbane, the day before
@@ -118,4 +142,18 @@ public class RulesTests
     public void A_reminder_at_a_time_the_clocks_skip_comes_after() =>
         // Sydney's clocks went from 2:00 to 3:00 on 4 October 2026.
         Assert.Equal(new DateTimeOffset(2026, 10, 3, 16, 0, 0, TimeSpan.Zero), Reminders.At(new DateOnly(2026, 10, 4), new NotificationLead(0, new TimeOnly(2, 30)), TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney")));
+
+    /// <summary>"Due tomorrow", cleared, leaves the job on the list on its day. On the day the two are one.</summary>
+    [Fact]
+    public void A_job_told_ahead_isnt_the_day_itself()
+    {
+        var day = new DateOnly(2026, 12, 28);
+        Assert.Equal("2026-12-28", AttentionItem.When(day, day));
+        Assert.Equal("2026-12-28 overdue", AttentionItem.When(day, day.AddDays(1)));
+        Assert.NotEqual("2026-12-28", AttentionItem.When(day, day.AddDays(-1)));
+        var waiting = HouseAttention.For(new GetOverviewResponse { Today = "2026-12-28", Due = { new Job { Id = "one", Name = "Clean it", NextDue = "2026-12-28" } } }, false, false).Single();
+        Assert.Equal((Reminders.About("one"), AttentionItem.When(day, day)), (waiting.About, waiting.Occasion));
+        // What to buy is on the list as it is.
+        Assert.Equal(TimeSpan.Zero, Reminders.BuyFirst.Listed);
+    }
 }

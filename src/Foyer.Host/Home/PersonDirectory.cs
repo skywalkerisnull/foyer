@@ -65,6 +65,10 @@ public sealed class PersonDirectory(HomeDbContext db, TimeProvider clock)
                     var db = services.GetRequiredService<HomeDbContext>();
                     await db.PushDevices.Where(d => d.Enabled && db.People.Any(p => p.Id == d.PersonId && p.Subject == gone))
                         .ExecuteUpdateAsync(d => d.SetProperty(x => x.Enabled, false), CancellationToken.None);
+                    // So nothing is told them from now on (Notifier.MayOpen). Coming back, someone lets them in again, as when an adult comes back a child.
+                    await db.People.Where(p => p.Subject == gone).ExecuteUpdateAsync(p => p.SetProperty(x => x.SignedInAsAdult, (bool?)null), CancellationToken.None);
+                    await db.Notices.Where(n => db.People.Any(p => p.Id == n.PersonId && p.Subject == gone)).ExecuteDeleteAsync(CancellationToken.None);
+                    await db.Database.ExecuteSqlAsync($"DELETE FROM home.person_access WHERE person_id IN (SELECT id FROM home.people WHERE subject = {gone}) AND allowed AND position('.' in what) = 0", CancellationToken.None);
                     if (await db.People.Where(p => p.Subject == gone).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(CancellationToken.None) is { } them)
                     {
                         await services.GetRequiredService<Connections.ConnectionStore>().RemoveAsync(Connections.ConnectionStore.Microsoft365, them);

@@ -2,6 +2,7 @@ namespace Foyer;
 
 /// <summary>
 /// What a part adds to Lumen (ADR-0011), on its <see cref="IModule"/>: only a part with it, and with tools, can be turned on there. Everything in it may be left as it is.
+/// Where the part has a permission called "{part}.lumen", only those who have it are answered from here.
 /// It's used in the front, wherever the part runs, so it uses only what <see cref="IModule.AddClient"/> adds.
 /// </summary>
 public interface ILumen

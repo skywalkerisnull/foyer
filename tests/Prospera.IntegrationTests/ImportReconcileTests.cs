@@ -7,8 +7,7 @@ using Date = Google.Type.Date;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Removing imports whose transactions have been reconciled. The figures are invented.</summary>
-[Collection(ProsperaCollection.Name)]
-public class ImportReconcileTests(ProsperaFixture fixture)
+public class ImportReconcileTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private const string Header = "Date,Amount,Description\n";
     private static readonly string[] Orders = ["ABC", "ACB", "BAC", "BCA", "CAB", "CBA"];

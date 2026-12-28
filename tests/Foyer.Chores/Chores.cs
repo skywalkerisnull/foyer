@@ -18,7 +18,7 @@ public sealed class ChoresPart : IModule
     public const string Rota = "chores.rota", Stars = "chores.stars";
     public static NotificationKind Turn { get; } = new("turn", "It's your turn", "On the day.", Feature: Rota);
 
-    public ModuleInfo Info { get; } = new("chores", "Chores", "Jobs", "list", "#b7e0f5",
+    public ModuleInfo Info { get; init; } = new("chores", "Chores", "Jobs", "list", "#b7e0f5",
         [new("/chores/jobs", "Jobs", "list"), new("/chores/rota", "Rota", "week", Feature: Rota)], [], Notifications: [Turn], Permissions: [new("chores.change", "Change the rota", "Whose turn it is.")],
         Switches: [new(Rota, "Rota", "Whose turn it is.", ForEach: true), new(Stars, "Stars", "For a job done well.", On: false)]);
 
