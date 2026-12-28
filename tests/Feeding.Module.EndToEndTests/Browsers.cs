@@ -40,11 +40,13 @@ public sealed class Visit : IAsyncDisposable
     /// <summary>Part of an address that's meant to fail: the browser saying so isn't a fault.</summary>
     public string? Failing { get; set; }
 
-    public static async Task<Visit> StartAsync(Browsers browsers, FeedingApp app, bool script, int width, bool dark, DateTime? clock = null)
+    public static async Task<Visit> StartAsync(Browsers browsers, FeedingApp app, bool script, int width, bool dark, DateTime? clock = null, bool worker = true)
     {
         var context = await browsers.Chromium.NewContextAsync(new()
         {
             JavaScriptEnabled = script, ViewportSize = new() { Width = width, Height = 844 }, ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
+            // Once the page's worker has taken over, which is at no set moment, RouteAsync may not see what's sent.
+            ServiceWorkers = worker ? ServiceWorkerPolicy.Allow : ServiceWorkerPolicy.Block,
         });
         context.SetDefaultTimeout(6_000);
         // Until a view transition ends, the mouse reaches its picture of the page and not the page; and as it begins nothing is animated yet.
@@ -77,8 +79,8 @@ public sealed class Visit : IAsyncDisposable
     {
         // Not a page whose styles are still on their way: asked of the browser, as a page with its scripts off can't be asked twice.
         await Page.WaitForLoadStateAsync(LoadState.Load);
-        // Nor one half way through changing into the next.
-        await Page.WaitForFunctionAsync("() => !window.changing && !document.getAnimations().some(a => a.playState === 'running')");
+        // Nor one half way through changing into the next. What marks a new entry goes on for eight seconds, and moves nothing.
+        await Page.WaitForFunctionAsync("() => !window.changing && !document.getAnimations().some(a => a.playState === 'running' && !['fd-gone', 'fd-fade'].includes(a.animationName))");
         if (Environment.GetEnvironmentVariable("FEEDING_SHOTS") is { Length: > 0 } folder) await Page.ScreenshotAsync(new() { Path = Path.Combine(folder, name + ".png") });
         // As a string, evaluated by the browser's tools: works with the page's own scripts off.
         var wrong = await Page.EvaluateAsync<string[]>("""

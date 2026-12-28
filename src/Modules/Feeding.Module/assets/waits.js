@@ -44,12 +44,17 @@
     if (value(form, '_handler') === 'log-event' && !value(form, 'title').trim()) return [form.elements.title, 'Say what happened.'];
     if (value(form, '_handler') === 'log-measurement') {
       const filled = MEASURES.map(([name]) => name).filter(name => value(form, name).trim());
+      if (value(form, 'room_temperature_c').trim() && !filled.includes('temperature_c')) return [form.elements.temperature_c, "Enter the baby's temperature too, or clear the room's."];
       if (filled.length === 0) return [form.elements[MEASURES.map(([name]) => name).find(name => !form.elements[name].disabled)], 'Enter what was measured.'];
       if (filled.length > 1 && filled.includes('temperature_c')) return [form.elements.temperature_c, 'Record a temperature on its own.'];
       for (const [name, unit] of MEASURES) {
         const box = form.elements[name], figure = Number(box.value.trim().replace(/(kg|cm|°c)$/i, '').trim().replace(',', '.'));
         if (filled.includes(name) && !(figure >= Number(box.dataset.least) && figure <= Number(box.dataset.most))) return [box, `Use ${box.dataset.least} to ${box.dataset.most} ${unit}.`];
       }
+    }
+    if (value(form, 'room_temperature_c').trim() && value(form, 'temperature_c').trim()) {
+      const box = form.elements.room_temperature_c, figure = Number(box.value.trim().replace(/°c$/i, '').trim().replace(',', '.'));
+      if (!(figure >= Number(box.dataset.least) && figure <= Number(box.dataset.most))) return [box, `Use ${box.dataset.least} to ${box.dataset.most} °C.`];
     }
     for (const box of form.querySelectorAll('input[type=date], input[type=time]')) if (!box.value) return [box, 'Enter a date and a time.'];
     for (const box of form.querySelectorAll('input[inputmode=numeric]')) if (shown(box) && box.value.trim() && !/^\d+$/.test(box.value.trim())) return [box, 'Enter a whole number.'];

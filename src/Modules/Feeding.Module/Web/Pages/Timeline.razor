@@ -82,14 +82,18 @@
         {
             <section><p class="n">No kinds are ticked under Filter, so there's nothing to show.</p></section>
         }
+        else if (!entries.Any(Shown))
+        {
+            <section><p class="n">Nothing in this view. Try widening the range or clearing the type filter.</p></section>
+        }
         else
         {
-            if (at.View == "ribbon" && Marks.Kinds.Where(k => entries.Any(e => e.Kind == k.Kind && Shown(e))).ToList() is { Count: > 0 } drawn)
+            if (at.View != "list" && Drawn() is { Count: > 0 } drawn)
             {
                 <p class="key">
-                    @foreach (var (kind, name) in drawn)
+                    @foreach (var (shape, name) in drawn)
                     {
-                        <span><i class="mk k-@(kind.ToString().ToLowerInvariant())"></i>@name</span>
+                        <span><i class="mk @shape"></i>@name</span>
                     }
                 </p>
             }
@@ -130,6 +134,20 @@
 
     /// <summary>On a day that's shown: a day either side was asked for too.</summary>
     private bool Shown(TimelineEntry e) => DateOnly.FromDateTime(Home.Local(e.StartTime ?? e.Time)) <= last && DateOnly.FromDateTime(e.UnderWay ? Home.Now : Home.Local(e.Time)) >= first;
+
+    /// <summary>The marks there are and what each is. A lane says which kind it is, so only what differs within one is left to say.</summary>
+    private List<(string Shape, string Name)> Drawn()
+    {
+        var shown = entries!.Where(Shown).ToList();
+        var warm = shown.Any(e => e.MeasurementKind == MeasurementKind.Temperature);
+        return
+        [
+            .. from kind in Marks.Kinds
+               where at.View == "ribbon" || kind.Kind == EntryKind.Event || kind.Kind == EntryKind.Measurement && warm
+               from one in shown.Where(e => e.Kind == kind.Kind).DistinctBy(Marks.Shape).OrderBy(e => e.EventCategory).ThenByDescending(e => e.MeasurementKind == MeasurementKind.Temperature)
+               select (Marks.Shape(one), one.Kind == EntryKind.Event ? $"{Marks.Of(one.EventCategory).Name}{(one.EventCategory == EventCategory.Other ? " event" : "")}" : one.MeasurementKind == MeasurementKind.Temperature ? "Temperature" : kind.Name),
+        ];
+    }
 
     /// <summary>As many days on, or back. Today is said by saying nothing, so that it's still today tomorrow.</summary>
     private string Moved(int by)

@@ -65,9 +65,9 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
                 (await db.MedicationDoses.AsNoTracking().Where(d => d.AdministeredAt >= from && d.AdministeredAt < to).OrderBy(d => d.AdministeredAt)
                     .Select(d => new { d.AdministeredAt, d.Notes, Name = db.Medicines.IgnoreQueryFilters().First(m => m.Id == d.MedicineId).Name }).ToListAsync(ct))
                 .Select(d => (string[])[When(d.AdministeredAt), d.Name, d.Notes ?? ""])),
-            FileKind.Measurements => ((string[])["When", "Weight kg", "Length cm", "Head cm", "Temperature °C", "Notes"],
+            FileKind.Measurements => ((string[])["When", "Weight kg", "Length cm", "Head cm", "Temperature °C", "Notes", "Scales", "Length measured with", "Lying or standing", "Taken", "Room °C"],
                 (await db.Measurements.AsNoTracking().Where(m => m.DateTime >= from && m.DateTime < to && m.MeasurementType != "Sleep").OrderBy(m => m.DateTime).ThenBy(m => m.Id).ToListAsync(ct)).Select(MeasurementGrpcService.ToContract)
-                .Select(m => (string[])[When(m.Time.ToDateTime()), m.HasWeightKg ? Figure(m.WeightKg) : "", m.HasLengthCm ? Figure(m.LengthCm) : "", m.HasHeadCm ? Figure(m.HeadCm) : "", m.HasTemperatureC ? Figure(m.TemperatureC) : "", m.Notes])),
+                .Select(m => (string[])[When(m.Time.ToDateTime()), m.HasWeightKg ? Figure(m.WeightKg) : "", m.HasLengthCm ? Figure(m.LengthCm) : "", m.HasHeadCm ? Figure(m.HeadCm) : "", m.HasTemperatureC ? Figure(m.TemperatureC) : "", m.Notes, Web.Words.Of(m.Scale), Web.Words.Of(m.LengthMethod), Web.Words.Of(m.LengthPosture), Web.Words.Of(m.TemperatureSite), m.HasRoomTemperatureC ? Figure(m.RoomTemperatureC) : ""])),
             _ => ((string[])["When", "Kind", "What", "Notes"],
                 (await db.Events.AsNoTracking().Where(e => e.OccurredAt >= from && e.OccurredAt < to).OrderBy(e => e.OccurredAt).ToListAsync(ct))
                 .Select(e => (string[])[When(e.OccurredAt), e.Category.ToString(), e.Title, e.Notes ?? ""])),

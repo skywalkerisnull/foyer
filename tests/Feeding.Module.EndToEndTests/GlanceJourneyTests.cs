@@ -245,8 +245,12 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         await using var visit = await Visit.StartAsync(Browsers, app, true, 390, true);
         var page = visit.Page;
         await page.Clock.InstallAsync();
+        // Asked as it begins to listen, the server's own answer would put back what's changed below.
+        var first = page.WaitForResponseAsync("**/feeding/medicines/states");
         await page.GotoAsync(app.Address + "feeding/today");
         await visit.ListeningAsync();
+        await (await first).FinishedAsync();
+        await page.EvaluateAsync("() => new Promise(done => setTimeout(done, 200))");
         var left = page.Locator("#today time[data-until]");
         await Expect(left).ToHaveTextAsync(new System.Text.RegularExpressions.Regex("^(3h|2h 59m)$"));
         await page.RouteAsync("**/feeding/medicines/states", r => r.FulfillAsync(new() { Status = 204 }));

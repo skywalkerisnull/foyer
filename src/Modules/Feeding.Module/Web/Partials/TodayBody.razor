@@ -116,7 +116,10 @@
                 }
                 @foreach (var f in introduced)
                 {
-                    <div class="li"><span class="grow"><a class="over-row" href="/feeding/foods/@f.Id">@f.Name</a></span><small class="fig">@Named(f.FirstGiven)</small></div>
+                    <div class="li"><span class="grow"><a class="over-row" href="/feeding/foods/@f.Id">@f.Name</a>@if (f.FirstHadVia.Length > 0)
+                    {
+                        <small>via @f.FirstHadVia</small>
+                    }</span><small class="fig">@Named(f.FirstHad)</small></div>
                 }
                 <div class="btns"><a class="btn" href="/feeding/solids/plan">@(Rights.Food ? "Change the plan" : "The plan")</a></div>
             </section>
@@ -129,8 +132,8 @@
                 @foreach (var together in latest)
                 {
                     var e = together[0];
-                    var said = Pill(e);
-                    <div class="li"><small class="fig at">@Home.When(e.Time)</small><span class="tile s" style="@Marks.Colour(Marks.Id(e))"><Icon Name="@Marks.IconOf(e.Kind)" /></span><span class="grow">
+                    var said = Marks.Tag(e);
+                    <div class="li"><small class="fig at">@Home.When(e.Time)</small><span class="tile s" style="@Marks.Colour(e)"><Icon Name="@Marks.IconOf(e)" /></span><span class="grow">
                         @if (together.Count > 1)
                         {
                             <strong>@(Meal(e) is { Length: > 0 } meal ? meal : "Solids"): @string.Join(", ", together.Select(Eaten))</strong>
@@ -150,13 +153,13 @@
                         {
                             <strong>@e.Title</strong>
                         }
-                        @if (together.Count == 1 && e.Kind != EntryKind.Feed)
+                        @if (together.Count == 1 && Marks.Detail(e).Length > 0)
                         {
-                            <small>@e.Detail</small>
+                            <small>@Marks.Detail(e)</small>
                         }</span>
                         @if (together.Count == 1 && said.Length > 0)
                         {
-                            <span class="pill" style="@Marks.Colour(Marks.Id(e))">@said</span>
+                            <span class="pill" style="@Marks.Colour(e)">@said</span>
                         }</div>
                 }
             </section>
@@ -191,7 +194,8 @@
         var answer = await Api.TodayAsync(Home.Zone.Id, default);
         allergens = [.. (await all).OrderBy(a => a.Name)];
         allergensToday = allergens.Count(a => a.LastGiven == day);
-        introduced = [.. (await foods).Where(f => f.FirstGiven.Length > 0).OrderByDescending(f => f.FirstGiven, StringComparer.Ordinal).ThenBy(f => f.Name).Take(3)];
+        // As today's app: the wheat is what's new, and not the bread it was in. A food nobody said what's in is new itself.
+        introduced = [.. (await foods).Where(f => f.FirstHad.Length > 0 && (f.Tier == FoodTier.Ingredient || f.MadeFrom.Count == 0)).OrderByDescending(f => f.FirstHad, StringComparer.Ordinal).ThenBy(f => f.Name).Take(3)];
         overdue = [.. (await foods).Where(f => f.State == FoodState.Overdue).Select(f => f.Name)];
         sittings = [.. (await eaten).GroupBy(s => (s.Time, s.MealOfDay)).Select(g => g.Key.MealOfDay)];
         // From this meal on, by the hour, and not those that have all been given.
@@ -200,14 +204,6 @@
         latest = [.. (await entries).GroupBy(e => e.Kind is EntryKind.Solids or EntryKind.Meal ? $"{e.Time} {Meal(e)}" : $"{e.Kind} {e.Id}").Select(g => (IReadOnlyList<TimelineEntry>)[.. g]).Take(Most)];
         today = answer;
     }
-
-    /// <summary>What a feed was of, or which sort of nappy. An amount nobody said comes as 0, and isn't one.</summary>
-    private static string Pill(TimelineEntry e) => e.Kind switch
-    {
-        EntryKind.Feed => string.Join(", ", e.Detail.Split(" · ").Where(p => p != "0m" && !p.StartsWith("0 ", StringComparison.Ordinal))),
-        EntryKind.Nappy => string.Join(", ", new[] { "Wet", "Dirty" }.Where(k => e.Title.StartsWith(k, StringComparison.Ordinal) || e.Title.Contains("· " + k, StringComparison.Ordinal))),
-        _ => "",
-    };
 
     /// <summary>"Lunch · Egg", as the timeline has it: which meal, and what of.</summary>
     private static string Meal(TimelineEntry e) => e.Title.Split(" · ", 2) is [var meal, _] ? meal : "";

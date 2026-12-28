@@ -93,7 +93,7 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
     /// <summary>Early versions kept some sleeps as measurements.</summary>
     private static bool IsOne(BaseMeasurement row) => row is not SleepMeasurement;
 
-    /// <summary>Changes only the figures: how it was measured, and in what clothes, stays.</summary>
+    /// <summary>Changes the figures and how they were measured. In what clothes stays.</summary>
     private static void Apply(BaseMeasurement row, Measurement sent, Problems problems)
     {
         var (weight, length, head, heat) = row switch
@@ -111,6 +111,11 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
         Figure(sent.HasLengthCm, sent.LengthCm, length, 20, 130, "length_cm", "a length", "cm");
         Figure(sent.HasHeadCm, sent.HeadCm, head, 15, 65, "head_cm", "a head size", "cm");
         Figure(sent.HasTemperatureC, sent.TemperatureC, heat, 30, 45, "temperature_c", "a temperature", "°C");
+        How(sent.HasScale, sent.Scale, weight, "scale", "a weight");
+        How(sent.HasLengthMethod, sent.LengthMethod, length, "length_method", "a length");
+        How(sent.HasLengthPosture, sent.LengthPosture, length, "length_posture", "a length");
+        if (sent.HasRoomTemperatureC) problems.Unless(heat && (sent.RoomTemperatureC is >= 0 and <= 50 || old.HasRoomTemperatureC && Same(sent.RoomTemperatureC, old.RoomTemperatureC)), "room_temperature_c", heat ? "Use 0 to 50 °C." : "This is only for a temperature.");
+        problems.Unless(!(sent.NoRoomTemperature && sent.HasRoomTemperatureC), "no_room_temperature", "Say how warm it was, or that nobody said.");
         row.Notes = problems.Notes(sent.Notes, row.Notes, 500);
         problems.ThrowIfAny();
 
@@ -129,6 +134,41 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
                 break;
         }
 
+        // What isn't sent, or isn't changed, is left as today's app wrote it. When nobody says, its usual answer goes back, as it has nothing for none.
+        if (sent.HasScale && sent.Scale != old.Scale)
+        {
+            var type = Scales.FirstOrDefault(s => s.Kind == sent.Scale, (default, HowMeasured.UsualScale)).Type;
+            if (row is WeightMeasurement w) w.ScaleType = type;
+            if (row is GrowthMeasurement g) g.ScaleType = type;
+            row.Say(HowMeasured.Scale, sent.Scale != 0);
+        }
+
+        if (sent.HasLengthMethod && sent.LengthMethod != old.LengthMethod)
+        {
+            var method = Methods.FirstOrDefault(s => s.Kind == sent.LengthMethod, (default, HowMeasured.UsualMethod)).Method;
+            if (row is HeightMeasurement h) h.Method = method;
+            if (row is GrowthMeasurement g) g.HeightMethod = method;
+            row.Say(HowMeasured.Method, sent.LengthMethod != 0);
+        }
+
+        if (sent.HasLengthPosture && sent.LengthPosture != old.LengthPosture)
+        {
+            if (row is HeightMeasurement h) h.IsMeasuredLyingDown = sent.LengthPosture != LengthPosture.Standing;
+            if (row is GrowthMeasurement g) g.IsMeasuredLyingDown = sent.LengthPosture != LengthPosture.Standing;
+            row.Say(HowMeasured.Posture, sent.LengthPosture != 0);
+        }
+
+        if (row is TemperatureMeasurement warm && (sent.NoRoomTemperature ? old.HasRoomTemperatureC : sent.HasRoomTemperatureC && !(old.HasRoomTemperatureC && Same(sent.RoomTemperatureC, old.RoomTemperatureC))))
+        {
+            warm.RoomTemperature = sent.HasRoomTemperatureC ? (decimal)sent.RoomTemperatureC : null;
+            row.Say(HowMeasured.Room, sent.HasRoomTemperatureC);
+        }
+
+        void How<T>(bool given, T said, bool wanted, string field, string of) where T : struct, Enum
+        {
+            if (given && !said.Equals(default(T))) problems.Unless(wanted && Enum.IsDefined(said), field, wanted ? "Choose one of these." : $"This is only for {of}.");
+        }
+
         void Figure(bool given, double figure, bool wanted, double least, double most, string field, string what, string unit)
         {
             if (wanted) problems.Unless(given && (figure >= least && figure <= most || row.Id != 0 && Same(figure, field switch { "weight_kg" => old.WeightKg, "length_cm" => old.LengthCm, "head_cm" => old.HasHeadCm ? old.HeadCm : -1, _ => old.TemperatureC })), field, given ? $"Use {least} to {most} {unit}." : $"Enter {what}.");
@@ -144,12 +184,34 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
         (TemperatureSite.Forehead, TemperatureMethod.Temporal), (TemperatureSite.Bottom, TemperatureMethod.Rectal), (TemperatureSite.NoContact, TemperatureMethod.NonContactInfrared),
     ];
 
+    private static readonly (ScaleKind Kind, WeightScaleType Type)[] Scales =
+    [
+        (ScaleKind.DigitalBaby, WeightScaleType.DigitalBaby), (ScaleKind.MechanicalBaby, WeightScaleType.MechanicalBaby), (ScaleKind.Hospital, WeightScaleType.HospitalGrade),
+        (ScaleKind.DigitalAdult, WeightScaleType.HomeDigital), (ScaleKind.Other, WeightScaleType.Other),
+    ];
+
+    private static readonly (LengthMethod Kind, HeightMeasureMethod Method)[] Methods =
+    [
+        (LengthMethod.Mat, HeightMeasureMethod.InfantMeasuringMat), (LengthMethod.Stadiometer, HeightMeasureMethod.Stadiometer), (LengthMethod.Board, HeightMeasureMethod.LengthBoard),
+        (LengthMethod.Tape, HeightMeasureMethod.MeasuringTape), (LengthMethod.Hospital, HeightMeasureMethod.HospitalInfantometer), (LengthMethod.Other, HeightMeasureMethod.Other),
+    ];
+
+    // Any but the usual answer had to be chosen, in today's app too.
+    private static ScaleKind Scale(BaseMeasurement row, WeightScaleType type) => row.Says(HowMeasured.Scale) || type != HowMeasured.UsualScale ? Scales.FirstOrDefault(s => s.Type == type).Kind : default;
+    private static LengthMethod Method(BaseMeasurement row, HeightMeasureMethod method) => row.Says(HowMeasured.Method) || method != HowMeasured.UsualMethod ? Methods.FirstOrDefault(s => s.Method == method).Kind : default;
+    private static LengthPosture Posture(BaseMeasurement row, bool lying) => !lying ? LengthPosture.Standing : row.Says(HowMeasured.Posture) ? LengthPosture.Lying : default;
+
     private static decimal Grams(double kg) => decimal.Round((decimal)kg * 1000m, 1);
     private static decimal Clothes(bool clothed, decimal? grams) => clothed ? grams ?? 0 : 0;
 
     public static string Name(BaseMeasurement row) => row switch
     {
         WeightMeasurement => "Weight", HeightMeasurement => "Length", HeadCircumferenceMeasurement => "Head", TemperatureMeasurement => "Temperature", _ => "Weight and length",
+    };
+
+    public static MeasurementKind Kind(BaseMeasurement row) => row switch
+    {
+        WeightMeasurement => MeasurementKind.Weight, HeightMeasurement => MeasurementKind.Length, HeadCircumferenceMeasurement => MeasurementKind.Head, TemperatureMeasurement => MeasurementKind.Temperature, _ => MeasurementKind.WeightAndLength,
     };
 
     public static Measurement ToContract(BaseMeasurement row)
@@ -159,18 +221,34 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
         {
             case WeightMeasurement w:
                 m.WeightKg = (double)w.NetWeightKilograms;
+                Said(Scale(w, w.ScaleType));
                 if (Clothes(w.IsClothed, w.ClothingWeightGrams) is > 0 and var off) m.ClothingGrams = (double)off;
                 break;
-            case HeightMeasurement h: m.LengthCm = (double)h.HeightCentimetres; break;
+            case HeightMeasurement h:
+                m.LengthCm = (double)h.HeightCentimetres;
+                Said(default, Method(h, h.Method), Posture(h, h.IsMeasuredLyingDown));
+                break;
             case HeadCircumferenceMeasurement h: m.HeadCm = (double)h.HeadCircumferenceCm; break;
-            case TemperatureMeasurement t: (m.TemperatureC, m.TemperatureSite) = ((double)t.TemperatureCelsius, Sites.FirstOrDefault(s => s.Method == t.Method).Site); break;
+            case TemperatureMeasurement t:
+                (m.TemperatureC, m.TemperatureSite) = ((double)t.TemperatureCelsius, Sites.FirstOrDefault(s => s.Method == t.Method).Site);
+                if (t.RoomTemperature is { } room && (t.Says(HowMeasured.Room) || room != HowMeasured.UsualRoom)) m.RoomTemperatureC = (double)room;
+                break;
             case GrowthMeasurement g:
                 (m.WeightKg, m.LengthCm) = ((double)g.NetWeightKilograms, (double)g.HeightCentimetres);
+                Said(Scale(g, g.ScaleType), Method(g, g.HeightMethod), Posture(g, g.IsMeasuredLyingDown));
                 if (g.HeadCircumferenceCm is { } head) m.HeadCm = (double)head;
                 if (Clothes(g.IsClothed, g.ClothingWeightGrams) is > 0 and var worn) m.ClothingGrams = (double)worn;
                 break;
         }
 
         return m;
+
+        // What nobody said is left out.
+        void Said(ScaleKind scale, LengthMethod method = default, LengthPosture posture = default)
+        {
+            if (scale != default) m.Scale = scale;
+            if (method != default) m.LengthMethod = method;
+            if (posture != default) m.LengthPosture = posture;
+        }
     }
 }

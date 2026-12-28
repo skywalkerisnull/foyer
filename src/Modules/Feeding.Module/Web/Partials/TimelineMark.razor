@@ -2,16 +2,16 @@
 @* An entry on a day's strip: a block for a sleep, a mark for a moment. Its words are there for a screen reader and on hover. *@
 @if (Link)
 {
-    <a class="mk k-@Marks.Id(Of)" href="@At.Url($"/feeding/timeline/{Marks.Id(Of)}/{Of.Id}")" data-entry="@($"{Marks.Id(Of)}-{Of.Id}")" style="@Place" title="@Words" aria-label="@Words"></a>
+    <a class="mk @Marks.Shape(Of)" href="@At.Url($"/feeding/timeline/{Marks.Id(Of)}/{Of.Id}")" data-entry="@($"{Marks.Id(Of)}-{Of.Id}")" style="@Place" title="@Words" aria-label="@Words"></a>
 }
 else if (Rights.Log && Of.Deleted)
 {
     @* The list is where it can be restored. *@
-    <a class="mk k-@Marks.Id(Of) was" href="@((At with { View = "list" }).Url())" data-entry="@($"{Marks.Id(Of)}-{Of.Id}")" style="@Place" title="@Words" aria-label="@Words. To the list, to restore it"></a>
+    <a class="mk @Marks.Shape(Of) was" href="@((At with { View = "list" }).Url())" data-entry="@($"{Marks.Id(Of)}-{Of.Id}")" style="@Place" title="@Words" aria-label="@Words. To the list, to restore it"></a>
 }
 else
 {
-    <span class="mk k-@Marks.Id(Of) @(Of.Deleted ? "was" : null)" data-entry="@($"{Marks.Id(Of)}-{Of.Id}")" style="@Place" title="@Words" role="img" aria-label="@Words"></span>
+    <span class="mk @Marks.Shape(Of) @(Of.Deleted ? "was" : null)" data-entry="@($"{Marks.Id(Of)}-{Of.Id}")" style="@Place" title="@Words" role="img" aria-label="@Words"></span>
 }
 
 @code {
@@ -20,5 +20,5 @@ else
     [Parameter, EditorRequired] public string Place { get; set; } = "";
     [Parameter, EditorRequired] public string Time { get; set; } = "";
     private bool Link => Rights.Log && !Of.Deleted && Corrections.Kinds.Contains(Marks.Id(Of));
-    private string Words => $"{Of.Title}, {Web.Words.List(Of.Detail, Time)}{(Of.Deleted ? ", deleted" : "")}";
+    private string Words => $"{Of.Title}, {Web.Words.List(Of.Kind == EntryKind.Event ? Marks.Tag(Of) : "", Of.Detail, Time)}{(Of.Deleted ? ", deleted" : "")}";
 }
