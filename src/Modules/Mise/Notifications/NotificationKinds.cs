@@ -17,7 +17,7 @@ public static class NotificationKinds
 
     public static readonly NotificationKind Thaw = new("thaw", "Thaw from the freezer",
         "Before a planned freezer meal: time to move it to the fridge. Big things like a lasagne can take two days. Goes to its cooks, or to everyone when nobody's named.",
-        Lead: new(1, new TimeOnly(17, 0)), GoodFor: MiseSettings.ThawWorth.Usually());
+        Lead: new(1, new TimeOnly(17, 0)), GoodFor: MiseSettings.ThawWorth.Usually(), ListedFor: MiseSettings.ThawWorth.Usually());
 
     public static IReadOnlyList<NotificationKind> All { get; } = [StartBy, CookTimers, PlanActivity, Thaw];
 }
