@@ -346,7 +346,7 @@ public sealed partial class SupportTests(Services services)
     [Fact]
     public async Task The_page_says_whats_wrong_and_leaves_it_where_it_is()
     {
-        var (foyer, api, _, bed) = await StartAsync();
+        var (foyer, api, area, bed) = await StartAsync();
         await using var _1 = foyer;
         using var _2 = api;
         using var alex = await foyer.SignInAsync("alex");
@@ -382,7 +382,6 @@ public sealed partial class SupportTests(Services services)
         Assert.Equal(2, (await api.ReadAsync(Supports)).All("supports").Count);
 
         // Standing by itself, with no line drawn: it says so, by the map and not only under a box further down.
-        var area = (string)(await api.ReadAsync("/potager/v1/areas")).All("areas")[0]!["id"]!;
         var nowhere = await PostAsync("/potager/supports/new", new() { ["Form.Id"] = Guid.CreateVersion7().ToString(), ["Form.Kind"] = "Fence", ["Form.Where"] = "area:" + area, ["Form.High"] = "1.8", ["Form.Name"] = "Side" });
         Assert.Matches("(?s)There's no line yet.*?data-map=\"line\".*?value=\"Side\"", nowhere);
         Assert.Equal(2, (await api.ReadAsync(Supports)).All("supports").Count);
