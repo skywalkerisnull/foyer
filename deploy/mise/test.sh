@@ -155,5 +155,6 @@ all foyer >"$T/foyer.before"
 
 # Cut short on the way in: nothing is kept of it.
 head -c 3000 <(gunzip -c "$kept/mise-in.sql.gz") | gzip >"$T/half.gz"; cp "$T/half.gz" "$kept/mise-back.sql.gz"
-if run undo --yes "$kept"; then bad "half a file passed"; fi; same foyer || bad "half a file changed something"; ok "half a file changes nothing"
+refused "isn't whole" undo --yes "$kept"; same foyer || bad "half a file changed something"
+AS=foyer sql -d foyer <<<"$(gunzip -c "$T/half.gz")" >/dev/null 2>&1 || true; same foyer || bad "half a file, put in all the same, changed something"; ok "half a file changes nothing"
 echo "All of it is as it should be."
