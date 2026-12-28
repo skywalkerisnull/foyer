@@ -62,6 +62,7 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
     /// <summary>Whose it is, or that it's every child's, once a tool has asked for either: every answer and question says so first. Null with one child.</summary>
     private string? whose;
     private bool everyones;
+    private string? note;
 
     /// <summary>
     /// The child a tool was told of, for its calls to be about (<see cref="Only"/>). Null when none was said and there's only one. With several it's refused, saying who there are: one who's put away counts,
@@ -95,6 +96,16 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
 
     /// <summary>Words of an answer or a question, with whose it is first when there are several.</summary>
     public string Say(string words) => everyones ? $"For every child: {words}" : whose is null ? words : $"For {AsksFirstAttribute.Named(whose)}: {words}";
+
+    /// <summary>The same for what every child shares, of something that's also about one.</summary>
+    public string SayAll(string words) => everyones || whose is not null ? $"For every child: {words}" : words;
+
+    /// <summary>
+    /// That these foods are every child's, though they were logged for one, for the question. The answer says so too, as its note. Nothing with one child. It's so whether each was new or there already.
+    /// To be asked for once it's known whose it is.
+    /// </summary>
+    public string? Shared(IEnumerable<string> added) =>
+        note = whose is null || added.Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList() is not { Count: > 0 } names ? null : $"{Named(names)} {(names.Count > 1 ? "are" : "is")} in the household's list of foods, for every child.";
 
     public async Task<IReadOnlyList<Baby>> ChildrenAsync(string[]? said)
     {
@@ -174,6 +185,7 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
             f.ClearUsualEveryDays();
         }
         else if (everyones && message is Meal m) (m.LastGiven, m.TimesGiven, m.Reacted, m.NamedReacted, m.WithinReacted) = ("", 0, false, false, false);
+        else if (everyones && message is Medicine d) (d.Active, d.Status, d.ForBaby) = (false, null, null);
         return Told(Node(message).AsObject());
     }
 
@@ -182,6 +194,7 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
     {
         if (everyones) answer.Insert(0, "for", "every child");
         else if (whose is not null) answer.Insert(0, "child", whose);
+        if (note is not null) answer["note"] = note;
         return answer.ToJsonString();
     }
 
