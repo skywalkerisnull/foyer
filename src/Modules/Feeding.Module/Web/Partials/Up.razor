@@ -11,6 +11,8 @@
         ["charts"] = ("charts", "Charts"), ["foods"] = ("foods", "Foods and meals"), ["meals"] = ("foods", "Foods and meals"), ["solids"] = ("solids", "Solids"),
         ["medicines"] = ("medicines", "Medicines"), ["lumen"] = ("lumen", "Lumen"),
     };
+    /// <summary>It's drawn before its page has asked anything.</summary>
+    protected override Task OnInitializedAsync() => Api.OneOfSeveralAsync();
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     /// <summary>The list something is from, or More for the list itself.</summary>
     private (string At, string Name) Parent => Context.Request.Path.Value!.Trim('/').Split('/') switch

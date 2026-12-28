@@ -23,7 +23,7 @@
 <div class="btns"><LogFood Of="Of" Now="true" />
     @if (Rights.Food || !Page)
     {
-        <a class="btn" href="@Edit">@(Rights.Food ? "Edit" : "More")</a>
+        <a class="btn" href="@Api.To(Edit)">@(Rights.Food ? "Edit" : "More")</a>
     }
     @if (Rights.Food && LogFood.May(Of))
     {

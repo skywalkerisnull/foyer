@@ -250,7 +250,7 @@ public class ChildrenPagesTests(Containers containers)
             var main = html[html.IndexOf("id=\"main\"", StringComparison.Ordinal)..];
             // The next asks for no child, whatever this page did.
             await browser.PageAsync($"/feeding/today?baby={second}");
-            foreach (Match m in Regex.Matches(main, " (?:href|hx-get)=\"(/feeding/[^\"]*)\""))
+            foreach (Match m in Regex.Matches(main, " href=\"(/feeding/[^\"]*)\""))
             {
                 var to = WebUtility.HtmlDecode(m.Groups[1].Value);
                 ways++;

@@ -55,7 +55,8 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     /// <summary>The same for a link, once the page has been answered about its child, which it has when there's anything to draw.</summary>
     public string To(string address)
     {
-        if (whose.OneOfSeveral is not { } baby) return address;
+        // One that says already, or that isn't Feeding's own, is left as it is.
+        if (whose.OneOfSeveral is not { } baby || !address.StartsWith("/feeding", StringComparison.Ordinal) || address.Contains($"?{CurrentBaby.Field}=", StringComparison.Ordinal) || address.Contains($"&{CurrentBaby.Field}=", StringComparison.Ordinal)) return address;
         var (path, part) = address.Split('#', 2) is [var before, var after] ? (before, "#" + after) : (address, "");
         return $"{path}{(path.Contains('?', StringComparison.Ordinal) ? '&' : '?')}{CurrentBaby.Field}={baby}{part}";
     }

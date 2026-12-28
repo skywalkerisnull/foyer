@@ -6,7 +6,7 @@
 {
     var (icon, band) = Band(room.TemperatureC);
     <div id="room" hx-get="/feeding/room?tile=true" hx-trigger="every 300s" hx-target="this" hx-swap="outerHTML" hx-select="unset">
-        <a class="nt" style="--k:var(--k-room)" href="@(Rights.Camera && Configuration.Gateway() is not null ? "/feeding/camera" : "/feeding/charts/nursery")">
+        <a class="nt" style="--k:var(--k-room)" href="@Api.To(Rights.Camera && Configuration.Gateway() is not null ? "/feeding/camera" : "/feeding/charts/nursery")">
             <small><Icon Name="flame" />@(room.Sensor.Length > 0 ? room.Sensor : "Nursery") </small>
             @if (room.State == RoomState.NoReading)
             {

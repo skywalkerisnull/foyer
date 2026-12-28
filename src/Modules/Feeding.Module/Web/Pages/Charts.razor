@@ -1,11 +1,17 @@
 @page "/feeding/charts"
+@inject FeedingClient Api
 <PageTitle>Charts</PageTitle>
 <div class="wrap narrow fd">
-    <div class="head"><Up /><h1>Charts</h1></div>
+    <div class="head"><Up /><h1>Charts</h1><WhosePage /></div>
     <section>
         @foreach (var (name, title, about) in ChartAt.All)
         {
-            <div class="li"><span class="tile s" style="@Marks.Colour(ChartAt.MarkOf(name).Kind)"><Icon Name="@ChartAt.MarkOf(name).Icon" /></span><span class="grow"><a class="over-row" href="@($"/feeding/charts/{name}")">@title</a><small>@about</small></span><Icon Name="right" /></div>
+            <div class="li"><span class="tile s" style="@Marks.Colour(ChartAt.MarkOf(name).Kind)"><Icon Name="@ChartAt.MarkOf(name).Icon" /></span><span class="grow"><a class="over-row" href="@Api.To($"/feeding/charts/{name}")">@title</a><small>@about</small></span><Icon Name="right" /></div>
         }
     </section>
 </div>
+
+@code {
+    /// <summary>There's nothing else here to ask, and each chart is one child's.</summary>
+    protected override Task OnInitializedAsync() => Api.OneOfSeveralAsync();
+}

@@ -4,7 +4,10 @@
 @* The row over each of Feeding's pages, as today's app has it: any of six is one tap away. On a phone that's all there's room for. Drawn apart from the page (IHasAround). *@
 @* The time here too: not every page under it says what it is, and a device may have it wrong (feeding.js). *@
 <div class="fd round" data-now="@Home.ServerTime" data-baby="@baby">
-    <LastFeed Within="TimeSpan.FromMilliseconds(500)" />
+    @if (known)
+    {
+        <LastFeed Within="left" />
+    }
     @if (Rights.Log)
     {
         <nav class="six" aria-label="Log something">
@@ -19,5 +22,23 @@
 @code {
     /// <summary>Asked first: this is drawn apart from the page, before anything else has.</summary>
     private int? baby;
-    protected override async Task OnInitializedAsync() => baby = await Api.WhoseAsync();
+    /// <summary>When it can't be found out in time there's no last feed, rather than perhaps another child's.</summary>
+    private bool known;
+    private TimeSpan left = TimeSpan.FromMilliseconds(500);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var began = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            baby = await Api.WhoseAsync().WaitAsync(left);
+            known = true;
+        }
+        catch (Exception e) when (e is HttpRequestException or TimeoutException)
+        {
+            // The rest of the row is still drawn.
+        }
+
+        left = left > began.Elapsed ? left - began.Elapsed : TimeSpan.FromMilliseconds(1);
+    }
 }
