@@ -14,6 +14,7 @@ public sealed class ImportLinkerTests(ProsperaFixture fixture) : IClassFixture<P
 {
     private const long First = 91_00, Second = 92_00;
 
+    private readonly SetClock clock = new("2026-12-28T02:00:00Z");
     private ProsperaFactory host = null!;
     private Household home = null!;
     private Account joint = null!, card = null!;
@@ -23,7 +24,7 @@ public sealed class ImportLinkerTests(ProsperaFixture fixture) : IClassFixture<P
     /// <summary>One card payment that a person linked, so that the next like it links by itself.</summary>
     public async ValueTask InitializeAsync()
     {
-        host = fixture.OnNewDatabase();
+        host = fixture.OnNewDatabase(now: clock);
         home = await CreateAsync(fixture, host);
         (joint, card) = (await home.AddAsync(home.NewJointAccount()), await home.AddAsync(AccountKind.CreditCard));
         await ImportAsync(joint, 1, -First, "Transfer to Visa 1234");
@@ -105,13 +106,51 @@ public sealed class ImportLinkerTests(ProsperaFixture fixture) : IClassFixture<P
         Assert.Equal(before, await ChangesAsync());
     }
 
+    /// <summary>A row that another file has too stays when the import is removed, and hasn't been linked either.</summary>
+    [Fact]
+    public async Task A_row_that_passes_to_another_import_waits_with_it()
+    {
+        var id = await CutOffAsync();
+        await ImportAsync(card, 2, Second, "Payment thank you 88", ("13", -3_00, "Corner store"));
+        await home.RemoveImportAsync((await home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{id}")).Import);
+        Assert.Empty((await OneAsync(card, Second)).TransferAccountId);
+
+        await ImportLinker.RoundAsync(host.Services, Ct);
+
+        Assert.Equal(joint.Id, (await OneAsync(card, Second)).TransferAccountId);
+    }
+
+    [Fact]
+    public async Task One_that_keeps_failing_waits_longer_each_time_and_is_given_up_after_a_day()
+    {
+        var id = await CutOffAsync(mended: false);
+        var waits = new List<double>();
+        while (await DueAsync() is { } due)
+        {
+            var before = clock.GetUtcNow();
+            clock.Now = due > before ? due : before;
+            await ImportLinker.RoundAsync(host.Services, Ct);
+            if (await DueAsync() is { } next) waits.Add((next - clock.Now).TotalMinutes);
+            // Not before its time.
+            var tries = await TriesAsync();
+            await ImportLinker.RoundAsync(host.Services, Ct);
+            Assert.Equal(tries, await TriesAsync());
+        }
+
+        Assert.Equal([10, 20, 40, 80, 160, 320, 640], waits);
+        Assert.Equal(ImportLinker.TriesMost, await TriesAsync());
+
+        Task<DateTimeOffset?> DueAsync() => fixture.WithDatabaseAsync(db => db.Imports.Where(i => i.Id == Guid.Parse(id)).Select(i => i.LinkDue).SingleAsync(Ct), host);
+        Task<short> TriesAsync() => fixture.WithDatabaseAsync(db => db.Imports.Where(i => i.Id == Guid.Parse(id)).Select(i => i.LinkTries).SingleAsync(Ct), host);
+    }
+
     /// <summary>What an import that saves something leaves, whether it links anything or not.</summary>
     [Fact]
     public async Task One_that_was_not_cut_off_leaves_nothing_to_do() =>
-        Assert.False(await fixture.WithDatabaseAsync(db => db.Imports.AnyAsync(i => i.LinkPending, Ct), host));
+        Assert.False(await fixture.WithDatabaseAsync(db => db.Imports.AnyAsync(i => i.LinkDue != null, Ct), host));
 
     /// <summary>The import is saved, and then linking fails as the database refuses it. Returns the import's id.</summary>
-    private async Task<string> CutOffAsync()
+    private async Task<string> CutOffAsync(bool mended = true)
     {
         await RunAsync("""
             CREATE FUNCTION public.cut_off() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''cut off''; END';
@@ -123,27 +162,28 @@ public sealed class ImportLinkerTests(ProsperaFixture fixture) : IClassFixture<P
             Assert.Equal(HttpStatusCode.InternalServerError, answer.StatusCode);
         }
 
-        await RunAsync("DROP TRIGGER cut_off ON prospera.transactions; DROP FUNCTION public.cut_off()");
+        if (mended) await RunAsync("DROP TRIGGER cut_off ON prospera.transactions; DROP FUNCTION public.cut_off()");
         return draft.Id;
     }
 
     private Task<int> RunAsync(string sql) => fixture.WithDatabaseAsync(db => db.Database.ExecuteSqlRawAsync(sql, Ct), host);
 
-    private Task<bool> PendingAsync(string id) => fixture.WithDatabaseAsync(db => db.Imports.Where(i => i.Id == Guid.Parse(id)).Select(i => i.LinkPending).SingleAsync(Ct), host);
+    private Task<bool> PendingAsync(string id) => fixture.WithDatabaseAsync(db => db.Imports.Where(i => i.Id == Guid.Parse(id)).Select(i => i.LinkDue != null).SingleAsync(Ct), host);
 
     private Task<int> ChangesAsync() => fixture.WithDatabaseAsync(db => db.Changes.CountAsync(Ct), host);
 
     private async Task<Transaction> OneAsync(Account account, long cents) => Assert.Single(await home.TransactionsAsync(account), t => t.AmountCents == cents);
 
-    private async Task ImportAsync(Account account, int month, long cents, string description)
+    private async Task ImportAsync(Account account, int month, long cents, string description, params (string Day, long Cents, string Description)[] more)
     {
-        var draft = await StartAsync(account, month, cents, description);
+        var draft = await StartAsync(account, month, cents, description, more);
         await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
     }
 
-    private Task<Import> StartAsync(Account account, int month, long cents, string description)
+    private Task<Import> StartAsync(Account account, int month, long cents, string description, params (string Day, long Cents, string Description)[] more)
     {
-        var text = string.Create(CultureInfo.InvariantCulture, $"Date,Amount,Description\n12/{month:00}/2026,{cents / 100m:0.00},{description}\n");
+        var text = string.Create(CultureInfo.InvariantCulture, $"Date,Amount,Description\n12/{month:00}/2026,{cents / 100m:0.00},{description}\n")
+            + string.Concat(more.Select(m => string.Create(CultureInfo.InvariantCulture, $"{m.Day}/{month:00}/2026,{m.Cents / 100m:0.00},{m.Description}\n")));
         return home.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = "bank.csv", Content = ByteString.CopyFrom(text, Encoding.UTF8) });
     }
 }

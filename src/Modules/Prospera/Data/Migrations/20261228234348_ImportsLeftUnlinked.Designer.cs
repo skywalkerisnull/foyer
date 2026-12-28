@@ -12,8 +12,8 @@ using Prospera.Server.Data;
 namespace Prospera.Server.Data.Migrations;
 
 [DbContext(typeof(ProsperaDbContext))]
-[Migration("20261228233505_ImportsLeftUnlinked")]
-partial class _20261228233505_ImportsLeftUnlinked
+[Migration("20261228234348_ImportsLeftUnlinked")]
+partial class _20261228234348_ImportsLeftUnlinked
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1166,11 +1166,15 @@ partial class _20261228233505_ImportsLeftUnlinked
                     .HasColumnType("integer")
                     .HasColumnName("left_out_count");
 
-                b.Property<bool>("LinkPending")
+                b.Property<DateTimeOffset?>("LinkDue")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("link_due");
+
+                b.Property<short>("LinkTries")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(false)
-                    .HasColumnName("link_pending");
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("link_tries");
 
                 b.Property<bool>("MadeAccount")
                     .ValueGeneratedOnAdd()

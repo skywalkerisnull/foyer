@@ -908,9 +908,6 @@ message ImportRemoval {
   int32 amounts_changed = 20;
   // How many of those kept have another amount in that file and keep their own, being split, a transfer or on a statement.
   int32 amounts_held = 21;
-  // With opening_restored: somebody changed the opening after the import moved it, so the account goes back to its earlier date with
-  // the balance it has there now, not with the one it had before.
-  bool opening_corrected = 22;
 }
 
 // An import that also found some of another's rows.
