@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228140105_LinkLots";
+    public override string LastMigrationId => "20261228163129_ShareReports";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -993,6 +993,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("settles_on");
 
+                b.Property<Guid?>("ShareReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("share_report_id");
+
                 b.Property<long?>("UnfrankedCents")
                     .HasColumnType("bigint")
                     .HasColumnName("unfranked_cents");
@@ -1016,6 +1020,9 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OtherAccountId");
 
                 b.HasIndex("SecurityId");
+
+                b.HasIndex("ShareReportId")
+                    .HasFilter("share_report_id IS NOT NULL");
 
                 b.HasIndex("AccountId", "SecurityId", "Date");
 
@@ -1352,6 +1359,24 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("At");
 
                 b.ToTable("link_lots");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.MovementWordEntity", b =>
+            {
+                b.Property<string>("Word")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("word");
+
+                b.Property<string>("Meaning")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("meaning");
+
+                b.HasKey("Word");
+
+                b.ToTable("movement_words");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.OwedOpeningEntity", b =>
@@ -2109,6 +2134,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("no_longer_trades_from");
 
+                b.Property<Guid?>("ShareReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("share_report_id");
+
                 b.Property<uint>("Version")
                     .IsConcurrencyToken()
                     .ValueGeneratedOnAddOrUpdate()
@@ -2116,6 +2145,9 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("xmin");
 
                 b.HasKey("Id");
+
+                b.HasIndex("ShareReportId")
+                    .HasFilter("share_report_id IS NOT NULL");
 
                 b.HasIndex("Exchange", "Code")
                     .IsUnique();
@@ -2162,7 +2194,14 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bigint")
                     .HasColumnName("price_micros");
 
+                b.Property<Guid?>("ShareReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("share_report_id");
+
                 b.HasKey("SecurityId", "Date", "Source");
+
+                b.HasIndex("ShareReportId")
+                    .HasFilter("share_report_id IS NOT NULL");
 
                 b.ToTable("security_prices", t =>
                     {
@@ -2224,6 +2263,145 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("At");
 
                 b.ToTable("sent_forms");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<DateOnly?>("AsAt")
+                    .HasColumnType("date")
+                    .HasColumnName("as_at");
+
+                b.Property<byte[]>("Content")
+                    .HasColumnType("bytea")
+                    .HasColumnName("content");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid>("CreatedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("created_by");
+
+                b.Property<int>("EntryCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("entry_count");
+
+                b.Property<string>("FileName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("file_name");
+
+                b.Property<int>("KeptCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("kept_count");
+
+                b.Property<int>("PriceCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("price_count");
+
+                b.Property<DateTimeOffset?>("RemovedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("removed_at");
+
+                b.Property<Guid?>("RemovedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("removed_by");
+
+                b.Property<int>("SecurityCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("security_count");
+
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("state");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AccountId");
+
+                b.HasIndex("CreatedAt")
+                    .HasFilter("state = 'Draft'");
+
+                b.ToTable("share_reports", t =>
+                    {
+                        t.HasCheckConstraint("ck_share_reports_kept_ones_have_an_account", "account_id IS NOT NULL OR state IN ('Draft', 'Discarded')");
+
+                        t.HasCheckConstraint("ck_share_reports_only_drafts_have_content", "(state = 'Draft') = (content IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportNumberEntity", b =>
+            {
+                b.Property<Guid>("ShareReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("share_report_id");
+
+                b.Property<string>("NumberPrint")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("number_print");
+
+                b.Property<int>("KeyId")
+                    .HasColumnType("integer")
+                    .HasColumnName("key_id");
+
+                b.HasKey("ShareReportId", "NumberPrint");
+
+                b.ToTable("share_report_numbers");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportRecognisedEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("EntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entry_id");
+
+                b.Property<DateOnly?>("PriceDate")
+                    .HasColumnType("date")
+                    .HasColumnName("price_date");
+
+                b.Property<Guid>("SecurityId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("security_id");
+
+                b.Property<Guid>("ShareReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("share_report_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EntryId");
+
+                b.HasIndex("SecurityId");
+
+                b.HasIndex("ShareReportId");
+
+                b.ToTable("share_report_recognised", t =>
+                    {
+                        t.HasCheckConstraint("ck_share_report_recognised_one_thing", "entry_id IS NULL OR price_date IS NULL");
+                    });
             });
 
         modelBuilder.Entity("Prospera.Server.Data.StartAgainEntity", b =>
@@ -2794,6 +2972,11 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("SecurityId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.ShareReportEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ShareReportId")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Prospera.Server.Data.ImportAnswerEntity", b =>
@@ -3092,6 +3275,14 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.SetNull);
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.SecurityEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.ShareReportEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ShareReportId")
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.SecurityPastCodeEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.SecurityEntity", null)
@@ -3108,6 +3299,11 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("SecurityId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.ShareReportEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ShareReportId")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Prospera.Server.Data.SecuritySplitEntity", b =>
@@ -3115,6 +3311,43 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Prospera.Server.Data.SecurityEntity", null)
                     .WithMany()
                     .HasForeignKey("SecurityId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportNumberEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.ShareReportEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ShareReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportRecognisedEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.HoldingEntryEntity", null)
+                    .WithMany()
+                    .HasForeignKey("EntryId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Prospera.Server.Data.SecurityEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SecurityId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.ShareReportEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ShareReportId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

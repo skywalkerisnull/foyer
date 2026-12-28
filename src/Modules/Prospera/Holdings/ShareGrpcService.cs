@@ -92,6 +92,8 @@ public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson
         var before = Describe(entry);
         details.Apply(entry);
         var fields = FieldChange.Between(before, Describe(entry));
+        // Changed, it is theirs: taking out the report it came in leaves it.
+        if (fields.Count > 0) entry.ShareReportId = null;
         if (fields.Count > 0) changes.Record(RecordTypes.HoldingEntry, id, "changed", [.. Which(security, account).Append(before[0]).Select(f => new FieldChange(f.Field, f.Value, f.Value)), .. fields]);
         await db.SaveChangesAsync(ct);
         var book = await CheckedAsync(security.Id, entry, ct);
