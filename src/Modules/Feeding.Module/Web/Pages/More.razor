@@ -28,12 +28,12 @@
     /// <summary>What each says until there's a figure for it, or when it can't be found out.</summary>
     private static readonly IReadOnlyList<(string Heading, IReadOnlyList<(string Path, string Name, string About, string Icon, string Kind)> Pages)> Groups =
     [
-        ("Look in", [("camera", "Camera", "The baby's room, live", "camera", "sleep"), ("charts", "Charts", "Milk, feeds, sleep, nappies, growth and more", "up", "nappy"), ("lumen", "Lumen", "Ask about the records", "search", "feed")]),
+        ("Records and camera", [("camera", "Camera", "The baby's room, live", "camera", "sleep"), ("charts", "Charts", "Milk, sleep, growth and more", "up", "nappy"), ("lumen", "Lumen", "Ask about the records", "search", "feed"),
+            ("files", "Files", "Take records out, or bring them in", "down", "nappy")]),
         ("Food", [("solids", "Solids", "Allergens, and what was eaten this week", "mise", "solids"), ("solids/plan", "Plan", "Solids for the next two weeks", "week", "solids"), ("foods", "Foods and meals", "What there is to give", "pantry", "solids"),
             ("reactions", "Reactions", "What was seen, and to what", "bell", "reaction"), ("formula", "Formula guide", "How much, by weight and age", "drop", "feed")]),
         ("Health", [("medicines", "Medicines", "What's given, and how often", "pill", "dose"), ("vitamin-d", "Vitamin D", "The last 30 days", "check", "dose"), ("sleep", "Sleep", "The last 30 days", "moon", "sleep"),
             ("observations", "Observations", "Measurements, doses and notes, for a clinic visit", "list", "measurement"), ("events", "Events", "Firsts, falls, illnesses and appointments", "star", "event")]),
-        ("Records", [("files", "Files", "Take records out, or bring them in", "down", "nappy")]),
     ];
 
     private (string Name, string About) baby = ("The baby", "Age, details and notes");

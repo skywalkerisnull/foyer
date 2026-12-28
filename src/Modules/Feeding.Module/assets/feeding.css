@@ -88,10 +88,10 @@
 .fd .finds .pick{margin:0;padding:8px 0;align-items:flex-start}.fd .pick small{display:block;color:var(--soft)}.fd .pick .state,.fd .li .state{display:flex}
 /* Whether a medicine may be given, and how many of the most there have been. */
 .fd .may{display:block}.fd .may small{font-size:14.5px}.fd .may .dosed{display:block;color:var(--soft)}.fd .uses{display:block;height:7px;max-width:200px;margin:5px 0 3px;border-radius:4px;background:linear-gradient(90deg,var(--k-dose) var(--used),color-mix(in srgb,var(--k-dose) 22%,var(--surface)) 0);-webkit-mask:repeating-linear-gradient(90deg,#000 0 calc(100%/var(--of) - 3px),#0000 0 calc(100%/var(--of)));mask:repeating-linear-gradient(90deg,#000 0 calc(100%/var(--of) - 3px),#0000 0 calc(100%/var(--of)))}
-.fd .li>.btn{position:relative;flex:none}.fd .past.given{margin:0 0 8px 42px;padding:0;border:0}.fd .past.given summary{font-size:15px;font-weight:560;color:var(--soft)}.fd .past.which{margin:0;padding:0;border:0}
+.fd .li>.btn{position:relative;flex:none}.fd .past.given{margin:0 0 8px 42px;padding:0;border:0}.fd .past.given summary{font-size:15px;font-weight:560;color:var(--soft)}.fd .past.given .li{min-height:44px;padding:0}.fd .past.which{margin:0;padding:0;border:0}
 /* More: a few short lists, side by side where there's room. */
 .fd .menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px;align-items:start}.fd .menu .whose{grid-column:1/-1}.fd .menu .li{min-height:46px;padding:4px 0}.fd .menu .li>svg{color:var(--soft)}
-.fd .sums.three{grid-template-columns:repeat(3,1fr);gap:8px 10px}.fd .sums.three b{font-size:19px;line-height:1.2}.fd .sums.three dt,.fd .sums.three small{font-size:14px;line-height:1.3}.fd .sums.three+.n{margin-top:8px}
+.fd .sums.three{grid-template-columns:repeat(3,1fr);gap:8px 10px}.fd .sums.three b{font-size:19px;line-height:1.2}.fd .sums.three dt,.fd .sums.three small{font-size:14px;line-height:1.3}.fd .sums.three+.n{margin-top:8px}.fd p+.sums.three{margin-top:10px}
 .fd form:has([name=schedule][value=hours]:checked) .if-feeds,.fd form:has([name=schedule][value=feeds]:checked) .if-hours{display:none}.fd .finds [hidden]{display:none}
 .fd .sub{margin:14px 0 4px;color:var(--soft);font-weight:640;font-size:15px}.fd .finds .past{margin-top:8px}.fd .sift{margin:0 0 8px}.fd .past summary small{font-weight:400;color:var(--soft)}
 .fd .tags{display:flex;flex-wrap:wrap;gap:4px 16px}.fd .tags a:not(.btn){display:inline-flex;align-items:center;min-height:44px}.fd h3{margin:18px 0 0;font-size:16px;font-weight:680}

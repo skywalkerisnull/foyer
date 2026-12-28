@@ -208,7 +208,7 @@ public class GlanceTests(Containers containers)
         Assert.Equal((1, 1, drops.Id), (answer.FeedsToday, answer.DosesToday, Assert.Single(answer.MedicineIds)));
         var page = await browser.PageAsync("/feeding/vitamin-d");
         var words = Browsing.Words(page);
-        Assert.Contains("Given today , 1 time with a feed and 1 time as a medicine", words);
+        Assert.Contains("Given today, 1 time with a feed and 1 time as a medicine", words);
         Assert.Contains("10%", words);
         Assert.Contains($"href=\"/feeding/log/dose?medicine={drops.Id}", page);
     }

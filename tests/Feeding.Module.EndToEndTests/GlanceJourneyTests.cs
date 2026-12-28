@@ -98,6 +98,7 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         }
 
         await page.Locator("#main").GetByRole(AriaRole.Link, new() { Name = "Sleep", Exact = true }).ClickAsync();
+        await Expect(page.Locator("#sleep .slept")).ToHaveCountAsync(1);
         await visit.LooksRightAsync(Named("glance-sleep", script, width));
         await page.Locator(".slept a").First.ClickAsync();
         await Button(page, "Delete").ClickAsync();
