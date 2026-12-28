@@ -34,15 +34,21 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     }
 
     public async Task<IReadOnlyList<Contracts.Home.V1.Setting>> SettingsAsync(CancellationToken ct = default) => (await SendAsync<ListSettingsResponse>(HttpMethod.Get, "v1/settings", null, ct)).Settings;
-    public Task ChooseSettingAsync(string id, string value, CancellationToken ct = default) =>
-        SendAsync<Contracts.Home.V1.Setting>(HttpMethod.Put, "v1/settings/" + Uri.EscapeDataString(id), new UpdateSettingRequest { Value = value }, ct);
+    /// <param name="subject">One of what its part looks after, or null for the household.</param>
+    public Task ChooseSettingAsync(string id, string value, string? subject = null, CancellationToken ct = default)
+    {
+        var change = new UpdateSettingRequest { Value = value };
+        if (subject is not null) change.Subject = subject;
+        return SendAsync<Contracts.Home.V1.Setting>(HttpMethod.Put, "v1/settings/" + Uri.EscapeDataString(id), change, ct);
+    }
 
-    /// <summary>What the household chose, taken back.</summary>
+    /// <summary>What the household chose, or what was chosen for one subject, taken back.</summary>
     /// <param name="chosen">What it was seen to be, so that a newer choice isn't taken back unseen.</param>
-    public Task ResetSettingAsync(string id, string? chosen, CancellationToken ct = default)
+    public Task ResetSettingAsync(string id, string? chosen, string? subject = null, CancellationToken ct = default)
     {
         var back = new ResetSettingRequest();
         if (chosen is not null) back.Chosen = chosen;
+        if (subject is not null) back.Subject = subject;
         return SendAsync<Contracts.Home.V1.Setting>(HttpMethod.Post, $"v1/settings/{Uri.EscapeDataString(id)}:reset", back, ct);
     }
 
@@ -58,17 +64,6 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         var change = new UpdateYourSettingRequest();
         if (value is not null) change.Value = value;
         return SendAsync<YourSetting>(HttpMethod.Put, "v1/people/me/settings/" + Uri.EscapeDataString(id), change, ct);
-    }
-
-    public async Task<IReadOnlyList<Contracts.Home.V1.Feature>> FeaturesAsync(CancellationToken ct = default) => (await SendAsync<ListFeaturesResponse>(HttpMethod.Get, "v1/features", null, ct)).Features;
-    /// <param name="subject">Null for the household.</param>
-    /// <param name="on">Null to take back what was chosen.</param>
-    public Task SetFeatureAsync(string id, string? subject, bool? on, CancellationToken ct = default)
-    {
-        var change = new SetFeatureRequest();
-        if (on is { } said) change.On = said;
-        if (subject is not null) change.Subject = subject;
-        return SendAsync<Contracts.Home.V1.Feature>(HttpMethod.Put, "v1/features/" + Uri.EscapeDataString(id), change, ct);
     }
 
     public async Task<IReadOnlyList<Connection>> ConnectionsAsync(CancellationToken ct = default) => (await SendAsync<ListConnectionsResponse>(HttpMethod.Get, "v1/connections", null, ct)).Connections;

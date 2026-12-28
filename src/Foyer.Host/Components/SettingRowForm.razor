@@ -1,4 +1,4 @@
-@* One of the home's settings: its value, where that came from, and the way back. A switch is saved as it's changed, and its button is for a browser without JavaScript. A list or a box changes at each key, so
+@* One of the home's settings: its value, where that came from, and the way back; and under it the same for each child, or whatever its part looks after, when it can be chosen for one. A switch is saved as it's changed, and its button is for a browser without JavaScript. A list or a box changes at each key, so
    those have to be saved. One that isn't theirs to change is only told. *@
 @using Kind = Foyer.Contracts.Home.V1.SettingKind
 @if (Of.YoursToChange)
@@ -26,9 +26,52 @@ else
         @if (Of.ChangedAt is not null) { <a class="past" href="/settings/changes?of=@Uri.EscapeDataString(Of.Id)" aria-label="Past changes to @Of.Title.ToLowerInvariant()">Past changes</a> }
     </div>
 }
+@if (Of.ForEachSubject)
+{
+    if (Of.SubjectsUnavailable)
+    {
+        <p class="n">This can also be chosen for each one @Part looks after, while @Part is running and open to you.</p>
+    }
+    else if (Of.Feature && Of.Value != "true")
+    {
+        if (Of.Subjects.Any(s => s.HasChosen)) { <p class="n">It's off for everyone. What was chosen for each @Of.Noun is kept for when it's back on.</p> }
+    }
+    else if (Of.Subjects.Count > 0)
+    {
+        <div class="each" role="group" aria-label="@Of.Title, for each @Of.Noun">
+            @foreach (var s in Of.Subjects)
+            {
+                var (id, name) = (SettingsLook.IdOf(Of.Id, s.Id), $"{Of.Title} for {s.Name}");
+                if (s.YoursToChange)
+                {
+                    <form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@id" method="post" action="/settings/value">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="id" value="@Of.Id" />
+                        <input type="hidden" name="subject" value="@s.Id" />
+                        <ViewFields Of="View" />
+                        <span class="grow">@s.Name<small id="@(id + "-about")">@SettingsLook.Where(Of, s, Zone)</small>@if (Saved == id) { <small role="status">Saved.</small> }</span>
+                        <SettingControl Kind="Of.Kind" Value="@s.Value" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Input="@(id + "-value")" Title="" Name="@name" About="@(id + "-about")" />
+                        <button class="btn save" id="@(id + "-save")" aria-label="Save @Of.Title.ToLowerInvariant() for @s.Name">Save</button>
+                        @if (s.HasChosen)
+                        {
+                            <input type="hidden" name="seen" value="@s.Chosen" />
+                            <button class="btn" id="@(id + "-back")" formaction="/settings/reset" formnovalidate data-stay="@(id + "-value")" aria-label="Same as everyone: @Of.Title.ToLowerInvariant() for @s.Name">Same as everyone</button>
+                        }
+                    </form>
+                }
+                else
+                {
+                    <div class="li part setting" id="@id"><span class="grow">@s.Name<small>@SettingsLook.Where(Of, s, Zone)</small></span><span>@SettingsLook.Words(Of, s.Value)</span></div>
+                }
+            }
+        </div>
+    }
+}
 
 @code {
     [Parameter, EditorRequired] public Contracts.Home.V1.Setting Of { get; set; } = null!;
+    /// <summary>What its part is called.</summary>
+    [Parameter] public string Part { get; set; } = "";
     [Parameter, EditorRequired] public TimeZoneInfo Zone { get; set; } = null!;
     [Parameter] public SettingsView View { get; set; } = SettingsView.All;
     /// <summary>The id on the page of what was just saved.</summary>

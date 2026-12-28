@@ -38,8 +38,8 @@ internal sealed class LiveSettings : ConfigurationProvider, IConfigurationSource
 /// <summary>What's kept of the home's own choice. <paramref name="Usual"/> is what holds while there's none; null while the part hasn't started with this version.</summary>
 internal sealed record SettingRow(string? Value, string? Usual, string? ChangedBy, DateTimeOffset? ChangedAt);
 
-/// <summary>What was chosen of a feature for one subject.</summary>
-internal sealed record FeatureRow(bool On, string? ChangedBy, DateTimeOffset ChangedAt);
+/// <summary>What was chosen for one of what a part looks after.</summary>
+internal sealed record SubjectRow(string Value, string? ChangedBy, DateTimeOffset? ChangedAt);
 
 /// <summary>One change to make: what a level is to say, from what it says now.</summary>
 internal sealed record SettingChange(string Setting, From At, Func<Said, Said> To, Guid? Person = null, string Subject = "")
@@ -228,19 +228,19 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     /// <summary>What it is while the home hasn't chosen.</summary>
     private string UsualOf(Setting setting) => reader.Work(setting, Whom.Platform).Value;
 
-    public async Task<IReadOnlyDictionary<(string Feature, string Subject), FeatureRow>> FeatureRowsAsync(CancellationToken ct)
+    public async Task<IReadOnlyDictionary<(string Setting, string Subject), SubjectRow>> SubjectRowsAsync(CancellationToken ct)
     {
-        var rows = new Dictionary<(string, string), FeatureRow>();
-        await using var command = data.CreateCommand("SELECT v.setting, v.subject, v.value = 'true', p.name, v.changed_at FROM home.setting_values v LEFT JOIN home.people p ON p.id = v.changed_by WHERE v.level = $1 AND v.value IS NOT NULL");
+        var rows = new Dictionary<(string, string), SubjectRow>();
+        await using var command = data.CreateCommand("SELECT v.setting, v.subject, v.value, p.name, v.changed_at FROM home.setting_values v LEFT JOIN home.people p ON p.id = v.changed_by WHERE v.level = $1 AND v.value IS NOT NULL");
         command.Parameters.Add(new() { Value = (short)From.Subject });
         await using var read = await command.ExecuteReaderAsync(ct);
-        while (await read.ReadAsync(ct)) rows[(read.GetString(0), read.GetString(1))] = new(read.GetBoolean(2), read.IsDBNull(3) ? null : read.GetString(3), read.IsDBNull(4) ? default : read.GetFieldValue<DateTimeOffset>(4));
+        while (await read.ReadAsync(ct)) rows[(read.GetString(0), read.GetString(1))] = new(read.GetString(2), read.IsDBNull(3) ? null : read.GetString(3), read.IsDBNull(4) ? null : read.GetFieldValue<DateTimeOffset>(4));
         return rows;
     }
 
-    /// <summary>Keeps what's chosen of a feature for one subject; null, and it follows the household again.</summary>
-    public Task ChooseAsync(Feature feature, string subject, bool? on, Asker who, CancellationToken ct) =>
-        WriteAsync([SettingChange.Value(feature.Id, From.Subject, on is { } said ? said ? "true" : "false" : null, subject: subject)], who, ct);
+    /// <summary>Keeps what's chosen for one subject, the home's own answer too: it's to hold for this one if the home's is changed. Null, and it follows the household again.</summary>
+    public Task ChooseAsync(Setting setting, string subject, string? value, Asker who, CancellationToken ct) =>
+        WriteAsync([SettingChange.Value(setting.Id, From.Subject, value, subject: subject)], who, ct);
 
     /// <summary>Keeps the home's choice. One that's what is usual isn't kept, nor is none (null), so the setting follows its part again.</summary>
     public Task ChooseAsync(Setting setting, string? value, Asker who, CancellationToken ct) =>
@@ -248,9 +248,10 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
 
     /// <summary>Takes back the home's choice, if it's still the one that was seen. Looked at with the version held, so nothing newer slips in between.</summary>
     /// <param name="seen">Null when it doesn't matter what it was.</param>
-    public Task PutBackAsync(Setting setting, string? seen, Asker who, CancellationToken ct) =>
-        WriteAsync([new(setting.Id, From.Household, said => seen is null || said.Value is null || said.Value == seen ? said with { Value = null }
-            : throw new SettingRefusedException($"{setting.Title} was changed to {SettingWords.Of(setting.Kind, said.Value, setting.Choices)} since that page was opened, so it wasn't put back."))], who, ct);
+    /// <param name="subject">Whose, or null for the home's.</param>
+    public Task PutBackAsync(Setting setting, string? seen, Asker who, CancellationToken ct, string? subject = null) =>
+        WriteAsync([new(setting.Id, subject is null ? From.Household : From.Subject, said => seen is null || said.Value is null || said.Value == seen ? said with { Value = null }
+            : throw new SettingRefusedException($"{setting.Title} was changed to {SettingWords.Of(setting.Kind, said.Value, setting.Choices)} since that page was opened, so it wasn't put back."), null, subject ?? "")], who, ct);
 
     /// <summary>Everything chosen for a subject that's gone, features this version no longer has among them.</summary>
     public async Task ForgetAsync(string part, string subject, CancellationToken ct)

@@ -23,7 +23,6 @@ internal static class SettingChanges
     public static Seen Theirs(ModuleSet modules, IReadOnlySet<string> closed, IReadOnlyList<(string Part, Foyer.Setting Setting)> settings)
     {
         var seen = settings.ToDictionary(s => s.Setting.Id, s => (s.Part, s.Setting.Title), StringComparer.Ordinal);
-        foreach (var (part, feature) in FeaturesGrpcService.Theirs(modules, closed)) seen[feature.Id] = (part, feature.Title);
         var installed = modules.Known.Where(m => modules.IsInstalled(m.Id)).ToList();
         foreach (var part in installed) seen[OfPart + part.Id] = (part.Id, part.Name);
         var open = installed.Where(p => !closed.Contains(p.Id)).ToList();

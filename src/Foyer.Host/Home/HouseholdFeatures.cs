@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Foyer.Host.Auth;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
@@ -11,17 +12,20 @@ namespace Foyer.Host.Home;
 /// <summary>What's on (ADR-0012): the household's answers and each subject's, which are settings like any other: a subject's can only narrow the household's (ADR-0019).</summary>
 internal sealed class HouseholdFeatures(ModuleSet modules, SettingsReader settings, HouseholdSettings house) : IFeatures, IFeatureChoices
 {
+    /// <summary>As the settings were declared: they're asked for with every tab of every page.</summary>
+    private readonly FrozenDictionary<string, Setting<bool>> all = modules.Settings.Where(s => modules.Features.ContainsKey(s.Setting.Id)).ToFrozenDictionary(s => s.Setting.Id, s => (Setting<bool>)s.Setting, StringComparer.Ordinal);
+
     /// <summary>A feature as a setting.</summary>
     public static Setting<bool> SettingOf(Feature feature) =>
         (Setting<bool>)(Setting.Flag(feature.Id, feature.Key, feature.Title, feature.Description, feature.On) with { Lowest = feature.ForEach ? SettingLevel.Subject : SettingLevel.Household, Narrowing = true });
 
-    public bool On(string feature) => settings.Get(SettingOf(Find(feature)));
+    public bool On(string feature) => settings.Get(Find(feature));
 
     public bool On(string feature, string subject)
     {
         var found = Find(feature);
         if (!FeatureSubject.IsId(subject)) throw new ArgumentException("That isn't the id of anything a feature could be for.", nameof(subject));
-        return settings.Get(SettingOf(found), Whom.For(subject));
+        return settings.Get(found, Whom.For(subject));
     }
 
     /// <summary>The title of the first of what an address needs that's off, or null when it can be used.</summary>
@@ -32,7 +36,7 @@ internal sealed class HouseholdFeatures(ModuleSet modules, SettingsReader settin
 
     public Task ForgetAsync(string module, string subject, CancellationToken ct) => house.ForgetAsync(module, subject, ct);
 
-    private Feature Find(string id) => modules.Features.TryGetValue(id, out var found) ? found.Feature : throw new ArgumentException($"There's no feature called '{id}'.", nameof(id));
+    private Setting<bool> Find(string id) => all.TryGetValue(id, out var found) ? found : throw new ArgumentException($"There's no feature called '{id}'.", nameof(id));
 }
 
 /// <summary>Refuses what needs a feature that's off, in the container the part runs in. By then they're known to be someone who could otherwise have it.</summary>
@@ -78,9 +82,9 @@ internal static class FeatureGate
 
         using var scope = app.Services.CreateScope();
         var subjects = scope.ServiceProvider.GetServices<IFeatureSubjects>().Select(s => s.Module).ToList();
-        foreach (var part in modules.Here.Select(m => m.Info).Where(m => m.Switches?.Any(f => f.ForEach) == true))
+        foreach (var part in modules.Here.Select(m => m.Info).Where(m => modules.HasSubjects(m.Id)))
         {
-            if (subjects.Count(s => s == part.Id) != 1) throw new InvalidOperationException($"{part.Id} has features for each of something, so it registers one IFeatureSubjects.");
+            if (subjects.Count(s => s == part.Id) != 1) throw new InvalidOperationException($"{part.Id} has settings for each of something, so it registers one IFeatureSubjects.");
         }
     }
 }

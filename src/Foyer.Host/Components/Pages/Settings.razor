@@ -87,22 +87,20 @@
         {
             <section>
                 <h2>@NameOf(group.Part)</h2>
-                @foreach (var s in group.First) { <SettingRowForm @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" /> }
+                @foreach (var s in group.First) { <SettingRowForm @key="s.Id" Of="s" Part="@NameOf(s.Part)" Zone="zone" View="view" Saved="@Saved" /> }
                 @if (group.More.Count > 0)
                 {
-                    <details class="more" open="@group.More.Any(s => s.Id == Saved)">
+                    <details class="more" open="@group.More.Any(s => IdsOf(s).Contains(Saved))">
                         <summary>More in @NameOf(group.Part) (@group.More.Count)</summary>
-                        @foreach (var s in group.More) { <SettingRowForm @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" /> }
+                        @foreach (var s in group.More) { <SettingRowForm @key="s.Id" Of="s" Part="@NameOf(s.Part)" Zone="zone" View="view" Saved="@Saved" /> }
                     </details>
                 }
-            </section>
-        }
-        @foreach (var group in features.GroupBy(f => f.Part))
-        {
-            <section>
-                <h2>What's used in @NameOf(group.Key)</h2>
-                @foreach (var f in group) { <FeatureRow Of="f" Part="@NameOf(f.Part)" Zone="zone" View="view" Saved="@Saved" /> }
-                <p class="n">What's off is hidden and takes nothing new. Nothing is deleted: turned on again, it's all there.</p>
+                @if (group.Used.Count > 0)
+                {
+                    <h3>What's used in @NameOf(group.Part)</h3>
+                    @foreach (var s in group.Used) { <SettingRowForm @key="s.Id" Of="s" Part="@NameOf(s.Part)" Zone="zone" View="view" Saved="@Saved" /> }
+                    <p class="n">What's off is hidden and takes nothing new. Nothing is deleted: turned on again, it's all there.</p>
+                }
             </section>
         }
     </div>
@@ -128,7 +126,6 @@
     private IReadOnlyList<YourSetting> mine = [];
     private IReadOnlyList<SettingsLook.Group> groups = [];
     private ListModelsResponse? models;
-    private IReadOnlyList<Contracts.Home.V1.Feature> features = [];
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
     protected override async Task OnInitializedAsync()
@@ -143,15 +140,14 @@
         Page("/notifications", "Your notifications", "What you're told about, and on which phones.", (await Api.KindsAsync(ct)).Any(k => k.Enabled != k.DefaultEnabled));
         if (adult)
         {
-            var (homes, uses) = (await Api.SettingsAsync(ct), await Api.FeaturesAsync(ct));
+            var homes = await Api.SettingsAsync(ct);
             groups = SettingsLook.Groups(homes, view, NameOf);
-            features = SettingsLook.Features(uses, view, NameOf);
             var every = await Api.PartsAsync(ct);
             parts = [.. every.Where(p => Shown(IsChanged(p), ["Parts", "Who can open it", p.Name, p.About]))];
             if (parts.Any(p => p.YoursToEnter)) me = (await Api.AccessAsync("me", ct)).PersonId;
             var placed = await Api.WeatherPlaceAsync(ct) is not null;
             weather = Shown(placed, ["Weather", "Where home is", "forecast"]);
-            changed += homes.Count(s => s.HasChosen) + uses.Count(SettingsLook.IsChanged) + every.Count(IsChanged) + (placed ? 1 : 0);
+            changed += homes.Count(SettingsLook.IsChanged) + every.Count(IsChanged) + (placed ? 1 : 0);
             if (Foyer.Host.Lumen.LumenOptions.IsSet(Configuration) && await Api.ModelsAsync(ct) is { } asked)
             {
                 changed += SettingsLook.Changes(asked);
@@ -159,11 +155,12 @@
             }
         }
 
-        shown = [.. mine.Select(s => YourSettingRow.IdOf(s.Id)), .. pages.Select(p => p.Address), .. groups.SelectMany(g => g.First.Concat(g.More)).Select(s => s.Id), .. features.SelectMany(f => f.Subjects.Select(s => $"{f.Id}-{s.Id}").Prepend(f.Id)),
+        shown = [.. mine.Select(s => YourSettingRow.IdOf(s.Id)), .. pages.Select(p => p.Address), .. groups.SelectMany(g => g.First.Concat(g.More).Concat(g.Used)).SelectMany(IdsOf),
             .. parts.Select(p => "part-" + p.Id), .. weather ? ["weather"] : Array.Empty<string>(), .. models is null ? Array.Empty<string>() : ["models"]];
         ready = true;
     }
 
+    private static IEnumerable<string> IdsOf(Contracts.Home.V1.Setting s) => s.Subjects.Select(o => SettingsLook.IdOf(s.Id, o.Id)).Prepend(s.Id);
     private bool Shown(bool changed, IEnumerable<string> says) => SettingsLook.Shown(view, changed, says);
     private bool IsChanged(Part p) => SettingsLook.IsChanged(p, Modules.Known.First(m => m.Id == p.Id));
 
