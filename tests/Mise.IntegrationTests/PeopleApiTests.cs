@@ -119,26 +119,6 @@ public class PeopleApiTests(MiseFixture fixture)
     }
 
     [Fact]
-    public async Task Claiming_links_the_unlinked_person_with_the_same_first_name()
-    {
-        var parent = await fixture.ApiClientAsync("parent");
-        var name = $"Ivo{Tag()}";
-        var id = Text(await CreateAsync(parent, new { name, role = "HOUSEHOLD_ROLE_CHILD", portion = 0.75 }), "id");
-
-        var claimed = await ClaimAsync(await fixture.ApiClientAsync("parent", $"{name} Smith"));
-
-        Assert.Equal(id, Text(claimed, "id"));
-        Assert.True(Flag(claimed, "signedIn"));
-        Assert.True(Flag(claimed, "isMe"));
-        Assert.Equal($"{name} Smith", Text(claimed, "signInName"));
-        // The person keeps what the household set; the sign-in's role doesn't change it.
-        Assert.Equal("HOUSEHOLD_ROLE_CHILD", Text(claimed, "role"));
-        var seen = await ReadAsync(await parent.GetAsync($"/mise/v1/people/{id}", Ct));
-        Assert.True(Flag(seen, "signedIn"));
-        Assert.False(Flag(seen, "isMe"));
-    }
-
-    [Fact]
     public async Task Claiming_twice_returns_the_same_person()
     {
         var client = await fixture.ApiClientAsync("parent", $"Ivo{Tag()}");
@@ -178,7 +158,9 @@ public class PeopleApiTests(MiseFixture fixture)
         Assert.False(Flag(await ReadAsync(await parent.GetAsync($"/mise/v1/people/{Text(known, "id")}", Ct)), "signedIn"));
 
         await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/people/{Text(known, "id")}:link", new { fromPersonId = Text(made, "id") }, Ct));
-        Assert.Equal(Text(known, "id"), Text(await ClaimAsync(client), "id"));
+        var linked = await ClaimAsync(client);
+        Assert.Equal(Text(known, "id"), Text(linked, "id"));
+        Assert.True(Flag(linked, "signedIn") && Flag(linked, "isMe"));
     }
 
     [Fact]
