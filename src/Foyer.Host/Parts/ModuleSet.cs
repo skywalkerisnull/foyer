@@ -62,6 +62,8 @@ public sealed class ModuleSet
         Settings = [.. Settings, .. features.Select(f => (f.Part, Setting.Flag(f.Feature.Id, f.Feature.Key, f.Feature.Title, f.Feature.Description, f.Feature.On)))];
         if (Settings.CountBy(s => s.Setting.Id).Concat(Settings.CountBy(s => s.Setting.Key.ToLowerInvariant())).FirstOrDefault(c => c.Value > 1) is { Key: { } same }) throw new InvalidOperationException($"Two settings are '{same}'.");
 
+        // Never taken for the usual, which is mostly on. What it was given isn't said: it could be anything, put there by mistake.
+        if (features.Select(f => f.Feature.Key).FirstOrDefault(key => configuration[key] is { } given && !bool.TryParse(given, out _)) is { } neither) throw new InvalidOperationException($"{neither} can only be true or false.");
         Features = features.ToDictionary(f => f.Feature.Id, StringComparer.Ordinal);
         foreach (var part in Known)
         {

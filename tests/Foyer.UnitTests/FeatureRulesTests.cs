@@ -105,6 +105,23 @@ public class FeatureRulesTests
     public void A_mistake_in_what_a_part_lists_stops_it_starting(IModule part, string said) =>
         Assert.Contains(said, Assert.Throws<InvalidOperationException>(() => new ModuleSet([part, new ChoresPart()], new ConfigurationBuilder().Build())).Message);
 
+    /// <summary>Taken for the usual, a mistyped "off" would leave it on.</summary>
+    [Theory]
+    [InlineData("off")]
+    [InlineData("0")]
+    [InlineData("")]
+    public void What_a_container_is_given_is_true_or_false_or_it_doesnt_start(string given)
+    {
+        var said = Assert.Throws<InvalidOperationException>(() => Of(given: new() { ["Features:" + Rota] = given })).Message;
+        Assert.Contains("Features:chores.rota", said);
+        Assert.Contains("true or false", said);
+    }
+
+    [Theory]
+    [InlineData("True", true)] // as JSON's true is read
+    [InlineData(" false ", false)]
+    public void What_a_container_is_given_can_be_written_loosely(string given, bool on) => Assert.Equal(on, Of(given: new() { ["Features:" + Rota] = given }).On(Rota));
+
     /// <summary>A name mistyped where an address asks for it, or features for each of nothing: found as it starts, before the database.</summary>
     [Theory]
     [InlineData(true, "needs a feature called 'mistake.typo'")]
