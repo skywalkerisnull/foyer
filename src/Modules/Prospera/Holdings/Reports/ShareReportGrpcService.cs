@@ -22,7 +22,7 @@ namespace Prospera.Server.Holdings.Reports;
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed partial class ShareReportGrpcService(
-    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, ImportSecrets secrets, HouseholdClock clock, PersonClock theirs, TimeProvider time, ILogger<ShareReportGrpcService> logger)
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, ImportSecrets secrets, HouseholdClock clock, PersonClock theirs, TimeProvider time, ISettings settings, ILogger<ShareReportGrpcService> logger)
     : ShareReportService.ShareReportServiceBase
 {
     /// <summary>Room for the largest file as base64, and for one a little larger, which then gets a proper answer.</summary>
@@ -302,7 +302,7 @@ public sealed partial class ShareReportGrpcService(
 
     public override async Task<ListShareReportsResponse> ListShareReports(ListShareReportsRequest request, ServerCallContext context)
     {
-        var expiry = ImportDraftCleaner.Expiry(time);
+        var expiry = ImportDraftCleaner.Expiry(time, settings);
         // Chosen column by column: a draft's content can be megabytes.
         var reports = await db.ShareReports.AsNoTracking().Where(r => r.State != ImportState.Discarded && (r.State != ImportState.Draft || r.CreatedAt > expiry))
             .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
@@ -330,7 +330,7 @@ public sealed partial class ShareReportGrpcService(
     /// <summary>FAILED_PRECONDITION unless this is a draft whose file may still be used, whether or not the cleaner has been by.</summary>
     private ShareReportEntity RequireDraft(ShareReportEntity report) => report.State switch
     {
-        ImportState.Draft when report.CreatedAt > ImportDraftCleaner.Expiry(time) => report,
+        ImportState.Draft when report.CreatedAt > ImportDraftCleaner.Expiry(time, settings) => report,
         ImportState.Draft or ImportState.Discarded => throw RpcErrors.Precondition("This file is no longer held. Upload it again."),
         _ => throw RpcErrors.Precondition("This report was already brought in."),
     };

@@ -11,12 +11,12 @@ import "mise/recipes/v1/recipes.proto";
 
 option csharp_namespace = "Mise.Contracts.Plans.V1";
 
-// The household's weekly meal plan and the shopping list it produces. Weeks run
-// Saturday to Friday. Reading and voting need any household role; changing the
+// The household's weekly meal plan and the shopping list it produces. Weeks start
+// on the household's day (WeekStartService), Saturday unless it was changed. Reading and voting need any household role; changing the
 // plan needs the parent role.
 service MealPlanService {
   // Returns the week containing week_start (any date in the week is accepted and
-  // normalised to its Saturday), with every planned meal and vote candidate.
+  // normalised to its first day), with every planned meal and vote candidate.
   rpc GetWeek(GetWeekRequest) returns (GetWeekResponse) {
     option (google.api.http) = {
       get: "/v1/weeks/{week_start}"
@@ -326,7 +326,7 @@ message MealDay {
 
 // One week of the plan.
 message Week {
-  // The Saturday the week starts on, as YYYY-MM-DD.
+  // The day the week starts on, as YYYY-MM-DD.
   string week_start = 1;
   // Every entry in the week, ordered by date, then slot, then the slot's order (place_time), so a
   // meal that joins a slot comes last.
@@ -388,7 +388,7 @@ message MealEntry {
   // and slot; on a later one it means nobody (until a parent says who, or types servings), so two
   // meals never both buy for everyone. People out for the meal are left out on read.
   repeated string eater_ids = 18;
-  // The Saturday of the week whose shopping list buys for this meal, as YYYY-MM-DD. Its own
+  // The first day of the week whose shopping list buys for this meal, as YYYY-MM-DD. Its own
   // week, unless it moved out of a week that was already shopped. Output only.
   string shopping_week = 19;
   // The date the meal was on before its last move, as YYYY-MM-DD; empty if it never moved.
@@ -569,7 +569,7 @@ message Amount {
 
 // The combined shopping list for a week.
 message ShoppingList {
-  // The Saturday the week starts on, as YYYY-MM-DD.
+  // The day the week starts on, as YYYY-MM-DD.
   string week_start = 1;
   // Items ordered by name.
   repeated ShoppingItem items = 2;

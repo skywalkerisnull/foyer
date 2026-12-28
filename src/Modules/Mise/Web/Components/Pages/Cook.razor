@@ -206,7 +206,7 @@
         if (FinishedId is { Length: > 0 } id && Guid.TryParse(id, out _) && await Api.GetCookSessionAsync(id) is { State: CookSessionState.Finished } done) finished = done;
 
         today = Weeks.Today(Clock, Configuration);
-        var weekTask = Api.GetWeekAsync(Weeks.ToText(Weeks.StartOf(today)));
+        var weekTask = Api.GetWeekAsync(Weeks.ToText(today));
         var peopleTask = Api.ListPeopleAsync();
         var sessionsTask = Api.ListCookSessionsAsync();
         var recipesTask = Api.ListRecipesAsync(null);

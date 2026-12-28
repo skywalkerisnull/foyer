@@ -3,7 +3,7 @@ using Prospera.Server.Data;
 
 namespace Prospera.Server.Web;
 
-/// <summary>Forgets which forms were sent after 60 days. Runs at start-up and every hour.</summary>
+/// <summary>Forgets which forms were sent after <see cref="ProsperaSettings.SentFormsKept"/> days. Runs at start-up and every hour.</summary>
 internal sealed class SentFormCleaner(IServiceProvider services, TimeProvider clock, ILogger<SentFormCleaner> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -28,7 +28,7 @@ internal sealed class SentFormCleaner(IServiceProvider services, TimeProvider cl
     {
         await using var scope = services.CreateAsyncScope();
         if (!await scope.ServiceProvider.GetRequiredService<IParts>().IsOnAsync(ProsperaModule.Id, ct)) return;
-        var before = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow() - SentFormEntity.KeptFor;
+        var before = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().AddDays(-scope.ServiceProvider.GetRequiredService<ISettings>().Get(ProsperaSettings.SentFormsKept));
         await Telemetry.RoundAsync(ProsperaModule.Id, "forget old sent forms", () => scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().SentForms.Where(s => s.At <= before).ExecuteDeleteAsync(ct));
     }
 }

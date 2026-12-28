@@ -15,7 +15,7 @@ namespace Prospera.Server.Assistant;
 /// <summary>Whether AI assistants may read, and what they asked for (ADR-0004). For people only: no method here is open to an assistant.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class AssistantGrpcService(
-    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock, HouseholdClock household, IOptions<AssistantOptions> options) : AssistantService.AssistantServiceBase
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock, HouseholdClock household, IOptions<AssistantOptions> options, ISettings settings) : AssistantService.AssistantServiceBase
 {
     private const int PageSize = 50;
 
@@ -26,6 +26,9 @@ public sealed class AssistantGrpcService(
     {
         var ct = context.CancellationToken;
         if (!options.Value.Offered) throw RpcErrors.Precondition("This Prospera isn't set up for AI assistants.");
+        var days = settings.Get(ProsperaSettings.AgreementLasts);
+        // They read another number, and agree only to what they read.
+        if (request.Days != 0 && request.Days != days) throw RpcErrors.Stale();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.LockPeopleAsync(ct);
         // Read once the rows are held: someone unlinked a moment ago has no say any more.
@@ -35,7 +38,7 @@ public sealed class AssistantGrpcService(
         var agreement = await db.AssistantAgreements.SingleOrDefaultAsync(a => a.PersonId == me.Id, ct);
         var before = agreement?.EndsAt;
         if (agreement is null) db.AssistantAgreements.Add(agreement = new() { PersonId = me.Id });
-        (agreement.AgreedAt, agreement.EndsAt) = (now, now + AssistantAgreementEntity.Lasts);
+        (agreement.AgreedAt, agreement.EndsAt) = (now, now.AddDays(days));
         changes.Record(RecordTypes.Assistant, me.Id, "allowed", [new("until_date", before is { } was ? Day(was) : null, Day(agreement.EndsAt))]);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -62,7 +65,7 @@ public sealed class AssistantGrpcService(
     public override async Task<ListAssistantCallsResponse> ListAssistantCalls(ListAssistantCallsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var since = clock.GetUtcNow() - AssistantCallEntity.KeptFor;
+        var since = clock.GetUtcNow().AddDays(-settings.Get(ProsperaSettings.CallsKept));
         var after = long.MaxValue;
         if (request.PageToken.Length > 0 && !long.TryParse(request.PageToken, NumberStyles.None, CultureInfo.InvariantCulture, out after))
             throw RpcErrors.Invalid("page_token", "This page doesn't exist. Start from the first one.");

@@ -35,12 +35,12 @@
         @if (Model.IsEmpty && !Model.ContainsToday && !Model.AnyoneOut)
         {
             <EmptyState Title="Nothing planned yet" Icon="IconName.Calendar" class="card">
-                <ChildContent>Start with Saturday.</ChildContent>
+                <ChildContent>Start with @Model.Start.DayOfWeek.</ChildContent>
                 <Actions>
                     @if (Model.CanPlan)
                     {
                         <Button Href="@Model.AddUrl(Model.Start, Model.Ways.NewMeal)" Size="UiSize.Lg" Block="true" Icon="IconName.Plus"
-                                data-panel hx-get="@Model.AddFragmentUrl(Model.Start, Model.Ways.NewMeal)" hx-target="#panel-host" hx-swap="innerHTML">Plan Saturday</Button>
+                                data-panel hx-get="@Model.AddFragmentUrl(Model.Start, Model.Ways.NewMeal)" hx-target="#panel-host" hx-swap="innerHTML">Plan @Model.Start.DayOfWeek</Button>
                     }
                 </Actions>
             </EmptyState>

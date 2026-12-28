@@ -23,7 +23,7 @@ public class OddPlanTests
             ],
             [new(Id(50), Ann, "Salary", Cash, 11800000, new(Frequency.Monthly, start), null, 10000, Id(16))],
             [Flow(FlowKind.Income, 56000, new(Frequency.Weekly, start), id: 101) with { Tax = FlowTax.RentalIncome, RentalId = Id(60), Index = Indexation.Inflation }],
-            [new(Id(102), "Groceries", Cash, 37000)], [new(Id(60), Id(18), Loan, 520000)], new());
+            [new(Id(102), "Groceries", Cash, 37000)], [new(Id(60), Id(18), Loan, 520000)], new(Usual.Rises));
     }
 
     [Fact]

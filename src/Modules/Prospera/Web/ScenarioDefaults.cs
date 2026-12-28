@@ -1,15 +1,20 @@
+using System.Globalization;
 using Prospera.Contracts.V1;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
 
+/// <summary>The figures that a what-if starts with when nothing of the household's says, as the home chose. The rates are a guess, and the forms say so.</summary>
+internal sealed record WhatIfStarts(int RateRiseBp, int CarRateBp, int HomeRateBp, int CarMonths, int DepositPercent, int CostsPercent)
+{
+    public static WhatIfStarts Of(HomeChoices home) => new(int.Parse(home.Get(ProsperaSettings.WhatIfRate), CultureInfo.InvariantCulture), 100 * home.Get(ProsperaSettings.CarLoanGuess), 100 * home.Get(ProsperaSettings.HomeLoanGuess),
+        home.Get(ProsperaSettings.WhatIfCarMonths), home.Get(ProsperaSettings.WhatIfDeposit), home.Get(ProsperaSettings.WhatIfCosts));
+}
+
 /// <summary>A change to start a form from, filled in from the household's own accounts. Each figure is only a place to start.</summary>
 internal static class ScenarioDefaults
 {
-    /// <summary>What an account's rate is taken to be when none of the household's own says: a guess, and the forms say so.</summary>
-    private const int GuessedCarRateBp = 800, GuessedHomeRateBp = 600;
-
-    public static ScenarioChange For(ScenarioKind kind, ScenarioHousehold home)
+    public static ScenarioChange For(ScenarioKind kind, ScenarioHousehold home, WhatIfStarts starts)
     {
         var from = home.NextMonth.ToProto();
         // These take some arranging.
@@ -21,13 +26,13 @@ internal static class ScenarioDefaults
         var everyday = home.Everyday?.Id ?? "";
         return kind.Slug switch
         {
-            "rates" => new() { ShiftRates = new() { Scope = RateScope.Both, From = from, DeltaBp = 50 } },
+            "rates" => new() { ShiftRates = new() { Scope = RateScope.Both, From = from, DeltaBp = starts.RateRiseBp } },
             "rate" => new() { SetRate = new() { AccountId = rated?.Id ?? "", From = from, RateBp = RateOf(rated, home.Today) ?? 0 } },
             "repayment" => new() { SetRepayment = new() { LoanId = loan?.Id ?? "", From = from, RepaymentCents = Faster(loan?.Repaid ?? 0) } },
             "interest-only" => new() { SetRepaymentType = new() { LoanId = loan?.Id ?? "", From = from, RepaymentType = RepaymentType.InterestOnly, InterestOnlyUntil = home.NextMonth.AddYears(2).ToProto() } },
             "refinance" => new()
             {
-                Refinance = new() { LoanId = loan?.Id ?? "", On = from, RateBp = Math.Max(0, (RateOf(loan, home.Today) ?? GuessedHomeRateBp) - 25), TermEnds = loan?.Terms?.Loan?.TermEnds ?? home.NextMonth.AddYears(30).ToProto(), CostsFromAccountId = everyday },
+                Refinance = new() { LoanId = loan?.Id ?? "", On = from, RateBp = Math.Max(0, (RateOf(loan, home.Today) ?? starts.HomeRateBp) - 25), TermEnds = loan?.Terms?.Loan?.TermEnds ?? home.NextMonth.AddYears(30).ToProto(), CostsFromAccountId = everyday },
             },
             "one-off" => new() { OneOff = new() { On = from, FromAccountId = everyday } },
             "pay" => new() { ChangePay = new() { PayId = pay?.Id ?? "", From = from, GrossYearlyCents = Raised(pay?.Cents ?? 0) } },
@@ -41,11 +46,11 @@ internal static class ScenarioDefaults
             {
                 BuyCar = new()
                 {
-                    On = later.ToProto(), Name = "New car", DepositFromAccountId = everyday, RateBp = CarRate(home) ?? GuessedCarRateBp, Months = 60, Frequency = Frequency.Monthly, PaidFromAccountId = everyday,
+                    On = later.ToProto(), Name = "New car", DepositFromAccountId = everyday, RateBp = CarRate(home) ?? starts.CarRateBp, Months = starts.CarMonths, Frequency = Frequency.Monthly, PaidFromAccountId = everyday,
                     DepreciationBp = Math.Max(0, -home.Assumptions.VehicleGrowthBp),
                 },
             },
-            "property" => new() { BuyProperty = Property(home, later.ToProto(), everyday) },
+            "property" => new() { BuyProperty = Property(home, later.ToProto(), everyday, starts) },
             _ => new() { SetAssumption = new() { Assumption = AssumptionKey.Inflation, ValueBp = home.Assumptions.InflationBp + 100 } },
         };
     }
@@ -61,17 +66,17 @@ internal static class ScenarioDefaults
     private static int? HomeRate(ScenarioHousehold home) => RateOf(home.Loans.FirstOrDefault(l => home.Names.Account(l.Id)?.Kind == AccountKind.Mortgage && l.HasTerms), home.Today);
 
     /// <summary>
-    /// What the fullest cash account could buy with a fifth down and another twentieth in costs, which is what most lenders ask
-    /// for without mortgage insurance and about what buying costs.
+    /// What the fullest cash account could buy with the deposit and the buying costs that a what-if starts with. A fifth down is what most lenders ask
+    /// for without mortgage insurance, and a twentieth is about what buying costs.
     /// </summary>
-    private static BuyPropertyChange Property(ScenarioHousehold home, Google.Type.Date on, string everyday)
+    private static BuyPropertyChange Property(ScenarioHousehold home, Google.Type.Date on, string everyday, WhatIfStarts starts)
     {
         var most = home.Cash.FirstOrDefault();
         const long step = 10_000_00;
-        var price = Math.Max(0, most?.BalanceCents ?? 0) * 4 / step * step;
+        var price = Math.Max(0, most?.BalanceCents ?? 0) * 100 / (starts.DepositPercent + starts.CostsPercent) / step * step;
         return new()
         {
-            On = on, Name = "New property", PriceCents = price, DepositCents = price / 5, CostsCents = price / 20, DepositFromAccountId = most?.Id ?? "", RateBp = HomeRate(home) ?? GuessedHomeRateBp, Years = 30,
+            On = on, Name = "New property", PriceCents = price, DepositCents = price * starts.DepositPercent / 100, CostsCents = price * starts.CostsPercent / 100, DepositFromAccountId = most?.Id ?? "", RateBp = HomeRate(home) ?? starts.HomeRateBp, Years = 30,
             RepaymentType = RepaymentType.PrincipalAndInterest, PaidFromAccountId = everyday, GrowthBp = home.Assumptions.PropertyGrowthBp,
         };
     }

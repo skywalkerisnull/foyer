@@ -25,12 +25,9 @@ namespace Prospera.Server.Imports;
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed partial class ImportGrpcService(
     ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, ImportSecrets secrets, PersonClock theirs, TimeProvider time,
-    PaymentLinker linker, AccountGrpcService accountService)
+    PaymentLinker linker, AccountGrpcService accountService, ISettings settings)
     : ImportService.ImportServiceBase
 {
-    /// <summary>Room for the largest file as base64, and for one a little larger, which then gets a proper answer.</summary>
-    public const int MaxRequestBytes = 8 * 1024 * 1024;
-
     private const int MaxColumn = 199;
     private const int DateFormatMax = 20;
     private const int FirstRows = 5;
@@ -56,8 +53,10 @@ public sealed partial class ImportGrpcService(
         CsvMapping? mapping = null;
         ImportFormat format;
         IReadOnlyList<ParsedFile> files;
+        var limits = ImportLimits.Of(settings);
         try
         {
+            if (content.Length > limits.Bytes) throw new ImportFileException(limits.TooLarge);
             format = FileKind.Detect(request.FileName, content) ?? throw ImportText.Unrecognised();
             if (format == ImportFormat.Csv)
             {
@@ -65,7 +64,7 @@ public sealed partial class ImportGrpcService(
                 mapping = ImportReader.ChooseMapping(content, await RememberedAsync(aimedAt, ct), await theirs.LatestAsync(ct));
             }
 
-            files = ImportReader.ReadAll(format, content, mapping, await theirs.LatestAsync(ct));
+            files = ImportReader.ReadAll(format, content, mapping, await theirs.LatestAsync(ct), limits);
         }
         catch (ImportFileException ex)
         {
@@ -208,7 +207,9 @@ public sealed partial class ImportGrpcService(
         if (import.Format != ImportFormat.Csv) throw RpcErrors.Precondition("Only a CSV file has columns to choose.");
         try
         {
-            ImportReader.Read(import.Format, await ContentAsync(import, ct), mapping, await theirs.LatestAsync(ct));
+            // Its rows were never counted while nobody knew its columns.
+            var limits = import.Mapping is null ? ImportLimits.Widest with { Rows = settings.Get(ProsperaSettings.ImportRows) } : null;
+            ImportReader.ReadAll(import.Format, await ContentAsync(import, ct), mapping, await theirs.LatestAsync(ct), limits);
         }
         catch (ImportFileException ex)
         {
@@ -246,13 +247,15 @@ public sealed partial class ImportGrpcService(
 
         // Planned again under the lock: the account may have changed since the preview.
         var file = ImportReader.Read(import.Format, await ContentAsync(import, ct), ToMapping(import.Mapping), await theirs.LatestAsync(ct), import.Section);
-        var reading = await PlanAsync(account, file, ct);
+        // Once, for both plans below: the token says whether it is still what they were shown.
+        var similarDays = settings.Get(ProsperaSettings.DuplicateDays);
+        var reading = await PlanAsync(account, file, similarDays, ct);
         if (request.PlanToken.Length > 0 && request.PlanToken != PlanToken(reading)) throw RpcErrors.Stale();
         var included = request.IncludeLines.ToHashSet();
         var excluded = request.ExcludeLines.ToHashSet();
         // Rows passed over only for what was answered before, and ticked all the same, are planned as if it never was.
         var insisted = reading.Plan.Where(p => p.Answered && included.Contains(p.Row.Line)).Select(p => p.Row.Line).ToHashSet();
-        if (insisted.Count > 0) reading = await ImportReader.PlanAsync(db, account.Id, file, ct, insisted);
+        if (insisted.Count > 0) reading = await ImportReader.PlanAsync(db, account.Id, file, similarDays, ct, insisted);
         if (excluded.Overlaps(included)) throw RpcErrors.Invalid("exclude_lines", "A row can't be both imported and left out.");
         if (!excluded.IsSubsetOf(reading.Plan.Where(p => p.State == RowState.New).Select(p => p.Row.Line)))
         {
@@ -483,7 +486,7 @@ public sealed partial class ImportGrpcService(
         foreach (var tick in lost)
         {
             var same = staying.Where(t => t.AmountCents == tick.AmountCents && t.Date <= tick.StatementDate
-                    && Math.Abs(t.Date.DayNumber - tick.Date.DayNumber) <= ImportPlanner.SimilarDays)
+                    && Math.Abs(t.Date.DayNumber - tick.Date.DayNumber) <= ImportPlanner.AroundDays)
                 .MinBy(t => Math.Abs(t.Date.DayNumber - tick.Date.DayNumber));
             if (same is null) continue;
             staying.Remove(same);
@@ -679,12 +682,13 @@ public sealed partial class ImportGrpcService(
         var (repeats, may) = (new Dictionary<Guid, Dictionary<Guid, Guid>>(), new Dictionary<Guid, Guid>());
         var order = await db.Imports.Where(i => i.AccountId != null && accountIds.Contains(i.AccountId.Value) && i.State == ImportState.Confirmed)
             .OrderBy(i => i.CreatedAt).ThenBy(i => i.Id).Select(i => i.Id).ToListAsync(ct);
+        var similarDays = settings.Get(ProsperaSettings.DuplicateDays);
         foreach (var account in rows.GroupBy(r => r.AccountId))
         {
             var byAmount = account.GroupBy(r => r.AmountCents).ToDictionary(g => g.Key, g => g.OrderBy(r => r.Date).ThenBy(r => r.Id).ToList());
             foreach (var import in account.Where(r => r.ImportId is not null).GroupBy(r => r.ImportId!.Value))
             {
-                var pairs = Lookalikes(import, byAmount, import.Key);
+                var pairs = Lookalikes(import, byAmount, import.Key, similarDays);
                 if (pairs.Count == 0) continue;
                 repeats[import.Key] = pairs.ToDictionary(p => p.Row, p => p.Other.Id);
                 // Only the later of two is marked, and only when most of it is there twice: a coffee a day is not.
@@ -700,13 +704,13 @@ public sealed partial class ImportGrpcService(
 
     private sealed record Held(Guid Id, Guid AccountId, Guid? ImportId, DateOnly Date, long AmountCents, bool Sorted, bool Split, bool Noted, bool Linked);
 
-    /// <summary>Pairs an import's rows with others of the same amount within three days, the nearest first, each used once.</summary>
-    private static List<(Guid Row, Held Other)> Lookalikes(IEnumerable<Held> rows, Dictionary<long, List<Held>> byAmount, Guid importId)
+    /// <summary>Pairs an import's rows with others of the same amount as near as a file's possible duplicates are, the nearest first, each used once.</summary>
+    private static List<(Guid Row, Held Other)> Lookalikes(IEnumerable<Held> rows, Dictionary<long, List<Held>> byAmount, Guid importId, int similarDays)
     {
         var used = new HashSet<Guid>();
         var paired = new Dictionary<Guid, Held>();
         var left = rows.OrderBy(r => r.Date).ThenBy(r => r.Id).ToList();
-        for (var days = 0; days <= ImportPlanner.SimilarDays; days++)
+        for (var days = 0; days <= similarDays; days++)
         {
             foreach (var row in left)
             {
@@ -760,7 +764,7 @@ public sealed partial class ImportGrpcService(
     /// <summary>Those that aren't discarded, newest first, with what each holds now.</summary>
     private async Task<List<Import>> ListAsync(IQueryable<ImportEntity> which, CancellationToken ct)
     {
-        var expiry = ImportDraftCleaner.Expiry(time);
+        var expiry = ImportDraftCleaner.Expiry(time, settings);
         // Chosen column by column: a draft's content can be megabytes.
         var imports = await which.AsNoTracking()
             .Where(i => i.State != ImportState.Discarded && (i.State != ImportState.Draft || i.CreatedAt > expiry))
@@ -799,7 +803,7 @@ public sealed partial class ImportGrpcService(
     /// <summary>FAILED_PRECONDITION unless this is a draft whose file may still be used, whether or not the cleaner has been by.</summary>
     private ImportEntity RequireDraft(ImportEntity import) => import.State switch
     {
-        ImportState.Draft when import.CreatedAt > ImportDraftCleaner.Expiry(time) => import,
+        ImportState.Draft when import.CreatedAt > ImportDraftCleaner.Expiry(time, settings) => import,
         ImportState.Draft or ImportState.Discarded => throw RpcErrors.Precondition("This file is no longer held. Upload it again."),
         _ => throw RpcErrors.Precondition("This import was already confirmed."),
     };
@@ -1031,10 +1035,10 @@ public sealed partial class ImportGrpcService(
     }
 
     /// <summary>Plans a draft's file against its account and what that comes to on the file's last date, the same way to show it and to save it.</summary>
-    private async Task<ImportReading> PlanAsync(AccountEntity account, ParsedFile file, CancellationToken ct)
+    private async Task<ImportReading> PlanAsync(AccountEntity account, ParsedFile file, int similarDays, CancellationToken ct)
     {
         var balance = file.Rows.Count == 0 ? null : (await balances.DetailAsync(db.Accounts.Where(a => a.Id == account.Id), file.Rows.Max(r => r.Date), ct)).GetValueOrDefault(account.Id)?.Cents;
-        return await ImportReader.PlanAsync(db, account.Id, file, ct, stands: ((account.OpeningDate, account.OpeningBalanceCents), balance));
+        return await ImportReader.PlanAsync(db, account.Id, file, similarDays, ct, stands: ((account.OpeningDate, account.OpeningBalanceCents), balance));
     }
 
     private async Task<ImportPreview> PreviewAsync(ImportEntity import, CancellationToken ct)
@@ -1062,7 +1066,7 @@ public sealed partial class ImportGrpcService(
             .Select(a => new ImportAccountSuggestion { AccountId = a.Id.ToString(), Mismatch = AccountMatcher.Mismatch(About(import), a, numbers) }));
         var account = await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == accountId, ct);
         preview.Mismatch = await MismatchAsync(import, account, ct);
-        var reading = await PlanAsync(account, file, ct);
+        var reading = await PlanAsync(account, file, settings.Get(ProsperaSettings.DuplicateDays), ct);
         var similarIds = reading.Plan.Where(p => p.SimilarTo is not null || p.Answered).Select(p => (p.SimilarTo ?? p.Recognised)!.Value).ToList();
         var similar = await db.Transactions.Where(t => similarIds.Contains(t.Id)).Select(t => new { t.Id, t.Date, t.Description, t.AmountCents }).ToDictionaryAsync(t => t.Id, ct);
 
@@ -1167,7 +1171,7 @@ public sealed partial class ImportGrpcService(
                 suggestion.Reasons.Add($"Ends {about.LastFour}, as the file does.");
             }
 
-            var reading = await ImportReader.PlanAsync(db, account.Id, file, ct);
+            var reading = await ImportReader.PlanAsync(db, account.Id, file, settings.Get(ProsperaSettings.DuplicateDays), ct);
             var there = reading.Plan.Count(p => p.State == RowState.AlreadyImported && !p.RepeatsInFile);
             if (there > 0)
             {

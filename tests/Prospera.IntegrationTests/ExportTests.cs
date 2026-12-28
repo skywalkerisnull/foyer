@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Prospera.Contracts.V1;
@@ -17,6 +18,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IClassFixture<Prosper
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private BudgetScene scene = null!;
     private HttpClient browser = null!;
+    private string subject = null!;
 
     private Household Home => scene.Home;
     private ProsperaApiClient Api => scene.Api;
@@ -24,7 +26,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IClassFixture<Prosper
     public async ValueTask InitializeAsync()
     {
         scene = await BudgetScene.CreateAsync(fixture);
-        var subject = ProsperaFixture.NewSubject("Kim");
+        subject = ProsperaFixture.NewSubject("Kim");
         using var api = await fixture.ApiClientAsync(scene.Host, ProsperaRoles.Member, subject);
         await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Kim" });
         browser = await ProsperaFixture.PageClientAsync(scene.Host, subject);
@@ -402,8 +404,11 @@ public sealed class ExportTests(ProsperaFixture fixture) : IClassFixture<Prosper
     [Fact]
     public async Task One_that_waits_too_long_says_to_try_again()
     {
-        var turns = scene.Host.Services.GetRequiredService<ExportTurn>();
-        turns.Longest = TimeSpan.FromMilliseconds(50);
+        // The least that can be set, so that the test isn't half a minute.
+        await using var host = scene.Host.WithWebHostBuilder(b => b.UseSetting("Prospera:ExportsWait", "00:00:05"));
+        var turns = host.Services.GetRequiredService<ExportTurn>();
+        browser.Dispose();
+        browser = await ProsperaFixture.PageClientAsync(host, subject);
         using (await turns.TakeAsync(Ct))
         {
             using var busy = await browser.GetAsync("/prospera/export/transactions?text=a", Ct);
@@ -420,7 +425,6 @@ public sealed class ExportTests(ProsperaFixture fixture) : IClassFixture<Prosper
         for (var i = 0; i < 2; i++) await DownloadAsync("/prospera/export/accounts", "accounts");
 
         // Nor does someone who leaves half-way keep it.
-        turns.Longest = TimeSpan.FromSeconds(20);
         using var gone = new CancellationTokenSource();
         var left = browser.GetAsync("/prospera/export/everything", gone.Token);
         await Task.Delay(20, Ct);

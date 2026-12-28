@@ -1,7 +1,10 @@
 @* How far ahead, and whose. *@
+@using Prospera.Server.Forecasts
+@using Prospera.Server.Infrastructure
+@inject HomeChoices Home
 <div class="switches">
     <nav class="switch" aria-label="Period">
-        @foreach (var years in ForecastAsk.Periods) { <a href="@Address(Ask with { Years = years })" aria-current="@(years == Years ? "true" : null)">@(years == 1 ? "1 year" : $"{years} years")</a> }
+        @foreach (var years in Horizons.Offered(Home)) { <a href="@Address(Ask with { Years = years })" aria-current="@(years == Years ? "true" : null)">@(years == 1 ? "1 year" : $"{years} years")</a> }
     </nav>
     @if (Names.People.Count > 1)
     {

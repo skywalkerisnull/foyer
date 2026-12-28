@@ -1,4 +1,5 @@
 @using Prospera.Server.Infrastructure
+@inject HomeChoices Home
 @* The accounts that won't hold enough for what is due from them before their next top-up. Nothing when all will. *@
 @if (Shortfalls.Count > 0)
 {
@@ -9,7 +10,7 @@
             var name = Names.AccountName(each.AccountId);
             <Notice Tone="Notice.NoticeTone.Warn">
                 <div class="stack stack--tight">
-                    <p><strong>@CoverText.Short(each, name)</strong> @CoverText.TopUp(each)</p>
+                    <p><strong>@CoverText.Short(each, name)</strong> @CoverText.TopUp(each, Home.Get(ProsperaSettings.SafeWindow))</p>
                     @if (each.RecordsOld || each.LatestTransaction is null)
                     {
                         <p>This may be wrong: @(each.LatestTransaction is { } latest ? $"the latest transaction in {name} is from {DayText.Short(latest)}" : $"{name} has no transactions yet"). <PanelLink Class="tap tap--after" Query="false" Href="@($"/prospera/import?account_id={each.AccountId}")">Import its file</PanelLink></p>

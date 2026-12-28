@@ -18,7 +18,21 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         var rows = await settings.RowsAsync(context.CancellationToken);
         var (installed, who) = (await InstalledAsync(context), await WhoAsync(context));
         var each = await EachAsync(installed, context);
-        return new() { Settings = { installed.Where(s => rows.GetValueOrDefault(s.Setting.Id)?.Usual is not null).Select(s => ToContract(s.Part, s.Setting, rows.GetValueOrDefault(s.Setting.Id), who, each)) } };
+        var response = new ListSettingsResponse { Settings = { installed.Where(s => rows.GetValueOrDefault(s.Setting.Id)?.Usual is not null).Select(s => ToContract(s.Part, s.Setting, rows.GetValueOrDefault(s.Setting.Id), who, each)) } };
+        // What a part keeps itself is what the part says it is.
+        var own = installed.Where(s => s.Setting.Takes == Takes.Converts).ToDictionary(s => s.Setting.Id, s => s.Part, StringComparer.Ordinal);
+        var kept = await gateway.KeptAsync(context.GetHttpContext().User, [.. own.Values.Distinct(StringComparer.Ordinal)], context.CancellationToken);
+        foreach (var setting in response.Settings.Where(s => own.ContainsKey(s.Id)))
+        {
+            if (kept.GetValueOrDefault(setting.Id) is not { } now) setting.ValueUnavailable = true;
+            else
+            {
+                (setting.Value, setting.OwnPage, setting.ChangedAt) = (now.Value, now.Path, now.ChangedAt?.ToTimestamp());
+                if (now.Value != setting.UsualValue) (setting.Chosen, setting.Source) = (now.Value, SettingSource.Household);
+            }
+        }
+
+        return response;
     }
 
     public override async Task<UpdateSettingResponse> UpdateSetting(UpdateSettingRequest request, ServerCallContext context)

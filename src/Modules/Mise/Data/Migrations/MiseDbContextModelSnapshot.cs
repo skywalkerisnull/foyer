@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228180719_CookKeepsItsOven";
+    public override string LastMigrationId => "20261228191622_WeekStartsOn";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1605,6 +1605,65 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("takeaway_places");
             });
 
+        modelBuilder.Entity("Mise.Server.Data.WeekChangeEntity", b =>
+            {
+                b.Property<int>("Number")
+                    .HasColumnType("integer")
+                    .HasColumnName("number");
+
+                b.Property<DateTimeOffset>("ChangedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("changed_at");
+
+                b.Property<string>("ChangedBy")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("changed_by");
+
+                b.Property<bool>("PutBack")
+                    .HasColumnType("boolean")
+                    .HasColumnName("put_back");
+
+                b.Property<short>("Starts")
+                    .HasColumnType("smallint")
+                    .HasColumnName("starts");
+
+                b.Property<short>("Was")
+                    .HasColumnType("smallint")
+                    .HasColumnName("was");
+
+                b.HasKey("Number");
+
+                b.ToTable("week_changes", t =>
+                    {
+                        t.HasCheckConstraint("ck_week_changes_days", "starts BETWEEN 0 AND 6 AND was BETWEEN 0 AND 6 AND starts <> was");
+                    });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.WeekChangeMealEntity", b =>
+            {
+                b.Property<Guid>("EntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entry_id");
+
+                b.Property<DateOnly>("Before")
+                    .HasColumnType("date")
+                    .HasColumnName("before");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date")
+                    .HasColumnName("date");
+
+                b.Property<DateOnly>("Given")
+                    .HasColumnType("date")
+                    .HasColumnName("given");
+
+                b.HasKey("EntryId");
+
+                b.ToTable("week_change_meals");
+            });
+
         modelBuilder.Entity("Mise.Server.Data.AbsenceEntity", b =>
             {
                 b.HasOne("Mise.Server.Data.PersonEntity", "Person")
@@ -1905,6 +1964,15 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Recipe");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.WeekChangeMealEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.MealEntryEntity", null)
+                    .WithOne()
+                    .HasForeignKey("Mise.Server.Data.WeekChangeMealEntity", "EntryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Mise.Server.Data.CookSessionEntity", b =>

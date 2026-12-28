@@ -409,6 +409,29 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Assert.Contains(expected, text, StringComparison.Ordinal);
     }
 
+    /// <summary>What the tools' own descriptions can't say, because the home chooses it while they stand: which years there are, and for how long a bill is late.</summary>
+    [Fact]
+    public async Task An_assistant_is_told_the_figures_in_force()
+    {
+        await using var scene = await EmptyAsync(fixture);
+        await scene.BothAllowAsync();
+        await scene.Home.AddAsync(AccountKind.Transaction, 1000_00);
+        await using var client = await scene.ConnectAsync(fixture);
+        Assert.Contains("1, 5, 10 or 30 years ahead", await ToldAsync(), StringComparison.Ordinal);
+        Assert.Contains("up to 14 days", await ToldAsync(), StringComparison.Ordinal);
+
+        foreach (var (setting, value) in new[] { ("horizons", "2,8"), ("late_for", "20") })
+            (await scene.Home.Client.PutAsJsonAsync("/v1/settings/prospera." + setting, new { value }, Ct)).EnsureSuccessStatusCode();
+
+        Assert.Contains("2 or 8 years ahead", await ToldAsync(), StringComparison.Ordinal);
+        Assert.Contains("up to 20 days", await ToldAsync(), StringComparison.Ordinal);
+        Assert.Contains("choose 2 or 8 years", (await CallAsync(client, "get_forecast", new() { ["years"] = 10 })).Text, StringComparison.Ordinal);
+        // Ten isn't there, so it's the nearest.
+        Assert.Equal("2034-12-31", (string)(await ReadAsync(client, "get_forecast", []))["to"]!);
+
+        async Task<string> ToldAsync() => string.Join('\n', (await ReadAsync(client, "get_overview", []))["you_can_read"]!.AsArray().Select(t => (string)t!));
+    }
+
     /// <summary>
     /// Everything that every tool answers, and what each kind of change gives, is the same to the cent whatever someone earns before tax
     /// and whatever is taxed, as long as the same money arrives.

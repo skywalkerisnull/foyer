@@ -102,19 +102,17 @@ public sealed class BudgetAnswer
     };
 
     /// <summary>How many years to look ahead to see what comes after the period shown; null when nothing does.</summary>
-    public int? LookAhead
+    /// <param name="offered">The numbers of years there are to choose from.</param>
+    public int? LookAhead(IReadOnlyList<int> offered)
     {
-        get
-        {
-            var from = startsOn ?? later?.From.ToDay() ?? (onceLater.Count > 0 ? onceLater[0].On.ToDay() : (DateOnly?)null) ?? outcome.FirstConcernAfter() ?? (taxLater.Length > 0 ? outcome.End : null);
-            // Far enough past its first day to show what it does.
-            return from is { } day ? ForecastAsk.Periods.Where(y => EndOf(y) > outcome.End).OrderBy(y => EndOf(y) < day.AddDays(TooLate)).ThenBy(y => y).Select(y => (int?)y).FirstOrDefault() : null;
+        var from = startsOn ?? later?.From.ToDay() ?? (onceLater.Count > 0 ? onceLater[0].On.ToDay() : (DateOnly?)null) ?? outcome.FirstConcernAfter() ?? (taxLater.Length > 0 ? outcome.End : null);
+        // Far enough past its first day to show what it does.
+        return from is { } day ? offered.Where(y => EndOf(y) > outcome.End).OrderBy(y => EndOf(y) < day.AddDays(TooLate)).ThenBy(y => y).Select(y => (int?)y).FirstOrDefault() : null;
 
-            DateOnly EndOf(int years)
-            {
-                var end = outcome.Plan.Forecast.Start.ToDay().AddYears(years);
-                return new(end.Year, end.Month, DateTime.DaysInMonth(end.Year, end.Month));
-            }
+        DateOnly EndOf(int years)
+        {
+            var end = outcome.Plan.Forecast.Start.ToDay().AddYears(years);
+            return new(end.Year, end.Month, DateTime.DaysInMonth(end.Year, end.Month));
         }
     }
 

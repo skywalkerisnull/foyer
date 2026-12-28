@@ -9,21 +9,21 @@ public sealed class ShoppingWeeksTests
     [Fact]
     public void A_meal_follows_to_its_new_week_unless_its_old_week_was_shopped()
     {
-        Assert.Equal(new DateOnly(2026, 12, 26), ShoppingWeeks.AfterMove(Week, new DateOnly(2026, 12, 29), currentIsShopped: false, bought: true));
-        Assert.Equal(Week, ShoppingWeeks.AfterMove(Week, new DateOnly(2026, 12, 29), currentIsShopped: true, bought: true));
-        Assert.Equal(Week, ShoppingWeeks.AfterMove(Week, new DateOnly(2026, 12, 24), currentIsShopped: false, bought: true));
+        Assert.Equal(new DateOnly(2026, 12, 26), ShoppingWeeks.AfterMove(Week, new DateOnly(2026, 12, 29), currentIsShopped: false, bought: true, DayOfWeek.Saturday));
+        Assert.Equal(Week, ShoppingWeeks.AfterMove(Week, new DateOnly(2026, 12, 29), currentIsShopped: true, bought: true, DayOfWeek.Saturday));
+        Assert.Equal(Week, ShoppingWeeks.AfterMove(Week, new DateOnly(2026, 12, 24), currentIsShopped: false, bought: true, DayOfWeek.Saturday));
     }
 
     [Fact]
     public void A_meal_moved_back_from_a_later_week_follows_too()
     {
-        Assert.Equal(Week, ShoppingWeeks.AfterMove(new DateOnly(2026, 12, 26), new DateOnly(2026, 12, 20), currentIsShopped: false, bought: true));
+        Assert.Equal(Week, ShoppingWeeks.AfterMove(new DateOnly(2026, 12, 26), new DateOnly(2026, 12, 20), currentIsShopped: false, bought: true, DayOfWeek.Saturday));
     }
 
     [Fact]
     public void An_entry_that_was_never_bought_follows_its_new_date_even_out_of_a_shopped_week()
     {
-        Assert.Equal(new DateOnly(2026, 12, 26), ShoppingWeeks.AfterMove(Week, new DateOnly(2026, 12, 29), currentIsShopped: true, bought: false));
+        Assert.Equal(new DateOnly(2026, 12, 26), ShoppingWeeks.AfterMove(Week, new DateOnly(2026, 12, 29), currentIsShopped: true, bought: false, DayOfWeek.Saturday));
     }
 
     [Fact]

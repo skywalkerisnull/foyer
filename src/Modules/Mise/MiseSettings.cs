@@ -15,6 +15,11 @@ public static class MiseSettings
 
     // Planning meals
 
+    /// <summary>Kept beside the plans it's about, and changed only at <see cref="WeekStartPage"/>: read it from <see cref="Plans.WeekRule"/>, never from the settings.</summary>
+    public static readonly Setting<DayOfWeek> WeekStarts = Homes(Setting.Weekday("mise.week_starts", null, "Week starts on", "For the plan and its shopping lists. The lists you have change with it.", DayOfWeek.Saturday)) with { Takes = Takes.Converts, Group = Planning, Everyday = true };
+
+    public const string WeekStartPage = "/mise/week";
+
     /// <summary>The device's cookie is the one it had before this was a setting.</summary>
     public static readonly Setting<string> PlanRange = Everyones(Setting.Choice("mise.plan_range", "Mise:PlanRange", "Days the plan opens on", "A rolling week moves along with today. Each screen remembers its own once somebody chooses there.",
         "rolling", [("rolling", "Rolling week"), ("week", "This week"), ("fortnight", "Two weeks")])) with { Lowest = SettingLevel.Device, Cookie = Web.PlanRanges.CookieName, Group = Planning, Everyday = true };
@@ -153,7 +158,7 @@ public static class MiseSettings
 
     public static IReadOnlyList<Setting> All { get; } =
     [
-        Coles, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
+        Coles, WeekStarts, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
         LeftoversLatest, FreezerStale, FreezerOnlyPortions, ServesWhenUnknown, NewRecipeServes, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
         EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,

@@ -5,6 +5,7 @@
 @using Prospera.Server.Web.Components.Home
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject ISettings Settings
 @if (all is null) { return; } @* still loading *@
 @if (all.Count == 0)
 {
@@ -94,7 +95,7 @@
                                     @if (row.Surprise.Length > 0) { <span class="badge @(row.Cents < 0 ? "badge--debt" : "")">@row.Surprise</span> }
                                     @if (row.Account.ValueDate?.ToDay() is { } valued)
                                     {
-                                        if (AccountText.IsOld(valued, today)) { <span class="badge badge--warn"><Icon Name="history" />Value from @DayText.Short(valued)</span> }
+                                        if (AccountText.IsOld(valued, today, Settings.Get(ProsperaSettings.OldValuation))) { <span class="badge badge--warn"><Icon Name="history" />Value from @DayText.Short(valued)</span> }
                                         else { <span class="row-meta">Value at @DayText.Short(valued)</span> }
                                     }
                                 </span>
@@ -168,7 +169,7 @@ else if (closed.Count > 0)
     protected override async Task OnInitializedAsync()
     {
         today = Clock.Today();
-        at = AccountsAddress.Of(Context.Request);
+        at = AccountsAddress.Of(Context, Settings);
         // It runs the forecast, so only when it is asked for.
         var progress = at.By == AccountGrouping.Goals ? Api.ListGoalProgressAsync() : null;
         people = await Api.ListPeopleAsync();

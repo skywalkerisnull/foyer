@@ -17,7 +17,7 @@ namespace Prospera.Server.Budgets;
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed partial class BudgetGrpcService(
-    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs, BudgetLines lines, RecurringOccurrences occurrences, AccountBalances balances)
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs, BudgetLines lines, RecurringOccurrences occurrences, AccountBalances balances, HomeChoices home)
     : BudgetService.BudgetServiceBase
 {
     private const int PositionMax = 10_000;

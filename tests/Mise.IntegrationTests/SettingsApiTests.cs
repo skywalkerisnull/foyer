@@ -221,8 +221,8 @@ public sealed class SettingsApiTests(MiseFixture fixture) : IAsyncDisposable
         static string Stamp(JsonNode data) => (string)data["saves"]!.AsArray().Single(s => (string)s!["url"]! == "/mise/more")!["stamp"]!;
 
         var (usual, one, four) = (await DataAsync(), await DataAsync(("Mise:KeptOffline", "1")), await DataAsync(("Mise:KeptOffline", "4")));
-        // This week the phone knows by itself: the rest are said, each week's list and plan.
-        Assert.Equal((0, 2, 6), (one["always"]!.AsArray().Count, usual["always"]!.AsArray().Count, four["always"]!.AsArray().Count));
+        // Each week's list and plan, this one's too: which day it starts on is the home's to choose.
+        Assert.Equal((2, 4, 8), (one["always"]!.AsArray().Count, usual["always"]!.AsArray().Count, four["always"]!.AsArray().Count));
         Assert.Equal((7, 21), (Days(usual) - Days(one), Days(four) - Days(one)));
         Assert.Equal((20, "18:30"), ((int)usual["ways"]!["ovenHeats"]!, (string)usual["ways"]!["eatAt"]!));
 

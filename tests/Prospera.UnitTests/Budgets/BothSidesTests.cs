@@ -9,7 +9,7 @@ public class BothSidesTests
 
     private static MarkedSide Out(int day, long cents, Guid? to = null) => new(Guid.NewGuid(), new DateOnly(2026, 12, 1).AddDays(day - 1), cents, Everyday, to ?? Card, false);
     private static MarkedSide In(int day, long cents, Guid? to = null) => Out(day, cents, to) with { Arrived = true };
-    private static long[] Join(params MarkedSide[] sides) => [.. BothSides.Join(sides).Select(m => m.Cents)];
+    private static long[] Join(params MarkedSide[] sides) => [.. BothSides.Join(sides, Usual.Transfers).Select(m => m.Cents)];
 
     [Fact]
     public void One_that_arrives_in_two_is_one() => Assert.Equal([2000_00], Join(Out(1, 2000_00), In(2, 1500_00), In(3, 500_00)));
@@ -20,7 +20,7 @@ public class BothSidesTests
     [Fact]
     public void A_little_less_that_arrives_is_a_fee()
     {
-        var move = Assert.Single(BothSides.Join([Out(14, 1010_00), In(15, 1000_00)]));
+        var move = Assert.Single(BothSides.Join([Out(14, 1010_00), In(15, 1000_00)], Usual.Transfers));
 
         Assert.Equal((1000_00, 10_00, 0), (move.Cents, move.FeeCents, move.WaitingCents));
     }
@@ -28,7 +28,7 @@ public class BothSidesTests
     [Fact]
     public void Much_less_is_still_to_arrive()
     {
-        var move = Assert.Single(BothSides.Join([Out(1, 2000_00), In(2, 1500_00)]));
+        var move = Assert.Single(BothSides.Join([Out(1, 2000_00), In(2, 1500_00)], Usual.Transfers));
 
         Assert.Equal((2000_00, 0, 500_00), (move.Cents, move.FeeCents, move.WaitingCents));
     }
@@ -58,7 +58,7 @@ public class BothSidesTests
     public void Weekly_payments_of_one_amount_each_have_their_own_other_side()
     {
         // The last one hasn't arrived.
-        var moves = BothSides.Join([Out(1, 250_00), Out(8, 250_00), Out(15, 250_00), In(2, 250_00), In(9, 250_00)]);
+        var moves = BothSides.Join([Out(1, 250_00), Out(8, 250_00), Out(15, 250_00), In(2, 250_00), In(9, 250_00)], Usual.Transfers);
 
         Assert.Equal([1, 1, 0], moves.Select(m => m.Arrived.Count));
         Assert.Equal(750_00, moves.Sum(m => m.Cents));
@@ -68,7 +68,7 @@ public class BothSidesTests
     [Fact]
     public void Two_with_fees_close_together_are_what_arrived()
     {
-        var moves = BothSides.Join([Out(1, 510_00), Out(1, 306_00), In(2, 500_00), In(2, 300_00)]);
+        var moves = BothSides.Join([Out(1, 510_00), Out(1, 306_00), In(2, 500_00), In(2, 300_00)], Usual.Transfers);
 
         Assert.Equal((800_00, 16_00), (moves.Sum(m => m.Cents), moves.Sum(m => m.FeeCents)));
     }
@@ -76,7 +76,7 @@ public class BothSidesTests
     [Fact]
     public void One_payment_for_two_accounts_is_split_between_them()
     {
-        var moves = BothSides.Join([Out(1, 2000_00), In(2, 1500_00), In(2, 500_00, Second)]);
+        var moves = BothSides.Join([Out(1, 2000_00), In(2, 1500_00), In(2, 500_00, Second)], Usual.Transfers);
 
         Assert.Equal([(Card, 1500_00, 0), (Second, 500_00, 0)], moves.Select(m => (m.To, m.Cents, m.WaitingCents)));
     }
@@ -85,15 +85,15 @@ public class BothSidesTests
     [Fact]
     public void A_small_part_that_arrives_apart_isnt_a_fee()
     {
-        Assert.Equal((1000_00, 0), Assert.Single(BothSides.Join([Out(1, 1000_00), In(2, 980_00), In(4, 20_00)]).Select(m => (m.Cents, m.FeeCents))));
-        Assert.Equal([(Card, 980_00, 0), (Second, 20_00, 0)], BothSides.Join([Out(1, 1000_00), In(2, 980_00), In(4, 20_00, Second)]).Select(m => (m.To, m.Cents, m.FeeCents)));
+        Assert.Equal((1000_00, 0), Assert.Single(BothSides.Join([Out(1, 1000_00), In(2, 980_00), In(4, 20_00)], Usual.Transfers).Select(m => (m.Cents, m.FeeCents))));
+        Assert.Equal([(Card, 980_00, 0), (Second, 20_00, 0)], BothSides.Join([Out(1, 1000_00), In(2, 980_00), In(4, 20_00, Second)], Usual.Transfers).Select(m => (m.To, m.Cents, m.FeeCents)));
     }
 
     /// <summary>What went to the second card has its own payment, so the first is still waiting for $500.00.</summary>
     [Fact]
     public void An_arrival_elsewhere_with_a_payment_of_its_own_isnt_taken() =>
         Assert.Equal([(Card, 2000_00, 500_00), (Second, 500_00, 0)],
-            BothSides.Join([Out(1, 2000_00), In(2, 1500_00), Out(1, 500_00, Second), In(2, 500_00, Second)]).OrderByDescending(m => m.Cents).Select(m => (m.To, m.Cents, m.WaitingCents)));
+            BothSides.Join([Out(1, 2000_00), In(2, 1500_00), Out(1, 500_00, Second), In(2, 500_00, Second)], Usual.Transfers).OrderByDescending(m => m.Cents).Select(m => (m.To, m.Cents, m.WaitingCents)));
 
     [Fact]
     public void An_arrival_elsewhere_isnt_taken_when_nothing_reached_the_account_it_was_marked_for() =>
@@ -115,7 +115,7 @@ public class BothSidesTests
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var sides = Enumerable.Range(0, 520).SelectMany(w => new[] { Out(7 * w, 250_00), In((7 * w) + 7, 250_00), Out((7 * w) + 1, 90_00 + w, Second), In((7 * w) + 9, 90_00 + w, Second) }).ToList();
 
-        Assert.Equal(sides.Where(s => !s.Arrived).Sum(s => s.Cents), BothSides.Join(sides).Sum(m => m.Cents));
+        Assert.Equal(sides.Where(s => !s.Arrived).Sum(s => s.Cents), BothSides.Join(sides, Usual.Transfers).Sum(m => m.Cents));
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"It took {clock.Elapsed}.");
     }
 
@@ -150,7 +150,7 @@ public class BothSidesTests
             }
 
             var (left, arrived) = (sides.Where(s => !s.Arrived).Sum(s => s.Cents), sides.Where(s => s.Arrived).Sum(s => s.Cents));
-            var moves = BothSides.Join(sides);
+            var moves = BothSides.Join(sides, Usual.Transfers);
             var moved = moves.Sum(m => m.Cents);
             Assert.True(moved <= left, $"Seed {seed}: {moved} moved and {left} left.");
             Assert.True(moved <= arrived + kept, $"Seed {seed}: {moved} moved, {arrived} arrived and {kept} was kept.");
@@ -158,7 +158,7 @@ public class BothSidesTests
             Whole(sides, moves);
 
             random.Shuffle(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(sides));
-            Assert.Equal(moves.Select(Words), BothSides.Join(sides).Select(Words));
+            Assert.Equal(moves.Select(Words), BothSides.Join(sides, Usual.Transfers).Select(Words));
         }
     }
 
@@ -172,7 +172,7 @@ public class BothSidesTests
             var sides = Enumerable.Range(0, random.Next(1, 14)).Select(_ => random.Next(2) == 0
                 ? Out(random.Next(1, 25), random.Next(1, 6) * 50_00, random.Next(2) == 0 ? Card : Second) : In(random.Next(1, 25), random.Next(1, 6) * 50_00, random.Next(2) == 0 ? Card : Second)).ToList();
 
-            Whole(sides, BothSides.Join(sides));
+            Whole(sides, BothSides.Join(sides, Usual.Transfers));
         }
     }
 

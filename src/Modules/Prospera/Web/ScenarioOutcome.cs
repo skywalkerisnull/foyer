@@ -10,14 +10,12 @@ namespace Prospera.Server.Web;
 /// <param name="Results">One for each combination asked for.</param>
 public sealed record ScenarioComparison(ScenarioResult Plan, IReadOnlyList<ScenarioOutcome> Results)
 {
-    private const int Longest = 30;
-
     /// <param name="years">0 for as many as the assumptions say.</param>
     public static async Task<ScenarioComparison> RunAsync(ProsperaApiClient api, int years, IReadOnlyList<IReadOnlyList<string>> combinations, CancellationToken ct)
     {
         Task<CompareScenariosResponse> AskAsync(int over) => api.CompareScenariosAsync(new() { Years = over, Combinations = { combinations.Select(c => new Combination { ScenarioIds = { c } }) } }, ct);
         var asked = AskAsync(years);
-        var longest = years == Longest ? asked : AskAsync(Longest);
+        var longest = years == Horizons.Longest ? asked : AskAsync(Horizons.Longest);
         await Task.WhenAll(asked, longest);
         var (near, far) = (await asked, await longest);
         return new(near.Baseline, [.. near.Combinations.Zip(far.Combinations, (r, l) => new ScenarioOutcome(near.Baseline, r, LoansOf(far.Baseline), LoansOf(l), far.Baseline.Forecast.End.ToDay(), far.Baseline, l))]);

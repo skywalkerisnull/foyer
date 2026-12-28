@@ -137,7 +137,7 @@ public class MoneyChangeTests
     public void A_difference_that_grows_has_its_first_and_last_year()
     {
         // $100 a week that rises 10% each 1 July: $110, $121, $133.10.
-        var plan = Of(Start, D(2029, 12, 31), Account(Cash, AccountType.Cash, 5_000_000)) with { Spending = [new(Id(9), "Food", Cash, 100_00)], Assumptions = new(InflationBp: 0) };
+        var plan = Of(Start, D(2029, 12, 31), Account(Cash, AccountType.Cash, 5_000_000)) with { Spending = [new(Id(9), "Food", Cash, 100_00)], Assumptions = new(July, InflationBp: 0) };
 
         var whole = Assert.Single(Try(plan, new SetAssumption(Id(300), AssumptionKey.Inflation, 1_000)).Change.Stretches);
 
