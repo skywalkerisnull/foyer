@@ -80,6 +80,10 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         await Expect(page.Locator("#log .measures-say")).ToHaveTextAsync("A temperature is recorded by itself. Save or clear the rest first.");
         await Expect(weight).ToHaveValueAsync("5.3");
         await Expect(page.Locator("#log [data-measure]:visible")).ToHaveCountAsync(2);
+        // Nor by pressing its own name.
+        await Press("Weight").ClickAsync();
+        await Expect(page.Locator("#log .measures-say")).ToHaveTextAsync("Clear the figure first, or it wouldn't be recorded.");
+        await Expect(weight).ToBeVisibleAsync();
         await weight.FillAsync("");
         await Press("Temperature").ClickAsync();
         await Expect(page.Locator("#log .measures-say")).ToHaveTextAsync("");

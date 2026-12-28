@@ -24,17 +24,19 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     private const string FoodId = "From list_foods.";
     private const string MealId = "From list_baby_meals.";
     private const string Every = "How often to give it, in days. 0 for once only, -1 to go by its kinds.";
+    /// <summary>What nobody has said was reacted to, and might be.</summary>
+    private const string Unsure = "named_reacted is called after one, and within_reacted is in, or has in it, what was in one: it could be what the reaction was to.";
     private const string MadeFrom = "The foods it's made from, or is a kind of: ids from list_foods.";
 
     [Rpc("ListFoods")]
     [McpServerTool(Name = "list_foods", Title = "Foods", ReadOnly = true, OpenWorld = false)]
-    [Description("The foods there are, when each was last given, and whether it's due. FOOD_STATE_REACTED is one suspected of a reaction, or made from one: never suggest it.")]
+    [Description("The foods there are, when each was last given, and whether it's due. FOOD_STATE_REACTED is one suspected of a reaction, or made from one, " + Unsure + " Never suggest any of them.")]
     public async Task<string> List([Description("Only those with this in their name.")] string? name = null, [Description("With what's been deleted.")] bool deleted = false, CancellationToken ct = default) =>
         tell.List("foods", (await api.FoodsAsync(tell.Zone, ct, deleted)).Where(f => name is null || f.Name.Contains(name.Trim(), StringComparison.CurrentCultureIgnoreCase)));
 
     [Rpc("GetFood")]
     [McpServerTool(Name = "get_food", Title = "One food", ReadOnly = true, OpenWorld = false)]
-    [Description("Everything about one food.")]
+    [Description("Everything about one food. FOOD_STATE_REACTED is one suspected of a reaction, or made from one, " + Unsure + " Never suggest any of them.")]
     public async Task<string> One([Description(FoodId), IdOf("food")] int id, CancellationToken ct) => tell.Of(await api.FoodAsync(id, tell.Zone, ct));
 
     [Rpc("ListFoodKinds")]
@@ -44,7 +46,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
 
     [Rpc("ListAllergens")]
     [McpServerTool(Name = "list_allergens", Title = "Allergens", ReadOnly = true, OpenWorld = false)]
-    [Description("Each allergen, when it or anything made from it was last given, and when it's due again. Never suggest one that's FOOD_STATE_REACTED or has named_reacted.")]
+    [Description("Each allergen, when it or anything made from it was last given, and when it's due again. FOOD_STATE_REACTED is one suspected of a reaction, or made from one, " + Unsure + " Never suggest any of them.")]
     public async Task<string> Allergens(CancellationToken ct)
     {
         var all = await api.AllergensAsync(tell.Zone, ct);
@@ -157,12 +159,12 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
 
     [Rpc("ListMeals")]
     [McpServerTool(Name = "list_baby_meals", Title = "Meals", ReadOnly = true, OpenWorld = false)]
-    [Description("The meals there are and what's in each. reacted means something in it is suspected of a reaction: never suggest it.")]
+    [Description("The meals there are and what's in each. reacted means something in it is suspected of a reaction, " + Unsure + " Never suggest any of them.")]
     public async Task<string> Meals([Description("With what's been deleted.")] bool deleted = false, CancellationToken ct = default) => tell.List("meals", await api.MealsAsync(ct, deleted));
 
     [Rpc("GetMeal")]
     [McpServerTool(Name = "get_baby_meal", Title = "One meal", ReadOnly = true, OpenWorld = false)]
-    [Description("Everything about one meal.")]
+    [Description("Everything about one meal. reacted means something in it is suspected of a reaction, " + Unsure + " Never suggest any of them.")]
     public async Task<string> OneMeal([Description(MealId), IdOf("meal")] int id, CancellationToken ct) => tell.Of(await api.GetAsync<Meal>("recipe", id, ct));
 
     [Rpc("CreateMeal")]
@@ -234,14 +236,14 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
 
     [Rpc("ListPlannedMeals")]
     [McpServerTool(Name = "get_solids_plan", Title = "The plan for solids", ReadOnly = true, OpenWorld = false)]
-    [Description("What solids are planned, by day and meal, and what of it has been given. At most 92 days.")]
+    [Description("What solids are planned, by day and meal, and what of it has been given. At most 92 days. reacted is suspected of a reaction, " + Unsure + " Never suggest any of them.")]
     public async Task<string> Plan([Description("The first day, YYYY-MM-DD.")] string from, [Description("The last day, YYYY-MM-DD.")] string to, CancellationToken ct) =>
         tell.List("plannedMeals", await api.PlanAsync(Telling.Date(from), Telling.Date(to), ct));
 
     [Rpc("ListPlannedMeals", "SetPlannedMeal")]
     [AsksFirst(Says = nameof(SaysPlan))]
     [McpServerTool(Name = "plan_solids", Title = "Plan solids", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Says what's planned for one meal of one day, in place of anything planned for it before: read get_solids_plan first. Nothing in either list means nothing is planned. Never suggest what's been reacted to: adding it asks first.")]
+    [Description("Says what's planned for one meal of one day, in place of anything planned for it before: read get_solids_plan first. Nothing in either list means nothing is planned. Never suggest what's been reacted to, which asks first, or what list_foods or list_baby_meals gives with named_reacted or within_reacted, which doesn't.")]
     public async Task<string> SetPlan([Description("YYYY-MM-DD.")] string date, DayMeal meal, [Description(FoodId)] int[] foodIds, [Description(MealId)] int[] mealIds, CancellationToken ct = default)
     {
         var day = Telling.Date(date);

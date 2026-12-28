@@ -11,8 +11,12 @@ public static class Reminders
     public static readonly NotificationKind JobDue = new("job_due", "A job is due",
         "Before the day it's due. Goes to whoever's job it is, or to everyone when it's anyone's.", Lead: new(1, new TimeOnly(17, 0)), GoodFor: TimeSpan.FromHours(12));
 
+    /// <summary>Goes to phones alone: "Needs a look" has what to buy for as long as it's wanted.</summary>
     public static readonly NotificationKind BuyFirst = new("buy_first", "Something to buy for a job",
-        "When there won't be enough of a filter, a battery or the like, with time to buy it.", Lead: new(7, new TimeOnly(9, 0)), GoodFor: TimeSpan.FromHours(12));
+        "When there won't be enough of a filter, a battery or the like, with time to buy it.", Lead: new(7, new TimeOnly(9, 0)), GoodFor: TimeSpan.FromHours(12), ListedFor: TimeSpan.Zero);
+
+    /// <summary>What a job is, to Foyer: in "Needs a look" and in what people are told of it.</summary>
+    public static string About(string job) => $"job:{job}";
 
     public static IReadOnlyList<NotificationKind> All { get; } = [JobDue, BuyFirst];
 
@@ -55,11 +59,15 @@ public sealed class ReminderRound(TablinumDbContext db, INotifier notifier, Home
         var jobs = await db.Jobs.AsNoTracking().Include(j => j.Thing).Where(j => j.NextDue >= today.AddDays(-1) && j.NextDue <= last).ToListAsync(ct);
         foreach (var job in listeners.Count == 0 ? [] : jobs)
         {
-            var notice = new Notice($"{job.Name}: due {Text.Day(job.NextDue, today)}", job.Minutes > 0 ? $"{job.Thing.Name}, {Text.Minutes(job.Minutes)}." : $"{job.Thing.Name}.", $"/tablinum/upkeep/{job.Id}", $"job-{job.Id}");
+            var notice = new Notice($"{job.Name}: due {Text.Day(job.NextDue, today)}", job.Minutes > 0 ? $"{job.Thing.Name}, {Text.Minutes(job.Minutes)}." : $"{job.Thing.Name}.", $"/tablinum/upkeep/{job.Id}", $"job-{job.Id}", Reminders.About(job.Id.ToString()), AttentionItem.When(job.NextDue, today));
+            var before = sent;
             foreach (var to in Whose(listeners, job.PersonId))
             {
                 if (await SendAsync(Reminders.JobDue, to, job.Id.ToString(), job.NextDue, notice)) sent++;
             }
+
+            // Done while it was being said: whoever did it had nothing to withdraw yet.
+            if (sent > before && !await db.Jobs.AnyAsync(j => j.Id == job.Id && j.NextDue == job.NextDue, ct)) await notifier.WithdrawAsync(TablinumModule.Id, notice.About!, ct: ct);
         }
 
         listeners = await notifier.ListenersAsync(TablinumModule.Id, Reminders.BuyFirst, ct);
@@ -75,7 +83,7 @@ public sealed class ReminderRound(TablinumDbContext db, INotifier notifier, Home
 
         return sent;
 
-        // One whose job it is and who has gone, or has it off, isn't replaced by everybody.
+        // One whose job it is and who has gone isn't replaced by everybody.
         IEnumerable<Listener> Whose(IReadOnlyList<Listener> all, Guid? person) => person is null ? all : all.Where(l => people.GetValueOrDefault(l.Subject) == person);
 
         // Remembered by the day it's for, so choosing another lead doesn't say it twice.
@@ -85,13 +93,12 @@ public sealed class ReminderRound(TablinumDbContext db, INotifier notifier, Home
     }
 }
 
-internal sealed class ReminderWorker(IServiceScopeFactory scopes, TimeProvider clock, IConfiguration configuration, ILogger<ReminderWorker> log) : BackgroundService
+internal sealed class ReminderWorker(IServiceScopeFactory scopes, TimeProvider clock, ILogger<ReminderWorker> log) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!configuration.GetValue("Push:Enabled", true)) return;
         using var timer = new PeriodicTimer(Interval, clock);
         try
         {

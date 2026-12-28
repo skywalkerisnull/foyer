@@ -16,6 +16,17 @@ internal static class Words
         m.HasWeightKg ? $"{Figure(m.WeightKg)} kg" : "", m.HasLengthCm ? $"{Figure(m.LengthCm)} cm" : "",
         m.HasHeadCm ? $"head {Figure(m.HeadCm)} cm" : "", m.HasTemperatureC ? $"{Figure(m.TemperatureC)} °C" : "");
 
+    /// <summary>How it was measured, each answer in the words it's chosen by. Nothing for one nobody gave.</summary>
+    public static readonly IReadOnlyList<(string Value, string Name)> Scales = [("0", "Not said"), ("1", "Digital baby"), ("2", "Mechanical"), ("3", "Hospital"), ("4", "Digital adult"), ("5", "Other")];
+    public static readonly IReadOnlyList<(string Value, string Name)> Methods = [("0", "Not said"), ("1", "Infant mat"), ("4", "Tape"), ("3", "Length board"), ("5", "Hospital board"), ("2", "Height measure"), ("6", "Other")];
+    public static readonly IReadOnlyList<(string Value, string Name)> Postures = [("0", "Not said"), ("1", "Lying"), ("2", "Standing")];
+    public static readonly IReadOnlyList<(string Value, string Name)> Sites = [("1", "Under the arm"), ("2", "Mouth"), ("3", "Ear"), ("4", "Forehead"), ("5", "Bottom"), ("6", "No contact")];
+    public static string Of(ScaleKind of) => Chosen(Scales, (int)of);
+    public static string Of(LengthMethod of) => Chosen(Methods, (int)of);
+    public static string Of(LengthPosture of) => Chosen(Postures, (int)of);
+    public static string Of(TemperatureSite of) => Chosen(Sites, (int)of);
+    private static string Chosen(IReadOnlyList<(string Value, string Name)> from, int of) => of == 0 ? "" : from.FirstOrDefault(o => o.Value == of.ToString(System.Globalization.CultureInfo.InvariantCulture)).Name ?? "";
+
     /// <summary>What was measured. A lone "43 cm" could be two things.</summary>
     public static string NameOf(Measurement m) => m.HasTemperatureC ? "Temperature" : m is { HasWeightKg: true, HasLengthCm: true } ? "Weight and length" : m.HasWeightKg ? "Weight" : m.HasLengthCm ? "Length" : "Head";
 

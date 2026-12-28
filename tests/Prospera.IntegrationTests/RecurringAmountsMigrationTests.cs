@@ -6,8 +6,7 @@ using Prospera.Server.Data;
 namespace Prospera.IntegrationTests;
 
 /// <summary>AddRecurringAmounts takes two columns out of a table with rows in it, so what they held must be in the new one.</summary>
-[Collection(ProsperaCollection.Name)]
-public class RecurringAmountsMigrationTests(ProsperaFixture fixture)
+public class RecurringAmountsMigrationTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private sealed record Amount(string Name, DateOnly FromDate, long AmountCents, bool Varies);
 

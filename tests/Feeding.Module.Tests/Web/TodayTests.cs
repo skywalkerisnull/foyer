@@ -35,6 +35,48 @@ public class TodayTests(Containers containers)
     }
 
     [Fact]
+    public async Task Latest_shows_which_kind_of_event_or_measurement_it_is()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        await api.PostAsync<Event>("events", new Event { Title = "First needle", Category = EventCategory.Medical, Time = Rest.Ago(0.2) });
+        await api.PostAsync<Measurement>("measurements", new Measurement { TemperatureC = 37.2, Time = Rest.Ago(0.3) });
+        var page = await browser.PageAsync("/feeding/today");
+        var latest = page[page.IndexOf(">Latest</h2>", StringComparison.Ordinal)..];
+        Assert.Matches("--k-solids\\)\"><svg[^>]*><use href=\"#i-syringe\".*?First needle.*?<span class=\"pill\" style=\"--k:var\\(--k-solids\\)\">Medical</span>", latest.ReplaceLineEndings(" "));
+        Assert.Matches("#i-thermometer\".*?Temperature.*?>37.2 °C</span>", WebUtility.HtmlDecode(latest).ReplaceLineEndings(" "));
+    }
+
+    /// <summary>As today's app: what's new is the wheat, though it was bread that was given, and in what.</summary>
+    [Fact]
+    public async Task A_new_food_says_what_it_was_in()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var (wheat, egg, pear) = (await api.FoodAsync("Wheat"), await api.FoodAsync("Egg"), await api.FoodAsync("Pear"));
+        var bread = await api.FoodAsync("Bread", from: wheat.Id);
+        var sandwich = await api.PostAsync<Meal>("meals", new Meal { Name = "Sandwich", Foods = { new MealFood { FoodId = egg.Id }, new MealFood { FoodId = bread.Id } } });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", MealIds = { sandwich.Id }, Time = Rest.Ago(50) });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", FoodIds = { pear.Id, egg.Id }, Time = Rest.Ago(1) });
+        var foods = (await api.GetAsync<ListFoodsResponse>("foods?time_zone=Australia/Sydney")).Foods.ToDictionary(f => f.Name);
+        Assert.Equal(("Sandwich", "Sandwich", "Sandwich", ""), (foods["Wheat"].FirstHadVia, foods["Egg"].FirstHadVia, foods["Bread"].FirstHadVia, foods["Pear"].FirstHadVia));
+        Assert.Equal(("", foods["Bread"].FirstGiven), (foods["Wheat"].FirstGiven, foods["Wheat"].FirstHad));
+        var words = Browsing.Words(await browser.PageAsync("/feeding/today"));
+        // The bread isn't a new food: the wheat in it is.
+        Assert.Matches("New lately Pear \\S.* Egg via Sandwich .* Wheat via Sandwich ", words);
+        Assert.DoesNotMatch("New lately .*Bread.* the plan|Pear via", words);
+
+        // Its own first time, before that, was as itself; of a food made from it, by that food's name.
+        var oats = await api.FoodAsync("Oats");
+        var biscuit = await api.FoodAsync("Oat biscuit", from: oats.Id);
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", FoodIds = { biscuit.Id }, Time = Rest.Ago(2) });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", FoodIds = { wheat.Id }, Time = Rest.Ago(80) });
+        foods = (await api.GetAsync<ListFoodsResponse>("foods?time_zone=Australia/Sydney")).Foods.ToDictionary(f => f.Name);
+        Assert.Equal(("Oat biscuit", "", ""), (foods["Oats"].FirstHadVia, foods["Oat biscuit"].FirstHadVia, foods["Wheat"].FirstHadVia));
+        Assert.Equal(foods["Wheat"].FirstGiven, foods["Wheat"].FirstHad);
+    }
+
+    [Fact]
     public async Task Htmx_gets_a_panel_and_is_told_its_saved()
     {
         var (app, browser, _) = await OpenAsync();
@@ -210,6 +252,7 @@ public class TodayTests(Containers containers)
 
         var html = await browser.PageAsync("/feeding/today");
         var words = Browsing.Words(html);
+        html = Browsing.Inside(html);
         string[] order = ["Last feed", "Last nappy", "Log", "So far today", "Allergens", "Medicines", "Solids", "Latest"];
         Assert.Equal(order, order.OrderBy(o => System.Text.RegularExpressions.Regex.Match(html, $">{o}</(h2|span)>") is { Success: true } at ? at.Index : throw new InvalidOperationException(o + " isn't there")));
         // How long it's been, in words as well as a colour.

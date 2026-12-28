@@ -422,6 +422,22 @@ public sealed partial class ProsperaApiClient(HttpClient http)
     public async Task<IReadOnlyList<Envelope>> ListEnvelopesAsync(string budgetId, bool includeArchived = false, CancellationToken ct = default) =>
         (await SendAsync<ListEnvelopesResponse>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(budgetId)}/envelopes{Query(("include_archived", includeArchived ? "true" : ""))}", null, ct)).Envelopes;
 
+    /// <summary>
+    /// The envelopes of each budget, in the order given, asking about a few at a time so that one page never takes every connection there
+    /// is. A budget goes with its person, so one that has gone since the budgets were read has none.
+    /// </summary>
+    public async Task<IReadOnlyList<(Budget Budget, Envelope Envelope)>> ListEnvelopesOfEachAsync(IReadOnlyList<Budget> budgets, bool includeArchived = false, CancellationToken ct = default)
+    {
+        var all = new List<(Budget, Envelope)>();
+        foreach (var few in budgets.Chunk(4))
+        {
+            var found = await Task.WhenAll(few.Select(b => ForecastForms.OrNoneAsync(ListEnvelopesAsync(b.Id, includeArchived, ct))));
+            all.AddRange(few.Zip(found).SelectMany(b => (b.Second ?? []).Select(e => (b.First, e))));
+        }
+
+        return all;
+    }
+
     /// <summary>How much can be spent until the next pay, and why.</summary>
     public Task<SafeToSpend> GetSafeToSpendAsync(string budgetId, CancellationToken ct = default) =>
         SendAsync<SafeToSpend>(HttpMethod.Get, $"v1/budgets/{Uri.EscapeDataString(budgetId)}/safeToSpend", null, ct);

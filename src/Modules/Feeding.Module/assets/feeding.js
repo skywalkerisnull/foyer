@@ -66,6 +66,14 @@
       window.htmx?.process(link);
     }
   };
+  // A link in the sheet puts something else in it. The first to hear of the press, so that nothing's fetched meanwhile.
+  window.addEventListener('click', event => {
+    const link = event.target.closest?.('dialog.fd-sheet #log a[href]');
+    if (!link || !typed || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (confirm("Leave this without saving what you've changed?")) { typed = false; return; }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
   const ready = () => {
     const main = document.getElementById('main');
     changes(document);
@@ -293,21 +301,26 @@
   });
   document.addEventListener('feeding:timed', () => { lengths(); mealtime(); });
 
-  // The guide's own amount, in a press.
+  // The guide's own amount, in a press. It's for one feed, so what's in the other bottle is taken off, and nothing's offered once that's all of it.
   const suggests = () => {
     for (const guide of document.querySelectorAll('.fd [data-suggest]')) {
-      if (guide.querySelector('.suggest')) continue;
-      const press = Object.assign(document.createElement('button'), { type: 'button', className: 'btn suggest', textContent: `Suggest ${guide.dataset.suggest} mL` });
-      guide.append(press);
+      const box = guide.closest('.field').querySelector('input'), other = box.form.elements[box.name === 'ebm_ml' ? 'formula' : 'ebm'];
+      const left = guide.dataset.suggest - (other?.checked ? Number(box.form.elements[`${other.name}_ml`].value) || 0 : 0);
+      let press = guide.querySelector('.suggest');
+      if (!press) guide.append(press = Object.assign(document.createElement('button'), { type: 'button', className: 'btn suggest' }));
+      press.dataset.ml = left;
+      press.textContent = `Suggest ${left} mL`;
+      press.hidden = left <= 0;
     }
   };
   document.addEventListener('click', event => {
     const press = event.target.closest?.('.fd .suggest');
     if (!press) return;
     const box = press.closest('.field').querySelector('input');
-    box.value = press.parentElement.dataset.suggest;
+    box.value = press.dataset.ml;
     for (const kind of ['input', 'change']) box.dispatchEvent(new Event(kind, { bubbles: true }));
   });
+  for (const kind of ['input', 'change']) document.addEventListener(kind, event => { if (['ebm', 'formula', 'ebm_ml', 'formula_ml'].includes(event.target.name)) suggests(); });
 
   // How many kinds one feed is of. Only more than one needs saying on the button.
   const kinds = () => {
@@ -354,11 +367,47 @@
     const form = press.closest('form'), name = press.dataset.pick, was = [...form.querySelectorAll('[data-pick][aria-pressed=true]')].map(one => one.dataset.pick);
     const say = form.querySelector('.measures-say'), filled = was.filter(one => form.elements[one]?.value.trim());
     say.textContent = '';
+    if (was.includes(name) && was.length > 1 && filled.includes(name)) { say.textContent = "Clear the figure first, or it wouldn't be recorded."; return; }
     if (was.includes(name)) { if (was.length > 1) only(form, was.filter(one => one !== name)); return; }
     // Nothing typed is put away where it wouldn't be sent.
     if (name === 'temperature_c' ? filled.length : filled.includes('temperature_c')) { say.textContent = `A temperature is recorded by itself. Save or clear ${name === 'temperature_c' ? 'the rest' : 'it'} first.`; return; }
     only(form, name === 'temperature_c' ? [name] : [...was.filter(one => one !== 'temperature_c'), name]);
   });
+
+  // The other parent may press Awake first: what's offered here then isn't what's so. What's being filled in is only told.
+  document.addEventListener('input', event => { const now = event.target.closest?.('.fd [data-sleeping]'); if (now) now.dataset.typed = 'yes'; });
+  // What was sent from here may have been saved though its answer was lost, so whoever did it isn't said to be someone else.
+  document.addEventListener('submit', event => { const now = event.target.closest?.('.fd [data-sleeping]'); if (now) now.dataset.sent = 'yes'; }, true);
+  const slept = async () => {
+    const now = document.querySelector('.fd [data-sleeping]'), quiet = () => now.isConnected && !now.querySelector('.htmx-request') && !window.foyer?.waiting().some(change => change.url.includes('/log/sleep'));
+    if (now && window.foyer?.waiting().some(change => change.url.includes('/log/sleep'))) now.dataset.sent = 'yes';
+    if (!now || !quiet()) return;
+    try {
+      const answer = await fetch('/feeding/log/sleep/panel', { cache: 'no-store', headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
+      if (!answer.ok || answer.redirected) return;
+      const fresh = new DOMParser().parseFromString(await answer.text(), 'text/html').querySelector('[data-sleeping]');
+      if (!fresh || !quiet()) return;
+      const says = now.parentElement.querySelector('.sleep-says');
+      if (fresh.dataset.sleeping === now.dataset.sleeping) {
+        // It was told of something that's since been put back.
+        if (now.dataset.told) { says.textContent = ''; delete now.dataset.told; }
+        return;
+      }
+      const ended = fresh.dataset.sleeping === '0', next = document.importNode(fresh, true);
+      says.textContent = now.dataset.sent ? (ended ? 'The sleep has ended.' : 'A sleep is under way.') : ended ? 'The sleep was ended elsewhere.' : 'A sleep was started elsewhere.';
+      now.dataset.told = 'yes';
+      // A phone's picker closes when the box it was opened from goes. It's looked at again once they leave it.
+      if (now.dataset.typed || now.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')) return;
+      now.replaceWith(next);
+      // Its button isn't the one a finger on its way down was for.
+      for (const press of next.querySelectorAll('.btn.p')) { press.setAttribute('aria-disabled', 'true'); setTimeout(() => press.removeAttribute('aria-disabled'), 800); }
+      window.htmx?.process(next);
+      came();
+      clocks();
+    } catch { /* no connection: Save says so */ }
+  };
+  document.addEventListener('feeding:heard', slept);
+  document.addEventListener('focusout', event => { if (event.target.closest?.('.fd [data-sleeping][data-told]:not([data-typed])')) setTimeout(slept); });
 
   const came = () => { ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); arrived(); };
   came();

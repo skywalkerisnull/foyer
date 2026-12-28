@@ -14,5 +14,5 @@
     <ProjectReference Include="../Feeding.Core/Feeding.Core.csproj" />
   </ItemGroup>
   <ItemGroup><EmbeddedResource Include="assets/**" /></ItemGroup>
-  <ItemGroup><InternalsVisibleTo Include="Feeding.Module.Tests" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Feeding.Module.Tests" /><InternalsVisibleTo Include="Feeding.Module.EndToEndTests" /></ItemGroup>
 </Project>

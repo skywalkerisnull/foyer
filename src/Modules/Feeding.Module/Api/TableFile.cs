@@ -255,7 +255,7 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
         void Measure(Line of)
         {
             var (kg, cm, head, heat) = (of.Figure("Weight kg"), of.Figure("Length cm"), of.Figure("Head cm"), of.Figure("Temperature °C"));
-            Keep((kg, cm, head, heat) switch
+            BaseMeasurement row = (kg, cm, head, heat) switch
             {
                 ({ } w, { } l, _, null) => new GrowthMeasurement { WeightGrams = w * 1000, HeightCentimetres = l, HeadCircumferenceCm = head },
                 ({ } w, null, null, null) => new WeightMeasurement { WeightGrams = w * 1000 },
@@ -264,7 +264,28 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
                 (null, null, null, { } t) => new TemperatureMeasurement { TemperatureCelsius = t },
                 (null, null, null, null) => throw new NotRight("it has no figure"),
                 _ => throw new NotRight("those figures aren't one measurement. Put each on a row of its own"),
-            }, "When");
+            };
+            // In the words the forms have. A file from before these were in it has none of them.
+            var how = new Measurement();
+            how.Scale = (ScaleKind)One("Scales", Web.Words.Scales, kg is not null, "a weight");
+            how.LengthMethod = (LengthMethod)One("Length measured with", Web.Words.Methods, cm is not null, "a length");
+            how.LengthPosture = (LengthPosture)One("Lying or standing", Web.Words.Postures, cm is not null, "a length");
+            if (One("Taken", Web.Words.Sites, heat is not null, "a temperature") is > 0 and var site) how.TemperatureSite = (TemperatureSite)site;
+            if (of.Figure("Room °C") is { } room)
+            {
+                if (heat is null) throw new NotRight("Room °C is only for a temperature");
+                how.RoomTemperatureC = room is >= 0 and <= 50 ? (double)room : throw new NotRight("Room °C can't be right");
+            }
+
+            MeasurementGrpcService.Say(row, how, new());
+            Keep(row, "When");
+
+            int One(string column, IReadOnlyList<(string Value, string Name)> from, bool wanted, string what)
+            {
+                if (of[column] is not { Length: > 0 } said) return 0;
+                if (from.FirstOrDefault(o => string.Equals(o.Name, said, StringComparison.OrdinalIgnoreCase)) is not { Value: { } value }) throw new NotRight($"{column} can't be {(said.Length > 40 ? said[..40] + "…" : said)}");
+                return wanted || value == "0" ? int.Parse(value, CultureInfo.InvariantCulture) : throw new NotRight($"{column} is only for {what}");
+            }
         }
 
         FeedingEntry Visit(string time, string bf, string ebm, string formula, string ebmMl, string formulaMl, string minutes, string sucking, string wet, string dirty, string colour, string notes)

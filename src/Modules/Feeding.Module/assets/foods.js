@@ -193,6 +193,8 @@
     if (event.target.matches?.('.fd form [name^=new_food]')) for (const all of event.target.form.querySelectorAll('.finds')) tray(all);
   });
   document.addEventListener('change', event => {
+    // Left with no name, its tick would be the next one's.
+    if (event.target.matches?.('.fd .new input:not([type=checkbox])') && !event.target.value.trim()) event.target.closest('.new').querySelector('[type=checkbox]').checked = false;
     if (event.target.matches?.('.fd .sift select')) order(event.target.closest('.finds'), event.target.value);
     if (event.target.matches?.('.fd .finds .pick input')) tray(event.target.closest('.finds'));
   });

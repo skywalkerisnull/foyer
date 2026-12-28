@@ -288,7 +288,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
         {
             GrowthState.NoBirthDate => "Put the date of birth on the baby's Profile to see these by age, beside the WHO's standards.",
             GrowthState.NoSex => "Boys and girls have different standards. Say which on the baby's Profile to see them.",
-            _ => $"The lines are the WHO's 3rd, {(at.View == "outer" ? "15th, 50th, 85th" : "25th, 50th, 75th")} and 97th percentiles: of 100 healthy babies, how many are smaller. How a baby follows a line over time says more than which one it is. For one born early, ask a nurse about a corrected age.",
+            _ => $"{(at.View == "outer" ? "The lines are the WHO's 3rd, 15th, 50th, 85th and 97th percentiles" : "The 3rd, 50th and 97th percentiles are the WHO's. The 25th and 75th are worked out from its figures")}. A percentile is, of 100 healthy babies, how many are smaller. How a baby follows a line over time says more than which one it is. For one born early, ask a nurse about a corrected age.",
         };
         var aged = growth.State != GrowthState.NoBirthDate;
         // Unless one was chosen, the shortest that has the latest in it.
@@ -337,7 +337,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
         static string Size(GrowthPoint p) => Figure(p) + (p.HasPercentile ? $", {Percentile(p)} percentile" : "");
     }
 
-    /// <summary>The WHO's lines to draw: always the 3rd, 50th and 97th, and the two chosen between them. The API gives the 15th and 85th.</summary>
+    /// <summary>The lines to draw: always the WHO's 3rd, 50th and 97th, and the two chosen between them. The API gives the WHO's 15th and 85th; the 25th and 75th are ours, from those.</summary>
     private static IEnumerable<GrowthCurve> Beside(List<GrowthCurve> curves, string view)
     {
         GrowthCurve? Of(int percentile) => curves.Find(c => c.Percentile == percentile);
@@ -429,7 +429,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
             [new Plot("Nursery", "°C", ["Nursery"]) { Colours = ["room"], Measured = [.. lines.Select(l => new PlotLine(l))], Bottom = Along(at, from, to) }.Scaled(fromNought: false)],
             ["When", "°C", "Lowest", "Highest", "Readings"], [.. Enumerable.Reverse(temperatures).Select(t => (IReadOnlyList<string>)[Moment(t.Time), $"{t.TemperatureC:0.0}", $"{t.LowestC:0.0}", $"{t.HighestC:0.0}", $"{t.Readings}"])])
         {
-            // Of what was read, not of the averages: six hours' average hides a cold hour.
+            // Of what was read, not of the averages: three hours' average hides a cold hour.
             Sums = [("Average", $"{temperatures.Sum(t => t.TemperatureC * t.Readings) / temperatures.Sum(t => t.Readings):0.0} °C"), ("Lowest", $"{temperatures.Min(t => t.LowestC):0.0} °C"), ("Highest", $"{temperatures.Max(t => t.HighestC):0.0} °C")],
         };
     }
@@ -512,7 +512,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
         var parts = new List<ListRoomTemperaturesResponse>();
         foreach (var (start, end) in Askings(first, at.Last)) parts.Add(await api.ChartRoomAsync(start, end, home.Zone.Id, ct));
         if (!at.Monthly) return parts[0];
-        // Four points a day for years are more than can be seen, so one each.
+        // Eight points a day for years are more than can be seen, so one each.
         return new()
         {
             Sensor = parts.LastOrDefault(p => p.Temperatures.Count > 0)?.Sensor ?? parts[^1].Sensor, MinutesEach = DayLong,

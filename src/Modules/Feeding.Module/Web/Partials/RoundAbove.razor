@@ -1,0 +1,16 @@
+@inject Household Home
+@inject Rights Rights
+@* The row over each of Feeding's pages, as today's app has it: any of six is one tap away. On a phone that's all there's room for. Drawn apart from the page (IHasAround). *@
+@* The time here too: not every page under it says what it is, and a device may have it wrong (feeding.js). *@
+<div class="fd round" data-now="@Home.ServerTime">
+    <LastFeed Within="TimeSpan.FromMilliseconds(500)" />
+    @if (Rights.Log)
+    {
+        <nav class="six" aria-label="Log something">
+            @foreach (var (kind, name, icon) in Marks.ToLog.Take(6))
+            {
+                <LogLink Kind="@kind" style="@Marks.Colour(kind)"><Icon Name="@icon" /><span>@name</span></LogLink>
+            }
+        </nav>
+    }
+</div>

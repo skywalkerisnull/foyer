@@ -179,7 +179,7 @@ public partial class ChartPagesTests(Containers containers)
         Assert.Equal(5, Regex.Count(page, "class=\"curve"));
         Assert.Matches("6.4 kg, 5[0-4](th|st|nd|rd) percentile", Browsing.Words(page));
         Assert.Equal(["3rd", "25th", "50th", "75th", "97th"], Named(page));
-        Assert.Contains("3rd, 25th, 50th, 75th and 97th percentiles", Browsing.Words(page));
+        Assert.Contains("The 3rd, 50th and 97th percentiles are the WHO's. The 25th and 75th are worked out from its figures.", Browsing.Words(page));
         Assert.Equal(["3rd", "15th", "50th", "85th", "97th"], Named(await browser.PageAsync("/feeding/charts/growth?range=6&view=outer")));
 
         static IEnumerable<string> Named(string page) => Regex.Matches(page, "class=\"name\"[^>]*>([^<]*)<").Select(m => m.Groups[1].Value);
@@ -641,7 +641,7 @@ public partial class ChartPagesTests(Containers containers)
         var words = Browsing.Words(await browser.PageAsync("/feeding/charts/nursery"));
         Assert.Contains("The last 24 hours", words);
         Assert.Matches("Average 20.0 °C Lowest 18.0 °C Highest 22.0 °C", words);
-        Assert.Contains("average of 15 minutes", words);
+        Assert.Contains("average of 5 minutes", words);
 
         await api.PostAsync<Measurement>("measurements", new Measurement { TemperatureC = 36.9, TemperatureSite = TemperatureSite.Ear, Time = Rest.Ago(30) });
         var page = await browser.PageAsync("/feeding/charts/temperature");
@@ -659,7 +659,7 @@ public partial class ChartPagesTests(Containers containers)
         var browser = await app.SignInAsync("sam");
         await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
         {
-            // Three within the same six hours, as a month is drawn, and one in the next.
+            // Three within the same hour, as a month is drawn, and one in a later.
             foreach (var (at, c) in new[] { ("2026-07-10T00:01Z", 15m), ("2026-07-10T00:06Z", 21m), ("2026-07-10T00:11Z", 21m), ("2026-07-10T04:00Z", 23m) })
                 db.Add(new Feeding.Models.Environment.EnvironmentReading { RecordedAt = Rest.At(at).ToDateTime(), Channel = 1, SensorName = "Nursery", TemperatureCelsius = c });
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);

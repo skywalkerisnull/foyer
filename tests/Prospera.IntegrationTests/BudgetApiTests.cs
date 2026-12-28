@@ -6,8 +6,7 @@ using Date = Google.Type.Date;
 
 namespace Prospera.IntegrationTests;
 
-[Collection(ProsperaCollection.Name)]
-public class BudgetApiTests(ProsperaFixture fixture)
+public class BudgetApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static (long, long, long, long, long) Figures(EnvelopeLine line) => (line.CarriedInCents, line.BudgetCents, line.SpentCents, line.MovedCents, line.LeftCents);
 

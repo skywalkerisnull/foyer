@@ -7,8 +7,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Transactions split between categories.</summary>
-[Collection(ProsperaCollection.Name)]
-public class SplitTests(ProsperaFixture fixture)
+public class SplitTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static SplitPart Part(long cents, Category category, string note = "") => new() { AmountCents = cents, CategoryId = category.Id, Note = note };
 

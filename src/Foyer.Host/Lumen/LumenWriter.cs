@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Foyer.Host.Assistants;
 using Foyer.Host.Data;
+using Foyer.Host.Models;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Server;
 
@@ -13,7 +14,7 @@ namespace Foyer.Host.Lumen;
 /// Writes one answer: gives the model the question and the tools at hand, does the looking it asks for, and so on until it answers. A tool that would change
 /// something isn't run, whatever the model says or was told by something it read: it becomes a draft.
 /// </summary>
-internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts parts, ToolSet tools, IReadOnlyList<IModule> catalogue, IConfiguration configuration, IZones zones, HomeDbContext db, TimeProvider clock, IHttpContextAccessor accessor)
+internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts parts, ModelChoices choices, ToolSet tools, IReadOnlyList<IModule> catalogue, IConfiguration configuration, IZones zones, HomeDbContext db, TimeProvider clock, IHttpContextAccessor accessor)
 {
     public const string FindTools = "find_tools", Search = "search_foyer", Waiting = "needs_a_look";
     private const int MostHistory = 20, MostHistoryLetters = 30_000, MostFound = 24_000, MostTools = 100, MostAtOnce = 8, MostDrafts = 10;
@@ -37,14 +38,16 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
     public async Task<Written> WriteAsync(LumenConversationEntity talk, long question, Answering live, Func<Ending, Task> used, CancellationToken ct)
     {
         var user = accessor.HttpContext!.User;
-        var going = await Outgoing.OpenAsync(await parts.ForAsync(user, ct), Of, accessor.HttpContext!.RequestServices, ct);
+        if (choices.ForTalk(talk.Part).Model is not { } to || await gateway.IsGoneAsync(to.Alias, ct)) throw new NoAnswerException(LumenSays.NoModel, NoAnswer.NoModel);
+        var going = await Outgoing.OpenAsync(to, await parts.ForAsync(user, to.SentTo, ct), Of, accessor.HttpContext!.RequestServices, ct);
+        live.Going = going;
         var open = going.Parts;
         var usable = calls.In(open);
         var here = open.FirstOrDefault(p => p.Id == talk.Part);
         var atHand = usable.Where(t => tools.Find(t.ProtocolTool.Name)!.Part == here?.Id).OrderBy(t => tools.Find(t.ProtocolTool.Name)!.Changes).Take(MostTools).ToDictionary(t => t.ProtocolTool.Name);
 
         var before = await HistoryAsync(talk.Id, question, going, ct);
-        going.Say("system", Told(open, here, await zones.OfAsync(user, ct), before.LeftOut));
+        going.Say("system", Told(open, [.. (await parts.LeftOutAsync(user, to.SentTo, ct)).Select(p => p.Part.Name)], here, await zones.OfAsync(user, ct), before.LeftOut));
         foreach (var said in before.Said) going.Say(said.Question ? "user" : "assistant", said.Text);
 
         var (words, drafts, suggested) = (new DraftWords(), new List<LumenDraftEntity>(), new HashSet<(string Tool, string Asked)>());
@@ -55,9 +58,10 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
             Ending? end = null;
             var last = round == rounds;
             // What was read of a part goes again each time, so not once it has been turned off or closed to them.
-            var still = await parts.ForAsync(user, ct);
-            if (!open.All(p => still.Any(t => t.Id == p.Id))) throw new NoAnswerException("A part Lumen was looking in has been turned off or closed. Ask again.");
-            await foreach (var piece in gateway.AskAsync(going, Offer(atHand.Values), !last, longest, ct))
+            var still = await parts.ForAsync(user, to.SentTo, ct);
+            if (choices.ForTalk(talk.Part).Model != to) throw new NoAnswerException("Another model has been chosen since that was asked. Ask again.", NoAnswer.NoModel);
+            if (!parts.On || !open.All(p => still.Any(t => t.Id == p.Id))) throw new NoAnswerException("A part Lumen was looking in has been turned off or closed. Ask again.");
+            await foreach (var piece in gateway.AskAsync(going, Offer(atHand.Values), !last, longest, null, ct))
             {
                 live.Add(piece.Text, going.Back);
                 end = piece.End ?? end;
@@ -138,12 +142,13 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
 
     private ILumen Of(ModuleInfo part) => (ILumen)catalogue.First(m => m.Info.Id == part.Id);
 
-    private string Told(IReadOnlyList<ModuleInfo> open, ModuleInfo? here, TimeZoneInfo zone, bool leftOut) => string.Join("\n\n", ((string[])
+    private string Told(IReadOnlyList<ModuleInfo> open, string[] leftOut, ModuleInfo? here, TimeZoneInfo zone, bool forgotten) => string.Join("\n\n", ((string[])
     [
         Rules,
         $"It's {TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).ToString("dddd d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture)} where they are ({zone.Id}).",
         $"You may look in: {string.Join(", ", open.Select(p => $"{p.Name} ({p.About}; {p.Id})"))}. {(here is null ? "They asked from Home." : $"They asked from {here.Name}.")}",
-        .. leftOut ? (string[])["Some of what was said earlier in this conversation can't be given to you. If they mean something you don't have, say so."] : [],
+        .. leftOut.Length > 0 ? (string[])[$"You can't look in {string.Join(", ", leftOut)} here: an adult has agreed to their records going to another company's model, and not to yours. If they ask about something there, say just that, and that Settings says which."] : [],
+        .. forgotten ? (string[])["Some of what was said earlier in this conversation can't be given to you. If they mean something you don't have, say so."] : [],
         .. open.SelectMany(p => (string?[])[catalogue.First(m => m.Info.Id == p.Id).ToolsGuide, Of(p).LumenGuide]).OfType<string>(),
     ]).Select(t => t.Trim()));
 

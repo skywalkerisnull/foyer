@@ -57,11 +57,11 @@ public class TableFilesTests(Containers containers)
         await api.PostAsync<Nappy>("nappies", new Nappy { Time = Rest.At("2026-12-20T15:00:59Z"), Wet = NappySize.Large });
         await api.PostAsync<Nappy>("nappies", new Nappy { Time = Rest.At("2026-12-20T15:10Z"), Dirty = NappySize.Small, Bowels = Bowels.Wet, Colour = NappyColour.Yellow });
         await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.At("2026-12-20T10:00Z"), EndTime = Rest.At("2026-12-20T12:30Z") });
-        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T01:00Z"), WeightKg = 7.85, LengthCm = 68.5, HeadCm = 43 });
-        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T02:00Z"), WeightKg = 7.9 });
-        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T03:00Z"), LengthCm = 69 });
+        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T01:00Z"), WeightKg = 7.85, LengthCm = 68.5, HeadCm = 43, Scale = ScaleKind.Hospital, LengthMethod = LengthMethod.Tape, LengthPosture = LengthPosture.Standing });
+        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T02:00Z"), WeightKg = 7.9, Scale = ScaleKind.DigitalBaby });
+        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T03:00Z"), LengthCm = 69, LengthMethod = LengthMethod.Mat, LengthPosture = LengthPosture.Lying });
         await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T04:00Z"), HeadCm = 43.2 });
-        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T01:00Z"), TemperatureC = 37.2, Notes = "+ a cough" });
+        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T01:00Z"), TemperatureC = 37.2, TemperatureSite = TemperatureSite.Ear, RoomTemperatureC = 22, Notes = "+ a cough" });
         await api.PostAsync<Event>("events", new Event { Time = Rest.At("2026-12-18T01:00Z"), Title = "@home, first word", Category = EventCategory.Milestone });
         var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Paracetamol", Active = true, IntervalHours = 4 });
         await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id, Time = Rest.At("2026-12-18T02:00Z"), Notes = "2 mL" });
@@ -198,6 +198,9 @@ public class TableFilesTests(Containers containers)
         // Without its food a reaction would let that be suggested again.
         await RowsAsync("When,What was seen,How bad,Foods,Suspected,Notes\n", "2026-12-01 10:00,Rash,Mild,\"Egg, whole, Oats\",,", ("2026-12-01 10:00,Hives,Mild,\"Oats, Kiwi\",,", "not all of its foods"), ("2026-12-01 10:00,Hives,Awful,Oats,,", "How bad can't be Awful"));
         await RowsAsync("When,Weight kg,Length cm,Head cm,Temperature °C,Notes\n", "2026-12-01 10:00,8.1,,,,", ("2026-12-01 10:00,8100,,,,", "can't be right"), ("2026-12-01 10:00,8.1,,,37,", "aren't one measurement"), ("2026-12-01 10:00,,,,,", "no figure"));
+        await RowsAsync("When,Weight kg,Length cm,Head cm,Temperature °C,Notes,Scales,Length measured with,Lying or standing,Taken,Room °C\n", "2026-12-02 10:00,,,,37,,,,,ear,21.5",
+            ("2026-12-02 10:00,8.1,,,,,Kitchen,,,,", "Scales can't be Kitchen"), ("2026-12-02 10:00,,,,37,,Hospital,,,,", "Scales is only for a weight"), ("2026-12-02 10:00,8.1,,,,,,Tape,,,", "Length measured with is only for a length"),
+            ("2026-12-02 10:00,8.1,,,,,,,,Ear,", "Taken is only for a temperature"), ("2026-12-02 10:00,,,,37,,,,,,80", "Room °C can't be right"));
         await RowsAsync("When,Kind,What,Notes\n", "2026-12-01 10:00,Milestone,Crawled,", ("2026-12-01 10:00,Party,Cake,", "Kind can't be Party"), ("2026-12-01 10:00,Other,,", "doesn't say what happened"));
         var many = await BringAsync(api, "When,Kind,What,Notes\n" + string.Concat(Enumerable.Repeat("soon,Other,Cake,\n", 70)), save: false);
         Assert.Equal((50, 70), (many.Problems.Count, many.ProblemCount));

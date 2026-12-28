@@ -35,6 +35,20 @@ public class LogFormsJourneyTests(Containers containers, Browsers browsers) : Jo
         await Button(page, $"Suggest {ml} mL").ClickAsync();
         await Expect(page.GetByLabel("Expressed milk, mL", new() { Exact = true })).ToHaveValueAsync(ml!);
         await visit.LooksRightAsync($"plog-suggest-ebm-{width}");
+        // The amount is for one feed. What's in one bottle isn't put in the other as well.
+        await page.GetByLabel("Expressed milk, mL", new() { Exact = true }).FillAsync("50");
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).CheckAsync();
+        var rest = int.Parse(ml!, System.Globalization.CultureInfo.InvariantCulture) - 50;
+        await page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync("");
+        await Expect(page.Locator("#log .if-formula .suggest")).ToHaveTextAsync($"Suggest {rest} mL");
+        await page.Locator("#log .if-formula .suggest").ClickAsync();
+        await Expect(page.GetByLabel("Formula, mL", new() { Exact = true })).ToHaveValueAsync($"{rest}");
+        // With a whole feed in the one there's none to suggest for the other, and what's typed there stays.
+        await page.GetByLabel("Expressed milk, mL", new() { Exact = true }).FillAsync(ml!);
+        await Expect(page.Locator("#log .if-formula .suggest")).ToBeHiddenAsync();
+        await Expect(page.GetByLabel("Formula, mL", new() { Exact = true })).ToHaveValueAsync($"{rest}");
+        await page.GetByLabel("Expressed milk, mL", new() { Exact = true }).FillAsync("50");
+        await Expect(page.GetByLabel("Expressed milk, mL", new() { Exact = true })).ToHaveValueAsync("50");
     }
 
     [Fact]

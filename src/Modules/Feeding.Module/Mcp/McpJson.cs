@@ -29,6 +29,15 @@ public enum Category { Milestone = 1, Health, Medical, Other }
 [JsonConverter(typeof(JsonStringEnumConverter<Severity>))]
 public enum Severity { Mild = 1, Moderate, Severe }
 
+[JsonConverter(typeof(JsonStringEnumConverter<Scales>))]
+public enum Scales { NotSaid, DigitalBaby, MechanicalBaby, Hospital, DigitalAdult, Other }
+
+[JsonConverter(typeof(JsonStringEnumConverter<MeasuredWith>))]
+public enum MeasuredWith { NotSaid, Mat, Stadiometer, LengthBoard, Tape, HospitalInfantometer, Other }
+
+[JsonConverter(typeof(JsonStringEnumConverter<Posture>))]
+public enum Posture { NotSaid, Lying, Standing }
+
 [JsonConverter(typeof(JsonStringEnumConverter<DayMeal>))]
 public enum DayMeal { Breakfast = 1, Lunch, Dinner, Snack }
 

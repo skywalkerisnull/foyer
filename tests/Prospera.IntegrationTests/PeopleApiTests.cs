@@ -4,8 +4,7 @@ using Prospera.Server.Auth;
 
 namespace Prospera.IntegrationTests;
 
-[Collection(ProsperaCollection.Name)]
-public class PeopleApiTests(ProsperaFixture fixture)
+public class PeopleApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private Task<HttpClient> MemberAsync(string subject) => fixture.ApiClientAsync(ProsperaRoles.Member, subject);
 

@@ -12,8 +12,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Goals through the API and on the pages, where today is 28 December 2026. Each test has a database of its own.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed class GoalTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class GoalTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private static readonly DateOnly Today = new(2026, 12, 28);
     private readonly ProsperaFactory host = fixture.OnNewDatabase(Today);

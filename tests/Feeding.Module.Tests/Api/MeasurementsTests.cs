@@ -70,6 +70,80 @@ public class MeasurementsTests(Containers containers)
     }
 
     [Fact]
+    public async Task How_it_was_done_is_kept_and_nobody_having_said_is_too()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        // Every answer comes back as it was given, today's app's usual ones too, and so does none.
+        foreach (var scale in Enum.GetValues<ScaleKind>()) Assert.Equal(scale, (await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 7, Scale = scale })).Scale);
+        foreach (var method in Enum.GetValues<LengthMethod>()) Assert.Equal(method, (await api.PostAsync<Measurement>("measurements", new Measurement { LengthCm = 67, LengthMethod = method })).LengthMethod);
+        foreach (var posture in Enum.GetValues<LengthPosture>()) Assert.Equal(posture, (await api.PostAsync<Measurement>("measurements", new Measurement { LengthCm = 67, LengthPosture = posture })).LengthPosture);
+        Assert.False((await api.PostAsync<Measurement>("measurements", new Measurement { TemperatureC = 37 })).HasRoomTemperatureC);
+        foreach (var room in (double[])[22, 19.5, 0]) Assert.Equal(room, (await api.PostAsync<Measurement>("measurements", new Measurement { TemperatureC = 37, RoomTemperatureC = room })).RoomTemperatureC);
+
+        // Both at once, then each changed, and then nobody having said after all.
+        var both = await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 7, LengthCm = 67, Scale = ScaleKind.DigitalBaby, LengthMethod = LengthMethod.Mat, LengthPosture = LengthPosture.Lying });
+        Assert.Equal((ScaleKind.DigitalBaby, LengthMethod.Mat, LengthPosture.Lying), (both.Scale, both.LengthMethod, both.LengthPosture));
+        (both.Scale, both.LengthMethod, both.LengthPosture) = (ScaleKind.Hospital, LengthMethod.Stadiometer, LengthPosture.Standing);
+        both = await api.PutAsync<Measurement>($"measurements/{both.Id}", both);
+        Assert.Equal((ScaleKind.Hospital, LengthMethod.Stadiometer, LengthPosture.Standing), (both.Scale, both.LengthMethod, both.LengthPosture));
+        (both.Scale, both.LengthMethod, both.LengthPosture) = (0, 0, 0);
+        both = await api.PutAsync<Measurement>($"measurements/{both.Id}", both);
+        Assert.Equal((ScaleKind.Unspecified, LengthMethod.Unspecified, LengthPosture.Unspecified), (both.Scale, both.LengthMethod, both.LengthPosture));
+        var hot = await api.PostAsync<Measurement>("measurements", new Measurement { TemperatureC = 37, RoomTemperatureC = 22 });
+        hot.ClearRoomTemperatureC();
+        Assert.False((await api.PutAsync<Measurement>($"measurements/{hot.Id}", hot)).HasRoomTemperatureC);
+
+        // Each is only of what it's of.
+        async Task Refused(string field, Measurement m) => Assert.Equal([field], (await api.RefusedAsync(HttpMethod.Post, "measurements", m)).Keys);
+        await Refused("scale", new() { LengthCm = 67, Scale = ScaleKind.Other });
+        await Refused("scale", new() { WeightKg = 7, Scale = (ScaleKind)77 });
+        await Refused("length_method", new() { WeightKg = 7, LengthMethod = LengthMethod.Tape });
+        await Refused("length_posture", new() { HeadCm = 40, LengthPosture = LengthPosture.Lying });
+        await Refused("room_temperature_c", new() { WeightKg = 7, RoomTemperatureC = 20 });
+        await Refused("room_temperature_c", new() { TemperatureC = 37, RoomTemperatureC = 72 });
+        await Refused("room_temperature_c", new() { TemperatureC = 37, RoomTemperatureC = double.NaN });
+    }
+
+    /// <summary>It writes a usual answer whether or not anyone chose it, so that isn't said to have been chosen. Any other had to be.</summary>
+    [Fact]
+    public async Task What_todays_app_filled_in_isnt_taken_for_an_answer()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct);
+        var at = DateTime.UtcNow.AddHours(-3);
+        BaseMeasurement[] rows =
+        [
+            new GrowthMeasurement { DateTime = at, WeightGrams = 7000, HeightCentimetres = 67 }, new TemperatureMeasurement { DateTime = at, TemperatureCelsius = 37, RoomTemperature = 22 },
+            new GrowthMeasurement { DateTime = at, WeightGrams = 7000, HeightCentimetres = 67, ScaleType = WeightScaleType.MechanicalBaby, HeightMethod = HeightMeasureMethod.MeasuringTape, IsMeasuredLyingDown = false },
+            new TemperatureMeasurement { DateTime = at, TemperatureCelsius = 37, RoomTemperature = 25 },
+        ];
+        db.AddRange(rows);
+        await db.SaveChangesAsync(Ct);
+        var read = new List<Measurement>();
+        foreach (var row in rows) read.Add(await api.GetAsync<Measurement>($"measurements/{row.Id}"));
+        Assert.Equal((ScaleKind.Unspecified, LengthMethod.Unspecified, LengthPosture.Unspecified, false), (read[0].Scale, read[0].LengthMethod, read[0].LengthPosture, read[1].HasRoomTemperatureC));
+        Assert.Equal((ScaleKind.MechanicalBaby, LengthMethod.Tape, LengthPosture.Standing, 25), (read[2].Scale, read[2].LengthMethod, read[2].LengthPosture, read[3].RoomTemperatureC));
+
+        // Putting something else right doesn't touch what it wrote, for whoever reads that.
+        foreach (var one in read)
+        {
+            one.Notes = "At the clinic";
+            await api.PutAsync<Measurement>($"measurements/{one.Id}", one);
+        }
+
+        db.ChangeTracker.Clear();
+        Assert.Equal([22m, 25m], await db.TemperatureMeasurements.OrderBy(t => t.Id).Select(t => t.RoomTemperature!.Value).ToListAsync(Ct));
+        Assert.Equal([WeightScaleType.DigitalBaby, WeightScaleType.MechanicalBaby], await db.GrowthMeasurements.OrderBy(g => g.Id).Select(g => g.ScaleType).ToListAsync(Ct));
+        // And it still isn't an answer. The same one, said, is.
+        var usual = await api.GetAsync<Measurement>($"measurements/{rows[0].Id}");
+        Assert.Equal(ScaleKind.Unspecified, usual.Scale);
+        usual.Scale = ScaleKind.DigitalBaby;
+        Assert.Equal(ScaleKind.DigitalBaby, (await api.PutAsync<Measurement>($"measurements/{usual.Id}", usual)).Scale);
+    }
+
+    [Fact]
     public async Task Bad_input_is_refused_naming_each_field()
     {
         await using var app = await FeedingApp.StartAsync(containers);

@@ -88,6 +88,23 @@ internal static class HomeEndpoints
             }
         }).RequireAuthorization(Policies.Adult);
 
+        app.MapPost("/settings/model", ([FromForm] string of, [FromForm] string? model, HomeClient api, CancellationToken ct) => ModelsAsync(() => api.ChooseModelAsync(of, model ?? "", ct))).RequireAuthorization(Policies.Adult);
+        // What's said is who and what the page named, so a yes is never to somebody else, nor to something that wasn't there yet.
+        app.MapPost("/settings/agree", ([FromForm] string part, [FromForm] string to, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => ModelsAsync(() => api.AgreeToRecipientAsync(part, to, form["agreed"].LastOrDefault() == "true", form["uses"].OfType<string>(), ct))).RequireAuthorization(Policies.Adult);
+
+        static async Task<IResult> ModelsAsync(Func<Task> act)
+        {
+            try
+            {
+                await act();
+                return Results.LocalRedirect("/settings#models");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
+            }
+        }
+
         app.MapPost("/settings/feature", async ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
         {
             try
@@ -167,9 +184,40 @@ internal static class HomeEndpoints
             await http.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = "/" });
         }).RequireAuthorization(anyone);
 
-        // The number on the bell. The page doesn't wait for it.
-        app.MapGet("/attention/count", async (PartsGateway gateway, HomeClient api, HttpContext http, CancellationToken ct) =>
-            (await gateway.AttentionAsync(http.User, ct)).Sum(p => p.Answer?.Count ?? 0) + (await api.AssistantAsksAsync(ct)).Count is > 0 and var n ? Results.Content($"<b>{n}<span class=\"unseen\"> waiting</span></b>", "text/html") : Results.Content("", "text/html"));
+        // The number on the bell: what the page behind it lists. The page doesn't wait for it.
+        app.MapGet("/attention/count", async (HomeClient api, CancellationToken ct) =>
+        {
+            var (look, asks) = (api.AttentionAsync(ct), api.AssistantAsksAsync(ct));
+            await Task.WhenAll(look, asks);
+            return Results.Content((await look).Items.Count + (await asks).Count is > 0 and var n ? $"<b>{n}<span class=\"unseen\"> waiting</span></b>" : "", "text/html");
+        });
+
+        // Each form says what its page showed, so "Clear all" never takes something that has come since.
+        app.MapPost("/attention/clear", async ([FromForm] string[]? key, [FromForm] bool? all, HomeClient api, CancellationToken ct) =>
+        {
+            if (key is { Length: > 0 }) await api.ClearAttentionAsync(key, all == true, ct);
+            return Results.LocalRedirect("/attention");
+        }).RequireAuthorization(Policies.Member);
+
+        app.MapPost("/attention/put-back", async ([FromForm] string[]? key, HomeClient api, CancellationToken ct) =>
+        {
+            if (key is { Length: > 0 }) await api.PutBackAttentionAsync(key, ct);
+            return Results.LocalRedirect("/attention");
+        }).RequireAuthorization(Policies.Member);
+
+        // Something they were told: a post, because opening it takes it off the list, and a link would be fetched ahead of the tap.
+        app.MapPost("/attention/open", async ([FromForm] string? key, HomeClient api, CancellationToken ct) =>
+            Results.LocalRedirect(key is { Length: > 0 } && await api.OpenAttentionAsync(key, ct) is { Length: > 0 } path ? path : "/attention")).RequireAuthorization(Policies.Member);
+
+        // The same, tapped on the phone: js/sw.js opens the page itself, and says so here. JSON, which no other site can post without asking first, so it needs no token.
+        app.MapPost("/attention/opened", async (Tapped tapped, HomeClient api, CancellationToken ct) =>
+        {
+            if (tapped.Key is { Length: > 0 } key) await api.OpenAttentionAsync(key, ct);
+            return Results.NoContent();
+        }).RequireAuthorization(Policies.Member);
+
+        // What's still on their list, for js/foyer.js to put away what the phone shows of the rest.
+        app.MapGet("/attention/listed", async (HomeClient api, CancellationToken ct) => Results.Json((await api.AttentionAsync(ct)).Items.Select(i => i.Key))).RequireAuthorization(Policies.Member);
 
         // The service worker, with this build and every part's files written in (js/sw.js). It's asked about each time.
         app.MapGet("/sw.js", async (Assets assets, ModuleSet modules, PartsStore store, TimeProvider clock, BuildId build, HttpContext http, CancellationToken ct) =>
@@ -186,7 +234,13 @@ internal static class HomeEndpoints
                 .Replace("__FILES__", System.Text.Json.JsonSerializer.Serialize(files), StringComparison.Ordinal), "text/javascript");
         }).AllowAnonymous();
 
-        app.MapGet("/manifest.webmanifest", (Assets assets, ModuleSet modules) => Results.Json(new
+        app.MapGet("/manifest.webmanifest", async (Assets assets, ModuleSet modules, PartsStore store, CancellationToken ct) =>
+        {
+            // The browser asks without saying who for. A part that's off has none; one closed to whoever presses it answers as its address does, and
+            // one only for those let in isn't mentioned.
+            var all = await store.AllAsync(ct);
+            object[] shortcuts = [.. modules.Known.Where(m => all.TryGetValue(m.Id, out var p) && p.On && !p.LetInOnly).SelectMany(m => m.Shortcuts ?? []).Select(s => new { name = s.Name, url = s.Path })];
+            return Results.Json(new
         {
             name = "Foyer", short_name = "Foyer", id = "/", start_url = "/", scope = "/", display = "standalone", background_color = "#f3f5f4", theme_color = "#f3f5f4",
             icons = new object[]
@@ -196,6 +250,10 @@ internal static class HomeEndpoints
                 new { src = assets.Url("/_foyer/icons/icon-maskable.png"), sizes = "512x512", type = "image/png", purpose = "maskable" },
             },
             share_target = modules.Known.FirstOrDefault(m => m.SharedTo is not null) is { SharedTo: { } to } ? new { action = to, method = "GET", @params = new { title = "title", text = "text", url = "url" } } : null,
-        }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }, contentType: "application/manifest+json")).AllowAnonymous();
+            shortcuts = shortcuts.Length > 0 ? shortcuts : null,
+        }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }, contentType: "application/manifest+json");
+        }).AllowAnonymous();
     }
+
+    private sealed record Tapped(string? Key);
 }

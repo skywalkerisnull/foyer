@@ -142,7 +142,7 @@ public class MedicinesPagesTests(Containers containers)
         var made = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4 });
         Assert.Contains("data-fresh", await browser.PageAsync("/feeding/medicines"));
         await api.SendAsync<DeleteMedicineResponse>(HttpMethod.Delete, $"medicines/{made.Id}");
-        var page = await browser.PageAsync("/feeding/medicines?deleted=true");
+        var page = Browsing.Inside(await browser.PageAsync("/feeding/medicines?deleted=true"));
         Assert.Contains("Restore", page);
         Assert.DoesNotContain("data-fresh", page);
     }

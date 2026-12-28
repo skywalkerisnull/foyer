@@ -8,7 +8,7 @@
 @if (at is not null && chart is not null)
 {
     <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-left="@Left" data-picture="feeding-@at.Name-@Iso(Home.Today)">
-        <div class="head"><h1>@at.Title</h1></div>
+        <div class="head"><Up /><h1>@at.Title</h1></div>
         <nav class="seg tight" aria-label="How long">
             @foreach (var (id, name) in at.Ranges)
             {

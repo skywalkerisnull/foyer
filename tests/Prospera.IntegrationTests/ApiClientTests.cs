@@ -5,8 +5,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>The pages' client reaches each route, with its parameters where the route reads them.</summary>
-[Collection(ProsperaCollection.Name)]
-public class ApiClientTests(ProsperaFixture fixture)
+public class ApiClientTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     [Fact]
     public async Task Accounts_values_and_changes()

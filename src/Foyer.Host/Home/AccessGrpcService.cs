@@ -125,7 +125,8 @@ public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, 
                 modules.Known.Where(m => all.TryGetValue(m.Id, out var p) && p.On && !hidden.Contains(m.Id)).Select(m => new PartAccess
                 {
                     Id = m.Id, Name = m.Name, Open = PartRules.MayOpen(all[m.Id], true, adult, said), AdultsOnly = all[m.Id].AdultsOnly && !adult, LetInOnly = all[m.Id].LetInOnly, YoursToChange = yours.Contains(m.Id), Closed = !said.GetValueOrDefault(m.Id, true),
-                    Permissions = { (m.Permissions ?? []).Select(p => new PermissionAccess { Id = p.Id, Title = p.Title, Description = p.Description, Allowed = PartRules.Has(p, adult, said) }) },
+                    // They're told there's a part to be let in to, and not what's in it.
+                    Permissions = { (all[m.Id].LetInOnly && person.Id == me.Id && !PartRules.MayOpen(all[m.Id], true, adult, said) ? [] : m.Permissions ?? []).Select(p => new PermissionAccess { Id = p.Id, Title = p.Title, Description = p.Description, Allowed = PartRules.Has(p, adult, said) }) },
                 }),
             },
         };

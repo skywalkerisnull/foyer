@@ -10,7 +10,7 @@
 {
     @* What's said above the form keeps up with what's logged. The form is left alone. *@
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@(ChildContent is null ? null : version)" data-left="@Home.Left">
-        <div class="head"><h1>@(Name ?? Title)</h1></div>
+        <div class="head"><Up /><h1>@(Name ?? Title)</h1></div>
         <Clashed With="clash" />
         @if (open is not null)
         {

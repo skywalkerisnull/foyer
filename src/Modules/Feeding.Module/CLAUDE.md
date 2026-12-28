@@ -1,6 +1,6 @@
 # Feeding
 
-The baby's part of Foyer: feeds, nappies, sleep, medicines, measurements, solids, charts, the nursery's camera and temperature, and Lumen, an assistant that answers from the records.
+The baby's part of Foyer: feeds, nappies, sleep, medicines, measurements, solids, charts, the nursery's camera and temperature, and Lumen, an assistant that answers from the records (kept off until it moves to Foyer's: `docs/adr/0013`, `LumenSettings`).
 
 - `Feeding.Core` is data, models, migrations and services. `Feeding.Module` is pages, API and tools. Pages use only the API client (`FeedingClient`), never a service or a context: a test reads for it.
 - **It was an application of its own**, so its tables keep their plain names in the schema `feeding`, by a connection that looks there first. `dotnet ef migrations add <Name> --project src/Modules/Feeding.Core`; the module applies them as it starts.

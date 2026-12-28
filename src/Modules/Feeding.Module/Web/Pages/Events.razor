@@ -7,7 +7,7 @@
 @if (events is not null)
 {
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head side"><h1>Events</h1>
+        <div class="head side"><Up /><h1>Events</h1>
             @if (Rights.Log)
             {
                 <a class="btn p" href="/feeding/log/event"><Icon Name="plus" />Log an event</a>
@@ -30,15 +30,15 @@
                 <section><div class="sh"><h2>@(Home.Day(day.Key) is { Length: > 0 } name ? char.ToUpperInvariant(name[0]) + name[1..] : "Today")</h2></div>
                     @foreach (var e in day)
                     {
-                        var (icon, colour) = Look(e.Category);
-                        <div class="li"><small class="fig at">@Home.Time(e.Time)</small><span class="tile s" style="@Marks.Colour(colour)" data-kind="@((int)e.Category)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@icon" /></svg></span>
+                        var (called, icon, colour) = Marks.Of(e.Category);
+                        <div class="li"><small class="fig at">@Home.Time(e.Time)</small><span class="tile s" style="@Marks.Colour(colour)" data-kind="@((int)e.Category)"><Icon Name="@icon" /></span>
                             <span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/event/{e.Id}?back={Here}" : null)">@e.Title</RowLink>
                                 @if (e.Notes.Length > 0)
                                 {
                                     <small>@e.Notes</small>
                                 }
                             </span>
-                            <span class="pill" style="@Marks.Colour(colour)">@(Kinds.First(k => k.Kind == e.Category).Name)</span></div>
+                            <span class="pill" style="@Marks.Colour(colour)">@called</span></div>
                     }
                 </section>
             }
@@ -49,15 +49,6 @@
 @code {
     private static readonly IReadOnlyList<(EventCategory Kind, string Name)> Kinds =
         [(EventCategory.Unspecified, "All"), (EventCategory.Milestone, "Milestone"), (EventCategory.Health, "Health"), (EventCategory.Medical, "Medical"), (EventCategory.Other, "Other")];
-
-    /// <summary>A star, a plaster, a syringe or a page, and a colour for each as today's app has them.</summary>
-    private static (string Icon, string Colour) Look(EventCategory kind) => kind switch
-    {
-        EventCategory.Milestone => ("m12 4 2.5 5.1 5.5.8-4 3.9 1 5.6-5-2.7-5 2.7 1-5.6-4-3.9 5.5-.8z", "event"),
-        EventCategory.Health => ("M4.9 13.4l8.5-8.5a4 4 0 0 1 5.7 5.7l-8.5 8.5a4 4 0 0 1-5.7-5.7zM9 9.3l5.7 5.7M12 10v.1M12 13.9v.1M10.1 12v.1M13.9 12v.1", "reaction"),
-        EventCategory.Medical => ("M17 3l4 4M19 5l-3 3M9 7l8 8M10.5 8.5 5 14v5h5l5.5-5.5M5 19l-2 2M8 13l2 2", "solids"),
-        _ => ("M6 3h12v18H6zM9 8h6M9 12h6M9 16h3", "sleep"),
-    };
 
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] private string? Category { get; set; }

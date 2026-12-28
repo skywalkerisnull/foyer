@@ -116,7 +116,7 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
     /// <summary>The kind it's about, for its colour and its icon.</summary>
     public static (string Kind, string Icon) MarkOf(string name) => name switch
     {
-        "sleep" => ("sleep", "moon"), "nappies" => ("nappy", "nappy"), "medicines" => ("dose", "pill"), "growth" or "temperature" => ("measurement", "scale"), "solids" => ("solids", "mise"), "nursery" => ("room", "home"), _ => ("feed", "feeding"),
+        "sleep" => ("sleep", "moon"), "nappies" => ("nappy", "nappy"), "medicines" => ("dose", "pill"), "growth" => ("measurement", "scale"), "temperature" => ("measurement", "thermometer"), "solids" => ("solids", "mise"), "nursery" => ("room", "home"), _ => ("feed", "feeding"),
     };
 
     public string Title => All.First(c => c.Name == Name).Title;
@@ -154,7 +154,7 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
         "breastfeeding" => [("total", "By day"), ("count", "Count"), ("each", "Each feed")],
         "sleep" => [("total", "Total"), ("longest", "Longest stretch"), ("hours", "24h distribution"), ("grid", "Each day")],
         "medicines" => [("all", "Together"), ("each", "One each")],
-        // Which of the WHO's lines are beside the middle one.
+        // Which lines are beside the middle one: worked out here, or the WHO's own.
         "growth" => [("quarters", "25th, 75th"), ("outer", "15th, 85th")], _ => [],
     };
 

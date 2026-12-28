@@ -3,6 +3,7 @@
 @inject HomeClient Api
 @inject ModuleSet Modules
 @inject IZones Zones
+@inject IConfiguration Configuration
 <PageTitle>Settings</PageTitle>
 @if (parts is not null)
 {
@@ -46,6 +47,7 @@
             }
             <p class="n">A part that's turned off leaves the switcher, Home and search, and anything other parts showed from it goes too. The rest carries on. Its records stay, so turning it back on returns everything.</p>
         </section>
+        @if (models is not null) { <ModelSettings Of="models" /> }
         @foreach (var group in settings.GroupBy(s => s.Part))
         {
             <section>
@@ -70,6 +72,7 @@
     private IReadOnlyList<Part>? parts;
     private string me = "";
     private IReadOnlyList<Contracts.Home.V1.Setting> settings = [];
+    private ListModelsResponse? models;
     private IReadOnlyList<Contracts.Home.V1.Feature> features = [];
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
@@ -77,6 +80,7 @@
     {
         zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
         settings = await Api.SettingsAsync(Context.RequestAborted);
+        if (Foyer.Host.Lumen.LumenOptions.IsSet(Configuration)) models = await Api.ModelsAsync(Context.RequestAborted);
         features = await Api.FeaturesAsync(Context.RequestAborted);
         var all = await Api.PartsAsync(Context.RequestAborted);
         if (all.Any(p => p.YoursToEnter)) me = (await Api.AccessAsync("me", Context.RequestAborted)).PersonId;

@@ -10,8 +10,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>The import pages, used as a browser without scripts would.</summary>
-[Collection(ProsperaCollection.Name)]
-public partial class ImportPageTests(ProsperaFixture fixture)
+public partial class ImportPageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private const string Header = "Date,Amount,Description,Balance\n";
     private const string February = Header + "03/02/2026,-20.00,Corner store,80.00\n04/02/2026,-5.00,Coffee,75.00\n04/02/2026,-5.00,Coffee,70.00\n";
