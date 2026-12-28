@@ -474,7 +474,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
             doneness = Enum.TryParse<Doneness>(q.Doneness, ignoreCase: true, out var d) && d != Doneness.Unspecified && profile.Timings.Any(t => t.Doneness == d)
                 ? d
                 : RoastCalculator.DonenessOr(profile, entry is { WeightGrams: > 0 } meal ? meal.Doneness : Doneness.Unspecified,
-                    entry is { LikedDoneness: not Doneness.Unspecified } planned ? planned.LikedDoneness : ways.Liked);
+                    entry?.LikedDoneness ?? ways.Liked);
         }
 
         var local = TimeZoneInfo.ConvertTime(now, zone);
