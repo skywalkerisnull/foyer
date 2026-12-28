@@ -264,7 +264,7 @@ internal static class HomeEndpoints
                 .Replace("__PARTS__", System.Text.Json.JsonSerializer.Serialize(modules.Known.Where(m => m.Worker is not null && all.TryGetValue(m.Id, out var p) && p.On).Select(m => new
                 {
                     at = assets.Url(m.Worker!), root = $"/{m.Id}/", files = all[m.Id].Files,
-                    here = modules.Here.Any(h => h.Info.Id == m.Id) || clock.GetUtcNow() - all[m.Id].SeenAt <= PartSettings.SilenceOf(settings),
+                    here = modules.Here.Any(h => h.Info.Id == m.Id) || clock.GetUtcNow() - all[m.Id].SeenAt <= store.Silence,
                 })), StringComparison.Ordinal)
                 .Replace("__FILES__", System.Text.Json.JsonSerializer.Serialize(files), StringComparison.Ordinal), "text/javascript");
         }).AllowAnonymous();

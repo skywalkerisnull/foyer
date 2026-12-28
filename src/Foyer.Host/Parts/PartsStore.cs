@@ -9,8 +9,9 @@ namespace Foyer.Host.Parts;
 public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets assets, ISettings settings, TimeProvider clock) : IParts
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(2);
-    private TimeSpan Keep => TimeSpan.FromMilliseconds(settings.Get(ServerSettings.PartsKept));
+    private TimeSpan Keep => settings.Moment(ServerSettings.PartsKept);
     private readonly SemaphoreSlim turn = new(1, 1);
+    private readonly Settles silence = new(clock, longerIsSafe: true);
     private readonly Guid instance = Guid.NewGuid();
     private DateTimeOffset? started;
     // Kept by a clock that only goes forward.
@@ -27,8 +28,11 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
     public async Task<PartState> StateAsync(string id, ClaimsPrincipal user, string? feature = null, CancellationToken ct = default)
     {
         var known = await KnownAsync(ct);
-        return PartRules.For(known.Parts.GetValueOrDefault(id), user, clock.GetUtcNow(), feature, known.Of(user), PartSettings.SilenceOf(settings));
+        return PartRules.For(known.Parts.GetValueOrDefault(id), user, clock.GetUtcNow(), feature, known.Of(user), Silence);
     }
+
+    /// <summary>How long a part may say nothing before it's taken to have stopped.</summary>
+    public TimeSpan Silence => silence.Now(PartSettings.SilenceOf(settings));
 
     /// <summary>What they may do in a part: nothing in one they can't open.</summary>
     public async Task<IReadOnlySet<string>> PermissionsAsync(string id, ClaimsPrincipal user, CancellationToken ct = default) => In(await KnownAsync(ct), modules.Known.Where(m => m.Id == id), user);
@@ -144,7 +148,7 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
                 INSERT INTO home.parts AS p (id, adults_only, features, instance, started_at, files, seen_at, let_in_only) VALUES ($1, $2, $3, $4, $5, $6, now(), $7)
                 ON CONFLICT (id) DO UPDATE SET features = excluded.features, instance = excluded.instance, started_at = excluded.started_at, files = excluded.files, seen_at = excluded.seen_at
                 WHERE p.instance IS NULL OR p.instance = excluded.instance OR p.started_at <= excluded.started_at OR p.seen_at < now() - $8::interval
-                """, ct, part.Id, part.AdultsOnly, part.Features.ToArray(), instance, started, assets.PartHash(part), part.StartsClosed, PartSettings.SilenceOf(settings));
+                """, ct, part.Id, part.AdultsOnly, part.Features.ToArray(), instance, started, assets.PartHash(part), part.StartsClosed, Silence);
         }
     }
 
@@ -187,10 +191,11 @@ internal sealed class Heartbeat(PartsStore parts, ISettings settings, TimeProvid
 {
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
-        using var timer = new PeriodicTimer(settings.Get(PartSettings.Beat), clock);
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), clock);
+        var beats = new Beats(settings, clock);
         do
         {
-            timer.Period = settings.Get(PartSettings.Beat);
+            if (!beats.IsDue()) continue;
             try
             {
                 await parts.BeatAsync(stopping);
@@ -212,7 +217,7 @@ internal sealed class Heartbeat(PartsStore parts, ISettings settings, TimeProvid
         }
         catch (Exception ex)
         {
-            log.LogWarning(ex, "Couldn't record that these parts have stopped. Others will notice within {Silence}.", PartSettings.SilenceOf(settings));
+            log.LogWarning(ex, "Couldn't record that these parts have stopped. Others will notice within {Silence}.", parts.Silence);
         }
     }
 }

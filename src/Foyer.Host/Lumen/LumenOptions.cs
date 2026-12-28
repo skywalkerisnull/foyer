@@ -1,3 +1,4 @@
+using Foyer.Host.Home;
 using Foyer.Host.Models;
 using Foyer.Host.Parts;
 using System.Security.Claims;
@@ -21,6 +22,17 @@ internal sealed class LumenOptions
     /// <summary>There's a gateway, and at least one model that says who receives what it's sent.</summary>
     public static bool IsSet(IConfiguration configuration) => Uri.TryCreate(Of(configuration).BaseUrl, UriKind.Absolute, out var at) && at.Scheme is "http" or "https" && ModelList.Offered(configuration).Count > 0;
 
+    private const string QuietKey = Section + ":QuietSeconds";
+
+    /// <summary>What the files say of it by its old name, brought inside what it may be now. Null when they say nothing that can be read.</summary>
+    private static int? Quiet(IConfiguration configuration) =>
+        int.TryParse(configuration[QuietKey], System.Globalization.CultureInfo.InvariantCulture, out var said) ? Math.Clamp(said, ServerSettings.ModelQuiet.Least, ServerSettings.ModelQuiet.Most) : null;
+
+    /// <summary>What to say in the log when that isn't used as it's written.</summary>
+    public static string? QuietInDoubt(IConfiguration configuration) =>
+        configuration[QuietKey] is not { } said || Quiet(configuration) is { } used && used.ToString(System.Globalization.CultureInfo.InvariantCulture) == said.Trim() ? null
+        : $"{QuietKey} has to be from {ServerSettings.ModelQuiet.Least} to {ServerSettings.ModelQuiet.Most} seconds, so it's taken as {Quiet(configuration) ?? ServerSettings.ModelQuiet.Of(ServerSettings.ModelQuiet.Usual).TotalSeconds}.";
+
     /// <summary>
     /// The switch for all of it is on where there's a gateway and off where there isn't. The front says so in <c>home.settings</c>, as for any setting, which is
     /// how a part's own container knows whether its pages link to Lumen.
@@ -28,8 +40,8 @@ internal sealed class LumenOptions
     public static void SetUsual(ConfigurationManager configuration)
     {
         // How long it may say nothing was said with the gateway's address before it was a setting (ServerSettings.ModelQuiet), and still can be.
-        if (configuration[Section + ":QuietSeconds"] is { } quiet)
-            ((IConfigurationBuilder)configuration).Sources.Insert(0, new Microsoft.Extensions.Configuration.Memory.MemoryConfigurationSource { InitialData = [new("Lumen:Quiet", quiet)] });
+        if (Quiet(configuration) is { } quiet)
+            ((IConfigurationBuilder)configuration).Sources.Insert(0, new Microsoft.Extensions.Configuration.Memory.MemoryConfigurationSource { InitialData = [new(ServerSettings.ModelQuiet.Key!, quiet.ToString(System.Globalization.CultureInfo.InvariantCulture))] });
         if (!IsSet(configuration)) configuration.AddInMemoryCollection([new(LumenSettings.OnKey, "false")]);
         else ((IConfigurationBuilder)configuration).Sources.Insert(0, new Microsoft.Extensions.Configuration.Memory.MemoryConfigurationSource { InitialData = [new(LumenSettings.OnKey, "true")] });
     }

@@ -215,11 +215,11 @@ public static class FoyerApp
         return app;
     }
 
-    /// <summary>Brings the database up to date, then answers.</summary>
     /// <summary>How long to wait for an answer and how big it may be, read for each client as it's made: one is made for each use.</summary>
     private static Action<IServiceProvider, HttpClient> Limits(Setting<TimeSpan> wait, Setting<int> size) => (services, client) =>
         (client.Timeout, client.MaxResponseContentBufferSize) = (services.GetRequiredService<ISettings>().Get(wait), services.GetRequiredService<ISettings>().Get(size));
 
+    /// <summary>Brings the database up to date, then answers.</summary>
     public static async Task StartFoyerAsync(this WebApplication app, CancellationToken ct = default)
     {
         app.CheckFeatures();
@@ -227,6 +227,7 @@ public static class FoyerApp
         await using (var scope = app.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct);
         await app.ShareSessionKeysAsync(ct);
         app.SayModelsInDoubt();
+        if (Lumen.LumenOptions.QuietInDoubt(app.Configuration) is { } doubt) app.Logger.LogWarning("{Doubt}", doubt);
         app.SayWhoRunsFoyer();
         await app.Services.GetRequiredService<HouseholdSettings>().BeginAsync(ct);
         var modules = app.Services.GetRequiredService<ModuleSet>();

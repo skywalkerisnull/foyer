@@ -57,6 +57,66 @@ public class ServerSettingsTests
         Assert.Equal(Seconds(60), PartSettings.SilenceOf(new Chosen().With(PartSettings.Silence, Seconds(5)).With(PartSettings.Beat, Seconds(30))));
     }
 
+    /// <summary>The time, when a test says so.</summary>
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 12, 29, 0, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+        public override long GetTimestamp() => Now.UtcTicks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    }
+
+    /// <summary>Second by second: a part's container and the front, each hearing of a change up to ten seconds after it's made.</summary>
+    [Theory]
+    [InlineData(30, 5, 0, 10)] [InlineData(30, 5, 10, 0)] [InlineData(30, 2, 10, 10)] // more often
+    [InlineData(5, 30, 0, 10)] [InlineData(5, 30, 10, 0)] [InlineData(2, 30, 0, 10)] // less often
+    [Setting("home.parts_beat")]
+    public void A_part_thats_running_is_never_taken_to_have_stopped_while_how_often_it_says_so_changes(int from, int to, int partHears, int frontHears)
+    {
+        for (var changed = 60; changed < 90; changed++)
+        {
+            Chosen Every(int beat) => new Chosen().With(PartSettings.Beat, Seconds(beat)).With(PartSettings.Silence, Seconds(5));
+            var (clock, part, front) = (new Clock(), Every(from), Every(from));
+            var (beats, silence, said, times) = (new Beats(part, clock), new Settles(clock, longerIsSafe: true), clock.Now, new List<int>());
+            for (var second = 0; second < 200; second++, clock.Now += Seconds(1))
+            {
+                if (second == changed + partHears) part.With(PartSettings.Beat, Seconds(to));
+                if (second == changed + frontHears) front.With(PartSettings.Beat, Seconds(to));
+                if (beats.IsDue())
+                {
+                    said = clock.Now;
+                    times.Add(second);
+                }
+
+                Assert.True(clock.Now - said <= silence.Now(PartSettings.SilenceOf(front)), $"Changed at {changed}, it was refused at {second}");
+            }
+
+            // What was said is in force in the end, and more often is from when it's heard.
+            Assert.Equal(to, times[^1] - times[^2]);
+            Assert.Equal(PartSettings.SilenceOf(front), silence.Now(PartSettings.SilenceOf(front)));
+            if (to < from) Assert.InRange(times.First(t => t >= changed + partHears), changed + partHears, changed + partHears + to);
+        }
+    }
+
+    [Fact]
+    public void What_deletes_says_so_before_its_saved()
+    {
+        foreach (var setting in new Setting[] { ServerSettings.WeatherKept, ServerSettings.ActsKept, ServerSettings.HeardBack }) Assert.Contains("can't be undone", setting.Description, StringComparison.Ordinal);
+        // What a phone sent after longer than it was remembered would be done twice.
+        Assert.Equal(60, ServerSettings.SentChangesKept.Least);
+        Assert.Contains("libraries", ServerSettings.LogLevel.Description, StringComparison.Ordinal);
+        Assert.Contains("warnings", ServerSettings.LogLevel.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_time_is_never_said_in_thousandths_of_a_second()
+    {
+        Assert.All(ServerSettings.All, s => Assert.DoesNotContain("thousandth", s.Description + s.Measure, StringComparison.OrdinalIgnoreCase));
+        Assert.All(ServerSettings.All, s => Assert.DoesNotContain("millisecond", s.Description + s.Measure, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(("0.3 seconds", "1 second", "1.5 seconds"), (SettingWords.Of(PartSettings.AnswerWait, "300"), SettingWords.Of(PartSettings.AnswerWait, "1000"), SettingWords.Of(PartSettings.AnswerWait, "1500")));
+        Assert.Equal(1.5, new Chosen().With(PartSettings.AnswerWait, "1500").AnswerWithin().TotalSeconds);
+    }
+
     [Fact]
     [Setting("home.calendar_late")]
     public void A_calendar_isnt_behind_before_its_had_two_chances()
@@ -246,7 +306,7 @@ public class ServerSettingsTests
     [Setting("home.part_connect")]
     public async Task A_container_that_doesnt_take_a_call_is_given_up_on()
     {
-        var settings = new Chosen().With(PartSettings.ConnectWait, 500);
+        var settings = new Chosen().With(PartSettings.ConnectWait, "500");
         var began = Stopwatch.StartNew();
         await Assert.ThrowsAsync<TimeoutException>(() => PartRoutes.InTimeAsync(settings, async ct => await Task.Delay(Timeout.Infinite, ct), Ct));
         // Two seconds usually.
