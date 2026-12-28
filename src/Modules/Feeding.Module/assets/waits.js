@@ -84,6 +84,8 @@
     event.preventDefault();
     event.stopImmediatePropagation();
     wrong[0].setCustomValidity(wrong[1]);
+    // Folded away, a box can't be pointed at.
+    for (let fold = wrong[0].closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
     wrong[0].reportValidity();
     form.addEventListener('input', () => wrong[0].setCustomValidity(''), { once: true });
   }, true);

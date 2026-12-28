@@ -207,16 +207,24 @@ public sealed class Forms(Household home)
     public static void Fill(Baby b, Posted p, Dictionary<string, string> errors)
     {
         (b.Name, b.BirthDate, b.Sex, b.Notes) = (p["name"].Trim(), p["birth_date"].Trim(), (BabySex)p.Choice("sex"), p["notes"].Trim());
-        b.ClearBirthWeightKg();
+        var born = b.HasBirthWeightKg ? b.BirthWeightKg : (double?)null;
         b.ClearBirthLengthCm();
-        if (p.Figure("birth_weight_kg", "kg", errors) is { } weight) b.BirthWeightKg = weight;
+        // In grams, as it's told. A page from before it was asked so has its own box.
+        if (p.Asked("birth_weight_g") || p.Asked("birth_weight_kg"))
+        {
+            b.ClearBirthWeightKg();
+            var weight = p.Asked("birth_weight_g") ? p.Figure("birth_weight_g", "g", errors) / 1000 : p.Figure("birth_weight_kg", "kg", errors);
+            if (weight is < 0.3 or > 8 && weight != born) errors.TryAdd("birth_weight_g", "Use 300 to 8000 g.");
+            if (weight is { } kg) b.BirthWeightKg = Math.Round(kg, 4);
+        }
+
         if (p.Figure("birth_length_cm", "cm", errors) is { } length) b.BirthLengthCm = length;
     }
 
     public static Posted Of(Baby b) => new Posted(new Dictionary<string, string>
     {
         ["seen"] = b.UpdateTime is { } seen ? Seen(seen) : "", ["name"] = b.Name, ["birth_date"] = b.BirthDate, ["sex"] = Text((int)b.Sex), ["notes"] = b.Notes,
-        ["birth_weight_kg"] = b.HasBirthWeightKg ? Words.Figure(b.BirthWeightKg) : "", ["birth_length_cm"] = b.HasBirthLengthCm ? Words.Figure(b.BirthLengthCm) : "",
+        ["birth_weight_g"] = b.HasBirthWeightKg ? Words.Figure(b.BirthWeightKg * 1000) : "", ["birth_length_cm"] = b.HasBirthLengthCm ? Words.Figure(b.BirthLengthCm) : "",
     }).Opened();
 
     private Posted Read(Timestamp seen, Timestamp? time, Dictionary<string, string> fields)

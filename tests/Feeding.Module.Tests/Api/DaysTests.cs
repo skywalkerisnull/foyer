@@ -53,6 +53,23 @@ public class DaysTests(Containers containers)
         Assert.Equal((EntryKind.Feed, gone.Id, true), (deleted.Kind, deleted.Id, deleted.Deleted));
     }
 
+    /// <summary>As on the Sleep page and the charts: a night is the morning's.</summary>
+    [Fact]
+    public async Task A_nights_sleep_is_the_day_its_over()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        // Where it's about six in the morning.
+        var zone = TimeZoneInfo.GetSystemTimeZones().First(z => z.HasIanaId && z.Id.Contains('/') && TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, z).Hour is 5 or 6);
+        var path = "today?time_zone=" + Uri.EscapeDataString(zone.Id);
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(34), EndTime = Rest.Ago(25) }); // Yesterday's.
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(11), EndTime = Rest.Ago(2) });
+        Assert.Equal((1, 540), await api.GetAsync<GetTodayResponse>(path) is var night ? (night.Sleeps, night.SleepMinutes) : default);
+        // One under way is today's, whenever it began.
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(1) });
+        Assert.Equal((2, 600), await api.GetAsync<GetTodayResponse>(path) is var now ? (now.Sleeps, now.SleepMinutes) : default);
+    }
+
     [Fact]
     public async Task Today_adds_up_the_day()
     {

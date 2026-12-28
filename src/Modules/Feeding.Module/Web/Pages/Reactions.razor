@@ -8,7 +8,6 @@
 {
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <div class="head"><Up /><h1>Reactions</h1><WhosePage /></div>
-        <PhoneFirst />
         @if (Rights.Log)
         {
             <div class="btns"><a class="btn p" href="/feeding/log/reaction"><Icon Name="plus" />Record a reaction</a></div>
@@ -24,10 +23,11 @@
             }
             @foreach (var r in reactions)
             {
-                <div class="li"><Icon Name="bell" /><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/reaction/{r.Id}" : null)">@(r.Foods.Count > 0 ? Words.And([.. r.Foods.Select(f => f.Name)]) : "No food chosen")</RowLink>
-                    <small><b>@r.Severity</b>. @r.Description@(r.FoodIds.Count == 0 ? ". No food chosen, so reminders carry on" : "")</small></span><small class="fig">@Home.When(r.Time)</small></div>
+                <div class="li"><Icon Name="bell" /><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/reaction/{r.Id}" : null)">@(r.Foods.Count > 0 ? Words.And([.. r.Foods.Select(f => f.Name)]) : "No food chosen")</RowLink> <b class="sev" data-is="@r.Severity">@r.Severity</b>
+                    <small>@r.Description@(r.FoodIds.Count == 0 ? ". No food chosen, so reminders carry on" : "")</small></span><small class="fig">@Home.When(r.Time)</small></div>
             }
         </section>
+        <PhoneFirst />
     </div>
 }
 

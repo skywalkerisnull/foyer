@@ -39,7 +39,9 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         // Empty is that nobody wrote the time down.
         var timed = time is "" || TimeOnly.TryParseExact(time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) || day > home.Today || (!timed && day <= home.Today.AddDays(-31))) return fresh;
-        return timed ? fresh.With("date", date!).With("time", time!) : fresh.With("date", date!);
+        fresh = fresh.With("date", date!);
+        // A square of the tracker is one food on one day, and that's all there is to say but the meal.
+        return timed ? fresh.With("time", time!) : fresh.Ids("food_ids") is [var one] && meal is null ? fresh.With("short", Posted.Text([one])) : fresh;
     }
 
     /// <summary>What a form starts with. The amounts are those today's app offers.</summary>

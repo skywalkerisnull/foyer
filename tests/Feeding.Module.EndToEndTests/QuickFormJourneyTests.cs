@@ -143,7 +143,7 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         }
 
         Assert.Empty(new HashSet<string>(["breast_minutes", "ebm_ml", "formula_ml", "weight_kg", "temperature_c", "length_cm", "head_cm", "interval_hours", "max_doses", "period_hours", "age_months", "feeds_per_day", "hours_between_feeds",
-            "birth_weight_kg", "birth_length_cm", "every_days"]).Except(tried));
+            "birth_weight_g", "birth_length_cm", "every_days"]).Except(tried));
     }
 
     [Fact]
