@@ -12,12 +12,15 @@ internal sealed record Lookup(string Tool, JsonObject Arguments);
 
 /// <summary>
 /// All a call would be given, for the person who says yes to it: under its part's own words, which may be about one thing in it. Each has the name the tool gives it,
-/// so there's nowhere for a model to put words of its own. An id says nothing to anyone, so it's shown as what the parts' answers called it.
+/// so there's nowhere for a model to put words of its own. An id says nothing to anyone, so it's shown as what the parts' answers called it. One that's a number may be the id of
+/// several things, so it's known by its part and by what kind of thing it is too: medicine 3 is neither food 3 nor 3 mL.
 /// </summary>
 /// <param name="unnamed">Whether an id nobody has named is shown as it is. Otherwise the call isn't suggested at all.</param>
 internal sealed partial class DraftWords(bool unnamed = false, int longest = 12_000)
 {
     private readonly Dictionary<string, (string Name, int From)> names = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Those that are numbers. No name when there were two.</summary>
+    private readonly Dictionary<(string Part, string Kind, long Id), (string? Called, string Name, int From)> numbered = [];
     private readonly List<Lookup> lookups = [];
     private readonly SortedSet<int> used = [];
     /// <summary>What's nought in a list's items without being said there, to be said once under it.</summary>
@@ -26,25 +29,64 @@ internal sealed partial class DraftWords(bool unnamed = false, int longest = 12_
     /// <summary>What was looked up to name the things in the last call asked about, to be looked up again before it's made.</summary>
     public IReadOnlyList<Lookup> Used => [.. used.Select(u => lookups[u])];
 
+    /// <summary>The tool whose call is being put into words.</summary>
+    private ToolFacts? asked;
+
     /// <summary>Takes in the names of what a tool found.</summary>
-    public void Learn(Lookup from, JsonNode? found)
+    public void Learn(Lookup from, JsonNode? found, ToolFacts? by = null)
     {
         lookups.Add(from);
-        Learn(found);
+        // One thing by its id is that kind of thing, though nothing in the answer says so.
+        var kind = found is JsonObject one && one["id"] is { } its && by?.Ids.FirstOrDefault(i => from.Arguments[i.Key] is { } sent && Number(sent) is { } n && n == Number(its)).Value is { } said ? KindOf(said) : null;
+        Learn(found, by?.Part ?? "", kind);
     }
 
-    private void Learn(JsonNode? found)
+    private void Learn(JsonNode? found, string part, string? kind)
     {
-        if (found is JsonArray many) foreach (var one in many) Learn(one);
+        if (found is JsonArray many) foreach (var one in many) Learn(one, part, kind);
         if (found is not JsonObject thing) return;
-        if (Word(thing, "id") is { Length: > 0 } id && NameOf(thing) is { } name) names[id] = (name, lookups.Count - 1);
-        foreach (var (_, inner) in thing) Learn(inner);
+        if (thing["id"] is { } its && Called(thing) is { } called)
+        {
+            if (Number(its) is not { } number)
+            {
+                if (Word(thing, "id") is { Length: > 0 } id) names[id] = (NameOf(thing)!, lookups.Count - 1);
+            }
+            else if (kind is not null) Number(part, kind, number, called, NameOf(thing)!);
+        }
+
+        foreach (var (key, inner) in thing)
+        {
+            Learn(inner, part, KindOf(key));
+            // "medicineId" with "medicineName" beside it.
+            if (inner is not null && key.EndsWith("Id", StringComparison.Ordinal) && Number(inner) is { } other && ((string[])["Name", "Title"]).Select(n => Word(thing, key[..^2] + n)).FirstOrDefault(n => n.Length > 0) is { } theirs) Number(part, KindOf(key[..^2]), other, theirs, theirs);
+        }
     }
+
+    private void Number(string part, string kind, long id, string called, string name)
+    {
+        var key = (part, kind, id);
+        // Two things under one name for their kind: nobody can tell which is meant.
+        numbered[key] = numbered.TryGetValue(key, out var known) && known.Called != called ? (null, "", 0) : (called, name, lookups.Count - 1);
+    }
+
+    /// <summary>A whole number, written as one or as text, which is how the larger ones come.</summary>
+    private static long? Number(JsonNode value) => long.TryParse(value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : value.ToJsonString(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) ? n : null;
+
+    /// <summary>"foods" and "Foods" are of the kind "food", "nappies" of "nappy".</summary>
+    private static string KindOf(string name)
+    {
+        var one = name.ToLowerInvariant();
+        return one.EndsWith("ies", StringComparison.Ordinal) ? one[..^3] + "y"
+            : ((string[])["shes", "ches", "xes", "sses"]).Any(e => one.EndsWith(e, StringComparison.Ordinal)) ? one[..^2]
+            : one.EndsWith('s') && !one.EndsWith("ss", StringComparison.Ordinal) ? one[..^1] : one;
+    }
+
+    private static string? Called(JsonObject thing) => ((string[])["name", "title", "label"]).Select(k => Word(thing, k)).FirstOrDefault(n => n.Length > 0)
+        ?? thing.Where(p => p.Key.EndsWith("Title", StringComparison.Ordinal) || p.Key.EndsWith("Name", StringComparison.Ordinal)).Select(p => Word(thing, p.Key)).FirstOrDefault(n => n.Length > 0);
 
     private static string? NameOf(JsonObject thing)
     {
-        var called = ((string[])["name", "title", "label"]).Select(k => Word(thing, k)).FirstOrDefault(n => n.Length > 0)
-            ?? thing.Where(p => p.Key.EndsWith("Title", StringComparison.Ordinal) || p.Key.EndsWith("Name", StringComparison.Ordinal)).Select(p => Word(thing, p.Key)).FirstOrDefault(n => n.Length > 0);
+        var called = Called(thing);
         // Two meals of one dish are told apart by their days.
         return called is null ? null : string.Join(", ", ((string[])[called, Word(thing, "date"), AKind().Replace(Word(thing, "slot"), "").Replace('_', ' ').ToLowerInvariant()]).Where(w => w.Length > 0));
     }
@@ -53,9 +95,11 @@ internal sealed partial class DraftWords(bool unnamed = false, int longest = 12_
 
     /// <summary>The words, or null with what to tell the model.</summary>
     /// <param name="theirs">The part's own, if it has some.</param>
-    public string? For(Tool tool, JsonObject arguments, string? theirs, out string wrong)
+    /// <param name="facts">What Foyer knows of the tool. Without it a number that's an id has no name.</param>
+    public string? For(Tool tool, JsonObject arguments, string? theirs, out string wrong, ToolFacts? facts = null)
     {
         used.Clear();
+        asked = facts;
         // One that sets something as a whole may clear what it isn't given. One that adds has nothing to clear.
         var sets = tool.Annotations is { DestructiveHint: true } or { IdempotentHint: true };
         try
@@ -102,6 +146,7 @@ internal sealed partial class DraftWords(bool unnamed = false, int longest = 12_
         foreach (var (key, value) in given)
         {
             if (known?.At(key) is not { } its) throw new CantSayException(within is null ? $"It doesn't take {key}." : $"It doesn't take something in {within}.");
+            if (within is null && key == ToolFacts.OnceId && value is JsonValue once && once.TryGetValue<string>(out var uuid) && Guid.TryParse(uuid, out _)) continue;
             if (value is null || (within is not null && IsUsual(key, value, its))) continue;
             if (within is null) unsaid.Clear();
             var said = Say(key, value, its, sets);
@@ -112,6 +157,7 @@ internal sealed partial class DraftWords(bool unnamed = false, int longest = 12_
         if (known is not { } all) yield break;
         foreach (var left in all.Here.EnumerateObject().Where(p => !given.TryGetPropertyValue(p.Name, out var value) || value is null))
         {
+            if (within is null && left.Name == ToolFacts.OnceId) continue;
             var its = all.At(left.Name)!.Value;
             var usual = its.At("default") is { Here.ValueKind: not JsonValueKind.Null } d ? JsonNode.Parse(d.Here.GetRawText()) : null;
             if (within is not null && usual is not null && IsUsual(left.Name, usual, its)) continue;
@@ -145,18 +191,39 @@ internal sealed partial class DraftWords(bool unnamed = false, int longest = 12_
         }
 
         if (value.GetValueKind() is JsonValueKind.True or JsonValueKind.False) return value.GetValue<bool>() ? "yes" : "no";
-        if (value.GetValueKind() != JsonValueKind.String) return value.ToJsonString();
+        // Only the tool's own arguments can say what they are; what's inside one goes by its name.
+        var kind = asked?.Ids.GetValueOrDefault(key) is { } said ? KindOf(said) : AnId().IsMatch(key) && AnId().Replace(key, "") is { Length: > 0 } of ? KindOf(of) : null;
+        var isId = kind is not null || AnId().IsMatch(key);
+        if (value.GetValueKind() != JsonValueKind.String && !isId) return value.ToJsonString();
+        if (isId && value.GetValueKind() != JsonValueKind.String && IsNothing(value) && its.At("default") is { } none && none.Here.GetRawText() == value.ToJsonString()) return "none";
+        if (isId && Number(value) is { } number)
+        {
+            if (kind is not null && numbered.TryGetValue((asked?.Part ?? "", kind, number), out var thing) && thing.Called is not null)
+            {
+                used.Add(thing.From);
+                return Quoted(thing.Name);
+            }
+
+            if (unnamed) return $"{number.ToString(CultureInfo.InvariantCulture)} (an id)";
+            throw new CantSayException(kind is null
+                ? $"Not suggested: nothing says what {key} is the id of, so its name can't be shown. Look it up, and tell them how to do this in Foyer themselves."
+                : $"Not suggested: {key} has an id that nothing you've looked up in this answer has with a name. Look it up first, in a list.");
+        }
+
+        if (value.GetValueKind() != JsonValueKind.String) return unnamed ? value.ToJsonString() + " (an id)" : throw new CantSayException($"Not suggested: {key} isn't an id. Look it up first.");
         var text = value.GetValue<string>();
         if (text.Length == 0) return "nothing";
+        // As Foyer writes one in. Said by its own offset, so it's the same whoever looks and whenever.
+        if (asked?.Times.Contains(key) == true && DateTimeOffset.TryParseExact(text, ToolFacts.TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) return at.ToString("d MMMM yyyy, h:mm tt '(UTC'zzz')'", CultureInfo.InvariantCulture).Replace("AM", "am", StringComparison.Ordinal).Replace("PM", "pm", StringComparison.Ordinal);
         if (its.Lists(text)) return Spaced(text);
         if (names.TryGetValue(text, out var name))
         {
             used.Add(name.From);
             // Where a tool takes words, the id itself is what it would write.
-            return AnId().IsMatch(key) ? Quoted(name.Name) : $"{Quoted(text)} ({Quoted(name.Name)})";
+            return isId ? Quoted(name.Name) : $"{Quoted(text)} ({Quoted(name.Name)})";
         }
 
-        if (!AnId().IsMatch(key) && !Guid.TryParse(text, out _)) return Quoted(text);
+        if (!isId && !Guid.TryParse(text, out _)) return Quoted(text);
         return unnamed ? Quoted(text) + " (an id)" : throw new CantSayException($"Not suggested: {key} has an id that nothing you've looked up in this answer has with a name. Look it up first.");
     }
 

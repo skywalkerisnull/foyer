@@ -47,7 +47,7 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
         going.Say("system", Told(open, here, await zones.OfAsync(user, ct), before.LeftOut));
         foreach (var said in before.Said) going.Say(said.Question ? "user" : "assistant", said.Text);
 
-        var (words, drafts) = (new DraftWords(), new List<LumenDraftEntity>());
+        var (words, drafts, suggested) = (new DraftWords(), new List<LumenDraftEntity>(), new HashSet<(string Tool, string Asked)>());
         var (rounds, longest) = (configuration.GetValue(LumenSettings.RoundsKey, 6), configuration.GetValue(LumenSettings.LengthKey, 8000));
         for (var round = 0; ; round++)
         {
@@ -117,16 +117,20 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
             {
                 live.Looked(facts.Title);
                 var (worked, found, _) = await calls.RunAsync(live.Person, facts, tool, arguments, ct);
-                if (worked) words.Learn(new(facts.Name, arguments), Outgoing.Json(found));
+                if (worked) words.Learn(new(facts.Name, arguments), Outgoing.Json(found), facts);
                 return found;
             }
 
             if (drafts.Count == MostDrafts) return "Not suggested: that's as many as one answer has.";
-            var (says, wrong, _) = await calls.SaysAsync(facts, tool, arguments, words, ct);
+            // As it asked for it, but for an id of its own making, which would make the same thing another.
+            var same = arguments.DeepClone().AsObject();
+            same.Remove(ToolFacts.OnceId);
+            if (suggested.Contains((facts.Name, same.ToJsonString(Plain)))) return "That's suggested already.";
+            var filled = facts.Filled(tool.ProtocolTool, arguments, clock.GetUtcNow(), await zones.OfAsync(user, ct), ownId: true);
+            var (says, wrong, _) = await calls.SaysAsync(facts, tool, filled, words, ct);
             if (says is null) return wrong;
-            var wanted = arguments.ToJsonString(Plain);
-            if (drafts.Any(d => d.Tool == facts.Name && d.Arguments == wanted)) return "That's suggested already.";
-            drafts.Add(new() { Id = Guid.CreateVersion7(), Place = (short)drafts.Count, Part = facts.Part, Tool = facts.Name, Arguments = wanted, Lookups = JsonSerializer.Serialize(words.Used, Plain), Says = says, RunsOutAt = clock.GetUtcNow().AddDays(1) });
+            suggested.Add((facts.Name, same.ToJsonString(Plain)));
+            drafts.Add(new() { Id = Guid.CreateVersion7(), Place = (short)drafts.Count, Part = facts.Part, Tool = facts.Name, Arguments = filled.ToJsonString(Plain), Lookups = JsonSerializer.Serialize(words.Used, Plain), Says = says, RunsOutAt = clock.GetUtcNow().AddDays(1) });
             await calls.HeldAsync(live.Person, facts, ct);
             return "Not done: it's a draft under your answer now, for them to press or not. Don't make this call again.";
         }
