@@ -496,7 +496,7 @@ public sealed partial class ShareReportGrpcService(
                     Kind = d.New.Kind, Date = d.New.Date.ToProto(), UnitsE8 = d.New.UnitsE8, AmountCents = d.New.AmountCents, HereUnitsE8 = d.Here.UnitsE8, HereAmountCents = d.Here.AmountCents,
                 }),
             },
-            ReversedRows = { plan.Reversed }, BeforeDoubts = { plan.Doubts }, MayHaveBeen = { share.MayHaveBeen }, CanTakeFarPrice = share.CanTakeFarPrice,
+            ReversedRows = { plan.Reversed }, IsSignUnclear = plan.IsSignUnclear, BeforeDoubts = { plan.Doubts }, MayHaveBeen = { share.MayHaveBeen }, CanTakeFarPrice = share.CanTakeFarPrice,
             NotInReport = { plan.NotInReport.Select(e => new ShareEntryNotInReport { Kind = e.Kind, Date = e.Date.ToProto(), UnitsE8 = e.UnitsE8 }) },
             Entries =
             {

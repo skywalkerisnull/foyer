@@ -136,9 +136,23 @@ internal static class ShareReportForms
         ShareBeforeDoubt.EntriesHere => ("The units already owned are worked out, and there are entries here", "Something between them and this report is missing. Enter it if you know it, then come back to this."),
         ShareBeforeDoubt.LeftOut => ("The units already owned may be of a movement you left out", "If they are, say what its word means above."),
         ShareBeforeDoubt.NotAllRead => ("The units already owned may be of a row that didn’t come in", "If they are, enter that row yourself, then come back to this."),
-        _ => ("The units already owned may be of a split", share.SecurityId.Length > 0
-            ? "If there was one, enter it first, or they count twice." : "If there was one, enter the first trade and the split yourself, then come back to this, or they count twice."),
+        _ => ("The units already owned may be of a split", $"If there was one, {SplitFirst(share)}, or they count twice."),
     };
+
+    private static string SplitFirst(PlannedShare share) => share.SecurityId.Length > 0 ? "enter it first" : "enter the first trade and the split yourself first";
+
+    /// <summary>That a split can go unseen, for units worked out from trades after them; null when there are none, or it is asked about already.</summary>
+    public static string? Unseen(PlannedShare share) =>
+        share.Entries.FirstOrDefault(e => e.IsFromBefore) is { } before && (share.Entries.Count > 1 || share.AlreadyHereCount > 0 || share.BeforeDoubts.Contains(ShareBeforeDoubt.EntriesHere)) && !share.BeforeDoubts.Contains(ShareBeforeDoubt.Split)
+            ? $"Prospera can’t always tell a split from units already owned. If there was one after {ImportWords.Day(before.Date)}, {SplitFirst(share)}." : null;
+
+    /// <summary>What is odd about rows with the wrong sign, and what to do.</summary>
+    public static (string What, string Then) Reversed(PlannedShare share)
+    {
+        var (rows, isOne) = ($"{Rows(share.ReversedRows)} of the transactions sheet", share.ReversedRows.Count == 1);
+        if (!share.IsSignUnclear) return ($"{rows} may take back {(isOne ? "an earlier trade" : "earlier trades")}", isOne ? "It doesn’t come in. Afterwards, delete the trade it takes back." : "They don’t come in. Afterwards, delete the trades they take back.");
+        return ($"{rows} may be {(isOne ? "ordinary, or take back an earlier trade" : "ordinary, or take back earlier trades")}", isOne ? "The sign doesn’t say which, so it doesn’t come in. If it is ordinary, enter it yourself." : "The signs don’t say which, so they don’t come in. Enter the ordinary ones yourself.");
+    }
 
     /// <summary>"OLD", "OLD or GUM".</summary>
     public static string AnyOf(IReadOnlyList<string> codes) => codes.Count == 1 ? codes[0] : $"{string.Join(", ", codes.Take(codes.Count - 1))} or {codes[^1]}";

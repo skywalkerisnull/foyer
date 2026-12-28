@@ -163,7 +163,9 @@ public sealed class ReportPlannerTests
     [InlineData(100, 150, 667, 666, true)]
     // 100 were there before.
     [InlineData(100, 200, 1_050, 1_000, false)]
-    [InlineData(100, 200, 700, null, false)]
+    [InlineData(100, 170, 700, null, false)]
+    // No average, so nothing says that they cost anything.
+    [InlineData(100, 200, 700, null, true)]
     // No price to go by: just as many as a split would give, and not.
     [InlineData(100, 200, null, null, true)]
     [InlineData(100, 170, null, null, false)]
@@ -174,6 +176,53 @@ public sealed class ReportPlannerTests
         Assert.Equal((now - bought) * Unit, plan.Before!.UnitsE8);
         Assert.Equal(isAsked ? [ShareBeforeDoubt.Split] : [], plan.Doubts);
     }
+
+    [Theory]
+    // 100 for $10,019.95, two for one since, and it rose to $70. The average as it is, in cents, and not given.
+    [InlineData(100, 1_001_995, 200, 70, 50_099_800, true)]
+    [InlineData(100, 1_001_995, 200, 70, 50_100_000, true)]
+    [InlineData(100, 1_001_995, 200, 70, null, true)]
+    // Three for two.
+    [InlineData(100, 1_001_995, 150, 95, 66_799_700, true)]
+    [InlineData(100, 1_001_995, 150, 95, 66_800_000, true)]
+    [InlineData(100, 1_001_995, 150, 95, null, true)]
+    // Seven for two is no ratio that is looked for, but they cost next to nothing all the same.
+    [InlineData(100, 1_001_995, 350, 70, 28_630_000, true)]
+    // 100 were there before and cost $4,000, or $700, which is little for what they are worth.
+    [InlineData(100, 1_001_995, 200, 70, 70_099_800, false)]
+    [InlineData(100, 1_001_995, 200, 70, 53_599_800, false)]
+    public void A_split_shows_however_the_average_is_rounded(long bought, long cents, long now, long price, int? averageMicros, bool isAsked) =>
+        Assert.Equal(isAsked, Split([Trade(4, "Buy", bought, cents)], now, price * Dollar, averageMicros));
+
+    [Fact]
+    public void A_cost_that_may_be_all_rounding_is_no_proof_that_units_were_there_before()
+    {
+        // 10 bought, and a great many more after the split. The average of $1.00 leaves $10 for 10 units, where the rounding alone may be $50.
+        Assert.True(Split([Trade(4, "Buy", 10, 1_000), Trade(9, "Buy", 9_980, 998_000)], 10_000, 1_020_000, 1_000_000));
+        // The same of 7 units, which no split gives.
+        Assert.False(Split([Trade(4, "Buy", 10, 1_000), Trade(9, "Buy", 9_983, 998_300)], 10_000, 1_020_000, 1_000_000));
+        // Written to the millionth, it isn't rounding.
+        Assert.False(Split([Trade(4, "Buy", 10, 1_000), Trade(9, "Buy", 9_980, 998_000)], 10_000, 1_020_000, 1_000_001));
+    }
+
+    [Fact]
+    public void What_was_sold_first_was_there_before_and_is_no_split()
+    {
+        // All 10 sold, which leaves no cost to go by, and 10 bought again.
+        Assert.False(Split([Trade(4, "Sell", 10, 10_000), Trade(9, "Buy", 10, 10_000)], 10, 100 * Dollar, 100_000_000));
+        // Of 20 that were there 10 are of a split, or were there too.
+        Assert.True(Split([Trade(4, "Sell", 10, 10_000), Trade(9, "Buy", 10, 10_000)], 20, 100 * Dollar, null));
+    }
+
+    [Fact]
+    public void A_cheap_holding_with_no_trades_is_no_split()
+    {
+        var plan = Plan(Held(200) with { AverageMicros = Dollar / 100, PriceMicros = 70 * Dollar }, []);
+        Assert.Equal((200 * Unit, 0), (plan.Before!.UnitsE8, plan.Doubts.Count));
+    }
+
+    private static bool Split(ReportTrade[] trades, long now, long priceMicros, long? averageMicros) =>
+        Plan(Held(now) with { PriceMicros = priceMicros, AverageMicros = averageMicros }, trades).Doubts.Contains(ShareBeforeDoubt.Split);
 
     private static HoldingEntryEntity Bought(long units, long cents, string? reference, int day = 4) =>
         new() { Id = Guid.CreateVersion7(), Kind = HoldingEntryKind.Buy, Date = new DateOnly(2026, 3, 1).AddDays(day), UnitsE8 = units * Unit, AmountCents = cents, CostBasis = CostBasis.Exact, Reference = reference };

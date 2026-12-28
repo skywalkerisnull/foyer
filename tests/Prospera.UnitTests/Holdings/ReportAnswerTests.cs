@@ -82,5 +82,29 @@ public sealed class ReportAnswerTests
         }
     }
 
+    [Fact]
+    public async Task Rows_with_an_odd_sign_are_told_from_those_that_may_be_ordinary()
+    {
+        var odd = await RowAsync(new() { Code = "KSM", ReversedRows = { 4 } });
+        Assert.Contains("Row 4 of the transactions sheet may take back an earlier trade", odd, StringComparison.Ordinal);
+        Assert.Contains("delete the trade it takes back", odd, StringComparison.Ordinal);
+        var unclear = await RowAsync(new() { Code = "KSM", ReversedRows = { 4, 5 }, IsSignUnclear = true });
+        Assert.Contains("Enter the ordinary ones yourself", unclear, StringComparison.Ordinal);
+        Assert.DoesNotContain("delete", unclear, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task That_a_split_can_go_unseen_is_said_only_of_units_worked_out_from_trades()
+    {
+        const string said = "can’t always tell a split";
+        PlannedShareEntry before = new() { Kind = HoldingEntryKind.AlreadyOwn, Date = new() { Year = 2026, Month = 3, Day = 2 }, UnitsE8 = Whole.Unit, IsFromBefore = true }, buy = new(before) { Kind = HoldingEntryKind.Buy, IsFromBefore = false };
+        Assert.Contains(said, await RowAsync(new() { Entries = { before, buy } }), StringComparison.Ordinal);
+        Assert.Contains(said, await RowAsync(new() { Entries = { before }, BeforeDoubts = { ShareBeforeDoubt.EntriesHere } }), StringComparison.Ordinal);
+        // Holdings alone, trades alone, and where it is asked about already.
+        Assert.DoesNotContain(said, await RowAsync(new() { Entries = { before } }), StringComparison.Ordinal);
+        Assert.DoesNotContain(said, await RowAsync(new() { Entries = { buy } }), StringComparison.Ordinal);
+        Assert.DoesNotContain(said, await RowAsync(new() { Entries = { before, buy }, BeforeDoubts = { ShareBeforeDoubt.Split } }), StringComparison.Ordinal);
+    }
+
     private static Task<string> RowAsync(PlannedShare share) => RenderAsync<PlannedShareRow>(new() { ["Share"] = share });
 }

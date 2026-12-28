@@ -10,7 +10,27 @@ namespace Prospera.Server.Holdings.Reports;
 /// <summary>What the report says is held of one security.</summary>
 /// <param name="Row">Its row in the sheet, from 1, as a person would find it.</param>
 /// <param name="AverageMicros">What a unit cost on average; null when it isn't said.</param>
-internal sealed record ReportHolding(int Row, string Account, string Code, string Name, long UnitsE8, long? PriceMicros, DateOnly? PricedOn, long? AverageMicros);
+internal sealed record ReportHolding(int Row, string Account, string Code, string Name, long UnitsE8, long? PriceMicros, DateOnly? PricedOn, long? AverageMicros)
+{
+    private readonly long? rounding;
+
+    /// <summary>
+    /// How far what the units cost can be from the average times the units, as the average is rounded: half of its last place for each, and a cent. Excel drops the noughts at the end, so one that
+    /// ends sooner is taken to be in whole cents.
+    /// </summary>
+    public long RoundingCents
+    {
+        get
+        {
+            if (rounding is { } known) return known;
+            if (AverageMicros is not { } average) return 0;
+            var place = Whole.Dollar / 100;
+            while (place > 1 && average % place != 0) place /= 10;
+            return checked(Whole.Worth(Math.Abs(UnitsE8), place) / 2 + 1);
+        }
+        init => rounding = value;
+    }
+}
 
 /// <summary>One movement in the report. Its amounts are without a sign: the movement's word says which way it went.</summary>
 /// <param name="SettledCents">What moved in all, in Australian dollars; null when it isn't said.</param>
