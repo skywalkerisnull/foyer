@@ -85,7 +85,7 @@ public sealed record PlanModel(
 
     public string OutFragmentUrl(DateOnly date, MealSlot slot) => PlanLinks.OutFragment(WeekOf(date), date, slot);
 
-    /// <summary>The Saturday of the week in the address. <see cref="Days"/> may hold the weeks either side too (<see cref="Range"/>).</summary>
+    /// <summary>The first day of the week in the address. <see cref="Days"/> may hold the weeks either side too (<see cref="Range"/>).</summary>
     public DateOnly Start => Weeks.TryParse(WeekStart, out var start) ? start : Days[0].Date;
 
     /// <summary>How the days round today are shown; null shows the whole week, and so does a week without today.</summary>
@@ -114,13 +114,13 @@ public sealed record PlanModel(
     public IReadOnlyList<DayPlan> PastDays => ContainsToday ? [.. ShownDays.Where(d => d.Date < Today)] : [];
 
     /// <summary>What they're called: a home that looks further back can see into last week.</summary>
-    public string PastTitle => PastDays.Count switch { 1 => "Yesterday", 2 => "Last 2 days", _ when PastDays.All(d => d.Date >= Weeks.StartOf(Today)) => "Earlier this week", var n => $"Last {n} days" };
+    public string PastTitle => PastDays.Count switch { 1 => "Yesterday", 2 => "Last 2 days", _ when PastDays.All(d => d.Date >= Weeks.StartOf(Today, Ways.WeekStarts)) => "Earlier this week", var n => $"Last {n} days" };
 
     /// <summary>A day before today, on the page that holds today.</summary>
     public bool IsPast(DateOnly date) => ContainsToday && date < Today;
 
     /// <summary>The week a day is in, as its links carry it: a rolling week crosses into the next.</summary>
-    public static string WeekOf(DateOnly date) => Weeks.ToText(Weeks.StartOf(date));
+    public string WeekOf(DateOnly date) => Weeks.ToText(Weeks.StartOf(date, Ways.WeekStarts));
 
     public bool ContainsToday => Today >= Start && Today <= Start.AddDays(6);
 
@@ -138,7 +138,7 @@ public sealed record PlanModel(
     private static string Title(DateOnly start, DateOnly end) =>
         $"{(start.Month == end.Month ? start.Day.ToString(Au) : start.ToString("d MMMM", Au))} – {end.ToString("d MMMM", Au)}";
 
-    public string? WeekLabel => (Start.DayNumber - Weeks.StartOf(Today).DayNumber) switch
+    public string? WeekLabel => (Start.DayNumber - Weeks.StartOf(Today, Ways.WeekStarts).DayNumber) switch
     {
         0 => "This week",
         7 => "Next week",
@@ -149,7 +149,7 @@ public sealed record PlanModel(
     /// <summary>Nothing planned or up for a vote all week (skipped meals don't count).</summary>
     public bool IsEmpty => Days.All(d => d.Entries.All(e => e.Status == MealEntryStatus.Skipped));
 
-    public string ThisWeekUrl => $"/mise/plan/{Weeks.ToText(Weeks.StartOf(Today))}";
+    public string ThisWeekUrl => $"/mise/plan/{Weeks.ToText(Weeks.StartOf(Today, Ways.WeekStarts))}";
 
     public string WeekUrl(int weeks) => $"/mise/plan/{Weeks.ToText(Start.AddDays(7 * weeks))}";
 
@@ -294,14 +294,14 @@ public static class PlanLoader
     public static async Task<PlanModel> LoadAsync(MiseApiClient api, string? weekText, DateOnly today, PlanMay may, PlanWays ways, string? error,
         CancellationToken ct, string? myName = null, string? shelfQuery = null, PlanRange? range = null, bool earlier = false)
     {
-        var start = Weeks.StartOf(Weeks.TryParse(weekText, out var w) ? w : today);
+        var start = Weeks.StartOf(Weeks.TryParse(weekText, out var w) ? w : today, ways.WeekStarts);
         var loading = new Dictionary<DateOnly, Task<Week>>();
         Task<Week> WeekAsync(DateOnly s) => loading.TryGetValue(s, out var task) ? task : loading[s] = api.GetWeekAsync(Weeks.ToText(s), ct);
         var week = WeekAsync(start);
         // A rolling range reaches into the weeks either side of this one.
-        var starts = range is { } r && start == Weeks.StartOf(today) ? PlanRanges.WeeksOf(r, today, ways).Append(start).Distinct().Order().ToList() : [start];
+        var starts = range is { } r && start == Weeks.StartOf(today, ways.WeekStarts) ? PlanRanges.WeeksOf(r, today, ways).Append(start).Distinct().Order().ToList() : [start];
         var weeks = starts.Select(WeekAsync).ToList();
-        // Saturday morning asks about Friday, which is last week.
+        // On a week's first morning yesterday is last week.
         var previous = may.Plan && may.Cook && today == start ? WeekAsync(start.AddDays(-7)) : null;
         var freezer = may.Plan ? api.ListFreezerBatchesAsync(false, ct) : null;
         var people = api.ListPeopleAsync(ct);
@@ -338,7 +338,7 @@ public static class PlanLoader
         }
 
         // Meals from the last three days, which may sit in last week.
-        var weeks = new[] { Weeks.StartOf(today.AddDays(-LeftoversRules.FridgeDays)), Weeks.StartOf(today.AddDays(-1)) }.Distinct().Select(weekOf).ToList();
+        var weeks = new[] { Weeks.StartOf(today.AddDays(-LeftoversRules.FridgeDays), ways.WeekStarts), Weeks.StartOf(today.AddDays(-1), ways.WeekStarts) }.Distinct().Select(weekOf).ToList();
         var pantry = await api.ListPantryItemsAsync(ct);
         var garden = Shelf.GardenNames(pantry);
         IReadOnlyList<RecipeMatch> matches = garden.Count == 0 ? [] : await api.MatchRecipesAsync(garden.Take(20), ct);

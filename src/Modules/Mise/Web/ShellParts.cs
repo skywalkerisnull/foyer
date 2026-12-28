@@ -12,7 +12,7 @@ internal static class ShellParts
     {
         routes.MapGet("/_parts/to-buy", async (MiseApiClient api, TimeProvider clock, IConfiguration configuration, CancellationToken ct) =>
         {
-            var list = await api.GetShoppingListAsync(Weeks.ToText(Weeks.StartOf(Weeks.Today(clock, configuration))), ct);
+            var list = await api.GetShoppingListAsync(Weeks.ToText(Weeks.Today(clock, configuration)), ct);
             return Badge(list.Items.Count(i => !i.Checked), "to buy");
         });
 
@@ -30,7 +30,7 @@ internal static class ShellParts
 }
 
 /// <summary>The planned meals, on Foyer's calendar. A meal's dishes are part of it, and what's only suggested isn't on yet.</summary>
-internal sealed class MealDates(MiseApiClient api) : IDates
+internal sealed class MealDates(MiseApiClient api, WeekRule rule) : IDates
 {
     public string Module => MiseModule.Id;
 
@@ -38,7 +38,7 @@ internal sealed class MealDates(MiseApiClient api) : IDates
     public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct)
     {
         var starts = new List<DateOnly>();
-        for (var week = Weeks.StartOf(first); week <= last; week = week.AddDays(7)) starts.Add(week);
+        for (var week = Weeks.StartOf(first, rule.Starts); week <= last; week = week.AddDays(7)) starts.Add(week);
         var weeks = await Task.WhenAll(starts.Select(w => api.GetWeekAsync(Weeks.ToText(w), ct)));
         return [.. weeks.SelectMany(w => w.Entries.Where(e => e.Status == MealEntryStatus.Planned && e.WithEntryId.Length == 0).Select(e => (Week: w.WeekStart, Meal: e)))
             .Select(m => (m.Week, m.Meal, Day: Weeks.TryParse(m.Meal.Date, out var day) ? day : default)).Where(m => m.Day >= first && m.Day <= last)
@@ -59,4 +59,13 @@ internal sealed class RecipeSearch(MiseApiClient api) : ISearch
     [Rpc("ListRecipes")]
     public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
         [.. (await api.ListRecipesAsync(words, ct)).Recipes.Take(8).Select(r => new SearchHit(r.Title, "Recipe", $"/mise/recipes/{Uri.EscapeDataString(r.Id)}"))];
+}
+
+/// <summary>Which day weeks start on, for Foyer's settings page.</summary>
+internal sealed class WeekStartKept(MiseApiClient api) : IKeepsSettings
+{
+    public string Module => MiseModule.Id;
+
+    public async Task<IReadOnlyList<KeptByPart>> GetAsync(ClaimsPrincipal user, CancellationToken ct) =>
+        await api.GetWeekStartAsync(ct) is var now ? [new(MiseSettings.WeekStarts.Id, now.Starts, MiseSettings.WeekStartPage, now.ChangeTime?.ToDateTimeOffset())] : [];
 }

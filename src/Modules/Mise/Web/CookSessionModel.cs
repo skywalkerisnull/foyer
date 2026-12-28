@@ -210,7 +210,7 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
         var instants = new List<DateTimeOffset>();
         if (session.Plan?.ServeTime is { } serve) instants.Add(serve.ToDateTimeOffset());
         if (session.CreateTime is { } created) instants.Add(created.ToDateTimeOffset());
-        foreach (var week in instants.Select(i => Weeks.StartOf(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(i, zone).DateTime))).Distinct())
+        foreach (var week in instants.Select(i => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(i, zone).DateTime)).Distinct())
         {
             var entries = (await api.GetWeekAsync(Weeks.ToText(week), ct)).Entries;
             if (entries.FirstOrDefault(e => e.Id == session.MealEntryId) is { } entry) return entry.Slot;

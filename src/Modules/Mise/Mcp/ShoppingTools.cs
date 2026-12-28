@@ -13,9 +13,9 @@ internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IConf
 {
     private const string AnyDate = "Any date in the week, YYYY-MM-DD. Leave out for this week.";
 
-    private string Start(string? date) => Weeks.ToText(Weeks.StartOf(Weeks.TryParse(date, out var d) ? d
+    private string Start(string? date) => Weeks.ToText(Weeks.TryParse(date, out var d) ? d
         : string.IsNullOrEmpty(date) ? Weeks.Today(clock, configuration)
-        : throw new ModelContextProtocol.McpException("Give the date as YYYY-MM-DD.")));
+        : throw new ModelContextProtocol.McpException("Give the date as YYYY-MM-DD."));
 
     [Rpc("GetShoppingList")]
     [McpServerTool(Name = "get_shopping_list", Title = "The shopping list", ReadOnly = true, OpenWorld = false)]
