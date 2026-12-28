@@ -9,7 +9,7 @@
 
   var MINUTE = 60000;
   // The home's own (settings), from /mise/offline/data. These are for a copy saved before it had them.
-  var ways = { eatAt: '18:30', ovenHeats: 20, airFryerHeats: 3, liked: 'DONENESS_MEDIUM_RARE' };
+  var ways = { eatAt: '18:30', ovenHeats: 20, airFryerHeats: 3, liked: 'DONENESS_UNSPECIFIED' };
   var DONENESS = {
     DONENESS_RARE: 'Rare', DONENESS_MEDIUM_RARE: 'Medium rare', DONENESS_MEDIUM: 'Medium', DONENESS_MEDIUM_WELL: 'Medium well',
     DONENESS_WELL_DONE: 'Well done',
@@ -403,11 +403,12 @@
     return t ? 'Probe ' + t.targetCoreC + ' °C in the centre for ' + DONENESS[t.doneness].toLowerCase() : '';
   }
   // As RoastCalculator.DonenessOr: how roasts are liked (a meal's own, MealEntry.likedDoneness, else whoever is asking), or the guide's next that's more done.
+  // DONENESS_UNSPECIFIED: nobody has chosen.
   var RAREST_FIRST = ['DONENESS_RARE', 'DONENESS_MEDIUM_RARE', 'DONENESS_MEDIUM', 'DONENESS_MEDIUM_WELL', 'DONENESS_WELL_DONE'];
   function defaultDoneness(profile, meals) {
-    var liked = RAREST_FIRST.indexOf(meals) >= 0 ? meals : ways.liked;
+    var liked = meals || ways.liked;
     var has = function (d) { return profile.timings.some(function (t) { return t.doneness === d; }); };
-    if (liked !== 'DONENESS_MEDIUM_RARE') {
+    if (RAREST_FIRST.indexOf(liked) >= 0) {
       var offered = RAREST_FIRST.filter(has);
       if (offered.length > 0) return offered.find(function (d) { return RAREST_FIRST.indexOf(d) >= RAREST_FIRST.indexOf(liked); }) || offered[offered.length - 1];
     }

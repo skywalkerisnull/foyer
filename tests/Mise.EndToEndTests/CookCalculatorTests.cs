@@ -275,7 +275,7 @@ public class CookCalculatorTests(E2eFixture fixture)
         }
 
         RoastProfile[] guides = [Guide(Doneness.Rare, Doneness.MediumRare, Doneness.Medium, Doneness.MediumWell, Doneness.WellDone), Guide(Doneness.Medium, Doneness.WellDone), Guide(Doneness.Rare, Doneness.Medium), Guide(Doneness.WellDone), Guide(Doneness.Rare, Doneness.WellDone)];
-        foreach (var liked in new[] { Doneness.Rare, Doneness.MediumRare, Doneness.Medium, Doneness.MediumWell, Doneness.WellDone })
+        foreach (var liked in new[] { Doneness.Unspecified, Doneness.Rare, Doneness.MediumRare, Doneness.Medium, Doneness.MediumWell, Doneness.WellDone })
         foreach (var guide in guides)
         {
             var theirs = await page.EvaluateAsync<string>("([ways, guide]) => { window.miseCalc.use(JSON.parse(ways)); return window.miseCalc.donenessName(window.miseCalc.defaultDoneness(JSON.parse(guide))); }",

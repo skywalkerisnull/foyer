@@ -473,7 +473,7 @@ message MealEntry {
   mise.cooking.v1.Doneness doneness = 44;
   // How well done its roasts are liked, for when doneness doesn't say: as the one person cooking it chose for
   // themselves, or as the home did when nobody, or more than one, is. It's a wish: a roast guide that doesn't offer
-  // it is cooked to the next it has that's more done. Output only.
+  // it is cooked to the next it has that's more done. Unspecified when nobody has chosen: the guide's default. Output only.
   mise.cooking.v1.Doneness liked_doneness = 45;
 }
 

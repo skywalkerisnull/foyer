@@ -67,11 +67,11 @@ public static class RoastCalculator
 
     /// <summary>
     /// As roasts are <paramref name="liked"/>, where the guide offers that; else the next it has that's more done, never less while there's one, or the
-    /// most done it has. Medium rare is what a guide is cooked to when nobody says, so for it (or nothing) it's <see cref="DefaultDoneness"/>.
+    /// most done it has. When nobody has chosen (unspecified) it's <see cref="DefaultDoneness"/>.
     /// </summary>
     public static Doneness DonenessOr(RoastProfile profile, Doneness liked)
     {
-        if (liked is Doneness.Unspecified or Doneness.MediumRare || profile.Timings.Count == 0) return DefaultDoneness(profile);
+        if (liked == Doneness.Unspecified || profile.Timings.Count == 0) return DefaultDoneness(profile);
         var offered = profile.Timings.Select(t => t.Doneness).Order().ToList();
         return offered.FirstOrDefault(d => d >= liked, offered[^1]);
     }
@@ -80,14 +80,15 @@ public static class RoastCalculator
     public static Doneness DonenessOr(RoastProfile profile, Doneness said, Doneness liked) =>
         said != Doneness.Unspecified && profile.Timings.Any(t => t.Doneness == said) ? said : DonenessOr(profile, liked);
 
-    /// <summary>How roasts are liked (<see cref="MiseSettings.Doneness"/>).</summary>
+    /// <summary>How roasts are liked (<see cref="MiseSettings.Doneness"/>); unspecified when nobody has chosen.</summary>
     public static Doneness Liked(string chosen) => chosen switch
     {
         "rare" => Doneness.Rare,
+        "medium_rare" => Doneness.MediumRare,
         "medium" => Doneness.Medium,
         "medium_well" => Doneness.MediumWell,
         "well_done" => Doneness.WellDone,
-        _ => Doneness.MediumRare,
+        _ => Doneness.Unspecified,
     };
 
     /// <summary>The first stage's temperature: the first "220°C" in its note, else the main one.</summary>

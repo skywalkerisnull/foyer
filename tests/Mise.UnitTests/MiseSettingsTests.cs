@@ -69,7 +69,7 @@ public class MiseSettingsTests
     [InlineData("mise.eat_at", "18:30")]
     [InlineData("mise.oven_heats", "20")]
     [InlineData("mise.air_fryer_heats", "3")]
-    [InlineData("mise.doneness", "medium_rare")]
+    [InlineData("mise.doneness", "usual")]
     [InlineData("mise.kept_offline", "2")]
     [InlineData("mise.start_by_ahead", "15")]
     [InlineData("mise.chime_loud", "usual")]
@@ -453,6 +453,7 @@ public class MiseSettingsTests
     [Theory]
     [Setting("mise.doneness")]
     [InlineData("rare", Doneness.Rare, Doneness.Medium, Doneness.WellDone)]
+    [InlineData("usual", Doneness.MediumRare, Doneness.Medium, Doneness.WellDone)]
     [InlineData("medium_rare", Doneness.MediumRare, Doneness.Medium, Doneness.WellDone)]
     [InlineData("medium", Doneness.Medium, Doneness.Medium, Doneness.WellDone)]
     [InlineData("medium_well", Doneness.WellDone, Doneness.WellDone, Doneness.WellDone)]
@@ -470,8 +471,10 @@ public class MiseSettingsTests
         Assert.Equal(beef, RoastCalculator.DonenessOr(CookSamples.RibEyeProfile(), Doneness.Unspecified, wanted));
         Assert.Equal(pork, RoastCalculator.DonenessOr(Guide(Doneness.Medium, Doneness.WellDone), Doneness.Unspecified, wanted));
         Assert.Equal(chicken, RoastCalculator.DonenessOr(Guide(Doneness.WellDone), Doneness.Unspecified, wanted));
-        // Nothing more done to be had: the most it has. Medium rare is what a guide is cooked to anyway, as it always was.
+        // Nothing more done to be had: the most it has.
         Assert.Equal(wanted == Doneness.Rare ? Doneness.Rare : Doneness.Medium, RoastCalculator.DonenessOr(Guide(Doneness.Rare, Doneness.Medium), wanted));
+        // Medium rare that somebody chose is never cooked less. Nobody having chosen, it's as it always was: the guide's first.
+        Assert.Equal(liked is "usual" or "rare" ? Doneness.Rare : Doneness.WellDone, RoastCalculator.DonenessOr(Guide(Doneness.Rare, Doneness.WellDone), wanted));
         // What was said for this roast still wins.
         Assert.Equal(Doneness.Medium, RoastCalculator.DonenessOr(CookSamples.RibEyeProfile(), Doneness.Medium, wanted));
         Assert.Equal((2000, Doneness.Medium), MealRoasts.Stored(2000, (short)Doneness.Medium, CookSamples.RibEyeProfile(), wanted));
@@ -508,7 +511,7 @@ public class MiseSettingsTests
         var mine = new CookWays { Liked = Doneness.Rare };
         Doneness Opens(Doneness meals) => StartCookingModel.Resolve(new StartCookingQuery { Entry = "e" }, CookSamples.RibEye(), CookSamples.RibEyeProfile(), CookSamples.People(), CookSamples.At(14, 0), CookSamples.Zone,
             new MealEntry { Id = "e", RecipeId = CookSamples.RibEye().Id, Kind = MealKind.Recipe, Status = MealEntryStatus.Planned, LikedDoneness = meals }, mine).Doneness;
-        Assert.Equal((Doneness.WellDone, Doneness.Rare), (Opens(Doneness.WellDone), Opens(Doneness.Unspecified)));
+        Assert.Equal((Doneness.WellDone, Doneness.MediumRare), (Opens(Doneness.WellDone), Opens(Doneness.Unspecified)));
     }
 
     [Fact]

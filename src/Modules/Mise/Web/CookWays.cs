@@ -11,7 +11,7 @@ public sealed record CookWays
     /// <summary>When a meal with no time of its own is eaten, and until when "Eat at a set time" is what a sheet starts on.</summary>
     public TimeOnly EatAt { get; init; } = MiseSettings.EatAt.Usually();
     public HeatingUp Heats { get; init; } = HeatingUp.Usual;
-    /// <summary>How roasts are liked, where their guide offers it.</summary>
+    /// <summary>How roasts are liked, where their guide offers it; unspecified when nobody has chosen.</summary>
     public Doneness Liked { get; init; } = RoastCalculator.Liked(MiseSettings.Doneness.Usually());
     public TimeSpan AlarmEvery { get; init; } = MiseSettings.AlarmEvery.Usually();
     public TimeSpan AlarmFor { get; init; } = MiseSettings.AlarmFor.Usually();
