@@ -181,6 +181,13 @@ public partial class ChartPagesTests(Containers containers)
         var nappies = await Words("nappies");
         Assert.Contains("1 wet and 1 dirty a day", nappies);
         Assert.Contains("The bars count every wet nappy, small ones too", nappies);
+        // Beside each other for a month, and a plot each when the bars would be too thin, or one is turned off.
+        foreach (var (address, heaps, plots) in new[] { ("nappies", true, 1), ("nappies?range=90", false, 2), ("nappies?off=wet", false, 1) })
+        {
+            var page = await browser.PageAsync("/feeding/charts/" + address);
+            Assert.Equal((heaps, plots), (page.Contains("heap side", StringComparison.Ordinal), Regex.Count(page, "class=\"area\"")));
+            Assert.Equal(heaps, page.Contains(": 1 wet, 1 dirty", StringComparison.Ordinal));
+        }
         Assert.Contains("8h a day", await Words("sleep"));
         Assert.Contains("Most often asleep from 20:00 to 04:00", await Words("sleep?view=hours"));
     }

@@ -135,8 +135,17 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
         var (days, _) = await DaysAsync(at, d => d.Wet + d.Dirty > 0, ct);
         if (days.Count == 0) return Chart.Nothing("No nappies recorded in this time.");
         List<Plot> plots = [];
-        if (at.Shows("wet")) plots.Add(new Plot("Wet", "nappies", ["Wet"]) { Colours = ["wet"], Slots = Slots(at, days, [("", d => d.Wet)], v => $"{v[0]:0.#} wet"), Bottom = Dates(at), Limit = at.Shows("least") ? (5, "5 wet") : null, Whole = true }.Scaled());
-        if (at.Shows("dirty")) plots.Add(new Plot("Dirty", "nappies", ["Dirty"]) { Colours = ["dirty"], Slots = Slots(at, days, [("", d => d.Dirty)], v => $"{v[0]:0.#} dirty"), Bottom = Dates(at), Whole = true }.Scaled());
+        // Beside each other, as the family's app has them. Over many days the bars would be too thin, so each has a plot.
+        if (at.Days <= 31 && at.Shows("wet") && at.Shows("dirty"))
+        {
+            plots.Add(new Plot("Wet and dirty", "nappies", ["Wet", "Dirty"])
+            {
+                Colours = ["wet", "dirty"], Side = true, Bottom = Dates(at), Limit = at.Shows("least") ? (5, "5 wet") : null, Whole = true,
+                Slots = Slots(at, days, [("wet", d => d.Wet), ("dirty", d => d.Dirty)], v => $"{v[0]:0.#} wet, {v[1]:0.#} dirty"),
+            }.Scaled());
+        }
+        else if (at.Shows("wet")) plots.Add(new Plot("Wet", "nappies", ["Wet"]) { Colours = ["wet"], Slots = Slots(at, days, [("", d => d.Wet)], v => $"{v[0]:0.#} wet"), Bottom = Dates(at), Limit = at.Shows("least") ? (5, "5 wet") : null, Whole = true }.Scaled());
+        if (plots.All(p => p.Name != "Wet and dirty") && at.Shows("dirty")) plots.Add(new Plot("Dirty", "nappies", ["Dirty"]) { Colours = ["dirty"], Slots = Slots(at, days, [("", d => d.Dirty)], v => $"{v[0]:0.#} dirty"), Bottom = Dates(at), Whole = true }.Scaled());
         return new($"{Mean(days, d => d.Wet):0.#} wet and {Mean(days, d => d.Dirty):0.#} dirty a day",
             Average + " The bars count every wet nappy, small ones too. From the fifth day, at least 5 heavy disposables or 6 very wet cloth nappies in 24 hours is usual for a baby fed only on breast milk. Ask a nurse or doctor about fewer.",
             plots, ["Day", "Wet", "Dirty", "Total"], Rows(days, (_, d) => [$"{d.Wet}", $"{d.Dirty}", $"{d.Wet + d.Dirty}"]))
