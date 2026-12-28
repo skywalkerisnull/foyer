@@ -20,6 +20,9 @@ public sealed class NoticeTests(Services services)
 
     private Task<Arrangement> StartAsync(bool split, Delta.Board board) => Arrangement.StartAsync(services, split, ["alpha", "delta"], () => [new Alpha(), new Delta(board)], null);
 
+    /// <summary>Signing in is what makes somebody one of the household, and only they are told. A token alone, or asking <c>/v1/me</c>, doesn't; this does.</summary>
+    private static async Task ComeInAsync(HttpClient who) => await who.GetStringAsync("/v1/assistants", Ct);
+
     private static async Task<int> TellAsync(Arrangement foyer, Notice notice, string about, NotificationKind? kind = null)
     {
         await using var scope = foyer.Of("delta").Services.CreateAsyncScope();
@@ -66,8 +69,8 @@ public sealed class NoticeTests(Services services)
         await using var foyer = await StartAsync(split, board);
         using var alex = await foyer.ApiAsync("parent");
         using var sam = await foyer.ApiAsync("child");
-        await alex.GetStringAsync("/v1/me", Ct);
-        await sam.GetStringAsync("/v1/me", Ct);
+        await ComeInAsync(alex);
+        await ComeInAsync(sam);
         Assert.Equal(2, await TellAsync(foyer, Dose, "one"));
         Assert.Equal(0, await TellAsync(foyer, Dose, "one"));
         // What's only news goes to phones alone, and there are none.
@@ -102,7 +105,7 @@ public sealed class NoticeTests(Services services)
         var board = new Delta.Board { Waiting = [new("Amoxicillin, 5 mL", "Due at 2 pm", "/alpha/plan", "Give", "2 pm", "dose:1"), new("Fix the tap", "It drips", "/alpha/plan")] };
         await using var foyer = await StartAsync(split, board);
         using var alex = await foyer.ApiAsync("parent");
-        await alex.GetStringAsync("/v1/me", Ct);
+        await ComeInAsync(alex);
         await TellAsync(foyer, Dose, "one");
         var all = await ListAsync(alex);
         Assert.Equal(["Amoxicillin, 5 mL", "Fix the tap"], all.Select(a => a.Title));
@@ -140,7 +143,7 @@ public sealed class NoticeTests(Services services)
         var board = new Delta.Board();
         await using var foyer = await StartAsync(true, board);
         using var alex = await foyer.ApiAsync("parent");
-        await alex.GetStringAsync("/v1/me", Ct);
+        await ComeInAsync(alex);
         await TellAsync(foyer, Dose, "one");
         var key = Assert.Single(await ListAsync(alex)).Key;
         await foyer.StopOneAsync("delta");
@@ -159,7 +162,7 @@ public sealed class NoticeTests(Services services)
         var board = new Delta.Board { Waiting = [new("Fix the tap", "It drips", "/alpha/plan")] };
         await using var foyer = await StartAsync(false, board);
         using var alex = await foyer.ApiAsync("parent");
-        await alex.GetStringAsync("/v1/me", Ct);
+        await ComeInAsync(alex);
         await TellAsync(foyer, Dose, "one");
         Assert.Equal(2, (await ListAsync(alex)).Length);
         await SqlAsync(foyer, "UPDATE home.notices SET words = 'CfDJ8' || md5(words)");
@@ -174,8 +177,8 @@ public sealed class NoticeTests(Services services)
         await using var foyer = await StartAsync(false, board);
         using var alex = await foyer.ApiAsync("parent");
         using var sam = await foyer.ApiAsync("child");
-        await alex.GetStringAsync("/v1/me", Ct);
-        await sam.GetStringAsync("/v1/me", Ct);
+        await ComeInAsync(alex);
+        await ComeInAsync(sam);
         await TellAsync(foyer, Dose, "one");
         Assert.Single(await ListAsync(sam));
         (await alex.PutAsJsonAsync("/v1/parts/delta", new { adultsOnly = true }, Ct)).EnsureSuccessStatusCode();
@@ -197,7 +200,7 @@ public sealed class NoticeTests(Services services)
         var board = new Delta.Board();
         await using var foyer = await StartAsync(false, board);
         using var alex = await foyer.ApiAsync("parent");
-        await alex.GetStringAsync("/v1/me", Ct);
+        await ComeInAsync(alex);
         await SqlAsync(foyer, "INSERT INTO home.assistant_grants (person_id, assistant, part, may_change, until, given_at) SELECT id, 'helper', p, true, now() + interval '1 day', now() FROM home.people, unnest(ARRAY['home', 'delta']) p");
         await TellAsync(foyer, Dose, "one");
         var key = Assert.Single(await ListAsync(alex)).Key;
@@ -226,7 +229,7 @@ public sealed class NoticeTests(Services services)
     {
         await using var foyer = await StartAsync(false, new Delta.Board());
         using var alex = await foyer.ApiAsync("parent");
-        await alex.GetStringAsync("/v1/me", Ct);
+        await ComeInAsync(alex);
         await TellAsync(foyer, Dose, "one");
         await TellAsync(foyer, Dose with { Tag = "dose-2", About = "dose:2" }, "two");
         await using var scope = foyer.Of("delta").Services.CreateAsyncScope();
@@ -271,7 +274,7 @@ public sealed class NoticeTests(Services services)
     {
         await using var foyer = await Arrangement.StartAsync(services, false, ["alpha", "delta"], () => [new Alpha(), new Delta(new())], null, "--Push:Enabled=false");
         using var alex = await foyer.ApiAsync("parent");
-        await alex.GetStringAsync("/v1/me", Ct);
+        await ComeInAsync(alex);
         Assert.Equal(1, await TellAsync(foyer, Dose, "one"));
         Assert.Equal(Dose.Title, Assert.Single(await ListAsync(alex)).Title);
         Assert.Empty(foyer.Pushes.Sent);
@@ -284,8 +287,9 @@ public sealed class NoticeTests(Services services)
         using var alex = await foyer.SignInAsync("alex");
         await TellAsync(foyer, Dose, "one");
         var key = Assert.Single((await alex.GetFromJsonAsync<string[]>("/attention/listed", Ct))!);
-        // Only as JSON, which another site can't send without asking.
-        Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await alex.PostAsync("/attention/opened", new FormUrlEncodedContent([new("key", key)]), Ct)).StatusCode);
+        // Only as JSON, which another site can't send without asking. It's 404 and not 415 because gRPC's address for a method that isn't there is any two pieces, and matches first.
+        Assert.Equal(HttpStatusCode.NotFound, (await alex.PostAsync("/attention/opened", new FormUrlEncodedContent([new("key", key)]), Ct)).StatusCode);
+        Assert.Single((await alex.GetFromJsonAsync<string[]>("/attention/listed", Ct))!);
         Assert.Equal(HttpStatusCode.NoContent, (await alex.PostAsJsonAsync("/attention/opened", new { key }, Ct)).StatusCode);
         Assert.Empty((await alex.GetFromJsonAsync<string[]>("/attention/listed", Ct))!);
     }
