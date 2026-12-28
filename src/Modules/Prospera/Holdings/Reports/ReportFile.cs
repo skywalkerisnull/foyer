@@ -1,0 +1,205 @@
+using System.Globalization;
+using System.Text;
+using ExcelDataReader;
+using ExcelDataReader.Exceptions;
+using Prospera.Server.Imports.Parsing;
+
+namespace Prospera.Server.Holdings.Reports;
+
+/// <summary>What the report says is held of one security.</summary>
+/// <param name="Row">Its row in the sheet, from 1, as a person would find it.</param>
+/// <param name="AverageMicros">What a unit cost on average; null when it isn't said.</param>
+internal sealed record ReportHolding(int Row, string Account, string Code, string Name, long UnitsE8, long? PriceMicros, DateOnly? PricedOn, long? AverageMicros);
+
+/// <summary>One movement in the report. Its amounts are without a sign: the movement's word says which way it went.</summary>
+/// <param name="SettledCents">What moved in all, in Australian dollars; null when it isn't said.</param>
+internal sealed record ReportTrade(
+    int Row, string Account, string Code, string Name, DateOnly Date, string Movement, string? Reference, long UnitsE8, bool IsMinus, long? PriceMicros, long? ValueCents,
+    long BrokerageCents, long? SettledCents);
+
+/// <summary>What came out of a report, and how much of it doesn't come in.</summary>
+/// <param name="Elsewhere">Rows that aren't on the ASX in Australian dollars.</param>
+/// <param name="Income">Rows of interest and dividends, which aren't read.</param>
+/// <param name="Unreadable">The rows of the two sheets that couldn't be read, as people count rows.</param>
+internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOnlyList<ReportTrade> Trades, int Elsewhere, int Income, IReadOnlyList<string> Unreadable)
+{
+    private const int MostRows = 20_000, MostColumns = 60, MostBlankRows = 500, HeadingsWithin = 15;
+    private const string HoldingsSheet = "Domestic Holdings", TradesSheet = "Domestic Portfolio Transactions", Asx = ".ASX";
+    private static readonly string[] Abroad = ["International Holdings", "Int. Portfolio Transactions"];
+
+    static ReportFile() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
+    /// <summary>Whether a file starts as an old Excel file does.</summary>
+    public static bool IsOldExcel(ReadOnlySpan<byte> content) => content.StartsWith((ReadOnlySpan<byte>)[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
+
+    /// <exception cref="ImportFileException">It isn't a report that can be read. The message is for a person.</exception>
+    public static ReportFile Read(byte[] content)
+    {
+        var sheets = Sheets(content);
+        var (held, traded) = (sheets.GetValueOrDefault(HoldingsSheet), sheets.GetValueOrDefault(TradesSheet));
+        if (held is null && traded is null) throw new ImportFileException("This Excel file isn't nabtrade's Transactions report. For a bank account, export CSV, OFX or QIF.");
+
+        var (holdings, trades, unreadable, elsewhere) = (new List<ReportHolding>(), new List<ReportTrade>(), new List<string>(), 0);
+        foreach (var row in held is null ? [] : Rows(held, HoldingsSheet, "Code", "Quantity"))
+        {
+            if (Code(row["Code"]) is not { } code) elsewhere++;
+            else if (Number(row["Quantity"], 8) is not { } units) unreadable.Add($"{HoldingsSheet}, row {row.Number}");
+            else
+            {
+                holdings.Add(new(row.Number, Text(row["Account"]), code, Text(row["Description"]), units, Price(row["Market Price"]), Day(row["Market Price As At"]), Price(row["Average Price"])));
+            }
+        }
+
+        foreach (var row in traded is null ? [] : Rows(traded, TradesSheet, "Code", "Date", "Movement Type", "Quantity"))
+        {
+            if (Code(row["Code"]) is not { } code || Text(row["Exchange Currency"]) is not ("" or "AUD")) elsewhere++;
+            else if (Day(row["Date"]) is not { } date || Number(row["Quantity"], 8) is not { } units || units == 0 || Text(row["Movement Type"]) is not { Length: > 0 } movement)
+            {
+                unreadable.Add($"{TradesSheet}, row {row.Number}");
+            }
+            else
+            {
+                var fees = Math.Abs(Cents(row["Brokerage"]) ?? 0) + Math.Abs(Cents(row["Other Fees"]) ?? 0);
+                trades.Add(new(row.Number, Text(row["Account"]), code, Text(row["Description"]), date, movement, Text(row["Confirmation Number"]) is { Length: > 0 } reference ? reference : null,
+                    Math.Abs(units), units < 0, Price(row["Transaction Price"]), Abs(Cents(row["Value"])), fees, Abs(Cents(row["Settlement Amount (AUD)"]))));
+            }
+        }
+
+        elsewhere += Abroad.Sum(name => Count(sheets.GetValueOrDefault(name), "Code"));
+        return new(holdings, trades, elsewhere, Count(sheets.GetValueOrDefault("Interest and dividends"), "Date"), unreadable);
+    }
+
+    private static Dictionary<string, List<object?[]>> Sheets(byte[] content)
+    {
+        var sheets = new Dictionary<string, List<object?[]>>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var reader = ExcelReaderFactory.CreateBinaryReader(new MemoryStream(content, writable: false));
+            do
+            {
+                var rows = new List<object?[]>();
+                // A damaged file can say it goes on for ever with nothing in it.
+                var blank = 0;
+                while (blank < MostBlankRows && reader.Read())
+                {
+                    if (rows.Count == MostRows) throw new ImportFileException("A sheet in the file has more than 20,000 rows. Export a shorter period.");
+                    var row = new object?[Math.Min(reader.FieldCount, MostColumns)];
+                    for (var i = 0; i < row.Length; i++) row[i] = reader.GetValue(i);
+                    blank = row.All(cell => cell is null) ? blank + 1 : 0;
+                    rows.Add(row);
+                }
+
+                sheets.TryAdd(OneLine(reader.Name), rows);
+            }
+            while (reader.NextResult());
+        }
+        // A damaged file fails in the reader in many ways, and none of them says more to a person than this.
+        catch (Exception ex) when (ex is ExcelReaderException or IOException or ArgumentException or InvalidOperationException or IndexOutOfRangeException or FormatException
+            or OverflowException or NotSupportedException or NullReferenceException or InvalidCastException or KeyNotFoundException)
+        {
+            throw new ImportFileException("The Excel file can't be read. It may be damaged or have a password.");
+        }
+
+        return sheets;
+    }
+
+    private sealed class SheetRow(int number, object?[] cells, IReadOnlyDictionary<string, int> columns)
+    {
+        public int Number => number;
+        public object? this[string heading] => columns.TryGetValue(heading, out var at) && at < cells.Length ? cells[at] : null;
+    }
+
+    /// <summary>The rows under the headings, to the first without anything in the first column that is needed. Footnotes are below that.</summary>
+    private static IEnumerable<SheetRow> Rows(List<object?[]> sheet, string name, params string[] needed)
+    {
+        for (var top = 0; top < Math.Min(sheet.Count, HeadingsWithin); top++)
+        {
+            var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < sheet[top].Length; i++)
+            {
+                if (Heading(sheet[top][i]) is { Length: > 0 } heading) columns.TryAdd(heading, i);
+            }
+
+            if (!columns.ContainsKey(needed[0])) continue;
+            if (needed.FirstOrDefault(n => !columns.ContainsKey(n)) is { } missing) throw new ImportFileException($"The sheet \"{name}\" has no column called \"{missing}\".");
+            return sheet.Skip(top + 1).Select((cells, i) => new SheetRow(top + 2 + i, cells, columns)).TakeWhile(row => Text(row[needed[0]]).Length > 0);
+        }
+
+        // An empty part has no headings.
+        return sheet.Count <= 2 ? [] : throw new ImportFileException($"The sheet \"{name}\" has no column called \"{needed[0]}\".");
+    }
+
+    private static int Count(List<object?[]>? sheet, string first)
+    {
+        try
+        {
+            return sheet is null ? 0 : Rows(sheet, "", first).Count();
+        }
+        catch (ImportFileException)
+        {
+            return 0; // it isn't read, so how it is laid out is nothing to refuse over
+        }
+    }
+
+    /// <summary>A heading without the footnote's mark: "Average Price(1)".</summary>
+    private static string Heading(object? cell)
+    {
+        var text = Text(cell);
+        return text is [.. var before, '(', >= '0' and <= '9', ')'] ? before.TrimEnd() : text;
+    }
+
+    /// <summary>The code without its market; null when it isn't on the ASX.</summary>
+    private static string? Code(object? cell)
+    {
+        var text = Text(cell).ToUpperInvariant();
+        return text.EndsWith(Asx, StringComparison.Ordinal) && text.Length > Asx.Length ? text[..^Asx.Length] : null;
+    }
+
+    private static string Text(object? cell) => cell switch
+    {
+        null => "",
+        double number => Written(number) ?? "",
+        _ => OneLine(Convert.ToString(cell, CultureInfo.InvariantCulture) ?? ""),
+    };
+
+    private static string OneLine(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private static DateOnly? Day(object? cell)
+    {
+        if (cell is DateTime time) return DateOnly.FromDateTime(time);
+        return DateOnly.TryParseExact(Text(cell), ["d/M/yyyy", "d MMM yyyy", "d-MMM-yyyy", "yyyy-MM-dd"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+    }
+
+    private static long? Price(object? cell) => Number(cell, 6) is > 0 and var micros ? micros : null;
+    private static long? Cents(object? cell) => Number(cell, 2);
+    private static long? Abs(long? cents) => cents is { } some ? Math.Abs(some) : null;
+
+    /// <summary>
+    /// A whole number of the smallest part, to the nearest. Excel keeps a number in floating point, so it is read from its shortest text and never worked with as
+    /// it is. Null for anything that isn't a number.
+    /// </summary>
+    internal static long? Number(object? cell, int places)
+    {
+        var text = cell switch
+        {
+            double number => Written(number),
+            int number => number.ToString(CultureInfo.InvariantCulture),
+            string typed => OneLine(typed).Replace("$", "", StringComparison.Ordinal).Replace(",", "", StringComparison.Ordinal),
+            _ => null,
+        };
+        if (text is null) return null;
+        var minus = text.StartsWith('-') || text is ['(', .., ')'];
+        var digits = text.Trim('-', '(', ')');
+        var point = digits.IndexOf('.');
+        var (whole, part) = point < 0 ? (digits, "") : (digits[..point], digits[(point + 1)..]);
+        if (whole.Length + part.Length == 0 || (whole + part).AsSpan().ContainsAnyExceptInRange('0', '9')) return null;
+        var kept = part.PadRight(places, '0')[..places];
+        if (!long.TryParse(whole + kept, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value == long.MaxValue) return null;
+        if (part.Length > places && part[places] >= '5') value++;
+        return minus ? -value : value;
+    }
+
+    /// <summary>The shortest text that is the same number, never with an exponent.</summary>
+    private static string? Written(double number) =>
+        double.IsFinite(number) && Math.Abs(number) < 1e15 ? number.ToString("0.###############", CultureInfo.InvariantCulture) : null;
+}

@@ -18,6 +18,7 @@
   <ItemGroup>
     <!-- Invented bank files of each kind, with the awkward ones. -->
     <None Include="Imports/Samples/*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Holdings/Samples/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
