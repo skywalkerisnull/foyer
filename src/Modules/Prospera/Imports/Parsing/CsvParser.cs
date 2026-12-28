@@ -54,8 +54,8 @@ public static partial class CsvParser
         if (rows.Count + problems.Count == 0) throw ImportText.NoRows();
         if (rows.Count == 0 && foreign.Count > 0) throw FileCurrency.Refused(foreign.Distinct().Count() == 1 ? foreign[0] : FileCurrency.Several);
 
-        var ends = BalanceChain.Ends(rows, balances);
-        return new ParsedFile(rows, problems, ends?.Closing, ends?.Opening) { IsWhole = problems.Count == 0 };
+        var ends = BalanceChain.Ends(rows, balances) ?? BalanceChain.OfOne(rows, balances, mapping.FlipSigns);
+        return new ParsedFile(rows, problems, ends?.Closing, ends?.Opening) { Settles = problems.Count == 0 && rows.Count > 1 };
     }
 
     /// <summary>

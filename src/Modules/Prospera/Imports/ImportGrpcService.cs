@@ -1104,7 +1104,7 @@ public sealed partial class ImportGrpcService(
             var last = file.Rows.Max(r => r.Date);
             if (before == 0) preview.BalanceCheck = await CheckBalanceAsync(account, last, newRows.Sum(r => r.AmountCents), file.ClosingBalanceCents, ct);
             var first = file.Rows.Min(r => r.Date);
-            if ((reading.FirstImport || before > 0) && file.IsWhole && file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents
+            if ((reading.FirstImport || before > 0) && file.Settles && file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents
                 && (first, opening) != (account.OpeningDate, account.OpeningBalanceCents))
             {
                 preview.SuggestedOpening = new OpeningBalance { Date = first.ToProto(), BalanceCents = opening };
@@ -1135,8 +1135,8 @@ public sealed partial class ImportGrpcService(
         summary.TotalCents = ImportPlanner.Total(file.Rows);
         var (last, sameDay) = ImportPlanner.Last(file.Rows);
         (summary.LastRow, summary.LastDayCount) = (Shown(last), sameDay);
-        if (file.IsWhole && file.ClosingBalanceCents is { } closing and >= -Fields.MaxCents and <= Fields.MaxCents) summary.ClosingBalanceCents = closing;
-        if (file.IsWhole && file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents) summary.OpeningBalanceCents = opening;
+        if (file.Settles && file.ClosingBalanceCents is { } closing and >= -Fields.MaxCents and <= Fields.MaxCents) summary.ClosingBalanceCents = closing;
+        if (file.Settles && file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents) summary.OpeningBalanceCents = opening;
         summary.FirstRows.AddRange(file.Rows.Take(FirstRows).Select(Shown));
         return summary;
     }

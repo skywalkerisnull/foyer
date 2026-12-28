@@ -6,10 +6,10 @@ namespace Prospera.Server.Imports.Parsing;
 public sealed record ParsedFile(IReadOnlyList<ParsedRow> Rows, IReadOnlyList<ProblemRow> Problems, long? ClosingBalanceCents, long? ImpliedOpeningCents)
 {
     /// <summary>
-    /// Whether every row was read. When not, the rest may still join up, and wrongly: its balances are then good enough to check an
-    /// account against, which only says something, but never to set one by.
+    /// Whether its balances can set an account's. They can't when a row wasn't read, as the rest may still join up, and wrongly, nor when a
+    /// single row has nothing to be checked against. They are then good enough to check an account by, which only says something.
     /// </summary>
-    public bool IsWhole { get; init; } = true;
+    public bool Settles { get; init; } = true;
 
     /// <summary>What the file says about the account these rows are from.</summary>
     public FileAccount Account { get; init; } = FileAccount.Unknown;
