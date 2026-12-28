@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Hosting;
+using Foyer.Tests;
 using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Json;
@@ -62,9 +64,9 @@ public class NotificationApiTests(MiseFixture fixture)
 
     private static Task<HttpResponseMessage> PreferAsync(HttpClient client, object body) => client.PostAsJsonAsync("/v1/notification-preferences", body, Ct);
 
-    private async Task<int> RunAsync(DateTimeOffset now)
+    private async Task<int> RunAsync(DateTimeOffset now, Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>? on = null)
     {
-        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        await using var scope = (on ?? fixture.Factory).Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<NotificationScheduler>().RunOnceAsync(now, Ct);
     }
 
@@ -250,6 +252,77 @@ public class NotificationApiTests(MiseFixture fixture)
 
         await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{mealId}:cook", new { }, Ct));
         Assert.Equal(HttpStatusCode.BadRequest, (await child.PostAsJsonAsync($"/mise/v1/meal-entries/{mealId}:cooks", new { personIds = new[] { kid } }, Ct)).StatusCode);
+    }
+
+    /// <summary>How far ahead is the cook's own; how late is said in a server's files, so the household the other tests share isn't changed.</summary>
+    [Fact]
+    [Setting("mise.start_by_ahead")]
+    [Setting("mise.start_by_worth")]
+    public async Task Start_by_comes_as_far_ahead_and_as_late_as_was_chosen()
+    {
+        await using var home = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Mise:StartByWorth", "1200"));
+        var (parent, cook) = await PersonAsync("parent", "Odile");
+        var phone = Endpoint();
+        await SubscribeAsync(parent, phone);
+        await ReadAsync(await parent.PutAsJsonAsync("/v1/people/me/settings/mise.start_by_ahead", new { value = "40" }, Ct));
+        async Task<(DateOnly, string)> MealAsync()
+        {
+            var (date, title) = (FreshDay(), Unique("Goulash "));
+            var meal = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
+                new { date = $"{date:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", recipeId = await RecipeAsync(parent, title, 120), servings = 4, serveTime = "18:30" }, Ct));
+            await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{meal["id"]}:cooks", new { personIds = new[] { cook } }, Ct));
+            return (date, title);
+        }
+
+        // It starts at 16:30.
+        var (date, title) = await MealAsync();
+        await RunAsync(Local(date, 15, 49), home);
+        Assert.Empty(To(phone));
+        await RunAsync(Local(date, 15, 50), home);
+        await RunAsync(Local(date, 16, 5), home);
+        Assert.Equal($"Start {title} in 40 minutes", Assert.Single(To(phone)).Title);
+        await RunAsync(Local(date, 16, 49), home);
+        Assert.Equal([$"Start {title} in 40 minutes", $"Time to start {title}"], To(phone).Select(p => p.Title));
+
+        // Nobody's told it's nearly time once it is, however long that would be worth sending.
+        (date, title) = await MealAsync();
+        await RunAsync(Local(date, 16, 31), home);
+        Assert.Equal($"Time to start {title}", Assert.Single(To(phone), p => p.Title.Contains(title, StringComparison.Ordinal)).Title);
+
+        // And 19 minutes late is no use to a home that hasn't said so.
+        (date, title) = await MealAsync();
+        await RunAsync(Local(date, 16, 49));
+        Assert.DoesNotContain(To(phone), p => p.Title.Contains(title, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Setting("mise.thaw_worth")]
+    [Setting("mise.timers_worth")]
+    public async Task A_late_thaw_and_a_late_timer_are_sent_while_they_were_said_to_be_worth_it()
+    {
+        await using var home = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Mise:ThawWorth", "64800").UseSetting("Mise:TimersWorth", "600"));
+        var (parent, _) = await PersonAsync("parent", "Thea");
+        var phone = Endpoint();
+        await SubscribeAsync(parent, phone);
+
+        // Due at 5 the day before; this is 14 hours later.
+        var (date, name) = (FreshDay(), Unique("Lasagne "));
+        var batch = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name, portions = 6 }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = $"{date:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", freezerBatchId = batch["id"]!.GetValue<string>(), servings = 4 }, Ct));
+        bool Thawed() => To(phone).Any(p => p.Title.Contains(name, StringComparison.OrdinalIgnoreCase));
+        await RunAsync(Local(date, 7, 0));
+        Assert.False(Thawed());
+        await RunAsync(Local(date, 7, 0), home);
+        Assert.True(Thawed());
+
+        var label = Unique("Beans");
+        var timer = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/kitchen-timers", new { label, durationSeconds = 1200 }, Ct));
+        var ends = DateTimeOffset.Parse(timer["endsAt"]?.GetValue<string>() ?? timer["endTime"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture);
+        await RunAsync(ends.AddMinutes(8));
+        Assert.DoesNotContain(To(phone), p => p.Title == $"{label} is done");
+        await RunAsync(ends.AddMinutes(8), home);
+        Assert.Single(To(phone), p => p.Title == $"{label} is done");
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/kitchen-timers/{timer["id"]}:dismiss", new { }, Ct));
     }
 
     [Fact]

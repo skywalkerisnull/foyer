@@ -8,38 +8,41 @@ internal static class SettingWords
     private static readonly (int Of, string Name)[] Times = [(86400, "day"), (3600, "hour"), (60, "minute"), (1, "second")];
     private static readonly (int Of, string Name)[] Sizes = [(1024 * 1024, "MB"), (1024, "KB"), (1, "bytes")];
 
-    public static string Of(SettingKind kind, string value, IEnumerable<(string Value, string Name)>? choices)
+    public static string Of(SettingKind kind, string value, IEnumerable<(string Value, string Name)>? choices, string measure = "")
     {
         return kind switch
         {
             SettingKind.Flag => value == "true" ? "on" : "off",
             SettingKind.Choice or SettingKind.Weekday => NameOf(value),
             SettingKind.Order => string.Join(", ", value.Split(',').Select(NameOf)),
-            SettingKind.Numbers => value.Replace(",", ", ", StringComparison.Ordinal),
+            SettingKind.Numbers => value.Replace(",", ", ", StringComparison.Ordinal) + (measure.Length > 0 ? " " + measure : ""),
             SettingKind.TimeZone => value.Replace('_', ' '),
             SettingKind.TimeOfDay => TimeOnly.TryParseExact(value, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at.ToString("h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant() : value,
             SettingKind.Duration or SettingKind.Size when Figure(value) is { } n => InUnits(n, Unit(kind, n)),
             SettingKind.Text when value.Length == 0 => "nothing",
+            SettingKind.Number when measure.Length > 0 => $"{value} {(value == "1" && measure.EndsWith('s') ? measure[..^1] : measure)}",
             _ => value,
         };
 
         string NameOf(string one) => choices?.FirstOrDefault(c => c.Value == one).Name ?? one;
     }
 
+    public static string Of(Setting setting, string value) => Of(setting.Kind, value, setting.Choices, setting.Measure);
+
     /// <summary>All that a level says of a setting: "30, from 5 to 40, fixed". Empty when it says nothing.</summary>
     public static string Of(Setting setting, Said said)
     {
         var words = new List<string>();
-        if (said.Value is { } value) words.Add(Of(setting.Kind, value, setting.Choices));
-        if (said.Least is { } least) words.Add("at least " + Limit(setting.Kind, least));
-        if (said.Most is { } most) words.Add("at most " + Limit(setting.Kind, most));
+        if (said.Value is { } value) words.Add(Of(setting, value));
+        if (said.Least is { } least) words.Add("at least " + Limit(setting.Kind, least, setting.Measure));
+        if (said.Most is { } most) words.Add("at most " + Limit(setting.Kind, most, setting.Measure));
         if (said.Choices is { } only) words.Add("only " + string.Join(" or ", only.Select(c => Of(setting.Kind, c, setting.Choices))));
         if (said.Locked) words.Add("fixed");
         return string.Join(", ", words);
     }
 
     /// <summary>A least or a most, which for a time of day is minutes from midnight.</summary>
-    public static string Limit(SettingKind kind, int n) => Of(kind, kind == SettingKind.TimeOfDay ? TimeOnly.MinValue.AddMinutes(n).ToString("HH:mm", CultureInfo.InvariantCulture) : n.ToString(CultureInfo.InvariantCulture), null);
+    public static string Limit(SettingKind kind, int n, string measure = "") => Of(kind, kind == SettingKind.TimeOfDay ? TimeOnly.MinValue.AddMinutes(n).ToString("HH:mm", CultureInfo.InvariantCulture) : n.ToString(CultureInfo.InvariantCulture), null, measure);
 
     private static string InUnits(int n, (int Of, string Name) unit) => $"{n / unit.Of} {unit.Name}{(Times.Contains(unit) && n / unit.Of != 1 ? "s" : "")}";
 

@@ -13,7 +13,7 @@ public class FreezerTests
     public void Batches_frozen_over_three_months_ago_are_stale(string frozenOn, bool stale)
     {
         Weeks.TryParse(frozenOn, out var date);
-        Assert.Equal(stale, FreezerGrpcService.IsStale(date, new DateOnly(2026, 12, 17)));
+        Assert.Equal(stale, FreezerGrpcService.IsStale(date, new DateOnly(2026, 12, 17), 3));
     }
 
     [Theory]

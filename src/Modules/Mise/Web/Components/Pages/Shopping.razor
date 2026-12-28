@@ -37,7 +37,7 @@
     protected override async Task OnInitializedAsync()
     {
         today = Weeks.Today(Clock, Configuration);
-        view = ShoppingByMeal.ViewFrom(ViewQuery, HttpContext.Request.Cookies[ShoppingByMeal.CookieName]);
+        view = ShoppingByMeal.ViewFrom(ViewQuery, HttpContext);
         if (ShoppingByMeal.Parse(ViewQuery) is { } chosen && !HttpContext.Response.HasStarted) WebEndpoints.RememberShoppingView(HttpContext, chosen, Clock);
         var requested = Weeks.TryParse(Week, out var w) ? w : today;
         start = Weeks.StartOf(requested);

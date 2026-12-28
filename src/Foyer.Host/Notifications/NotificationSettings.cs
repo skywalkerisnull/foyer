@@ -10,7 +10,7 @@ internal static class NotificationSettings
 
     /// <param name="key">"mise.start_by".</param>
     public static Setting<bool> IsOn(string key, NotificationKind kind) => Own(Setting.Flag(key + On, null, kind.Title, kind.Description, kind.DefaultOn));
-    public static Setting<int> DaysAhead(string key, NotificationKind kind) => Own(Setting.Number(key + Days, null, kind.Title + ": days ahead", "How many days before.", kind.Lead!.DaysBefore, 0, NotificationLead.MaxDays));
+    public static Setting<int> DaysAhead(string key, NotificationKind kind) => Own(Setting.Number(key + Days, null, kind.Title + ": days ahead", "How many days before.", kind.Lead!.DaysBefore, 0, NotificationLead.MaxDays) with { Measure = "days" });
     public static Setting<TimeOnly> At(string key, NotificationKind kind) => Own(Setting.TimeOfDay(key + Time, null, kind.Title + ": at", "What time of day.", kind.Lead!.Time));
 
     public static IEnumerable<Setting> Of(string key, NotificationKind kind) => kind.Lead is null ? [IsOn(key, kind)] : [IsOn(key, kind), DaysAhead(key, kind), At(key, kind)];

@@ -348,12 +348,14 @@ message HeatChange {
   mise.recipes.v1.Appliance appliance = 1;
   // The new temperature, °C; 0 means turn it off.
   int32 celsius = 2;
-  // What it was before: 0 means it was off, so this turns it on (early enough to heat up).
+  // What it was before: 0 means it was off, so this turns it on (early enough to heat up, heat_minutes).
   int32 from_celsius = 3;
   // When to do it.
   google.protobuf.Timestamp time = 4;
   // The dish whose step needs it (the recipe's title).
   string dish = 5;
+  // When it turns the appliance on: how many minutes before it's needed, as the home says it takes to heat up. 0 for one that needs none.
+  int32 heat_minutes = 6;
 }
 
 // A step that wants an appliance at a temperature while another step has it at a different one.

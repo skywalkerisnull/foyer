@@ -88,8 +88,8 @@ public class PeopleRulesTests
     [Fact]
     public void Parents_default_to_a_full_portion_children_to_three_quarters()
     {
-        Assert.Equal(1m, PeopleRules.DefaultPortion(HouseholdRole.Parent));
-        Assert.Equal(0.75m, PeopleRules.DefaultPortion(HouseholdRole.Child));
+        Assert.Equal(1m, PeopleRules.DefaultPortion(HouseholdRole.Parent, new Chosen()));
+        Assert.Equal(0.75m, PeopleRules.DefaultPortion(HouseholdRole.Child, new Chosen()));
     }
 
     [Fact]

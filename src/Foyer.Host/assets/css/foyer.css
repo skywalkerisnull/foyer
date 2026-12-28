@@ -80,11 +80,7 @@ form.find{display:flex;gap:10px;margin-bottom:8px}form.find:has(>label){display:
 @container app (max-width:479px){.setting:not(.now) .grow{flex-basis:100%}}
 .setting:not(.now):has(>.past) .grow{flex-basis:100%}.setting.now:has(>.past) .grow{flex-basis:calc(100% - 64px)}.btns .btn[aria-current]{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
 @container app (max-width:799px){.part .onoff{order:1}.part .only,.part .save{order:2}.part .only{flex:1 0 calc(100% - 50px);margin-left:50px}.part .only select{width:100%}}
-.part .past{display:inline-flex;align-items:center;min-height:44px}.part .past,.part [formaction]{order:3}.setting .places{display:grid;gap:8px}.more summary{display:flex;align-items:center;min-height:44px;font-weight:640;text-decoration:underline}.find{margin:0 0 12px}.find>span{display:flex;gap:8px;margin-top:6px}.find .box{flex:1;min-width:0}.changes{list-style:none;margin:0;padding:0}
-.models .setting small{display:block}.models>*+.n{margin-top:12px}.models>h3,h2+h3,.setting+h3,.each+h3,.more+h3,.n+h3{font-size:17px;font-weight:700;margin-top:26px;padding-bottom:6px}.models .setting .grow{flex-basis:100%}.models .setting select{flex:1 1 0;min-width:0;max-width:none}
-.running{border-top:1px solid var(--line)}h2+.running{border-top:0}.running summary{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 0;cursor:pointer}.running summary .grow{min-width:0;overflow-wrap:anywhere}.running summary strong{display:block;font-weight:640;font-size:17px}.running .setting{display:flex;align-items:center;gap:12px;padding:0 0 14px}.running .setting .grow{flex:1 0 100%}
-.steps{margin:8px 0 14px;padding-left:20px;list-style:disc}.limits{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:4px 16px;margin:0}.limits legend{margin-bottom:6px}.limits .box{width:110px;margin-left:6px}.files{margin:0}.files dt{font-weight:640;margin-top:12px}.files dt code{font-weight:400;overflow-wrap:anywhere}.files dd{margin:2px 0 0;overflow-wrap:anywhere}
-.stopped{border:1.5px solid var(--strong);border-radius:16px;padding:14px 16px;margin:14px 0}.stopped ul{list-style:disc;padding-left:22px;margin:6px 0;font-weight:640}
+.part .past{display:inline-flex;align-items:center;min-height:44px}.part .past,.part [formaction]{order:3}.setting .places{display:grid;gap:8px}.more summary{display:flex;align-items:center;min-height:44px;font-weight:640;text-decoration:underline}.find{margin:0 0 12px;padding:0 6px}.find+.btns{padding:0 6px}.find>span{display:flex;gap:8px;margin-top:6px}.find .box{flex:1;min-width:0}
 section>.n+form{margin-top:16px}.field .n{margin:6px 0 0}
 .cal+.cal{border-top:1px solid var(--line)}.cal>form+form{margin:0 0 14px}
 .empty .btns{justify-content:center}.htmx-request.btn{opacity:.6}
@@ -114,6 +110,14 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 .lumen textarea.box{padding:12px 14px;line-height:1.4;resize:vertical;font-family:inherit}.lumen .or{margin:24px 0 0}.lumen .link{border:0;font-weight:560;margin-top:10px}
 .md{overflow-wrap:anywhere}.md>*{margin:0}.md>*+*{margin-top:10px}.md :is(h3,h4,h5,h6){font-size:17px;font-weight:700}.md :is(ul,ol){padding-left:22px}.md ul{list-style:disc}.md li+li{margin-top:4px}.md table{display:block;overflow-x:auto;border-collapse:collapse}.md :is(th,td){text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:normal;min-width:80px}.md pre{overflow-x:auto}
 .said-by>*+*{margin-top:14px}.draft{border:1.5px solid var(--strong);border-radius:16px;padding:14px 16px}.draft h3{font-size:17px;font-weight:700}.draft .says{white-space:pre-line;overflow-wrap:anywhere;margin-top:6px}.draft .came{font-weight:640;margin-top:12px}.sure summary{min-height:44px;display:inline-flex;align-items:center}
+}
+/* Settings and Running Foyer, and only inside their pages: a part has steps, limits and headings of its own. */
+@scope (main:not([data-own]) .settings-page){
+.models .setting small{display:block}.models>*+.n{margin-top:12px}.models>h3,h2+h3,.setting+h3,.each+h3,.more+h3,.n+h3{font-size:17px;font-weight:700;margin-top:26px;padding-bottom:6px}.models .setting .grow{flex-basis:100%}.models .setting select{flex:1 1 0;min-width:0;max-width:none}
+.running{border-top:1px solid var(--line)}h2+.running{border-top:0}.running summary{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 0;cursor:pointer}.running summary .grow{min-width:0;overflow-wrap:anywhere}.running summary strong{display:block;font-weight:640;font-size:17px}.running .setting{display:flex;align-items:center;gap:12px;padding:0 0 14px}.running .setting .grow{flex:1 0 100%}
+.steps{margin:8px 0 14px;padding-left:20px;list-style:disc}.limits{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:4px 16px;margin:0}.limits legend{margin-bottom:6px}.limits .box{width:110px;margin-left:6px}.files{margin:0}.files dt{font-weight:640;margin-top:12px}.files dt code{font-weight:400;overflow-wrap:anywhere}.files dd{margin:2px 0 0;overflow-wrap:anywhere}
+.stopped .btn{margin-top:12px}.running>form+.n,.running>.steps+.n{margin-bottom:14px}.stopped{border:1.5px solid var(--strong);border-radius:16px;padding:14px 16px;margin:14px 0}.stopped ul{list-style:disc;padding-left:22px;margin:6px 0;font-weight:640}
+.changes{list-style:none;margin:0;padding:0}
 }
 /* The calendar (docs/adr/0010). Only inside its page (#cal): these names are too plain for anywhere else. An entry's colours come with it: --k, and --on for words over it. */
 @scope (main:not([data-own]) #cal){

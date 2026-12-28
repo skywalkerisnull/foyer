@@ -140,8 +140,8 @@ public sealed record KitchenTimersModel(IReadOnlyList<KitchenTimer> Timers, Date
 /// </summary>
 public static class KitchenTimerInput
 {
-    /// <summary>The quick presets, in minutes.</summary>
-    public static readonly IReadOnlyList<int> PresetMinutes = [1, 3, 5, 8, 10, 12, 15, 20];
+    /// <summary>The quick presets, in minutes: the first eight chosen, each once.</summary>
+    public static IReadOnlyList<int> Presets(IReadOnlyList<int> chosen) => [.. chosen.Distinct().Take(8)];
 
     /// <summary>"10" (minutes), "10:00" (m:ss), "1:05:00" (h:mm:ss); null when it isn't one of those.</summary>
     public static int? ParseTime(string? text)

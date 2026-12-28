@@ -35,4 +35,30 @@ public class MiseApiClientTests
         Assert.Equal(recorder.Requests.Count, warnings.Count); // every batch's warnings, together
         Assert.All(recorder.Requests, uri => Assert.Equal(20, System.Web.HttpUtility.ParseQueryString(uri.Query).GetValues("personIds")!.Length));
     }
+
+    private sealed class Pages(int most) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var asked = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query);
+            Assert.Equal("pie", asked["query"]);
+            var from = int.Parse(asked["pageToken"] ?? "0", System.Globalization.CultureInfo.InvariantCulture);
+            // The last of a page comes again on the next, as when one is changed in between.
+            var page = Enumerable.Range(Math.Max(from - 1, 0), most).Where(i => i < 25).ToList();
+            var body = $$"""{"recipes":[{{string.Join(',', page.Select(i => $$"""{"id":"{{i}}"}"""))}}]{{(page[^1] < 24 ? $",\"nextPageToken\":\"{page[^1] + 1}\"" : "")}}}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
+    }
+
+    /// <summary>However few the server gives in one answer, no page goes without a recipe, and no saved page is thrown away for want of it.</summary>
+    [Theory]
+    [Setting("mise.recipes_page_most")]
+    [InlineData(200)]
+    [InlineData(10)]
+    public async Task Every_recipe_is_listed_however_few_come_at_once(int most)
+    {
+        var api = new MiseApiClient(new HttpClient(new Pages(most)) { BaseAddress = new Uri("http://mise.test/") });
+        var all = (await api.ListRecipesAsync(" pie ", TestContext.Current.CancellationToken)).Recipes;
+        Assert.Equal(Enumerable.Range(0, 25).Select(i => $"{i}"), all.Select(r => r.Id));
+    }
 }

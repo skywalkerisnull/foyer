@@ -9,10 +9,9 @@ namespace Mise.Server.Recipes;
 public sealed class RecipeImportException(string message) : Exception(message);
 
 /// <summary>Fetches a recipe page and reads its schema.org Recipe (JSON-LD) into a draft.</summary>
-public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logger)
+public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logger, ISettings settings)
 {
     public const string HttpClientName = "recipe-import";
-    private const int MaxBytes = 3 * 1024 * 1024;
 
     public async Task<Recipe> ImportAsync(string url, CancellationToken ct)
     {
@@ -28,13 +27,16 @@ public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logg
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.Accept.ParseAdd("text/html,application/xhtml+xml");
             request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (compatible; MiseRecipeImport/1.0)");
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            waiting.CancelAfter(settings.Get(MiseSettings.ImportWait, Whom.Platform));
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, waiting.Token);
+            waiting.CancelAfter(Timeout.InfiniteTimeSpan);
             if (!response.IsSuccessStatusCode)
             {
                 throw new RecipeImportException($"The page returned {(int)response.StatusCode}.");
             }
 
-            html = await ReadCappedAsync(response, ct);
+            html = await ReadCappedAsync(response, settings.Get(MiseSettings.ImportSize, Whom.Platform), ct);
         }
         catch (HttpRequestException ex)
         {
@@ -46,12 +48,12 @@ public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logg
             throw new RecipeImportException("The page took too long to respond.");
         }
 
-        var recipe = ExtractFromHtml(html) ?? throw new RecipeImportException("No recipe found on that page.");
+        var recipe = ExtractFromHtml(html, settings.Get(MiseSettings.NewRecipeServes), settings.Get(MiseSettings.ImportTags, Whom.Platform)) ?? throw new RecipeImportException("No recipe found on that page.");
         recipe.SourceUrl = uri.ToString();
         return recipe;
     }
 
-    private static async Task<string> ReadCappedAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<string> ReadCappedAsync(HttpResponseMessage response, int most, CancellationToken ct)
     {
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var buffer = new MemoryStream();
@@ -59,7 +61,7 @@ public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logg
         int read;
         while ((read = await stream.ReadAsync(chunk, ct)) > 0)
         {
-            if (buffer.Length + read > MaxBytes)
+            if (buffer.Length + read > most)
             {
                 throw new RecipeImportException("That page is too large to import.");
             }
@@ -77,8 +79,8 @@ public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logg
         return encoding.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
-    /// <summary>Reads the first schema.org Recipe found in the page's JSON-LD blocks.</summary>
-    public static Recipe? ExtractFromHtml(string html)
+    /// <summary>Reads the first schema.org Recipe found in the page's JSON-LD blocks: for <paramref name="serves"/> when it doesn't say, with <paramref name="tags"/> tags at most.</summary>
+    public static Recipe? ExtractFromHtml(string html, int serves, int tags)
     {
         var document = new HtmlParser().ParseDocument(html);
         foreach (var script in document.QuerySelectorAll("script[type='application/ld+json']"))
@@ -98,7 +100,7 @@ public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logg
                 var node = FindRecipe(json.RootElement);
                 if (node is { } found)
                 {
-                    return Map(found);
+                    return Map(found, serves, tags);
                 }
             }
         }
@@ -138,13 +140,13 @@ public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logg
         };
     }
 
-    private static Recipe Map(JsonElement r)
+    private static Recipe Map(JsonElement r, int serves, int mostTags)
     {
         var recipe = new Recipe
         {
             Title = Clean(Text(r, "name")),
             Description = Clean(Text(r, "description")),
-            Servings = ParseYield(r),
+            Servings = ParseYield(r, serves),
             PrepMinutes = Minutes(Text(r, "prepTime")),
             CookMinutes = Minutes(Text(r, "cookTime")),
         };
@@ -171,7 +173,7 @@ public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logg
             }
         }
 
-        recipe.Tags.AddRange(tags.Select(t => Clean(t).ToLowerInvariant()).Where(t => t.Length is > 0 and <= 50).Distinct().Take(20));
+        recipe.Tags.AddRange(tags.Select(t => Clean(t).ToLowerInvariant()).Where(t => t.Length is > 0 and <= 50).Distinct().Take(mostTags));
         return recipe;
     }
 
@@ -207,9 +209,9 @@ public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logg
         }
     }
 
-    private static int ParseYield(JsonElement r)
+    private static int ParseYield(JsonElement r, int serves)
     {
-        if (!r.TryGetProperty("recipeYield", out var y)) return 4;
+        if (!r.TryGetProperty("recipeYield", out var y)) return serves;
         foreach (var s in Strings(y))
         {
             var digits = new string(s.SkipWhile(c => !char.IsDigit(c)).TakeWhile(char.IsDigit).ToArray());
@@ -217,7 +219,7 @@ public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logg
         }
 
         if (y.ValueKind == JsonValueKind.Number && y.TryGetInt32(out var num) && num is >= 1 and <= 100) return num;
-        return 4;
+        return serves;
     }
 
     private static int Minutes(string iso)

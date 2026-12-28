@@ -64,34 +64,39 @@ public interface IProductSearch
 public sealed class SearchToken
 {
     public string? Value { get; set; }
+    /// <summary>The store it was asked for.</summary>
+    public string? Store { get; set; }
 }
 
 /// <summary>
 /// The product search behind recipe sites' "Shop at Coles" button (docs/mise/adr/0001, D9),
 /// asked under <see cref="ColesOptions.SearchPartner"/>. It's sent the words and a store number, and nothing about the household.
 /// </summary>
-public sealed class ProductSearch(HttpClient http, SearchToken token, IOptions<ColesOptions> options) : IProductSearch
+public sealed class ProductSearch(HttpClient http, SearchToken token, IOptions<ColesOptions> options, ISettings settings) : IProductSearch
 {
     private const string TokenUrl = "https://content-cart-api-prod-au-auth.northfork.se/token";
     private const string SearchUrl = "https://content-cart-api-prod-au.northfork.se/products/search";
-    /// <summary>Its list of stores is empty, so a general one: prices are a guide.</summary>
-    private const string StoreId = "0584";
-    private const int PageSize = 100;
-    private const int MostPages = 3;
-    private const int Agains = 2;
+
+    /// <summary>The store asked about, as it's sent. Its list of stores is empty, so it's a general one until the home says: prices are a guide.</summary>
+    public static string Store(ISettings settings) => settings.Get(MiseSettings.ColesStore).ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
+
+    private T Limit<T>(Setting<T> setting) => settings.Get(setting, Whom.Platform);
 
     public async Task<IReadOnlyList<FoundProduct>> SearchAsync(string words, CancellationToken ct)
     {
         var found = new List<FoundProduct>();
-        for (var page = 0; page < MostPages; page++) // its "offset" counts pages
+        var (store, size, pages) = (Store(settings), Limit(MiseSettings.SearchPage), Limit(MiseSettings.SearchPages));
+        // Another store, another token.
+        if (token.Store != store) (token.Value, token.Store) = (null, store);
+        for (var page = 0; page < pages; page++) // its "offset" counts pages
         {
-            var answer = await GetAsync($"{SearchUrl}?storeId={StoreId}&storeProvider=coles&limit={PageSize}&offset={page}&query={Uri.EscapeDataString(words)}", ct);
+            var answer = await GetAsync($"{SearchUrl}?storeId={store}&storeProvider=coles&limit={size}&offset={page}&query={Uri.EscapeDataString(words)}", ct);
             found.AddRange((answer.Data ?? []).Where(p => p.ExternalId is { Length: > 0 and <= 20 } id && id.All(char.IsAsciiDigit) && p.Meta?.Title is { Length: > 0 })
                 .Select(p => new FoundProduct(p.ExternalId!, p.Meta!.BrandName ?? "", p.Meta.Title!, p.GroceryName ?? "", p.Size?.Size ?? 0, p.Size?.UnitName ?? "", (int)(p.Price?.Price ?? 0))
                 {
                     Barcode = p.Ean ?? "", SubstituteGroup = p.SubstituteGroup ?? "", Alcohol = p.HasAlcohol ?? false,
                 }));
-            if ((page + 1) * PageSize >= (answer.Pagination?.Results ?? 0)) break;
+            if ((page + 1) * size >= (answer.Pagination?.Results ?? 0)) break;
         }
 
         return [.. found.DistinctBy(p => p.Stockcode)];
@@ -109,14 +114,16 @@ public sealed class ProductSearch(HttpClient http, SearchToken token, IOptions<C
         }
     }
 
-    /// <summary>It fails now and then for a few seconds: one of its own errors is asked again, twice, before giving up.</summary>
+    /// <summary>It fails now and then for a few seconds: one of its own errors is asked again a time or two before giving up.</summary>
     private async Task<HttpResponseMessage> SendAsync(Func<HttpRequestMessage> ask, CancellationToken ct)
     {
         for (var again = 1; ; again++)
         {
             using var request = ask();
-            var response = await http.SendAsync(request, ct);
-            if ((int)response.StatusCode < 500 || again > Agains) return response;
+            using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            waiting.CancelAfter(Limit(MiseSettings.SearchWait));
+            var response = await http.SendAsync(request, waiting.Token);
+            if ((int)response.StatusCode < 500 || again > Limit(MiseSettings.SearchTries)) return response;
             response.Dispose();
             await Task.Delay(TimeSpan.FromMilliseconds(400 * again), ct);
         }

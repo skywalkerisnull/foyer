@@ -51,7 +51,7 @@ service MealPlanService {
   // A recipe cooked once: the earliest day and slot is a RECIPE meal and every later one is
   // LEFTOVERS of it, so the shopping list buys for every day once (that meal's servings plus each
   // leftovers day's, plus extra_to_freeze). Leftovers follow their usual rules: after the cooking
-  // day, at most 6 days on (INVALID_ARGUMENT otherwise), flagged leftovers_past_fridge after 3.
+  // day, at most 6 days on, or fewer by mise.leftovers_latest (INVALID_ARGUMENT otherwise), flagged leftovers_past_fridge after 3.
   // A recipe cooked each time: a RECIPE meal on every day, each bought for. Unspecified cooking
   // follows the recipe's batchable flag.
   //
@@ -153,7 +153,7 @@ service MealPlanService {
   // meal moved into a slot with open options closes that vote. Each moved meal stays on its
   // shopping list if that week was shopped, otherwise it moves to its new week's list. reason
   // records why ("Didn't happen"). Refused (FAILED_PRECONDITION) if any leftovers would end up
-  // outside 1 to 6 days after their meal.
+  // outside 1 to 6 days (or fewer, by mise.leftovers_latest) after their meal.
   rpc MoveMealEntry(MoveMealEntryRequest) returns (MoveMealEntryResponse) {
     option (google.api.http) = {
       post: "/v1/meal-entries/{id}:move"
@@ -374,7 +374,7 @@ message MealEntry {
   // always set on output.
   MealKind kind = 14;
   // The planned meal these are the leftovers of, for a LEFTOVERS meal. It must be a PLANNED
-  // RECIPE meal 1 to 6 days earlier, in any week; more than 3 days on, some portions should be
+  // RECIPE meal 1 to 6 days earlier (or fewer, by mise.leftovers_latest), in any week; more than 3 days on, some portions should be
   // frozen (see leftovers_past_fridge). A leftovers meal's servings
   // (default 4) are added to that meal's on the shopping list once the leftovers are planned.
   string leftovers_of_entry_id = 15;
@@ -469,8 +469,12 @@ message MealEntry {
   // its own: a dish can be a roast too. Set on create or with :roast.
   int32 weight_grams = 43;
   // How well done the roast is wanted, with weight_grams: one its roast guide has a timing for. Unspecified
-  // means the guide's default (medium rare, else medium, else its first). Set on create or with :roast.
+  // means what the home likes where the guide has it, else the guide's default (medium rare, else medium, else its first). Set on create or with :roast.
   mise.cooking.v1.Doneness doneness = 44;
+  // How well done its roasts are liked, for when doneness doesn't say: as the one person cooking it chose for
+  // themselves, or as the home did when nobody, or more than one, is. It's a wish: a roast guide that doesn't offer
+  // it is cooked to the next it has that's more done. Unspecified when nobody has chosen: the guide's default. Output only.
+  mise.cooking.v1.Doneness liked_doneness = 45;
 }
 
 // A planned leftovers meal made from a cooked meal.
@@ -814,7 +818,7 @@ message SetMealEntryRoastRequest {
   // How heavy the meat is, in grams, 100 to 15000 (weight_grams: "Weigh it between 0.1 and 15 kg."); 0 clears
   // the weight and the doneness.
   int32 weight_grams = 2;
-  // How well done: one the recipe's roast guide has a timing for. Unspecified means the guide's default; ignored
+  // How well done: one the recipe's roast guide has a timing for. Unspecified means what the home likes, else the guide's default; ignored
   // for a recipe with no guide (a PER_KG step only) and when clearing.
   mise.cooking.v1.Doneness doneness = 3;
 }
