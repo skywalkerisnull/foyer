@@ -219,7 +219,7 @@ public class TodayTests(Containers containers)
         Assert.Matches("Egg.{0,30}×1", words);
         Assert.Matches("1 of 4 in 24h", words);
         Assert.Matches("Meals 1", words);
-        Assert.Matches("tomorrow, dinner.{0,10}Pear", words);
+        Assert.Matches("Tomorrow, dinner.{0,10}Pear", words);
         Assert.Matches("Lunch: (Egg, Pear|Pear, Egg)", words);
     }
 }
