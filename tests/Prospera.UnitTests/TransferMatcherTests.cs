@@ -85,4 +85,28 @@ public class TransferMatcherTests
         var joined = Assert.Single(TransferMatcher.Groups([new(a, x, false), new(b, y, false), new(c, z, false), new(a, z, false), new(b, x, false), new(d, y, false)]));
         Assert.Equal((4, 3, 3), (joined.Outs.Count, joined.Ins.Count, joined.Count));
     }
+
+    [Theory]
+    [InlineData(2, 2, 2)]
+    [InlineData(2, 1, 1)]
+    [InlineData(1, 2, 1)]
+    [InlineData(3, 2, 2)]
+    public void As_many_transfers_as_there_can_be_are_taken(int outs, int ins, int most)
+    {
+        Candidate[] rows = [.. Enumerable.Range(0, outs).Select(i => Row(Everyday, 10 + i, -500)), .. Enumerable.Range(0, ins).Select(i => Row(Savings, 10 + i, 500))];
+
+        var taken = TransferMatcher.Most(TransferMatcher.Suggest(rows));
+
+        Assert.Equal(most, taken.Count);
+        Assert.Equal(2 * most, taken.SelectMany(t => new[] { t.OutId, t.InId }).Distinct().Count());
+    }
+
+    [Fact]
+    public void One_that_can_only_go_to_one_place_goes_there()
+    {
+        // The 13th can only be for the 16th, which the 14th is nearer to.
+        var (early, late, first, second) = (Row(Everyday, 13, -500), Row(Everyday, 14, -500), Row(Savings, 16, 500), Row(Savings, 17, 500));
+
+        Assert.Equal(2, TransferMatcher.Most(TransferMatcher.Suggest([early, late, first, second])).Count);
+    }
 }

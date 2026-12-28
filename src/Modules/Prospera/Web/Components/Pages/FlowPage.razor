@@ -24,11 +24,19 @@
     </nav>
     @if (Pays.Any())
     {
-        <nav class="flow-by" aria-label="Period">
-            <a href="@Url("", At)" aria-current="@(ByPay ? null : "true")">Month</a>
-            @foreach (var pay in Pays) { <a href="@Url(pay.ItemId, At)" aria-current="@(pay.ItemId == flow.PayItemId ? "true" : null)">@pay.Name</a> }
-        </nav>
+        @* Links in a details, so it opens without scripts too. *@
+        <details class="flow-by">
+            <summary><span>Period: <strong>@(ByPay ? "from one pay to the next" : "calendar month")</strong></span><Icon Name="down" /></summary>
+            <nav aria-label="Period">
+                <a href="@Url("", At)" aria-current="@(ByPay ? null : "true")">Calendar month</a>
+                <p id="flow-by-pay">From one pay to the next. Which pay?</p>
+                <ul aria-labelledby="flow-by-pay">
+                    @foreach (var pay in Pays) { <li><a href="@Url(pay.ItemId, At)" aria-current="@(pay.ItemId == flow.PayItemId ? "true" : null)">@pay.Name</a></li> }
+                </ul>
+            </nav>
+        </details>
     }
+    else { <p class="small soft">By calendar month. To see it from one pay to the next, <PanelLink Query="false" Words="true" Href="/prospera/recurring/add?kind=income">add the pay as recurring income</PanelLink>.</p> }
 </div>
 @if (Wanted.Length > 0 && !ByPay)
 {
@@ -103,7 +111,7 @@
 @if (!IsPlanned) { <HoldingOffers Offers="holding" Budgets="budgets" Names="names" /> }
 
 @code {
-    /// <summary>As many incomes as fit beside "Month"; the rest seldom matter.</summary>
+    /// <summary>As many pays as are offered; the rest seldom matter.</summary>
     private const int MostPays = 4;
 
     [CascadingParameter] private HttpContext Context { get; set; } = null!;

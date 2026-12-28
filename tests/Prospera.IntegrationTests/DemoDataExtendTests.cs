@@ -464,7 +464,9 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IClassFixture
 
         var accounts = await AccountsAsync();
         var run = await api.CallAsync<RunForecastResponse>(HttpMethod.Post, "/prospera/v1/forecast:run", new RunForecastRequest { Years = 5 });
-        Assert.All(run.Gaps, g => Assert.True(g.Kind is ForecastGapKind.RepaidByTerms or ForecastGapKind.SetAsideSpent or ForecastGapKind.SpendingOutsideEnvelopes or ForecastGapKind.EnvelopeFreed or ForecastGapKind.UnsortedSpending or ForecastGapKind.LatePaidFirst, $"{g.Kind}: {g.Name}: {g.Message}"));
+        Assert.All(run.Gaps, g => Assert.True(g.Kind is ForecastGapKind.RepaidByTerms or ForecastGapKind.SetAsideSpent or ForecastGapKind.SpendingOutsideEnvelopes or ForecastGapKind.EnvelopeFreed or ForecastGapKind.UnsortedSpending or ForecastGapKind.LatePaidFirst
+            // The two extras that nobody linked.
+            || g is { Kind: ForecastGapKind.TransfersFromHistory, Name: "Rainy day", WeeklyCents: 30_77 }, $"{g.Kind}: {g.Name}: {g.Message}"));
         Assert.DoesNotContain(run.Warnings, w => w.Kind == ForecastWarningKind.Shortfall && (w.AccountId != accounts["Joint everyday"].Id || new DateOnly(w.Date.Year, w.Date.Month, w.Date.Day) < LoadedOn.AddYears(1)));
 
         // Each loan's next interest is within a twentieth of its last.
@@ -504,14 +506,14 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IClassFixture
         Assert.Equal((126_91L, 67_45L, 734_66L), (Spent("Home loan"), Spent("Car loan"), Spent("Unit")));
         // That figure has what the transfer to Index funds leaves of its envelope as spent; it goes to Index funds too, and grows there.
         // It is also without what the first day makes up for, a car loan's interest on what was owed until 15 December's repayment, and
-        // the tax on what was earned from July to the start.
+        // the tax on what was earned from July to the start. Nor does it have the two extras to Rainy day, which go on at their average and earn interest.
         var plan = ran.Result.Plan;
         Assert.Equal([("Health insurance", 368_00L), ("Index funds", 500_00L), ("Index funds", 500_00L), ("Transfer with Alex everyday", 500_00L), ("Transfer with Alex everyday", 500_00L)],
             plan.Flows.Where(f => f.CaughtUp).Select(f => (f.Name, f.AmountCents)).Order());
         var spentInstead = Forecaster.Run(plan with
         {
             Spending = [.. plan.Spending.Select(l => l with { ToAccount = null })],
-            Flows = [.. plan.Flows.Where(f => !f.CaughtUp)],
+            Flows = [.. plan.Flows.Where(f => !f.CaughtUp && f.Name != "Transfers to Rainy day")],
             Accounts = [.. plan.Accounts.Select(a => a with { Known = null })],
             RunBack = plan.RunBack! with { Earned = null },
         });

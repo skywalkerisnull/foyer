@@ -184,7 +184,8 @@ message LoanTerms {
   // Naming one that a closed loan still has moves it to this loan, and the change record of each says so.
   // When setting terms, this counts only if offset_periods is left out. One that is named already keeps its days. One
   // that isn't becomes an offset from the day after it last was one, or for as long as the records go. One left out is no
-  // longer linked today, and its times that are over or still to come are kept.
+  // longer linked today, and its times that are over or still to come are kept. A transaction or savings account that is
+  // named becomes an offset account.
   repeated string offset_account_ids = 9;
   // The day of the month interest is charged, 1 to 31; the last day of a shorter month. The 1st when left out.
   int32 charge_day = 10;
@@ -203,7 +204,8 @@ message OffsetPeriods {
 
 // A time that an account is an offset of a loan. Its balance at the close of each day counts for that night's interest.
 message OffsetPeriod {
-  // The account: an open offset account, or for a time that is over any transaction, savings or offset account.
+  // The account: an open transaction, savings or offset account, or for a time that is over any of these, open or closed.
+  // One that isn't an offset account yet becomes one when the time isn't over, and its change record says so.
   string account_id = 1;
   // The first day whose night counts. Not set when it is as long as the records go. When it is left out and the account
   // was an offset earlier, it is set to the day after that ended.
@@ -953,7 +955,8 @@ enum ForecastGapKind {
   FORECAST_GAP_KIND_NO_BALANCE = 3;
   // Pay details are on an item that is no longer a person's income, so it isn't taxed or paid super on.
   FORECAST_GAP_KIND_PAY_WITHOUT_PERSON = 4;
-  // A recurring transfer to a loan or card is left out, because the account's own terms repay it.
+  // A recurring transfer to a loan or card is left out, because the account's own terms repay it. One into a loan from another account
+  // than the terms name goes to that account instead, for the repayment.
   FORECAST_GAP_KIND_REPAID_BY_TERMS = 5;
   // A person's income has no pay details: it is taken to be after tax, and to rise with wages. No tax or super is
   // worked out for it.
@@ -998,6 +1001,24 @@ enum ForecastGapKind {
   FORECAST_GAP_KIND_EARNED_BEFORE_LEFT_OUT = 24;
   // Something due before the start, or that left an account and never reached the other, isn't in any balance and isn't counted.
   FORECAST_GAP_KIND_DUE_LEFT_OUT = 25;
+  // A budget with recurring income has other money in as well, which goes on at the average of recent weeks, rising with
+  // inflation.
+  FORECAST_GAP_KIND_OTHER_INCOME_FROM_HISTORY = 26;
+  // Payments far bigger than the rest, with nothing like them in the records, aren't in the average that spending goes by. How
+  // many and their total are in the message.
+  FORECAST_GAP_KIND_ONE_OFF_SPENDING_LEFT_OUT = 27;
+  // The same for money in.
+  FORECAST_GAP_KIND_ONE_OFF_INCOME_LEFT_OUT = 28;
+  // Recurring transfers into a loan come to more than its terms repay, so this part of one is paid besides them.
+  FORECAST_GAP_KIND_PAID_BESIDES_TERMS = 29;
+  // More was lately paid into a loan than its terms and recurring transfers do. What nothing recurring makes isn't in the
+  // forecast. The amount is what it came to a week.
+  FORECAST_GAP_KIND_REPAYMENT_LEFT_OUT = 30;
+  // Money came from outside into a savings or offset account that no budget has, and isn't in the forecast. The amount is what it
+  // came to a week.
+  FORECAST_GAP_KIND_OUTSIDE_MONEY_LEFT_OUT = 31;
+  // A budget has several everyday accounts, an offset that it spends from included, and all of its money is counted on this one.
+  FORECAST_GAP_KIND_ONE_EVERYDAY_ACCOUNT = 32;
 }
 
 // Something a forecast lacks, took for granted or left out.
@@ -1018,8 +1039,8 @@ message ForecastGap {
   google.type.Date history_from = 7;
   // For an average, the last day it is of. Not set otherwise.
   google.type.Date history_to = 8;
-  // For spending, how many loan and card repayments in the average are suggested as transfers but not linked. They are
-  // counted twice until they are.
+  // For spending, how many payments are suggested as transfers but not linked. Those that can be only one transfer are taken as
+  // that. A loan or card repayment that could be several is in the average, and counted twice until it is linked.
   int32 transfer_suggestions = 9;
 }
 
