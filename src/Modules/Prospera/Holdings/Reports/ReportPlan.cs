@@ -66,10 +66,7 @@ internal static class ReportPlan
         string NameOf(string code) => codes[code]?.Code ?? code;
         var held = report.Holdings.ToLookup(h => NameOf(h.Code), StringComparer.Ordinal);
         var trades = report.Trades.ToLookup(t => NameOf(t.Code), StringComparer.Ordinal);
-        // The sign that fewer rows have is the odd one. With as many of each, either may be.
-        var odd = report.Trades.Select(t => (Kind: Movement.Of(t.Movement, answers), t.IsMinus)).Where(t => t.Kind is HoldingEntryKind.Sell or HoldingEntryKind.TransferOut)
-            .GroupBy(t => t.Kind!.Value, t => t.IsMinus).Select(g => (g.Key, Minus: g.Count(m => m), Plain: g.Count(m => !m))).Where(k => k is { Minus: > 0, Plain: > 0 })
-            .ToDictionary(k => k.Key, k => k.Minus == k.Plain ? (bool?)null : k.Minus < k.Plain);
+        var odd = OddSigns([.. report.Trades.Select(t => (Kind: Movement.Of(t.Movement, answers) ?? HoldingEntryKind.Unspecified, t.IsMinus)).Where(t => t.Kind != HoldingEntryKind.Unspecified)]);
         List<PlannedSecurity> shares = [.. codes.Select(c => (Code: NameOf(c.Key), Known: c.Value)).DistinctBy(c => c.Code).OrderBy(c => c.Code, StringComparer.Ordinal)
             .Select(c => One(c.Code, c.Known, [.. held[c.Code]], [.. trades[c.Code]]))];
 
@@ -107,6 +104,22 @@ internal static class ReportPlan
                 return new(known?.Id, new(code, rows.Count > 0 ? rows[0].Name : traded[0].Name, [], null, [], 0, [], [], null, 0, [], BookProblem.TooLarge), [], null);
             }
         }
+    }
+
+    /// <summary>
+    /// Which sign is the odd one, by kind: true for a minus, false for none, null when nobody can tell. The report's own rows show how the broker writes them.
+    /// </summary>
+    private static Dictionary<HoldingEntryKind, bool?> OddSigns(IReadOnlyList<(HoldingEntryKind Kind, bool IsMinus)> trades)
+    {
+        // Sales have a minus or don't, so the sign that fewer rows have is the odd one. With as many of each, either may be.
+        var odd = trades.Where(t => ReportPlanner.TakesUnits(t.Kind)).GroupBy(t => t.Kind, t => t.IsMinus).Select(g => (g.Key, Minus: g.Count(m => m), Plain: g.Count(m => !m)))
+            .Where(k => k is { Minus: > 0, Plain: > 0 }).ToDictionary(k => k.Key, k => k.Minus == k.Plain ? (bool?)null : k.Minus < k.Plain);
+        // What adds units has no minus as a rule, whatever its kind. Only where several rows all have one is that how they are written; one alone, or a few without it, leave it open.
+        var adding = trades.Where(t => !ReportPlanner.TakesUnits(t.Kind)).ToList();
+        var (minus, plain) = (adding.Count(t => t.IsMinus), adding.Count(t => !t.IsMinus));
+        bool? those = plain == 0 && minus > 1 ? false : minus > plain ? null : true;
+        foreach (var kind in adding.Select(t => t.Kind).Distinct()) odd[kind] = those;
+        return odd;
     }
 
     /// <summary>
