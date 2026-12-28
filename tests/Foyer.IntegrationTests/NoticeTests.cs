@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Foyer.Host.Data;
 using Foyer.Host.Notifications;
 using Foyer.StandIns;
 using Foyer.Tests;
@@ -215,6 +216,65 @@ public sealed class NoticeTests(Services services)
         await using var foyer = await StartAsync(true, new Delta.Board());
         static bool Looks(IHost of) => of.Services.GetServices<IHostedService>().OfType<HeardBackReader>().Any();
         Assert.Equal((false, false, true), (Looks(foyer.Front), Looks(foyer.Of("alpha")), Looks(foyer.Of("delta"))));
+        // Each deletes what's past its time: words don't stay because the front is down.
+        Assert.All((IHost[])[foyer.Front, foyer.Of("alpha"), foyer.Of("delta")], h => Assert.Single(h.Services.GetServices<IHostedService>().OfType<NoticesTidy>()));
+    }
+
+    /// <summary>What another container is at is left to it, so neither waits for the other.</summary>
+    [Fact]
+    public async Task Whats_past_its_time_is_deleted_but_not_what_another_is_at()
+    {
+        await using var foyer = await StartAsync(false, new Delta.Board());
+        using var alex = await foyer.ApiAsync("parent");
+        await alex.GetStringAsync("/v1/me", Ct);
+        await TellAsync(foyer, Dose, "one");
+        await TellAsync(foyer, Dose with { Tag = "dose-2", About = "dose:2" }, "two");
+        await using var scope = foyer.Of("delta").Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+        async Task TidyAsync(int hours) => await NoticesTidy.TidyAsync(db, DateTimeOffset.UtcNow.AddHours(hours), Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await TidyAsync(1);
+        Assert.Equal("2", await SqlAsync(foyer, "SELECT count(*) FROM home.notices"));
+
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        await using (var held = await data.OpenConnectionAsync(Ct))
+        await using (await held.BeginTransactionAsync(Ct))
+        {
+            await using var hold = new NpgsqlCommand("SELECT id FROM home.notices WHERE about = 'dose:1' FOR UPDATE", held);
+            await hold.ExecuteScalarAsync(Ct);
+            await TidyAsync(3);
+            Assert.Equal("dose:1", await SqlAsync(foyer, "SELECT string_agg(about, ' ') FROM home.notices"));
+        }
+
+        await TidyAsync(3);
+        Assert.Equal("0", await SqlAsync(foyer, "SELECT count(*) FROM home.notices"));
+    }
+
+    /// <summary>In one container, a part that takes its time keeps the other's news from nobody.</summary>
+    [Fact]
+    public async Task A_slow_part_holds_up_no_other()
+    {
+        static AttentionItem Item(string about) => new(about, "Now", "/alpha/plan", Occasion: "2 pm", About: about);
+        var slowly = new TaskCompletionSource();
+        var (slow, quick) = (new Delta.Board { Waiting = [Item("slow:1")], Held = slowly.Task }, new Delta.Board { Waiting = [Item("quick:1")] });
+        await using var foyer = await Arrangement.StartAsync(services, false, ["alpha", "delta", "epsilon"], () => [new Alpha(), new Delta(slow), new Delta(quick, "epsilon")], null);
+        using var alex = await foyer.ApiAsync("parent");
+        foreach (var title in (string[])["slow:1", "quick:1"]) await PostAsync(alex, "clear", new { keys = new[] { (await ListAsync(alex)).Single(i => i.Title == title).Key } });
+        Assert.Equal("quick:1", Assert.Single(await HeardAsync(quick, 1, 10)).About);
+        Assert.Empty(slow.Heard);
+        slowly.SetResult();
+        Assert.Equal("slow:1", Assert.Single(await HeardAsync(slow, 1)).About);
+    }
+
+    /// <summary>With <c>Push:Enabled=false</c> it's on the list all the same.</summary>
+    [Fact]
+    public async Task With_push_off_its_still_listed()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, ["alpha", "delta"], () => [new Alpha(), new Delta(new())], null, "--Push:Enabled=false");
+        using var alex = await foyer.ApiAsync("parent");
+        await alex.GetStringAsync("/v1/me", Ct);
+        Assert.Equal(1, await TellAsync(foyer, Dose, "one"));
+        Assert.Equal(Dose.Title, Assert.Single(await ListAsync(alex)).Title);
+        Assert.Empty(foyer.Pushes.Sent);
     }
 
     [Fact]

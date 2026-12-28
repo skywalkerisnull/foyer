@@ -525,7 +525,7 @@ public class LumenTests(Services services)
     /// <summary>Mise, with a recipe and a child, and Lumen on.</summary>
     private async Task<(Arrangement Foyer, HttpClient Parent, string Recipe, string Child)> WithMiseAsync(params string[] extra)
     {
-        var foyer = await Arrangement.StartAsync(services, false, ["mise"], () => [new Mise.Server.MiseModule()], null, [.. Arrangement.WithLumen, "--Push:Enabled=false", .. extra]);
+        var foyer = await Arrangement.StartAsync(services, false, ["mise"], () => [new Mise.Server.MiseModule()], Arrangement.NoRounds, [.. Arrangement.WithLumen, .. extra]);
         var parent = await foyer.ApiAsync("parent");
         await AgreeAsync(parent, "mise", true);
         async Task<string> AddAsync(string to, object what) => (await (await parent.PostAsJsonAsync("/mise/v1/" + to, what, Ct)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;
@@ -825,7 +825,7 @@ public class LumenTests(Services services)
     [MemberData(nameof(Both))]
     public async Task Mise_can_be_asked_and_a_meal_planned(bool split)
     {
-        await using var foyer = await Arrangement.StartAsync(services, split, ["mise"], () => [new Mise.Server.MiseModule()], null, [.. Arrangement.WithLumen, "--Push:Enabled=false"]);
+        await using var foyer = await Arrangement.StartAsync(services, split, ["mise"], () => [new Mise.Server.MiseModule()], Arrangement.NoRounds, Arrangement.WithLumen);
         using var parent = await foyer.ApiAsync("parent");
         await AgreeAsync(parent, "mise", true);
         async Task<string> AddAsync(string to, object what) => (await (await parent.PostAsJsonAsync("/mise/v1/" + to, what, Ct)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;

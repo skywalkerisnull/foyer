@@ -1,3 +1,4 @@
+using Google.Protobuf.WellKnownTypes;
 using System.Text.Json;
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Data;
@@ -102,6 +103,25 @@ public class ClearedAttentionTests
         // And it isn't listed beside it.
         Assert.Equal([Dose.Title], Sort([From("house", Dose)], [Told(ahead)]).Waiting);
         Assert.Equal(["Paracetamol tomorrow", Dose.Title], Sort([From("money", Dose)], [Told(ahead)]).Waiting.Order());
+    }
+
+    /// <summary>A dose cleared at 2 pm is no word on the one at 8, and the phone's notification of that is left where it is.</summary>
+    [Fact]
+    public void Something_cleared_hides_only_what_was_told_by_then()
+    {
+        Finding At(string occasion, int minutes) => new(Told(new("Paracetamol is due", occasion, "/house/medicine/1", "medicine-1", Dose.About, occasion))) { ToldAt = Timestamp.FromDateTimeOffset(Now.AddMinutes(minutes)) };
+        string[] Titles(Finding notice, params ClearedAttentionEntity[] cleared) => Sort([From("house", Dose)], [notice], cleared).Waiting;
+        var given = Cleared("house", Dose);
+        var at = given.At - Now;
+        Assert.Equal(["Paracetamol is due"], Titles(At("2026-12-28T10:00Z", (int)at.TotalMinutes + 5), given));
+        // "Tomorrow", from before it was cleared, isn't uncovered by that.
+        Assert.Empty(Titles(At(Dose.Occasion + " ahead", (int)at.TotalMinutes - 5), given));
+        // The same occasion is the same thing, whenever it was told.
+        Assert.Empty(Titles(At(Dose.Occasion!, (int)at.TotalMinutes + 5), given));
+        // Not cleared, it stands for all of them.
+        Assert.Equal([Dose.Title], Titles(At("2026-12-28T10:00Z", 5)));
+        // Another of it that isn't cleared does too.
+        Assert.Equal([Dose.Title], Sort([From("house", Dose, Dose with { Occasion = "late" })], [At("2026-12-28T10:00Z", (int)at.TotalMinutes + 5)], given).Waiting);
     }
 
     [Fact]

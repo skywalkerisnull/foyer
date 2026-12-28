@@ -122,6 +122,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             }));
         }
 
+        List<Guid> started = entry is null ? [] : request.OnlyThisRecipe ? [entry.Id] : await db.MealEntries.Where(m => m.Id == entry.Id || m.WithEntryId == entry.Id).Select(m => m.Id).ToListAsync(ct);
         db.CookSessions.Add(session);
         try
         {
@@ -135,6 +136,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             throw RpcErrors.FailedPrecondition($"{winner} is already cooking this: join in from the Cook tab.");
         }
 
+        await listeners.WithdrawMealsAsync(started);
         return new StartCookSessionResponse { Session = await store.ContractAsync(session.Id, ct) };
     }
 

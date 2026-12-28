@@ -84,21 +84,23 @@ internal sealed class ClearedAttention(HomeDbContext db, PersonDirectory people,
 
     /// <summary>
     /// What to show, what they've cleared of it, and what they cleared that can be forgotten: it's old, or its part answered without it and no notice of it is kept. A part that didn't answer says
-    /// nothing about its own. What's waiting comes first, and stands for a notice of the same thing: it's current.
+    /// nothing about its own. What's waiting comes first, and stands for a notice of the same thing: it's current. Once it's cleared it stands only for what they'd been told by then, so
+    /// clearing a dose at 2 pm doesn't hide the one at 8.
     /// </summary>
     internal static (IReadOnlyList<Finding> Waiting, IReadOnlyList<Finding> Cleared, IReadOnlyList<ClearedAttentionEntity> Gone) Sort(IReadOnlyList<FromPart<List<AttentionItem>>> parts, IReadOnlyList<Finding> notices, IReadOnlyList<ClearedAttentionEntity> cleared, DateTimeOffset oldest)
     {
-        var off = cleared.Where(c => c.At >= oldest).Select(c => new AttentionKey(c.Part, c.Item)).ToHashSet();
+        var off = cleared.Where(c => c.At >= oldest).ToDictionary(c => new AttentionKey(c.Part, c.Item), c => c.At);
         var all = parts.SelectMany(p => (p.Answer ?? []).Select(i => AttentionKey.Of(p.Part.Id, i) is var key ? (Key: key, Item: new Finding { Part = key.Part, Title = i.Title, Detail = i.Detail, Path = i.Path, Action = i.Action, Key = key.ToString() }) : default)).ToList();
         var there = all.Select(a => a.Key).ToHashSet();
-        var waiting = all.Where(a => a.Key.About is not null).Select(a => (a.Key.Part, a.Key.About)).ToHashSet();
+        var waiting = all.Where(a => a.Key.About is not null).ToLookup(a => (a.Key.Part, a.Key.About), a => a.Key);
         foreach (var notice in notices)
         {
-            if (AttentionKey.Parse(notice.Key) is { } key && there.Add(key) && !waiting.Contains((key.Part, key.About))) all.Add((key, notice));
+            if (AttentionKey.Parse(notice.Key) is not { } key || !there.Add(key)) continue;
+            if (!waiting[(key.Part, key.About)].Any(w => !off.TryGetValue(w, out var at) || notice.ToldAt?.ToDateTimeOffset() <= at)) all.Add((key, notice));
         }
 
         var answered = parts.Where(p => p.Answer is not null).Select(p => p.Part.Id).ToHashSet(StringComparer.Ordinal);
-        var found = all.ToLookup(a => off.Contains(a.Key), a => a.Item);
+        var found = all.ToLookup(a => off.ContainsKey(a.Key), a => a.Item);
         return ([.. found[false]], [.. found[true]], [.. cleared.Where(c => c.At < oldest || (answered.Contains(c.Part) && !there.Contains(new(c.Part, c.Item))))]);
     }
 

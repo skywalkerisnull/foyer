@@ -10,7 +10,7 @@ namespace Foyer.Host.Notifications;
 /// Tells people things, from whichever container has something to say: on their list (<see cref="Notices"/>), and on their devices. One that's due is first claimed in
 /// <c>home.notifications_sent</c>, and only the claim that gets in goes on, so a restart or a second container never repeats it.
 /// </summary>
-internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, IPushTransport transport, Notices notices, TimeProvider clock, ILogger<Notifier> log) : INotifier
+internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, IPushTransport transport, Notices notices, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
 {
     /// <summary>How long what was sent is remembered.</summary>
     public static readonly TimeSpan Kept = TimeSpan.FromDays(30);
@@ -42,6 +42,8 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
     {
         ArgumentNullException.ThrowIfNull(about);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(Math.Max(notice.About?.Length ?? 0, notice.Occasion?.Length ?? 0), Notice.LongestAbout, nameof(notice));
+        // The same as AttentionKey asks: otherwise it would go by its words, and could be neither withdrawn nor heard of.
+        if (notice.About is { } id && string.IsNullOrWhiteSpace(id) || (notice.About + notice.Occasion).Any(char.IsControl)) throw new ArgumentException("What a notice is about, and its occasion, are ids: not empty, and with no control characters.", nameof(notice));
         if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return false;
         var choice = Key(module, kind);
         if (await db.People.AsNoTracking().Where(p => p.Subject == subject).Select(p => new
@@ -72,13 +74,24 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         static string Short(string id) => id.Length > Notice.LongestAbout ? id[..Notice.LongestAbout] : id;
     }
 
-    public Task WithdrawAsync(string module, string about, string? occasion = null, CancellationToken ct = default) =>
-        db.Notices.Where(n => n.Part == module && n.About == about && (occasion == null || n.Occasion == occasion)).ExecuteDeleteAsync(ct);
+    public async Task WithdrawAsync(string module, string about, string? occasion = null, CancellationToken ct = default)
+    {
+        try
+        {
+            await db.Notices.Where(n => n.Part == module && n.About == about && (occasion == null || n.Occasion == occasion)).ExecuteDeleteAsync(ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            // What it's about is saved already: failing here would have it done again. The notice goes when its time is up.
+            log.LogWarning(e, "Couldn't withdraw a notice of {Part}'s", module);
+        }
+    }
 
-    /// <summary>Sends to each of a person's devices that's turned on. One its push service says is gone is removed.</summary>
+    /// <summary>Sends to each of a person's devices that's turned on. One its push service says is gone is removed. <c>Push:Enabled=false</c> stops this and nothing else: the list goes on.</summary>
     /// <param name="key">Which it is on their list; null when it isn't there.</param>
     public async Task<(int Delivered, int Failed)> SendAsync(Guid person, string module, NotificationKind kind, Notice notice, AttentionKey? key, bool adultsOnly, CancellationToken ct)
     {
+        if (!configuration.GetValue("Push:Enabled", true)) return (0, 0);
         var devices = await db.PushDevices.Where(d => d.PersonId == person && d.Enabled && (d.IsAdult || !adultsOnly)).ToListAsync(ct);
         var (delivered, failed) = (0, 0);
         foreach (var device in devices)

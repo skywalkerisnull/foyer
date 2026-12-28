@@ -1,6 +1,10 @@
+using Foyer.Host.Data;
 using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Foyer.UnitTests.Notifications;
 
@@ -60,13 +64,43 @@ public class NoticesTests
     [Fact]
     public async Task Its_own_news_wakes_the_reader_at_once_and_ringing_twice_is_ringing_once()
     {
-        using var bell = new HeardBackBell();
+        using var bell = new HeardBackBell("one", "two");
         bell.Ring();
         bell.Ring();
-        await bell.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        var next = bell.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await bell.WaitAsync("one", TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        // Each part has its own to wait for.
+        await bell.WaitAsync("two", TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var next = bell.WaitAsync("one", TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         Assert.False(next.IsCompleted);
         bell.Ring();
         await next;
     }
+
+    /// <summary>The change it follows is saved already. Failing, it would be pressed again: two minutes more on a timer, a harvest picked twice.</summary>
+    [Fact]
+    public async Task A_withdrawal_that_fails_fails_nothing_else()
+    {
+        // Nothing listens there.
+        await using var db = new HomeDbContext(new DbContextOptionsBuilder<HomeDbContext>().UseNpgsql("Host=127.0.0.1;Port=1;Username=nobody;Database=none;Timeout=2").Options);
+        await Telling(db).WithdrawAsync("house", "medicine:1", ct: TestContext.Current.CancellationToken);
+        using var stopped = new CancellationTokenSource();
+        await stopped.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Telling(db).WithdrawAsync("house", "medicine:1", ct: stopped.Token));
+    }
+
+    [Theory]
+    [InlineData("", null)]
+    [InlineData(" ", "today")]
+    [InlineData("medicine\0", null)]
+    [InlineData("medicine:1", "2 pm\n")]
+    public async Task What_couldnt_be_known_again_is_refused(string about, string? occasion) =>
+        await Assert.ThrowsAsync<ArgumentException>(() => Telling(null!).SendOnceAsync("house", new("due", "Due", "When it's due."), "someone", "1", DateTimeOffset.UnixEpoch, new("Title", "Body", "/house", "tag", about, occasion), TestContext.Current.CancellationToken));
+
+    /// <summary>Off, it goes to no phone, without so much as looking for one. What's listed is another matter.</summary>
+    [Fact]
+    public async Task Push_turned_off_stops_the_phones() =>
+        Assert.Equal((0, 0), await Telling(null!, ("Push:Enabled", "false")).SendAsync(Guid.NewGuid(), "house", new("due", "Due", "When it's due."), new("Title", "Body", "/house", "tag"), null, false, TestContext.Current.CancellationToken));
+
+    private static Notifier Telling(HomeDbContext db, params (string Key, string Value)[] settings) =>
+        new(db, null!, null!, null!, null!, TimeProvider.System, new ConfigurationBuilder().AddInMemoryCollection(settings.ToDictionary(s => s.Key, s => (string?)s.Value)).Build(), NullLogger<Notifier>.Instance);
 }

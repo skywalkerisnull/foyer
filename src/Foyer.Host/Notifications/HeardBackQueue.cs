@@ -5,26 +5,34 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Notifications;
 
-/// <summary>Wakes this container's own <see cref="HeardBackReader"/>, when it was this container that had the news.</summary>
-internal sealed class HeardBackBell : IDisposable
+/// <summary>Wakes this container's own <see cref="HeardBackReader"/>, when it was this container that had the news. Each part that runs here has one of its own to wait for.</summary>
+internal sealed class HeardBackBell(params string[] parts) : IDisposable
 {
-    private readonly SemaphoreSlim rung = new(0, 1);
+    public IReadOnlyList<string> Parts => parts;
+
+    private readonly Dictionary<string, SemaphoreSlim> rung = parts.ToDictionary(p => p, _ => new SemaphoreSlim(0, 1));
 
     public void Ring()
     {
-        try
+        foreach (var each in rung.Values)
         {
-            rung.Release();
-        }
-        catch (SemaphoreFullException)
-        {
-            // It's about to look already.
+            try
+            {
+                each.Release();
+            }
+            catch (SemaphoreFullException)
+            {
+                // It's about to look already.
+            }
         }
     }
 
-    public Task WaitAsync(TimeSpan most, CancellationToken ct) => rung.WaitAsync(most, ct);
+    public Task WaitAsync(string part, TimeSpan most, CancellationToken ct) => rung[part].WaitAsync(most, ct);
 
-    public void Dispose() => rung.Dispose();
+    public void Dispose()
+    {
+        foreach (var each in rung.Values) each.Dispose();
+    }
 }
 
 /// <summary>
@@ -59,33 +67,34 @@ internal sealed class HeardBackQueue(HomeDbContext db, ModuleSet modules, HeardB
 }
 
 /// <summary>
-/// Tells the parts that run here. It looks when this container had the news itself, and every few seconds for what another wrote. It isn't started where no part wants to know.
+/// Tells the parts that run here. It looks when this container had the news itself, and every few seconds for what another wrote. Each part is told by itself, so one that's slow keeps no other waiting. It isn't started where no part wants to know.
 /// </summary>
-internal sealed class HeardBackReader(IServiceScopeFactory scopes, ModuleSet modules, PartsStore parts, HeardBackBell bell, TimeProvider clock, ILogger<HeardBackReader> log) : BackgroundService
+internal sealed class HeardBackReader(IServiceScopeFactory scopes, PartsStore parts, HeardBackBell bell, TimeProvider clock, ILogger<HeardBackReader> log) : BackgroundService
 {
     internal static readonly TimeSpan Idle = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(30);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(bell.Parts.Select(p => ReadAsync(p, stoppingToken)));
+
+    private async Task ReadAsync(string part, CancellationToken stoppingToken)
     {
-        string[] here = [.. modules.Here.Where(m => m.Info.HearsBack).Select(m => m.Info.Id)];
         try
         {
             while (true)
             {
                 try
                 {
-                    while (await NextAsync(here, stoppingToken))
+                    while (await NextAsync(part, stoppingToken))
                     {
                         // Until there's none.
                     }
                 }
                 catch (Exception e) when (e is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
-                    log.LogWarning(e, "Couldn't look for what to tell the parts; trying again shortly");
+                    log.LogWarning(e, "Couldn't look for what to tell {Part}; trying again shortly", part);
                 }
 
-                await bell.WaitAsync(Idle, stoppingToken);
+                await bell.WaitAsync(part, Idle, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -94,8 +103,8 @@ internal sealed class HeardBackReader(IServiceScopeFactory scopes, ModuleSet mod
         }
     }
 
-    /// <summary>Whether there was one. It's held while the part is told, and deleted afterwards: a container that stops between the two leaves it to be told again.</summary>
-    internal async Task<bool> NextAsync(string[] here, CancellationToken ct)
+    /// <summary>Whether there was one for this part. It's held while the part is told, and deleted afterwards: a container that stops between the two leaves it to be told again.</summary>
+    internal async Task<bool> NextAsync(string part, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
@@ -103,7 +112,7 @@ internal sealed class HeardBackReader(IServiceScopeFactory scopes, ModuleSet mod
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // The first about each thing for each person: what came later waits for it, even while another container has it.
         var news = await db.HeardBack.FromSql($"""
-            SELECT h.* FROM home.heard_back h WHERE h.part = ANY({here}) AND h.next_at <= {now}
+            SELECT h.* FROM home.heard_back h WHERE h.part = {part} AND h.next_at <= {now}
                 AND NOT EXISTS (SELECT 1 FROM home.heard_back e WHERE e.person_id = h.person_id AND e.part = h.part AND e.about = h.about AND e.turn < h.turn)
             ORDER BY h.turn LIMIT 1 FOR UPDATE OF h SKIP LOCKED
             """).FirstOrDefaultAsync(ct);

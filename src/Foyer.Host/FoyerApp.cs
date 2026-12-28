@@ -62,9 +62,11 @@ public static class FoyerApp
         // Every container sends its own parts' notifications; the devices, choices and key are home's.
         services.AddSingleton<VapidKeys>();
         services.AddScoped<Notices>();
-        services.AddSingleton<HeardBackBell>();
+        services.AddHostedService<NoticesTidy>();
+        string[] hear = [.. modules.Here.Where(m => m.Info.HearsBack).Select(m => m.Info.Id)];
+        services.AddSingleton(_ => new HeardBackBell(hear));
         services.AddScoped<HeardBackQueue>();
-        if (modules.Here.Any(m => m.Info.HearsBack)) services.AddHostedService<HeardBackReader>();
+        if (hear.Length > 0) services.AddHostedService<HeardBackReader>();
         services.AddScoped<Notifier>();
         services.AddScoped<INotifier>(sp => sp.GetRequiredService<Notifier>());
         // Outside services: any part may ask the house something, wherever it runs.
@@ -82,7 +84,7 @@ public static class FoyerApp
         services.AddScoped<Microsoft365Link>();
         services.AddHttpClient(Microsoft365Link.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(15), 8 << 20)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) });
         services.AddHttpClient<IPushTransport, WebPushTransport>(c => c.Timeout = TimeSpan.FromSeconds(15)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
-        if (modules.IsFront) services.AddHostedService<SentNotificationsTidy>().AddHostedService<NoticesTidy>();
+        if (modules.IsFront) services.AddHostedService<SentNotificationsTidy>();
 
         services.AddHttpContextAccessor();
         services.AddTransient<AccessTokenHandler>();

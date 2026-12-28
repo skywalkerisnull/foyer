@@ -7,7 +7,11 @@ namespace Mise.Server.Notifications;
 
 /// <summary>Something a cook session has to say at a moment: a heat change, a roast going in or coming out.</summary>
 /// <param name="Key">Names it within the session, so the same moment is sent once.</param>
-public sealed record CookAlert(string Key, DateTimeOffset At, string Title, string Body);
+public sealed record CookAlert(string Key, DateTimeOffset At, string Title, string Body)
+{
+    /// <summary>What replaces what: the oven's next heat replaces its last, and two said at once about the oven and the air fryer are both there.</summary>
+    public string Tag(Guid session) => $"heat-{session}-{(Key.StartsWith("heat:", StringComparison.Ordinal) ? Key[..Key.LastIndexOf(':')] : Key).Replace(':', '-')}";
+}
 
 /// <summary>The pure rules of notifications: when each is due, who gets it, and what a person has turned on.</summary>
 public static class NotificationRules

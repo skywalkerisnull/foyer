@@ -452,6 +452,39 @@ public class NotificationApiTests(MiseFixture fixture)
         Assert.DoesNotContain(await ToldAsync(), i => i!["key"]!.GetValue<string>() == key);
     }
 
+    /// <summary>"Time to start" and "move it to the fridge" go once the meal is off the plan, put off, or being cooked.</summary>
+    [Theory]
+    [InlineData("delete")]
+    [InlineData("skip")]
+    [InlineData("move")]
+    [InlineData("cook")]
+    [InlineData("start")]
+    public async Task A_meals_reminders_go_when_its_dealt_with(string how)
+    {
+        var (parent, _) = await PersonAsync("parent", "Remy");
+        var date = FreshDay();
+        var (name, finish) = (Unique("Ragu "), await RecipeAsync(parent, Unique("Cook penne "), 12));
+        var batch = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name, portions = 6, finishRecipeId = finish }, Ct));
+        var meal = (await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
+            new { date = $"{date:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", freezerBatchId = batch["id"]!.GetValue<string>(), servings = 4, serveTime = "18:00" }, Ct)))["id"]!.GetValue<string>();
+        await RunAsync(Local(date.AddDays(-1), 17, 0));
+        await RunAsync(Local(date, 17, 48));
+        Assert.Contains($"Time to start {name}", await parent.GetStringAsync("/v1/attention", Ct), StringComparison.Ordinal);
+
+        var at = $"/mise/v1/meal-entries/{meal}";
+        using var done = how switch
+        {
+            "delete" => await parent.DeleteAsync(at, Ct),
+            "skip" => await parent.PostAsJsonAsync(at + ":skip", new { reason = "" }, Ct),
+            "move" => await parent.PostAsJsonAsync(at + ":move", new { date = $"{date.AddDays(1):yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER" }, Ct),
+            "cook" => await parent.PostAsJsonAsync(at + ":cook", new { }, Ct),
+            _ => await parent.PostAsJsonAsync("/mise/v1/cook-sessions", new { recipeId = finish, mealEntryId = meal }, Ct),
+        };
+        Assert.True(done.IsSuccessStatusCode, await done.Content.ReadAsStringAsync(Ct));
+        var list = await parent.GetStringAsync("/v1/attention", Ct);
+        Assert.DoesNotContain(name.Trim(), list, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>The first round after a long stop, or after this was put in: what's long past is neither sent nor listed.</summary>
     [Fact]
     public async Task What_was_due_long_ago_isnt_listed()

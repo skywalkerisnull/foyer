@@ -110,6 +110,18 @@ public class NotificationRulesTests
         Assert.Equal(2, alerts.Select(a => a.Key).Distinct().Count());
     }
 
+    /// <summary>One with the tag of another takes its place, on the phone and on the list.</summary>
+    [Fact]
+    public void Two_heat_changes_at_once_are_both_there_and_an_appliances_next_replaces_its_last()
+    {
+        var session = Guid.NewGuid();
+        string Tag(string key) => new CookAlert(key, default, "", "").Tag(session);
+        Assert.NotEqual(Tag("heat:1:180"), Tag("heat:2:180"));
+        Assert.Equal(Tag("heat:1:180"), Tag("heat:1:0"));
+        Assert.NotEqual(Tag("roast:1"), Tag("roast:3"));
+        Assert.NotEqual(Tag("roast:1"), Tag("heat:1:180"));
+    }
+
     [Fact]
     public void A_roast_says_its_own_oven_on_turn_down_and_out_to_rest()
     {

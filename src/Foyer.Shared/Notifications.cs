@@ -61,7 +61,7 @@ public interface INotifier
 
     /// <summary>
     /// Takes what was told about something (<see cref="Notice.About"/>) off everyone's list: it's done, or no longer so. Every occasion of it, unless one is given. Call it once the
-    /// change is saved. Withdrawing what isn't there does nothing.
+    /// change is saved: it never fails for that, only logs it. Withdrawing what isn't there does nothing.
     /// </summary>
     Task WithdrawAsync(string module, string about, string? occasion = null, CancellationToken ct = default);
 }

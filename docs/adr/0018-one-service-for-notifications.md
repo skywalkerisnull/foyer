@@ -30,17 +30,24 @@ A part has two ways to say something, and they stay different:
 
 The switch on `/notifications` is about being interrupted. A kind that's off isn't sent to that person's phones and is still listed; the page will say so. Nothing is kept for someone who can't open the part, or when the feature the kind belongs to is off.
 
+`Push:Enabled=false` is the same for the whole house: nothing is sent to any phone, and everything is still listed.
+
 ### 4. The same thing appears once
 
-- `AttentionItem` and `Notice` can both give `About` ("job:4f…") and `Occasion` ("2026-12-28"). While a part has something waiting with an `About`, what it told people about that isn't listed beside it: the live one is current.
+- `AttentionItem` and `Notice` can both give `About` ("job:4f…") and `Occasion` ("2026-12-28"). While a part has something waiting with an `About`, what it told people about that isn't listed beside it: the live one is current. **Once the live one is cleared, it stands only for the same occasion and for what was told before then.** So a dose cleared at 2 pm doesn't hide the one told of at 8, and doesn't uncover "tomorrow" from the day before.
 - Where `About` is given, it and the occasion are what's cleared, instead of the path and title. **With the same occasion, clearing one therefore clears the other**, and a cleared live item doesn't uncover its notice.
 - **What's said ahead of its day has an occasion of its own.** Otherwise whoever cleared "Clean the filter: due tomorrow" wouldn't see the job on the day.
+- **What's worse late comes back once.** The occasion of a job, or of something ready to pick, changes the day after it was due and then stays put (`AttentionItem.When`). Someone who cleared it while it was due sees it once more when it's late. Never daily: that would be nagging. Prospera's payments that haven't come aren't on the list until they're late, so they have only the one.
 - What was cleared is forgotten when neither the part's answer nor a kept notice has it any more.
 - Clearing doesn't stop a phone reminder that's still to come. Someone who tidied their list this morning still hears at 2 pm.
 
 ### 5. Withdrawing
 
 `INotifier.WithdrawAsync(module, about, occasion)` takes a notice off **everyone's** list, whoever did the job. Without an occasion it takes every one about that. Withdrawing what isn't there does nothing. A part calls it once its own change is saved, and looks again straight after telling people, for a job that was done just then.
+
+**Withdrawing never fails the change it follows.** That's saved already, and someone told it failed would do it again: two more minutes on a timer, a harvest picked twice. A failure is logged, and the notice goes when its time is up.
+
+Mise withdraws a meal's thaw and start-by reminders when it's taken off the plan, skipped, cooked or started. Another day, serve time or roasting weight withdraws the start-by, which is told again at its new time; the thaw one goes only when the meal is put off, as one brought forward may still be frozen.
 
 ### 6. Telling the part
 
@@ -64,7 +71,7 @@ public enum Did { Cleared, ClearedWithAll, PutBack, Opened }
 - The row is written in the same transaction as the press. The press never waits for a part, and never fails because of one.
 - Every container already reads and writes `home` (ADR-0004: "a part in its own container needs nothing from the front"). It's the same whole or split.
 - A container that wrote a row for a part it runs wakes its own reader at once. Otherwise a reader looks every 5 seconds. A container whose parts don't hear back has no reader, and nothing is written for a part that doesn't (`ModuleInfo.HearsBack`).
-- A row is locked while it's handled and deleted afterwards. One that fails is tried again, further apart each time, for a day, then dropped. News of one thing for one person arrives in order.
+- A row is locked while it's handled and deleted afterwards. One that fails is tried again, further apart each time, for a day, then dropped. News of one thing for one person arrives in order. Each part has its own reader, so a slow one keeps no other waiting.
 - **It can arrive twice**, if a container stops between the two. The part must do the same thing once: by `Id`, or because doing it again changes nothing.
 - It's dropped if the part has closed to that person since.
 - What an assistant or Lumen clears for someone isn't told. An assistant that may only look could otherwise stop a timer.
@@ -85,9 +92,9 @@ A notice can name a medicine or an amount.
 
 - Title, body and path are stored encrypted with the keys the containers share, as an assistant's question is. The nightly backup holds them only in that form.
 - **Without the keys** (a database restored somewhere else, or new keys) a notice can't be read. It's dropped without a word, and the rest of the bell is whole.
-- They're deleted when the notice is opened or withdrawn, or its time is up (looked for every minute). A cleared one keeps its words until then, so it can be put back. Nothing is kept longer than a day unless the kind says so, and never more than seven.
+- They're deleted when the notice is opened or withdrawn, or its time is up (looked for every minute, by every container, so words don't stay because the front is down). A cleared one keeps its words until then, so it can be put back. Nothing is kept longer than a day unless the kind says so, and never more than seven.
 - Only that person's own list ever has them. Each time, the part's rules are checked again: a notice from a part since closed to them isn't shown, and is deleted.
-- Never in logs or telemetry. `home.heard_back` has ids and no words, so a part never puts words in `About` or `Occasion`.
+- Never in logs or telemetry. `home.heard_back` has ids and no words, so a part never puts words in `About` or `Occasion`. An empty `About`, or a control character in either, is refused.
 - The Home that's saved for being offline leaves out notices from a part that keeps nothing on a device.
 - **Assistants and Lumen aren't given notices.** A part can tell an assistant less than its person (Prospera tells it nothing), and kept words have already passed that point. They go on seeing what's live. So `OpenAttention` is the one method here with no tool.
 

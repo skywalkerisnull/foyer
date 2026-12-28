@@ -54,6 +54,12 @@ public sealed class Arrangement : IAsyncDisposable
 
     public static Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra) => StartAsync(services, split, parts, null, null, extra);
 
+    /// <summary>Without the rounds that tell people what's due: a test that runs one itself isn't to be beaten to it.</summary>
+    public static void NoRounds(IServiceCollection services)
+    {
+        foreach (var round in services.Where(s => s.ImplementationType?.Name is "ReadyWorker" or "NotificationWorker").ToList()) services.Remove(round);
+    }
+
     /// <param name="also">What each server is given besides, such as a place for its log.</param>
     /// <param name="catalogue">Real parts instead of the stand-ins. Each server is given parts of its own.</param>
     public static async Task<Arrangement> StartAsync(Services services, bool split, string[]? parts, Func<IModule[]>? catalogue, Action<IServiceCollection>? also, params string[] extra)

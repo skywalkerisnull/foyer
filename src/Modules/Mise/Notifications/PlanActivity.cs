@@ -71,13 +71,13 @@ public sealed class PlanActivityNotices(MiseDbContext db, Listeners listeners, I
 /// Sends notifications in the background: every 30 seconds whatever the <see cref="NotificationScheduler"/> finds due,
 /// and plan activity as it's posted. Each run has a scope of its own; a failure is logged and the next run tries again.
 /// </summary>
-public sealed class NotificationWorker(IServiceScopeFactory scopes, NotificationQueue queue, TimeProvider clock, IConfiguration configuration,
+public sealed class NotificationWorker(IServiceScopeFactory scopes, NotificationQueue queue, TimeProvider clock,
     ILogger<NotificationWorker> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        configuration.GetValue("Push:Enabled", true) ? Task.WhenAll(TickAsync(stoppingToken), EventsAsync(stoppingToken)) : Task.CompletedTask;
+        Task.WhenAll(TickAsync(stoppingToken), EventsAsync(stoppingToken));
 
     private async Task TickAsync(CancellationToken ct)
     {

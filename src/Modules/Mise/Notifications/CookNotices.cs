@@ -1,5 +1,13 @@
 namespace Mise.Server.Notifications;
 
+/// <summary>What a planned meal's reminders are told as (<see cref="Notice.About"/>): withdrawn when it's off the plan, skipped, cooked or being cooked, and when its day or time changes.</summary>
+public static class MealNotices
+{
+    public static string Start(Guid meal) => $"start:{meal}";
+
+    public static string Thaw(Guid meal) => $"thaw:{meal}";
+}
+
 /// <summary>What a cook session's own timers and heat changes are told as (<see cref="Notice.About"/>): withdrawn when they're dealt with, and all of them when the cooking's finished.</summary>
 public static class CookNotices
 {
