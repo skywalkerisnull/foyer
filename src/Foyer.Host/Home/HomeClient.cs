@@ -37,6 +37,15 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task ChooseSettingAsync(string id, string value, CancellationToken ct = default) =>
         SendAsync<Contracts.Home.V1.Setting>(HttpMethod.Put, "v1/settings/" + Uri.EscapeDataString(id), new UpdateSettingRequest { Value = value }, ct);
 
+    public async Task<IReadOnlyList<Contracts.Home.V1.Feature>> FeaturesAsync(CancellationToken ct = default) => (await SendAsync<ListFeaturesResponse>(HttpMethod.Get, "v1/features", null, ct)).Features;
+    /// <param name="subject">Null for the household.</param>
+    public Task SetFeatureAsync(string id, string? subject, bool on, CancellationToken ct = default)
+    {
+        var change = new SetFeatureRequest { On = on };
+        if (subject is not null) change.Subject = subject;
+        return SendAsync<Contracts.Home.V1.Feature>(HttpMethod.Put, "v1/features/" + Uri.EscapeDataString(id), change, ct);
+    }
+
     public async Task<IReadOnlyList<Connection>> ConnectionsAsync(CancellationToken ct = default) => (await SendAsync<ListConnectionsResponse>(HttpMethod.Get, "v1/connections", null, ct)).Connections;
     public Task TestConnectionAsync(string id, CancellationToken ct = default) =>
         SendAsync<Connection>(HttpMethod.Post, $"v1/connections/{Uri.EscapeDataString(id)}/test", new TestConnectionRequest(), ct);
