@@ -25,10 +25,10 @@ internal static class FeedingEndpoints
             rights.Need("feed");
             return new RazorComponentResult<LogMenu>();
         });
-        routes.MapGet("/log/{kind}/panel", (string kind, int? medicine, int? food, int? meal, string? date, Logbook book, Rights rights) =>
+        routes.MapGet("/log/{kind}/panel", (string kind, int? medicine, int[]? food, int? meal, string? date, string? time, Logbook book, Rights rights) =>
         {
             rights.Need(kind);
-            return Panel(kind, book.Fresh(food, date, meal), Logbook.NoErrors, medicine);
+            return Panel(kind, book.Fresh(food, date, time, meal), Logbook.NoErrors, medicine);
         });
 
         // Saved: said, and the page it was opened over sees to itself (feeding.js, live.js). Not saved: the form again, where it was.
@@ -81,6 +81,12 @@ internal static class FeedingEndpoints
             }
 
             return Results.LocalRedirect("/feeding/foods?done=restored");
+        });
+        routes.MapPost("/solids/sitting/{id}/restore", async (string id, [FromForm] IFormCollection form, FeedingClient api, CancellationToken ct) =>
+        {
+            _ = form; // Taking a form is what has its token checked.
+            await api.RestoreSittingAsync(id, ct);
+            return Results.LocalRedirect("/feeding/solids?done=restored");
         });
         routes.MapPost("/timeline/{kind}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, HttpRequest request, CancellationToken ct) =>
         {

@@ -1,8 +1,8 @@
 @inject FeedingClient Api
 @inject Household Home
-@* What was eaten: any foods and meals at once. One already recorded has only when it was, and its notes. *@
-<LogShell Name="log-solids">
-    @if (Of.Editing)
+@* What was eaten: any foods and meals at once. One already recorded has only when it was, and its notes, unless it's the whole sitting that's being changed. *@
+<LogShell Name="@(Whole ? Sittings.Kind : "log-solids")">
+    @if (Of.Editing && !Whole)
     {
         <p class="lead">@Of.Posted["what"]</p>
         <input type="hidden" name="what" value="@Of.Posted["what"]" />
@@ -21,6 +21,7 @@
 @code {
     private const int Lately = 12;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
+    private bool Whole => Of.Kind == Sittings.Kind;
     private IReadOnlyList<Food> foods = [];
     private IReadOnlyList<Meal> meals = [];
     private IReadOnlyList<FoodKind> kinds = [];
@@ -29,17 +30,20 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (Of.Editing) return;
-        var (all, whole, sorts, plan) = (Api.FoodsAsync(Home.Zone.Id, default), Api.MealsAsync(default), Api.FoodKindsAsync(default), Api.PlanAsync(Home.Today, Home.Today, default));
+        if (Of.Editing && !Whole) return;
+        var (all, whole, sorts, plan) = (Api.FoodsAsync(Home.Zone.Id, default, deleted: Whole), Api.MealsAsync(default, deleted: Whole), Api.FoodKindsAsync(default), Api.PlanAsync(Home.Today, Home.Today, default));
         (foods, meals, kinds) = (await all, await whole, await sorts);
-        var planned = (await plan).SelectMany(m => m.Items).Where(i => !i.Given).ToList();
+        var planned = (await plan).SelectMany(m => m.Items).Where(i => !i.Given && !Whole).ToList();
+        var was = Of.Posted.Before();
         var since = $"{Home.Today.AddDays(-14):yyyy-MM-dd}";
         first =
         [
             // Come from the grid, with the food chosen.
-            new("Chosen", Of.Posted.Form.Length > 0 ? [] : [.. foods.Where(f => Of.Posted.Ids("food_ids").Contains(f.Id))], []),
-            new("Planned for today", [.. foods.Where(f => planned.Any(i => i.HasFoodId && i.FoodId == f.Id))], [.. meals.Where(m => planned.Any(i => i.HasMealId && i.MealId == m.Id))]),
-            new("Lately", [.. foods.Where(f => string.CompareOrdinal(f.LastGiven, since) >= 0).OrderByDescending(f => f.LastGiven, StringComparer.Ordinal).ThenByDescending(f => f.TimesGiven).Take(Lately)], []),
+            new("Chosen", Whole || Of.Posted.Form.Length > 0 ? [] : [.. foods.Where(f => Of.Posted.Ids("food_ids").Contains(f.Id))], []),
+            new("Eaten then", [.. foods.Where(f => Whole && was.Ids("food_ids").Contains(f.Id))], [.. meals.Where(m => Whole && was.Ids("meal_ids").Contains(m.Id))]),
+            // Planned before a reaction to it, it's no longer to be offered: it's below, with that said.
+            new("Planned for today", [.. foods.Where(f => f.State != FoodState.Reacted && planned.Any(i => i.HasFoodId && i.FoodId == f.Id))], [.. meals.Where(m => !m.Reacted && planned.Any(i => i.HasMealId && i.MealId == m.Id))]),
+            new("Lately", [.. foods.Where(f => string.CompareOrdinal(f.LastGiven, since) >= 0 && f.State != FoodState.Reacted).OrderByDescending(f => f.LastGiven, StringComparer.Ordinal).ThenByDescending(f => f.TimesGiven).Take(Lately)], []),
         ];
     }
 }

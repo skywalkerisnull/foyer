@@ -62,7 +62,7 @@ public sealed class Forms(Household home)
         (e.Time, e.Category, e.Title, e.Notes) = (home.Instant(p, "date", "time", errors, e.Time), (EventCategory)p.Choice("category"), p["title"].Trim(), p["notes"].Trim());
 
     public void Fill(Serving s, Posted p, Dictionary<string, string> errors) =>
-        (s.Time, s.MealOfDay, s.Notes) = (home.Instant(p, "date", "time", errors, s.Time), (MealOfDay)p.Choice("meal_of_day"), p["notes"].Trim());
+        (s.Time, s.MealOfDay, s.Notes) = (home.Instant(p, s.Date, s.Time, errors), (MealOfDay)p.Choice("meal_of_day"), p["notes"].Trim());
 
     public void Fill(Reaction r, Posted p, Dictionary<string, string> errors)
     {
@@ -133,7 +133,7 @@ public sealed class Forms(Household home)
 
     public Posted Of(Serving s) => Read(s.UpdateTime, s.Time, new()
     {
-        ["meal_of_day"] = Text((int)s.MealOfDay), ["notes"] = s.Notes, ["what"] = s.HasMealId ? $"{s.Name}: {string.Join(", ", s.Foods.Select(f => f.Name))}" : s.Name,
+        ["date"] = s.Date, ["meal_of_day"] = Text((int)s.MealOfDay), ["notes"] = s.Notes, ["what"] = s.HasMealId ? $"{s.Name}: {string.Join(", ", s.Foods.Select(f => f.Name))}" : s.Name,
     });
 
     public Posted Of(Reaction r) => Read(r.UpdateTime, r.Time, new() { ["severity"] = Text((int)r.Severity), ["description"] = r.Description, ["notes"] = r.Notes, ["food_ids"] = Posted.Text(r.FoodIds), ["cause"] = r.SuspectedCause });
@@ -193,7 +193,7 @@ public sealed class Forms(Household home)
     private Posted Read(Timestamp seen, Timestamp? time, Dictionary<string, string> fields)
     {
         fields["seen"] = Seen(seen);
-        if (time is not null) (fields["date"], fields["time"]) = (Date(time), home.Time(time));
+        if (time is not null) (fields["date"], fields["time"]) = (fields.GetValueOrDefault("date") ?? Date(time), home.Time(time));
         return new Posted(fields).Opened();
     }
 
