@@ -24,7 +24,8 @@
     if (!el) { map = null; return; }
     const frame = $('.frame', el), svg = $('svg', frame), ground = $('.ground rect', svg);
     map = { el, frame, svg, edit: el.dataset.map === 'edit', line: el.dataset.map === 'line', key: el.dataset.map + el.dataset.area, w: +ground.getAttribute('width'), l: +ground.getAttribute('height') };
-    map.beds = [...svg.querySelectorAll('.b')].map(b => { const { x, y, wide, high } = b.dataset, words = $('.words', b); return { el: b, words, names: words.closest('.names'), x: +x, y: +y, wide: +wide, high: +high, long: words.dataset.letters * 7.5, over: Boolean($('.over', b)) }; });
+    const names = svg.querySelectorAll('.names');
+    map.beds = [...svg.querySelectorAll('.b')].map((b, i) => { const { x, y, wide, high } = b.dataset, words = $('.words', names[i]); return { el: b, words, names: names[i], x: +x, y: +y, wide: +wide, high: +high, long: words.dataset.letters * 7.5, over: Boolean($('.over', names[i])) }; });
     el.classList.add('live');
     frame.scrollTo(0, 0);
     frame.addEventListener('dragstart', event => event.preventDefault());
@@ -58,11 +59,13 @@
     map.el.classList.toggle('whole', !map.edit && !map.line && !map.near);
     // A name that would lie over its neighbours waits until it's looked at closer, and its number is there meanwhile. How small a bed looks decides how much is drawn in it.
     for (const bed of map.beds) {
-      const { classList } = bed.el, { style } = bed.names, least = Math.min(bed.wide, bed.high) / u;
+      const { style } = bed.names, least = Math.min(bed.wide, bed.high) / u;
       bed.words.classList.toggle('tight', bed.long * u > bed.wide * 1.5 || piled(bed, u));
       bed.words.classList.toggle('low', 56 * u > bed.high);
-      classList.toggle('small', least < SMALL);
-      classList.toggle('tiny', least < TINY);
+      for (const { classList } of [bed.el, bed.names]) {
+        classList.toggle('small', least < SMALL);
+        classList.toggle('tiny', least < TINY);
+      }
       style.setProperty('--hw', bed.wide / 2 / u);
       style.setProperty('--hh', bed.high / 2 / u);
     }
@@ -169,7 +172,7 @@
     if (!map) return;
     const larger = map.el.contains(target) && target.closest('[data-zoom]');
     if (larger) { stop(); zoom(larger.dataset.zoom === 'in' ? 1.6 : 1 / 1.6); return; }
-    if (event.detail > 0 && event.pointerType !== 'mouse' && target.closest('.b, .near') && closer(event)) { stop(); return; }
+    if (event.detail > 0 && event.pointerType !== 'mouse' && target.closest('.b, .names, .near') && closer(event)) { stop(); return; }
     // Bare ground: the form is told which spot. A key has none, and the form offers what's clear.
     const bare = !map.edit && event.detail > 0 && target.closest('a.bare');
     if (bare) {
@@ -241,7 +244,8 @@
     hold.setAttribute('transform', transform);
     outline($('.shape', its), bed);
     $('.plots', its)?.setAttribute('transform', `translate(${-bed.w / 2} ${-bed.l / 2})`);
-    if ($('.at', its)) $('.at', its).style.transform = scaled(bed.x, bed.y);
+    const name = map.beds.find(b => b.el === its)?.names;
+    if (name) $('.at', name).style.transform = scaled(bed.x, bed.y);
     hold.classList.toggle('round', bed.round);
     $('.turn', hold).style.transform = scaled(0, -bed.l / 2);
     $('.size', hold).style.transform = scaled(bed.w / 2, bed.l / 2);

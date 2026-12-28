@@ -86,6 +86,8 @@ public partial class MapJourneyTests(Services services, Browser browser)
         public async Task DragAsync((double X, double Y) from, (double X, double Y) to)
         {
             await StillAsync();
+            // A finger off the map draws nothing, and what's missing would only be noticed later.
+            Assert.True(await Page.EvaluateAsync<bool>("([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('.map'))", new[] { from.X, from.Y }), $"There's no map at {from.X:0}, {from.Y:0}: it's off the screen, or under something.");
             var touch = await Page.Context.NewCDPSessionAsync(Page);
             Task SendAsync(string type, params object[] points) => touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = points });
             await SendAsync("touchStart", new { x = from.X, y = from.Y });

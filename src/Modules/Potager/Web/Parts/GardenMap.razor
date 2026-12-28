@@ -18,7 +18,7 @@
             {
                 @if (Draw is not null)
                 {
-                    <g class="b @Kind(bed) @(bed.Id == Chosen ? "chosen" : null)" data-x="@bed.Placement.XCm" data-y="@bed.Placement.YCm" data-wide="@N(Extent(bed).Width)" data-high="@N(Extent(bed).Length)"><g class="body" transform="@Turned(bed)">@Shape(bed)</g>@Label(bed, false, marks: false)</g>
+                    <g class="b @Kind(bed) @(bed.Id == Chosen ? "chosen" : null)" data-x="@bed.Placement.XCm" data-y="@bed.Placement.YCm" data-wide="@N(Extent(bed).Width)" data-high="@N(Extent(bed).Length)"><g class="body" transform="@Turned(bed)">@Shape(bed)</g></g>
                 }
                 else if (Edit)
                 {
@@ -29,7 +29,6 @@
                             <g class="plots" transform="@Corner(bed)">@foreach (var g in Placed(bed)) { @Plot(g.Patch) }</g>
                             @foreach (var s in Supports.Where(s => s.BedId == bed.Id)) { <g class="@Look(s)">@Drawn(InBed(s, bed))</g> }
                         </g>
-                        @Label(bed, false, marks: false)
                     </a>
                 }
                 else
@@ -45,11 +44,6 @@
                             </g>
                             @if (bed.Water is { Known: true } water) { @Gauge(bed, water.FractionLeft) }
                         </g>
-                        <g id="grows-@bed.Id">@foreach (var g in Placed(bed))
-                        {
-                            <g class="at of" style="@Middle(bed, g.Patch)" data-letters="@Short(g.PlantName, 16).Length" data-wide="@N(Extent(bed, g.Patch).Width)" data-high="@N(Extent(bed, g.Patch).Length)" aria-hidden="true"><text y="4">@Short(g.PlantName, 16)</text></g>
-                        }</g>
-                        <a href="@Href(bed)" class="its"><title>@GardenText.Says(bed)</title>@Label(bed, Placed(bed).Any())</a>
                     </g>
                 }
             }
@@ -62,13 +56,19 @@
                 <a href="/potager/supports/@s.Id" class="@Look(s)" data-support="@s.Id"><title>@s.Called. @GardenText.Support(s)</title>@Drawn(At(s))</a>
             }
             @if (Draw is { } line) { <g class="support drawn chosen" data-drawn>@Drawn(line)<g class="end" style="@Scaled(line.X1, line.Y1)"><circle r="9" /></g><g class="end" style="@Scaled(line.X2, line.Y2)"><circle r="9" /></g></g> }
-            @* Names and marks again, over whatever stands across a bed or shades it. The copies follow the first ones, classes and all. *@
-            @if (Draw is not null || Shadows.Count > 0 || Lines(Standing: Edit).Any())
+            @* Names and marks over whatever stands across a bed or shades it. One for each bed, in the same order: assets/map.js pairs them. *@
+            @foreach (var bed in Beds)
             {
-                @foreach (var bed in Beds)
+                @if (Draw is not null || Edit) { <g class="names untouched @Kind(bed)" aria-hidden="@(Edit ? "true" : null)">@Label(bed, false, marks: false)</g> }
+                else
                 {
-                    @if (Draw is null && !Edit) { <use href="#grows-@bed.Id" class="on-top" aria-hidden="true" /> }
-                    <use href="#names-@bed.Id" class="on-top" aria-hidden="true" />
+                    <g class="names @Kind(bed) @(bed.ReservoirLitres > 0 ? "wicking" : null)" data-bed="@bed.Id">
+                        @foreach (var g in Placed(bed))
+                        {
+                            <g class="at of" style="@Middle(bed, g.Patch)" data-letters="@Short(g.PlantName, 16).Length" data-wide="@N(Extent(bed, g.Patch).Width)" data-high="@N(Extent(bed, g.Patch).Length)" aria-hidden="true"><text y="4">@Short(g.PlantName, 16)</text></g>
+                        }
+                        <a href="@Href(bed)" class="its"><title>@GardenText.Says(bed)</title>@Label(bed, Placed(bed).Any())</a>
+                    </g>
                 }
             }
             @if (Edit)
@@ -181,7 +181,7 @@
     private static RenderFragment Plot(Patch at) => @<rect x="@at.XCm" y="@at.YCm" width="@at.WidthCm" height="@at.LengthCm" />;
 
     /// <summary>Its name and marks: in the middle, or above it when what's in it is drawn.</summary>
-    private static RenderFragment Label(Bed bed, bool above, bool marks = true) => @<g class="names" id="names-@bed.Id"><g class="at@(above ? " over" : "")" style="@(above ? Scaled(bed.Placement.XCm, bed.Placement.YCm - Extent(bed).Length / 2) : At(bed))">
+    private static RenderFragment Label(Bed bed, bool above, bool marks = true) => @<g class="at@(above ? " over" : "")" style="@(above ? Scaled(bed.Placement.XCm, bed.Placement.YCm - Extent(bed).Length / 2) : At(bed))">
         <g transform="translate(0 @(above ? -12 : 0))">
             <g class="words" data-letters="@Short(bed.Name, 16).Length">
                 <text class="name" y="5">@Short(bed.Name, 16)</text>
@@ -199,7 +199,7 @@
             @* In its name's place when that doesn't fit: how one small box is told from the next. *@
             <text class="num" y="5" aria-hidden="true">@Copies.Number(bed.Name)</text>
         </g>
-    </g></g>;
+    </g>;
 
     private static string Kind(Bed bed) => bed.Kind switch { BedKind.Raised => "raised", BedKind.Pot => "pot", BedKind.Tree => "tree", _ => "soil" };
     private static (double Width, double Length) Extent(Bed bed) => MapGeometry.Extent(bed.WidthCm, bed.LengthCm, bed.Placement.TurnDeg);

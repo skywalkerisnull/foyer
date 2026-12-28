@@ -24,7 +24,7 @@
 .map .shape{fill:var(--surface);stroke:var(--ink);stroke-width:2.5px;vector-effect:non-scaling-stroke}
 .map .soil .shape{stroke-dasharray:9 5}.map .raised .shape{stroke-width:4px}.map .tree .shape{fill:color-mix(in srgb,var(--good) 26%,var(--surface));stroke-dasharray:1 6;stroke-linecap:round;stroke-width:3.5px}.map .trunk{fill:var(--ink)}
 .map .name{font-size:14px;font-weight:720}.map .within text{font-size:12px;font-weight:560}
-.map .on-top{pointer-events:none}
+.map .untouched{pointer-events:none}
 .map .words text{paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}
 .map .words.tight,.map .words.low .within{display:none}.map .words.tight+.marks{transform:translateY(20px)}
 .map .marks circle{fill:var(--warn-wash);stroke:var(--ink);stroke-width:1.5px}.map .marks use{fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
