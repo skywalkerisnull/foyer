@@ -14,7 +14,7 @@ namespace Foyer.Host.Notifications;
 
 /// <summary>Each caller's own devices and choices.</summary>
 [Authorize(Policy = Policies.Member)]
-internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory people, ModuleSet modules, IParts parts, IFeatures features, VapidKeys vapid, Notifier notifier, Assistants.AssistantStore assistants, SettingsReader settings, HouseholdSettings house, TimeProvider clock)
+internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory people, ModuleSet modules, IParts parts, IFeatures features, VapidKeys vapid, Notifier notifier, Assistants.AssistantStore assistants, SettingsReader settings, HouseholdSettings house, IConfiguration configuration, TimeProvider clock)
     : NotificationService.NotificationServiceBase
 {
     public const int MaxDevices = 20;
@@ -128,7 +128,11 @@ internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory
         });
         try
         {
-            await house.WriteAsync([.. said], me, ct);
+            await house.WriteAsync([.. said], Asker.Of(context.GetHttpContext().User, me, configuration), ct);
+        }
+        catch (SettingNotTheirsException no)
+        {
+            throw RpcErrors.PermissionDenied(no.Message);
         }
         catch (SettingRefusedException no)
         {

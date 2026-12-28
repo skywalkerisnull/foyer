@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class TimeZonesGrpcService(HomeDbContext db, PersonDirectory people, PartsStore parts, IZones zones, SettingsReader settings, HouseholdSettings house) : TimeZoneService.TimeZoneServiceBase
+internal sealed class TimeZonesGrpcService(HomeDbContext db, PersonDirectory people, PartsStore parts, IZones zones, SettingsReader settings, HouseholdSettings house, IConfiguration configuration) : TimeZoneService.TimeZoneServiceBase
 {
     public override async Task<GetTimeZoneResponse> GetTimeZone(GetTimeZoneRequest request, ServerCallContext context)
     {
@@ -26,7 +26,11 @@ internal sealed class TimeZonesGrpcService(HomeDbContext db, PersonDirectory peo
         {
             try
             {
-                await house.WriteAsync([SettingChange.Value(HomeSettings.TimeZone.Id, From.Person, request.Chosen.Length > 0 ? request.Chosen : null, me.Id)], me.Id, context.CancellationToken);
+                await house.WriteAsync([SettingChange.Value(HomeSettings.TimeZone.Id, From.Person, request.Chosen.Length > 0 ? request.Chosen : null, me.Id)], Asker.Of(context.GetHttpContext().User, me.Id, configuration), context.CancellationToken);
+            }
+            catch (SettingNotTheirsException no)
+            {
+                throw RpcErrors.PermissionDenied(no.Message);
             }
             catch (SettingRefusedException no)
             {

@@ -123,8 +123,10 @@ public sealed partial class AllSettingsTests
             foreach (var good in Good(setting))
             {
                 var said = new Dictionary<From, Said> { [From.Platform] = new(Locked: true), [level] = new(good) };
-                Assert.Equal((setting.Usual, From.Platform), SettingRules.Work(setting, said) is var w ? (w.Value, w.Locked!.Value) : default);
-                Assert.NotNull(SettingRules.Refusal(setting, level, good, said));
+                // What narrows may still be turned off below: a lock never gives anyone more.
+                var off = setting.Narrowing && good == "false";
+                Assert.Equal((off ? good : setting.Usual, From.Platform), SettingRules.Work(setting, said) is var w ? (w.Value, w.Locked!.Value) : default);
+                Assert.Equal(off || setting.Narrowing && setting.Usual == "true", SettingRules.Refusal(setting, level, good, said) is null);
                 if (!setting.IsFigure || setting.Least == setting.Most) continue;
                 said[From.Platform] = new(Most: setting.Most - 1);
                 var capped = SettingRules.Work(setting, said);

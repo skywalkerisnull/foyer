@@ -12,7 +12,7 @@ namespace Foyer.Host.Home;
 
 /// <summary>Whom a feature is for is asked of its part each time, as the person asking: someone it's closed to never hears a name.</summary>
 [Authorize(Policy = Policies.Adult)]
-internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, PartsGateway gateway, HomeDbContext db) : FeaturesService.FeaturesServiceBase
+internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, PartsGateway gateway, HomeDbContext db, IConfiguration configuration) : FeaturesService.FeaturesServiceBase
 {
     public override async Task<ListFeaturesResponse> ListFeatures(ListFeaturesRequest request, ServerCallContext context) =>
         new() { Features = { await ReadAsync(f => request.Part.Length == 0 || f.Part == request.Part, request.Part, context) } };
@@ -31,17 +31,30 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsRe
         }
 
         var by = PeopleRules.Read(user) is { } signIn ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) : null;
+        var who = Asker.Of(user, by, configuration);
         try
         {
-            if (request.HasSubject) await settings.ChooseAsync(found.Feature, request.Subject, request.HasOn ? request.On : null, by, ct);
-            else await settings.ChooseAsync(HouseholdFeatures.SettingOf(found.Feature), request.HasOn ? request.On ? "true" : "false" : null, by, ct);
+            if (request.HasSubject) await settings.ChooseAsync(found.Feature, request.Subject, request.HasOn ? request.On : null, who, ct);
+            else await settings.ChooseAsync(HouseholdFeatures.SettingOf(found.Feature), request.HasOn ? request.On ? "true" : "false" : null, who, ct);
+        }
+        catch (SettingNotTheirsException no)
+        {
+            throw RpcErrors.PermissionDenied(no.Message);
         }
         catch (SettingRefusedException no)
         {
             throw RpcErrors.Invalid("on", no.Message);
         }
 
-        return new() { Feature = (await ReadAsync(f => f.Feature == found.Feature, found.Part, context)).Single() };
+        try
+        {
+            return new() { Feature = (await ReadAsync(f => f.Feature == found.Feature, found.Part, context)).Single() };
+        }
+        catch (Exception ex) when (ex is Npgsql.NpgsqlException or OperationCanceledException)
+        {
+            // It's saved, and in use here. Only who changed it, and whom else it could be for, can't be said.
+            return new() { Feature = ToContract(found.Part, found.Feature, new(null, reader.Work(HouseholdFeatures.SettingOf(found.Feature), Whom.Platform).Value, null, null), null, new Dictionary<(string, string), FeatureRow>()) };
+        }
     }
 
     /// <summary>What an adult may turn on and off. Of a part closed to them, nothing: what it can do is its own affair, as its settings are.</summary>

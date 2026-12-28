@@ -23,6 +23,9 @@ public sealed class SettingsCascadeTests(Services services)
     private static SettingsReader Reader(Arrangement foyer, string part) => foyer.Of(part).Services.GetRequiredService<SettingsReader>();
     private static Setting Of(Arrangement foyer, string id) => foyer.Front.Services.GetRequiredService<ModuleSet>().Settings.Single(s => s.Setting.Id == id).Setting;
 
+    /// <summary>One who runs Foyer too.</summary>
+    private static Asker Adult(Guid? id) => new(Standing.Adult, Runs: true, IsAssistant: false, _ => true, id);
+
     private static async Task UntilAsync(Func<bool> right)
     {
         for (var i = 0; i < 60 && !right(); i++) await Task.Delay(100, Ct);
@@ -89,7 +92,7 @@ public sealed class SettingsCascadeTests(Services services)
         [
             SettingChange.Value("alpha.seats", From.Household, "6"), SettingChange.Value(Rota, From.Subject, "false", subject: "1"), SettingChange.Value("home.time_zone", From.Person, "Australia/Perth", me),
             SettingChange.Value("alpha.dinner.at", From.Person, "18:30", me),
-        ], me, Ct);
+        ], Adult(me), Ct);
         Assert.Equal("6", await AskAsync(foyer, "SELECT value FROM home.settings WHERE id = 'alpha.seats'"));
         Assert.Equal("chores.rota 1 false", await AskAsync(foyer, "SELECT concat_ws(' ', feature, subject, on_::text) FROM home.feature_choices"));
         Assert.Equal("Australia/Perth", await AskAsync(foyer, "SELECT time_zone FROM home.people WHERE subject = 'alex'"));
@@ -107,6 +110,56 @@ public sealed class SettingsCascadeTests(Services services)
         Assert.Equal(("4", "true", "false", "18:30"), (reader.Work(Of(foyer, "alpha.seats"), Whom.Home).Value, reader.Work(Of(foyer, Rota), Whom.For("1")).Value, reader.Work(Of(foyer, "alpha.dinner.on"), Whom.Person("alex")).Value, reader.Work(Of(foyer, "alpha.dinner.at"), Whom.Person("alex")).Value));
     }
 
+    /// <summary>Half way through a deploy: an older container is told, and those of this version hear of it without starting again. What's then said here isn't undone by it.</summary>
+    [Fact]
+    public async Task What_an_older_container_is_told_is_heard()
+    {
+        await using var foyer = await StartAsync();
+        using var alex = await foyer.SignInAsync("alex");
+        var me = await IdAsync(foyer, "alex");
+        await AskAsync(foyer, """
+            INSERT INTO home.settings (id, value, changed_by, changed_at) SELECT 'alpha.seats', '6', id, now() FROM home.people WHERE subject = 'alex';
+            INSERT INTO home.feature_choices (feature, subject, on_, changed_at) VALUES ('chores.rota', '1', false, now());
+            INSERT INTO home.notification_choices (person_id, kind, enabled, updated_at) SELECT id, 'alpha.dinner', false, now() FROM home.people WHERE subject = 'alex'
+            """);
+        foreach (var part in new[] { "foyer", "alpha", "chores" })
+        {
+            var reader = Reader(foyer, part);
+            await UntilAsync(() => reader.Work(Of(foyer, "alpha.seats"), Whom.Home).Value == "6");
+            Assert.Equal(("false", "false"), (reader.Work(Of(foyer, Rota), Whom.For("1")).Value, reader.Work(Of(foyer, "alpha.dinner.on"), Whom.Person("alex")).Value));
+        }
+
+        // Three containers heard it, and it's in the history once.
+        Assert.Equal(1L, await AskAsync(foyer, "SELECT count(*) FROM home.setting_changes WHERE setting = 'alpha.seats'"));
+        // Told otherwise in the older one, and the same as before in this one a moment later, by somebody who can't have seen it: the last that was said holds.
+        await AskAsync(foyer, "UPDATE home.settings SET value = '9' WHERE id = 'alpha.seats'");
+        await Writer(foyer).WriteAsync([SettingChange.Value("alpha.seats", From.Household, "6")], Adult(me), Ct);
+        await Task.Delay(2500, Ct);
+        Assert.Equal(("6", "6"), (await AskAsync(foyer, "SELECT value FROM home.settings WHERE id = 'alpha.seats'"), Reader(foyer, "alpha").Work(Of(foyer, "alpha.seats"), Whom.Home).Value));
+    }
+
+    /// <summary>However it's asked for: the one place that writes looks at whose it is to say.</summary>
+    [Fact]
+    public async Task Nobody_changes_what_isnt_theirs()
+    {
+        await using var foyer = await StartAsync(split: false);
+        using var alex = await foyer.SignInAsync("alex");
+        using var gran = await foyer.SignInAsync("gran");
+        using var robin = await foyer.SignInAsync("child-robin");
+        var (me, hers, childs) = (await IdAsync(foyer, "alex"), await IdAsync(foyer, "gran"), await IdAsync(foyer, "child-robin"));
+        Asker adult = new(Standing.Adult, false, false, _ => false, me), child = new(Standing.Child, false, false, _ => false, childs), assistant = new(Standing.Adult, true, true, _ => true, me);
+        Task Set(Asker who, From at, Guid? person = null) => Writer(foyer).WriteAsync([SettingChange.Value("home.time_zone", at, "Australia/Perth", person)], who, Ct);
+        foreach (var no in new Func<Task>[] { () => Set(child, From.Household), () => Set(assistant, From.Household), () => Set(assistant, From.Person, me), () => Set(adult, From.Person, hers), () => Set(child, From.Person, me) })
+        {
+            await Assert.ThrowsAsync<SettingNotTheirsException>(no);
+        }
+
+        Assert.Equal(0L, await AskAsync(foyer, "SELECT count(*) FROM home.setting_changes"));
+        await Set(child, From.Person, childs);
+        await Writer(foyer).WriteAsync([SettingChange.Value("home.time_zone", From.Person, "Asia/Tokyo", childs)], adult, Ct); // a child's, by an adult
+        await Set(adult, From.Household);
+    }
+
     /// <summary>Each setting there is, at each level it has, seen in another container by whoever it's for and nobody else; then a lock over it, and gone again. Writers take turns.</summary>
     [Fact]
     public async Task Each_level_is_seen_in_every_container_by_whom_its_for()
@@ -122,26 +175,26 @@ public sealed class SettingsCascadeTests(Services services)
             var some = all.Where(s => SettingRules.Holds(s, at)).ToList();
             SettingChange To(Setting s, string? value) => SettingChange.Value(s.Id, at, value, at == From.Person ? me : null, at == From.Subject ? "1" : "");
             // All at once, each on its own.
-            await Task.WhenAll(some.Select(s => Writer(foyer).WriteAsync([To(s, Another(s))], me, Ct)));
+            await Task.WhenAll(some.Select(s => Writer(foyer).WriteAsync([To(s, Another(s))], Adult(me), Ct)));
             await UntilAsync(() => some.All(s => far.Work(s, whom).Value == Another(s)));
             if (other is { } someone) Assert.All(some, s => Assert.Equal(far.Work(s, Whom.Platform).Value, far.Work(s, someone).Value));
             if (at > From.Platform)
             {
-                await Writer(foyer).WriteAsync([.. some.Select(s => new SettingChange(s.Id, From.Platform, said => said with { Locked = true }))], me, Ct);
+                await Writer(foyer).WriteAsync([.. some.Select(s => new SettingChange(s.Id, From.Platform, said => said with { Locked = true }))], Adult(me), Ct);
                 await UntilAsync(() => some.All(s => far.Work(s, whom).Locked == From.Platform));
-                Assert.All(some, s => Assert.NotEqual(at, far.Work(s, whom).Of));
-                foreach (var s in some) await Assert.ThrowsAsync<SettingRefusedException>(() => Writer(foyer).WriteAsync([To(s, Another(s) == s.Usual ? "true" : s.Usual)], me, Ct));
-                await Writer(foyer).WriteAsync([.. some.Select(s => new SettingChange(s.Id, From.Platform, said => said with { Locked = false }))], me, Ct);
+                Assert.All(some.Where(s => !s.Narrowing), s => Assert.NotEqual(at, far.Work(s, whom).Of));
+                foreach (var s in some.Where(s => !s.Narrowing)) await Assert.ThrowsAsync<SettingRefusedException>(() => Writer(foyer).WriteAsync([To(s, Another(s) == s.Usual ? "true" : s.Usual)], Adult(me), Ct));
+                await Writer(foyer).WriteAsync([.. some.Select(s => new SettingChange(s.Id, From.Platform, said => said with { Locked = false }))], Adult(me), Ct);
                 await UntilAsync(() => some.All(s => far.Work(s, whom).Value == Another(s)));
             }
 
-            await Writer(foyer).WriteAsync([.. some.Select(s => To(s, null))], me, Ct);
+            await Writer(foyer).WriteAsync([.. some.Select(s => To(s, null))], Adult(me), Ct);
             await UntilAsync(() => some.All(s => far.Work(s, whom).Of < at));
         }
 
         // The history has each of them, and none that changed nothing.
         var count = await AskAsync(foyer, "SELECT count(*) FROM home.setting_changes");
-        await Writer(foyer).WriteAsync([SettingChange.Value("alpha.seats", From.Household, null)], me, Ct);
+        await Writer(foyer).WriteAsync([SettingChange.Value("alpha.seats", From.Household, null)], Adult(me), Ct);
         Assert.Equal(count, await AskAsync(foyer, "SELECT count(*) FROM home.setting_changes"));
         Assert.Equal("none 5, 5 none", await AskAsync(foyer, "SELECT string_agg(coalesce(value_before, 'none') || ' ' || coalesce(value, 'none'), ', ' ORDER BY id) FROM home.setting_changes WHERE setting = 'alpha.seats' AND level = 4"));
     }
@@ -162,8 +215,8 @@ public sealed class SettingsCascadeTests(Services services)
     public async Task One_that_cant_be_kept_takes_the_others_with_it()
     {
         await using var foyer = await StartAsync(split: false);
-        await Assert.ThrowsAsync<SettingRefusedException>(() => Writer(foyer).WriteAsync([SettingChange.Value("alpha.seats", From.Household, "6"), SettingChange.Value("alpha.style", From.Household, "stew")], null, Ct));
-        await Assert.ThrowsAsync<SettingRefusedException>(() => Writer(foyer).WriteAsync([SettingChange.Value("alpha.nothing", From.Household, "6")], null, Ct));
+        await Assert.ThrowsAsync<SettingRefusedException>(() => Writer(foyer).WriteAsync([SettingChange.Value("alpha.seats", From.Household, "6"), SettingChange.Value("alpha.style", From.Household, "stew")], Adult(null), Ct));
+        await Assert.ThrowsAsync<SettingRefusedException>(() => Writer(foyer).WriteAsync([SettingChange.Value("alpha.nothing", From.Household, "6")], Adult(null), Ct));
         Assert.Equal(0L, await AskAsync(foyer, "SELECT count(*) FROM home.setting_changes"));
         Assert.Equal("4", Reader(foyer, "alpha").Work(Of(foyer, "alpha.seats"), Whom.Home).Value);
     }
@@ -182,9 +235,11 @@ public sealed class SettingsCascadeTests(Services services)
         await KeptOddly.SetAsync(foyer.Database, "alpha.seats", "6");
         var seats = (await parent.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "alpha.seats");
         Assert.Equal("8", seats.GetProperty("value").GetString());
-        // A feature is refused in the same way.
-        using var nor = await parent.PutAsJsonAsync("/v1/features/" + Rota, new { on = false }, Ct);
-        Assert.Equal(HttpStatusCode.BadRequest, nor.StatusCode);
+        // A feature that's fixed is on for those it wasn't turned off for, and can still be turned off for one.
+        (await parent.PutAsJsonAsync("/v1/features/" + Rota, new { subject = "1", on = false }, Ct)).EnsureSuccessStatusCode();
+        var far = Reader(foyer, "chores");
+        await UntilAsync(() => far.Work(Of(foyer, Rota), Whom.For("1")).Value == "false");
+        Assert.Equal("true", far.Work(Of(foyer, Rota), Whom.For("2")).Value);
         Assert.StartsWith("8 seats", await parent.GetStringAsync("/alpha/v1/table", Ct));
     }
 
@@ -214,7 +269,7 @@ public sealed class SettingsCascadeTests(Services services)
             }
 
             await Writer(foyer).WriteAsync([.. all.Where(s => SettingRules.Holds(s, From.Household)).Select(s => SettingChange.Value(s.Id, From.Household, End(s))),
-                .. all.Where(s => SettingRules.Holds(s, From.Person)).Select(s => SettingChange.Value(s.Id, From.Person, End(s), me))], me, Ct);
+                .. all.Where(s => SettingRules.Holds(s, From.Person)).Select(s => SettingChange.Value(s.Id, From.Person, End(s), me))], Adult(me), Ct);
             await foyer.StopOneAsync("alpha");
             await foyer.StartOneAsync("alpha");
             foreach (var path in new[] { "/", "/settings", "/notifications", "/alpha/plan" }) Assert.Equal((path, HttpStatusCode.OK), (path, (await alex.GetAsync(path, Ct)).StatusCode));

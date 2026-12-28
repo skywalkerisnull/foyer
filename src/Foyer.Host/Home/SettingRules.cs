@@ -1,3 +1,6 @@
+using System.Security.Claims;
+using Foyer.Host.Parts;
+
 namespace Foyer.Host.Home;
 
 /// <summary>Where a value came from, the most general first. Kept in <c>home.setting_values</c> as a number, so none ever changes its own.</summary>
@@ -36,9 +39,14 @@ internal sealed record Bounds(int Least, int Most, IReadOnlyList<string>? Choice
 internal sealed record Worked(string Value, From Of, Bounds Bounds, From? Locked = null, string? Asked = null);
 
 /// <summary>Who wants to change a setting, by what matters to whether they may.</summary>
+/// <param name="Id">Themselves, so that what's their own is known.</param>
 /// <param name="Runs">Named in <c>Foyer:RunBy</c>.</param>
 /// <param name="May">Whether they have a permission.</param>
-internal sealed record Asker(Standing Standing, bool Runs, bool IsAssistant, Func<string, bool> May);
+internal sealed record Asker(Standing Standing, bool Runs, bool IsAssistant, Func<string, bool> May, Guid? Id = null)
+{
+    public static Asker Of(ClaimsPrincipal user, Guid? id, IConfiguration configuration) =>
+        new(user.IsAdult() ? Standing.Adult : user.IsMember() ? Standing.Child : Standing.Guest, ServersOwn.Names(configuration, RunsFoyer.Key, user), user.IsAssistant(), user.May, id);
+}
 
 internal enum Standing { Adult, Child, Guest }
 
@@ -75,9 +83,16 @@ internal static class SettingRules
         From? locked = null;
         var values = new List<(From Of, string Value)> { (From.Usual, setting.Usual) };
         if (followed is not null && setting.Read(followed) is { } follows) values.Add((From.Followed, follows));
-        for (var from = From.Files; from <= From.Device && locked is null; from++)
+        for (var from = From.Files; from <= From.Device; from++)
         {
             if (!said.TryGetValue(from, out var level) || !Counts(setting, from)) continue;
+            if (locked is not null)
+            {
+                // A lock on what narrows says how much there may be, never that nobody may have less: turned off for a child, it stays off for her.
+                if (setting.Narrowing && Holds(setting, from) && setting.Read(level.Value) == "false") values.Add((from, "false"));
+                continue;
+            }
+
             bounds = bounds.Narrowed(setting, level);
             if (Holds(setting, from) && setting.Read(level.Value) is { } value) values.Add((from, value));
             if (level.Locked) locked = from;
@@ -128,7 +143,8 @@ internal static class SettingRules
         // Only a cap of this level's own, never its lock: whoever locked it may still change it.
         var over = above.Where(a => a.Key < at || a.Key == at).ToDictionary(a => a.Key, a => a.Key == at ? a.Value with { Value = null, Locked = false } : a.Value);
         var there = Work(setting, over);
-        if (there.Locked is { } by) return by >= From.Household ? $"{setting.Title} is fixed for the home." : $"{setting.Title} is fixed by whoever runs Foyer.";
+        // Off is always theirs to say of what narrows, and on again where it's on above.
+        if (there.Locked is { } by && !(setting.Narrowing && (kept == "false" || there.Value == "true"))) return by >= From.Household ? $"{setting.Title} is fixed for the home." : $"{setting.Title} is fixed by whoever runs Foyer.";
         if (there.Bounds.Fit(setting, kept) != kept) return $"{setting.Title} can't be that here.";
         return null;
     }

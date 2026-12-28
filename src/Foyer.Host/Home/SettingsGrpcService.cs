@@ -30,14 +30,28 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         var by = PeopleRules.Read(context.GetHttpContext().User) is { } signIn ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) : null;
         try
         {
-            await settings.ChooseAsync(setting, value, by, ct);
+            await settings.ChooseAsync(setting, value, Asker.Of(context.GetHttpContext().User, by, configuration), ct);
+        }
+        catch (SettingNotTheirsException no)
+        {
+            throw RpcErrors.PermissionDenied(no.Message);
         }
         catch (SettingRefusedException no)
         {
             throw RpcErrors.Invalid("value", no.Message);
         }
 
-        return new() { Setting = ToContract(found.Part, setting, (await settings.RowsAsync(ct)).GetValueOrDefault(setting.Id)) };
+        SettingRow? row = null;
+        try
+        {
+            row = (await settings.RowsAsync(ct)).GetValueOrDefault(setting.Id);
+        }
+        catch (Exception ex) when (ex is Npgsql.NpgsqlException or OperationCanceledException)
+        {
+            // It's saved, and in use here. Only who changed it can't be said.
+        }
+
+        return new() { Setting = ToContract(found.Part, setting, row) };
     }
 
     // Where Lumen isn't set up there's nothing to decide about it. Features have an API of their own.

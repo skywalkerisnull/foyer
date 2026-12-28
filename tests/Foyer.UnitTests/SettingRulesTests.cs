@@ -105,6 +105,27 @@ public sealed class SettingRulesTests
         Assert.Equal(on ? "true" : "false", Of(feature, (From.Files, new(files)), (From.Household, new(home)), (From.Subject, new(child))).Value);
     }
 
+    /// <summary>Fixed by the server's files or by the home, a feature is still off for whoever it was turned off for, can be turned off for her, and on again; and it's never on where it's fixed off.</summary>
+    [Theory]
+    [InlineData(From.Files)]
+    [InlineData(From.Platform)]
+    [InlineData(From.Household)]
+    public void A_lock_never_turns_a_feature_on_for_someone(From by)
+    {
+        var feature = Setting.Flag("odd.thing", null, "Thing", "One.", on: true) with { Lowest = SettingLevel.Subject, Narrowing = true };
+        var fixedOn = new Dictionary<From, Said> { [by] = new(Locked: true) };
+        Assert.Equal("true", SettingRules.Work(feature, fixedOn).Value);
+        Assert.Null(SettingRules.Refusal(feature, From.Subject, "false", fixedOn));
+        var hers = new Dictionary<From, Said>(fixedOn) { [From.Subject] = new("false") };
+        Assert.Equal(("false", From.Subject, by), SettingRules.Work(feature, hers) is var w ? (w.Value, w.Of, w.Locked!.Value) : default);
+        Assert.Null(SettingRules.Refusal(feature, From.Subject, "true", hers));
+
+        var fixedOff = new Dictionary<From, Said> { [From.Files] = new("false", Locked: true), [From.Household] = new("true"), [From.Subject] = new("true") };
+        Assert.Equal("false", SettingRules.Work(feature, fixedOff).Value);
+        Assert.NotNull(SettingRules.Refusal(feature, From.Household, "true", fixedOff));
+        Assert.NotNull(SettingRules.Refusal(feature, From.Subject, "true", fixedOff));
+    }
+
     private static Asker Who(Standing standing, bool runs = false, bool assistant = false, bool may = true) => new(standing, runs, assistant, _ => may);
 
     [Fact]

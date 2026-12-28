@@ -6,7 +6,7 @@ using F = Foyer.Host.Home.From;
 namespace Foyer.Host.Home;
 
 /// <summary>One row of <c>home.setting_values</c>: what one level says, for the home, a subject or a person.</summary>
-internal sealed record KeptSetting(string Setting, From At, Guid? Person, string Subject, Said Says)
+internal sealed record KeptSetting(string Setting, From At, Guid? Person, string Subject, Said Says, DateTimeOffset? When = null)
 {
     public (string, From, Guid?, string) Key => (Setting, At, Person, Subject);
 }
@@ -30,7 +30,8 @@ internal sealed class KeptSettings(IEnumerable<KeptSetting> rows, IReadOnlyDicti
     /// <summary>Only for whom something is kept, so asking about others fills nothing up.</summary>
     public ConcurrentDictionary<(string, Guid?, string), Worked> Answers { get; } = new();
 
-    public Said? Says(string setting, From at, Guid? person = null, string subject = "") => rows.GetValueOrDefault((setting, at, person, subject))?.Says;
+    public KeptSetting? Row(string setting, From at, Guid? person = null, string subject = "") => rows.GetValueOrDefault((setting, at, person, subject));
+    public Said? Says(string setting, From at, Guid? person = null, string subject = "") => Row(setting, at, person, subject)?.Says;
 
     /// <summary>With what has changed since put in its place.</summary>
     public KeptSettings With(IReadOnlyCollection<KeptSetting> changed, IReadOnlyDictionary<string, Guid> people, long version)

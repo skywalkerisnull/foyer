@@ -183,6 +183,26 @@ public sealed class SettingsReaderTests
             Differences(Old([new("alpha.seats", null, Alex, Then)], notifications: [new(Robin, "alpha.dinner", true, null, null, Then)]), now).OrderBy(c => c.When is null).ThenBy(c => c.Setting == "home.time_zone").ThenBy(c => c.At == From.Person));
     }
 
+    /// <summary>The old place always has on or off, so a row written there for a time alone says what held then. When what's usual has changed since, that isn't their choice; said by the older version, it is.</summary>
+    [Fact]
+    public void Who_chose_only_a_time_has_not_chosen_on_or_off()
+    {
+        KeptSetting[] now = [Of(Robin, "alpha.dinner.at", "18:30") with { When = Then }, Home("alpha.dinner.on", "false")];
+        OldPlaces.Everything Said(DateTimeOffset at) => Old(notifications: [new(Robin, "alpha.dinner", true, null, new(18, 30), at)]);
+        Assert.Empty(Differences(Said(Then), now));
+        Assert.Equal([new("alpha.dinner.on", From.Person, Robin, "", "true", Robin, Then.AddDays(1))], Differences(Said(Then.AddDays(1)), now));
+    }
+
+    [Fact]
+    public void One_without_a_key_can_be_fixed_too()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Foyer:Fixed"] = "odd.look, odd.typo" }).Build();
+        var modules = new ModuleSet([new Odd(Look)], configuration);
+        var reader = new SettingsReader(modules, HouseholdSettings.InFiles(modules, configuration));
+        reader.TakeUp(new([Home("odd.look", "night")], People, 1));
+        Assert.Equal("day", reader.Get(Look));
+    }
+
     [Fact]
     public void Each_kind_of_notification_has_its_settings()
     {

@@ -50,8 +50,9 @@ internal static class OldPlaces
         {
             string on = n.Kind + NotificationSettings.On, days = n.Kind + NotificationSettings.Days, time = n.Kind + NotificationSettings.Time;
             string? Mine(string id) => now.Says(id, From.Person, n.Person)?.Value;
-            // The old place always says on or off, so when only the time was chosen it has what held then: that's nobody's choice.
-            if (Mine(on) is not null || (Mine(days) ?? Mine(time)) is null || reader.Find(on) is not { } setting || OnOf(setting, now, n.Person) != n.On)
+            // The old place always says on or off, so when only the time was chosen it has what held then: that's nobody's choice. It's this version's own row when it's as old as what's kept.
+            var ours = n.At == new[] { on, days, time }.Max(id => now.Row(id, From.Person, n.Person)?.When);
+            if (Mine(on) is not null || (Mine(days) ?? Mine(time)) is null || !ours && (reader.Find(on) is not { } setting || OnOf(setting, now, n.Person) != n.On))
                 Compare(on, From.Person, n.Person, "", n.On ? "true" : "false", n.Person, n.At);
             Compare(days, From.Person, n.Person, "", n.Days?.ToString(CultureInfo.InvariantCulture), n.Person, n.At);
             Compare(time, From.Person, n.Person, "", n.Time?.ToString("HH:mm", CultureInfo.InvariantCulture), n.Person, n.At);
@@ -78,6 +79,15 @@ internal static class OldPlaces
         if (now.Says(setting.Id, From.Person, person) is { } own) said[From.Person] = own;
         return SettingRules.Work(setting, said).Value == "true";
     }
+
+    /// <summary>Marks the old places as they are, in one column: another, and somebody changed something there.</summary>
+    public const string Mark = """
+        md5(concat(
+            (SELECT string_agg(concat(id, '=' || value), ',' ORDER BY id) FROM home.settings), '/',
+            (SELECT string_agg(concat_ws('=', feature, subject, on_), ',' ORDER BY feature, subject) FROM home.feature_choices), '/',
+            (SELECT string_agg(concat(person_id, kind, enabled, '=' || lead_days, '=' || lead_time), ',' ORDER BY person_id, kind) FROM home.notification_choices), '/',
+            (SELECT string_agg(concat(id, time_zone), ',' ORDER BY id) FROM home.people WHERE time_zone IS NOT NULL)))
+        """;
 
     public static async Task<Everything> ReadAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
     {
@@ -132,12 +142,12 @@ internal static class OldPlaces
         // One row there for a kind, whichever of its three was changed.
         foreach (var (kind, person) in kinds)
         {
-            await using var command = new NpgsqlCommand("SELECT setting, person_id, value FROM home.setting_values WHERE setting = ANY($1) AND (person_id = $2 OR level = $3)", connection, transaction);
+            await using var command = new NpgsqlCommand("SELECT setting, person_id, value, changed_at FROM home.setting_values WHERE setting = ANY($1) AND (person_id = $2 OR level = $3)", connection, transaction);
             foreach (var value in new object[] { new[] { kind + NotificationSettings.On, kind + NotificationSettings.Days, kind + NotificationSettings.Time }, person, (short)From.Household }) command.Parameters.Add(new() { Value = value });
             var rows = new List<KeptSetting>();
             await using (var read = await command.ExecuteReaderAsync(ct))
             {
-                while (await read.ReadAsync(ct)) rows.Add(new(read.GetString(0), read.IsDBNull(1) ? From.Household : From.Person, read.IsDBNull(1) ? null : read.GetGuid(1), "", new(read.IsDBNull(2) ? null : read.GetString(2))));
+                while (await read.ReadAsync(ct)) rows.Add(new(read.GetString(0), read.IsDBNull(1) ? From.Household : From.Person, read.IsDBNull(1) ? null : read.GetGuid(1), "", new(read.IsDBNull(2) ? null : read.GetString(2)), read.IsDBNull(3) ? null : read.GetFieldValue<DateTimeOffset>(3)));
             }
 
             var now = new KeptSettings(rows, new Dictionary<string, Guid>());
@@ -151,7 +161,9 @@ internal static class OldPlaces
             await RunAsync("INSERT INTO home.notification_choices (person_id, kind, enabled, lead_days, lead_time, updated_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (person_id, kind) DO UPDATE SET enabled = excluded.enabled, lead_days = excluded.lead_days, lead_time = excluded.lead_time, updated_at = excluded.updated_at",
                 person, kind, reader.Find(kind + NotificationSettings.On) is { } on && OnOf(on, now, person),
                 (Mine(NotificationSettings.Days) is { } days ? short.Parse(days, CultureInfo.InvariantCulture) : (object)DBNull.Value, NpgsqlDbType.Smallint),
-                (Mine(NotificationSettings.Time) is { } time ? TimeOnly.ParseExact(time, "HH:mm", CultureInfo.InvariantCulture) : (object)DBNull.Value, NpgsqlDbType.Time), at);
+                (Mine(NotificationSettings.Time) is { } time ? TimeOnly.ParseExact(time, "HH:mm", CultureInfo.InvariantCulture) : (object)DBNull.Value, NpgsqlDbType.Time),
+                // As old as the newest of the three, by which it's known as this version's own.
+                rows.Where(r => r.At == From.Person).Max(r => r.When) ?? at);
         }
 
         static (object, NpgsqlDbType) Text(string? value) => (value ?? (object)DBNull.Value, NpgsqlDbType.Text);
