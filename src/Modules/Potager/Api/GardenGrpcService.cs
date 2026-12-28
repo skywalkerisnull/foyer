@@ -35,7 +35,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var due = await DueAsync(wicking, ct);
         var cold = (await frosts.TonightAsync(ct))?.Frost.Beds ?? [];
         var areas = wicking.Areas;
-        var response = new GetGardenResponse { Areas = { areas.All.Select(ToContract) }, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, areas, Marks(due, cold, b.Id, growing[b.Id]), Water(wicking, b.Id))) } };
+        var response = new GetGardenResponse { Areas = { areas.All.Select(ToContract) }, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, areas, Marks(due, cold, b.Id, growing[b.Id]), Water(wicking, b.Id), supports.Needs)) } };
         if (wicking.Weather is { } home)
         {
             (response.WeatherLine, response.WeatherStale, response.Credit, response.CreditUrl) = (WeatherLine.Of(home, now, today), home.FetchedAt is { } at && now - at >= HomeWeather.Stale, home.Credit, home.CreditUrl);
@@ -90,7 +90,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var areas = wicking.Areas;
         return new()
         {
-            Bed = BedGrpcService.ToContract(bed, growing, today, areas, Marks(await DueAsync(wicking, ct), (await frosts.TonightAsync(ct))?.Frost.Beds ?? [], id, growing), Water(wicking, id)),
+            Bed = BedGrpcService.ToContract(bed, growing, today, areas, Marks(await DueAsync(wicking, ct), (await frosts.TonightAsync(ct))?.Frost.Beds ?? [], id, growing), Water(wicking, id), supports.Needs),
             Free = { bed.Kind == (short)BedKind.Tree ? [] : BedPlots.Free(bed, growing, areas) },
             Before = { all.Where(p => p.FinishedOn is not null).OrderByDescending(p => p.FinishedOn).ThenByDescending(p => p.StartedOn).Select(p => PlantingGrpcService.ToContract(p, today, areas)) },
             Families = { !Rotation.In((BedKind)bed.Kind) ? [] : Rotation.Waiting(today, BedPlots.Grown(all), conditions.Rest).Select(g => new FamilyHere { Family = g.Family, FamilyName = Rotation.Name(g.Family), PlantName = g.Plant, LastOn = g.To.Day(), ClearOn = Rotation.Clear(g, conditions.Rest).Day() }) },

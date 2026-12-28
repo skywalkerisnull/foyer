@@ -19,11 +19,12 @@
 /* Something to climb: a solid line where no light gets through, else dotted, with a pale edge so it's told from a bed's own. */
 .map .support path{fill:none;stroke:var(--ink);stroke-width:7px;vector-effect:non-scaling-stroke}.map .support .edge{stroke:var(--surface);stroke-width:11px}.map .support:not(.solid) .ln{stroke-dasharray:1 10;stroke-linecap:round}.map .support .tent path{fill:var(--ink);stroke:var(--surface);stroke-width:2.5px}
 .map a.support:focus-visible .edge,.map .support.chosen .edge{stroke:var(--warn);stroke-width:14px}.map .shade{fill:var(--ink);opacity:.16;pointer-events:none}.map .end circle{fill:var(--ink);stroke:var(--surface);stroke-width:2.5px}
-[data-line]:has(#where option[value^="area:"]:checked) .on-bed,[data-line]:not(:has(#where option[value^="area:"]:checked)) .by-itself,html.js .no-js,form:has(#plant [data-climbs]:checked):not(:has(#plant [data-climbs=ask]:checked)) .asks-climbs,form:not(:has(#plant [data-climbs]:checked)) .asks-climbs,form:has(#plant [data-climbs=no]:checked) .may-climb{display:none}
+[data-line]:has(#where option[value^="area:"]:checked) .on-bed,[data-line]:not(:has(#where option[value^="area:"]:checked)) .by-itself,html.js .no-js,form:has(#plant [data-climbs]:checked):not(:has(#plant [data-climbs=ask]:checked)) .asks-climbs,form:not(:has(#plant [data-climbs]:checked)) .asks-climbs,form:has(#plant [data-climbs=no]:checked) .may-climb,form:not(:has(#plant [value^="packet:"]:checked)) .from-packet{display:none}
 /* Each kind by its line, not its colour: dashed in the ground, solid raised, a tree's canopy dotted. */
 .map .shape{fill:var(--surface);stroke:var(--ink);stroke-width:2.5px;vector-effect:non-scaling-stroke}
 .map .soil .shape{stroke-dasharray:9 5}.map .raised .shape{stroke-width:4px}.map .tree .shape{fill:color-mix(in srgb,var(--good) 26%,var(--surface));stroke-dasharray:1 6;stroke-linecap:round;stroke-width:3.5px}.map .trunk{fill:var(--ink)}
 .map .name{font-size:14px;font-weight:720}.map .within text{font-size:12px;font-weight:560}
+.map .on-top{pointer-events:none}
 .map .words text{paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}
 .map .words.tight,.map .words.low .within{display:none}.map .words.tight+.marks{transform:translateY(20px)}
 .map .marks circle{fill:var(--warn-wash);stroke:var(--ink);stroke-width:1.5px}.map .marks use{fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
@@ -42,7 +43,7 @@
 .map .tiny .shape,.map .tiny.wicking .shape{stroke-width:2px}.map .tiny .split,.map .tiny .gauge,.map .tiny .marks+.num{display:none}.map .tiny .plots rect{stroke-width:.75px}
 .map .tiny .words+.marks,.map .tiny .over .words.tight+.marks{transform:translateY(12px) scale(.6)}.map .small.chosen .shape{stroke-width:4px}
 div.gauge{height:18px;border:2.5px solid var(--ink);border-radius:9px;overflow:hidden;background:var(--sunken);margin:4px 0 10px}div.gauge span{display:block;height:100%;background:var(--ink)}#water .stale{color:var(--warn)}#water [data-fill]{margin-top:16px}#water [data-fill] .btns{margin-top:8px}
-.opens{display:inline-block;padding:10px 0;font-weight:640;text-decoration:underline;text-underline-offset:4px}.marked+h2{margin-top:14px}.marked+p:not(.marked){margin-top:6px}.n+.numbers{margin-top:12px}
+.opens{display:inline-block;padding:10px 0;font-weight:640;text-decoration:underline;text-underline-offset:4px}.marked+h2{margin-top:14px}.marked+p:not(.marked){margin-top:6px}.n+.numbers{margin-top:12px}.btns+.numbers,section>h2+form{margin-top:14px}section>p+h2{margin-top:18px}.shades{padding:10px 6px 0}.shades .btns{margin-top:8px}
 /* What's planted answers a tap through its name, and its name waits until there's room. */
 .map .of{pointer-events:none}.map .of text{font-size:12px;font-weight:640;paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}.map .of.tight{display:none}
 .map .hold .grip{fill:transparent;pointer-events:all}.map .hold :not(.grip){pointer-events:none}.map .hold .knob{fill:var(--ink)}.map .hold .sign{fill:none;stroke:var(--on-ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.map .hold path:first-child:not(.sign){stroke:var(--ink);stroke-width:2}

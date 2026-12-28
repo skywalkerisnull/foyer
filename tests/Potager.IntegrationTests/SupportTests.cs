@@ -163,6 +163,8 @@ public sealed partial class SupportTests(Services services)
         (await api.DeleteAsync($"{Supports}/{trellis}", Ct)).EnsureSuccessStatusCode();
         var left = await PlantingAsync(api, id);
         Assert.True((bool)left["needsSupport"]!);
+        // Said where the garden is listed too.
+        Assert.True((bool)(await api.ReadAsync("/potager/v1/garden")).All("beds").Single(b => (string)b!["id"]! == bed)!["growing"]!.AsArray().Single(g => (string)g!["plantingId"]! == id)!["needsSupport"]!);
         Assert.Contains("It climbs, and has nothing to climb yet.", Warnings(left));
         // Seedlings in a tray have a while yet, and lettuce never needs any.
         foreach (var (plant, start) in new[] { ("Tomatoes", "START_TRAY"), ("Lettuce", "START_DIRECT") })

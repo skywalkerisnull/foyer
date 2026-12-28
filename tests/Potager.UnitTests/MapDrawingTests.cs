@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Potager.Contracts.Garden.V1;
+using Potager.Rules;
 using Potager.Web.Parts;
 
 namespace Potager.UnitTests;
@@ -13,15 +14,15 @@ public sealed class MapDrawingTests
 {
     private static Task<XElement> DrawAsync(bool edit, string? chosen, params Bed[] beds) => DrawAsync(edit, chosen, false, beds);
 
-    private static async Task<XElement> DrawAsync(bool edit, string? chosen, bool mayPlant, Bed[] beds, Bed? adding = null)
+    private static async Task<XElement> DrawAsync(bool edit, string? chosen, bool mayPlant, Bed[] beds, Bed? adding = null, Dictionary<string, object?>? also = null)
     {
         await using var services = new ServiceCollection().BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, NullLoggerFactory.Instance);
-        var html = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<GardenMap>(ParameterView.FromDictionary(new Dictionary<string, object?>
+        var html = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<GardenMap>(ParameterView.FromDictionary(new Dictionary<string, object?>(also ?? [])
         {
             [nameof(GardenMap.Area)] = new Area { Id = "a", Name = "Patio", WidthCm = 900, LengthCm = 700, NorthDeg = 90 }, [nameof(GardenMap.Beds)] = beds, [nameof(GardenMap.Edit)] = edit, [nameof(GardenMap.Chosen)] = chosen, [nameof(GardenMap.MayPlant)] = mayPlant, [nameof(GardenMap.New)] = adding,
         }))).ToHtmlString());
-        return XElement.Parse(html.Replace(" hidden", " hidden=\"\"", StringComparison.Ordinal));
+        return XElement.Parse(html.Replace(" hidden", " hidden=\"\"", StringComparison.Ordinal).Replace(" data-drawn", " data-drawn=\"\"", StringComparison.Ordinal));
     }
 
     private static Bed Bed(string id, BedKind kind, params Mark[] marks) => new()
@@ -42,6 +43,29 @@ public sealed class MapDrawingTests
         Assert.Equal(["#i-drop", "#i-check"], beds[0].Descendants("use").Select(u => (string)u.Attribute("href")!));
         Assert.Equal(("0", "100"), ((string)beds[0].Descendants("rect").Single().Attribute("rx")!, (string)beds[1].Descendants("rect").Single().Attribute("rx")!));
         Assert.DoesNotContain(map.Descendants(), e => e.Attribute("data-grip") is not null);
+    }
+
+    /// <summary>A fence across a bed, or a shadow over one, never hides which bed it is.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Names_and_marks_are_over_what_stands_across_a_bed(bool edit, bool drawing)
+    {
+        var map = await DrawAsync(edit, null, false, [Bed("1", BedKind.Raised, Mark.NeedsWater)], also: new()
+        {
+            [nameof(GardenMap.Supports)] = new[] { new Support { Id = "fence", AreaId = "a", X1Cm = 200, Y1Cm = 200, X2Cm = 400, Y2Cm = 200 } },
+            [nameof(GardenMap.Shadows)] = edit || drawing ? [] : new[] { new SupportShadow { SupportId = "fence", DownCm = 100 } },
+            [nameof(GardenMap.Draw)] = drawing ? new Line(200, 200, 400, 200) : null,
+        });
+        XElement[] all = [.. map.Descendants()];
+        int At(Func<XElement, bool> which) => Array.FindLastIndex(all, e => which(e));
+        var names = all.Single(e => (string?)e.Attribute("id") == "names-1");
+        Assert.Equal((1, edit || drawing ? 0 : 1), (names.Descendants("text").Count(t => t.Value == "Bed 1"), names.Descendants("use").Count()));
+        var over = At(e => (string?)e.Attribute("href") == "#names-1");
+        Assert.True(over > At(e => ((string?)e.Attribute("class"))?.StartsWith("support", StringComparison.Ordinal) == true || e.Name == "polygon"));
+        // With nothing across it there's nothing to do again.
+        Assert.DoesNotContain((await DrawAsync(edit, null, Bed("1", BedKind.Raised))).Descendants("use"), u => (string?)u.Attribute("class") == "on-top");
     }
 
     [Fact]

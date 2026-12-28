@@ -18,7 +18,16 @@
         </div>
         @if (area is not null)
         {
-            <div class="maps"><AreaTabs Areas="now.Areas" Shown="area" On="@now.On" /><GardenMap On="@now.On" Area="area" Several="its is not null" Beds="[.. here.Where(b => b.Placement is not null)]" Zoom="Zoom ?? 1" Supports="now.Supports" Shadows="now.Shadows" MayPlant="@(may && then is null)" /></div>
+            <div class="maps"><AreaTabs Areas="now.Areas" Shown="area" On="@now.On" /><GardenMap On="@now.On" Area="area" Several="its is not null" Beds="[.. here.Where(b => b.Placement is not null)]" Zoom="Zoom ?? 1" Supports="now.Supports" Shadows="now.Shadows" MayPlant="@(may && then is null)" />
+            @if (climbing.Count > 0 && now.Shade != ShadeDay.Unspecified)
+            {
+                <div class="shades">
+                    <p class="n" id="shade">Shade at midday, on the map</p>
+                    @foreach (var shadow in now.Shadows) { @if (climbing.FirstOrDefault(s => s.Id == shadow.SupportId) is { } s) { <p>@s.Called shades @GardenText.Length(shadow.LengthCm).</p> } }
+                    <div class="btns" role="group" aria-labelledby="shade">@foreach (var (which, name) in Shades) { <a class="btn @(which == now.Shade ? "p" : null)" href="@($"{Here}?{(now.On.Length > 0 ? $"on={now.On}&" : "")}shade={which.ToString().ToLowerInvariant()}")" aria-current="@(which == now.Shade ? "true" : null)">@name</a> }</div>
+                </div>
+            }
+            </div>
         }
         <div class="col">
         @if (then is { } that) { <section><h2>The garden on @that.ToString("d MMMM yyyy", CultureInfo.GetCultureInfo("en-AU"))</h2><p class="n">What was in the ground, in the beds as they are now.</p><a href="@Here">Back to today</a></section> }
@@ -75,12 +84,7 @@
         {
             <section>
                 <h2>To climb</h2>
-                @foreach (var s in climbing) { <SupportRow Its="s" Shade="@(now.Shadows.FirstOrDefault(x => x.SupportId == s.Id) is { } shadow ? $"Shades {GardenText.Length(shadow.LengthCm)} at midday{(now.Shade == ShadeDay.Midwinter ? " at midwinter" : "")}" : "")" /> }
-                @if (area is not null && now.Shade != ShadeDay.Unspecified)
-                {
-                    <p class="n" id="shade">Shade at midday, on the map</p>
-                    <div class="btns" role="group" aria-labelledby="shade">@foreach (var (which, name) in Shades) { <a class="btn @(which == now.Shade ? "p" : null)" href="@($"{Here}?{(now.On.Length > 0 ? $"on={now.On}&" : "")}shade={which.ToString().ToLowerInvariant()}")" aria-current="@(which == now.Shade ? "true" : null)">@name</a> }</div>
-                }
+                @foreach (var s in climbing) { <SupportRow Its="s" Shade="@Shaded(s)" /> }
             </section>
         }
         @if (past.Count > 0)
@@ -116,6 +120,7 @@
     [Parameter] public Guid? AreaId { get; set; }
     private static readonly (ShadeDay, string)[] Shades = [(ShadeDay.Today, "Today"), (ShadeDay.Midwinter, "Midwinter"), (ShadeDay.Off, "Off")];
     private IReadOnlyList<Support> climbing = [];
+    private string Shaded(Support s) => now!.Shadows.FirstOrDefault(x => x.SupportId == s.Id) is { } shadow ? $"Shades {GardenText.Length(shadow.LengthCm)} at midday{(now.Shade == ShadeDay.Midwinter ? " at midwinter" : "")}" : "";
     private DateOnly? then;
     private (string Name, string On)[] seasons = [];
     private GetGardenResponse? now;
