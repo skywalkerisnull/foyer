@@ -14,7 +14,7 @@
             <ol class="changes">
                 @foreach (var c in changes)
                 {
-                    <li class="li"><span class="grow"><strong>@(Modules.Known.FirstOrDefault(m => m.Id == c.Part)?.Name ?? "Foyer"): @c.Title</strong><small>From @Said(c.Was) to @Said(c.Became)@(c.ChangedBy.Length > 0 ? $", by {c.ChangedBy}" : ""), @TimeZoneInfo.ConvertTime(c.At.ToDateTimeOffset(), zone).ToString("d MMMM yyyy, h:mm tt", System.Globalization.CultureInfo.InvariantCulture)</small></span></li>
+                    <li class="li"><span class="grow"><strong>@(Modules.Known.FirstOrDefault(m => m.Id == c.Part)?.Name ?? "Foyer"): @c.Title</strong><small>@RunningLook.Said(c)@(c.ChangedBy.Length > 0 ? $", by {c.ChangedBy}" : ""), @TimeZoneInfo.ConvertTime(c.At.ToDateTimeOffset(), zone).ToString("d MMMM yyyy, h:mm tt", SettingsLook.Au)</small></span></li>
                 }
             </ol>
             @if (changes.Count >= SettingChanges.Most) { <p class="n">These are the newest @SettingChanges.Most.</p> }
@@ -34,5 +34,4 @@
         changes = await Api.RunningChangesAsync(Of is { Length: <= 100 } one ? one : "", Context.RequestAborted);
     }
 
-    private static string Said(string words) => words.Length == 0 ? "nothing said" : words;
 }
