@@ -51,7 +51,7 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         {
             ["date"] = date, ["time"] = time, ["start_date"] = date, ["end_date"] = date, ["end_time"] = time,
             ["category"] = "1", ["meal_of_day"] = "0", ["breast"] = "true", ["ebm_ml"] = "60", ["formula_ml"] = "110",
-            ["clothing_grams"] = "0", ["temperature_site"] = "1", ["wet"] = "0", ["dirty"] = "0", ["bowels"] = "1", ["colour"] = ((int)NappyColour.Brown).ToString(CultureInfo.InvariantCulture),
+            ["clothing_grams"] = "0", ["temperature_site"] = "1", ["scale"] = "0", ["length_method"] = "0", ["length_posture"] = "0", ["wet"] = "0", ["dirty"] = "0", ["bowels"] = "1", ["colour"] = ((int)NappyColour.Brown).ToString(CultureInfo.InvariantCulture),
         });
     }
 
@@ -190,7 +190,7 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         catch (Exception e) when (e is ApiValidationException || (p["later"] != "true" && !ct.IsCancellationRequested && e is HttpRequestException or TaskCanceledException))
         {
             errors[""] = $"{Words.Of(one)} is recorded. {(e is ApiValidationException wrong ? $"The head isn't: {string.Join(" ", wrong.Fields.Values.DefaultIfEmpty(wrong.Message))}" : "The head isn't yet: press Save again for that.")}";
-            left = p.With("weight_kg", "").With("length_cm", "").With("clothing_grams", "0").With("notes", "").With("client_id", head.ClientId).With("half", measured.HasWeightKg ? "weight_kg" : "length_cm");
+            left = p.With("weight_kg", "").With("length_cm", "").With("clothing_grams", "0").With("scale", "0").With("length_method", "0").With("length_posture", "0").With("notes", "").With("client_id", head.ClientId).With("half", measured.HasWeightKg ? "weight_kg" : "length_cm");
             return null;
         }
 

@@ -98,11 +98,13 @@ internal sealed class EventGrpcService(Records records, Feeding.Services.EventSe
     public static Event ToContract(BabyEvent row) => new()
     {
         Id = row.Id, Time = row.OccurredAt.ToTimestamp(), Title = row.Title, Notes = row.Notes ?? "",
-        Category = row.Category switch
-        {
-            Models.Events.EventCategory.Milestone => EventCategory.Milestone, Models.Events.EventCategory.Health => EventCategory.Health,
-            Models.Events.EventCategory.Medical => EventCategory.Medical, _ => EventCategory.Other,
-        },
+        Category = Category(row),
         UpdateTime = Records.Version(row).ToTimestamp(), ClientId = row.ClientId?.ToString() ?? "", Deleted = row.IsDeleted,
+    };
+
+    public static EventCategory Category(BabyEvent row) => row.Category switch
+    {
+        Models.Events.EventCategory.Milestone => EventCategory.Milestone, Models.Events.EventCategory.Health => EventCategory.Health,
+        Models.Events.EventCategory.Medical => EventCategory.Medical, _ => EventCategory.Other,
     };
 }

@@ -124,7 +124,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
         Assert.All(run.Gaps, g => Assert.DoesNotContain("Motors", g.Message, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>Two quarters ago is well before the weeks averaged.</summary>
+    /// <summary>Two quarters ago is well before the weeks averaged. Under other words it is another bill, unless it was within 5% of as much.</summary>
     [Theory]
     [InlineData("Any Insurer 5678", true)]
     [InlineData("Another shop", false)]
@@ -133,7 +133,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 100_000_00);
-        await home.SpendAsync(everyday, Day(2026, 5, 4), -2_500_00, before);
+        await home.SpendAsync(everyday, Day(2026, 5, 4), -2_400_00, before);
         await home.SpendAsync(everyday, Day(2026, 11, 4), -2_600_00, "Any Insurer 1234");
         await home.SpendAsync(everyday, Day(2026, 12, 27), -1);
 
@@ -302,7 +302,9 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var alexs = await home.AddAsync(opening: 100_000_00);
-        var joint = await home.AddAsync(home.NewJointAccount(opening: 50_000_00));
+        var opened = home.NewJointAccount(opening: 50_000_00);
+        opened.OpeningDate = Day(2025, 1, 1);
+        var joint = await home.AddAsync(opened);
         var card = await home.AddAsync(home.NewJointAccount(AccountKind.CreditCard));
         var offset = await home.AddAsync(home.NewJointAccount(AccountKind.Offset, 20_000_00));
         var loan = await LoanAsync(home, joint, 1_050_00, offset);

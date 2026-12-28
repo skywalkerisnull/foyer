@@ -45,7 +45,7 @@ else
     <section class="lead acc-lead" aria-label="Balance">
         <div class="lead-what">
             <p class="soft">@BalanceLabel</p>
-            <p class="big">@if (account.HasBalanceCents) { <Money Cents="account.BalanceCents" Debt="@(account.BalanceCents < 0)" /> } else { @("No value yet") }</p>
+            <p class="big">@if (account.OnlyAName) { @("Not known yet") } else if (account.HasBalanceCents) { <Money Cents="account.BalanceCents" Debt="@(account.BalanceCents < 0)" /> } else { @("No value yet") }</p>
             @if (account.ValueDate?.ToDay() is { } valued)
             {
                 @if (holds && entered) { <p class="small soft">At the last prices entered, the oldest from @DayText.Short(valued). <PanelLink Href="/prospera/shares/prices" Query="false" Class="tap tap--after">Enter prices</PanelLink></p> }

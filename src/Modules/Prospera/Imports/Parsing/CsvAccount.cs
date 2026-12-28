@@ -137,6 +137,7 @@ internal static partial class CsvAccount
 
     private static FileAccount Of(string? number, string? bsb, string? name, string? bank)
     {
+        if (FileAccount.IsShortened(number)) number = null;
         // A column headed "Account" may hold its name rather than its number.
         if (number is not null && FileAccount.ReadNumber(number) == default)
         {

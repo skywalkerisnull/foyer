@@ -23,9 +23,9 @@ namespace Prospera.Server.Imports;
 /// once and two files for one account are planned one after the other.
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class ImportGrpcService(
+public sealed partial class ImportGrpcService(
     ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, ImportSecrets secrets, PersonClock theirs, TimeProvider time,
-    PaymentLinker linker)
+    PaymentLinker linker, AccountGrpcService accountService)
     : ImportService.ImportServiceBase
 {
     /// <summary>Room for the largest file as base64, and for one a little larger, which then gets a proper answer.</summary>
@@ -173,11 +173,12 @@ public sealed class ImportGrpcService(
             About(import), new(account.Id, account.Name, account.LastFour, account.Kind, true), await secrets.NumbersAsync(ct));
         if (mismatch.Length > 0 && !request.AcceptMismatch) throw RpcErrors.Precondition(Disagrees);
 
-        if (import.AccountId != accountId) (import.AccountId, import.Match) = (accountId, ImportAccountMatch.Chosen);
+        // The account that was added for it, if any, isn't its own any more.
+        if (import.AccountId != accountId) (import.AccountId, import.Match, import.MadeAccount) = (accountId, ImportAccountMatch.Chosen, false);
         import.MismatchAccepted = mismatch.Length > 0;
         if (import.Format == ImportFormat.Csv && !import.MappingChosen)
         {
-            import.Mapping = ToColumns(ImportReader.ChooseMapping(await ContentAsync(import, ct), await RememberedAsync(accountId, ct), await theirs.LatestAsync(ct)));
+            import.Mapping = ToColumns(ImportReader.MappingFor(null, false, await RememberedAsync(accountId, ct), await ContentAsync(import, ct), await theirs.LatestAsync(ct)));
         }
 
         await db.SaveChangesAsync(ct);
@@ -268,7 +269,8 @@ public sealed class ImportGrpcService(
         await MoveOpeningAsync(import, account, newOpening, reading, saved, ct);
 
         var rules = await db.ActiveRulesAsync(ct);
-        var rows = saved.Select(p => ToTransaction(p, import, rules)).ToList();
+        var words = await AnswersAsync(saved.Select(p => p.Row), ct);
+        var rows = saved.Select(p => ToTransaction(p, import, rules, words)).ToList();
         db.Transactions.AddRange(rows);
         await TickOlderAsync(import, rows, ct);
         await GiveIdsAsync(import, reading, ct);
@@ -320,14 +322,21 @@ public sealed class ImportGrpcService(
         var ct = context.CancellationToken;
         var id = RpcErrors.ParseId("id", request.Id);
         var me = await current.RequireAsync(ct);
-
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var import = await UndoAsync(id, request, me.Id, ct);
+        await transaction.CommitAsync(ct);
+        return new() { Import = await ToMessageAsync(import, ct) };
+    }
+
+    /// <summary>Removes one confirmed import, in the caller's transaction. With no request it is what shows by itself: what other imports have too is kept.</summary>
+    private async Task<ImportEntity> UndoAsync(Guid id, UndoImportRequest? request, Guid me, CancellationToken ct)
+    {
         // A removal can pass the account's opening to another import. So two of them must not each hold their own and wait for
         // the other's: they take all of the account's, in one order, before the account.
         var its = await db.Imports.AsNoTracking().Where(i => i.Id == id).Select(i => i.AccountId).SingleOrDefaultAsync(ct);
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE id = {id} OR (account_id = {its} AND state = 'Confirmed') ORDER BY id FOR NO KEY UPDATE", ct);
         var import = await LockAsync(id, ct);
-        if (import.State == ImportState.Undone) return new() { Import = await ToMessageAsync(import, ct) };
+        if (import.State == ImportState.Undone) return import;
         if (import.State != ImportState.Confirmed) throw RpcErrors.Precondition("Only a confirmed import can be removed.");
 
         // The other sides of its transfers change too, so their accounts are locked.
@@ -337,12 +346,12 @@ public sealed class ImportGrpcService(
         var accounts = await db.LockAccountsAsync([accountId, .. otherSides], ct);
         var account = accounts[accountId];
 
-        var plan = await PlanRemovalAsync(import, account, request.RemoveShared, ct);
-        if (request.PlanToken.Length == 0) throw RpcErrors.Invalid("plan_token", "Look at what removing this would do, and send its token.");
-        if (request.PlanToken != plan.Token) throw RpcErrors.Stale();
+        var plan = await PlanRemovalAsync(import, account, request?.RemoveShared == true, ct);
+        if (request?.PlanToken.Length == 0) throw RpcErrors.Invalid("plan_token", "Look at what removing this would do, and send its token.");
+        if (request is not null && request.PlanToken != plan.Token) throw RpcErrors.Stale();
         if (plan.Message.NeedsReopen)
         {
-            if (!request.ReopenAccount)
+            if (request?.ReopenAccount != true)
             {
                 throw RpcErrors.Precondition("The account is closed, and removing this would leave it with a balance. Choose to reopen it as well.");
             }
@@ -373,7 +382,7 @@ public sealed class ImportGrpcService(
         }
         import.State = ImportState.Undone;
         var now = time.GetUtcNow();
-        (import.RemovedAt, import.RemovedBy, import.RemovedCount, import.KeptCount) = (now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond)), me.Id, plan.Message.Removed, plan.Message.Kept);
+        (import.RemovedAt, import.RemovedBy, import.RemovedCount, import.KeptCount) = (now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond)), me, plan.Message.Removed, plan.Message.Kept);
         var about = Describe(import, account);
         about[^1] = new("saved_count", plan.Message.Removed.ToString(CultureInfo.InvariantCulture));
         changes.Record(RecordTypes.Import, id, "undone", FieldChange.Between(about, []));
@@ -383,8 +392,7 @@ public sealed class ImportGrpcService(
         await db.Transactions.Where(t => goingIds.Contains(t.Id)).ExecuteDeleteAsync(ct);
         foreach (var (rowId, wrote) in plan.Rewritten) await RewriteAsync(rowId, wrote, account, ct);
         await ForgetAsync(import, account, ct);
-        await transaction.CommitAsync(ct);
-        return new() { Import = await ToMessageAsync(import, ct) };
+        return import;
     }
 
     public override async Task<GetImportResponse> GetImport(GetImportRequest request, ServerCallContext context)
@@ -746,10 +754,16 @@ public sealed class ImportGrpcService(
         var read = new Fields();
         var accountId = read.OptionalId("account_id", request.AccountId);
         read.ThrowIfInvalid();
+        return new() { Imports = { await ListAsync(db.Imports.Where(i => accountId == null || i.AccountId == accountId), context.CancellationToken) } };
+    }
+
+    /// <summary>Those that aren't discarded, newest first, with what each holds now.</summary>
+    private async Task<List<Import>> ListAsync(IQueryable<ImportEntity> which, CancellationToken ct)
+    {
         var expiry = ImportDraftCleaner.Expiry(time);
         // Chosen column by column: a draft's content can be megabytes.
-        var imports = await db.Imports.AsNoTracking()
-            .Where(i => i.State != ImportState.Discarded && (i.State != ImportState.Draft || i.CreatedAt > expiry) && (accountId == null || i.AccountId == accountId))
+        var imports = await which.AsNoTracking()
+            .Where(i => i.State != ImportState.Discarded && (i.State != ImportState.Draft || i.CreatedAt > expiry))
             .OrderByDescending(i => i.CreatedAt).ThenByDescending(i => i.Id)
             .Select(i => new ImportEntity
             {
@@ -757,17 +771,17 @@ public sealed class ImportGrpcService(
                 Match = i.Match, GroupId = i.GroupId, FileLastFour = i.FileLastFour, FileKind = i.FileKind, FileBank = i.FileBank,
                 FileAccountName = i.FileAccountName, FileEndingFromName = i.FileEndingFromName,
                 NewOpeningDate = i.NewOpeningDate, SavedCount = i.SavedCount, AlreadyImportedCount = i.AlreadyImportedCount,
-                DuplicatesLeftOutCount = i.DuplicatesLeftOutCount, LeftOutCount = i.LeftOutCount, ProblemCount = i.ProblemCount, Version = i.Version,
+                DuplicatesLeftOutCount = i.DuplicatesLeftOutCount, LeftOutCount = i.LeftOutCount, ProblemCount = i.ProblemCount, Version = i.Version, BatchId = i.BatchId, MadeAccount = i.MadeAccount,
                 RemovedAt = i.RemovedAt, RemovedBy = i.RemovedBy, RemovedCount = i.RemovedCount, KeptCount = i.KeptCount,
             })
-            .ToListAsync(context.CancellationToken);
-        var holdings = await HoldingsAsync([.. imports.Where(i => i.AccountId is not null).Select(i => i.AccountId!.Value).Distinct()], context.CancellationToken);
+            .ToListAsync(ct);
+        var holdings = await HoldingsAsync([.. imports.Where(i => i.AccountId is not null).Select(i => i.AccountId!.Value).Distinct()], ct);
         var listed = imports.Select(i => i.Id).ToList();
         var reconciled = await db.Transactions
             .Where(t => t.ImportId != null && listed.Contains(t.ImportId.Value)
                 && db.ReconciliationTicks.Any(k => k.TransactionId == t.Id && db.Reconciliations.Any(r => r.Id == k.ReconciliationId && r.IsFinished)))
-            .GroupBy(t => t.ImportId!.Value).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, context.CancellationToken);
-        return new() { Imports = { imports.Select(i => { var message = ToMessage(i, 0, reconciled.GetValueOrDefault(i.Id)); Fill(message, holdings); return message; }) } };
+            .GroupBy(t => t.ImportId!.Value).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
+        return imports.ConvertAll(i => { var message = ToMessage(i, 0, reconciled.GetValueOrDefault(i.Id)); Fill(message, holdings); return message; });
     }
 
     /// <summary>Locks and loads an import until the transaction ends. Not a key lock: transactions may still be given to it. NOT_FOUND when it doesn't exist.</summary>
@@ -842,11 +856,13 @@ public sealed class ImportGrpcService(
         (account.OpeningDate, account.OpeningBalanceCents) = (date, cents);
     }
 
-    private static TransactionEntity ToTransaction(PlannedRow planned, ImportEntity import, IReadOnlyList<Rule> rules)
+    private static TransactionEntity ToTransaction(PlannedRow planned, ImportEntity import, IReadOnlyList<Rule> rules, IReadOnlyDictionary<string, Guid> words)
     {
         var matchText = MatchText.From(planned.Row.Description);
         var rule = RuleMatcher.First(matchText, import.AccountId!.Value, rules);
-        var categoryId = rule?.CategoryId;
+        // The bank's word sorts only what no rule does.
+        var bank = rule is null && planned.Row.BankCategory is { } word && words.TryGetValue(BankWords.Key(word), out var meant) ? meant : (Guid?)null;
+        var categoryId = rule?.CategoryId ?? bank;
         return new TransactionEntity
         {
             Id = Guid.CreateVersion7(),
@@ -856,7 +872,7 @@ public sealed class ImportGrpcService(
             Description = planned.Row.Description,
             MatchText = matchText,
             CategoryId = categoryId,
-            CategorisedBy = categoryId is null ? CategorySource.None : CategorySource.Rule,
+            CategorisedBy = categoryId is null ? CategorySource.None : bank is null ? CategorySource.Rule : CategorySource.Bank,
             ForBudgetId = rule?.ForBudgetId,
             ForChosenBy = rule?.ForBudgetId is null ? ForSource.None : ForSource.Rule,
             ImportId = import.Id,
@@ -1088,17 +1104,27 @@ public sealed class ImportGrpcService(
             var last = file.Rows.Max(r => r.Date);
             if (before == 0) preview.BalanceCheck = await CheckBalanceAsync(account, last, newRows.Sum(r => r.AmountCents), file.ClosingBalanceCents, ct);
             var first = file.Rows.Min(r => r.Date);
-            if ((reading.FirstImport || before > 0) && file.IsWhole && file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents
+            if ((reading.FirstImport || before > 0) && file.Settles && file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents
                 && (first, opening) != (account.OpeningDate, account.OpeningBalanceCents))
             {
                 preview.SuggestedOpening = new OpeningBalance { Date = first.ToProto(), BalanceCents = opening };
+                preview.SuggestedOpeningFits = reading.FirstImport && account.OpeningBalanceCents == 0;
+                if (!reading.FirstImport) preview.SuggestedOpeningShiftCents = AccountFiles.Shift((account.OpeningDate, account.OpeningBalanceCents), opening, newRows);
+                preview.SuggestedOpeningCheck = Checked(last, await BalanceAsync(account, (first, opening), true, [], last, ct), newRows.Sum(r => r.AmountCents), file.ClosingBalanceCents);
             }
 
-            await FindElsewhereAsync(preview, accountId, file, ct);
+            preview.Repeats = AccountFiles.Settle(preview.BalanceCheck is { HasDifferenceCents: true } check ? check.DifferenceCents : null, reading.Plan);
+            preview.BankCategories.AddRange(await WordsAsync(CountWords(newRows, []), ct));
+            if (await FindElsewhereAsync(accountId, file, ct) is { } elsewhere && elsewhere.Count > preview.Counts.AlreadyImported)
+            {
+                (preview.MostlyInAccountId, preview.MostlyInCount) = (elsewhere.AccountId.ToString(), elsewhere.Count);
+            }
         }
 
         return preview;
     }
+
+    private static ImportRow Shown(ParsedRow r) => new() { Line = r.Line, Date = r.Date.ToProto(), AmountCents = r.AmountCents, Description = r.Description };
 
     private static ImportFileSummary Summarise(ParsedFile file)
     {
@@ -1107,17 +1133,12 @@ public sealed class ImportGrpcService(
         summary.From = file.Rows.Min(r => r.Date).ToProto();
         summary.To = file.Rows.Max(r => r.Date).ToProto();
         summary.TotalCents = ImportPlanner.Total(file.Rows);
-        var day = file.Rows.Max(r => r.Date);
-        var latest = file.Rows.Where(r => r.Date == day).ToList();
-        summary.LastDayCount = latest.Count;
-        // Most banks put the newest first.
-        summary.LastRow = Shown(file.Rows[0].Date >= file.Rows[^1].Date ? latest[0] : latest[^1]);
-        if (file.IsWhole && file.ClosingBalanceCents is { } closing and >= -Fields.MaxCents and <= Fields.MaxCents) summary.ClosingBalanceCents = closing;
-        if (file.IsWhole && file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents) summary.OpeningBalanceCents = opening;
+        var (last, sameDay) = ImportPlanner.Last(file.Rows);
+        (summary.LastRow, summary.LastDayCount) = (Shown(last), sameDay);
+        if (file.Settles && file.ClosingBalanceCents is { } closing and >= -Fields.MaxCents and <= Fields.MaxCents) summary.ClosingBalanceCents = closing;
+        if (file.Settles && file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents) summary.OpeningBalanceCents = opening;
         summary.FirstRows.AddRange(file.Rows.Take(FirstRows).Select(Shown));
         return summary;
-
-        static ImportRow Shown(ParsedRow r) => new() { Line = r.Line, Date = r.Date.ToProto(), AmountCents = r.AmountCents, Description = r.Description };
     }
 
     /// <summary>The accounts the file could be from, with what points to each, the likeliest first.</summary>
@@ -1171,29 +1192,33 @@ public sealed class ImportGrpcService(
         return scored.OrderByDescending(s => s.Score).Select(s => s.Suggestion);
     }
 
-    /// <summary>Most of the rows being in another account is how a wrong account shows.</summary>
-    private async Task FindElsewhereAsync(ImportPreview preview, Guid accountId, ParsedFile file, CancellationToken ct)
+    /// <summary>Most of the rows being in another account is how a wrong account shows. Null when none has most of them.</summary>
+    private async Task<(Guid AccountId, int Count)?> FindElsewhereAsync(Guid? accountId, ParsedFile file, CancellationToken ct)
     {
         var rows = file.Rows.GroupBy(r => (r.Date, r.AmountCents, MatchText: MatchText.From(r.Description))).ToDictionary(g => g.Key, g => g.Count());
         var (from, to) = (file.Rows.Min(r => r.Date), file.Rows.Max(r => r.Date));
         var amounts = file.Rows.Select(r => r.AmountCents).Distinct().ToList();
         var others = await db.Transactions
-            .Where(t => t.AccountId != accountId && t.Date >= from && t.Date <= to && amounts.Contains(t.AmountCents))
+            .Where(t => (accountId == null || t.AccountId != accountId) && t.Date >= from && t.Date <= to && amounts.Contains(t.AmountCents))
             .GroupBy(t => new { t.AccountId, t.Date, t.AmountCents, t.MatchText })
             .Select(g => new { g.Key.AccountId, g.Key.Date, g.Key.AmountCents, g.Key.MatchText, Count = g.Count() })
             .ToListAsync(ct);
         var best = others.GroupBy(o => o.AccountId)
             .Select(g => (AccountId: g.Key, Count: g.Sum(o => Math.Min(o.Count, rows.GetValueOrDefault((o.Date, o.AmountCents, o.MatchText))))))
             .OrderByDescending(a => a.Count).ThenBy(a => a.AccountId).FirstOrDefault();
-        if (best.Count < 2 || best.Count * 2 <= file.Rows.Count || best.Count <= preview.Counts.AlreadyImported) return;
-        (preview.MostlyInAccountId, preview.MostlyInCount) = (best.AccountId.ToString(), best.Count);
+        return best.Count < 2 || best.Count * 2 <= file.Rows.Count ? null : best;
     }
 
     /// <summary>The balances on the file's last date; null when the account wasn't open then.</summary>
     private async Task<ImportBalanceCheck?> CheckBalanceAsync(AccountEntity account, DateOnly date, long newCents, long? fileCents, CancellationToken ct)
     {
         if ((await balances.DetailAsync(db.Accounts.Where(a => a.Id == account.Id), date, ct)).GetValueOrDefault(account.Id) is not { } now) return null;
-        var check = new ImportBalanceCheck { AsOf = date.ToProto(), BalanceNowCents = now.Cents, NewRowsCents = newCents, BalanceAfterCents = now.Cents + newCents };
+        return Checked(date, now.Cents, newCents, fileCents);
+    }
+
+    private static ImportBalanceCheck Checked(DateOnly date, long nowCents, long newCents, long? fileCents)
+    {
+        var check = new ImportBalanceCheck { AsOf = date.ToProto(), BalanceNowCents = nowCents, NewRowsCents = newCents, BalanceAfterCents = nowCents + newCents };
         if (fileCents is { } cents and >= -Fields.MaxCents and <= Fields.MaxCents)
         {
             check.FileBalanceCents = cents;
@@ -1325,7 +1350,7 @@ public sealed class ImportGrpcService(
         FileAccount = new ImportFileAccount
         {
             LastFour = import.FileLastFour ?? "", Kind = import.FileKind ?? AccountKind.Unspecified, Bank = import.FileBank ?? "",
-            Name = import.FileAccountName ?? "", FromFileName = import.FileEndingFromName,
+            Name = FileAccount.IsShortened(import.FileAccountName) ? "" : import.FileAccountName ?? "", FromFileName = import.FileEndingFromName,
         },
         FileName = import.FileName,
         Format = import.Format switch
@@ -1354,6 +1379,8 @@ public sealed class ImportGrpcService(
         RemovedBy = import.RemovedBy?.ToString() ?? "",
         RemovedCount = import.RemovedCount,
         KeptCount = import.KeptCount,
+        BatchId = import.BatchId?.ToString() ?? "",
+        MadeAccount = import.MadeAccount,
         Version = import.Version,
     };
 }

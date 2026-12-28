@@ -25,6 +25,9 @@
 .fd .going{display:grid;gap:4px;justify-items:center;margin-bottom:18px;padding:14px;border-radius:18px;background:color-mix(in srgb,var(--k-feed) 14%,var(--surface));text-align:center}.fd .going .state{color:var(--k-feed);font-weight:680}.fd .going .count{font-size:34px;line-height:1.1;font-weight:740;font-variant-numeric:tabular-nums}.fd .going .btn{width:100%;margin-top:8px;justify-content:center;background:var(--k-feed);border-color:var(--k-feed);color:var(--surface)}
 .fd form .field,.fd form fieldset{margin-bottom:12px}.fd form .field label,.fd form legend{margin-bottom:4px;font-size:15px}.fd form .field .n{margin-top:4px;font-size:14px}.fd form .box{min-height:44px}.fd .more{margin:-6px 0 12px}.fd .more summary{display:flex;align-items:center;min-height:44px;font-size:15px;color:var(--soft);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .fd .moves{display:flex;gap:6px;margin-top:8px}.fd .moves .btn{flex:1;min-width:0;min-height:44px;padding:0 4px;justify-content:center;font-size:15px}
+/* How far back, in one press. */
+.fd .spans{display:flex;gap:6px;margin:0 0 12px}.fd .spans .btn{flex:1;min-width:0;min-height:44px;padding:0 4px;justify-content:center;font-size:15px}.fd .spans .btn[aria-pressed=true]{background:var(--ink);color:var(--on-ink);border-color:var(--ink);font-weight:740}.fd .spans .btn svg{width:18px;height:18px}.fd form .btns+fieldset{margin-top:20px}
+.fd .rows-wrong{margin:6px 0 10px;padding:0;list-style:none}.fd .rows-wrong+.n{margin-bottom:14px}.fd .rows-wrong li{margin:0 0 6px;overflow-wrap:anywhere}
 .fd .sift-by summary{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:640;cursor:pointer}.fd .sift-by form{padding:4px 0 8px}.fd .sift-by .when{align-items:end}
 .fd .now-row{font-weight:700;background:var(--sunken)}
 /* From the bottom on a phone, in the middle on anything wider. */
@@ -68,7 +71,14 @@
 .fd .mk.k-feed{--c:var(--k-feed)}.fd .mk.k-feed::before{width:5px;height:18px;border-radius:3px}.fd .mk.k-nappy{--c:var(--k-nappy)}.fd .mk.k-nappy::before{border-radius:50%}
 .fd .mk.k-dose{--c:var(--k-dose)}.fd .mk.k-dose::before{clip-path:polygon(35% 0,65% 0,65% 35%,100% 35%,100% 65%,65% 65%,65% 100%,35% 100%,35% 65%,0 65%,0 35%,35% 35%)}
 .fd .mk.k-solids,.fd .mk.k-meal{--c:var(--k-solids)}.fd .mk.k-solids::before,.fd .mk.k-meal::before{clip-path:polygon(50% 0,100% 100%,0 100%)}.fd .mk.k-measurement::before{width:10px;height:10px}
-.fd .mk.k-measurement{--c:var(--k-measurement)}.fd .mk.k-event{--c:var(--k-event)}.fd .mk.k-reaction{--c:var(--k-reaction)}.fd .mk.k-reaction::before{clip-path:polygon(0 0,100% 0,50% 100%)}.fd .mk.k-event::before{clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.fd .mk.k-measurement{--c:var(--k-measurement)}.fd .mk.k-event{--c:var(--k-event)}.fd .mk.k-reaction{--c:var(--k-reaction)}.fd .mk.k-reaction::before{clip-path:polygon(0 0,100% 0,50% 100%)}
+/* A star, a cross on its side, a six-sided one and a page; and a thermometer among the squares. */
+.fd .mk.k-event::before{width:14px;height:14px;clip-path:polygon(50% 0,63% 34%,100% 36%,71% 59%,81% 95%,50% 74%,19% 95%,29% 59%,0 36%,37% 34%)}.fd .mk.is-health{--c:var(--k-reaction)}.fd .mk.is-health::before{width:12px;height:12px;clip-path:polygon(20% 0,50% 30%,80% 0,100% 20%,70% 50%,100% 80%,80% 100%,50% 70%,20% 100%,0 80%,30% 50%,0 20%)}
+.fd .mk.is-medical{--c:var(--k-solids)}.fd .mk.is-medical::before{width:13px;height:12px;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}.fd .mk.is-other{--c:var(--k-sleep)}.fd .mk.is-other::before{width:10px;height:13px;clip-path:polygon(0 0,55% 0,100% 35%,100% 100%,0 100%)}
+.fd .mk.is-temperature::before{width:12px;height:16px;clip-path:polygon(33% 0,67% 0,67% 55%,100% 70%,100% 100%,0 100%,0 70%,33% 55%)}
+/* Only just written down: eight seconds from then, however late in them it was drawn. It fades, or for whoever wants nothing moving it's there and then isn't. */
+.fd .li.fresh::before{content:"";position:absolute;inset:1px -8px;border-radius:12px;border:2px solid var(--k-event);background:color-mix(in srgb,var(--k-event) 14%,transparent);pointer-events:none;animation:fd-gone 8s step-end var(--age,0s) forwards}.fd .just{margin-left:6px;color:var(--k-event);animation:fd-gone 8s step-end var(--age,0s) forwards}.fd .just:first-child{margin-left:0}
+@keyframes fd-gone{to{visibility:hidden}}@media(prefers-reduced-motion:no-preference){.fd .li.fresh::before{animation:fd-fade 8s linear var(--age,0s) forwards}@keyframes fd-fade{0%,60%{opacity:1}to{opacity:0}}}
 .fd .mk.was{opacity:.45}.fd .mk.was::before{outline:2px dashed var(--ink);outline-offset:1px}
 .fd .ribbon .mk.k-feed{top:18%}.fd .ribbon .mk.k-nappy{top:82%}.fd .ribbon .mk.k-dose,.fd .ribbon .mk.k-solids,.fd .ribbon .mk.k-meal,.fd .ribbon .mk.k-measurement,.fd .ribbon .mk.k-reaction,.fd .ribbon .mk.k-event{top:82%}
 .fd .key{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:14px;color:var(--soft)}.fd .key span{display:flex;align-items:center;gap:6px}.fd .key .mk{position:relative;top:auto;margin:0;width:16px;height:24px}.fd .key .mk.k-sleep::before{height:12px}

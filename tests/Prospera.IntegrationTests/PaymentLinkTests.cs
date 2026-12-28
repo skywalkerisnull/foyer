@@ -56,8 +56,8 @@ public class PaymentLinkTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         Assert.Empty(paid.TransferAccountId);
         await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
 
-        await ImportAsync(home, joint, (2, 12, -second, "Transfer to Visa 9999"));
-        var next = await ImportAsync(home, card, (2, 12, second, "Payment thank you 12"));
+        await ImportAsync(home, joint, (2, 12, -second, "Transfer to Visa 1234"));
+        var next = await ImportAsync(home, card, (2, 12, second, "Payment thank you 88"));
 
         Assert.Equal(1, next.LinkedCount);
         var linked = await OneAsync(home, joint, -second);

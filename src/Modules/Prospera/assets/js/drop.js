@@ -1,4 +1,4 @@
-// The drop area of an upload form (form[data-drop]): a file dropped anywhere on its page, or chosen, is sent at once, with its
+// The drop area of an upload form (form[data-drop]): files dropped anywhere on its page, or chosen, are sent at once, with their
 // progress and a way to stop it. Without this script the form has a file field and a button. It listens on document, because
 // pages are swapped in place (pages.js).
 (function () {
@@ -7,6 +7,7 @@
   if (!window.FormData || !window.XMLHttpRequest || !window.DOMParser) return;
 
   var LARGEST = 5 * 1024 * 1024;
+  var ALL = 40 * 1024 * 1024, MOST = 20;
   var TYPES = /\.(csv|ofx|qfx|qif|txt|tsv)$/i;
   var depth = 0, sending = null;
 
@@ -53,25 +54,44 @@
     return (messages.length ? messages.join(' ') : notice.textContent.trim());
   }
 
-  function send(f, file) {
+  // Where to check the files that were read, when others weren't.
+  function offer(f, address) {
+    var next = part(f, 'next');
+    next.hidden = !address;
+    if (address) next.setAttribute('href', address);
+  }
+
+  function send(f, chosen) {
     if (sending) return;
     part(f, 'error').hidden = true;
-    var why = wrong(file);
-    if (why) { refuse(f, why); f.querySelector('input[type=file]').value = ''; return; }
+    offer(f, '');
+    // One that can't be a bank file is named, and the others go on.
+    var files = [], left = [];
+    chosen.forEach(function (file) {
+      var why = wrong(file);
+      if (!why) files.push(file);
+      else left.push(chosen.length === 1 ? why : file.name + ': ' + why);
+    });
+    var size = files.reduce(function (sum, file) { return sum + file.size; }, 0);
+    if (chosen.length > MOST) left = ['Choose up to 20 files at a time.'];
+    else if (size > ALL) left = ['That is more than 40 MB. A file can be up to 5 MB, and all of them together 40 MB.'];
+    if (!files.length || chosen.length > MOST || size > ALL) { refuse(f, left.join(' ')); f.querySelector('input[type=file]').value = ''; return; }
 
+    var name = files.length === 1 ? files[0].name : files.length + ' files';
     var data = new FormData(f);
-    data.set('content', file, file.name);
+    data.delete('content');
+    files.forEach(function (file) { data.append('content', file, file.name); });
     var xhr = new XMLHttpRequest(), bar = f.querySelector('progress'), step = part(f, 'step'), cancel = part(f, 'cancel');
     sending = xhr;
     f.classList.add('is-busy');
     f.classList.remove('is-over');
     f.querySelector('input[type=file]').disabled = true;
     part(f, 'busy').hidden = false;
-    part(f, 'name').textContent = file.name;
+    part(f, 'name').textContent = name;
     bar.value = 0;
     cancel.hidden = false;
     step.textContent = 'Uploading';
-    say(f, 'Uploading ' + file.name);
+    say(f, 'Uploading ' + name);
 
     xhr.upload.addEventListener('progress', function (event) {
       // The page was left meanwhile.
@@ -82,19 +102,22 @@
       // It has all gone: stopping now could not take it back.
       bar.removeAttribute('value');
       cancel.hidden = true;
-      step.textContent = 'Reading it';
-      say(f, 'Reading ' + file.name);
+      step.textContent = files.length === 1 ? 'Reading it' : 'Reading them';
+      say(f, 'Reading ' + name);
     });
     xhr.addEventListener('load', function () {
       var to = new URL(xhr.responseURL || location.href);
-      if (xhr.status === 200 && /^\/prospera\/import\/[0-9a-f-]{36}$/.test(to.pathname)) {
+      if (xhr.status === 200 && /^\/prospera\/import\/([0-9a-f-]{36}|together)$/.test(to.pathname)) {
+        if (left.length && f.isConnected) { rest(f); refuse(f, left.join(' ')); offer(f, to.pathname); return; }
         if (f.isConnected) location.assign(to.pathname);
         else sending = null;
         return;
       }
-      var message = to.searchParams.has('too_large') ? 'The file is larger than 5 MB. Export a shorter period.' : refusalOf(xhr.responseText);
+      var message = to.searchParams.has('too_large') ? 'That is more than 40 MB. A file can be up to 5 MB, and all of them together 40 MB.' : refusalOf(xhr.responseText);
+      var read = new DOMParser().parseFromString(xhr.responseText, 'text/html').querySelector('[data-drop-next]:not([hidden])');
       rest(f);
-      refuse(f, message || 'The file didn’t upload. Reload the page and try again.');
+      refuse(f, left.concat(message || 'The files didn’t upload. Reload the page and try again.').join(' '));
+      if (read) offer(f, read.getAttribute('href'));
     });
     xhr.addEventListener('error', function () { rest(f); refuse(f, 'The file didn’t upload. Check your connection, or reload the page, and try again.'); });
     xhr.addEventListener('abort', function () { rest(f); say(f, 'Upload cancelled.'); });
@@ -108,10 +131,9 @@
     var items = transfer.items || [];
     for (var i = 0; i < items.length; i++) {
       var entry = items[i].webkitGetAsEntry && items[i].webkitGetAsEntry();
-      if (entry && entry.isDirectory) { refuse(f, 'That’s a folder. Choose one file.'); return; }
+      if (entry && entry.isDirectory) { refuse(f, 'That’s a folder. Choose the files in it.'); return; }
     }
-    if (transfer.files.length > 1) refuse(f, 'One file at a time.');
-    else if (transfer.files.length === 1) send(f, transfer.files[0]);
+    if (transfer.files.length) send(f, Array.prototype.slice.call(transfer.files));
   }
 
   document.addEventListener('dragenter', function (event) {
@@ -145,7 +167,7 @@
   document.addEventListener('change', function (event) {
     var input = event.target;
     var f = input instanceof HTMLInputElement && input.type === 'file' ? input.closest('form[data-drop]') : null;
-    if (f && input.files.length) send(f, input.files[0]);
+    if (f && input.files.length) send(f, Array.prototype.slice.call(input.files));
   });
   document.addEventListener('click', function (event) {
     if (sending && event.target instanceof Element && event.target.closest('[data-drop-cancel]')) sending.abort();

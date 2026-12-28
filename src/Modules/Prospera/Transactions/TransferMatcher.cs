@@ -47,10 +47,13 @@ public static class TransferMatcher
         ];
     }
 
+    private const int MostTried = 500;
+
     /// <summary>
     /// As many of the suggestions as can be right at once, each transaction in one at most. Of two equal amounts out and two in, which went where can't be
     /// told, but there were two transfers; of two out and one in, one.
     /// </summary>
+    /// <remarks>Of a great many equal ones it can be a few short, as it only looks so far.</remarks>
     public static IReadOnlyList<Suggestion> Most(IReadOnlyList<Suggestion> suggestions)
     {
         var byOut = suggestions.ToLookup(s => s.OutId);
@@ -62,7 +65,7 @@ public static class TransferMatcher
         {
             foreach (var each in byOut[id])
             {
-                if (!tried.Add(each.InId) || (taken.TryGetValue(each.InId, out var had) && !Place(had.OutId, tried))) continue;
+                if (tried.Count >= MostTried || !tried.Add(each.InId) || (taken.TryGetValue(each.InId, out var had) && !Place(had.OutId, tried))) continue;
                 taken[each.InId] = each;
                 return true;
             }

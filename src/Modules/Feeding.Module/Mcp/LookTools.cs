@@ -111,8 +111,19 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
 
     [Rpc("ListRoomTemperatures")]
     [McpServerTool(Name = "get_room_temperatures", Title = "The nursery's temperature", ReadOnly = true, OpenWorld = false)]
-    [Description("The nursery's temperature in °C, averaged over parts of each day, with the lowest and highest read in each.")]
+    [Description("The nursery's temperature in °C, averaged over parts of each day, with the lowest and highest read in each: a figure for each 5 minutes when at most 2 days are asked for, 15 minutes for 7, an hour for 30, and 3 hours for more. minutesEach says which. Ask for few days: a night is one or two.")]
     public async Task<string> Room([Description(First)] string from, [Description(Last)] string to, CancellationToken ct) => tell.Of(await api.ChartRoomAsync(Telling.Date(from), Telling.Date(to), tell.Zone, ct));
+
+    [Rpc("GetExportCounts")]
+    [McpServerTool(Name = "count_records", Title = "How many records", ReadOnly = true, OpenWorld = false)]
+    [Description("How much was recorded on some days, and how many foods and medicines there are.")]
+    public async Task<string> Counts([Description(First + " Leave out for from the beginning.")] string from = "", [Description(Last + " Leave out for until now.")] string to = "", CancellationToken ct = default) =>
+        tell.Figures(await api.ExportCountsAsync(from, to, tell.Zone, ct));
+
+    [Rpc("GetRecordsKept")]
+    [McpServerTool(Name = "get_records_kept", Title = "What's kept", ReadOnly = true, OpenWorld = false)]
+    [Description("How many of each kind of record are kept and how many were deleted, how much room Feeding takes up, and when a record last changed.")]
+    public async Task<string> Kept(CancellationToken ct) => tell.Figures(await api.RecordsKeptAsync(ct));
 
     [Rpc("GetExport")]
     [McpServerTool(Name = "export_records", Title = "Records as a table", ReadOnly = true, OpenWorld = false)]

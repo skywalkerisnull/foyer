@@ -178,7 +178,8 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         var ct = context.CancellationToken;
         await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var uncategorised = db.Transactions.Where(t => t.CategoryId == null && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit);
+        // What the bank's word sorted, a rule sorts better.
+        var uncategorised = db.Transactions.Where(t => (t.CategoryId == null || t.CategorisedBy == CategorySource.Bank) && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit);
         var accountIds = await db.Accounts.Where(a => a.ClosedOn == null && uncategorised.Any(t => t.AccountId == a.Id)).Select(a => a.Id).ToListAsync(ct);
         var open = (await db.LockAccountsAsync(accountIds, ct)).Values.Where(a => a.ClosedOn is null).Select(a => a.Id).ToList();
         var rules = await db.ActiveRulesAsync(ct);

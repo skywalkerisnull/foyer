@@ -12,6 +12,10 @@
     {
         <div class="done" role="status"><Icon Name="check" /><span>@added brought in</span></div>
     }
+    @if (Cleared is { } cleared)
+    {
+        <div class="done" role="status"><Icon Name="check" /><span>@(cleared > 0 ? $"{cleared} cleared out for good" : "There was nothing left to clear out")</span></div>
+    }
     @* What was found in a file is all there is to look at until it's answered. *@
     @if (ready is null)
     {
@@ -19,25 +23,40 @@
             <h2>Take records out</h2>
             @* Not through htmx, which would put the file in the page. *@
             <form method="get" action="/feeding/files/export" hx-boost="false">
-                <fieldset><legend>What</legend><div class="seg">
-                    @foreach (var (value, name) in Kinds)
+                @* What Enter in a box presses: the first button there is. *@
+                <button hidden formaction="/feeding/files"></button>
+                <div class="spans" role="group" aria-label="Days">
+                    @foreach (var (days, name, said) in Ranges)
                     {
-                        <label><input type="radio" name="kind" value="@value" checked="@(value.ToString() == (Kind ?? "Feeds"))" /><span><Icon Name="check" />@name</span></label>
+                        <button class="btn" formaction="/feeding/files" name="days" value="@days" aria-label="@said" aria-pressed="@(IsOn(days) ? "true" : "false")">@if (IsOn(days)) {<Icon Name="check" />}@name</button>
                     }
-                </div><p class="wrong">@(Wrong == "kind" ? "Choose what to take out." : null)</p></fieldset>
+                </div>
                 <div class="when even">
                     <div class="field"><label for="first">From</label><input class="box" type="date" id="first" name="first" value="@First" /></div>
                     <div class="field"><label for="last">To</label><input class="box" type="date" id="last" name="last" value="@Last" /></div>
                 </div>
                 <p class="wrong" role="@(Wrong == "days" ? "alert" : null)">@(Wrong == "days" ? "Start before the end." : null)</p>
-                <p class="n">Without dates it's all of them. The file opens in Excel, Numbers or Google Sheets.</p>
+                @if (counts is { } n)
+                {
+                    <p id="counts"><strong>@Words.Count(n.Entries, "entry", "entries")</strong>@(IsOn(0) ? "" : " on those days")@(n.Reactions > 0 ? $", {Words.Count(n.Reactions, "reaction", "reactions")} among them" : "")</p>
+                    <p class="n">And @Words.Count(n.Foods, "food", "foods") and @Words.Count(n.Medicines, "medicine", "medicines"), whatever the days.</p>
+                }
+                <div class="btns"><button class="btn" formaction="/feeding/files">Count again</button></div>
+                <fieldset><legend>One kind, as a table</legend><div class="seg">
+                    @foreach (var (value, name) in Kinds)
+                    {
+                        <label><input type="radio" name="kind" value="@value" checked="@(value.ToString() == chosen)" /><span><Icon Name="check" />@name</span></label>
+                    }
+                </div><p class="wrong">@(Wrong == "kind" ? "Choose what to take out." : null)</p></fieldset>
+                <p class="n">A CSV file, which opens in Excel, Numbers or Google Sheets.</p>
                 <div class="btns"><button class="btn p">Download</button></div>
+                <h3>Every kind, in Excel</h3>
+                <p class="n">A workbook with a sheet for each.</p>
+                <div class="btns"><button class="btn" name="all" value="Workbook">Download for Excel</button></div>
+                <h3>Everything</h3>
+                <p class="n">All that's recorded in one JSON file, to keep or to bring in again. Deleted records are in it too, marked as deleted. Talks with Lumen and the nursery's temperatures aren't.</p>
+                <div class="btns"><button class="btn" name="all" value="Everything">Download everything</button></div>
             </form>
-        </section>
-        <section>
-            <h2>Everything</h2>
-            <p>All that's recorded in one file, to keep or to bring in again. Deleted records are in it too, marked as deleted. Talks with Lumen and the nursery's temperatures aren't.</p>
-            <div class="btns"><a class="btn" href="/feeding/files/export?kind=Everything" hx-boost="false" download>Download everything</a></div>
         </section>
     }
     @if (Rights.Log)
@@ -51,13 +70,28 @@
                 {
                     <div class="li"><span class="grow">@kind.Name<small>@kind.AlreadyThere there already</small></span><strong class="fig">@kind.Added to bring in</strong></div>
                 }
+                @foreach (var warning in found.Warnings)
+                {
+                    <p class="state"><Icon Name="bell" />@warning</p>
+                }
+                @if (found.ProblemCount > 0)
+                {
+                    <h3>@Words.Count(found.ProblemCount, "row", "rows") can't be brought in</h3>
+                    <ul class="rows-wrong">
+                        @foreach (var problem in found.Problems)
+                        {
+                            <li><strong>@problem.Table, row @problem.Row:</strong> @problem.Reason.</li>
+                        }
+                    </ul>
+                    <p class="n">@(found.ProblemCount > found.Problems.Count ? $"These are the first {found.Problems.Count}. " : "")Correct the file and bring it in again: what's here by then isn't doubled.</p>
+                }
                 @if (found.LeftOut.Count > 0)
                 {
                     <p class="n">Also in the file, and not brought in: @Words.And(found.LeftOut).</p>
                 }
                 @if (some > 0)
                 {
-                    <p>Nothing that's here changes. They can only be taken away again one at a time.</p>
+                    <p>Nothing that's here changes. What comes in can only be taken away again one at a time.</p>
                     <form method="post" action="/feeding/files/bring" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="_handler" value="bring" /><input type="hidden" name="ready" value="@ready" />
                         <div class="btns"><button class="btn p">Bring in @some</button><a class="btn" href="/feeding/files">Cancel</a></div></form>
                 }
@@ -70,11 +104,34 @@
             else
             {
                 <form method="post" action="/feeding/files" enctype="multipart/form-data" hx-encoding="multipart/form-data" @formname="check" @onsubmit="CheckAsync" hx-disabled-elt="find button"><AntiforgeryToken />
-                    <div class="field"><label for="file">A file that Everything made, here or in the old app</label><input class="box" type="file" id="file" name="file" accept=".json,application/json" aria-invalid="@(wrong is null ? null : "true")" aria-describedby="file-error" />
+                    <div class="field"><label for="file">A file taken out here or in the old app</label><input class="box" type="file" id="file" name="file" accept=".json,.csv,.xlsx,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-invalid="@(wrong is null ? null : "true")" aria-describedby="file-error" />
                         <p class="wrong" id="file-error" role="@(wrong is null ? null : "alert")">@wrong</p></div>
-                    <p class="n">Feeds, nappies, measurements, sleeps and events that aren't here yet. You see how many first.</p>
+                    <p class="n">JSON, CSV or Excel. What isn't here yet comes in, and you see how much first. From JSON that's feeds, nappies, measurements, sleeps and events. From a table it's also solids, doses and reactions, if the foods and medicines they name are here.</p>
                     <div class="btns"><button class="btn">Look at it</button></div>
                 </form>
+            }
+        </section>
+    }
+    @if (kept is not null && ready is null)
+    {
+        <section id="kept">
+            <h2>What's kept</h2>
+            @if (kept.LastWriteTime is null)
+            {
+                <p class="n">Nothing is recorded yet.</p>
+            }
+            else
+            {
+                <p><strong>@kept.Kinds.Sum(k => k.Kept) kept, @kept.Kinds.Sum(k => k.Deleted) deleted</strong></p>
+                <p class="n">Last changed @Home.Local(kept.LastWriteTime).ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture). All of Feeding takes up @Words.Size(kept.SizeBytes) in the database, the nursery's temperatures and talks with Lumen too.</p>
+                @foreach (var kind in kept.Kinds.Where(k => k.Kept + k.Deleted > 0))
+                {
+                    <div class="li"><span class="grow">@kind.Name@if (kind.Deleted > 0) {<small>@kind.Deleted deleted</small>}</span><strong class="fig">@kind.Kept kept</strong></div>
+                }
+                @if (Rights.Clear && kept.Kinds.Any(k => k.Deleted > 0))
+                {
+                    <div class="btns"><a class="btn" href="/feeding/files/clear">Clear out what was deleted long ago</a></div>
+                }
             }
         </section>
     }
@@ -89,15 +146,37 @@
     [SupplyParameterFromQuery] private string? Last { get; set; }
     [SupplyParameterFromQuery] private string? Wrong { get; set; }
     [SupplyParameterFromQuery] private int? Added { get; set; }
+    [SupplyParameterFromQuery] private int? Cleared { get; set; }
+    [SupplyParameterFromQuery] private int? Days { get; set; }
+    /// <summary>How many, and today is one of them. None is all of them.</summary>
+    private static readonly IReadOnlyList<(int Days, string Name, string Said)> Ranges = [(7, "7d", "7 days"), (30, "30d", "30 days"), (90, "90d", "90 days"), (0, "All", "All days")];
+    private GetExportCountsResponse? counts;
+    private GetRecordsKeptResponse? kept;
+    private string chosen = nameof(FileKind.Feeds);
     private ImportRecordsResponse? found;
     private string? ready;
     private string? wrong;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         if (!HttpMethods.IsGet(Context.Request.Method)) Rights.Need("file");
         wrong = Wrong switch { "gone" => "That file isn't held any more. Choose it again.", "file" => "Nothing was brought in. Choose the file again to see why.", _ => null };
+        if (Kinds.Any(k => k.Item1.ToString() == Kind)) chosen = Kind!;
+        if (Ranges.Any(r => r.Days == Days)) (First, Last) = Of(Days!.Value);
+        (First, Last) = (First ?? "", Last ?? "");
+        kept = await Api.RecordsKeptAsync(Context.RequestAborted);
+        try
+        {
+            counts = await Api.ExportCountsAsync(First, Last, Home.Zone.Id, Context.RequestAborted);
+        }
+        catch (ApiValidationException)
+        {
+            Wrong ??= "days";
+        }
     }
+
+    private (string First, string Last) Of(int days) => days == 0 ? ("", "") : (Home.Today.AddDays(1 - days).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), Home.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+    private bool IsOn(int days) => (First, Last) == Of(days);
 
     private async Task CheckAsync()
     {
@@ -109,7 +188,7 @@
         await file!.CopyToAsync(copy, Context.RequestAborted);
         try
         {
-            found = await Api.ImportAsync(copy.ToArray(), save: false, Context.RequestAborted);
+            found = await Api.ImportAsync(copy.ToArray(), save: false, Home.Zone.Id, Context.RequestAborted);
             ready = FileEndpoints.Hold(Held, Context.User, copy.ToArray());
         }
         catch (ApiValidationException e)

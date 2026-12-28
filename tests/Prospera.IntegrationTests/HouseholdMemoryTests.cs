@@ -1,8 +1,8 @@
+using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Prospera.Contracts.V1;
@@ -30,11 +30,13 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         "INSERT INTO account_number_keys (id, protected_key) VALUES (999, '\\x00')",
         "INSERT INTO account_numbers (account_id, number_print, key_id) SELECT id, 'example', 999 FROM accounts LIMIT 1",
         "INSERT INTO assistant_agreements (person_id, agreed_at, ends_at) SELECT id, now(), now() + interval '90 days' FROM people LIMIT 1",
+        "INSERT INTO bank_categories (name) VALUES ('example')",
         "INSERT INTO budget_accounts (account_id, in_budget) SELECT id, true FROM accounts WHERE kind = 'Savings' LIMIT 1",
         "INSERT INTO import_answers (id, import_id, transaction_id, date, amount_cents, match_text) SELECT gen_random_uuid(), i.id, t.id, t.date, t.amount_cents, t.match_text FROM imports i, transactions t LIMIT 1",
         "INSERT INTO import_files (id, content) VALUES (gen_random_uuid(), '\\x00')",
         "INSERT INTO import_given_ids (transaction_id, import_id, bank_id) SELECT t.id, i.id, 'example' FROM imports i, transactions t LIMIT 1",
         "INSERT INTO import_recognised (import_id, transaction_id) SELECT i.id, t.id FROM imports i, transactions t LIMIT 1",
+        "INSERT INTO link_lots (id, at, origin) VALUES (gen_random_uuid(), now(), 'Asked')",
         "INSERT INTO recurring_dismissals (account_id, key) SELECT id, 'example' FROM accounts LIMIT 1",
         "INSERT INTO recurring_exceptions (item_id, due, kind) SELECT id, first_due, 'Skipped' FROM recurring_items LIMIT 1",
         "INSERT INTO security_past_codes (security_id, code, until) SELECT id, 'OLD', '2026-01-01' FROM securities LIMIT 1",
@@ -362,7 +364,6 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var time = new SetTime { Now = new(2026, 12, 26, 2, 0, 0, TimeSpan.Zero) };
-        var homeZone = host.Services.GetRequiredService<IConfiguration>();
         var clock = new HouseholdClock(time, host.Services.GetRequiredService<Foyer.IZones>());
         var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), clock, host.Services.GetRequiredService<IHostApplicationLifetime>(), new HttpContextAccessor());
         Task<string> DayAsync(object question, long bytes = 1) => WithAsync(host, db => memory.AskAsync<string>(db, question, (_, _) => Task.FromResult(() => Task.FromResult(clock.Today().ToString("O"))), _ => bytes, Ct));
@@ -370,7 +371,8 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         Assert.Equal("2026-12-26", await DayAsync("day"));
         time.Now = time.Now.AddDays(1);
         Assert.Equal("2026-12-27", await DayAsync("day"));
-        homeZone["Home:TimeZone"] = "Pacific/Honolulu";
+        // As it's changed on the Settings page.
+        (await home.Client.PutAsJsonAsync("/v1/settings/home.time_zone", new { value = "Pacific/Honolulu" }, Ct)).EnsureSuccessStatusCode();
         Assert.Equal("2026-12-26", await DayAsync("day"));
 
         var refusals = 0;

@@ -13,13 +13,19 @@ internal static class MissingSides
     /// <summary>
     /// The transactions that wait for an account with transactions of its own, once that account has records from after the few days a transfer takes, is
     /// closed, or ten days have gone by. One from before the account's opening date waits for nothing: its other side is in the opening balance.
+    /// Neither does one from before the records of an account that began as only a name, whose opening says nothing.
     /// </summary>
     public static Task<List<TransactionEntity>> FindAsync(ProsperaDbContext db, DateOnly today, CancellationToken ct)
     {
         var late = today.AddDays(-PaymentLinker.WaitingDays);
+        // One that is only a name has no records to be late with.
+        var names = db.Accounts.Where(NamedAccounts.IsOnlyAName(db)).Select(a => a.Id);
         return (from t in db.Transactions.AsNoTracking()
                 join a in db.Accounts on t.TransferAccountId equals a.Id
-                where a.Source == BalanceSource.Transactions && t.Date >= a.OpeningDate
+                where a.Source == BalanceSource.Transactions && t.Date >= a.OpeningDate && !names.Contains(a.Id)
+                    // It began with what was marked first, on the day of that.
+                    && !(a.OpeningBalanceCents == 0 && db.Transactions.Any(m => m.TransferAccountId == a.Id && m.Date == a.OpeningDate)
+                        && db.Transactions.Any(o => o.AccountId == a.Id) && !db.Transactions.Any(o => o.AccountId == a.Id && o.Date <= t.Date))
                     && (t.Date < late || a.ClosedOn != null || db.Transactions.Any(o => o.AccountId == a.Id && o.Date > t.Date.AddDays(TransferMatcher.MaxDaysApart)))
                 orderby t.Date descending, t.Id
                 select t).ToListAsync(ct);

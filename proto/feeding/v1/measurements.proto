@@ -71,8 +71,46 @@ message Measurement {
   bool deleted = 10;
   // What was taken off the scales' figure for clothes: weight_kg is without them. Up to 2000, with a weight, and only when it's recorded.
   optional double clothing_grams = 11;
-  // Where a temperature was taken. Left out: under the arm, or as it was.
+  // Where a temperature was taken. Left out when recording one: under the arm, or as it was. Left out when read: nobody said.
   TemperatureSite temperature_site = 12;
+  // How it was done, each only with what it's of. Left out of a change: as it was. UNSPECIFIED: nobody said, and then it's left out when read back.
+  // Today's app fills in a usual answer whether or not anyone chose it, so for its records a usual answer is read as nobody having said.
+  // With a weight.
+  optional ScaleKind scale = 13;
+  // With a length.
+  optional LengthMethod length_method = 14;
+  optional LengthPosture length_posture = 15;
+  // How warm the room was, with a temperature. 0 to 50. Left out of a change: as it was.
+  optional double room_temperature_c = 16;
+  // Nobody said how warm the room was, in place of room_temperature_c. Only for a change, and never read back.
+  bool no_room_temperature = 17;
+}
+
+enum ScaleKind {
+  SCALE_KIND_UNSPECIFIED = 0;
+  SCALE_KIND_DIGITAL_BABY = 1;
+  SCALE_KIND_MECHANICAL_BABY = 2;
+  SCALE_KIND_HOSPITAL = 3;
+  // For adults, at home.
+  SCALE_KIND_DIGITAL_ADULT = 4;
+  SCALE_KIND_OTHER = 5;
+}
+
+enum LengthMethod {
+  LENGTH_METHOD_UNSPECIFIED = 0;
+  LENGTH_METHOD_MAT = 1;
+  // A height measure to stand at.
+  LENGTH_METHOD_STADIOMETER = 2;
+  LENGTH_METHOD_BOARD = 3;
+  LENGTH_METHOD_TAPE = 4;
+  LENGTH_METHOD_HOSPITAL = 5;
+  LENGTH_METHOD_OTHER = 6;
+}
+
+enum LengthPosture {
+  LENGTH_POSTURE_UNSPECIFIED = 0;
+  LENGTH_POSTURE_LYING = 1;
+  LENGTH_POSTURE_STANDING = 2;
 }
 
 enum TemperatureSite {

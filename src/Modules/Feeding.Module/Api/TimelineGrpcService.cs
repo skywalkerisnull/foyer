@@ -45,6 +45,8 @@ internal sealed class TimelineGrpcService(TimelineDataService timeline, Records 
                     Kind = Kind(e.Type), Id = e.EntityId, Time = e.When.ToTimestamp(), Date = LocalTimes.DayOf(e.When, zone).ToString(Iso, CultureInfo.InvariantCulture),
                     Title = e.Payload is BaseMeasurement m ? MeasurementGrpcService.Name(m) : EntryLabelHelper.Label(e), Detail = e.Payload is BaseMeasurement n ? Web.Words.Of(MeasurementGrpcService.ToContract(n)) : EntryLabelHelper.Sub(e, session), Deleted = e.IsDeleted,
                     StartTime = (e.Payload as SleepSession)?.StartTime.ToTimestamp(), UnderWay = e.Payload is SleepSession s && IsUnderWay(s), DeleteTime = e.IsDeleted ? e.DeletedAt?.ToTimestamp() : null,
+                    EventCategory = e.Payload is Models.Events.BabyEvent happened ? EventGrpcService.Category(happened) : default, MeasurementKind = e.Payload is BaseMeasurement of ? MeasurementGrpcService.Kind(of) : default,
+                    CreateTime = (e.Payload as IRecord)?.CreatedAt.ToTimestamp(),
                 }),
             },
         };

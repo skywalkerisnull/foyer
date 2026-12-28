@@ -38,7 +38,7 @@ public static class PartRules
 
     /// <summary>Whether they have it, in a part they may open.</summary>
     public static bool Has(Permission permission, bool adult, IReadOnlyDictionary<string, bool>? said) =>
-        said is not null && said.TryGetValue(permission.Id, out var allowed) ? allowed : adult || permission.Everyone;
+        said is not null && said.TryGetValue(permission.Id, out var allowed) ? allowed : !permission.StartsOff && (adult || permission.Everyone);
 }
 
 /// <summary>Which parts there are for someone. The answer is a second or two old at most.</summary>
@@ -83,4 +83,6 @@ public static class Policies
     /// <summary>Anyone in the household. Also what applies when nothing is said.</summary>
     public const string Member = "member";
     public const string Adult = "adult";
+    /// <summary>The adults the server's <c>Foyer:RunBy</c> names, and no one else (ADR-0019).</summary>
+    public const string RunsFoyer = "runs-foyer";
 }

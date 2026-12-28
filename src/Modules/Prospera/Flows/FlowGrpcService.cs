@@ -57,7 +57,8 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
             Pays = { pays.Where(p => IsPay(p) || p.Id == payId).Select(p => new FlowPay { ItemId = p.Id.ToString(), Name = p.Name }) },
         };
         var moved = flow.Accounts.Select(a => a.Account.Id).ToHashSet();
-        response.QuietAccountIds.AddRange(accounts.Where(a => a.Source == BalanceSource.Transactions && !moved.Contains(a.Id) && a.OpeningDate <= dates.To && (a.ClosedOn is null || a.ClosedOn >= dates.From))
+        var names = await db.OnlyNamesAsync(ct);
+        response.QuietAccountIds.AddRange(accounts.Where(a => !names.Contains(a.Id) && a.Source == BalanceSource.Transactions && !moved.Contains(a.Id) && a.OpeningDate <= dates.To && (a.ClosedOn is null || a.ClosedOn >= dates.From))
             .Select(a => a.Id.ToString()));
         (response.UnlinkedCount, response.UnlinkedCents) = await UnlinkedAsync(dates.From, dates.To, ct);
         if (request.IncludePlanned) response.Planned = await PlannedAsync(cycle is null ? null : pay, dates, today, ct);

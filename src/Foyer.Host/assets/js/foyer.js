@@ -186,7 +186,7 @@
 
   // Where they were in a page that comes back to itself: a list of settings, each saved on its own.
   let stay = null;
-  document.addEventListener('submit', e => { if (e.target.closest?.('form.part')) stay = e.submitter?.id || stay; });
+  document.addEventListener('submit', e => { if (e.target.closest?.('form.part')) stay = e.submitter?.dataset.stay || e.submitter?.id || stay; });
 
   // The same for a form's answer, which htmx swaps in.
   const isPage = e => e.detail.target?.id === 'app' || e.detail.elt?.id === 'app';
@@ -197,6 +197,8 @@
     // Or where the page says to look: htmx is never told what came after an address's #.
     const back = (stay && document.getElementById(stay)) || document.querySelector('#main [data-land]');
     stay = null;
+    const folded = back?.closest('details:not([open])');
+    if (folded) folded.open = true;
     if (back) {
       back.focus({ preventScroll: true });
       // After htmx has gone to the top, which it does for a new page.

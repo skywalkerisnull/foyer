@@ -201,6 +201,9 @@ button.tx-cat { display: inline-grid; align-items: center; min-height: var(--tap
 .imp-badge { justify-self: start; margin-top: var(--s-1); white-space: normal; }
 .imp-which { display: flex; gap: var(--s-2); margin-bottom: var(--s-2); }
 .imp-into > .part-head { margin-block: var(--s-1); min-height: 3.5rem; }
+[data-drop-next] { justify-self: center; }
+[data-drop-next][hidden] { display: none; }
+.imp-words .rows > li { grid-template-columns: minmax(0, 1fr) minmax(0, 14rem); }
 .account-picks { gap: 0; }
 .account-picks .account-pick { grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s-2); padding: var(--s-2) 0; background: none; border: 0; border-top: 1px solid var(--c-line); border-radius: 0; }
 .account-picks .account-pick > :not(strong) { grid-column: 1 / -1; color: var(--c-ink-soft); font-size: var(--fs-s); }

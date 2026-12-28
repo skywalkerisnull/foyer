@@ -67,8 +67,8 @@ public class ToolTests(Containers containers)
         var methods = typeof(TodayReflection).Assembly.GetTypes().Where(t => t.Name.EndsWith("Reflection", StringComparison.Ordinal))
             .Select(t => (FileDescriptor)t.GetProperty("Descriptor")!.GetValue(null)!).SelectMany(f => f.Services).SelectMany(s => s.Methods).Select(m => m.Name).ToHashSet();
         var tools = new FeedingModule().Tools.SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttribute<RpcAttribute>()?.Names ?? []).ToHashSet();
-        // A file is more than an assistant can send in a call.
-        Assert.Equal(["ImportRecords"], methods.Except(tools));
+        // A file is more than an assistant can send in a call. Clearing out can't be undone, so its permission is never an assistant's: a tool for it could only be refused.
+        Assert.Equal(["ClearDeleted", "ImportRecords"], methods.Except(tools).Order());
         Assert.Empty(tools.Except(methods));
     }
 
@@ -102,6 +102,18 @@ public class ToolTests(Containers containers)
         Assert.True((bool)(await helper.ReadAsync("list_lumen_conversations", new { words = "crawl" }))["conversations"]![0]!["pinned"]!);
         Assert.Contains("Deleted", (await helper.TryAsync("delete_lumen_conversation", new { id })).Text);
         Assert.Contains("Restored", (await helper.TryAsync("restore_lumen_conversation", new { id })).Text);
+    }
+
+    [Fact]
+    public async Task What_there_is_to_take_out_is_counted()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        await helper.ReadAsync("log_nappy", new { wet = "Large" });
+        Assert.Equal(1, (int)(await helper.ReadAsync("count_records"))["entries"]!);
+        Assert.Equal(0, (int)(await helper.ReadAsync("count_records", new { to = "2026-01-01" }))["entries"]!);
+        var kept = await helper.ReadAsync("get_records_kept");
+        Assert.Equal(("Feeds and nappies", 1, 0), ((string)kept["kinds"]![0]!["name"]!, (int)kept["kinds"]![0]!["kept"]!, (int)kept["kinds"]![0]!["deleted"]!));
     }
 
     [Fact]
@@ -329,6 +341,22 @@ public class ToolTests(Containers containers)
         Assert.Contains("Deleted", (await helper.TryAsync("delete_sitting", new { id })).Text);
         Assert.Equal(["Ham", "Kiwi", "Pear"], Names(await helper.ReadAsync("restore_sitting", new { id })));
         Assert.Equal(["Ham", "Kiwi", "Pear"], Names(await helper.ReadAsync("get_sitting", new { id })));
+    }
+
+    [Fact]
+    public async Task How_it_was_measured_is_only_what_was_said()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        var plain = await helper.ReadAsync("log_measurement", new { weightKg = 6.4, lengthCm = 62 });
+        Assert.Null(plain["scale"] ?? plain["lengthMethod"] ?? plain["lengthPosture"]);
+        var id = (int)plain["id"]!;
+        var said = await helper.ReadAsync("change_measurement", new { id, scale = "Hospital", lengthMethod = "Mat", lengthPosture = "Lying" });
+        Assert.Equal(("SCALE_KIND_HOSPITAL", "LENGTH_METHOD_MAT", "LENGTH_POSTURE_LYING"), ((string)said["scale"]!, (string)said["lengthMethod"]!, (string)said["lengthPosture"]!));
+        // Only what's given changes, and it can be unsaid.
+        said = await helper.ReadAsync("change_measurement", new { id, lengthMethod = "NotSaid" });
+        Assert.Equal(("SCALE_KIND_HOSPITAL", null), ((string)said["scale"]!, (string?)said["lengthMethod"]));
+        Assert.Equal(21.5, (double)(await helper.ReadAsync("log_measurement", new { temperatureC = 37.1, roomTemperatureC = 21.5 }))["roomTemperatureC"]!);
     }
 
     [Fact]
