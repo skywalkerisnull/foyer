@@ -181,6 +181,8 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
         Assert.NotEmpty(await LeftAsync());
+        // With when Save was pressed: sent later, it still wakes them as it would have (SleepTests).
+        Assert.True(await page.EvaluateAsync<bool>("() => Math.abs(Date.now() - Date.parse(foyer.field(foyer.waiting()[0], 'pressed'))) < 60000"));
         page.Dialog += (_, asked) => _ = asked.AcceptAsync();
         await page.EvaluateAsync("() => document.querySelector('form[action=\"/signout\"]').requestSubmit()");
         await Task.Delay(1500, TestContext.Current.CancellationToken);

@@ -34,7 +34,7 @@
         @if (name == "temperature_c")
         {
             <details class="more" open="@Of.Editing"><summary>Where it was taken</summary><Choice Name="temperature_site" Label="Taken" Options="Words.Sites" /></details>
-            <details class="more" open="@(Of.Posted["room_temperature_c"].Length > 0 || Of.Error("room_temperature_c") is not null)"><summary>How warm the room was</summary><Field Name="room_temperature_c" Label="Room, °C" Unit="°C" Least="0" Most="50" Step="0.5" Max="12" /></details>
+            <details class="more" open="@(Of.Posted["room_temperature_c"].Length > 0 || Of.Error("room_temperature_c") is not null)"><summary>How warm the room was</summary><Field Name="room_temperature_c" Label="Room, °C" Unit="°C" Least="0" Most="50" Step="0.5" From="22" Max="12" /></details>
         }
         </div>
     }
