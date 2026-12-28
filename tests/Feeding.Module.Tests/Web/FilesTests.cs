@@ -283,6 +283,22 @@ public class FilesTests(Containers containers)
     }
 
     [Fact]
+    public async Task One_bad_row_doesnt_keep_the_rest_of_a_file_out()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var brought = await BringAsync(api, """
+            {"feedingEntries":[{"DateTime":"2026-12-01T10:00:00Z","IsBF":true},{"DateTime":"2096-12-01T10:00:00Z","IsBF":true},{"DateTime":"2026-12-01T13:00:00Z","IsBF":true},{"DateTime":"1026-12-01T13:00:00Z","IsBF":true},{"DateTime":"never"}],
+             "sleepSessions":[{"StartTime":"2026-12-02T10:00:00Z","EndTime":"2026-12-02T09:00:00Z"}]}
+            """, true);
+        Assert.Equal(2, brought.Kinds.Sum(k => k.Added));
+        Assert.Contains("2 of the feeds and nappies, with a time that can't be right (numbers 2 and 4)", brought.LeftOut);
+        Assert.Contains("1 of the feeds and nappies, with something that can't be read (number 5)", brought.LeftOut);
+        Assert.Contains("1 of the sleeps, with an end that can't be right (number 1)", brought.LeftOut);
+        Assert.Empty((await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps);
+    }
+
+    [Fact]
     public async Task Figures_that_cant_be_right_are_left_out_and_said()
     {
         await using var app = await FeedingApp.StartAsync(containers);
@@ -312,16 +328,24 @@ public class FilesTests(Containers containers)
     }
 
     [Theory]
-    [InlineData("""{"events":[{"OccurredAt":"2026-05-01T03:04:05Z","Title":"x","Category":99}]}""")]
-    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","WetNappies":7}]}""")]
+    [InlineData("""{"events":[{"OccurredAt":"2026-05-01T03:04:05Z","Title":"x","Category":99}]}""", "a choice there isn't")]
+    [InlineData("""{"events":[{"OccurredAt":"2026-05-01T03:04:05Z","Title":""}]}""", "no title")]
+    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","WetNappies":7}]}""", "a choice there isn't")]
+    [InlineData("""{"feedingEntries":[null]}""", "something that can't be read")]
+    public async Task A_row_that_cant_be_right_is_left_out_and_said(string file, string why)
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var brought = await BringAsync(api, file, true);
+        Assert.Equal(0, brought.Kinds.Sum(k => k.Added));
+        Assert.Contains($", with {why} (number 1)", Assert.Single(brought.LeftOut));
+    }
+
+    [Theory]
     [InlineData("""{"temperatureMeasurements":[{"DateTime":"2026-05-01T03:04:05Z","TemperatureCelsius":37,"RoomTemperature":99999999999}]}""")]
     [InlineData("not a file at all")]
     [InlineData("[1,2]")]
     [InlineData("{}")]
-    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","IsBF":true},{"DateTime":"someday","IsBF":true}]}""")]
-    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","IsBF":true},{"DateTime":"2096-05-01T03:04:05Z","IsBF":true}]}""")]
-    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","IsBF":true},null]}""")]
-    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","IsBF":true}],"events":[{"OccurredAt":"2026-05-01T03:04:05Z","Title":""}]}""")]
     [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","IsBF":true}""")]
     public async Task A_file_that_cant_be_read_brings_in_nothing(string file)
     {

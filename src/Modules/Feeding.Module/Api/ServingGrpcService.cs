@@ -182,13 +182,13 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
     {
         var foods = new List<SolidFood>();
         if (added.Count == 0) return foods;
-        var names = added.Select(f => f.Name.ToLowerInvariant()).ToList();
-        var known = await db.SolidFoods.Where(f => names.Contains(f.Name.ToLower())).OrderBy(f => f.Id).ToListAsync(ct);
+        // However it's spelt: another would have none of what's known of the first.
+        var known = await db.SolidFoods.OrderBy(f => f.Id).ToListAsync(ct);
         var order = await db.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).MaxAsync(f => (int?)f.SortOrder, ct) ?? 0;
         var n = 0;
         foreach (var (name, allergen) in added)
         {
-            if (known.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) is { } same)
+            if ((known.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) ?? known.FirstOrDefault(f => FoodNames.Key(f.Name) == FoodNames.Key(name))) is { } same)
             {
                 foods.Add(same);
                 continue;

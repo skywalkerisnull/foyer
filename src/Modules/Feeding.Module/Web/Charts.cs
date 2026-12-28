@@ -59,12 +59,12 @@ public sealed record Plot(string Name, string Unit, IReadOnlyList<string> Key)
     public IEnumerable<double> Ticks => Enumerable.Range(0, (int)Math.Round((To - From) / Step) + 1).Select(n => Math.Round(From + n * Step, 6));
 
     /// <summary>With an axis of round figures that takes everything in.</summary>
-    public Plot Scaled(bool fromNought = true, double least = 0)
+    public Plot Scaled(bool fromNought = true, double least = 0, double lowest = double.MaxValue)
     {
         var all = Slots.Where(s => s.Values is not null).Select(s => Side ? s.Values!.Max() : s.Values!.Sum()).Concat(Lines.Concat(Measured).SelectMany(l => l.Points).Concat(Dots).Select(p => p.Figure)).ToList();
         all.AddRange(Limits.Select(l => l.Figure));
         if (Band is { } band) all.AddRange([band.From, band.To]);
-        var (low, high) = (fromNought ? 0 : all.DefaultIfEmpty(0).Min(), Math.Max(all.DefaultIfEmpty(0).Max(), least));
+        var (low, high) = (fromNought ? 0 : Math.Min(all.DefaultIfEmpty(0).Min(), lowest), Math.Max(all.DefaultIfEmpty(0).Max(), least));
         if (high <= low) high = low + 1;
         var rough = (high - low) / 4;
         var ten = Math.Pow(10, Math.Floor(Math.Log10(rough)));

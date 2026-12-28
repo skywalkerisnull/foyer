@@ -28,7 +28,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
             ("less", "food" or "meal") => ("Saved, with less in it", ($"{Sittings.Kind}-{kind}", gone)),
             _ => (null, null),
         }
-        : (done switch { "saved" => "Saved", "restored" => "Restored", _ => null }, null);
+        : (done switch { "saved" => "Saved", "restored" => "Restored", { } logged when logged.StartsWith("logged-", StringComparison.Ordinal) && Kinds.Contains(logged[7..]) => $"{Marks.NameOf(logged[7..])} recorded", _ => null }, null);
 
     public Task<Open> OpenAsync(string kind, int id, CancellationToken ct) => kind switch
     {

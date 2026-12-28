@@ -83,6 +83,6 @@ else if (nobodys is not null)
         // The queue takes a page for a success, whatever is written on it.
         if (outcome.Said is null && later) Nav.NavigateTo($"/feeding/log/{Kind}?error={Uri.EscapeDataString(string.Join(" ", outcome.Errors.Values))}");
         else if (outcome.Said is null) (posted, errors) = (outcome.Left ?? posted, outcome.Errors);
-        else Nav.NavigateTo(await Api.ToAsync(outcome.Next?.Url ?? "/feeding/today"));
+        else Nav.NavigateTo(await Api.ToAsync(outcome.Next?.Url ?? (later ? "/feeding/today" : $"/feeding/today?done=logged-{Kind}")));
     }
 }

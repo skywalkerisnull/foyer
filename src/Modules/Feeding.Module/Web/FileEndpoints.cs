@@ -50,7 +50,8 @@ internal static class FileEndpoints
             var chart = await maker.MakeAsync(at, ct);
             var child = await api.NameAsync();
             // Said in the file as well, whose name may be changed or lost.
-            var (columns, rows) = child.Length == 0 ? (chart.Columns, chart.Rows) : ((IReadOnlyList<string>)["Child", .. chart.Columns], [.. chart.Rows.Select(r => (IReadOnlyList<string>)[child, .. r])]);
+            var (columns, rows) = ChartFigures.For(chart.Columns, chart.Rows);
+            if (child.Length > 0) (columns, rows) = (["Child", .. columns], [.. rows.Select(r => (IReadOnlyList<string>)[child, .. r])]);
             return File(http, Csv.Of(columns, rows), Csv.ContentType, name, "csv", home, child);
         }).WithMetadata(new ByChartAttribute());
     }

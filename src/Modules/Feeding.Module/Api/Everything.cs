@@ -144,6 +144,7 @@ internal static class Everything
         if (root.ValueKind != JsonValueKind.Object || !root.EnumerateObject().Any(p => p.Name is "feedingEntries" or "sleepSessions" or "events" || p.Name.EndsWith("Measurements", StringComparison.Ordinal))) NotOurs();
         string? unsure = null;
         var theirs = Theirs();
+        List<(string Name, string Why, int Number)> bad = [];
         var (others, alone) = (0, root.TryGetProperty("babies", out var said) && said.GetArrayLength() == 1);
         var feeds = Rows<FeedingEntry>("feedingEntries", e => e.DateTime, (e, t) => e.DateTime = t).ToList();
         var measurements = ((IEnumerable<BaseMeasurement>)[.. Rows<TemperatureMeasurement>("temperatureMeasurements"), .. Rows<WeightMeasurement>("weightMeasurements"), .. Rows<HeightMeasurement>("heightMeasurements"), .. Rows<GrowthMeasurement>("growthMeasurements"),
@@ -160,6 +161,12 @@ internal static class Everything
 
         // What can't be right is left out and said, and doesn't stop the rest: this may be the family's only copy.
         var leftOut = LeftOut.Where(l => root.TryGetProperty(l.Key, out var rows) && rows.ValueKind == JsonValueKind.Array && rows.GetArrayLength() > 0).Select(l => l.Value).ToList();
+        foreach (var same in bad.GroupBy(w => (w.Name, w.Why)))
+        {
+            var which = same.Select(w => w.Number).ToList();
+            leftOut.Add($"{which.Count} of the {Called(same.Key.Name)}, with {same.Key.Why} ({(which.Count == 1 ? "number" : "numbers")} {Web.Words.And((string[])[.. which.Take(10).Select(w => $"{w}"), .. which.Count > 10 ? (string[])[$"{which.Count - 10} more"] : []])})");
+        }
+
         if (others > 0) leftOut.Add($"{others} {(others == 1 ? "record" : "records")} of another child");
         if (sleeps.RemoveAll(s => s.EndTime is null) > 0) leftOut.Add("a sleep that hasn't ended");
         Without(feeds, e => Can(e.AmountEBM) && Can(e.AmountFormula) && e.BFDurationMinutes is null or (>= 0 and <= 1440), "feed with an amount that can't be right", "feeds with amounts that can't be right");
@@ -224,6 +231,11 @@ internal static class Everything
             }
         }
 
+        static string Called(string rows) => rows switch
+        {
+            "feedingEntries" => "feeds and nappies", "sleepSessions" => "sleeps", "events" => "events", _ => "measurements",
+        };
+
         void Without<T>(List<T> rows, Predicate<T> can, string one, string many)
         {
             if (rows.RemoveAll(r => !can(r)) is > 0 and var n) leftOut.Add($"{n} {(n == 1 ? one : many)}");
@@ -275,8 +287,8 @@ internal static class Everything
 
                 if (why is not null)
                 {
-                    problems.Add("file", $"Nothing can be brought in: number {n} of {name} has {why}.");
-                    yield break;
+                    bad.Add((name, why, n));
+                    continue;
                 }
 
                 yield return one!;
