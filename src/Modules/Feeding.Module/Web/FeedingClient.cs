@@ -121,6 +121,8 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
     public Task<GetExportCountsResponse> ExportCountsAsync(string first, string last, string zone, CancellationToken ct) =>
         SendAsync<GetExportCountsResponse>(HttpMethod.Get, $"{At}files/counts?first={Uri.EscapeDataString(first)}&last={Uri.EscapeDataString(last)}&time_zone={Uri.EscapeDataString(zone)}", null, ct);
 
+    public Task<GetRecordsKeptResponse> RecordsKeptAsync(CancellationToken ct) => SendAsync<GetRecordsKeptResponse>(HttpMethod.Get, At + "files/kept", null, ct);
+
     public async Task<ImportRecordsResponse> ImportAsync(byte[] file, bool save, string zone, CancellationToken ct)
     {
         using var content = new ByteArrayContent(file) { Headers = { ContentType = new("application/octet-stream") } };

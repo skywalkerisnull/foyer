@@ -120,6 +120,11 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
     public async Task<string> Counts([Description(First + " Leave out for from the beginning.")] string from = "", [Description(Last + " Leave out for until now.")] string to = "", CancellationToken ct = default) =>
         tell.Figures(await api.ExportCountsAsync(from, to, tell.Zone, ct));
 
+    [Rpc("GetRecordsKept")]
+    [McpServerTool(Name = "get_records_kept", Title = "What's kept", ReadOnly = true, OpenWorld = false)]
+    [Description("How many of each kind of record are kept and how many were deleted, how much room Feeding takes up, and when a record last changed.")]
+    public async Task<string> Kept(CancellationToken ct) => tell.Figures(await api.RecordsKeptAsync(ct));
+
     [Rpc("GetExport")]
     [McpServerTool(Name = "export_records", Title = "Records as a table", ReadOnly = true, OpenWorld = false)]
     [Description("One kind of record on some days as CSV, a line each, in the household's own time. At most 92 days. list_entries has the ids; this is for a table.")]

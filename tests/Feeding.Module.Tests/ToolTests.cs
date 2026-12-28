@@ -112,6 +112,8 @@ public class ToolTests(Containers containers)
         await helper.ReadAsync("log_nappy", new { wet = "Large" });
         Assert.Equal(1, (int)(await helper.ReadAsync("count_records"))["entries"]!);
         Assert.Equal(0, (int)(await helper.ReadAsync("count_records", new { to = "2026-01-01" }))["entries"]!);
+        var kept = await helper.ReadAsync("get_records_kept");
+        Assert.Equal(("Feeds and nappies", 1, 0), ((string)kept["kinds"]![0]!["name"]!, (int)kept["kinds"]![0]!["kept"]!, (int)kept["kinds"]![0]!["deleted"]!));
     }
 
     [Fact]

@@ -108,6 +108,25 @@
             }
         </section>
     }
+    @if (kept is not null && ready is null)
+    {
+        <section id="kept">
+            <h2>What's kept</h2>
+            @if (kept.LastWriteTime is null)
+            {
+                <p class="n">Nothing is recorded yet.</p>
+            }
+            else
+            {
+                <p><strong>@kept.Kinds.Sum(k => k.Kept) kept, @kept.Kinds.Sum(k => k.Deleted) deleted</strong></p>
+                <p class="n">Last changed @Home.Local(kept.LastWriteTime).ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture). All of Feeding takes up @Words.Size(kept.SizeBytes) in the database, the nursery's temperatures and talks with Lumen too.</p>
+                @foreach (var kind in kept.Kinds.Where(k => k.Kept + k.Deleted > 0))
+                {
+                    <div class="li"><span class="grow">@kind.Name@if (kind.Deleted > 0) {<small>@kind.Deleted deleted</small>}</span><strong class="fig">@kind.Kept kept</strong></div>
+                }
+            }
+        </section>
+    }
 </div>
 
 @code {
@@ -123,6 +142,7 @@
     /// <summary>How many, and today is one of them. None is all of them.</summary>
     private static readonly IReadOnlyList<(int Days, string Name, string Said)> Ranges = [(7, "7d", "7 days"), (30, "30d", "30 days"), (90, "90d", "90 days"), (0, "All", "All days")];
     private GetExportCountsResponse? counts;
+    private GetRecordsKeptResponse? kept;
     private string chosen = nameof(FileKind.Feeds);
     private ImportRecordsResponse? found;
     private string? ready;
@@ -135,6 +155,7 @@
         if (Kinds.Any(k => k.Item1.ToString() == Kind)) chosen = Kind!;
         if (Ranges.Any(r => r.Days == Days)) (First, Last) = Of(Days!.Value);
         (First, Last) = (First ?? "", Last ?? "");
+        kept = await Api.RecordsKeptAsync(Context.RequestAborted);
         try
         {
             counts = await Api.ExportCountsAsync(First, Last, Home.Zone.Id, Context.RequestAborted);

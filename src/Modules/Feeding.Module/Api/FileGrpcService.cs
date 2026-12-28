@@ -62,6 +62,14 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         };
     }
 
+    public override async Task<GetRecordsKeptResponse> GetRecordsKept(GetRecordsKeptRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        return await Kept.ReadAsync(db, ct);
+    }
+
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<ImportRecordsResponse> ImportRecords(ImportRecordsRequest request, ServerCallContext context)
     {

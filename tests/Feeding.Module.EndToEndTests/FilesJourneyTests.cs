@@ -62,6 +62,13 @@ public class FilesJourneyTests(Containers containers, Browsers browsers) : Journ
             await page.GetByRole(AriaRole.Button, new() { Name = "All days" }).ClickAsync();
             await Expect(page.GetByText("2 entries")).ToBeVisibleAsync();
             await visit.LooksRightAsync(Named("files", script, width));
+            // The lower half of it.
+            await page.GetByRole(AriaRole.Button, new() { Name = "Download for Excel" }).ScrollIntoViewIfNeededAsync();
+            await visit.LooksRightAsync(Named("files-out", script, width));
+            await page.GetByRole(AriaRole.Heading, new() { Name = "What's kept" }).ScrollIntoViewIfNeededAsync();
+            await Expect(page.GetByText("2 kept, 0 deleted")).ToBeVisibleAsync();
+            await page.Locator("#kept .li").Last.ScrollIntoViewIfNeededAsync();
+            await visit.LooksRightAsync(Named("files-kept", script, width));
             var table = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Download", Exact = true }).ClickAsync());
             Assert.EndsWith(".csv", table.SuggestedFilename);
             var book = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Download for Excel" }).ClickAsync());

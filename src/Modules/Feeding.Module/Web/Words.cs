@@ -24,6 +24,9 @@ internal static class Words
 
     public static string Figure(double n) => n.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>How much room something takes up: "1.4 MB".</summary>
+    public static string Size(long bytes) => bytes < 1_000_000 ? $"{Math.Ceiling(bytes / 1000.0):0} kB" : bytes < 1_000_000_000 ? $"{(bytes / 1e6).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} MB" : $"{(bytes / 1e9).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} GB";
+
     public static string List(params string[] parts) => string.Join(", ", parts.Where(p => p.Length > 0));
 
     /// <summary>"Egg", "Egg and Pear", "Egg, Pear and 3 others".</summary>

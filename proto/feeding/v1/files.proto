@@ -4,6 +4,7 @@ package feeding.v1;
 
 import "google/api/annotations.proto";
 import "google/api/httpbody.proto";
+import "google/protobuf/timestamp.proto";
 
 option csharp_namespace = "Feeding.Contracts.V1";
 
@@ -31,6 +32,11 @@ service FileService {
   // How much there is to take out for some days.
   rpc GetExportCounts(GetExportCountsRequest) returns (GetExportCountsResponse) {
     option (google.api.http) = {get: "/v1/files/counts"};
+  }
+
+  // How much is kept, of each kind and altogether.
+  rpc GetRecordsKept(GetRecordsKeptRequest) returns (GetRecordsKeptResponse) {
+    option (google.api.http) = {get: "/v1/files/kept"};
   }
 }
 
@@ -113,4 +119,21 @@ message GetExportCountsResponse {
   // All there are, whatever the days.
   int32 foods = 3;
   int32 medicines = 4;
+}
+
+message GetRecordsKeptRequest {}
+
+message KindKept {
+  // In words, such as "Feeds and nappies".
+  string name = 1;
+  int32 kept = 2;
+  int32 deleted = 3;
+}
+
+message GetRecordsKeptResponse {
+  repeated KindKept kinds = 1;
+  // What all of Feeding takes up in the database, the nursery's temperatures and talks with Lumen too.
+  int64 size_bytes = 2;
+  // When a record was last added, changed or deleted. Left out when there are none.
+  google.protobuf.Timestamp last_write_time = 3;
 }
