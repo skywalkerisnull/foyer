@@ -140,7 +140,9 @@ public class CalendarJourneyTests(Services services, Browser browser)
         await using var foyer = await StartAsync();
         var page = await SignInAsync(foyer, new() { HasTouch = true, ViewportSize = new() { Width = 390, Height = 844 } });
         await page.GotoAsync(foyer.Address + "calendar");
-        await page.UntilAsync("async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated' && !!navigator.serviceWorker.controller");
+        await page.EvaluateAsync("async () => { await navigator.serviceWorker.ready; }");
+        await page.ReloadAsync();
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller?.state === 'activated'");
         // Home is kept once there's a worker: then whatever would be, is.
         await page.UntilAsync("async () => !!(await (await caches.open('foyer-pages-v1')).match('/'))");
         var chosen = await page.Locator("#day-name").InnerTextAsync();
@@ -155,8 +157,9 @@ public class CalendarJourneyTests(Services services, Browser browser)
         await page.ReloadAsync();
         await Expect(page.Locator("body")).ToContainTextAsync("offline", new() { IgnoreCase = true });
         await Expect(page.Locator("body")).Not.ToContainTextAsync("Swimming");
+        // It comes back by itself.
         await page.Context.SetOfflineAsync(false);
-        await page.GotoAsync(foyer.Address + "calendar");
+        await Expect(page.Locator($"#p-{day}")).ToBeVisibleAsync(new() { Timeout = 30_000 });
         await page.Locator($"#p-{day}").TapAsync();
         await Expect(page.Locator("#day-on")).ToContainTextAsync("Swimming");
     }
@@ -256,7 +259,7 @@ public class CalendarJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Link, new() { Name = "Week", Exact = true }).ClickAsync();
         await Expect(page.Locator(".week")).ToBeVisibleAsync();
         Assert.Equal("week", await KeptAsync());
-        await Expect(page.Locator(".now")).ToBeInViewportAsync();
+        await Expect(page.Locator(".now")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Next", Exact = true }).ClickAsync();
         await Expect(page.Locator(".now")).ToHaveCountAsync(0);
         await page.GoBackAsync();

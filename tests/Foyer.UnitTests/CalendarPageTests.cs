@@ -152,6 +152,8 @@ public sealed class CalendarPageTests
         var month = await DrawAsync(Look(CalendarViews.Month, December, Busiest));
         Assert.All(Regex.Matches(month, "hx-get=\"([^\"]+)\"").Select(m => m.Groups[1].Value), a => Assert.Matches(@"^/calendar/day\?day=\d{4}-\d\d-\d\d$", a));
         Assert.Contains("hx-get=\"/calendar/day?day=2026-12-24\"", Cell(month, "2026-12-24"));
+        // The shell picks #app out of every answer, which a piece doesn't have.
+        Assert.Contains("hx-target=\"#day-on\" hx-select=\"unset\"", month);
         // Without a script it's the page with that day.
         Assert.Contains("href=\"/calendar?view=month&amp;first=2026-12-01&amp;day=2026-12-24\"", Cell(month, "2026-12-24"));
         Assert.Contains("<h2 id=\"day-name\" aria-live=\"polite\">Today, Wednesday 23 December</h2>", month);

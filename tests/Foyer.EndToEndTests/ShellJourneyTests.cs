@@ -263,6 +263,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Link, new() { Name = "Calendar", Exact = true }).ClickAsync();
         await Expect(page.Locator("main table")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "List", Exact = true }).ClickAsync();
+        await Expect(page.Locator("main table")).ToHaveCountAsync(0);
         await Expect(page.GetByText("Roast chicken")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Your calendars" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Your calendars", Level = 1 })).ToBeVisibleAsync();
