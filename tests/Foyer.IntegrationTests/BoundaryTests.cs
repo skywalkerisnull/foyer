@@ -516,7 +516,7 @@ public partial class BoundaryTests(Services services)
             if (change) post.Headers.Add("X-Foyer-Change", Guid.NewGuid().ToString());
             if (live) post.Headers.Add("X-Foyer-Live", "1");
             if (made is { } at) post.Headers.Add("X-Foyer-Made", at.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
-            return (await alex.SendAsync(post, Ct)).Headers.Location?.OriginalString ?? "";
+            return Uri.UnescapeDataString((await alex.SendAsync(post, Ct)).Headers.Location?.OriginalString ?? "");
         }
 
         var replaced = DateTimeOffset.UtcNow.AddMinutes(-10);
@@ -527,7 +527,7 @@ public partial class BoundaryTests(Services services)
             await say.ExecuteNonQueryAsync(Ct);
         }
 
-        const string why = "/?error=It%20was%20done%20before%20Alpha%27s%20records%20were%20replaced.%20If%20it%27s%20still%20wanted%2C%20do%20it%20again.";
+        const string why = "/?error=It was done before Alpha's records were replaced. If it's still wanted, do it again.";
         Assert.Equal(why, await SendAsync("before", replaced.AddMinutes(-1)));
         Assert.Equal(why, await SendAsync("who knows when", null));
         Assert.Equal(why, await SendAsync("with no id, as ticks are", null, change: false));
