@@ -2,7 +2,9 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text.RegularExpressions;
 using System.Xml;
-using OfficeOpenXml;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
 
 namespace Feeding.Module.Api;
 
@@ -10,7 +12,7 @@ namespace Feeding.Module.Api;
 internal static partial class Excel
 {
     // What a sheet may be: a few years of a baby's records are a tenth of these.
-    private const int MostParts = 300, MostUnpacked = 60 * 1024 * 1024, MostCells = 1_000_000, MostSpread = 100_000, MostColumns = 64;
+    private const int MostParts = 300, MostUnpacked = 60 * 1024 * 1024, MostCells = 1_000_000, MostSpread = 100_000, MostColumns = 64, MostRows = 200_000;
 
     /// <summary>Every sheet as words, and the time zone it says its times are in. Throws <see cref="InvalidDataException"/>, in words for a person, for what isn't a workbook or is made to be too much.</summary>
     public static (List<Grid> Sheets, string? Zone) Read(byte[] file)
@@ -18,44 +20,149 @@ internal static partial class Excel
         Check(file);
         try
         {
-            using var book = new ExcelPackage(new MemoryStream(file));
+            using var file_ = SpreadsheetDocument.Open(new MemoryStream(file), false);
+            var book = file_.WorkbookPart ?? throw new InvalidDataException(Unreadable);
             // Its days are counted from another year, which would put every record four years early.
-            if (book.Workbook.Date1904) throw new InvalidDataException(From1904);
+            if (Each<WorkbookProperties>(book).Any(p => p.Date1904?.Value == true)) throw new InvalidDataException(From1904);
+            var (words, times) = (Shared(book.SharedStringTablePart), Times(book.WorkbookStylesPart));
             var sheets = new List<Grid>();
             string? zone = null;
-            foreach (var sheet in book.Workbook.Worksheets)
+            foreach (var sheet in Each<Sheet>(book))
             {
-                var rows = new SortedDictionary<int, string[]>();
-                // Only the cells there are, however far apart.
-                if (sheet.Dimension is not null)
-                {
-                    foreach (var cell in sheet.Cells)
-                    {
-                        if (cell.Start.Column > MostColumns || Say(cell.Value) is not { Length: > 0 } words) continue;
-                        if (!rows.TryGetValue(cell.Start.Row, out var row)) rows[cell.Start.Row] = row = [.. Enumerable.Repeat("", MostColumns)];
-                        row[cell.Start.Column - 1] = words;
-                    }
-                }
-
-                if (sheet.Name == About) zone = rows.Values.FirstOrDefault(r => r[0] == ZoneSaid)?[1];
-                sheets.Add(new(sheet.Name, [.. rows.Select(r => (r.Key, r.Value))]));
+                // A chart may have a sheet to itself.
+                if (sheet is not { Name.Value: { } name, Id.Value: { } id } || book.GetPartById(id) is not WorksheetPart part) continue;
+                var rows = Rows(part, words, times);
+                if (name == About) zone = rows.Values.FirstOrDefault(r => r[0] == ZoneSaid)?[1];
+                sheets.Add(new(name, [.. rows.Select(r => (r.Key, r.Value))]));
+                if (sheets.Sum(s => s.Rows.Count) > MostRows) throw TooMuch();
             }
 
             return (sheets, zone);
         }
-        catch (Exception e) when (e is not OutOfMemoryException && e.Message != From1904)
+        catch (Exception e) when (e is not OutOfMemoryException && e.Message is not (From1904 or MuchToo))
         {
             throw new InvalidDataException(Unreadable, e);
         }
     }
 
-    private static string Say(object? value) => value switch
+    // One element at a time, never the whole of a part: as objects it takes ten times the room.
+    private static IEnumerable<T> Each<T>(OpenXmlPart part) where T : OpenXmlElement
     {
-        null or ExcelErrorValue => "",
-        DateTime at => at.AddMilliseconds(500).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-        IFormattable n => n.ToString(null, CultureInfo.InvariantCulture),
-        _ => value.ToString() ?? "",
-    };
+        using var reader = OpenXmlReader.Create(part);
+        while (reader.Read())
+            if (reader.IsStartElement && reader.ElementType == typeof(T)) yield return (T)reader.LoadCurrentElement()!;
+    }
+
+    /// <summary>The words cells share, by number. How they're to be said aloud isn't part of them.</summary>
+    private static List<string> Shared(SharedStringTablePart? part)
+    {
+        var all = new List<string>();
+        if (part is null) return all;
+        var words = new System.Text.StringBuilder();
+        var aloud = false;
+        using var reader = OpenXmlReader.Create(part);
+        while (reader.Read())
+        {
+            if (reader.ElementType == typeof(PhoneticRun)) aloud = reader.IsStartElement;
+            else if (reader.ElementType == typeof(Text) && reader.IsStartElement && !aloud) words.Append(reader.GetText());
+            else if (reader.ElementType == typeof(SharedStringItem) && reader.IsEndElement)
+            {
+                all.Add(Read(words.ToString()));
+                words.Clear();
+            }
+        }
+
+        return all;
+    }
+
+    /// <summary>Which of the looks a cell can have are of a time: a date is a number, and only how it's shown says that it's one.</summary>
+    private static List<bool> Times(WorkbookStylesPart? part)
+    {
+        var (own, looks, inside) = (new Dictionary<uint, bool>(), new List<bool>(), false);
+        if (part is null) return looks;
+        using var reader = OpenXmlReader.Create(part);
+        while (reader.Read())
+        {
+            if (reader.ElementType == typeof(CellFormats)) inside = reader.IsStartElement;
+            else if (!reader.IsStartElement) continue;
+            else if (reader.ElementType == typeof(NumberingFormat) && uint.TryParse(Said(reader, "numFmtId"), out var id)) own[id] = IsTime(Said(reader, "formatCode") ?? "");
+            else if (reader.ElementType == typeof(CellFormat) && inside) looks.Add(uint.TryParse(Said(reader, "numFmtId"), out var shown) && (own.TryGetValue(shown, out var is_) ? is_ : shown is >= 14 and <= 22 or >= 27 and <= 36 or >= 45 and <= 47 or >= 50 and <= 58));
+        }
+
+        return looks;
+    }
+
+    /// <summary>"dd/mm/yyyy" is, and "0.0 \"days\"" and "[Red]0" aren't.</summary>
+    private static bool IsTime(string format) => NotFormat().Replace(format, "").Split(';')[0].AsSpan().IndexOfAny("dmyhsDMYHS") >= 0;
+
+    [GeneratedRegex("""
+        "[^"]*"|\\.|_.|\*.|\[(?![hms]+\])[^\]]*\]
+        """, RegexOptions.IgnoreCase)] private static partial Regex NotFormat();
+
+    private static string? Said(OpenXmlReader reader, string name)
+    {
+        foreach (var one in reader.Attributes) if (one.LocalName == name) return one.Value;
+        return null;
+    }
+
+    /// <summary>Only the cells there are, however far apart.</summary>
+    private static SortedDictionary<int, string[]> Rows(WorksheetPart part, List<string> shared, List<bool> times)
+    {
+        var rows = new SortedDictionary<int, string[]>();
+        var (row, column, kind, look, value) = (0, 0, "", 0, "");
+        var words = new System.Text.StringBuilder();
+        using var reader = OpenXmlReader.Create(part);
+        while (reader.Read())
+        {
+            if (reader.IsStartElement)
+            {
+                if (reader.ElementType == typeof(Row)) (row, column) = (int.TryParse(Said(reader, "r"), NumberStyles.None, CultureInfo.InvariantCulture, out var r) ? r : row + 1, 0);
+                else if (reader.ElementType == typeof(Cell))
+                {
+                    // One that doesn't say where it is comes after the last.
+                    column = Said(reader, "r") is { } at ? Column(at) : column + 1;
+                    (kind, look, value) = (Said(reader, "t") ?? "n", int.TryParse(Said(reader, "s"), NumberStyles.None, CultureInfo.InvariantCulture, out var s) ? s : 0, "");
+                    words.Clear();
+                }
+                else if (reader.ElementType == typeof(CellValue)) value = reader.GetText();
+                else if (reader.ElementType == typeof(Text)) words.Append(reader.GetText());
+            }
+
+            if (!reader.IsEndElement || reader.ElementType != typeof(Cell) || column is < 1 or > MostColumns) continue;
+            var said = kind switch
+            {
+                "s" => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n < shared.Count ? shared[n] : "",
+                "inlineStr" => Read(words.ToString()),
+                "str" => Read(value),
+                "b" => value == "1" ? "Yes" : "No",
+                "e" => "",
+                "d" => DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? Say(day) : value,
+                _ => Figure(value, look < times.Count && times[look]),
+            };
+            if (said.Length == 0) continue;
+            if (!rows.TryGetValue(row, out var cells))
+            {
+                if (rows.Count == MostRows) throw TooMuch();
+                rows[row] = cells = [.. Enumerable.Repeat("", MostColumns)];
+            }
+
+            cells[column - 1] = said;
+        }
+
+        return rows;
+    }
+
+    private static int Column(string at) => (int)Math.Min(at.TakeWhile(char.IsAsciiLetterUpper).Aggregate(0L, (n, c) => Math.Min(n * 26 + (c - 'A' + 1), int.MaxValue)), int.MaxValue);
+
+    private static string Figure(string value, bool time)
+    {
+        if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n)) return value.Trim();
+        // As far as Excel's own days go.
+        return time && n is >= 0 and < 2_958_466 ? Say(DateTime.FromOADate(n)) : n.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>To the second: its fractions of a day are never quite one.</summary>
+    private static string Say(DateTime at) => at.AddMilliseconds(500).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
     /// <summary>
     /// Unpacks and looks through all of it, keeping nothing, before anything else reads it: a small file can hold a great deal, or say that one cell is a million.

@@ -27,7 +27,7 @@ internal static class Kept
         DateTime? last = null;
         GetRecordsKeptResponse kept = new()
         {
-            DeletedBefore = before.ToTimestamp(),
+            DeletedBefore = before.ToTimestamp(), DaysKept = Clearing.Days,
             Kinds =
             {
                 await CountAsync<FeedingEntry>(), await CountAsync<SleepSession>(), await CountAsync<BaseMeasurement>(), await CountAsync<BabyEvent>(), await CountAsync<MedicationDose>(), await CountAsync<FoodReaction>(),

@@ -36,6 +36,7 @@ public class ClearTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
+        await app.GiveAsync("feeding.clear");
         await using (var db = await ContextAsync(app))
         {
             db.AddRange(Feed("kept", null), Feed("lately, stays", 29), Feed("long ago", 31), Feed("nobody knows when, stays", 40));
@@ -102,6 +103,7 @@ public class ClearTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
+        await app.GiveAsync("feeding.clear");
         await using var db = await ContextAsync(app);
         db.AddRange(Feed("long ago", 40), Medicine("unused", 40));
         await db.SaveChangesAsync(Ct);
@@ -123,6 +125,7 @@ public class ClearTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
+        await app.GiveAsync("feeding.clear");
         await using var db = await ContextAsync(app);
         var medicine = Medicine("Paracetamol", 40);
         db.Add(medicine);
@@ -146,6 +149,7 @@ public class ClearTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
+        await app.GiveAsync("feeding.clear");
         await using var db = await ContextAsync(app);
         db.AddRange(Feed("long ago", 40), Feed("lately", 20));
         await db.SaveChangesAsync(Ct);
@@ -167,6 +171,10 @@ public class ClearTests(Containers containers)
         using var api = await app.ApiAsync();
         var browser = await app.SignInAsync("sam");
         const string Page = "/feeding/files/clear";
+        // Nobody has it until they're given it, an adult neither.
+        using (var no = await browser.GetAsync(Page, Ct)) Assert.Equal(HttpStatusCode.Forbidden, no.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, await api.StatusAsync(HttpMethod.Post, Clear, new ClearDeletedRequest { Confirm = "DELETE", DeletedBefore = Ago(31).ToTimestamp() }));
+        await app.GiveAsync("feeding.clear", "sam");
         Assert.Contains("Nothing was deleted over 30 days ago", Browsing.Words(await browser.PageAsync(Page)));
         await using var db = await ContextAsync(app);
         db.AddRange(Feed("long ago", 40), Feed("long ago too", 40), Feed("kept", null));

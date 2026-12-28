@@ -76,7 +76,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         var ct = context.CancellationToken;
         var problems = new Problems();
         problems.Unless(request.Confirm == "DELETE", "confirm", "Type DELETE.");
-        problems.Unless(request.DeletedBefore is { } sent && sent.ToDateTime() <= records.Now - Clearing.Kept, "deleted_before", "Only what was deleted over 30 days ago can be cleared out.");
+        problems.Unless(request.DeletedBefore is { } sent && sent.ToDateTime() <= records.Now - Clearing.Kept, "deleted_before", $"Only what was deleted over {Clearing.Days} days ago can be cleared out.");
         problems.ThrowIfAny();
         await using var db = await contexts.CreateDbContextAsync(ct);
         await using var held = await db.Database.BeginTransactionAsync(ct);
