@@ -8,7 +8,7 @@
 <PanelPage Title="Add the account" Subtitle="@($"For {preview.Import.FileName}")" Back="@($"/prospera/import/{Id}")">
     <PostForm Action="@($"/prospera/import/{Id}/new-account")" Submit="Add it and carry on" Said="Account added">
         <input type="hidden" name="draft_version" value="@preview.Import.Version" />
-        <AccountFields People="people" Today="Clock.Today" Start="FromFile" StartBalance="@(preview.Summary.HasOpeningBalanceCents ? preview.Summary.OpeningBalanceCents : null)" />
+        <AccountFields People="people" Today="Clock.Today" Start="FromFile" File="@(preview.Summary.From is null ? null : preview.Summary)" />
     </PostForm>
 </PanelPage>
 
@@ -30,7 +30,9 @@
         get
         {
             var file = preview!.Import.FileAccount;
-            var kind = file.Kind == AccountKind.Unspecified ? AccountKind.Transaction : file.Kind;
+            // Money owed is most often a card's, or a loan's when it is a lot.
+            long? latest = preview.Summary.HasClosingBalanceCents ? preview.Summary.ClosingBalanceCents : null;
+            var kind = file.Kind != AccountKind.Unspecified ? file.Kind : latest switch { <= -50_000_00 => AccountKind.Mortgage, < 0 => AccountKind.CreditCard, _ => AccountKind.Transaction };
             return new Account
             {
                 Name = file.Name.Length > 0 ? file.Name : file.Bank.Length > 0 ? $"{file.Bank} {AccountText.Name(kind).ToLowerInvariant()}" : "",
