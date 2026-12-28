@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Components;
 using Microsoft.AspNetCore.Components;
@@ -17,9 +18,16 @@ public sealed class SignInsToCheckTests
         public override AntiforgeryRequestToken? GetAntiforgeryToken() => null;
     }
 
+    private sealed class Utc : IZones
+    {
+        public TimeZoneInfo Home => TimeZoneInfo.Utc;
+        public Task<TimeZoneInfo> OfAsync(ClaimsPrincipal user, CancellationToken ct = default) => Task.FromResult(Home);
+        public Task<TimeZoneInfo> OfAsync(string subject, CancellationToken ct = default) => Task.FromResult(Home);
+    }
+
     private static async Task<string> DrawAsync(bool onHome, params Person[] people)
     {
-        await using var services = new ServiceCollection().AddLogging().AddSingleton<AntiforgeryStateProvider, NoToken>().BuildServiceProvider();
+        await using var services = new ServiceCollection().AddLogging().AddSingleton(TimeProvider.System).AddSingleton<IZones, Utc>().AddSingleton<AntiforgeryStateProvider, NoToken>().BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         return await renderer.Dispatcher.InvokeAsync(async () => WebUtility.HtmlDecode((await renderer.RenderComponentAsync<SignInsToCheck>(
             ParameterView.FromDictionary(new Dictionary<string, object?> { ["People"] = people, ["OnHome"] = onHome }))).ToHtmlString()));

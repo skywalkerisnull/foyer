@@ -91,7 +91,7 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
         NotAnAssistant(context);
         var me = await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
         var to = request.ToId.Length == 0 ? (Guid?)null : Guid.TryParse(request.ToId, out var id) ? id : throw RpcErrors.Invalid("to_id", "Choose somebody in the household.");
-        return new() { Person = await SayAsync(await signIns.MoveAsync(IdOf(request.Id), to, me, context.GetHttpContext().User, context.CancellationToken), context) };
+        return new() { Person = await SayAsync(await merging.MoveSignInAsync(IdOf(request.Id), to, me, context.GetHttpContext().User, context.CancellationToken), context) };
     }
 
     [Authorize(Policy = Policies.Adult)]

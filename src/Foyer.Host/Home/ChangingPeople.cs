@@ -33,6 +33,14 @@ public sealed class ChangingPeople(NpgsqlDataSource data)
         }
     }
 
+    /// <summary>Whether someone has the turn now.</summary>
+    public async Task<bool> IsTakenAsync(CancellationToken ct)
+    {
+        // A lock's number is kept in two halves.
+        await using var command = data.CreateCommand($"SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND classid = {Lock >> 32} AND objid = {Lock & 0xffffffff})");
+        return await command.ExecuteScalarAsync(ct) is true;
+    }
+
     private sealed class Turn(NpgsqlConnection connection, NpgsqlTransaction transaction) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()

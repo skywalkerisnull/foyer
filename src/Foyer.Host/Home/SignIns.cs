@@ -75,12 +75,13 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     /// An adult gives someone's sign-in to somebody who has none, or to a new person of its own. What's private goes with it; what each of them could do beyond
     /// what anyone new can, doesn't. What's closed to the first is closed to the second as well. Their own, to somebody here, waits for another adult to confirm.
     /// </summary>
-    public async Task<PersonEntity> MoveAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    /// <returns>Who has it now, and whether the first was only there for it: added as someone new, and confirmed by nobody.</returns>
+    internal async Task<(PersonEntity To, bool WasNew)> MoveInTurnAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {
-        await using var turn = await people.BeginAsync(ct);
+        var before = await db.SignIns.AsNoTracking().Where(s => s.PersonId == fromId && s.Unconfirmed).Join(db.People, s => s.PersonId, p => p.Id, (s, p) => new { p.CreatedAt, s.LinkedAt }).FirstOrDefaultAsync(ct);
         var to = await MoveHereAsync(fromId, toId, me, user, ct);
         await ForgetMergesAsync(ct, fromId, to.Id);
-        return to;
+        return (to, before is not null && SignInRules.IsNew(before.CreatedAt, before.LinkedAt));
     }
 
     /// <summary>What was asked about someone was asked while they were somebody else.</summary>

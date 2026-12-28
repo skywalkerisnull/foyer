@@ -18,6 +18,34 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
     {
         await using var turn = await changing.BeginAsync(ct);
         await signIns.MustSayAsync(me, user, ct);
+        await RemoveHereAsync(id, me, ct);
+    }
+
+    /// <summary>
+    /// Gives someone's sign-in to somebody else (<see cref="SignIns.MoveInTurnAsync"/>). One who was only added for it, and turns out to be somebody here, goes when nothing is theirs:
+    /// otherwise there'd be an empty second one of them, for whoever signs in next to choose.
+    /// </summary>
+    public async Task<PersonEntity> MoveSignInAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        await using var turn = await changing.BeginAsync(ct);
+        var (to, wasNew) = await signIns.MoveInTurnAsync(fromId, toId, me, user, ct);
+        if (!wasNew || toId is null) return to;
+        db.ChangeTracker.Clear();
+        if (await db.People.AnyAsync(p => p.Id == fromId && p.BirthYear != null, CancellationToken.None)) return to;
+        try
+        {
+            await RemoveHereAsync(fromId, me, CancellationToken.None);
+        }
+        catch (Grpc.Core.RpcException)
+        {
+            // Something is theirs, or a part can't say. The sign-in has moved all the same, and an adult can remove them.
+        }
+
+        return to;
+    }
+
+    private async Task RemoveHereAsync(Guid id, PersonEntity me, CancellationToken ct)
+    {
         var person = await FindAsync(id, ct);
         if (id == me.Id) throw RpcErrors.Invalid("id", "You can't remove yourself.");
         if (MergeRules.StopsRemoving(person.Name, await about.HoldsAsync(id, ct)) is { } why) throw RpcErrors.Invalid("id", why);
@@ -56,6 +84,8 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
         await signIns.MustSayAsync(me, user, ct);
         // Begun and failed half way: it was agreed to then.
         if (await Unfinished().FirstOrDefaultAsync(m => m.Id == id, ct) is { } begun) return await MergeHereAsync(begun.PersonId, begun.OtherId, me, user, ct);
+        // Pressed twice, or by two of them: it's done.
+        if (await db.Merges.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct) is { } done) return await FindAsync(done.PersonId, ct);
         var asked = await db.MergeRequests.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct) ?? throw RpcErrors.NotFound("Merge");
         if (!MergeRules.MayAnswer(asked, me.Id)) throw RpcErrors.Invalid("id", "Another adult has to say so.");
         return await MergeHereAsync(asked.KeepId, asked.OtherId, me, user, ct);
@@ -71,7 +101,13 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
     }
 
     /// <summary>What was begun and failed half way, the first note of each. Both are still here, and some of the second's is the first's already.</summary>
-    public async Task<IReadOnlyList<MergeEntity>> UnfinishedAsync(CancellationToken ct) => [.. (await Unfinished().OrderBy(m => m.At).ToListAsync(ct)).DistinctBy(m => (m.PersonId, m.OtherId))];
+    public async Task<IReadOnlyList<MergeEntity>> UnfinishedAsync(CancellationToken ct)
+    {
+        var begun = await Unfinished().Select(m => m.Id).ToListAsync(ct);
+        // One still running isn't half way for want of anybody. Once nobody has the turn, those begun before then and still not done are.
+        if (begun.Count == 0 || await changing.IsTakenAsync(ct)) return [];
+        return [.. (await Unfinished().Where(m => begun.Contains(m.Id)).OrderBy(m => m.At).ToListAsync(ct)).DistinctBy(m => (m.PersonId, m.OtherId))];
+    }
 
     // The note is saved as the first thing moves, and the second person goes with the last.
     private IQueryable<MergeEntity> Unfinished() => db.Merges.AsNoTracking().Where(m => db.People.Any(p => p.Id == m.OtherId));
