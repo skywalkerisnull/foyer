@@ -20,6 +20,7 @@ public sealed class PotagerModule : IModule, IHasCard
             new("/potager/jobs", "Jobs", "check", Badge: "/potager/_parts/jobs"),
             new("/potager/plants", "Plants", "book", ["/potager/seeds"]),
             new("/potager/harvests", "Harvests", "box"),
+            new("/potager/spray", "Spray", "spray"),
         ],
         [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind, FillNotices.Kind, FrostNotices.Kind, SowNotices.Kind], Permissions: PotagerPolicies.All, Settings: GardenSettings.All);
 
@@ -27,7 +28,7 @@ public sealed class PotagerModule : IModule, IHasCard
 
     public Type Card => typeof(Web.Parts.HomeCard);
 
-    public IReadOnlyList<Type> Tools => [typeof(GardenTools), typeof(SeedTools), typeof(MapTools), typeof(SupportTools), typeof(BoxTools)];
+    public IReadOnlyList<Type> Tools => [typeof(GardenTools), typeof(SeedTools), typeof(MapTools), typeof(SupportTools), typeof(BoxTools), typeof(SprayTools)];
     public string ToolsGuide => GardenTools.Guide;
 
     public void AddClient(IServiceCollection services, IConfiguration configuration) => services.AddFoyerApiClient<PotagerClient>(configuration);
@@ -64,6 +65,7 @@ public sealed class PotagerModule : IModule, IHasCard
         routes.MapGrpcService<JobGrpcService>();
         routes.MapGrpcService<WickingGrpcService>();
         routes.MapGrpcService<HarvestGrpcService>();
+        routes.MapGrpcService<SprayGrpcService>();
         routes.MapGardenEndpoints();
     }
 
@@ -75,11 +77,13 @@ public static class PotagerPolicies
     public const string Plan = "potager.plan";
     public const string Jobs = "potager.jobs";
     public const string Harvests = "potager.harvests";
+    public const string Spray = "potager.spray";
 
     public static IReadOnlyList<Permission> All { get; } =
     [
         new(Plan, "Look after the garden", "Add and change beds, plants and what's planted."),
         new(Jobs, "Tick off garden jobs", "Watering, feeding, sowing and picking.", Everyone: true),
         new(Harvests, "Record what's picked", "And put it in Mise's pantry.", Everyone: true),
+        new(Spray, "Look after spraying", "The list of what you spray, from its labels. Anyone here sees when the weather looks suitable."),
     ];
 }

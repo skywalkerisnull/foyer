@@ -1,0 +1,177 @@
+using System.Globalization;
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using Potager.Contracts.Garden.V1;
+using Potager.Data;
+using Potager.Rules;
+
+namespace Potager.Api;
+
+[Authorize(Policy = Policies.Member)]
+public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWeather weather, ISettings settings) : SprayService.SprayServiceBase
+{
+    private const string Label = "The label decides: read it every time.";
+    private const string Bees = "The label warns about bees, and they're about by day: do as it says.";
+
+    public override async Task<GetSprayOutlookResponse> GetSprayOutlook(GetSprayOutlookRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        SprayProductEntity? product = null;
+        if (request.ProductId.Length > 0)
+        {
+            var id = Rpc.Id(request.ProductId, "Product");
+            product = await db.SprayProducts.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw Rpc.NotFound("Product");
+        }
+
+        var limits = new SprayLimits(settings.Get(GardenSettings.SprayWind), settings.Get(GardenSettings.SprayGust), product?.RainFreeHours ?? settings.Get(GardenSettings.SprayRainFree), product?.MaxC);
+        var home = await weather.GetAsync(clock.Today, clock.Today.AddDays((SprayRules.Hours + limits.RainFreeHours) / 24 + 2), ct);
+        var response = new GetSprayOutlookResponse { Now = Suits.CantSay, Label = Label, Bees = product?.BeeWarning == true ? Bees : "", Rules = { Rules(limits, product) } };
+        if (home is null)
+        {
+            (response.Says, response.NeedsWeather) = ("Can't say: nobody has said where home is, so there's no weather.", true);
+            return response;
+        }
+
+        (response.Credit, response.CreditUrl) = (home.Credit, home.CreditUrl);
+        response.WeatherAsOf = home.FetchedAt?.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture) ?? "";
+        if (home.FetchedAt is not { } at || clock.Now - at >= HomeWeather.Stale)
+        {
+            (response.Says, response.NeedsWeather) = ($"Can't say: the weather is too old to go by. {HomeWeather.Age(home.FetchedAt, clock.Now, clock.Zone)}.", true);
+            return response;
+        }
+
+        var times = SprayRules.Assess(home, clock.Now, clock.Zone, limits);
+        var windows = SprayRules.In(times);
+        var first = times[0];
+        SpraySpell? on = windows.Count > 0 && windows[0].From == first.At ? windows[0] : null;
+        // Bees fly in all the hours there are here, so it's never said plainly of what harms them.
+        var suitable = product?.BeeWarning == true ? "The weather looks suitable, but bees are about by day: do as the label says." : $"The weather looks suitable. {Label}";
+        response.Now = first.Suits switch { true => Suits.Yes, false => Suits.No, null => Suits.CantSay };
+        response.Says = on is { } open ? (product?.BeeWarning == true ? $"The weather looks suitable until about {Clock(open.To)}, but bees are about by day: do as the label says." : $"The weather looks suitable now, until about {Clock(open.To)}.")
+            : first.Suits == false ? $"The weather doesn't look suitable now: {SprayRules.Word(first.Fails[0])}." : $"Can't say for now: the forecast doesn't give {JobRules.List(first.Missing)}.";
+        response.Reasons.AddRange(first.Suits == false ? first.Fails.Select(f => Reason(f, first, limits)) : first.Missing.Select(m => $"The forecast doesn't give {m}."));
+        response.Next.AddRange(windows.Skip(on is null ? 0 : 1).Take(SprayRules.Windows).Select(w => new SprayWindow { From = Iso(w.From), To = Iso(w.To), When = When(w), Says = suitable }));
+        if (response.Next.Count == 0)
+        {
+            var missing = SprayRules.Missing(times);
+            var mostly = SprayRules.Mostly(times) is { } rule ? SprayRules.Word(rule) : "";
+            // Another source may have what this one lacks.
+            response.NeedsWeather = missing.Count > 0 && on is null;
+            response.None = missing.Count > 0 ? $"Can't say when next: the forecast doesn't give {JobRules.List(missing)}.{(mostly.Length > 0 ? $" The rest is mostly {mostly}." : "")}"
+                : $"{(on is null ? "None" : "No other")} in the next three days.{(mostly.Length > 0 ? $" Mostly {mostly}." : "")}";
+        }
+
+        return response;
+    }
+
+    private static string Iso(DateTimeOffset at) => at.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+
+    /// <summary>"9 am", "noon", "6:30 am".</summary>
+    private string Clock(DateTimeOffset at)
+    {
+        var time = TimeZoneInfo.ConvertTime(at, clock.Zone);
+        return time is { Hour: 12, Minute: 0 } ? "noon" : time.ToString(time.Minute == 0 ? "h tt" : "h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant();
+    }
+
+    private string When(SpraySpell w)
+    {
+        var day = JobRules.Day(clock.DayOf(w.From), clock.Today);
+        return $"{char.ToUpperInvariant(day[0])}{day[1..]}, {Clock(w.From)} to {Clock(w.To)}";
+    }
+
+    private static string Reason(SprayRule rule, SprayTime hour, SprayLimits limits)
+    {
+        static string Of(double? n) => Math.Round(n ?? 0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);
+        var w = hour.Weather;
+        var delta = w is { TemperatureC: { } degrees, HumidityPct: { } damp } ? SprayRules.DeltaT(degrees, damp).ToString("0.0", CultureInfo.InvariantCulture) : "";
+        return rule switch
+        {
+            SprayRule.Light => "It's night, or within two hours of sunrise or sunset, when still air can carry spray a long way.",
+            SprayRule.Windy => $"The wind is {Of(w?.WindKmh)} km/h, over {limits.WindKmh}.",
+            SprayRule.Still => $"The wind is only {Of(w?.WindKmh)} km/h, and less near the ground: spray hangs and drifts.",
+            SprayRule.Gusty => $"Gusts to {Of(hour.GustKmh)} km/h, over {limits.GustKmh}.",
+            SprayRule.Hot => $"It's {Of(w?.TemperatureC)}°, over {SprayRules.HotFrom}°.",
+            SprayRule.HotDay => $"The day gets hotter than the label's {limits.LabelMaxC}°.",
+            SprayRule.Damp => $"The air is too damp for it to dry: a Delta T of {delta}, under {SprayRules.DeltaLeast}.",
+            SprayRule.Dry => $"The air is so dry that it evaporates: a Delta T of {delta}, over {SprayRules.DeltaMost}.",
+            _ => $"There may be rain in the next {limits.RainFreeHours + 1} hours.",
+        };
+    }
+
+    private static IEnumerable<SprayRuleLine> Rules(SprayLimits limits, SprayProductEntity? product)
+    {
+        const string Wa = "Western Australia's Department of Primary Industries and Regional Development", WaUrl = "https://web-prd.dpird.wa.gov.au/businesses/pests-weeds-and-diseases/control-methods/chemicals/herbicides/avoiding-herbicide-spray-drift/";
+        const string Qld = "Business Queensland", QldUrl = "https://www.business.qld.gov.au/industries/farms-fishing-forestry/agriculture/sustainable/chemical/spray-drift/minimise";
+        yield return new() { Says = $"Wind from {SprayRules.WindLeast} to {limits.WindKmh} km/h.", Source = Wa, SourceUrl = WaUrl, Ours = $"They say 3 to 15. Which height they measure it at isn't said, so the lower is held against the wind near the ground and the higher against the forecast's, up at ten metres.{(limits.WindKmh < SprayRules.WindMost ? $" {limits.WindKmh} is what this home has chosen." : "")}" };
+        yield return new() { Says = $"Gusts no more than {limits.GustKmh} km/h.", Ours = "Our own number. Queensland says only that gusts make it hard to tell where spray will go." };
+        yield return new() { Says = $"No hotter than {SprayRules.HotFrom}°.", Source = Qld, SourceUrl = QldUrl };
+        if (product?.MaxC is { } most) yield return new() { Says = $"Not on a day that gets over {most}°.", Source = $"The label of {product.Name}, as you've typed it" };
+        yield return new() { Says = $"Air neither too damp nor too dry: a Delta T from {SprayRules.DeltaLeast} to {SprayRules.DeltaMost}. That's the temperature less what a wet thermometer would say.", Source = Wa, SourceUrl = WaUrl };
+        yield return product?.RainFreeHours is { } dry
+            ? new() { Says = $"No rain in that hour or the {dry} after it.", Source = $"The label of {product.Name}, as you've typed it", Ours = Raining }
+            : new() { Says = $"No rain in that hour or the {limits.RainFreeHours} after it.", Ours = $"Our own number, for when the label doesn't say how long. {Raining}" };
+        yield return new() { Says = "From two hours after sunrise to two hours before sunset.", Ours = "Our own hours. Air is often still around dawn, dusk and at night, and can hold spray and carry it off." };
+        yield return new() { Says = "By weather less than six hours old, with every figure there.", Ours = "Our own rule. When one is missing, it can't say." };
+    }
+
+    private const string Raining = "Rain is 0.2 mm or more in an hour, or a chance of 40% or more. Those are our own numbers.";
+
+    public override async Task<ListSprayProductsResponse> ListSprayProducts(ListSprayProductsRequest request, ServerCallContext context) =>
+        new() { Products = { (await db.SprayProducts.AsNoTracking().OrderBy(p => p.NameKey).ToListAsync(context.CancellationToken)).Select(ToContract) } };
+
+    [Authorize(Policy = PotagerPolicies.Spray)]
+    public override async Task<CreateSprayProductResponse> CreateSprayProduct(CreateSprayProductRequest request, ServerCallContext context)
+    {
+        var product = new SprayProductEntity { Id = Guid.CreateVersion7() };
+        db.SprayProducts.Add(product);
+        await SaveAsync(product, request.Product ?? new(), context.CancellationToken);
+        return new() { Product = ToContract(product) };
+    }
+
+    [Authorize(Policy = PotagerPolicies.Spray)]
+    public override async Task<UpdateSprayProductResponse> UpdateSprayProduct(UpdateSprayProductRequest request, ServerCallContext context)
+    {
+        var said = request.Product ?? new();
+        var id = Rpc.Id(said.Id, "Product");
+        var product = await db.SprayProducts.FirstOrDefaultAsync(p => p.Id == id, context.CancellationToken) ?? throw Rpc.NotFound("Product");
+        if (said.Revision.Length > 0 && said.Revision != Revisions.Of(product.UpdatedAt)) Problems.Throw("revision", Revisions.Changed);
+        await SaveAsync(product, said, context.CancellationToken);
+        return new() { Product = ToContract(product) };
+    }
+
+    [Authorize(Policy = PotagerPolicies.Spray)]
+    public override async Task<DeleteSprayProductResponse> DeleteSprayProduct(DeleteSprayProductRequest request, ServerCallContext context)
+    {
+        var id = Rpc.Id(request.Id, "Product");
+        if (await db.SprayProducts.Where(p => p.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 0) throw Rpc.NotFound("Product");
+        return new();
+    }
+
+    private async Task SaveAsync(SprayProductEntity product, SprayProduct said, CancellationToken ct)
+    {
+        var problems = new Problems();
+        (product.Name, product.NameKey) = problems.Name(said.Name, "Give it the name on its label.");
+        product.UsedFor = problems.Text(said.UsedFor, "used_for", 120);
+        product.RainFreeHours = problems.Number(said.RainFreeHours, "rain_free_hours", 72);
+        product.MaxC = problems.Number(said.MaxC, "max_c", 45);
+        problems.Check(product.MaxC is null or >= 10, "max_c", "Between 10 and 45, or leave it empty.");
+        product.BeeWarning = said.BeeWarning;
+        product.Note = problems.Text(said.Note, "note", 500);
+        problems.Throw();
+        product.UpdatedAt = MapPlaces.After(product.UpdatedAt, clock.Now);
+        try
+        {
+            await db.SaveNamedAsync("Product", product.Name, ct);
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
+        {
+            Problems.Throw("revision", Revisions.Changed);
+        }
+    }
+
+    private static SprayProduct ToContract(SprayProductEntity p) => new()
+    {
+        Id = p.Id.ToString(), Name = p.Name, UsedFor = p.UsedFor, RainFreeHours = p.RainFreeHours ?? 0, MaxC = p.MaxC ?? 0, BeeWarning = p.BeeWarning, Note = p.Note, Revision = Revisions.Of(p.UpdatedAt),
+    };
+}

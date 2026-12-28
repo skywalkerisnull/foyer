@@ -22,6 +22,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public DbSet<FillNoticeEntity> FillNotices => Set<FillNoticeEntity>();
     public DbSet<SowNoticeEntity> SowNotices => Set<SowNoticeEntity>();
     public DbSet<FrostNightEntity> FrostNights => Set<FrostNightEntity>();
+    public DbSet<SprayProductEntity> SprayProducts => Set<SprayProductEntity>();
     public DbSet<HomePerson> People => Set<HomePerson>();
 
     protected override void OnModelCreating(ModelBuilder model)
@@ -167,6 +168,24 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(s => s.UpdatedAt).HasColumnName("updated_at").IsConcurrencyToken();
             e.HasOne(s => s.Bed).WithMany().HasForeignKey(s => s.BedId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<AreaEntity>().WithMany().HasForeignKey(s => s.AreaId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<SprayProductEntity>(e =>
+        {
+            e.ToTable("spray_products", t =>
+            {
+                t.HasCheckConstraint("ck_spray_products_rain_free", "rain_free_hours BETWEEN 1 AND 72");
+                t.HasCheckConstraint("ck_spray_products_max", "max_c BETWEEN 10 AND 45");
+            });
+            e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(p => p.Name).HasColumnName("name").HasMaxLength(60);
+            e.Property(p => p.NameKey).HasColumnName("name_key").HasMaxLength(60);
+            e.Property(p => p.UsedFor).HasColumnName("used_for").HasMaxLength(120);
+            e.Property(p => p.RainFreeHours).HasColumnName("rain_free_hours");
+            e.Property(p => p.MaxC).HasColumnName("max_c");
+            e.Property(p => p.BeeWarning).HasColumnName("bee_warning");
+            e.Property(p => p.Note).HasColumnName("note").HasMaxLength(500);
+            e.Property(p => p.UpdatedAt).HasColumnName("updated_at").IsConcurrencyToken();
+            e.HasIndex(p => p.NameKey).IsUnique();
         });
         model.Entity<MapMoveEntity>(e =>
         {
