@@ -9,7 +9,7 @@ internal enum SafeView
 {
     /// <summary>What can be spent until the next pay.</summary>
     Safe,
-    /// <summary>What the accounts can spare over the five weeks, as no pay is known in them.</summary>
+    /// <summary>What the accounts can spare over the days it looks at, as no pay is known in them.</summary>
     Spare,
     /// <summary>No pay, nothing due and no envelopes: only what the accounts hold.</summary>
     NotSetUp,
@@ -31,8 +31,9 @@ internal static class SafeText
     public static string Is(SafeToSpend safe) => safe.SafeCents < 0 ? "short" : View(safe) == SafeView.Safe ? "safe to spend" : "spare";
 
     /// <summary>For how long, or by when: "until Thu 31 Dec".</summary>
-    public static string When(SafeToSpend safe) =>
-        safe.SafeCents < 0 ? $"by {ShortDay(safe.LowPointOn)}" : View(safe) == SafeView.Spare ? "over five weeks, with no pay entered" : DueInToday(safe).Count > 0 ? "today" : $"until {ShortDay(safe.NextPay)}";
+    /// <param name="ahead">How many days it looks at: <see cref="ProsperaSettings.SafeWindow"/>.</param>
+    public static string When(SafeToSpend safe, int ahead) =>
+        safe.SafeCents < 0 ? $"by {ShortDay(safe.LowPointOn)}" : View(safe) == SafeView.Spare ? $"over {SpanText.Of(ahead)}, with no pay entered" : DueInToday(safe).Count > 0 ? "today" : $"until {ShortDay(safe.NextPay)}";
 
     private static string ShortDay(Google.Type.Date day) => day.ToDay().ToString("ddd d MMM", CultureInfo.InvariantCulture);
 

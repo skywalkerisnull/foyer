@@ -6,6 +6,7 @@
 @using Prospera.Server.Web.Components.Home
 @inject ProsperaApiClient Api
 @inject PageState State
+@inject ISettings Settings
 @if (worth is null) { return; } @* still loading *@
 <PanelPage Title="Net worth" Back="@ProsperaAddress.Home">
     <div>
@@ -15,9 +16,9 @@
     <section class="part" id="over-time" aria-labelledby="history">
         <div class="part-head"><h2 id="history">Over time</h2></div>
         <nav class="switch" aria-label="Period">
-            @foreach (var (slug, name, value) in Periods)
+            @foreach (var (slug, name, value) in WorthPeriods.All)
             {
-                var address = slug.Length == 0 ? Address : $"{Address}?period={slug}";
+                var address = slug == opensOn ? Address : $"{Address}?period={slug}";
                 <a id="period-@value" href="@address" hx-get="@address" hx-target="#over-time" hx-select="#over-time" hx-swap="outerHTML" aria-current="@(value == range ? "true" : null)">@name</a>
             }
         </nav>
@@ -81,16 +82,15 @@
 @code {
     public const string Address = "/prospera/net-worth";
 
-    private static readonly (string Slug, string Name, HistoryRange Range)[] Periods = [("", "1 year", HistoryRange.OneYear), ("5-years", "5 years", HistoryRange.FiveYears), ("all", "All time", HistoryRange.All)];
-
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
-    /// <summary>"5-years" or "all"; otherwise one year. Not "range", which leads here from Home, where Close goes.</summary>
+    /// <summary>As WorthPeriods has it; otherwise the one it opens on. Not "range", which leads here from Home, where Close goes.</summary>
     [SupplyParameterFromQuery] private string? Period { get; set; }
 
     private GetNetWorthResponse? worth;
     private IReadOnlyList<Account> accounts = [];
     private IReadOnlyList<NetWorthHistoryPoint> points = [], earlier = [];
     private HistoryRange range;
+    private string opensOn = "";
     /// <summary>What is held; null when nothing is.</summary>
     private ListHoldingsResponse? shares;
 
@@ -103,7 +103,8 @@
     protected override async Task OnInitializedAsync()
     {
         var ct = Context.RequestAborted;
-        range = Periods.FirstOrDefault(p => p.Slug == Period, Periods[0]).Range;
+        opensOn = Settings.Get(ProsperaSettings.WorthRange, Context);
+        range = WorthPeriods.Of(Period, opensOn);
         var (worthRead, accountsRead, pointsRead) = (Api.GetNetWorthAsync(ct), Api.ListAccountsAsync(includeClosed: true, ct), Api.GetNetWorthHistoryAsync(HistoryRange.All, ct));
         await Task.WhenAll(worthRead, accountsRead, pointsRead);
         // The chart opens on the period chosen, and the window under it reaches the rest.
@@ -114,7 +115,7 @@
         var read = await worthRead;
         old =
         [
-            .. read.Accounts.Where(a => a.ValueIsOld).Select(a => (a.Name, $"Last valued on {DayText.Short(a.ValueDate)}, more than {AccountText.OldValueDays} days ago",
+            .. read.Accounts.Where(a => a.ValueIsOld).Select(a => (a.Name, $"Last valued on {DayText.Short(a.ValueDate)}, more than {Settings.Get(ProsperaSettings.OldValuation)} days ago",
                 accounts.FirstOrDefault(b => b.Id == a.AccountId)?.Source == BalanceSource.Holdings ? State.MayChange ? "/prospera/shares/prices" : "/prospera/shares" : $"/prospera/accounts/{a.AccountId}")),
             .. accounts.Where(a => a.ClosedOn is null && !a.HasBalanceCents).Select(a => (a.Name, "No value yet, so it isn't counted", $"/prospera/accounts/{a.Id}")),
         ];

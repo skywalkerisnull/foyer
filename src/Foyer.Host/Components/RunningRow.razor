@@ -33,7 +33,7 @@
                 {
                     var (each, unit) = RunningLook.Unit(Of);
                     <fieldset class="limits">
-                        <legend>What the home may choose@(unit.Length == 0 ? "" : unit.StartsWith("a ", StringComparison.Ordinal) ? ", " + unit : $", in {(unit.EndsWith('s') || Of.Kind == Kind.Size ? unit : unit + "s")}")</legend>
+                        <legend>What the home may choose@(SettingWords.In((Foyer.SettingKind)((int)Of.Kind - 1), unit))</legend>
                         <input type="hidden" name="each" value="@each" />
                         <label>From <input class="box" type="@Box" name="least" value="@Limit(Of.Says is { HasLeast: true } l ? l.Least : Of.Least, each)" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" /></label>
                         <label>To <input class="box" type="@Box" name="most" value="@Limit(Of.Says is { HasMost: true } m ? m.Most : Of.Most, each)" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" /></label>

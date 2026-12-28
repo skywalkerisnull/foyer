@@ -6,6 +6,7 @@
 @inject HouseholdClock Clock
 @inject NavigationManager Navigation
 @inject PageState State
+@inject ISettings Settings
 @if (names is null || holding is null) { return; } @* still loading, or sent on *@
 <a class="back" href="/prospera/shares"><Icon Name="left" />Shares</a>
 <PageHead Title="@holding.Security.Code" Subtitle="@holding.Security.Name">
@@ -124,6 +125,8 @@
 </div>
 
 @code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
     private const int Recent = 5;
 
     [Parameter] public Guid Account { get; set; }
@@ -156,7 +159,7 @@
             return;
         }
 
-        period = ShareText.PeriodOf(PeriodName);
+        period = ShareText.PeriodOf(PeriodName, ShareText.OpensOn(Settings, Context));
         var (namesRead, holdingRead, historyRead) = (HouseholdNames.LoadAsync(Api), Api.GetHoldingAsync($"{Account}", $"{Security}", period), Api.GetHoldingHistoryAsync(period, $"{Account}", $"{Security}"));
         var entriesRead = Api.ListEntriesAsync($"{Account}", $"{Security}");
         await Task.WhenAll(namesRead, holdingRead, historyRead, entriesRead);

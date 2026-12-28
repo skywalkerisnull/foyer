@@ -23,7 +23,7 @@ public class LoanTests
         IReadOnlyList<Flow>? flows = null, IReadOnlyList<RateShift>? shifts = null, params PlanAccount[] more)
     {
         var plan = Of(start ?? Start, end ?? YearOn, [Paying, Account(Loan, AccountType.Loan, -owed, terms), .. more]);
-        var result = Forecaster.Run(plan with { Flows = flows ?? [], Assumptions = new(RateShifts: shifts) });
+        var result = Forecaster.Run(plan with { Flows = flows ?? [], Assumptions = new(July, RateShifts: shifts) });
         AssertAddsUp(result);
         return result;
     }
@@ -306,7 +306,7 @@ public class LoanTests
     {
         var start = D(2026, 12, 28);
         var terms = new LoanTerms([new(D(2026, 1, 1), 600)], RepaymentType.PrincipalAndInterest, null, D(2056, 12, 1), Monthly(D(2027, 3, 1)), 0, Cash, [], chargeDay);
-        var loan = Account(Loan, AccountType.Loan, -60_000_000, terms) with { Known = new(D(2026, month, day), [], []) };
+        var loan = Account(Loan, AccountType.Loan, -60_000_000, terms) with { Known = new(D(2026, month, day), [], [], 5) };
 
         var result = Forecaster.Run(Of(start, D(2027, 1, 31), Account(Cash, AccountType.Cash, 1_000_000), loan));
 
@@ -322,7 +322,7 @@ public class LoanTests
     {
         // Twelve charges from 15 July to 15 June, for a year's nights: $36,000.00. One left out or counted twice is $2,958.90 away.
         var terms = new LoanTerms([new(D(2026, 1, 1), 600)], RepaymentType.InterestOnly, null, D(2056, 12, 1), Monthly(D(2026, 1, 20)), 0, Cash, [], 15);
-        var plan = Of(D(2026, 12, 28), D(2026, 12, 31), Account(Cash, AccountType.Cash, 1_000_000), Account(Loan, AccountType.Loan, opening, terms) with { Known = new(D(2026, month, day), [], []) },
+        var plan = Of(D(2026, 12, 28), D(2026, 12, 31), Account(Cash, AccountType.Cash, 1_000_000), Account(Loan, AccountType.Loan, opening, terms) with { Known = new(D(2026, month, day), [], [], 5) },
             Account(Other, AccountType.Property, 80_000_000)) with { Rentals = [new(Other, Other, Loan, 0, true)] };
 
         var charged = Forecaster.Run(plan with { End = D(2027, 6, 30) }).TaxYears.Where(y => y.EndsIn == 2027).SelectMany(y => y.Lines).Where(l => l.Kind == TaxLineKind.NetRent).Sum(l => -l.Cents);

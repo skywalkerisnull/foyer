@@ -3,6 +3,7 @@
 @using Prospera.Server.Web.Components.Accounts
 @using Prospera.Server.Web.Components.Holdings
 @inject ProsperaApiClient Api
+@inject ISettings Settings
 @if (names is null || all is null) { return; } @* still loading *@
 <PageHead Title="Shares">
     @if (accounts.Count > 0)
@@ -16,7 +17,7 @@
                 <PanelLink Href="/prospera/shares/prices" Query="false"><Icon Name="tag" />Enter prices</PanelLink>
                 <PanelLink Href="/prospera/shares/account/add" Query="false"><Icon Name="accounts" />Add a shares account</PanelLink>
                 <PanelLink Href="/prospera/import" Query="false"><Icon Name="import" />Import nabtrade’s report</PanelLink>
-                @if (all.Holdings.Count > 0) { <ExportLink Page="@ShareText.WithPeriod("/prospera/shares", period)" /> }
+                @if (all.Holdings.Count > 0) { <ExportLink Page="@ShareText.WithPeriod("/prospera/shares", period, HoldingPeriod.All)" /> }
             </PageMenu>
         </div>
     }
@@ -41,14 +42,14 @@ else if (held.Count > 0)
             @if (names.People.Count > 1)
             {
                 <nav class="switch switch--figures acc-whose" aria-label="Whose shares">
-                    <a href="@ShareText.WithPeriod("/prospera/shares", period)" aria-current="@(who is null ? "true" : null)"><span class="who who--joint">Everyone</span><b class="num">@MoneyText.Dollars(all.Total.WorthCents)</b></a>
-                    @foreach (var (index, person) in names.People.Index()) { <a href="@ShareText.WithPeriod("/prospera/shares", period, person.Id)" aria-current="@(who?.Id == person.Id ? "true" : null)"><span class="@($"who {(index < 3 ? $"who--p{index + 1}" : "")}".TrimEnd())">@person.DisplayName</span><b class="num">@MoneyText.Dollars(all.People.FirstOrDefault(p => p.PersonId == person.Id)?.WorthCents ?? 0)</b></a> }
+                    <a href="@ShareText.WithPeriod("/prospera/shares", period, opensOn)" aria-current="@(who is null ? "true" : null)"><span class="who who--joint">Everyone</span><b class="num">@MoneyText.Dollars(all.Total.WorthCents)</b></a>
+                    @foreach (var (index, person) in names.People.Index()) { <a href="@ShareText.WithPeriod("/prospera/shares", period, opensOn, person.Id)" aria-current="@(who?.Id == person.Id ? "true" : null)"><span class="@($"who {(index < 3 ? $"who--p{index + 1}" : "")}".TrimEnd())">@person.DisplayName</span><b class="num">@MoneyText.Dollars(all.People.FirstOrDefault(p => p.PersonId == person.Id)?.WorthCents ?? 0)</b></a> }
                 </nav>
             }
             <PeriodLinks Page="/prospera/shares" Period="period" PersonId="@who?.Id" />
         </div>
     </section>
-    @if (held.Any(h => h.PriceIsOld)) { <p class="nudge"><Icon Name="history" /><span>Some prices are more than @ShareText.FreshDays days old.</span><PanelLink Href="/prospera/shares/prices" Query="false">Enter prices</PanelLink></p> }
+    @if (held.Any(h => h.PriceIsOld)) { <p class="nudge"><Icon Name="history" /><span>Some prices are more than @ImportWords.Count(Settings.Get(ProsperaSettings.PriceFresh), "day") old.</span><PanelLink Href="/prospera/shares/prices" Query="false">Enter prices</PanelLink></p> }
 }
 @if (accounts.Count > 0)
 {
@@ -136,6 +137,8 @@ else if (held.Count > 0)
 }
 
 @code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
     [SupplyParameterFromQuery] private string? Person { get; set; }
     /// <summary>As ShareText.Periods has it.</summary>
     [SupplyParameterFromQuery(Name = "period")] private string? PeriodName { get; set; }
@@ -143,7 +146,7 @@ else if (held.Count > 0)
     private HouseholdNames? names;
     private ListHoldingsResponse? all;
     private GetHoldingHistoryResponse history = new();
-    private HoldingPeriod period;
+    private HoldingPeriod period, opensOn;
     private Person? who;
     private HoldingPart? mine;
     private IReadOnlyList<Account> accounts = [], valued = [];
@@ -156,7 +159,8 @@ else if (held.Count > 0)
 
     protected override async Task OnInitializedAsync()
     {
-        period = ShareText.PeriodOf(PeriodName);
+        opensOn = ShareText.OpensOn(Settings, Context);
+        period = ShareText.PeriodOf(PeriodName, opensOn);
         var (namesRead, read, historyRead) = (HouseholdNames.LoadAsync(Api), Api.ListHoldingsAsync(period), Api.GetHoldingHistoryAsync(period));
         await Task.WhenAll(namesRead, read, historyRead);
         history = await historyRead;

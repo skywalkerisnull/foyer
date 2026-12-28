@@ -133,6 +133,9 @@ public sealed partial class SettingsPageTests
         var info = new ModuleInfo("mise", "Mise", "", "mise", "#fff", [], []);
         Assert.Equal([false, true, true, true], new Part[] { new() { On = true }, new(), new() { On = true, AdultsOnly = true }, new() { On = true, LetInOnly = true } }.Select(p => SettingsLook.IsChanged(p, info)));
         Assert.False(SettingsLook.IsChanged(new() { On = true, LetInOnly = true, AdultsOnly = true }, info with { StartsClosed = true }));
+        // One nobody chose anything of here is counted too, so it says how it starts.
+        Assert.Equal(["", "Usually on.", "Usually for everyone."], new Part[] { new() { On = true }, new(), new() { On = true, AdultsOnly = true } }.Select(p => SettingsLook.Usually(p, info)));
+        Assert.Equal("Usually for only those let in.", SettingsLook.Usually(new() { On = true, AdultsOnly = true }, info with { StartsClosed = true, AdultsOnly = true }));
         ListModelsResponse models = new() { Parts = { new PartModels { Name = "Mise", Uses = { new Foyer.Contracts.Home.V1.ModelUse { Title = "Reading recipes" } }, Recipients = { new ModelRecipient { SentTo = "Elsewhere" } } } } };
         Assert.Equal(0, SettingsLook.Changes(models));
         Assert.True(SettingsLook.Shown(SettingsView.Of("recipes mise", null), false, SettingsLook.Says(models)));

@@ -48,7 +48,7 @@
                         <ViewFields Of="view" />
                         <input type="hidden" name="id" value="@p.Id" />
                         <AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" />
-                        <span class="grow"><strong>@p.Name</strong><small>@(p.On && !p.Answering ? "Not running just now" : p.About)</small>@if (Saved == "part-" + p.Id) { <small role="status"> Saved.</small> }</span>
+                        <span class="grow"><strong>@p.Name</strong><small>@(p.On && !p.Answering ? "Not running just now" : p.About) @SettingsLook.Usually(p, Modules.Known.First(m => m.Id == p.Id))</small>@if (Saved == "part-" + p.Id) { <small role="status"> Saved.</small> }</span>
                         <label class="only"><span class="unseen">Who can open @p.Name</span>
                             <select id="who-@p.Id" name="who">@if (!p.NoChildren) { <option value="everyone" selected="@(!p.LetInOnly && !p.AdultsOnly)">Everyone</option> }<option value="adults" selected="@(!p.LetInOnly && p.AdultsOnly)">Adults</option><option value="let-in" selected="@p.LetInOnly">Only those let in</option></select>
                         </label>
@@ -88,12 +88,20 @@
         {
             <section>
                 <h2>@NameOf(group.Part)</h2>
-                @foreach (var s in group.First) { <SettingRowForm @key="s.Id" Of="s" Part="@NameOf(s.Part)" Zone="zone" View="view" Saved="@Saved" /> }
+                @foreach (var (name, under) in SettingsLook.Under(group.First, s => s.Group))
+                {
+                    if (name.Length > 0) { <h3>@name</h3> }
+                    foreach (var s in under) { <SettingRowForm @key="s.Id" Of="s" Part="@NameOf(s.Part)" Zone="zone" View="view" Saved="@Saved" /> }
+                }
                 @if (group.More.Count > 0)
                 {
                     <details class="more" open="@group.More.Any(s => IdsOf(s).Contains(Saved))">
                         <summary>More in @NameOf(group.Part) (@group.More.Count)</summary>
-                        @foreach (var s in group.More) { <SettingRowForm @key="s.Id" Of="s" Part="@NameOf(s.Part)" Zone="zone" View="view" Saved="@Saved" /> }
+                        @foreach (var (name, under) in SettingsLook.Under(group.More, s => s.Group))
+                        {
+                            if (name.Length > 0) { <h3>@name</h3> }
+                            foreach (var s in under) { <SettingRowForm @key="s.Id" Of="s" Part="@NameOf(s.Part)" Zone="zone" View="view" Saved="@Saved" /> }
+                        }
                     </details>
                 }
                 @if (group.Used.Count > 0)

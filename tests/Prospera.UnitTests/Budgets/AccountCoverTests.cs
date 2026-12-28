@@ -9,13 +9,13 @@ public sealed class AccountCoverTests
     [Fact]
     public void The_designs_example_comes_out_to_the_cent()
     {
-        var shortage = AccountCover.Of(1_793_80, Today, [Due("Top-up", 1, 15, 1_900_00), Due("Home insurance", 1, 14, -1_767_01), Due("Energy", 1, 5, -391_20), Due("Rates", 1, 20, -900_00)])!;
+        var shortage = AccountCover.Of(1_793_80, Today, 35, [Due("Top-up", 1, 15, 1_900_00), Due("Home insurance", 1, 14, -1_767_01), Due("Energy", 1, 5, -391_20), Due("Rates", 1, 20, -900_00)])!;
 
         // 1,793.80 - 391.20 = 1,402.60, less 1,767.01.
         Assert.Equal((364_41, new DateOnly(2027, 1, 14), new DateOnly(2027, 1, 14)), (shortage.ShortCents, shortage.ShortFrom, shortage.LowestOn));
         Assert.Equal(["Energy", "Home insurance"], shortage.Counted.Select(d => d.Name));
         Assert.Equal("Top-up", shortage.NextTopUp!.Name);
-        Assert.Null(AccountCover.Of(1_793_80 + 364_41, Today, [Due("Home insurance", 1, 14, -1_767_01), Due("Energy", 1, 5, -391_20)]));
+        Assert.Null(AccountCover.Of(1_793_80 + 364_41, Today, 35, [Due("Home insurance", 1, 14, -1_767_01), Due("Energy", 1, 5, -391_20)]));
     }
 
     [Fact]
@@ -25,7 +25,7 @@ public sealed class AccountCoverTests
         var sent = Due("Extra", 12, 25, 100_00) with { OtherHasIt = true };
         var bill = Due("Water", 12, 18, -300_00) with { Late = true };
 
-        var shortage = AccountCover.Of(250_00, Today, [late, sent, bill])!;
+        var shortage = AccountCover.Of(250_00, Today, 35, [late, sent, bill])!;
 
         Assert.Equal((50_00, Today, null), (shortage.ShortCents, shortage.ShortFrom, shortage.NextTopUp));
         Assert.Equal(["Top-up", "Extra"], shortage.Awaited.Select(d => d.Name));
@@ -34,12 +34,12 @@ public sealed class AccountCoverTests
     [Fact]
     public void Money_due_in_today_counts_from_tomorrow()
     {
-        Assert.Equal(20_00, AccountCover.Of(80_00, Today, [Due("Top-up", 12, 25, 500_00), Due("Water", 12, 25, -100_00)])!.ShortCents);
-        Assert.Null(AccountCover.Of(80_00, Today, [Due("Top-up", 12, 25, 500_00), Due("Water", 12, 26, -100_00)]));
+        Assert.Equal(20_00, AccountCover.Of(80_00, Today, 35, [Due("Top-up", 12, 25, 500_00), Due("Water", 12, 25, -100_00)])!.ShortCents);
+        Assert.Null(AccountCover.Of(80_00, Today, 35, [Due("Top-up", 12, 25, 500_00), Due("Water", 12, 26, -100_00)]));
     }
 
     [Fact]
-    public void An_overdrawn_account_with_nothing_due_says_nothing() => Assert.Null(AccountCover.Of(-10_00, Today, [Due("Top-up", 1, 2, 5_00), Due("Water", 1, 9, -100_00)]));
+    public void An_overdrawn_account_with_nothing_due_says_nothing() => Assert.Null(AccountCover.Of(-10_00, Today, 35, [Due("Top-up", 1, 2, 5_00), Due("Water", 1, 9, -100_00)]));
 
     [Fact]
     public void It_is_what_a_walk_day_by_day_comes_to()
@@ -62,7 +62,7 @@ public sealed class AccountCoverTests
                 if (into > 0) break;
             }
 
-            var shortage = AccountCover.Of(balance, Today, dues);
+            var shortage = AccountCover.Of(balance, Today, 35, dues);
             Assert.Equal(-lowest, shortage?.ShortCents ?? 0);
             if (shortage is not null) Assert.Equal(-shortage.ShortCents, balance + shortage.Counted.Sum(d => d.Cents));
         }

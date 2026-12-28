@@ -6,7 +6,7 @@ namespace Prospera.Server.StartAgain;
 /// On a migration: whether what was cleared before it can still be put back after it. A copy goes back by table and column name, and nothing else of
 /// it is changed. So say true for a new table or column that is right when it is empty or at its default for every old record, and when the migration
 /// changes each <c>prospera_kept_*</c> schema as well. Say false when it fills something from old records, or gives a column another meaning, and
-/// leaves those schemas alone: what was cleared in the 7 days before can then not be put back. A test fails for a migration without it.
+/// leaves those schemas alone: what was cleared lately, and is still kept, can then not be put back. A test fails for a migration without it.
 /// </summary>
 /// <param name="fit">Whether an older copy is right after it.</param>
 /// <param name="because">Why, for whoever reads the migration.</param>

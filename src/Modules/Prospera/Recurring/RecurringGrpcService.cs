@@ -286,7 +286,7 @@ public sealed class RecurringGrpcService(
     /// <summary>What has paid an item without anyone saying so.</summary>
     private async Task<IReadOnlyList<DueOccurrence>> PaymentsAsync(RecurringItemEntity item, CancellationToken ct)
     {
-        var until = clock.Today().AddDays(OccurrenceMatcher.DaysBefore);
+        var until = clock.Today().AddDays(occurrences.Match.DaysBefore);
         if (item.FirstDue > until) return [];
         return [.. (await occurrences.EnteredBetweenAsync(item.FirstDue, until, ct)).Where(o => o.Item.Id == item.Id).Select(o => o.Occurrence).Where(o => o is { State: OccurrenceState.Paid, Corrected: false })];
     }

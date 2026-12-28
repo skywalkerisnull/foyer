@@ -15,11 +15,11 @@ internal static class AccountForms
     public static void MapAccountForms(this IEndpointRouteBuilder app)
     {
         // The one place that remembers a grouping. The address says it too, so back and links keep it.
-        app.MapForm("/prospera/accounts/group", ListPage, (HttpContext context, [FromForm] string? by) =>
+        app.MapForm("/prospera/accounts/group", ListPage, (HttpContext context, [FromForm] string? by, ISettings settings) =>
         {
             var chosen = AccountsAddress.Parse(by) ?? AccountGrouping.Kind;
-            AccountsAddress.Save(context, chosen);
-            return Results.Redirect(LocalUrl.Safe((AccountsAddress.Of(context.Request) with { By = chosen, SaysBy = true }).Link(closed: context.Request.Query["closed"] == "true")));
+            AccountsAddress.Save(context, settings, chosen);
+            return Results.Redirect(LocalUrl.Safe((AccountsAddress.Of(context, settings) with { By = chosen, SaysBy = true }).Link(closed: context.Request.Query["closed"] == "true")));
         }, changes: false);
 
         app.MapForm("/prospera/accounts/add", ListPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>

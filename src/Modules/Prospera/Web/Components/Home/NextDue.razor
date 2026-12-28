@@ -1,10 +1,11 @@
 @using System.Globalization
 @using Prospera.Server.Infrastructure
 @inject PersonClock Clock
+@inject HomeChoices Home
 @* A budget's next bills, pays and transfers, what is late first, and what budgets owe each other. *@
 <section class="part" aria-labelledby="due">
     <div class="part-head"><h2 id="due">Coming up</h2><a href="/prospera/recurring">All bills and income</a></div>
-    @if (all.Count == 0) { <p class="soft">No bill or pay is known for the next five weeks. <a class="tap tap--after" href="/prospera/recurring">Add them</a></p> }
+    @if (all.Count == 0) { <p class="soft">No bill or pay is known for the next @SpanText.Next(Home.Get(ProsperaSettings.SafeWindow)). <a class="tap tap--after" href="/prospera/recurring">Add them</a></p> }
     @if (all.Count + owed.Count > 0)
     {
         <ul class="rows">

@@ -2,6 +2,8 @@
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
+@inject ISettings Settings
+@inject HomeChoices Home
 @if (names is null) { return; } @* still loading *@
 <PanelPage Title="Tax" Back="/prospera/forecast">
     <LaterPart Id="tax" Waits="waits">
@@ -29,7 +31,7 @@
     {
         var ct = Context.RequestAborted;
         var known = await HouseholdNames.LoadAsync(Api, ct);
-        ask = ForecastAsk.Of(Context.Request, known);
+        ask = ForecastAsk.Of(Context.Request, known, Settings, Home);
         tables = await Api.ListTaxTablesAsync(ct);
         Api.OnlyRemembered = Later.MayBe(Context.Request);
         try

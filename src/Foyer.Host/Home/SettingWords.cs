@@ -15,17 +15,24 @@ internal static class SettingWords
             SettingKind.Flag => value == "true" ? "on" : "off",
             SettingKind.Choice or SettingKind.Weekday => NameOf(value),
             SettingKind.Order => string.Join(", ", value.Split(',').Select(NameOf)),
-            SettingKind.Numbers => value.Replace(",", ", ", StringComparison.Ordinal) + (measure.Length > 0 ? " " + measure : ""),
+            SettingKind.Numbers => Counted(value.Replace(",", ", ", StringComparison.Ordinal), measure),
             SettingKind.TimeZone => value.Replace('_', ' '),
             SettingKind.TimeOfDay => TimeOnly.TryParseExact(value, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at.ToString(Wording.Time, CultureInfo.InvariantCulture).ToLowerInvariant() : value,
             SettingKind.Duration or SettingKind.Size when Figure(value) is { } n => InUnits(n, Unit(kind, n)),
             SettingKind.Text when value.Length == 0 => "nothing",
-            SettingKind.Number when measure.Length > 0 => $"{value} {(value == "1" && measure.EndsWith('s') ? measure[..^1] : measure)}",
+            SettingKind.Number => Counted(value, measure),
             _ => value,
         };
 
         string NameOf(string one) => choices?.FirstOrDefault(c => c.Value == one).Name ?? one;
     }
+
+    /// <summary>"3 days", "1 day", "8% a year".</summary>
+    private static string Counted(string value, string measure) => measure.Length == 0 ? value : measure[0] == '%' ? value + measure : $"{value} {(value == "1" && measure.EndsWith('s') ? measure[..^1] : measure)}";
+
+    /// <summary>After what's said of a box: ", in days", ", in % a year", ", a minute".</summary>
+    /// <param name="unit">As <see cref="Unit"/> has it, or the setting's own measure, which is already of many.</param>
+    public static string In(SettingKind kind, string unit) => unit.Length == 0 ? "" : unit.StartsWith("a ", StringComparison.Ordinal) ? ", " + unit : $", in {unit}{(kind == SettingKind.Duration ? "s" : "")}";
 
     public static string Of(Setting setting, string value) => Of(setting.Kind, value, setting.Choices, setting.Measure);
 

@@ -11,7 +11,7 @@ internal static class TransferCandidates
     /// checks the rest. It is one pass over the rows in order of size and date, without a join: after a large import
     /// PostgreSQL has no statistics yet, and would compare every row with every other.
     /// </summary>
-    public static Task<List<Candidate>> FreeAsync(ProsperaDbContext db, CancellationToken ct) => db.Database.SqlQuery<Candidate>($"""
+    public static Task<List<Candidate>> FreeAsync(ProsperaDbContext db, int daysApart, CancellationToken ct) => db.Database.SqlQuery<Candidate>($"""
         SELECT id AS "Id", account_id AS "AccountId", date AS "Date", amount_cents AS "AmountCents",
             linked_by = 'Undone' AS "Undone", categorised_by = 'Person' AS "Sorted"
         FROM (
@@ -20,27 +20,27 @@ internal static class TransferCandidates
             WHERE transfer_id IS NULL AND transfer_account_id IS NULL AND NOT is_split AND amount_cents <> 0
                 AND account_id <> ALL (ARRAY(SELECT id FROM accounts WHERE closed_on IS NOT NULL))
             WINDOW near AS (PARTITION BY abs(amount_cents) ORDER BY date
-                RANGE BETWEEN make_interval(days => {TransferMatcher.MaxDaysApart}) PRECEDING AND make_interval(days => {TransferMatcher.MaxDaysApart}) FOLLOWING)
+                RANGE BETWEEN make_interval(days => {daysApart}) PRECEDING AND make_interval(days => {daysApart}) FOLLOWING)
         ) free
         WHERE lowest < 0 AND highest > 0
         """).ToListAsync(ct);
 
     /// <summary>Every pair that looks like a transfer and isn't linked, those with a side that is waiting included.</summary>
-    public static async Task<IReadOnlyList<Suggestion>> SuggestAsync(ProsperaDbContext db, CancellationToken ct) =>
-        [.. TransferMatcher.Suggest(await FreeAsync(db, ct)), .. await WaitingAsync(db, ct)];
+    public static async Task<IReadOnlyList<Suggestion>> SuggestAsync(ProsperaDbContext db, TransferRules rules, CancellationToken ct) =>
+        [.. TransferMatcher.Suggest(await FreeAsync(db, rules.RivalDays, ct), rules.DaysApart, rules.RivalDays), .. await WaitingAsync(db, rules, ct)];
 
     /// <summary>
     /// What has arrived for a side that is waiting for it and wasn't linked by itself, for a person to confirm. Never clear. For a
     /// side Prospera marked, also what any other account has close by: the mark may be wrong.
     /// </summary>
-    public static Task<List<Suggestion>> WaitingAsync(ProsperaDbContext db, CancellationToken ct) => db.Database.SqlQuery<Suggestion>($"""
+    public static Task<List<Suggestion>> WaitingAsync(ProsperaDbContext db, TransferRules rules, CancellationToken ct) => db.Database.SqlQuery<Suggestion>($"""
         SELECT CASE WHEN w.amount_cents < 0 THEN w.id ELSE t.id END AS "OutId", CASE WHEN w.amount_cents < 0 THEN t.id ELSE w.id END AS "InId",
             false AS "Unambiguous", t.linked_by = 'Undone' AS "Undone", t.categorised_by = 'Person' AS "Sorted"
         FROM transactions w
         JOIN transactions t ON t.amount_cents = -w.amount_cents AND t.account_id <> w.account_id
-            AND t.date BETWEEN w.date - {PaymentLinker.WaitingDays} AND w.date + {PaymentLinker.WaitingDays}
+            AND t.date BETWEEN w.date - {rules.WaitingDays} AND w.date + {rules.WaitingDays}
             AND (t.account_id = w.transfer_account_id
-                OR w.linked_by = 'Prospera' AND t.date BETWEEN w.date - {TransferMatcher.MaxDaysApart} AND w.date + {TransferMatcher.MaxDaysApart})
+                OR w.linked_by = 'Prospera' AND t.date BETWEEN w.date - {rules.DaysApart} AND w.date + {rules.DaysApart})
         JOIN accounts a ON a.id = t.account_id AND a.closed_on IS NULL
         JOIN accounts own ON own.id = w.account_id AND own.closed_on IS NULL
         WHERE t.transfer_id IS NULL AND t.transfer_account_id IS NULL AND NOT t.is_split AND w.amount_cents <> 0

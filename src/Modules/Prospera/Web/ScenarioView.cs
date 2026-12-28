@@ -25,10 +25,10 @@ internal sealed record ScenarioView(Scenario Scenario, HouseholdNames Names, Sce
         }
     }
 
-    public static async Task<ScenarioView> LoadAsync(ProsperaApiClient api, HouseholdClock clock, Guid id, string? years, CancellationToken ct)
+    public static async Task<ScenarioView> LoadAsync(ProsperaApiClient api, HouseholdClock clock, Guid id, string? years, HomeChoices choices, CancellationToken ct)
     {
         var names = HouseholdNames.LoadAsync(api, ct);
         var scenario = await api.GetScenarioAsync(id.ToString(), ct);
-        return await LoadAsync(api, clock, scenario, await names, ScenarioForms.PeriodOf(years), ct);
+        return await LoadAsync(api, clock, scenario, await names, ScenarioForms.PeriodOf(years, choices), ct);
     }
 }

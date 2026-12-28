@@ -3,6 +3,7 @@
 @using Prospera.Server.Web.Components.Shares
 @inject ProsperaApiClient Api
 @inject PageState State
+@inject ISettings Settings
 @inject Prospera.Server.Infrastructure.HouseholdClock Clock
 @if (sentOn) { return; }
 <a class="back" href="/prospera/import"><Icon Name="left" />Import</a>
@@ -47,7 +48,7 @@
         @if (import.RepeatCount > 0)
         {
             <Notice Tone="Notice.NoticeTone.Warn">
-                <p><strong>@ImportWords.Count(import.RepeatCount, "row looks", "rows look") like a repeat of another in the account.</strong> The same amount within three days. They are listed first below.</p>
+                <p><strong>@ImportWords.Count(import.RepeatCount, "row looks", "rows look") like a repeat of another in the account.</strong> The same amount within @ImportWords.Few(Settings.Get(ProsperaSettings.DuplicateDays), "day"). They are listed first below.</p>
             </Notice>
         }
         @if (detail.LeftOut.Count > 0)
@@ -56,7 +57,7 @@
                 <h2 id="aside">@ImportWords.Count(detail.LeftOut.Count, "row") left out as @(detail.LeftOut.Count == 1 ? "a repeat" : "repeats")</h2>
                 <p class="small soft">Check these. If one is a separate purchase, drop the file again and tick it.</p>
                 <ul class="list">
-                    @foreach (var row in detail.LeftOut.Take(PageSize))
+                    @foreach (var row in detail.LeftOut.Take(pageSize))
                     {
                         <li>
                             <span class="list-main">
@@ -88,7 +89,7 @@
         <section class="panel" aria-labelledby="brought">
             <h2 id="brought">@(removed ? "Transactions that stayed" : "What it brought in")</h2>
             <ul class="list">
-                @foreach (var row in detail.Transactions.Take(PageSize))
+                @foreach (var row in detail.Transactions.Take(pageSize))
                 {
                     <li>
                         <span class="list-main">
@@ -107,7 +108,7 @@
                     </li>
                 }
             </ul>
-            @if (import.TransactionCount > PageSize) { <p class="small soft">@ImportWords.Count(import.TransactionCount - PageSize, "more is", "more are") on the <a href="@($"/prospera/transactions?account_id={import.AccountId}")">account’s transactions</a>.</p> }
+            @if (import.TransactionCount > pageSize) { <p class="small soft">@ImportWords.Count(import.TransactionCount - pageSize, "more is", "more are") on the <a href="@($"/prospera/transactions?account_id={import.AccountId}")">account’s transactions</a>.</p> }
         </section>
     }
 
@@ -117,7 +118,7 @@ else if (preview is null || selection is null)
 {
     <PageHead Title="This file is no longer held" />
     <Notice Tone="Notice.NoticeTone.Warn">
-        <p>It was discarded, or uploaded more than a day ago without being imported. Nothing from it was saved. Upload it again to import it.</p>
+        <p>It was discarded, or uploaded more than @ImportWords.Kept(Settings.Get(ProsperaSettings.DraftsKept)) ago without being imported. Nothing from it was saved. Upload it again to import it.</p>
         <a class="btn" href="/prospera/import">Upload a file</a>
     </Notice>
 }
@@ -227,7 +228,6 @@ else
 
 @code {
     private const string FormId = "import-rows";
-    private const int PageSize = 100;
 
     // What needs a decision comes first: a large file would bury it.
     private static readonly ImportRowState[] Order = [ImportRowState.PossibleDuplicate, ImportRowState.Problem, ImportRowState.New, ImportRowState.AlreadyImported];
@@ -249,6 +249,7 @@ else
     private bool choicesWereDropped;
     private List<ImportPick> rows = [];
     private int page = 1;
+    private int pageSize;
     private int pages = 1;
 
     /// <summary>An account that was picked although the file disagrees with it: ask before going on.</summary>
@@ -298,6 +299,8 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        // First: a finished import's page has rows too.
+        pageSize = Settings.Get(ProsperaSettings.ImportRowsShown, Context);
         if (Remove == "true")
         {
             sentOn = true;
@@ -343,9 +346,9 @@ else
 
         selection = new ImportSelection(preview, choices);
         var inOrder = selection.Rows.OrderBy(r => Array.IndexOf(Order, r.Row.State)).ToList();
-        pages = Math.Max(1, (inOrder.Count + PageSize - 1) / PageSize);
+        pages = Math.Max(1, (inOrder.Count + pageSize - 1) / pageSize);
         page = Math.Min(ImportForms.PageOf(Context.Request.Query), pages);
-        rows = [.. inOrder.Skip((page - 1) * PageSize).Take(PageSize)];
+        rows = [.. inOrder.Skip((page - 1) * pageSize).Take(pageSize)];
     }
 
     // One left out before is ticked like a possible duplicate: not until someone does.
@@ -407,7 +410,7 @@ else
             @if (pages > 1)
             {
                 <div class="pager">
-                    <span class="soft small">@FormattableString.Invariant($"{((page - 1) * PageSize) + 1:N0} to {((page - 1) * PageSize) + rows.Count:N0} of {preview!.Rows.Count:N0}")</span>
+                    <span class="soft small">@FormattableString.Invariant($"{((page - 1) * pageSize) + 1:N0} to {((page - 1) * pageSize) + rows.Count:N0} of {preview!.Rows.Count:N0}")</span>
                     <span class="actions">@Turn("Previous rows", page - 1)@Turn("Next rows", page + 1)</span>
                 </div>
             }

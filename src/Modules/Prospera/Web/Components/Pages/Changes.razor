@@ -3,6 +3,7 @@
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @inject PageState State
+@inject ISettings Settings
 @if (list is null) { return; } @* still loading *@
 @if (account is not null) { <a class="back" href="/prospera/accounts/@account.Id"><Icon Name="left" />@account.Name</a> }
 <PageHead Title="@(account is null ? "Changes" : $"Changes to {account.Name}")" Subtitle="Who changed what, newest first. This record can't be edited.">
@@ -65,10 +66,10 @@ else
 @if (filter.PageToken.Length > 0 || list.More is not null)
 {
     <div class="pager">
-        @if (filter.PageToken.Length > 0) { <a class="btn" href="@((filter with { PageToken = "", Show = ChangeFilter.PageSize }).Url())">Newest</a> }
+        @if (filter.PageToken.Length > 0) { <a class="btn" href="@((filter with { PageToken = "", Show = 0 }).Url())">Newest</a> }
         @if (list.More is { } more)
         {
-            <a class="btn" href="@(more.Url() + (more.PageToken == filter.PageToken ? $"#change-{list.Changes[^1].Id}" : ""))">@(list.IsUnfinished ? "Look further back" : more.PageToken == filter.PageToken ? $"Show {ChangeFilter.PageSize} more" : "Older")</a>
+            <a class="btn" href="@(more.Url() + (more.PageToken == filter.PageToken ? $"#change-{list.Changes[^1].Id}" : ""))">@(list.IsUnfinished ? "Look further back" : more.PageToken == filter.PageToken ? $"Show {Math.Min(PageSize, ChangeFilter.Most - list.Changes.Count)} more" : "Older")</a>
         }
     </div>
 }
@@ -77,6 +78,7 @@ else
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
     private ChangeFilter filter = new();
+    private int PageSize => Settings.Get(ProsperaSettings.ChangesShown, Context);
     private ChangeList? list;
     private Dictionary<string, string> names = [];
     private Account? account;
@@ -99,7 +101,7 @@ else
         account = accounts.FirstOrDefault(a => a.Id == filter.RecordId);
         var recurring = await Api.ListRecurringItemsAsync(includeEnded: true, ct);
         names = State.People.Select(p => (p.Id, Name: p.DisplayName)).Concat(accounts.Select(a => (a.Id, a.Name))).Concat(recurring.Select(i => (i.Id, i.Name))).ToDictionary(n => n.Id, n => n.Name);
-        list = await filter.ReadAsync(Api, ct);
+        list = await filter.ReadAsync(Api, PageSize, ct);
     }
 
     private DateTime At(Change change) => Clock.Local(change.At.ToDateTimeOffset());

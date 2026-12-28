@@ -3,13 +3,9 @@ using System.Text;
 
 namespace Prospera.Server.Imports.Parsing;
 
-/// <summary>What the parsers share: limits, decoding, and cleaning descriptions.</summary>
+/// <summary>What the parsers share: decoding, cleaning descriptions, and how they refuse. How much a file may hold is <see cref="ImportLimits"/>.</summary>
 internal static class ImportText
 {
-    public const int MaxBytes = 5 * 1024 * 1024;
-    public const int MaxRows = 20_000;
-    /// <summary>More accounts than a household has. Each becomes a draft of its own.</summary>
-    public const int MaxAccounts = 20;
     private const int MaxDescription = 1_000;
 
     public const string DateProblem = "The date can't be read.";
@@ -18,18 +14,19 @@ internal static class ImportText
     private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, throwOnInvalidBytes: true);
     private static readonly Encoding Windows1252 = CodePagesEncodingProvider.Instance.GetEncoding(1252)!;
 
-    public static ImportFileException TooManyRows() => new("The file has more than 20,000 rows. Export a shorter period.");
+    public static ImportFileException TooManyRows(ImportLimits limits) => new($"The file has more than {limits.RowsText} rows. Export a shorter period.");
 
-    public static ImportFileException TooManyAccounts() => new("The file has more than 20 accounts. Export fewer at a time.");
+    public static ImportFileException TooManyAccounts(ImportLimits limits) => new($"The file has more than {limits.Accounts} accounts. Export fewer at a time.");
 
     public static ImportFileException Unrecognised() => new("The file isn't a bank file Prospera can read. Use CSV, OFX or QIF.");
 
     public static ImportFileException NoRows() => new("The file has no transactions.");
 
     /// <summary>UTF-8, falling back to Windows-1252. Refuses a file over the size limit before looking at it.</summary>
-    public static string Decode(byte[] content)
+    public static string Decode(byte[] content, ImportLimits? limits = null)
     {
-        if (content.Length > MaxBytes) throw new ImportFileException("The file is larger than 5 MB.");
+        limits ??= ImportLimits.Widest;
+        if (content.Length > limits.Bytes) throw new ImportFileException(limits.TooLarge);
         try
         {
             return StrictUtf8.GetString(content).TrimStart('\uFEFF');
