@@ -331,6 +331,22 @@ public class ToolTests(Containers containers)
     }
 
     [Fact]
+    public async Task How_it_was_measured_is_only_what_was_said()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        var plain = await helper.ReadAsync("log_measurement", new { weightKg = 6.4, lengthCm = 62 });
+        Assert.Null(plain["scale"] ?? plain["lengthMethod"] ?? plain["lengthPosture"]);
+        var id = (int)plain["id"]!;
+        var said = await helper.ReadAsync("change_measurement", new { id, scale = "Hospital", lengthMethod = "Mat", lengthPosture = "Lying" });
+        Assert.Equal(("SCALE_KIND_HOSPITAL", "LENGTH_METHOD_MAT", "LENGTH_POSTURE_LYING"), ((string)said["scale"]!, (string)said["lengthMethod"]!, (string)said["lengthPosture"]!));
+        // Only what's given changes, and it can be unsaid.
+        said = await helper.ReadAsync("change_measurement", new { id, lengthMethod = "NotSaid" });
+        Assert.Equal(("SCALE_KIND_HOSPITAL", null), ((string)said["scale"]!, (string?)said["lengthMethod"]));
+        Assert.Equal(21.5, (double)(await helper.ReadAsync("log_measurement", new { temperatureC = 37.1, roomTemperatureC = 21.5 }))["roomTemperatureC"]!);
+    }
+
+    [Fact]
     public async Task Foods_meals_and_the_plan_are_looked_after()
     {
         await using var app = await FeedingApp.StartAsync(containers);

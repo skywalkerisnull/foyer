@@ -19,9 +19,18 @@
         {
             <details class="more" open="@(Of.Posted["clothing_grams"] is not ("" or "0"))"><summary>Weighed in clothes?</summary><Choice Name="clothing_grams" Label="Take off for clothes" Options="Clothes" /></details>
         }
+        @if (name == "weight_kg")
+        {
+            <details class="more" open="@Said("scale")"><summary>Which scales?</summary><Choice Name="scale" Label="Scales" Options="Words.Scales" /></details>
+        }
+        @if (name == "length_cm")
+        {
+            <details class="more" open="@(Said("length_method") || Said("length_posture"))"><summary>How it was measured</summary><Choice Name="length_method" Label="Measured with" Options="Words.Methods" /><Choice Name="length_posture" Label="The baby was" Options="Words.Postures" /></details>
+        }
         @if (name == "temperature_c")
         {
-            <details class="more" open="@Of.Editing"><summary>Where it was taken</summary><Choice Name="temperature_site" Label="Taken" Options="Sites" /></details>
+            <details class="more" open="@Of.Editing"><summary>Where it was taken</summary><Choice Name="temperature_site" Label="Taken" Options="Words.Sites" /></details>
+            <details class="more" open="@(Of.Posted["room_temperature_c"].Length > 0 || Of.Error("room_temperature_c") is not null)"><summary>How warm the room was</summary><Field Name="room_temperature_c" Label="Room, °C" Unit="°C" Least="0" Most="50" Step="0.5" From="22" Max="12" /></details>
         }
         </div>
     }
@@ -33,9 +42,10 @@
     internal static readonly IReadOnlyList<(string Name, string Label, string Unit, string Least, string Most, string Step, string From)> Boxes =
         [("weight_kg", "Weight", "kg", "0.3", "40", "0.05", "3.5"), ("length_cm", "Length", "cm", "20", "130", "0.5", "50"), ("head_cm", "Round the head", "cm", "15", "65", "0.1", "35"), ("temperature_c", "Temperature", "°C", "30", "45", "0.1", "36.8")];
     private static readonly IReadOnlyList<(string, string)> Clothes = [("0", "No"), ("50", "50 g"), ("100", "100 g"), ("150", "150 g"), ("200", "200 g"), ("300", "300 g")];
-    private static readonly IReadOnlyList<(string, string)> Sites = [("1", "Under the arm"), ("2", "Mouth"), ("3", "Ear"), ("4", "Forehead"), ("5", "Bottom"), ("6", "No contact")];
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     private readonly Dictionary<string, (string? Figure, string? Said)> last = [];
+    /// <summary>One already recorded shows what was said of it. Nobody having said stays folded.</summary>
+    private bool Said(string name) => Of.Posted[name] is not ("" or "0") || Of.Error(name) is not null;
     private string? Worn => Of.Posted["clothing"] is { Length: > 0 } worn ? $"After {worn} g taken off for clothes" : null;
 
     protected override async Task OnInitializedAsync()

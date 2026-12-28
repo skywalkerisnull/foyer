@@ -51,6 +51,10 @@
         if (filled.includes(name) && !(figure >= Number(box.dataset.least) && figure <= Number(box.dataset.most))) return [box, `Use ${box.dataset.least} to ${box.dataset.most} ${unit}.`];
       }
     }
+    if (value(form, 'room_temperature_c').trim() && value(form, 'temperature_c').trim()) {
+      const box = form.elements.room_temperature_c, figure = Number(box.value.trim().replace(/°c$/i, '').trim().replace(',', '.'));
+      if (!(figure >= Number(box.dataset.least) && figure <= Number(box.dataset.most))) return [box, `Use ${box.dataset.least} to ${box.dataset.most} °C.`];
+    }
     for (const box of form.querySelectorAll('input[type=date], input[type=time]')) if (!box.value) return [box, 'Enter a date and a time.'];
     for (const box of form.querySelectorAll('input[inputmode=numeric]')) if (shown(box) && box.value.trim() && !/^\d+$/.test(box.value.trim())) return [box, 'Enter a whole number.'];
     if (value(form, '_handler') === 'log-past' && `${value(form, 'start_date')} ${value(form, 'start_time')}` >= `${value(form, 'end_date')} ${value(form, 'end_time')}`) return [form.elements.end_time, 'It has to end after it started.'];

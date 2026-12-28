@@ -149,7 +149,15 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
     private IEnumerable<(string, string)> Lines(Sleep s) => [("Fell asleep", home.When(s.StartTime)), ("Woke", s.EndTime is null ? "Still asleep" : home.When(s.EndTime))];
     private IEnumerable<(string, string)> Lines(Dose d) => [("Medicine", d.MedicineName), ("When", home.When(d.Time)), ("Notes", Or(d.Notes))];
 
-    private IEnumerable<(string, string)> Lines(Measurement m) => [("Measured", Or(Words.Of(m), "Nothing")), ("When", home.When(m.Time)), ("Notes", Or(m.Notes))];
+    private IEnumerable<(string, string)> Lines(Measurement m) =>
+    [
+        ("Measured", Or(Words.Of(m), "Nothing")),
+        .. m.HasWeightKg ? [("Scales", Or(Words.Of(m.Scale), "Not said"))] : Array.Empty<(string, string)>(),
+        .. m.HasLengthCm ? [("Measured with", Or(Words.Of(m.LengthMethod), "Not said")), ("The baby was", Or(Words.Of(m.LengthPosture), "Not said"))] : Array.Empty<(string, string)>(),
+        .. m.HasTemperatureC ? [("Taken", Or(Words.Of(m.TemperatureSite), "Not said")), ("Room", m.HasRoomTemperatureC ? $"{Words.Figure(m.RoomTemperatureC)} °C" : "Not said")] : Array.Empty<(string, string)>(),
+        ("When", home.When(m.Time)), ("Notes", Or(m.Notes)),
+    ];
+
     private static IEnumerable<(string, string)> Lines(Medicine m) => [("Name", m.Name), ("How often", Words.Rules(m)), ("Given now", m.Active ? "Yes" : "No"), ("Notes", Or(m.Notes))];
     private IEnumerable<(string, string)> Lines(Event e) => [("What", e.Title), ("Kind", Or(e.Category)), ("When", home.When(e.Time)), ("Notes", Or(e.Notes))];
 
