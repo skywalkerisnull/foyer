@@ -87,6 +87,7 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         await page.GetByLabel("Expected ready").FillAsync(Day(-1));
         await Button(page, "Save").ClickAsync();
         await Expect(Section(page, "Back fence")).ToContainTextAsync("Tomatoes");
+        await Expect(Section(page, "Back fence")).ToContainTextAsync("Nothing to climb yet");
 
         await page.Locator("nav.tabs a", new() { HasText = "Jobs" }).ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Jobs");

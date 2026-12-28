@@ -24,7 +24,7 @@
     if (!el) { map = null; return; }
     const frame = $('.frame', el), svg = $('svg', frame), ground = $('.ground rect', svg);
     map = { el, frame, svg, edit: el.dataset.map === 'edit', line: el.dataset.map === 'line', key: el.dataset.map + el.dataset.area, w: +ground.getAttribute('width'), l: +ground.getAttribute('height') };
-    map.beds = [...svg.querySelectorAll('.b')].map(b => { const { x, y, wide, high } = b.dataset, words = $('.words', b); return { el: b, words, x: +x, y: +y, wide: +wide, high: +high, long: words.dataset.letters * 7.5, over: Boolean($('.over', b)) }; });
+    map.beds = [...svg.querySelectorAll('.b')].map(b => { const { x, y, wide, high } = b.dataset, words = $('.words', b); return { el: b, words, names: words.closest('.names'), x: +x, y: +y, wide: +wide, high: +high, long: words.dataset.letters * 7.5, over: Boolean($('.over', b)) }; });
     el.classList.add('live');
     frame.scrollTo(0, 0);
     frame.addEventListener('dragstart', event => event.preventDefault());
@@ -58,7 +58,7 @@
     map.el.classList.toggle('whole', !map.edit && !map.line && !map.near);
     // A name that would lie over its neighbours waits until it's looked at closer, and its number is there meanwhile. How small a bed looks decides how much is drawn in it.
     for (const bed of map.beds) {
-      const { classList, style } = bed.el, least = Math.min(bed.wide, bed.high) / u;
+      const { classList } = bed.el, { style } = bed.names, least = Math.min(bed.wide, bed.high) / u;
       bed.words.classList.toggle('tight', bed.long * u > bed.wide * 1.5 || piled(bed, u));
       bed.words.classList.toggle('low', 56 * u > bed.high);
       classList.toggle('small', least < SMALL);
@@ -361,7 +361,7 @@
     map.lineIs = now;
     undoing();
   }
-  const undoing = () => { const undo = $('[data-unline]'); if (undo) undo.disabled = !map?.lines?.length; };
+  const undoing = () => { const undo = $('[data-unlines]'); if (undo) undo.hidden = !map?.lines?.length; };
   addEventListener('change', event => { if (map?.line && event.target.form === $('form[data-line]')) noted(); });
   addEventListener('click', event => {
     if (!event.target.closest?.('[data-unline]') || !map?.line || !line()) return;

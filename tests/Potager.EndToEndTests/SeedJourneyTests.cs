@@ -53,7 +53,13 @@ public class SeedJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Link, new() { Name = "Plant these" }).ClickAsync();
         await Expect(page.Locator("#plant option:checked")).ToHaveTextAsync("Basil ‘Kind 2’");
         await page.GetByLabel("Where").SelectOptionAsync(new SelectOptionValue { Index = 1 });
-        await page.GetByLabel("None", new() { Exact = true }).CheckAsync();
+        // Only asked of what's from a packet.
+        var left = page.GetByLabel("Left in the packet afterwards");
+        var basil = await page.Locator("#plant").InputValueAsync();
+        await page.Locator("#plant").SelectOptionAsync(new SelectOptionValue { Label = "Mint" });
+        await Expect(left).ToBeHiddenAsync();
+        await page.Locator("#plant").SelectOptionAsync(basil);
+        await left.SelectOptionAsync("None");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Garden");
         await page.GotoAsync(new Uri(foyer.Address, "/potager/seeds").ToString());

@@ -44,11 +44,16 @@
                     </Field>
                     @if (seeds.Count > 0)
                     {
-                        <Choices T="SeedLeft" Legend="Left in the packet afterwards, if it's from one" Name="Form.Left" Names="Left" Value="Form.Left" Error="@Error("packet_left")" />
+                        @* potager.css shows these only when it's from a packet. *@
+                        <div class="from-packet">
+                        <Field Id="left" Label="Left in the packet afterwards" Error="@Error("packet_left")">
+                            <select class="box" id="left" name="Form.Left" aria-describedby="left-error">@foreach (var (value, name) in Left) { <option value="@value" selected="@(Form.Left == value)">@name</option> }</select>
+                        </Field>
                         @if (seeds.Any(p => p.SeedsLeft > 0))
                         {
                             <Field Id="used" Label="Seeds used, if they're counted" Error="@Error("seeds_used")"><input class="box" type="number" min="1" inputmode="numeric" id="used" name="Form.Used" value="@Form.Used" aria-describedby="used-error" /></Field>
                         }
+                        </div>
                     }
                     <Field Id="bed" Label="Where" Error="@Error("bed_id")">
                         <select class="box" id="bed" name="Form.Bed" required aria-describedby="bed-error">
@@ -193,7 +198,7 @@
             return;
         }
 
-        // What's worth knowing about it is on its own page.
-        Nav.NavigateTo(planting.Warnings.Count > 0 ? "/potager/plantings/" + planting.Id : "/potager/garden");
+        // What's worth knowing about it is on its own page. That it has nothing to climb is said in the garden too, and isn't worth stopping someone who's planting several things.
+        Nav.NavigateTo(planting.Warnings.Count > (planting.NeedsSupport ? 1 : 0) ? "/potager/plantings/" + planting.Id : "/potager/garden");
     }
 }

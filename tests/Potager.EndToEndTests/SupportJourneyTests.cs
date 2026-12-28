@@ -18,6 +18,7 @@ public partial class MapJourneyTests
         await phone.GoAsync("garden/edit");
         await page.GetByRole(AriaRole.Link, new() { Name = "Trellis or fence" }).TapAsync();
         await Expect(page.Locator("#along")).ToBeHiddenAsync();
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Undo" })).ToBeHiddenAsync();
         await page.Locator("#kind").SelectOptionAsync(new SelectOptionValue { Label = "Fence" });
         await page.Locator(".map .ground").ScrollIntoViewIfNeededAsync();
         await phone.DragAsync(await phone.AtAsync(100, 550), await phone.AtAsync(700, 550));
@@ -45,10 +46,10 @@ public partial class MapJourneyTests
         Assert.InRange(Metres(await page.Locator("#x2").InputValueAsync()), 6.8, 7.2);
         await undo.TapAsync();
         await Expect(page.Locator("#x1")).ToHaveValueAsync("");
-        await Expect(undo).ToBeDisabledAsync();
+        await Expect(undo).ToBeHiddenAsync();
         await phone.DragAsync(await phone.AtAsync(100, 550), await phone.AtAsync(500, 550));
         await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).TapAsync();
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "To climb" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "To climb", Exact = true })).ToBeVisibleAsync();
         var fence = Assert.Single(await SupportsAsync(phone.Api));
         Assert.Equal(("SUPPORT_KIND_FENCE", 180), ((string)fence["kind"]!, (int)fence["heightCm"]!));
         Assert.InRange((int)fence["lengthCm"]!, 360, 440);
@@ -88,7 +89,9 @@ public partial class MapJourneyTests
         await page.Locator("#plant").SelectOptionAsync(Plant("Beans"));
         await asked.GetByText("Yes", new() { Exact = true }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
-        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Add something to climb" })).ToBeVisibleAsync();
+        // Back to the garden, to plant the next thing, where it's said.
+        await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/potager/garden$"));
+        await Expect(page.Locator("a.li").Filter(new() { HasText = "Beans" })).ToContainTextAsync("Nothing to climb yet");
         var planting = (string)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/plantings", Ct))!["plantings"]![0]!["id"]!;
         await phone.GoAsync("plantings/" + planting);
         await page.GetByRole(AriaRole.Link, new() { Name = "Add something to climb" }).ClickAsync();

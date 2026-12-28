@@ -107,7 +107,7 @@ internal static class GardenText
     public static (Layout Value, string Name)[] Layouts { get; } = [(Layout.Unspecified, "Not said"), (Layout.Block, "A block"), (Layout.Rows, "Rows")];
 
     /// <summary>"12 plants · Ready from Sat 3 January".</summary>
-    public static string Growing(Growing g, DateOnly today) => string.Join(" · ", ((string[])[Count(g.Count), Ready(g.ReadyOn, g.Ready, today)]).Where(t => t.Length > 0));
+    public static string Growing(Growing g, DateOnly today) => string.Join(" · ", ((string[])[Count(g.Count), Ready(g.ReadyOn, g.Ready, today), g.NeedsSupport ? "Nothing to climb yet" : ""]).Where(t => t.Length > 0));
     public static string Count(int n) => n switch { 0 => "", 1 => "1 plant", _ => $"{n:#,0} plants" };
 
     /// <summary>Not the whole of its bed.</summary>
