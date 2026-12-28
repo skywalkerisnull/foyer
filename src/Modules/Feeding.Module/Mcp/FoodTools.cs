@@ -35,7 +35,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [Rpc("GetFood")]
     [McpServerTool(Name = "get_food", Title = "One food", ReadOnly = true, OpenWorld = false)]
     [Description("Everything about one food.")]
-    public async Task<string> One([Description(FoodId)] int id, CancellationToken ct) => tell.Of(await api.FoodAsync(id, tell.Zone, ct));
+    public async Task<string> One([Description(FoodId), IdOf("food")] int id, CancellationToken ct) => tell.Of(await api.FoodAsync(id, tell.Zone, ct));
 
     [Rpc("ListFoodKinds")]
     [McpServerTool(Name = "list_food_kinds", Title = "Kinds of food", ReadOnly = true, OpenWorld = false)]
@@ -80,7 +80,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysAdd))]
     [McpServerTool(Name = "add_food", Title = "Add a food", Destructive = false, OpenWorld = false)]
     [Description("Adds a food. Look in list_foods first, and say what it's made from. A name with something in it that's been reacted to asks first, unless madeFrom says so.")]
-    public async Task<string> Add(string name, [Description("Whether it's a common allergen itself.")] bool allergen = false, [Description(Every)] int? everyDays = null, [Description("From list_food_kinds.")] int[]? kindIds = null, [Description(MadeFrom)] int[]? madeFrom = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) =>
+    public async Task<string> Add(string name, [Description("Whether it's a common allergen itself.")] bool allergen = false, [Description(Every)] int? everyDays = null, [Description("From list_food_kinds.")] int[]? kindIds = null, [Description(MadeFrom), IdOf("food")] int[]? madeFrom = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) =>
         tell.Of(await api.AddAsync(Fill(new() { ClientId = Telling.IdOr(clientId), EvenIfReacted = { tell.Yes }, Tier = madeFrom is { Length: > 0 } ? FoodTier.Food : FoodTier.Ingredient }, name, allergen, everyDays, kindIds, madeFrom), ct));
 
     [Rpc("ListFoods")]
@@ -94,7 +94,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysChange))]
     [McpServerTool(Name = "change_food", Title = "Change a food", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a food. A given list replaces the whole list. Saying it isn't an allergen, or isn't made from something, asks first, and so does a new name with something in it that's been reacted to. Only what's given changes.")]
-    public async Task<string> Change([Description(FoodId)] int id, string? name = null, bool? allergen = null, [Description(Every)] int? everyDays = null, [Description("From list_food_kinds.")] int[]? kindIds = null, [Description(MadeFrom)] int[]? madeFrom = null, CancellationToken ct = default) =>
+    public async Task<string> Change([Description(FoodId), IdOf("food")] int id, string? name = null, bool? allergen = null, [Description(Every)] int? everyDays = null, [Description("From list_food_kinds.")] int[]? kindIds = null, [Description(MadeFrom), IdOf("food")] int[]? madeFrom = null, CancellationToken ct = default) =>
         tell.Of(await tell.ChangeAsync<Food>("food", id, f =>
         {
             Fill(f, name, allergen, everyDays, kindIds, madeFrom);
@@ -136,7 +136,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysDelete))]
     [McpServerTool(Name = "delete_food", Title = "Delete a food", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Deletes a food. When it was given, and any reaction to it, stay. restore_food brings it back.")]
-    public async Task<string> Delete([Description(FoodId)] int id, CancellationToken ct)
+    public async Task<string> Delete([Description(FoodId), IdOf("food")] int id, CancellationToken ct)
     {
         await api.DeleteAsync("food", id, ct);
         return "Deleted. restore_food brings it back.";
@@ -149,7 +149,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [Rpc("RestoreFood", "GetFood")]
     [McpServerTool(Name = "restore_food", Title = "Restore a food", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Brings back a food that was deleted.")]
-    public async Task<string> Restore([Description("From list_foods with deleted.")] int id, CancellationToken ct)
+    public async Task<string> Restore([Description("From list_foods with deleted."), IdOf("food")] int id, CancellationToken ct)
     {
         await api.RestoreAsync("food", id, ct);
         return tell.Of(await api.FoodAsync(id, tell.Zone, ct));
@@ -163,7 +163,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [Rpc("GetMeal")]
     [McpServerTool(Name = "get_baby_meal", Title = "One meal", ReadOnly = true, OpenWorld = false)]
     [Description("Everything about one meal.")]
-    public async Task<string> OneMeal([Description(MealId)] int id, CancellationToken ct) => tell.Of(await api.GetAsync<Meal>("recipe", id, ct));
+    public async Task<string> OneMeal([Description(MealId), IdOf("meal")] int id, CancellationToken ct) => tell.Of(await api.GetAsync<Meal>("recipe", id, ct));
 
     [Rpc("CreateMeal")]
     [AsksFirst(Says = nameof(SaysAddMeal))]
@@ -183,7 +183,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysChangeMeal))]
     [McpServerTool(Name = "change_baby_meal", Title = "Change a meal", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a meal. A given list of foods replaces the whole list. Only what's given changes, and nothing about when it was given. Putting in something that's been reacted to asks first.")]
-    public async Task<string> ChangeMeal([Description(MealId)] int id, string? name = null, FoodInMeal[]? foods = null, [Description("Leave out to keep them; empty takes them away.")] string? notes = null, CancellationToken ct = default) =>
+    public async Task<string> ChangeMeal([Description(MealId), IdOf("meal")] int id, string? name = null, FoodInMeal[]? foods = null, [Description("Leave out to keep them; empty takes them away.")] string? notes = null, CancellationToken ct = default) =>
         tell.Of(await tell.ChangeAsync<Meal>("recipe", id, m =>
         {
             Fill(m, name, foods, notes);
@@ -213,7 +213,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysDeleteMeal))]
     [McpServerTool(Name = "delete_baby_meal", Title = "Delete a meal", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Deletes a meal from those there are to give. When it was given stays. restore_baby_meal brings it back.")]
-    public async Task<string> DeleteMeal([Description(MealId)] int id, CancellationToken ct)
+    public async Task<string> DeleteMeal([Description(MealId), IdOf("meal")] int id, CancellationToken ct)
     {
         await api.DeleteAsync("recipe", id, ct);
         return "Deleted. restore_baby_meal brings it back.";
@@ -226,7 +226,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [Rpc("RestoreMeal", "GetMeal")]
     [McpServerTool(Name = "restore_baby_meal", Title = "Restore a meal", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Brings back a meal that was deleted.")]
-    public async Task<string> RestoreMeal([Description("From list_baby_meals with deleted.")] int id, CancellationToken ct)
+    public async Task<string> RestoreMeal([Description("From list_baby_meals with deleted."), IdOf("meal")] int id, CancellationToken ct)
     {
         await api.RestoreAsync("recipe", id, ct);
         return tell.Of(await api.GetAsync<Meal>("recipe", id, ct));
