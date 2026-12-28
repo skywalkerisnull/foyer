@@ -18,9 +18,11 @@
                     @if (p.SaysNew)
                     {
                         <a class="btn" href="/people/@p.Id#sign-in">No, they're somebody here</a>
-                        continue;
                     }
-                    <form method="post" action="/people/sign-in/move" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="id" value="@p.Id" /><input type="hidden" name="to" value="new" /><input type="hidden" name="from" value="attention" /><button class="btn">No, it's someone else</button></form>
+                    else
+                    {
+                        <form method="post" action="/people/sign-in/move" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="id" value="@p.Id" /><input type="hidden" name="to" value="new" /><input type="hidden" name="from" value="attention" /><button class="btn">No, it's someone else</button></form>
+                    }
                 </div>
             }
             @if (People.Any(p => !p.SaysNew)) { <p class="n">"No, it's someone else" makes them a new person here, and leaves @(People.Count == 1 ? People[0].Name : "the one they chose") without a sign-in.</p> }
