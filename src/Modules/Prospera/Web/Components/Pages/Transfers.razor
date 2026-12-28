@@ -9,6 +9,24 @@
 {
     <Notice Icon="check"><p>@(linked switch { 0 => "There was nothing clear left to confirm.", 1 => "1 transfer confirmed.", _ => $"{linked} transfers confirmed." })</p></Notice>
 }
+@if (State.Refused is null && Sure is { } done)
+{
+    <Notice Icon="check">
+        <p>@(done switch { 0 => "There was nothing left to link.", 1 => "Prospera linked 1 transfer from what you confirmed before.", _ => $"Prospera linked {done:N0} transfers from what you confirmed before." })</p>
+        @if (done > 0 && Lot is { Length: > 0 } && State.MayChange)
+        {
+            <form method="post" action="@UndoLot" hx-post="@UndoLot" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                <AntiforgeryToken />
+                <input type="hidden" name="token" value="@Lot" />
+                <button class="btn" type="submit">Undo @(done == 1 ? "it" : "them all")</button>
+            </form>
+        }
+    </Notice>
+}
+@if (State.Refused is null && Undone is { } undone)
+{
+    <Notice Icon="check"><p>@(undone switch { 0 => "There was nothing left to undo.", 1 => "1 transfer undone.", _ => $"{undone:N0} transfers undone." })@(undone > 0 ? " Prospera won't link the same ones again." : "")</p></Notice>
+}
 @if (asked.Show is TransfersAsked.Confirmed or TransfersAsked.Linked)
 {
     <section class="sheet">
@@ -29,6 +47,33 @@
 else
 {
     <section class="sheet">
+        @if (sure.Count > 0 && asked.Show.Length == 0)
+        {
+            <section class="part" id="sure">
+                <div class="part-head">
+                    <h2>@(SureCount == 1 ? "1 transfer Prospera is sure of" : $"{SureCount:N0} transfers Prospera is sure of")<Explain Label="Why Prospera is sure">Transactions with the same words went between these accounts when one of you confirmed them. Linking takes their categories off, and you can undo it.</Explain></h2>
+                    @if (State.MayChange)
+                    {
+                        <form method="post" action="@LinkSure" hx-post="@LinkSure" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                            <AntiforgeryToken />
+                            <button class="btn btn--primary" type="submit">@(SureCount == 1 ? "Link the 1 Prospera is sure of" : $"Link the {SureCount:N0} Prospera is sure of")</button>
+                        </form>
+                    }
+                </div>
+                <ul class="rows">
+                    @foreach (var route in sure)
+                    {
+                        <li>
+                            <div class="row-main">
+                                <span class="row-name">@names.AccountName(route.FromAccountId) to @names.AccountName(route.ToAccountId)</span>
+                                @if (route.WaitingCount > 0) { <span class="row-meta">@(route.WaitingCount == route.Count ? "Only one side is here" : $"{route.WaitingCount:N0} with only one side here")</span> }
+                            </div>
+                            <span class="amount">@route.Count.ToString("N0", CultureInfo.InvariantCulture)</span>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
         @if (Shows(TransfersAsked.Clear, clear.Count))
         {
             <section class="part" id="clear">
@@ -57,7 +102,7 @@ else
                 @All(TransfersAsked.Unsure, unclear.Count)
             </section>
         }
-        @if (clear.Count + unclear.Count == 0 && asked.Show is "" or TransfersAsked.Clear or TransfersAsked.Unsure)
+        @if (clear.Count + unclear.Count == 0 && (asked.Show is TransfersAsked.Clear or TransfersAsked.Unsure || (asked.Show.Length == 0 && sure.Count == 0)))
         {
             <section class="part">
                 <h2>Nothing to confirm</h2>
@@ -127,7 +172,16 @@ else
     /// <summary>How many were just confirmed.</summary>
     [SupplyParameterFromQuery(Name = "linked")] private int? Linked { get; set; }
 
+    /// <summary>How many Prospera just linked, and what undoes them.</summary>
+    [SupplyParameterFromQuery(Name = "sure")] private int? Sure { get; set; }
+    [SupplyParameterFromQuery(Name = "lot")] private string? Lot { get; set; }
+
+    /// <summary>How many of those were just undone.</summary>
+    [SupplyParameterFromQuery(Name = "undone")] private int? Undone { get; set; }
+
     private TransfersAsked asked = new();
+    /// <summary>What can be linked from what people confirmed, for each pair of accounts.</summary>
+    private IReadOnlyList<LearntRoute> sure = [];
     private HouseholdNames? names;
     private List<TransferSuggestion> clear = [];
     private List<TransferSuggestion> unclear = [];
@@ -146,6 +200,10 @@ else
 
     private string ConfirmAll => "/prospera/transfers/link-clear" + Context.Request.QueryString;
 
+    private string LinkSure => "/prospera/transfers/link-sure" + Context.Request.QueryString;
+    private string UndoLot => "/prospera/transfers/undo-lot" + Context.Request.QueryString;
+    private int SureCount => sure.Sum(r => r.Count);
+
     private string Title => asked.Show switch
     {
         TransfersAsked.Confirmed => FormattableString.Invariant($"{confirmed.TotalCount:N0} confirmed"),
@@ -163,7 +221,9 @@ else
         var ct = Context.RequestAborted;
         var (loading, suggesting, listing, linking) = (HouseholdNames.LoadAsync(Api, ct), Api.ListTransferSuggestionsAsync(ct), ListAsync(TransferLinker.Person, TransfersAsked.Confirmed), ListAsync(TransferLinker.Prospera, TransfersAsked.Linked));
         var (lost, joining) = (Api.ListMissingSidesAsync(ct), Api.ListJoinedPaymentsAsync(ct));
-        await Task.WhenAll(loading, suggesting, listing, linking, lost, joining);
+        var learning = asked.Show.Length == 0 ? Api.ListLearntTransfersAsync(ct) : Task.FromResult<IReadOnlyList<LearntRoute>>([]);
+        await Task.WhenAll(loading, suggesting, listing, linking, lost, joining, learning);
+        sure = await learning;
         joined = await joining;
         together = joined.SelectMany(p => p.Left.Concat(p.Arrived)).Select(s => s.TransactionId).ToHashSet();
         missing = [.. (await lost).Where(m => !together.Contains(m.TransactionId))];

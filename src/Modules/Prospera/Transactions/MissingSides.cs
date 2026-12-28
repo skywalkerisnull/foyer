@@ -17,9 +17,11 @@ internal static class MissingSides
     public static Task<List<TransactionEntity>> FindAsync(ProsperaDbContext db, DateOnly today, CancellationToken ct)
     {
         var late = today.AddDays(-PaymentLinker.WaitingDays);
+        // One that is only a name has no records to be late with.
+        var names = db.Accounts.Where(NamedAccounts.IsOnlyAName(db)).Select(a => a.Id);
         return (from t in db.Transactions.AsNoTracking()
                 join a in db.Accounts on t.TransferAccountId equals a.Id
-                where a.Source == BalanceSource.Transactions && t.Date >= a.OpeningDate
+                where a.Source == BalanceSource.Transactions && t.Date >= a.OpeningDate && !names.Contains(a.Id)
                     && (t.Date < late || a.ClosedOn != null || db.Transactions.Any(o => o.AccountId == a.Id && o.Date > t.Date.AddDays(TransferMatcher.MaxDaysApart)))
                 orderby t.Date descending, t.Id
                 select t).ToListAsync(ct);

@@ -20,7 +20,7 @@
                 {
                     <li>
                         <div class="row-main"><span class="row-name">@Names.AccountName(other.AccountId)</span><span class="row-meta">@DayText.Short(other.Date) (@Apart(other)), @other.Description</span></div>
-                        <div class="row-end--acts"><PostButton Action="@($"{Self}/link/{other.Id}")" Label="Link" Says="@($"Link {Names.AccountName(other.AccountId)}, {DayText.Short(other.Date)}")" Said="Linked as a transfer" /></div>
+                        <div class="row-end--acts"><PostButton Action="@($"{Self}/link/{other.Id}")" Label="Link" Says="@($"Link {Names.AccountName(other.AccountId)}, {DayText.Short(other.Date)}")" Said="Linked as a transfer">@Tick(alikeThere.GetValueOrDefault(other.AccountId))</PostButton></div>
                     </li>
                 }
             </ul>
@@ -28,7 +28,7 @@
         @if (!IsTransfer)
         {
             <PostForm Action="@(Self + "/transfer")" Submit="Mark as a transfer" Title="@(others.Count == 0 ? "Which account is it?" : "None of these?")">
-                <Field Name="account_id" Label="@(Row.AmountCents < 0 ? "Went to" : "Came from")" Hint="A card whose file you haven't imported yet, or super, property or a loan." Context="f">
+                <Field Name="account_id" Label="@(Row.AmountCents < 0 ? "Went to" : "Came from")" Hint="It can be an account whose file you haven't imported yet." Context="f">
                     <select class="select" @attributes="f.Attributes">
                         <option value="">Choose an account</option>
                         @if (Elsewhere.Any())
@@ -37,6 +37,9 @@
                                 @foreach (var account in Elsewhere) { <option value="@account.Id" selected="@(account.Id == f.Value)">@account.Name</option> }
                             </optgroup>
                         }
+                        <optgroup label="Not in Prospera yet">
+                            @foreach (var (value, name) in NotHere) { <option value="@value" selected="@(value == f.Value)">@name, not in Prospera yet</option> }
+                        </optgroup>
                         @if (Names.ValueAccounts.Any())
                         {
                             <optgroup label="Accounts kept by their value">
@@ -45,6 +48,8 @@
                         }
                     </select>
                 </Field>
+                @Tick(alike)
+                @if (alike > 0) { <p class="hint">One whose other side should be here already and isn't is left for you.</p> }
                 <p class="hint">It counts as a transfer at once, and has no category until you undo this.</p>
             </PostForm>
         }
@@ -53,13 +58,27 @@
 
 @code {
     private IReadOnlyList<Transaction> others = [];
+    /// <summary>How many others say the same, and how many of them can go to each account that is listed.</summary>
+    private int alike;
+    private readonly Dictionary<string, int> alikeThere = [];
 
-    private IEnumerable<Account> Elsewhere => Names.TransactionAccounts.Where(a => a.Id != Row!.AccountId);
+    /// <summary>The accounts that are only a name, and one for each person who has none.</summary>
+    private IEnumerable<(string Value, string Name)> NotHere =>
+        Names.Accounts.Where(a => a.OnlyAName && a.Id != Row!.AccountId).Select(a => (a.Id, a.Name))
+            .Concat(Names.People.Where(p => !Names.Accounts.Any(a => a.OnlyAName && a.Owners.Any(o => o.PersonId == p.Id))).Select(p => (TransactionForms.PersonPrefix + p.Id, $"{p.DisplayName}'s account")));
+
+    private static RenderFragment? Tick(int count) => count == 0 ? null
+        : @<label class="check"><input type="checkbox" name="alike" value="true" checked /><span>And the @TransactionForms.Others(count)</span></label>;
+
+    private IEnumerable<Account> Elsewhere => Names.TransactionAccounts.Where(a => a.Id != Row!.AccountId && !a.OnlyAName);
 
     protected override async Task LoadAsync(Transaction row, CancellationToken ct)
     {
         if (row.Parts.Count > 0 || row.TransferTransactionId.Length > 0 || !Names.IsOpen(row.AccountId) || (row.TransferAccountId.Length > 0 && !TransferText.IsWaiting(row, Names))) return;
         others = await Api.ListOtherHalvesAsync(row.Id, ct);
+        if (row.TransferAccountId.Length == 0) alike = await Api.CountAlikeTransactionsAsync(row.Id, ct: ct);
+        if (alike == 0) return;
+        foreach (var account in others.Select(o => o.AccountId).Distinct()) alikeThere[account] = await Api.CountAlikeTransactionsAsync(row.Id, account, ct);
     }
 
     private string Apart(Transaction other)

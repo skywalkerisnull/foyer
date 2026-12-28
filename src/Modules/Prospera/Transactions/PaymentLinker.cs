@@ -8,8 +8,8 @@ using Prospera.Server.Recurring;
 namespace Prospera.Server.Transactions;
 
 /// <summary>
-/// What Prospera links by itself when transactions arrive, and only when it is certain, which is never when there are two ways to pair a transaction: a side that was waiting for this one, a
-/// pair there is other evidence for, and a recurring transfer whose other side isn't here yet. Each is written down with why,
+/// What Prospera links by itself when transactions arrive, and only when it is certain, which is never when there are two ways to pair a transaction that would count differently: a side that was
+/// waiting for this one, a pair there is other evidence for, a recurring transfer whose other side isn't here yet, and what goes where people said the same words go. Each is written down with why,
 /// shown, and undone in one tap. It moves no money and changes no amount.
 /// </summary>
 public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder changes, RecurringOccurrences occurrences, PaymentSettler settler)
@@ -46,21 +46,104 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
         var fits = await CompleteAsync(fresh, first, last, suggested, accounts, ct);
 
         var paid = await PaidTransfersAsync(first, last, ct);
-        await LinkCertainAsync(suggestions, fresh, fits, paid, accounts, ct);
+        var routes = await LearntTransfers.RoutesAsync(db, ct);
+        await LinkCertainAsync(suggestions, fresh, fits, paid, routes, accounts, ct);
         // The bank's word gives way to the transfer. Undoing the link puts it back.
         await ClearedCategories.ClearAsync(db, changes, linked, ct);
         await db.SaveChangesAsync(ct);
         await MarkRecurringAsync([.. fresh.Except(suggested).Except(fits)], paid, accounts, ct);
         await ClearedCategories.ClearAsync(db, changes, linked, ct);
+        await db.SaveChangesAsync(ct);
+        // Words mean what they did before these came, so of what waits for no other side only these can be certain now. Any pair can.
+        await LinkLearntAsync(await LearntTransfers.PlanAsync(db, routes, fresh, ct), accounts, ct);
         // A credit that was taken for a refund is a payment after all.
         await PaymentSettler.DissolveAsync(db, changes, linked, ct, waited);
         await db.SaveChangesAsync(ct);
         // What came in may be the payment, or the purchases that an earlier one was for.
         // A payment can have waited on its card for the account it came from.
+        (first, last) = (linked.Select(r => r.Date).Append(first).Min(), linked.Select(r => r.Date).Append(last).Max());
         await settler.SettleCertainAsync([.. accounts.Keys], first.AddDays(-WaitingDays), last.AddDays(PaymentSettler.Days), ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
+
+    /// <summary>
+    /// Links and marks everything that what people confirmed makes certain, however old: after a person confirmed one, and when asked to. Its own
+    /// database transaction, with every account locked. Who asks must be known already. Returns what it did, to undo it together.
+    /// </summary>
+    public Task<LinkedLot> LinkLearntAsync(CancellationToken ct) =>
+        LinkLotAsync(async () => await LearntTransfers.PlanAsync(db, await LearntTransfers.RoutesAsync(db, ct), null, ct), byPerson: false, ct);
+
+    /// <summary>
+    /// The same for the others that say the same as one a person linked or marked. The person said so of them too, so the links are theirs, and teach.
+    /// </summary>
+    public Task<LinkedLot> LinkAlikeAsync(Guid id, Guid other, CancellationToken ct) => LinkLotAsync(
+        async () => await db.Transactions.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct) is { } one ? await LearntTransfers.AlikePlanAsync(db, one, other, ct) : LearntPlan.Nothing,
+        byPerson: true, ct);
+
+    private async Task<LinkedLot> LinkLotAsync(Func<Task<LearntPlan>> planned, bool byPerson, CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        linked.Clear();
+        waited.Clear();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var accounts = await db.LockAccountsAsync(await db.Accounts.Select(a => a.Id).ToListAsync(ct), ct);
+        var plan = await planned();
+        if (plan.IsEmpty) return new();
+        await LinkLearntAsync(plan, accounts, ct, byPerson);
+        await PaymentSettler.DissolveAsync(db, changes, linked, ct, waited);
+        await db.SaveChangesAsync(ct);
+        // Their numbers run on, and nothing else links while every account is locked.
+        var made = db.ChangeTracker.Entries<ChangeEntity>().Select(e => e.Entity.Id).Order().ToList();
+        var (first, last) = (linked.Min(r => r.Date), linked.Max(r => r.Date));
+        await settler.SettleCertainAsync([.. linked.Select(r => r.AccountId).Distinct()], first, last, ct);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new() { Count = plan.Pairs.Count + plan.OneSided.Count, WaitingCount = plan.OneSided.Count, Token = string.Create(CultureInfo.InvariantCulture, $"{made[0]}-{made[^1]}") };
+    }
+
+    private async Task LinkLearntAsync(LearntPlan plan, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct, bool byPerson = false)
+    {
+        if (plan.IsEmpty) return;
+        var ids = plan.Pairs.SelectMany(p => new[] { p.OutId, p.InId }).Concat(plan.OneSided.Select(s => s.Id)).ToArray();
+        var rows = await db.Transactions.Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
+        var now = new List<TransactionEntity>(rows.Count);
+        foreach (var (outId, inId, reason) in plan.Pairs)
+        {
+            var (outgoing, incoming) = (rows[outId], rows[inId]);
+            var id = Guid.CreateVersion7();
+            foreach (var row in new[] { outgoing, incoming })
+            {
+                // A side that was waiting keeps who said it was a transfer, and why.
+                if (row.TransferAccountId is null) (row.LinkedBy, row.LinkedReason) = byPerson ? (LinkSource.Person, "") : (LinkSource.Prospera, Short(reason));
+                else waited.Add(row.Id);
+                (row.TransferId, row.TransferAccountId) = (id, null);
+                now.Add(row);
+            }
+
+            Record(id, outgoing, incoming, accounts, reason);
+        }
+
+        foreach (var (id, other, reason) in plan.OneSided)
+        {
+            Mark(rows[id], accounts[other], reason);
+            if (byPerson) (rows[id].LinkedBy, rows[id].LinkedReason) = (LinkSource.Person, "");
+            now.Add(rows[id]);
+        }
+
+        linked.AddRange(now);
+        await ClearedCategories.ClearAsync(db, changes, now, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private void Mark(TransactionEntity row, AccountEntity other, string reason)
+    {
+        (row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (other.Id, LinkSource.Prospera, Short(reason));
+        changes.Record(RecordTypes.Transaction, row.Id, Marked, [new("transfer_account", null, other.Name), new(By, null, Name), new("reason", null, reason)]);
+    }
+
+    /// <summary>What the change record calls these, by which a lot is found again.</summary>
+    internal const string Marked = "marked", Linked = "linked", By = "by";
 
     /// <summary>Whether a rule or a person said what it was for. What the bank's word sorted may be a transfer all the same.</summary>
     internal static bool IsSorted(TransactionEntity row) => row.CategoryId is not null && row.CategorisedBy != CategorySource.Bank;
@@ -127,7 +210,7 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
         }
     }
 
-    private async Task LinkCertainAsync(IReadOnlyList<Suggestion> suggestions, HashSet<Guid> fresh, HashSet<Guid> fits, IReadOnlyDictionary<Guid, Paid> paid,
+    private async Task LinkCertainAsync(IReadOnlyList<Suggestion> suggestions, HashSet<Guid> fresh, HashSet<Guid> fits, IReadOnlyDictionary<Guid, Paid> paid, TransferRoutes routes,
         IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
     {
         var clear = suggestions.Where(s => s.Unambiguous && (fresh.Contains(s.OutId) || fresh.Contains(s.InId)) && !fits.Contains(s.OutId) && !fits.Contains(s.InId)).ToList();
@@ -145,7 +228,7 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
             string reason;
             // Both have to be the two sides of one date. The other side is found by its amount, which a refund can have too.
             if (paid.TryGetValue(outgoing.Id, out var due) && paid.GetValueOrDefault(incoming.Id) == due && !refunds.Contains(incoming.Id) && due.From == outgoing.AccountId && due.To == incoming.AccountId) reason = $"pays {due.Item}, due {Day(due.Due)}";
-            else if (before.TryGetValue((outgoing.AccountId, incoming.AccountId, Words(outgoing.MatchText), Words(incoming.MatchText)), out var last)) reason = $"as on {Day(last)}";
+            else if (before.TryGetValue((outgoing.AccountId, incoming.AccountId, Words(outgoing.MatchText), Words(incoming.MatchText)), out var last) && !InDoubt(outgoing) && !InDoubt(incoming)) reason = $"as on {Day(last)}";
             else continue;
 
             var id = Guid.CreateVersion7();
@@ -154,6 +237,8 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
 
             Record(id, outgoing, incoming, accounts, reason);
         }
+
+        bool InDoubt(TransactionEntity row) => routes.InDoubt(new(row.Id, row.AccountId, row.Date, row.AmountCents, Words(row.MatchText)));
     }
 
     /// <summary>Marks what pays a recurring transfer, and whose other side isn't here, as waiting for it.</summary>
@@ -177,9 +262,8 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
             // Another transfer it could pay as well, to somewhere else: a person says which.
             if (transfers.Any(i => (i.AccountId == row.AccountId ? i.OtherAccountId : i.OtherAccountId == row.AccountId ? i.AccountId : other) != other && CouldPay(i, row))) continue;
             var reason = $"pays {due.Item}, due {Day(due.Due)}";
-            (row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (other, LinkSource.Prospera, Short(reason));
+            Mark(row, target, reason);
             linked.Add(row);
-            changes.Record(RecordTypes.Transaction, row.Id, "marked", [new("transfer_account", null, target.Name), new("by", null, Name), new("reason", null, reason)]);
         }
     }
 
@@ -221,15 +305,15 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
     }
 
     private void Record(Guid id, TransactionEntity outgoing, TransactionEntity incoming, IReadOnlyDictionary<Guid, AccountEntity> accounts, string reason) =>
-        changes.Record(RecordTypes.Transfer, id, "linked",
-            [.. FieldChange.Between([], TransferLinks.Describe(outgoing, incoming, accounts)), new("by", null, Name), new("reason", null, reason)]);
+        changes.Record(RecordTypes.Transfer, id, Linked,
+            [.. FieldChange.Between([], TransferLinks.Describe(outgoing, incoming, accounts)), new(By, null, Name), new("reason", null, reason)]);
 
     /// <summary>A description's words, its numbers aside: a reference number differs each time.</summary>
     internal static string Words(string matchText) => Spaces().Replace(Digits().Replace(matchText, " "), " ").Trim();
 
     private static string Short(string reason) => reason.Length <= TransactionEntity.ReasonMax ? reason : reason[..TransactionEntity.ReasonMax];
 
-    private static string Day(DateOnly date) => date.ToString("d MMM", CultureInfo.InvariantCulture);
+    internal static string Day(DateOnly date) => date.ToString("d MMM", CultureInfo.InvariantCulture);
 
     [GeneratedRegex("[0-9]+")]
     private static partial Regex Digits();

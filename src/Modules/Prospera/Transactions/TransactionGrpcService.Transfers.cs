@@ -97,6 +97,8 @@ public sealed partial class TransactionGrpcService
         var outId = read.Id("out_id", request.OutId);
         var inId = read.Id("in_id", request.InId);
         if (outId is not null && outId == inId) read.Wrong("in_id", "Choose two different transactions.");
+        var alikeId = read.OptionalId("alike_id", request.AlikeId);
+        if (alikeId is not null && alikeId != outId && alikeId != inId) read.Wrong("alike_id", "Choose one of the two transactions.");
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
 
@@ -131,8 +133,14 @@ public sealed partial class TransactionGrpcService
         await settler.SettleCertainAsync([incoming.AccountId], incoming.Date, incoming.Date, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        // What a person says of one is known of those like it.
+        var followed = alikeId is { } alike ? await linker.LinkAlikeAsync(alike, alike == outId ? incoming.AccountId : outgoing.AccountId, ct)
+            : request.OnlyThese ? new() : await linker.LinkLearntAsync(ct);
+        Guid[] ids = [outgoing.Id, incoming.Id];
+        rows = await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync(ct);
+        if (rows.Count == 2) (outgoing, incoming) = (rows.Single(r => r.Id == outId), rows.Single(r => r.Id == inId));
         var messages = await ToMessagesAsync([outgoing, incoming], ct);
-        return new() { Outgoing = messages[0], Incoming = messages[1] };
+        return new() { Outgoing = messages[0], Incoming = messages[1], Followed = followed.Count > 0 ? followed : null };
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
@@ -165,18 +173,22 @@ public sealed partial class TransactionGrpcService
         var ct = context.CancellationToken;
         var read = new Fields();
         var id = read.Id("transaction_id", request.TransactionId);
-        var targetId = read.Id("account_id", request.AccountId);
+        var personId = read.OptionalId("person_id", request.PersonId);
+        if (personId is not null && request.AccountId.Length > 0) read.Wrong("person_id", "Choose an account or a person, not both.");
+        var targetId = personId is null ? read.Id("account_id", request.AccountId) : null;
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var accountId = await db.Transactions.Where(t => t.Id == id).Select(t => (Guid?)t.AccountId).SingleOrDefaultAsync(ct) ?? throw RpcErrors.NotFound("Transaction");
+        if (personId is { } theirsToBe) targetId = await NamedAccountAsync(theirsToBe, ct);
         // The other account is locked too, so where its balance comes from can't change meanwhile. Nothing on it changes, so it may be closed by now.
         var accounts = await db.LockAccountsAsync([accountId, targetId!.Value], ct);
         var target = accounts.GetValueOrDefault(targetId.Value) ?? throw RpcErrors.NotFound("Account");
         accounts[accountId].RequireOpen();
         var row = await db.Transactions.SingleOrDefaultAsync(t => t.Id == id, ct) ?? throw RpcErrors.NotFound("Transaction");
-        if (row.IsTransfer) throw AlreadyTransfer();
+        // Prospera may have marked it the same since the page was opened: then it is the person's from now on.
+        if (row.IsTransfer && !(row.TransferAccountId == target.Id && row.LinkedBy == LinkSource.Prospera)) throw AlreadyTransfer();
         if (row.IsSplit) throw AlreadySplit();
         if (target.Id == row.AccountId) throw RpcErrors.Precondition("A transfer is between two different accounts.");
         // Money moved after an account closed can't have gone there. On its last day it can: that is how it was emptied.
@@ -194,7 +206,8 @@ public sealed partial class TransactionGrpcService
             row = await db.Transactions.AsNoTracking().SingleAsync(t => t.Id == row.Id, ct);
         }
 
-        return new() { Transaction = await ToMessageAsync(row, ct) };
+        var followed = request.Alike ? await linker.LinkAlikeAsync(row.Id, target.Id, ct) : new();
+        return new() { Transaction = await ToMessageAsync(row, ct), Followed = followed.Count > 0 ? followed : null };
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]

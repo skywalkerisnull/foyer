@@ -98,7 +98,8 @@ service TransactionService {
   }
 
   // Links two transactions as a transfer and takes their categories off. FAILED_PRECONDITION unless they are
-  // in different accounts with opposite amounts, and neither is a transfer already.
+  // in different accounts with opposite amounts, and neither is a transfer already. Others that this makes certain are linked too,
+  // as LinkLearntTransfers does.
   rpc LinkTransfer(LinkTransferRequest) returns (LinkTransferResponse) {
     option (google.api.http) = {
       post: "/v1/transfers"
@@ -114,6 +115,37 @@ service TransactionService {
     };
   }
 
+  // Lists the transfers that are certain from what people confirmed, counted for each pair of accounts, the most first: the words on
+  // either side went to the other's account before, and whatever else it could belong to would count the same. Changes nothing.
+  rpc ListLearntTransfers(ListLearntTransfersRequest) returns (ListLearntTransfersResponse) {
+    option (google.api.http) = {get: "/v1/transfers:learnt"};
+  }
+
+  // Counts the others that say the same as a transaction: in its account, the same way, with the same words, not a transfer, and sorted by nobody.
+  // With an account, only those that can go there.
+  rpc CountAlikeTransactions(CountAlikeTransactionsRequest) returns (CountAlikeTransactionsResponse) {
+    option (google.api.http) = {get: "/v1/transactions/{transaction_id}/alike"};
+  }
+
+  // Links everything that ListLearntTransfers counts, and takes the categories off. A side whose other account has no records for those
+  // days is marked as a transfer that waits for its other side.
+  rpc LinkLearntTransfers(LinkLearntTransfersRequest) returns (LinkLearntTransfersResponse) {
+    option (google.api.http) = {
+      post: "/v1/transfers:linkLearnt"
+      body: "*"
+      response_body: "lot"
+    };
+  }
+
+  // Undoes what was linked together, as UnlinkTransfer does for each, so Prospera never links those again. Leaves what is no longer linked
+  // as it was then, and what is on a closed account.
+  rpc UndoLinkedLot(UndoLinkedLotRequest) returns (UndoLinkedLotResponse) {
+    option (google.api.http) = {
+      post: "/v1/transfers:undoLot"
+      body: "*"
+    };
+  }
+
   // Marks one transaction as a transfer to or from another account, and takes its category off. That account's
   // balance doesn't change. For an account with transactions of its own, the other side is waited for: it is
   // linked when it is there, or arrives within ten days of this one's date, unless two could be it. FAILED_PRECONDITION when this is a
@@ -123,6 +155,11 @@ service TransactionService {
       post: "/v1/transactions/{transaction_id}:markTransfer"
       body: "*"
       response_body: "transaction"
+      // The whole answer, with the others that became transfers too.
+      additional_bindings {
+        post: "/v1/transactions/{transaction_id}:markTransfers"
+        body: "*"
+      }
     };
   }
 
@@ -577,6 +614,11 @@ message LinkTransferRequest {
   string out_id = 1;
   // The id of the transaction that put it in.
   string in_id = 2;
+  // The id of one of the two, for the others that say the same as it to go to the same account: those in its account, the same way, with
+  // the same words, that nobody sorted. One with two answers, or whose other side should be here and isn't, is left. May be left out.
+  string alike_id = 3;
+  // Whether no others are linked because of this one. Not used with alike_id.
+  bool only_these = 4;
 }
 
 // The transactions linked.
@@ -585,6 +627,74 @@ message LinkTransferResponse {
   Transaction outgoing = 1;
   // The one that put it in.
   Transaction incoming = 2;
+  // Others like it that Prospera linked because of this one; not set when there were none.
+  LinkedLot followed = 3;
+}
+
+// Transfers that were linked together, from what people confirmed.
+message LinkedLot {
+  // How many transfers there are.
+  int32 count = 1;
+  // How many of them wait for their other side.
+  int32 waiting_count = 2;
+  // What UndoLinkedLot takes to undo them; empty when there are none.
+  string token = 3;
+}
+
+// Asks for the transfers that are certain from what people confirmed.
+message ListLearntTransfersRequest {}
+
+// The transfers, counted.
+message ListLearntTransfersResponse {
+  // Each pair of accounts, the most transfers first.
+  repeated LearntRoute routes = 1;
+}
+
+// Transfers from one account to another that can be linked.
+message LearntRoute {
+  // The id of the account the money left.
+  string from_account_id = 1;
+  // The id of the account it went to.
+  string to_account_id = 2;
+  // How many transfers there are.
+  int32 count = 3;
+  // How many of them have only one side here.
+  int32 waiting_count = 4;
+}
+
+// Asks how many others say the same as a transaction.
+message CountAlikeTransactionsRequest {
+  // The transaction's id.
+  string transaction_id = 1;
+  // The id of the account they would go to or come from. May be left out.
+  string account_id = 2;
+}
+
+// The answer.
+message CountAlikeTransactionsResponse {
+  // How many there are, without the transaction itself.
+  int32 count = 1;
+}
+
+// Links the transfers that are certain from what people confirmed.
+message LinkLearntTransfersRequest {}
+
+// The transfers were linked.
+message LinkLearntTransfersResponse {
+  // What was linked.
+  LinkedLot lot = 1;
+}
+
+// Undoes transfers that were linked together.
+message UndoLinkedLotRequest {
+  // The token of the lot.
+  string token = 1;
+}
+
+// The transfers were undone.
+message UndoLinkedLotResponse {
+  // How many there were.
+  int32 count = 1;
 }
 
 // Links every pair that is in no doubt.
@@ -601,13 +711,21 @@ message MarkTransferToAccountRequest {
   // The transaction's id.
   string transaction_id = 1;
   // The id of the account at the other end, not the transaction's own. It may be closed.
+  // Left out when person_id is given.
   string account_id = 2;
+  // The id of a person whose account isn't in Prospera yet. Their account that is only a name is the other end, and is made when they
+  // have none.
+  string person_id = 3;
+  // Whether the others that say the same are marked or linked too, as with alike_id when linking.
+  bool alike = 4;
 }
 
 // The transaction after the change.
 message MarkTransferToAccountResponse {
   // The transaction, now a transfer.
   Transaction transaction = 1;
+  // The others that say the same; not set when there were none.
+  LinkedLot followed = 2;
 }
 
 // Undoes a transfer.

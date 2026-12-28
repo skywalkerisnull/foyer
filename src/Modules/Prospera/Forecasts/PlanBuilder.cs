@@ -66,6 +66,9 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
             .Select((p, i) => new PlanPerson(p.Id, p.DisplayName, i, deductions.GetValueOrDefault(p.Id))).ToList();
 
         var stored = await db.Accounts.AsNoTracking().Include(a => a.Shares).Where(a => a.ClosedOn == null).OrderBy(a => a.Id).ToListAsync(ct);
+        var items = await occurrences.ItemsAsync(ct);
+        var outside = await OutsideAsync(stored, items, ct);
+        stored.RemoveAll(a => outside.ContainsKey(a.Id));
         var opening = await balances.DetailAsync(db.Accounts, start.AddDays(-1), ct);
         // One that opens on the first day has no balance the day before.
         var first = await balances.DetailAsync(db.Accounts, start, ct);
@@ -84,7 +87,6 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                 [.. account.Shares.Select(s => new Owner(s.PersonId, s.BasisPoints, order[s.PersonId]))], Terms(account, own, assumptions, open, start, gaps)));
         }
 
-        var items = await occurrences.ItemsAsync(ct);
         var records = await RecordsAsync(open, opening, start, ct);
         var due = await occurrences.BetweenAsync(records.DueFrom(items), start.AddDays(OccurrenceMatcher.Margin), ct);
         var skipped = await SkippedAsync(items, due, start, ct);
@@ -177,6 +179,23 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
             if (kept.RentalId is not null && before.TryGetValue(item.Id, out var had)) flowsBefore.Add(new(kept, had.Times, had.Assumed));
         }
 
+        // Money to and from an account that is only a name comes from outside the forecast, or leaves it: nothing says what is in that account.
+        foreach (var item in every.Where(i => i.Kind == RecurringKind.Transfer).OrderBy(i => i.Id))
+        {
+            var sent = ToFlow(item, start, null);
+            var (from, to) = (sent.Account, sent.ToAccount!.Value);
+            if (outside.ContainsKey(from) == outside.ContainsKey(to) || !(open.ContainsKey(from) || open.ContainsKey(to)) || !TermRepayments.GoesOn(item, start)) continue;
+            var comes = outside.ContainsKey(from);
+            if (comes && repaid.Contains(to))
+            {
+                gaps.Add(new(ForecastGapKind.RepaidByTerms, item.Name, $"{open[to].Name} is repaid by its own terms, so this transfer is left out.", to, item.Id));
+                continue;
+            }
+
+            if (Standing(comes ? sent with { Kind = FlowKind.Income, Account = to, ToAccount = null } : sent with { Kind = FlowKind.Bill, ToAccount = null }, still, paidDown, budgets) is not { } kept) continue;
+            flows.AddRange(Without(item.Schedule, skipped.GetValueOrDefault(item.Id, [])).SelectMany(s => Stepped(kept with { Schedule = s }, item, start)));
+        }
+
         // An envelope of the budget that pays a loan has the terms' repayment taken off it by itself. In another budget's, all of a transfer comes off.
         RecurringItemEntity? Enveloped(RecurringItemEntity item) => !toward.TryGetValue(item.Id, out var own) ? byTerms.Contains(item.Id) ? null : item
             : BudgetHaving(TermRepayments.From(item, start)) != BudgetHaving(own.Terms.PaidFrom) ? item : own.Cents == 0 ? item : TermRepayments.Besides(item, own.Cents);
@@ -206,18 +225,33 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                 + $" is paid besides what {name}'s own terms repay, until it is cleared, because your recurring transfers to it come to more than that.", loan, item.Id, now * item.Schedule.PerYear / 52));
         }
 
-        var history = await HistoryAsync(budgets, open, accounts, items, every, repaid, still, paidDown, byLoan, taxed: planPays.Count > 0, start, gaps, ct);
+        var history = await HistoryAsync(budgets, open, outside, accounts, items, every, repaid, still, paidDown, byLoan, taxed: planPays.Count > 0, start, gaps, ct);
         flows.AddRange([.. paidDown.Values.SelectMany(p => p.Flows), .. history.Flows]);
         flows.AddRange(catchUp.Flows);
 
         var interest = await RentalInterestAsync(rentals, still, open, items, start, gaps, ct);
-        var plan = new Plan(start, start, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, [.. items.Select(Enveloped).OfType<RecurringItemEntity>()], accounts, history.Covered, history.Spends, start, gaps), .. history.Spending],
+        var plan = new Plan(start, start, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, [.. items.Select(Enveloped).OfType<RecurringItemEntity>(), .. every.Where(i => i.OtherAccountId is { } to && open.ContainsKey(i.AccountId) && outside.ContainsKey(to))], accounts, history.Covered, history.Spends, start, gaps), .. history.Spending],
             [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.GetValueOrDefault(loan)?.Kind.Terms() == TermsKind.Loan ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome,
                 InterestYearlyCents: interest.GetValueOrDefault(r.PropertyAccountId), InterestUntil: r.LoanAccountId is { } owed ? paidDown.GetValueOrDefault(owed)?.Last : null))],
             new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore, await EarnedAsync(accounts, open, start, gaps, ct)));
         var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
         if (withoutTax) (plan, gaps) = (WithoutTax(plan), [.. gaps.Where(g => !AboutTax.Contains(g.Kind))]);
         return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered);
+    }
+
+    /// <summary>
+    /// Accounts that are only a name (<see cref="NamedAccounts"/>) and have money moved to or from them, with what they are called. A balance of zero that
+    /// money only leaves would fall below it for ever. One that something else is paid into or from is taken as it is.
+    /// </summary>
+    private async Task<Dictionary<Guid, string>> OutsideAsync(List<AccountEntity> stored, IReadOnlyList<RecurringItemEntity> items, CancellationToken ct)
+    {
+        var names = (await db.OnlyNamesAsync(ct)).ToHashSet();
+        if (names.Count == 0) return [];
+        var moved = (await db.Transactions.Where(t => t.TransferAccountId != null && names.Contains(t.TransferAccountId.Value)).Select(t => t.TransferAccountId!.Value).Distinct().ToListAsync(ct)).ToHashSet();
+        moved.UnionWith(items.Where(i => i.Kind == RecurringKind.Transfer).SelectMany(i => new[] { i.AccountId, i.OtherAccountId!.Value }));
+        moved.ExceptWith(items.Where(i => i.Kind != RecurringKind.Transfer).Select(i => i.AccountId));
+        moved.ExceptWith(await db.AccountTerms.Select(t => t.PaidFromAccountId).Concat(db.AccountTerms.Select(t => t.IncomePaidToAccountId)).Where(id => id != null).Select(id => id!.Value).ToListAsync(ct));
+        return stored.Where(a => names.Contains(a.Id) && moved.Contains(a.Id)).ToDictionary(a => a.Id, a => a.Name);
     }
 
     /// <summary>The plan with nothing in it that is for tax.</summary>
