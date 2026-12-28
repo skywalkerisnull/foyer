@@ -235,6 +235,32 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         return new();
     }
 
+    /// <summary>
+    /// Deletes an account that was only ever there for some bank files, in the caller's transaction, which has locked it. It stays, and false is returned, when
+    /// anything else is on it: an entry, a file of another time, its place in the budget, a reconciliation even if unfinished, or something that uses it.
+    /// </summary>
+    internal async Task<bool> DeleteUnusedAsync(Guid id, Guid batch, CancellationToken ct)
+    {
+        if (await EarliestEntryAsync(id, ct) is not null || await db.Imports.AnyAsync(i => i.AccountId == id && i.BatchId != batch && i.State != ImportState.Discarded, ct)
+            || await db.BudgetAccounts.AnyAsync(b => b.AccountId == id, ct) || await db.Reconciliations.AnyAsync(r => r.AccountId == id, ct)) return false;
+        db.ChangeTracker.Clear();
+        var account = await db.Accounts.Include(a => a.Shares).ThenInclude(s => s.Person).SingleAsync(a => a.Id == id, ct);
+        if (account.ClosedOn is not null) return false;
+        changes.Record(RecordTypes.Account, id, "deleted", FieldChange.Between(Describe(account), []));
+        db.Accounts.Remove(account);
+        try
+        {
+            // Refused, this goes back to where it was before the save, and the caller's transaction goes on.
+            await db.SaveChangesAsync(ct);
+            return true;
+        }
+        catch (DbUpdateException ex) when (RpcErrors.IsBrokenReference(ex))
+        {
+            db.ChangeTracker.Clear();
+            return false;
+        }
+    }
+
     public override async Task<ListValuesResponse> ListValues(ListValuesRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

@@ -23,6 +23,19 @@ public class CsvMappingGuesserTests
         new CsvMapping(true, 0, 5, 1, null, null, 6, "dd MMM yy", false),
         Guess("Date,Amount,Account Number,,Transaction Type,Transaction Details,Balance,Category,Merchant Name\n25 Dec 26,-4.50,123456789,,DEBIT CARD,COFFEE,95.50,Food,Cafe\n"));
 
+    /// <summary>As NAB's file was in December 2026, with a second date at the end.</summary>
+    [Theory]
+    [InlineData("25 Dec 26", "123456789", "dd MMM yy")]
+    [InlineData("25-Dec-26", "1.23E+08", "dd-MMM-yy")] // opened in Excel and saved again
+    public void NAB_with_the_date_it_was_processed(string date, string account, string format)
+    {
+        var file = "Date,Amount,Account Number,,Transaction Type,Transaction Details,Balance,Category,Merchant Name,Processed On\n"
+            + $"{date},41.15,{account},,TRANSFER CREDIT,ONLINE Invented one,207.40,Internal transfers,,{date}\n{date},41.15,{account},,TRANSFER CREDIT,ONLINE Invented two,166.25,Internal transfers,,{date}\n";
+        Assert.Equal(new CsvMapping(true, 0, 5, 1, null, null, 6, format, false), Guess(file));
+        var said = CsvAccount.Read(Encoding.UTF8.GetBytes(file));
+        Assert.Equal((account.Contains('E') ? null : "6789", null), (said.LastFour, said.Name)); // a number Excel has shortened says nothing
+    }
+
     /// <summary>Australian English shortens the months to "June", "July" and "Sept"; the rest have three letters.</summary>
     [Theory]
     [InlineData("29 Sept 26", 9)]

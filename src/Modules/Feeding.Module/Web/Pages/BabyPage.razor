@@ -60,7 +60,7 @@
         var ct = Context.RequestAborted;
         if (!HttpMethods.IsGet(Context.Request.Method)) Rights.Need("baby");
         baby = await Api.GetAsync<Baby>("baby", 0, ct);
-        fields = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(ct)) : Forms.Of(baby);
+        fields = Context.Request.HasFormContentType ? Forms.InGrams(Posted.From(await Context.Request.ReadFormAsync(ct))) : Forms.Of(baby);
         var points = (await Api.GrowthAsync(Home.Zone.Id, ct)).Points;
         measured = [.. new[] { Latest("Weight", GrowthMeasure.Weight, "kg", baby.HasBirthWeightKg ? baby.BirthWeightKg : null), Latest("Length", GrowthMeasure.Length, "cm", baby.HasBirthLengthCm ? baby.BirthLengthCm : null), Latest("Head", GrowthMeasure.Head, "cm", null) }.OfType<(string, string, string)>()];
 

@@ -14,38 +14,59 @@ internal static class ImportForms
 {
     private const string Draft = "/prospera/import/{id:guid}";
 
-    /// <summary>The largest file with the rest of its form around it, and one a little larger, which then gets its message in the form.</summary>
-    public const long MaxUploadBytes = ImportText.MaxBytes + (1024 * 1024);
+    /// <summary>All the files of one upload with the rest of their form around them.</summary>
+    public const long MaxUploadBytes = 41 * 1024 * 1024;
+
+    /// <summary>As js/drop.js has it too.</summary>
+    public const int MaxFiles = 20;
 
     public const string TooLarge = "The file is larger than 5 MB. Export a shorter period.";
 
-    public const string OneAtATime = "One file at a time.";
+    public const string AllTooLarge = "That is more than 40 MB. A file can be up to 5 MB, and all of them together 40 MB.";
+
+    public const string TooMany = "Choose up to 20 files at a time.";
+
+    /// <summary>In the request, where the files that were read went, when the page is shown for those that weren't.</summary>
+    public const string ReadItem = "prospera.files-read";
 
     public static void MapImportForms(this IEndpointRouteBuilder app)
     {
         app.MapForm("/prospera/import/upload", "/prospera/import", async (HttpContext context, [FromForm(Name = "account_id")] string? accountId, ProsperaApiClient api, CancellationToken ct) =>
         {
-            var file = context.Request.Form.Files["content"];
-            var errors = new Dictionary<string, string>();
-            if (context.Request.Form.Files.Count > 1) errors["content"] = OneAtATime;
-            else if (file is null) errors["content"] = "Choose a file.";
-            else if (file.Length == 0) errors["content"] = "The file is empty.";
-            else if (file.Length > ImportText.MaxBytes) errors["content"] = TooLarge;
-            Check(errors);
+            var files = context.Request.Form.Files.GetFiles("content");
+            if (files.Count is 0 or > MaxFiles) Check(new() { ["content"] = files.Count == 0 ? "Choose a file." : TooMany });
+            if (files.Count == 1) return Results.Redirect($"/prospera/import/{(await StartAsync(files[0], accountId, api, ct)).Id}");
 
-            await using var stream = file!.OpenReadStream();
-            var import = await api.StartImportAsync(new()
+            // Each by itself: one that can't be read says so, and the others go on.
+            var read = new List<Import>();
+            var refused = new List<string>();
+            foreach (var file in files)
             {
-                AccountId = accountId ?? "", FileName = file.FileName, Content = await Google.Protobuf.ByteString.FromStreamAsync(stream, ct),
-            }, ct);
-            return Results.Redirect($"/prospera/import/{import.Id}");
+                try
+                {
+                    read.Add(await StartAsync(file, accountId, api, ct));
+                }
+                catch (ApiValidationException ex)
+                {
+                    refused.Add($"{Imports.ImportReader.FileName(file.FileName)}: {ex.Fields.GetValueOrDefault("content", ex.Message)}");
+                }
+            }
+
+            var next = read is [{ GroupId.Length: 0 } only] ? $"/prospera/import/{only.Id}" : ImportsTogether.Address;
+            if (refused.Count == 0) return Results.Redirect(next);
+            if (read.Count > 0) context.Items[ReadItem] = next;
+            var others = read.Count == 0 ? "Nothing was uploaded." : read.Count == 1 ? "The other file is ready to check." : $"The other {read.Count} files are ready to check.";
+            throw new ApiValidationException($"{ImportWords.Count(refused.Count, "file")} couldn't be read. {string.Join(' ', refused)} {others}", new Dictionary<string, string>());
         })
         .WithUploadLimit(MaxUploadBytes);
 
+        app.MapTogether();
+
         // Another page of the rows, or the same one again with its sums, keeping the ticks.
-        app.MapForm(Draft + "/rows", Draft, (Guid id, HttpContext context) =>
+        app.MapForm(Draft + "/rows", Draft, async (Guid id, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
         {
             var form = context.Request.Form;
+            await ImportsTogether.RememberWordsAsync(form, api, ct);
             var query = Chosen(context).ToQuery(int.TryParse(form["go"], NumberStyles.None, CultureInfo.InvariantCulture, out var page) ? page : 1);
             if (!form.ContainsKey("new_opening")) return Results.Redirect($"/prospera/import/{id}{query}");
             // What was typed for the opening balance isn't put in an address, so the page is shown from this post.
@@ -136,8 +157,21 @@ internal static class ImportForms
             Check(new() { ["new_opening"] = "Tick the box above to use this opening date and balance." });
         }
 
+        await ImportsTogether.RememberWordsAsync(form, api, ct);
         await api.ConfirmImportAsync(request, ct);
         return Results.Redirect($"/prospera/import/{id}");
+    }
+
+    /// <summary>Uploads one file as a draft, or says on "content" why it can't be one.</summary>
+    private static async Task<Import> StartAsync(IFormFile file, string? accountId, ProsperaApiClient api, CancellationToken ct)
+    {
+        if (file.Length == 0) Check(new() { ["content"] = "The file is empty." });
+        if (file.Length > ImportText.MaxBytes) Check(new() { ["content"] = TooLarge });
+        await using var stream = file.OpenReadStream();
+        return await api.StartImportAsync(new()
+        {
+            AccountId = accountId ?? "", FileName = file.FileName, Content = await Google.Protobuf.ByteString.FromStreamAsync(stream, ct),
+        }, ct);
     }
 
     public static int PageOf(IQueryCollection query) =>
@@ -210,9 +244,12 @@ internal static class UploadLimit
     /// <summary>A browser shows no answer until it has sent the whole form. So up to this much is received, and thrown away.</summary>
     private const long MaxDiscardedBytes = 100 * 1024 * 1024;
 
+    /// <summary>Files count as well as fields. Well over how many files are taken, so that too many get their message.</summary>
+    public const int MaxParts = 1000;
+
     public static RouteHandlerBuilder WithUploadLimit(this RouteHandlerBuilder form, long maxBytes)
     {
-        form.WithMetadata(new RequestSizeLimitAttribute(maxBytes)).WithFormOptions(valueCountLimit: 16, multipartBodyLengthLimit: maxBytes);
+        form.WithMetadata(new RequestSizeLimitAttribute(maxBytes)).WithFormOptions(valueCountLimit: MaxParts, multipartBodyLengthLimit: maxBytes);
         form.Finally(endpoint =>
         {
             foreach (var check in endpoint.Metadata.OfType<IAntiforgeryMetadata>().ToList()) endpoint.Metadata.Remove(check);

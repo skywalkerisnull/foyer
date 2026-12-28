@@ -12,6 +12,11 @@
         {
             <div class="btns"><a class="btn p" href="@Api.To("/feeding/log/reaction")"><Icon Name="plus" />Record a reaction</a></div>
         }
+        else
+        {
+            @* Whoever may record one is told on the form. *@
+            <p class="n"><a href="#phone-first">Could it be anaphylaxis? Phone 000</a></p>
+        }
         <section id="live-reactions" data-fresh>
             @if (reactions.Count == 0)
             {

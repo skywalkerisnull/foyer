@@ -65,7 +65,7 @@ public static class Forecaster
                 foreach (var line in spending) line.Weekly.Step(day.Date);
             }
 
-            // Debts without terms that owed nothing when the day began. The day one is cleared still has its last payment.
+            // Debts that owed nothing when the day began. The day one is cleared still has its last payment.
             foreach (var debt in paying)
             {
                 if (Owes(debt) == 0) done.Add(debt);
@@ -107,7 +107,7 @@ public static class Forecaster
             // 4. Transfers, in the plan's order.
             foreach (var flow in transfers)
             {
-                if (!flow.IsDue(day.Date)) continue;
+                if (!flow.IsDue(day.Date) || (flow.Flow.Debt is { } owing && done.Contains(owing))) continue;
                 var cents = Taken(flow);
                 Move(EventKind.TransferOut, flow.Flow.Account, -cents);
                 Move(EventKind.TransferIn, flow.Flow.ToAccount!.Value, cents);

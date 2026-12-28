@@ -11,7 +11,7 @@ public interface IWeeks
     /// <summary>The household's (<c>Home:WeekStarts</c>, Monday to begin with).</summary>
     DayOfWeek Home { get; }
 
-    /// <summary>For a page someone is looking at: theirs. Everyone's is the household's for now.</summary>
+    /// <summary>For a page someone is looking at: what they chose for themselves, else the household's.</summary>
     Task<DayOfWeek> OfAsync(ClaimsPrincipal user, CancellationToken ct = default);
 
     /// <summary>The first day of the week a day is in.</summary>

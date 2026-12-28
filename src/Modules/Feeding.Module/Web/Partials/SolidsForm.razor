@@ -33,7 +33,10 @@
         }
         else
         {
-            <details class="more" open="@Of.Errors.Keys.Any(k => k is not ("" or "notes" or "meal_of_day"))"><summary>Add more, or change the time</summary>@Eaten<When /></details>
+            <details class="more" open="@Of.Errors.Keys.Any(k => k is not ("" or "notes" or "meal_of_day"))"><summary>@if (Of.Posted["time"] is { Length: > 0 } at)
+            {
+                <text>At <span data-at>@at</span>. </text>
+            }Add more, or change the time</summary>@Eaten<When /></details>
         }
     }
     @if (short_ is null)

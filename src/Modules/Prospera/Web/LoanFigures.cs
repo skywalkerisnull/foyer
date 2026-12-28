@@ -24,10 +24,11 @@ public sealed record LoanPayoff(LoanPayoffKind Kind, DateOnly On = default);
 /// <param name="Terms">Null when its rate and term haven't been entered.</param>
 /// <param name="TermsVersion">What a change to the terms is made from.</param>
 /// <param name="Repayments">The recurring transfers that pay into it and are still to come.</param>
+/// <param name="Found">Regular transfers into it that aren't in Bills and income yet.</param>
 /// <param name="Offsets">The offset accounts linked to it that are open.</param>
 /// <param name="OwedCents">Null when it has no balance yet; zero when it is in credit.</param>
 public sealed record LoanView(
-    Account Account, LoanTerms? Terms, uint TermsVersion, IReadOnlyList<RecurringItem> Repayments, IReadOnlyList<Account> Offsets, long? OwedCents, LoanPayoff Payoff, CheckLoanInterestResponse Check)
+    Account Account, LoanTerms? Terms, uint TermsVersion, IReadOnlyList<RecurringItem> Repayments, IReadOnlyList<RecurringSuggestion> Found, IReadOnlyList<Account> Offsets, long? OwedCents, LoanPayoff Payoff, CheckLoanInterestResponse Check)
 {
     /// <summary>What interest is really charged on: what is owed, less what is in its offsets. Null when nothing is owed yet known.</summary>
     public long? ChargedOnCents => OwedCents is { } owed ? LoanFigures.InterestOn(owed, Offsets.Select(o => o.BalanceCents)) : null;
@@ -67,7 +68,8 @@ internal static class LoanFigures
         var items = api.ListRecurringItemsAsync(ct: ct);
         var terms = Task.WhenAll(loans.Select(l => api.GetAccountTermsAsync(l.Id, ct)));
         var checks = Task.WhenAll(loans.Select(l => api.CheckLoanInterestAsync(l.Id, ct)));
-        await Task.WhenAll(items, terms, checks);
+        var suggested = api.ListRecurringSuggestionsAsync(ct);
+        await Task.WhenAll(items, terms, checks, suggested);
         var entered = (await terms).Select(t => t.TermsCase == AccountTerms.TermsOneofCase.Loan ? t.Loan : null).ToList();
         var versions = (await terms).Select(t => t.Version).ToList();
 
@@ -87,6 +89,7 @@ internal static class LoanFigures
 
         var repayments = await items;
         var checkedAs = await checks;
+        var found = await suggested;
         return
         [
             .. loans.Select((loan, i) =>
@@ -94,6 +97,7 @@ internal static class LoanFigures
                 var owed = loan.HasBalanceCents ? Math.Max(0, -loan.BalanceCents) : (long?)null;
                 return new LoanView(loan, entered[i], versions[i],
                     [.. repayments.Where(r => r.Kind == RecurringKind.Transfer && r.NextDue is not null && (r.AmountCents < 0 ? r.OtherAccountId : r.AccountId) == loan.Id)],
+                    [.. found.Where(s => s.Kind == RecurringKind.Transfer && (s.AmountCents < 0 ? s.OtherAccountId : s.AccountId) == loan.Id)],
                     [.. accounts.Where(a => a.ClosedOn is null && entered[i]?.OffsetAccountIds.Contains(a.Id) == true)],
                     owed, PayoffOf(loan.Id, owed, entered[i] is not null, run), checkedAs[i]);
             }),

@@ -237,7 +237,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     }
 
     [Fact]
-    public async Task Repayments_that_are_not_linked_are_counted()
+    public async Task Repayments_that_are_not_linked_are_taken_as_transfers_and_said()
     {
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
@@ -252,8 +252,9 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
 
         await ImportedToYesterdayAsync(home, everyday);
         var gap = (await RunAsync(home)).Gaps.Single(g => g.Kind == ForecastGapKind.SpendingFromHistory);
-        Assert.Equal(3, gap.TransferSuggestions);
-        Assert.Contains("3 loan or card repayments", gap.Message);
+        // They can be nothing else, so they aren't spent as well as repaid by the loan's terms.
+        Assert.Equal((3, 0), (gap.TransferSuggestions, gap.WeeklyCents));
+        Assert.Contains("3 payments that look like transfers", gap.Message);
 
         await home.PostAsync<LinkUnambiguousTransfersResponse>("/prospera/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
         gap = (await RunAsync(home)).Gaps.Single(g => g.Kind == ForecastGapKind.SpendingFromHistory);
@@ -451,7 +452,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         var own = await home.AddAsync(opening: 9_000_000);
         var loan = await AddLoanAsync(home, 50_000_000);
         await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest { Loan = LoanTerms(paidElsewhere ? own : joint) });
-        if (transfer) await AddItemAsync(home, joint, RecurringKind.Transfer, -400_000, "Home loan", Day(2027, 1, 1), other: loan);
+        if (transfer) await AddItemAsync(home, joint, RecurringKind.Transfer, -300_000, "Home loan", Day(2027, 1, 1), other: loan);
         var insurance = (await home.AddCategoryAsync()).Id;
         await AddItemAsync(home, joint, RecurringKind.Bill, -10_000, "Insurance", Day(2027, 1, 4), Frequency.Weekly, category: insurance);
         await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
@@ -578,11 +579,13 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         var savings = await home.AddAsync(AccountKind.Savings);
         await home.SpendAsync(joint, Day(2026, 12, 20), -52_000, "Moved to savings");
         await home.SpendAsync(savings, Day(2026, 12, 20), 52_000, "From joint");
+        // One of the two went to savings, and nothing says which.
+        await home.SpendAsync(joint, Day(2026, 12, 20), -52_000, "Moved again");
         await home.SpendAsync(joint, Day(2026, 12, 27), -13_000, "Hardware");
         await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
         await EnvelopeAsync(home, "Groceries", EnvelopeKind.Spending, 25_000, [(await home.AddCategoryAsync()).Id]);
 
-        // 65,000 over 13 weeks.
+        // The other and the hardware: 65,000 over 13 weeks.
         var run = await RunAsync(home);
         var gap = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.UnsortedSpending);
         Assert.Equal((5_000L, 1), (gap.WeeklyCents, gap.TransferSuggestions));

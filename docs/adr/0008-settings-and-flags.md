@@ -18,9 +18,9 @@ files that must agree. New features also need a way to be turned off without a d
   `IOptionsSnapshot<T>` and needs nothing of Foyer's. `IOptions<T>` reads once and doesn't see a change.
 - **What the container was started with is what's usual.** Each container writes that down for its own parts, so the settings page and a front without the part know it too. Choosing
   the usual again keeps nothing.
-- **Kept in `home.settings`**, looked at every two seconds by every container and at once by the one that changed it. Without the database, the last known hold.
+- **Kept in `home.setting_values`** since ADR-0019, and in `home.settings` too until going back a version no longer matters; looked at every two seconds by every container and at once by the one that changed it. Without the database, the last known hold.
 - **Adults only, on the settings page or `SettingsService`.** No assistant's tool can call it.
-- **Never a secret, and never what only the container's owner may say**: sign-in, addresses, database, keys. `ModuleSet` refuses to start with such a key. Secrets belong to integrations.
+- **Never a secret, and never what only the container's owner may say**: sign-in, addresses, database, keys. `ModuleSet` lets a part declare only keys under its own name, and refuses to start with any other (ADR-0019). Secrets belong to integrations.
 
 ## Consequences
 

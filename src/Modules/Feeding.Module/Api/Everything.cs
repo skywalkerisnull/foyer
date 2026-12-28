@@ -19,7 +19,7 @@ internal static class Everything
 
     public const string AnothersFile = "This file is about another child here. Choose that child first.";
 
-    public static async Task<byte[]> WriteAsync(FeedingContext db, DateTime now, Span days, CancellationToken ct)
+    public static async Task<byte[]> WriteAsync(FeedingContext db, DateTime now, Span days, bool withCleared, CancellationToken ct)
     {
         // The household's: every child, and each record says whose it is.
         using var all = WhoseRecords.Everyone();
@@ -71,7 +71,8 @@ internal static class Everything
                 json.WriteEndArray();
             }
 
-            await PutAsync("settings", db.Set<AppSetting>().IgnoreQueryFilters([FeedingContext.Deleted]));
+            // Who cleared records out is for those who may.
+            await PutAsync("settings", db.Set<AppSetting>().IgnoreQueryFilters([FeedingContext.Deleted]).Where(s => withCleared || !s.Key.StartsWith(Kept.Noted)));
             json.WriteEndObject();
 
             async Task PutAsync<T>(string name, IQueryable<T> rows) where T : class

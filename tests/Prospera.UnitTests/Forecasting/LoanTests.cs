@@ -50,6 +50,25 @@ public class LoanTests
         Assert.Equal((315780, 315780), (Repaid(result, D(2027, 8, 1)), Repaid(result, D(2027, 12, 1))));
     }
 
+    /// <summary>What another account pays in each week is besides the loan's own repayment, never raises it, and stops with the loan.</summary>
+    [Fact]
+    public void A_weekly_transfer_from_another_account_is_paid_besides_the_repayment()
+    {
+        var other = Account(Other, AccountType.Cash, 100_000_000_00);
+        var extra = Flow(FlowKind.Transfer, 1_000_00, new(Frequency.Weekly, D(2027, 1, 8)), Other, Loan);
+        var (alone, both) = (Run(Terms, D(2042, 1, 1)), Run(Terms, D(2042, 1, 1), flows: [extra], more: other));
+
+        var repayments = both.Amounts(EventKind.Repayment).ToList();
+        Assert.All(repayments.SkipLast(1), cents => Assert.Equal(299776, cents));
+        Assert.All(both.Amounts(EventKind.TransferIn, Loan).SkipLast(1), cents => Assert.Equal(1_000_00, cents));
+        Assert.True(Owed(alone, D(2042, 1, 1)) > 0);
+        Assert.Equal(0, Owed(both, D(2042, 1, 1)));
+        var cleared = Assert.Single(both.Warnings, w => w.Kind == WarningKind.LoanPaidOff).Date;
+        Assert.DoesNotContain(both.Events, e => e.Date > cleared && (e.AccountId == Loan || e.AccountId == Other || e.AccountId == Cash));
+        // Everything that left the two accounts is what was borrowed and its interest.
+        Assert.Equal(50000000 + InterestCharged(both), -both.Amounts(EventKind.TransferOut).Sum());
+    }
+
     [Fact]
     public void J_principal_and_interest()
     {

@@ -1,0 +1,199 @@
+using Prospera.Forecasting;
+
+namespace Prospera.Server.Forecasts;
+
+/// <summary>A payment in the records. Money in is positive.</summary>
+internal sealed record Payment(Guid Id, Guid Account, DateOnly On, long Cents, string Text);
+
+/// <summary>What some weeks' payments come to when they are taken to go on.</summary>
+/// <param name="Cents">For all the weeks together, with the sign of the payments.</param>
+/// <param name="Once">The sizes of those that aren't likely to come again, which aren't in it.</param>
+/// <param name="Seldom">The sizes of those that are in it for less than they were, since ones like them came further apart than these weeks show.</param>
+/// <param name="Counted">What each payment is in it for, with its sign; without the one-offs.</param>
+/// <param name="Unsure">The sizes of those that would be one-offs if the records went back far enough to tell. They are in it.</param>
+internal sealed record GoingOn(long Cents, IReadOnlyList<long> Once, IReadOnlyList<long> Unsure, IReadOnlyDictionary<Guid, long> Counted, IReadOnlyList<long> Seldom);
+
+/// <summary>
+/// Works out what recent weeks say of the weeks to come. An average would repeat a car bought once for ever, and count last month's yearly
+/// bonus four times a year. So a payment of <see cref="LeastToSpreadCents"/> or more counts for as often as ones like it came, and a
+/// far bigger one that nothing is like doesn't count.
+/// </summary>
+internal static class RecentPayments
+{
+    public const long LeastOnceCents = 1_000_00, LeastToSpreadCents = 200_00;
+
+    /// <summary>How long before the weeks the records must begin for a payment to be called a one-off: a quarter, or a quarterly bill would be one.</summary>
+    public const int DaysBefore = 91;
+
+    /// <summary>The smallest payment that any of these could be like.</summary>
+    public const long LeastAlikeCents = LeastToSpreadCents * 2 / 3;
+
+    /// <summary>Payments nearer than this are one, paid in parts. Weekly ones may come a day early.</summary>
+    private const int DaysApart = 6;
+
+    private const int RestWeeks = 4;
+
+    private static readonly HashSet<string> Months = [.. "JAN FEB MAR APR MAY JUN JUL AUG SEP SEPT OCT NOV DEC JANUARY FEBRUARY MARCH APRIL JUNE JULY AUGUST SEPTEMBER OCTOBER NOVEMBER DECEMBER".Split(' ')];
+
+    /// <param name="payments">Those in the weeks that one average is made of. One can have the other sign, as a refund does: it only counts.</param>
+    /// <param name="records">What the household has paid or been paid besides transfers and what recurring items stand for, of <see cref="LeastAlikeCents"/> or more.</param>
+    /// <param name="moneyOut">Which sign the payments have.</param>
+    /// <param name="since">When their records begin.</param>
+    public static GoingOn Of(IReadOnlyCollection<Payment> payments, IReadOnlyCollection<Payment> records, Weeks weeks, bool moneyOut, DateOnly since)
+    {
+        var way = payments.Where(p => p.Cents < 0 == moneyOut).ToList();
+        var total = way.Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Cents));
+        var isLong = since <= weeks.From.AddDays(-DaysBefore);
+        var (cents, once, unsure, seldom) = (0L, new List<long>(), new List<long>(), new List<long>());
+        var counted = new Dictionary<Guid, long>();
+        var bySaying = new Sayings(records);
+        foreach (var one in payments)
+        {
+            var size = Math.Abs(one.Cents);
+            if (one.Cents < 0 != moneyOut || size < LeastToSpreadCents)
+            {
+                cents += counted[one.Id] = one.Cents;
+                continue;
+            }
+
+            var isBig = size >= LeastOnceCents && (Int128)size * weeks.Count > (total - size) * RestWeeks;
+            var dates = Apart([.. bySaying.DatesLike(one), one.On]);
+            if (isBig && dates.Count == 1 && !records.Any(r => r.Id != one.Id && IsClose(one, r) && Math.Abs(r.On.DayNumber - one.On.DayNumber) >= DaysApart))
+            {
+                (isLong ? once : unsure).Add(size);
+                if (isLong) continue;
+            }
+
+            cents += counted[one.Id] = Spread(one.Cents, dates, weeks);
+            if (IsSeldom(dates, weeks)) seldom.Add(size);
+        }
+
+        return new(cents, once, unsure, counted, seldom);
+    }
+
+    /// <summary>
+    /// The records by their words, and then by day with the sizes in order. A household has tens of thousands, so the days that ones like a payment came on
+    /// are looked up and not found by going through all of them for each.
+    /// </summary>
+    private sealed class Sayings(IEnumerable<Payment> records)
+    {
+        private readonly Dictionary<(int Way, string Words), List<(DateOnly On, long[] Sizes)>> days = records.GroupBy(r => (Math.Sign(r.Cents), Words(r.Text)))
+            .ToDictionary(g => g.Key, g => g.GroupBy(r => r.On).Select(d => (d.Key, d.Select(r => Math.Abs(r.Cents)).Order().ToArray())).ToList());
+
+        /// <summary>By the rule of <see cref="HasSameWords"/>.</summary>
+        public IEnumerable<DateOnly> DatesLike(Payment one)
+        {
+            var size = Math.Abs(one.Cents);
+            return days.GetValueOrDefault((Math.Sign(one.Cents), Words(one.Text)), []).Where(d => HasAbout(d.Sizes)).Select(d => d.On);
+
+            // The smallest that isn't too small is about as much, or none is.
+            bool HasAbout(long[] sizes)
+            {
+                var (low, high) = (0, sizes.Length);
+                while (low < high)
+                {
+                    var middle = (low + high) / 2;
+                    if (3 * (Int128)sizes[middle] >= 2 * (Int128)size) high = middle;
+                    else low = middle + 1;
+                }
+
+                return low < sizes.Length && IsAbout(size, sizes[low]);
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a payment comes to over the weeks, by how often ones like it came. A yearly one that fell in 13 weeks counts for a quarter of
+    /// itself. Seven fortnightly ones in 13 weeks count as the six and a half that there are on average.
+    /// </summary>
+    private static long Spread(long cents, List<DateOnly> dates, Weeks weeks)
+    {
+        var days = weeks.Count * 7;
+        var within = Within(dates, weeks);
+        if (within.Count == 0 || dates.Count == 1) return cents;
+        var span = dates[^1].DayNumber - dates[0].DayNumber;
+        var (own, times) = (within[^1].DayNumber - within[0].DayNumber, within.Count - 1);
+        // Over the time between all of them.
+        if (IsSeldom(dates, weeks)) return Rates.Portion(cents, (long)days * (dates.Count - 1), (long)span * within.Count);
+        if (within.Count < 4) return cents;
+        // One that began or ended in these weeks is left as it is.
+        return IsRegular(within) && Math.Abs(days * times - own * within.Count) <= own ? Rates.Portion(cents, (long)days * times, (long)own * within.Count) : cents;
+    }
+
+    private static List<DateOnly> Within(List<DateOnly> dates, Weeks weeks) => [.. dates.Where(d => d >= weeks.From && d <= weeks.To)];
+
+    /// <summary>Whether they come further apart than the weeks are long. Those that are regular in the weeks say by themselves how often it comes now, whatever came long before.</summary>
+    private static bool IsSeldom(List<DateOnly> dates, Weeks weeks) => dates.Count > 1 && Within(dates, weeks) is { Count: > 0 } within && !IsRegular(within)
+        && dates[^1].DayNumber - dates[0].DayNumber > weeks.Count * 7 * (dates.Count - 1);
+
+    private static bool IsRegular(List<DateOnly> within)
+    {
+        if (within.Count < 3) return false;
+        var (own, times) = (within[^1].DayNumber - within[0].DayNumber, within.Count - 1);
+        return within.Zip(within.Skip(1)).All(p => Math.Abs((p.Second.DayNumber - p.First.DayNumber) * times - own) <= 3 * times);
+    }
+
+    /// <summary>The days that payments came on, in order, with those paid in parts as one.</summary>
+    private static List<DateOnly> Apart(List<DateOnly> days)
+    {
+        var apart = new List<DateOnly>();
+        foreach (var day in days.Distinct().Order())
+        {
+            if (apart.Count == 0 || day.DayNumber - apart[^1].DayNumber >= DaysApart) apart.Add(day);
+        }
+
+        return apart;
+    }
+
+    /// <summary>The same words the same way, for from two thirds to one and a half times as much: a bonus isn't like the pay it is worded as.</summary>
+    internal static bool HasSameWords(Payment one, Payment other) =>
+        Math.Sign(one.Cents) == Math.Sign(other.Cents) && IsAbout(Math.Abs(one.Cents), Math.Abs(other.Cents)) && Words(one.Text) == Words(other.Text);
+
+    /// <summary>About as much the same way on the same account, whatever the words. It only keeps one from being called a one-off.</summary>
+    internal static bool IsClose(Payment one, Payment other) =>
+        one.Account == other.Account && Math.Sign(one.Cents) == Math.Sign(other.Cents) && 20 * Int128.Abs((Int128)one.Cents - other.Cents) <= Math.Abs(one.Cents);
+
+    /// <summary>A description without what changes each time: months, and dates, card numbers and references, which all have digits.</summary>
+    internal static string Words(string text) => string.Join(' ', text.ToUpperInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+        .Where(w => !w.Any(char.IsDigit) && !Months.Contains(w.Trim('.', ',', '-', '/', '(', ')'))));
+
+    /// <summary>
+    /// What is in an average already for the dates that a recurring item was due on and nothing recognised paid. Its payment may be there under other
+    /// words, so it comes off: only when one of about its size came around that date, and never more than that one. An item that is new, or was
+    /// stopped for a while, has dates that nothing paid, and what someone else pays in meanwhile isn't it.
+    /// </summary>
+    /// <param name="due">Its dates in the weeks.</param>
+    /// <param name="paid">When it was paid, a little either side of the weeks too.</param>
+    /// <param name="cents">What it pays, without a sign.</param>
+    /// <param name="others">What moved the same way on its account that nothing recurring stands for: when, how much, and what of that the average has. Without signs.</param>
+    public static long Unrecognised(IEnumerable<DateOnly> due, IEnumerable<DateOnly> paid, long cents, IEnumerable<(DateOnly On, long Cents, long Counted)> others)
+    {
+        var (left, may) = (paid.Order().ToList(), others.Where(o => IsAbout(cents, o.Cents)).OrderBy(o => o.On).ToList());
+        var off = 0L;
+        foreach (var date in due.Order())
+        {
+            if (left.FindIndex(p => IsFor(p, date)) is >= 0 and var at)
+            {
+                left.RemoveAt(at);
+            }
+            else if (may.Where(o => IsFor(o.On, date)).OrderBy(o => Math.Abs(o.Cents - cents)).Select(o => ((DateOnly, long, long)?)o).FirstOrDefault() is { } its)
+            {
+                may.Remove(its);
+                off += Math.Min(cents, its.Item3);
+            }
+        }
+
+        return off;
+
+        static bool IsFor(DateOnly on, DateOnly date) => on.DayNumber - date.DayNumber is >= -Recurring.OccurrenceMatcher.DaysBefore and <= Recurring.OccurrenceMatcher.DaysAfter;
+    }
+
+    /// <summary>From two thirds to one and a half times as much.</summary>
+    private static bool IsAbout(long cents, long other) => 3 * (Int128)other >= 2 * (Int128)cents && 2 * (Int128)other <= 3 * (Int128)cents;
+
+    /// <summary>
+    /// What moved between two accounts besides what recurring transfers stand for: what went each way, less what in
+    /// that is likely to be theirs under other words. Positive when more went forward.
+    /// </summary>
+    public static long NetMoved(long forward, long back, long theirsForward, long theirsBack) => Math.Max(0, forward - theirsForward) - Math.Max(0, back - theirsBack);
+}

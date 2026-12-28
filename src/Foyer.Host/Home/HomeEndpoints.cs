@@ -89,67 +89,43 @@ internal static class HomeEndpoints
             }
         }).RequireAuthorization(Policies.Member);
 
-        app.MapPost("/settings/part", async ([FromForm] string id, [FromForm] bool? on, [FromForm] string? who, HomeClient api, CancellationToken ct) =>
-        {
-            try
-            {
-                await api.SetPartAsync(id, on ?? false, who switch { "adults" => true, "everyone" => false, _ => null }, who switch { "let-in" => true, "adults" or "everyone" => false, _ => null }, ct);
-                return Results.LocalRedirect("/settings");
-            }
-            catch (ApiValidationException ex)
-            {
-                return Results.LocalRedirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
-            }
-        }).RequireAuthorization(Policies.Adult);
+        app.MapPost("/settings/part", ([FromForm] string id, [FromForm] bool? on, [FromForm] string? who, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "part-" + id, () =>
+            api.SetPartAsync(id, on ?? false, who switch { "adults" => true, "everyone" => false, _ => null }, who switch { "let-in" => true, "adults" or "everyone" => false, _ => null }, ct))).RequireAuthorization(Policies.Adult);
 
-        // An unticked switch sends only the "false" before it.
-        app.MapPost("/settings/value", async ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
-        {
-            try
-            {
-                await api.ChooseSettingAsync(id, form["value"].LastOrDefault() ?? "", ct);
-                return Results.LocalRedirect("/settings");
-            }
-            catch (ApiValidationException ex)
-            {
-                return Results.LocalRedirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
-            }
-        }).RequireAuthorization(Policies.Adult);
+        app.MapPost("/settings/value", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.ChooseSettingAsync(id, SettingsLook.Posted(form), ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost("/settings/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.ResetSettingAsync(id, form.TryGetValue("seen", out var seen) ? seen.ToString() : null, ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost("/settings/yours", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, SettingsLook.Posted(form), ct))).RequireAuthorization(Policies.Member);
+        app.MapPost("/settings/yours/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, null, ct))).RequireAuthorization(Policies.Member);
+        // Sent with no subject in it, it's the household's. An empty one is a mistake, and the API says so.
+        app.MapPost("/settings/feature", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
+            SavedAsync(form, form["subject"].ToString() is { Length: > 0 } one ? $"{id}-{one}" : id, () => api.SetFeatureAsync(id, form.TryGetValue("subject", out var subject) ? subject.ToString() : null, form["on"].LastOrDefault() == "true", ct))).RequireAuthorization(Policies.Adult);
 
-        app.MapPost("/settings/model", ([FromForm] string of, [FromForm] string? model, HomeClient api, CancellationToken ct) => ModelsAsync(() => api.ChooseModelAsync(of, model ?? "", ct))).RequireAuthorization(Policies.Adult);
-        // What's said is who and what the page named, so a yes is never to somebody else, nor to something that wasn't there yet.
-        app.MapPost("/settings/agree", ([FromForm] string part, [FromForm] string to, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => ModelsAsync(() => api.AgreeToRecipientAsync(part, to, form["agreed"].LastOrDefault() == "true", form["uses"].OfType<string>(), ct))).RequireAuthorization(Policies.Adult);
-
-        static async Task<IResult> ModelsAsync(Func<Task> act)
+        // Back to where it was in the list it was changed in, or to the top with why it wasn't.
+        static async Task<IResult> SavedAsync(IFormCollection form, string saved, Func<Task> act)
         {
+            var view = SettingsView.Of(form["q"], form["show"]);
             try
             {
                 await act();
-                return Results.LocalRedirect("/settings#models");
+                return Results.LocalRedirect(view.Address(saved: saved));
             }
             catch (ApiValidationException ex)
             {
-                return Results.LocalRedirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
+                return Results.LocalRedirect(view.Address(ex.Message));
             }
-        }
-
-        app.MapPost("/settings/feature", async ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
-        {
-            try
+            catch (ApiForbiddenException)
             {
-                // Sent with no subject in it, it's the household's. An empty one is a mistake, and the API says so.
-                await api.SetFeatureAsync(id, form.TryGetValue("subject", out var subject) ? subject.ToString() : null, form["on"].LastOrDefault() == "true", ct);
-                return Results.LocalRedirect("/settings");
-            }
-            catch (ApiValidationException ex)
-            {
-                return Results.LocalRedirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
+                return Results.LocalRedirect(view.Address("You aren't allowed to change that, so nothing was changed. An adult can allow it in People."));
             }
             catch (ApiNotFoundException)
             {
-                return Results.LocalRedirect("/settings?error=" + Uri.EscapeDataString("That's no longer there, so nothing was changed."));
+                return Results.LocalRedirect(view.Address("That's no longer there, so nothing was changed."));
             }
-        }).RequireAuthorization(Policies.Adult);
+        }
+
+        app.MapPost("/settings/model", ([FromForm] string of, [FromForm] string? model, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "models", () => api.ChooseModelAsync(of, model ?? "", ct))).RequireAuthorization(Policies.Adult);
+        // What's said is who and what the page named, so a yes is never to somebody else, nor to something that wasn't there yet.
+        app.MapPost("/settings/agree", ([FromForm] string part, [FromForm] string to, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "models", () => api.AgreeToRecipientAsync(part, to, form["agreed"].LastOrDefault() == "true", form["uses"].OfType<string>(), ct))).RequireAuthorization(Policies.Adult);
 
         // One day of a month, when it's chosen: only that day is asked of the parts.
         app.MapGet("/calendar/day", (string? day) => new RazorComponentResult<Components.CalendarPiece>(new { Day = day })).RequireAuthorization(Policies.Member);
@@ -160,6 +136,20 @@ internal static class HomeEndpoints
             {
                 await api.ShareCalendarAsync(id, (Contracts.Home.V1.CalendarSharing)sharing, ct);
                 return Results.LocalRedirect($"/calendar/calendars?saved={Uri.EscapeDataString(id)}#s-{Uri.EscapeDataString(id)}");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect($"/calendar/calendars?error={Uri.EscapeDataString(ex.Message)}");
+            }
+        });
+
+        // Nothing chosen follows the household.
+        app.MapPost("/calendar/weeks", async ([FromForm] string? day, HomeClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                await api.ChooseYourSettingAsync(HouseWeeks.Setting.Id, string.IsNullOrEmpty(day) ? null : day, ct);
+                return Results.LocalRedirect("/calendar/calendars?weeks=saved#weeks");
             }
             catch (ApiValidationException ex)
             {

@@ -22,7 +22,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
     private static readonly string[] Gone =
     [
         "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "accounts",
-        "assistant_agreements", "assistant_calls", "assumptions", "budget_accounts", "budgets", "categories", "category_rules", "changed_fields", "changes",
+        "assistant_agreements", "assistant_calls", "assumptions", "bank_categories", "budget_accounts", "budgets", "categories", "category_rules", "changed_fields", "changes",
         "envelope_accounts", "envelope_amounts", "envelope_categories", "envelope_moves", "envelopes", "goals", "holding_entries", "import_answers", "import_files",
         "import_given_ids", "import_recognised", "imports", "owed_openings", "pay_details", "people", "person_tax", "reconciliation_ticks", "reconciliations",
         "recorded_values", "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items", "rental_details", "rental_flows",

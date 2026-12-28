@@ -17,6 +17,15 @@ public class ImportPlannerTests
     private static IEnumerable<(RowState, int)> States(IEnumerable<PlannedRow> plan) => plan.Select(p => (p.State, p.Occurrence));
 
     [Fact]
+    public void The_last_row_is_the_newest_whichever_way_round_the_file_is()
+    {
+        ParsedRow[] rows = [Row(3, -1, "Top"), Row(3, -2), Row(1, -3)];
+
+        Assert.Equal(("Top", 2), (ImportPlanner.Last(rows).Row.Description, ImportPlanner.Last(rows).SameDay));
+        Assert.Equal("Top", ImportPlanner.Last([.. rows.Reverse()]).Row.Description);
+    }
+
+    [Fact]
     public void The_total_is_of_the_rows_that_are_saved()
     {
         ParsedRow[] rows = [Row(1, -500, bankId: "a"), Row(1, -500, bankId: "a"), Row(2, -300, bankId: "a"), Row(1, -100), Row(1, -100)];
