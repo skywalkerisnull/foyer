@@ -140,7 +140,7 @@ internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory
         var ct = context.CancellationToken;
         var (me, _) = await MeAsync(context);
         if (!await db.PushDevices.AnyAsync(d => d.PersonId == me && d.Enabled, ct)) throw RpcErrors.FailedPrecondition("Turn on notifications on a phone first: there's nowhere to send it.");
-        var (delivered, failed) = await notifier.SendAsync(me, "home", Test, new Notice("Foyer notifications are on", "This is what they look like. Tap to see your settings.", "/notifications", "test"), false, ct);
+        var (delivered, failed) = await notifier.SendAsync(me, "home", Test, new Notice("Foyer notifications are on", "This is what they look like. Tap to see your settings.", "/notifications", "test"), null, false, ct);
         return new SendTestNotificationResponse { Delivered = delivered, Failed = failed };
     }
 

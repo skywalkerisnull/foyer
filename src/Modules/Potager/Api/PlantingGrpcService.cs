@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners) : PlantingService.PlantingServiceBase
+public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier) : PlantingService.PlantingServiceBase
 {
     private const string Gone = "It's been removed. Choose another.";
 
@@ -67,7 +67,9 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     {
         var planting = await FindAsync(request.Planting?.Id ?? "", context.CancellationToken);
         if (request.Planting!.Revision is { Length: > 0 } read && read != Revisions.Of(planting.UpdatedAt)) Problems.Throw("revision", Revisions.Changed);
+        var was = planting.ReadyOn;
         await SaveAsync(planting, request.Planting, add: false, context.CancellationToken);
+        if (planting.ReadyOn != was || planting.FinishedOn is not null) await WithdrawAsync(planting.Id);
         return new() { Planting = await SayAsync(planting, context.CancellationToken) };
     }
 
@@ -104,6 +106,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
             return await FinishPlanting(request, context);
         }
 
+        await WithdrawAsync(planting.Id);
         return new() { Planting = await SayAsync(planting, context.CancellationToken) };
     }
 
@@ -126,8 +129,12 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         var id = Rpc.Id(request.Id, "Planting");
         if (await db.Plantings.Where(p => p.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 0) throw Rpc.NotFound("Planting");
         await db.JobTicks.Where(t => t.About == id).ExecuteDeleteAsync(context.CancellationToken);
+        await WithdrawAsync(id);
         return new();
     }
+
+    /// <summary>Takes what people were told of it off their lists. It's saved by now, so whoever asked may have gone.</summary>
+    private Task WithdrawAsync(Guid planting) => notifier.WithdrawAsync(PotagerModule.Id, Notifications.ReadyNotices.About(planting.ToString()), ct: CancellationToken.None);
 
     private async Task<PlantingEntity> FindAsync(string id, CancellationToken ct)
     {

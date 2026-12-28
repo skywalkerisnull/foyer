@@ -10,13 +10,14 @@ option csharp_namespace = "Foyer.Contracts.Home.V1";
 // What the household uses of each part, and for each of what a part looks after: Feeding's children. Off, a feature is hidden and
 // takes nothing new; nothing is deleted. Adults only, and no assistant. A change is in use everywhere within a few seconds.
 service FeaturesService {
-  // Lists every feature of the parts installed. One its part hasn't yet started with isn't listed, and can't be changed.
+  // Lists every feature of the parts installed. One its part hasn't yet started with isn't listed, and can't be changed. Nor is one
+  // of a part that opens only to those let in, to an adult who isn't.
   rpc ListFeatures(ListFeaturesRequest) returns (ListFeaturesResponse) {
     option (google.api.http) = {get: "/v1/features"};
   }
 
   // Turns one on or off. FAILED_PRECONDITION for a subject while its part isn't running or isn't open to the caller; NOT_FOUND
-  // when there's no such feature or subject.
+  // when there's no such feature or subject, or it's one that wouldn't be listed because its part is closed to the caller.
   rpc SetFeature(SetFeatureRequest) returns (SetFeatureResponse) {
     option (google.api.http) = {
       put: "/v1/features/{feature}"

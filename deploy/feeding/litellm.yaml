@@ -1,4 +1,5 @@
 # Lumen's way to a language model. No database and nothing published: only Foyer can reach it, with the key both are given.
+# No fallbacks, and one company for each name: who receives what's sent was agreed to by name (deploy/lumen.md).
 model_list:
   # Answers without asking anyone, to try Lumen before there's a provider's key.
   - model_name: lumen-mock

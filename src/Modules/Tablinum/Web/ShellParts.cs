@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Tablinum.Contracts.Upkeep.V1;
 using Tablinum.Infrastructure;
+using Tablinum.Upkeep;
 
 namespace Tablinum.Web;
 
@@ -16,14 +17,17 @@ internal sealed class HouseAttention(TablinumClient api) : IAttention
     internal static IReadOnlyList<AttentionItem> For(GetOverviewResponse now, bool keepsThings, bool setsUpkeep)
     {
         var today = Text.Date(now.Today)!.Value;
-        var items = now.Due.Select(j => new AttentionItem(j.Name, $"{j.ThingName}. {(j.NextDue == now.Today ? $"{Text.Often(j.Schedule)}. {Text.LastDone(j.LastDone, today)}" : Text.Due(j.NextDue, today))}", $"/tablinum/upkeep/{j.Id}", "How")).ToList();
-        if (keepsThings) items.AddRange(now.WarrantiesEnding.Select(w => new AttentionItem($"{w.ThingName}: warranty ends {Text.Day(w.Until, today)}", "Anything not right with it is best raised before then", $"/tablinum/things/{w.ThingId}")));
+        var items = now.Due.Select(j => new AttentionItem(j.Name, $"{j.ThingName}. {(j.NextDue == now.Today ? $"{Text.Often(j.Schedule)}. {Text.LastDone(j.LastDone, today)}" : Text.Due(j.NextDue, today))}", $"/tablinum/upkeep/{j.Id}", "How", AttentionItem.When(Text.Date(j.NextDue)!.Value, today), Reminders.About(j.Id))).ToList();
+        // The title is part of which one it is (AttentionItem.Occasion), so "tomorrow" goes in the detail.
+        if (keepsThings) items.AddRange(now.WarrantiesEnding.Select(w => new AttentionItem($"{w.ThingName}: warranty ends {Text.PlainDay(w.Until)}",
+            Text.Day(w.Until, today) is ("today" or "tomorrow") and var soon ? $"That's {soon}. Anything not right with it is best raised before then" : "Anything not right with it is best raised before then", $"/tablinum/things/{w.ThingId}", Occasion: w.Until)));
         if (setsUpkeep && now.ToBuy.Count > 0)
         {
             var first = now.ToBuy[0];
+            var which = string.Join(' ', now.ToBuy.Select(b => $"{b.ConsumableId}×{b.ShortBy}@{b.NeededBy}"));
             items.Add(now.ToBuy.Count == 1
-                ? new AttentionItem($"Buy {first.ShortBy} × {Text.InSentence(Text.Sized(first.Name, first.Size))}", $"{first.NeededFor}, {Text.Day(first.NeededBy, today)}", "/tablinum/consumables")
-                : new AttentionItem($"{now.ToBuy.Count} things to buy for upkeep", $"The first for {Text.InSentence(first.NeededFor)}, {Text.Day(first.NeededBy, today)}", "/tablinum/consumables"));
+                ? new AttentionItem($"Buy {first.ShortBy} × {Text.InSentence(Text.Sized(first.Name, first.Size))}", $"{first.NeededFor}, {Text.Day(first.NeededBy, today)}", "/tablinum/consumables", Occasion: which)
+                : new AttentionItem($"{now.ToBuy.Count} things to buy for upkeep", $"The first for {Text.InSentence(first.NeededFor)}, {Text.Day(first.NeededBy, today)}", "/tablinum/consumables", Occasion: which));
         }
 
         return items;

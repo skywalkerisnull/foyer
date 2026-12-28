@@ -21,6 +21,8 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
     {
         private IReadOnlyList<AllergenGroup>? groups;
         private IReadOnlySet<int>? reacted;
+        private IReadOnlyList<SolidFood>? reactedFoods;
+        private IReadOnlySet<int>? onlyNamed;
         private Dictionary<int, SolidFood>? byId;
 
         public IReadOnlyList<SolidFood> All => all;
@@ -47,6 +49,26 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
             problems.ThrowIfAny();
         }
 
+        /// <summary>What's in it that's an allergen, by name: these foods, and all they're made from. Deleting one takes it out of nothing.</summary>
+        public IReadOnlyList<string> AllergensIn(IEnumerable<int> ids)
+        {
+            var (seen, next, found) = (new HashSet<int>(), new Queue<int>(ids), new List<string>());
+            while (next.TryDequeue(out var id))
+            {
+                if (!seen.Add(id) || Find(id) is not { } food) continue;
+                if (FoodRules.IsAllergen(food)) found.Add(food.Name.Trim());
+                foreach (var from in food.HierarchyAsChild.Select(l => l.ParentId).Order()) next.Enqueue(from);
+            }
+
+            return [.. found.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)];
+        }
+
+        /// <summary>Called after something that's been reacted to, as Lumen's drafts ask too. For what nobody said was made from it.</summary>
+        public bool NamedReacted(string name) => FoodRules.NamedIn(name, reactedFoods ??= [.. all.Where(f => Reacted.Contains(f.Id))]) is not null;
+
+        /// <summary>So called, or made from one that is, and not itself counted with what was reacted to. It may not be asked for either.</summary>
+        public bool NamedReacted(int id) => !Reacted.Contains(id) && (onlyNamed ??= FoodRules.AndMadeFrom(all, [.. all.Where(f => !Reacted.Contains(f.Id) && NamedReacted(f.Name)).Select(f => f.Id)])).Contains(id);
+
         /// <summary>Every one of them: what's left out of a question hasn't been asked.</summary>
         public string Named(IEnumerable<int> ids) => string.Join(", ", ids.Select(id => Find(id)?.Name).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase));
 
@@ -58,10 +80,13 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
                 KindIds = { f.Classifications.Where(c => !IsAllergen(c)).OrderBy(c => c.Name).Select(c => c.Id) },
                 MadeFrom = { Names(f.HierarchyAsChild.Select(l => l.ParentId)) }, UsedIn = { Names(f.HierarchyAsParent.Select(l => l.ChildId)) }, MealIds = { meals[f.Id].Order() },
                 UpdateTime = Records.Version(f).ToTimestamp(), ClientId = f.ClientId?.ToString() ?? "",
+                MadeFromAllergens = { AllergensIn(f.HierarchyAsChild.Select(l => l.ParentId).Where(id => id != f.Id)) }, NamedReacted = NamedReacted(f.Id),
             };
             if (f.DefaultFrequencyDays is { } own) food.EveryDays = own;
             // Yoghurt isn't due because it's an allergen: milk is, and yoghurt is one way to give it.
             var usual = f.DefaultFrequencyDays is null && Groups.Any(g => g.Top.Id != f.Id && g.Foods.Any(o => o.Id == f.Id)) ? null : FoodRules.EveryDays(f);
+            // Due would be asking for it.
+            if (food.NamedReacted) usual = null;
             if (usual is { } days) food.UsualEveryDays = days;
             if (given.TryGetValue(f.Id, out var itself)) (food.FirstGiven, food.LastGiven, food.TimesGiven) = (Text(itself.First), Text(itself.Last), itself.Times);
             var last = Last(FoodRules.AndMadeFrom(all, [f.Id]));
@@ -73,11 +98,12 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         public Allergen ToContract(AllergenGroup g)
         {
             var ids = g.Foods.Select(f => f.Id).ToHashSet();
-            var (last, every) = (Last(ids), FoodRules.EveryDays(g.Top));
+            var named = NamedReacted(g.Top.Id);
+            var (last, every) = (Last(ids), named ? null : FoodRules.EveryDays(g.Top));
             var state = FoodRules.State(last, every, today, g.Reacted);
             return new()
             {
-                FoodId = g.Top.Id, Name = g.Top.Name, State = ToContract(state), LastGiven = Text(last), EveryDays = every ?? 0,
+                FoodId = g.Top.Id, Name = g.Top.Name, NamedReacted = named, State = ToContract(state), LastGiven = Text(last), EveryDays = every ?? 0,
                 DueDate = state != Feeding.Services.FoodState.Reacted && last is { } day && every is > 0 ? Text(day.AddDays(every.Value)) : "",
                 TimesThisWeek = ids.Sum(id => given.GetValueOrDefault(id)?.Lately ?? 0),
                 Foods = { g.Foods.Where(f => !f.IsDeleted).OrderByDescending(f => given.GetValueOrDefault(f.Id)?.Last ?? DateOnly.MinValue).ThenBy(f => f.Name).Select(ToContract) },

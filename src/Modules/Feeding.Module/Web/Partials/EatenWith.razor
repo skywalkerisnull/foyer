@@ -1,0 +1,32 @@
+@inject FeedingClient Api
+@inject Household Home
+@* On the page for one food or meal that was given: what else was eaten then, the way to change it all, and to say it didn't agree with them. *@
+@if (sitting?.Servings.FirstOrDefault(s => s.Id == Id) is { } mine)
+{
+    var others = sitting.Servings.Where(s => s.Id != Id).Select(s => s.Name).ToList();
+    <section>
+        @if (others.Count > 0)
+        {
+            <p class="n">Eaten with @Words.And(others). This page changes only @mine.Name.</p>
+        }
+        <div class="btns"><a class="btn" href="@Sittings.Address(Id)">Add or take off foods</a><LogLink Kind="reaction" Had="(mine.Foods.Select(f => f.FoodId), mine.Date, mine.Time)" Class="btn"><Icon Name="bell" />Log a reaction</LogLink></div>
+    </section>
+}
+
+@code {
+    /// <summary>As food-12 or meal-7.</summary>
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    private Sitting? sitting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            sitting = await Api.SittingAsync(Id, default);
+        }
+        catch (ApiNotFoundException)
+        {
+            // Deleted meanwhile, which the page itself says.
+        }
+    }
+}

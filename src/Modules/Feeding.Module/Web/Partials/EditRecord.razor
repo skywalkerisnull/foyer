@@ -1,12 +1,15 @@
 @* Adding one of the things there are to give, or changing or deleting one: a medicine, a food or a meal. *@
 @inject Corrections Corrections
 @inject FeedingClient Api
+@inject Household Home
+@inject Live Live
 @inject NavigationManager Nav
 @inject Rights Rights
 <PageTitle>@Title</PageTitle>
 @if (fields is not null)
 {
-    <div class="wrap narrow fd">
+    @* What's said above the form keeps up with what's logged. The form is left alone. *@
+    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@(ChildContent is null ? null : version)" data-left="@Home.Left">
         <div class="head"><h1>@Title</h1></div>
         <Clashed With="clash" />
         @ChildContent
@@ -42,12 +45,14 @@
     private Posted? fields;
     private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
     private Clash? clash;
+    private string version = "";
 
     private string Title => !Rights.Change(Kind) ? char.ToUpperInvariant(One[2]) + One[3..] : Id is null ? $"Add {One}" : $"Change {One}";
     private string Here => $"{At}/{(Id is { } id ? id : "new")}";
 
     protected override async Task OnInitializedAsync()
     {
+        version = Live.Version;
         // Without the right to change it, a page that says something as well is still worth reading.
         if (Id is null || ChildContent is null || !HttpMethods.IsGet(Context.Request.Method)) Rights.Need(Kind);
         var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;

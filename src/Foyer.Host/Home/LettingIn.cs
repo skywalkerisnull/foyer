@@ -10,7 +10,7 @@ namespace Foyer.Host.Home;
 /// name (<c>Home:FirstIn</c>) may always let themselves in, so there's a first, and a way back when the only one in has lost their sign-in. Only
 /// people who have signed in are let in: anyone else is a name, and whoever signs in by it first would have their place.
 /// </summary>
-public sealed class LettingIn(HomeDbContext db, ModuleSet modules, IConfiguration configuration)
+public sealed class LettingIn(HomeDbContext db, ModuleSet modules, PartsStore parts, IConfiguration configuration)
 {
     /// <summary>The adults who are in.</summary>
     public async Task<IReadOnlyList<Guid>> AdultsInAsync(string part, CancellationToken ct) =>
@@ -34,6 +34,18 @@ public sealed class LettingIn(HomeDbContext db, ModuleSet modules, IConfiguratio
 
     /// <summary>Whether this adult may change who can open it, or what they may do there.</summary>
     public static bool MayChange(PartStatus part, IReadOnlyList<Guid> adultsIn, Guid me) => !part.LetInOnly || adultsIn.Contains(me);
+
+    /// <summary>The parts whose affairs aren't this adult's: open only to those let in, and they aren't.</summary>
+    public async Task<IReadOnlySet<string>> ClosedToAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        var closed = (await parts.AllAsync(ct)).Values.Where(p => p.LetInOnly).ToList();
+        if (closed.Count == 0) return new HashSet<string>();
+        var subject = PeopleRules.Read(user)?.Subject;
+        var me = await db.People.Where(p => p.Subject != null && p.Subject == subject).Select(p => p.Id).FirstOrDefaultAsync(ct);
+        var theirs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var part in closed) if (!MayChange(part, await AdultsInAsync(part.Id, ct), me)) theirs.Add(part.Id);
+        return theirs;
+    }
 
     /// <summary>
     /// The name of a part that something was said of someone for, by those in it, when the adult asking isn't. Removing them would undo it. Holds those parts

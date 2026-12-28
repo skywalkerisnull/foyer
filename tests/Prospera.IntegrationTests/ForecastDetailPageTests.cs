@@ -6,8 +6,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>The forms that tell the forecast what it needs: account terms, assumptions and deductions. Each test has a database of its own.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class ForecastDetailPageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private const string Assumptions = "/prospera/forecast/assumptions";
     private readonly ProsperaFactory host = fixture.OnNewDatabase(new DateOnly(2026, 12, 25));

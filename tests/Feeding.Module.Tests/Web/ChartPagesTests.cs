@@ -181,8 +181,272 @@ public partial class ChartPagesTests(Containers containers)
         var nappies = await Words("nappies");
         Assert.Contains("1 wet and 1 dirty a day", nappies);
         Assert.Contains("The bars count every wet nappy, small ones too", nappies);
+        // Beside each other for a month, and a plot each when the bars would be too thin, or one is turned off.
+        foreach (var (address, heaps, plots) in new[] { ("nappies", true, 1), ("nappies?range=90", false, 2), ("nappies?off=wet", false, 1) })
+        {
+            var page = await browser.PageAsync("/feeding/charts/" + address);
+            Assert.Equal((heaps, plots), (page.Contains("heap side", StringComparison.Ordinal), Regex.Count(page, "class=\"area\"")));
+            Assert.Equal(heaps, page.Contains(": 1 wet, 1 dirty", StringComparison.Ordinal));
+        }
         Assert.Contains("8h a day", await Words("sleep"));
         Assert.Contains("Most often asleep from 20:00 to 04:00", await Words("sleep?view=hours"));
+    }
+
+    [GeneratedRegex("class=\"(dot[^\"]*)\" data-say=\"([^\"]*)\" style=\"left:([\\d.]+)%;bottom:([\\d.]+)%")]
+    private static partial Regex Dot { get; }
+
+    /// <summary>Yesterday: a breastfeed at 01:00, a bottle of each at 07:00 and one of formula at 18:00, and a sleep over the midnight before.</summary>
+    private static async Task<DateOnly> YesterdayAsync(FeedingApp app)
+    {
+        var (zone, today) = Today();
+        var day = LocalTimes.StartOf(today.AddDays(-1), zone);
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken);
+        db.AddRange(new FeedingEntry { DateTime = day.AddHours(1), IsBF = true, BFDurationMinutes = 25 }, new FeedingEntry { DateTime = day.AddHours(7), IsEBM = true, AmountEBM = "40", IsIF = true, AmountFormula = "80" },
+            new FeedingEntry { DateTime = day.AddHours(18), IsIF = true, AmountFormula = "120" }, new SleepSession { StartTime = day.AddHours(-2), EndTime = day.AddHours(3.5) });
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return today.AddDays(-1);
+    }
+
+    [Fact]
+    public async Task A_mark_for_each_feed_with_its_kinds_own_shape_and_a_row_of_figures()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        var yesterday = await YesterdayAsync(app);
+        var bottles = await browser.PageAsync("/feeding/charts/intake?view=each");
+        Assert.Equal(["dot c2", "dot c3", "dot c3"], Dot.Matches(bottles).Select(m => m.Groups[1].Value));
+        Assert.Contains($"{yesterday:dd/MM/yyyy} 07:00: 40 mL expressed", bottles);
+        // A feed with a bottle of each is one feed.
+        Assert.Contains("120 mL a feed", Browsing.Words(bottles));
+        Assert.Matches($"<td>{yesterday:dd/MM/yyyy} 18:00</td>\\s*<td>Formula</td>\\s*<td>120</td>", bottles);
+
+        var breast = await browser.PageAsync("/feeding/charts/breastfeeding?view=each&range=7");
+        Assert.Single(Dot.Matches(breast));
+        Assert.Matches("Feeds timed 1 .*Shortest 25 min .*Longest 25 min", Browsing.Words(breast));
+        Assert.Matches("Feeds timed 1 .*Shortest 25 min", Browsing.Words(await browser.PageAsync("/feeding/charts/breastfeeding")));
+
+        // From 01:00 to 07:00, and to 18:00.
+        var gaps = await browser.PageAsync("/feeding/charts/feeds?view=gaps");
+        Assert.Equal(2, Dot.Count(gaps));
+        Assert.Contains("8h 30m apart on average", Browsing.Words(gaps));
+    }
+
+    /// <summary>Three days nobody wrote down aren't one long time without a feed.</summary>
+    [Fact]
+    public async Task Days_nobody_wrote_down_arent_time_between_feeds()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        var yesterday = await YesterdayAsync(app);
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            var day = TimeZoneInfo.ConvertTimeToUtc(yesterday.AddDays(-4).ToDateTime(new(7, 0)), TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney"));
+            db.AddRange(new FeedingEntry { DateTime = day, IsBF = true }, new FeedingEntry { DateTime = day.AddHours(3), IsBF = true });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        // 3h, then 6h and 11h yesterday; and one of more than three days.
+        var each = await browser.PageAsync("/feeding/charts/feeds?view=gaps");
+        Assert.Equal(3, Dot.Count(each));
+        Assert.Matches("6h 40m apart on average.*1 gap of more than a day is left out", Browsing.Words(each));
+        Assert.Matches("Longest 11h", Browsing.Words(each));
+        // 3h on the one day, and between 6h and 11h on the other.
+        Assert.Matches("5h 45m apart.*1 gap of more than a day is left out", Browsing.Words(await browser.PageAsync("/feeding/charts/feeds?view=gap")));
+    }
+
+    [Fact]
+    public async Task The_feed_clock_puts_each_feed_at_its_hour_on_its_day()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        await YesterdayAsync(app);
+        var page = await browser.PageAsync("/feeding/charts/feeds?view=clock");
+        var dots = Dot.Matches(page).Select(m => (Kind: m.Groups[1].Value, Across: m.Groups[3].Value, Up: m.Groups[4].Value)).ToList();
+        Assert.Equal(["dot", "dot c2", "dot c3", "dot c3"], dots.Select(d => d.Kind));
+        // The sixth of seven rows up is yesterday's. The hours are only looked at when the clocks haven't just changed.
+        Assert.All(dots, d => Assert.Equal("78.57", d.Up));
+        if (TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney") is var zone && zone.GetUtcOffset(DateTime.UtcNow) == zone.GetUtcOffset(DateTime.UtcNow.AddDays(-2))) Assert.Equal(["4.17", "29.17", "29.17", "75"], dots.Select(d => d.Across));
+        Assert.Contains("Breast 25 min", Browsing.Words(page));
+    }
+
+    [Fact]
+    public async Task Feeds_are_counted_by_kind()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        await YesterdayAsync(app);
+        var page = await browser.PageAsync("/feeding/charts/feeds");
+        Assert.Contains(Slot.Matches(page), m => m.Groups[1].Value.EndsWith("3 feeds: 1 breast, 1 expressed, 2 formula", StringComparison.Ordinal));
+        Assert.Contains("A feed of more than one kind is in the bar once for each.", Browsing.Words(page));
+        Assert.Matches("--c1:var\\(--k-breast\\);--c2:var\\(--k-ebm\\);--c3:var\\(--k-formula\\)", page);
+        foreach (var kind in (string[])["c1", "c2", "c3"]) Assert.Contains($"<i class=\"{kind}\"", page);
+    }
+
+    [Fact]
+    public async Task Each_days_sleep_is_a_row_split_at_midnight()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        var yesterday = await YesterdayAsync(app);
+        var page = await browser.PageAsync("/feeding/charts/sleep?view=grid");
+        var cells = Regex.Matches(page, "class=\"cell c1\" data-say=\"([^\"]*)\"").Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal(6, cells.Count);
+        Assert.Contains($"{yesterday.AddDays(-1).ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture)}, 23:00 to 00:00: asleep 60m", cells);
+        Assert.Contains($"{yesterday.ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture)}, 03:00 to 04:00: asleep 30m", cells);
+        Assert.Matches($"<td>{yesterday:dd/MM/yyyy}</td>\\s*<td>3h 30m</td>\\s*<td>60</td>", page);
+    }
+
+    [Fact]
+    public async Task Whats_turned_off_isnt_drawn_and_is_still_in_the_figures()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        await YesterdayAsync(app);
+        var page = await browser.PageAsync("/feeding/charts/intake");
+        Assert.Contains("class=\"average\"", page);
+        var off = WebUtility.HtmlDecode(Regex.Match(page, "id=\"show-ebm\"[^>]*href=\"([^\"]*)\"").Groups[1].Value);
+        Assert.EndsWith("&off=ebm", off);
+        page = await browser.PageAsync(off);
+        Assert.DoesNotContain("<i class=\"c1\"", page);
+        Assert.Contains("<i class=\"c2\"", page);
+        Assert.Contains("Expressed is hidden: show it", Browsing.Words(page));
+        // Said and in the table whichever is drawn.
+        Assert.Contains("240 mL: 40 expressed, 200 formula", page);
+        Assert.Matches("<td>40</td>\\s*<td>200</td>\\s*<td>240</td>\\s*<td>240</td>", page);
+        // And back on again, with the way to go on to another week keeping it.
+        Assert.DoesNotContain("off=", Regex.Match(page, "id=\"show-ebm\"[^>]*href=\"([^\"]*)\"").Groups[1].Value);
+        Assert.Contains("off=ebm", Regex.Match(page, "href=\"([^\"]*)\">Earlier").Groups[1].Value);
+        Assert.DoesNotContain("class=\"average\"", await browser.PageAsync("/feeding/charts/intake?off=average"));
+        // Side by side each has a bar of its own, and each has one with nothing turned off.
+        Assert.Contains("class=\"heap side\"", await browser.PageAsync("/feeding/charts/intake?view=side"));
+    }
+
+    [Fact]
+    public async Task Dates_of_ones_own()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        var yesterday = await YesterdayAsync(app);
+        var page = await browser.PageAsync($"/feeding/charts/intake?range=own&from={yesterday.AddDays(-9):yyyy-MM-dd}&to={yesterday:yyyy-MM-dd}");
+        Assert.Equal(10, Slot.Count(page));
+        Assert.Contains($"{yesterday.AddDays(-9):dd/MM/yyyy} to {yesterday:dd/MM/yyyy}", page);
+        Assert.Contains($"value=\"{yesterday.AddDays(-9):yyyy-MM-dd}\"", page);
+        Assert.Contains($"/feeding/charts/intake/figures?range=own&amp;view=total&amp;from={yesterday.AddDays(-9):yyyy-MM-dd}", page);
+        using var figures = await browser.GetAsync($"/feeding/charts/intake/figures?range=own&view=total&from={yesterday:yyyy-MM-dd}&to={yesterday:yyyy-MM-dd}", TestContext.Current.CancellationToken);
+        Assert.Equal(2, (await figures.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length);
+        // Half a year is a bar a week.
+        Assert.Equal(26, Slot.Count(await browser.PageAsync($"/feeding/charts/intake?range=own&from={yesterday.AddDays(-181):yyyy-MM-dd}&to={yesterday:yyyy-MM-dd}")));
+    }
+
+    [Theory]
+    // Back to front, too long, past today, nonsense, and too many to draw each of.
+    [InlineData("intake", "", "2026-07-10", "2026-07-01", "2026-07-01", "2026-07-10")]
+    [InlineData("intake", "", "2020-01-01", "2026-07-10", "2025-07-10", "2026-07-10")]
+    [InlineData("intake", "", "2026-07-18", "2027-01-01", "2026-07-18", "2026-07-20")]
+    [InlineData("intake", "", "x", "2026-07-10", "2026-07-04", "2026-07-10")]
+    [InlineData("feeds", "clock", "2026-01-01", "2026-07-10", "2026-04-12", "2026-07-10")]
+    public void Chosen_dates_are_made_sense_of(string name, string view, string from, string to, string first, string last)
+    {
+        var at = ChartAt.Of(name, "own", view, to, new(2026, 7, 20), from, ["ebm", "<b>", "ebm"])!;
+        Assert.Equal((first, last), ($"{at.First:yyyy-MM-dd}", $"{at.Last:yyyy-MM-dd}"));
+        Assert.Equal(["ebm"], at.Off);
+    }
+
+    [Fact]
+    public void A_year_of_every_feed_is_three_months_and_chosen_days_move_by_as_many()
+    {
+        var today = new DateOnly(2026, 7, 20);
+        Assert.Equal("90", ChartAt.Of("sleep", "year", "grid", null, today)!.Range);
+        var at = ChartAt.Of("intake", "own", null, "2026-07-10", today, "2026-07-06")!;
+        Assert.Equal((new DateOnly(2026, 7, 1), new DateOnly(2026, 7, 5)), (at.Moved(-1, today).First, at.Moved(-1, today).Last));
+        // Never past today.
+        Assert.Equal((new DateOnly(2026, 7, 16), today), (at.Moved(9, today).First, at.Moved(9, today).Last));
+    }
+
+    [Fact]
+    public async Task The_nursery_over_the_last_24_hours_and_a_temperatures_place()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=Australia/Sydney", "--Ecowitt:NurseryChannel=1");
+        var (browser, api) = (await app.SignInAsync("sam"), await app.ApiAsync());
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            foreach (var (hours, c) in new[] { (30, 10m), (20, 18m), (2, 22m) }) db.Add(new Feeding.Models.Environment.EnvironmentReading { RecordedAt = DateTime.UtcNow.AddHours(-hours), Channel = 1, SensorName = "Nursery", TemperatureCelsius = c });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var words = Browsing.Words(await browser.PageAsync("/feeding/charts/nursery"));
+        Assert.Contains("The last 24 hours", words);
+        Assert.Matches("Average 20.0 °C Lowest 18.0 °C Highest 22.0 °C", words);
+        Assert.Contains("average of 15 minutes", words);
+
+        await api.PostAsync<Measurement>("measurements", new Measurement { TemperatureC = 36.9, TemperatureSite = TemperatureSite.Ear, Time = Rest.Ago(30) });
+        var page = await browser.PageAsync("/feeding/charts/temperature");
+        Assert.Matches("<td>36.9</td>\\s*<td>Ear</td>", page);
+        // What's usual for a baby isn't said until there's a source for it. A fever is.
+        Assert.DoesNotContain("class=\"usual\"", page);
+        Assert.DoesNotContain("Normal", Browsing.Words(page));
+        Assert.Contains("Fever, 38 °C", Browsing.Words(page));
+    }
+
+    [Fact]
+    public async Task The_nurserys_figures_are_of_what_was_read_and_a_chosen_day_is_the_whole_day()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=Australia/Sydney", "--Ecowitt:NurseryChannel=1");
+        var browser = await app.SignInAsync("sam");
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            // Three within the same six hours, as a month is drawn, and one in the next.
+            foreach (var (at, c) in new[] { ("2026-07-10T00:01Z", 15m), ("2026-07-10T00:06Z", 21m), ("2026-07-10T00:11Z", 21m), ("2026-07-10T04:00Z", 23m) })
+                db.Add(new Feeding.Models.Environment.EnvironmentReading { RecordedAt = Rest.At(at).ToDateTime(), Channel = 1, SensorName = "Nursery", TemperatureCelsius = c });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        Assert.Matches("Average 20.0 °C Lowest 15.0 °C Highest 23.0 °C", Browsing.Words(await browser.PageAsync("/feeding/charts/nursery?range=own&from=2026-07-01&to=2026-07-20")));
+        // Drawn again every few minutes while it's about now, as a reading is no one's record.
+        int Left(string page) => int.Parse(Regex.Match(page, "data-left=\"(\\d+)\"").Groups[1].Value);
+        Assert.InRange(Left(await browser.PageAsync("/feeding/charts/nursery")), 1, 300);
+        var today = Today().Item2;
+        var chosen = Browsing.Words(await browser.PageAsync($"/feeding/charts/nursery?range=own&from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}"));
+        Assert.DoesNotContain("The last 24 hours", chosen);
+        Assert.Contains($"{today:dd/MM/yyyy}", chosen);
+    }
+
+    [Fact]
+    public async Task Each_mark_is_at_its_own_clock_time_when_the_clocks_change()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            // 01:00 to 03:30 with 02:00 to 03:00 twice, and a feed at 03:30 on the day that has no 02:30.
+            db.AddRange(new SleepSession { StartTime = Rest.At("2026-04-04T14:00Z").ToDateTime(), EndTime = Rest.At("2026-04-04T17:30Z").ToDateTime() },
+                new FeedingEntry { DateTime = Rest.At("2026-10-03T16:30Z").ToDateTime(), IsBF = true });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var grid = await browser.PageAsync("/feeding/charts/sleep?view=grid&range=own&from=2026-04-04&to=2026-04-06");
+        Assert.Equal(["Sun 5 Apr, 01:00 to 02:00: asleep 60m", "Sun 5 Apr, 02:00 to 03:00: asleep 60m", "Sun 5 Apr, 03:00 to 04:00: asleep 30m"], Regex.Matches(grid, "class=\"cell c1\" data-say=\"([^\"]*)\"").Select(m => m.Groups[1].Value));
+        Assert.Matches("<td>05/04/2026</td>\\s*<td>3h 30m</td>", grid);
+        var dot = Assert.Single(Dot.Matches(await browser.PageAsync("/feeding/charts/feeds?view=clock&range=own&from=2026-10-03&to=2026-10-05")));
+        Assert.Equal(("14.58", "50"), (dot.Groups[3].Value, dot.Groups[4].Value));
+    }
+
+    [Fact]
+    public async Task A_day_of_ones_own_has_its_hours_and_whats_left_out_is_said()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            db.AddRange(new FeedingEntry { DateTime = Rest.At("2026-07-10T02:00Z").ToDateTime(), IsIF = true, AmountFormula = "90" }, new SleepSession { StartTime = Rest.At("2026-07-09T12:00Z").ToDateTime(), EndTime = Rest.At("2026-07-09T16:00Z").ToDateTime() },
+                new SleepSession { StartTime = Rest.At("2026-07-08T20:00Z").ToDateTime(), EndTime = Rest.At("2026-07-10T03:00Z").ToDateTime() });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        const string Day = "range=own&from=2026-07-10&to=2026-07-10";
+        var each = await browser.PageAsync($"/feeding/charts/intake?view=each&{Day}");
+        foreach (var hour in (string[])["06:00", "12:00", "18:00"]) Assert.Contains($"<b>{hour}</b>", each);
+        Assert.Contains("1 sleep is down as longer than a day", Browsing.Words(await browser.PageAsync($"/feeding/charts/sleep?view=grid&{Day}")));
     }
 
     private static (TimeZoneInfo, DateOnly) Today()

@@ -1,10 +1,21 @@
-@* Any number of foods, and of meals. What's likeliest comes first and the rest by kind, each once. foods.js adds a box to find one by name. *@
+@inject Household Home
+@* Any number of foods, and of meals. What's likeliest comes first and the rest by kind, each once. foods.js adds a box to find one by name, a few of one sort, and what's been chosen, to take out again. *@
 <fieldset class="finds" aria-describedby="food_ids-error meal_ids-error">
     <legend>@Label</legend>
-    <div class="field sift" hidden><input class="box" type="search" aria-label="Find a food" placeholder="Find a food" autocomplete="off" /><p class="n" role="status"></p></div>
+    <div class="field sift" hidden><input class="box" type="search" aria-label="Find a food" placeholder="Find a food" autocomplete="off" />
+        @if (sorts.Count > 1)
+        {
+            <div class="seg tight" role="group" aria-label="Show">@foreach (var (id, name) in sorts)
+            {
+                <button type="button" data-only="@id" aria-pressed="@(id.Length == 0 ? "true" : "false")"><Icon Name="check" />@name</button>
+            }</div>
+        }
+        <p class="n" role="status"></p>
+        <div class="tray" role="group" aria-label="Chosen" hidden><strong></strong></div></div>
     @foreach (var (title, foods, meals) in likely.Where(g => g.Foods.Count + g.Meals.Count > 0))
     {
         <p class="sub">@title</p>
+        <div class="picks">
         @foreach (var m in meals)
         {
             @Box(m)
@@ -13,14 +24,17 @@
         {
             @Box(f)
         }
+        </div>
     }
     @foreach (var (title, foods) in rest)
     {
         <details class="past" open="@(rest.Count == 1 || foods.Any(f => chosen.Contains(f.Id)))"><summary>@title&nbsp;<small>@foods.Count</small></summary>
+            <div class="picks">
             @foreach (var f in foods)
             {
                 @Box(f)
             }
+            </div>
         </details>
     }
     <p class="wrong" id="food_ids-error">@Of.Error("food_ids")</p>
@@ -30,6 +44,7 @@
 @code {
     public sealed record Group(string Title, IReadOnlyList<Food> Foods, IReadOnlyList<Meal> Meals);
 
+    private const int Lately = 14;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     /// <summary>With those deleted, which are shown only if they're chosen.</summary>
@@ -41,13 +56,21 @@
     private HashSet<int> chosen = [], meant = [];
     private List<Group> likely = [];
     private List<(string Title, List<Food> Foods)> rest = [];
+    private Dictionary<string, FoodItem> items = [];
+    private List<(string Id, string Name)> sorts = [];
 
     protected override void OnParametersSet()
     {
         (chosen, meant) = ([.. Of.Posted.Ids("food_ids")], [.. Of.Posted.Ids("meal_ids")]);
         var (foods, meals) = (Foods.Where(f => !f.Deleted || chosen.Contains(f.Id)).ToList(), Meals.Where(m => !m.Deleted || meant.Contains(m.Id)).ToList());
+        items = FoodItem.Of(Foods, Meals).ToDictionary(i => i.Key);
+        var there = foods.Select(f => items[$"food-{f.Id}"]).Concat(meals.Select(m => items[$"meal-{m.Id}"])).SelectMany(Sorts).ToHashSet();
+        sorts = [("", "All"), .. ((string, string)[])[("allergens", "Allergens"), ("due", "Due"), ("never", "Not had yet"), ("lately", "Lately")]];
+        sorts.RemoveAll(s => s.Id.Length > 0 && !there.Contains(s.Id));
         likely = [];
-        foreach (var group in First.Append(new("Meals", [], meals)))
+        // Come from a meal's own page, with it chosen.
+        var asked = new Group("Chosen", [], Of.Posted.Form.Length > 0 ? [] : [.. meals.Where(m => meant.Contains(m.Id) && !First.Any(g => g.Meals.Contains(m)))]);
+        foreach (var group in First.Prepend(asked).Append(new("Meals", [], meals)))
         {
             var mine = new Group(group.Title, [.. group.Foods.Where(foods.Contains)], [.. group.Meals.Where(meals.Contains)]);
             foods.RemoveAll(mine.Foods.Contains);
@@ -56,20 +79,36 @@
         }
 
         var names = Kinds.ToDictionary(k => k.Id, k => k.Name);
-        rest = [.. foods.GroupBy(f => f.KindIds.Select(id => names.GetValueOrDefault(id)).FirstOrDefault(n => n is not null)).OrderBy(g => g.Key is null).ThenBy(g => g.Key).Select(g => (g.Key ?? (names.Count == 0 ? "All foods" : "Other"), g.ToList()))];
+        rest = [.. foods.GroupBy(f => items[$"food-{f.Id}"].Kinds.Select(id => names.GetValueOrDefault(id)).FirstOrDefault(n => n is not null)).OrderBy(g => g.Key is null).ThenBy(g => g.Key).Select(g => (g.Key ?? (names.Count == 0 ? "All foods" : "Other"), g.ToList()))];
     }
 
-    private RenderFragment Box(Food f) => @<label class="pick" data-name="@f.Name"><input type="checkbox" name="food_ids" value="@f.Id" checked="@chosen.Contains(f.Id)" /><span class="grow"><span class="name">@f.Name</span>@(f.Deleted ? " (deleted)" : "")
-        @if (f.State is FoodState.Reacted or FoodState.Overdue or FoodState.Due or FoodState.DueSoon)
+    /// <summary>What's been reacted to is among the allergens, which say so, and never what's due or still to try. That it was given lately matters only to what caused a reaction.</summary>
+    private IEnumerable<string> Sorts(FoodItem i)
+    {
+        if (i.Allergen) yield return "allergens";
+        if (i.Due) yield return "due";
+        if (i.State == FoodState.NotYet && !i.Named) yield return "never";
+        if ((!i.Reacted || Of.Kind == "reaction") && string.CompareOrdinal(i.Last, $"{Home.Today.AddDays(-Lately):yyyy-MM-dd}") >= 0) yield return "lately";
+    }
+
+    private static string? Said(FoodItem i) => i.Allergen ? i.Marked : null;
+    /// <summary>For the eye. A screen reader is told in the box's description, and the food keeps its plain name.</summary>
+    private static RenderFragment Mark(FoodItem i) => @<text>@if (Said(i) is { } said)
+    {
+        <small aria-hidden="true"><b class="alg">@said</b></small>
+    }</text>;
+
+    private RenderFragment Box(Food f) => Box(items[$"food-{f.Id}"], "food_ids", chosen.Contains(f.Id), f.Deleted);
+    private RenderFragment Box(Meal m) => Box(items[$"meal-{m.Id}"], "meal_ids", meant.Contains(m.Id), false);
+    private RenderFragment Box(FoodItem i, string field, bool on, bool deleted) => @<label class="pick" data-name="@i.Finds" data-is="@string.Join(' ', Sorts(i))"><input type="checkbox" name="@field" value="@i.Id" checked="@on" aria-description="@Said(i)" /><span class="grow"><span class="name">@i.Name</span>@(deleted ? " (deleted)" : "")
+        @if (i.Meal is not null)
         {
-            <FoodStateLine Is="f.State" />
+            <small>@i.Inside</small>
         }
-        </span></label>;
-    private RenderFragment Box(Meal m) => @<label class="pick" data-name="@m.Name @string.Join(' ', m.Foods.Select(f => f.Name))"><input type="checkbox" name="meal_ids" value="@m.Id" checked="@meant.Contains(m.Id)" /><span class="grow"><span class="name">@m.Name</span>
-        <small>@string.Join(", ", m.Foods.Select(f => f.Name))</small>
-        @if (m.Reacted)
+        @Mark(i)
+        @if (i.State == FoodState.Reacted || i.Due)
         {
-            <FoodStateLine Is="FoodState.Reacted" />
+            <FoodStateLine Is="i.State" />
         }
         </span></label>;
 }

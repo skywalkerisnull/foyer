@@ -1,0 +1,11 @@
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@* The motto has it fail or dawdle, for the tests of what the page does then. *@
+<a class="btn" href="/alpha/notes">Write a note</a><span>Dinner at six</span>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        if (Configuration["Alpha:Motto"] == "break") throw new InvalidOperationException("Alpha's row broke.");
+        if (Configuration["Alpha:Motto"] == "dawdle") await Task.Delay(TimeSpan.FromMinutes(2));
+    }
+}

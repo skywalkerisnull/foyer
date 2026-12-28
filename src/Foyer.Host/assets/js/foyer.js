@@ -48,6 +48,19 @@
     } catch { told = false; }
   };
 
+  // Puts away what this phone still shows of things that are off the list: opened or cleared on another screen, withdrawn, or past their time. What it shows is asked first,
+  // so one that arrives meanwhile is left. Some iPhones ignore it (WebKit bug 258922), and nothing relies on it.
+  const putAway = async () => {
+    try {
+      const showing = (await (await navigator.serviceWorker?.getRegistration())?.getNotifications?.() ?? []).filter(n => n.data?.key);
+      if (!showing.length || foyer.offline()) return;
+      const { response, text } = await foyer.live('/attention/listed');
+      if (!response.ok) return;
+      const listed = new Set(JSON.parse(text));
+      for (const n of showing) if (!listed.has(n.data.key)) n.close();
+    } catch { /* next time */ }
+  };
+
   let shell = app()?.dataset.shell;
   const arrived = () => {
     // Said once: loading the page again doesn't say it again.
@@ -58,6 +71,7 @@
       if (app().dataset.shell !== shell) { location.reload(); return; }
       remember();
       whereabouts();
+      putAway();
     }
     foyer.arrived();
     aheadSoon();

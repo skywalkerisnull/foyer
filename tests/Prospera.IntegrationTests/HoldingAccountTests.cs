@@ -10,8 +10,7 @@ namespace Prospera.IntegrationTests;
 /// An account that money passes through on its way to a loan and bills, outside the budgets and in one: the two tables of
 /// docs/superpowers/specs/2026-12-26-money-flow-design.md, "Holding accounts and the budget".
 /// </summary>
-[Collection(ProsperaCollection.Name)]
-public sealed class HoldingAccountTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class HoldingAccountTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private BudgetScene scene = null!;

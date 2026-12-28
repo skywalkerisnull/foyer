@@ -6,8 +6,7 @@ using Prospera.Server.Data;
 namespace Prospera.IntegrationTests;
 
 /// <summary>AddSharedSpending says nothing about what is already stored: no link was undone, and nothing is for anyone.</summary>
-[Collection(ProsperaCollection.Name)]
-public class SharedSpendingMigrationTests(ProsperaFixture fixture)
+public class SharedSpendingMigrationTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     [Fact]
     public async Task What_is_stored_can_be_read_and_says_nothing_new()
