@@ -47,6 +47,17 @@ public sealed class Visit : IAsyncDisposable
             JavaScriptEnabled = script, ViewportSize = new() { Width = width, Height = 844 }, ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
         });
         context.SetDefaultTimeout(6_000);
+        // Until a view transition ends, the mouse reaches its picture of the page and not the page; and as it begins nothing is animated yet.
+        await context.AddInitScriptAsync("""
+            window.changing = 0;
+            const start = Document.prototype.startViewTransition;
+            if (start) Document.prototype.startViewTransition = function (...a) {
+              const t = start.apply(this, a), done = () => { window.changing--; };
+              window.changing++;
+              t.finished.then(done, done);
+              return t;
+            };
+            """);
         if (clock is { } at) await context.Clock.InstallAsync(new() { TimeDate = at });
         var visit = new Visit { Page = await context.NewPageAsync() };
         visit.Page.PageError += (_, e) => visit.problems.Add(e);
@@ -65,7 +76,7 @@ public sealed class Visit : IAsyncDisposable
     public async Task LooksRightAsync(string name)
     {
         // Not a page half way through changing into the next.
-        await Page.WaitForFunctionAsync("() => !document.getAnimations().some(a => a.playState === 'running')");
+        await Page.WaitForFunctionAsync("() => !window.changing && !document.getAnimations().some(a => a.playState === 'running')");
         if (Environment.GetEnvironmentVariable("FEEDING_SHOTS") is { Length: > 0 } folder) await Page.ScreenshotAsync(new() { Path = Path.Combine(folder, name + ".png") });
         // As a string, evaluated by the browser's tools: works with the page's own scripts off.
         var wrong = await Page.EvaluateAsync<string[]>("""

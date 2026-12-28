@@ -103,15 +103,8 @@ public class ChartsJourneyTests(Containers containers, Browsers browsers) : Jour
         var dot = page.Locator(".rows .dot.c3").First;
         await dot.EvaluateAsync("e => e.scrollIntoView({ block: 'center', behavior: 'instant' })");
         var box = (await dot.BoundingBoxAsync())!;
-        var says = (await dot.GetAttributeAsync("data-say"))!;
-        // A hand keeps moving, and one move made as the page is still changing is never heard.
-        for (var i = 0; i < 20 && await page.Locator(".readout").TextContentAsync() != says; i++)
-        {
-            await page.Mouse.MoveAsync(box.X + box.Width / 2 + i % 2, box.Y + box.Height / 2);
-            await page.WaitForTimeoutAsync(50);
-        }
-
-        await Expect(page.Locator(".readout")).ToHaveTextAsync(says);
+        await page.Mouse.MoveAsync(box.X + box.Width / 2, box.Y + box.Height / 2);
+        await Expect(page.Locator(".readout")).ToHaveTextAsync((await dot.GetAttributeAsync("data-say"))!);
     }
 
     private static async Task FillAsync(FeedingApp app)
