@@ -1,0 +1,6 @@
+@* Without the script each is a press of the form they're in. *@
+<button class="btn turn-it" name="@Name" value="back" id="turn-back" aria-label="Turn 15° anticlockwise">↺ 15°</button><button class="btn turn-it" name="@Name" value="quarter" id="turn-quarter" aria-label="Turn 90°">Turn 90°</button><button class="btn turn-it" name="@Name" value="on" id="turn-on" aria-label="Turn 15° clockwise">↻ 15°</button>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}

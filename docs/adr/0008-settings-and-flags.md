@@ -2,6 +2,8 @@
 
 27 December 2026. Built.
 
+Amended by [ADR-0019](0019-settings-cascade.md), accepted 28 December 2026 and not yet built: a setting gains levels above and below the household, and is read "for whom" rather than as configuration. Until that's built, this holds.
+
 ## Context
 
 Whether Mise uses Coles, or which time zone the house is in, could only be changed by editing the containers' configuration and restarting. With a container per part that's several
