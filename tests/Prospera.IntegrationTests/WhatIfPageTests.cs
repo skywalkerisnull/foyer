@@ -8,8 +8,7 @@ using Case = Prospera.Contracts.V1.ScenarioChange.ChangeOneofCase;
 namespace Prospera.IntegrationTests;
 
 /// <summary>The What if pages. Each test has a database of its own, because a forecast is of everything in it.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed partial class WhatIfPageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private readonly ProsperaFactory host = fixture.OnNewDatabase(new DateOnly(2026, 12, 28));
     private Household home = null!;

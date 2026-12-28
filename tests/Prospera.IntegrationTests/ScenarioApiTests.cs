@@ -17,8 +17,7 @@ using RepaymentType = Prospera.Contracts.V1.RepaymentType;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Scenarios, each test on its own database because a run is of everything in it.</summary>
-[Collection(ProsperaCollection.Name)]
-public class ScenarioApiTests(ProsperaFixture fixture)
+public class ScenarioApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly DateOnly Today = new(2026, 12, 28);
 

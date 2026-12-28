@@ -7,8 +7,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Taking an import out again, whatever has happened since.</summary>
-[Collection(ProsperaCollection.Name)]
-public class ImportRemovalTests(ProsperaFixture fixture)
+public class ImportRemovalTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private const string Header = "Date,Amount,Description\n";
     private const string First = Header + "03/02/2026,-20.00,Invented Grocer\n04/02/2026,-5.00,Invented Coffee\n";

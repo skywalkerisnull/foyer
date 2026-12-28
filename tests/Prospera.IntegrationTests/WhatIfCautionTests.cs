@@ -10,8 +10,7 @@ namespace Prospera.IntegrationTests;
 /// Choices that could look better than they are. When two true readings exist, the headline takes the more cautious one. Today is
 /// Monday 28 December 2026, and each test has a database of its own.
 /// </summary>
-[Collection(ProsperaCollection.Name)]
-public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed partial class WhatIfCautionTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private readonly ProsperaFactory host = fixture.OnNewDatabase(new DateOnly(2026, 12, 28));
     private Household home = null!;
