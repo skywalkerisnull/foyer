@@ -227,6 +227,45 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         await ClearAsync();
     }
 
+    /// <summary>A person refers to nothing, so only when it began says which household one that waited was meant for.</summary>
+    [Fact]
+    public async Task A_save_that_waited_for_it_is_refused_and_lands_in_neither()
+    {
+        await LinkAsync("Alex");
+        await AccountAsync("Everyday");
+        await RunAsync("""
+            CREATE FUNCTION public.linger() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(3); RETURN NULL; END';
+            CREATE TRIGGER linger AFTER DELETE ON prospera.accounts FOR EACH STATEMENT EXECUTE FUNCTION public.linger();
+            """);
+        var clearing = ClearAsync();
+        for (var i = 0; i < 300 && !Equals(true, await ScalarAsync("SELECT bool_or(wait_event = 'PgSleep') FROM pg_stat_activity WHERE datname = current_database()")); i++) await Task.Delay(10, Ct);
+
+        await api.CallRawAsync(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = "Sam" }).AssertRefusedAsync(StatusCode.Aborted);
+
+        var cleared = (await clearing).LatestId;
+        await RunAsync("DROP TRIGGER linger ON prospera.accounts; DROP FUNCTION public.linger()");
+        Assert.Equal(0L, await ScalarAsync("SELECT count(*) FROM prospera.people"));
+        // Sent again it is a save like any other.
+        await LinkAsync("Alex");
+        await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
+        await PutBackAsync(cleared);
+        Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM prospera.people"));
+    }
+
+    [Fact]
+    public async Task What_began_before_it_was_put_back_is_refused_too_whoever_writes_it()
+    {
+        await LinkAsync("Alex");
+        var cleared = (await ClearAsync()).LatestId;
+        await using var other = await db.OpenConnectionAsync(Ct);
+        await using var saving = await other.BeginTransactionAsync(Ct);
+        await using (var begin = new NpgsqlCommand("SELECT now()", other, saving)) await begin.ExecuteScalarAsync(Ct);
+        await PutBackAsync(cleared);
+
+        await using var write = new NpgsqlCommand("UPDATE prospera.people SET display_name = 'Meant for the other'", other, saving);
+        Assert.Equal(HouseholdVersion.AnotherHousehold, (await Assert.ThrowsAsync<PostgresException>(() => write.ExecuteNonQueryAsync(Ct))).SqlState);
+    }
+
     /// <summary>As the nightly backup does, which reads the kept copies too.</summary>
     [Fact]
     public async Task While_a_copy_is_being_read_it_is_neither_put_back_nor_deleted()

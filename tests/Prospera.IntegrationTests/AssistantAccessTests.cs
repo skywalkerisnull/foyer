@@ -164,6 +164,30 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
     }
 
     [Fact]
+    public async Task An_assistant_is_told_the_names_and_kinds_of_what_ifs_and_none_of_their_figures()
+    {
+        await using var scene = await AssistantScene.CreateAsync(fixture);
+        await scene.BothAllowAsync();
+        using var assistant = await scene.AssistantAsync(fixture);
+        var whole = (await scene.Home.GetAsync<ListScenariosResponse>("/prospera/v1/scenarios")).Scenarios;
+
+        var told = (await assistant.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/prospera/v1/scenarios")).Scenarios;
+
+        Assert.Contains(whole, s => s.Changes.Any(c => c.ChangePay?.HasGrossYearlyCents == true || c.AddPay is not null));
+        Assert.Equal(whole.Select(s => (s.Id, s.Name)), told.Select(s => (s.Id, s.Name)));
+        Assert.Equal(whole.SelectMany(s => s.Changes).Select(c => (c.Id, c.ChangeCase)), told.SelectMany(s => s.Changes).Select(c => (c.Id, c.ChangeCase)));
+        Assert.All(told, s => Assert.Equal(("", "", 0u), (s.Note, s.CreatedByPersonId, s.Version)));
+        foreach (var change in told.SelectMany(s => s.Changes))
+        {
+            Assert.Equal(("", 0u), (change.Summary, change.Version));
+            var kind = (Google.Protobuf.IMessage)ScenarioChange.Descriptor.Oneofs[0].Accessor.GetCaseFieldDescriptor(change).Accessor.GetValue(change);
+            Assert.All(kind.Descriptor.Fields.InDeclarationOrder().Where(f => f.Name != "name"), f => Assert.True(
+                f.HasPresence ? !f.Accessor.HasValue(kind) : f.IsRepeated ? ((System.Collections.IList)f.Accessor.GetValue(kind)).Count == 0 : Equals(f.Accessor.GetValue(kind), f.FieldType == Google.Protobuf.Reflection.FieldType.String ? "" : Activator.CreateInstance(f.Accessor.GetValue(kind).GetType())),
+                $"{change.ChangeCase}.{f.Name}"));
+        }
+    }
+
+    [Fact]
     public async Task It_answers_so_many_requests_a_minute_and_strangers_use_none_of_them()
     {
         await using var factory = fixture.WithAssistants.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton(new AssistantLimit(2))));
