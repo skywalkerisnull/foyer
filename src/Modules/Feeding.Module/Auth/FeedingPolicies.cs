@@ -23,7 +23,7 @@ public static class FeedingPolicies
         new(Baby, "Change the baby's details", "The name, date of birth and sex, which the formula guide and the growth curves go by, and notes on allergies and conditions."),
         new(Lumen, "Ask Lumen", "It's off in Feeding for now, and nothing is sent. This is for what was asked before: keeping, deleting and restoring it, and saving what it drafted, which needs the permission for that too."),
         new(Camera, "Watch the camera", "The baby's room, live, with its sound. Without this, Feeding shows no sign of a camera.", Assistants: false),
-        new(Clear, "Clear out deleted records", $"Takes away for good what was deleted over {Api.Clearing.Days} days ago. It can't be undone, so nobody has this to begin with.", Assistants: false, StartsOff: true),
+        new(Clear, "Clear out deleted records", $"Takes away for good what was deleted over {Api.Clearing.Days} days ago. It can't be undone, so nobody has this to begin with, and only an adult can use it.", Assistants: false, StartsOff: true),
     ];
 }
 
@@ -39,7 +39,7 @@ public sealed class Rights(IHttpContextAccessor accessor)
     public bool Baby => User?.May(FeedingPolicies.Baby) == true;
     public bool Lumen => User?.May(FeedingPolicies.Lumen) == true;
     public bool Camera => User?.May(FeedingPolicies.Camera) == true;
-    public bool Clear => User?.May(FeedingPolicies.Clear) == true;
+    public bool Clear => User is { } user && user.IsAdult() && user.May(FeedingPolicies.Clear);
 
     public bool May(string permission) => User?.May(permission) == true;
 

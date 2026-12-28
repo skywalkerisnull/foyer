@@ -14,7 +14,7 @@
     }
     @if (Cleared is { } cleared)
     {
-        <div class="done" role="status"><Icon Name="check" /><span>@cleared cleared out for good</span></div>
+        <div class="done" role="status"><Icon Name="check" /><span>@(cleared > 0 ? $"{cleared} cleared out for good" : "There was nothing left to clear out")</span></div>
     }
     @* What was found in a file is all there is to look at until it's answered. *@
     @if (ready is null)

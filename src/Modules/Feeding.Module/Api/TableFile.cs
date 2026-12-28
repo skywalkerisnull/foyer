@@ -144,6 +144,7 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
         return ours || old;
     }
 
+    private const string NoSite = "This file doesn't say how a temperature was taken. Those come in as not said.";
     private const string Undeleted = "The old app's Excel file doesn't say which measurements were deleted there. Any that were come in too.";
 
     private static string Heading(string words) => words.Trim().ToLowerInvariant();
@@ -213,11 +214,14 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
                 Measure(line);
                 break;
             case Shape.OldTemperatures:
-                Keep(new TemperatureMeasurement
+                var taken = line.Choice<TemperatureMethod>("Method");
+                TemperatureMeasurement hot = new()
                 {
-                    TemperatureCelsius = Need("Temperature (°C)"), Method = line.Choice<TemperatureMethod>("Method") ?? default, BodyLocation = line.Words("Body Location", 200), RoomTemperature = line.Figure("Room Temperature (°C)") is { } room and >= -50 and <= 60 ? room : null,
+                    TemperatureCelsius = Need("Temperature (°C)"), Method = taken ?? default, BodyLocation = line.Words("Body Location", 200), RoomTemperature = line.Figure("Room Temperature (°C)") is { } room and >= -50 and <= 60 ? room : null,
                     Clothing = line.Words("Clothing", 500),
-                }, Utc);
+                };
+                Keep(taken is null ? Unsaid(hot) : hot, Utc);
+                if (taken is null && !Warnings.Contains(NoSite)) Warnings.Add(NoSite);
                 break;
             case Shape.OldWeights:
                 Keep(new WeightMeasurement
@@ -245,6 +249,14 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
         // Words, such as "a little", are kept as they are.
         string? Amount(string column, bool given) => !given ? null : line.Words(column, 200) is not { } said ? null : Everything.Can(said) ? said : throw new NotRight($"{said} mL can't be right");
         decimal Need(string column) => line.Figure(column) ?? throw new NotRight($"it has no {column}");
+        // The first way there is to choose is the mouth. What nobody said isn't that, nor anything else.
+        static TemperatureMeasurement Unsaid(TemperatureMeasurement of)
+        {
+            of.Method = TemperatureMethod.Axillary;
+            of.Say(HowMeasured.NoSite, true);
+            return of;
+        }
+
         bool Lying() => line["Measured Lying Down"].StartsWith("Yes", StringComparison.OrdinalIgnoreCase);
         void Keep(BaseMeasurement row, string time)
         {
@@ -261,7 +273,7 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
                 ({ } w, null, null, null) => new WeightMeasurement { WeightGrams = w * 1000 },
                 (null, { } l, null, null) => new HeightMeasurement { HeightCentimetres = l },
                 (null, null, { } h, null) => new HeadCircumferenceMeasurement { HeadCircumferenceCm = h },
-                (null, null, null, { } t) => new TemperatureMeasurement { TemperatureCelsius = t },
+                (null, null, null, { } t) => Unsaid(new() { TemperatureCelsius = t }),
                 (null, null, null, null) => throw new NotRight("it has no figure"),
                 _ => throw new NotRight("those figures aren't one measurement. Put each on a row of its own"),
             };
@@ -278,6 +290,7 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
             }
 
             MeasurementGrpcService.Say(row, how, new());
+            if (row is TemperatureMeasurement warm && warm.Says(HowMeasured.NoSite) && !Warnings.Contains(NoSite)) Warnings.Add(NoSite);
             Keep(row, "When");
 
             int One(string column, IReadOnlyList<(string Value, string Name)> from, bool wanted, string what)

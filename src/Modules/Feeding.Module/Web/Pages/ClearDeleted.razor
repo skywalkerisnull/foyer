@@ -36,6 +36,16 @@
                 <div class="btns"><a class="btn" href="/feeding/files">Back to Files</a></div>
             }
         </section>
+        @if (kept.Cleared.Count > 0)
+        {
+            <section>
+                <h2>Cleared out before</h2>
+                @foreach (var past in kept.Cleared)
+                {
+                    <div class="li"><span class="grow">@Home.When(past.Time), by @past.By<small>@string.Join(", ", past.Kinds.Select(k => $"{k.Cleared} {k.Name.ToLowerInvariant()}"))</small></span></div>
+                }
+            </section>
+        }
     }
 </div>
 
@@ -48,6 +58,8 @@
     {
         Rights.Need("clear");
         kept = await Api.RecordsKeptAsync(Context.RequestAborted);
+        // Pressed twice: the first press took the form away with what there was to clear out.
+        if (HttpMethods.IsPost(Context.Request.Method) && !kept.Kinds.Any(k => k.Clearable > 0)) Nav.NavigateTo("/feeding/files?cleared=0");
     }
 
     private async Task ClearAsync()

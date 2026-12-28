@@ -12,7 +12,7 @@ namespace Feeding.Module.Api;
 internal static partial class Excel
 {
     // What a sheet may be: a few years of a baby's records are a tenth of these.
-    private const int MostParts = 300, MostUnpacked = 60 * 1024 * 1024, MostCells = 1_000_000, MostSpread = 100_000, MostColumns = 64, MostRows = 200_000;
+    private const int MostParts = 300, MostUnpacked = 60 * 1024 * 1024, MostCells = 1_000_000, MostSpread = 100_000, MostColumns = 64, MostRows = 200_000, Longest = 32_767;
 
     /// <summary>Every sheet as words, and the time zone it says its times are in. Throws <see cref="InvalidDataException"/>, in words for a person, for what isn't a workbook or is made to be too much.</summary>
     public static (List<Grid> Sheets, string? Zone) Read(byte[] file)
@@ -27,10 +27,12 @@ internal static partial class Excel
             var (words, times) = (Shared(book.SharedStringTablePart), Times(book.WorkbookStylesPart));
             var sheets = new List<Grid>();
             string? zone = null;
+            // Many can say they're the same part, which was looked through once.
+            var read = new HashSet<string>();
             foreach (var sheet in Each<Sheet>(book))
             {
                 // A chart may have a sheet to itself.
-                if (sheet is not { Name.Value: { } name, Id.Value: { } id } || book.GetPartById(id) is not WorksheetPart part) continue;
+                if (sheet is not { Name.Value: { } name, Id.Value: { } id } || book.GetPartById(id) is not WorksheetPart part || !read.Add(part.Uri.OriginalString)) continue;
                 var rows = Rows(part, words, times);
                 if (name == About) zone = rows.Values.FirstOrDefault(r => r[0] == ZoneSaid)?[1];
                 sheets.Add(new(name, [.. rows.Select(r => (r.Key, r.Value))]));
@@ -64,7 +66,7 @@ internal static partial class Excel
         while (reader.Read())
         {
             if (reader.ElementType == typeof(PhoneticRun)) aloud = reader.IsStartElement;
-            else if (reader.ElementType == typeof(Text) && reader.IsStartElement && !aloud) words.Append(reader.GetText());
+            else if (reader.ElementType == typeof(Text) && reader.IsStartElement && !aloud) Add(words, reader.GetText());
             else if (reader.ElementType == typeof(SharedStringItem) && reader.IsEndElement)
             {
                 all.Add(Read(words.ToString()));
@@ -92,12 +94,22 @@ internal static partial class Excel
         return looks;
     }
 
+    // Excel's own most.
+    private const int MostLook = 255;
+
+    /// <summary>As much as Excel puts in a cell, though it's in many pieces.</summary>
+    private static void Add(System.Text.StringBuilder words, string more)
+    {
+        if (words.Length + more.Length > Longest) throw TooMuch();
+        words.Append(more);
+    }
+
     /// <summary>"dd/mm/yyyy" is, and "0.0 \"days\"" and "[Red]0" aren't.</summary>
-    private static bool IsTime(string format) => NotFormat().Replace(format, "").Split(';')[0].AsSpan().IndexOfAny("dmyhsDMYHS") >= 0;
+    private static bool IsTime(string format) => format.Length <= MostLook && NotFormat().Replace(format, "").Split(';')[0].AsSpan().IndexOfAny("dmyhsDMYHS") >= 0;
 
     [GeneratedRegex("""
         "[^"]*"|\\.|_.|\*.|\[(?![hms]+\])[^\]]*\]
-        """, RegexOptions.IgnoreCase)] private static partial Regex NotFormat();
+        """, RegexOptions.IgnoreCase, 1000)] private static partial Regex NotFormat();
 
     private static string? Said(OpenXmlReader reader, string name)
     {
@@ -125,7 +137,7 @@ internal static partial class Excel
                     words.Clear();
                 }
                 else if (reader.ElementType == typeof(CellValue)) value = reader.GetText();
-                else if (reader.ElementType == typeof(Text)) words.Append(reader.GetText());
+                else if (reader.ElementType == typeof(Text)) Add(words, reader.GetText());
             }
 
             if (!reader.IsEndElement || reader.ElementType != typeof(Cell) || column is < 1 or > MostColumns) continue;
@@ -181,11 +193,11 @@ internal static partial class Excel
                 var marked = false;
                 using (var data = part.Open())
                 {
-                    var first = true;
-                    for (int n; (n = data.Read(buffer)) > 0; first = false)
+                    var begun = false;
+                    for (int n; (n = data.Read(buffer)) > 0;)
                     {
-                        // By what's in it: a sheet may be called anything.
-                        if (first) marked = buffer.AsSpan(0, Math.Min(n, 16)).Contains((byte)'<');
+                        // By what's in it: a sheet may be called anything. White space may come first, and what says how it's written.
+                        if (!begun && buffer.AsSpan(0, n).IndexOfAnyExcept(Blank) is >= 0 and var at) (begun, marked) = (true, buffer[at] == '<');
                         if ((unpacked += n) > MostUnpacked) throw TooMuch();
                     }
                 }
@@ -195,7 +207,10 @@ internal static partial class Excel
                 using var xml = XmlReader.Create(again, new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
                 while (Next(xml, part.FullName))
                 {
+                    if (xml.HasValue && xml.Value.Length > Longest) throw TooMuch();
                     if (xml.NodeType != XmlNodeType.Element) continue;
+                    while (xml.MoveToNextAttribute()) if (xml.Value.Length > Longest) throw TooMuch();
+                    xml.MoveToElement();
                     if (xml.LocalName == "c" && ++cells > MostCells) throw TooMuch();
                     if (xml.LocalName is "mergeCell" or "hyperlink" or "f" && xml.GetAttribute("ref") is { } over && (spread += Size(over)) > MostSpread) throw TooMuch();
                 }
@@ -220,6 +235,7 @@ internal static partial class Excel
         }
     }
 
+    private static readonly System.Buffers.SearchValues<byte> Blank = System.Buffers.SearchValues.Create([0xEF, 0xBB, 0xBF, 0xFE, 0xFF, 0x00, 0x09, 0x0A, 0x0D, 0x20]);
     private const string From1904 = "That Excel file counts its days from 1904. Turn that off in Excel's options, check the dates, and save it again.";
     private const string Unreadable = "That Excel file can't be read. Open it, save it again as .xlsx, and choose that.", MuchToo = "There's too much in that Excel file to be a baby's records.";
     private static InvalidDataException TooMuch() => new(MuchToo);

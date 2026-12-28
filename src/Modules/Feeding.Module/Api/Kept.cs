@@ -21,6 +21,16 @@ internal static class Kept
         [typeof(Models.Medications.Medicine)] = "Medicines",
     };
 
+    private const string Noted = "ClearedOut:";
+
+    /// <summary>One for each time, and none is ever changed. Saved with what it's about, or not at all.</summary>
+    public static async Task NoteAsync(FeedingContext db, PastClearing cleared, CancellationToken ct)
+    {
+        var at = cleared.Time.ToDateTime();
+        db.AppSettings.Add(new() { Key = Noted + at.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", System.Globalization.CultureInfo.InvariantCulture), Value = Google.Protobuf.JsonFormatter.Default.Format(cleared), CreatedAt = at, UpdatedAt = at });
+        await db.SaveChangesAsync(ct);
+    }
+
     public static async Task<GetRecordsKeptResponse> ReadAsync(FeedingContext db, DateTime before, CancellationToken ct)
     {
         var old = (await new Clearing(db, before).FindAsync(hold: false, ct)).ToDictionary(k => k.Of);
@@ -36,6 +46,7 @@ internal static class Kept
             // The tables, with their indexes and what's too long for a row. The database itself is all of Foyer's.
             SizeBytes = await db.Database.SqlQuery<long>($"""SELECT COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint AS "Value" FROM pg_class c WHERE c.relkind = 'r' AND c.relnamespace = current_schema()::regnamespace""").SingleAsync(ct),
         };
+        kept.Cleared.Add((await db.AppSettings.AsNoTracking().Where(s => s.Key.StartsWith(Noted)).OrderByDescending(s => s.Key).Select(s => s.Value).ToListAsync(ct)).Select(PastClearing.Parser.ParseJson));
         if (last is { } at) kept.LastWriteTime = at.ToTimestamp();
         return kept;
 
