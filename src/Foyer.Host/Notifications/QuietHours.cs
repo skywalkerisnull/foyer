@@ -12,7 +12,7 @@ namespace Foyer.Host.Notifications;
 internal static class QuietHours
 {
     public static Setting<bool> On { get; } =
-        Setting.Flag("home.quiet", "Home:Quiet", "Quiet hours", "Nothing is sent to phones between the two times below but what can't wait, such as a timer, a medicine or a frost. The rest waits under the bell, and you're told once afterwards.", on: false)
+        Setting.Flag("home.quiet", "Home:Quiet", "Quiet hours", "Nothing is sent to phones between the two times below but what can't wait, such as a timer, a medicine or a meal's start. The rest waits under the bell, and you're told once afterwards.", on: false)
             with { Lowest = SettingLevel.Person, Children = true, Guests = true, Group = "Quiet hours", Everyday = true };
 
     public static Setting<TimeOnly> From { get; } =
