@@ -9,13 +9,13 @@ namespace Potager.Api;
 
 /// <summary>The jobs there are today, and their ticks.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes) : JobService.JobServiceBase
+public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier) : JobService.JobServiceBase
 {
     public override async Task<ListJobsResponse> ListJobs(ListJobsRequest request, ServerCallContext context)
     {
         var (today, ct) = (clock.Today, context.CancellationToken);
         var due = await TodaysJobs.DueAsync(db, await boxes.NowAsync(ct), today, ct);
-        var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing)) } };
+        var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing, j.From, j.WorseFrom)) } };
 
         var (may, who) = (context.User().May(PotagerPolicies.Jobs), await gardeners.WhoAsync(context.User(), ct));
         var since = GardenClock.At(today, TimeOnly.MinValue, clock.Zone);
@@ -57,6 +57,7 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         }
 
         await db.Database.ExecuteSqlAsync($"INSERT INTO potager.job_ticks (kind, about, done_on, done_by) VALUES ({(short)key.Sort}, {key.About}, {on}, {who}) ON CONFLICT DO NOTHING", context.CancellationToken);
+        if (key.Sort == JobSort.Harvest) await notifier.WithdrawAsync(PotagerModule.Id, Notifications.ReadyNotices.About(key.About.ToString()), ct: CancellationToken.None);
         return new();
     }
 
@@ -101,6 +102,6 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         _ => await db.Plantings.Where(p => p.Id == key.About).Select(p => p.Plant.Name).FirstOrDefaultAsync(ct) is { } picked ? "Pick " + JobRules.Name(picked) : null,
     };
 
-    private static Job ToContract(JobKey key, string title, string detail, bool pressing) =>
-        new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing };
+    private static Job ToContract(JobKey key, string title, string detail, bool pressing, DateOnly? from = null, DateOnly? worse = null) =>
+        new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing, DueFrom = from.Day(), WorseFrom = worse.Day() };
 }

@@ -270,4 +270,16 @@ public class TimelineTests(Containers containers)
         using var undone = await browser.SubmitAsync(await browser.PageAsync(To(deleted)), "undo");
         Assert.Null((await api.GetAsync<Sleep>($"sleeps/{sleep.Id}")).EndTime);
     }
+
+    /// <summary>A night's sleep is as long as it was, whatever the clocks did.</summary>
+    [Theory, InlineData("2026-10-03T14:00Z", "2026-10-03T19:00Z", "2026-10-04", "5h"), InlineData("2026-04-04T13:00Z", "2026-04-04T19:00Z", "2026-04-05", "6h"), InlineData("2026-04-04T15:30Z", "2026-04-04T16:10Z", "2026-04-05", "40m")]
+    public async Task A_sleep_over_a_change_of_the_clocks(string from, string to, string day, string slept)
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.At(from), EndTime = Rest.At(to) });
+        var page = await browser.PageAsync($"/feeding/timeline?from={day}&day={day}&view=ribbon");
+        Assert.Contains($"0 nappies, {slept} sleep", Browsing.Words(page));
+        Assert.DoesNotContain("width:-", page);
+    }
 }

@@ -6,8 +6,7 @@ using Prospera.Server.Auth;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Who gets in: nobody without a token, nobody without the role, and only health checks without either.</summary>
-[Collection(ProsperaCollection.Name)]
-public class AccessTests(ProsperaFixture fixture)
+public class AccessTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 

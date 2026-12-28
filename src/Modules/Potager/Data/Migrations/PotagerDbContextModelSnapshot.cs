@@ -217,6 +217,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("bed_id");
 
+                b.Property<DateOnly?>("EmptyFrom")
+                    .HasColumnType("date")
+                    .HasColumnName("empty_from");
+
                 b.Property<decimal?>("ExpectedLeft")
                     .HasPrecision(4, 2)
                     .HasColumnType("numeric(4,2)")
@@ -243,6 +247,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<short>("Found")
                     .HasColumnType("smallint")
                     .HasColumnName("found");
+
+                b.Property<DateOnly?>("LowFrom")
+                    .HasColumnType("date")
+                    .HasColumnName("low_from");
 
                 b.Property<bool>("OnlyLooked")
                     .HasColumnType("boolean")

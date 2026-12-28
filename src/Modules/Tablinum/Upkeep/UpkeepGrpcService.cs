@@ -9,7 +9,7 @@ using Tablinum.Infrastructure;
 namespace Tablinum.Upkeep;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Household household) : UpkeepService.UpkeepServiceBase
+public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Household household, INotifier notifier) : UpkeepService.UpkeepServiceBase
 {
     /// <summary>How long before a warranty ends it's worth saying.</summary>
     public const int WarrantyDays = 30;
@@ -87,6 +87,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         await db.SaveChangesAsync(ct);
         var answer = new UpdateJobResponse { Job = await OneAsync(job.Id, context) };
         await transaction.CommitAsync(ct);
+        if (job.NextDue != was) await WithdrawAsync(job.Id);
         return answer;
     }
 
@@ -99,6 +100,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         await HoldTradesAsync(job.Id, ct);
         await db.Jobs.Where(j => j.Id == job.Id).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
+        await WithdrawAsync(job.Id);
         return new DeleteJobResponse();
     }
 
@@ -132,8 +134,12 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         // Before its thing is let go: somebody may be waiting to delete it.
         var answer = new FinishJobResponse { Job = await OneAsync(job.Id, context), Work = await WorkAsync(work, context) };
         await transaction.CommitAsync(ct);
+        await WithdrawAsync(job.Id);
         return answer;
     }
+
+    /// <summary>Takes what people were told of it off their lists. It's saved by now, so whoever asked may have gone.</summary>
+    private Task WithdrawAsync(Guid job) => notifier.WithdrawAsync(TablinumModule.Id, Reminders.About(job.ToString()), ct: CancellationToken.None);
 
     public override async Task<ListWorkResponse> ListWork(ListWorkRequest request, ServerCallContext context)
     {

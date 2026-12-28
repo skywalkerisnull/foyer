@@ -1,0 +1,11 @@
+@* To the form with this chosen. Not for what's been reacted to, or is called after it: nothing here may suggest giving it again. *@
+@if (!Of.Reacted)
+{
+    <LogLink Kind="solids" Class="btn log" Food="@(Of.Meal is null ? Of.Id : null)" Meal="@(Of.Meal is null ? null : Of.Id)"><Icon Name="plus" /><span class="@(Says is null ? "unseen" : null)">@(Says ?? $"Log {Of.Name}")</span></LogLink>
+}
+
+@code {
+    [Parameter, EditorRequired] public FoodItem Of { get; set; } = null!;
+    /// <summary>Beside the plus, where there's room.</summary>
+    [Parameter] public string? Says { get; set; }
+}

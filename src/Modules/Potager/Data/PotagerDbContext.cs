@@ -85,6 +85,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(f => f.FactorAfter).HasColumnName("factor_after").HasPrecision(4, 2);
             e.Property(f => f.ExpectedLeft).HasColumnName("expected_left").HasPrecision(4, 2);
             e.Property(f => f.FilledBy).HasColumnName("filled_by");
+            e.Property(f => f.LowFrom).HasColumnName("low_from");
+            e.Property(f => f.EmptyFrom).HasColumnName("empty_from");
             e.HasOne(f => f.Bed).WithMany().HasForeignKey(f => f.BedId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(f => f.Person).WithMany().HasForeignKey(f => f.FilledBy).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(f => new { f.BedId, f.FilledAt });

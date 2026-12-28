@@ -59,13 +59,14 @@ internal sealed class FormulaGuideGrpcService(Records records, FormulaSettingsSe
     {
         var sent = request.Settings ?? new();
         var problems = new Problems();
-        problems.Unless(sent.FeedsPerDay is >= 1 and <= 24, "feeds_per_day", "Use 1 to 24 feeds.");
+        if (sent.HasHoursBetweenFeeds) problems.Unless(sent.HoursBetweenFeeds is >= 1 and <= 24, "hours_between_feeds", "Use 1 to 24 hours.");
+        else problems.Unless(sent.FeedsPerDay is >= 1 and <= 24, "feeds_per_day", "Use 1 to 24 feeds.");
         problems.Unless(sent.AdjustmentPercent is >= -50 and <= 50, "adjustment_percent", "Use -50 to 50.");
         problems.Unless(sent.RoundToMl is 1 or 5 or 10, "round_to_ml", "Choose 1, 5 or 10 mL.");
         problems.ThrowIfAny();
         // What today's app has besides these stays.
         var settings = await saved.GetSettingsAsync();
-        (settings.UseCustomFeedingSchedule, settings.FeedsPerDay, settings.HoursBetweenFeeds) = (true, (decimal)sent.FeedsPerDay, null);
+        (settings.UseCustomFeedingSchedule, settings.FeedsPerDay, settings.HoursBetweenFeeds) = sent.HasHoursBetweenFeeds ? (true, null, (decimal)sent.HoursBetweenFeeds) : (true, (decimal?)sent.FeedsPerDay, (decimal?)null);
         (settings.AdjustmentPercentage, settings.RoundToNearest, settings.ShowSuggestedPillOnFeedSheet, settings.LastUpdated) = (sent.AdjustmentPercent, sent.RoundToMl, sent.Suggest, records.Now);
         await saved.SaveSettingsAsync(settings);
         return new() { Settings = ToContract(settings) };
@@ -83,9 +84,14 @@ internal sealed class FormulaGuideGrpcService(Records records, FormulaSettingsSe
 
     private static int Months(DateOnly from, DateOnly to) => Math.Max(0, (to.Year - from.Year) * 12 + to.Month - from.Month - (to.Day < from.Day ? 1 : 0));
 
-    private static FormulaSettings ToContract(Feeding.Services.FormulaSettings s) => new()
+    private static FormulaSettings ToContract(Feeding.Services.FormulaSettings s)
     {
-        FeedsPerDay = Math.Clamp(s.UseCustomFeedingSchedule ? (double)(s.FeedsPerDay ?? (s.HoursBetweenFeeds is > 0 and var hours ? 24 / hours : UsualFeeds)) : UsualFeeds, 1, 24),
-        AdjustmentPercent = (int)Math.Clamp(s.AdjustmentPercentage, -50, 50), RoundToMl = s.RoundToNearest is 1 or 10 ? (int)s.RoundToNearest : 5, Suggest = s.ShowSuggestedPillOnFeedSheet,
-    };
+        var settings = new FormulaSettings
+        {
+            FeedsPerDay = Math.Clamp(s.UseCustomFeedingSchedule ? (double)(s.FeedsPerDay ?? (s.HoursBetweenFeeds is > 0 and var hours ? 24 / hours : UsualFeeds)) : UsualFeeds, 1, 24),
+            AdjustmentPercent = (int)Math.Clamp(s.AdjustmentPercentage, -50, 50), RoundToMl = s.RoundToNearest is 1 or 10 ? (int)s.RoundToNearest : 5, Suggest = s.ShowSuggestedPillOnFeedSheet,
+        };
+        if (s is { UseCustomFeedingSchedule: true, FeedsPerDay: null, HoursBetweenFeeds: >= 1 and <= 24 and var between }) settings.HoursBetweenFeeds = (double)between;
+        return settings;
+    }
 }

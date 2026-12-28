@@ -1,0 +1,12 @@
+@* What a food is, in a few words: an allergen first, with a mark of its own. *@
+@if (Of.Allergen)
+{
+    <b class="alg">@Of.Marked</b>
+}
+@($" {Rest}")
+
+@code {
+    private string Rest => Of.Meal is null ? Words.List([.. Of.Kinds.Select(id => Kinds.GetValueOrDefault(id, "")).Take(3)]) : Of.Inside;
+    [Parameter, EditorRequired] public FoodItem Of { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyDictionary<int, string> Kinds { get; set; } = null!;
+}

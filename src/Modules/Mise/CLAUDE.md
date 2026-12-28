@@ -115,6 +115,9 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   tab, a freezer meal from its finishing recipe; thaw by each person's lead; cook-session and kitchen timers done; `NotificationRules.CookAlerts` heat
   changes) and sends plan activity (suggest, vote, choose) posted to `NotificationQueue` after commit, never to whoever did it. `Listeners` turns Foyer's
   sign-ins into Mise's people. Start-by and thaw go to a meal's cooks (`cook_person_ids`, `:cooks`, the day sheet's `CooksForm`), else everyone with it on.
+  Everyone who can open Mise is told, on their list under Foyer's bell, and Foyer sends it to the phones that have it on. A kitchen timer's notice cleared on its own dismisses the timer (`KitchenTimerNews`, only if it's still
+  done at that same time); "Clear all" and opening don't. Anything that stops a timer, gives it more time or finishes a session withdraws what was told (`KitchenTimers.About`, `CookNotices`). So does taking a meal
+  off the plan, skipping, moving, cooking or starting it, or changing its serve time or roast (`MealNotices`): a new way to do any of those must too.
 - **MCP** — ADR-0008, at Foyer's one address `/mcp`. Mise's tools (`Mcp/*Tools.cs`, listed in `KitchenGuide`) run in the front and call `MiseApiClient` as
   the person asking, so roles and validation stay the API's: never give a tool the database or a service only Mise's own container has. Every RPC has a tool:
   name it in the tool's `[Rpc(...)]`, with every other method the tool calls (the API refuses an assistant any it doesn't name), and give its read-only or destructive hint (`McpTests` fails otherwise).

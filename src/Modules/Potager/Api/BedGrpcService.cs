@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes) : BedService.BedServiceBase
+public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier) : BedService.BedServiceBase
 {
     public override async Task<ListBedsResponse> ListBeds(ListBedsRequest request, ServerCallContext context)
     {
@@ -81,7 +81,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         var (said, ct) = (request.Bed ?? new(), context.CancellationToken);
         await using var held = await db.Database.BeginTransactionAsync(ct);
         var bed = await MapPlaces.HeldAsync(db, Rpc.Id(said.Id, "Bed"), said.Revision, Revisions.Changed, ct);
-        var (was, before) = (bed.Place, bed.UpdatedAt);
+        var (was, before, box) = (bed.Place, bed.UpdatedAt, bed.ReservoirLitres is not null);
         var problems = new Problems();
         Say(bed, said, problems);
         bed.Place = MapPlaces.Read(problems, "", was, said.Shape, said.WidthCm, said.LengthCm, null, []);
@@ -93,6 +93,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         if (bed.Place == was) await MapPlaces.CarryAsync(db, bed, before, ct);
         if (edited) await MapPlaces.KeepAsync(db, bed, ct);
         await held.CommitAsync(ct);
+        if (box && bed.ReservoirLitres is null) await WithdrawAsync();
         var growing = await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId == bed.Id).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct);
         return new() { Bed = ToContract(bed, growing, clock.Today, await AreaNames.ReadAsync(db, ct)) };
     }
@@ -103,13 +104,17 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         var id = Rpc.Id(request.Id, "Bed");
         // Its row is held first: whatever is being planted in it has either finished, and is seen here, or waits and finds it gone.
         await using var held = await db.Database.BeginTransactionAsync(context.CancellationToken);
-        if (await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {id} FOR UPDATE").AsNoTracking().FirstOrDefaultAsync(context.CancellationToken) is null) throw Rpc.NotFound("Bed");
+        var bed = await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {id} FOR UPDATE").AsNoTracking().FirstOrDefaultAsync(context.CancellationToken) ?? throw Rpc.NotFound("Bed");
         if (await db.Plantings.AnyAsync(p => p.BedId == id && p.FinishedOn == null, context.CancellationToken)) Problems.Throw("id", "Something is still growing there. Finish it first.");
         await db.Beds.Where(b => b.Id == id).ExecuteDeleteAsync(context.CancellationToken);
         await db.JobTicks.Where(t => t.About == id).ExecuteDeleteAsync(context.CancellationToken);
         await held.CommitAsync(context.CancellationToken);
+        if (bed.ReservoirLitres is not null) await WithdrawAsync();
         return new();
     }
+
+    /// <summary>It may be named among the boxes to fill. The others are still in "Needs a look".</summary>
+    private Task WithdrawAsync() => notifier.WithdrawAsync(PotagerModule.Id, Notifications.FillNotices.About, ct: CancellationToken.None);
 
     private static void Say(BedEntity bed, Bed said, Problems problems)
     {

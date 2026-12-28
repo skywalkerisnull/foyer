@@ -56,7 +56,8 @@ internal sealed class MedicineGrpcService(Records records, Turns turns, Medicati
             return await records.UpdateAsync<MedicineRow>(sent.Id, sent.UpdateTime, What, Any, async (db, row) =>
             {
                 var was = MedicineNames.Key(row.Name);
-                Apply(row, sent, taken);
+                // Today's app lets two have one name. Neither is refused for the name it has, or the second could never be stopped.
+                Apply(row, sent, taken && MedicineNames.Key(sent.Name) != was);
                 var now = MedicineNames.Key(row.Name);
                 if (now == was) return;
                 // Another medicine once, with doses of its own: they'd count as this one's, and couldn't be told apart again.

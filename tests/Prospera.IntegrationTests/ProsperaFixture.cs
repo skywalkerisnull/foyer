@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Internal;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
@@ -9,28 +11,27 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure.Internal;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Web;
 using Testcontainers.PostgreSql;
 
+[assembly: AssemblyFixture(typeof(Prospera.IntegrationTests.ProsperaContainers))]
+
 namespace Prospera.IntegrationTests;
 
 /// <summary>
-/// Real infrastructure (ARCH-061): PostgreSQL and the mock OIDC provider in containers, the real
-/// server in-process. Tokens come from the provider, validated by the real JWT handler.
-/// The database is shared by the whole tier: a test uses subjects of its own (<see cref="NewSubject"/>).
+/// Real infrastructure (ARCH-061): PostgreSQL and the mock OIDC provider in containers, one of each for the whole tier.
+/// Every database is a copy of one that a server has started on, so that only the first of each date waits for every migration.
 /// </summary>
-public sealed class ProsperaFixture : IAsyncLifetime
+public sealed class ProsperaContainers : IAsyncLifetime
 {
-    /// <summary>A role for <see cref="ApiClientAsync"/>: a valid token that carries no role.</summary>
-    public const string NoRole = "nobody";
-
-    /// <summary>A role for <see cref="ApiClientAsync"/>: one of the household's children.</summary>
-    public const string Child = "child";
-
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=300", "-c", "fsync=off").Build();
+    // Queries that run in parallel share memory, of which a container has 64 MB unless told otherwise. Without enough, PostgreSQL starts again and refuses everyone.
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=600", "-c", "fsync=off")
+        .WithCreateParameterModifier(p => p.HostConfig!.ShmSize = 1L << 30).Build();
 
     private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
         .WithPortBinding(8080, true)
@@ -39,28 +40,79 @@ public sealed class ProsperaFixture : IAsyncLifetime
         .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPath("/isalive").ForPort(8080)))
         .Build();
 
-    private readonly Dictionary<string, string> tokens = [];
-    private ProsperaFactory? withAssistants;
+    // By the date it was there: a server's first start writes that down, as when the joint budget begins.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<string>> started = new();
 
-    public ProsperaFactory Factory { get; private set; } = null!;
-
-    /// <summary>The same household, with a way in for AI assistants that Foyer doesn't have (<see cref="AssistantDoor"/>).</summary>
-    public ProsperaFactory WithAssistants => withAssistants ??= new(postgres.GetConnectionString(), Issuer, assistants: true);
     public string Issuer => $"http://{oidc.Hostname}:{oidc.GetMappedPublicPort(8080)}/foyer";
 
-    public async ValueTask InitializeAsync()
+    public async ValueTask InitializeAsync() => await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync());
+
+    public async ValueTask DisposeAsync()
     {
-        await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync());
-        Factory = new ProsperaFactory(postgres.GetConnectionString(), Issuer);
-        _ = Factory.Server; // boot now: migrations run at startup
+        await postgres.DisposeAsync();
+        await oidc.DisposeAsync();
     }
+
+    /// <summary>How to connect to a new, empty database.</summary>
+    public string NewDatabase() => Create("");
+
+    /// <summary>How to connect to a new database that is as a server left it that first started then: see <see cref="ProsperaFactory"/>.</summary>
+    public string StartedDatabase(DateOnly? today = null, SetClock? now = null) =>
+        Create($" TEMPLATE {started.GetOrAdd($"{now?.Now:O} {today:O}", _ => new(() => Start(today, now is null ? null : new(now.Now.ToString("O"))))).Value}");
+
+    private string Start(DateOnly? today, SetClock? now)
+    {
+        var connection = NewDatabase();
+        using (var server = new ProsperaFactory(connection, Issuer, today, now: now)) _ = server.Server;
+        var name = new Npgsql.NpgsqlConnectionStringBuilder(connection).Database!;
+        Run($"ALTER DATABASE {name} WITH ALLOW_CONNECTIONS false"); // a copy is refused while anyone is connected
+        Run($"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{name}'");
+        return name;
+    }
+
+    private string Create(string from)
+    {
+        var name = $"own_{Guid.NewGuid():N}";
+        Run($"CREATE DATABASE {name}{from}");
+        return new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = name }.ConnectionString;
+    }
+
+    private void Run(string sql)
+    {
+        using var maintenance = new Npgsql.NpgsqlConnection(postgres.GetConnectionString());
+        maintenance.Open();
+        using var command = new Npgsql.NpgsqlCommand(sql, maintenance);
+        command.ExecuteNonQuery();
+    }
+}
+
+/// <summary>
+/// The real server in-process. Tokens come from the provider, validated by the real JWT handler.
+/// One for each class, with a database that its tests share: a test uses subjects of its own (<see cref="NewSubject"/>).
+/// </summary>
+public sealed class ProsperaFixture(ProsperaContainers containers) : IAsyncDisposable
+{
+    /// <summary>A role for <see cref="ApiClientAsync"/>: a valid token that carries no role.</summary>
+    public const string NoRole = "nobody";
+
+    /// <summary>A role for <see cref="ApiClientAsync"/>: one of the household's children.</summary>
+    public const string Child = "child";
+
+    private readonly Dictionary<string, string> tokens = [];
+    private readonly string shared = containers.StartedDatabase();
+    private ProsperaFactory? factory, withAssistants;
+
+    /// <summary>Started once something asks for it: many classes only use databases of their tests' own.</summary>
+    public ProsperaFactory Factory => factory ??= new(shared, Issuer);
+
+    /// <summary>The same household, with a way in for AI assistants that Foyer doesn't have (<see cref="AssistantDoor"/>).</summary>
+    public ProsperaFactory WithAssistants => withAssistants ??= new(shared, Issuer, assistants: true);
+    public string Issuer => containers.Issuer;
 
     public async ValueTask DisposeAsync()
     {
         if (withAssistants is not null) await withAssistants.DisposeAsync();
-        if (Factory is not null) await Factory.DisposeAsync();
-        await postgres.DisposeAsync();
-        await oidc.DisposeAsync();
+        if (factory is not null) await factory.DisposeAsync();
     }
 
     /// <summary>Runs something against the database itself, for what the API can't set up or show.</summary>
@@ -74,18 +126,10 @@ public sealed class ProsperaFixture : IAsyncLifetime
     /// <param name="today">The household's date there; the real one when left out.</param>
     /// <param name="assistants">Whether AI assistants get in, which Foyer has no way for.</param>
     /// <param name="now">The moment it is there, for what depends on where people are, in place of <paramref name="today"/>.</param>
-    public ProsperaFactory OnNewDatabase(DateOnly? today = null, bool assistants = false, SetClock? now = null) => new(NewDatabase(), Issuer, today, assistants, now);
+    public ProsperaFactory OnNewDatabase(DateOnly? today = null, bool assistants = false, SetClock? now = null) => new(containers.StartedDatabase(today, now), Issuer, today, assistants, now);
 
     /// <summary>How to connect to a new, empty database.</summary>
-    public string NewDatabase()
-    {
-        var name = $"own_{Guid.NewGuid():N}";
-        using var maintenance = new Npgsql.NpgsqlConnection(postgres.GetConnectionString());
-        maintenance.Open();
-        using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE {name}", maintenance);
-        create.ExecuteNonQuery();
-        return new Npgsql.NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = name }.ConnectionString;
-    }
+    public string NewDatabase() => containers.NewDatabase();
 
     /// <summary>Prospera's tables with none of the server's start-up, for a migration at a time: in a schema of their own, as the module has them.</summary>
     internal static async Task<Server.Data.ProsperaDbContext> TablesAsync(string connection)
@@ -217,6 +261,9 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
         builder.ConfigureTestServices(services =>
         {
             Foyer.Tests.ProsperaOpen.OpenProsperaToAdults(services);
+            services.AddHostedService<Leaving>();
+            // A client's connections are kept two minutes by a timer, and the server with them.
+            services.ConfigureAll<Microsoft.Extensions.Http.HttpClientFactoryOptions>(o => o.HandlerLifetime = TimeSpan.FromSeconds(5));
             // The web front end reaches the API over HTTP; in-process, that's the test server.
             services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri("http://localhost/prospera/"))
                 .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()).CreateHandler());
@@ -229,6 +276,42 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
             }
         });
     }
+
+    /// <summary>
+    /// Lets go of a server when it is disposed. Starting one compiles some 1,700 small methods, which takes longer the more of them the
+    /// process still has, and with a server for most tests that came to gigabytes, and a run that slowed to a crawl within minutes.
+    /// Entity Framework keeps what it makes for a server for as long as the process runs. The rest would go, but too late to matter.
+    /// </summary>
+#pragma warning disable EF1001 // There is no public way to it. If an update changes it, the build or every test says so.
+    private sealed class Leaving(IServiceProvider services) : IHostedService, IDisposable
+    {
+        private const int Many = 10;
+        private static int left;
+
+        private readonly HashSet<Npgsql.NpgsqlDataSource> used =
+            [services.GetRequiredService<Npgsql.NpgsqlDataSource>(), .. services.GetKeyedServices<Npgsql.NpgsqlDataSource>(KeyedService.AnyKey)];
+
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public void Dispose()
+        {
+            var kept = (System.Collections.IDictionary)Kept(ServiceProviderCache.Instance);
+            foreach (var options in kept.Keys.Cast<IDbContextOptions>())
+            {
+                if (options.FindExtension<NpgsqlOptionsExtension>()?.DataSource is Npgsql.NpgsqlDataSource source && used.Contains(source)) kept.Remove(options);
+            }
+
+            if (Interlocked.Increment(ref left) % Many != 0) return;
+            GC.Collect();
+            GC.WaitForPendingFinalizers(); // a compiled method goes with its finalizer
+        }
+
+        // It can only be cleared as a whole, which the servers of tests running beside this one would pay for.
+        [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_configurations")]
+        private static extern ref System.Collections.Concurrent.ConcurrentDictionary<IDbContextOptions, (IServiceProvider ServiceProvider, IDictionary<string, string> DebugInfo)> Kept(ServiceProviderCache cache);
+    }
+#pragma warning restore EF1001
 
     /// <summary>Midday in Sydney's winter time, which is the same date there all year.</summary>
     private sealed class Noon(DateOnly day) : TimeProvider
@@ -273,18 +356,9 @@ public sealed class LogCapture : ILoggerProvider
     }
 }
 
-[CollectionDefinition(Name)]
-public sealed class ProsperaCollection : ICollectionFixture<ProsperaFixture>
+/// <summary>Tests that say how long something may take: one at a time, once the rest are done.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class TimedCollection
 {
-    public const string Name = "prospera";
-}
-
-/// <summary>
-/// The demo data tool's tests, beside the rest of the tier instead of after it: they are its slowest, and each has a database
-/// of its own. They get containers of their own too.
-/// </summary>
-[CollectionDefinition(Name)]
-public sealed class DemoDataCollection : ICollectionFixture<ProsperaFixture>
-{
-    public const string Name = "prospera demo data";
+    public const string Name = "prospera timed";
 }

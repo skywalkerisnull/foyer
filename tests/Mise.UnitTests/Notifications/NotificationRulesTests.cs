@@ -67,15 +67,24 @@ public class NotificationRulesTests
     }
 
     [Fact]
-    public void A_meals_cooks_get_it_when_named_and_everyone_who_has_it_on_when_not()
+    public void A_meals_cooks_get_it_when_named_and_everyone_who_listens_when_not()
     {
         Guid mum = Guid.NewGuid(), dad = Guid.NewGuid(), ella = Guid.NewGuid();
-        var haveOn = new[] { mum, ella };
+        var listening = new[] { mum, ella };
 
-        // Named: only them, and only those with it on (Dad turned it off).
-        Assert.Equal([mum], NotificationRules.Recipients([mum, dad], haveOn));
-        // Nobody named: everyone with it on.
-        Assert.Equal([mum, ella], NotificationRules.Recipients([], haveOn));
+        // Named: only them, and only those who listen (the part is closed to Dad).
+        Assert.Equal([mum], NotificationRules.Recipients([mum, dad], listening));
+        // Nobody named: everyone.
+        Assert.Equal([mum, ella], NotificationRules.Recipients([], listening));
+    }
+
+    [Fact]
+    public void Whats_only_news_isnt_listed_and_a_timer_is_for_longer_than_a_phone_wants_it()
+    {
+        Assert.Equal(TimeSpan.Zero, NotificationKinds.PlanActivity.Listed);
+        Assert.Equal(TimeSpan.FromHours(1), NotificationKinds.CookTimers.Listed);
+        Assert.Equal(NotificationRules.HeadsUp, NotificationKinds.StartBy.Listed);
+        Assert.Equal(TimeSpan.FromHours(12), NotificationKinds.Thaw.Listed);
     }
 
     [Fact]
@@ -99,6 +108,18 @@ public class NotificationRulesTests
         Assert.Equal(["17:00 Turn the oven on to 180 °C", "18:00 Turn the oven off"],
             alerts.Select(a => $"{a.At.ToOffset(Plus10):HH:mm} {a.Title}"));
         Assert.Equal(2, alerts.Select(a => a.Key).Distinct().Count());
+    }
+
+    /// <summary>One with the tag of another takes its place, on the phone and on the list.</summary>
+    [Fact]
+    public void Two_heat_changes_at_once_are_both_there_and_an_appliances_next_replaces_its_last()
+    {
+        var session = Guid.NewGuid();
+        string Tag(string key) => new CookAlert(key, default, "", "").Tag(session);
+        Assert.NotEqual(Tag("heat:1:180"), Tag("heat:2:180"));
+        Assert.Equal(Tag("heat:1:180"), Tag("heat:1:0"));
+        Assert.NotEqual(Tag("roast:1"), Tag("roast:3"));
+        Assert.NotEqual(Tag("roast:1"), Tag("heat:1:180"));
     }
 
     [Fact]

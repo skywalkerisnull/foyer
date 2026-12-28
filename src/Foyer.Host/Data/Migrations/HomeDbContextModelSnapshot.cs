@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228041843_Weather";
+    public override string LastMigrationId => "20261228072412_Weather";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -318,6 +318,31 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("calendar_events", "home");
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.ClearedAttentionEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Part")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<string>("Item")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("item");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.HasKey("PersonId", "Part", "Item");
+
+                b.ToTable("cleared_attention", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.ClimateMonthEntity", b =>
             {
                 b.Property<short>("Month")
@@ -445,6 +470,71 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ChangedBy");
 
                 b.ToTable("feature_choices", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.HeardBackEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("About")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("about");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("Kind")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("kind");
+
+                b.Property<DateTimeOffset>("NextAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("next_at");
+
+                b.Property<string>("Occasion")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("occasion");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<int>("Tries")
+                    .HasColumnType("integer")
+                    .HasColumnName("tries");
+
+                var turn = b.Property<long>("Turn")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("turn");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(turn);
+
+                b.Property<short>("What")
+                    .HasColumnType("smallint")
+                    .HasColumnName("what");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("Part", "Turn");
+
+                b.ToTable("heard_back", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>
@@ -622,6 +712,95 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("PersonId", "Day");
 
                 b.ToTable("lumen_use", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.ModelUseEntity", b =>
+            {
+                b.Property<string>("Use")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("use");
+
+                b.Property<DateOnly>("Day")
+                    .HasColumnType("date")
+                    .HasColumnName("day");
+
+                b.Property<int>("Asked")
+                    .HasColumnType("integer")
+                    .HasColumnName("asked");
+
+                b.HasKey("Use", "Day");
+
+                b.ToTable("model_use", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.NoticeEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("About")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("about");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("Item")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("item");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("Occasion")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("occasion");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Tag")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("tag");
+
+                b.Property<DateTimeOffset>("Until")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("until");
+
+                b.Property<string>("Words")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("words");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Until");
+
+                b.HasIndex("Part", "About");
+
+                b.HasIndex("PersonId", "Part", "Tag")
+                    .IsUnique();
+
+                b.ToTable("notices", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.NotificationChoiceEntity", b =>
@@ -1303,6 +1482,15 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.ClearedAttentionEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.ConnectionEntity", b =>
             {
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
@@ -1317,6 +1505,15 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("ChangedBy")
                     .OnDelete(DeleteBehavior.SetNull);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.HeardBackEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>
@@ -1347,6 +1544,15 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Foyer.Host.Data.LumenUseEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.NoticeEntity", b =>
             {
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
                     .WithMany()

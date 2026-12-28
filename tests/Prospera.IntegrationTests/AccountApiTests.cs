@@ -7,8 +7,7 @@ using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
 
-[Collection(ProsperaCollection.Name)]
-public class AccountApiTests(ProsperaFixture fixture)
+public class AccountApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private async Task<long?> BalanceAsOfAsync(Account account, DateOnly date)
     {

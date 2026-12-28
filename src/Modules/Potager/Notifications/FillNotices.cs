@@ -13,45 +13,84 @@ public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenC
 {
     public static NotificationKind Kind { get; } = new("fill", "A wicking box needs filling", "When we think it's low, and again if it's probably empty.", Lead: new(0, new TimeOnly(7, 0)), GoodFor: TimeSpan.FromHours(12));
 
+    /// <summary>What boxes to fill are, all of them together, to Foyer: in "Needs a look" and in what people are told.</summary>
+    public const string About = "boxes";
+
+    /// <summary>Another when one more needs filling and when one more is probably empty, so whoever cleared it sees it again then, and not each day.</summary>
+    public static string Occasion(IEnumerable<(DateOnly From, DateOnly? WorseFrom)> boxes)
+    {
+        var all = boxes.ToList();
+        return all.Max(b => b.From).Day() + (all.Max(b => b.WorseFrom) is { } empty ? $" empty {empty.Day()}" : "");
+    }
+
+    public static string Title(IReadOnlyList<string> names) => JobRules.Fills + (names.Count > 3 ? $"{names.Count} wicking boxes" : JobRules.List(names));
+
     public async Task<int> RunOnceAsync(CancellationToken ct)
     {
-        var listeners = await notifier.ListenersAsync(PotagerModule.Id, Kind, ct);
-        if (listeners.Count == 0 || !await db.Beds.AnyAsync(b => b.ReservoirLitres != null, ct)) return 0;
+        if (!await db.Beds.AnyAsync(b => b.ReservoirLitres != null, ct)) return 0;
         var (at, today) = (clock.Now, clock.Today);
         var now = await boxes.NowAsync(ct);
         var all = now.All.Values.Where(b => b is { Began: not null, Level: not null }).OrderBy(b => b.Bed.NameKey, StringComparer.Ordinal).ToList();
         if (all.Count == 0) return 0;
+        var better = await MarkAsync(all, today, ct);
+        var listeners = await notifier.ListenersAsync(PotagerModule.Id, Kind, ct);
         Guid[] fills = [.. all.Select(b => b.Began!.Id)];
         var told = (await db.FillNotices.AsNoTracking().Where(n => fills.Contains(n.FillId)).ToListAsync(ct)).Select(n => (n.FillId, n.Subject, n.Empty)).ToHashSet();
+        foreach (var to in listeners)
+        {
+            // Whatever the time: it may be low again by the next one.
+            Guid[] well = [.. all.Where(b => told.Any(t => t.FillId == b.Began!.Id && t.Subject == to.Subject) && Reservoir.IsWell(b.Level!, (to.Lead ?? Kind.Lead!).DaysBefore, today)).Select(b => b.Began!.Id)];
+            if (well.Length == 0) continue;
+            await db.FillNotices.Where(n => n.Subject == to.Subject && well.Contains(n.FillId)).ExecuteDeleteAsync(ct);
+            told.RemoveWhere(t => t.Subject == to.Subject && well.Contains(t.FillId));
+            better = true;
+        }
+
+        // Before anything's said, or that would go too. The others that need it are still in "Needs a look".
+        if (better) await notifier.WithdrawAsync(PotagerModule.Id, About, ct: ct);
+        List<BoxNow> said = [];
         var sent = 0;
         foreach (var to in listeners)
         {
             var lead = to.Lead ?? Kind.Lead!;
-            // Whatever the time: it may be low again by the next one.
-            Guid[] well = [.. all.Where(b => told.Any(t => t.FillId == b.Began!.Id && t.Subject == to.Subject) && Reservoir.IsWell(b.Level!, lead.DaysBefore, today)).Select(b => b.Began!.Id)];
-            if (well.Length > 0)
-            {
-                await db.FillNotices.Where(n => n.Subject == to.Subject && well.Contains(n.FillId)).ExecuteDeleteAsync(ct);
-                told.RemoveWhere(t => t.Subject == to.Subject && well.Contains(t.FillId));
-            }
-
             var due = GardenClock.At(today, lead.Time, clock.Zone);
             if (due > at || at - due > Kind.GoodFor) continue;
             var wanting = all.Where(b => b.Level!.FillBy is { } by && by.AddDays(-lead.DaysBefore) <= today).ToList();
-            var fresh = wanting.Where(b => !told.Contains((b.Began!.Id, to.Subject, b.Level!.Empty))).ToList();
-            if (fresh.Count == 0) continue;
+            if (wanting.All(b => told.Contains((b.Began!.Id, to.Subject, b.Level!.Empty)))) continue;
             // Every box that wants it, though only one is new: it's one trip with the hose.
-            var names = wanting.Select(b => b.Bed.Name).ToList();
-            var notice = new Notice($"Fill {(names.Count == 1 ? names[0] : string.Join(", ", names[..^1]) + " and " + names[^1])}",
-                string.Join(". ", wanting.Select(b => $"{JobRules.In(b.Bed.Name, now.Areas.Of(b.Bed))}: {Reservoir.About(b.Level!.Left)}")) + (wanting.Any(b => b.Level!.Hot is not null) ? ". Hot days coming." : "."), names.Count == 1 ? $"/potager/beds/{wanting[0].Bed.Id}" : "/potager/jobs", "fill");
+            var occasion = Occasion(wanting.Select(b => (b.Began!.LowFrom ?? today, b.Began.EmptyFrom))) + (wanting.Any(b => b.Level!.FillBy > today) ? " ahead" : "");
+            var notice = new Notice(Title([.. wanting.Select(b => b.Bed.Name)]),
+                string.Join(". ", wanting.Select(b => $"{JobRules.In(b.Bed.Name, now.Areas.Of(b.Bed))}: {Reservoir.About(b.Level!.Left)}")) + (wanting.Any(b => b.Level!.Hot is not null) ? ". Hot days coming." : "."),
+                wanting.Count == 1 ? $"/potager/beds/{wanting[0].Bed.Id}" : "/potager/jobs", "fill", About, occasion);
             if (!await notifier.SendOnceAsync(PotagerModule.Id, Kind, to.Subject, "boxes", new DateTimeOffset(today, TimeOnly.MinValue, TimeSpan.Zero), notice, ct)) continue;
             sent++;
+            said.AddRange(wanting);
             // One that's empty needn't be said to be low as well, if a little rain falls on it.
             foreach (var b in wanting)
                 foreach (var empty in b.Level!.Empty ? (bool[])[false, true] : [false])
                     await db.Database.ExecuteSqlAsync($"INSERT INTO potager.fill_notices (fill_id, subject, empty) SELECT id, {to.Subject}, {empty} FROM potager.fills WHERE id = {b.Began!.Id} ON CONFLICT DO NOTHING", ct);
         }
 
+        // Filled, looked at or removed while it was being said: whoever did that had nothing to withdraw yet.
+        if (sent > 0 && (await boxes.NowAsync(ct)).All is var after && said.Any(b => after.GetValueOrDefault(b.Bed.Id)?.Last?.Id != b.Last!.Id)) await notifier.WithdrawAsync(PotagerModule.Id, About, ct: ct);
         return sent;
+    }
+
+    /// <summary>Keeps the day each was first low and first empty, for as long as it isn't well again. True when one is.</summary>
+    private async Task<bool> MarkAsync(IReadOnlyList<BoxNow> all, DateOnly today, CancellationToken ct)
+    {
+        var better = false;
+        foreach (var b in all)
+        {
+            var (began, level) = (b.Began!, b.Level!);
+            var well = began.LowFrom is not null && Reservoir.IsWell(level, 0, today);
+            DateOnly? low = well ? null : began.LowFrom ?? (level.FillBy <= today ? today : null), empty = well ? null : began.EmptyFrom ?? (level.Empty ? today : null);
+            if ((low, empty) == (began.LowFrom, began.EmptyFrom)) continue;
+            await db.Fills.Where(f => f.Id == began.Id).ExecuteUpdateAsync(s => s.SetProperty(f => f.LowFrom, low).SetProperty(f => f.EmptyFrom, empty), ct);
+            (began.LowFrom, began.EmptyFrom) = (low, empty);
+            better |= well;
+        }
+
+        return better;
     }
 }

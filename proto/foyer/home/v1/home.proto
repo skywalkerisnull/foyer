@@ -3,6 +3,7 @@ syntax = "proto3";
 package foyer.home.v1;
 
 import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
 
 option csharp_namespace = "Foyer.Contracts.Home.V1";
 
@@ -14,9 +15,35 @@ service HomeService {
     option (google.api.http) = {get: "/v1/me"};
   }
 
-  // Lists what's waiting for the caller: bills, medicines, jobs.
+  // Lists what's waiting for the caller (bills, medicines, jobs) and what they've lately been told (a timer that's done), the same thing once. What they
+  // have cleared is listed apart. An assistant gets only what's waiting.
   rpc ListAttention(ListAttentionRequest) returns (ListAttentionResponse) {
     option (google.api.http) = {get: "/v1/attention"};
+  }
+
+  // Takes things off the caller's own list and nobody else's. It doesn't do them or change anything in a part, and each comes back when it's
+  // something new: due again, or a different figure. Clearing what's already cleared, or no longer there, is no error.
+  rpc ClearAttention(ClearAttentionRequest) returns (ClearAttentionResponse) {
+    option (google.api.http) = {
+      post: "/v1/attention:clear"
+      body: "*"
+    };
+  }
+
+  // Puts what the caller cleared back on their list.
+  rpc PutBackAttention(PutBackAttentionRequest) returns (PutBackAttentionResponse) {
+    option (google.api.http) = {
+      post: "/v1/attention:putBack"
+      body: "*"
+    };
+  }
+
+  // Opens something the caller was told, and says where it is. It's then off their list. For something that's waiting it does nothing: that stays until it's done.
+  rpc OpenAttention(OpenAttentionRequest) returns (OpenAttentionResponse) {
+    option (google.api.http) = {
+      post: "/v1/attention:open"
+      body: "*"
+    };
   }
 
   // Searches every part the caller can open. A post, so the words stay out of addresses and logs.
@@ -40,17 +67,50 @@ message GetMeResponse {
   bool is_adult = 4;
 }
 
-message ListAttentionRequest {}
+message ListAttentionRequest {
+  // The ids of the only parts to ask. Empty for every part.
+  repeated string parts = 1;
+}
 
 message ListAttentionResponse {
   repeated Finding items = 1;
   // The ids of parts that didn't answer.
   repeated string unavailable_parts = 2;
+  // What the caller has cleared that is still waiting: not done, only off their list.
+  repeated Finding cleared = 3;
+}
+
+message ClearAttentionRequest {
+  // The keys of what to clear, as ListAttention gave them: 1 to 500.
+  repeated string keys = 1;
+  // They're being cleared as everything there is ("Clear all"), and not one by one. Some parts take a single thing cleared as having been read.
+  bool all = 2;
+}
+
+message ClearAttentionResponse {}
+
+message PutBackAttentionRequest {
+  // The keys of what to put back, as ListAttention gave them: 1 to 500.
+  repeated string keys = 1;
+}
+
+message PutBackAttentionResponse {}
+
+message OpenAttentionRequest {
+  // Its key, as ListAttention gave it.
+  string key = 1;
+}
+
+message OpenAttentionResponse {
+  // Its page's address on the web. Empty when it's no longer there, or was never told but is waiting.
+  string path = 1;
 }
 
 message SearchRequest {
   // 1 to 100 characters.
   string q = 1;
+  // The ids of the only parts to look in. Empty for every part.
+  repeated string parts = 2;
 }
 
 message SearchResponse {
@@ -68,4 +128,8 @@ message Finding {
   string path = 4;
   // What its link says, for something that needs a look: "Look", "How".
   string action = 5;
+  // Which this is, to clear it or put it back, for something that needs a look. Another when it comes round again.
+  string key = 6;
+  // When the caller was told of it. Absent for something that's waiting, and for search.
+  google.protobuf.Timestamp told_at = 7;
 }

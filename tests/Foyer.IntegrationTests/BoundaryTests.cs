@@ -444,6 +444,22 @@ public partial class BoundaryTests(Services services)
         foreach (Match asked in PageFile().Matches(page)) Assert.Contains(asked.Groups[1].Value, files);
     }
 
+    /// <summary>Held down, the installed app's icon offers a part's pages while the part is on. The browser asks for them without saying who for.</summary>
+    [Fact]
+    public async Task Its_icon_offers_the_pages_of_parts_that_are_on()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var anyone = new HttpClient { BaseAddress = foyer.Address };
+        async Task<string[]> OffersAsync() => (await anyone.GetFromJsonAsync<JsonElement>("/manifest.webmanifest", Ct)).TryGetProperty("shortcuts", out var all)
+            ? [.. all.EnumerateArray().Select(s => s.GetProperty("name").GetString() + " " + s.GetProperty("url").GetString())] : [];
+        Assert.Equal(["Tonight /alpha/plan"], await OffersAsync());
+
+        using var parent = await foyer.ApiAsync("parent");
+        (await parent.PutAsJsonAsync("/v1/parts/alpha", new { on = false }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        Assert.Empty(await OffersAsync());
+    }
+
     /// <summary>The API can stop taking a session's token before the session ends. The change waits for them to sign in again.</summary>
     [Fact]
     public async Task A_change_the_api_refused_to_hear_isnt_counted_as_done()
@@ -485,6 +501,41 @@ public partial class BoundaryTests(Services services)
         for (var i = 0; i < 2; i++) Assert.Equal("302 /alpha/notes?week=1&error=Too%20long", await SendAsync(refused, "refuse"));
         Assert.Equal("302 /alpha/notes", await SendAsync(kept, "Fine"));
         Assert.Equal("204 ", await SendAsync(kept, "Fine"));
+    }
+
+    /// <summary>A phone may still hold what was done to a part's records before they were replaced whole. The same ids are in the new ones, so it's refused, with why.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task What_was_kept_before_a_parts_records_were_replaced_isnt_done_to_the_new_ones(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        var token = TokenField().Match(await alex.GetStringAsync("/alpha/notes", Ct)).Groups[1].Value;
+        async Task<string> SendAsync(string text, DateTimeOffset? made, bool change = true, bool live = true)
+        {
+            using var post = new HttpRequestMessage(HttpMethod.Post, "/alpha/notes/add") { Content = new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), KeyValuePair.Create("text", text)]) };
+            if (change) post.Headers.Add("X-Foyer-Change", Guid.NewGuid().ToString());
+            if (live) post.Headers.Add("X-Foyer-Live", "1");
+            if (made is { } at) post.Headers.Add("X-Foyer-Made", at.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return Uri.UnescapeDataString((await alex.SendAsync(post, Ct)).Headers.Location?.OriginalString ?? "");
+        }
+
+        var replaced = DateTimeOffset.UtcNow.AddMinutes(-10);
+        Assert.Equal("/alpha/notes", await SendAsync("never replaced", null));
+        await using (var db = Npgsql.NpgsqlDataSource.Create(foyer.Database))
+        {
+            await using var say = db.CreateCommand($"COMMENT ON SCHEMA alpha IS 'Replaced {replaced:yyyy-MM-ddTHH:mm:ss.fffZ}'");
+            await say.ExecuteNonQueryAsync(Ct);
+        }
+
+        const string why = "/?error=It was done before Alpha's records were replaced. If it's still wanted, do it again.";
+        Assert.Equal(why, await SendAsync("before", replaced.AddMinutes(-1)));
+        Assert.Equal(why, await SendAsync("who knows when", null));
+        Assert.Equal(why, await SendAsync("with no id, as ticks are", null, change: false));
+        Assert.Equal("/alpha/notes", await SendAsync("since", replaced.AddMinutes(1)));
+        Assert.Equal("/alpha/notes", await SendAsync("pressed just now", null, change: false, live: false));
+        var notes = await alex.GetStringAsync("/alpha/notes", Ct);
+        Assert.DoesNotContain("who knows when", notes, StringComparison.Ordinal);
+        Assert.Contains("pressed just now", notes, StringComparison.Ordinal);
     }
 
     /// <summary>A sign-in come back to in another browser has nothing to finish: it's tried again once, then left to the person.</summary>

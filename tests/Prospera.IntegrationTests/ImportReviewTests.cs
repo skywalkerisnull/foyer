@@ -11,8 +11,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>What a review of imports found: each of these once lost, doubled or gave away something.</summary>
-[Collection(ProsperaCollection.Name)]
-public class ImportReviewTests(ProsperaFixture fixture)
+public class ImportReviewTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private const string Header = "Date,Amount,Description\n";
     private static readonly string[] Orders = ["ABC", "ACB", "BAC", "BCA", "CAB", "CBA"];

@@ -16,7 +16,7 @@ public class AssistantTests(Services services)
     private static readonly string[] Always = ["ask_for_access", "check_on_call", "find_tools", "my_access", "needs_a_look", "search_foyer", "use_tool"];
     public static TheoryData<bool> Both => [false, true];
 
-    private static async Task<McpClient> ConnectAsync(Arrangement foyer, string role, string client = "helper") => await McpClient.CreateAsync(
+    internal static async Task<McpClient> ConnectAsync(Arrangement foyer, string role, string client = "helper") => await McpClient.CreateAsync(
         new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(foyer.Address, "mcp"), TransportMode = HttpTransportMode.StreamableHttp }, await foyer.AssistantAsync(role, client), ownsHttpClient: true), cancellationToken: Ct);
 
     private static async Task<string[]> NamesAsync(McpClient client) => [.. (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).Order()];
