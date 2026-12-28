@@ -103,7 +103,14 @@ public interface IHasCard
 /// What it is, as an id and never words, with an <paramref name="Occasion"/>: they then say which it is, instead of the title and path. Give the same two in a <see cref="Notice"/> about it, and it's
 /// listed once and cleared once. 120 characters at most.
 /// </param>
-public sealed record AttentionItem(string Title, string Detail, string Path, string Action = "Look", string? Occasion = null, string? About = null);
+public sealed record AttentionItem(string Title, string Detail, string Path, string Action = "Look", string? Occasion = null, string? About = null)
+{
+    /// <summary>
+    /// The occasion of something that's worse late: its day, another from the day after, and another before it, for a <see cref="Notice"/> that says it ahead. Cleared ahead it's still there on the day; cleared then, it's
+    /// back once when it's late, and stays away after that.
+    /// </summary>
+    public static string When(DateOnly due, DateOnly today) => due.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + (today > due ? " overdue" : today < due ? " ahead" : "");
+}
 
 /// <summary>What a part adds to "Needs a look". Register one; it's asked only for people who can open the part. Any API method it calls goes in an <see cref="RpcAttribute"/> on it, for assistants.</summary>
 public interface IAttention

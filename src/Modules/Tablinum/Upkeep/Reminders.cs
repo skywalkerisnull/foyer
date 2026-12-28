@@ -18,9 +18,6 @@ public static class Reminders
     /// <summary>What a job is, to Foyer: in "Needs a look" and in what people are told of it.</summary>
     public static string About(string job) => $"job:{job}";
 
-    /// <summary>Said ahead of its day it's another occasion than the day itself: cleared, the job is still on the list when it's due.</summary>
-    public static string Occasion(DateOnly due, DateOnly today) => due > today ? $"{due.Iso()} ahead" : due.Iso();
-
     public static IReadOnlyList<NotificationKind> All { get; } = [JobDue, BuyFirst];
 
     /// <summary>One is still worth sending this long after its moment: Foyer may have been restarting.</summary>
@@ -62,7 +59,7 @@ public sealed class ReminderRound(TablinumDbContext db, INotifier notifier, Home
         var jobs = await db.Jobs.AsNoTracking().Include(j => j.Thing).Where(j => j.NextDue >= today.AddDays(-1) && j.NextDue <= last).ToListAsync(ct);
         foreach (var job in listeners.Count == 0 ? [] : jobs)
         {
-            var notice = new Notice($"{job.Name}: due {Text.Day(job.NextDue, today)}", job.Minutes > 0 ? $"{job.Thing.Name}, {Text.Minutes(job.Minutes)}." : $"{job.Thing.Name}.", $"/tablinum/upkeep/{job.Id}", $"job-{job.Id}", Reminders.About(job.Id.ToString()), Reminders.Occasion(job.NextDue, today));
+            var notice = new Notice($"{job.Name}: due {Text.Day(job.NextDue, today)}", job.Minutes > 0 ? $"{job.Thing.Name}, {Text.Minutes(job.Minutes)}." : $"{job.Thing.Name}.", $"/tablinum/upkeep/{job.Id}", $"job-{job.Id}", Reminders.About(job.Id.ToString()), AttentionItem.When(job.NextDue, today));
             var before = sent;
             foreach (var to in Whose(listeners, job.PersonId))
             {
@@ -96,13 +93,12 @@ public sealed class ReminderRound(TablinumDbContext db, INotifier notifier, Home
     }
 }
 
-internal sealed class ReminderWorker(IServiceScopeFactory scopes, TimeProvider clock, IConfiguration configuration, ILogger<ReminderWorker> log) : BackgroundService
+internal sealed class ReminderWorker(IServiceScopeFactory scopes, TimeProvider clock, ILogger<ReminderWorker> log) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!configuration.GetValue("Push:Enabled", true)) return;
         using var timer = new PeriodicTimer(Interval, clock);
         try
         {

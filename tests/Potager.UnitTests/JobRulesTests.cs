@@ -1,3 +1,4 @@
+using Potager.Contracts.Garden.V1;
 using Potager.Rules;
 
 namespace Potager.UnitTests;
@@ -113,6 +114,18 @@ public class JobRulesTests
     public void Told_ahead_isnt_the_day_itself()
     {
         var day = new DateOnly(2026, 12, 28);
-        Assert.Equal(("2026-12-28", "2026-12-28", "2026-12-28 ahead"), (Potager.Notifications.ReadyNotices.Occasion(day, day), Potager.Notifications.ReadyNotices.Occasion(day, day.AddDays(1)), Potager.Notifications.ReadyNotices.Occasion(day, day.AddDays(-1))));
+        Assert.Equal(("2026-12-28", "2026-12-28 overdue", "2026-12-28 ahead"), (AttentionItem.When(day, day), AttentionItem.When(day, day.AddDays(1)), AttentionItem.When(day, day.AddDays(-1))));
+    }
+
+    /// <summary>Something ready is back once in "Needs a look" the day after, whatever was cleared, and not each day.</summary>
+    [Fact]
+    public void Whats_ready_is_another_thing_once_its_late()
+    {
+        var day = new DateOnly(2026, 12, 28);
+        string Of(JobKind kind, int days) => Potager.Web.GardenAttention.Occasion(new() { Kind = kind, DueFrom = "2026-12-28" }, day.AddDays(days));
+        Assert.NotEqual(Of(JobKind.Harvest, 0), Of(JobKind.Harvest, 1));
+        Assert.Equal(Of(JobKind.Harvest, 1), Of(JobKind.Harvest, 40));
+        // Only there once it's the last weeks.
+        Assert.Equal(Of(JobKind.Sow, 60), Of(JobKind.Sow, 61));
     }
 }
