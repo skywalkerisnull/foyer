@@ -1,0 +1,334 @@
+using System.Net;
+using System.Text.RegularExpressions;
+using Feeding.Contracts.V1;
+using Feeding.Data;
+using Feeding.Module.Tests.Api;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Feeding.Module.Tests.Web;
+
+/// <summary>Looking through foods and meals: what each says of itself, what's left when some are asked for, and the way from there to logging one.</summary>
+public class FoodsPagesTests(Containers containers)
+{
+    private const string Sydney = "Australia/Sydney";
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private sealed record Larder(Food Milk, Food Yoghurt, Food Egg, Food Pear, Food Leek, Meal Bircher, int Dairy);
+
+    private async Task<(FeedingApp App, HttpClient Browser, HttpClient Api, Larder Has)> OpenAsync()
+    {
+        var app = await FeedingApp.StartAsync(containers, null, $"--Home:TimeZone={Sydney}");
+        var api = await app.ApiAsync();
+        int dairy;
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct))
+        {
+            var kind = db.FoodClassifications.Add(new() { Name = "Dairy" }).Entity;
+            await db.SaveChangesAsync(Ct);
+            dairy = kind.Id;
+        }
+
+        var milk = await api.PostAsync<Food>("foods", new Food { Name = "Milk", Tier = FoodTier.Ingredient, Allergen = true, KindIds = { dairy } });
+        var (yoghurt, egg, pear, leek) = (await api.FoodAsync("Greek yoghurt", from: milk.Id), await api.FoodAsync("Egg", allergen: true), await api.PostAsync<Food>("foods", new Food { Name = "Pear", Tier = FoodTier.Ingredient, EveryDays = 10 }), await api.FoodAsync("Leek"));
+        var bircher = await api.PostAsync<Meal>("meals", new Meal { Name = "Bircher", Foods = { new MealFood { FoodId = yoghurt.Id, Amount = "2 spoons" }, new MealFood { FoodId = pear.Id } } });
+        // Pear three times, once in the meal; egg long ago.
+        await ServeAsync(api, 24 * 30, egg.Id);
+        await ServeAsync(api, 96, pear.Id);
+        await ServeAsync(api, 72, pear.Id);
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { Time = Rest.Ago(48), TimeZone = Sydney, MealIds = { bircher.Id }, MealOfDay = MealOfDay.Lunch, Notes = "Loved it" });
+        return (app, await app.SignInAsync("sam"), api, new(milk, yoghurt, egg, pear, leek, bircher, dairy));
+    }
+
+    private static Task<CreateServingsResponse> ServeAsync(HttpClient api, double hoursAgo, params int[] foods) =>
+        api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { Time = Rest.Ago(hoursAgo), TimeZone = Sydney, FoodIds = { foods } });
+    private static Task ReactAsync(HttpClient api, params int[] foods) =>
+        api.PostAsync<Reaction>($"reactions?time_zone={Sydney}", new Reaction { Description = "Hives", Severity = ReactionSeverity.Moderate, FoodIds = { foods } });
+
+    /// <summary>The names on the page, in order, and what each tile says.</summary>
+    private static List<string> Names(string page) => [.. Regex.Matches(page, "class=\"fname\"[^>]*>([^<]+)<").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value))];
+    private static string Tile(string page, string name) => Browsing.Words(page.Split("<div class=\"fc\"").Single(t => t.Contains($">{name}</a>", StringComparison.Ordinal)).Split("</details>")[0]);
+
+    /// <summary>Deleting egg takes it out of the list, and not out of the omelette.</summary>
+    [Fact]
+    public async Task An_allergen_thats_been_deleted_is_still_in_what_was_made_from_it()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var omelette = await api.FoodAsync("Omelette", from: has.Egg.Id);
+        var wrap = await api.FoodAsync("Omelette wrap", from: omelette.Id);
+        var brunch = await api.PostAsync<Meal>("meals", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = wrap.Id }, new MealFood { FoodId = has.Pear.Id } } });
+        var fried = await api.PostAsync<Meal>("meals", new Meal { Name = "Fried", Foods = { new MealFood { FoodId = has.Egg.Id } } });
+        // The allergen itself, and then one in the middle.
+        foreach (var gone in (int[])[has.Egg.Id, omelette.Id])
+        {
+            await api.SendAsync<DeleteFoodResponse>(HttpMethod.Delete, $"foods/{gone}");
+            foreach (var page in new[] { await browser.PageAsync("/feeding/foods"), await browser.PageAsync("/feeding/foods?show=allergens") })
+                foreach (var name in (string[])["Omelette wrap", "Brunch", "Fried"]) Assert.Contains("Has Egg", Tile(page, name));
+            var words = Browsing.Words(await browser.PageAsync($"/feeding/meals/{brunch.Id}"));
+            Assert.Contains("Allergens: 1 of 2 foods. Egg.", words);
+            Assert.Contains("Allergens: 1 of 1 food. Egg.", Browsing.Words(await browser.PageAsync($"/feeding/meals/{fried.Id}")));
+            Assert.Matches("(?s)data-is=\"[^\"]*allergens[^\"]*\"(?:(?!</label>).)*Omelette wrap", await browser.PageAsync("/feeding/log/solids"));
+        }
+    }
+
+    /// <summary>Called after what was reacted to, and nobody said what it's made from.</summary>
+    [Fact]
+    public async Task Whats_only_named_after_a_reacted_food_isnt_offered()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var fingers = await api.PostAsync<Food>("foods", new Food { Name = "Egg fingers", Tier = FoodTier.Food, EveryDays = 3 });
+        var (free, plate) = (await api.FoodAsync("Egg-free pancakes"), await api.PostAsync<Meal>("meals", new Meal { Name = "Egg plate", Foods = { new MealFood { FoodId = has.Pear.Id } } }));
+        await ServeAsync(api, 24 * 10, fingers.Id);
+        await ReactAsync(api, has.Egg.Id);
+        // Also once the egg is deleted.
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var page = await browser.PageAsync("/feeding/foods");
+            Assert.DoesNotContain($"/feeding/log/solids?food={fingers.Id}\"", page);
+            Assert.DoesNotContain($"/feeding/log/solids?meal={plate.Id}\"", page);
+            Assert.Contains($"/feeding/log/solids?food={free.Id}\"", page);
+            Assert.Contains($"/feeding/log/solids?food={has.Pear.Id}\"", page);
+            // Nor said to be due, which would be asking for it.
+            Assert.DoesNotContain("Egg fingers", Names(await browser.PageAsync("/feeding/foods?show=due")));
+            Assert.DoesNotContain($"/feeding/log/solids?food={fingers.Id}&", WebUtility.HtmlDecode(await browser.PageAsync("/feeding/solids")));
+            Assert.DoesNotContain($"/feeding/log/solids?food={fingers.Id}\"", await browser.PageAsync($"/feeding/foods/{fingers.Id}"));
+            if (pass == 0) await api.SendAsync<DeleteFoodResponse>(HttpMethod.Delete, $"foods/{has.Egg.Id}");
+        }
+    }
+
+    [Fact]
+    public async Task Each_card_says_how_often_and_when_and_leads_to_logging_it()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var page = await browser.PageAsync("/feeding/foods");
+        Assert.Matches("×3.*last .*every 10 days", Tile(page, "Pear"));
+        Assert.Matches("Allergen.*Dairy.*×0.*in other foods", Tile(page, "Milk"));
+        // The kind is the milk's.
+        Assert.Matches("Has Milk Dairy.*×1", Tile(page, "Greek yoghurt"));
+        Assert.Contains("Not given yet", Tile(page, "Leek"));
+        Assert.Matches("Has Milk.*Greek yoghurt, Pear.*×1", Tile(page, "Bircher"));
+        // By kind, and in each the most given first.
+        Assert.Equal(["shelf-meals", "shelf-allergens", "shelf-other"], Regex.Matches(page, "id=\"(shelf-[a-z0-9-]+)\"").Select(m => m.Groups[1].Value));
+        Assert.Equal(["Bircher", "Egg", "Greek yoghurt", "Milk", "Pear", "Leek"], Names(page));
+
+        // One tap, and it's chosen.
+        Assert.Contains($"href=\"/feeding/log/solids?food={has.Pear.Id}\"", page);
+        Assert.Contains($"href=\"/feeding/log/solids?meal={has.Bircher.Id}\"", page);
+        var form = await browser.PageAsync($"/feeding/log/solids?meal={has.Bircher.Id}");
+        Assert.Matches($"name=\"meal_ids\" value=\"{has.Bircher.Id}\"[^>]* checked", form);
+        Assert.Matches("Chosen.*Bircher.*Lately", Browsing.Words(form));
+        using var saved = await browser.SubmitAsync(form, "log-solids");
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        Assert.Equal(2, (await api.GetAsync<Meal>($"meals/{has.Bircher.Id}")).TimesGiven);
+        using var piece = await browser.PieceAsync(HttpMethod.Get, $"/feeding/log/solids/panel?food={has.Leek.Id}", "/feeding/foods");
+        Assert.Matches($"name=\"food_ids\" value=\"{has.Leek.Id}\"[^>]* checked", await piece.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Only_what_was_asked_for_is_shown_and_the_list_goes_by_any_column()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        async Task<List<string>> ShownAsync(string query) => Names(await browser.PageAsync("/feeding/foods?" + query));
+        Assert.Equal(["Bircher", "Egg", "Greek yoghurt", "Milk"], await ShownAsync("show=allergens"));
+        Assert.Equal(["Egg"], await ShownAsync("show=due"));
+        Assert.Equal(["Leek"], await ShownAsync("show=never"));
+        Assert.Equal(["Bircher"], await ShownAsync("type=meal"));
+        Assert.Equal(["Egg", "Milk", "Pear", "Leek"], await ShownAsync("type=ingredient"));
+        Assert.Equal(["Bircher", "Greek yoghurt", "Milk"], await ShownAsync($"kind={has.Dairy}"));
+        Assert.Equal(["Egg", "Milk", "Pear"], await ShownAsync("every=10"));
+        Assert.Equal(["Egg", "Milk"], await ShownAsync("every=7"));
+        Assert.Equal(["Bircher", "Egg", "Greek yoghurt", "Leek", "Milk", "Pear"], await ShownAsync("view=list"));
+        Assert.Equal("Pear", (await ShownAsync("view=list&sort=-times"))[0]);
+        Assert.Equal("Egg", (await ShownAsync("view=list&sort=state"))[0]);
+        Assert.Contains("aria-sort=\"descending\"", await browser.PageAsync("/feeding/foods?view=list&sort=-times"));
+        // Nonsense is as if it weren't said, and what's chosen goes along from view to view.
+        Assert.Equal(6, (await ShownAsync("view=globe&show=%3Cb%3E&kind=x&every=-4&sort=colour")).Count);
+        Assert.Contains("href=\"/feeding/foods?view=list&amp;show=due\"", await browser.PageAsync("/feeding/foods?show=due"));
+        Assert.Contains("Nothing fits that", Browsing.Words(await browser.PageAsync("/feeding/foods?type=meal&show=never")));
+
+        // After a reaction it's under that, and nowhere it could be taken for an idea.
+        await ReactAsync(api, has.Yoghurt.Id, has.Egg.Id);
+        Assert.Equal(["Bircher", "Egg", "Greek yoghurt", "Milk"], await ShownAsync("show=reacted"));
+        Assert.Empty(await ShownAsync("show=due"));
+        Assert.Equal(["Leek"], await ShownAsync("show=never"));
+        foreach (var view in (string[])["cards", "list", "from"])
+        {
+            var page = await browser.PageAsync("/feeding/foods?view=" + view);
+            Assert.DoesNotContain($"/feeding/log/solids?food={has.Milk.Id}\"", page);
+            Assert.DoesNotContain($"/feeding/log/solids?meal={has.Bircher.Id}\"", page);
+        }
+    }
+
+    [Fact]
+    public async Task Whats_made_from_what_runs_from_the_milk_to_the_meal()
+    {
+        var (app, browser, _, has) = await OpenAsync();
+        await using var _a = app;
+        var page = await browser.PageAsync("/feeding/foods?view=from");
+        // The meal is under both of what's in it, and what's in nothing is on its own.
+        Assert.Equal(["Milk", "Greek yoghurt", "Bircher", "Pear", "Bircher", "Egg", "Leek"], Names(page));
+        Assert.Matches("(?s)>Milk<.*<ul>.*>Greek yoghurt<.*<ul>.*>Bircher<", page);
+        Assert.True(page.IndexOf(">Egg</a>", StringComparison.Ordinal) > page.IndexOf("On their own", StringComparison.Ordinal));
+        // A branch stays for the sake of what's on it.
+        Assert.Equal(["Milk", "Greek yoghurt", "Bircher", "Pear", "Bircher"], Names(await browser.PageAsync("/feeding/foods?view=from&type=meal")));
+
+        // Two that today's app has each made from the other don't go round for ever, or go missing.
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct))
+        {
+            db.Add(new Feeding.Models.Solids.SolidFoodHierarchy { ParentId = has.Yoghurt.Id, ChildId = has.Milk.Id });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Assert.Contains("Milk", Names(await browser.PageAsync("/feeding/foods?view=from")));
+        await browser.PageAsync("/feeding/foods");
+    }
+
+    [Fact]
+    public async Task A_food_and_a_meal_each_show_when_they_were_had()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var meal = Browsing.Words(await browser.PageAsync($"/feeding/meals/{has.Bircher.Id}"));
+        Assert.Matches("Given once.*Allergens: 1 of 2 foods. Milk.*Greek yoghurt.*2 spoons.*In the last 3 months.*Lunch, Loved it", meal);
+        var pear = await browser.PageAsync($"/feeding/foods/{has.Pear.Id}");
+        Assert.Matches("Given 3 times.*Meant to be given every 10 days.*In the last 3 months.*in Bircher", Browsing.Words(pear));
+        Assert.Contains($"href=\"/feeding/log/solids?food={has.Pear.Id}\"", pear);
+        Assert.Contains("href=\"/feeding/timeline/meal/", pear);
+        // Milk was only ever in something.
+        Assert.Matches("Not given by itself yet. Had in other foods.*in Bircher", Browsing.Words(await browser.PageAsync($"/feeding/foods/{has.Milk.Id}")));
+
+        // From a food to recording what it did, with it chosen; and then nothing here offers it.
+        Assert.Matches($"name=\"food_ids\" value=\"{has.Milk.Id}\"[^>]* checked", await browser.PageAsync($"/feeding/log/reaction?food={has.Milk.Id}"));
+        await ReactAsync(api, has.Milk.Id);
+        foreach (var path in (string[])[$"foods/{has.Yoghurt.Id}", $"meals/{has.Bircher.Id}"])
+        {
+            var page = await browser.PageAsync("/feeding/" + path);
+            Assert.Contains("Ask your doctor before giving it again", Browsing.Words(page));
+            Assert.DoesNotContain("href=\"/feeding/log/solids", page[page.IndexOf("id=\"main\"", StringComparison.Ordinal)..]);
+        }
+    }
+
+    [Fact]
+    public async Task A_food_is_made_into_a_meal_of_what_its_made_from()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        Assert.Contains($"href=\"/feeding/meals/new?from={has.Yoghurt.Id}\"", await browser.PageAsync($"/feeding/foods/{has.Yoghurt.Id}"));
+        var form = await browser.PageAsync($"/feeding/meals/new?from={has.Yoghurt.Id}");
+        Assert.Contains("Greek yoghurt stays as a food too", Browsing.Words(form));
+        using var saved = await browser.SubmitAsync(form, "recipe", ($"amount_{has.Milk.Id}", "Half a cup"));
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        var made = (await api.GetAsync<ListMealsResponse>("meals")).Meals.Single(m => m.Name == "Greek yoghurt");
+        Assert.Equal([(has.Milk.Id, "Half a cup")], made.Foods.Select(f => (f.FoodId, f.Amount)));
+        await browser.PageAsync("/feeding/meals/new?from=99999");
+    }
+
+    [Fact]
+    public async Task The_picker_marks_allergens_and_knows_which_are_which()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        await ReactAsync(api, has.Egg.Id);
+        var page = await browser.PageAsync("/feeding/log/solids");
+        string Box(int food) => Regex.Match(page, $"<label class=\"pick\"[^>]*>\\s*<input[^>]*name=\"food_ids\" value=\"{food}\".*?</label>", RegexOptions.Singleline).Value;
+        Assert.Contains("aria-description=\"Allergen\"", Box(has.Milk.Id));
+        Assert.Contains("aria-description=\"Has Milk\"", Box(has.Yoghurt.Id));
+        Assert.DoesNotContain("aria-description", Box(has.Pear.Id));
+        // What was reacted to is an allergen still, and neither due nor something to try.
+        Assert.Contains("data-is=\"allergens\"", Box(has.Egg.Id));
+        Assert.Contains("data-is=\"never\"", Box(has.Leek.Id));
+        Assert.Contains("lately", Box(has.Pear.Id));
+        Assert.DoesNotContain("data-only=\"due\"", page);
+    }
+
+    [Fact]
+    public async Task What_was_had_only_in_something_else_since_says_so()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        // Egg by itself a month ago, and in an omelette today: it isn't due, and the page has to say why.
+        var omelette = await api.FoodAsync("Omelette", from: has.Egg.Id);
+        await ServeAsync(api, 0.1, omelette.Id);
+        Assert.Matches("×1 last .*, in other foods (today|yesterday), every 7 days", Tile(await browser.PageAsync("/feeding/foods"), "Egg"));
+        var list = await browser.PageAsync("/feeding/foods?view=list");
+        string Row(string name) => Browsing.Words(list.Split("<tr").Single(r => r.Contains($">{name}</a>", StringComparison.Ordinal)));
+        Assert.Matches("Not due.*[Ii]n other foods (today|yesterday)", Row("Egg"));
+        // "Never" beside "Not due" was wrong: it had been had.
+        Assert.DoesNotContain("Never", Row("Milk"));
+        Assert.Contains("In other foods", Row("Milk"));
+        Assert.Contains("Never", Row("Leek"));
+        Assert.Matches("Given once.*Had in other foods since, last (today|yesterday)", Browsing.Words(await browser.PageAsync($"/feeding/foods/{has.Egg.Id}")));
+
+        // What it was in may be deleted since. It was still had.
+        using (await api.DeleteAsync($"/feeding/v1/foods/{omelette.Id}", Ct)) { }
+        Assert.Contains("in Omelette", Browsing.Words(await browser.PageAsync($"/feeding/foods/{has.Egg.Id}")));
+    }
+
+    [Fact]
+    public async Task After_a_reaction_nothing_says_how_often_to_give_it()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        await ReactAsync(api, has.Pear.Id);
+        foreach (var path in (string[])["foods?type=ingredient&show=reacted", "foods?view=list&show=reacted", $"foods/{has.Pear.Id}"])
+        {
+            var page = await browser.PageAsync("/feeding/" + path);
+            Assert.Contains("Reaction recorded", page);
+            Assert.DoesNotContain("every 10 days", Browsing.Words(page[page.IndexOf("id=\"main\"", StringComparison.Ordinal)..]), StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.DoesNotContain("Pear", Names(await browser.PageAsync("/feeding/foods?every=10")));
+        // It was given lately, which is a reason to ask of it after a reaction, and none to give it again.
+        string Is(string page) => Regex.Match(page, $"<label class=\"pick\"[^>]*data-is=\"([^\"]*)\"[^>]*>\\s*<input[^>]*name=\"food_ids\" value=\"{has.Pear.Id}\"").Groups[1].Value;
+        Assert.DoesNotContain("lately", Is(await browser.PageAsync("/feeding/log/solids")));
+        Assert.Contains("lately", Is(await browser.PageAsync("/feeding/log/reaction")));
+    }
+
+    [Fact]
+    public async Task Nothing_goes_missing_for_having_lost_what_it_was_made_of()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        // The meal's page can't call it free of allergens for only having none marked.
+        var plain = await api.PostAsync<Meal>("meals", new Meal { Name = "Leek mash", Foods = { new MealFood { FoodId = has.Leek.Id } } });
+        Assert.Contains("None of its foods is marked as an allergen", Browsing.Words(await browser.PageAsync($"/feeding/meals/{plain.Id}")));
+        using (await api.DeleteAsync($"/feeding/v1/foods/{has.Leek.Id}", Ct)) { }
+        Assert.Contains("Leek mash", Names(await browser.PageAsync("/feeding/foods?view=from")));
+
+        // One that's an allergen itself still says which others are in it.
+        await api.FoodAsync("Custard", allergen: true, from: [has.Milk.Id, has.Egg.Id]);
+        Assert.Contains("Allergen, has Egg and Milk", Tile(await browser.PageAsync("/feeding/foods"), "Custard"));
+
+        // A kind there isn't is as if it weren't said, and looking at what's deleted outlasts a filter.
+        Assert.NotEmpty(Names(await browser.PageAsync("/feeding/foods?kind=99999")));
+        Assert.Matches("<form method=\"get\"(?s:.*?)name=\"deleted\" value=\"true\"", await browser.PageAsync("/feeding/foods?deleted=true"));
+    }
+
+    [Fact]
+    public async Task A_meal_named_as_its_food_is_isnt_taken_for_it()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var meal = await api.PostAsync<Meal>("meals", new Meal { Name = "Leek", Foods = { new MealFood { FoodId = has.Leek.Id } } });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { Time = Rest.Ago(1), TimeZone = Sydney, MealIds = { meal.Id } });
+        Assert.Contains("in Leek", Browsing.Words(await browser.PageAsync($"/feeding/foods/{has.Leek.Id}")));
+        Assert.DoesNotContain("in Leek", Browsing.Words(await browser.PageAsync($"/feeding/meals/{meal.Id}")));
+    }
+
+    [Fact]
+    public async Task Late_in_the_evening_before_and_after_the_clocks_change_is_still_that_day()
+    {
+        // Sydney went forward at 2 am on Sunday 4 October 2026: 11 pm the night before is 13:00 UTC, and 11 pm on the day 12:00.
+        await using var app = await FeedingApp.StartAsync(containers, null, $"--Home:TimeZone={Sydney}");
+        using var api = await app.ApiAsync();
+        var browser = await app.SignInAsync("sam");
+        var pear = await api.FoodAsync("Pear");
+        foreach (var at in (DateTime[])[new(2026, 10, 3, 13, 0, 0, DateTimeKind.Utc), new(2026, 10, 4, 12, 0, 0, DateTimeKind.Utc)])
+            await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { Time = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(at), TimeZone = Sydney, FoodIds = { pear.Id } });
+        var said = Browsing.Words(await browser.PageAsync($"/feeding/foods/{pear.Id}"));
+        Assert.Matches("Given 2 times. First (Sat 3 Oct|03/10/2026), last (Sun 4 Oct|04/10/2026)", said);
+    }
+}

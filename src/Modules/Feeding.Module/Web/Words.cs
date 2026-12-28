@@ -14,7 +14,10 @@ internal static class Words
 
     public static string Of(Measurement m) => List(
         m.HasWeightKg ? $"{Figure(m.WeightKg)} kg" : "", m.HasLengthCm ? $"{Figure(m.LengthCm)} cm" : "",
-        m.HasHeadCm ? $"{(m.HasLengthCm ? "head " : "")}{Figure(m.HeadCm)} cm" : "", m.HasTemperatureC ? $"{Figure(m.TemperatureC)} °C" : "");
+        m.HasHeadCm ? $"head {Figure(m.HeadCm)} cm" : "", m.HasTemperatureC ? $"{Figure(m.TemperatureC)} °C" : "");
+
+    /// <summary>What was measured. A lone "43 cm" could be two things.</summary>
+    public static string NameOf(Measurement m) => m.HasTemperatureC ? "Temperature" : m is { HasWeightKg: true, HasLengthCm: true } ? "Weight and length" : m.HasWeightKg ? "Weight" : m.HasLengthCm ? "Length" : "Head";
 
     /// <summary>How often it may be given.</summary>
     public static string Rules(Medicine m) => $"At least {m.IntervalHours}h apart{(m.HasMaxDoses ? $", at most {m.MaxDoses} in {m.PeriodHours}h" : "")}";
