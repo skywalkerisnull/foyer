@@ -12,6 +12,9 @@ namespace Feeding.Module.Api;
 /// <summary>Every food with what's known of it. What one food is depends on the others: what's made from it, and what's been reacted to.</summary>
 internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
 {
+    /// <summary>The field a yes comes in, whose refusal gives the ids to say it with.</summary>
+    private const string Yes = "even_if_reacted";
+
     public sealed record Given(DateOnly First, DateOnly Last, int Times, int Lately);
 
     public sealed class Page(IReadOnlyList<SolidFood> all, IReadOnlyDictionary<int, Given> given, IReadOnlySet<int> suspected, ILookup<int, int> meals, DateOnly today)
@@ -26,6 +29,26 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         public IReadOnlySet<int> Reacted => reacted ??= FoodRules.Reacted(all, suspected);
         private Dictionary<int, SolidFood> ById => byId ??= all.ToDictionary(f => f.Id);
         public SolidFood? Find(int id) => ById.GetValueOrDefault(id);
+
+        /// <summary>
+        /// Refuses with a question when any of <paramref name="these"/> has been reacted to and isn't among those said yes to. Never a ban: a doctor may have said to try it again. It names
+        /// them all each time, and gives their ids to say yes with, so a yes is to what was read and nothing else.
+        /// </summary>
+        public void Ask(string field, IEnumerable<int> these, IEnumerable<int> yes, string before = "", string after = "")
+        {
+            var asked = these.Where(Reacted.Contains).Distinct().Order().ToList();
+            if (!asked.Except(yes).Any()) return;
+            // What the reaction was to, which for an omelette is the egg.
+            var to = asked.SelectMany(id => suspected.Contains(id) ? [id] : suspected.Where(s => FoodRules.Reacted(all, [s]).Contains(id))).ToHashSet();
+            var (causes, others) = (Named(to), Named(asked.Where(id => !to.Contains(id))));
+            var problems = new Problems();
+            problems.Add(field, $"{before}A reaction to {causes} is recorded{(others.Length > 0 ? $", and it counts for {others} too" : "")}. Ask your doctor before giving {(asked.Count > 1 ? "them" : "it")} again.{after}");
+            problems.Add(Yes, string.Join(',', asked));
+            problems.ThrowIfAny();
+        }
+
+        /// <summary>Every one of them: what's left out of a question hasn't been asked.</summary>
+        public string Named(IEnumerable<int> ids) => string.Join(", ", ids.Select(id => Find(id)?.Name).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase));
 
         public Food ToContract(SolidFood f)
         {
@@ -82,6 +105,12 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
     public async Task<Page> OpenAsync(DateOnly today, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
+        return await OpenAsync(db, today, ct);
+    }
+
+    /// <summary>For the middle of a change: with its own connection, as many at once would wait for each other's.</summary>
+    public static async Task<Page> OpenAsync(FeedingContext db, DateOnly today, CancellationToken ct)
+    {
         var foods = await db.SolidFoods.AsNoTrackingWithIdentityResolution().IgnoreQueryFilters()
             .Include(f => f.Classifications.Where(c => !c.IsDeleted)).Include(f => f.HierarchyAsChild).Include(f => f.HierarchyAsParent).AsSplitQuery()
             .OrderBy(f => f.Name.ToLower()).ThenBy(f => f.Id).ToListAsync(ct);
@@ -89,10 +118,7 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         var given = await db.SolidFoodLogs.GroupBy(l => l.FoodId)
             .Select(g => new { g.Key, First = g.Min(l => l.LogDate), Last = g.Max(l => l.LogDate), Times = g.Count(), Lately = g.Count(l => l.LogDate >= week && l.LogDate <= today) })
             .ToDictionaryAsync(g => g.Key, g => new Given(g.First, g.Last, g.Times, g.Lately), ct);
-        var suspected = (await db.FoodReactions.IgnoreQueryFilters().Where(r => !r.IsDeleted).SelectMany(r => r.SuspectedFoods.Select(f => f.Id)).Distinct().ToListAsync(ct)).ToHashSet();
-        // One deleted and added again, or down twice, is the same food to a baby.
-        var names = foods.Where(f => suspected.Contains(f.Id)).Select(f => f.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        suspected.UnionWith(foods.Where(f => names.Contains(f.Name.Trim())).Select(f => f.Id));
+        var suspected = await FoodReactionService.SuspectedAsync(db, foods, ct);
         var meals = (await db.Meals.SelectMany(m => m.Components.Select(c => new { c.FoodId, c.MealId })).ToListAsync(ct)).ToLookup(c => c.FoodId, c => c.MealId);
         return new(foods, given, suspected, meals, today);
     }

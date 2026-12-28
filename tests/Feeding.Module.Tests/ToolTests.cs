@@ -40,13 +40,19 @@ public class ToolTests(Containers containers)
         public async Task<(string Asked, string Text)> AskAsync(string tool, object arguments)
         {
             var (_, held) = await TryAsync(tool, arguments);
+            var (asked, failed, text) = await YesAsync(held);
+            Assert.False(failed, text);
+            return (asked, text);
+        }
+
+        public async Task<(string Asked, bool Failed, string Text)> YesAsync(string held)
+        {
             Assert.StartsWith("Held:", held);
             using var person = await app.ApiAsync();
             var ask = Assert.Single(JsonNode.Parse(await person.GetStringAsync("/v1/assistant-asks", Ct))!["asks"]!.AsArray())!;
             (await person.PostAsync($"/v1/assistant-asks/{ask["id"]}:answer", new StringContent("{\"yes\":true}", Encoding.UTF8, "application/json"), Ct)).EnsureSuccessStatusCode();
             var (failed, text) = await TryAsync("check_on_call", new { callId = Regex.Match(held, "callId \"([^\"]+)\"").Groups[1].Value });
-            Assert.False(failed, text);
-            return ((string)ask["says"]!, text);
+            return ((string)ask["says"]!, failed, text);
         }
 
         public ValueTask DisposeAsync() => client.DisposeAsync();
@@ -217,14 +223,60 @@ public class ToolTests(Containers containers)
         var egg = (int)(await helper.ReadAsync("add_food", new { name = "Egg", allergen = true }))["id"]!;
         var toast = (int)(await helper.ReadAsync("add_food", new { name = "Eggy toast", madeFrom = new[] { egg } }))["id"]!;
         var reaction = await helper.ReadAsync("log_reaction", new { description = "Hives", severity = "Mild", foodIds = new[] { egg } });
-        // Nothing it may be in is planned by an assistant.
-        var (failed, why) = await helper.TryAsync("plan_solids", new { date = "2031-05-04", meal = "Lunch", foodIds = new[] { toast }, mealIds = Array.Empty<int>() });
-        Assert.True(failed);
-        Assert.Contains("Eggy toast", why);
-        Assert.Contains("reaction", why);
+        // Nothing it may be in is planned unless the person says so.
+        var (whether, _) = await helper.AskAsync("plan_solids", new { date = "2031-05-04", meal = "Lunch", foodIds = new[] { toast }, mealIds = Array.Empty<int>() });
+        Assert.Contains("Plan “Eggy toast” for lunch on 04/05/2031. A reaction to “Eggy toast”, or to something that counts with it, is recorded. Ask your doctor", whether);
         Assert.Contains("“Hives”", (await helper.AskAsync("delete_entry", new { kind = "Reaction", id = (int)reaction["id"]! })).Asked);
         Assert.Contains("“Egg”", (await helper.AskAsync("delete_food", new { id = egg })).Asked);
         Assert.StartsWith("Not found", (await helper.TryAsync("delete_food", new { id = 99999 })).Text);
+    }
+
+    /// <summary>An assistant has no way of its own to say yes: the person is asked, with each food named, and what they weren't asked about isn't done.</summary>
+    [Fact]
+    public async Task Whats_been_reacted_to_is_the_persons_to_say_yes_to()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        using var api = await app.ApiAsync();
+        var (egg, pear, oats) = ((await api.FoodAsync("Egg", allergen: true)).Id, (await api.FoodAsync("Pear")).Id, (await api.FoodAsync("Oats")).Id);
+        var porridge = (await api.PostAsync<Meal>("meals", new Meal { Name = "Porridge", Foods = { new MealFood { FoodId = oats } } })).Id;
+        await FoodsTests.ReactedAsync(app, egg);
+        async Task<int> PlannedAsync() => (await api.GetAsync<ListPlannedMealsResponse>("plans?first=2031-05-04&last=2031-05-04")).PlannedMeals.Sum(m => m.Items.Count);
+        static object In(params int[] foods) => foods.Select(f => new { foodId = f }).ToArray();
+
+        // It can't say so itself.
+        Assert.Contains("doesn't take evenIfReacted", (await helper.TryAsync("plan_solids", new { date = "2031-05-04", meal = "Lunch", foodIds = new[] { egg, pear }, mealIds = Array.Empty<int>(), evenIfReacted = new[] { egg } })).Text);
+        var (_, held) = await helper.TryAsync("plan_solids", new { date = "2031-05-04", meal = "Lunch", foodIds = new[] { egg, pear }, mealIds = Array.Empty<int>() });
+        Assert.StartsWith("Held:", held);
+        Assert.Equal(0, await PlannedAsync());
+        // Their yes was to egg. With pear reacted to since, it's another question.
+        await FoodsTests.ReactedAsync(app, pear);
+        Assert.Contains("has changed since they said yes", (await helper.YesAsync(held)).Text);
+        Assert.Equal(0, await PlannedAsync());
+        // The new question is theirs to answer in turn, and names both.
+        var ask = Assert.Single(JsonNode.Parse(await api.GetStringAsync("/v1/assistant-asks", Ct))!["asks"]!.AsArray())!;
+        Assert.Contains("“Egg” and “Pear”", (string)ask["says"]!);
+        (await api.PostAsync($"/v1/assistant-asks/{ask["id"]}:answer", new StringContent("{\"yes\":false}", Encoding.UTF8, "application/json"), Ct)).EnsureSuccessStatusCode();
+
+        var eggs = JsonNode.Parse((await AskedAsync("add_baby_meal", new { name = "Brunch", foods = In(egg, oats) }, "Add the meal “Brunch”", "“Egg”")).Text)!;
+        await AskedAsync("change_baby_meal", new { id = porridge, foods = In(oats, egg) }, "Put “Egg” in “Porridge”", "ask your doctor");
+        // It's in there now, so nothing is new.
+        await helper.ReadAsync("change_baby_meal", new { id = porridge, foods = In(egg), notes = "Warm" });
+        await AskedAsync("plan_solids", new { date = "2031-05-04", meal = "Lunch", foodIds = Array.Empty<int>(), mealIds = new[] { (int)eggs["id"]! } }, "Plan “Brunch” for lunch on 04/05/2031", "“Egg”");
+        Assert.Equal(1, await PlannedAsync());
+        await helper.ReadAsync("plan_solids", new { date = "2031-05-04", meal = "Lunch", foodIds = new[] { oats }, mealIds = new[] { (int)eggs["id"]! } });
+
+        var scrambled = JsonNode.Parse((await AskedAsync("add_food", new { name = "Scrambled eggs" }, "Add the food “Scrambled eggs”", "“Egg”")).Text)!;
+        await helper.ReadAsync("add_food", new { name = "Omelette with egg", madeFrom = new[] { egg } });
+        await AskedAsync("change_food", new { id = (int)scrambled["id"]!, name = "Egg on toast" }, "Call “Scrambled eggs” “Egg on toast”", "“Egg”");
+        await helper.ReadAsync("change_food", new { id = (int)scrambled["id"]!, everyDays = 3 });
+
+        async Task<(string Asked, string Text)> AskedAsync(string tool, object call, params string[] says)
+        {
+            var answer = await helper.AskAsync(tool, call);
+            Assert.All(says, s => Assert.Contains(s, answer.Asked, StringComparison.OrdinalIgnoreCase));
+            return answer;
+        }
     }
 
     [Fact]
