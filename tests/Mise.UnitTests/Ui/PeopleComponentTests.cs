@@ -144,7 +144,7 @@ public class PeopleComponentTests
         Assert.NotNull(dialog.QuerySelector("a.btn[href='/mise/people']"));
 
         var signIn = dialog.QuerySelector(".person-sign-in")!;
-        Assert.Contains("Not linked yet. Whoever signs in first with the first name Ella is linked automatically.", signIn.TextContent);
+        Assert.Contains("Not linked. Signing in as Ella won't link them by name", signIn.TextContent);
         var link = signIn.QuerySelector("form[action='/mise/people/ella/link']")!;
         Assert.Equal(["mum"], link.QuerySelectorAll("select[name=from] option").Select(o => o.GetAttribute("value")));
         var merge = signIn.QuerySelector("form[action='/mise/people/ella/merge']")!;
@@ -173,7 +173,7 @@ public class PeopleComponentTests
     public async Task An_unlinked_person_is_not_promised_a_name_match()
     {
         var people = Household();
-        people[3].ClaimableByName = false;
+        people[3].ClaimableByName = true;
         var root = await RenderAsync<PersonEditPanel>(P(("Person", people[3]), ("People", people), ("CanManage", true)));
         var text = root.QuerySelector(".person-sign-in")!.TextContent;
         Assert.Contains("Not linked", text);

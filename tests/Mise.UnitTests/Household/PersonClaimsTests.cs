@@ -44,33 +44,6 @@ public class PersonClaimsTests
     }
 
     [Fact]
-    public void The_oldest_matching_unlinked_person_is_claimed()
-    {
-        var older = Guid.NewGuid();
-        var people = new[]
-        {
-            new ClaimablePerson(Guid.NewGuid(), "Sam", false, true, Start.AddDays(2)),
-            new ClaimablePerson(older, "sam smith", false, true, Start.AddDays(1)),
-            new ClaimablePerson(Guid.NewGuid(), "Ella", false, true, Start),
-        };
-
-        Assert.Equal(older, PersonClaims.PickToClaim("SAM", people));
-        Assert.Null(PersonClaims.PickToClaim("Zia", people));
-    }
-
-    [Fact]
-    public void Linked_or_unclaimable_people_are_never_claimed_by_name()
-    {
-        var people = new[]
-        {
-            new ClaimablePerson(Guid.NewGuid(), "Sam", true, true, Start),
-            new ClaimablePerson(Guid.NewGuid(), "Sam", false, false, Start),
-        };
-
-        Assert.Null(PersonClaims.PickToClaim("Sam", people));
-    }
-
-    [Fact]
     public void A_clashing_new_name_gets_a_number()
     {
         Assert.Equal("Sam 3", PersonClaims.NewName("Sam", new HashSet<string> { "sam", "sam 2" }));

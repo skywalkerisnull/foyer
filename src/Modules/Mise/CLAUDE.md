@@ -68,8 +68,8 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   bookmark) fills in the link form from the address sent back. It's a GET: it must never save.
   `Coles:PartnerHost` (default `mise`) is the name that link gives as where the visit came from; any works. On in `deploy/docker-compose.yml`.
 - **People** — `PeopleService` (`mise.household.v1`, `people.proto`): who eats here, with portion, age (stored as `birth_year`, so it keeps up; never ask for a birthday), allergies, dislikes and a
-  descriptive role (permissions still come from the sign-in's claims). A sign-in is claimed onto the oldest unlinked person
-  with its first name the first time it asks who eats (else a person is created); parents unlink, link and merge. Absences mark someone out for a
+  descriptive role (permissions still come from the sign-in's claims). A sign-in Mise hasn't met is made a new person the first time it asks
+  who eats, never somebody already here by name (ADR-0014); parents unlink, link and merge. Absences mark someone out for a
   date and slot (a child only themselves). An entry's empty `eater_ids` means everyone home who isn't named on another
   planned meal in that slot; servings are worked out on read from their portions unless `servings_override` is set, and
   freezer portions follow. `FoodWarnings` flags allergies (one-word foods also match word endings) and dislikes on the

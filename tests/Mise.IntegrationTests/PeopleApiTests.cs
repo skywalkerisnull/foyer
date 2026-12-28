@@ -163,6 +163,24 @@ public class PeopleApiTests(MiseFixture fixture)
         Assert.True(Flag(claimed, "isMe"));
     }
 
+    /// <summary>Whoever signs in next with somebody's first name isn't them, with their allergies and votes, until an adult says so.</summary>
+    [Fact]
+    public async Task Nobody_becomes_somebody_already_here_by_their_name()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var name = $"Ivo{Tag()}";
+        var known = await CreateAsync(parent, new { name, role = "HOUSEHOLD_ROLE_CHILD", portion = 0.75, allergies = new[] { "peanuts" } });
+        var client = await fixture.ApiClientAsync("child", name);
+
+        var made = await ClaimAsync(client);
+        Assert.NotEqual(Text(known, "id"), Text(made, "id"));
+        Assert.Equal($"{name} 2", Text(made, "name"));
+        Assert.False(Flag(await ReadAsync(await parent.GetAsync($"/mise/v1/people/{Text(known, "id")}", Ct)), "signedIn"));
+
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/people/{Text(known, "id")}:link", new { fromPersonId = Text(made, "id") }, Ct));
+        Assert.Equal(Text(known, "id"), Text(await ClaimAsync(client), "id"));
+    }
+
     [Fact]
     public async Task An_unlinked_person_is_not_claimed_by_name_again()
     {
@@ -170,12 +188,10 @@ public class PeopleApiTests(MiseFixture fixture)
         var name = $"Ivo{Tag()}";
         var client = await fixture.ApiClientAsync("parent", name);
         var first = await ClaimAsync(client);
-        Assert.True(Flag(first, "claimableByName"));
 
         var unlinked = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/people/{Text(first, "id")}:unlink", new { }, Ct));
         Assert.False(Flag(unlinked, "signedIn"));
         Assert.Equal("", Text(unlinked, "signInName"));
-        Assert.False(Flag(unlinked, "claimableByName"));
 
         var second = await ClaimAsync(client);
         Assert.NotEqual(Text(first, "id"), Text(second, "id"));
