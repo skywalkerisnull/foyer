@@ -19,25 +19,37 @@
             <h2>Take records out</h2>
             @* Not through htmx, which would put the file in the page. *@
             <form method="get" action="/feeding/files/export" hx-boost="false">
-                <fieldset><legend>What</legend><div class="seg">
-                    @foreach (var (value, name) in Kinds)
+                @* What Enter in a box presses: the first button there is. *@
+                <button hidden formaction="/feeding/files"></button>
+                <div class="spans" role="group" aria-label="Days">
+                    @foreach (var (days, name, said) in Ranges)
                     {
-                        <label><input type="radio" name="kind" value="@value" checked="@(value.ToString() == (Kind ?? "Feeds"))" /><span><Icon Name="check" />@name</span></label>
+                        <button class="btn" formaction="/feeding/files" name="days" value="@days" aria-label="@said" aria-pressed="@(IsOn(days) ? "true" : "false")">@if (IsOn(days)) {<Icon Name="check" />}@name</button>
                     }
-                </div><p class="wrong">@(Wrong == "kind" ? "Choose what to take out." : null)</p></fieldset>
+                </div>
                 <div class="when even">
                     <div class="field"><label for="first">From</label><input class="box" type="date" id="first" name="first" value="@First" /></div>
                     <div class="field"><label for="last">To</label><input class="box" type="date" id="last" name="last" value="@Last" /></div>
                 </div>
                 <p class="wrong" role="@(Wrong == "days" ? "alert" : null)">@(Wrong == "days" ? "Start before the end." : null)</p>
-                <p class="n">Without dates it's all of them. The file opens in Excel, Numbers or Google Sheets.</p>
+                @if (counts is { } n)
+                {
+                    <p id="counts"><strong>@Words.Count(n.Entries, "entry", "entries")</strong>@(IsOn(0) ? "" : " on those days")@(n.Reactions > 0 ? $", {Words.Count(n.Reactions, "reaction", "reactions")} among them" : "")</p>
+                    <p class="n">And @Words.Count(n.Foods, "food", "foods") and @Words.Count(n.Medicines, "medicine", "medicines"), whatever the days.</p>
+                }
+                <div class="btns"><button class="btn" formaction="/feeding/files">Count again</button></div>
+                <fieldset><legend>One kind, as a table</legend><div class="seg">
+                    @foreach (var (value, name) in Kinds)
+                    {
+                        <label><input type="radio" name="kind" value="@value" checked="@(value.ToString() == chosen)" /><span><Icon Name="check" />@name</span></label>
+                    }
+                </div><p class="wrong">@(Wrong == "kind" ? "Choose what to take out." : null)</p></fieldset>
+                <p class="n">A CSV file, which opens in Excel, Numbers or Google Sheets.</p>
                 <div class="btns"><button class="btn p">Download</button></div>
+                <h3>Everything</h3>
+                <p class="n">All that's recorded in one JSON file, to keep or to bring in again. Deleted records are in it too, marked as deleted. Talks with Lumen and the nursery's temperatures aren't.</p>
+                <div class="btns"><button class="btn" name="all" value="Everything">Download everything</button></div>
             </form>
-        </section>
-        <section>
-            <h2>Everything</h2>
-            <p>All that's recorded in one file, to keep or to bring in again. Deleted records are in it too, marked as deleted. Talks with Lumen and the nursery's temperatures aren't.</p>
-            <div class="btns"><a class="btn" href="/feeding/files/export?kind=Everything" hx-boost="false" download>Download everything</a></div>
         </section>
     }
     @if (Rights.Log)
@@ -89,15 +101,34 @@
     [SupplyParameterFromQuery] private string? Last { get; set; }
     [SupplyParameterFromQuery] private string? Wrong { get; set; }
     [SupplyParameterFromQuery] private int? Added { get; set; }
+    [SupplyParameterFromQuery] private int? Days { get; set; }
+    /// <summary>How many, and today is one of them. None is all of them.</summary>
+    private static readonly IReadOnlyList<(int Days, string Name, string Said)> Ranges = [(7, "7d", "7 days"), (30, "30d", "30 days"), (90, "90d", "90 days"), (0, "All", "All days")];
+    private GetExportCountsResponse? counts;
+    private string chosen = nameof(FileKind.Feeds);
     private ImportRecordsResponse? found;
     private string? ready;
     private string? wrong;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         if (!HttpMethods.IsGet(Context.Request.Method)) Rights.Need("file");
         wrong = Wrong switch { "gone" => "That file isn't held any more. Choose it again.", "file" => "Nothing was brought in. Choose the file again to see why.", _ => null };
+        if (Kinds.Any(k => k.Item1.ToString() == Kind)) chosen = Kind!;
+        if (Ranges.Any(r => r.Days == Days)) (First, Last) = Of(Days!.Value);
+        (First, Last) = (First ?? "", Last ?? "");
+        try
+        {
+            counts = await Api.ExportCountsAsync(First, Last, Home.Zone.Id, Context.RequestAborted);
+        }
+        catch (ApiValidationException)
+        {
+            Wrong ??= "days";
+        }
     }
+
+    private (string First, string Last) Of(int days) => days == 0 ? ("", "") : (Home.Today.AddDays(1 - days).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), Home.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+    private bool IsOn(int days) => (First, Last) == Of(days);
 
     private async Task CheckAsync()
     {

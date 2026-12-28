@@ -15,9 +15,10 @@ internal static class FileEndpoints
 {
     public static void MapFiles(this IEndpointRouteBuilder routes)
     {
-        routes.MapGet("/files/export", async (string? kind, string? first, string? last, FeedingClient api, Household home, HttpContext http, CancellationToken ct) =>
+        routes.MapGet("/files/export", async (string? kind, string? all, string? first, string? last, FeedingClient api, Household home, HttpContext http, CancellationToken ct) =>
         {
-            var what = Enum.TryParse<FileKind>(kind, out var chosen) && Enum.IsDefined(chosen) ? chosen : FileKind.Unspecified;
+            // A button for all of them is pressed with a kind still chosen.
+            var what = Enum.TryParse<FileKind>(string.IsNullOrEmpty(all) ? kind : all, out var chosen) && Enum.IsDefined(chosen) ? chosen : FileKind.Unspecified;
             try
             {
                 var (data, type) = await api.ExportAsync(what, first ?? "", last ?? "", home.Zone.Id, ct);
@@ -26,7 +27,7 @@ internal static class FileEndpoints
             catch (ApiValidationException e)
             {
                 // There's no page to say it on but the one it was asked from.
-                return Results.LocalRedirect($"/feeding/files?kind={what}&first={Uri.EscapeDataString(first ?? "")}&last={Uri.EscapeDataString(last ?? "")}&wrong={(e.Fields.ContainsKey("kind") ? "kind" : "days")}");
+                return Results.LocalRedirect($"/feeding/files?kind={Uri.EscapeDataString(kind ?? "")}&first={Uri.EscapeDataString(first ?? "")}&last={Uri.EscapeDataString(last ?? "")}&wrong={(e.Fields.ContainsKey("kind") ? "kind" : "days")}");
             }
         });
         routes.MapPost("/files/bring", async ([FromForm] IFormCollection form, FeedingClient api, IMemoryCache held, HttpContext http, CancellationToken ct) =>

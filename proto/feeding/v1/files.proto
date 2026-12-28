@@ -24,11 +24,17 @@ service FileService {
       body: "file"
     };
   }
+
+  // How much there is to take out for some days.
+  rpc GetExportCounts(GetExportCountsRequest) returns (GetExportCountsResponse) {
+    option (google.api.http) = {get: "/v1/files/counts"};
+  }
 }
 
 enum FileKind {
   FILE_KIND_UNSPECIFIED = 0;
-  // JSON of all that's recorded, deleted or not, but for talks with Lumen and the nursery's temperatures.
+  // JSON of all that's recorded, deleted or not, but for talks with Lumen and the nursery's temperatures. For some days it's what happened on
+  // those, and still every food, meal, medicine and setting.
   FILE_KIND_EVERYTHING = 1;
   // CSV, a line each, oldest first, without what's deleted. Times are the household's own, such as 2026-12-27 14:05.
   FILE_KIND_FEEDS = 2;
@@ -43,7 +49,7 @@ enum FileKind {
 
 message GetExportRequest {
   FileKind kind = 1;
-  // YYYY-MM-DD, both included. Left out: from the beginning, or to the end. EVERYTHING takes neither.
+  // YYYY-MM-DD, both included. Left out: from the beginning, or to the end.
   string first = 2;
   string last = 3;
   // An IANA name. Left out: UTC.
@@ -68,4 +74,21 @@ message ImportRecordsResponse {
   repeated ImportedKind kinds = 1;
   // What's in the file that isn't brought in, in words. Empty when that's nothing.
   repeated string left_out = 2;
+}
+
+message GetExportCountsRequest {
+  // As for GetExport.
+  string first = 1;
+  string last = 2;
+  string time_zone = 3;
+}
+
+message GetExportCountsResponse {
+  // What happened on those days, reactions too. A meal is one, whatever was in it, and so is a nappy changed at a feed.
+  int32 entries = 1;
+  // Of the entries.
+  int32 reactions = 2;
+  // All there are, whatever the days.
+  int32 foods = 3;
+  int32 medicines = 4;
 }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Feeding.Contracts.V1;
 using Feeding.Data;
 using Feeding.Models;
@@ -24,65 +23,35 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
     {
         var ct = context.CancellationToken;
         var problems = new Problems();
-        var zone = TimeZoneInfo.Utc;
-        problems.Unless(request.TimeZone.Length == 0 || LocalTimes.TryZone(request.TimeZone, out zone), "time_zone", "Send a time zone, such as Australia/Sydney.");
+        var (days, zone) = Span.Read(request.First, request.Last, request.TimeZone, problems);
         problems.Unless(request.Kind != FileKind.Unspecified && Enum.IsDefined(request.Kind), "kind", "Choose what to take out.");
-        var (first, last) = (Day(request.First, "first") ?? new(2000, 1, 1), Day(request.Last, "last") ?? new(2200, 1, 1));
-        problems.Unless(first <= last, "first", "Start before the end.");
-        problems.Unless(request.Kind != FileKind.Everything || request.First.Length + request.Last.Length == 0, "first", "Everything is from the beginning until now.");
         problems.ThrowIfAny();
 
         await using var db = await contexts.CreateDbContextAsync(ct);
-        if (request.Kind == FileKind.Everything)
-        {
-            // One moment of all the tables.
-            await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-            return new() { ContentType = "application/json", Data = UnsafeByteOperations.UnsafeWrap(await Everything.WriteAsync(db, records.Now, ct)) };
-        }
+        // One moment of all the tables.
+        await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        if (request.Kind == FileKind.Everything) return File("application/json", await Everything.WriteAsync(db, records.Now, days, ct));
+        var table = await Tables.ReadAsync(db, request.Kind, days, zone, ct);
+        return File(Csv.ContentType, Csv.Of(table.Columns, table.Rows.Select(r => r.Select(Table.Say).ToList())));
 
-        var (from, to) = (LocalTimes.StartOf(first, zone), LocalTimes.StartOf(last.AddDays(1), zone));
-        var (columns, rows) = request.Kind switch
+        static HttpBody File(string type, byte[] data) => new() { ContentType = type, Data = UnsafeByteOperations.UnsafeWrap(data) };
+    }
+
+    public override async Task<GetExportCountsResponse> GetExportCounts(GetExportCountsRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var problems = new Problems();
+        var (days, _) = Span.Read(request.First, request.Last, request.TimeZone, problems);
+        problems.ThrowIfAny();
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        var happened = new Happened(db, days);
+        var reactions = await happened.Reactions.CountAsync(ct);
+        return new()
         {
-            FileKind.Feeds => ((string[])["When", "Breast", "Minutes", "Expressed", "Expressed mL", "Formula", "Formula mL", "Attachment", "Vitamin D", "Notes"],
-                (await db.FeedingEntries.AsNoTracking().Where(e => e.DateTime >= from && e.DateTime < to).OrderBy(e => e.DateTime).ThenBy(e => e.Id).ToListAsync(ct)).Where(FeedGrpcService.IsFeed).Select(FeedGrpcService.ToContract)
-                .Select(f => (string[])[When(f.Time.ToDateTime()), Yes(f.Breast), f.HasBreastMinutes ? Text(f.BreastMinutes) : "", Yes(f.Ebm), f.HasEbmMl ? Text(f.EbmMl) : f.EbmNote, Yes(f.Formula), f.HasFormulaMl ? Text(f.FormulaMl) : f.FormulaNote, f.Attachment, Yes(f.VitaminD), f.Notes])),
-            FileKind.Nappies => ((string[])["When", "Wet", "Dirty", "Bowels", "Colour", "Notes"],
-                (await db.FeedingEntries.AsNoTracking().Where(e => e.DateTime >= from && e.DateTime < to).OrderBy(e => e.DateTime).ThenBy(e => e.Id).ToListAsync(ct)).Where(NappyGrpcService.IsNappy)
-                .Select(e => (string[])[When(e.DateTime), Text(e.WetNappies), Text(e.DirtyNappies), Text(e.Bowels), e.NappiesColour ?? "", e.ClinicalComments ?? ""])),
-            FileKind.Sleeps => ((string[])["Fell asleep", "Woke", "Minutes"],
-                (await db.SleepSessions.AsNoTracking().Where(s => s.StartTime >= from && s.StartTime < to).OrderBy(s => s.StartTime).ToListAsync(ct))
-                .Select(s => (string[])[When(s.StartTime), s.EndTime is { } end ? When(end) : "", s.EndTime is { } woke ? Text((int)Math.Round((woke - s.StartTime).TotalMinutes)) : ""])),
-            FileKind.Solids => ((string[])["Day", "Logged", "Food", "Meal", "Meal of the day", "Notes"],
-                (await db.SolidFoodLogs.AsNoTracking().Where(l => l.LogDate >= first && l.LogDate <= last).OrderBy(l => l.LogDate).ThenBy(l => l.LoggedAt).ThenBy(l => l.Id)
-                    // A food that has been deleted since was still given.
-                    .Select(l => new { l.LogDate, l.LoggedAt, l.MealType, l.Notes, Food = db.SolidFoods.IgnoreQueryFilters().First(f => f.Id == l.FoodId), Meal = db.MealLogs.IgnoreQueryFilters().Where(m => m.Id == l.MealLogId).Select(m => db.Meals.IgnoreQueryFilters().First(x => x.Id == m.MealId).Name).FirstOrDefault() }).ToListAsync(ct))
-                .Select(l => (string[])[Date(l.LogDate), When(l.LoggedAt), l.Food.Name, l.Meal ?? "", Text(l.MealType), l.Notes ?? ""])),
-            FileKind.Reactions => ((string[])["When", "What was seen", "How bad", "Foods", "Suspected", "Notes"],
-                (await db.FoodReactions.AsNoTracking().Where(r => r.ReactionDate >= first && r.ReactionDate <= last).OrderBy(r => r.ReactionDate).ThenBy(r => r.ObservedAt)
-                    .Select(r => new { Row = r, Foods = db.FoodReactions.IgnoreQueryFilters().Where(x => x.Id == r.Id).SelectMany(x => x.SuspectedFoods).Select(f => f.Name).ToList() }).ToListAsync(ct))
-                .Select(r => (string[])[When(r.Row.ObservedAt), r.Row.Description, Text<Feeding.Models.Solids.ReactionSeverity>(r.Row.Severity), string.Join(", ", r.Foods.Order(StringComparer.CurrentCultureIgnoreCase)), r.Row.SuspectedCause ?? "", r.Row.Notes ?? ""])),
-            FileKind.Doses => ((string[])["When", "Medicine", "Notes"],
-                (await db.MedicationDoses.AsNoTracking().Where(d => d.AdministeredAt >= from && d.AdministeredAt < to).OrderBy(d => d.AdministeredAt)
-                    .Select(d => new { d.AdministeredAt, d.Notes, Name = db.Medicines.IgnoreQueryFilters().First(m => m.Id == d.MedicineId).Name }).ToListAsync(ct))
-                .Select(d => (string[])[When(d.AdministeredAt), d.Name, d.Notes ?? ""])),
-            FileKind.Measurements => ((string[])["When", "Weight kg", "Length cm", "Head cm", "Temperature °C", "Notes"],
-                (await db.Measurements.AsNoTracking().Where(m => m.DateTime >= from && m.DateTime < to && m.MeasurementType != "Sleep").OrderBy(m => m.DateTime).ThenBy(m => m.Id).ToListAsync(ct)).Select(MeasurementGrpcService.ToContract)
-                .Select(m => (string[])[When(m.Time.ToDateTime()), m.HasWeightKg ? Figure(m.WeightKg) : "", m.HasLengthCm ? Figure(m.LengthCm) : "", m.HasHeadCm ? Figure(m.HeadCm) : "", m.HasTemperatureC ? Figure(m.TemperatureC) : "", m.Notes])),
-            _ => ((string[])["When", "Kind", "What", "Notes"],
-                (await db.Events.AsNoTracking().Where(e => e.OccurredAt >= from && e.OccurredAt < to).OrderBy(e => e.OccurredAt).ToListAsync(ct))
-                .Select(e => (string[])[When(e.OccurredAt), e.Category.ToString(), e.Title, e.Notes ?? ""])),
+            Entries = await happened.Feeds.CountAsync(ct) + await happened.Measurements.CountAsync(ct) + await happened.Sleeps.CountAsync(ct) + await happened.Events.CountAsync(ct) + await happened.Doses.CountAsync(ct)
+                + await happened.Foods.CountAsync(l => l.MealLogId == null, ct) + await happened.Meals.CountAsync(ct) + reactions,
+            Reactions = reactions, Foods = await db.SolidFoods.CountAsync(ct), Medicines = await db.Medicines.CountAsync(ct),
         };
-        return new() { ContentType = Csv.ContentType, Data = UnsafeByteOperations.UnsafeWrap(Csv.Of(columns, rows)) };
-
-        DateOnly? Day(string sent, string field)
-        {
-            if (sent.Length == 0) return null;
-            if (DateOnly.TryParseExact(sent, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day.Year is >= 2000 and <= 2200) return day;
-            problems.Add(field, "Enter a date.");
-            return null;
-        }
-
-        string When(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
@@ -154,10 +123,4 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
             answer.Kinds.Add(kind);
         }
     }
-
-    private static string Yes(bool so) => so ? "Yes" : "";
-    private static string Text(int n) => n.ToString(CultureInfo.InvariantCulture);
-    private static string Text<T>(T? choice) where T : struct, Enum => choice?.ToString() ?? "";
-    private static string Date(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-    private static string Figure(double n) => n.ToString("0.###", CultureInfo.InvariantCulture);
 }

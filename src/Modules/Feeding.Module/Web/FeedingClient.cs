@@ -118,6 +118,9 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
         return (await response.Content.ReadAsByteArrayAsync(ct), response.Content.Headers.ContentType?.MediaType ?? "");
     }
 
+    public Task<GetExportCountsResponse> ExportCountsAsync(string first, string last, string zone, CancellationToken ct) =>
+        SendAsync<GetExportCountsResponse>(HttpMethod.Get, $"{At}files/counts?first={Uri.EscapeDataString(first)}&last={Uri.EscapeDataString(last)}&time_zone={Uri.EscapeDataString(zone)}", null, ct);
+
     public async Task<ImportRecordsResponse> ImportAsync(byte[] file, bool save, CancellationToken ct)
     {
         using var content = new ByteArrayContent(file) { Headers = { ContentType = new("application/json") } };

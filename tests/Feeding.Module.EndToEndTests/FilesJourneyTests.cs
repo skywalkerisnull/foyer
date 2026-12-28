@@ -49,11 +49,22 @@ public class FilesJourneyTests(Containers containers, Browsers browsers) : Journ
             await page.GotoAsync(app.Address + "feeding/more");
             await page.GetByRole(AriaRole.Link, new() { Name = "Files" }).ClickAsync();
             await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Files", Level = 1 })).ToBeVisibleAsync();
-            await visit.LooksRightAsync(Named("files", script, width));
+            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "All days" })).ToHaveAttributeAsync("aria-pressed", "true");
             await page.GetByRole(AriaRole.Radio, new() { Name = "Nappies", Exact = true }).CheckAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "7 days", Exact = true }).ClickAsync();
+            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "7 days", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
+            await Expect(page.GetByText("2 entries")).ToBeVisibleAsync();
+            await Expect(page.GetByRole(AriaRole.Radio, new() { Name = "Nappies", Exact = true })).ToBeCheckedAsync();
+            // Enter in a box counts again, and downloads nothing.
+            await page.GetByLabel("To").FillAsync(DateTime.UtcNow.AddDays(-3).ToString("yyyy-MM-dd"));
+            await page.GetByLabel("To").PressAsync("Enter");
+            await Expect(page.GetByText("0 entries")).ToBeVisibleAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "All days" }).ClickAsync();
+            await Expect(page.GetByText("2 entries")).ToBeVisibleAsync();
+            await visit.LooksRightAsync(Named("files", script, width));
             var table = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Download", Exact = true }).ClickAsync());
             Assert.EndsWith(".csv", table.SuggestedFilename);
-            var all = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Link, new() { Name = "Download everything" }).ClickAsync());
+            var all = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Download everything" }).ClickAsync());
             Assert.EndsWith(".json", all.SuggestedFilename);
             using var reader = new StreamReader(await all.CreateReadStreamAsync());
             file = await reader.ReadToEndAsync(TestContext.Current.CancellationToken);

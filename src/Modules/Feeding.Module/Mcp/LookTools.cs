@@ -114,6 +114,12 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
     [Description("The nursery's temperature in °C, averaged over parts of each day, with the lowest and highest read in each.")]
     public async Task<string> Room([Description(First)] string from, [Description(Last)] string to, CancellationToken ct) => tell.Of(await api.ChartRoomAsync(Telling.Date(from), Telling.Date(to), tell.Zone, ct));
 
+    [Rpc("GetExportCounts")]
+    [McpServerTool(Name = "count_records", Title = "How many records", ReadOnly = true, OpenWorld = false)]
+    [Description("How much was recorded on some days, and how many foods and medicines there are.")]
+    public async Task<string> Counts([Description(First + " Leave out for from the beginning.")] string from = "", [Description(Last + " Leave out for until now.")] string to = "", CancellationToken ct = default) =>
+        tell.Figures(await api.ExportCountsAsync(from, to, tell.Zone, ct));
+
     [Rpc("GetExport")]
     [McpServerTool(Name = "export_records", Title = "Records as a table", ReadOnly = true, OpenWorld = false)]
     [Description("One kind of record on some days as CSV, a line each, in the household's own time. At most 92 days. list_entries has the ids; this is for a table.")]

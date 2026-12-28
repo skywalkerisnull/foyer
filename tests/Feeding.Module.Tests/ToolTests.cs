@@ -105,6 +105,16 @@ public class ToolTests(Containers containers)
     }
 
     [Fact]
+    public async Task What_there_is_to_take_out_is_counted()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        await helper.ReadAsync("log_nappy", new { wet = "Large" });
+        Assert.Equal(1, (int)(await helper.ReadAsync("count_records"))["entries"]!);
+        Assert.Equal(0, (int)(await helper.ReadAsync("count_records", new { to = "2026-01-01" }))["entries"]!);
+    }
+
+    [Fact]
     public async Task Every_tool_says_what_it_does_and_the_guide_says_how_to_be_careful()
     {
         await using var app = await FeedingApp.StartAsync(containers);
