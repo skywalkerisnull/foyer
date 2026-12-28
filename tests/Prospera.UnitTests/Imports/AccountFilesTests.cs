@@ -423,6 +423,20 @@ public class AccountFilesTests
     }
 
     [Fact]
+    public void A_file_that_ends_earlier_doesnt_settle_what_a_later_one_said()
+    {
+        // The first file says that $5.00 is missing by the 9th. The second ends before that and comes out, which says nothing of the 9th.
+        ExistingRow[] here = [Here(4, 6, -4_00, "Bread"), Here(4, 7, -7_00, "Lunch"), Here(4, 9, -20_00, "Shop"), Here(4, 10, -5_00, "Coffee")];
+        var says = new FileToPlan(Guid.NewGuid(), File(495_00, (4, 6, -4_00, "Bread"), (4, 7, -7_00, "Lunch"), (4, 9, -20_00, "Shop")), here, 469_00, LatestCents: 464_00);
+        var earlier = new FileToPlan(Guid.NewGuid(), File(496_00, (4, 7, -7_00, "Lunch")), here, 489_00, LatestCents: 464_00);
+        var next = new FileToPlan(Guid.NewGuid(), File(464_00, (4, 10, -5_00, "Coffee"), (4, 11, 30_00, "Refund")), here, 464_00, LatestCents: 464_00);
+
+        var plan = Plan(April, says, earlier, next);
+        Assert.Equal([ImportHold.Unspecified, ImportHold.Unspecified], plan.Files.Take(2).Select(f => f.Hold));
+        Assert.DoesNotContain(plan.Rows, r => r.Description == "Coffee");
+    }
+
+    [Fact]
     public void The_same_rows_with_another_balance_wait()
     {
         (int, int, long, string)[] rows = [(4, 2, -20_00, "Shop"), (4, 3, -7_00, "Lunch")];
