@@ -6,7 +6,7 @@ namespace Mise.Server.Web;
 
 /// <summary>
 /// The weeks a move panel looks at, loaded once each. A panel finds its entry in the week it was opened from
-/// (<c>?week=</c>), or the week before (Saturday morning asks about Friday, which is last week).
+/// (<c>?week=</c>), or the week before (a week's first morning asks about yesterday, which is last week).
 /// </summary>
 internal sealed class WeekCache(MiseApiClient api, DateOnly today, CancellationToken ct)
 {
@@ -14,14 +14,9 @@ internal sealed class WeekCache(MiseApiClient api, DateOnly today, CancellationT
 
     public async Task<Week> GetAsync(DateOnly date)
     {
-        var start = Weeks.StartOf(date);
-        if (!weeks.TryGetValue(start, out var week))
-        {
-            week = await api.GetWeekAsync(Weeks.ToText(start), ct);
-            weeks[start] = week;
-        }
-
-        return week;
+        if (weeks.FirstOrDefault(w => date >= w.Key && date <= w.Key.AddDays(6)).Value is { } known) return known;
+        var week = await api.GetWeekAsync(Weeks.ToText(date), ct);
+        return weeks[Weeks.TryParse(week.WeekStart, out var start) ? start : date] = week;
     }
 
     /// <summary>The entry, searched in <paramref name="weekStart"/>'s week and then the week before.</summary>
@@ -34,6 +29,13 @@ internal sealed class WeekCache(MiseApiClient api, DateOnly today, CancellationT
         }
 
         return null;
+    }
+
+    /// <summary>The first day of the week asked for, or of today's.</summary>
+    public async Task<DateOnly> StartAsync(string? weekText)
+    {
+        var asked = Weeks.TryParse(weekText, out var w) ? w : today;
+        return Weeks.TryParse((await GetAsync(asked)).WeekStart, out var start) ? start : asked;
     }
 
     /// <summary>The days of every week loaded so far.</summary>
@@ -163,7 +165,7 @@ public sealed record DidntHappenModel(
                 }
             }
 
-            var lines = MoveText.Consequences(entry, selected.Date, leftovers, weekShopped, closesVote).ToList();
+            var lines = MoveText.Consequences(entry, selected.Date, leftovers, weekShopped, closesVote, ways.WeekStarts).ToList();
             if (refusal is not null) lines.Add((AlertTone.Warn, refusal));
             consequences = lines;
         }
@@ -210,8 +212,8 @@ public sealed record DidntHappenModel(
         bool canMarkCooked, PlanWays ways, CancellationToken ct)
     {
         if (!canMarkCooked && what == TurnIntoLeftovers) what = null;
-        var weekStart = Weeks.StartOf(Weeks.TryParse(weekText, out var w) ? w : today);
         var cache = new WeekCache(api, today, ct);
+        var weekStart = await cache.StartAsync(weekText);
         var entry = await cache.FindAsync(id, weekStart);
         if (entry is not { Status: MealEntryStatus.Planned } || !Weeks.TryParse(entry.Date, out var from)) return null;
 
@@ -258,7 +260,7 @@ public sealed record MoveToModel(string WeekStart, MealEntry Entry, DateOnly On,
     public static MoveToModel Build(string weekStart, MealEntry entry, IReadOnlyList<DayPlan> days, DateOnly? on, DateOnly? date, MealSlot? slot, DateOnly today)
     {
         var from = Weeks.TryParse(entry.Date, out var d) ? d : today;
-        var shown = Weeks.StartOf(on ?? date ?? from);
+        var shown = Weeks.StartOf(on ?? date ?? from, Weeks.TryParse(weekStart, out var first) ? first.DayOfWeek : DayOfWeek.Saturday);
         var chosenSlot = slot is { } asked && MealSlots.IsSlot(asked) ? asked : entry.Slot;
         var selected = date is { } x && x >= shown && x <= shown.AddDays(6) ? x : (DateOnly?)null;
         return new MoveToModel(weekStart, entry, shown, selected, chosenSlot, MoveText.Week(days, shown, today, chosenSlot, entry.Id), today);
@@ -268,8 +270,8 @@ public sealed record MoveToModel(string WeekStart, MealEntry Entry, DateOnly On,
     public static async Task<MoveToModel?> LoadAsync(MiseApiClient api, string id, string? weekText, string? onText, string? dateText, int? slot,
         DateOnly today, CancellationToken ct)
     {
-        var weekStart = Weeks.StartOf(Weeks.TryParse(weekText, out var w) ? w : today);
         var cache = new WeekCache(api, today, ct);
+        var weekStart = await cache.StartAsync(weekText);
         var entry = await cache.FindAsync(id, weekStart);
         if (entry is not { Status: MealEntryStatus.Planned or MealEntryStatus.Candidate } || !Weeks.TryParse(entry.Date, out var from)) return null;
 
@@ -286,5 +288,5 @@ public static class PlanPanels
     public const string GoneMessage = "That meal is no longer planned: someone else may have changed it.";
 
     public static string Gone(string? weekText, DateOnly today) =>
-        $"/mise/plan/{Weeks.ToText(Weeks.StartOf(Weeks.TryParse(weekText, out var w) ? w : today))}?error={Uri.EscapeDataString(GoneMessage)}";
+        $"/mise/plan/{Weeks.ToText(Weeks.TryParse(weekText, out var w) ? w : today)}?error={Uri.EscapeDataString(GoneMessage)}";
 }

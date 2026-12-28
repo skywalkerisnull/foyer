@@ -54,7 +54,7 @@ public sealed class StartCookingQuery
     [FromQuery(Name = "dpicks_posted")] public string[]? DishPicksPosted { get; set; }
     /// <summary>The planned meal being cooked (its id): it pre-fills who's eating, servings and extra.</summary>
     [FromQuery(Name = "entry")] public string? Entry { get; set; }
-    /// <summary>The Saturday of the meal's week (yyyy-MM-dd), where the sheet finds <see cref="Entry"/>.</summary>
+    /// <summary>The first day of the meal's week (yyyy-MM-dd), where the sheet finds <see cref="Entry"/>.</summary>
     [FromQuery(Name = "week")] public string? Week { get; set; }
     /// <summary>"1" when the sheet offered to cook the whole meal, so no <see cref="Dishes"/> means just this recipe.</summary>
     [FromQuery(Name = "dishes_posted")] public string? DishesPosted { get; set; }
@@ -122,7 +122,7 @@ public sealed record StartCookingChoices(IReadOnlyList<string> Eating, bool Eate
     public string? EntryId { get; init; }
     /// <summary>Cook this recipe alone, not the meal's other dishes with it.</summary>
     public bool OnlyThis { get; init; }
-    /// <summary>The Saturday of the meal's week, as given.</summary>
+    /// <summary>The first day of the meal's week, as given.</summary>
     public string? Week { get; init; }
     /// <summary>Servings follow what the recipe makes rather than who's eating.</summary>
     public bool AsWritten { get; init; }
@@ -384,7 +384,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     /// <paramref name="fragment"/>, the panel htmx opens over the page.</summary>
     public static string PrepUrl(MealEntry entry, bool fragment = false)
     {
-        var week = Weeks.TryParse(entry.Date, out var date) ? $"&week={Weeks.ToText(Weeks.StartOf(date))}" : "";
+        var week = Weeks.TryParse(entry.Date, out var date) ? $"&week={Weeks.ToText(date)}" : "";
         return $"/mise/recipes/{Uri.EscapeDataString(CookRecipeId(entry))}/{(fragment ? "_prep" : "prep")}?entry={Uri.EscapeDataString(entry.Id)}{week}";
     }
 
@@ -746,7 +746,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     {
         if (string.IsNullOrWhiteSpace(q.Entry)) return null;
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
-        var week = Weeks.StartOf(Weeks.TryParse(q.Week, out var w) ? w : today);
+        var week = Weeks.TryParse(q.Week, out var w) ? w : today;
         var entry = await new WeekCache(api, today, ct).FindAsync(q.Entry, week);
         return entry is { Status: MealEntryStatus.Planned, Cooked: false } && CookRecipeId(entry) == recipeId
             ? entry

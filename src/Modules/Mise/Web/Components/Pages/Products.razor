@@ -116,7 +116,7 @@
     {
         if (Weeks.TryParse(Week, out var date))
         {
-            Week = Weeks.ToText(Weeks.StartOf(date));
+            Week = Weeks.ToText(date);
             unlinked = [.. (await Api.GetShoppingListAsync(Week)).Items.Where(i => i.Product is null).Select(i => i.Name)];
         }
         else

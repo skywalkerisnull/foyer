@@ -11,25 +11,26 @@ namespace Mise.Server.Mcp;
 
 /// <summary>The week's meals and who's home for them.</summary>
 [McpServerToolType]
-internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfiguration configuration, IHttpContextAccessor http)
+internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfiguration configuration, ISettings settings, IHttpContextAccessor http)
 {
     private const string Unsaid = "Leave out for the one their new meals start as (usually dinner).";
-    private MealSlot SlotOf(Meal? meal) => meal.Slot(http.HttpContext is { } context ? PlanWays.For(context) : PlanWays.Usual);
+    // This one setting and no more: where Mise runs in a container of its own, what tools run in has none of its services.
+    private MealSlot SlotOf(Meal? meal) => meal.Slot(settings, http.HttpContext);
 
     private const string MealId = "The planned meal's id, from get_week.";
     private const string Day = "The day, YYYY-MM-DD.";
 
     private DateOnly Today => Weeks.Today(clock, configuration);
 
-    [Rpc("ListPeople", "GetPerson")]
+    [Rpc("ListPeople", "GetPerson", "GetWeekStart")]
     [McpServerTool(Name = "get_household", Title = "Today and who eats here", ReadOnly = true, OpenWorld = false)]
     [Description("Today's date in the household's time zone, and everyone who eats here: portion size, allergies, dislikes. isMe marks who is signed in. Call this first.")]
     public async Task<string> Household(CancellationToken ct) =>
-        McpJson.Of(("today", Weeks.ToText(Today)), ("weekStart", Weeks.ToText(Weeks.StartOf(Today))), ("people", await api.ListPeopleAsync(ct)));
+        McpJson.Of(("today", Weeks.ToText(Today)), ("weekStart", Weeks.ToText(Weeks.StartOf(Today, Enum.Parse<DayOfWeek>((await api.GetWeekStartAsync(ct)).Starts)))), ("people", await api.ListPeopleAsync(ct)));
 
     [Rpc("GetWeek", "ListAbsences")]
     [McpServerTool(Name = "get_week", Title = "The week's plan", ReadOnly = true, OpenWorld = false)]
-    [Description("A week's meals (Saturday to Friday), suggestions to vote on, who's eating each, allergy warnings, and who's out.")]
+    [Description("A week's meals, suggestions to vote on, who's eating each, allergy warnings, and who's out.")]
     public async Task<string> Week([Description("Any date in the week, YYYY-MM-DD. Leave out for this week.")] string? date = null, CancellationToken ct = default)
     {
         var week = await api.GetWeekAsync(date ?? Weeks.ToText(Today), ct);

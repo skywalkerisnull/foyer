@@ -526,6 +526,7 @@ dialog.panel-dialog { overflow: hidden; }
 .search-form { display: flex; gap: var(--s2); align-items: center; } .search-form .search { flex: 1; min-width: 0; }
 .form-stack { display: flex; flex-direction: column; gap: var(--s4); }
 .form-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.week-starts { display: flex; flex-direction: column; gap: var(--s4); max-width: 40rem; } .week-starts ul { margin: 0; }
 /* A field with its button beside the input: label on top, button level with the input, hint and error below. */
 .field-inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s2); row-gap: 6px; align-items: center; }
 .field-inline .field { display: contents; }
