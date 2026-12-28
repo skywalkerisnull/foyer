@@ -17,7 +17,7 @@ namespace Feeding.Module.Tests.Web;
 public class AccessTests(Containers containers)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-    private static readonly string[] All = ["feeding.log", "feeding.medicines", "feeding.food", "feeding.baby", "feeding.lumen", "feeding.camera"];
+    private static readonly string[] All = ["feeding.log", "feeding.medicines", "feeding.food", "feeding.baby", "feeding.lumen", "feeding.camera", "feeding.clear"];
 
     /// <summary>Sam has only what's named.</summary>
     internal static async Task LeaveAsync(FeedingApp app, HttpClient browser, params string[] permissions)
@@ -43,7 +43,7 @@ public class AccessTests(Containers containers)
             if (name.StartsWith("List", StringComparison.Ordinal) || name.StartsWith("Get", StringComparison.Ordinal)) Assert.Empty(policies);
             else
             {
-                var what = name.EndsWith("Medicine", StringComparison.Ordinal) || name.EndsWith("FormulaSettings", StringComparison.Ordinal) ? "feeding.medicines" : name is "UpdateBaby" ? "feeding.baby"
+                var what = name.EndsWith("Medicine", StringComparison.Ordinal) || name.EndsWith("FormulaSettings", StringComparison.Ordinal) ? "feeding.medicines" : name is "UpdateBaby" ? "feeding.baby" : name is "ClearDeleted" ? "feeding.clear"
                     : name.EndsWith("Food", StringComparison.Ordinal) || name.EndsWith("Meal", StringComparison.Ordinal) ? "feeding.food"
                     : name.EndsWith("Conversation", StringComparison.Ordinal) || name is "Ask" or "ConfirmDraft" ? "feeding.lumen" : "feeding.log";
                 Assert.True(policies is [var only] && only == what, $"{name}: {string.Join(",", policies)}");

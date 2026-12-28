@@ -11,7 +11,7 @@ look at the garden and nothing else", or "this assistant may read the plan". ADR
 
 - **Two questions, asked by the shell for every part.** May this person open it? May they do this in it?
 - **A part lists its permissions** in `ModuleInfo`, as it does its notifications: an id (`mise.plan`), a title ("Change the week's plan") and who has it to begin with,
-  adults or everyone. Few, and named for what someone would say, not for methods.
+  adults, everyone, or nobody at all (`StartsOff`, for what can't be undone: an adult gives it to whoever should have it, themselves too). Few, and named for what someone would say, not for methods.
 - **An adult changes either, per person**, on that person's page: open or closed for each part, and each permission given or taken away. Unsaid, what the part began with holds.
   So nothing changes for anyone until an adult changes it.
 - **A part is open to everyone, to adults, or only to those let in** (28 December 2026). A person's own yes or no beats all three, so one child can be let into an adults' part.

@@ -67,8 +67,8 @@ public class ToolTests(Containers containers)
         var methods = typeof(TodayReflection).Assembly.GetTypes().Where(t => t.Name.EndsWith("Reflection", StringComparison.Ordinal))
             .Select(t => (FileDescriptor)t.GetProperty("Descriptor")!.GetValue(null)!).SelectMany(f => f.Services).SelectMany(s => s.Methods).Select(m => m.Name).ToHashSet();
         var tools = new FeedingModule().Tools.SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttribute<RpcAttribute>()?.Names ?? []).ToHashSet();
-        // A file is more than an assistant can send in a call.
-        Assert.Equal(["ImportRecords"], methods.Except(tools));
+        // A file is more than an assistant can send in a call. Clearing out can't be undone, so its permission is never an assistant's: a tool for it could only be refused.
+        Assert.Equal(["ClearDeleted", "ImportRecords"], methods.Except(tools).Order());
         Assert.Empty(tools.Except(methods));
     }
 
@@ -102,6 +102,18 @@ public class ToolTests(Containers containers)
         Assert.True((bool)(await helper.ReadAsync("list_lumen_conversations", new { words = "crawl" }))["conversations"]![0]!["pinned"]!);
         Assert.Contains("Deleted", (await helper.TryAsync("delete_lumen_conversation", new { id })).Text);
         Assert.Contains("Restored", (await helper.TryAsync("restore_lumen_conversation", new { id })).Text);
+    }
+
+    [Fact]
+    public async Task What_there_is_to_take_out_is_counted()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        await helper.ReadAsync("log_nappy", new { wet = "Large" });
+        Assert.Equal(1, (int)(await helper.ReadAsync("count_records"))["entries"]!);
+        Assert.Equal(0, (int)(await helper.ReadAsync("count_records", new { to = "2026-01-01" }))["entries"]!);
+        var kept = await helper.ReadAsync("get_records_kept");
+        Assert.Equal(("Feeds and nappies", 1, 0), ((string)kept["kinds"]![0]!["name"]!, (int)kept["kinds"]![0]!["kept"]!, (int)kept["kinds"]![0]!["deleted"]!));
     }
 
     [Fact]
