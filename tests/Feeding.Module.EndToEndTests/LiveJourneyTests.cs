@@ -148,7 +148,7 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await using var app = await FeedingApp.StartAsync(Containers);
         using var api = await app.ApiAsync();
         await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(1) });
-        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false, worker: false);
         var page = visit.Page;
         await visit.ListeningAsync();
         await OpenAsync(page, "Awake");

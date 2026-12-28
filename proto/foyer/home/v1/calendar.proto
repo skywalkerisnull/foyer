@@ -99,7 +99,7 @@ message CalendarBehind {
 }
 
 message ListCalendarEntriesRequest {
-  // The first and last day, as YYYY-MM-DD: 62 at most. Calendars are read from a week ago to three months ahead.
+  // The first and last day, as YYYY-MM-DD: 62 at most. Calendars are read from six weeks ago to three months ahead.
   string first_day = 1;
   string last_day = 2;
 }
@@ -110,6 +110,9 @@ message ListCalendarEntriesResponse {
   // The ids of parts that didn't answer.
   repeated string unavailable_parts = 2;
   repeated CalendarBehind behind = 3;
+  // The days asked for, as YYYY-MM-DD, that may have more on than is here: a part didn't answer, or a calendar hasn't been read or was last read
+  // too long ago to have them. Never say someone is free on one.
+  repeated string unread_days = 4;
 }
 
 message ListCalendarsRequest {}

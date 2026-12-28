@@ -23,6 +23,26 @@ public class CsvMappingGuesserTests
         new CsvMapping(true, 0, 5, 1, null, null, 6, "dd MMM yy", false),
         Guess("Date,Amount,Account Number,,Transaction Type,Transaction Details,Balance,Category,Merchant Name\n25 Dec 26,-4.50,123456789,,DEBIT CARD,COFFEE,95.50,Food,Cafe\n"));
 
+    /// <summary>Australian English shortens the months to "June", "July" and "Sept"; the rest have three letters.</summary>
+    [Theory]
+    [InlineData("29 Sept 26", 9)]
+    [InlineData("29 Sep 26", 9)]
+    [InlineData("29 September 26", 9)]
+    [InlineData("29 SEPT 2026", 9)]
+    [InlineData("29-Sept-26", 9)]
+    [InlineData("29 June 26", 6)]
+    [InlineData("29 July 2026", 7)]
+    [InlineData("29 Dec. 26", 12)]
+    public void A_month_is_read_however_it_is_shortened(string date, int month)
+    {
+        // Most of the file has another month, so the layout is chosen by that.
+        var other = date.Replace(date.Split(' ', '-')[1], "Oct", StringComparison.Ordinal);
+        var file = Encoding.UTF8.GetBytes($"Date,Amount,Transaction Details,Balance\n{other},1.00,A,4.00\n{other},1.00,B,3.00\n{date},1.00,C,2.00\n");
+        var read = CsvParser.Parse(file, CsvMappingGuesser.Guess(file)!);
+        Assert.Empty(read.Problems);
+        Assert.Equal(new DateOnly(2026, month, 29), read.Rows[2].Date);
+    }
+
     [Fact]
     public void Westpac_with_a_header() => Assert.Equal(
         new CsvMapping(true, 1, 2, null, 3, 4, 5, "dd/MM/yyyy", false),

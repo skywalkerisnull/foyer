@@ -1,10 +1,16 @@
 namespace Prospera.Server.Imports.Parsing;
 
 /// <summary>What a bank file holds, in the file's order.</summary>
-/// <param name="ClosingBalanceCents">The balance after the file's last transaction, when the file says so consistently; null when it is for another date.</param>
-/// <param name="ImpliedOpeningCents">The balance before its first transaction, worked out from the closing balance.</param>
+/// <param name="ClosingBalanceCents">The balance after the file's last transaction, when the file settles it; null when it is for another date.</param>
+/// <param name="ImpliedOpeningCents">The balance before its first transaction, worked out from its balances.</param>
 public sealed record ParsedFile(IReadOnlyList<ParsedRow> Rows, IReadOnlyList<ProblemRow> Problems, long? ClosingBalanceCents, long? ImpliedOpeningCents)
 {
+    /// <summary>
+    /// Whether every row was read. When not, the rest may still join up, and wrongly: its balances are then good enough to check an
+    /// account against, which only says something, but never to set one by.
+    /// </summary>
+    public bool IsWhole { get; init; } = true;
+
     /// <summary>What the file says about the account these rows are from.</summary>
     public FileAccount Account { get; init; } = FileAccount.Unknown;
 }

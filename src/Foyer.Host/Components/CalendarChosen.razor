@@ -1,0 +1,11 @@
+@* What's on, on the day chosen on a month: with the page, and by itself when another is chosen (/calendar/day), so the rest needn't be read again. js/foyer.js puts its name in the heading. *@
+<div id="day-on" data-name="@Of.Say(Of.Day)">
+    @foreach (var part in Gone) { <CalendarGone Of="part" /> }
+    <CalendarDay Of="Of" Day="Of.Day" />
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CalendarLook Of { get; set; } = null!;
+    /// <summary>The parts that didn't answer when it was asked for by itself. On a whole page they're at the top.</summary>
+    [Parameter] public IReadOnlyList<ModuleInfo> Gone { get; set; } = [];
+}
