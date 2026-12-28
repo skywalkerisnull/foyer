@@ -46,6 +46,9 @@ public static class FoyerApp
         services.AddSingleton<LiveSettings>();
         services.AddSingleton<HouseholdSettings>();
         services.AddHostedService<SettingsWatch>();
+        services.AddSingleton<HouseholdFeatures>();
+        services.AddSingleton<IFeatures>(sp => sp.GetRequiredService<HouseholdFeatures>());
+        services.AddSingleton<IFeatureChoices>(sp => sp.GetRequiredService<HouseholdFeatures>());
         services.AddScoped<PersonDirectory>();
         services.AddScoped<LettingIn>();
         services.AddSingleton<IZones, Zones>();
@@ -86,6 +89,7 @@ public static class FoyerApp
         {
             o.EnableDetailedErrors = builder.Environment.IsDevelopment();
             o.Interceptors.Add<GoneAway>();
+            o.Interceptors.Add<FeatureInterceptor>();
         }).AddJsonTranscoding(o =>
             o.TypeRegistry = Google.Protobuf.Reflection.TypeRegistry.FromMessages(Google.Rpc.BadRequest.Descriptor));
         services.AddRazorComponents();
@@ -131,6 +135,8 @@ public static class FoyerApp
         app.UseAuthentication();
         app.UseMiddleware<PartGate>();
         app.UseAuthorization();
+        // After both of those, so that a feature that's off is known only to someone who could have used it.
+        app.UseFeatures();
         app.UseTooBig();
         // Outside the next: what the API refused wasn't done, though the answer is only a way to sign in again.
         app.UseApiFailures();
@@ -148,6 +154,7 @@ public static class FoyerApp
             app.MapGrpcService<AccessGrpcService>();
             app.MapGrpcService<TimeZonesGrpcService>();
             app.MapGrpcService<SettingsGrpcService>();
+            app.MapGrpcService<FeaturesGrpcService>();
             app.MapGrpcService<ConnectionsGrpcService>();
             app.MapConnectionEndpoints();
             app.MapGrpcService<Calendar.CalendarGrpcService>();
@@ -171,6 +178,7 @@ public static class FoyerApp
     /// <summary>Brings the database up to date, then answers.</summary>
     public static async Task StartFoyerAsync(this WebApplication app, CancellationToken ct = default)
     {
+        app.CheckFeatures();
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
         await app.ShareSessionKeysAsync(ct);
         app.SayModelsInDoubt();

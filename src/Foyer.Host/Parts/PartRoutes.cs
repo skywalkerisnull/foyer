@@ -26,13 +26,20 @@ internal static class PartRoutes
                 LetRead(http, id, attention, nameof(IAttention.GetAsync));
                 return await attention.GetAsync(http.User, ct);
             });
-            routes.MapGet("/_parts/dates", async Task<IResult> (DateOnly first, DateOnly last, HttpContext http, IEnumerable<IDates> all, CancellationToken ct) =>
+            routes.MapGet("/_parts/dates", async Task<IResult> (DateOnly first, DateOnly last, HttpContext http, IEnumerable<IDates> all, IFeatures features, CancellationToken ct) =>
             {
                 if (last < first || last.DayNumber - first.DayNumber >= IDates.MostDays) return Results.BadRequest();
                 if (all.FirstOrDefault(d => d.Module == id) is not { } dates) return Results.Ok(Array.Empty<DatedItem>());
                 LetRead(http, id, dates, nameof(IDates.GetAsync));
-                return Results.Ok(await dates.GetAsync(first, last, http.User, ct));
+                return Results.Ok((await dates.GetAsync(first, last, http.User, ct)).Where(d => d.Feature is null || features.On(d.Feature)).ToList());
             });
+            // The settings page's alone, so an adult's. The names go no further than that.
+            routes.MapGet("/_parts/feature-subjects", async (HttpContext http, IEnumerable<IFeatureSubjects> all, CancellationToken ct) =>
+            {
+                if (all.FirstOrDefault(s => s.Module == id) is not { } of) return Results.NotFound();
+                var subjects = await of.GetAsync(http.User, ct);
+                return subjects.FirstOrDefault(s => !FeatureSubject.IsId(s.Id)) is null ? Results.Ok(new PartsGateway.Subjects(of.Noun, [.. subjects])) : throw new InvalidOperationException($"One of {id}'s has an id that can't be kept.");
+            }).RequireAuthorization(Policies.Adult);
             routes.MapPost("/_parts/search", async (PartsGateway.Words asked, HttpContext http, IEnumerable<ISearch> all, CancellationToken ct) =>
             {
                 if (all.FirstOrDefault(s => s.Module == id) is not { } search || string.IsNullOrWhiteSpace(asked.Q)) return [];

@@ -17,8 +17,11 @@ public sealed class ModuleSet
     /// <summary>Every setting this image knows, Foyer's own first, with whose it is.</summary>
     public IReadOnlyList<(string Part, Setting Setting)> Settings { get; }
 
+    /// <summary>Every part's features, by id, with whose each is.</summary>
+    public IReadOnlyDictionary<string, (string Part, Feature Feature)> Features { get; }
+
     // What only whoever runs the container may say.
-    private static readonly string[] NotSettings = ["ConnectionStrings", "Auth", "Authentication", "Authorization", "Microsoft365", "DataProtection", "Modules", "Remote", "Self", "Push", "ForwardedHeaders", "Kestrel", "Logging", "AllowedHosts", "Urls"];
+    private static readonly string[] NotSettings = ["ConnectionStrings", "Auth", "Authentication", "Authorization", "Microsoft365", "DataProtection", "Modules", "Remote", "Self", "Push", "ForwardedHeaders", "Kestrel", "Logging", "AllowedHosts", "Urls", "Features"];
     private static readonly string[] NorThese = [Lumen.LumenOptions.Section, Lumen.LumenOptions.SentToKey, Models.ModelList.Section];
 
     public bool IsFront { get; }
@@ -71,7 +74,22 @@ public sealed class ModuleSet
             if (s.Read(s.Usual) != s.Usual) throw new InvalidOperationException($"{s.Id} can't usually be '{s.Usual}'.");
         }
 
+        var features = Known.SelectMany(m => (m.Switches ?? []).Select(f => (Part: m.Id, Feature: f))).ToList();
+        if (features.FirstOrDefault(f => !f.Feature.Id.StartsWith(f.Part + ".", StringComparison.Ordinal) || f.Feature.Id.Length > 80 || !f.Feature.Id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '_')) is { Feature: { } odd }) throw new InvalidOperationException($"A feature can't be called '{odd.Id}': it starts with its part's id and a dot, in lower case.");
+        Settings = [.. Settings, .. features.Select(f => (f.Part, Setting.Flag(f.Feature.Id, f.Feature.Key, f.Feature.Title, f.Feature.Description, f.Feature.On)))];
         if (Settings.CountBy(s => s.Setting.Id).Concat(Settings.CountBy(s => s.Setting.Key.ToLowerInvariant())).FirstOrDefault(c => c.Value > 1) is { Key: { } same }) throw new InvalidOperationException($"Two settings are '{same}'.");
+
+        // Never taken for the usual, which is mostly on. What it was given isn't said: it could be anything, put there by mistake.
+        if (features.Select(f => f.Feature.Key).FirstOrDefault(key => configuration[key] is { } given && !bool.TryParse(given, out _)) is { } neither) throw new InvalidOperationException($"{neither} can only be true or false.");
+        Features = features.ToDictionary(f => f.Feature.Id, StringComparer.Ordinal);
+        foreach (var part in Known)
+        {
+            if (part.Tabs is [{ Feature: not null }, ..]) throw new InvalidOperationException($"{part.Id}'s first tab is where the switcher goes, so no feature can take it away.");
+            foreach (var asked in part.Tabs.Select(t => t.Feature).Concat((part.Notifications ?? []).Select(n => n.Feature)).OfType<string>())
+            {
+                if (!Features.TryGetValue(asked, out var found) || found.Part != part.Id) throw new InvalidOperationException($"{part.Id} has no feature called '{asked}'.");
+            }
+        }
 
         Remote = configuration.GetSection("Remote").GetChildren().Where(c => !string.IsNullOrWhiteSpace(c.Value)).ToDictionary(c => c.Key.ToLowerInvariant(), c => new Uri(c.Value!));
         // Nothing said: everything, except what's said to be elsewhere.

@@ -113,7 +113,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
                 // What wasn't touched here is left as they made it.
                 var opened = now.Clone();
                 fill(opened, p.Before(), []);
-                p = p.Onto(of(now));
+                p = p.Onto(of(now)).With(Forms.Sure, ""); // A yes was to it as it was.
                 mine = now.Clone();
                 fill(mine, p, errors);
                 if (mine is Dose given && now is Dose { MedicineId: var before } && given.MedicineId != before) given.MedicineName = await NameAsync(given.MedicineId, ct);
@@ -179,14 +179,14 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
         catch (ApiChangedException)
         {
             var now = await PlannedAsync(day, meal, ct);
-            p = p.Onto(Forms.Of(now));
+            p = p.Onto(Forms.Of(now)).With(Forms.Sure, "");
             names = await NamesAsync(ct);
             return new(false, p, Logbook.NoErrors, new([("Planned", Line(now), Line(Planned(p)))]));
         }
 
         PlannedMeal Planned(Posted from) => new()
         {
-            Date = $"{day:yyyy-MM-dd}", MealOfDay = meal, Version = from["seen"], Items = { from.Ids("food_ids").Select(id => new PlannedItem { FoodId = id }), from.Ids("meal_ids").Select(id => new PlannedItem { MealId = id }) },
+            Date = $"{day:yyyy-MM-dd}", MealOfDay = meal, Version = from["seen"], EvenIfReacted = { from.Ids(Forms.Sure) }, Items = { from.Ids("food_ids").Select(id => new PlannedItem { FoodId = id }), from.Ids("meal_ids").Select(id => new PlannedItem { MealId = id }) },
         };
         string Line(PlannedMeal of) => Or(Words.List(Listed(of.Items.Where(i => i.HasMealId).Select(i => i.MealId), names.Meals), Foods(of.Items.Where(i => i.HasFoodId).Select(i => i.FoodId))), "Nothing");
     }

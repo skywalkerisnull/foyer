@@ -48,7 +48,7 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
             await Expect(page.Locator("#log form")).ToContainTextAsync(band);
         }
 
-        await page.Locator("dialog.sheet").EvaluateAsync("d => d.scrollTop = 0");
+        await page.Locator("dialog.fd-sheet").EvaluateAsync("d => d.scrollTop = 0");
         await visit.LooksRightAsync($"quick-measure-{width}");
     }
 

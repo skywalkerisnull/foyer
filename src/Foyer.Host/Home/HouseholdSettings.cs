@@ -32,7 +32,10 @@ internal sealed class LiveSettings : ConfigurationProvider, IConfigurationSource
 /// <summary>What's kept of one setting. <paramref name="Usual"/> is what holds while nothing is chosen, as the container that has the part last said.</summary>
 internal sealed record SettingRow(string? Value, string? Usual, string? ChangedBy, DateTimeOffset? ChangedAt);
 
-/// <summary>Reads and writes <c>home.settings</c>, and keeps this container's configuration in step with it.</summary>
+/// <summary>What was chosen of a feature for one subject.</summary>
+internal sealed record FeatureRow(bool On, string? ChangedBy, DateTimeOffset ChangedAt);
+
+/// <summary>Reads and writes <c>home.settings</c> and <c>home.feature_choices</c>, and keeps this container's configuration in step with it.</summary>
 internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules, IConfiguration configuration, LiveSettings live, Models.ModelChoices models, TimeProvider clock)
 {
     private readonly SemaphoreSlim turn = new(1, 1);
@@ -68,6 +71,11 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
                 if ((setting.Read(row?.Value) ?? (IsOurs(part) ? Beneath(setting) : setting.Read(row?.Usual))) is { } value) chosen[setting.Key] = value;
             }
 
+            foreach (var ((id, subject), row) in await FeatureRowsAsync(ct))
+            {
+                if (modules.Features.TryGetValue(id, out var found) && found.Feature.ForEach) chosen[HouseholdFeatures.KeyOf(found.Feature, subject)] = row.On ? "true" : "false";
+            }
+
             live.Apply(chosen);
             models.TakeUp(rows.Where(r => Models.ModelChoices.IsOne(r.Key) && r.Value.Value is not null).ToDictionary(r => r.Key, r => r.Value.Value!, StringComparer.Ordinal));
         }
@@ -91,15 +99,60 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         return rows;
     }
 
-    /// <summary>Keeps a choice. One that's what is usual isn't kept, so the setting follows its part again.</summary>
-    public async Task ChooseAsync(Setting setting, string value, Guid? by, CancellationToken ct)
+    public async Task<IReadOnlyDictionary<(string Feature, string Subject), FeatureRow>> FeatureRowsAsync(CancellationToken ct)
+    {
+        var rows = new Dictionary<(string, string), FeatureRow>();
+        await using var command = data.CreateCommand("SELECT c.feature, c.subject, c.on_, p.name, c.changed_at FROM home.feature_choices c LEFT JOIN home.people p ON p.id = c.changed_by");
+        await using var read = await command.ExecuteReaderAsync(ct);
+        while (await read.ReadAsync(ct)) rows[(read.GetString(0), read.GetString(1))] = new(read.GetBoolean(2), read.IsDBNull(3) ? null : read.GetString(3), read.GetFieldValue<DateTimeOffset>(4));
+        return rows;
+    }
+
+    /// <summary>Keeps what's chosen of a feature for one subject; null, and it follows the household again.</summary>
+    public async Task ChooseAsync(Feature feature, string subject, bool? on, Guid? by, CancellationToken ct)
+    {
+        await using (var command = data.CreateCommand(on is null ? "DELETE FROM home.feature_choices WHERE feature = $1 AND subject = $2" : """
+            INSERT INTO home.feature_choices (feature, subject, on_, changed_by, changed_at) VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (feature, subject) DO UPDATE SET on_ = excluded.on_, changed_by = excluded.changed_by, changed_at = excluded.changed_at
+            """))
+        {
+            command.Parameters.Add(new() { Value = feature.Id });
+            command.Parameters.Add(new() { Value = subject });
+            if (on is { } said)
+            {
+                command.Parameters.Add(new() { Value = said });
+                command.Parameters.Add(new() { Value = (object?)by ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Uuid });
+                command.Parameters.Add(new() { Value = clock.GetUtcNow() });
+            }
+
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        await TakeUpAsync(ct);
+    }
+
+    /// <summary>Everything chosen for a subject that's gone, features this version no longer has among them.</summary>
+    public async Task ForgetAsync(string part, string subject, CancellationToken ct)
+    {
+        await using (var command = data.CreateCommand("DELETE FROM home.feature_choices WHERE subject = $1 AND starts_with(feature, $2)"))
+        {
+            command.Parameters.Add(new() { Value = subject });
+            command.Parameters.Add(new() { Value = part + "." });
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        await TakeUpAsync(ct);
+    }
+
+    /// <summary>Keeps a choice. One that's what is usual isn't kept, nor is none (null), so the setting follows its part again.</summary>
+    public async Task ChooseAsync(Setting setting, string? value, Guid? by, CancellationToken ct)
     {
         await using (var command = data.CreateCommand("""
             UPDATE home.settings SET value = nullif($2, usual), changed_by = $3, changed_at = $4 WHERE id = $1
             """))
         {
             command.Parameters.Add(new() { Value = setting.Id });
-            command.Parameters.Add(new() { Value = value });
+            command.Parameters.Add(new() { Value = (object?)value ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
             command.Parameters.Add(new() { Value = (object?)by ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Uuid });
             command.Parameters.Add(new() { Value = clock.GetUtcNow() });
             await command.ExecuteNonQueryAsync(ct);

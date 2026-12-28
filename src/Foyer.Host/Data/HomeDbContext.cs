@@ -129,6 +129,17 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(s => s.ChangedAt).HasColumnName("changed_at");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.ChangedBy).OnDelete(DeleteBehavior.SetNull);
         });
+        model.Entity<FeatureChoiceEntity>(e =>
+        {
+            e.ToTable("feature_choices");
+            e.HasKey(c => new { c.Feature, c.Subject });
+            e.Property(c => c.Feature).HasColumnName("feature").HasMaxLength(80);
+            e.Property(c => c.Subject).HasColumnName("subject").HasMaxLength(80);
+            e.Property(c => c.On).HasColumnName("on_");
+            e.Property(c => c.ChangedBy).HasColumnName("changed_by");
+            e.Property(c => c.ChangedAt).HasColumnName("changed_at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.ChangedBy).OnDelete(DeleteBehavior.SetNull);
+        });
         model.Entity<LumenConversationEntity>(e =>
         {
             e.ToTable("lumen_conversations");
@@ -253,6 +264,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasKey(c => c.Id);
             e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(c => c.ReceivedAt).HasColumnName("received_at");
+            e.Property(c => c.SentBy).HasColumnName("sent_by");
             e.HasIndex(c => c.ReceivedAt);
         });
         model.Entity<PushDeviceEntity>(e =>
@@ -315,6 +327,8 @@ public sealed class SentChangeEntity
 {
     public Guid Id { get; set; }
     public DateTimeOffset ReceivedAt { get; set; }
+    /// <summary>The sign-in that sent it. None on one from before this was kept.</summary>
+    public string? SentBy { get; set; }
 }
 
 public sealed class PersonEntity
