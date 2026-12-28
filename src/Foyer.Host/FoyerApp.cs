@@ -52,6 +52,7 @@ public static class FoyerApp
         services.AddSingleton<HouseholdFeatures>();
         services.AddSingleton<IFeatures>(sp => sp.GetRequiredService<HouseholdFeatures>());
         services.AddSingleton<IFeatureChoices>(sp => sp.GetRequiredService<HouseholdFeatures>());
+        services.AddScoped<HouseholdRecords>();
         services.AddScoped<PersonDirectory>();
         services.AddScoped<ClearedAttention>();
         services.AddScoped<LettingIn>();
@@ -211,6 +212,7 @@ public static class FoyerApp
     {
         app.CheckFeatures();
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
+        await using (var scope = app.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct);
         await app.ShareSessionKeysAsync(ct);
         app.SayModelsInDoubt();
         app.SayWhoRunsFoyer();
