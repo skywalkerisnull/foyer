@@ -272,9 +272,12 @@ public sealed partial class FeaturesTests(Services services)
         // Nothing was changed by any of it, and whoever's in has them all.
         Assert.Contains("What's used in Chores", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
         Assert.Contains("Rota for Robin", await alex.GetStringAsync("/settings", Ct));
-        await UntilAsync(alex, "/chores/v1/on?feature=" + Rota, "true");
+        // By its page, as a browser's sign-in opens no API and whoever has a token here isn't in.
+        Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync(Page, Ct)).StatusCode);
         Assert.Equal("/settings", await TickAsync(alex, Rota, false));
-        await UntilAsync(alex, "/chores/v1/on?feature=" + Rota, "false");
+        await Arrangement.SettleAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await alex.GetAsync(Page, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/chores/jobs", Ct)).StatusCode);
     }
 
     [Fact]
