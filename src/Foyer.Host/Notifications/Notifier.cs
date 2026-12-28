@@ -9,7 +9,7 @@ namespace Foyer.Host.Notifications;
 /// Sends notifications to people's devices, from whichever container has something to say. One that's due is first claimed in
 /// <c>home.notifications_sent</c>, and only the claim that gets in sends, so a restart or a second container never repeats it.
 /// </summary>
-internal sealed class Notifier(HomeDbContext db, PartsStore parts, IPushTransport transport, TimeProvider clock, ILogger<Notifier> log) : INotifier
+internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, IPushTransport transport, TimeProvider clock, ILogger<Notifier> log) : INotifier
 {
     /// <summary>How long what was sent is remembered.</summary>
     public static readonly TimeSpan Kept = TimeSpan.FromDays(30);
@@ -21,7 +21,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IPushTranspor
 
     public async Task<IReadOnlyList<Listener>> ListenersAsync(string module, NotificationKind kind, CancellationToken ct)
     {
-        if ((await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return [];
+        if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return [];
         var key = Key(module, kind);
         var people = await (from p in db.People.AsNoTracking()
                             let letIn = db.PersonAccess.Where(a => a.PersonId == p.Id && a.What == module).Select(a => (bool?)a.Allowed).FirstOrDefault()
@@ -35,7 +35,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IPushTranspor
     public async Task<bool> SendOnceAsync(string module, NotificationKind kind, string subject, string about, DateTimeOffset due, Notice notice, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(about);
-        if ((await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return false;
+        if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return false;
         if (await db.People.AsNoTracking().Where(p => p.Subject == subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) is not { } person) return false;
         var letIn = await db.PersonAccess.Where(a => a.PersonId == person && a.What == module).Select(a => (bool?)a.Allowed).FirstOrDefaultAsync(ct);
         if (letIn == false || part.LetInOnly && letIn is null) return false;

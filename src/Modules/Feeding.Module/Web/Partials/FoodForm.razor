@@ -2,6 +2,7 @@
 @inject Household Home
 <LogShell Name="food">
     <Field Name="name" Label="Name" Max="200" />
+    <AskReacted About="name" />
     <Choice Name="tier" Label="What it is" Options="Tiers" />
     <label class="pick"><input type="checkbox" name="allergen" value="true" checked="@Of.Posted.Ticked("allergen")" />An allergen: egg, nuts, milk, wheat, soy, sesame, fish or shellfish</label>
     @if (kinds.Count > 0)
