@@ -10,7 +10,7 @@ namespace Prospera.Server.Recurring;
 public sealed record FoundSuggestion(Suggestion Suggestion, RecurringKind Kind, Guid? CategoryId);
 
 /// <summary>Finds what seems to recur in the household's last 13 months and isn't a recurring item yet.</summary>
-public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock clock)
+public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock clock, HomeChoices home)
 {
     private const int HistoryMonths = 13;
 
@@ -20,6 +20,7 @@ public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock cl
     public async Task<IReadOnlyList<FoundSuggestion>> FindAsync(CancellationToken ct)
     {
         var today = clock.Today();
+        var (match, alike) = (PaymentMatch.Of(home), AmountsAlike.Of(home));
         var from = today.AddMonths(-HistoryMonths);
         var open = await db.Accounts.Where(a => a.ClosedOn == null).ToDictionaryAsync(a => a.Id, a => a.Kind, ct);
         var rows = await db.Transactions.Where(t => t.Date >= from)
@@ -35,7 +36,7 @@ public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock cl
         var known = chosen;
         foreach (var item in items.OrderByDescending(i => i.Whole))
         {
-            var explained = rows.Where(r => r.AccountId == item.AccountId && !known.Contains(r.Id) && item.Dues.Any(due => Explains(due, item.Key, item.Whole, r))).GroupBy(r => r.Date);
+            var explained = rows.Where(r => r.AccountId == item.AccountId && !known.Contains(r.Id) && item.Dues.Any(due => Explains(due, item.Key, item.Whole, r, match))).GroupBy(r => r.Date);
             known.UnionWith([.. explained.Select(day => day.MinBy(r => item.Dues.Min(due => Math.Abs(r.AmountCents - due.PlannedCents)))!.Id)]);
         }
 
@@ -44,7 +45,7 @@ public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock cl
         var payments = rows.Where(r => r.TransferId is null && r.TransferAccountId is null && open.TryGetValue(r.AccountId, out var kind) && !IsLoanCost(kind, r) && !IsKnown(r)).ToList();
         var byKey = payments.ToLookup(r => (r.AccountId, RecurringDetector.KeyOf(r.MatchText)));
         var everything = rows.Select(ToSeen).ToList();
-        var found = RecurringDetector.Suggest([.. payments.Select(ToSeen)], everything).Select(s =>
+        var found = RecurringDetector.Suggest([.. payments.Select(ToSeen)], alike, everything).Select(s =>
         {
             var kind = s.AmountCents > 0 ? RecurringKind.Income : RecurringKind.Bill;
             var wanted = kind == RecurringKind.Income ? CategoryKind.Income : CategoryKind.Spending;
@@ -52,12 +53,12 @@ public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock cl
                 .GroupBy(r => r.CategoryId).MaxBy(g => g.Count())?.Key;
             return new FoundSuggestion(s, kind, category);
         });
-        var transfers = RecurringDetector.SuggestTransfers([.. Transfers(rows, IsKnown).Where(t => open.ContainsKey(t.Seen.AccountId) && open.ContainsKey(t.OtherAccountId))], everything)
+        var transfers = RecurringDetector.SuggestTransfers([.. Transfers(rows, IsKnown).Where(t => open.ContainsKey(t.Seen.AccountId) && open.ContainsKey(t.OtherAccountId))], alike, everything)
             .Select(s => new FoundSuggestion(s, RecurringKind.Transfer, null));
 
         var dismissed = (await db.RecurringDismissals.AsNoTracking().ToListAsync(ct)).Select(d => (d.AccountId, d.Key)).ToHashSet();
         // One that should have come again by now has stopped.
-        return [.. found.Concat(transfers).Where(f => !dismissed.Contains((f.Suggestion.AccountId, f.Suggestion.Key)) && f.Suggestion.NextDue >= today.AddDays(-OccurrenceMatcher.LateDays))
+        return [.. found.Concat(transfers).Where(f => !dismissed.Contains((f.Suggestion.AccountId, f.Suggestion.Key)) && f.Suggestion.NextDue >= today.AddDays(-match.LateDays))
             .OrderBy(f => f.Kind).ThenByDescending(f => WeeklyCents(f.Suggestion)).ThenBy(f => f.Suggestion.Key, StringComparer.Ordinal)];
     }
 
@@ -76,9 +77,9 @@ public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock cl
     }
 
     /// <summary>With the whole description, whatever the amount: after a price rise the old payments are still the same item's.</summary>
-    private static bool Explains(ItemDue item, string key, bool whole, Row row) => whole
+    private static bool Explains(ItemDue item, string key, bool whole, Row row, PaymentMatch match) => whole
         ? key == RecurringDetector.KeyOf(row.MatchText) && Math.Sign(item.PlannedCents) == Math.Sign(row.AmountCents)
-        : OccurrenceMatcher.Recognises(item, new(row.Id, row.AccountId, row.Date, row.AmountCents, row.MatchText));
+        : OccurrenceMatcher.Recognises(item, new(row.Id, row.AccountId, row.Date, row.AmountCents, row.MatchText), match);
 
     /// <summary>Interest and fees added to a loan are no bill: its repayments pay for them.</summary>
     private static bool IsLoanCost(AccountKind kind, Row row) =>

@@ -374,7 +374,7 @@ public class ReviewFindingsTests
             ],
             [new(Id(201), "Groceries", joint, 37000), new(Id(202), "Fun", card, 15000)],
             [new(rental, unit, rentalLoan, 520000)],
-            new(RateShifts: [new(D(2027, 8, 1), RateScope.Both, 25), new(D(2029, 2, 6), RateScope.VariableLoans, -50)]));
+            new(Sample.July, RateShifts: [new(D(2027, 8, 1), RateScope.Both, 25), new(D(2029, 2, 6), RateScope.VariableLoans, -50)]));
 
         var months = MonthSeries.From(Run(plan)).Skip(1).ToList();   // Run checks the identity for each of the 361
 

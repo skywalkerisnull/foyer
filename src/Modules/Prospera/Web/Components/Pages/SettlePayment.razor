@@ -3,6 +3,7 @@
 @attribute [Panel]
 @inject ProsperaApiClient Api
 @inject PageState State
+@inject Prospera.Server.Infrastructure.HomeChoices Home
 @{
     // Rendered before everything is read, too.
     if (payment is null || names is null) return;
@@ -21,7 +22,7 @@
     }
     <section aria-labelledby="sets">
         <h2 id="sets">@(payment.Sets.Count == 0 ? "Nothing to suggest" : payment.Sets.Count == 1 ? "Suggestion" : "What fits")</h2>
-        <p class="soft">@SettlingText.Found(payment)</p>
+        <p class="soft">@SettlingText.Found(payment, Home.Get(ProsperaSettings.SettleBefore))</p>
         @if (payment.NothingBefore is { } start) { <p><Icon Name="alert" /> What was bought before @DayText.Short(start.ToDay()), when shared spending started, isn't here. It stays whose card it was on.</p> }
         @if (shared.Count > 0)
         {
@@ -70,7 +71,7 @@
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [Parameter] public Guid Id { get; set; }
-    /// <summary>Whether purchases from 60 days before the payment to 3 days after it are here.</summary>
+    /// <summary>Whether purchases from further back (<see cref="ProsperaSettings.SettleOlder"/>), and from after the payment, are here.</summary>
     [SupplyParameterFromQuery] public bool Older { get; set; }
 
     private HouseholdNames? names;

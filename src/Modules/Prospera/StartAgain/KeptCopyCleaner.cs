@@ -5,7 +5,7 @@ using Prospera.Server.Infrastructure;
 namespace Prospera.Server.StartAgain;
 
 /// <summary>
-/// Deletes what was cleared once its 7 days are over. Runs at start-up and every ten minutes; what is past its time but still there can't be put
+/// Deletes what was cleared once its days are over, which were settled when it was made. Runs at start-up and every ten minutes; what is past its time but still there can't be put
 /// back all the same.
 /// </summary>
 internal sealed class KeptCopyCleaner(IServiceProvider services, TimeProvider clock, ILogger<KeptCopyCleaner> logger) : BackgroundService
@@ -27,7 +27,7 @@ internal sealed class KeptCopyCleaner(IServiceProvider services, TimeProvider cl
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    /// <summary>Also while Prospera is turned off: people were told that it is gone for good after 7 days.</summary>
+    /// <summary>Also while Prospera is turned off: people were told that it is gone for good after that.</summary>
     public static Task RoundAsync(IServiceProvider services, CancellationToken ct) => Telemetry.RoundAsync(ProsperaModule.Id, "delete what was cleared", () => CleanAsync(services, ct));
 
     private static async Task CleanAsync(IServiceProvider services, CancellationToken ct)

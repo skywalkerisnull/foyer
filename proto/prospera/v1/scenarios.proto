@@ -297,7 +297,7 @@ message AddFlowChange {
   google.type.Date first = 7;
   // The last day it can come, or not set.
   google.type.Date last = 8;
-  // How the amount rises, each 1 July. Fixed when not given.
+  // How the amount rises, on the day prices and pay rise each year. Fixed when not given.
   Indexation indexation = 9;
   // The yearly rise, when it has its own.
   int32 own_rate_bp = 10;
@@ -597,7 +597,7 @@ message Combination {
 
 // What to compare with the baseline.
 message CompareScenariosRequest {
-  // How far ahead: 1, 5, 10 or 30 years. The assumptions' own when zero.
+  // How far ahead: 30 years or one the household offers (usually 1, 5, 10 and 30). The assumptions' own when zero.
   int32 years = 1;
   // At most three.
   repeated Combination combinations = 2;
@@ -613,7 +613,7 @@ message CompareScenariosResponse {
 
 // What to try.
 message TryChangesRequest {
-  // How far ahead: 1, 5, 10 or 30 years. The assumptions' own when zero.
+  // How far ahead: 30 years or one the household offers (usually 1, 5, 10 and 30). The assumptions' own when zero.
   int32 years = 1;
   // The changes, 1 to 20, in the order they are made. Their ids and versions are not read, so none can name what another
   // adds.

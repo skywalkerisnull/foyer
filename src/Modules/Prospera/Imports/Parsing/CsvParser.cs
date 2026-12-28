@@ -12,12 +12,13 @@ public static partial class CsvParser
     public static ParsedFile Parse(byte[] content, CsvMapping mapping) => Parse(content, mapping, null);
 
     /// <summary>As <see cref="Parse(byte[], CsvMapping)"/>, of only the rows that start on these lines, when given.</summary>
-    internal static ParsedFile Parse(byte[] content, CsvMapping mapping, IReadOnlySet<int>? lines)
+    internal static ParsedFile Parse(byte[] content, CsvMapping mapping, IReadOnlySet<int>? lines, ImportLimits? limits = null)
     {
+        limits ??= ImportLimits.Widest;
         var rows = new List<ParsedRow>();
         var balances = new List<long?>();
         var problems = new List<ProblemRow>();
-        var text = ImportText.Decode(content);
+        var text = ImportText.Decode(content, limits);
         var foreign = new List<string>();
         int? currencyColumn = null, categoryColumn = null;
         // Lines above the names, such as the account's number, are not rows.
@@ -32,7 +33,7 @@ public static partial class CsvParser
 
             if (lines?.Contains(record.Line) == false) continue;
 
-            if (rows.Count + problems.Count >= ImportText.MaxRows) throw ImportText.TooManyRows();
+            if (rows.Count + problems.Count >= limits.Rows) throw ImportText.TooManyRows(limits);
             ParsedRow? row = null;
             if ((record.Problem ?? ReadRow(record, mapping, out row)) is { } problem)
             {

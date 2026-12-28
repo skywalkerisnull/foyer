@@ -10,8 +10,6 @@ internal static class CategoryForms
     private const string Page = "/prospera/categories";
     /// <summary>The page's other view.</summary>
     public const string Rules = Page + "?view=rules";
-    /// <summary>How many rules show at first, and how many more each time.</summary>
-    public const int PageSize = 25;
 
     public static void MapCategoryForms(this IEndpointRouteBuilder app)
     {

@@ -6,7 +6,7 @@
 
   if (!window.FormData || !window.XMLHttpRequest || !window.DOMParser) return;
 
-  var LARGEST = 5 * 1024 * 1024, LARGEST_REPORT = 8 * 1024 * 1024;
+  var LARGEST_REPORT = 8 * 1024 * 1024;
   var ALL = 40 * 1024 * 1024, MOST = 20;
   var TYPES = /\.(csv|ofx|qfx|qif|txt|tsv|xls)$/i, REPORT = /\.xls$/i;
   var depth = 0, sending = null;
@@ -38,11 +38,14 @@
     input.disabled = false;
   }
 
-  function wrong(file) {
+  // What the page says of a bank file's size, in its own words.
+  function limits(f) { return part(f, 'limits').dataset; }
+
+  function wrong(f, file) {
     if (!TYPES.test(file.name)) return 'That isn’t a bank file. Use CSV, OFX or QIF.';
     if (file.size === 0) return 'The file is empty.';
     if (REPORT.test(file.name)) return file.size > LARGEST_REPORT ? 'The file is larger than 8 MB. Export a shorter period.' : '';
-    if (file.size > LARGEST) return 'The file is larger than 5 MB. Export a shorter period.';
+    if (file.size > Number(limits(f).largest)) return limits(f).tooLarge;
     return '';
   }
 
@@ -69,13 +72,13 @@
     // One that can't be a bank file is named, and the others go on.
     var files = [], left = [];
     chosen.forEach(function (file) {
-      var why = wrong(file);
+      var why = wrong(f, file);
       if (!why) files.push(file);
       else left.push(chosen.length === 1 ? why : file.name + ': ' + why);
     });
     var size = files.reduce(function (sum, file) { return sum + file.size; }, 0);
     if (chosen.length > MOST) left = ['Choose up to 20 files at a time.'];
-    else if (size > ALL) left = ['That is more than 40 MB. A file can be up to 5 MB, and all of them together 40 MB.'];
+    else if (size > ALL) left = [limits(f).allTooLarge];
     if (!files.length || chosen.length > MOST || size > ALL) { refuse(f, left.join(' ')); f.querySelector('input[type=file]').value = ''; return; }
 
     var name = files.length === 1 ? files[0].name : files.length + ' files';
@@ -115,7 +118,7 @@
         else sending = null;
         return;
       }
-      var message = to.searchParams.has('too_large') ? 'That is more than 40 MB. A file can be up to 5 MB, and all of them together 40 MB.' : refusalOf(xhr.responseText);
+      var message = to.searchParams.has('too_large') ? limits(f).allTooLarge : refusalOf(xhr.responseText);
       var read = new DOMParser().parseFromString(xhr.responseText, 'text/html').querySelector('[data-drop-next]:not([hidden])');
       rest(f);
       refuse(f, left.concat(message || 'The files didn’t upload. Reload the page and try again.').join(' '));

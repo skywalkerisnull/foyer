@@ -17,16 +17,14 @@ namespace Prospera.Server.NetWorth;
 /// with each other while someone is saving.
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances balances, HouseholdClock clock) : NetWorthService.NetWorthServiceBase
+public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances balances, HouseholdClock clock, BudgetLines budgetLines, HomeChoices home) : NetWorthService.NetWorthServiceBase
 {
-    private const int OldValueDays = 90;
-
     [AssistantMayRead]
     public override async Task<GetNetWorthResponse> GetNetWorth(GetNetWorthRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var today = clock.Today();
+        var (today, oldAfter) = (clock.Today(), home.Get(ProsperaSettings.OldValuation));
         var people = await PeopleAsync(ct);
         var accounts = await AccountsAsync(ct);
         var worth = await balances.DetailAsync(db.Accounts, today, ct);
@@ -44,7 +42,7 @@ public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances ba
                 Kind = account.Kind,
                 BalanceCents = balance.Cents,
                 ValueDate = balance.ValueDate.ToProto(),
-                ValueIsOld = balance.ValueDate < today.AddDays(-OldValueDays),
+                ValueIsOld = balance.ValueDate < today.AddDays(-oldAfter),
             };
             Add(household, balance.Cents, balance.Cents);
             var parts = OwnershipShares.Split(balance.Cents, Share.Of(account));
@@ -136,7 +134,7 @@ public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances ba
         if (personId is not null && !await db.People.AnyAsync(p => p.Id == personId, ct)) throw RpcErrors.NotFound("Person");
 
         // While spending is shared, a person's part also comes from accounts they don't own.
-        var sharing = personId is null ? null : await new BudgetLines(db).SharingAsync(ct);
+        var sharing = personId is null ? null : await budgetLines.SharingAsync(ct);
         var everywhere = sharing is { IsOn: true };
         // By account, because each has shares of its own. Without a category, money in and money out stay apart.
         var counted = db.Transactions.Where(t => t.Date >= from && t.Date <= to && t.TransferId == null && t.TransferAccountId == null

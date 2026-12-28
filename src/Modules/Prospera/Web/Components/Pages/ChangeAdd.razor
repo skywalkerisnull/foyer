@@ -5,6 +5,7 @@
 @using Prospera.Server.Web.Components.Scenarios
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject HomeChoices Home
 @if (view is null) { return; } @* still loading *@
 @if (kind is null)
 {
@@ -35,7 +36,7 @@
     else
     {
         <PostForm Action="@($"/prospera/whatif/{Id}/changes/add")" Submit="Add change" Cancel="true" Said="Added">
-            <ScenarioFields Kind="kind" Change="ScenarioDefaults.For(kind, view.Home)" Home="view.Home" New="true" />
+            <ScenarioFields Kind="kind" Change="ScenarioDefaults.For(kind, view.Home, WhatIfStarts.Of(Home))" Home="view.Home" New="true" />
         </PostForm>
     }
 </PanelPage>
@@ -57,6 +58,6 @@
     protected override async Task OnInitializedAsync()
     {
         kind = ScenarioKinds.Of(Add);
-        view = await ScenarioView.LoadAsync(Api, Clock, Id, Years, Context.RequestAborted);
+        view = await ScenarioView.LoadAsync(Api, Clock, Id, Years, Home, Context.RequestAborted);
     }
 }

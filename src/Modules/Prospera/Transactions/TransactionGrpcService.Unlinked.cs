@@ -18,11 +18,12 @@ public sealed partial class TransactionGrpcService
         var response = new GetUnlinkedPaymentsResponse();
         // A budget nobody has opened has no start yet, so nothing to be wrong.
         if (await db.Budgets.AsNoTracking().Where(b => b.Id == id).Select(b => (DateOnly?)b.StartWeek).SingleOrDefaultAsync(ct) is not { } start) return response;
-        var ours = (await new BudgetLines(db).AccountsAsync(ct)).Where(a => a.Value == id).Select(a => a.Key).ToHashSet();
+        var ours = (await budgetLines.AccountsAsync(ct)).Where(a => a.Value == id).Select(a => a.Key).ToHashSet();
         if (ours.Count == 0) return response;
 
-        response.Missing.AddRange(await ToMissingAsync((await MissingSides.FindAsync(db, clock.Today(), ct)).Where(t => ours.Contains(t.AccountId) && t.Date >= start), ct));
-        var open = (await TransferCandidates.SuggestAsync(db, ct)).Where(s => s.IsOpen).ToList();
+        var rules = TransferRules.Of(home);
+        response.Missing.AddRange(await ToMissingAsync((await MissingSides.FindAsync(db, clock.Today(), rules, ct)).Where(t => ours.Contains(t.AccountId) && t.Date >= start), ct));
+        var open = (await TransferCandidates.SuggestAsync(db, rules, ct)).Where(s => s.IsOpen).ToList();
         var kinds = await db.Accounts.AsNoTracking().Where(a => a.ClosedOn == null && a.Source == BalanceSource.Transactions).Select(a => new { a.Id, a.Kind }).ToListAsync(ct);
         var owed = kinds.Where(a => a.Kind.IsDebt()).Select(a => a.Id).ToList();
         var suggested = open.SelectMany(s => new[] { s.OutId, s.InId }).Distinct().ToArray();
@@ -55,7 +56,7 @@ public sealed partial class TransactionGrpcService
     }
 
     public override async Task<ListMissingSidesResponse> ListMissingSides(ListMissingSidesRequest request, ServerCallContext context) =>
-        new() { Missing = { await ToMissingAsync(await MissingSides.FindAsync(db, clock.Today(), context.CancellationToken), context.CancellationToken) } };
+        new() { Missing = { await ToMissingAsync(await MissingSides.FindAsync(db, clock.Today(), TransferRules.Of(home), context.CancellationToken), context.CancellationToken) } };
 
     private async Task<IEnumerable<MissingSide>> ToMissingAsync(IEnumerable<TransactionEntity> rows, CancellationToken ct)
     {

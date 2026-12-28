@@ -78,6 +78,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         foreach (var (setting, usual, title) in new[] { (TransferSettings.LinkBothSides, true, "Link transfers by themselves"), (TransferSettings.MarkOneSide, false, "Take one side for a transfer by its words") })
         {
             var row = page.Locator($"[id='{setting.Id}']");
+            await UnfoldAsync();
             await Expect(row).ToContainTextAsync(title);
             await Expect(row.GetByRole(AriaRole.Switch)).ToBeCheckedAsync(new() { Checked = usual });
 
@@ -86,6 +87,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
             await Expect(row.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
             await InUseAsync(!usual);
             await page.ReloadAsync();
+            await UnfoldAsync();
             await Expect(row.GetByRole(AriaRole.Switch)).ToBeCheckedAsync(new() { Checked = !usual });
             if (javaScript && !split) await PictureAsync(row, setting.Id);
 
@@ -93,6 +95,13 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
             await Expect(row.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
             await Expect(row.GetByRole(AriaRole.Switch)).ToBeCheckedAsync(new() { Checked = usual });
             await InUseAsync(usual);
+
+            // It's behind "More in Prospera", which stays open only for what was just saved.
+            async Task UnfoldAsync()
+            {
+                if (!await row.IsVisibleAsync()) await page.Locator("summary", new() { HasText = "More in Prospera" }).ClickAsync();
+                await Expect(row).ToBeVisibleAsync();
+            }
 
             async Task InUseAsync(bool so)
             {
