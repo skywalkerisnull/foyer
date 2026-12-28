@@ -50,7 +50,7 @@ message Assistant {
 }
 
 message AssistantGrant {
-  // A part's id, or "home" for notifications and other things of Foyer's own.
+  // A part's id, or one of Foyer's own: "home" for notifications, "weather" for the weather.
   string part = 1;
   string part_name = 2;
   bool may_change = 3;

@@ -20,9 +20,9 @@ internal sealed class AssistantTools(AssistantStore store, ToolSet tools, Module
     {
         var grants = await store.GrantsAsync(Http.User, ct);
         var lines = new List<string>();
-        foreach (var (id, name, about) in modules.Known.Select(m => (m.Id, m.Name, m.About)).Append((AssistantProof.Home, store.PartName(AssistantProof.Home), "Their notifications, and clearing what needs a look")))
+        foreach (var (id, name, about) in modules.Known.Select(m => (m.Id, m.Name, m.About)).Concat(AssistantProof.Own))
         {
-            if (id != AssistantProof.Home && await parts.StateAsync(id, Http.User, ct: ct) == PartState.Hidden) continue;
+            if (!AssistantProof.IsOwn(id) && await parts.StateAsync(id, Http.User, ct: ct) == PartState.Hidden) continue;
             lines.Add($"{id}: {name} ({about}). {(grants.TryGetValue(id, out var change) ? change ? "You may look and change." : "You may look." : "Not allowed yet.")}");
         }
 
@@ -33,7 +33,7 @@ internal sealed class AssistantTools(AssistantStore store, ToolSet tools, Module
     [Description("Asks this person to let you use a part. They answer in Foyer, not here: give them the link you get back. Ask only for what the task needs, and for change only when you have to change something.")]
     public async Task<string> Ask([Description("Its id, from my_access.")] string part, [Description("True to change things there, not only look.")] bool change = false, CancellationToken ct = default)
     {
-        if (part != AssistantProof.Home && (modules.Known.All(m => m.Id != part) || await parts.StateAsync(part, Http.User, ct: ct) == PartState.Hidden)) throw new McpException("There's no such part: check my_access.");
+        if (!AssistantProof.IsOwn(part) && (modules.Known.All(m => m.Id != part) || await parts.StateAsync(part, Http.User, ct: ct) == PartState.Hidden)) throw new McpException("There's no such part: check my_access.");
         if ((await store.GrantsAsync(Http.User, ct)).TryGetValue(part, out var may) && (may || !change)) return "You may already.";
         if (await store.PersonAsync(Http.User, ct) is not { } person) throw new McpException(AssistantCalls.NobodyHere);
         var ask = await store.AskAsync(person, Http.User.FindFirst(Roles.AssistantClaim)!.Value, part, change, null, null, null, ct);

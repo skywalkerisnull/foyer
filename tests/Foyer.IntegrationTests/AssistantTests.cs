@@ -312,4 +312,41 @@ public class AssistantTests(Services services)
         var covered = typeof(Foyer.Host.FoyerApp).Assembly.GetTypes().SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttribute<RpcAttribute>()?.Names ?? []).ToHashSet();
         Assert.Empty(Foyer.Contracts.Home.V1.NotificationsReflection.Descriptor.Services[0].Methods.Select(m => m.Name).Except(covered));
     }
+
+    /// <summary>What someone agreed to before there was weather is no more than it was then.</summary>
+    [Fact]
+    public async Task Let_see_notifications_it_cant_read_the_weather_or_where_home_is()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var person = await foyer.ApiAsync("parent");
+        (await person.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.0, longitude = 150.0, town = "Mallee Hollow" }, Ct)).EnsureSuccessStatusCode();
+        await ReadAsync(person, "/v1/assistants");
+        await using var helper = await ConnectAsync(foyer, "parent");
+        await LetAsync(helper, person, "home", true);
+        Assert.DoesNotContain("weather", await NamesAsync(helper));
+        Assert.Contains("weather: Weather (The weather at home, and which town that is). Not allowed yet.", (await CallAsync(helper, "my_access")).Text);
+        foreach (var (tool, with) in new (string, Dictionary<string, object?>?)[] { ("weather", null), ("use_tool", new() { ["name"] = "weather" }) })
+        {
+            var (failed, text) = await CallAsync(helper, tool, with);
+            Assert.True(failed);
+            Assert.DoesNotContain("Mallee Hollow", text);
+        }
+
+        using var token = await foyer.AssistantAsync("parent");
+        foreach (var path in (string[])["/v1/weather", "/v1/weather/place"]) Assert.Equal((path, HttpStatusCode.Unauthorized), (path, (await token.GetAsync(path, Ct)).StatusCode));
+
+        // Asked for by its own name, it's there; and the other way about.
+        await LetAsync(helper, person, "weather", false);
+        Assert.Contains("Mallee Hollow", (await CallAsync(helper, "weather")).Text);
+        (await person.PostAsJsonAsync("/v1/assistants/helper:remove", new { part = "home" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(Always.Append("weather").Order(), await NamesAsync(helper));
+    }
+
+    /// <summary>Where home is, is an adult's to see and say in Foyer.</summary>
+    [Fact]
+    public void Everything_the_weather_api_does_has_a_tool_but_where_home_is()
+    {
+        var covered = typeof(Foyer.Host.FoyerApp).Assembly.GetTypes().SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttribute<RpcAttribute>()?.Names ?? []).ToHashSet();
+        Assert.Equal(["ClearWeatherPlace", "FindTowns", "GetHouseWeather", "GetWeatherPlace", "SetWeatherPlace", "SetWeatherSource"], Foyer.Contracts.Home.V1.WeatherReflection.Descriptor.Services[0].Methods.Select(m => m.Name).Except(covered).Order(StringComparer.Ordinal));
+    }
 }

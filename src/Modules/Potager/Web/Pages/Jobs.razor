@@ -23,9 +23,13 @@
                         <div class="btns" style="margin-top:0">
                         @if (job.Kind == JobKind.Harvest && Context.User.May(PotagerPolicies.Harvests)) { <a class="btn" href="@GardenAttention.Do(job)" aria-label="Record it: @job.Title">Record it</a> }
                         else if (job.Kind == JobKind.Sow && Context.User.May(PotagerPolicies.Plan)) { <a class="btn" href="@GardenAttention.Do(job)" aria-label="Plant it: @job.Title">Plant it</a> }
-                        @if (may)
+                        @if (may && job.Kind == JobKind.Fill)
                         {
-                            <form method="post" action="/potager/jobs/done"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><button class="btn" aria-label="Done: @job.Title"><Icon Name="check" />Done</button></form>
+                            <form method="post" action="/potager/beds/@job.AboutId/fill"><AntiforgeryToken /><input type="hidden" name="id" value="@Guid.CreateVersion7()" /><input type="hidden" name="at" /><input type="hidden" name="from" value="jobs" /><button class="btn" aria-label="Filled: @job.Title"><Icon Name="check" />Filled</button></form>
+                        }
+                        else if (may)
+                        {
+                            <form method="post" action="/potager/jobs/done"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><input type="hidden" name="at" /><button class="btn" aria-label="@(job.Kind == JobKind.FirstFill ? "Filled today" : "Done"): @job.Title"><Icon Name="check" />@(job.Kind == JobKind.FirstFill ? "Filled today" : "Done")</button></form>
                         }
                         </div>
                     </div>
@@ -40,9 +44,9 @@
                 {
                     <div class="li">
                         <span class="grow"><strong>@job.Title</strong>@if (job.DoneBy.Length > 0) { <small>@job.DoneBy</small> }</span>
-                        @if (may)
+                        @if (job.MayUndo)
                         {
-                            <form method="post" action="/potager/jobs/undo"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><button class="btn" aria-label="Undo: @job.Title">Undo</button></form>
+                            <form method="post" action="/potager/jobs/undo"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><input type="hidden" name="on" value="@job.DoneOn" /><button class="btn" aria-label="Undo: @job.Title">Undo</button></form>
                         }
                     </div>
                 }
@@ -56,7 +60,7 @@
     private ListJobsResponse? jobs;
     private bool may;
 
-    private static string Picture(JobKind kind) => kind switch { JobKind.Water => "drop", JobKind.Feed => "plus", JobKind.Sow => "potager", _ => "box" };
+    private static string Picture(JobKind kind) => kind switch { JobKind.Water or JobKind.Fill or JobKind.FirstFill => "drop", JobKind.Feed => "plus", JobKind.Sow => "potager", _ => "box" };
 
     protected override async Task OnInitializedAsync()
     {
