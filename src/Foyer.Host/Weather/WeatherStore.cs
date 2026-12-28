@@ -28,7 +28,8 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, TimeProvider 
             [.. hours.Select(h => new WeatherHour(h.At, (double?)h.TemperatureC, h.HumidityPct, (double?)h.DewPointC, (double?)h.RainMm, h.RainChancePct, (double?)h.WindKmh, (double?)h.GustKmh, h.WindFromDeg, h.CloudPct, (double?)h.Et0Mm, (double?)h.SoilC, h.Forecast,
                 sun[WeatherRules.DayOf(h.At, zone)] is { } s && h.At >= s.Rises && h.At < s.Sets))],
             [.. days.Select(d => new WeatherDay(d.Day, (double?)d.MinC, (double?)d.MaxC, (double?)d.RainMm, (double?)d.Et0Mm, (double?)d.GustKmh, d.Forecast, sun[d.Day]?.Rises, sun[d.Day]?.Sets, d.Et0Rough))],
-            [.. (await UsualAsync(ct)).Select(m => new ClimateMonth(m.Month, (double)m.MeanMinC, (double)m.MeanMaxC, (double)m.MeanRainMm, (double)m.MeanEt0Mm, (double)m.FrostNights))], place.UsualFirstFrost, place.UsualLastFrost, WeatherRules.Credit(place), place.AsksOpenMeteo ? OpenMeteo.Address : "", place.Trouble);
+            [.. (await UsualAsync(ct)).Select(m => new ClimateMonth(m.Month, (double)m.MeanMinC, (double)m.MeanMaxC, (double)m.MeanRainMm, (double)m.MeanEt0Mm, (double)m.FrostNights))], place.UsualFirstFrost, place.UsualLastFrost, WeatherRules.Credit(place), place.AsksOpenMeteo ? OpenMeteo.Address : "", place.Trouble)
+        { HoursAt = place.HoursAt };
     }
 
     /// <summary>What the forecast in use doesn't give, in words. By the hours to come: a sensor's past isn't a forecast.</summary>
@@ -80,7 +81,7 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, TimeProvider 
         {
             await db.WeatherHours.ExecuteDeleteAsync(ct);
             await db.WeatherDays.ExecuteDeleteAsync(ct);
-            (place.LastOkAt, place.HouseCredit) = (null, null);
+            (place.LastOkAt, place.HoursAt, place.HouseCredit) = (null, null, null);
         }
 
         Come(place, from);
@@ -142,7 +143,10 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, TimeProvider 
         // With days alone, nothing before today's midnight is touched.
         var begins = hours.Count > 0 ? hours[0].At : WeatherRules.Begins(Today, zone);
         // What was last expected of an hour that's gone stands in for what nobody measured, and of those ahead when they couldn't be had this time.
-        if (place.Source == WeatherPlaceEntity.HomeAssistant) hours = HouseRules.Merge(hours, await db.WeatherHours.AsNoTracking().Where(h => h.At >= begins && (fetched.HoursFailed || h.At <= now)).ToListAsync(ct));
+        List<WeatherHourEntity> last = place.Source == WeatherPlaceEntity.HomeAssistant ? await db.WeatherHours.AsNoTracking().Where(h => h.At >= begins && (fetched.HoursFailed || h.At <= now)).ToListAsync(ct) : [];
+        hours = HouseRules.Merge(hours, last);
+        // They're as old as they were.
+        var hoursKept = last.Any(h => h.At > now);
         var longAgo = now.AddDays(-KeepHoursFor);
         await db.WeatherHours.Where(h => h.At >= begins || h.At < longAgo).ExecuteDeleteAsync(ct);
         db.WeatherHours.AddRange(hours);
@@ -152,10 +156,13 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, TimeProvider 
         var had = await db.WeatherDays.AsNoTracking().Where(d => d.Day >= first && d.Day <= Today).ToListAsync(ct);
         var given = fetched.DaysFailed ? await db.WeatherDays.AsNoTracking().Where(d => d.Day >= Today && d.Hours >= WeatherRules.WholeDay).ToListAsync(ct) : fetched.Days;
         await db.WeatherDays.Where(d => d.Day >= first).ExecuteDeleteAsync(ct);
-        db.WeatherDays.AddRange(WeatherRules.Complete([.. WeatherRules.Days(earlier.Concat(hours), zone).Where(d => d.Day >= first)], [.. given.Where(d => d.Day >= first)], had, place.LatitudeTenths / 10.0));
+        var added = WeatherRules.Days(earlier.Concat(hours), zone).Where(d => d.Day >= first).ToList();
+        var daysKept = fetched.DaysFailed && given.Any(g => !added.Any(d => d.Day == g.Day && d.Hours >= WeatherRules.WholeDay));
+        db.WeatherDays.AddRange(WeatherRules.Complete(added, [.. given.Where(d => d.Day >= first)], had, place.LatitudeTenths / 10.0, hoursKept ? Today : null));
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
-        await db.WeatherPlace.ExecuteUpdateAsync(p => p.SetProperty(x => x.LastOkAt, now).SetProperty(x => x.Failures, (short)0).SetProperty(x => x.Trouble, fetched.Trouble).SetProperty(x => x.HouseCredit, fetched.Credit), ct);
+        DateTimeOffset? hoursAt = hours.Any(h => h.At > now) ? now : null;
+        await db.WeatherPlace.ExecuteUpdateAsync(p => p.SetProperty(x => x.LastOkAt, x => daysKept ? x.LastOkAt : now).SetProperty(x => x.HoursAt, x => hoursKept ? x.HoursAt : hoursAt).SetProperty(x => x.Failures, (short)0).SetProperty(x => x.Trouble, fetched.Trouble).SetProperty(x => x.HouseCredit, fetched.Credit), ct);
         await transaction.CommitAsync(ct);
         return true;
     }

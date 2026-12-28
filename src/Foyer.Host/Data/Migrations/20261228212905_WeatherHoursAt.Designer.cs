@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20261228213311_HeldInQuiet")]
-partial class _20261228213311_HeldInQuiet
+[Migration("20261228212905_WeatherHoursAt")]
+partial class _20261228212905_WeatherHoursAt
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -914,26 +914,11 @@ partial class _20261228213311_HeldInQuiet
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("due_at");
 
-                b.Property<bool>("Held")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(false)
-                    .HasColumnName("held");
-
-                b.Property<string>("Item")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)")
-                    .HasColumnName("item");
-
                 b.Property<DateTimeOffset>("SentAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("sent_at");
 
                 b.HasKey("PersonId", "Kind", "About", "DueAt");
-
-                b.HasIndex("PersonId")
-                    .HasDatabaseName("ix_notifications_sent_held")
-                    .HasFilter("held");
 
                 b.HasIndex("SentAt");
 
@@ -1671,6 +1656,10 @@ partial class _20261228213311_HeldInQuiet
                     .HasMaxLength(255)
                     .HasColumnType("character varying(255)")
                     .HasColumnName("gust_sensor");
+
+                b.Property<DateTimeOffset?>("HoursAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("hours_at");
 
                 b.Property<string>("HouseCredit")
                     .HasMaxLength(200)

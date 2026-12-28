@@ -17,29 +17,31 @@
             else
             {
                 <p><strong>@weather.Town</strong></p>
-                <p class="@(weather.Stale ? "wrong" : "n")">@HomeWeather.Age(fetched, Clock.GetUtcNow(), Zones.Home)</p>
+                <p class="@(Old(days, HomeWeather.Stale) ? "wrong" : "n")">@HomeWeather.Age(days, Clock.GetUtcNow(), Zones.Home)</p>
+                @if (hours is not null && hours != days) { <p class="@(Old(hours, HomeWeather.Stale) ? "wrong" : "n")">By the hour: @HomeWeather.Age(hours, Clock.GetUtcNow(), Zones.Home)</p> }
                 @if (weather.Trouble.Length > 0) { <p class="wrong">@weather.Trouble</p> }
                 <p class="n">@(weather.Source switch { WeatherSourceKind.HomeAssistant => "From your Home Assistant.", WeatherSourceKind.OpenMeteo => "From Open-Meteo.", _ => "Nobody has chosen where it comes from yet." })@(" ")
                     @if (Context.User.IsAdult()) { <a href="/weather/place">Where home is, and where the weather comes from</a> }</p>
             }
         </section>
-        @if (fetched is not null && !TooOld)
+        @if (days is not null && !Old(days, HomeWeather.TooOld))
         {
             <section>
-                <h2>@(days == 7 ? "The week" : $"The next {days} days")</h2>
+                <h2>@(daysShown == 7 ? "The week" : $"The next {daysShown} days")</h2>
                 @foreach (var d in weather.Days)
                 {
                     <div class="li"><span class="grow"><strong>@Name(d.Day)</strong><small>@string.Join(" · ", Said(d))</small></span></div>
                 }
             </section>
-            @if (weather.Hours.Any(h => At(h.At) > Clock.GetUtcNow()))
-            {
+        }
+        @if (hours is not null && !Old(hours, HomeWeather.TooOld) && weather.Hours.Any(h => At(h.At) > Clock.GetUtcNow()))
+        {
             <section>
-                <h2>@(hours % 24 != 0 ? $"The next {hours} hours" : hours == 24 ? "The next day" : hours == 48 ? "The next two days" : "The next three days")</h2>
+                <h2>@(hoursShown % 24 != 0 ? $"The next {hoursShown} hours" : hoursShown == 24 ? "The next day" : hoursShown == 48 ? "The next two days" : "The next three days")</h2>
                 <div class="md">
                     <table>
                         <thead><tr><th scope="col">Time</th><th scope="col"><abbr title="Temperature">Temp</abbr></th><th scope="col">Rain, chance</th><th scope="col">Wind, gusts, km/h</th></tr></thead>
-                        @foreach (var day in weather.Hours.Where(h => At(h.At) > Clock.GetUtcNow().AddHours(-1)).Take(hours).GroupBy(h => DateOnly.FromDateTime(There(h).DateTime)))
+                        @foreach (var day in weather.Hours.Where(h => At(h.At) > Clock.GetUtcNow().AddHours(-1)).Take(hoursShown).GroupBy(h => DateOnly.FromDateTime(There(h).DateTime)))
                         {
                         <tbody>
                             <tr><th scope="rowgroup" colspan="4">@Name(day.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))</th></tr>
@@ -57,9 +59,8 @@
                     </table>
                 </div>
             </section>
-            }
         }
-        @if (fetched is not null)
+        @if (days is not null)
         {
             <WeatherCredit Credit="@weather.Credit" Url="@weather.CreditUrl" />
         }
@@ -70,10 +71,10 @@
     private static readonly CultureInfo Words = CultureInfo.GetCultureInfo("en-AU");
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private GetWeatherResponse? weather;
-    private DateTimeOffset? fetched;
-    private int days, hours;
+    private DateTimeOffset? days, hours;
+    private int daysShown, hoursShown;
 
-    private bool TooOld => Clock.GetUtcNow() - fetched >= HomeWeather.TooOld;
+    private bool Old(DateTimeOffset? fetched, TimeSpan from) => Clock.GetUtcNow() - fetched >= from;
     private DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), Zones.Home).DateTime);
     private static DateTimeOffset At(string at) => DateTimeOffset.Parse(at, CultureInfo.InvariantCulture);
     private DateTimeOffset There(Contracts.Home.V1.WeatherHour h) => TimeZoneInfo.ConvertTime(At(h.At), Zones.Home);
@@ -95,9 +96,9 @@
 
     protected override async Task OnInitializedAsync()
     {
-        (days, hours) = (Settings.Get(HomeSettings.WeatherDays), Settings.Get(HomeSettings.WeatherHours));
-        var said = await Api.WeatherAsync(Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Today.AddDays(days - 1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Context.RequestAborted);
-        fetched = said.FetchedAt.Length > 0 ? At(said.FetchedAt) : null;
+        (daysShown, hoursShown) = (Settings.Get(HomeSettings.WeatherDays), Settings.Get(HomeSettings.WeatherHours));
+        var said = await Api.WeatherAsync(Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Today.AddDays(daysShown - 1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Context.RequestAborted);
+        (days, hours) = (said.DaysFetchedAt.Length > 0 ? At(said.DaysFetchedAt) : null, said.HoursFetchedAt.Length > 0 ? At(said.HoursFetchedAt) : null);
         weather = said;
     }
 }

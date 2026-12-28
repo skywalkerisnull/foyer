@@ -67,7 +67,6 @@ internal sealed class HouseWeather(HomeAssistantLink house, OpenMeteo openMeteo,
         List<string> said = [];
         if (gone.Count > 0) said.Add($"Home Assistant has nothing from {string.Join(" or ", gone)}, so what was forecast is used instead.");
         if (silent.Count > 0) said.Add($"{string.Join(", and ", silent)}, so what was forecast is used instead.");
-        if (noHours || noDays) said.Add($"Home Assistant didn't give {entity}'s forecast by the {(noHours ? "hour" : "day")} this time, so the one before is kept.");
         IReadOnlyList<WeatherHourEntity> filled = [];
         if (place.FillIn)
         {
@@ -82,8 +81,9 @@ internal sealed class HouseWeather(HomeAssistantLink house, OpenMeteo openMeteo,
             }
         }
 
+        if (noHours || noDays) said.Insert(0, $"Home Assistant didn't give {entity}'s forecast by the {(noHours ? "hour" : "day")} this time, so {(filled.Count > 0 ? "Open-Meteo's is used" : "the one before is kept")}.");
         var trouble = string.Join(' ', said);
-        return new(HouseRules.Merge(measured, hours, filled), days, HouseRules.Text(about, "attribution") is { Length: > 0 } credit ? credit[..Math.Min(credit.Length, 200)] : null, trouble[..Math.Min(trouble.Length, 300)], noHours, noDays);
+        return new(HouseRules.Merge(measured, hours, filled), days, HouseRules.Text(about, "attribution") is { Length: > 0 } credit ? credit[..Math.Min(credit.Length, 200)] : null, trouble[..Math.Min(trouble.Length, 300)], noHours && filled.Count == 0, noDays && filled.Count == 0);
     }
 
     private static JsonElement Forecast(JsonDocument? answer, string entity) =>
