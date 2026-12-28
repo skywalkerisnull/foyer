@@ -32,7 +32,7 @@
     private static readonly RenderFragment ThenReaction = @<button class="btn" name="then" value="reaction"><Icon Name="bell" />Save, then log a reaction</button>;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     /// <summary>What's been reacted to, or is called after it, is below and not put first.</summary>
-    private static bool May(Food f) => f.State != FoodState.Reacted && !f.NamedReacted;
+    private static bool May(Food f) => f.State != FoodState.Reacted && !f.NamedReacted && !f.WithinReacted;
     private bool Whole => Of.Kind == Sittings.Kind;
     private IReadOnlyList<Food> foods = [];
     private IReadOnlyList<Meal> meals = [];
@@ -54,7 +54,7 @@
             new("Chosen", Whole || Of.Posted.Form.Length > 0 ? [] : [.. foods.Where(f => Of.Posted.Ids("food_ids").Contains(f.Id))], []),
             new("Eaten then", [.. foods.Where(f => Whole && was.Ids("food_ids").Contains(f.Id))], [.. meals.Where(m => Whole && was.Ids("meal_ids").Contains(m.Id))]),
             // Planned before a reaction to it, it's no longer to be offered: it's below, with that said.
-            new("Planned for today", [.. foods.Where(f => May(f) && planned.Any(i => i.HasFoodId && i.FoodId == f.Id))], [.. meals.Where(m => !m.Reacted && !m.NamedReacted && planned.Any(i => i.HasMealId && i.MealId == m.Id))]),
+            new("Planned for today", [.. foods.Where(f => May(f) && planned.Any(i => i.HasFoodId && i.FoodId == f.Id))], [.. meals.Where(m => !m.Reacted && !m.NamedReacted && !m.WithinReacted && planned.Any(i => i.HasMealId && i.MealId == m.Id))]),
             new("Lately", [.. foods.Where(f => string.CompareOrdinal(f.LastGiven, since) >= 0 && May(f)).OrderByDescending(f => f.LastGiven, StringComparer.Ordinal).ThenByDescending(f => f.TimesGiven).Take(Lately)], []),
         ];
     }

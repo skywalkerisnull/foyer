@@ -19,6 +19,10 @@
                 case FormulaGuideState.Ready:
                     <p class="hero small">About @guide.MlPerFeed mL a feed</p>
                     <p class="lead">@guide.MlPerDay mL a day over @Words.Figure(Math.Round(guide.Settings.FeedsPerDay, 1)) feeds@(guide.Settings.HasHoursBetweenFeeds ? $", one every {Words.Figure(guide.Settings.HoursBetweenFeeds)} hours" : "")</p>
+                    @if (Expressed.Length > 0)
+                    {
+                        <p>@Expressed</p>
+                    }
                     @if (Unsaved)
                     {
                         <p class="state"><Icon Name="bell" /><span>Not saved yet. @Before</span></p>
@@ -75,7 +79,7 @@
                     }
                     else
                     {
-                        <strong>@(guide.State == FormulaGuideState.Ready ? $"About {guide.MlPerFeed} mL a feed" : "No amount for now")</strong><small>@Typed@(Unsaved ? $"Not saved yet. {Before}" : Typed.Length > 0 ? "The settings are as saved." : "As saved")</small>
+                        <strong>@(guide.State == FormulaGuideState.Ready ? $"About {guide.MlPerFeed} mL a feed" : "No amount for now")</strong><small>@(Expressed.Length > 0 ? Expressed + " " : "")@Typed@(Unsaved ? $"Not saved yet. {Before}" : Typed.Length > 0 ? "The settings are as saved." : "As saved")</small>
                     }
                 </p>
                 <LogForm Kind="formula" Posted="fields!" Errors="errors" OnSave="SaveAsync" Action="/feeding/formula" />
@@ -114,6 +118,8 @@
     /// <summary>Another weight or age than the baby's own, which then isn't their amount.</summary>
     private string Typed => (asked["weight_kg"].Length > 0 && !wrong.ContainsKey("weight_kg"), asked["age_months"].Length > 0 && !wrong.ContainsKey("age_months")) is var (weight, months) && (weight || months) && guide!.State == FormulaGuideState.Ready
         ? $"For {(weight ? $"{Words.Figure(guide.WeightKg)} kg" : "")}{(weight && months ? " and " : "")}{(months ? Words.Count(guide.AgeMonths, "month", "months") : "")}, as typed above. " : "";
+    /// <summary>Its own amount, when the adjustment isn't for it.</summary>
+    private string Expressed => guide is { State: FormulaGuideState.Ready, Settings: { AdjustExpressed: false, AdjustmentPercent: not 0 and var by } } ? $"Expressed milk: about {guide.ExpressedMlPerFeed} mL a feed, without the {by:+0;-0}%." : "";
     private string Before => saved!.State == FormulaGuideState.Ready ? $"With what's saved it's {saved.MlPerFeed} mL." : "";
 
     protected override async Task OnInitializedAsync()

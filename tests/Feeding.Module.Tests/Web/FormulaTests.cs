@@ -172,7 +172,7 @@ public class FormulaTests(Containers containers)
         }
 
         // What's already saved isn't said not to be.
-        Assert.DoesNotContain("Not saved yet", Browsing.Words(await browser.PageAsync($"/feeding/formula?{Baby}&schedule=feeds&feeds_per_day=7&adjustment_percent=0&round_to_ml=5&suggest=true&adjust_expressed=true")));
+        Assert.DoesNotContain("Not saved yet", Browsing.Words(await browser.PageAsync($"/feeding/formula?{Baby}&schedule=feeds&feeds_per_day=7&adjustment_percent=0&round_to_ml=5&suggest=true")));
         // Nothing is worked out from what couldn't be saved.
         var wrong = await browser.PageAsync($"/feeding/formula?{Baby}&schedule=feeds&feeds_per_day=0&adjustment_percent=0&round_to_ml=5&suggest=true");
         Assert.Matches("id=\"feeds_per_day-error\"[^>]*>Use 1 to 24", wrong);
@@ -210,6 +210,15 @@ public class FormulaTests(Containers containers)
         // Left out, by a tool or a page from before it was here, it stays.
         await api.PutAsync<Feeding.Contracts.V1.FormulaSettings>("formula-guide/settings", new Feeding.Contracts.V1.FormulaSettings { FeedsPerDay = 6, AdjustmentPercent = -10, RoundToMl = 5, Suggest = true });
         Assert.False((await GuideAsync(api)).Settings.AdjustExpressed);
+        using (await browser.SubmitAsync(await browser.PageAsync("/feeding/formula"), "formula", ("asks_expressed", null), ("adjust_expressed", null))) { }
+        Assert.False((await GuideAsync(api)).Settings.AdjustExpressed);
+        // Said where the amount is, as the two aren't the same.
+        Assert.Contains("Expressed milk: about 120 mL a feed, without the -10%", Browsing.Words(await browser.PageAsync("/feeding/formula" + Baby)));
+        using (await browser.SubmitAsync(await browser.PageAsync("/feeding/formula"), "formula", ("adjust_expressed", "true"))) { }
+        using (await browser.SubmitAsync(await browser.PageAsync("/feeding/formula"), "formula", ("asks_expressed", null), ("adjust_expressed", null))) { }
+        Assert.True((await GuideAsync(api)).Settings.AdjustExpressed);
+        Assert.DoesNotContain("Expressed milk: about", Browsing.Words(await browser.PageAsync("/feeding/formula" + Baby)));
+        using (await browser.SubmitAsync(await browser.PageAsync("/feeding/formula"), "formula", ("adjust_expressed", null))) { }
         await using (var scope = app.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<BabyProfileService>().SaveAsync(new() { DateOfBirth = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(-4).AddDays(-3) });
         await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 6, Time = Rest.Ago(24) });
         var feed = Browsing.Words(await browser.PageAsync("/feeding/log/feed"));

@@ -43,22 +43,20 @@ public sealed record FoodItem(int Id, string Name, FoodState State, bool Allerge
     public static IReadOnlyList<FoodItem> Of(IReadOnlyList<Food> foods, IReadOnlyList<Meal> meals)
     {
         var byId = foods.ToDictionary(f => f.Id);
-        var reacted = foods.Where(f => f.State == FoodState.Reacted || f.NamedReacted).Select(f => f.Id).ToHashSet();
-        var within = Above(reacted, byId).Select(f => f.Id).Where(id => !reacted.Contains(id)).ToHashSet();
         return
         [
             .. foods.Select(f =>
             {
                 var above = Above([f.Id], byId).Skip(1).ToList();
                 return new FoodItem(f.Id, f.Name, f.State, f.Allergen || f.MadeFromAllergens.Count > 0, f.Allergen, f.MadeFromAllergens, [.. above.Prepend(f).SelectMany(a => a.KindIds).Distinct()], f.TimesGiven, f.LastGiven,
-                    f.LastHad, f.HasUsualEveryDays && f.State != FoodState.Reacted ? f.UsualEveryDays : null, f.Tier, null) { Named = f.NamedReacted, Within = within.Contains(f.Id) };
+                    f.LastHad, f.HasUsualEveryDays && f.State != FoodState.Reacted ? f.UsualEveryDays : null, f.Tier, null) { Named = f.NamedReacted, Within = f.WithinReacted };
             }),
             .. meals.Select(m =>
             {
                 var inside = Above(m.Foods.Select(f => f.FoodId), byId).ToList();
                 var from = m.Foods.SelectMany(f => f.Allergens).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 var state = m.Reacted ? FoodState.Reacted : m.TimesGiven == 0 ? FoodState.NotYet : FoodState.Fine;
-                return new FoodItem(m.Id, m.Name, state, from.Count > 0, false, from, [.. inside.SelectMany(f => f.KindIds).Distinct()], m.TimesGiven, m.LastGiven, m.LastGiven, null, FoodTier.Food, m) { Named = m.NamedReacted, Within = !m.Reacted && !m.NamedReacted && m.Foods.Any(f => within.Contains(f.FoodId)) };
+                return new FoodItem(m.Id, m.Name, state, from.Count > 0, false, from, [.. inside.SelectMany(f => f.KindIds).Distinct()], m.TimesGiven, m.LastGiven, m.LastGiven, null, FoodTier.Food, m) { Named = m.NamedReacted, Within = m.WithinReacted };
             }),
         ];
     }

@@ -118,6 +118,9 @@ message Food {
   repeated string made_from_allergens = 20;
   // Read only. Its name, or that of something it's made from, has something in it that's been reacted to, though made_from doesn't say so: "Egg fingers". Nothing may suggest giving it.
   bool named_reacted = 21;
+  // Read only. It's in something a reaction was recorded to, at any remove, and isn't counted with that itself: the pear, after one to pear crumble. After one to egg, the milk in an
+  // omelette isn't. Nothing may suggest giving it, as nobody knows yet which it was.
+  bool within_reacted = 22;
 }
 
 message FoodKind {

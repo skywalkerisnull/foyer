@@ -38,9 +38,9 @@
                                 {
                                     <Icon Name="check" />
                                 }<span>@i.Name@(i.Given ? ", given" : "")@(i.Deleted ? ", deleted since" : "")</span></span>
-                                @if (i.Reacted || i.NamedReacted)
+                                @if (i.Reacted || i.NamedReacted || i.WithinReacted)
                                 {
-                                    <FoodStateLine Is="FoodState.Reacted" Named="i.NamedReacted" />
+                                    <FoodStateLine Is="@(i.Reacted ? FoodState.Reacted : FoodState.Fine)" Named="i.NamedReacted" Within="i.WithinReacted" />
                                 }
                             }
                         }

@@ -88,6 +88,8 @@ message Meal {
 
   // Read only. As Food's, of its own name or of any food in it.
   bool named_reacted = 12;
+  // Read only. As Food's, of any food in it.
+  bool within_reacted = 13;
 }
 
 message ListMealsRequest { bool show_deleted = 1; }
