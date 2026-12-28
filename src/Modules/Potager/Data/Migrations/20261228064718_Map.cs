@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Potager.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261228031130_Map : Migration
+public partial class _20261228064718_Map : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -15,6 +15,13 @@ public partial class _20261228031130_Map : Migration
             name: "ck_beds_kind",
             schema: "potager",
             table: "beds");
+
+        migrationBuilder.AddColumn<Guid>(
+            name: "area_id",
+            schema: "potager",
+            table: "beds",
+            type: "uuid",
+            nullable: true);
 
         migrationBuilder.AddColumn<int>(
             name: "length_cm",
@@ -60,22 +67,24 @@ public partial class _20261228031130_Map : Migration
             nullable: true);
 
         migrationBuilder.CreateTable(
-            name: "garden",
+            name: "areas",
             schema: "potager",
             columns: table => new
             {
-                id = table.Column<short>(type: "smallint", nullable: false),
+                id = table.Column<Guid>(type: "uuid", nullable: false),
+                name = table.Column<string>(type: "character varying(60)", maxLength: 60, nullable: false),
+                name_key = table.Column<string>(type: "character varying(60)", maxLength: 60, nullable: false),
                 width_cm = table.Column<int>(type: "integer", nullable: false),
                 length_cm = table.Column<int>(type: "integer", nullable: false),
                 north_deg = table.Column<short>(type: "smallint", nullable: false),
+                added_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                 updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
             },
             constraints: table =>
             {
-                table.PrimaryKey("PK_garden", x => x.id);
-                table.CheckConstraint("ck_garden_north", "north_deg BETWEEN 0 AND 359");
-                table.CheckConstraint("ck_garden_one", "id = 1");
-                table.CheckConstraint("ck_garden_size", "width_cm BETWEEN 100 AND 20000 AND length_cm BETWEEN 100 AND 20000");
+                table.PrimaryKey("PK_areas", x => x.id);
+                table.CheckConstraint("ck_areas_north", "north_deg BETWEEN 0 AND 359");
+                table.CheckConstraint("ck_areas_size", "width_cm BETWEEN 100 AND 20000 AND length_cm BETWEEN 100 AND 20000");
             });
 
         migrationBuilder.CreateTable(
@@ -91,6 +100,7 @@ public partial class _20261228031130_Map : Migration
                 shape = table.Column<short>(type: "smallint", nullable: false),
                 width_cm = table.Column<int>(type: "integer", nullable: true),
                 length_cm = table.Column<int>(type: "integer", nullable: true),
+                area_id = table.Column<Guid>(type: "uuid", nullable: true),
                 x_cm = table.Column<int>(type: "integer", nullable: true),
                 y_cm = table.Column<int>(type: "integer", nullable: true),
                 turn_deg = table.Column<short>(type: "smallint", nullable: true),
@@ -100,6 +110,13 @@ public partial class _20261228031130_Map : Migration
             constraints: table =>
             {
                 table.PrimaryKey("PK_map_moves", x => x.id);
+                table.ForeignKey(
+                    name: "FK_map_moves_areas_area_id",
+                    column: x => x.area_id,
+                    principalSchema: "potager",
+                    principalTable: "areas",
+                    principalColumn: "id",
+                    onDelete: ReferentialAction.Cascade);
                 table.ForeignKey(
                     name: "FK_map_moves_beds_bed_id",
                     column: x => x.bed_id,
@@ -115,6 +132,12 @@ public partial class _20261228031130_Map : Migration
                     principalColumn: "id",
                     onDelete: ReferentialAction.Cascade);
             });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_beds_area_id",
+            schema: "potager",
+            table: "beds",
+            column: "area_id");
 
         // Pots and trees are round.
         migrationBuilder.Sql("UPDATE potager.beds SET shape = 2 WHERE kind IN (2, 3)");
@@ -135,13 +158,26 @@ public partial class _20261228031130_Map : Migration
             name: "ck_beds_placed",
             schema: "potager",
             table: "beds",
-            sql: "num_nulls(x_cm, y_cm, turn_deg) IN (0, 3) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 345 AND turn_deg % 15 = 0");
+            sql: "num_nulls(area_id, x_cm, y_cm, turn_deg) IN (0, 4) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 345 AND turn_deg % 15 = 0");
 
         migrationBuilder.AddCheckConstraint(
             name: "ck_beds_shape",
             schema: "potager",
             table: "beds",
             sql: "shape BETWEEN 1 AND 2 AND (shape = 1 OR width_cm IS NOT DISTINCT FROM length_cm)");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_areas_name_key",
+            schema: "potager",
+            table: "areas",
+            column: "name_key",
+            unique: true);
+
+        migrationBuilder.CreateIndex(
+            name: "IX_map_moves_area_id",
+            schema: "potager",
+            table: "map_moves",
+            column: "area_id");
 
         migrationBuilder.CreateIndex(
             name: "IX_map_moves_bed_id",
@@ -154,18 +190,38 @@ public partial class _20261228031130_Map : Migration
             schema: "potager",
             table: "map_moves",
             columns: new[] { "moved_by", "moved_at" });
+
+        migrationBuilder.AddForeignKey(
+            name: "FK_beds_areas_area_id",
+            schema: "potager",
+            table: "beds",
+            column: "area_id",
+            principalSchema: "potager",
+            principalTable: "areas",
+            principalColumn: "id",
+            onDelete: ReferentialAction.Restrict);
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.DropTable(
-            name: "garden",
-            schema: "potager");
+        migrationBuilder.DropForeignKey(
+            name: "FK_beds_areas_area_id",
+            schema: "potager",
+            table: "beds");
 
         migrationBuilder.DropTable(
             name: "map_moves",
             schema: "potager");
+
+        migrationBuilder.DropTable(
+            name: "areas",
+            schema: "potager");
+
+        migrationBuilder.DropIndex(
+            name: "IX_beds_area_id",
+            schema: "potager",
+            table: "beds");
 
         migrationBuilder.DropCheckConstraint(
             name: "ck_beds_kind",
@@ -184,6 +240,11 @@ public partial class _20261228031130_Map : Migration
 
         migrationBuilder.DropCheckConstraint(
             name: "ck_beds_shape",
+            schema: "potager",
+            table: "beds");
+
+        migrationBuilder.DropColumn(
+            name: "area_id",
             schema: "potager",
             table: "beds");
 
