@@ -7,7 +7,8 @@ internal static class FeedingGuide
 
     public const string Text =
         """
-        Feeding is about one baby in the family: feeds, sleep, nappies, medicines, measurements, solid food and reactions.
+        Feeding is about the family's baby, or babies: feeds, sleep, nappies, medicines, measurements, solid food and reactions.
+        When list_children has more than one, say whose in child each time, and tell them whose it was. If they haven't said, ask: never guess.
         Call get_today first: it says what the time is there, and what has happened so far today. Times you give are the family's own,
         "2026-12-27 14:30"; times you're given carry their offset. Everything is metric. A field that's left out is no, none or zero.
         Log only what the person says has happened, and check what's already there rather than log it twice.

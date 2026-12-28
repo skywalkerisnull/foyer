@@ -59,8 +59,42 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
     public const string Child = "Whose, by name or by id from list_children. Needed when there's more than one.";
     public const string AlsoFor = "Other children it's for as well, by name or id: each gets a record of their own, all of them or none. Leave out unless the person says so.";
 
-    /// <summary>The child a tool was told of, for its calls to be about (<see cref="FeedingClient.Only"/>). Null when none was said: then the API says so, or it's the only one.</summary>
-    public async Task<Baby?> ChildAsync(string? said) => string.IsNullOrWhiteSpace(said) ? null : (await ChildrenAsync([said]))[0];
+    /// <summary>Whose it is, or that it's every child's, once a tool has asked for either: every answer and question says so first. Null with one child.</summary>
+    private string? whose;
+    private bool everyones;
+
+    /// <summary>
+    /// The child a tool was told of, for its calls to be about (<see cref="Only"/>). Null when none was said and there's only one. With several it's refused, saying who there are: one who's put away counts,
+    /// as what's meant could be theirs.
+    /// </summary>
+    public async Task<Baby?> ChildAsync(string? said)
+    {
+        var all = await api.BabiesAsync();
+        if (string.IsNullOrWhiteSpace(said))
+        {
+            if (all.Count <= 1) return null;
+            throw new McpException($"Say which child, in child, by name or id: {string.Join(", ", all.Select(b => $"{AsksFirstAttribute.Named(Words.Name(all, b))} (id {b.Id}{(b.PutAway ? ", put away" : "")})"))}. Ask the person if they haven't said.");
+        }
+
+        var child = (await ChildrenAsync([said]))[0];
+        if (all.Count > 1) whose = Words.Name(all, child);
+        return child;
+    }
+
+    /// <summary>For what's the household's, which is no child's: one of them to ask the API as, when there are several. Nothing that's only theirs is then said (<see cref="Of(IMessage)"/>).</summary>
+    public async Task<Baby?> AnyoneAsync()
+    {
+        var all = await api.BabiesAsync();
+        if (all.Count <= 1) return null;
+        everyones = true;
+        return all.FirstOrDefault(b => !b.PutAway) ?? all[0];
+    }
+
+    /// <summary>Until it's disposed every call is about this one. To be used in the tool's own method: set in one that's awaited, it's gone when that returns.</summary>
+    public IDisposable? Only(Baby? child) => child is null ? null : api.Only(child);
+
+    /// <summary>Words of an answer or a question, with whose it is first when there are several.</summary>
+    public string Say(string words) => everyones ? $"For every child: {words}" : whose is null ? words : $"For {AsksFirstAttribute.Named(whose)}: {words}";
 
     public async Task<IReadOnlyList<Baby>> ChildrenAsync(string[]? said)
     {
@@ -102,6 +136,9 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
         return says.Count == 0 ? null : string.Join(' ', says);
     }
 
+    /// <summary>The same for what's put in a shared food or meal: over every child who isn't put away, each with a yes of their own when there are several.</summary>
+    public async Task<string?> AskAllAsync(Func<Task<IEnumerable<Food>>> these) => await api.BabiesAsync() is { Count: > 1 } all ? await AskEachAsync(null, [.. all.Where(b => !b.PutAway)], false, these) : await AskEachAsync(null, [], true, these);
+
     /// <summary>The question about those of these that one child has reacted to, and which they are.</summary>
     public static (string? Text, IReadOnlyList<int> Asked) Reacted(IEnumerable<Food> these)
     {
@@ -117,10 +154,10 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
     {
         JsonNode Servings(IEnumerable<Serving> all) => new JsonArray([.. all.Select(s => Node(s))]);
         var said = new JsonObject { ["servings"] = Servings(made.Servings) };
-        if (made.Also.Count == 0) return said.ToJsonString();
+        if (made.Also.Count == 0) return Told(said);
         var babies = await api.BabiesAsync();
         said["also"] = new JsonArray([.. made.Also.Select(a => (JsonNode)new JsonObject { ["child"] = Words.Name(babies, babies.First(b => b.Id == a.BabyId)), ["childId"] = a.BabyId, ["servings"] = Servings(a.Servings) })]);
-        return said.ToJsonString();
+        return Told(said);
     }
 
     public string Zone => home.Zone.Id;
@@ -128,17 +165,35 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
     public string Now => Offset(clock.GetUtcNow());
 
     /// <summary>Its names are the proto's. What only a program needs is left out.</summary>
-    public string Of(IMessage message) => Node(message).ToJsonString();
+    public string Of(IMessage message)
+    {
+        // Asked as one of several, about what's all of theirs.
+        if (everyones && message is Food f)
+        {
+            (f.State, f.FirstGiven, f.LastGiven, f.TimesGiven, f.LastHad, f.FirstHad, f.FirstHadVia, f.NamedReacted, f.WithinReacted) = (FoodState.Unspecified, "", "", 0, "", "", "", false, false);
+            f.ClearUsualEveryDays();
+        }
+        else if (everyones && message is Meal m) (m.LastGiven, m.TimesGiven, m.Reacted, m.NamedReacted, m.WithinReacted) = ("", 0, false, false, false);
+        return Told(Node(message).AsObject());
+    }
 
-    public string Of(params (string Name, IMessage Value)[] parts) => new JsonObject(parts.Select(p => KeyValuePair.Create(p.Name, (JsonNode?)Node(p.Value)))).ToJsonString();
+    /// <summary>Whose it is, first.</summary>
+    private string Told(JsonObject answer)
+    {
+        if (everyones) answer.Insert(0, "for", "every child");
+        else if (whose is not null) answer.Insert(0, "child", whose);
+        return answer.ToJsonString();
+    }
 
-    public string List<T>(string name, IEnumerable<T> all) where T : IMessage => new JsonObject { [name] = new JsonArray([.. all.Select(m => Node(m))]) }.ToJsonString();
+    public string Of(params (string Name, IMessage Value)[] parts) => Told(new JsonObject(parts.Select(p => KeyValuePair.Create(p.Name, (JsonNode?)Node(p.Value)))));
+
+    public string List<T>(string name, IEnumerable<T> all) where T : IMessage => Told(new JsonObject { [name] = new JsonArray([.. all.Select(m => Node(m))]) });
 
     /// <summary>With every field, so that "not yet" is said and not left out.</summary>
-    public string Day(GetTodayResponse today) => new JsonObject { ["now"] = Now, ["today"] = Tidy(JsonNode.Parse(Whole.Format(today))!) }.ToJsonString();
+    public string Day(GetTodayResponse today) => Told(new JsonObject { ["now"] = Now, ["today"] = Tidy(JsonNode.Parse(Whole.Format(today))!) });
 
     /// <summary>The same for figures: none is said as 0.</summary>
-    public string Figures(IMessage figures) => Tidy(JsonNode.Parse(Whole.Format(figures))!).ToJsonString();
+    public string Figures(IMessage figures) => Told(Tidy(JsonNode.Parse(Whole.Format(figures))!).AsObject());
 
     private JsonNode Node(IMessage message) => Tidy(JsonNode.Parse(JsonFormatter.Default.Format(message))!);
 

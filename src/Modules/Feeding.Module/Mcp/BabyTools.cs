@@ -11,26 +11,34 @@ namespace Feeding.Module.Mcp;
 [McpServerToolType]
 internal sealed class BabyTools(FeedingClient api, Telling tell)
 {
-    [Rpc("GetBaby")]
+    [Rpc("GetBaby", "ListBabies")]
     [McpServerTool(Name = "get_baby", Title = "The baby's details", ReadOnly = true, OpenWorld = false)]
     [Description("The baby's name, date of birth, sex, weight and length at birth, and notes on allergies and conditions. What's missing hasn't been said.")]
-    public async Task<string> Get(CancellationToken ct) => tell.Of(await api.GetAsync<Baby>("baby", 0, ct));
+    public async Task<string> Get([Description(Telling.Child)] string? child = null, CancellationToken ct = default)
+    {
+        using var whose = tell.Only(await tell.ChildAsync(child));
+        return tell.Of(await api.GetAsync<Baby>("baby", 0, ct));
+    }
 
-    [Rpc("UpdateBaby", "GetBaby")]
+    [Rpc("UpdateBaby", "GetBaby", "ListBabies")]
     [AsksFirst(Says = nameof(SaysChange))]
     [McpServerTool(Name = "change_baby", Title = "Change the baby's details", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes the baby's details. Only what's given changes. The formula guide and the growth curves go by the date of birth and the sex.")]
     public async Task<string> Change(string? name = null, [Description("YYYY-MM-DD.")] string? birthDate = null, BabySex? sex = null, double? birthWeightKg = null, double? birthLengthCm = null,
-        [Description("Allergies, conditions and notes. Replaces all of them, so read them first; empty takes them away.")] string? notes = null, CancellationToken ct = default) =>
-        tell.Of(await tell.ChangeAsync<Baby>("baby", 0, b => Fill(b, name, birthDate, sex, birthWeightKg, birthLengthCm, notes), ct));
+        [Description("Allergies, conditions and notes. Replaces all of them, so read them first; empty takes them away.")] string? notes = null, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
+    {
+        using var whose = tell.Only(await tell.ChildAsync(child));
+        return tell.Of(await tell.ChangeAsync<Baby>("baby", 0, b => Fill(b, name, birthDate, sex, birthWeightKg, birthLengthCm, notes), ct));
+    }
 
-    [Rpc("GetBaby")]
+    [Rpc("GetBaby", "ListBabies")]
     private async Task<string?> SaysChange(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
+        using var whose = tell.Only(await tell.ChildAsync(Telling.HeldOr<string>(call, "child")));
         var was = await api.GetAsync<Baby>("baby", 0, ct);
         var now = Fill(was.Clone(), Telling.HeldOr<string>(call, "name"), Telling.HeldOr<string>(call, "birthDate"), Telling.HeldOr<BabySex?>(call, "sex"), Telling.HeldOr<double?>(call, "birthWeightKg"), Telling.HeldOr<double?>(call, "birthLengthCm"), Telling.HeldOr<string>(call, "notes"));
         var changes = Corrections.Lines(was).Zip(Corrections.Lines(now)).Where(l => l.First != l.Second).Select(l => $"{l.First.Item1}: {Telling.Quoted(l.Second.Item2)}. It was: {Telling.Quoted(l.First.Item2)}.").ToList();
-        return changes.Count == 0 ? null : "Change the baby's details. " + string.Join(" ", changes);
+        return changes.Count == 0 ? null : tell.Say("Change the baby's details. " + string.Join(" ", changes));
     }
 
     private const string ChildId = "From list_children.";

@@ -23,7 +23,7 @@ public class ToolTests(Containers containers)
 
         public async Task<(bool Failed, string Text)> TryAsync(string tool, object? arguments = null)
         {
-            var values = arguments?.GetType().GetProperties().ToDictionary(p => p.Name, p => p.GetValue(arguments));
+            var values = arguments as IReadOnlyDictionary<string, object?> ?? arguments?.GetType().GetProperties().ToDictionary(p => p.Name, p => p.GetValue(arguments));
             var result = await client.CallToolAsync(tool, values, cancellationToken: Ct);
             return (result.IsError == true, string.Join("\n", result.Content.OfType<TextContentBlock>().Select(c => c.Text)));
         }
@@ -140,6 +140,9 @@ public class ToolTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers, null, split);
         await using var helper = await ConnectAsync(app);
+        // With one, nothing is said of whose it is.
+        Assert.Null((await helper.ReadAsync("log_nappy", new { wet = "Large" }))["child"]);
+        Assert.Null((await helper.ReadAsync("add_food", new { name = "Oats" }))["for"]);
         var (asked, text) = await helper.AskAsync("add_child", new { name = "Jay" });
         Assert.Contains("“Jay”", asked);
         var second = (int)JsonNode.Parse(text)!["id"]!;
@@ -152,6 +155,200 @@ public class ToolTests(Containers containers)
         Assert.Contains("“Jay”", (await helper.AskAsync("delete_child", new { id = second })).Asked);
         await helper.ReadAsync("log_feed", new { breastMinutes = 12 });
         Assert.Equal("Jay", (string)(await helper.ReadAsync("restore_child", new { id = second }))["name"]!);
+    }
+
+    /// <summary>What's every child's, and so is asked of nobody in particular.</summary>
+    private static readonly string[] Shared = ["add_baby_meal", "add_food", "change_baby_meal", "change_food", "delete_baby_meal", "delete_food", "restore_baby_meal", "restore_food"];
+    /// <summary>Until who has a medicine is each child's (section C): with several children these are refused, and never guess.</summary>
+    private static readonly string[] Medicines = ["add_medicine", "change_medicine", "delete_medicine", "restore_medicine"];
+
+    private static IEnumerable<MethodInfo> OurTools() => new FeedingModule().Tools.Where(t => t.Name != "LumenTools").SelectMany(t => t.GetMethods()).Where(m => m.GetCustomAttribute<ModelContextProtocol.Server.McpServerToolAttribute>() is not null);
+    private static string NameOf(MethodInfo tool) => tool.GetCustomAttribute<ModelContextProtocol.Server.McpServerToolAttribute>()!.Name!;
+    private static bool TakesChild(MethodInfo tool) => tool.GetParameters().Any(p => p.Name == "child");
+
+    /// <summary>A new tool that calls a method about one child, itself or in what it asks, has to take whose it is or be on a list above.</summary>
+    [Fact]
+    public void Every_tool_about_a_child_takes_whose_it_is()
+    {
+        var about = typeof(TodayReflection).Assembly.GetTypes().Where(t => t.Name.EndsWith("Reflection", StringComparison.Ordinal)).Select(t => (FileDescriptor)t.GetProperty("Descriptor")!.GetValue(null)!)
+            .SelectMany(f => f.Services).SelectMany(s => s.Methods).Where(m => m.InputType.FindFieldByName("baby_id") is not null).Select(m => m.Name).ToHashSet();
+        static IReadOnlyList<string> Called(MemberInfo? of) => of?.GetCustomAttribute<RpcAttribute>()?.Names ?? [];
+        var tools = OurTools().Select(t => (Name: NameOf(t), Takes: TakesChild(t), Itself: Called(t),
+            Says: t.GetCustomAttribute<AsksFirstAttribute>()?.Says is { } says ? Called(t.DeclaringType!.GetMethod(says, BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)) : null)).ToList();
+        Assert.Equal(Shared.Concat(Medicines).Order(StringComparer.Ordinal), tools.Where(t => !t.Takes && t.Itself.Concat(t.Says ?? []).Any(about.Contains)).Select(t => t.Name).Order(StringComparer.Ordinal));
+        Assert.All(tools.Where(t => t.Takes), t => Assert.True(t.Itself.Any(about.Contains) && t.Itself.Contains("ListBabies") && t.Says?.Contains("ListBabies") != false, t.Name));
+    }
+
+    /// <summary>Not said, it's refused with who there are, whatever else is wrong with it, and nothing is recorded for anyone.</summary>
+    [Fact]
+    public async Task With_several_children_every_tool_about_one_asks_which()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        using var api = await app.ApiAsync();
+        var home = await AlsoForTests.HomeAsync(api);
+        await ChildrenTests.PutAwayAsync(api, home.Robin);
+        async Task<int> KeptAsync() => (await api.GetAsync<GetRecordsKeptResponse>("files/kept")).Kinds.Sum(k => k.Kept);
+        var before = await KeptAsync();
+        var ours = OurTools().Where(t => !t.Name.Contains("Lumen", StringComparison.Ordinal)).Select(NameOf).Except(Shared).Except(Medicines).Except(["list_food_kinds", "get_room", "get_room_temperatures", "get_records_kept", "list_children", "add_child", "delete_child", "restore_child"]).ToHashSet();
+        Assert.True(ours.Count > 40);
+        foreach (var tool in (await helper.Client.ListToolsAsync(cancellationToken: Ct)).Where(t => ours.Contains(t.Name)))
+        {
+            var schema = tool.ProtocolTool.InputSchema;
+            var values = new Dictionary<string, object?>();
+            if (schema.TryGetProperty("required", out var required)) foreach (var name in required.EnumerateArray().Select(r => r.GetString()!)) values[name] = Some(name, schema.GetProperty("properties").GetProperty(name));
+            var (_, text) = await helper.TryAsync(tool.Name, values);
+            Assert.True(text.Contains("which child", StringComparison.Ordinal) && text.Contains("“Wren”", StringComparison.Ordinal) && text.Contains("“Jay”", StringComparison.Ordinal) && text.Contains($"“Robin” (id {home.Robin}, put away)", StringComparison.Ordinal), $"{tool.Name}: {text}");
+        }
+
+        Assert.Equal(before, await KeptAsync());
+        Assert.Contains("list_children", (await helper.TryAsync("log_feed", new { formulaMl = 60, child = "Sam" })).Text);
+
+        static object Some(string name, System.Text.Json.JsonElement of) => of.TryGetProperty("enum", out var choices) ? choices[0].GetString()! : of.GetProperty("type").ToString() switch
+        {
+            "integer" or "number" => 1,
+            "array" => Array.Empty<int>(),
+            _ => name is "from" or "to" or "date" ? "2026-12-01" : name is "start" or "end" ? "2026-12-01 10:00" : name == "id" ? "food-1" : "Some",
+        };
+    }
+
+    /// <summary>Said, it's that child's and nobody else's, and every answer and question says whose first.</summary>
+    [Fact]
+    public async Task A_tool_told_whose_is_about_that_child_and_says_so()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, ["--Home:TimeZone=" + Sydney]);
+        await using var helper = await ConnectAsync(app);
+        using var api = await app.ApiAsync();
+        var home = await AlsoForTests.HomeAsync(api);
+        var brunch = (await api.PostAsync<Meal>("meals?baby_id=1", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = home.Pear } } })).Id;
+        var medicine = (await api.PostAsync<Medicine>($"medicines?baby_id={home.Jay}", new Medicine { Name = "Paracetamol", Active = true, IntervalHours = 4 })).Id;
+        var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(Sydney));
+        string Ago(int hours) => now.AddHours(-hours).ToString("yyyy-MM-dd HH:mm");
+        var (from, to) = (now.AddDays(-2).ToString("yyyy-MM-dd"), now.ToString("yyyy-MM-dd"));
+        var used = new HashSet<string>();
+
+        async Task<JsonNode?> ForJayAsync(string tool, object call, bool asks = false)
+        {
+            used.Add(tool);
+            var values = call.GetType().GetProperties().ToDictionary(p => p.Name, p => p.GetValue(call));
+            values["child"] = "jay";
+            string text;
+            if (asks)
+            {
+                (var asked, text) = await helper.AskAsync(tool, values);
+                Assert.StartsWith("For “Jay”: ", asked, StringComparison.Ordinal);
+            }
+            else
+            {
+                (var failed, text) = await helper.TryAsync(tool, values);
+                Assert.False(failed || text.StartsWith("Held:", StringComparison.Ordinal), $"{tool}: {text}");
+            }
+
+            if (tool == "export_records") Assert.Contains("Jay", text, StringComparison.Ordinal);
+            else if (text.StartsWith('{')) Assert.True((string?)JsonNode.Parse(text)!["child"] == "Jay", $"{tool}: {text}");
+            else Assert.StartsWith("For “Jay”: ", text, StringComparison.Ordinal);
+            return text.StartsWith('{') ? JsonNode.Parse(text) : null;
+        }
+
+        var feed = (int)(await ForJayAsync("log_feed", new { breastMinutes = 5 }))!["id"]!;
+        await ForJayAsync("change_feed", new { id = feed, breastMinutes = 6 });
+        var nappy = (int)(await ForJayAsync("log_nappy", new { wet = "Large" }))!["id"]!;
+        await ForJayAsync("change_nappy", new { id = nappy, notes = "Fine" });
+        await ForJayAsync("start_sleep", new { });
+        await ForJayAsync("end_sleep", new { });
+        var sleep = (int)(await ForJayAsync("log_sleep", new { start = Ago(9), end = Ago(8) }))!["id"]!;
+        await ForJayAsync("change_sleep", new { id = sleep, end = Ago(7) });
+        var dose = (int)(await ForJayAsync("log_dose", new { medicineId = medicine }))!["dose"]!["id"]!;
+        await ForJayAsync("log_dose", new { medicineId = medicine }, asks: true);
+        await ForJayAsync("change_dose", new { id = dose, time = Ago(5) }, asks: true);
+        var weight = (int)(await ForJayAsync("log_measurement", new { weightKg = 6.4 }))!["id"]!;
+        await ForJayAsync("change_measurement", new { id = weight, weightKg = 6.5 });
+        var laugh = (int)(await ForJayAsync("log_event", new { title = "First laugh", category = "Milestone" }))!["id"]!;
+        await ForJayAsync("change_event", new { id = laugh, notes = "Loud" });
+        var eaten = (string)(await ForJayAsync("log_solids", new { foodIds = new[] { home.Pear } }))!["servings"]![0]!["id"]!;
+        await ForJayAsync("change_solids", new { id = eaten, notes = "Loved it" });
+        await ForJayAsync("change_sitting", new { id = eaten, notes = "Half" });
+        await ForJayAsync("delete_sitting", new { id = eaten });
+        await ForJayAsync("restore_sitting", new { id = eaten });
+        var hives = (int)(await ForJayAsync("log_reaction", new { description = "Hives", severity = "Mild", foodIds = new[] { home.Egg, home.Nut } }))!["id"]!;
+        await ForJayAsync("change_reaction", new { id = hives, foodIds = new[] { home.Egg } }, asks: true);
+        await ForJayAsync("delete_entry", new { kind = "Reaction", id = hives }, asks: true);
+        await ForJayAsync("restore_entry", new { kind = "Reaction", id = hives });
+        await ForJayAsync("plan_solids", new { date = "2031-05-04", meal = "Lunch", foodIds = new[] { home.Pear }, mealIds = Array.Empty<int>() });
+        await ForJayAsync("change_baby", new { notes = "Eczema" }, asks: true);
+        await ForJayAsync("change_formula_settings", new { feedsPerDay = 6, adjustmentPercent = 10 }, asks: true);
+
+        foreach (var tool in (string[])["get_today", "get_vitamin_d", "get_formula_guide", "get_growth", "list_medicines", "get_baby", "list_foods", "list_allergens", "list_baby_meals", "count_records"]) await ForJayAsync(tool, new { });
+        foreach (var tool in (string[])["get_timeline", "get_daily_totals", "get_dose_totals", "get_solids_weeks", "get_solids_plan"]) await ForJayAsync(tool, new { from, to });
+        await ForJayAsync("list_entries", new { kind = "Feed", from, to });
+        await ForJayAsync("export_records", new { kind = "Feed", from, to });
+        await ForJayAsync("get_entry", new { kind = "Feed", id = feed });
+        await ForJayAsync("find_events", new { words = "laugh" });
+        await ForJayAsync("get_sitting", new { id = eaten });
+        Assert.Equal("FOOD_STATE_REACTED", (string)(await ForJayAsync("get_food", new { id = home.Egg }))!["state"]!);
+        await ForJayAsync("get_baby_meal", new { id = brunch });
+        // Every one there is, so that a new one is tried too.
+        Assert.Equal(OurTools().Where(TakesChild).Select(NameOf).Order(StringComparer.Ordinal), used.Order(StringComparer.Ordinal));
+
+        // None of it is Wren's, by name or by id, and Jay's isn't found as hers.
+        Assert.Empty((await helper.ReadAsync("get_timeline", new { from, to, child = "Wren" }))["entries"]!.AsArray());
+        Assert.NotEqual("FOOD_STATE_REACTED", (string)(await helper.ReadAsync("get_food", new { id = home.Egg, child = "1" }))["state"]!);
+        Assert.Equal("", (await api.GetAsync<Baby>("baby?baby_id=1")).Notes);
+        Assert.StartsWith("Not found", (await helper.TryAsync("change_feed", new { id = feed, formulaMl = 60, child = "Wren" })).Text);
+    }
+
+    /// <summary>A food or a meal is every child's: the question is about each who isn't put away, by name, the yes is to each one's own, and the answer says nothing that's only one's.</summary>
+    [Fact]
+    public async Task A_shared_food_or_meal_is_asked_about_over_every_child()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        using var api = await app.ApiAsync();
+        var home = await AlsoForTests.HomeAsync(api);
+        await AlsoForTests.ReactedAsync(api, 1, home.Nut);
+        await AlsoForTests.ReactedAsync(api, home.Jay, home.Egg);
+        await AlsoForTests.ReactedAsync(api, home.Robin, home.Pear);
+        await ChildrenTests.PutAwayAsync(api, home.Robin);
+        static object In(params int[] foods) => foods.Select(f => new { foodId = f }).ToArray();
+
+        var (asked, text) = await helper.AskAsync("add_baby_meal", new { name = "Brunch", foods = In(home.Egg, home.Nut) });
+        Assert.StartsWith("For every child: Add the meal “Brunch”. “Wren”: A reaction to “Peanut”", asked, StringComparison.Ordinal);
+        Assert.Contains("“Jay”: A reaction to “Egg”", asked, StringComparison.Ordinal);
+        Assert.DoesNotContain("Robin", asked, StringComparison.Ordinal);
+        var brunch = JsonNode.Parse(text)!;
+        Assert.Equal("every child", (string)brunch["for"]!);
+        Assert.Null(brunch["reacted"]);
+
+        // Pear is only Robin's, who's put away.
+        var plain = (int)(await helper.ReadAsync("add_baby_meal", new { name = "Fruit", foods = In(home.Pear) }))["id"]!;
+        // Read about Jay's egg, and Wren has reacted to it since.
+        var (_, held) = await helper.TryAsync("change_baby_meal", new { id = plain, foods = In(home.Pear, home.Egg) });
+        await AlsoForTests.ReactedAsync(api, 1, home.Egg);
+        Assert.Contains("has changed since they said yes", (await helper.YesAsync(held)).Text);
+        Assert.Single((await api.GetAsync<Meal>($"meals/{plain}?baby_id=1")).Foods);
+        var ask = Assert.Single(JsonNode.Parse(await api.GetStringAsync("/v1/assistant-asks", Ct))!["asks"]!.AsArray())!;
+        Assert.StartsWith("For every child: Put “Egg” in “Fruit”. “Wren”: A reaction to “Egg”", (string)ask["says"]!, StringComparison.Ordinal);
+        (await api.PostAsync($"/v1/assistant-asks/{ask["id"]}:answer", new StringContent("{\"yes\":false}", Encoding.UTF8, "application/json"), Ct)).EnsureSuccessStatusCode();
+        await helper.AskAsync("change_baby_meal", new { id = plain, foods = In(home.Pear, home.Egg) });
+        Assert.Equal(2, (await api.GetAsync<Meal>($"meals/{plain}?baby_id=1")).Foods.Count);
+
+        (asked, text) = await helper.AskAsync("add_food", new { name = "Peanut toast" });
+        Assert.StartsWith("For every child: Add the food “Peanut toast”", asked, StringComparison.Ordinal);
+        Assert.Contains("“Wren”: A reaction to “Peanut”", asked, StringComparison.Ordinal);
+        var toast = JsonNode.Parse(text)!;
+        Assert.Equal("every child", (string)toast["for"]!);
+        Assert.Null(toast["state"]);
+        Assert.Null(toast["namedReacted"]);
+        (asked, _) = await helper.AskAsync("change_food", new { id = (int)toast["id"]!, name = "Egg toast" });
+        Assert.StartsWith("For every child: Call “Peanut toast” “Egg toast”. “Wren”: A reaction to “Egg”", asked, StringComparison.Ordinal);
+        Assert.Contains("“Jay”: A reaction to “Egg”", asked, StringComparison.Ordinal);
+        (asked, text) = await helper.AskAsync("delete_food", new { id = (int)toast["id"]! });
+        Assert.StartsWith("For every child: Delete the food “Egg toast”", asked, StringComparison.Ordinal);
+        Assert.StartsWith("For every child: Deleted.", text, StringComparison.Ordinal);
+        Assert.Equal("every child", (string)(await helper.ReadAsync("restore_food", new { id = (int)toast["id"]! }))["for"]!);
+        (asked, _) = await helper.AskAsync("delete_baby_meal", new { id = plain });
+        Assert.StartsWith("For every child: Delete the meal “Fruit”", asked, StringComparison.Ordinal);
+        Assert.Equal("every child", (string)(await helper.ReadAsync("restore_baby_meal", new { id = plain }))["for"]!);
     }
 
     /// <summary>The tools run in the front, wherever the part does.</summary>

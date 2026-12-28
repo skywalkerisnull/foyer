@@ -15,11 +15,14 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     private const string Hours = "The least time between doses, from the label, a pharmacist or a doctor. Never your own figure.";
     private const string Most = "The most doses in any periodHours. 0 for no such limit.";
 
-    [Rpc("ListMedicines")]
+    [Rpc("ListMedicines", "ListBabies")]
     [McpServerTool(Name = "list_medicines", Title = "Medicines", ReadOnly = true, OpenWorld = false)]
     [Description("Every medicine, how often it may be given, and whether another dose may be given now: status.state, and status.nextDoseTime when it's too soon.")]
-    public async Task<string> List([Description("With what's been deleted.")] bool deleted = false, CancellationToken ct = default) =>
-        tell.List("medicines", deleted ? await api.MedicinesWithDeletedAsync(ct) : await api.MedicinesAsync(ct));
+    public async Task<string> List([Description("With what's been deleted.")] bool deleted = false, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
+    {
+        using var whose = tell.Only(await tell.ChildAsync(child));
+        return tell.List("medicines", deleted ? await api.MedicinesWithDeletedAsync(ct) : await api.MedicinesAsync(ct));
+    }
 
     [Rpc("CreateMedicine")]
     [AsksFirst(Says = nameof(SaysAdd))]
@@ -109,13 +112,14 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
         return $"Bring back the medicine {AsksFirstAttribute.Named(medicine.Name)}. {All(medicine)}";
     }
 
-    [Rpc("GetFormulaGuide", "UpdateFormulaSettings")]
+    [Rpc("GetFormulaGuide", "UpdateFormulaSettings", "ListBabies")]
     [AsksFirst(Says = nameof(SaysFormula))]
     [McpServerTool(Name = "change_formula_settings", Title = "Change the formula guide's settings", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes how the formula guide works out a feed. Only what's given changes.")]
     public async Task<string> Formula([Description("1 to 24. Leave out when saying the hours between them.")] double? feedsPerDay = null, [Description("Instead of feeds a day, 1 to 24.")] double? hoursBetweenFeeds = null, [Description("More or less than the published amount, -50 to 50.")] int? adjustmentPercent = null, [Description("1, 5 or 10.")] int? roundToMl = null,
-        [Description("Whether the amount is mentioned where a feed is logged.")] bool? suggest = null, [Description("Whether the adjustment is for expressed milk as well.")] bool? adjustExpressed = null, CancellationToken ct = default)
+        [Description("Whether the amount is mentioned where a feed is logged.")] bool? suggest = null, [Description("Whether the adjustment is for expressed milk as well.")] bool? adjustExpressed = null, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
+        using var whose = tell.Only(await tell.ChildAsync(child));
         var settings = (await api.FormulaAsync(null, null, tell.Zone, ct)).Settings;
         return tell.Of(await api.ChangeAsync(Fill(settings, feedsPerDay, hoursBetweenFeeds, adjustmentPercent, roundToMl, suggest, adjustExpressed), ct));
     }
@@ -132,9 +136,10 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     }
 
     /// <summary>How much to feed a baby is worked out from these.</summary>
-    [Rpc("GetFormulaGuide")]
+    [Rpc("GetFormulaGuide", "ListBabies")]
     private async Task<string?> SaysFormula(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
+        using var whose = tell.Only(await tell.ChildAsync(Telling.HeldOr<string>(call, "child")));
         var was = (await api.FormulaAsync(null, null, tell.Zone, ct)).Settings;
         var now = Fill(was, Telling.HeldOr<double?>(call, "feedsPerDay"), Telling.HeldOr<double?>(call, "hoursBetweenFeeds"), Telling.HeldOr<int?>(call, "adjustmentPercent"), Telling.HeldOr<int?>(call, "roundToMl"), Telling.HeldOr<bool?>(call, "suggest"), Telling.HeldOr<bool?>(call, "adjustExpressed"));
         string[] changes =
@@ -143,7 +148,7 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
             Said("To the nearest", $"{now.RoundToMl} mL", $"{was.RoundToMl} mL"), Said("Mentioned where a feed is logged", now.Suggest ? "yes" : "no", was.Suggest ? "yes" : "no"),
             Said("The adjustment for expressed milk too", now.AdjustExpressed ? "yes" : "no", was.AdjustExpressed ? "yes" : "no"),
         ];
-        return changes.All(c => c.Length == 0) ? null : $"Change how the formula guide works out a feed. {string.Join(" ", changes.Where(c => c.Length > 0))}";
+        return changes.All(c => c.Length == 0) ? null : tell.Say($"Change how the formula guide works out a feed. {string.Join(" ", changes.Where(c => c.Length > 0))}");
 
         static string Often(FormulaSettings s) => s.HasHoursBetweenFeeds ? $"one every {Words.Figure(s.HoursBetweenFeeds)} hours" : Words.Figure(s.FeedsPerDay);
         static string Said(string what, string now, string was) => now == was ? "" : $"{what}: {now}. It was: {was}.";
