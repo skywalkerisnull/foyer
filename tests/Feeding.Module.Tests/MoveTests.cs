@@ -126,7 +126,7 @@ public class MoveTests(Containers containers)
                 END LOOP;
             END $$;
             """)) await fill.ExecuteNonQueryAsync(Ct);
-        await using var keep = data.CreateCommand("""INSERT INTO "AppSettings" ("Key", "Value", "CreatedAt", "UpdatedAt") SELECT k, v, '2026-06-01Z', '2026-07-01Z' FROM (VALUES ('BabyProfile', $1), ('FormulaSettings', '{"FeedsPerDay":6,"AdjustmentPercentage":10}')) s(k, v) WHERE v IS NOT NULL""");
+        await using var keep = data.CreateCommand("""INSERT INTO "AppSettings" ("Key", "Value", "CreatedAt", "UpdatedAt") SELECT k, v, '2026-06-01Z', '2026-07-01Z' FROM (VALUES ('BabyProfile', $1), ('FormulaSettings', '{"UseCustomFeedingSchedule":true,"FeedsPerDay":6,"AdjustmentPercentage":10}')) s(k, v) WHERE v IS NOT NULL""");
         keep.Parameters.Add(new() { Value = (object?)profile ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
         await keep.ExecuteNonQueryAsync(Ct);
         return database;

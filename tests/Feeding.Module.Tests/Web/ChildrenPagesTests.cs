@@ -20,7 +20,7 @@ public class ChildrenPagesTests(Containers containers)
         await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
         var browser = await app.SignInAsync("sam");
         var home = await browser.PageAsync("/feeding/today");
-        Assert.DoesNotContain("baby=", home, StringComparison.Ordinal);
+        Assert.DoesNotContain("?baby=", home, StringComparison.Ordinal);
         Assert.DoesNotContain("Wren", await browser.PageAsync("/"), StringComparison.Ordinal);
         var page = await browser.PageAsync("/feeding/log/feed");
         Assert.Equal("1", Baby(page, "log-feed"));
@@ -52,12 +52,17 @@ public class ChildrenPagesTests(Containers containers)
         Assert.Single((await api.GetAsync<ListFeedsResponse>($"feeds?baby_id={second}")).Feeds);
         Assert.Empty((await api.GetAsync<ListFeedsResponse>("feeds?baby_id=1")).Feeds);
 
-        // One that carries none is refused, whatever its address and the cookie say, and what was typed is still there.
+        // One that carries none is refused, whatever its address and the cookie say.
         var (_, fields) = Browsing.Form(theirs, "log-feed", ("breast_minutes", "17"), ("baby", null));
         using var refused = await browser.PostAsync("/feeding/log/feed?baby=1", new FormUrlEncodedContent(fields), Ct);
-        var said = await refused.Content.ReadAsStringAsync(Ct);
-        Assert.Contains("Say which child.", said, StringComparison.Ordinal);
-        Assert.Contains("value=\"17\"", said, StringComparison.Ordinal);
+        var again = await browser.PageAsync(refused.Headers.Location!.ToString());
+        Assert.Contains("nothing was saved", Browsing.Words(again), StringComparison.Ordinal);
+        Assert.Contains($"/feeding/log/feed?baby={second}", again, StringComparison.Ordinal);
+        // From a phone's queue it's said in the address, which is where the queue looks.
+        using var late = await browser.SendAsync(new HttpRequestMessage(HttpMethod.Post, "/feeding/log/feed") { Headers = { { "X-Foyer-Change", Rest.NewId() } }, Content = new FormUrlEncodedContent(fields) }, Ct);
+        Assert.Contains("error=", late.Headers.Location!.ToString(), StringComparison.Ordinal);
+        using var panel = await browser.PieceAsync(HttpMethod.Post, "/feeding/log/feed/panel", "/feeding/today", fields);
+        Assert.False(panel.Headers.Contains("HX-Redirect"));
         Assert.Equal(1, (await api.GetAsync<ListFeedsResponse>("feeds?baby_id=1")).Feeds.Count + (await api.GetAsync<ListFeedsResponse>($"feeds?baby_id={second}")).Feeds.Count);
     }
 

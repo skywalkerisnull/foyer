@@ -119,7 +119,7 @@ internal static class Everything
         var root = json!.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.EnumerateObject().Any(p => p.Name is "feedingEntries" or "sleepSessions" or "events" || p.Name.EndsWith("Measurements", StringComparison.Ordinal))) NotOurs();
         var theirs = Theirs();
-        var others = 0;
+        var (others, alone) = (0, root.TryGetProperty("babies", out var said) && said.GetArrayLength() == 1);
         var feeds = Rows<FeedingEntry>("feedingEntries", e => e.DateTime, (e, t) => e.DateTime = t).ToList();
         var measurements = ((IEnumerable<BaseMeasurement>)[.. Rows<TemperatureMeasurement>("temperatureMeasurements"), .. Rows<WeightMeasurement>("weightMeasurements"), .. Rows<HeightMeasurement>("heightMeasurements"), .. Rows<GrowthMeasurement>("growthMeasurements"),
                 .. Rows<HeadCircumferenceMeasurement>("headCircumferenceMeasurements"), .. Rows<SleepMeasurement>("sleepMeasurements")]).ToList();
@@ -194,7 +194,8 @@ internal static class Everything
                 if (one is not null)
                 {
                     if (one.IsDeleted) continue;
-                    if (theirs is { } id && one.BabyId != id)
+                    // One that doesn't say, in a file of one child, is theirs. In a file of several it's nobody's.
+                    if (theirs is { } id && one.BabyId != id && !(alone && one.BabyId == 0))
                     {
                         others++;
                         continue;

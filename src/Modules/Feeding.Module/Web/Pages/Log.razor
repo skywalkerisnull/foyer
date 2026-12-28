@@ -1,4 +1,5 @@
 @page "/feeding/log/{Kind}"
+@inject FeedingClient Api
 @inject Household Home
 @inject Logbook Book
 @inject NavigationManager Nav
@@ -8,6 +9,16 @@
 {
     <div class="wrap narrow fd" data-zone="@Home.Zone.Id">
         <div class="head"><h1>@LogForm.TitleOf(Kind)</h1></div>
+        @if (children.Count > 0)
+        {
+            <p class="wrong" role="alert">That didn't say which child it was for, so nothing was saved. Choose, and enter it again.</p>
+            <div class="btns">
+                @foreach (var (child, n) in children.Select((c, n) => (c, n + 1)))
+                {
+                    <a class="btn" href="/feeding/log/@Kind?baby=@child.Id">@(child.Name.Length > 0 ? child.Name : $"Child {n}")</a>
+                }
+            </div>
+        }
         @if (Kind == "reaction")
         {
             <PhoneFirst />
@@ -22,6 +33,9 @@
     [SupplyParameterFromQuery] private int? Food { get; set; }
     [SupplyParameterFromQuery] private string? Date { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    /// <summary>Sent from a page of before forms said whose they are, when there's more than one child.</summary>
+    [SupplyParameterFromQuery] private bool Unsaid { get; set; }
+    private IReadOnlyList<Baby> children = [];
     private Posted? posted;
     private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
 
@@ -29,13 +43,17 @@
     {
         if (!Logbook.Kinds.Contains(Kind)) throw new ApiNotFoundException();
         Rights.Need(Kind);
+        if (Unsaid) children = [.. (await Api.BabiesAsync()).Where(b => !b.PutAway)];
+        if (Context.Request.HasFormContentType && await Api.WhoseAsync() is null) Nav.NavigateTo($"/feeding/log/{Kind}?{(Later ? "error=" + Uri.EscapeDataString("It doesn't say which child it's for. Enter it again.") : "unsaid=true")}");
         posted = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : Book.Fresh(Food, Date);
     }
+
+    private bool Later => Context.Request.Headers.ContainsKey("X-Foyer-Change");
 
     private async Task SaveAsync()
     {
         // Sent later by Foyer's queue, when there was no connection. Only then is the phone's own clock asked when a sleep ended.
-        var later = Context.Request.Headers.ContainsKey("X-Foyer-Change");
+        var later = Later;
         var outcome = await Book.SaveAsync(later ? posted!.With("later", "true") : posted!.With("ended", "").With("later", ""), Context.RequestAborted);
         // The queue takes a page for a success, whatever is written on it.
         if (outcome.Said is null && later) Nav.NavigateTo($"/feeding/log/{Kind}?error={Uri.EscapeDataString(string.Join(" ", outcome.Errors.Values))}");

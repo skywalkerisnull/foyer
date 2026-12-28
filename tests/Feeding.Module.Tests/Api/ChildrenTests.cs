@@ -87,16 +87,16 @@ public class ChildrenTests(Containers containers)
             ("feeds", await api.PostAsync<Feed>("feeds?baby_id=1", new Feed { Breast = true })), ("nappies", await api.PostAsync<Nappy>("nappies?baby_id=1", new Nappy { Wet = NappySize.Small })),
             ("sleeps", await api.PostAsync<Sleep>("sleeps?baby_id=1", new Sleep { StartTime = Rest.Ago(3), EndTime = Rest.Ago(2) })), ("doses", await api.PostAsync<Dose>("doses?baby_id=1", new Dose { MedicineId = medicine.Id })),
             ("measurements", await api.PostAsync<Measurement>("measurements?baby_id=1", new Measurement { WeightKg = 6 })), ("events", await api.PostAsync<Event>("events?baby_id=1", new Event { Title = "First laugh", Category = EventCategory.Milestone })),
-            ("reactions", await api.PostAsync<Reaction>("reactions?baby_id=1", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg } })),
+            ("reactions", await api.PostAsync<Reaction>("reactions?time_zone=UTC&baby_id=1", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg } })),
             ("servings", Assert.Single((await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { BabyId = 1, FoodIds = { egg }, TimeZone = Sydney })).Servings)),
         ];
         foreach (var (path, kept) in all)
         {
             var id = kept.Descriptor.FindFieldByName("id").Accessor.GetValue(kept);
             foreach (var (method, at) in new[] { (HttpMethod.Get, ""), (HttpMethod.Put, ""), (HttpMethod.Delete, ""), (HttpMethod.Post, ":restore") })
-                Assert.True(await api.StatusAsync(method, $"{path}/{id}{at}?baby_id={second}", method == HttpMethod.Put ? kept : null) == HttpStatusCode.NotFound, $"{method} {path}{at}");
+                Assert.True(await api.StatusAsync(method, $"{path}/{id}{at}?time_zone=UTC&baby_id={second}", method == HttpMethod.Put ? kept : null) == HttpStatusCode.NotFound, $"{method} {path}{at}");
             Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(HttpMethod.Get, $"{path}/{id}?baby_id=1"));
-            Assert.DoesNotContain("\"id\"", await api.GetStringAsync($"feeding/v1/{path}?baby_id={second}", Ct), StringComparison.Ordinal);
+            Assert.DoesNotContain("\"id\"", await api.GetStringAsync($"feeding/v1/{path}?baby_id={second}{(path == "servings" ? $"&first={DateTime.UtcNow.AddDays(-2):yyyy-MM-dd}&last={DateTime.UtcNow.AddDays(1):yyyy-MM-dd}" : "")}", Ct), StringComparison.Ordinal);
         }
     }
 
@@ -134,7 +134,7 @@ public class ChildrenTests(Containers containers)
         await api.PostAsync<Dose>("doses?baby_id=1", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(1) });
         await api.PostAsync<Feed>("feeds?baby_id=1", new Feed { Formula = true, FormulaMl = 90, VitaminD = true });
         await api.PostAsync<Measurement>("measurements?baby_id=1", new Measurement { WeightKg = 6 });
-        await api.PostAsync<Reaction>("reactions?baby_id=1", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg } });
+        await api.PostAsync<Reaction>("reactions?time_zone=UTC&baby_id=1", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg } });
         await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { BabyId = 1 });
         await api.PutAsync<FormulaSettings>("formula-guide/settings?baby_id=1", new FormulaSettings { FeedsPerDay = 5, RoundToMl = 10 });
 
@@ -158,8 +158,8 @@ public class ChildrenTests(Containers containers)
         await api.PostAsync<Dose>($"doses?only_if_due=true&baby_id={second}", new Dose { MedicineId = medicine.Id });
         Assert.Equal(1, (await api.GetAsync<Medicine>($"medicines/{medicine.Id}?baby_id={second}")).Status.DosesInPeriod);
         Assert.Equal(1, (await api.GetAsync<Medicine>($"medicines/{medicine.Id}?baby_id=1")).Status.DosesInPeriod);
-        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { BabyId = second });
-        await api.PostAsync<Sleep>("sleeps:end", new EndSleepRequest { BabyId = second });
+        var nap = await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { BabyId = second });
+        await api.PostAsync<Sleep>($"sleeps/{nap.Id}:end?baby_id={second}");
         Assert.NotNull((await api.GetAsync<GetTodayResponse>("today?time_zone=UTC&baby_id=1")).CurrentSleep);
         Assert.Null((await api.GetAsync<GetTodayResponse>($"today?time_zone=UTC&baby_id={second}")).CurrentSleep);
     }
@@ -264,5 +264,11 @@ public class ChildrenTests(Containers containers)
         }
 
         Assert.Equal(HttpStatusCode.BadRequest, (await BringAsync(api, file)).Status);
+
+        // One in it that doesn't say whose it is isn't anybody's, and nothing of it is brought in quietly.
+        var unsaid = JsonNode.Parse(file)!;
+        unsaid["feedingEntries"]!.AsArray().Add(JsonNode.Parse("""{"DateTime":"2026-12-20T14:30:00Z","IsIF":true,"AmountFormula":"60"}"""));
+        Assert.Contains("of another child", (await BringAsync(api, unsaid.ToJsonString(), "&baby_id=1")).Text, StringComparison.Ordinal);
+        Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds?baby_id=1&show_deleted=true")).Feeds);
     }
 }
