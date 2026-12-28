@@ -29,7 +29,7 @@
     }
     @foreach (var (title, foods) in rest)
     {
-        <details class="past" open="@(rest.Count == 1 || foods.Any(f => chosen.Contains(f.Id)))"><summary>@title&nbsp;<small>@foods.Count</small></summary>
+        <details class="past" open><summary>@title&nbsp;<small>@foods.Count</small></summary>
             <div class="picks">
             @foreach (var f in foods)
             {

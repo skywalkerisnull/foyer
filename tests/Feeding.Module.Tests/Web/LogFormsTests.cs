@@ -243,4 +243,49 @@ public class LogFormsTests(Containers containers)
         await api.PutAsync<PlannedMeal>("plans", new PlannedMeal { Date = $"{Today.AddDays(13):yyyy-MM-dd}", MealOfDay = MealOfDay.Snack, Items = { new PlannedItem { FoodId = pear.Id } } });
         Assert.Contains("2 of 56 meals planned", Browsing.Words(await browser.PageAsync("/feeding/solids/plan")));
     }
+
+    [Fact]
+    public async Task Vitamin_d_says_when_its_been_given_today_and_boxes_say_what_to_write()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        Assert.Contains("Not given yet today", Browsing.Words(await browser.PageAsync("/feeding/log/feed")));
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90, VitaminD = true });
+        Assert.Contains("Already given today", Browsing.Words(await browser.PageAsync("/feeding/log/feed")));
+        foreach (var kind in (string[])["feed", "nappy", "measurement", "solids", "event", "reaction"]) Assert.Matches("<textarea[^>]*name=\"notes\"[^>]* placeholder=\"[^\"]{6,}\"", await browser.PageAsync($"/feeding/log/{kind}"));
+        // Short to look at, and in full to hear.
+        Assert.Matches("(?s)Wet</legend>.*None.*aria-hidden=\"true\">S<.*Small.*>M<.*Medium.*>L<.*Large", await browser.PageAsync("/feeding/log/nappy"));
+        var solids = await browser.PageAsync("/feeding/log/solids");
+        Assert.True(solids.IndexOf(">Meal</legend>", StringComparison.Ordinal) is > 0 and var meal && meal < solids.IndexOf("What was eaten</legend>", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Every_food_can_be_logged_from_the_grid_but_what_was_reacted_to_or_is_made_from_or_named_after_it()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var (peanut, pear) = (await api.FoodAsync("Peanut", allergen: true), await api.FoodAsync("Pear"));
+        var (sauce, named, purée) = (await api.FoodAsync("Satay", from: peanut.Id), await api.FoodAsync("Peanut butter"), await api.FoodAsync("Pear purée", from: pear.Id));
+        string Row(string page, int food) => Regex.Match(page, $"<tr data-food=\"{food}\".*?</tr>", RegexOptions.Singleline).Value;
+        var before = await browser.PageAsync("/feeding/solids");
+        foreach (var food in new[] { peanut, pear, sauce, named, purée }) Assert.Contains($"/feeding/log/solids?food={food.Id}&", Plain(Row(before, food.Id)));
+        Assert.Matches("id=\"other-foods\"[^>]* open", before);
+        await api.PostAsync<Reaction>($"reactions?time_zone={Sydney}", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { peanut.Id } });
+        var after = await browser.PageAsync("/feeding/solids");
+        foreach (var food in new[] { peanut, sauce, named }) Assert.DoesNotContain("/feeding/log/solids", Row(after, food.Id));
+        foreach (var food in new[] { pear, purée }) Assert.Contains("/feeding/log/solids", Row(after, food.Id));
+    }
+
+    [Fact]
+    public async Task The_plan_has_snack_before_dinner()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        Assert.Matches("Today.*Breakfast.*Lunch.*Snack.*Dinner.*Tomorrow", Browsing.Words(await browser.PageAsync("/feeding/solids/plan")));
+    }
+
+    /// <summary>In January, December is only last week, and in December January is only next.</summary>
+    [Theory, InlineData("2026-12-28", "2027-01-01", "Fri 1 Jan"), InlineData("2027-01-04", "2026-12-26", "Sat 26 Dec"), InlineData("2027-01-04", "2026-01-26", "26/01/2026"), InlineData("2026-12-28", "2026-01-26", "Mon 26 Jan")]
+    public void A_day_near_the_new_year_has_its_weekday(string today, string day, string said) =>
+        Assert.Equal(said, Feeding.Module.Web.Household.Day(DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture), DateOnly.Parse(today, System.Globalization.CultureInfo.InvariantCulture)));
 }

@@ -21,9 +21,10 @@
             <text>, save <Since At="Since" /></text>
         }</button>
         @More
-        @if (Cancel)
+        @* The sheet has its own way to close. *@
+        @if (Cancel && !Of.Panel)
         {
-            <a class="btn" href="@Of.Back" data-close="@Of.Panel" data-panel="@Of.Panel">Cancel</a>
+            <a class="btn" href="@Of.Back">Cancel</a>
         }
     </div>
 </form>

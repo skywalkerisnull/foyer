@@ -38,7 +38,6 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.GotoAsync(app.Address + "feeding/solids/plan");
         await visit.LooksRightAsync(Named("plan", script, width));
         await page.GetByRole(AriaRole.Link, new() { Name = "Dinner, Today" }).ClickAsync();
-        await page.Locator("summary", new() { HasText = "Fruit" }).ClickAsync();
         await Food(page, "Banana").CheckAsync();
         await visit.LooksRightAsync(Named("plan-meal", script, width));
         await Button(page, "Save").ClickAsync();
@@ -46,7 +45,7 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
 
         // Log it from today, with something else and something new.
         await page.GotoAsync(app.Address + "feeding/today");
-        await Expect(page.Locator("#live-day")).ToContainTextAsync("today, dinner");
+        await Expect(page.Locator("#live-day")).ToContainTextAsync("Today, dinner");
         await visit.LooksRightAsync(Named("today-planned", script, width));
         await OpenAsync(page, "Solids");
         await Expect(Food(page, "Banana")).ToBeVisibleAsync();
@@ -68,7 +67,6 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         else
         {
             await Expect(Finder(page)).ToBeHiddenAsync();
-            await page.Locator("summary", new() { HasText = "Fruit" }).ClickAsync();
             await Food(page, "Açaí").CheckAsync();
         }
 
@@ -77,7 +75,7 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         await Button(page, "Save").ClickAsync();
         if (script) await Expect(page.Locator("#said")).ToContainTextAsync("and Kiwi recorded");
         await Expect(page.Locator("#live-day")).ToContainTextAsync("Kiwi");
-        await Expect(page.Locator("#live-day")).Not.ToContainTextAsync("today, dinner");
+        await Expect(page.Locator("#live-day")).Not.ToContainTextAsync("Today, dinner");
 
         await page.GotoAsync(app.Address + "feeding/solids");
         await Expect(page.Locator("#live-week")).ToContainTextAsync("Kiwi");
@@ -119,7 +117,6 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.GotoAsync($"{app.Address}feeding/solids/plan");
         await page.GetByRole(AriaRole.Link, new() { Name = "Dinner, Today" }).ClickAsync();
         await Expect(sure).ToHaveCountAsync(0);
-        await page.Locator("summary", new() { HasText = "Other" }).ClickAsync();
         await Food(page, "Egg").CheckAsync();
         await Button(page, "Save").ClickAsync();
         await Expect(wrong).ToHaveTextAsync("A reaction to Egg is recorded. Ask your doctor before giving it again.");
@@ -130,7 +127,6 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
 
         // Yes to egg isn't yes to an omelette.
         await sure.CheckAsync();
-        await page.Locator("summary", new() { HasText = "Other" }).ClickAsync();
         await Food(page, "Omelette").CheckAsync();
         await Button(page, "Save").ClickAsync();
         await Expect(wrong).ToContainTextAsync("counts for Omelette too");

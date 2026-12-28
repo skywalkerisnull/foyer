@@ -3,7 +3,8 @@
 (() => {
   'use strict';
   const LOG = /^\/feeding\/log\/(feed|nappy|sleep|dose|measurement|event|solids|reaction)$/;
-  const value = (form, name) => form.elements[name]?.value ?? '';
+  // What isn't shown isn't sent.
+  const value = (form, name) => (form.elements[name]?.disabled ? '' : form.elements[name]?.value ?? '');
   const zone = () => document.querySelector('.fd[data-zone]')?.dataset.zone;
   const MEASURES = [['weight_kg', 'kg'], ['length_cm', 'cm'], ['head_cm', 'cm'], ['temperature_c', '°C']];
   // "2026-12-27 03:10" where home is.
@@ -43,7 +44,7 @@
     if (value(form, '_handler') === 'log-event' && !value(form, 'title').trim()) return [form.elements.title, 'Say what happened.'];
     if (value(form, '_handler') === 'log-measurement') {
       const filled = MEASURES.map(([name]) => name).filter(name => value(form, name).trim());
-      if (filled.length === 0) return [form.elements.weight_kg, 'Enter what was measured.'];
+      if (filled.length === 0) return [form.elements[MEASURES.map(([name]) => name).find(name => !form.elements[name].disabled)], 'Enter what was measured.'];
       if (filled.length > 1 && filled.includes('temperature_c')) return [form.elements.temperature_c, 'Record a temperature on its own.'];
       for (const [name, unit] of MEASURES) {
         const box = form.elements[name], figure = Number(box.value.trim().replace(/(kg|cm|°c)$/i, '').trim().replace(',', '.'));
@@ -199,6 +200,13 @@
     // A form still open when the signal came back holds what was typed, and its answers are the server's own.
     if (!foyer.saved || !foyer.offline()) return;
     slept();
+    const vitaminD = document.getElementById('vitamin-d-now');
+    if (vitaminD) {
+      const given = foyer.waiting().some(change => LOG.test(change.url) && foyer.field(change, 'vitamin_d') === 'true' && foyer.field(change, 'date') === at(new Date()).slice(0, 10)), kept = at(new Date(foyer.saved));
+      vitaminD.textContent = given ? 'Already given today, on this phone' : kept.slice(0, 10) !== at(new Date()).slice(0, 10) ? "With no connection, it can't be said if it's been given today" : vitaminD.dataset.given === undefined ? `Not given by ${kept.slice(11)}. It may have been since` : vitaminD.textContent;
+      // What was marked as given may have been yesterday's.
+      if (given) vitaminD.dataset.given = ''; else if (kept.slice(0, 10) !== at(new Date()).slice(0, 10)) delete vitaminD.dataset.given;
+    }
     // Saved some time ago, and shown each time: a new record and the time now, or two feeds would count as one.
     const [date, now] = at(new Date()).split(' ');
     if (at(new Date(foyer.saved)).slice(0, 10) !== date) for (const title of document.querySelectorAll('.fd .sub')) if (title.textContent === 'Planned for today') title.textContent = 'Planned for the day this page was kept';

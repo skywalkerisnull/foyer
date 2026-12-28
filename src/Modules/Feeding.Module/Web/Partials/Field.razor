@@ -3,7 +3,7 @@
     <label for="@Name">@Label</label>
     @if (Long)
     {
-        <textarea class="box" id="@Name" name="@Name" rows="2" maxlength="@Max" aria-invalid="@(Of.Error(Name) is null ? null : "true")" aria-describedby="@Name-error">@Of.Posted[Name]</textarea>
+        <textarea class="box" id="@Name" name="@Name" rows="2" maxlength="@Max" placeholder="@Placeholder" aria-invalid="@(Of.Error(Name) is null ? null : "true")" aria-describedby="@Name-error">@Of.Posted[Name]</textarea>
     }
     else
     {

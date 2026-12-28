@@ -282,7 +282,51 @@
     for (const kind of ['input', 'change']) box.dispatchEvent(new Event(kind, { bubbles: true }));
   });
 
-  const came = () => { ready(); steps(); moves(); shifts(); suggests(); mealtime(); arrived(); };
+  // How many kinds one feed is of. Only more than one needs saying on the button.
+  const kinds = () => {
+    for (const first of document.querySelectorAll('.fd form [name=breast]')) {
+      const on = ['breast', 'ebm', 'formula'].filter(name => first.form.elements[name]?.checked).length, legend = first.closest('fieldset').querySelector('legend'), save = first.form.querySelector('.btns .btn.p');
+      legend.textContent = on ? `What \u00b7 ${on} selected` : 'What';
+      if (save) save.textContent = on > 1 ? 'Save combo feed' : 'Save';
+    }
+  };
+  document.addEventListener('change', event => { if (['breast', 'ebm', 'formula'].includes(event.target.name)) kinds(); });
+
+  // What's being measured is chosen first, so that Save is in sight. What isn't shown isn't sent. A temperature goes by itself.
+  const only = (form, on) => {
+    for (const one of form.querySelectorAll('[data-measure]')) {
+      const box = one.querySelector('input'), is = on.includes(box.name);
+      one.hidden = !is;
+      for (const each of one.querySelectorAll('input')) each.disabled = !is;
+      form.querySelector(`[data-pick="${box.name}"]`).setAttribute('aria-pressed', String(is));
+    }
+  };
+  const measures = () => {
+    for (const hint of document.querySelectorAll('.fd form [data-measures]')) {
+      const form = hint.closest('form'), all = [...form.querySelectorAll('[data-measure]')], row = Object.assign(document.createElement('div'), { className: 'seg tight measures' });
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', 'What was measured');
+      for (const one of all) {
+        const press = Object.assign(document.createElement('button'), { type: 'button', innerHTML: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>' });
+        press.append(one.dataset.measure);
+        if (one.dataset.measure === 'Temp') press.setAttribute('aria-label', 'Temperature');
+        press.dataset.pick = one.querySelector('input').name;
+        row.append(press);
+      }
+      hint.replaceWith(row);
+      const filled = all.map(one => one.querySelector('input')).filter(box => box.value.trim() || box.getAttribute('aria-invalid')).map(box => box.name);
+      only(form, filled.length ? filled : ['weight_kg']);
+    }
+  };
+  document.addEventListener('click', event => {
+    const press = event.target.closest?.('.fd [data-pick]');
+    if (!press) return;
+    const form = press.closest('form'), name = press.dataset.pick, was = [...form.querySelectorAll('[data-pick][aria-pressed=true]')].map(one => one.dataset.pick);
+    if (was.includes(name)) { if (was.length > 1) only(form, was.filter(one => one !== name)); return; }
+    only(form, name === 'temperature_c' ? [name] : [...was.filter(one => one !== 'temperature_c'), name]);
+  });
+
+  const came = () => { ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); arrived(); };
   came();
   document.addEventListener('foyer:page', came);
   document.addEventListener('feeding:fresh', () => changes(document));

@@ -235,6 +235,8 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         using (var api = await app.ApiAsync()) await api.PostAsync<Dose>("doses", new Dose { MedicineId = id });
         await app.GoAsync();
         await page.GotoAsync(app.Address + "feeding/log/feed");
+        // It has been given since this page was kept, by someone else.
+        await Expect(page.Locator("#vitamin-d-now")).ToContainTextAsync("It may have been since");
         await page.GetByText("Vitamin D given").ClickAsync();
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
@@ -336,7 +338,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         // Still typing, so the page isn't loaded again.
         await page.GetByLabel("Notes").FillAsync("typing");
         await BackAsync(app, visit);
-        await Button(page, "Save").ClickAsync();
+        await Button(page, "Save combo feed").ClickAsync();
         await Expect(page.Locator("#formula_ml-error")).ToContainTextAsync("whole number");
         await Expect(page.Locator("input[name=time]")).ToHaveValueAsync("00:01");
     }
@@ -373,6 +375,8 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
         // And it isn't given twice for want of being told.
         await Expect(page.Locator("#today .sums")).ToContainTextAsync("Given, not sent yet");
+        await page.GotoAsync(app.Address + "feeding/log/feed");
+        await Expect(page.Locator("#vitamin-d-now")).ToHaveTextAsync("Already given today, on this phone");
     }
 
     [Fact]

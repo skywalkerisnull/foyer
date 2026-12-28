@@ -166,6 +166,31 @@ public class LogFormsJourneyTests(Containers containers, Browsers browsers) : Jo
         Assert.True((await api.GetAsync<ListFoodsResponse>("foods")).Foods.Single(f => f.Name == "Cashew").Allergen);
     }
 
+    [Theory, MemberData(nameof(Ways))]
+    public async Task The_forms_and_the_plan_fit(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var (egg, porridge) = ((await api.FoodAsync("Scrambled egg", allergen: true)).Id, (await api.FoodAsync("Porridge")).Id);
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90, VitaminD = true });
+        foreach (var (day, meal, food) in new[] { (0, MealOfDay.Dinner, porridge), (1, MealOfDay.Breakfast, egg), (1, MealOfDay.Snack, porridge) })
+            await api.PutAsync<PlannedMeal>("plans", new PlannedMeal { Date = $"{DateTime.UtcNow.AddDays(day):yyyy-MM-dd}", MealOfDay = meal, Items = { new PlannedItem { FoodId = food } } });
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/solids/plan");
+        await visit.LooksRightAsync(Named("plog-plan", script, width));
+        if (width == 390) Assert.True(await page.Locator("#live-plan .plan-day").Nth(4).EvaluateAsync<bool>("d => d.getBoundingClientRect().top < 760"), "The fifth day isn't in view.");
+        foreach (var kind in (string[])["feed", "nappy", "measurement", "event"])
+        {
+            await page.GotoAsync(app.Address + "feeding/log/" + kind);
+            await visit.LooksRightAsync(Named("plog-" + kind, script, width));
+            if (kind != "nappy") continue;
+            var (none, large) = (await page.Locator(".seg.even label").Nth(0).BoundingBoxAsync(), await page.Locator(".seg.even label").Nth(3).BoundingBoxAsync());
+            Assert.Equal(none!.Y, large!.Y);
+            await page.GetByRole(AriaRole.Radio, new() { Name = "Medium" }).First.CheckAsync();
+        }
+    }
+
     [Theory, InlineData(390, false), InlineData(1280, true)]
     public async Task An_entry_is_changed_in_the_sheet_over_its_list(int width, bool dark)
     {
@@ -188,9 +213,9 @@ public class LogFormsJourneyTests(Containers containers, Browsers browsers) : Jo
         await Expect(page.Locator("dialog[open]")).ToHaveCountAsync(0);
         await Expect(row).ToContainTextAsync("95 mL");
         await Expect(page).ToHaveURLAsync(list);
-        // What was swapped in opens there as well. Cancel leaves it be.
+        // What was swapped in opens there as well. Closing leaves it be.
         await row.GetByRole(AriaRole.Link).ClickAsync();
-        await page.Locator("#log").GetByRole(AriaRole.Link, new() { Name = "Cancel" }).ClickAsync();
+        await page.Locator("dialog").GetByRole(AriaRole.Button, new() { Name = "Close" }).ClickAsync();
         await Expect(page.Locator("dialog[open]")).ToHaveCountAsync(0);
         await Expect(page).ToHaveURLAsync(list);
     }

@@ -26,9 +26,14 @@
     <Choice Name="attachment" Label="Attachment" Class="if-breast" Options="Attachments" />
     <Field Name="ebm_ml" Label="Expressed milk, mL" Step="10" Number="true" Max="4" Class="if-ebm" Hint="@Noted("ebm_note")" />
     <Field Name="formula_ml" Label="Formula, mL" Step="10" Number="true" Max="4" Class="if-formula" Hint="@(Noted("formula_note") ?? guide)" Suggest="suggested" />
-    <label class="pick"><input type="checkbox" name="vitamin_d" value="true" checked="@Of.Posted.Ticked("vitamin_d")" />Vitamin D given</label>
+    <div class="vit"><label><input type="checkbox" name="vitamin_d" value="true" checked="@Of.Posted.Ticked("vitamin_d")" aria-describedby="@(given is null ? null : "vitamin-d-now")" /><Icon Name="drop" /><span>Vitamin D given</span></label>
+        @if (given is { } times)
+        {
+            <p class="n" id="vitamin-d-now" data-given="@(times > 0)">@(times switch { 0 => "Not given yet today", 1 => "Already given today", 2 => "Already given twice today", _ => $"Already given {times} times today" })</p>
+        }
+    </div>
     <When />
-    <Field Name="notes" Label="Notes" Long="true" Max="4000" />
+    <Field Name="notes" Label="Notes" Long="true" Placeholder="Such as settling, or position" Max="4000" />
     <AskSure Before="Vitamin D: " Label="Vitamin D was given. Record it anyway" />
 </LogShell>
 
@@ -39,6 +44,8 @@
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     private string? guide;
     private int? suggested;
+    /// <summary>How many times vitamin D has been given today, if that's known.</summary>
+    private int? given;
     /// <summary>When a breastfeed that's still going began.</summary>
     private Timestamp? began;
 
@@ -52,6 +59,8 @@
 
         try
         {
+            var vitaminD = await Api.VitaminDAsync(Home.Zone.Id, default);
+            given = vitaminD.FeedsToday + vitaminD.DosesToday;
             if (await Api.FormulaAsync(null, null, Home.Zone.Id, default) is { State: FormulaGuideState.Ready, Settings.Suggest: true, WeighedTime: { } weighed } found && Home.MinutesSince(weighed) <= 28 * 1440)
                 (guide, suggested) = ($"The guide is {found.MlPerFeed} mL a feed, for {Words.Figure(found.WeightKg)} kg", found.MlPerFeed);
         }

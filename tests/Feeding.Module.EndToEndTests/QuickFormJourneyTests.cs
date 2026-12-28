@@ -27,7 +27,8 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         var (less, box) = (await Press("Less: Formula, mL").BoundingBoxAsync(), await page.GetByLabel("Formula, mL", new() { Exact = true }).BoundingBoxAsync());
         Assert.True(less!.X + less.Width <= box!.X && Math.Abs(less.Y - box.Y) < 8, "The presses aren't beside the box.");
         await visit.LooksRightAsync($"quick-feed-{width}");
-        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#log legend").First).ToHaveTextAsync("What · 2 selected");
+        await Button(page, "Save combo feed").ClickAsync();
         await Expect(page.Locator("#today")).ToContainTextAsync("120 mL");
 
         await OpenAsync(page, "Measure");
@@ -41,6 +42,13 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         await Expect(page.Locator("#log form")).ToContainTextAsync("50 g more than last time");
         await weight.FillAsync("");
         await Expect(page.Locator("#log form")).Not.ToContainTextAsync("than last time");
+        // One at a time, and a temperature by itself.
+        await Expect(page.Locator("#log [data-measure]:visible")).ToHaveCountAsync(1);
+        await Press("Length").ClickAsync();
+        await Expect(page.Locator("#log [data-measure]:visible")).ToHaveCountAsync(2);
+        await Expect(Button(page, "Save")).ToBeInViewportAsync();
+        await Press("Temperature").ClickAsync();
+        await Expect(page.Locator("#log [data-measure]:visible")).ToHaveCountAsync(1);
         var heat = page.GetByLabel("Temperature, °C", new() { Exact = true });
         foreach (var (c, band) in new[] { ("35.9", "Below normal"), ("37.5", "Normal"), ("37.6", "Mild fever"), ("38.6", "High fever") })
         {
