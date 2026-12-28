@@ -123,7 +123,7 @@ public sealed class RunningFoyerTests(Services services)
         var answer = await SayAsync(parent, "alpha.pace", new { value = "2" });
         answer.EnsureSuccessStatusCode();
         // The change's own answer doesn't say what keeps it: that takes something that got through since.
-        Assert.False((await answer.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("trial").TryGetProperty("id", out _));
+        Assert.False((await answer.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("trial").GetProperty("id").GetString() is { Length: > 0 });
         // Changed again, it's still the first that it goes back to.
         (await SayAsync(parent, "alpha.pace", new { value = "3" })).EnsureSuccessStatusCode();
         await UntilAsync(() => InForce(foyer, "alpha.pace") == "3");
@@ -206,14 +206,14 @@ public sealed class RunningFoyerTests(Services services)
         Assert.Equal(HttpStatusCode.BadRequest, (await api.PutAsJsonAsync("/v1/settings/alpha.seats", new { value = "2" }, Ct)).StatusCode);
         Assert.Equal(rows, await AskAsync(foyer, "SELECT string_agg(v::text, ';' ORDER BY id) FROM home.setting_values v WHERE level IN (3, 4)"));
         // Turning something off is all that can be done, for the home and for everyone, and what was stored beside it stays.
-        Assert.Equal(HttpStatusCode.BadRequest, (await api.PutAsJsonAsync("/v1/settings/home.lumen", new { value = "true" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.PutAsJsonAsync("/v1/settings/alpha.specials", new { value = "true" }, Ct)).StatusCode);
         // Fixed on, too: that isn't in force meanwhile.
         (await api.PutAsJsonAsync("/v1/settings/home.assistants", new { value = "false" }, Ct)).EnsureSuccessStatusCode();
-        (await api.PutAsJsonAsync("/v1/settings/home.lumen", new { value = "false" }, Ct)).EnsureSuccessStatusCode();
+        (await api.PutAsJsonAsync("/v1/settings/alpha.specials", new { value = "false" }, Ct)).EnsureSuccessStatusCode();
         await UntilAsync(() => InForce(foyer, "home.assistants", "foyer") == "false");
         // Usually off already, it's said all the same, or it could be on again once what's stored counts.
-        Assert.Equal("false", await AskAsync(foyer, "SELECT value FROM home.setting_values WHERE setting = 'home.lumen' AND level = 4"));
-        Assert.Equal(rows, await AskAsync(foyer, "SELECT string_agg(v::text, ';' ORDER BY id) FROM home.setting_values v WHERE level IN (3, 4) AND NOT (level = 4 AND starts_with(setting, 'home.'))"));
+        Assert.Equal("false", await AskAsync(foyer, "SELECT value FROM home.setting_values WHERE setting = 'alpha.specials' AND level = 4"));
+        Assert.Equal(rows, await AskAsync(foyer, "SELECT string_agg(v::text, ';' ORDER BY id) FROM home.setting_values v WHERE level IN (3, 4) AND NOT (level = 4 AND setting IN ('home.assistants', 'alpha.specials'))"));
     }
 
     /// <summary>Turned off for one child meanwhile, she can't be put back until Foyer is started as usual, and then it's still off for her.</summary>
@@ -261,7 +261,7 @@ public sealed class RunningFoyerTests(Services services)
         await using var foyer = await StartAsync(split: false);
         using var parent = await foyer.ApiAsync("parent");
         (await SayAsync(parent, "alpha.seats", new { value = "5", most = 8, locked = true })).EnsureSuccessStatusCode();
-        Assert.Equal(("5", "false||8|5"), (InForce(foyer, "alpha.seats", "foyer"), await AskAsync(foyer, "SELECT concat_ws('|', locked, coalesce(value, ''), most, fixed_at) FROM home.setting_values WHERE setting = 'alpha.seats' AND level = 3")));
+        Assert.Equal(("5", "f||8|5"), (InForce(foyer, "alpha.seats", "foyer"), await AskAsync(foyer, "SELECT concat_ws('|', locked, coalesce(value, ''), most, fixed_at) FROM home.setting_values WHERE setting = 'alpha.seats' AND level = 3")));
         // Read again from what's kept, as when it starts, it's fixed all the same.
         await foyer.StopOneAsync("foyer");
         await foyer.StartOneAsync("foyer");
@@ -283,16 +283,16 @@ public sealed class RunningFoyerTests(Services services)
         Assert.Contains("Nothing was changed", refused);
         Assert.False((await OneAsync(parent, "alpha.seats")).TryGetProperty("says", out _));
         // Even where the limit is under what it usually is.
-        foreach (var most in new[] { "8", "3" })
+        foreach (var (most, seen) in new[] { ("8", "{}"), ("3", "{\"most\":8}") })
         {
-            await PostAsync(alex, "/running/say", ("id", "alpha.seats"), ("value", "4"), ("least", "1"), ("most", most));
+            await PostAsync(alex, "/running/say", ("id", "alpha.seats"), ("seen", seen), ("value", "4"), ("least", "1"), ("most", most));
             Assert.Equal(most, InForce(foyer, "alpha.seats", "foyer"));
             Assert.False((await OneAsync(parent, "alpha.seats")).GetProperty("says").TryGetProperty("value", out _));
         }
 
         // Loosened again, the box still has the three the old limit made of it, and that isn't chosen for anyone.
         Assert.Equal("3", (await OneAsync(parent, "alpha.seats")).GetProperty("withoutHousehold").GetString());
-        await PostAsync(alex, "/running/say", ("id", "alpha.seats"), ("value", "3"), ("least", "1"), ("most", "8"));
+        await PostAsync(alex, "/running/say", ("id", "alpha.seats"), ("seen", "{\"most\":3}"), ("value", "3"), ("least", "1"), ("most", "8"));
         Assert.Equal("8", InForce(foyer, "alpha.seats", "foyer"));
         Assert.False((await OneAsync(parent, "alpha.seats")).GetProperty("says").TryGetProperty("value", out _));
     }
