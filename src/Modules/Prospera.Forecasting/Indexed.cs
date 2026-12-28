@@ -1,6 +1,6 @@
 namespace Prospera.Forecasting;
 
-/// <summary>An amount that steps on each 1 July after the date it is as at.</summary>
+/// <summary>An amount that steps on <see cref="Assumptions.Rises"/> each year after the date it is as at.</summary>
 internal sealed class Indexed
 {
     private readonly int _rateBp;
@@ -21,14 +21,14 @@ internal sealed class Indexed
         // Those before the run have already happened.
         for (var year = _asAt.Year; year <= plan.Start.Year; year++)
         {
-            if (new DateOnly(year, 7, 1) <= plan.Start) Step(new(year, 7, 1));
+            if (plan.Assumptions.Rises.In(year) is var day && day <= plan.Start) Step(day);
         }
     }
 
     public long Cents { get; private set; }
 
-    public void Step(DateOnly firstOfJuly)
+    public void Step(DateOnly day)
     {
-        if (firstOfJuly > _asAt) Cents = Rates.Index(Cents, _rateBp);
+        if (day > _asAt) Cents = Rates.Index(Cents, _rateBp);
     }
 }

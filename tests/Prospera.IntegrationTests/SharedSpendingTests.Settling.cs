@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text;
 using Google.Protobuf;
 using Grpc.Core;
@@ -65,6 +66,35 @@ public partial class SharedSpendingTests
         Assert.Equal(0, joint.ContributionsInActualCents);
         Assert.Equal(18_50 + 42_00 + 129_95, (await bill.Month.Scene.MonthAsync(bill.Month.Sam, Day(2026, 12, 15))).UnsortedCents);
         Assert.Contains(await bill.Month.Home.ChangesAsync(bill.Payment.Id), c => c.Action == "settled");
+    }
+
+    [Fact, Foyer.Tests.Setting("prospera.settle_before"), Foyer.Tests.Setting("prospera.settle_older"), Foyer.Tests.Setting("prospera.settle_after")]
+    public async Task Purchases_are_looked_for_as_many_days_away_as_chosen()
+    {
+        await using var bill = await BillAsync((15, 7_77, "Kiosk"));
+        await bill.Api.UndoSettlingAsync(bill.Payment.Id, Ct);
+        // The first of the three is 10 days before the payment.
+        Assert.Equal(1, (await bill.ReadAsync()).SetCount);
+
+        await ChooseAsync("settle_before", "9");
+
+        Assert.Equal(0, (await bill.ReadAsync()).SetCount);
+        Assert.DoesNotContain(bill.Purchases[0].Id, await OlderAsync(older: false));
+
+        // Four days after it, so only once that is chosen. Older ones are asked for by a person.
+        Assert.Contains(bill.Purchases[0].Id, await OlderAsync());
+        Assert.DoesNotContain(bill.Purchases[^1].Id, await OlderAsync());
+        await ChooseAsync("settle_after", "4");
+        Assert.Contains(bill.Purchases[^1].Id, await OlderAsync());
+
+        // Sharing began 30 days before this one, and it says when what was bought before that is left out.
+        var later = (await bill.Month.Scene.TransferAsync(bill.Month.Scene.Everyday, bill.Month.SamCard, Day(2026, 12, 23), 5_55)).Incoming.Id;
+        Assert.NotNull((await bill.Api.GetCardPaymentAsync(later, true, Ct)).NothingBefore);
+        await ChooseAsync("settle_older", "30");
+        Assert.Null((await bill.Api.GetCardPaymentAsync(later, true, Ct)).NothingBefore);
+
+        async Task ChooseAsync(string setting, string value) => (await bill.Month.Home.Client.PutAsJsonAsync("/v1/settings/prospera." + setting, new { value }, Ct)).EnsureSuccessStatusCode();
+        async Task<string[]> OlderAsync(bool older = true) => [.. (await bill.ReadAsync(older)).Purchases.Select(p => p.TransactionId)];
     }
 
     [Fact]

@@ -3,6 +3,7 @@
 @using Prospera.Server.Web.Components.Charts
 @using Prospera.Server.Web.Components.Scenarios
 @inject ProsperaApiClient Api
+@inject HomeChoices Home
 @inject HouseholdClock Clock
 @if (scenarios is null) { return; } @* still loading *@
 @if (!open || scenarios.Count == 0)
@@ -176,7 +177,7 @@
         </ChildContent>
     </LaterPart>;
 
-    private int Period => ScenarioForms.PeriodOf(Years);
+    private int Period => ScenarioForms.PeriodOf(Years, Home);
     private Compared? Together => lines.Find(l => l.Ids.Count > 1);
     private IReadOnlyList<ScenarioTable.Row> Rows => [.. compared!.Results.Select((r, at) => new ScenarioTable.Row(lines[at].Name, $"s-{at + 1}", r))];
 

@@ -1,8 +1,10 @@
+@inject ISettings Settings
 <nav class="switch acc-periods" aria-label="Period">
-    @foreach (var each in ShareText.Periods) { <a href="@(ShareText.WithPeriod(Page, each.Period, PersonId))" aria-current="@(each.Period == Period ? "true" : null)"><span class="visually-hidden">@each.Name</span><span aria-hidden="true">@Short(each.Period)</span></a> }
+    @foreach (var each in ShareText.Periods) { <a href="@(ShareText.WithPeriod(Page, each.Period, ShareText.OpensOn(Settings, Context), PersonId))" aria-current="@(each.Period == Period ? "true" : null)"><span class="visually-hidden">@each.Name</span><span aria-hidden="true">@Short(each.Period)</span></a> }
 </nav>
 
 @code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [Parameter, EditorRequired] public string Page { get; set; } = "";
     [Parameter, EditorRequired] public HoldingPeriod Period { get; set; }
     [Parameter] public string? PersonId { get; set; }

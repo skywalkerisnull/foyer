@@ -116,7 +116,7 @@ internal static class ExportSheets
         ("Interest earned", p => p.InterestEarnedCents), ("Assets", p => p.AssetsCents), ("Debts", p => p.DebtsCents), ("Net worth", p => p.NetWorthCents),
     ];
 
-    public static void AddForecast(this Workbook book, RunForecastResponse run, HouseholdNames names, string personId, IReadOnlyList<TaxTable> tables)
+    public static void AddForecast(this Workbook book, RunForecastResponse run, HouseholdNames names, string personId, IReadOnlyList<TaxTable> tables, int oldAfter)
     {
         // The forecast has the names as they were entered.
         string Name(string accountId, string otherwise) => names.Account(accountId) is { } account && run.Accounts.Any(a => a.Id == accountId && a.Name == otherwise) ? account.Name : otherwise;
@@ -143,7 +143,7 @@ internal static class ExportSheets
             look.AddRow(Day(warning.Date), Cell.Text(kind), Cell.Text(what), Cell.Text(details));
         }
 
-        foreach (var account in WorthALook.Old(run))
+        foreach (var account in WorthALook.Old(run, oldAfter))
         {
             look.AddRow(Day(account.ValuedOn), Cell.Text("Old value"), Cell.Text($"{Name(account.Id, account.Name)} was last valued on {DayText.Short(account.ValuedOn)}"), Cell.Text(WorthALook.OldMore));
         }

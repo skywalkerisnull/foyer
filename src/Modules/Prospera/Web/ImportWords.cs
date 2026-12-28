@@ -12,6 +12,19 @@ internal static class ImportWords
     public static string Count(int count, string one, string? many = null) =>
         string.Create(CultureInfo.InvariantCulture, $"{count:N0} {(count == 1 ? one : many ?? one + "s")}");
 
+    /// <summary>How long an uploaded file is kept: "a day", "2 days" or "30 hours".</summary>
+    public static string Kept(int hours) => hours switch
+    {
+        1 => "an hour",
+        24 => "a day",
+        _ when hours % 24 == 0 => Count(hours / 24, "day"),
+        _ => Count(hours, "hour"),
+    };
+
+    /// <summary>"three days": as words up to nine, as pages say a few of something.</summary>
+    public static string Few(int count, string what) =>
+        $"{(count is > 0 and < 10 ? new[] { "one", "two", "three", "four", "five", "six", "seven", "eight", "nine" }[count - 1] : count.ToString(CultureInfo.InvariantCulture))} {what}{(count == 1 ? "" : "s")}";
+
     /// <summary>Which rows look like repeats and are saved all the same: "2 Apr “Coffee” −$5.00 looks like a repeat, but the bank’s balance counts it."</summary>
     public static string Counted(ImportPlanFile file)
     {

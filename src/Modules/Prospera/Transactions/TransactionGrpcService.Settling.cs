@@ -19,8 +19,7 @@ public sealed partial class TransactionGrpcService
     {
         var ct = context.CancellationToken;
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var budgets = new BudgetLines(db);
-        var sharing = await budgets.SharingAsync(ct);
+        var sharing = await budgetLines.SharingAsync(ct);
         var response = new ListCardPaymentsResponse();
         if (!sharing.IsOn) return response;
         if (!request.CountOnly)
@@ -37,7 +36,7 @@ public sealed partial class TransactionGrpcService
         var since = today.AddDays(-WaitingDays);
         var open = (await settler.PaymentsAsync(sharing, db.Transactions.AsNoTracking().Where(t => t.Date >= since && t.Date <= today && (t.Settling == Settling.None || t.Settling == Settling.Undone)), ct))
             .OrderByDescending(p => p.Row.Date).ThenByDescending(p => p.Row.Id).ToList();
-        var owing = open.Count == 0 ? Owing.Nothing : await budgets.OwingAsync(sharing, today, ct);
+        var owing = open.Count == 0 ? Owing.Nothing : await budgetLines.OwingAsync(sharing, today, ct);
         var search = await settler.SearchAsync(sharing, [.. open.Take(SearchesMost)], older: false, ct);
         void Waits(CardPaymentRow payment)
         {
@@ -70,12 +69,12 @@ public sealed partial class TransactionGrpcService
     {
         var ct = context.CancellationToken;
         var id = RpcErrors.ParseId("id", request.Id);
-        var sharing = await new BudgetLines(db).SharingAsync(ct);
+        var sharing = await budgetLines.SharingAsync(ct);
         var payment = await PaymentAsync(sharing, id, ct);
         if (payment.Row.Settling is Settling.Prospera or Settling.Person) return new() { Payment = ToMessage(payment, (await settler.SettledAsync(sharing, [payment], ct))[id], null, SettleDoubt.None, null) };
         // What fits is looked for in the days before it only: with more to choose from there is nearly always something that fits by chance.
         var near = (await settler.SearchAsync(sharing, [payment], older: false, ct))(payment);
-        var message = ToMessage(sharing, payment, near, near.FitsOf(payment), await new BudgetLines(db).OwingAsync(sharing, payment.Row.Date, ct));
+        var message = ToMessage(sharing, payment, near, near.FitsOf(payment), await budgetLines.OwingAsync(sharing, payment.Row.Date, ct));
         if (!request.Older) return new() { Payment = message };
         var older = (await settler.SearchAsync(sharing, [payment], older: true, ct))(payment);
         message.Purchases.Clear();
@@ -97,7 +96,7 @@ public sealed partial class TransactionGrpcService
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Everything that changes is on the card, so two people who choose at once take turns.
         await LockAsync([id!.Value], ct);
-        var sharing = await new BudgetLines(db).SharingAsync(ct);
+        var sharing = await budgetLines.SharingAsync(ct);
         var payment = await PaymentAsync(sharing, id.Value, ct);
         if (payment.Row.Version != request.Version) throw RpcErrors.Stale();
         if (payment.Row.Settling is Settling.Prospera or Settling.Person) throw RpcErrors.Precondition("What this payment was for is said already. Undo that first.");

@@ -4,7 +4,7 @@ using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Assistant;
 
-/// <summary>Removes the record of what assistants asked for after 90 days. Runs at start-up and every hour.</summary>
+/// <summary>Removes the record of what assistants asked for after <see cref="ProsperaSettings.CallsKept"/> days. Runs at start-up and every hour.</summary>
 internal sealed class AssistantCallCleaner(IServiceProvider services, TimeProvider clock, ILogger<AssistantCallCleaner> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -37,7 +37,7 @@ internal sealed class AssistantCallCleaner(IServiceProvider services, TimeProvid
     public static async Task CleanAsync(IServiceProvider services, CancellationToken ct)
     {
         await using var scope = services.CreateAsyncScope();
-        var before = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow() - AssistantCallEntity.KeptFor;
+        var before = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().AddDays(-scope.ServiceProvider.GetRequiredService<ISettings>().Get(ProsperaSettings.CallsKept));
         await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().AssistantCalls.Where(c => c.At <= before).ExecuteDeleteAsync(ct);
     }
 }

@@ -38,7 +38,7 @@
     private SharedSpending sharing = new();
 
     private string Lines(string budgetId, OwedMonth month, LineKind kind) =>
-        new BudgetAddress(names!.Budgets.First(b => b.Id == budgetId), BudgetView.Month, month.Month.ToDay(), Clock.Today()).Lines(kind);
+        new BudgetAddress(names!.Budgets.First(b => b.Id == budgetId), BudgetView.Month, month.Month.ToDay(), Clock.Today(), BudgetOpens.Of(Context, names.Budgets)).Lines(kind);
 
     protected override async Task OnInitializedAsync()
     {

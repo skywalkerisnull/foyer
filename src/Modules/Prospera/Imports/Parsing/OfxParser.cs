@@ -20,10 +20,11 @@ public static class OfxParser
     public static ParsedFile Parse(byte[] content) => ParseAll(content)[0];
 
     /// <summary>One file for each account with rows, in the order their first rows come.</summary>
-    public static IReadOnlyList<ParsedFile> ParseAll(byte[] content)
+    public static IReadOnlyList<ParsedFile> ParseAll(byte[] content, ImportLimits? limits = null)
     {
-        var text = ImportText.Decode(content);
-        var statement = new Statement();
+        limits ??= ImportLimits.Widest;
+        var text = ImportText.Decode(content, limits);
+        var statement = new Statement(limits);
         if (text.AsSpan().TrimStart().StartsWith("<?xml", StringComparison.OrdinalIgnoreCase)) ReadXml(text.TrimStart(), statement);
         else ReadSgml(text, statement);
         return statement.Finish();
@@ -159,7 +160,7 @@ public static class OfxParser
         public AccountKind? Kind { get; init; }
     }
 
-    private sealed class Statement
+    private sealed class Statement(ImportLimits limits)
     {
         private readonly List<Part> parts = [];
         private readonly Dictionary<string, string> fields = new(StringComparer.Ordinal);
@@ -181,7 +182,7 @@ public static class OfxParser
             if (tag is "CURRENCY" or "ORIGCURRENCY") inAmountCurrency = tag == "CURRENCY";
             if (tag is not ("STMTTRN" or "LEDGERBAL" or "AVAILBAL" or "BANKACCTFROM" or "CCACCTFROM")) return;
             EndSection();
-            if (tag == "STMTTRN" && count >= ImportText.MaxRows) throw ImportText.TooManyRows();
+            if (tag == "STMTTRN" && count >= limits.Rows) throw ImportText.TooManyRows(limits);
             section = tag;
         }
 
@@ -306,7 +307,7 @@ public static class OfxParser
             // An account is one of the file's once it has a row.
             if (current.Rows.Count + current.Problems.Count == 0)
             {
-                if (parts.Count >= ImportText.MaxAccounts) throw ImportText.TooManyAccounts();
+                if (parts.Count >= limits.Accounts) throw ImportText.TooManyAccounts(limits);
                 parts.Add(current);
             }
 

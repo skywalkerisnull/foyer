@@ -1,6 +1,8 @@
 @using Prospera.Contracts.V1
 @using Prospera.Server.Web
+@using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
+@inject HomeChoices Home
 @* On Foyer's Home, in the shell's own styles: what can be spent this week, then net worth. Nothing in it needs a forecast, so it is never slow. *@
 <section>
     @if (accounts == 0)
@@ -46,7 +48,7 @@
 
     private static string Figure(SafeToSpend safe) => SafeText.View(safe) == SafeView.NotSetUp ? MoneyText.Format(safe.CashCents) : $"{MoneyText.Format(Math.Abs(safe.SafeCents))} {SafeText.Is(safe)}";
 
-    private static string Where(Budget budget, SafeToSpend safe) => SafeText.View(safe) == SafeView.NotSetUp
+    private string Where(Budget budget, SafeToSpend safe) => SafeText.View(safe) == SafeView.NotSetUp
         ? $"{(budget.PersonId.Length == 0 ? "the joint" : $"{budget.Name}'s")} accounts. Add a pay, bills and envelopes to see what is safe to spend."
-        : $"{BudgetText.Budget(budget.Name)} {SafeText.When(safe)}";
+        : $"{BudgetText.Budget(budget.Name)} {SafeText.When(safe, Home.Get(ProsperaSettings.SafeWindow))}";
 }

@@ -16,7 +16,7 @@ namespace Prospera.Server.Holdings;
 /// that can't be right nothing is kept.
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs) : ShareService.ShareServiceBase
+public sealed partial class ShareGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs, ISettings settings) : ShareService.ShareServiceBase
 {
     public override async Task<ListEntriesResponse> ListEntries(ListEntriesRequest request, ServerCallContext context)
     {

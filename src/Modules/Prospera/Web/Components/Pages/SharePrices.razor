@@ -5,6 +5,7 @@
 @using Prospera.Server.Web.Components.Holdings
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject ISettings Settings
 @inject PersonClock Mine
 @if (securities is null) { return; } @* still loading *@
 <PanelPage Title="Enter prices" Subtitle="What one unit of each holding is worth" Back="/prospera/shares">
@@ -20,7 +21,7 @@
         <div class="form-grid">
             @foreach (var security in securities)
             {
-                <Field Name="@ShareForms.PriceName(security.Id)" Label="@($"{security.Code}, {security.Name}")" Hint="@ShareText.LastPrice(security, today)" inputmode="decimal" autocomplete="off" />
+                <Field Name="@ShareForms.PriceName(security.Id)" Label="@($"{security.Code}, {security.Name}")" Hint="@ShareText.LastPrice(security, today, Settings.Get(ProsperaSettings.PriceFresh))" inputmode="decimal" autocomplete="off" />
             }
         </div>
         <FarPriceCheck Many="true" />

@@ -1,6 +1,9 @@
 @page "/prospera/forecast/assumptions"
 @attribute [Panel]
+@using Prospera.Server.Infrastructure
+@using Prospera.Server.Forecasts
 @inject ProsperaApiClient Api
+@inject HomeChoices Home
 @if (names is null || assumed is null) { return; } @* still loading *@
 <PanelPage Title="Assumptions" Subtitle="Starting points, not predictions." Back="/prospera/forecast">
     <ChildContent>
@@ -10,7 +13,7 @@
         <dt>Tax settled each year on</dt><dd>@assumed.SettlementDay @Assumed.Month(assumed.SettlementMonth)</dd>
         <dt>Years ahead to begin with</dt><dd>@assumed.Years</dd>
     </dl>
-    <p class="small soft">An account with a rate of its own uses that instead. Bills, rent and spending rise with inflation on 1 July each year, and pay with wages.</p>
+    <p class="small soft">An account with a rate of its own uses that instead. Bills, rent and spending rise with inflation on @rises.Day @Assumed.Month(rises.Month) each year, and pay with wages.</p>
     <section class="part" id="deductions" aria-labelledby="deductions-head">
         <div class="part-head"><h2 id="deductions-head">Tax deductions</h2></div>
         @if (names.People.Count == 0) { <p>Nobody is in the household yet.</p> }
@@ -48,6 +51,9 @@
 </PanelPage>
 
 @code {
+    /// <summary>When prices and pay rise.</summary>
+    private Prospera.Forecasting.YearDay rises => PlanBuilder.RisesOn(Home);
+
     private HouseholdNames? names;
     private Assumptions? assumed;
     private Assumptions usual = new();

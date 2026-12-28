@@ -6,12 +6,13 @@ using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Web;
 
 namespace Prospera.Server.StartAgain;
 
 /// <summary>Clearing all of Prospera and putting it back. <see cref="KeptCopies"/> does the work; this says who may, and when.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson current, KeptCopies copies, TimeProvider clock, ILogger<StartAgainGrpcService> logger)
+public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson current, KeptCopies copies, TimeProvider clock, ISettings settings, ILogger<StartAgainGrpcService> logger)
     : StartAgainService.StartAgainServiceBase
 {
     /// <summary>What has to be typed.</summary>
@@ -29,12 +30,13 @@ public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson cu
         var ct = context.CancellationToken;
         var id = RequestId(request.RequestId);
         if (!string.Equals(request.Phrase.Trim(), Phrase, StringComparison.OrdinalIgnoreCase)) throw RpcErrors.Invalid("phrase", $"Type the words {Phrase} to go on.");
-        await RunAsync(id, StartAgainAct.Cleared, null, request.LatestId, async () =>
+        await RunAsync(id, StartAgainAct.Cleared, null, request.LatestId, request.KeptDays, async () =>
         {
             await current.RequireAsync(ct);
-            if (await db.StartAgains.CountAsync(s => s.GoneAt == null, ct) >= KeptCopies.Most)
+            var most = settings.Get(ProsperaSettings.CopiesKept);
+            if (await db.StartAgains.CountAsync(s => s.GoneAt == null, ct) >= most)
             {
-                throw RpcErrors.Precondition($"Nothing was cleared. Prospera keeps {KeptCopies.Most} copies at most, and has that many. Try again once the oldest is past its {KeptCopies.KeptFor.Days} days.");
+                throw RpcErrors.Precondition($"Nothing was cleared. Prospera keeps {ImportWords.Count(most, "copy", "copies")} at most, and has that many. Try again once the oldest is past its days.");
             }
 
             return await copies.ClearAsync(id, ct);
@@ -47,7 +49,7 @@ public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson cu
     {
         var ct = context.CancellationToken;
         var (id, copy) = (RequestId(request.RequestId), RpcErrors.ParseId("id", request.Id));
-        await RunAsync(id, StartAgainAct.PutBack, copy, request.LatestId, async () =>
+        await RunAsync(id, StartAgainAct.PutBack, copy, request.LatestId, request.KeptDays, async () =>
         {
             var now = clock.GetUtcNow();
             var from = await db.StartAgains.SingleOrDefaultAsync(s => s.Id == copy && s.GoneAt == null && s.KeptUntil > now, ct) ?? throw RpcErrors.NotFound("The kept copy was");
@@ -58,7 +60,7 @@ public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson cu
     }
 
     /// <summary>All or nothing, one at a time, and once for each request.</summary>
-    private async Task RunAsync(Guid id, StartAgainAct act, Guid? copyOf, string latest, Func<Task<KeptCounts>> work, CancellationToken ct)
+    private async Task RunAsync(Guid id, StartAgainAct act, Guid? copyOf, string latest, int told, Func<Task<KeptCounts>> work, CancellationToken ct)
     {
         db.Database.SetCommandTimeout(KeptCopies.Longest);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -73,6 +75,9 @@ public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson cu
             }
 
             if (await LatestAsync(ct) != latest) throw RpcErrors.Precondition("Prospera was cleared, or something was put back, since you opened this page. Nothing more was changed. Look at how it is now first.");
+            // Read once: what they were told is what is written down.
+            var keptDays = settings.Get(ProsperaSettings.CopiesKeptFor);
+            if (told != 0 && told != keptDays) throw RpcErrors.Precondition("How long a copy is kept was changed since you opened this page. Nothing was changed. Look at it again first.");
             // Before the work, which takes the caller away with everybody else.
             var (by, person) = (current.SignIn, await current.GetAsync(ct));
             var counts = await work();
@@ -80,7 +85,7 @@ public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson cu
             db.StartAgains.Add(new()
             {
                 Id = id, Act = act, At = now, ByName = person?.DisplayName ?? by.DisplayName, ByIssuer = by.Issuer, BySubject = by.Subject,
-                CopyOf = copyOf, KeptUntil = now + KeptCopies.KeptFor, Accounts = counts.Accounts, Transactions = counts.Transactions,
+                CopyOf = copyOf, KeptUntil = now.AddDays(keptDays), Accounts = counts.Accounts, Transactions = counts.Transactions,
             });
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);

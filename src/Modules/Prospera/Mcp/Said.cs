@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Prospera.Contracts.V1;
 using Prospera.Server.Accounts;
+using Prospera.Server.Forecasts;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Web;
 using Date = Google.Type.Date;
@@ -98,5 +99,9 @@ internal static class Said
     public static string ReadId(string argument, string value) =>
         Guid.TryParse(value, out var id) ? id.ToString() : throw new AssistantRefusal($"{argument}: this is not an id. Take ids from the other tools.");
 
-    public static int ReadYears(int years) => years is 1 or 5 or 10 or 30 ? years : throw new AssistantRefusal("years: choose 1, 5, 10 or 30.");
+    /// <summary>How many years ahead, of those the home offers; ten, or the nearest to it, when nothing is said.</summary>
+    public static int ReadYears(int? years, IReadOnlyList<int> offered) => years is not { } asked ? offered.MinBy(y => Math.Abs(y - UsualYears))
+        : offered.Contains(asked) ? asked : throw new AssistantRefusal($"years: choose {Horizons.Words(offered)}.");
+
+    public const int UsualYears = 10;
 }

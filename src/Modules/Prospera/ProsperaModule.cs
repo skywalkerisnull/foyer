@@ -12,6 +12,7 @@ using Prospera.Server.Goals;
 using Prospera.Server.Holdings;
 using Prospera.Server.Holdings.Reports;
 using Prospera.Server.Imports;
+using Prospera.Server.Imports.Parsing;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Loans;
 using Prospera.Server.NetWorth;
@@ -50,7 +51,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         Stylesheets: [.. ((string[])["tokens", "app", "home", "budget", "accounts", "plan", "activity", "setup"]).Select(n => $"{Files}css/{n}.css")],
         // In this order: a panel's links are its own before pages.js looks at them.
         Scripts: [.. ((string[])["app", "panel", "pages", "charts", "drop"]).Select(n => $"{Files}js/{n}.js")],
-        OwnStyles: true, Permissions: ProsperaPolicies.Permissions, KeepsNothing: true, Settings: TransferSettings.All);
+        OwnStyles: true, Permissions: ProsperaPolicies.Permissions, KeepsNothing: true, Settings: ProsperaSettings.All);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(ProsperaModule).Assembly, "assets");
 
@@ -59,7 +60,7 @@ public sealed class ProsperaModule : IModule, IHasCard
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddModuleDatabaseOfItsOwn<ProsperaDbContext>(QuietDatabase.Of(configuration), Id);
-        services.Configure<ForecastSettings>(configuration.GetSection(ForecastSettings.Section));
+        services.AddSingleton<HomeChoices>();
         services.AddSingleton<HouseholdClock>();
         services.AddScoped<CurrentPerson>();
         services.AddScoped<PersonClock>();
@@ -99,7 +100,8 @@ public sealed class ProsperaModule : IModule, IHasCard
         Guard<AccountGrpcService>(grpc);
         Guard<TransactionGrpcService>(grpc);
         Guard<CategoryGrpcService>(grpc);
-        Guard<ImportGrpcService>(grpc, ImportGrpcService.MaxRequestBytes);
+        // Fixed as it starts, so for the largest file there can ever be. The one in force is asked for with each file.
+        Guard<ImportGrpcService>(grpc, ImportLimits.Widest.CallBytes);
         Guard<NetWorthGrpcService>(grpc);
         Guard<RecurringGrpcService>(grpc);
         Guard<BudgetGrpcService>(grpc);
