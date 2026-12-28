@@ -85,6 +85,10 @@ public class ModelTests(Services services)
         var body = JsonSerializer.SerializeToUtf8Bytes(new Question("alpha.tidy", "Tidy", "This", "child", [], 100, null, false), JsonSerializerOptions.Web);
         var other = JsonSerializer.SerializeToUtf8Bytes(new Question("alpha.chat", "Tidy", "This", "child", [], 100, null, false), JsonSerializerOptions.Web);
 
+        // Not there, or sent to sign in as from any address a stranger tries.
+        bool Refused(HttpResponseMessage answer) => answer.StatusCode != HttpStatusCode.OK || At(answer) != foyer.Address.Authority;
+        static string At(HttpResponseMessage answer) => answer.RequestMessage!.RequestUri!.Authority;
+
         async Task<HttpStatusCode> KnockAsync(HttpClient who, string path, string? proof, byte[]? with = null)
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new ByteArrayContent(with ?? body) { Headers = { ContentType = new("application/json") } } };
@@ -93,7 +97,7 @@ public class ModelTests(Services services)
             foreach (var (name, value) in new[] { ("X-Forwarded-For", "127.0.0.1"), ("X-Forwarded-Host", "foyer:8080"), ("X-Original-URL", ModelsSetup.Ask), ("X-Forwarded-Prefix", "/_models") }) request.Headers.TryAddWithoutValidation(name, value);
             using var answer = await who.SendAsync(request, Ct);
             Assert.DoesNotContain("Hello.", await answer.Content.ReadAsStringAsync(Ct));
-            return answer.StatusCode;
+            return Refused(answer) && answer.IsSuccessStatusCode ? HttpStatusCode.Unauthorized : answer.StatusCode;
         }
 
         foreach (var who in new[] { nobody, alex, parent, helper })
@@ -101,7 +105,8 @@ public class ModelTests(Services services)
             foreach (var path in new[] { ModelsSetup.Ask, ModelsSetup.State })
             {
                 foreach (var forged in new[] { null, "", "true", new string('A', 400) }) Assert.Equal(HttpStatusCode.NotFound, await KnockAsync(who, path, forged));
-                Assert.NotEqual(HttpStatusCode.OK, (await who.GetAsync(path, Ct)).StatusCode);
+                using var looked = await who.GetAsync(path, Ct);
+                Assert.True(Refused(looked), path);
             }
 
             // As a part's page, and so through the front to a part's own container.
@@ -154,10 +159,14 @@ public class ModelTests(Services services)
         Assert.Equal("far", (string)foyer.Gateway.Asked.Last()["model"]!);
         Assert.DoesNotContain("read_notes", MockGateway.Offered(foyer.Gateway.Asked.Last()));
 
-        // Its model changes hands: it stops, then starts again knowing nothing of before.
+        // Its model changes hands, and it begins again knowing nothing of before.
         var id = talk.GetProperty("id").GetString()!;
         (await ChooseAsync(parent, "alpha.chat", "far")).EnsureSuccessStatusCode();
-        using (var stopped = await parent.PostAsJsonAsync("/v1/lumen/questions", new { text = "And now?", conversationId = id }, Ct)) Assert.Contains("application/json", stopped.Content.Headers.ContentType!.ToString());
+        await TalkAsync(parent, "And now?", id: id);
+        // Alpha isn't agreed for them, so it isn't in it, and nor is anything said to the other.
+        Assert.Equal("far", (string)foyer.Gateway.Asked.Last()["model"]!);
+        Assert.DoesNotContain("read_notes", MockGateway.Offered(foyer.Gateway.Asked.Last()));
+        Assert.DoesNotContain("What's on?", foyer.Gateway.Asked.Last()["messages"]!.ToJsonString().Replace("\\u0027", "'"));
         (await AgreeAsync(parent, "alpha.chat", Far)).EnsureSuccessStatusCode();
         foyer.Gateway.Does = (_, _) => new("Fresh.");
         var after = await TalkAsync(parent, "And after that?", id: id);

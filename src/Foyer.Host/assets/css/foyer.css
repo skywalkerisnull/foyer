@@ -72,6 +72,8 @@ form.find{display:flex;gap:10px;margin-bottom:8px}.find .box{flex:1}
 .btn.danger{color:var(--bad);border-color:var(--bad)}
 .part{flex-wrap:wrap}.part .grow{flex:1 1 120px}.part select{max-width:100%;min-height:44px;border-radius:12px;border:1.5px solid var(--strong);background:var(--surface);padding:0 10px;font-size:16px}:scope.js .part.now .save{display:none}.setting .box{max-width:100%}.setting select{max-width:min(100%,280px)}.setting input[type=number]{width:96px}
 @container app (max-width:799px){.part .onoff{order:1}.part .only,.part .save{order:2}.part .only{flex:1 0 calc(100% - 50px);margin-left:50px}.part .only select{width:100%}}
+.models .setting small{display:block}.models>*+.n{margin-top:12px}.models>h3{font-size:17px;font-weight:700;margin-top:26px;padding-bottom:6px}.models .setting .grow{flex-basis:100%}.models .setting select{flex:1 1 0;min-width:0;max-width:none}
+.stopped{border:1.5px solid var(--strong);border-radius:16px;padding:14px 16px;margin:14px 0}.stopped ul{list-style:disc;padding-left:22px;margin:6px 0;font-weight:640}
 section>.n+form{margin-top:16px}.field .n{margin:6px 0 0}
 .cal+.cal{border-top:1px solid var(--line)}.cal>form+form{margin:0 0 14px}
 .empty .btns{justify-content:center}.htmx-request.btn{opacity:.6}

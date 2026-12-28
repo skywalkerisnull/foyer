@@ -55,7 +55,7 @@ public sealed class ModuleSet
         if (permissions.CountBy(p => p.Id).FirstOrDefault(c => c.Value > 1) is { Key: { } twice }) throw new InvalidOperationException($"Two permissions are called '{twice}'.");
 
         WithLumen = catalogue.Where(m => m is ILumen && m.Tools.Count > 0).Select(m => m.Info.Id).ToHashSet(StringComparer.Ordinal);
-        ModelUses = [.. Known.SelectMany(m => (WithLumen.Contains(m.Id) ? [new ModelUse(m.Id + Chat, "Lumen", $"Lets Lumen look things up in {m.Name} for whoever is asking, and suggest changes for them to press. What it's asked and what it looks up is sent.")] : Array.Empty<ModelUse>()).Concat(m.Models ?? []))];
+        ModelUses = [.. Known.SelectMany(m => (WithLumen.Contains(m.Id) ? [new ModelUse(m.Id + Chat, "Lumen", $"Lets Lumen look things up in {m.Name} for whoever is asking, and suggest changes for them to press. What it's asked and what it looks up goes to whoever is turned on below.")] : Array.Empty<ModelUse>()).Concat(m.Models ?? []))];
         foreach (var (part, use) in Known.SelectMany(m => (m.Models ?? []).Select(u => (m.Id, u))))
         {
             if (!use.Id.StartsWith(part + ".", StringComparison.Ordinal) || use.Id.Length > 50 || use.Id.EndsWith('.') || !use.Id[(part.Length + 1)..].All(c => char.IsAsciiLetterLower(c) || c == '_')) throw new InvalidOperationException($"A use of a model can't be called '{use.Id}': it's its part's id, a dot, and small letters.");

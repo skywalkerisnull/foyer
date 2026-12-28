@@ -1,13 +1,13 @@
 @* Which model answers for each thing a part uses one for, and who may receive what that sends (ADR-0013). Nothing is ticked but what an adult ticked, and each tick is for one recipient by name. *@
 @using ModelUse = Foyer.Contracts.Home.V1.ModelUse
-<section id="models">
+<section id="models" class="models">
     <h2>AI models</h2>
     <p class="n">Whoever runs Foyer lists the models, and who receives what's sent to each. Nothing is sent until it's turned on here for that recipient. If a model comes to belong to somebody else, what used it stops until you agree to them.</p>
     @if (!Of.On) { <p class="note">AI models are off, under Foyer below, so nothing is sent whatever is on here.</p> }
     @if (!Of.Checked) { <p class="note">The gateway can't be asked just now which models it has, so one that's gone wouldn't be shown as gone.</p> }
     @if (stopped.Count > 0)
     {
-        <div class="note" role="status">
+        <div class="stopped" role="status">
             <p>Stopped, because who would receive it isn't who was agreed to:</p>
             <ul>@foreach (var (part, use) in stopped) { <li>@Called(part, use), now @use.SentTo</li> }</ul>
             <p>Each stays off until you turn it on for them below.</p>
@@ -15,7 +15,7 @@
     }
     <form class="li part setting" id="model-home" method="post" action="/settings/model">
         <AntiforgeryToken /><input type="hidden" name="of" value="home" />
-        <span class="grow"><strong id="model-home-title">For the home</strong><small id="model-home-about">@Answers(Of.Model) What every part goes by unless it has its own, and what answers a question asked from Home.</small></span>
+        <span class="grow"><strong id="model-home-title">For the home</strong><small id="model-home-about">What every part goes by unless it has its own, and what answers a question asked from Home.</small><small>@Answers(Of.Model)</small></span>
         @Pick("home", Of.Chosen, "What Foyer was set up with")
         <button class="btn save" aria-label="Save the home's model">Save</button>
     </form>
@@ -36,7 +36,7 @@
         {
             <form class="li part setting" id="@("model-" + use.Id)" method="post" action="/settings/model">
                 <AntiforgeryToken /><input type="hidden" name="of" value="@use.Id" />
-                <span class="grow"><strong id="@($"model-{use.Id}-title")">@use.Title</strong><small id="@($"model-{use.Id}-about")">@use.Description @(use.Background ? "It's sent by itself, with nobody asking. " : "")@Answers(use.Model)</small></span>
+                <span class="grow"><strong id="@($"model-{use.Id}-title")">@use.Title</strong><small id="@($"model-{use.Id}-about")">@use.Description @(use.Background ? "It's sent by itself, with nobody asking." : "")</small><small>@Answers(use.Model)</small></span>
                 @Pick(use.Id, use.Chosen, part.Uses.Count > 1 || part.Chosen.Length > 0 ? $"{part.Name}'s" : "The home's")
                 <button class="btn save" aria-label="@($"Save the model for {Called(part, use)}")">Save</button>
             </form>
@@ -66,8 +66,8 @@
 
     /// <summary>What answers now, and what's wrong with it when it can't.</summary>
     private string Answers(string alias) => Of.Models.FirstOrDefault(m => m.Alias == alias) is { } model
-        ? model.Gone ? $"The gateway no longer has {model.Title}, so nothing answers until another is chosen." : $"{model.Title} answers."
-        : alias.Length == 0 ? "None is chosen, so nothing answers." : $"“{alias}” isn't there any more, so nothing answers until another is chosen.";
+        ? model.Gone ? $"Nothing answers: the gateway no longer has “{model.Title}”. Choose another." : $"Answered by: {model.Title}."
+        : alias.Length == 0 ? "Nothing answers: no model is chosen." : $"Nothing answers: “{alias}” isn't there any more. Choose another.";
 
     private static string About(PartModels part, ModelUse use, ModelRecipient to)
     {
