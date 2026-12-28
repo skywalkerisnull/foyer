@@ -252,6 +252,19 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM prospera.people"));
     }
 
+    /// <summary>As when the clock was put back, or a backup went to a server whose clock is behind.</summary>
+    [Fact]
+    public async Task A_clear_from_a_time_still_to_come_refuses_nothing()
+    {
+        await LinkAsync("Alex");
+        await ClearAsync();
+        await RunAsync("UPDATE prospera.start_agains SET done_at = now() + interval '1 hour'");
+
+        await LinkAsync("Alex");
+
+        Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM prospera.people"));
+    }
+
     [Fact]
     public async Task What_began_before_it_was_put_back_is_refused_too_whoever_writes_it()
     {

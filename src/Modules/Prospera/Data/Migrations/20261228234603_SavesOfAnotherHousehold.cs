@@ -19,9 +19,10 @@ public partial class _20261228234603_SavesOfAnotherHousehold : Migration
             type: "timestamp with time zone",
             nullable: false,
             defaultValueSql: "clock_timestamp()");
+        // A time still to come is from before the clock was put back, and would refuse every save until then.
         // At a transaction's first write, which is the one that waits while everything is cleared. The record of clearing itself is written by whoever clears.
         migrationBuilder.Sql(Function("""
-                IF TG_TABLE_NAME <> 'start_agains' AND EXISTS (SELECT 1 FROM start_agains WHERE done_at > now()) THEN
+                IF TG_TABLE_NAME <> 'start_agains' AND EXISTS (SELECT 1 FROM start_agains WHERE done_at > now() AND done_at <= clock_timestamp()) THEN
                     RAISE EXCEPTION 'This began before Prospera was cleared or put back.' USING ERRCODE = 'ZH001';
                 END IF;
 
