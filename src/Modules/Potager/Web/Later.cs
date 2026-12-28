@@ -33,14 +33,15 @@ internal static class Later
         var everywhere = string.Join('\n', [build.Value, Api.Rpc.Day(clock.Today), clock.Zone.Id, http.Request.Cookies["foyer.theme"], .. PotagerPolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id), .. beds.Select(b => b.Id + b.Name + b.AreaName)]);
         var (all, seeds) = (await api.PlantingsAsync(ct: ct), await api.SeedsAsync(ct: ct));
         // A planting's page has every bed's clear spaces.
-        var spaces = string.Concat(beds.Select(b => { var its = b.Clone(); its.Water = null; its.Marks.Clear(); return its; }));
+        var spaces = string.Concat(beds.Select(b => { var its = b.Clone(); its.Water = null; its.Marks.Clear(); return its; })) + string.Concat(garden.Supports);
         // A fresh forecast isn't a new page while it says the same.
         foreach (var water in beds.Select(b => b.Water).OfType<Water>().Where(w => !w.WeatherStale)) water.WeatherAsOf = "";
         // A packet's page has what was sown from it, and every plant to choose from.
         var (sown, plants) = (all.ToLookup(p => p.PacketId), string.Concat(seeds.Count == 0 ? [] : (await api.PlantsAsync(ct)).Select(p => p.Id + p.Name)));
         var saves = all.Where(p => p.FinishedOn.Length == 0).Select(p => new { url = "/potager/plantings/" + p.Id, stamp = Stamp(p + spaces) })
             .Concat(seeds.Select(p => new { url = "/potager/seeds/" + p.Id, stamp = Stamp(p + plants + string.Concat(sown[p.Id])) }))
-            .Concat(beds.Select(b => new { url = "/potager/beds/" + b.Id, stamp = Stamp($"{b}{garden.Areas}{string.Concat(all.Where(p => p.BedId == b.Id && p.FinishedOn.Length > 0))}") }))
+            .Concat(beds.Select(b => new { url = "/potager/beds/" + b.Id, stamp = Stamp($"{b}{garden.Areas}{string.Concat(garden.Supports.Where(s => s.BedId == b.Id))}{string.Concat(all.Where(p => p.BedId == b.Id && p.FinishedOn.Length > 0))}") }))
+            .Concat(garden.Supports.Select(s => new { url = "/potager/supports/" + s.Id, stamp = Stamp(s + spaces + garden.Areas) }))
             // Each area's map, when there's more than one. The one last looked at is always kept.
             .Concat(garden.Areas.Where(_ => garden.Areas.Count > 1).Select(a => new { url = "/potager/garden/" + a.Id, stamp = Stamp(garden + string.Concat(all.Where(p => p.FinishedOn.Length > 0))) }));
         http.Response.Headers.CacheControl = "no-store";

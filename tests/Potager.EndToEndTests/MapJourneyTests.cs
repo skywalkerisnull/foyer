@@ -8,7 +8,7 @@ using static Microsoft.Playwright.Assertions;
 namespace Potager.EndToEndTests;
 
 /// <summary>The garden's map, on a phone. The garden is invented: 9 by 7 metres.</summary>
-public class MapJourneyTests(Services services, Browser browser)
+public partial class MapJourneyTests(Services services, Browser browser)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
     private static ILocator Button(IPage page, string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
@@ -83,17 +83,19 @@ public class MapJourneyTests(Services services, Browser browser)
         public Task StillAsync() => Page.WaitForFunctionAsync("() => !document.getAnimations().some(a => a.effect?.pseudoElement?.startsWith('::view-transition'))");
 
         /// <summary>One finger, put down, moved in steps and lifted: real touches, so the browser would scroll if it were going to.</summary>
-        public async Task DragAsync((double X, double Y) from, (double X, double Y) to)
+        public async Task DragAsync((double X, double Y) from, (double X, double Y) to, bool onMap = true)
         {
             await StillAsync();
+            // A finger off the map draws nothing, and what's missing would only be noticed later.
+            if (onMap) Assert.True(await Page.EvaluateAsync<bool>("([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('.map'))", new[] { from.X, from.Y }), $"There's no map at {from.X:0}, {from.Y:0}: it's off the screen, or under something.");
             var touch = await Page.Context.NewCDPSessionAsync(Page);
             Task SendAsync(string type, params object[] points) => touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = points });
             await SendAsync("touchStart", new { x = from.X, y = from.Y });
             for (var i = 1; i <= 8; i++) await SendAsync("touchMove", new { x = from.X + (to.X - from.X) * i / 8, y = from.Y + (to.Y - from.Y) * i / 8 });
             await SendAsync("touchEnd");
             await touch.DetachAsync();
-            // No finger is down again sooner, and a browser takes one that is for part of the same.
-            await Task.Delay(300, Ct);
+            // A tap within about 0.7 s of a drag's end gets no click from Chromium, wherever it lands, and the next one does. A person presses again; here it's waited out.
+            await Task.Delay(1200, Ct);
         }
     }
 
@@ -729,7 +731,7 @@ public class MapJourneyTests(Services services, Browser browser)
         Assert.NotEqual(box, await page.Locator(".map svg").First.GetAttributeAsync("viewBox"));
         Assert.EndsWith("/potager/garden", new Uri(page.Url).AbsolutePath, StringComparison.Ordinal);
         // Beside it, the page scrolls as ever.
-        await phone.DragAsync((195, frame.Y + frame.Height + 60), (195, frame.Y + frame.Height - 200));
+        await phone.DragAsync((195, frame.Y + frame.Height + 60), (195, frame.Y + frame.Height - 200), onMap: false);
         Assert.True(await page.EvaluateAsync<int>("document.querySelector('main').scrollTop") > 0);
         await phone.HasAsync("Box 1", "300 300 0 300 200");
         await Task.Delay(1000, Ct);
