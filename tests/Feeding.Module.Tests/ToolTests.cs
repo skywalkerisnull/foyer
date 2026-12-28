@@ -115,6 +115,26 @@ public class ToolTests(Containers containers)
         foreach (var said in (string[])["get_today", "000", "reaction", "Never work it", "wheeze", "hoarse", "swollen tongue", "swollen or tight throat", "collapse", "pale and floppy"]) Assert.Contains(said, helper.Client.ServerInstructions, StringComparison.Ordinal);
     }
 
+    /// <summary>An assistant that doesn't say which child is told so, wherever the part runs, and nothing is logged for the one someone last looked at.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task With_two_children_what_doesnt_say_whose_it_is_isnt_logged(bool split)
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, split);
+        await using var helper = await ConnectAsync(app);
+        var (asked, text) = await helper.AskAsync("add_child", new { name = "Jay" });
+        Assert.Contains("“Jay”", asked);
+        var second = (int)JsonNode.Parse(text)!["id"]!;
+        Assert.Contains("which child", (await helper.TryAsync("log_feed", new { breastMinutes = 12 })).Text);
+        Assert.Contains("which child", (await helper.TryAsync("list_medicines")).Text);
+        Assert.Equal(2, (await helper.ReadAsync("list_children"))["children"]!.AsArray().Count);
+        // A page says it for itself.
+        var browser = await app.SignInAsync("sam");
+        using (var page = await browser.GetAsync($"/feeding/log/feed?baby={second}", Ct)) Assert.Contains($"name=\"baby\" value=\"{second}\"", await page.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Contains("“Jay”", (await helper.AskAsync("delete_child", new { id = second })).Asked);
+        await helper.ReadAsync("log_feed", new { breastMinutes = 12 });
+        Assert.Equal("Jay", (string)(await helper.ReadAsync("restore_child", new { id = second }))["name"]!);
+    }
+
     /// <summary>The tools run in the front, wherever the part does.</summary>
     [Theory, InlineData(false), InlineData(true)]
     public async Task Today_is_read_and_a_day_is_logged_in_the_familys_own_time(bool split)

@@ -154,10 +154,10 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await Expect(state).ToContainTextAsync("Wait until");
         Assert.Equal("Half", await page.Locator("[name=notes]").InputValueAsync());
         visit.Failing = "/feeding/medicines/states";
-        await page.RouteAsync("**/feeding/medicines/states", r => r.AbortAsync());
+        await page.RouteAsync("**/feeding/medicines/states?*", r => r.AbortAsync());
         await page.EvaluateAsync(Look);
         await Expect(state).ToContainTextAsync("As of ");
-        await page.UnrouteAsync("**/feeding/medicines/states");
+        await page.UnrouteAsync("**/feeding/medicines/states?*");
         await page.EvaluateAsync(Look);
         await Expect(state).Not.ToContainTextAsync("As of ");
     }

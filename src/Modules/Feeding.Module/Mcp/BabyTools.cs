@@ -47,8 +47,8 @@ internal sealed class BabyTools(FeedingClient api, Telling tell)
     public async Task<string> Add(string name, [Description("YYYY-MM-DD.")] string? birthDate = null, BabySex? sex = null, [Description("A UUID; send the same one again if no answer came.")] string? clientId = null, CancellationToken ct = default) =>
         tell.Of(await api.AddAsync(new Baby { Name = name, BirthDate = birthDate ?? "", Sex = sex ?? BabySex.Unspecified, ClientId = clientId ?? Guid.NewGuid().ToString() }, ct));
 
-    private static string SaysAdd(IReadOnlyDictionary<string, JsonElement> call) =>
-        $"Add another child, {AsksFirstAttribute.Named(Telling.Held<string>(call, "name"))}{(Telling.HeldOr<string>(call, "birthDate") is { Length: > 0 } born ? $", born {born}" : "")}. From then on everything logged says whose it is.";
+    private static Task<string?> SaysAdd(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) => Task.FromResult<string?>(
+        $"Add another child, {AsksFirstAttribute.Named(Telling.Held<string>(call, "name"))}{(Telling.HeldOr<string>(call, "birthDate") is { Length: > 0 } born ? $", born {born}" : "")}. From then on everything logged says whose it is.");
 
     [Rpc("DeleteBaby")]
     [AsksFirst(Says = nameof(SaysDelete))]
