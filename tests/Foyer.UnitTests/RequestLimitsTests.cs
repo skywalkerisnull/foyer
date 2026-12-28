@@ -44,9 +44,11 @@ public sealed class RequestLimitsTests : IDisposable
     public RequestLimitsTests()
     {
         var modules = new ModuleSet([new Alpha(), new Watched()], new ConfigurationBuilder().Build());
-        settings = new(modules);
-        limits = new(settings, modules, new(Keys, TimeProvider.System), new ModelProof(Keys, TimeProvider.System), new SignInAt(), TimeProvider.System, NullLogger<RequestLimits>.Instance);
+        limits = Limits(modules, out settings);
     }
+
+    private static RequestLimits Limits(ModuleSet modules, out SettingsReader settings) =>
+        new(settings = new(modules), modules, new(Keys, TimeProvider.System), new ModelProof(Keys, TimeProvider.System), new SignInAt(), TimeProvider.System, NullLogger<RequestLimits>.Instance);
 
     public void Dispose() => limits.Dispose();
 
@@ -123,7 +125,11 @@ public sealed class RequestLimitsTests : IDisposable
     {
         Assert.Null(limits.Now(Asked("/v1/parts", from: "127.0.0.1")));
         Assert.Null(limits.Now(Asked("/v1/parts", from: "::ffff:127.0.0.1")));
-        Assert.Null(limits.Now(Asked("/watched/_assets/one.js")));
+        // A part's files are passed on uncounted only where it runs elsewhere. Asked of one that's here, or of none, nothing's there.
+        Assert.NotNull(limits.Now(Asked("/watched/_assets/none.js")));
+        Assert.NotNull(limits.Now(Asked("/nobody/_assets/none.js")));
+        using var split = Limits(new ModuleSet([new Watched()], new ConfigurationBuilder().AddInMemoryCollection([new("Remote:watched", "http://watched:8080")]).Build()), out _);
+        Assert.Null(split.Now(Asked("/watched/_assets/one.js")));
         HttpContext With(string header, string word)
         {
             var context = Asked("/v1/parts", from: "172.18.0.5");
@@ -188,6 +194,47 @@ public sealed class RequestLimitsTests : IDisposable
         }
     }
 
+    private static HttpContext Asked(string path, string what, string how, string cookie = "", string accept = "")
+    {
+        var context = Asked(path);
+        foreach (var (name, value) in new[] { ("Sec-Fetch-Dest", what), ("Sec-Fetch-Mode", how), ("Cookie", cookie), ("Accept", accept) }) if (value.Length > 0) context.Request.Headers[name] = value;
+        context.Request.Method = "GET";
+        return context;
+    }
+
+    /// <summary>Another site's page can have a browser here ask for anything, but only as a picture, a script, a frame or the like.</summary>
+    [Theory]
+    [InlineData("document", "navigate", "", true)]
+    [InlineData("empty", "navigate", "", true)] // passed on by js/sw.js
+    [InlineData("", "", "text/html,*/*;q=0.8", true)]
+    [InlineData("image", "no-cors", "", false)]
+    [InlineData("iframe", "navigate", "", false)]
+    [InlineData("empty", "cors", "text/html", false)]
+    [InlineData("", "", "image/avif,*/*;q=0.8", false)]
+    public void Only_a_page_gets_the_way_in_when_the_address_has_none_left(string what, string how, string accept, bool page)
+    {
+        const string Begun = ".AspNetCore.Correlation.abc=N";
+        Assert.Equal(page, RequestLimits.MaySignIn(Asked("/alpha/plan", what, how, accept: accept)));
+        Assert.Equal(!page, limits.IsNoWayBack(Asked("/signin-oidc", what, how, Begun, accept)));
+        // From no sign-in begun here it's no way back however it's asked for, and nowhere else is one.
+        Assert.True(limits.IsNoWayBack(Asked("/signin-oidc", what, how, "other=1", accept)));
+        Assert.False(limits.IsNoWayBack(Asked("/alpha/plan", what, how, "", accept)));
+    }
+
+    [Fact]
+    public void The_way_in_is_for_whoever_is_signed_out_and_for_pages()
+    {
+        HttpContext Page(string path) => Asked(path, "document", "navigate");
+        foreach (var path in new[] { "/v1/parts", "/alpha/hubs/live", "/health/ready" }) Assert.False(RequestLimits.MaySignIn(Page(path)));
+        var (post, nobody) = (Page("/"), Page("/"));
+        post.Request.Method = "POST";
+        nobody.User = new(new ClaimsIdentity([new("sub", "who")], "test"));
+        Assert.False(RequestLimits.MaySignIn(post));
+        Assert.False(RequestLimits.MaySignIn(nobody));
+        // Who has no place here can't use up what signing in needs.
+        Assert.NotEqual(limits.Now(nobody)!.Value.Whose, limits.Now(Page("/"))!.Value.Whose);
+    }
+
     /// <summary>What waits on a phone is sent again, and never dropped as refused.</summary>
     [Fact]
     public void Too_much_at_once_isnt_a_no_to_what_waits()
@@ -196,6 +243,9 @@ public sealed class RequestLimitsTests : IDisposable
         var offline = new Assets(modules).Read("js/offline.js");
         var live = offline[offline.IndexOf("async function live", StringComparison.Ordinal)..offline.IndexOf("const couldnt", StringComparison.Ordinal)];
         Assert.Matches(new Regex(@"status === 429\) throw"), live);
+        // And one sent with a tap is kept too, but only when it's what was turned away: the page after it says "GET", and by then it's done.
+        Assert.Contains("xhr?.status === 429 && xhr.getResponseHeader('" + RequestLimitsPipeline.Refused + "') === 'POST'", offline);
+        Assert.Contains("getResponseHeader('" + RequestLimitsPipeline.Refused + "') === 'GET'", new Assets(modules).Read("js/foyer.js"));
         Assert.Matches(new Regex(@"status === 429\) throw"), new Assets(modules).Read("js/sw.js"));
     }
 }

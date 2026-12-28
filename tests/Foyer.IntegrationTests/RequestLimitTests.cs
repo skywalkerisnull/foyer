@@ -40,10 +40,28 @@ public sealed class RequestLimitTests(Services services)
         Assert.Equal(8, (await no.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("code").GetInt32());
         // The same address, signed in: a page, which asks its own API several things, and isn't counted for them.
         Assert.Equal(0, Refused(await AskAsync(alex, "/", 40)));
-        // Signing in is counted by itself.
-        var tries = await AskAsync(stranger, "/signin-oidc", 40);
+        // Nor can it keep anyone there from signing in: not with the count for the address, nor by asking for the way back.
+        using var picture = From(foyer.NewBrowser(), "203.0.113.7");
+        picture.DefaultRequestHeaders.Add("Sec-Fetch-Dest", "image");
+        Assert.True(Refused(await AskAsync(picture, "/", 40)) > 20);
+        Assert.All(await AskAsync(picture, "/signin-oidc", 40), a => Assert.Equal(HttpStatusCode.BadRequest, a.StatusCode));
+        Assert.Equal(0, Refused(await AskAsync(stranger, "/signin-oidc", 40)));
+        using var robin = await foyer.SignInAsync("child-robin", on: From(foyer.NewBrowser(), "203.0.113.7"));
+        Assert.Equal(HttpStatusCode.OK, (await robin.GetAsync("/", Ct)).StatusCode);
+    }
+
+    /// <summary>From browsers that did begin one, the way back is counted by itself.</summary>
+    [Fact]
+    public async Task Signing_in_over_and_over_is_turned_away()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Least);
+        using var browser = From(foyer.NewBrowser(), "203.0.113.7");
+        Assert.Equal(HttpStatusCode.Redirect, (await browser.GetAsync("/", Ct)).StatusCode);
+        var tries = await AskAsync(browser, "/signin-oidc", 40);
         Assert.InRange(Refused(tries), 20, 30);
-        Assert.Contains("Wait a moment", await tries.First(a => a.StatusCode == HttpStatusCode.TooManyRequests).Content.ReadAsStringAsync(Ct));
+        var no = tries.First(a => a.StatusCode == HttpStatusCode.TooManyRequests);
+        Assert.Equal("GET", no.Headers.GetValues("X-Foyer-Refused").Single());
+        Assert.Contains("Try again</a>", await no.Content.ReadAsStringAsync(Ct));
     }
 
     [Theory, InlineData(false), InlineData(true)]
