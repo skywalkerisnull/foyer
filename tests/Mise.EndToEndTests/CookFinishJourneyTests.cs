@@ -176,6 +176,10 @@ public class CookFinishJourneyTests(E2eFixture fixture) : IAsyncLifetime
         await Expect(Phone(page).Locator(".step__count")).ToHaveTextAsync("Step 3 of 3");
         await Expect(page.Locator("nav.cook-nav #next")).ToHaveTextAsync("Finish");
         await Expect(Phone(page).Locator("a#note-first")).ToBeVisibleAsync();
+        // Its bar is at the bottom of the screen however short the step is, and "Add a timer" stands clear of what's under it.
+        var (bar, timer, steps) = (await page.Locator("nav.cook-nav:visible").BoundingBoxAsync(), await page.Locator(".kt-strip:visible #add-timer").BoundingBoxAsync(), await Phone(page).Locator(".progress").BoundingBoxAsync());
+        Assert.Equal(page.ViewportSize!.Height, bar!.Y + bar.Height, 1f);
+        Assert.InRange(steps!.Y - (timer!.Y + timer.Height), 8, 40);
         if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } shots && javaScript)
             await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "cook-finish-once.png") });
         await Task.Delay(1000, TestContext.Current.CancellationToken);

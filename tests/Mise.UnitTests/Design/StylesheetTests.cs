@@ -261,13 +261,4 @@ public partial class StylesheetTests
 
     [GeneratedRegex(@"/\*.*?\*/", RegexOptions.Singleline)]
     private static partial Regex Comment();
-
-    /// <summary>Cook mode is a class of the page's own main, the scope's root, which a rule inside the scope reaches only by :scope.</summary>
-    [Fact]
-    public void Cook_modes_own_rules_reach_the_page_itself()
-    {
-        var css = Css;
-        Assert.DoesNotMatch(@"(?m)^\s*\.cook-mode\b", css);
-        Assert.Contains(":is(:scope, *).cook-mode {", css);
-    }
 }
