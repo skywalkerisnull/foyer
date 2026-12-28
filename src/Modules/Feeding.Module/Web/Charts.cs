@@ -154,7 +154,7 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
         "breastfeeding" => [("total", "By day"), ("count", "Count"), ("each", "Each feed")],
         "sleep" => [("total", "Total"), ("longest", "Longest stretch"), ("hours", "24h distribution"), ("grid", "Each day")],
         "medicines" => [("all", "Together"), ("each", "One each")],
-        // Which of the WHO's lines are beside the middle one.
+        // Which lines are beside the middle one: worked out here, or the WHO's own.
         "growth" => [("quarters", "25th, 75th"), ("outer", "15th, 85th")], _ => [],
     };
 

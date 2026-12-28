@@ -66,6 +66,14 @@
       window.htmx?.process(link);
     }
   };
+  // A link in the sheet puts something else in it. The first to hear of the press, so that nothing's fetched meanwhile.
+  window.addEventListener('click', event => {
+    const link = event.target.closest?.('dialog.fd-sheet #log a[href]');
+    if (!link || !typed || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (confirm("Leave this without saving what you've changed?")) { typed = false; return; }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
   const ready = () => {
     const main = document.getElementById('main');
     changes(document);
@@ -305,7 +313,9 @@
     const press = event.target.closest?.('.fd .suggest');
     if (!press) return;
     const box = press.closest('.field').querySelector('input');
-    box.value = press.parentElement.dataset.suggest;
+    // It's for one feed: what's in the other bottle is taken off.
+    const other = box.form.elements[box.name === 'ebm_ml' ? 'formula' : 'ebm'], had = other?.checked ? Number(box.form.elements[`${other.name}_ml`].value) || 0 : 0;
+    box.value = Math.max(0, press.parentElement.dataset.suggest - had) || '';
     for (const kind of ['input', 'change']) box.dispatchEvent(new Event(kind, { bubbles: true }));
   });
 
@@ -354,6 +364,7 @@
     const form = press.closest('form'), name = press.dataset.pick, was = [...form.querySelectorAll('[data-pick][aria-pressed=true]')].map(one => one.dataset.pick);
     const say = form.querySelector('.measures-say'), filled = was.filter(one => form.elements[one]?.value.trim());
     say.textContent = '';
+    if (was.includes(name) && was.length > 1 && filled.includes(name)) { say.textContent = "Clear the figure first, or it wouldn't be recorded."; return; }
     if (was.includes(name)) { if (was.length > 1) only(form, was.filter(one => one !== name)); return; }
     // Nothing typed is put away where it wouldn't be sent.
     if (name === 'temperature_c' ? filled.length : filled.includes('temperature_c')) { say.textContent = `A temperature is recorded by itself. Save or clear ${name === 'temperature_c' ? 'the rest' : 'it'} first.`; return; }

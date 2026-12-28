@@ -85,7 +85,7 @@
                     <small class="often">@Often(r)</small>
                     @if (r.Reacted || r.Food.State is FoodState.Overdue or FoodState.Due or FoodState.DueSoon)
                     {
-                        <FoodStateLine Is="r.Food.State" Named="r.Reacted && r.Food.State != FoodState.Reacted" />
+                        <FoodStateLine Is="r.Food.State" Named="r.Food.NamedReacted" Within="r.Reacted" />
                     }
                 </th>
                 @foreach (var day in Week)

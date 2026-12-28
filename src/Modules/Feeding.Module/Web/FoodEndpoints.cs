@@ -54,17 +54,16 @@ internal static class FoodEndpoints
         var had = (await api.ServingsAsync(home.Today.AddDays(-1), home.Today, ct)).FirstOrDefault(s => IsNew(s) && (item.Meal is null ? !s.HasMealId && s.Foods.Any(f => f.FoodId == item.Id) : s.HasMealId && s.MealId == item.Id));
         // Theirs may say more than this press would have, so it isn't this one's to undo.
         if (had is not null) return "already-" + had.Id;
-        for (var turn = 0; had is null; turn++)
+        for (var turn = 0; ; turn++)
         {
-            // The same press sent twice at once has the same id, and is recorded once. A page come back to later has pressed this before, so what it's answered with is old: the next id is a new one.
+            // The same press sent twice has the same id, and is recorded once, also when the first answer was lost on the way. What that recorded may
+            // have been undone since: then it's a new one, with the next id.
             var id = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"{page} {what} {turn}")).AsSpan(0, 16));
             var request = new CreateServingsRequest { ClientId = (turn < 20 ? id : Guid.NewGuid()).ToString(), TimeZone = home.Zone.Id };
             (item.Meal is null ? request.FoodIds : request.MealIds).Add(item.Id);
             var made = (await api.AddAsync(request, ct))[0];
-            if (IsNew(made) || turn >= 20) had = made;
+            if (!made.Deleted) return (IsNew(made) ? "logged-" : "already-") + made.Id;
         }
-
-        return "logged-" + had.Id;
 
         bool IsNew(Serving s) => !s.Deleted && (home.UtcNow - s.Time.ToDateTime()).Duration() < TimeSpan.FromMinutes(1);
     }

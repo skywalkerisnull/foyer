@@ -17,9 +17,9 @@
                             <span class="unseen">last </span>
                         }@Words.List(i.Last.Length > 0 ? Home.Day(i.Last) : "", i.InOthers(Home), i.Often)</small>
                     }
-                    @if (i.Named || i.State != FoodState.Fine)
+                    @if (i.Named || i.Within || i.State != FoodState.Fine)
                     {
-                        <FoodStateLine Is="i.State" Named="i.Named" />
+                        <FoodStateLine Is="i.State" Named="i.Named" Within="i.Within" />
                     }
                 </div>
             }

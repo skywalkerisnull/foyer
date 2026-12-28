@@ -35,6 +35,14 @@ public class LogFormsJourneyTests(Containers containers, Browsers browsers) : Jo
         await Button(page, $"Suggest {ml} mL").ClickAsync();
         await Expect(page.GetByLabel("Expressed milk, mL", new() { Exact = true })).ToHaveValueAsync(ml!);
         await visit.LooksRightAsync($"plog-suggest-ebm-{width}");
+        // The amount is for one feed. What's in one bottle isn't put in the other as well.
+        await page.GetByLabel("Expressed milk, mL", new() { Exact = true }).FillAsync("50");
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).CheckAsync();
+        var rest = int.Parse(ml!, System.Globalization.CultureInfo.InvariantCulture) - 50;
+        await page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync("");
+        await page.Locator("#log .if-formula .suggest").ClickAsync();
+        await Expect(page.GetByLabel("Formula, mL", new() { Exact = true })).ToHaveValueAsync($"{rest}");
+        await Expect(page.GetByLabel("Expressed milk, mL", new() { Exact = true })).ToHaveValueAsync("50");
     }
 
     [Fact]

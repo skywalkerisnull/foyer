@@ -5,7 +5,7 @@
 {
     <h2>@Meal.Name</h2>
 }
-<FoodStateLine Is="Of.State" Named="Of.Named" />
+<FoodStateLine Is="Of.State" Named="Of.Named" Within="Of.Within" />
 @if (Of.State != FoodState.NotYet)
 {
     <p>@(Meal.TimesGiven switch { 0 => "Not given yet.", 1 => $"Given once, {Home.Day(Meal.LastGiven)}.", _ => $"Given {Meal.TimesGiven} times, last {Home.Day(Meal.LastGiven)}." })</p>

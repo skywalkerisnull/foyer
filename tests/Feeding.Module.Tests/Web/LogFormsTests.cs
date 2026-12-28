@@ -123,7 +123,15 @@ public class LogFormsTests(Containers containers)
         var (_, left) = Browsing.Form(html, "log-measurement");
         Assert.Equal(("", "38"), (left["weight_kg"], left["head_cm"]));
         await SqlAsync("""ALTER TABLE "Measurements" DROP CONSTRAINT no_heads""");
-        using var rest = await browser.SubmitAsync(html, "log-measurement");
+        // Typed again, the weight would be there twice.
+        using (var twice = await browser.SubmitAsync(html, "log-measurement", ("weight_kg", "5.2")))
+        {
+            html = await twice.Content.ReadAsStringAsync(Ct);
+            Assert.Contains("That's recorded already", Browsing.Words(html));
+            Assert.Single(await MeasuredAsync(api));
+        }
+
+        using var rest = await browser.SubmitAsync(html, "log-measurement", ("weight_kg", ""));
         Assert.Equal(HttpStatusCode.Redirect, rest.StatusCode);
         Assert.Equal(["head 38 cm", "weight 5.1"], (await MeasuredAsync(api)).Select(m => m.HasHeadCm ? $"head {m.HeadCm} cm" : $"weight {m.WeightKg}").Order());
     }

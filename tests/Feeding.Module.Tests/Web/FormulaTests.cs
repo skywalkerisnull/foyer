@@ -172,7 +172,7 @@ public class FormulaTests(Containers containers)
         }
 
         // What's already saved isn't said not to be.
-        Assert.DoesNotContain("Not saved yet", Browsing.Words(await browser.PageAsync($"/feeding/formula?{Baby}&schedule=feeds&feeds_per_day=7&adjustment_percent=0&round_to_ml=5&suggest=true")));
+        Assert.DoesNotContain("Not saved yet", Browsing.Words(await browser.PageAsync($"/feeding/formula?{Baby}&schedule=feeds&feeds_per_day=7&adjustment_percent=0&round_to_ml=5&suggest=true&adjust_expressed=true")));
         // Nothing is worked out from what couldn't be saved.
         var wrong = await browser.PageAsync($"/feeding/formula?{Baby}&schedule=feeds&feeds_per_day=0&adjustment_percent=0&round_to_ml=5&suggest=true");
         Assert.Matches("id=\"feeds_per_day-error\"[^>]*>Use 1 to 24", wrong);
@@ -192,6 +192,31 @@ public class FormulaTests(Containers containers)
         Assert.Contains("About 115 mL a feed", words);
         Assert.Contains("Not saved yet", words);
         Assert.Equal(0, (await GuideAsync(api)).Settings.AdjustmentPercent);
+    }
+
+    /// <summary>Today's app has the switch, and it changes nothing there.</summary>
+    [Fact]
+    public async Task More_or_less_than_the_guide_can_leave_expressed_milk_alone()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        await api.PutAsync<Feeding.Contracts.V1.FormulaSettings>("formula-guide/settings", new Feeding.Contracts.V1.FormulaSettings { FeedsPerDay = 6, AdjustmentPercent = -10, RoundToMl = 5, Suggest = true });
+        const string Baby = "?weight_kg=6&age_months=4";
+        Assert.Equal((true, 110, 110), await GuideAsync(api, Baby) is var both ? (both.Settings.AdjustExpressed, both.MlPerFeed, both.ExpressedMlPerFeed) : default);
+        var page = await browser.PageAsync("/feeding/formula");
+        Assert.Equal("true", Browsing.Form(page, "formula").Fields["adjust_expressed"]);
+        using (await browser.SubmitAsync(page, "formula", ("adjust_expressed", null))) { }
+        Assert.Equal((false, 110, 120), await GuideAsync(api, Baby) is var one ? (one.Settings.AdjustExpressed, one.MlPerFeed, one.ExpressedMlPerFeed) : default);
+        // Left out, by a tool or a page from before it was here, it stays.
+        await api.PutAsync<Feeding.Contracts.V1.FormulaSettings>("formula-guide/settings", new Feeding.Contracts.V1.FormulaSettings { FeedsPerDay = 6, AdjustmentPercent = -10, RoundToMl = 5, Suggest = true });
+        Assert.False((await GuideAsync(api)).Settings.AdjustExpressed);
+        await using (var scope = app.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<BabyProfileService>().SaveAsync(new() { DateOfBirth = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(-4).AddDays(-3) });
+        await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 6, Time = Rest.Ago(24) });
+        var feed = Browsing.Words(await browser.PageAsync("/feeding/log/feed"));
+        var guide = await GuideAsync(api);
+        Assert.NotEqual(guide.MlPerFeed, guide.ExpressedMlPerFeed);
+        Assert.Contains($"The guide is {guide.MlPerFeed} mL a feed", feed);
+        Assert.Contains($"The formula guide is {guide.ExpressedMlPerFeed} mL a feed", feed);
     }
 
     [Fact]

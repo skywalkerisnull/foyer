@@ -8,6 +8,10 @@
     }
     else
     {
+        @if (Of.Posted["half"].Length > 0)
+        {
+            <input type="hidden" name="half" value="@Of.Posted["half"]" />
+        }
         <p class="n" data-measures>Fill in what was measured.</p>
     }
     @foreach (var (name, label, unit, least, most, step, from) in Boxes.Where(b => !Of.Editing || Of.Posted["of"].Split(' ').Contains(b.Name)))
