@@ -73,6 +73,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PersonDirectory.OneAtATimeAsync(db, ct);
+        if (!await IsStillAsync(me, user, ct)) throw RpcErrors.Invalid("id", First);
         var mine = await db.SignIns.AnyAsync(s => s.PersonId == me.Id && s.Unconfirmed, ct);
         if (!SignInRules.MayGiveUp(fromId == me.Id, toId is not null, user.IsAdult(), mine))
         {
@@ -126,10 +127,26 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
 
     private const string First = "Another adult has to say who you are first.";
 
-    /// <summary>Whether they may say whose somebody's sign-in is (<see cref="SignInRules.MaySay"/>).</summary>
+    /// <summary>
+    /// Refuses whoever may not say who's who, or what others may do, for themselves: an adult nobody has confirmed, and an assistant. <see cref="Policies.Adult"/> has asked already, but before their
+    /// turn came: ask this again once nobody else can change it.
+    /// </summary>
+    public async Task MustSayAsync(PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!user.IsAdult() || user.IsAssistant() || !await MaySayAsync(null, me, user, ct)) throw RpcErrors.Invalid("id", First);
+    }
+
+    /// <summary>Whether they still are who they were as they asked: their sign-in may have been moved while they waited.</summary>
+    private Task<bool> IsStillAsync(PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var subject = PeopleRules.Read(user)?.Subject;
+        return db.People.AnyAsync(p => p.Id == me.Id && p.Subject != null && p.Subject == subject, ct);
+    }
+
+    /// <summary>Whether they may say whose somebody's sign-in is (<see cref="SignInRules.MaySay"/>). Never by a place their sign-in has left.</summary>
     /// <param name="whose">Null for another's than their own.</param>
     public async Task<bool> MaySayAsync(Guid? whose, PersonEntity me, ClaimsPrincipal user, CancellationToken ct) =>
-        SignInRules.MaySay(whose == me.Id, await db.SignIns.AnyAsync(s => s.PersonId == me.Id && s.Unconfirmed, ct), letting.MayEnter(user),
+        await IsStillAsync(me, user, ct) && SignInRules.MaySay(whose == me.Id, await db.SignIns.AnyAsync(s => s.PersonId == me.Id && s.Unconfirmed, ct), letting.MayEnter(user),
             await db.People.AnyAsync(p => p.Id != me.Id && p.Subject != null && p.SignedInAsAdult == true && !db.SignIns.Any(s => s.PersonId == p.Id && s.Unconfirmed), ct));
 
     /// <summary>Puts them out of every part that opens only to those let in, by the same rules as doing it part by part.</summary>

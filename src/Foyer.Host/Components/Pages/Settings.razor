@@ -1,5 +1,6 @@
 @page "/settings"
 @attribute [Authorize(Policy = Policies.Member)]
+@inject IAuthorizationService Authorization
 @inject HomeClient Api
 @inject ModuleSet Modules
 @inject IZones Zones
@@ -132,7 +133,8 @@
     protected override async Task OnInitializedAsync()
     {
         var ct = Context.RequestAborted;
-        (adult, view) = (Context.User.IsAdult(), SettingsView.Of(Q, Show));
+        // One nobody has confirmed sees their own, as a child does.
+        (adult, view) = ((await Authorization.AuthorizeAsync(Context.User, Policies.Adult)).Succeeded, SettingsView.Of(Q, Show));
         zone = await Zones.OfAsync(Context.User, ct);
         var all = await Api.YourSettingsAsync(ct);
         mine = [.. all.Where(s => Shown(s.HasChosen, [s.Title, s.Description, "Yours", .. s.Choices.Select(c => c.Name)]))];

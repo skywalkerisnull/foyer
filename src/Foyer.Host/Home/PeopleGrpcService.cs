@@ -53,7 +53,10 @@ internal sealed class PeopleGrpcService(HomeDbContext db, LettingIn letting, Hou
     {
         var entity = await FindAsync(request.Id, context.CancellationToken);
         if (entity.Subject is not null && entity.Subject == Me(context)) throw RpcErrors.Invalid("id", "You can't remove yourself.");
+        var me = await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(context.CancellationToken);
+        await PersonDirectory.OneAtATimeAsync(db, context.CancellationToken);
+        await signIns.MustSayAsync(me, context.GetHttpContext().User, context.CancellationToken);
         if (await letting.RemovalStoppedByAsync(entity.Id, Me(context), context.CancellationToken) is { } part) throw RpcErrors.Invalid("id", $"Only an adult who's in {part} can remove {entity.Name}.");
         db.People.Remove(entity);
         await db.SaveChangesAsync(context.CancellationToken);
