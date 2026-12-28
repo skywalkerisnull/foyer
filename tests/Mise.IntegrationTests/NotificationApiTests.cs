@@ -260,7 +260,7 @@ public class NotificationApiTests(MiseFixture fixture)
     [Setting("mise.start_by_worth")]
     public async Task Start_by_comes_as_far_ahead_and_as_late_as_was_chosen()
     {
-        var home = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Mise:StartByWorth", "1200"));
+        await using var home = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Mise:StartByWorth", "1200"));
         var (parent, cook) = await PersonAsync("parent", "Odile");
         var phone = Endpoint();
         await SubscribeAsync(parent, phone);
@@ -300,7 +300,7 @@ public class NotificationApiTests(MiseFixture fixture)
     [Setting("mise.timers_worth")]
     public async Task A_late_thaw_and_a_late_timer_are_sent_while_they_were_said_to_be_worth_it()
     {
-        var home = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Mise:ThawWorth", "64800").UseSetting("Mise:TimersWorth", "600"));
+        await using var home = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Mise:ThawWorth", "64800").UseSetting("Mise:TimersWorth", "600"));
         var (parent, _) = await PersonAsync("parent", "Thea");
         var phone = Endpoint();
         await SubscribeAsync(parent, phone);

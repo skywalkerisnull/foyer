@@ -12,12 +12,24 @@ namespace Mise.IntegrationTests;
 
 /// <summary>The API heeds Mise's settings. They're said in a server's files here, so the household the other tests share isn't changed.</summary>
 [Collection(MiseCollection.Third)]
-public class SettingsApiTests(MiseFixture fixture)
+public sealed class SettingsApiTests(MiseFixture fixture) : IAsyncDisposable
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private readonly string tag = Guid.NewGuid().ToString("N")[..8];
 
-    private WebApplicationFactory<Program> With(params (string Key, string Value)[] files) => fixture.Factory.WithWebHostBuilder(b => { foreach (var (key, value) in files) b.UseSetting(key, value); });
+    // Each is a server with connections of its own, and the database has only so many.
+    private readonly List<WebApplicationFactory<Program>> servers = [];
+
+    private WebApplicationFactory<Program> With(params (string Key, string Value)[] files)
+    {
+        servers.Add(fixture.Factory.WithWebHostBuilder(b => { foreach (var (key, value) in files) b.UseSetting(key, value); }));
+        return servers[^1];
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var server in servers) await server.DisposeAsync();
+    }
 
     private async Task<HttpClient> ParentAsync(params (string Key, string Value)[] files)
     {
@@ -109,7 +121,7 @@ public class SettingsApiTests(MiseFixture fixture)
         var parent = await ParentAsync(("Mise:OvenHeats", "35"), ("Mise:Doneness", "well_done"));
         var usual = await fixture.ApiClientAsync("parent");
         var guide = (await ReadAsync(await usual.GetAsync("/mise/v1/roast-profiles", Ct)))["profiles"]!.AsArray()
-            .First(p => p!["timings"]!.AsArray().Select(t => (string)t!["doneness"]!).ToList() is var d && d.Contains("DONENESS_WELL_DONE") && d.Contains("DONENESS_MEDIUM_RARE"))!;
+            .First(p => p!["timings"]!.AsArray().Select(t => (string)t!["doneness"]!).ToList() is var d && d.Contains("DONENESS_WELL_DONE") && d.Contains("DONENESS_MEDIUM"))!;
         var recipe = await MadeAsync(usual, "recipes", new { title = $"Roast {tag}", servings = 4, roastProfileId = (string)guide["id"]!, steps = new[] { "Roast it." } });
         var meal = await MadeAsync(usual, "meal-entries", new { date = "2061-02-03", slot = "MEAL_SLOT_DINNER", recipeId = recipe });
         // Weighed, and nobody said how well done.
@@ -123,7 +135,7 @@ public class SettingsApiTests(MiseFixture fixture)
 
         int Probe(string doneness) => (int)guide["timings"]!.AsArray().Single(t => (string)t!["doneness"]! == doneness)!["targetCoreC"]!;
         Assert.Equal(("DONENESS_WELL_DONE", 35, Probe("DONENESS_WELL_DONE")), await PlannedAsync(parent));
-        Assert.Equal(("DONENESS_MEDIUM_RARE", 20, Probe("DONENESS_MEDIUM_RARE")), await PlannedAsync(usual));
+        Assert.Equal(("DONENESS_MEDIUM", 20, Probe("DONENESS_MEDIUM")), await PlannedAsync(usual));
     }
 
     /// <summary>Its plan is worked out again each time it's read: started "now", another heating time would have the meat out at another.</summary>
@@ -158,9 +170,9 @@ public class SettingsApiTests(MiseFixture fixture)
     public async Task A_planned_roast_goes_by_its_one_cooks_liking_else_the_homes()
     {
         var home = await ParentAsync(("Mise:Doneness", "medium"));
-        var (cook, other) = (await PersonIdAsync(home), await MadeAsync(home, "people", new { name = $"Mo {tag}", role = "HOUSEHOLD_ROLE_CHILD" }));
+        var (cook, other) = (await PersonIdAsync(home), await MadeAsync(home, "people", new { name = $"Mo {tag}", role = "HOUSEHOLD_ROLE_CHILD", portion = 1 }));
         var guide = (await ReadAsync(await home.GetAsync("/mise/v1/roast-profiles", Ct)))["profiles"]!.AsArray()
-            .First(p => p!["timings"]!.AsArray().Select(t => (string)t!["doneness"]!).ToList() is var d && d.Contains("DONENESS_WELL_DONE") && d.Contains("DONENESS_MEDIUM"))!;
+            .First(p => p!["timings"]!.AsArray().Select(t => (string)t!["doneness"]!).ToList() is var d && d.Contains("DONENESS_RARE") && d.Contains("DONENESS_MEDIUM"))!;
         var recipe = await MadeAsync(home, "recipes", new { title = $"Beef {tag}", servings = 4, roastProfileId = (string)guide["id"]!, steps = new[] { "Roast it." } });
         var meal = await MadeAsync(home, "meal-entries", new { date = "2061-02-10", slot = "MEAL_SLOT_DINNER", recipeId = recipe });
         async Task<(string, string)> LikedAsync(params string[] cooks)
@@ -171,11 +183,11 @@ public class SettingsApiTests(MiseFixture fixture)
         }
 
         const string Setting = "/v1/people/me/settings/mise.doneness";
-        await ReadAsync(await home.PutAsJsonAsync(Setting, new { value = "well_done" }, Ct));
+        await ReadAsync(await home.PutAsJsonAsync(Setting, new { value = "rare" }, Ct));
         try
         {
             Assert.Equal(("DONENESS_MEDIUM", "DONENESS_MEDIUM"), await LikedAsync());
-            Assert.Equal(("DONENESS_WELL_DONE", "DONENESS_WELL_DONE"), await LikedAsync(cook));
+            Assert.Equal(("DONENESS_RARE", "DONENESS_RARE"), await LikedAsync(cook));
             Assert.Equal(("DONENESS_MEDIUM", "DONENESS_MEDIUM"), await LikedAsync(other));
             Assert.Equal(("DONENESS_MEDIUM", "DONENESS_MEDIUM"), await LikedAsync(cook, other));
         }
