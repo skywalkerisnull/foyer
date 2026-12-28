@@ -10,6 +10,8 @@ public static partial class SizeWords
     public static (int Width, int? Length)? Read(string words)
     {
         ArgumentNullException.ThrowIfNull(words);
+        // "1,200 mm" is a thousand and more to some and one and a bit to others, and half of it is neither.
+        if (Parted().IsMatch(words)) return null;
         if (Both().Match(words) is { Success: true } both)
         {
             var second = both.Groups["u2"].Value;
@@ -24,6 +26,9 @@ public static partial class SizeWords
         var cm = decimal.Parse(number, CultureInfo.InvariantCulture) * (unit.StartsWith("mm", StringComparison.OrdinalIgnoreCase) || unit.StartsWith("milli", StringComparison.OrdinalIgnoreCase) ? 0.1m : unit.StartsWith('c') || unit.StartsWith('C') ? 1 : 100);
         return cm is >= MapGeometry.LeastBed and <= MapGeometry.MostBed ? (int)Math.Round(cm) : null;
     }
+
+    [GeneratedRegex(@"\d[,\s]\s*\d", RegexOptions.CultureInvariant)]
+    private static partial Regex Parted();
 
     private const string Number = @"\d{1,4}(\.\d{1,3})?", Unit = @"(mm|cm|m|(milli|centi)?met(re|er)s?)\b";
 

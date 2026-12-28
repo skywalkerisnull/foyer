@@ -68,6 +68,22 @@ internal static class HouseRules
             .Select(s => (At: Moment(s, "last_changed"), Said: Text(s, "state"))).Where(s => s.At is not null)
             .Select(s => new Reading(s.At!.Value, decimal.TryParse(s.Said, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && Math.Abs(v) < 1_000_000 ? convert(v) : null)).OrderBy(r => r.At)];
 
+    /// <summary>When something last reported. Older versions say only when it last changed in any way.</summary>
+    public static DateTimeOffset? Reported(JsonElement state) => Moment(state, "last_reported") ?? Moment(state, "last_updated");
+
+    /// <summary>
+    /// What it said, up to when it last reported. Home Assistant keeps the last thing it heard for as long as nothing more comes, so without this a gauge with a flat battery says there's no rain. A few quiet hours put
+    /// in doubt everything since: some report only a change, and a dry spell looks the same.
+    /// </summary>
+    public static IReadOnlyList<Reading> Heard(IReadOnlyList<Reading> readings, DateTimeOffset reported, DateTimeOffset now) =>
+        now - reported <= Doubted ? readings : [.. readings.Where(r => r.At <= reported), new(reported, null)];
+
+    public static readonly TimeSpan Doubted = TimeSpan.FromHours(3);
+
+    /// <summary>Whether a forecast has now in it. Many begin with the next hour, and in the evening with tomorrow.</summary>
+    public static bool ForNow(IReadOnlyList<WeatherHourEntity> hours, IReadOnlyList<WeatherDayEntity> days, DateTimeOffset now, DateOnly today) =>
+        (hours.Count == 0 || (hours[0].At <= now.AddHours(3) && hours[^1].At > now)) && (days.Count == 0 || days.Any(d => d.Day == today || d.Day == today.AddDays(1)));
+
     /// <summary>What it was as each hour struck.</summary>
     public static decimal? AsOf(IReadOnlyList<Reading> readings, DateTimeOffset at) => readings.LastOrDefault(r => r.At <= at).Value;
 
@@ -82,12 +98,15 @@ internal static class HouseRules
         return minutes >= 30 ? known.Sum(w => w.Value!.Value * (decimal)w.For.TotalMinutes) / minutes : null;
     }
 
-    /// <summary>What a gauge that counts up rose by in the hour before. A smaller number is a new start, as Home Assistant itself takes it, unless it's less than a tenth smaller, which is noise.</summary>
+    /// <summary>What a gauge that counts up rose by in the hour before. A smaller number is a new start, as Home Assistant itself takes it, unless it's less than a tenth smaller, which is noise.
+    /// What fell while it was away is counted when it's back, so the hours between are nought, and nobody fills them in as well.</summary>
     public static decimal? Rise(IReadOnlyList<Reading> readings, DateTimeOffset until)
     {
         var from = until.AddHours(-1);
-        if (Within(readings, until).All(w => w.Value is null)) return null;
         var had = readings.LastOrDefault(r => r.At <= from && r.Value is not null).Value;
+        if (Within(readings, until).All(w => w.Value is null)) return had is not null && readings.Any(r => r.At > until && r.Value is not null) ? 0 : null;
+        // It was there already, and nobody knows since when.
+        if (had is null && readings.Any(r => r.At <= from)) return null;
         var fell = 0m;
         foreach (var now in readings.Where(r => r.At > from && r.At <= until && r.Value is not null).Select(r => r.Value!.Value))
         {

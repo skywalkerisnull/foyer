@@ -51,8 +51,13 @@
     {
         if (Form is not null) return;
         if ((await Api.GardenAsync(Context.RequestAborted)).Garden is not { } garden) { Form = new() { Revision = "", North = "0" }; return; }
+        Form = Of(garden);
+    }
+
+    private static Input Of(Contracts.Garden.V1.Garden garden)
+    {
         var north = (360 - garden.NorthDeg) % 360;
-        Form = new() { Revision = garden.Revision, Wide = Numbers.Metres(garden.WidthCm), Long = Numbers.Metres(garden.LengthCm), North = north % 90 == 0 ? Numbers.Box(north) ?? "0" : "", Degrees = north % 90 == 0 ? null : Numbers.Box(north) };
+        return new() { Revision = garden.Revision, Wide = Numbers.Metres(garden.WidthCm), Long = Numbers.Metres(garden.LengthCm), North = north % 90 == 0 ? Numbers.Box(north) ?? "0" : "", Degrees = north % 90 == 0 ? null : Numbers.Box(north) };
     }
 
     private async Task SaveAsync()
@@ -65,7 +70,7 @@
         catch (ApiValidationException ex)
         {
             errors = ex.Fields;
-            if (ex.Fields.ContainsKey("revision") && (await Api.GardenAsync(Context.RequestAborted)).Garden is { } now) Form.Revision = now.Revision;
+            if (ex.Fields.ContainsKey("revision") && (await Api.GardenAsync(Context.RequestAborted)).Garden is { } now) Form = Of(now);
             return;
         }
 
