@@ -181,6 +181,42 @@ public sealed class SettingsCascadeTests(Services services)
         Assert.Contains("chores.most-value", await (await foyer.SignInAsync("gran")).GetStringAsync("/settings", Ct));
     }
 
+    /// <summary>A permission nobody has to begin with isn't had by an adult through a setting that needs it, whatever an older version said of the setting, or its part closed and opened again.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task One_that_starts_off_stays_off_until_its_given(bool split)
+    {
+        var info = new ChoresPart().Info;
+        info = info with
+        {
+            Permissions = [.. info.Permissions!, new("chores.wipe", "Wipe the rota", "For good.", StartsOff: true)],
+            Settings = [Setting.Number("chores.most", "Chores:Most", "Most jobs", "For each child in a day.", 3, 1, 9) with { Needs = "chores.wipe" }],
+        };
+        await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "chores"], () => [new Alpha(), new ChoresPart { Info = info }], null);
+        using var parent = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        async Task<HttpStatusCode> SetAsync(string value) => (await parent.PutAsJsonAsync("/v1/settings/chores.most", new { value }, Ct)).StatusCode;
+        async Task<long> YesesAsync() => (long)(await AskAsync(foyer, "SELECT count(*) FROM home.person_access WHERE what = 'chores.wipe'"))!;
+        Assert.Equal(HttpStatusCode.Forbidden, await SetAsync("5"));
+
+        // An older version was told, and that's taken up with its line in the history. It gives nobody the permission.
+        await AskAsync(foyer, "INSERT INTO home.settings (id, value, changed_at) VALUES ('chores.most', '6', now())");
+        await UntilAsync(() => Reader(foyer, "chores").Work(Of(foyer, "chores.most"), Whom.Home).Value == "6");
+        // Closed to all but those let in, everyone who could open it keeps the part and is given nothing more.
+        foreach (var who in new object[] { new { on = false }, new { on = true, letInOnly = true }, new { on = true, letInOnly = false } }) (await parent.PutAsJsonAsync("/v1/parts/chores", who, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        Assert.Equal((0L, HttpStatusCode.Forbidden), (await YesesAsync(), await SetAsync("5")));
+        Assert.Equal(HttpStatusCode.Forbidden, (await parent.PostAsJsonAsync("/v1/settings/chores.most:reset", new { }, Ct)).StatusCode);
+        Assert.Contains("“Wipe the rota”", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
+
+        // Given, it's theirs alone.
+        var id = (await parent.GetFromJsonAsync<JsonElement>("/v1/people/me/access", Ct)).GetProperty("personId").GetString();
+        (await parent.PatchAsJsonAsync($"/v1/people/{id}/access", new { changes = new Dictionary<string, bool> { ["chores.wipe"] = true } }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        Assert.Equal((1L, HttpStatusCode.OK), (await YesesAsync(), await SetAsync("5")));
+        Assert.DoesNotContain("chores.most-value", await alex.GetStringAsync("/settings", Ct));
+        Assert.DoesNotContain("Wipe", await parent.GetStringAsync("/v1/setting-changes", Ct));
+    }
+
     /// <summary>Without the menus, which have links of their own.</summary>
     private static string MainOf(string page) => page[page.IndexOf("<main", StringComparison.Ordinal)..];
 
