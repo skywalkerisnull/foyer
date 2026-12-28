@@ -17,7 +17,6 @@ internal sealed record ChangeKind(string Slug, string Label, params string[] Typ
 /// </summary>
 internal sealed record ChangeFilter
 {
-    public const int PageSize = 25;
     /// <summary>More than this on one page is slow to open on a phone: then it goes on to a next page.</summary>
     public const int Most = 100;
     /// <summary>How many of the API's pages are looked through before a person is asked whether to go on.</summary>
@@ -43,7 +42,8 @@ internal sealed record ChangeFilter
     public string PersonId { get; init; } = "";
     public ChangeKind? Kind { get; init; }
     public string PageToken { get; init; } = "";
-    public int Show { get; init; } = PageSize;
+    /// <summary>0 for as many as the person chose (<see cref="ProsperaSettings.ChangesShown"/>).</summary>
+    public int Show { get; init; }
 
     /// <summary>An address that was cut short shows more rather than an error.</summary>
     public static ChangeFilter Of(IQueryCollection query)
@@ -56,7 +56,7 @@ internal sealed record ChangeFilter
             PersonId = IdOf("who"),
             Kind = Kinds.FirstOrDefault(k => k.Slug == Read("what")),
             PageToken = long.TryParse(Read("page_token"), NumberStyles.None, CultureInfo.InvariantCulture, out var token) ? token.ToString(CultureInfo.InvariantCulture) : "",
-            Show = int.TryParse(Read("show"), NumberStyles.None, CultureInfo.InvariantCulture, out var show) ? Math.Clamp(show, PageSize, Most) : PageSize,
+            Show = int.TryParse(Read("show"), NumberStyles.None, CultureInfo.InvariantCulture, out var show) ? Math.Min(show, Most) : 0,
         };
     }
 
@@ -67,7 +67,7 @@ internal sealed record ChangeFilter
         IEnumerable<(string Name, string Value)> own =
         [
             ("record_id", RecordId), ("who", PersonId), ("what", Kind?.Slug ?? ""), ("page_token", PageToken),
-            ("show", Show == PageSize ? "" : Show.ToString(CultureInfo.InvariantCulture)),
+            ("show", Show == 0 ? "" : Show.ToString(CultureInfo.InvariantCulture)),
         ];
         return "/prospera/changes" + new QueryBuilder(own.Where(p => p.Value.Length > 0).Select(p => KeyValuePair.Create(p.Name, p.Value))).ToQueryString();
     }
@@ -75,8 +75,12 @@ internal sealed record ChangeFilter
     private bool Has(Change change) => (PersonId.Length == 0 || change.PersonId == PersonId) && (Kind is null || Kind.Types.Contains(change.RecordType));
 
     /// <summary>The changes to show, newest first, and where the rest is.</summary>
-    public async Task<ChangeList> ReadAsync(ProsperaApiClient api, CancellationToken ct)
+    /// <param name="api">Where they are.</param>
+    /// <param name="pageSize">How many someone is shown at first, and more each time.</param>
+    /// <param name="ct">When they gave up.</param>
+    public async Task<ChangeList> ReadAsync(ProsperaApiClient api, int pageSize, CancellationToken ct)
     {
+        var rows = Math.Clamp(Show, pageSize, Most);
         var (found, token) = (new List<Change>(), PageToken);
         for (var pages = 1; ; pages++)
         {
@@ -84,9 +88,9 @@ internal sealed record ChangeFilter
             found.AddRange(page.Changes.Where(Has));
             token = page.NextPageToken;
             // The next page starts where the API's does, so the longest page keeps the few over that were read with it.
-            if (Show < Most && found.Count > Show) return new(found[..Show], this with { Show = Show + PageSize }, false);
+            if (rows < Most && found.Count > rows) return new(found[..rows], this with { Show = Math.Min(rows + pageSize, Most) }, false);
             if (token.Length == 0) return new(found, null, false);
-            if (pages == MostPages || (Show == Most && found.Count >= Most)) return new(found, this with { PageToken = token, Show = PageSize }, found.Count < Show);
+            if (pages == MostPages || (rows == Most && found.Count >= Most)) return new(found, this with { PageToken = token, Show = 0 }, found.Count < rows);
         }
     }
 }

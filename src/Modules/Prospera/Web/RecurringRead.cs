@@ -7,21 +7,20 @@ namespace Prospera.Server.Web;
 /// <summary>What the panels of /recurring read of one item.</summary>
 internal static class RecurringRead
 {
-    public const int DaysAhead = 35;
-    /// <summary>How far back to look for what was missed: with the days ahead, the longest period the API gives.</summary>
-    public const int DaysBack = 731 - DaysAhead;
+    /// <summary>The longest period the API gives.</summary>
+    private const int LongestDays = 731;
 
     /// <summary>The item, ended ones too. One that isn't there is <see cref="ApiNotFoundException"/>.</summary>
     public static async Task<RecurringItem> ItemAsync(ProsperaApiClient api, string id, CancellationToken ct) =>
         (await api.ListRecurringItemsAsync(includeEnded: true, ct)).FirstOrDefault(i => i.Id == id) ?? throw new ApiNotFoundException();
 
-    /// <summary>Every date something is or was due, from as far back as the API goes to five weeks from now.</summary>
-    public static Task<IReadOnlyList<Occurrence>> DatesAsync(ProsperaApiClient api, DateOnly today, CancellationToken ct) =>
-        api.ListOccurrencesAsync(new() { From = today.AddDays(-DaysBack).ToProto(), To = today.AddDays(DaysAhead).ToProto() }, ct);
+    /// <summary>Every date something is or was due, from as far back as the API goes to so many days from now (<see cref="ProsperaSettings.RecurringAhead"/>).</summary>
+    public static Task<IReadOnlyList<Occurrence>> DatesAsync(ProsperaApiClient api, DateOnly today, int ahead, CancellationToken ct) =>
+        api.ListOccurrencesAsync(new() { From = today.AddDays(ahead - LongestDays).ToProto(), To = today.AddDays(ahead).ToProto() }, ct);
 
     /// <summary>What a saved item is recognised by: its own payments don't make its text doubtful.</summary>
-    public static async Task<Recognition?> RecogniseAsync(ProsperaApiClient api, RecurringItem item, DateOnly today, CancellationToken ct) =>
-        await Recognition.LoadAsync(api, item.AccountId, item.MatchText, item.Varies, item.AmountCents < 0, await PaidByAsync(api, item, today, ct), ct);
+    public static async Task<Recognition?> RecogniseAsync(ProsperaApiClient api, RecurringItem item, DateOnly today, int ahead, CancellationToken ct) =>
+        await Recognition.LoadAsync(api, item.AccountId, item.MatchText, item.Varies, item.AmountCents < 0, await PaidByAsync(api, item, today, ahead, ct), ct);
 
     /// <summary>Looks for what else has the text that was typed, when the form was refused.</summary>
     /// <param name="api">The API.</param>
@@ -37,8 +36,8 @@ internal static class RecurringRead
         return Recognition.LoadAsync(api, account, refused.Values["match_text"].ToString(), refused.Values.ContainsKey("varies"), goesOut, known, ct);
     }
 
-    public static async Task<IReadOnlyCollection<string>> PaidByAsync(ProsperaApiClient api, RecurringItem item, DateOnly today, CancellationToken ct) =>
-        [.. (await DatesAsync(api, today, ct)).Where(o => o.ItemId == item.Id && o.TransactionId.Length > 0).Select(o => o.TransactionId)];
+    public static async Task<IReadOnlyCollection<string>> PaidByAsync(ProsperaApiClient api, RecurringItem item, DateOnly today, int ahead, CancellationToken ct) =>
+        [.. (await DatesAsync(api, today, ahead, ct)).Where(o => o.ItemId == item.Id && o.TransactionId.Length > 0).Select(o => o.TransactionId)];
 
     /// <summary>The next date from today on, leaving out what is paid already.</summary>
     public static DateOnly? NextOf(RecurringItem item) => item.NextUnpaid?.ToDay() > item.NextDue?.ToDay() ? item.NextUnpaid.ToDay() : item.NextDue?.ToDay();

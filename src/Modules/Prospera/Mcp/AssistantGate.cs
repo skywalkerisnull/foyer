@@ -49,7 +49,7 @@ internal sealed class AssistantGate(ProsperaDbContext db, CurrentPerson current,
 {
     private const string NotLinked = "This sign-in isn't linked to a person in Prospera. Open Prospera, sign in and choose who you are.";
     private const string NotAgreed =
-        "Not everyone in the household lets AI assistants read its figures, or someone's 90 days are over. Each person turns it on for themselves in Prospera, on their profile page.";
+        "Not everyone in the household lets AI assistants read its figures, or the time someone allowed it for is over. Each person turns it on for themselves in Prospera, on their profile page.";
     private const string Unexpected = "Something went wrong in Prospera, and there is no answer.";
 
     /// <param name="tool">The tool's name; null when there is no such tool.</param>

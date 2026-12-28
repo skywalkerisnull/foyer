@@ -2,6 +2,7 @@
 @attribute [Panel]
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
+@inject HomeChoices Home
 @inject HouseholdClock Clock
 @if (names is null || item is null) { return; } @* still loading *@
 <PanelPage Title="@item.Name" Subtitle="@($"{item.Kind}, {item.Frequency.Words().ToLowerInvariant()}")" Back="/prospera/recurring">
@@ -67,7 +68,7 @@
         var ct = Context.RequestAborted;
         var known = await HouseholdNames.LoadAsync(Api, ct);
         item = await RecurringRead.ItemAsync(Api, Id.ToString(), ct);
-        by = await RecurringRead.RecogniseAsync(Api, item, Clock.Today(), ct);
+        by = await RecurringRead.RecogniseAsync(Api, item, Clock.Today(), Home.Get(ProsperaSettings.RecurringAhead), ct);
         names = known;
     }
 }

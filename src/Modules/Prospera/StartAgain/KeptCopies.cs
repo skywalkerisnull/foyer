@@ -33,11 +33,6 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
     /// </summary>
     public static readonly IReadOnlyList<string> LeftAlone = ["__EFMigrationsHistory", "household_version", "start_agains"];
 
-    /// <summary>How many copies there can be.</summary>
-    public const int Most = 3;
-
-    public static readonly TimeSpan KeptFor = TimeSpan.FromDays(7);
-
     /// <summary>How long it may take in all, once it has begun.</summary>
     public static readonly TimeSpan Longest = TimeSpan.FromMinutes(5);
 
@@ -113,7 +108,7 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
     private async Task<KeptCounts> KeepAsync(IReadOnlyList<string> tables, Guid copy, CancellationToken ct)
     {
         await HoldAsync(tables, ct);
-        // People were told that an uploaded file is gone within a day, so none is kept for seven more. And nobody's agreement to assistants comes back
+        // People were told that an uploaded file is soon gone, so none is kept for as long as a copy is. And nobody's agreement to assistants comes back
         // without their being asked.
         await RunAsync("UPDATE imports SET state = 'Discarded', content = NULL WHERE state = 'Draft'", ct);
         await RunAsync("UPDATE share_reports SET state = 'Discarded', content = NULL WHERE state = 'Draft'", ct);

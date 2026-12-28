@@ -1,13 +1,12 @@
 using Prospera.Contracts.V1;
 using Prospera.Server.Data;
-using Prospera.Server.Transactions;
 
 namespace Prospera.Server.Recurring;
 
 /// <summary>One date an item is due on, with what a transaction must be like to pay it.</summary>
 /// <param name="OtherAccountId">The other end of a transfer; null for the other kinds.</param>
-/// <param name="DaysBefore">How early a payment can be for this date.</param>
-public sealed record ItemDue(Guid ItemId, DateOnly Due, long PlannedCents, bool Varies, Guid AccountId, string MatchText, Guid? OtherAccountId = null, int DaysBefore = OccurrenceMatcher.DaysBefore);
+/// <param name="ToLoan">Whether it is a repayment into a loan, which may be made earlier than anything else.</param>
+public sealed record ItemDue(Guid ItemId, DateOnly Due, long PlannedCents, bool Varies, Guid AccountId, string MatchText, Guid? OtherAccountId = null, bool ToLoan = false);
 
 /// <summary>A transaction that may pay something.</summary>
 /// <param name="TransferAccountId">The account at the other end when someone confirmed that it is a transfer.</param>
@@ -48,19 +47,6 @@ public sealed record DueOccurrence(
 /// <summary>Finds which transaction paid which occurrence.</summary>
 public static class OccurrenceMatcher
 {
-    public const int DaysBefore = 4;
-    /// <summary>A loan repayment may be made a week early.</summary>
-    public const int LoanDaysBefore = 7;
-    public const int DaysAfter = 6;
-    public const int LateDays = 14;
-    private const int AmountPercent = 5;
-
-    /// <summary>
-    /// How far outside a period dues must be given for those inside it to come out the same whatever the period. A pair gives
-    /// way only to a nearer one, at most 13 days away, so what is further than this can't matter.
-    /// </summary>
-    public const int Margin = 90;
-
     /// <summary>
     /// What became of each due date, in the order given. The nearest pairs are matched first, and a transaction pays one
     /// occurrence at most. A tie goes to the earlier transaction, then the earlier due date. Each account of a transfer has a
@@ -68,18 +54,18 @@ public static class OccurrenceMatcher
     /// after today pays nothing yet, as no balance has it either: <see cref="DueOccurrence.Ahead"/> says what it will.
     /// </summary>
     public static IReadOnlyList<DueOccurrence> Match(
-        IReadOnlyList<ItemDue> dues, IReadOnlyList<Candidate> transactions, IReadOnlyList<OccurrenceException> exceptions, DateOnly today)
+        IReadOnlyList<ItemDue> dues, IReadOnlyList<Candidate> transactions, IReadOnlyList<OccurrenceException> exceptions, DateOnly today, PaymentMatch match)
     {
         var here = transactions.Where(t => t.Date <= today).ToList();
-        var now = MatchAll(dues, here, exceptions, today);
+        var now = MatchAll(dues, here, exceptions, today, match);
         if (here.Count == transactions.Count) return now;
-        return [.. now.Zip(MatchAll(dues, transactions, exceptions, today), (one, then) =>
+        return [.. now.Zip(MatchAll(dues, transactions, exceptions, today, match), (one, then) =>
             (one.TransactionId, one.Other?.Id) == (then.TransactionId, then.Other?.Id) || then.State != OccurrenceState.Paid ? one : one with { Ahead = then })];
     }
 
     /// <summary>The same with every transaction, whether or not the household has reached its date.</summary>
     private static IReadOnlyList<DueOccurrence> MatchAll(
-        IReadOnlyList<ItemDue> dues, IReadOnlyList<Candidate> transactions, IReadOnlyList<OccurrenceException> exceptions, DateOnly today)
+        IReadOnlyList<ItemDue> dues, IReadOnlyList<Candidate> transactions, IReadOnlyList<OccurrenceException> exceptions, DateOnly today, PaymentMatch match)
     {
         var corrections = exceptions.ToDictionary(e => (e.ItemId, e.Due));
         var taken = exceptions.Where(e => e.Kind == ExceptionKind.PaidBy).Select(e => e.TransactionId!.Value).ToHashSet();
@@ -93,20 +79,20 @@ public static class OccurrenceMatcher
         }
 
         var open = dues.Where(d => !corrections.ContainsKey(KeyOf(d))).ToList();
-        SettleNearest(open.SelectMany(d => Near(d.Due, d.AccountId, d.DaysBefore, DaysAfter).Where(t => Recognises(d, t)).Select(t => (Due: d, Transaction: t)))
-            .Concat(open.SelectMany(d => Near(d.Due, d.OtherAccountId, d.DaysBefore, DaysAfter).Where(t => RecognisesOther(d, t)).Select(t => (Due: d, Transaction: t)))));
+        SettleNearest(open.SelectMany(d => Near(d.Due, d.AccountId, match.Before(d), match.DaysAfter).Where(t => Recognises(d, t, match)).Select(t => (Due: d, Transaction: t)))
+            .Concat(open.SelectMany(d => Near(d.Due, d.OtherAccountId, match.Before(d), match.DaysAfter).Where(t => RecognisesOther(d, t, match)).Select(t => (Due: d, Transaction: t)))));
         // The other half of one that is known.
         SettleNearest(dues.Where(d => d.OtherAccountId is not null).SelectMany(d =>
         {
             var (here, there) = (own.GetValueOrDefault(KeyOf(d)), other.GetValueOrDefault(KeyOf(d)));
             if (here is null == there is null) return [];
             var known = here ?? there!;
-            return Near(known.Date, here is null ? d.AccountId : d.OtherAccountId, TransferMatcher.MaxDaysApart, TransferMatcher.MaxDaysApart)
+            return Near(known.Date, here is null ? d.AccountId : d.OtherAccountId, match.DaysApart, match.DaysApart)
                 .Where(t => IsUnconfirmed(t) && t.AmountCents == -known.AmountCents).Select(t => (Due: d, Transaction: t));
         }));
         // Banks word a transfer differently at each end, so what arrives may be known by its exact amount alone.
         SettleNearest(open.Where(d => !own.ContainsKey(KeyOf(d)) && !other.ContainsKey(KeyOf(d))).SelectMany(d =>
-            Near(d.Due, d.OtherAccountId, d.DaysBefore, DaysAfter).Where(t => IsUnconfirmed(t) && t.AmountCents == -d.PlannedCents).Select(t => (Due: d, Transaction: t))));
+            Near(d.Due, d.OtherAccountId, match.Before(d), match.DaysAfter).Where(t => IsUnconfirmed(t) && t.AmountCents == -d.PlannedCents).Select(t => (Due: d, Transaction: t))));
 
         return [.. dues.Select(due =>
         {
@@ -115,7 +101,7 @@ public static class OccurrenceMatcher
             if (correction?.Kind == ExceptionKind.Skipped) return new DueOccurrence(due.ItemId, due.Due, due.PlannedCents, OccurrenceState.Skipped, Corrected: true);
             var (here, there) = (own.GetValueOrDefault(key), other.GetValueOrDefault(key));
             return (here ?? there) is not { } paid
-                ? new DueOccurrence(due.ItemId, due.Due, due.PlannedCents, Unpaid(due.Due, today), Corrected: correction is not null)
+                ? new DueOccurrence(due.ItemId, due.Due, due.PlannedCents, Unpaid(due.Due, today, match), Corrected: correction is not null)
                 : new DueOccurrence(due.ItemId, due.Due, due.PlannedCents, OccurrenceState.Paid, paid.Id, here?.AmountCents ?? -paid.AmountCents, paid.Date, correction is not null, there);
         })];
 
@@ -145,31 +131,27 @@ public static class OccurrenceMatcher
     }
 
     /// <summary>Whether a transaction in the item's own account is like the ones that pay this, whatever its date. A confirmed transfer to another account than the item's isn't.</summary>
-    public static bool Recognises(ItemDue due, Candidate transaction) =>
+    public static bool Recognises(ItemDue due, Candidate transaction, PaymentMatch match) =>
         transaction.AccountId == due.AccountId
         && (due.OtherAccountId is null || transaction.TransferAccountId is null || transaction.TransferAccountId == due.OtherAccountId)
         && Math.Sign(transaction.AmountCents) == Math.Sign(due.PlannedCents)
         && transaction.MatchText.Contains(due.MatchText, StringComparison.Ordinal)
-        && IsClose(due, transaction.AmountCents);
+        && IsClose(due, transaction.AmountCents, match);
 
     /// <summary>The same in the account at the other end, where a confirmed transfer needs no text.</summary>
-    private static bool RecognisesOther(ItemDue due, Candidate transaction) =>
+    private static bool RecognisesOther(ItemDue due, Candidate transaction, PaymentMatch match) =>
         transaction.AccountId == due.OtherAccountId
         && Math.Sign(transaction.AmountCents) == -Math.Sign(due.PlannedCents)
         && (transaction.TransferAccountId is { } from ? from == due.AccountId : transaction.MatchText.Contains(due.MatchText, StringComparison.Ordinal))
-        && IsClose(due, -transaction.AmountCents);
+        && IsClose(due, -transaction.AmountCents, match);
 
-    private static bool IsClose(ItemDue due, long cents) => due.Varies || Math.Abs(cents - due.PlannedCents) * 100 <= Math.Abs(due.PlannedCents) * AmountPercent;
+    private static bool IsClose(ItemDue due, long cents, PaymentMatch match) => due.Varies || Math.Abs(cents - due.PlannedCents) * 100 <= Math.Abs(due.PlannedCents) * match.AmountPercent;
 
     private static bool IsUnconfirmed(Candidate transaction) => transaction is { TransferAccountId: null, Sorted: false };
 
     private static (Guid, DateOnly) KeyOf(ItemDue due) => (due.ItemId, due.Due);
 
     /// <summary>What a date is while nothing has paid it.</summary>
-    public static OccurrenceState Unpaid(DateOnly due, DateOnly today) => (today.DayNumber - due.DayNumber) switch
-    {
-        <= 0 => OccurrenceState.Due,
-        <= LateDays => OccurrenceState.Late,
-        _ => OccurrenceState.Missed,
-    };
+    public static OccurrenceState Unpaid(DateOnly due, DateOnly today, PaymentMatch match) =>
+        due >= today ? OccurrenceState.Due : today.DayNumber - due.DayNumber <= match.LateDays ? OccurrenceState.Late : OccurrenceState.Missed;
 }

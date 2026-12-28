@@ -16,18 +16,16 @@ public sealed record SafeToSpendResult(
 public sealed record SpendingReserve(Func<DateOnly, DateOnly, long> BudgetBetween, IReadOnlyList<(DateOnly Due, long Cents)> Bills);
 
 /// <summary>
-/// How much can be spent before the next pay without the accounts running short in the five weeks from today, if the plan is
+/// How much can be spent before the next pay without the accounts running short in the days it looks at, if the plan is
 /// otherwise followed.
 /// </summary>
 public static class SafeToSpend
 {
-    /// <summary>How many days it looks at, today included.</summary>
-    public const int WindowDays = 35;
-
-    /// <summary>The day the Spending envelopes' amounts are reserved from. A pay after these days is no help in them.</summary>
-    public static DateOnly ReservedFrom(DateOnly today, DateOnly? nextPay) => Within(today, nextPay) ?? today.AddDays(1);
+    /// <summary>The day the Spending envelopes' amounts are reserved from. A pay after the days it looks at is no help in them.</summary>
+    public static DateOnly ReservedFrom(DateOnly today, int days, DateOnly? nextPay) => Within(today, days, nextPay) ?? today.AddDays(1);
 
     /// <param name="cashCents">What the accounts hold today, a card's debt being negative.</param>
+    /// <param name="ahead">How many days it looks at, today included: <see cref="ProsperaSettings.SafeWindow"/>.</param>
     /// <param name="nextPay">The next day money comes in after today; null when none is known.</param>
     /// <param name="scheduled">
     /// What is still to come in, positive, and go out, negative, apart from the Spending envelopes' bills. Anything before today
@@ -39,20 +37,20 @@ public static class SafeToSpend
     /// </param>
     /// <param name="setAside">For each Set aside envelope, what is left and the bills it has to pay in these days.</param>
     public static SafeToSpendResult Calculate(
-        long cashCents, DateOnly today, DateOnly? nextPay, IReadOnlyList<(DateOnly Date, long Cents)> scheduled, IReadOnlyList<SpendingReserve> spending,
+        long cashCents, DateOnly today, int ahead, DateOnly? nextPay, IReadOnlyList<(DateOnly Date, long Cents)> scheduled, IReadOnlyList<SpendingReserve> spending,
         IReadOnlyList<(long LeftCents, long DueInWindowCents)> setAside)
     {
-        var from = ReservedFrom(today, nextPay);
-        var days = Enumerable.Range(0, WindowDays).Select(today.AddDays)
+        var from = ReservedFrom(today, ahead, nextPay);
+        var days = Enumerable.Range(0, ahead).Select(today.AddDays)
             .Select(day => new SafeDay(day, cashCents + scheduled.Where(s => s.Date <= day).Sum(s => s.Cents) - spending.Sum(e => Taken(e, day))))
             .ToList();
         var low = days.MinBy(d => d.Cents)!;
         var held = setAside.Sum(e => Math.Max(0, e.LeftCents - e.DueInWindowCents));
-        return new(low.Cents - held, cashCents, low.Cents, low.Date, held, Within(today, nextPay), from, days);
+        return new(low.Cents - held, cashCents, low.Cents, low.Date, held, Within(today, ahead, nextPay), from, days);
 
         long Taken(SpendingReserve e, DateOnly day) => e.Bills.Where(b => b.Due < from && b.Due <= day).Sum(b => b.Cents)
             + Math.Max(e.BudgetBetween(from, day), e.Bills.Where(b => b.Due >= from && b.Due <= day).Sum(b => b.Cents));
     }
 
-    private static DateOnly? Within(DateOnly today, DateOnly? pay) => pay > today && pay < today.AddDays(WindowDays) ? pay : null;
+    private static DateOnly? Within(DateOnly today, int days, DateOnly? pay) => pay > today && pay < today.AddDays(days) ? pay : null;
 }

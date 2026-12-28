@@ -16,6 +16,9 @@ internal static class Sample
     public static readonly IReadOnlyList<Owner> BenOnly = [new(Ben, 10_000, 2)];
     public static readonly IReadOnlyList<Owner> Halves = [new(Ann, 5_000, 1), new(Ben, 5_000, 2)];
 
+    /// <summary>When prices and pay rise unless a household chose otherwise.</summary>
+    public static readonly YearDay July = new(7, 1);
+
     public static Guid Id(int number) => new(number, 0, 0, new byte[8]);
 
     public static DateOnly D(int year, int month, int day) => new(year, month, day);
@@ -28,7 +31,7 @@ internal static class Sample
         new(id, $"{type} {id.ToString()[7]}", type, opening, owners ?? AnnOnly, terms);
 
     public static Plan Of(DateOnly start, DateOnly end, params PlanAccount[] accounts) =>
-        new(start, end, People, accounts, [], [], [], [], new());
+        new(start, end, People, accounts, [], [], [], [], new(July));
 
     public static Flow Flow(FlowKind kind, long cents, Schedule schedule, Guid? account = null, Guid? to = null, int id = 100) =>
         new(Id(id), $"{kind} {id}", kind, account ?? Cash, to, cents, schedule);

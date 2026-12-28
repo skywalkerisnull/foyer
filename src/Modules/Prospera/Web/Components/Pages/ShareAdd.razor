@@ -5,6 +5,7 @@
 @using Prospera.Server.Web.Components.Holdings
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject ISettings Settings
 @inject PersonClock Mine
 @inject PageState State
 @if (names is null) { return; } @* still loading *@
@@ -79,7 +80,7 @@
     private string SecurityId => Guid.TryParse(Security, out var id) ? $"{id}" : "";
 
     // Of what was chosen, by the link here or in the form when it was refused.
-    private string? LastPrice => choices.FirstOrDefault(s => s.Id == (State.Refused?.Values["security_id"].ToString() ?? SecurityId)) is { } chosen ? ShareText.LastPrice(chosen, Clock.Today()) : null;
+    private string? LastPrice => choices.FirstOrDefault(s => s.Id == (State.Refused?.Values["security_id"].ToString() ?? SecurityId)) is { } chosen ? ShareText.LastPrice(chosen, Clock.Today(), Settings.Get(ProsperaSettings.PriceFresh)) : null;
 
     /// <summary>Whether it can be something never held before.</summary>
     private bool CanBeNew => kind is HoldingEntryKind.AlreadyOwn or HoldingEntryKind.Buy or HoldingEntryKind.TransferIn;

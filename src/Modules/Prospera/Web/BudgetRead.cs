@@ -15,7 +15,7 @@ internal sealed record BudgetRead(BudgetAddress At, HouseholdNames Names, Budget
     public static async Task<BudgetRead> OfAsync(ProsperaApiClient api, HttpRequest request, DateOnly today, CancellationToken ct)
     {
         var names = await HouseholdNames.LoadAsync(api, ct);
-        var at = BudgetAddress.Of(request.Query, names.Budgets, today);
+        var at = BudgetAddress.Of(request.Query, names.Budgets, today, BudgetOpens.Of(request.HttpContext, names.Budgets));
         if (at.Budget.AccountIds.Count == 0) return new(at, names, new(), null);
         var periodRead = api.GetBudgetPeriodAsync(new() { BudgetId = at.Budget.Id, View = at.View, Date = at.Date.ToProto() }, ct);
         var weekRead = at is { IsMonth: true, IsNow: true } ? api.GetBudgetPeriodAsync(new() { BudgetId = at.Budget.Id, View = BudgetView.Week }, ct) : periodRead;
@@ -68,7 +68,7 @@ internal sealed record EnvelopeRead(BudgetAddress At, HouseholdNames Names, GetE
     public static async Task<EnvelopeRead> OfAsync(ProsperaApiClient api, HttpRequest request, Guid id, DateOnly today, CancellationToken ct)
     {
         var names = await HouseholdNames.LoadAsync(api, ct);
-        var asked = BudgetAddress.Of(request.Query, names.Budgets[0], today);
+        var asked = BudgetAddress.Of(request.Query, names.Budgets[0], today, BudgetOpens.Of(request.HttpContext, names.Budgets));
         var found = await api.GetEnvelopeAsync(new() { Id = id.ToString(), View = asked.View, Date = asked.Date.ToProto() }, ct);
         var budget = names.Budgets.FirstOrDefault(b => b.Id == found.Envelope.BudgetId) ?? throw new ApiNotFoundException();
         return new(asked with { Budget = budget }, names, found, await api.ListEnvelopesAsync(budget.Id, includeArchived: true, ct));

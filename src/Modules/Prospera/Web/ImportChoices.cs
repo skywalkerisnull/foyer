@@ -13,9 +13,6 @@ namespace Prospera.Server.Web;
 /// </summary>
 public sealed class ImportChoices(uint version)
 {
-    /// <summary>As many rows as a file may have.</summary>
-    private const int MaxRows = 20_000;
-
     private readonly HashSet<int> leftOut = [];
     private readonly HashSet<int> added = [];
 
@@ -77,7 +74,7 @@ public sealed class ImportChoices(uint version)
 
     public static IEnumerable<int> Unpack(string? text)
     {
-        if (string.IsNullOrEmpty(text) || text.Length > (MaxRows / 6) + 8) return [];
+        if (string.IsNullOrEmpty(text) || text.Length > (ProsperaSettings.ImportRows.Most / 6) + 8) return [];
         try
         {
             var bits = new BitArray(WebEncoders.Base64UrlDecode(text));

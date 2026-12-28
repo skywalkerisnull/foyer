@@ -73,14 +73,14 @@ public sealed partial class BudgetGrpcService
     /// <summary>A budget's occurrences between two dates, whatever became of them, leaving out money that stays inside it.</summary>
     private async Task<IReadOnlyList<Due>> DuesAsync(BudgetScheme scheme, DateOnly from, DateOnly to, CancellationToken ct)
     {
-        var dues = new List<Due>();
+        var (dues, match) = (new List<Due>(), occurrences.Match);
         foreach (var (item, occurrence) in await occurrences.BetweenAsync(from, to, ct))
         {
             if (scheme.OfItem(item, occurrence.Due) is not var (counted, cents)) continue;
             // Each budget goes by what its own accounts have shown, so that neither counts money it doesn't have.
             var own = scheme.SeesOwnAccount(item);
             var elsewhere = occurrence.State == OccurrenceState.Paid && !(own ? occurrence.InAccount : occurrence.Other is not null);
-            var state = elsewhere ? OccurrenceMatcher.Unpaid(occurrence.Due, clock.Today()) : occurrence.State;
+            var state = elsewhere ? OccurrenceMatcher.Unpaid(occurrence.Due, clock.Today(), match) : occurrence.State;
             dues.Add(new(item, occurrence.Due, state, counted, cents, elsewhere ? null : own ? occurrence.ActualCents : occurrence.Other?.AmountCents, elsewhere,
                 elsewhere || state != OccurrenceState.Paid ? null : own ? occurrence.TransactionId : occurrence.Other?.Id, scheme.OtherBudgetOf(item))
             {
@@ -95,11 +95,11 @@ public sealed partial class BudgetGrpcService
     /// <param name="from">The first day whose occurrences are wanted; earlier ones are read as well when they may be late.</param>
     private async Task<Outlook> OutlookAsync(BudgetScheme scheme, IReadOnlyList<BudgetTotal> totals, IReadOnlyList<EnvelopeMoveEntity> moves, DateOnly from, CancellationToken ct)
     {
-        var today = clock.Today();
-        var (week, lateFrom, last) = (BudgetCalendar.WeekStart(today), today.AddDays(-OccurrenceMatcher.LateDays), today.AddDays(SafeToSpend.WindowDays - 1));
+        var (today, ahead, lateDays) = (clock.Today(), home.Get(ProsperaSettings.SafeWindow), occurrences.Match.LateDays);
+        var (week, lateFrom, last) = (BudgetCalendar.WeekStart(today), today.AddDays(-lateDays), today.AddDays(ahead - 1));
         // A bill paid by a transaction without a category isn't in its envelope's figures yet, however long ago it was.
         var unsorted = scheme.Envelopes.Any(e => e.Kind == EnvelopeKind.SetAside) && totals.Any(t => t.Kind == LineKind.Unsorted) ? await lines.UnsortedAsync(scheme, today, ct) : [];
-        var paidFrom = unsorted.Count > 0 ? unsorted.Values.Min().AddDays(-OccurrenceMatcher.LateDays) : lateFrom;
+        var paidFrom = unsorted.Count > 0 ? unsorted.Values.Min().AddDays(-lateDays) : lateFrom;
         var dues = await DuesAsync(scheme, new[] { from, lateFrom, paidFrom }.Min(), today.AddYears(1), ct);
         var paidUnsorted = dues.Where(d => d.PaidBy is { } id && unsorted.ContainsKey(id))
             .Select(d => (scheme.OfItem(d.Item, d.Date, unsorted[d.PaidBy!.Value])?.Counted.EnvelopeId, Cents: -d.ActualCents ?? 0))
@@ -128,12 +128,12 @@ public sealed partial class BudgetGrpcService
         var ours = scheme.AccountIds;
         var cash = await balances.DetailAsync(db.Accounts.AsNoTracking().Where(a => ours.Contains(a.Id)), today, ct);
         var pay = owing.Where(d => d.Cents > 0 && d.Item.Kind is RecurringKind.Income or RecurringKind.Transfer).Min(d => (DateOnly?)d.CountedOn(today));
-        var reservedFrom = SafeToSpend.ReservedFrom(today, pay);
+        var reservedFrom = SafeToSpend.ReservedFrom(today, ahead, pay);
         var spends = spending.Select(e => e.Envelope.Id).ToHashSet();
         var scheduled = await WithExpectedAsync(scheme, [.. owing.Where(d => d.Date <= last)], today, reservedFrom, unpaid, spends,
             (id, day) => EnvelopeLedger.BudgetBetween(spending.Single(e => e.Envelope.Id == id).Input, reservedFrom, day), ct);
         var result = SafeToSpend.Calculate(
-            cash.Values.Sum(b => b.Cents) + between.Sum(o => o.Cents), today, pay, [.. scheduled.Where(d => !IsSpending(d)).Select(d => (d.CountedOn(today), d.CountedCents))],
+            cash.Values.Sum(b => b.Cents) + between.Sum(o => o.Cents), today, ahead, pay, [.. scheduled.Where(d => !IsSpending(d)).Select(d => (d.CountedOn(today), d.CountedCents))],
             [.. spending.Select(e => new SpendingReserve((from, to) => EnvelopeLedger.BudgetBetween(e.Input, from, to), [.. e.Bills.Select(b => (b.Date, -b.Cents))]))],
             [.. setAside.Select(e => (e.Left, e.InWindow))]);
         var basis = result.NextPay is not null ? SafeToSpendBasis.NextPay

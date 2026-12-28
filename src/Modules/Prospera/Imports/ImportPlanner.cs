@@ -24,15 +24,20 @@ public sealed record ExistingRow(Guid Id, DateOnly Date, long AmountCents, strin
 /// the file itself has twice. The row has no bank id when its id can't be relied on. <paramref name="Recognised"/> is the
 /// transaction a row already imported is, and <paramref name="GivesId"/> says that it has no bank id yet and can take the row's.
 /// <paramref name="Answered"/> says that it is only that transaction because someone left the row out as a repeat of it.
-/// <paramref name="SameBankId"/> says that a possible duplicate is one because the bank gave both the same id.
+/// <paramref name="SameBankId"/> says that a possible duplicate is one because the bank gave both the same id, and <paramref name="IsFar"/> that it is one only because the household asks about more days than <see cref="ImportPlanner.AroundDays"/>.
 /// </summary>
 public sealed record PlannedRow(
-    ParsedRow Row, RowState State, int Occurrence, Guid? SimilarTo, bool RepeatsInFile = false, Guid? Recognised = null, bool GivesId = false, bool Answered = false, bool SameBankId = false);
+    ParsedRow Row, RowState State, int Occurrence, Guid? SimilarTo, bool RepeatsInFile = false, Guid? Recognised = null, bool GivesId = false, bool Answered = false, bool SameBankId = false,
+    bool IsFar = false);
 
 /// <summary>Tells a file's new rows from those already in the account.</summary>
 public static class ImportPlanner
 {
-    public const int SimilarDays = 3;
+    /// <summary>
+    /// How far from its date a purchase may have been processed, for what a file's balance says, and for the same one in two files. How far apart two may be
+    /// for one to be asked about as a repeat of the other is <see cref="ProsperaSettings.DuplicateDays"/>, which is never fewer.
+    /// </summary>
+    public const int AroundDays = 3;
 
     /// <summary>How far a bank may move the date of a transaction it keeps the id of. Further, and the id was used again.</summary>
     public const int SameIdDays = 7;
@@ -66,7 +71,11 @@ public static class ImportPlanner
     /// one its id points to. What someone once answered comes after the rows themselves, for
     /// transactions no row has taken, and not for the lines insisted on. Each transaction accounts for one row at most.
     /// </summary>
-    public static IReadOnlyList<PlannedRow> Plan(IReadOnlyList<ParsedRow> rows, IReadOnlyList<ExistingRow> existing, IReadOnlySet<int>? insisted = null)
+    /// <param name="rows">The file's.</param>
+    /// <param name="existing">What the account has that they could be.</param>
+    /// <param name="similarDays">How far apart the same amount is a possible duplicate. More only adds to them: those with fewer stay.</param>
+    /// <param name="insisted">Lines to import whatever was answered before.</param>
+    public static IReadOnlyList<PlannedRow> Plan(IReadOnlyList<ParsedRow> rows, IReadOnlyList<ExistingRow> existing, int similarDays, IReadOnlySet<int>? insisted = null)
     {
         var byBankId = new Dictionary<string, ExistingRow>(StringComparer.Ordinal);
         foreach (var e in existing.Where(e => !e.IsAnswer && e.BankId is not null)) byBankId.TryAdd(e.BankId!, e);
@@ -163,7 +172,7 @@ public static class ImportPlanner
         }
 
         var planned = plan.Select(p => p!).ToArray();
-        MarkSimilar(planned, existing.Where(e => !e.IsAnswer && !matched.Contains(e.Id)));
+        MarkSimilar(planned, existing.Where(e => !e.IsAnswer && !matched.Contains(e.Id)), similarDays);
         return planned;
     }
 
@@ -212,7 +221,7 @@ public static class ImportPlanner
 
         var day = file.Rows.Min(r => r.Date);
         // Of an account that is here only the days around the file's are read, and its last transaction.
-        var here = existing.Where(e => !e.IsAnswer && e.Date >= day.AddDays(-SimilarDays)).ToList();
+        var here = existing.Where(e => !e.IsAnswer && e.Date >= day.AddDays(-AroundDays)).ToList();
         var withoutId = here.Where(e => e.BankId is null).Select(e => e.Id).ToHashSet();
         if (opening.Date > day || here.Exists(e => e.Date > day)) return plan;
         if (same.Exists(p => p.RepeatsInFile || p.Answered || p.Row.Date != day || !withoutId.Contains(p.Recognised!.Value))) return plan;
@@ -265,10 +274,10 @@ public static class ImportPlanner
     private static (DateOnly Date, long AmountCents, string MatchText) Key(ParsedRow row) => (row.Date, row.AmountCents, MatchText.From(row.Description));
 
     /// <summary>Pairs new rows with transactions the file doesn't account for: the nearest dates first, and each only once.</summary>
-    private static void MarkSimilar(PlannedRow[] plan, IEnumerable<ExistingRow> unmatched)
+    private static void MarkSimilar(PlannedRow[] plan, IEnumerable<ExistingRow> unmatched, int similarDays)
     {
         var free = unmatched.GroupBy(e => (e.AmountCents, e.Date)).ToDictionary(g => g.Key, g => new Queue<Guid>(g.Select(e => e.Id)));
-        foreach (var offset in Enumerable.Range(0, SimilarDays + 1).SelectMany(d => d == 0 ? [0] : new[] { -d, d }))
+        foreach (var offset in Enumerable.Range(0, similarDays + 1).SelectMany(d => d == 0 ? [0] : new[] { -d, d }))
         {
             if (free.Count == 0) return;
             for (var i = 0; i < plan.Length; i++)
@@ -276,7 +285,7 @@ public static class ImportPlanner
                 if (plan[i].State == RowState.New && free.TryGetValue((plan[i].Row.AmountCents, plan[i].Row.Date.AddDays(offset)), out var similar)
                     && similar.TryDequeue(out var id))
                 {
-                    plan[i] = plan[i] with { State = RowState.PossibleDuplicate, SimilarTo = id };
+                    plan[i] = plan[i] with { State = RowState.PossibleDuplicate, SimilarTo = id, IsFar = Math.Abs(offset) > AroundDays };
                 }
             }
         }

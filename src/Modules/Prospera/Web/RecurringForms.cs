@@ -15,7 +15,7 @@ internal static class RecurringForms
 
     public static void MapRecurringForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/prospera/recurring/add", Page, async (HttpContext context, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
+        app.MapForm("/prospera/recurring/add", Page, async (HttpContext context, ProsperaApiClient api, HouseholdClock clock, HomeChoices home, CancellationToken ct) =>
         {
             var typed = await new RecurringInput(context.Request.Form).ReadAsync(null, api, ct);
             var added = "";
@@ -25,7 +25,7 @@ internal static class RecurringForms
                 AmountCents = typed.AmountCents, Varies = typed.Varies, Frequency = typed.Frequency, FirstDue = typed.FirstDue, LastDue = typed.LastDue, MatchText = typed.MatchText, TimeZone = typed.TimeZone,
             }, ct)).Id);
             if (context.Request.IsFromPanel() && await api.ListRecurringItemsAsync(ct: ct) is var all && all.FirstOrDefault(i => i.Id == added) is { } item
-                && await RecurringRead.RecogniseAsync(api, item, clock.Today(), ct) is { IsDoubtful: true })
+                && await RecurringRead.RecogniseAsync(api, item, clock.Today(), home.Get(ProsperaSettings.RecurringAhead), ct) is { IsDoubtful: true })
             {
                 // Its own panel says what is doubtful about its text.
                 context.Say("Added");

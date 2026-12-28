@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using Google.Protobuf;
 using Prospera.Contracts.V1;
+using Prospera.Server;
 using Prospera.Server.Web;
 
 namespace Prospera.UnitTests.Exports;
@@ -13,11 +14,13 @@ public class AllTransactionsTests
 
     private static (int Total, string[] Ids) Page(int total, params string[] ids) => (total, ids);
 
-    private static async Task<(AllTransactions Read, int Calls)> ReadAsync(params (int Total, string[] Ids)[] pages)
+    private static async Task<(AllTransactions Read, int Calls)> ReadAsync(params (int Total, string[] Ids)[] pages) => await ReadAsync(new Chosen(), 1000, pages);
+
+    private static async Task<(AllTransactions Read, int Calls)> ReadAsync(Chosen settings, int most, params (int Total, string[] Ids)[] pages)
     {
-        using var server = new Pages(pages);
+        using var server = new Pages(most, pages);
         using var http = new HttpClient(server) { BaseAddress = new("http://localhost/") };
-        return (await new ProsperaApiClient(http).ListAllTransactionsAsync(new(), Ct), server.Calls);
+        return (await new ProsperaApiClient(http, settings).ListAllTransactionsAsync(new(), Ct), server.Calls);
     }
 
     private static string Ids(AllTransactions read) => string.Concat(read.Rows.Select(t => t.Id));
@@ -65,7 +68,16 @@ public class AllTransactionsTests
         Assert.Equal(("bca", false, 6), (Ids(read), read.Complete, calls));
     }
 
-    private sealed class Pages((int Total, string[] Ids)[] pages) : HttpMessageHandler
+    [Fact, Setting("prospera.own_api_tries"), Setting("prospera.page_most")]
+    public async Task Tries_as_often_and_asks_for_as_many_at_a_time_as_is_set()
+    {
+        var settings = new Chosen().With(ProsperaSettings.OwnApiTries, 1).With(ProsperaSettings.PageMost, 400);
+        var (read, calls) = await ReadAsync(settings, 400, Page(4, "a", "b"), Page(4, "c"));
+
+        Assert.Equal(("abc", false, 2), (Ids(read), read.Complete, calls));
+    }
+
+    private sealed class Pages(int most, (int Total, string[] Ids)[] pages) : HttpMessageHandler
     {
         public int Calls { get; private set; }
 
@@ -73,6 +85,7 @@ public class AllTransactionsTests
         {
             // The first page of a reading is asked for without a token.
             Assert.Equal(Calls % 2 == 1, request.RequestUri!.Query.Contains("page_token=next", StringComparison.Ordinal));
+            Assert.Contains($"page_size={most}", request.RequestUri.Query, StringComparison.Ordinal);
             var (total, ids) = pages[Calls++];
             var page = new ListTransactionsResponse { TotalCount = total, NextPageToken = Calls % 2 == 1 ? "next" : "", Transactions = { ids.Select(i => new Transaction { Id = i }) } };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonFormatter.Default.Format(page), Encoding.UTF8, "application/json") });

@@ -20,9 +20,9 @@ internal static class ImportForms
     /// <summary>As js/drop.js has it too.</summary>
     public const int MaxFiles = 20;
 
-    public const string TooLarge = "The file is larger than 5 MB. Export a shorter period.";
+    public static string TooLarge(ImportLimits limits) => limits.TooLarge + " Export a shorter period.";
 
-    public const string AllTooLarge = "That is more than 40 MB. A file can be up to 5 MB, and all of them together 40 MB.";
+    public static string AllTooLarge(ImportLimits limits) => $"That is more than 40 MB. A file can be up to {limits.Size}, and all of them together 40 MB.";
 
     public const string TooMany = "Choose up to 20 files at a time.";
 
@@ -31,14 +31,15 @@ internal static class ImportForms
 
     public static void MapImportForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/prospera/import/upload", "/prospera/import", async (HttpContext context, [FromForm(Name = "account_id")] string? accountId, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/import/upload", "/prospera/import", async (HttpContext context, [FromForm(Name = "account_id")] string? accountId, ProsperaApiClient api, ISettings settings, CancellationToken ct) =>
         {
+            var limits = ImportLimits.Of(settings);
             var files = context.Request.Form.Files.GetFiles("content");
             if (files.Count is 0 or > MaxFiles) Check(new() { ["content"] = files.Count == 0 ? "Choose a file." : TooMany });
             if (files.Count == 1)
             {
                 return Results.Redirect(await ShareReportForms.IsReportAsync(files[0], ct) ? ShareReportForms.Address((await ShareReportForms.StartAsync(files[0], api, ct)).Id)
-                    : $"/prospera/import/{(await StartAsync(files[0], accountId, api, ct)).Id}");
+                    : $"/prospera/import/{(await StartAsync(files[0], accountId, api, limits, ct)).Id}");
             }
 
             // Each by itself: one that can't be read says so, and the others go on.
@@ -51,7 +52,7 @@ internal static class ImportForms
                 try
                 {
                     if (await ShareReportForms.IsReportAsync(file, ct)) reports.Add(await ShareReportForms.StartAsync(file, api, ct));
-                    else read.Add(await StartAsync(file, accountId, api, ct));
+                    else read.Add(await StartAsync(file, accountId, api, limits, ct));
                 }
                 catch (ApiValidationException ex)
                 {
@@ -171,10 +172,10 @@ internal static class ImportForms
     }
 
     /// <summary>Uploads one file as a draft, or says on "content" why it can't be one.</summary>
-    private static async Task<Import> StartAsync(IFormFile file, string? accountId, ProsperaApiClient api, CancellationToken ct)
+    private static async Task<Import> StartAsync(IFormFile file, string? accountId, ProsperaApiClient api, ImportLimits limits, CancellationToken ct)
     {
         if (file.Length == 0) Check(new() { ["content"] = "The file is empty." });
-        if (file.Length > ImportText.MaxBytes) Check(new() { ["content"] = TooLarge });
+        if (file.Length > limits.Bytes) Check(new() { ["content"] = TooLarge(limits) });
         await using var stream = file.OpenReadStream();
         return await api.StartImportAsync(new()
         {

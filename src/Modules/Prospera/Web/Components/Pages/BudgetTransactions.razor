@@ -62,7 +62,7 @@
     {
         var ct = Context.RequestAborted;
         var known = await HouseholdNames.LoadAsync(Api, ct);
-        var address = BudgetAddress.Of(Context.Request.Query, known.Budgets, Clock.Today());
+        var address = BudgetAddress.Of(Context.Request.Query, known.Budgets, Clock.Today(), BudgetOpens.Of(Context, known.Budgets));
         kind = BudgetText.KindOf(Context.Request.Query["kind"]);
         shown = int.TryParse(Show, out var asked) && asked > 0 ? asked : AtOnce;
         lines = await Api.ListBudgetLinesAsync(new() { BudgetId = address.Budget.Id, View = address.View, Date = address.Date.ToProto(), Kind = kind }, ct);

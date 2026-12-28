@@ -29,13 +29,15 @@ internal sealed record PlanNames(IReadOnlyDictionary<Guid, string> Things, IRead
 internal sealed record ReadyToRun(BuiltPlan Built, IReadOnlyList<IReadOnlyList<ScenarioChangeEntity>> Combinations, PlanNames Names);
 
 /// <summary>Runs forecasts, with and without scenarios. It only reads.</summary>
-public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, PlanBuilder plans, HouseholdReading reading, SideBySide sides)
+public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, PlanBuilder plans, HouseholdReading reading, SideBySide sides, HomeChoices home)
 {
     /// <summary>Notes what is wrong with a number of years, and gives the assumptions' own for zero.</summary>
     internal async Task<int> ReadYearsAsync(Fields read, int years, CancellationToken ct)
     {
-        if (years == 0) years = await db.Assumptions.Select(a => (int?)a.Years).SingleOrDefaultAsync(ct) ?? new AssumptionsEntity().Years;
-        if (years is not (1 or 5 or 10 or 30)) read.Wrong("years", "Choose 1, 5, 10 or 30 years.");
+        // One that was chosen while it was offered stays.
+        if (years == 0) return await db.Assumptions.Select(a => (int?)a.Years).SingleOrDefaultAsync(ct) ?? new AssumptionsEntity().Years;
+        var offered = Horizons.Offered(home);
+        if (years != Horizons.Longest && !offered.Contains(years)) read.Wrong("years", $"Choose {Horizons.Words(offered)}.");
         return years;
     }
 

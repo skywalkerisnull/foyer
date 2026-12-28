@@ -25,16 +25,17 @@ public sealed partial class PlanBuilder
             .Select(g => new { g.Key, First = g.Min(t => t.Date) }).ToDictionaryAsync(g => g.Key, g => g.First, ct);
         var rows = (await db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && t.Date >= july && t.Date <= start)
             .Select(t => new Candidate(t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText)).ToListAsync(ct)).ToLookup(t => t.AccountId);
+        var match = occurrences.Match;
         foreach (var item in begun)
         {
             var due = RecurringOccurrences.ToDue(item, item.FirstDue) with { Varies = true };
-            DateOnly? seen = rows[item.AccountId].Where(r => OccurrenceMatcher.Recognises(due, r)).Select(r => (DateOnly?)r.Date).Min();
+            DateOnly? seen = rows[item.AccountId].Where(r => OccurrenceMatcher.Recognises(due, r, match)).Select(r => (DateOnly?)r.Date).Min();
             DateOnly? history = histories.TryGetValue(item.AccountId, out var first) ? first : null;
             var assumed = history is null || (history > july && seen <= Next(item, history.Value));
             if (seen is null && !assumed) continue;
 
             // It may have been paid late, though not by so much that the date before could be meant.
-            var shown = seen?.AddDays(-Math.Min(OccurrenceMatcher.DaysAfter, 364 / item.Schedule.PerYear / 2));
+            var shown = seen?.AddDays(-Math.Min(match.DaysAfter, 364 / item.Schedule.PerYear / 2));
             var dates = item.Schedule.BackTo(assumed || shown < july ? july : shown!.Value).Where(d => d < start).ToList();
             if (dates.Count > 0) paid.Add(item.Id, (dates.Count, assumed && (shown is null || dates[^1] < shown)));
         }
