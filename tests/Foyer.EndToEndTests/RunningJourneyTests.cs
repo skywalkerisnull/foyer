@@ -57,6 +57,8 @@ public class RunningJourneyTests(Services services, Browser browser)
 
         await SayAsync(page, foyer, Rate, "900");
         await Expect(Of(page, Rate)).ToContainTextAsync("Being tried until");
+        // Only what's between the bars moves: the page itself has nowhere to go, or the bar at the top would be gone for good.
+        Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollHeight <= innerHeight"));
         // Not before it's in use everywhere, and then from a page loaded since.
         await Task.Delay(TimeSpan.FromSeconds(6), TestContext.Current.CancellationToken);
         await page.GotoAsync(foyer.Address + "running");
