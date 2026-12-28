@@ -9,43 +9,129 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock) : PlantService.PlantServiceBase
+public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, GardenConditions conditions) : PlantService.PlantServiceBase
 {
-    public override async Task<ListPlantsResponse> ListPlants(ListPlantsRequest request, ServerCallContext context) =>
-        new() { Plants = { (await db.Plants.AsNoTracking().OrderBy(p => p.NameKey).ToListAsync(context.CancellationToken)).Select(ToContract) } };
+    /// <summary>How many are said to suit a bed.</summary>
+    private const int Suggested = 3;
+    private const int LongestNote = 500, LongestSource = 200;
+
+    public override async Task<ListPlantsResponse> ListPlants(ListPlantsRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var (plants, months) = (await db.Plants.AsNoTracking().OrderBy(p => p.NameKey).ToListAsync(ct), await MonthsAsync((await conditions.NowAsync(ct)).Climate, ct));
+        return new() { Plants = { plants.Select(p => ToContract(p, months)) } };
+    }
 
     public override async Task<GetPlantingGuideResponse> GetPlantingGuide(GetPlantingGuideRequest request, ServerCallContext context)
     {
         var (today, ct) = (clock.Today, context.CancellationToken);
-        var plants = await db.Plants.AsNoTracking().OrderByDescending(p => p.Chosen).ThenBy(p => p.NameKey)
-            .Select(p => new { Plant = p, Last = db.Plantings.Where(x => x.PlantId == p.Id).Max(x => (DateOnly?)x.StartedOn) }).ToListAsync(ct);
+        var season = await conditions.NowAsync(ct);
+        var months = await MonthsAsync(season.Climate, ct);
+        var plants = await db.Plants.AsNoTracking().OrderByDescending(p => p.Chosen).ThenBy(p => p.NameKey).Select(p => new
+        {
+            Plant = p, Last = db.Plantings.Where(x => x.PlantId == p.Id).Max(x => (DateOnly?)x.StartedOn),
+            Ticked = db.JobTicks.Where(t => t.Kind == (short)JobSort.Sow && t.About == p.Id).Max(t => (DateOnly?)t.DoneOn),
+        }).ToListAsync(ct);
         var asked = request.BedId.Length == 0 ? (Guid?)null : Rpc.Id(request.BedId, "Bed");
-        var free = await db.Beds.AsNoTracking().Where(b => b.Kind != (short)BedKind.Tree && !db.Plantings.Any(p => p.BedId == b.Id && p.FinishedOn == null)).OrderBy(b => b.NameKey).ToListAsync(ct);
-        var areas = await AreaNames.ReadAsync(db, ct);
-        var response = new GetPlantingGuideResponse { Month = new DateOnly(today.Year, today.Month, 1).Day(), FreeBeds = { free.Select(b => BedGrpcService.ToContract(b, [], today, areas)) } };
-        var growing = (await db.Plantings.AsNoTracking().Where(p => p.FinishedOn == null && p.BedId != null).ToListAsync(ct)).ToLookup(p => p.BedId!.Value);
+        var everything = (await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.BedId != null).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.BedId!.Value);
         var beds = await db.Beds.AsNoTracking().Where(b => asked == null ? b.Kind != (short)BedKind.Tree : b.Id == asked).OrderBy(b => b.NameKey).ToListAsync(ct);
         if (asked is not null && beds.Count == 0) throw Rpc.NotFound("Bed");
-        response.Free.AddRange(beds.SelectMany(b => BedPlots.Free(b, growing[b.Id], areas, request is { HasXCm: true, HasYCm: true } ? (request.XCm, request.YCm) : null)));
+        var free = asked is null ? beds : await db.Beds.AsNoTracking().Where(b => b.Kind != (short)BedKind.Tree).OrderBy(b => b.NameKey).ToListAsync(ct);
+        free = [.. free.Where(b => everything[b.Id].All(p => p.FinishedOn is not null))];
+        var areas = await AreaNames.ReadAsync(db, ct);
+        var response = new GetPlantingGuideResponse { Month = new DateOnly(today.Year, today.Month, 1).Day(), FreeBeds = { free.Select(b => BedGrpcService.ToContract(b, [], today, areas)) }, Climate = PlantMonths.Name(season.Climate), Says = season.Says };
+        if (season.Home is { } home) (response.Credit, response.CreditUrl) = (home.Credit, home.CreditUrl);
+        response.Free.AddRange(beds.SelectMany(b => BedPlots.Free(b, everything[b.Id].Where(p => p.FinishedOn is null), areas, request is { HasXCm: true, HasYCm: true } ? (request.XCm, request.YCm) : null)));
         var space = asked is null ? null : response.Free.FirstOrDefault()?.Patch;
-        int Fits(PlantEntity p) => space is null ? 0 : Fit.Count(space.WidthCm, space.LengthCm, beds[0].Round(), rows: false, p.SpacingFromCm, null) ?? 0;
         var seed = (await db.SeedPackets.AsNoTracking().Include(p => p.Plant).Where(p => p.AmountLeft != (short)SeedLeft.None).OrderBy(p => p.Variety).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.PlantId);
         foreach (var p in plants.OrderByDescending(p => seed[p.Plant.Id].Any(s => SeedGrpcService.AgeOf(s, today) != Freshness.Old)))
         {
-            if (SowingWindow.Of(p.Plant.SowFrom, p.Plant.SowTo) is not { } window || !window.Has(today.Month)) continue;
+            if (SowingWindow.Of(p.Plant.SowFrom, p.Plant.SowTo) is not { } window || season.For(p.Plant) is not { } advised) continue;
             var open = window.Around(today);
-            response.Plants.Add(new PlantNow { Plant = ToContract(p.Plant), Until = (open?.Last).Day(), LastWeeks = window.IsLastWeeks(today), Started = open is { } o && p.Last >= o.First, Packets = { seed[p.Plant.Id].Select(s => SeedGrpcService.ToContract(s, today)) }, Fits = Fits(p.Plant) });
+            var again = advised.Advice is Advice.Now or Advice.NowUnderCover ? Succession.Due(window, p.Plant.SowEveryDays, p.Last, p.Ticked, today) : null;
+            var now = new PlantNow
+            {
+                Plant = ToContract(p.Plant, months), Until = (open?.Last).Day(), LastWeeks = window.IsLastWeeks(today), Started = open is { } o && p.Last >= o.First, Packets = { seed[p.Plant.Id].Select(s => SeedGrpcService.ToContract(s, season)) }, Fits = Fits(p.Plant, beds[0], space),
+                Advice = advised.Advice, Why = again is { } due ? Succession.Says(due.Ago) : advised.Why, OpensOn = advised.OpensOn.Day(), SowAgain = again is not null,
+            };
+            response.Advice.Add(now);
+            if (window.Has(today.Month)) response.Plants.Add(now);
         }
 
+        // Those to start, then soon, then to wait for; within each, as they were.
+        PlantNow[] ordered = [.. response.Advice.OrderBy(p => p.Advice switch { Advice.Now => 0, Advice.NowUnderCover => 1, Advice.Soon => 2, _ => 3 })];
+        response.Advice.Clear();
+        response.Advice.AddRange(ordered);
+        PlantEntity[] ready = [.. from now in ordered where now.Advice == Advice.Now && (!now.Started || now.SowAgain) join p in plants on now.Plant.Id equals p.Plant.Id.ToString() select p.Plant];
+        foreach (var bed in beds.Where(b => b.WidthCm is null ? free.Any(f => f.Id == b.Id) : response.Free.Any(f => f.BedId == b.Id.ToString())))
+        {
+            var room = response.Free.FirstOrDefault(f => f.BedId == bed.Id.ToString())?.Patch;
+            Plot? plot = room is null ? null : new Plot(room.XCm, room.YCm, room.WidthCm, room.LengthCm);
+            Grown[] before = Rotation.In((BedKind)bed.Kind) ? [.. BedPlots.Grown(everything[bed.Id])] : [];
+            var suits = ready.Where(p => (room is null || Fits(p, bed, room) > 0) && Rotation.Before((Family)p.Family, today, plot, before, season.Rest) is null).Take(Suggested).Select(p => p.Name).ToList();
+            if (suits.Count > 0) response.Suits.Add(new BedSuits { BedId = bed.Id.ToString(), PlantNames = { suits } });
+        }
+
+        response.MonthsToChange = plants.Count(p => Changes(p.Plant, months) is { Own: false });
         return response;
     }
+
+    private static int Fits(PlantEntity plant, BedEntity bed, Patch? space) => space is null ? 0 : Fit.Count(space.WidthCm, space.LengthCm, bed.Round(), rows: false, plant.SpacingFromCm, null) ?? 0;
+
+    public override async Task<ListClimateMonthsResponse> ListClimateMonths(ListClimateMonthsRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var months = await MonthsAsync((await conditions.NowAsync(ct)).Climate, ct);
+        var found = from p in await db.Plants.AsNoTracking().OrderBy(p => p.NameKey).ToListAsync(ct)
+                    let to = Changes(p, months)
+                    where to is not null
+                    select new ClimateMonths { PlantId = p.Id.ToString(), PlantName = p.Name, SowFrom = p.SowFrom ?? 0, SowTo = p.SowTo ?? 0, NewFrom = to.Months.Window.From, NewTo = to.Months.Window.To, Source = to.Months.Source, Own = to.Own };
+        return new() { Climate = PlantMonths.Name(months.Home), Plants = { found } };
+    }
+
+    [Authorize(Policy = PotagerPolicies.Plan)]
+    public override async Task<UseClimateMonthsResponse> UseClimateMonths(UseClimateMonthsRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        Guid[] ids = [.. request.PlantIds.Select(id => Rpc.Id(id, "Plant")).Distinct()];
+        if (ids.Length == 0) Problems.Throw("plant_ids", "Choose at least one.");
+        var months = await MonthsAsync((await conditions.NowAsync(ct)).Climate, ct);
+        var plants = await db.Plants.Where(p => ids.Contains(p.Id)).OrderBy(p => p.NameKey).ToListAsync(ct);
+        if (plants.Count < ids.Length) throw Rpc.NotFound("Plant");
+        // One that has them already is as asked.
+        foreach (var plant in plants)
+        {
+            if (Changes(plant, months)?.Months is not { } to) continue;
+            (plant.SowFrom, plant.SowTo) = ((short)to.Window.From, (short)to.Window.To);
+            (plant.Source, plant.Note, plant.UpdatedAt) = (PlantMonths.Source(plant.Source, to, LongestSource), PlantMonths.Note(plant.Note, months.Of[plant.Key!], to, LongestNote), clock.Now);
+        }
+
+        var changed = plants.Where(p => db.Entry(p).State == EntityState.Modified).ToList();
+        await db.SaveChangesAsync(ct);
+        return new() { Plants = { changed.Select(p => ToContract(p, months)) } };
+    }
+
+    private sealed record Change(MonthsFor Months, bool Own);
+
+    /// <summary>What the home's climate would make of its months; null when they're right, or nobody has read any for there.</summary>
+    private static Change? Changes(PlantEntity p, Known months)
+    {
+        if (p.Key is null) return null;
+        var window = SowingWindow.Of(p.SowFrom, p.SowTo);
+        return PlantMonths.Instead(window, months.Of[p.Key], months.Home) is { } to ? new(to, PlantMonths.Of(window, months.Of[p.Key], months.Home) is null) : null;
+    }
+
+    private sealed record Known(ILookup<string, MonthsFor> Of, Climate Home);
+
+    private async Task<Known> MonthsAsync(Climate home, CancellationToken ct) =>
+        new((await db.PlantMonths.AsNoTracking().ToListAsync(ct)).ToLookup(m => m.PlantKey, m => new MonthsFor((Climate)m.Climate, new(m.SowFrom, m.SowTo), m.Source, m.Note)), home);
 
     [Authorize(Policy = PotagerPolicies.Plan)]
     public override async Task<CreatePlantResponse> CreatePlant(CreatePlantRequest request, ServerCallContext context)
     {
         var plant = new PlantEntity { Id = Guid.CreateVersion7() };
         await SaveAsync(plant, request.Plant, context.CancellationToken, add: true);
-        return new() { Plant = ToContract(plant) };
+        return new() { Plant = ToContract(plant, await MonthsAsync((await conditions.NowAsync(context.CancellationToken)).Climate, context.CancellationToken)) };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -54,7 +140,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock) : P
         var id = Rpc.Id(request.Plant?.Id ?? "", "Plant");
         var plant = await db.Plants.FirstOrDefaultAsync(p => p.Id == id, context.CancellationToken) ?? throw Rpc.NotFound("Plant");
         await SaveAsync(plant, request.Plant, context.CancellationToken);
-        return new() { Plant = ToContract(plant) };
+        return new() { Plant = ToContract(plant, await MonthsAsync((await conditions.NowAsync(context.CancellationToken)).Climate, context.CancellationToken)) };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -94,17 +180,23 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock) : P
         plant.SeedKeepsYears = problems.Number(said.SeedKeepsYears, "seed_keeps_years", 50);
         problems.Check(Enum.IsDefined(said.Family), "family", "Choose its family.");
         plant.Family = (short)said.Family;
-        plant.Note = problems.Text(said.Note, "note", 500);
-        plant.Source = problems.Text(said.Source, "source", 200);
+        problems.Check(Enum.IsDefined(said.Frost), "frost", "Choose what frost does to it.");
+        plant.Frost = (short)said.Frost;
+        plant.SowEveryDays = problems.Number(said.SowEveryDays, "sow_every_days", 365);
+        plant.MinSoilC = problems.Number(said.MinSoilC, "min_soil_c", 40);
+        plant.Note = problems.Text(said.Note, "note", LongestNote);
+        plant.Source = problems.Text(said.Source, "source", LongestSource);
         problems.Throw();
         plant.UpdatedAt = clock.Now;
         if (add) db.Plants.Add(plant);
         await db.SaveNamedAsync("Plant", plant.Name, ct);
     }
 
-    internal static Plant ToContract(PlantEntity p) => new()
+    private Plant ToContract(PlantEntity p, Known months) => new()
     {
         Id = p.Id.ToString(), Name = p.Name, Chosen = p.Chosen, Start = (Start)p.Start, SowFrom = p.SowFrom ?? 0, SowTo = p.SowTo ?? 0, DaysFrom = p.DaysFrom ?? 0, DaysTo = p.DaysTo ?? 0,
         SpacingFromCm = p.SpacingFromCm ?? 0, SpacingToCm = p.SpacingToCm ?? 0, Note = p.Note, Source = p.Source, SeedKeepsYears = p.SeedKeepsYears ?? 0, Family = (Family)p.Family,
+        Frost = (Frost)p.Frost, SowEveryDays = p.SowEveryDays ?? 0, MinSoilC = p.MinSoilC ?? 0,
+        MonthsFor = p.Key is null ? "" : PlantMonths.Name(PlantMonths.Of(SowingWindow.Of(p.SowFrom, p.SowTo), months.Of[p.Key], months.Home)),
     };
 }

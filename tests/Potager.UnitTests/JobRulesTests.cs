@@ -203,4 +203,23 @@ public class JobRulesTests
         // Only there once it's the last weeks.
         Assert.Equal(Of(JobKind.Sow, 60), Of(JobKind.Sow, 61));
     }
+
+    [Fact]
+    public void What_frost_holds_back_isnt_a_job_until_its_safe()
+    {
+        PlantToSow beans = new(Id, "Beans", false, new(8, 1), null);
+        Assert.Empty(Due(sow: beans with { Advised = new(Advice.Wait, "Frost usually ends here about 10 September.") }));
+        Assert.Equal("Start it in a tray.", Assert.Single(Due(sow: beans with { Advised = new(Advice.NowUnderCover, "Start it in a tray.") })).Detail);
+        Assert.Single(Due(sow: beans with { Advised = new(Advice.Now, "Until 31 January") }));
+    }
+
+    [Fact]
+    public void What_is_sown_a_little_at_a_time_comes_round_again()
+    {
+        PlantToSow lettuce = new(Id, "Lettuce", false, new(1, 12), Today.AddDays(-11), 10);
+        var job = Assert.Single(Due(sow: lettuce));
+        Assert.Equal(("Sow more lettuce", "The last lot went in 11 days ago", Today.AddDays(-1), false), (job.Title, job.Detail, job.From, job.Pressing));
+        Assert.Empty(Due(sow: lettuce, tick: (JobSort.Sow, 5)));
+        Assert.Empty(Due(sow: lettuce with { LastStarted = Today.AddDays(-9) }));
+    }
 }

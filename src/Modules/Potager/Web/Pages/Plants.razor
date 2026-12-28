@@ -1,35 +1,44 @@
 @page "/potager/plants"
 @inject PotagerClient Api
-@inject GardenClock Clock
 <PageTitle>Plants</PageTitle>
 @if (guide is not null)
 {
     <div class="wrap two">
         <div class="head"><h1>Plants</h1><a class="btn" href="/potager/seeds">Seeds</a></div>
         <div class="col">
+            @if (may && guide.MonthsToChange > 0)
+            {
+                <section><h2>Use the months for @guide.Climate?</h2><p>@(guide.MonthsToChange == 1 ? "One plant has" : $"{guide.MonthsToChange} plants have") the months for another climate.</p><div class="btns"><a class="btn p" href="/potager/plants/months">See what would change</a></div></section>
+            }
             <section>
-                <h2>What can go in now</h2>
-                <p class="n">@GardenText.Months[Clock.Today.Month - 1], where we are. What you have seed for comes first, then your own list.</p>
-                @foreach (var now in guide.Plants)
-                {
-                    <div class="li">
-                        <span class="grow"><strong><a href="/potager/plants/@now.Plant.Id">@now.Plant.Name</a></strong><small>@When(now)</small>@if (now.Packets.Count > 0) { <small>Seed: @string.Join(", ", now.Packets.Select(Seed))</small> }</span>
-                        @if (may) { <a href="/potager/plantings/new?plant=@now.Plant.Id" aria-label="Plant @now.Plant.Name">Plant</a> }
-                    </div>
-                }
-                @if (guide.Plants.Count == 0) { <p>Nothing we know of. Add a plant, or give one its months.</p> }
+                <h2>Start now</h2>
+                <p class="n">What you have seed for comes first, then your own list.@(guide.Says.Length > 0 ? " " + guide.Says : "")</p>
+                @foreach (var plant in now) { @Row(plant) }
+                @if (now.Length == 0) { <p>Nothing we know of. Add a plant, or give one its months.</p> }
             </section>
+            @if (soon.Length > 0)
+            {
+                <section><h2>Soon</h2>@foreach (var plant in soon) { @Row(plant) }</section>
+            }
+            @if (wait.Length > 0)
+            {
+                <section><h2>Best to wait</h2>@foreach (var plant in wait) { @Row(plant) }</section>
+            }
+            @if (guide.Credit.Length > 0)
+            {
+                <p class="n">@if (guide.CreditUrl.Length > 0) { <a href="@guide.CreditUrl" rel="noreferrer">@guide.Credit</a> } else { @guide.Credit }</p>
+            }
         </div>
         <div class="col">
             <section>
                 <h2>Free now</h2>
                 @foreach (var bed in guide.FreeBeds)
                 {
-                    <div class="li"><span class="grow"><strong>@bed.Name</strong><small>@GardenText.Among(bed)</small></span>@if (may) { <a href="/potager/plantings/new?bed=@bed.Id" aria-label="Plant something in @bed.Name">Plant</a> }</div>
+                    <div class="li"><span class="grow"><strong>@bed.Name</strong><small>@GardenText.Among(bed)</small>@Suits(bed.Id)</span>@if (may) { <a href="/potager/plantings/new?bed=@bed.Id" aria-label="Plant something in @bed.Name">Plant</a> }</div>
                 }
                 @foreach (var space in room)
                 {
-                    <div class="li"><span class="grow"><strong>@JobRules.In(space.BedName, space.AreaName), @space.Where</strong><small>@GardenText.Sides(space.Patch.WidthCm, space.Patch.LengthCm)</small></span>@if (may) { <a href="@GardenText.PlantAt(space)" aria-label="Plant something in @space.BedName, @space.Where">Plant</a> }</div>
+                    <div class="li"><span class="grow"><strong>@JobRules.In(space.BedName, space.AreaName), @space.Where</strong><small>@GardenText.Sides(space.Patch.WidthCm, space.Patch.LengthCm)</small>@if (room.First(r => r.BedId == space.BedId) == space) { @Suits(space.BedId) }</span>@if (may) { <a href="@GardenText.PlantAt(space)" aria-label="Plant something in @space.BedName, @space.Where">Plant</a> }</div>
                 }
                 @if (guide.FreeBeds.Count == 0 && room.Count == 0) { <p>Every bed and pot has something in it.</p> }
             </section>
@@ -54,26 +63,40 @@
     private IReadOnlyList<Plant> plants = [];
     private IReadOnlyList<FreeSpace> room = [];
     private IReadOnlyList<SeedToBuy> toBuy = [];
+    private PlantNow[] now = [], soon = [], wait = [];
     private bool may;
 
     private static string Seed(SeedPacket p) => (p.Variety.Length > 0 ? p.Variety : GardenText.Of(GardenText.Lefts, p.Left).ToLowerInvariant()) + p.Age switch { SeedAge.Old => " (probably too old)", SeedAge.UseThisSeason => " (use this season)", _ => "" };
 
-    private string When(PlantNow now) => string.Join(" · ", new[]
+    private static bool Open(PlantNow p) => p.Advice is Advice.Now or Advice.NowUnderCover;
+
+    private RenderFragment Row(PlantNow now) =>
+        @<div class="li">
+            <span class="grow"><strong><a href="/potager/plants/@now.Plant.Id">@now.Plant.Name</a></strong><small>@now.Why</small>@if (Also(now) is { Length: > 0 } also) { <small>@also</small> }@if (now.Packets.Count > 0) { <small>Seed: @string.Join(", ", now.Packets.Select(Seed))</small> }</span>
+            @if (may && Open(now)) { <a href="/potager/plantings/new?plant=@now.Plant.Id" aria-label="Plant @now.Plant.Name">Plant</a> }
+        </div>;
+
+    /// <summary>What would do well in a bed with room.</summary>
+    private RenderFragment? Suits(string bed) => guide!.Suits.FirstOrDefault(s => s.BedId == bed) is { } suits ? @<small>Suits @JobRules.List([.. suits.PlantNames.Select(name => JobRules.Name(name))])</small> : null;
+
+    private static string Also(PlantNow now) => string.Join(" · ", new[]
     {
         now.Plant.Chosen ? "On your list" : "",
-        now.Until.Length == 0 ? "All year" : $"{(now.LastWeeks ? "Last weeks: until" : "Until")} {GardenText.Day(now.Until)!.Value.ToString("d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"))}",
-        now.Plant.Start == Start.Unspecified ? "" : GardenText.Of(GardenText.Starts, now.Plant.Start),
-        now.Started ? "Some's in already" : "",
+        !Open(now) || now.Plant.Start == Start.Unspecified ? "" : GardenText.Of(GardenText.Starts, now.Plant.Start),
+        now.Started && !now.SowAgain ? "Some's in already" : "",
     }.Where(t => t.Length > 0));
 
     protected override async Task OnInitializedAsync()
     {
         may = Context.User.May(PotagerPolicies.Plan);
         var (all, buy) = (Api.PlantsAsync(Context.RequestAborted), Api.SeedsToBuyAsync(Context.RequestAborted));
-        var now = await Api.GuideAsync(ct: Context.RequestAborted);
+        var today = await Api.GuideAsync(ct: Context.RequestAborted);
         plants = await all;
         toBuy = await buy;
-        room = [.. now.Free.Where(GardenText.IsPart)];
-        guide = now;
+        room = [.. today.Free.Where(GardenText.IsPart)];
+        (now, soon) = ([.. today.Advice.Where(Open)], [.. today.Advice.Where(p => p.Advice == Advice.Soon)]);
+        // Months away is only worth a line for what they mean to grow. In season and held back always is.
+        wait = [.. today.Advice.Where(p => p.Advice == Advice.Wait && (p.OpensOn.Length == 0 || p.Plant.Chosen || p.Packets.Count > 0))];
+        guide = today;
     }
 }

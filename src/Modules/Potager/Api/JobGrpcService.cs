@@ -10,12 +10,12 @@ namespace Potager.Api;
 
 /// <summary>The jobs there are today, and their ticks.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier) : JobService.JobServiceBase
+public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, GardenConditions conditions) : JobService.JobServiceBase
 {
     public override async Task<ListJobsResponse> ListJobs(ListJobsRequest request, ServerCallContext context)
     {
         var (today, ct) = (clock.Today, context.CancellationToken);
-        var due = await TodaysJobs.DueAsync(db, await boxes.NowAsync(ct), clock, ct);
+        var due = await TodaysJobs.DueAsync(db, await boxes.NowAsync(ct), conditions, clock, ct);
         var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing, j.From, j.WorseFrom, j.SeenFrom)) } };
 
         var (may, who) = (context.User().May(PotagerPolicies.Jobs), await gardeners.WhoAsync(context.User(), ct));

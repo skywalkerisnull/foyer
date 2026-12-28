@@ -132,7 +132,24 @@ public sealed class PlantEntity
     /// <summary>How long its seed keeps, in years.</summary>
     public short? SeedKeepsYears { get; set; }
     public short Family { get; set; }
+    public short Frost { get; set; }
+    public short? SowEveryDays { get; set; }
+    public short? MinSoilC { get; set; }
+    /// <summary>Which of the starting plants it is, whatever it's called now; null for the family's own.</summary>
+    public string? Key { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>When a starting plant can be started in one climate. Read from sources and never changed by the family: theirs are on the plant.</summary>
+public sealed class PlantMonthsEntity
+{
+    public string PlantKey { get; set; } = "";
+    public short Climate { get; set; }
+    public short SowFrom { get; set; }
+    public short SowTo { get; set; }
+    public string Source { get; set; } = "";
+    /// <summary>What two months can't say: "Seedlings can go in until March."</summary>
+    public string Note { get; set; } = "";
 }
 
 public sealed class PlantingEntity

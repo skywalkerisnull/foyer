@@ -14,6 +14,7 @@ internal static class GardenText
     public static (Sun Value, string Name)[] Suns { get; } = [(Sun.Unspecified, "Not said"), (Sun.Full, "Full sun"), (Sun.Part, "Part shade"), (Sun.Shade, "Shade")];
     public static (Start Value, string Name)[] Starts { get; } = [(Start.Unspecified, "Not said"), (Start.Direct, "Seed, where it grows"), (Start.Tray, "Seed in a tray"), (Start.Seedling, "Seedling"), (Start.Cutting, "Clove, tuber, runner or cutting")];
     public static (Family Value, string Name)[] Families { get; } = [.. Enum.GetValues<Family>().Select(f => (f, f == Family.Unspecified ? "Not said" : Rotation.Name(f)))];
+    public static (Frost Value, string Name)[] Frosts { get; } = [(Frost.Unspecified, "Not said"), (Frost.Tender, "Any frost harms it"), (Frost.Light, "It takes a light one"), (Frost.Hardy, "It doesn't mind")];
     public static (Outcome Value, string Name)[] Outcomes { get; } = [(Outcome.Well, "Went well"), (Outcome.SoSo, "So-so"), (Outcome.Failed, "Didn't work")];
     public static (HarvestUnit Value, string Name)[] Units { get; } = [(HarvestUnit.Gram, "Grams"), (HarvestUnit.Kilogram, "Kilograms"), (HarvestUnit.Each, "Just a number"), (HarvestUnit.Bunch, "Bunches")];
 
@@ -83,7 +84,8 @@ internal static class GardenText
     public static string In(Planting p) => JobRules.In(p.BedName, p.AreaName);
 
     /// <summary>"August to January", "All year", or nothing.</summary>
-    public static string Window(Plant p) => SowingWindow.Of(p.SowFrom, p.SowTo) is not { } w ? "" : w.AllYear ? "All year" : w.From == w.To ? Months[w.From - 1] : $"{Months[w.From - 1]} to {Months[w.To - 1]}";
+    public static string Window(Plant p) => Window(p.SowFrom, p.SowTo);
+    public static string Window(int from, int to) => SowingWindow.Of(from, to) is not { } w ? "" : w.AllYear ? "All year" : w.From == w.To ? Months[w.From - 1] : $"{Months[w.From - 1]} to {Months[w.To - 1]}";
 
     /// <summary>"Beans ‘Blue Lake’".</summary>
     public static string Named(string plant, string variety) => variety.Length == 0 ? plant : $"{plant} ‘{variety}’";

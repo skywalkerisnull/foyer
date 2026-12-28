@@ -15,6 +15,7 @@
                 {
                     <div class="li"><span class="grow">@label</span><strong>@text</strong></div>
                 }
+                @if (plant.MonthsFor.Length > 0) { <p class="n">These months are for @plant.MonthsFor.@if (toChange) { @(" ")<a href="/potager/plants/months">Use the ones for where we are</a> }</p> }
                 @if (plant.Note.Length > 0) { <p>@plant.Note</p> }
                 @if (plant.Source.Length > 0) { <p class="n">Figures from: @plant.Source</p> }
                 @if (may) { <div class="btns"><a class="btn p" href="/potager/plantings/new?plant=@plant.Id">Plant some</a></div> }
@@ -41,6 +42,11 @@
                     <Field Id="family" Label="Its family" Hint="Related plants share pests, so it's best not to follow one with another in the same bed." Error="@Error("family")">
                         <select class="box" id="family" name="Form.Family" aria-describedby="family-hint family-error">@foreach (var (value, name) in GardenText.Families) { <option value="@value" selected="@(Form.Family == value)">@name</option> }</select>
                     </Field>
+                    <Field Id="frost" Label="What frost does to it" Error="@Error("frost")">
+                        <select class="box" id="frost" name="Form.Frost" aria-describedby="frost-error">@foreach (var (value, name) in GardenText.Frosts) { <option value="@value" selected="@(Form.Frost == value)">@name</option> }</select>
+                    </Field>
+                    <Field Id="soil" Label="The coldest soil its seed comes up in, in degrees" Error="@Error("min_soil_c")">@Number("soil", "Form.Soil", Form.Soil, 40)</Field>
+                    <Field Id="again" Label="Days until the next lot, if it's sown again and again" Error="@Error("sow_every_days")">@Number("again", "Form.Again", Form.Again, 365)</Field>
                     <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
                     <Field Id="source" Label="Where the figures came from" Error="@Error("source")"><input class="box" id="source" name="Form.Source" value="@Form.Source" maxlength="200" autocomplete="off" aria-describedby="source-error" /></Field>
                     <div class="btns"><button class="btn p">Save</button><a class="btn" href="/potager/plants">Cancel</a></div>
@@ -72,6 +78,9 @@
         public string? SpaceTo { get; set; }
         public string? Keeps { get; set; }
         public Family Family { get; set; }
+        public Frost Frost { get; set; }
+        public string? Soil { get; set; }
+        public string? Again { get; set; }
         public string? Note { get; set; }
         public string? Source { get; set; }
     }
@@ -84,7 +93,7 @@
     private (string, string)[] facts = [];
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private string title = "Add a plant";
-    private bool may;
+    private bool may, toChange;
 
     private string? Error(string field) => errors.GetValueOrDefault(field);
 
@@ -101,11 +110,13 @@
         {
             plant = (await Api.PlantsAsync(Context.RequestAborted)).FirstOrDefault(p => p.Id == id.ToString()) ?? throw new ApiNotFoundException();
             title = plant.Name;
+            toChange = may && plant.MonthsFor.Length > 0 && (await Api.ClimateMonthsAsync(Context.RequestAborted)).Plants.Any(p => p.PlantId == plant.Id);
             facts = [.. new[]
             {
                 ("When to start it", GardenText.Window(plant)), ("How", plant.Start == Start.Unspecified ? "" : GardenText.Of(GardenText.Starts, plant.Start)),
                 ("Ready in", GardenText.Between(plant.DaysFrom, plant.DaysTo, "days")), ("Apart", GardenText.Between(plant.SpacingFromCm, plant.SpacingToCm, "cm")),
                 ("Its seed keeps", GardenText.Between(plant.SeedKeepsYears, 0, plant.SeedKeepsYears == 1 ? "year" : "years")), ("Family", Rotation.Name(plant.Family)),
+                ("Frost", plant.Frost == Frost.Unspecified ? "" : GardenText.Of(GardenText.Frosts, plant.Frost)), ("Soil at least", plant.MinSoilC == 0 ? "" : plant.MinSoilC + "°"), ("Sow again every", GardenText.Between(plant.SowEveryDays, 0, plant.SowEveryDays == 1 ? "day" : "days")),
             }.Where(f => f.Item2.Length > 0)];
         }
         else if (!may) throw new ApiForbiddenException();
@@ -113,7 +124,7 @@
         Form ??= plant is null ? new() { Chosen = true } : new()
         {
             Name = plant.Name, Chosen = plant.Chosen, Start = plant.Start, From = plant.SowFrom, To = plant.SowTo, Days = Numbers.Box(plant.DaysFrom), DaysTo = Numbers.Box(plant.DaysTo),
-            Space = Numbers.Box(plant.SpacingFromCm), SpaceTo = Numbers.Box(plant.SpacingToCm), Keeps = Numbers.Box(plant.SeedKeepsYears), Family = plant.Family, Note = plant.Note, Source = plant.Source,
+            Space = Numbers.Box(plant.SpacingFromCm), SpaceTo = Numbers.Box(plant.SpacingToCm), Keeps = Numbers.Box(plant.SeedKeepsYears), Family = plant.Family, Frost = plant.Frost, Soil = Numbers.Box(plant.MinSoilC), Again = Numbers.Box(plant.SowEveryDays), Note = plant.Note, Source = plant.Source,
         };
     }
 
@@ -124,7 +135,7 @@
             await Api.SavePlantAsync(new Plant
             {
                 Id = Id?.ToString() ?? "", Name = Form!.Name ?? "", Chosen = Form.Chosen, Start = Form.Start, SowFrom = Form.From, SowTo = Form.To, DaysFrom = Numbers.Read(Form.Days), DaysTo = Numbers.Read(Form.DaysTo),
-                SpacingFromCm = Numbers.Read(Form.Space), SpacingToCm = Numbers.Read(Form.SpaceTo), SeedKeepsYears = Numbers.Read(Form.Keeps), Family = Form.Family, Note = Form.Note ?? "", Source = Form.Source ?? "",
+                SpacingFromCm = Numbers.Read(Form.Space), SpacingToCm = Numbers.Read(Form.SpaceTo), SeedKeepsYears = Numbers.Read(Form.Keeps), Family = Form.Family, Frost = Form.Frost, MinSoilC = Numbers.Read(Form.Soil), SowEveryDays = Numbers.Read(Form.Again), Note = Form.Note ?? "", Source = Form.Source ?? "",
             }, Context.RequestAborted);
         }
         catch (ApiValidationException ex)

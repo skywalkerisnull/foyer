@@ -27,6 +27,9 @@ public sealed class PotagerClient(HttpClient http) : ApiClient(http)
     public async Task<IReadOnlyList<Plant>> PlantsAsync(CancellationToken ct = default) => (await SendAsync<ListPlantsResponse>(HttpMethod.Get, V1 + "plants", null, ct)).Plants;
     public Task<Plant> SavePlantAsync(Plant plant, CancellationToken ct = default) => plant.Id.Length == 0
         ? SendAsync<Plant>(HttpMethod.Post, V1 + "plants", plant, ct) : SendAsync<Plant>(HttpMethod.Put, V1 + "plants/" + Id(plant.Id), plant, ct);
+    public Task<ListClimateMonthsResponse> ClimateMonthsAsync(CancellationToken ct = default) => SendAsync<ListClimateMonthsResponse>(HttpMethod.Get, V1 + "plants:climateMonths", null, ct);
+    public async Task<IReadOnlyList<Plant>> UseMonthsAsync(IEnumerable<string> plants, CancellationToken ct = default) =>
+        (await SendAsync<UseClimateMonthsResponse>(HttpMethod.Post, V1 + "plants:useClimateMonths", new UseClimateMonthsRequest { PlantIds = { plants } }, ct)).Plants;
     public Task RemovePlantAsync(string id, CancellationToken ct = default) => SendAsync<DeletePlantResponse>(HttpMethod.Delete, V1 + "plants/" + Id(id), null, ct);
     /// <param name="bed">For this one, and the spot in it that matters.</param>
     public Task<GetPlantingGuideResponse> GuideAsync(string bed = "", int? x = null, int? y = null, CancellationToken ct = default) =>

@@ -10,7 +10,7 @@ namespace Potager.Api;
 
 /// <summary>The garden's map (docs/adr/0016).</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes) : GardenService.GardenServiceBase
+public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, GardenConditions conditions) : GardenService.GardenServiceBase
 {
     private const string Moved = "Someone moved this while you had it open.";
 
@@ -50,7 +50,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     /// <summary>What the map marks is what Jobs says: something picked yesterday isn't marked again today.</summary>
-    private async Task<HashSet<JobKey>> DueAsync(BoxesNow wicking, CancellationToken ct) => [.. (await TodaysJobs.DueAsync(db, wicking, clock, ct)).Where(j => j.Pressing || j.Key.Sort is JobSort.Water or JobSort.Fill).Select(j => j.Key)];
+    private async Task<HashSet<JobKey>> DueAsync(BoxesNow wicking, CancellationToken ct) => [.. (await TodaysJobs.DueAsync(db, wicking, conditions, clock, ct)).Where(j => j.Pressing || j.Key.Sort is JobSort.Water or JobSort.Fill).Select(j => j.Key)];
 
     private Water? Water(BoxesNow wicking, Guid bed) => wicking.All.TryGetValue(bed, out var box) ? boxes.ToContract(box, wicking) : null;
 
@@ -74,7 +74,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
             Bed = BedGrpcService.ToContract(bed, growing, today, areas, Marks(await DueAsync(wicking, ct), id, growing), Water(wicking, id)),
             Free = { bed.Kind == (short)BedKind.Tree ? [] : BedPlots.Free(bed, growing, areas) },
             Before = { all.Where(p => p.FinishedOn is not null).OrderByDescending(p => p.FinishedOn).ThenByDescending(p => p.StartedOn).Select(p => PlantingGrpcService.ToContract(p, today, areas)) },
-            Families = { !Rotation.In((BedKind)bed.Kind) ? [] : Rotation.Waiting(today, BedPlots.Grown(all)).Select(g => new FamilyHere { Family = g.Family, FamilyName = Rotation.Name(g.Family), PlantName = g.Plant, LastOn = g.To.Day(), ClearOn = Rotation.Clear(g).Day() }) },
+            Families = { !Rotation.In((BedKind)bed.Kind) ? [] : Rotation.Waiting(today, BedPlots.Grown(all), conditions.Rest).Select(g => new FamilyHere { Family = g.Family, FamilyName = Rotation.Name(g.Family), PlantName = g.Plant, LastOn = g.To.Day(), ClearOn = Rotation.Clear(g, conditions.Rest).Day() }) },
         };
     }
 
