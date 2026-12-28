@@ -59,6 +59,10 @@
                             {
                                 <MedicineState Of="m" />
                             }
+                            else if (!m.ForBaby.Said)
+                            {
+                                <span class="may"><small class="state"><Icon Name="bell" /><span>Nobody has said @Who has it</span></small></span>
+                            }
                             else
                             {
                                 <span class="may"><small class="state"><Icon Name="off" /><span>No longer given</span></small></span>
@@ -72,14 +76,21 @@
                     @if (Rights.Medicines)
                     {
                         var to = $"/feeding/medicines/{m.Id}/given";
-                        <button class="btn stop" form="given" formaction="@to" name="given" value="@(m.Active ? "false" : "true")" hx-post="@(Deleted ? null : to)" hx-include="#given" hx-swap="none">@(m.Active ? "Stop" : "Start again")<span class="unseen"> giving @m.Name</span>@(Api.OneOfSeveral is null ? "" : " for every child")</button>
+                        <button class="btn stop" form="given" formaction="@to" name="given" value="@(m.Active ? "false" : "true")" hx-post="@(Deleted ? null : to)" hx-include="#given" hx-swap="none">@if (m.Active || m.ForBaby.Said)
+                        {<text>@(m.Active ? "Stop" : "Start again")<span class="unseen"> giving @m.Name</span>@(name.Length > 0 ? $" for {name}" : "")</text>}
+                        else
+                        {<text>@Who has it<span class="unseen">: @m.Name</span></text>}</button>
                     }
                     <details class="past given" id="given-@m.Id">
                         <summary>Rules and doses<span class="unseen"> of @m.Name</span></summary>
-                        <p>@Words.Rules(m)@(m.HasMaxDoses ? "" : ", no most set")</p>
+                        <p>@Words.Rules(m.ForBaby.Limits)@(m.ForBaby.Limits.HasMaxDoses ? "" : ", no most set")@(Words.Own(m.ForBaby).Length > 0 ? $". These are {(name.Length > 0 ? name + "'s" : "this child's")} own limits. Usually: {Words.Rules(m)}{(m.HasMaxDoses ? "" : ", no most set")}" : "")</p>
                         @if (m.Notes.Length > 0)
                         {
                             <p class="lines">@m.Notes</p>
+                        }
+                        @if (m.ForBaby.Notes.Length > 0)
+                        {
+                            <p class="lines">Only for @Who: @m.ForBaby.Notes</p>
                         }
                         <p class="n">@(lately.Count > 0 ? $"Given lately, {lately.Count} in {Days} days" : $"Not given in {Days} days")</p>
                         @foreach (var g in lately.Take(Most))
@@ -122,6 +133,8 @@
     private IReadOnlyCollection<int> vitaminD = [];
     private string version = "";
     private string? said;
+    private string name = "";
+    private string Who => name.Length > 0 ? name : "this child";
     private int? undo;
     private bool Deleted => WithDeleted == "true";
     private IReadOnlyList<Medicine> Kept => [.. medicines!.Where(m => !m.Deleted)];
@@ -129,14 +142,15 @@
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
+        name = await Api.NameAsync();
         if (Done?.Split('-') is ["deleted", "medicine", var id] && int.TryParse(id, out var gone)) (said, undo) = ("Medicine deleted", gone);
-        else said = Done switch { "saved" => "Saved", "restored" => "Restored", "stopped" => "No longer given", "started" => "Being given again", "rules" => "Not changed. Open it first: its rules need putting right", "taken" => "There's another called that now, so it wasn't restored", _ => null };
+        else said = Done switch { "saved" => "Saved", "restored" => "Restored", "stopped" => "No longer given", "started" => "Being given again", "given" => "Being given", "rules" => "Not changed. Open it first: its rules need putting right", "taken" => "There's another called that now, so it wasn't restored", _ => null };
         var ct = Context.RequestAborted;
         var from = LocalTimes.StartOf(Home.Today.AddDays(1 - Days), Home.Zone);
         var (doses, asked) = (Api.SinceAsync<ListDosesResponse>("doses", from, ct), Api.VitaminDAsync(Home.Zone.Id, ct));
         var all = Deleted ? await Api.MedicinesWithDeletedAsync(ct) : await Api.MedicinesAsync(ct);
         given = (await doses).Doses.ToLookup(d => Key(d.MedicineName), d => new Given("dose", d.Id, d.Time, d.Notes));
-        vitaminD = (await asked).MedicineIds;
+        vitaminD = [.. (await asked).MedicineIds, .. (await asked).UnsaidMedicineIds];
         if (vitaminD.Count > 0) onFeeds = [.. (await Api.SinceAsync<ListFeedsResponse>("feeds", from, ct)).Feeds.Where(f => f.VitaminD).Select(f => new Given("feed", f.Id, f.Time, "With a feed"))];
         medicines = [.. all.OrderBy(m => m.Deleted)];
     }

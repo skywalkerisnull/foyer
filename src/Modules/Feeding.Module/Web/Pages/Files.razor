@@ -107,7 +107,7 @@
                 <form method="post" action="/feeding/files" enctype="multipart/form-data" hx-encoding="multipart/form-data" @formname="check" @onsubmit="CheckAsync" hx-disabled-elt="find button"><AntiforgeryToken /><Whose />
                     <div class="field"><label for="file">A file taken out here or in the old app</label><input class="box" type="file" id="file" name="file" accept=".json,.csv,.xlsx,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-invalid="@(wrong is null ? null : "true")" aria-describedby="file-error" />
                         <p class="wrong" id="file-error" role="@(wrong is null ? null : "alert")">@wrong</p></div>
-                    <p class="n">JSON, CSV or Excel. What isn't here yet comes in, and you see how much first. From JSON that's feeds, nappies, measurements, sleeps and events. From a table it's also solids, doses and reactions, if the foods and medicines they name are here.</p>
+                    <p class="n">JSON, CSV or Excel. What isn't here yet comes in, and you see how much first. From JSON that's feeds, nappies, measurements, sleeps and events, and which of this list of medicines are given. From a table it's also solids, doses and reactions, if the foods and medicines they name are here.</p>
                     <div class="btns"><button class="btn">Look at it</button></div>
                 </form>
             }

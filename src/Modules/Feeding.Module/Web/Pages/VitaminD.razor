@@ -42,7 +42,11 @@
                         <LogLink Kind="dose" Medicine="m.Id" Class="btn p"><Icon Name="plus" />Give @m.Name</LogLink>
                     }
                     <LogLink Kind="feed" Class="btn"><Icon Name="feeding" />Log a feed</LogLink>
-                    @if (medicines.Count == 0 && Rights.Medicines)
+                    @if (medicines.Count == 0 && Rights.Medicines && answer.UnsaidMedicineIds.Count > 0)
+                    {
+                        <a class="btn" href="@Api.To("/feeding/medicines")">Say whether @name has it as a medicine</a>
+                    }
+                    else if (medicines.Count == 0 && Rights.Medicines)
                     {
                         <a class="btn" href="@Api.To("/feeding/medicines/new")"><Icon Name="plus" />Add it as a medicine</a>
                     }
@@ -57,11 +61,13 @@
     private GetVitaminDResponse? answer;
     private IReadOnlyList<Medicine> medicines = [];
     private string version = "";
+    private string name = "";
     private string How => Words.And([.. new[] { answer!.FeedsToday > 0 ? $"{Words.Count(answer.FeedsToday, "time", "times")} with a feed" : "", answer.DosesToday > 0 ? Words.Count(answer.DosesToday, "time", "times") + " as a medicine" : "" }.Where(s => s.Length > 0)]);
 
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
+        name = await Api.NameAsync() is { Length: > 0 } called ? called : "this child";
         answer = await Api.VitaminDAsync(Home.Zone.Id, default);
         if (answer.MedicineIds.Count > 0) medicines = [.. (await Api.MedicinesAsync(default)).Where(m => answer.MedicineIds.Contains(m.Id))];
     }

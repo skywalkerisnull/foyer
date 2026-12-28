@@ -14,6 +14,10 @@ public enum MedicineState
 public class MedicineStatus
 {
     public Medicine Medicine { get; set; } = null!;
+    /// <summary>What's this child's own of it. Null when nobody has said they have it.</summary>
+    public MedicineForBaby? Theirs { get; set; }
+    /// <summary>What it goes by: this child's own limits, or the usual.</summary>
+    public MedicineLimits Limits => MedicineLimits.Of(Medicine, Theirs);
     public DateTime? LastDoseAt { get; set; }
     public TimeSpan? TimeSinceLastDose { get; set; }
     public TimeSpan? TimeUntilNextDose { get; set; }
@@ -61,11 +65,12 @@ public class MedicationService
 
     // ── Medicines ────────────────────────────────────────────────────────────
 
+    /// <summary>Those this child is given. One nobody has said they have isn't among them.</summary>
     public async Task<List<Medicine>> GetActiveMedicinesAsync()
     {
         using var db = _contextFactory.CreateDbContext();
         return await db.Medicines
-            .Where(m => m.IsActive)
+            .Where(m => db.MedicinesForBabies.Any(f => f.MedicineId == m.Id && f.Given))
             .OrderBy(m => m.SortOrder).ThenBy(m => m.Name)
             .ToListAsync();
     }
@@ -94,25 +99,6 @@ public class MedicationService
         await _realTimeService.NotifyDataChanged();
         _logger.LogInformation("Created medicine {Name}", medicine.Name);
         return medicine;
-    }
-
-    public async Task UpdateMedicineAsync(Medicine medicine)
-    {
-        using var db = _contextFactory.CreateDbContext();
-        var existing = await db.Medicines.FirstOrDefaultAsync(m => m.Id == medicine.Id);
-        if (existing == null) return;
-
-        existing.Name = medicine.Name.Trim();
-        existing.IntervalHours = medicine.IntervalHours;
-        existing.MaxDosesPerPeriod = medicine.MaxDosesPerPeriod;
-        existing.PeriodHours = medicine.PeriodHours;
-        existing.Notes = medicine.Notes;
-        existing.IsActive = medicine.IsActive;
-        existing.SortOrder = medicine.SortOrder;
-        existing.UpdatedAt = DateTime.UtcNow;
-
-        await db.SaveChangesAsync();
-        await _realTimeService.NotifyDataChanged();
     }
 
     public async Task DeleteMedicineAsync(int id)
@@ -255,16 +241,17 @@ public class MedicationService
     {
         using var db = _contextFactory.CreateDbContext();
         var meds = await db.Medicines
-            .Where(m => m.IsActive)
+            .Where(m => db.MedicinesForBabies.Any(f => f.MedicineId == m.Id && f.Given))
             .OrderBy(m => m.SortOrder).ThenBy(m => m.Name)
             .ToListAsync();
 
         if (meds.Count == 0) return new List<MedicineStatus>();
 
+        var theirs = await TheirsAsync(db);
         var now = DateTime.UtcNow;
-        var given = await GivenAsync(db, meds, now.AddHours(-meds.Max(WindowHours)), now + Ahead);
+        var given = await GivenAsync(db, meds, now.AddHours(-meds.Max(m => WindowHours(MedicineLimits.Of(m, theirs[m.Id])))), now + Ahead);
         var result = new List<MedicineStatus>(meds.Count);
-        foreach (var med in meds) result.Add(BuildStatus(med, given[med.Id], now));
+        foreach (var med in meds) result.Add(BuildStatus(med, theirs[med.Id], given[med.Id], now));
         return result;
     }
 
@@ -274,9 +261,14 @@ public class MedicationService
         var med = await db.Medicines.FirstOrDefaultAsync(m => m.Id == medicineId);
         if (med == null) return null;
 
+        var theirs = (await TheirsAsync(db)).GetValueOrDefault(med.Id);
         var now = DateTime.UtcNow;
-        return BuildStatus(med, (await GivenAsync(db, [med], now.AddHours(-WindowHours(med)), now + Ahead))[med.Id], now);
+        return BuildStatus(med, theirs, (await GivenAsync(db, [med], now.AddHours(-WindowHours(MedicineLimits.Of(med, theirs))), now + Ahead))[med.Id], now);
     }
+
+    /// <summary>What this child has of their own of each medicine that anyone has said anything of, by the medicine.</summary>
+    public static async Task<Dictionary<int, MedicineForBaby>> TheirsAsync(FeedingContext db, CancellationToken ct = default) =>
+        await db.MedicinesForBabies.AsNoTracking().Where(f => f.BabyId == WhoseRecords.Baby).ToDictionaryAsync(f => f.MedicineId, ct);
 
     /// <summary>
     /// When each was given, newest first, by its name and not only its record: one deleted and added again, or recorded twice, is still the
@@ -309,11 +301,13 @@ public class MedicationService
         using var db = _contextFactory.CreateDbContext();
         var med = await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(m => m.Id == medicineId);
         if (med is null) return null;
-        var hours = WindowHours(med);
-        return Clash(med, (await GivenAsync(db, [med], at.AddHours(-hours), at.AddHours(hours), except, exceptFeed))[med.Id], at);
+        var limits = MedicineLimits.Of(med, (await TheirsAsync(db)).GetValueOrDefault(med.Id));
+        var hours = WindowHours(limits);
+        return Clash(med, limits, (await GivenAsync(db, [med], at.AddHours(-hours), at.AddHours(hours), except, exceptFeed))[med.Id], at);
     }
 
-    /// <summary>The same for vitamin D ticked on a feed: null too when no medicine is called that, as then there's no rule.</summary>
+    /// <summary>The same for vitamin D ticked on a feed: null too when no medicine is called that, as then there's no rule. One the household has counts
+    /// though nobody has said this child has it: its usual limits can only make someone ask.</summary>
     public async Task<DoseClash?> GetVitaminDClashAsync(DateTime at, int? exceptFeed = null)
     {
         List<Medicine> all;
@@ -323,15 +317,15 @@ public class MedicationService
         return null;
     }
 
-    internal static DoseClash? Clash(Medicine med, IReadOnlyList<DateTime> others, DateTime at)
+    internal static DoseClash? Clash(Medicine med, MedicineLimits limits, IReadOnlyList<DateTime> others, DateTime at)
     {
         // To the minute, as forms say it and people read it: "wait until 14:00" is over at 14:00.
         static DateTime Minute(DateTime t) => new(t.Ticks - t.Ticks % TimeSpan.TicksPerMinute, t.Kind);
         at = Minute(at);
         // Before it or after: one put in late can be too near what was given since.
-        var near = others.Select(Minute).Where(o => (o - at).Duration() < TimeSpan.FromHours(med.IntervalHours)).OrderBy(o => (o - at).Duration()).Select(o => (DateTime?)o).FirstOrDefault();
+        var near = others.Select(Minute).Where(o => (o - at).Duration() < TimeSpan.FromHours(limits.IntervalHours)).OrderBy(o => (o - at).Duration()).Select(o => (DateTime?)o).FirstOrDefault();
         var most = 0;
-        if (med is { PeriodHours: { } period, MaxDosesPerPeriod: { } max })
+        if (limits is { PeriodHours: { } period, MaxDosesPerPeriod: { } max })
         {
             var all = others.Select(Minute).Append(at).ToList();
             most = all.Where(start => start <= at && start > at.AddHours(-period)).Max(start => all.Count(t => t >= start && t < start.AddHours(period)));
@@ -342,11 +336,12 @@ public class MedicationService
     }
 
     /// <summary>How far back a dose can still matter: to the interval, the period, or the day's count.</summary>
-    private static int WindowHours(Medicine med) => Math.Max(24, Math.Max(med.IntervalHours, med.PeriodHours ?? 0));
+    private static int WindowHours(MedicineLimits limits) => Math.Max(24, Math.Max(limits.IntervalHours, limits.PeriodHours ?? 0));
 
-    internal static MedicineStatus BuildStatus(Medicine med, List<DateTime> recentDoses, DateTime now)
+    internal static MedicineStatus BuildStatus(Medicine med, MedicineForBaby? theirs, List<DateTime> recentDoses, DateTime now)
     {
-        var status = new MedicineStatus { Medicine = med };
+        var status = new MedicineStatus { Medicine = med, Theirs = theirs };
+        var limits = status.Limits;
 
         if (recentDoses.Count > 0)
         {
@@ -354,12 +349,12 @@ public class MedicationService
             status.LastDoseAt = last;
             status.TimeSinceLastDose = last > now ? TimeSpan.Zero : now - last;
 
-            var nextAllowed = last.AddHours(med.IntervalHours);
+            var nextAllowed = last.AddHours(limits.IntervalHours);
             if (nextAllowed > now)
                 status.TimeUntilNextDose = nextAllowed - now;
         }
 
-        if (med.PeriodHours is int periodHours && med.MaxDosesPerPeriod is int max)
+        if (limits.PeriodHours is int periodHours && limits.MaxDosesPerPeriod is int max)
         {
             var periodStart = now.AddHours(-periodHours);
             var dosesInPeriod = recentDoses.Where(d => d >= periodStart).ToList();

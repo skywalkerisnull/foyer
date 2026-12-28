@@ -75,7 +75,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
                 case "medicine":
                     var medicine = new Medicine();
                     Forms.Fill(medicine, p, errors);
-                    if (errors.Count == 0) await api.AddAsync(medicine, ct);
+                    if (errors.Count == 0) await api.AddAsync(medicine, ct, p.Ids("also_baby_ids"));
                     break;
                 case "food":
                     var food = new Food { ClientId = p["client_id"] };
@@ -158,7 +158,8 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
         ("When", home.When(m.Time)), ("Notes", Or(m.Notes)),
     ];
 
-    private static IEnumerable<(string, string)> Lines(Medicine m) => [("Name", m.Name), ("How often", Words.Rules(m)), ("Given now", m.Active ? "Yes" : "No"), ("Notes", Or(m.Notes))];
+    private static IEnumerable<(string, string)> Lines(Medicine m) => [("Name", m.Name), ("How often", Words.Rules(m)), ("Given now", m.Active ? "Yes" : "No"), ("Notes", Or(m.Notes)),
+        ("This child's own limits", Or(Words.Own(m.ForBaby))), ("This child's own notes", Or(m.ForBaby.Notes))];
     private IEnumerable<(string, string)> Lines(Event e) => [("What", e.Title), ("Kind", Or(e.Category)), ("When", home.When(e.Time)), ("Notes", Or(e.Notes))];
 
     private IEnumerable<(string, string)> Lines(Serving s) => [("What", s.Name), ("Meal", s.MealOfDay == MealOfDay.Unspecified ? "Not said" : s.MealOfDay.ToString()), ("When", home.When(s.Time)), ("Notes", Or(s.Notes))];
@@ -180,7 +181,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
 
     /// <summary>What's wrong, under the names the boxes have.</summary>
     private static IReadOnlyDictionary<string, string> Named(ApiValidationException e) =>
-        e.Fields.Count > 0 ? e.Fields.ToDictionary(f => f.Key is "foods" or "made_from" or "items" ? "food_ids" : f.Key, f => f.Value) : new Dictionary<string, string> { [""] = e.Message };
+        e.Fields.Count > 0 ? e.Fields.ToDictionary(f => f.Key is "foods" or "made_from" or "items" ? "food_ids" : f.Key.Replace("for_baby.", "own_", StringComparison.Ordinal), f => f.Value) : new Dictionary<string, string> { [""] = e.Message };
 
     /// <summary>What's planned for one meal of one day. Someone else's change to the same one is put together with this one, to be looked at before it's saved.</summary>
     public async Task<Corrected> PlanAsync(DateOnly day, MealOfDay meal, Posted p, CancellationToken ct)

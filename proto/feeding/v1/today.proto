@@ -46,6 +46,6 @@ message GetTodayResponse {
   // Sleeps that ended today, each counted whole, and one under way, up to now.
   int32 sleeps = 14;
   int32 sleep_minutes = 15;
-  // The active ones.
+  // The medicines this child is given.
   repeated Medicine medicines = 16;
 }

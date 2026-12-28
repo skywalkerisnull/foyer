@@ -134,6 +134,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
             await PutAsync("Measurements", sent.Measurements, m => (m.DateTime, m.MeasurementType));
             await PutAsync("Sleeps", sent.Sleeps, s => s.StartTime);
             await PutAsync("Events", sent.Events, e => (e.OccurredAt, e.Title));
+            await SayAsync(sent.Medicines);
         }
         else
         {
@@ -189,6 +190,28 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         await held.CommitAsync(ct);
         await changes.NotifyDataChanged();
         return answer;
+
+        // Which medicines they have, of those there are here. What's been said here already stays: it may be newer, and a limit is never changed unasked.
+        async Task SayAsync(IReadOnlyList<Everything.Had> had)
+        {
+            if (had.Count == 0) return;
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.medicines'))", ct);
+            var here = (await db.Medicines.OrderBy(m => m.Id).Select(m => new { m.Id, m.Name }).ToListAsync(ct)).GroupBy(m => MedicineNames.Key(m.Name)).ToDictionary(g => g.Key, g => g.First().Id);
+            var said = await db.MedicinesForBabies.Select(f => f.MedicineId).ToHashSetAsync(ct);
+            var kind = new ImportedKind { Name = "Medicines given" };
+            foreach (var (name, row) in had)
+            {
+                if (!here.TryGetValue(MedicineNames.Key(name), out var id)) answer.LeftOut.Add($"whether {name} is given, as there's no medicine of that name here");
+                else if (!said.Add(id)) kind.AlreadyThere++;
+                else
+                {
+                    db.Add(new Models.Medications.MedicineForBaby { MedicineId = id, Given = row.Given, IntervalHours = row.IntervalHours, MaxDosesPerPeriod = row.MaxDosesPerPeriod, PeriodHours = row.PeriodHours, Notes = row.Notes, CreatedAt = records.Now });
+                    kind.Added++;
+                }
+            }
+
+            if (kind.Added + kind.AlreadyThere > 0) answer.Kinds.Add(kind);
+        }
 
         async Task PutAsync<T, TKey>(string name, IReadOnlyList<T> rows, Func<T, TKey> same, Func<T, bool>? among = null, Action<T, T>? there = null, Action<List<T>>? fresh = null) where T : class, IMadeOnce, IOfABaby where TKey : notnull
         {

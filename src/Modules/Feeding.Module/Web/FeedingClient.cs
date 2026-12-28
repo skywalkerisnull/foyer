@@ -90,7 +90,9 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     public Task<Event> AddAsync(Event happened, CancellationToken ct) => SendAsync<Event>(HttpMethod.Post, At + "events", happened, ct);
     public async Task<IReadOnlyList<Event>> EventsAsync(string words, CancellationToken ct) => (await SendAsync<ListEventsResponse>(HttpMethod.Get, $"{At}events?query={Uri.EscapeDataString(words)}", null, ct)).Events;
     public async Task<IReadOnlyList<Event>> EventsAsync(CancellationToken ct) => (await SendAsync<ListEventsResponse>(HttpMethod.Get, $"{At}events?all_time=true", null, ct)).Events;
-    public Task<Medicine> AddAsync(Medicine medicine, CancellationToken ct) => SendAsync<Medicine>(HttpMethod.Post, At + "medicines", medicine, ct);
+    /// <summary><paramref name="also"/>: other children who have it too.</summary>
+    public Task<Medicine> AddAsync(Medicine medicine, CancellationToken ct, IReadOnlyList<int>? also = null) =>
+        SendAsync<Medicine>(HttpMethod.Post, At + "medicines" + (also is { Count: > 0 } ? "?" + string.Join('&', also.Select(id => $"also_baby_ids={id}")) : ""), medicine, ct);
     public async Task<IReadOnlyList<Medicine>> MedicinesWithDeletedAsync(CancellationToken ct) => (await SendAsync<ListMedicinesResponse>(HttpMethod.Get, At + "medicines?show_deleted=true", null, ct)).Medicines;
 
     /// <summary>A list of records from an instant until now: 92 days at most.</summary>

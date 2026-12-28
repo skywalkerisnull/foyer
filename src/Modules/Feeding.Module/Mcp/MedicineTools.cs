@@ -17,14 +17,14 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
 
     [Rpc("ListMedicines")]
     [McpServerTool(Name = "list_medicines", Title = "Medicines", ReadOnly = true, OpenWorld = false)]
-    [Description("Every medicine, how often it may be given, and whether another dose may be given now: status.state, and status.nextDoseTime when it's too soon.")]
+    [Description("Every medicine, how often it may be given, and whether another dose may be given now: status.state, and status.nextDoseTime when it's too soon. forBaby.limits are the ones that count for this child, who may have some of their own. With forBaby.said false nobody has said they have it: never offer it.")]
     public async Task<string> List([Description("With what's been deleted.")] bool deleted = false, CancellationToken ct = default) =>
         tell.List("medicines", deleted ? await api.MedicinesWithDeletedAsync(ct) : await api.MedicinesAsync(ct));
 
     [Rpc("CreateMedicine")]
     [AsksFirst(Says = nameof(SaysAdd))]
     [McpServerTool(Name = "add_medicine", Title = "Add a medicine", Destructive = false, OpenWorld = false)]
-    [Description("Adds a medicine with the limits the person gives. Doses are counted by its name: two brands of the same drug aren't known to be the same, so look at list_medicines first and use one name for both.")]
+    [Description("Adds a medicine for this child, with the limits the person gives. Doses are counted by its name: two brands of the same drug aren't known to be the same, so look at list_medicines first and use one name for both.")]
     public async Task<string> Add(string name, [Description(Hours)] int hoursBetween, [Description(Most)] int? maxDoses = null, int? periodHours = null, string? notes = null, CancellationToken ct = default) =>
         tell.Of(await api.AddAsync(Fill(new() { Active = true }, name, hoursBetween, maxDoses, periodHours, notes, null), ct));
 
@@ -37,7 +37,7 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     [Rpc("GetMedicine", "UpdateMedicine")]
     [AsksFirst(Says = nameof(SaysChange))]
     [McpServerTool(Name = "change_medicine", Title = "Change a medicine", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Changes a medicine. Only what's given changes.")]
+    [Description("Changes a medicine. Only what's given changes. Its name, usual limits and notes are the same for every child; active is this child's.")]
     public async Task<string> Change([Description("From list_medicines."), IdOf("medicine")] int id, string? name = null, [Description(Hours)] int? hoursBetween = null, [Description(Most)] int? maxDoses = null, int? periodHours = null,
         [Description("Leave out to keep them; empty takes them away.")] string? notes = null, [Description("Whether it's still given.")] bool? active = null, CancellationToken ct = default) =>
         tell.Of(await tell.ChangeAsync<Medicine>("medicine", id, m => Fill(m, name, hoursBetween, maxDoses, periodHours, notes, active), ct));
@@ -78,7 +78,7 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     [Rpc("DeleteMedicine")]
     [AsksFirst(Says = nameof(SaysDelete))]
     [McpServerTool(Name = "delete_medicine", Title = "Delete a medicine", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Deletes a medicine. Its doses stay, and restore_medicine brings it back. For one that's only finished with, change_medicine with active false is better.")]
+    [Description("Deletes a medicine, for every child. Its doses stay, and restore_medicine brings it back. For one that's only finished with, change_medicine with active false is better.")]
     public async Task<string> Delete([Description("From list_medicines."), IdOf("medicine")] int id, CancellationToken ct)
     {
         await api.DeleteAsync("medicine", id, ct);

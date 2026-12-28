@@ -47,7 +47,9 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
         problems.ThrowIfAny();
         var clash = vitaminD ? await medicines.GetVitaminDClashAsync(at, feed) : await medicines.GetClashAsync(which, at, itself);
         medicine ??= clash?.Medicine;
-        return new() { Fine = clash is null, Medicine = medicine is null ? null : MedicineGrpcService.ToContract(medicine, null), Time = at.ToTimestamp(), NearTime = clash?.Near?.ToTimestamp(), Given = clash?.Given ?? 0, OnFeed = feed is not null };
+        var theirs = medicine is null ? null : await db.MedicinesForBabies.AsNoTracking().SingleOrDefaultAsync(f => f.MedicineId == medicine.Id, context.CancellationToken);
+        var unsaid = !vitaminD && theirs is null;
+        return new() { Fine = clash is null && !unsaid, Unsaid = unsaid, Medicine = medicine is null ? null : MedicineGrpcService.ToContract(medicine, theirs), Time = at.ToTimestamp(), NearTime = clash?.Near?.ToTimestamp(), Given = clash?.Given ?? 0, OnFeed = feed is not null };
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
@@ -65,6 +67,7 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
             // Checked only if it's new. What was given is recorded though its medicine was deleted before this arrived: it counts by name.
             problems.Unless(await IsMedicineAsync(dose.MedicineId, context.CancellationToken, evenDeleted: !request.OnlyIfDue), "medicine_id", "Choose a medicine.");
             problems.ThrowIfAny();
+            problems.Unless(!request.OnlyIfDue || await IsSaidAsync(dose.MedicineId, context.CancellationToken), "only_if_due", "Nobody has said this child has that medicine.");
             problems.Unless(!request.OnlyIfDue || await medicines.GetClashAsync(dose.MedicineId, time) is null, "only_if_due", "It's too soon, or more than the most.");
             problems.ThrowIfAny();
             return await medicines.LogDoseAsync(dose.MedicineId, time, notes, clientId: id);
@@ -108,6 +111,13 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
     }
 
     private static bool Any(MedicationDose _) => true;
+
+    /// <summary>Whether anyone has said this child has it. What was given is recorded all the same.</summary>
+    private async Task<bool> IsSaidAsync(int id, CancellationToken ct)
+    {
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        return await db.MedicinesForBabies.AnyAsync(f => f.MedicineId == id, ct);
+    }
 
     private async Task<bool> IsMedicineAsync(int id, CancellationToken ct, bool evenDeleted = false)
     {

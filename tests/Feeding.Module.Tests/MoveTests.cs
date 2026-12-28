@@ -156,16 +156,19 @@ public class MoveTests(Containers containers)
         Assert.Superset(Theirs.ToHashSet(), before.Select(c => c.Split(' ')[0]).ToHashSet());
         await ReadAsync(database, await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "to-its-own-schema.sql"), Ct));
         await using var app = await FeedingApp.StartAsync(containers, database);
-        Assert.Equal(before, await CountsAsync(database, "feeding"));
+        Assert.Equal(before, (await CountsAsync(database, "feeding")).Where(c => !c.StartsWith("MedicinesForBabies ", StringComparison.Ordinal)));
         foreach (var table in Theirs)
         {
             Assert.Equal([before.Single(c => c.StartsWith(table + " ", StringComparison.Ordinal)).Split(' ')[1]], await ReadAsync(database, $"SELECT count(*) FROM feeding.\"{table}\" WHERE \"BabyId\" = (SELECT \"Id\" FROM feeding.\"Babies\")"));
             if (table != "ChartInsights") Assert.Equal(["1"], await ReadAsync(database, $"SELECT count(*) FROM feeding.\"{table}\" WHERE \"IsDeleted\""));
         }
 
+        // Every medicine is that child's to be given or not, as it was the household's: the deleted one too.
+        Assert.Equal(["1|1|false|false", "1|2|false|true"], await ReadAsync(database, HadBy.Replace("FROM ", "FROM feeding.", StringComparison.Ordinal).Replace("JOIN ", "JOIN feeding.", StringComparison.Ordinal)));
+
         // One that doesn't say whose it is can't be kept, and a child with records can't be taken out from under them.
-        Assert.Equal(Theirs, (await ReadAsync(database, "SELECT table_name FROM information_schema.columns WHERE table_schema = 'feeding' AND column_name = 'BabyId' AND is_nullable = 'NO' AND column_default IS NULL")).Order(StringComparer.Ordinal));
-        Assert.Equal(Theirs, (await ReadAsync(database, "SELECT r.relname FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid WHERE c.contype = 'f' AND c.confrelid = 'feeding.\"Babies\"'::regclass AND c.confdeltype = 'r'")).Order(StringComparer.Ordinal));
+        Assert.Equal([.. Theirs.Append("MedicinesForBabies").Order(StringComparer.Ordinal)], (await ReadAsync(database, "SELECT table_name FROM information_schema.columns WHERE table_schema = 'feeding' AND column_name = 'BabyId' AND is_nullable = 'NO' AND column_default IS NULL")).Order(StringComparer.Ordinal));
+        Assert.Equal([.. Theirs.Append("MedicinesForBabies").Order(StringComparer.Ordinal)], (await ReadAsync(database, "SELECT r.relname FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid WHERE c.contype = 'f' AND c.confrelid = 'feeding.\"Babies\"'::regclass AND c.confdeltype = 'r'")).Order(StringComparer.Ordinal));
         using var api = await app.ApiAsync();
         var baby = await api.GetAsync<Baby>("baby");
         Assert.Equal(("Invented", "2026-03-04", 3.4205, 51.25, BabySex.Female, "Eczema", false), (baby.Name, baby.BirthDate, baby.BirthWeightKg, baby.BirthLengthCm, baby.Sex, baby.Notes, baby.DetailsLost));
@@ -189,7 +192,7 @@ public class MoveTests(Containers containers)
         var database = await InTheOldShapeAsync(profile);
         var before = await CountsAsync(database, "public");
         await using (var db = Open(database)) await db.Database.MigrateAsync(Ct);
-        Assert.Equal(before, await CountsAsync(database, "public"));
+        Assert.Equal(before, (await CountsAsync(database, "public")).Where(c => !c.StartsWith("MedicinesForBabies ", StringComparison.Ordinal)));
         Assert.Equal([profile], await ReadAsync(database, """SELECT "Value" FROM "AppSettings" WHERE "Key" = 'BabyProfile'"""));
         Assert.Equal(["||unspecified|2|1"], await ReadAsync(database, TheChild));
     }
@@ -239,6 +242,34 @@ public class MoveTests(Containers containers)
         Assert.Equal(["0"], await ReadAsync(database, "SELECT count(*) FROM information_schema.columns WHERE column_name = 'BabyId'"));
         Assert.Equal(["1"], await ReadAsync(database, """SELECT count(*) FROM "AppSettings" WHERE "Key" = 'BabyProfile'"""));
         Assert.Equal([BeforeBabies], await ReadAsync(database, """SELECT max("MigrationId") FROM "__EFMigrationsHistory" """));
+    }
+
+    private const string HadBy = """SELECT concat_ws('|', f."BabyId", f."MedicineId", f."Given"::text, m."IsDeleted"::text) FROM "MedicinesForBabies" f JOIN "Medicines" m ON m."Id" = f."MedicineId" ORDER BY f."BabyId", f."MedicineId" """;
+
+    /// <summary>What was the household's to stop becomes each child's, and nothing looks different: every child there is goes on with what there was.</summary>
+    [Fact]
+    public async Task Every_child_there_is_has_every_medicine_there_was_as_it_was()
+    {
+        var database = await containers.EmptyDatabaseAsync();
+        await using var db = Open(database);
+        await db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync("20261228100000_AddBabies", Ct);
+        await ReadAsync(database, """
+            INSERT INTO "Babies" ("Name", "Sex", "Notes", "SortOrder", "PutAway", "CreatedAt", "IsDeleted") VALUES ('Away', 'unspecified', '', 1, true, now(), false), ('Gone', 'unspecified', '', 2, false, now(), true);
+            INSERT INTO "Medicines" ("Name", "IntervalHours", "MaxDosesPerPeriod", "PeriodHours", "Notes", "IsActive", "SortOrder", "CreatedAt", "UpdatedAt", "IsDeleted", "DeletedAt") VALUES
+                ('Given', 4, 4, 24, '3 mL', true, 1, '2026-06-01Z', '2026-07-01Z', false, NULL), ('Stopped', 6, NULL, NULL, NULL, false, 2, '2026-06-02Z', NULL, false, NULL),
+                ('Deleted, given', 8, NULL, NULL, NULL, true, 3, '2026-06-03Z', NULL, true, now()), ('Deleted, stopped', 8, NULL, NULL, NULL, false, 4, '2026-06-04Z', NULL, true, now());
+            INSERT INTO "MedicationDoses" ("BabyId", "MedicineId", "AdministeredAt", "CreatedAt", "IsDeleted") SELECT 1, "Id", now() - interval '1 hour', now(), "IsDeleted" FROM "Medicines";
+            """);
+        const string Rest = """SELECT concat_ws('|', "Id", "Name", "IntervalHours", "MaxDosesPerPeriod", "PeriodHours", "Notes", "SortOrder", "CreatedAt", "UpdatedAt", "IsDeleted", "DeletedAt") FROM "Medicines" ORDER BY "Id" """;
+        var (medicines, doses) = (await ReadAsync(database, Rest), await ReadAsync(database, """SELECT concat_ws('|', "Id", "MedicineId", "IsDeleted") FROM "MedicationDoses" ORDER BY "Id" """));
+        await db.Database.MigrateAsync(Ct);
+        Assert.Equal(from baby in (int[])[1, 2, 3] from had in (string[])["1|true|false", "2|false|false", "3|true|true", "4|false|true"] select $"{baby}|{had}", await ReadAsync(database, HadBy));
+        // None has limits or notes nobody gave, and an open page of before still saves.
+        Assert.Equal(["0"], await ReadAsync(database, """SELECT count(*) FROM "MedicinesForBabies" WHERE num_nonnulls("IntervalHours", "MaxDosesPerPeriod", "PeriodHours", "Notes", "UpdatedAt") > 0"""));
+        Assert.Equal(["0"], await ReadAsync(database, """SELECT count(*) FROM "MedicinesForBabies" f JOIN "Medicines" m ON m."Id" = f."MedicineId" WHERE f."CreatedAt" > coalesce(m."UpdatedAt", m."CreatedAt")"""));
+        Assert.Equal(medicines, await ReadAsync(database, Rest));
+        Assert.Equal(doses, await ReadAsync(database, """SELECT concat_ws('|', "Id", "MedicineId", "IsDeleted") FROM "MedicationDoses" ORDER BY "Id" """));
+        Assert.Equal(["0"], await ReadAsync(database, "SELECT count(*) FROM information_schema.columns WHERE column_name = 'IsActive'"));
     }
 
     /// <summary>The app's own services, but for the module's logger.</summary>

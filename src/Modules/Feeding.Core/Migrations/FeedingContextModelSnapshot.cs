@@ -17,7 +17,7 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228100000_AddBabies";
+    public override string LastMigrationId => "20261228131720_AddMedicinesForBabies";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -627,9 +627,6 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<int>("IntervalHours")
                     .HasColumnType("integer");
 
-                b.Property<bool>("IsActive")
-                    .HasColumnType("boolean");
-
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -657,6 +654,53 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("Medicines");
+            });
+
+        modelBuilder.Entity("Feeding.Models.Medications.MedicineForBaby", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("BabyId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("Given")
+                    .HasColumnType("boolean");
+
+                b.Property<int?>("IntervalHours")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("MaxDosesPerPeriod")
+                    .HasColumnType("integer");
+
+                b.Property<int>("MedicineId")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Notes")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<int?>("PeriodHours")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MedicineId");
+
+                b.HasIndex("BabyId", "MedicineId")
+                    .IsUnique();
+
+                b.ToTable("MedicinesForBabies");
             });
 
         modelBuilder.Entity("Feeding.Models.Persistence.DataProtectionKeyRecord", b =>
@@ -1538,6 +1582,23 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Navigation("Medicine");
             });
 
+        modelBuilder.Entity("Feeding.Models.Medications.MedicineForBaby", b =>
+            {
+                b.HasOne("Feeding.Models.Baby", null)
+                    .WithMany()
+                    .HasForeignKey("BabyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Feeding.Models.Medications.Medicine", "Medicine")
+                    .WithMany("ForBabies")
+                    .HasForeignKey("MedicineId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Medicine");
+            });
+
         modelBuilder.Entity("Feeding.Models.PumpSessionSegment", b =>
             {
                 b.HasOne("Feeding.Models.PumpSession", "PumpSession")
@@ -1707,6 +1768,8 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Feeding.Models.Medications.Medicine", b =>
             {
                 b.Navigation("Doses");
+
+                b.Navigation("ForBabies");
             });
 
         modelBuilder.Entity("Feeding.Models.PumpSession", b =>
