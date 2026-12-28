@@ -22,10 +22,10 @@ internal sealed class WeatherGrpcService(WeatherStore store, HouseWeather house,
         if (errors.Count == 0 && (to < from || to.DayNumber - from.DayNumber >= MostDays)) errors["to"] = $"On or after the first day, and no more than {MostDays} days.";
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
         if (await store.GetAsync(from, to, context.CancellationToken) is not { } weather) return new();
-        var age = clock.GetUtcNow() - weather.FetchedAt;
+        var age = clock.GetUtcNow() - weather.Oldest;
         return new()
         {
-            HasPlace = true, Town = weather.Town, Climate = (Said.Climate)weather.Climate, FetchedAt = Moment(weather.FetchedAt), AgeMinutes = (int)(age?.TotalMinutes ?? 0), Stale = age > HomeWeather.Stale,
+            HasPlace = true, Town = weather.Town, Climate = (Said.Climate)weather.Climate, FetchedAt = Moment(weather.Oldest), HoursFetchedAt = Moment(weather.HoursAt), DaysFetchedAt = Moment(weather.FetchedAt), AgeMinutes = (int)(age?.TotalMinutes ?? 0), Stale = age > HomeWeather.Stale,
             Hours = { weather.Hours.Select(ToContract) }, Days = { weather.Days.Select(ToContract) },
             Usual = { weather.Usual.Select(m => new Said.ClimateMonth { Month = m.Month, MeanMinC = m.MeanMinC, MeanMaxC = m.MeanMaxC, MeanRainMm = m.MeanRainMm, MeanEt0Mm = m.MeanEt0Mm, FrostNights = m.FrostNights }) },
             UsualFirstFrost = MonthDay(weather.FirstFrost), UsualLastFrost = MonthDay(weather.LastFrost), Credit = weather.Credit, CreditUrl = weather.CreditUrl, Latitude = weather.Latitude,

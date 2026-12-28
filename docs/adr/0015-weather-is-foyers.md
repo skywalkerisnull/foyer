@@ -29,7 +29,7 @@ The garden needs the forecast for spraying, frost and its wicking boxes. The cal
   usual frosts; both can be empty.
 - **Open-Meteo**, on its free terms for non-commercial use, without a key, every 4 hours (every hour when it fills in), through `SafeHttp`. Home Assistant is asked every hour. The Bureau of Meteorology's site and app aren't read by program: its terms forbid it and it refuses. Nothing is fetched by
   posing as a browser.
-- **Kept in `home`**, hours and days, with when it was fetched. **Old weather is shown with its age and never as now**; past a day old, anything that would act on it says it can't.
+- **Kept in `home`**, hours and days, each with when it was fetched: a source can give one and not the other. **Old weather is shown with its age and never as now**; past a day old, anything that would act on it says it can't.
 - **Failing is quiet**: the last good copy stays, it's tried again, and no page breaks. The pages say what's wrong: Home Assistant isn't answering, its token is refused, it's disconnected, or an entity by that name has gone.
 - **The credit Open-Meteo asks for** ("Weather data by Open-Meteo.com", linked) is on every page that shows any of its weather, and so is the attribution Home Assistant's entity gives. `HomeWeather` carries it so a part can't forget.
 - **Climate is a word an adult chooses**, suggested from the same place's past weather. No table of the Bureau's averages is kept in the code.

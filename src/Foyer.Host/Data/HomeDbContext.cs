@@ -217,6 +217,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(p => p.NextFetchAt).HasColumnName("next_fetch_at");
             e.Property(p => p.LastTriedAt).HasColumnName("last_tried_at");
             e.Property(p => p.LastOkAt).HasColumnName("last_ok_at");
+            e.Property(p => p.HoursAt).HasColumnName("hours_at");
             e.Property(p => p.Failures).HasColumnName("failures");
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(p => p.SetBy).OnDelete(DeleteBehavior.SetNull);
