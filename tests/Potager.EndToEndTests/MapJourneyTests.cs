@@ -60,15 +60,30 @@ public class MapJourneyTests(Services services, Browser browser)
             return (box.X + box.Width / 2, box.Y + box.Height / 2);
         }
 
+        /// <summary>The service worker has taken charge, as it has on any phone that has been here before.</summary>
+        public async Task WorkerAsync()
+        {
+            await Page.EvaluateAsync("navigator.serviceWorker.ready.then(() => null)");
+            // A page that opened as it took over isn't its own; the next one is.
+            await Page.ReloadAsync();
+            await Page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
+        }
+
+        /// <summary>One page has faded into the next: until then the browser hears no finger.</summary>
+        public Task StillAsync() => Page.WaitForFunctionAsync("() => !document.getAnimations().some(a => a.effect?.pseudoElement?.startsWith('::view-transition'))");
+
         /// <summary>One finger, put down, moved in steps and lifted: real touches, so the browser would scroll if it were going to.</summary>
         public async Task DragAsync((double X, double Y) from, (double X, double Y) to)
         {
+            await StillAsync();
             var touch = await Page.Context.NewCDPSessionAsync(Page);
             Task SendAsync(string type, params object[] points) => touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = points });
             await SendAsync("touchStart", new { x = from.X, y = from.Y });
             for (var i = 1; i <= 8; i++) await SendAsync("touchMove", new { x = from.X + (to.X - from.X) * i / 8, y = from.Y + (to.Y - from.Y) * i / 8 });
             await SendAsync("touchEnd");
             await touch.DetachAsync();
+            // No finger is down again sooner, and a browser takes one that is for part of the same.
+            await Task.Delay(300, Ct);
         }
     }
 
@@ -187,7 +202,8 @@ public class MapJourneyTests(Services services, Browser browser)
         {
             await phone.GoAsync("garden");
             var (_, x, y, _) = Boxes.Nine().ElementAt(n - 1);
-            var near = await phone.AtAsync(x + 25, y);
+            // Between it and its neighbour.
+            var near = await phone.AtAsync(n == 9 ? x - 25 : x + 25, y);
             await page.Touchscreen.TapAsync((float)near.X, (float)near.Y);
             await Expect(page.Locator($"#map-{ids[n - 1]}")).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("small"));
             Assert.EndsWith("/potager/garden", page.Url, StringComparison.Ordinal);
@@ -321,9 +337,12 @@ public class MapJourneyTests(Services services, Browser browser)
         await using var phone = await StartAsync();
         var page = phone.Page;
         await phone.GoAsync("garden");
+        // As on a phone that has been here before: then a page being left can't send anything by itself.
+        await phone.WorkerAsync();
         await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true }).ClickAsync();
         await page.Locator("a.b").ClickAsync();
         await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+        await phone.StillAsync();
         await Button(page, "Right 5 cm").ClickAsync();
         // Straight away: a change waits 600 ms for the next press.
         if (how == "closed") await page.GotoAsync("about:blank");
@@ -338,6 +357,8 @@ public class MapJourneyTests(Services services, Browser browser)
         await using var phone = await StartAsync();
         var page = phone.Page;
         await phone.GoAsync("garden");
+        // As on a phone that has been here before: then a page being left can't send anything by itself.
+        await phone.WorkerAsync();
         await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true }).ClickAsync();
         await page.Locator("a.b").ClickAsync();
         await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
@@ -345,9 +366,11 @@ public class MapJourneyTests(Services services, Browser browser)
         var (held, sent) = (new TaskCompletionSource(), new TaskCompletionSource<string>());
         await page.RouteAsync("**/potager/garden/edit*", async route =>
         {
-            if (route.Request.Method != "POST" || held.Task.IsCompleted) { if (route.Request.Method == "POST") sent.TrySetResult(route.Request.PostData ?? ""); await route.ContinueAsync(); }
+            if (route.Request.Method != "POST" || held.Task.IsCompleted) await route.ContinueAsync();
             else held.SetResult();
         });
+        await page.EvaluateAsync("(() => { const post = ServiceWorker.prototype.postMessage; ServiceWorker.prototype.postMessage = function (m, ...more) { if (m.move) console.info('move ' + JSON.stringify(m.move)); return post.call(this, m, ...more); }; })()");
+        page.Console += (_, m) => { if (m.Text.StartsWith("move ", StringComparison.Ordinal)) sent.TrySetResult(m.Text); };
         await Button(page, "Right 5 cm").ClickAsync();
         await held.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         var bed = (await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]![0]!;
@@ -455,6 +478,8 @@ public class MapJourneyTests(Services services, Browser browser)
         // All of it's there to see: nothing to pan, so it's the page that goes.
         await phone.DragAsync((195, frame.Y + frame.Height / 2.0), (195, frame.Y + frame.Height / 2.0 - 120));
         Assert.True(await page.EvaluateAsync<int>("document.querySelector('main').scrollTop") > 0);
+        // It runs on a little by itself.
+        await Task.Delay(1000, Ct);
         await page.EvaluateAsync("document.querySelector('main').scrollTo(0, 0)");
         await page.Locator("[data-zoom=in]").ClickAsync();
         await page.Locator("[data-zoom=in]").ClickAsync();
@@ -467,9 +492,12 @@ public class MapJourneyTests(Services services, Browser browser)
         await phone.DragAsync((195, frame.Y + frame.Height + 60), (195, frame.Y + frame.Height - 200));
         Assert.True(await page.EvaluateAsync<int>("document.querySelector('main').scrollTop") > 0);
         await phone.HasAsync("Box 1", "300 300 0 300 200");
+        await Task.Delay(1000, Ct);
 
-        // And a tap on a bed's name goes to its page.
+        // Dragged out of sight, it's there again when all of it is; and a tap on a bed's name goes to its page.
         await page.EvaluateAsync("document.querySelector('main').scrollTo(0, 0)");
+        await page.Locator("[data-zoom=out]").ClickAsync();
+        await page.Locator("[data-zoom=out]").ClickAsync();
         await page.Locator(".map .its .name").TapAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Box 1");
     }
@@ -499,7 +527,10 @@ public class MapJourneyTests(Services services, Browser browser)
         await TapAsync(phone, 400, 350);
         await Expect(page.Locator("h1")).ToHaveTextAsync("Plant something");
         await Expect(page.GetByLabel("Where")).ToHaveValueAsync(bed + ":150:0:150:200");
-        Assert.Equal($"?bed={bed}&x=250&y=150", new Uri(page.Url).Query);
+        // To the point on the screen, which is some centimetres.
+        var spot = System.Text.RegularExpressions.Regex.Match(new Uri(page.Url).Query, $"^\\?bed={bed}&x=(\\d+)&y=(\\d+)$");
+        Assert.InRange(int.Parse(spot.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), 246, 254);
+        Assert.InRange(int.Parse(spot.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), 146, 154);
         await page.GetByLabel("What").SelectOptionAsync(new SelectOptionValue { Label = await page.Locator("#plant option[data-name=Beans]").First.TextContentAsync() });
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator(".map .plot")).ToHaveCountAsync(2);

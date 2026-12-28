@@ -328,8 +328,16 @@
     const its = form();
     if (!its) return;
     if (sending) { again = true; return; }
+    saving = true;
     its.requestSubmit($('[data-save]', its));
+    saving = false;
   }
+  // htmx names the button that last had the focus: an arrow, whose step would be taken twice.
+  let saving = false;
+  document.addEventListener('htmx:configRequest', event => {
+    const save = saving && event.detail.elt === form() && $('[data-save]', form());
+    if (save) event.detail.parameters[save.name] = save.value;
+  });
   // Left before it was sent, it's sent all the same, from the revision this page has. With one still on its way that's an old one by the time it's heard, and it's refused: better lost than over someone else's, and said (unsaved).
   function leaving() {
     const its = form();
@@ -339,7 +347,9 @@
     const said = new FormData(its), save = $('[data-save]', its);
     said.set(save.name, save.value);
     try { sessionStorage.setItem(LEFT, JSON.stringify({ url: its.getAttribute('action'), was: placed(its) })); } catch { /* it just isn't said */ }
-    fetch(its.getAttribute('action'), { method: 'POST', body: said, keepalive: true, redirect: 'manual' }).catch(() => { });
+    const url = its.getAttribute('action'), worker = navigator.serviceWorker?.controller;
+    if (worker) worker.postMessage({ move: { url, said: [...said].map(([name, value]) => [name, String(value)]) } });
+    else fetch(url, { method: 'POST', body: said, keepalive: true, redirect: 'manual' }).catch(() => { });
   }
   // On the next page, whether what was sent on leaving is there. The page that sent it may never have heard.
   const LEFT = 'potager.left', placed = its => ['X', 'Y', 'Wide', 'Long', 'Turn'].map(name => +its.elements['Form.' + name]?.value).join(' ');
@@ -374,9 +384,11 @@
     const bed = place();
     if (bed) fill(bed);
   }
-  const ours = event => event.detail.elt?.matches?.('#garden-edit form');
+  // By its request: once it's answered, the form isn't on the page any more.
+  let asked = null;
+  const ours = event => asked !== null && event.detail.xhr === asked;
 
-  document.addEventListener('htmx:beforeRequest', event => { if (ours(event)) sending = true; });
+  document.addEventListener('htmx:beforeRequest', event => { if (event.detail.elt?.matches?.('#garden-edit form')) [sending, asked] = [true, event.detail.xhr]; });
   // After the shell's, which says whether it's an answer at all.
   document.addEventListener('htmx:beforeSwap', event => {
     const { detail } = event;

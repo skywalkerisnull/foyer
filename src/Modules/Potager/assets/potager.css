@@ -36,7 +36,7 @@
 div.gauge{height:18px;border:2.5px solid var(--ink);border-radius:9px;overflow:hidden;background:var(--sunken);margin:4px 0 10px}div.gauge span{display:block;height:100%;background:var(--ink)}#water .stale{color:var(--warn)}#water details{margin-top:12px}
 /* What's planted answers a tap through its name, and its name waits until there's room. */
 .map .of{pointer-events:none}.map .of text{font-size:12px;font-weight:640;paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}.map .of.tight{display:none}
-.map .hold .grip{fill:transparent}.map .hold .knob{fill:var(--ink)}.map .hold .sign{fill:none;stroke:var(--on-ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.map .hold path:first-child:not(.sign){stroke:var(--ink);stroke-width:2}
+.map .hold .grip{fill:transparent;pointer-events:all}.map .hold :not(.grip){pointer-events:none}.map .hold .knob{fill:var(--ink)}.map .hold .sign{fill:none;stroke:var(--on-ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.map .hold path:first-child:not(.sign){stroke:var(--ink);stroke-width:2}
 .map .turn .sign{transform:translate(1px,0)}
 .map .north{position:absolute;left:8px;top:8px;width:44px;height:44px;border-radius:50%;background:var(--surface);pointer-events:none}.map .north path{fill:var(--ink);stroke:none}.map .north .tail{stroke:var(--ink);stroke-width:2}.map .north text{font-size:12px;font-weight:720}
 .map .zoom{position:absolute;right:8px;top:8px;display:flex;gap:8px}.map .zoom .ib{background:var(--surface);box-shadow:0 0 0 1.5px var(--strong)}

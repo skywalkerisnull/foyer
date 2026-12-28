@@ -71,7 +71,7 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         await page.GotoAsync(new Uri(foyer.Address, "/potager/garden").ToString());
         await Expect(page.Locator("h1")).ToHaveTextAsync("Garden");
 
-        await Link(page, "Add a bed, pot or tree").ClickAsync();
+        await Link(page, "Only list the beds").ClickAsync();
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#name-error")).Not.ToBeEmptyAsync();
         await page.GetByLabel("Name").FillAsync("Back fence");

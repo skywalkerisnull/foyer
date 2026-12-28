@@ -10,4 +10,9 @@
     keyOf: url => (!url.searchParams.has('on') && (PAGES.includes(url.pathname) || /^\/potager\/(garden|plantings|seeds|beds)\/[0-9a-f-]{36}$/.test(url.pathname)) ? url.pathname : null),
     always: () => PAGES,
   });
+  // The last move on the map, from a page being left (map.js): what such a page sends by itself is lost while a worker is in charge of it.
+  self.addEventListener('message', event => {
+    const { move } = event.data ?? {};
+    if (move && new URL(move.url, self.location.origin).pathname === '/potager/garden/edit') event.waitUntil(fetch(move.url, { method: 'POST', body: new URLSearchParams(move.said), redirect: 'manual' }).catch(() => { }));
+  });
 })();

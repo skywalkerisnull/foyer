@@ -127,7 +127,7 @@ public class OfflineGardenTests(Services services, Browser browser)
             await Button(page, "Save").ClickAsync();
             await Expect(page.Locator("#amount:invalid")).ToBeVisibleAsync();
             await page.GetByLabel("How much").FillAsync(amount);
-            await page.GetByLabel("Kilograms").CheckAsync();
+            await page.GetByRole(AriaRole.Radio, new() { Name = "Kilograms" }).CheckAsync();
             await Button(page, "Save").ClickAsync();
             await Expect(page.Locator("main")).ToContainTextAsync($"Picked: Tomatoes, Back fence, {amount} kilograms");
         }
