@@ -44,9 +44,9 @@ internal static class FileEndpoints
                 return Results.LocalRedirect("/feeding/files?wrong=file#file");
             }
         });
-        routes.MapGet("/charts/{name}/figures", async (string name, string? range, string? view, string? to, ChartMaker maker, Household home, HttpContext http, CancellationToken ct) =>
+        routes.MapGet("/charts/{name}/figures", async (string name, string? range, string? view, string? from, string? to, ChartMaker maker, Household home, HttpContext http, CancellationToken ct) =>
         {
-            if (ChartAt.Of(name, range, view, to, home.Today) is not { } at) return Results.NotFound();
+            if (ChartAt.Of(name, range, view, to, home.Today, from) is not { } at) return Results.NotFound();
             var chart = await maker.MakeAsync(at, ct);
             return File(http, Csv.Of(chart.Columns, chart.Rows), Csv.ContentType, name, "csv", home);
         });

@@ -42,6 +42,8 @@ message TimelineEntry {
   google.protobuf.Timestamp start_time = 8;
   // A sleep that hasn't ended yet.
   bool under_way = 9;
+  // Only for one that's deleted.
+  google.protobuf.Timestamp delete_time = 10;
 }
 
 message ListTimelineRequest {
