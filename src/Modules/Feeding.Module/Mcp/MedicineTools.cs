@@ -209,7 +209,7 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     public async Task<string> Formula([Description("1 to 24. Leave out when saying the hours between them.")] double? feedsPerDay = null, [Description("Instead of feeds a day, 1 to 24.")] double? hoursBetweenFeeds = null, [Description("More or less than the published amount, -50 to 50.")] int? adjustmentPercent = null, [Description("1, 5 or 10.")] int? roundToMl = null,
         [Description("Whether the amount is mentioned where a feed is logged.")] bool? suggest = null, [Description("Whether the adjustment is for expressed milk as well.")] bool? adjustExpressed = null, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
-        using var whose = tell.Only(await tell.ChildAsync(child, Switches.Medicines));
+        using var whose = tell.Only(await tell.ChildAsync(child, Switches.Formula));
         var settings = (await api.FormulaAsync(null, null, tell.Zone, ct)).Settings;
         return tell.Of(await api.ChangeAsync(Fill(settings, feedsPerDay, hoursBetweenFeeds, adjustmentPercent, roundToMl, suggest, adjustExpressed), ct));
     }
@@ -229,7 +229,7 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     [Rpc("GetFormulaGuide", "ListBabies")]
     private async Task<string?> SaysFormula(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
-        using var whose = tell.Only(await tell.ChildAsync(Telling.HeldOr<string>(call, "child"), Switches.Medicines));
+        using var whose = tell.Only(await tell.ChildAsync(Telling.HeldOr<string>(call, "child"), Switches.Formula));
         var was = (await api.FormulaAsync(null, null, tell.Zone, ct)).Settings;
         var now = Fill(was, Telling.HeldOr<double?>(call, "feedsPerDay"), Telling.HeldOr<double?>(call, "hoursBetweenFeeds"), Telling.HeldOr<int?>(call, "adjustmentPercent"), Telling.HeldOr<int?>(call, "roundToMl"), Telling.HeldOr<bool?>(call, "suggest"), Telling.HeldOr<bool?>(call, "adjustExpressed"));
         string[] changes =

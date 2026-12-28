@@ -62,6 +62,17 @@ public class ToolTests(Containers containers)
         new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(app.Address, "mcp"), TransportMode = HttpTransportMode.StreamableHttp }, await app.AssistantAsync(changes), ownsHttpClient: true), cancellationToken: Ct));
 
     [Fact]
+    public async Task The_formula_guide_can_be_changed_with_medicines_off()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await app.TurnAsync(Switches.Medicines, false);
+        await using var helper = await ConnectAsync(app);
+        var (asked, text) = await helper.AskAsync("change_formula_settings", new { feedsPerDay = 6 });
+        Assert.Contains("Feeds a day: 6", asked);
+        Assert.DoesNotContain("turned off", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Whats_off_for_a_child_is_refused_and_said_to_be_off_rather_than_none()
     {
         await using var app = await FeedingApp.StartAsync(containers);

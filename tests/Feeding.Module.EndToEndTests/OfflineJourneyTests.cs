@@ -332,11 +332,12 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await UntilAsync(page, $"async () => {{ const kept = await caches.open('foyer-pages-v1'); return {Kept(1, "solids")} && {Kept(second, "solids")}; }}");
         await app.TurnAsync(Feeding.Module.Switches.Solids, false, second);
         await page.GotoAsync(app.Address + $"feeding/today?baby={second}");
-        // As js/offline.js says it, more than once: the first clears away, and the next must put nothing back and take nothing more.
+        // As js/offline.js says it, more than once: the first clears away, and the next must put nothing back and take nothing more. After each, the other's are still there: that may be the last with a connection.
         for (var i = 0; i < 3; i++)
         {
             await page.EvaluateAsync("async () => (await navigator.serviceWorker.ready).active.postMessage('save')");
             await Task.Delay(2500, TestContext.Current.CancellationToken);
+            Assert.True(await page.EvaluateAsync<bool>($"async () => {{ const kept = await caches.open('foyer-pages-v1'); return {Kept(1, "solids")} && {Kept(1, "reaction")}; }}"), $"after {i + 1}");
         }
 
         await UntilAsync(page, $"async () => {{ const kept = await caches.open('foyer-pages-v1'); return {Kept(1, "solids")} && {Kept(1, "reaction")} && {Kept(second, "feed")} && !{Kept(second, "solids")} && !{Kept(second, "reaction")}; }}");

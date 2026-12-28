@@ -74,7 +74,7 @@
             // Vitamin D ticked on a feed was given as much as a dose was. Among everything it would be most of the list.
             .Concat((await feeds).Feeds.Where(f => f.VitaminD && kind == "medicine" && On[Switches.VitaminD]).Select(f => new Row("feed", EntryKind.Feed, f.Id, "Medicine", f.Time, "Vitamin D, with a feed", f.Notes, "medicine")))
             // One recorded with a feed has the same notes, and is there already.
-            .Concat((await nappies).Nappies.Where(n => n.Notes.Length > 0 && !n.WithFeed).Select(n => new Row("nappy", EntryKind.Nappy, n.Id, "Nappy", n.Time, Words.Of(n), n.Notes)));
+            .Concat((await nappies).Nappies.Where(n => n.Notes.Length > 0 && !(n.WithFeed && On[Switches.Feeds])).Select(n => new Row("nappy", EntryKind.Nappy, n.Id, "Nappy", n.Time, Words.Of(n), n.Notes)));
         rows = [.. all.Where(r => kind.Length == 0 || (kind == "notes" ? r.Notes.Length > 0 : r.Of.Contains(kind))).OrderByDescending(r => r.Time.ToDateTime())];
     }
 }
