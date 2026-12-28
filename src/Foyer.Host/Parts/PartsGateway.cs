@@ -36,15 +36,21 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
     public Task<IReadOnlyList<FromPart<List<DatedItem>>>> DatesAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
         AskAsync(user, $"_parts/dates?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", (r, c) => r.Content.ReadFromJsonAsync<List<DatedItem>>(c), ct);
 
+    /// <summary>What features are for, in the parts that have any for each; or in one of them.</summary>
+    internal Task<IReadOnlyList<FromPart<Subjects>>> SubjectsAsync(ClaimsPrincipal user, CancellationToken ct, string? part = null) =>
+        AskAsync(user, "_parts/feature-subjects", (r, c) => r.Content.ReadFromJsonAsync<Subjects>(c), ct, only: p => p.Switches?.Any(f => f.ForEach) == true && (part is null || p.Id == part));
+
+    internal sealed record Subjects(string Noun, IReadOnlyList<FeatureSubject> Of);
+
     /// <summary>Posted, so what someone looks for is in no address and no log.</summary>
     internal sealed record Words(string? Q);
 
-    private async Task<IReadOnlyList<FromPart<T>>> AskAsync<T>(ClaimsPrincipal user, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct, Words? words = null) where T : class
+    private async Task<IReadOnlyList<FromPart<T>>> AskAsync<T>(ClaimsPrincipal user, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct, Words? words = null, Func<ModuleInfo, bool>? only = null) where T : class
     {
         var asked = new List<Task<FromPart<T>>>();
         // For an assistant, only the parts it has been let look in.
         var grants = user.IsAssistant() ? await services.GetRequiredService<AssistantStore>().GrantsAsync(user, ct) : null;
-        foreach (var part in modules.Known.Where(p => modules.IsInstalled(p.Id) && grants?.ContainsKey(p.Id) != false))
+        foreach (var part in modules.Known.Where(p => modules.IsInstalled(p.Id) && grants?.ContainsKey(p.Id) != false && only?.Invoke(p) != false))
         {
             switch (await parts.StateAsync(part.Id, user, ct: ct))
             {
