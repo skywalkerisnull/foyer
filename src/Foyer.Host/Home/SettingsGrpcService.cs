@@ -11,15 +11,13 @@ using Contract = Foyer.Contracts.Home.V1.Setting;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Adult)]
-internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, PartsGateway gateway, HomeDbContext db, Npgsql.NpgsqlDataSource data, IConfiguration configuration) : SettingsService.SettingsServiceBase
+internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, PartsStore parts, PartsGateway gateway, HomeDbContext db, Npgsql.NpgsqlDataSource data, IConfiguration configuration) : SettingsService.SettingsServiceBase
 {
     public override async Task<ListSettingsResponse> ListSettings(ListSettingsRequest request, ServerCallContext context)
     {
-        // What another container has just kept, too.
-        await settings.TakeUpAsync(context.CancellationToken);
         var rows = await settings.RowsAsync(context.CancellationToken);
-        var installed = await InstalledAsync(context);
-        return new() { Settings = { installed.Where(s => rows.GetValueOrDefault(s.Setting.Id)?.Usual is not null).Select(s => ToContract(s.Part, s.Setting, rows.GetValueOrDefault(s.Setting.Id))) } };
+        var (installed, who) = (await InstalledAsync(context), await WhoAsync(context));
+        return new() { Settings = { installed.Where(s => rows.GetValueOrDefault(s.Setting.Id)?.Usual is not null).Select(s => ToContract(s.Part, s.Setting, rows.GetValueOrDefault(s.Setting.Id), who)) } };
     }
 
     public override async Task<UpdateSettingResponse> UpdateSetting(UpdateSettingRequest request, ServerCallContext context)
@@ -37,21 +35,31 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
 
     private async Task<Contract> ChangeAsync(string part, Foyer.Setting setting, string? value, ServerCallContext context)
     {
-        var ct = context.CancellationToken;
-        var user = context.GetHttpContext().User;
-        // An assistant never gets here, and is refused if it ever does.
-        if (!SettingRules.MaySet(setting, From.Household, new(user.IsAdult() ? Standing.Adult : Standing.Child, user.HasClaim(FoyerClaims.RunsFoyer, "true"), user.IsAssistant(), user.May))) throw RpcErrors.PermissionDenied("That isn't yours to change.");
-        var by = PeopleRules.Read(user) is { } signIn ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) : null;
+        var (ct, who) = (context.CancellationToken, await WhoAsync(context));
         try
         {
-            await settings.ChooseAsync(setting, value, by, ct);
+            await settings.ChooseAsync(setting, value, who, ct);
+        }
+        catch (SettingNotTheirsException no)
+        {
+            throw RpcErrors.PermissionDenied(no.Message);
         }
         catch (SettingRefusedException no)
         {
             throw RpcErrors.Invalid("value", no.Message);
         }
 
-        return ToContract(part, setting, (await settings.RowsAsync(ct)).GetValueOrDefault(setting.Id));
+        SettingRow? row = null;
+        try
+        {
+            row = (await settings.RowsAsync(ct)).GetValueOrDefault(setting.Id);
+        }
+        catch (Exception ex) when (ex is Npgsql.NpgsqlException or OperationCanceledException)
+        {
+            // It's saved, and in use here. Only who changed it can't be said.
+        }
+
+        return ToContract(part, setting, row, who);
     }
 
     public override async Task<ListSettingChangesResponse> ListSettingChanges(ListSettingChangesRequest request, ServerCallContext context)
@@ -62,8 +70,15 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         // A child's name is its part's to say, and only to whom it's open.
         var names = changes.Any(c => c.Subject.Length > 0)
             ? (await gateway.SubjectsAsync(user, ct)).SelectMany(p => (p.Answer?.Of ?? []).Select(s => (Key: (p.Part.Id, s.Id), s.Name))).ToDictionary(s => s.Key, s => s.Name) : [];
-        foreach (var change in changes) change.Subject = names.GetValueOrDefault((change.Part, change.Subject), "");
+        foreach (var change in changes.Where(c => c.Subject.Length > 0)) change.Subject = names.GetValueOrDefault((change.Part, change.Subject), "one of them");
         return new() { Changes = { changes } };
+    }
+
+    private async Task<Asker> WhoAsync(ServerCallContext context)
+    {
+        var (user, ct) = (context.GetHttpContext().User, context.CancellationToken);
+        var me = PeopleRules.Read(user) is { } signIn ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) : null;
+        return await Asker.OfAsync(user, me, configuration, parts, ct);
     }
 
     // Where Lumen isn't set up there's nothing to decide about it. Features have an API of their own.
@@ -80,19 +95,21 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
             .Where(s => SettingRules.Holds(s.Setting, From.Household) && Notifications.NotificationSettings.KindOf(s.Setting.Id) is null)
             .Where(s => !modules.Features.ContainsKey(s.Setting.Id) && !closed.Contains(s.Part) && (!Lumen.LumenSettings.IsOne(s.Setting) || Lumen.LumenOptions.IsSet(configuration)))];
 
-    private Contract ToContract(string part, Foyer.Setting setting, SettingRow? row)
+    private Contract ToContract(string part, Foyer.Setting setting, SettingRow? row, Asker who)
     {
-        var worked = reader.Work(setting, Whom.Home);
-        var next = reader.WorkNext(setting).Value;
+        var (worked, next) = (reader.Work(setting, Whom.Home), reader.WorkNext(setting).Value);
         var contract = new Contract
         {
             Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1),
             Value = worked.Value, UsualValue = reader.Work(setting, Whom.Platform).Value, Least = worked.Bounds.Least, Most = worked.Bounds.Most, ChangedBy = row?.ChangedBy ?? "", ChangedAt = row?.ChangedAt?.ToTimestamp(),
-            Source = (SettingSource)((int)worked.Of + 1), Fixed = worked.Locked is not null, Everyday = setting.Everyday, Group = setting.Group, ForEachPerson = setting.Lowest >= SettingLevel.Person,
+            Source = (SettingSource)((int)worked.Of + 1), Fixed = worked.Locked is < From.Household, Everyday = setting.Everyday, Group = setting.Group, ForEachPerson = setting.Lowest >= SettingLevel.Person,
         };
+        var may = SettingRules.MaySet(setting, From.Household, who);
+        contract.YoursToChange = may && !contract.Fixed;
+        if (!may && setting.Needs is { } needs) contract.Needs = modules.Known.SelectMany(m => m.Permissions ?? []).First(p => p.Id == needs).Title;
         if (row?.Value is { } chosen) contract.Chosen = chosen;
         if (next != worked.Value) contract.AfterRestart = next;
-        contract.Choices.AddRange((setting.Choices ?? []).Where(c => worked.Bounds.Choices!.Contains(c.Value)).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }));
+        contract.Choices.AddRange((setting.Choices ?? []).Where(c => worked.Bounds.Choices?.Contains(c.Value, StringComparer.Ordinal) != false).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }));
         return contract;
     }
 }

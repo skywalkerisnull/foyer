@@ -41,6 +41,24 @@ service SettingsService {
   }
 }
 
+// What each person decides for themselves, where the household lets people differ. A child may change their own, a few settings apart, and no assistant may.
+// Your time zone and your notifications have services of their own.
+service YourSettingsService {
+  // Lists what the caller may choose for themselves.
+  rpc ListYourSettings(ListYourSettingsRequest) returns (ListYourSettingsResponse) {
+    option (google.api.http) = {get: "/v1/people/me/settings"};
+  }
+
+  // Chooses for the caller only. INVALID_ARGUMENT when it can't have that value.
+  rpc UpdateYourSetting(UpdateYourSettingRequest) returns (UpdateYourSettingResponse) {
+    option (google.api.http) = {
+      put: "/v1/people/me/settings/{id}"
+      body: "*"
+      response_body: "setting"
+    };
+  }
+}
+
 enum SettingKind {
   SETTING_KIND_UNSPECIFIED = 0;
   // On or off: "true" or "false".
@@ -113,6 +131,10 @@ message Setting {
   bool for_each_person = 18;
   // For one that's read only as Foyer starts: what it will be after that, when it isn't what it is now.
   optional string after_restart = 19;
+  // Whether the caller may change it. Not when it's fixed, nor when they aren't allowed to do what it needs.
+  bool yours_to_change = 20;
+  // What the caller would have to be allowed to do, by the name it has on a person's page. Empty when they are.
+  string needs = 21;
 }
 
 message SettingChoice {
@@ -151,18 +173,18 @@ message ListSettingChangesRequest {
 
 message ListSettingChangesResponse {
   // The newest hundred.
-  repeated SettingChange changes = 1;
+  repeated PastChange changes = 1;
 }
 
 // One change, in words ready to show.
-message SettingChange {
+message PastChange {
   // The setting's or feature's id, "home.part:mise" for a part, "home.model:mise" for a choice of model, or "home.agreed:mise:..." for
   // what a part may send to a company.
   string id = 1;
   // The part's id, or "home".
   string part = 2;
   string title = 3;
-  // Who or what it was changed for, when that isn't the household: a child's name. Empty too when that can't be had just now.
+  // Who or what it was changed for, when that isn't the household: a child's name, or "one of them" when it can't be had just now.
   string subject = 4;
   // What it was and what it became. Empty for what's usual.
   string was = 5;
@@ -170,4 +192,41 @@ message SettingChange {
   // Empty when it isn't known: someone who has gone.
   string changed_by = 7;
   google.protobuf.Timestamp at = 8;
+}
+
+message YourSetting {
+  string id = 1;
+  // The part's id, or "home".
+  string part = 2;
+  string title = 3;
+  string description = 4;
+  SettingKind kind = 5;
+  // What it is for the caller now.
+  string value = 6;
+  // What the caller chose. Left out while they follow the household.
+  optional string chosen = 7;
+  // What it is for the household, and so for anyone who hasn't chosen.
+  string household = 8;
+  // What the caller may choose, which can be less than there is.
+  repeated SettingChoice choices = 9;
+  int32 least = 10;
+  int32 most = 11;
+  // Settled for everyone. What the caller chose is kept, and not used.
+  bool locked = 12;
+}
+
+message ListYourSettingsRequest {}
+
+message ListYourSettingsResponse {
+  repeated YourSetting settings = 1;
+}
+
+message UpdateYourSettingRequest {
+  string id = 1;
+  // Left out, the caller follows the household again.
+  optional string value = 2;
+}
+
+message UpdateYourSettingResponse {
+  YourSetting setting = 1;
 }

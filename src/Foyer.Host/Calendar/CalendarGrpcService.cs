@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Calendar;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore connections, CalendarReader reader, WebCalendars web, PersonDirectory people, PartsGateway gateway, TimeProvider clock, IZones zones) : CalendarService.CalendarServiceBase
+internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore connections, CalendarReader reader, WebCalendars web, PersonDirectory people, PartsGateway gateway, TimeProvider clock, IZones zones, CalendarReach reach) : CalendarService.CalendarServiceBase
 {
     /// <summary>Parts are asked for a day more at each end.</summary>
     private const int Most = IDates.MostDays - 2;
@@ -78,12 +78,20 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
         var hours = clock.GetUtcNow() - WebCalendars.Late;
         var webBehind = await db.Calendars.AsNoTracking().Where(c => c.Address != null && c.Sharing != CalendarEntity.NotShared && (c.ReadAt == null || c.ReadAt < hours))
             .OrderBy(c => c.Name).Join(db.People, c => c.PersonId, p => p.Id, (c, p) => new { c.Name, Person = p.Name, c.ReadAt }).ToListAsync(ct);
+        // Connected, and not even its list has been read.
+        var waiting = await db.Connections.AsNoTracking().Where(x => x.Service == ConnectionStore.Microsoft365 && x.PersonId != null && !db.Calendars.Any(c => c.PersonId == x.PersonId && c.Address == null))
+            .Join(db.People, x => x.PersonId, p => p.Id, (x, p) => p.Name).OrderBy(n => n).ToListAsync(ct);
+        var copies = await db.Calendars.AsNoTracking().Where(c => c.IsListed && c.Sharing != CalendarEntity.NotShared && (c.Address != null || db.Connections.Any(x => x.Service == ConnectionStore.Microsoft365 && x.PersonId == c.PersonId)))
+            .Select(c => c.ReadAt).ToListAsync(ct);
+        var unsure = waiting.Count > 0 || copies.Contains(null) || parts.Any(p => p.Answer is null);
+        var unread = Enumerable.Range(0, last.DayNumber - first.DayNumber + 1).Select(first.AddDays).Where(d => unsure || copies.Any(c => !reach.Has(d, c!.Value, zone)));
         return new()
         {
             // The order parts and calendars gave stays, for things at the same time.
             Entries = { entries.OrderBy(e => e.Entry.FirstDay, StringComparer.Ordinal).ThenBy(e => e.Kind).ThenBy(e => e.At).Select(e => e.Entry) },
             UnavailableParts = { parts.Where(p => p.Answer is null).Select(p => p.Part.Id) },
-            Behind = { behind.OrderBy(b => b.Key, StringComparer.Ordinal).Select(b => new CalendarBehind { PersonName = b.Key, ReadTime = b.Read?.ToTimestamp() }), webBehind.Select(b => new CalendarBehind { PersonName = b.Person, CalendarName = b.Name, ReadTime = b.ReadAt?.ToTimestamp() }) },
+            UnreadDays = { unread.Select(Say) },
+            Behind = { waiting.Select(n => new CalendarBehind { PersonName = n }), behind.OrderBy(b => b.Key, StringComparer.Ordinal).Select(b => new CalendarBehind { PersonName = b.Key, ReadTime = b.Read?.ToTimestamp() }), webBehind.Select(b => new CalendarBehind { PersonName = b.Person, CalendarName = b.Name, ReadTime = b.ReadAt?.ToTimestamp() }) },
         };
     }
 

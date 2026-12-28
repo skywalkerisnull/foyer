@@ -242,6 +242,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(v => v.Most).HasColumnName("most");
             e.Property(v => v.Choices).HasColumnName("choices");
             e.Property(v => v.Locked).HasColumnName("locked");
+            e.Property(v => v.SaidOn).HasColumnName("said_on");
             e.Property(v => v.Version).HasColumnName("version");
             e.Property(v => v.ChangedBy).HasColumnName("changed_by");
             e.Property(v => v.ChangedAt).HasColumnName("changed_at");
@@ -277,6 +278,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasKey(v => v.Id);
             e.Property(v => v.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(v => v.Version).HasColumnName("version");
+            e.Property(v => v.Began).HasColumnName("began");
         });
         model.Entity<FeatureChoiceEntity>(e =>
         {

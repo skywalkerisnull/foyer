@@ -1,0 +1,104 @@
+using System.Globalization;
+using Foyer.Contracts.Home.V1;
+using Contract = Foyer.Contracts.Home.V1.Setting;
+using FeatureContract = Foyer.Contracts.Home.V1.Feature;
+using Kind = Foyer.Contracts.Home.V1.SettingKind;
+
+namespace Foyer.Host.Home;
+
+/// <summary>What someone is looking for among the settings, kept as each is saved.</summary>
+public sealed record SettingsView(string? Search, bool Changed)
+{
+    public static readonly SettingsView All = new(null, false);
+
+    public bool IsAll => Search is null && !Changed;
+
+    public static SettingsView Of(string? search, string? show) => new(search?.Trim() is { Length: > 0 } said ? said[..Math.Min(said.Length, 80)] : null, show == "changed");
+
+    public string Address(string? error = null)
+    {
+        var said = new List<string>();
+        if (Search is { } q) said.Add("q=" + Uri.EscapeDataString(q));
+        if (Changed) said.Add("show=changed");
+        if (error is not null) said.Add("error=" + Uri.EscapeDataString(error));
+        return said.Count == 0 ? "/settings" : "/settings?" + string.Join('&', said);
+    }
+}
+
+/// <summary>Which settings the page shows and what it says of each. It's worked out from what the API answered alone.</summary>
+internal static class SettingsLook
+{
+    /// <summary>As many of a part's as are shown without asking for more.</summary>
+    public const int Few = 8;
+
+    /// <param name="First">Shown at once.</param>
+    /// <param name="More">Behind "More in Mise (23)".</param>
+    internal sealed record Group(string Part, IReadOnlyList<Contract> First, IReadOnlyList<Contract> More);
+
+    public static IReadOnlyList<Group> Groups(IEnumerable<Contract> settings, SettingsView view, Func<string, string> nameOf) =>
+    [
+        .. from s in settings
+           where Shown(view, s.HasChosen, [s.Title, s.Description, s.Group, nameOf(s.Part), .. s.Choices.Select(c => c.Name)])
+           group s by s.Part into part
+           let all = part.OrderBy(s => s.Group, StringComparer.Ordinal).ToList()
+           let first = !view.IsAll || all.Count <= Few ? all : [.. all.Where(s => s.Everyday).DefaultIfEmpty().OfType<Contract>()]
+           let few = first.Count > 0 ? first : [.. all.Take(Few)]
+           select new Group(part.Key, few, [.. all.Except(few)])
+    ];
+
+    public static IReadOnlyList<FeatureContract> Features(IEnumerable<FeatureContract> features, SettingsView view, Func<string, string> nameOf) =>
+        [.. features.Where(f => Shown(view, IsChanged(f), [f.Title, f.Description, nameOf(f.Part), .. f.Subjects.Select(s => s.Name)]))];
+
+    public static bool IsChanged(FeatureContract f) => f.On != f.UsuallyOn || f.Subjects.Any(s => s.HasChosen);
+
+    /// <summary>Every word looked for is somewhere in what the page says of it.</summary>
+    public static bool Shown(SettingsView view, bool changed, IEnumerable<string> says) => (!view.Changed || changed)
+        && (view.Search?.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => says.Any(s => CultureInfo.InvariantCulture.CompareInfo.IndexOf(s, word, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0)) ?? true);
+
+    public static string Words(Contract s, string value) => Words(s.Kind, value, s.Choices);
+    public static string Words(Kind kind, string value, IEnumerable<SettingChoice> choices) => SettingWords.Of((Foyer.SettingKind)((int)kind - 1), value, choices.Select(c => (c.Value, c.Name)));
+
+    /// <summary>Where its value came from, and whatever else someone would wonder at.</summary>
+    public static string Where(Contract s, TimeZoneInfo zone)
+    {
+        var said = new List<string>();
+        if (s.Fixed) said.Add("Fixed by whoever runs Foyer.");
+        else
+        {
+            said.Add(s.Source switch
+            {
+                SettingSource.Household => Changed(s.ChangedBy, s.ChangedAt, zone) is { Length: > 0 } by ? by : "Set for the home.",
+                SettingSource.Platform => "Set by whoever runs Foyer.",
+                SettingSource.Files => "As Foyer was set up.",
+                SettingSource.Followed => "Goes by another setting until it's changed.",
+                _ => "Usual.",
+            });
+            if (s.HasChosen && s.Chosen != s.Value && Limit(s) is { } limit) said.Add($"{Words(s, s.Chosen)} was chosen. {limit}");
+        }
+
+        if (s.HasAfterRestart) said.Add($"In use: {Words(s, s.Value)}. After a restart: {Words(s, s.AfterRestart)}.");
+        if (s.Needs.Length > 0) said.Add($"To change it you'd have to be allowed \u201c{s.Needs}\u201d, which an adult can do in People.");
+        else if (s.ForEachPerson) said.Add("Each person may have their own.");
+        return string.Join(' ', said);
+    }
+
+    private static string? Limit(Contract s) => s.Kind switch
+    {
+        Kind.Number or Kind.Duration or Kind.Size when SettingWords.Figure(s.Chosen) is { } n => n > s.Most ? $"The most allowed here is {Words(s, s.Most.ToString(CultureInfo.InvariantCulture))}." : $"The least allowed here is {Words(s, s.Least.ToString(CultureInfo.InvariantCulture))}.",
+        Kind.Text => null,
+        _ => "That isn't allowed here now.",
+    };
+
+    /// <summary>Who to ask, when it isn't as it usually is.</summary>
+    public static string Changed(string by, Google.Protobuf.WellKnownTypes.Timestamp? on, TimeZoneInfo zone) => on is not { } at ? ""
+        : $"Changed{(by.Length > 0 ? " by " + by : "")} on {TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), zone).ToString("d MMMM", CultureInfo.GetCultureInfo("en-AU"))}.";
+
+    /// <summary>What a form says, as the API takes it: an order is a box for each place, and a length of time or a size is a number of the unit shown.</summary>
+    public static string Posted(IFormCollection form)
+    {
+        if (form.TryGetValue("order", out var order)) return string.Join(',', order.ToArray());
+        // An unticked switch sends only the "false" before it.
+        var value = form["value"].LastOrDefault() ?? "";
+        return form.TryGetValue("unit", out var unit) && SettingWords.Figure(unit.ToString()) is { } each && SettingWords.Figure(value.Trim()) is { } n ? ((long)n * each).ToString(CultureInfo.InvariantCulture) : value;
+    }
+}

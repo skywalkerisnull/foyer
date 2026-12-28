@@ -6,34 +6,40 @@ using F = Foyer.Host.Home.From;
 namespace Foyer.Host.Home;
 
 /// <summary>One row of <c>home.setting_values</c>: what one level says, for the home, a subject or a person.</summary>
-internal sealed record KeptSetting(string Setting, From At, Guid? Person, string Subject, Said Says)
+/// <param name="SaidOn">What <see cref="OldPlaces"/> had to say of a notification nobody chose on or off for.</param>
+internal sealed record KeptSetting(string Setting, From At, Guid? Person, string Subject, Said Says, bool? SaidOn = null)
 {
     public (string, From, Guid?, string) Key => (Setting, At, Person, Subject);
 }
 
 /// <summary>Everything chosen, as it was at one moment, and what has been worked out from it since. A change makes another.</summary>
 /// <param name="people">Who signs in by which subject.</param>
-internal sealed class KeptSettings(IEnumerable<KeptSetting> rows, IReadOnlyDictionary<string, Guid> people, long version = 0)
+internal sealed class KeptSettings(IEnumerable<KeptSetting> rows, IReadOnlyDictionary<string, Guid> people, long version = 0, Guid began = default)
 {
     private readonly FrozenDictionary<(string, From, Guid?, string), KeptSetting> rows = rows.ToFrozenDictionary(r => r.Key);
 
     public static KeptSettings Nothing { get; } = new([], new Dictionary<string, Guid>());
 
     public long Version { get; } = version;
+    public Guid Began { get; } = began;
+
+    /// <summary>The version after which there's news, or null when what's here says nothing of what's there now: nothing was read yet, the tables were made again, or a kept copy was put back.</summary>
+    public long? Since(Guid began, long version) => this == Nothing || began != Began || version < Version ? null : Version;
     public IReadOnlyDictionary<string, Guid> People { get; } = people;
     public IEnumerable<KeptSetting> Rows => rows.Values;
 
     /// <summary>Only for whom something is kept, so asking about others fills nothing up.</summary>
     public ConcurrentDictionary<(string, Guid?, string), Worked> Answers { get; } = new();
 
-    public Said? Says(string setting, From at, Guid? person = null, string subject = "") => rows.GetValueOrDefault((setting, at, person, subject))?.Says;
+    public KeptSetting? Row(string setting, From at, Guid? person = null, string subject = "") => rows.GetValueOrDefault((setting, at, person, subject));
+    public Said? Says(string setting, From at, Guid? person = null, string subject = "") => Row(setting, at, person, subject)?.Says;
 
     /// <summary>With what has changed since put in its place.</summary>
     public KeptSettings With(IReadOnlyCollection<KeptSetting> changed, IReadOnlyDictionary<string, Guid> people, long version)
     {
         var all = rows.ToDictionary(r => r.Key, r => r.Value);
         foreach (var row in changed) all[row.Key] = row;
-        return new(all.Values, people, version);
+        return new(all.Values, people, version, Began);
     }
 }
 

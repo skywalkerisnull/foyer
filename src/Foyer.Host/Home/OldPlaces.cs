@@ -51,7 +51,8 @@ internal static class OldPlaces
             string on = n.Kind + NotificationSettings.On, days = n.Kind + NotificationSettings.Days, time = n.Kind + NotificationSettings.Time;
             string? Mine(string id) => now.Says(id, From.Person, n.Person)?.Value;
             // The old place always says on or off, so when only the time was chosen it has what held then: that's nobody's choice.
-            if (Mine(on) is not null || (Mine(days) ?? Mine(time)) is null || reader.Find(on) is not { } setting || OnOf(setting, now, n.Person) != n.On)
+            // (That version doesn't move the row's own time when it changes one, so what it was given is kept here.)
+            if (Mine(on) is not null || (Mine(days) ?? Mine(time)) is null || (now.Row(on, From.Person, n.Person)?.SaidOn ?? (reader.Find(on) is { } setting ? OnOf(setting, now, n.Person) : null)) != n.On)
                 Compare(on, From.Person, n.Person, "", n.On ? "true" : "false", n.Person, n.At);
             Compare(days, From.Person, n.Person, "", n.Days?.ToString(CultureInfo.InvariantCulture), n.Person, n.At);
             Compare(time, From.Person, n.Person, "", n.Time?.ToString("HH:mm", CultureInfo.InvariantCulture), n.Person, n.At);
@@ -79,6 +80,15 @@ internal static class OldPlaces
         return SettingRules.Work(setting, said).Value == "true";
     }
 
+    /// <summary>Marks the old places as they are, in one column: another, and somebody changed something there.</summary>
+    public const string Mark = """
+        md5(concat(
+            (SELECT string_agg(concat(id, '=' || value), ',' ORDER BY id) FROM home.settings), '/',
+            (SELECT string_agg(concat_ws('=', feature, subject, on_), ',' ORDER BY feature, subject) FROM home.feature_choices), '/',
+            (SELECT string_agg(concat(person_id, kind, enabled, '=' || lead_days, '=' || lead_time), ',' ORDER BY person_id, kind) FROM home.notification_choices), '/',
+            (SELECT string_agg(concat(id, time_zone), ',' ORDER BY id) FROM home.people WHERE time_zone IS NOT NULL)))
+        """;
+
     public static async Task<Everything> ReadAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
     {
         await using var command = new NpgsqlCommand("""
@@ -100,7 +110,7 @@ internal static class OldPlaces
     }
 
     /// <summary>Writes what's now kept to where the older version looks. The new rows are already in, in the same transaction.</summary>
-    public static async Task WriteAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, IReadOnlyCollection<KeptSetting> changed, SettingsReader reader, Guid? by, DateTimeOffset at, CancellationToken ct)
+    public static async Task WriteAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, IReadOnlyCollection<KeptSetting> changed, SettingsReader reader, long version, Guid? by, DateTimeOffset at, CancellationToken ct)
     {
         var kinds = new HashSet<(string, Guid)>();
         foreach (var row in changed)
@@ -148,8 +158,15 @@ internal static class OldPlaces
                 continue;
             }
 
+            var said = reader.Find(kind + NotificationSettings.On) is { } on && OnOf(on, now, person);
+            if (Mine(NotificationSettings.On) is null)
+            {
+                await RunAsync("INSERT INTO home.setting_values (setting, level, person_id, subject, locked, version, said_on) VALUES ($1, $2, $3, '', false, $4, $5) ON CONFLICT (setting, level, person_id, subject) DO UPDATE SET said_on = excluded.said_on, version = excluded.version",
+                    kind + NotificationSettings.On, (short)From.Person, person, version, said);
+            }
+
             await RunAsync("INSERT INTO home.notification_choices (person_id, kind, enabled, lead_days, lead_time, updated_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (person_id, kind) DO UPDATE SET enabled = excluded.enabled, lead_days = excluded.lead_days, lead_time = excluded.lead_time, updated_at = excluded.updated_at",
-                person, kind, reader.Find(kind + NotificationSettings.On) is { } on && OnOf(on, now, person),
+                person, kind, said,
                 (Mine(NotificationSettings.Days) is { } days ? short.Parse(days, CultureInfo.InvariantCulture) : (object)DBNull.Value, NpgsqlDbType.Smallint),
                 (Mine(NotificationSettings.Time) is { } time ? TimeOnly.ParseExact(time, "HH:mm", CultureInfo.InvariantCulture) : (object)DBNull.Value, NpgsqlDbType.Time), at);
         }

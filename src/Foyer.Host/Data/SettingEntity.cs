@@ -36,6 +36,8 @@ public sealed class SettingValueEntity
     public int? Most { get; set; }
     public string[]? Choices { get; set; }
     public bool Locked { get; set; }
+    /// <summary>For a notification someone chose only a time for: whether the old table, which has to say, was given on or off. That isn't a choice, unless it's since been changed there. Goes with the old tables.</summary>
+    public bool? SaidOn { get; set; }
     /// <summary>Which change it was last in (<see cref="SettingsVersionEntity"/>).</summary>
     public long Version { get; set; }
     public Guid? ChangedBy { get; set; }
@@ -66,4 +68,6 @@ public sealed class SettingsVersionEntity
 {
     public short Id { get; set; } = 1;
     public long Version { get; set; }
+    /// <summary>Made with the row. Versions are only counted against others of the same: tables emptied or made again count from 1, which a container may already have seen.</summary>
+    public Guid Began { get; set; }
 }

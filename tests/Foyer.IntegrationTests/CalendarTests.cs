@@ -51,9 +51,9 @@ public sealed class CalendarTests(Services services)
 
     private static async Task ShareAsync(HttpClient browser, string calendar, int sharing)
     {
-        var page = await browser.GetStringAsync("/calendar", Ct);
+        var page = await browser.GetStringAsync("/calendar/calendars", Ct);
         var id = System.Text.RegularExpressions.Regex.Match(page, "id=\"c-([^\"]+)\">" + calendar + "<").Groups[1].Value;
-        Assert.Equal(HttpStatusCode.Redirect, (await ConnectionTests.PostAsync(browser, "/calendar/sharing", ("id", id), ("sharing", $"{sharing}"), ("first", Day(0)))).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await ConnectionTests.PostAsync(browser, "/calendar/sharing", ("id", id), ("sharing", $"{sharing}"))).StatusCode);
     }
 
     [Theory, MemberData(nameof(Both))]
@@ -64,9 +64,9 @@ public sealed class CalendarTests(Services services)
         var on = await OnAsync(parent);
         Assert.Equal(["0:Roast chicken", "1:Leftovers"], Titles(on));
         Assert.Equal($"{Day(0)}T08:00:00Z", on.GetProperty("entries")[0].GetProperty("startTime").GetString());
-        var page = await (await foyer.SignInAsync("alex")).GetStringAsync("/calendar?from=" + Day(0), Ct);
-        Assert.Contains("6:00 pm &#xB7; Dinner", page);
-        Assert.Contains("Connect Microsoft 365", page);
+        var alex = await foyer.SignInAsync("alex");
+        Assert.Contains("6:00 pm &#xB7; Dinner", await alex.GetStringAsync("/calendar?from=" + Day(0), Ct));
+        Assert.Contains("Connect Microsoft 365", await alex.GetStringAsync("/calendar/calendars", Ct));
         foreach (var (first, last) in new[] { ("", Day(1)), (Day(1), Day(0)), (Day(0), Day(62)), ("27/12/2026", Day(1)) })
         {
             Assert.Equal(HttpStatusCode.BadRequest, (await parent.GetAsync($"/v1/calendar?first_day={first}&last_day={last}", Ct)).StatusCode);
@@ -126,7 +126,7 @@ public sealed class CalendarTests(Services services)
         Assert.DoesNotContain("Doctor", page);
         Assert.Contains("4:30 pm to 5:00 pm", page);
         // What Blair shares with Alex in Outlook is Blair's to share here, and one that could be anyone's waits for a yes.
-        Assert.DoesNotContain(">Blair<", page);
+        Assert.DoesNotContain(">Blair<", await alex.GetStringAsync("/calendar/calendars", Ct));
         Assert.DoesNotContain(foyer.Outside.GraphAsked, a => a.Contains("blair=", StringComparison.Ordinal) || a.Contains("whose=", StringComparison.Ordinal));
         Assert.DoesNotContain(foyer.Outside.GraphAsked, a => a.Contains("calendarView", StringComparison.Ordinal) && a.Contains("subject", StringComparison.Ordinal));
         Assert.Equal(["0:", "0:Roast chicken", "1:", "1:", "1:Leftovers", "3:"], Titles(await OnAsync(child)));
@@ -224,11 +224,11 @@ public sealed class CalendarTests(Services services)
         Assert.Contains("0:Doctor", Titles(await OnAsync(child)));
         foyer.Outside.Graph[lists] = ("me/calendars?", """{"value":[{"id":"main=","name":"Calendar","isDefaultCalendar":true}]}""");
         Assert.True(await ReadAsync(foyer));
-        Assert.DoesNotContain(">Work<", await alex.GetStringAsync("/calendar", Ct));
+        Assert.DoesNotContain(">Work<", await alex.GetStringAsync("/calendar/calendars", Ct));
         foyer.Outside.Graph[lists] = ("me/calendars?", Lists);
         Assert.True(await ReadAsync(foyer));
         Assert.DoesNotContain(foyer.Outside.GraphAsked, a => a.Contains("work=", StringComparison.Ordinal) && a.Contains("subject", StringComparison.Ordinal));
-        Assert.Matches("(?s)>Work<.*?value=\"1\" selected", await alex.GetStringAsync("/calendar", Ct));
+        Assert.Matches("(?s)>Work<.*?value=\"1\" selected", await alex.GetStringAsync("/calendar/calendars", Ct));
     }
 
     /// <summary>Half an emoji or a zero in one title, or one calendar gone, takes neither the others nor the page.</summary>
@@ -298,5 +298,192 @@ public sealed class CalendarTests(Services services)
         Assert.Equal(HttpStatusCode.BadRequest, (await child.GetAsync("/alpha/_parts/dates?first=0001-01-01&last=8000-01-01", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await child.GetAsync("/alpha/_parts/dates?first=2026-12-27&last=2026-12-26", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/alpha/_parts/dates?first=2026-12-27&last=2027-01-26", Ct)).StatusCode);
+    }
+
+    /// <summary>Month to begin with, then what the device last chose. An address that says which is always that one.</summary>
+    [Fact]
+    public async Task The_view_chosen_is_kept_on_the_device()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var alex = await foyer.SignInAsync("alex");
+        async Task<string> ViewAsync(string address) => System.Text.RegularExpressions.Regex.Match(await alex.GetStringAsync(address, Ct), "aria-current=\"page\">(Month|Week|List)<").Groups[1].Value;
+        Assert.Equal("Month", await ViewAsync("/calendar"));
+        Assert.Equal("Week", await ViewAsync("/calendar?view=week"));
+        Assert.Equal("Week", await ViewAsync("/calendar"));
+        // An old address is the list it was, and changes nothing.
+        Assert.Equal("List", await ViewAsync("/calendar?from=" + Day(0)));
+        Assert.Equal("Week", await ViewAsync("/calendar"));
+        // What nobody could have chosen shows today, not an error.
+        Assert.Equal("Month", await ViewAsync("/calendar?view=month&first=0001-01-01&day=9999-12-31"));
+        Assert.Equal("Month", await ViewAsync("/calendar?view=decade&first=soon"));
+    }
+
+    /// <summary>Its own setting, for the household: the calendar follows at once, and only an adult changes it.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Weeks_start_on_the_day_the_household_chose(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var parent = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        using var alex = await foyer.SignInAsync("alex");
+        async Task<string> FirstAsync(string view) => System.Text.RegularExpressions.Regex.Match(await alex.GetStringAsync($"/calendar?view={view}", Ct), "id=\"p-([^\"]+)\"").Groups[1].Value;
+        Assert.Equal(DayOfWeek.Monday, DateOnly.Parse(await FirstAsync("month")).DayOfWeek);
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.PutAsJsonAsync("/v1/settings/home.week_starts", new { value = "Saturday" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PutAsJsonAsync("/v1/settings/home.week_starts", new { value = "Someday" }, Ct)).StatusCode);
+        (await parent.PutAsJsonAsync("/v1/settings/home.week_starts", new { value = "Saturday" }, Ct)).EnsureSuccessStatusCode();
+        foreach (var view in new[] { "month", "week" }) Assert.Equal(DayOfWeek.Saturday, DateOnly.Parse(await FirstAsync(view)).DayOfWeek);
+        // Any part can ask, wherever it runs, within a couple of seconds.
+        await Task.Delay(3000, Ct);
+        Assert.Equal(DayOfWeek.Saturday, foyer.Of("alpha").Services.GetRequiredService<IWeeks>().Home);
+        Assert.Contains("weeks start on Saturday", await alex.GetStringAsync("/calendar/calendars", Ct));
+        Assert.DoesNotContain("Change it in Settings", await (await foyer.SignInAsync("child-robin")).GetStringAsync("/calendar/calendars", Ct));
+    }
+
+    /// <summary>Each to their own, a child too: it's theirs alone, whatever the household then chooses, until they follow it again.</summary>
+    [Theory, MemberData(nameof(Both)), SettingAttribute("home.week_starts")]
+    public async Task Weeks_start_on_the_day_a_person_chose_for_themselves(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var parent = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        const string Mine = "/v1/people/me/settings";
+        async Task<(string Value, string? Chosen, string Household)> HasAsync(HttpClient http)
+        {
+            var one = (await http.GetFromJsonAsync<JsonElement>(Mine, Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "home.week_starts");
+            Assert.Equal(7, one.GetProperty("choices").GetArrayLength());
+            return (one.GetProperty("value").GetString()!, one.TryGetProperty("chosen", out var c) ? c.GetString() : null, one.GetProperty("household").GetString()!);
+        }
+
+        Assert.Equal(("Monday", null, "Monday"), await HasAsync(child));
+        (await child.PutAsJsonAsync(Mine + "/home.week_starts", new { value = "Sunday" }, Ct)).EnsureSuccessStatusCode();
+        (await parent.PutAsJsonAsync("/v1/settings/home.week_starts", new { value = "Saturday" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal((("Sunday", "Sunday", "Saturday"), ("Saturday", null, "Saturday")), (await HasAsync(child), await HasAsync(parent)));
+        Assert.Equal(HttpStatusCode.BadRequest, (await child.PutAsJsonAsync(Mine + "/home.week_starts", new { value = "Someday" }, Ct)).StatusCode);
+        // The home's alone, one there's no such thing as, and one with an address of its own.
+        foreach (var no in new[] { "home.assistants", "home.nothing", "home.time_zone" }) Assert.Equal(HttpStatusCode.NotFound, (await parent.PutAsJsonAsync($"{Mine}/{no}", new { value = "true" }, Ct)).StatusCode);
+        (await child.PutAsJsonAsync(Mine + "/home.week_starts", new { }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(("Saturday", null, "Saturday"), await HasAsync(child));
+
+        // From the page, and on the calendar.
+        using var robin = await foyer.SignInAsync("child-robin");
+        async Task<DayOfWeek> FirstAsync(HttpClient http) => DateOnly.Parse(System.Text.RegularExpressions.Regex.Match(await http.GetStringAsync("/calendar?view=month", Ct), "id=\"p-([^\"]+)\"").Groups[1].Value).DayOfWeek;
+        var token = System.Text.RegularExpressions.Regex.Match(await robin.GetStringAsync("/calendar/calendars", Ct), "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+        (await robin.PostAsync("/calendar/weeks", new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("day", "Wednesday")]), Ct)).EnsureSuccessStatusCode();
+        using var alex = await foyer.SignInAsync("alex");
+        Assert.Equal((DayOfWeek.Wednesday, DayOfWeek.Saturday), (await FirstAsync(robin), await FirstAsync(alex)));
+    }
+
+    /// <summary>This month's days that are over are read too, and what's kept of them is only what's shared.</summary>
+    [Fact]
+    public async Task Six_weeks_back_are_asked_for()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        Fill(foyer.Outside);
+        var alex = await ConnectAsync(foyer);
+        await alex.GetStringAsync("/calendar", Ct);
+        var asked = foyer.Outside.GraphAsked.First(a => a.Contains("calendarView", StringComparison.Ordinal));
+        Assert.Contains($"startDateTime={DateTime.UtcNow.AddDays(-45):yyyy-MM-dd}T00:00:00Z", asked);
+        Assert.DoesNotContain("subject", asked);
+    }
+
+    /// <summary>Someone's own that's only busy shows no more of itself on any view, nor in its details.</summary>
+    [Theory, InlineData("month"), InlineData("week"), InlineData("list")]
+    public async Task Busy_is_only_busy_in_every_view(string view)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        Fill(foyer.Outside);
+        var alex = await ConnectAsync(foyer);
+        await ShareAsync(alex, "Calendar", 3);
+        var page = await alex.GetStringAsync($"/calendar?view={view}&first={Day(1)}&day={Day(1)}", Ct);
+        Assert.Contains("Late show", page);
+        Assert.Contains("Busy", page);
+        Assert.DoesNotContain("Surprise", page);
+        await ShareAsync(alex, "Calendar", 2);
+        page = await alex.GetStringAsync($"/calendar?view={view}&first={Day(1)}&day={Day(1)}", Ct);
+        Assert.Contains("Busy", page);
+        foreach (var not in new[] { "Late show", "Doctor", "Somewhere", "Camping" }) Assert.DoesNotContain(not, page);
+    }
+
+    /// <summary>A part that's gone is said on every view, and the calendars' own are still there.</summary>
+    [Fact]
+    public async Task A_part_not_answering_is_said_on_every_view()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: true);
+        using var alex = await foyer.SignInAsync("alex");
+        await foyer.StopOneAsync("alpha");
+        // Only a part that has dates is ever asked: Alpha.
+        foreach (var view in new[] { "month", "week", "list" })
+        {
+            var page = WebUtility.HtmlDecode(await alex.GetStringAsync($"/calendar?view={view}", Ct));
+            Assert.Contains("Alpha isn't available just now", page);
+            Assert.Contains("Nothing on that could be read.", page);
+            Assert.DoesNotMatch("(?i)nothing on(?! that could be read)", page);
+            // Said before what's on, where it's seen.
+            Assert.True(page.IndexOf("Alpha isn't", StringComparison.Ordinal) < page.IndexOf("Nothing on", StringComparison.OrdinalIgnoreCase));
+        }
+
+        var piece = WebUtility.HtmlDecode(await alex.GetStringAsync($"/calendar/day?day={Day(1)}", Ct));
+        Assert.Contains("Alpha isn't available just now", piece);
+        Assert.Contains("Nothing on that could be read.", piece);
+    }
+
+    private static List<string> Unread(JsonElement on) => on.TryGetProperty("unreadDays", out var days) ? [.. days.EnumerateArray().Select(d => d.GetString()!)] : [];
+
+    /// <summary>A day is only free when every calendar's copy has it.</summary>
+    [Fact]
+    public async Task Days_a_copy_doesnt_reach_are_said()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        Fill(foyer.Outside);
+        using var child = await foyer.ApiAsync("child");
+        Assert.Empty(Unread(await OnAsync(child)));
+        var alex = await ConnectAsync(foyer);
+        await alex.GetStringAsync("/calendar", Ct);
+        Assert.True(await ReadAsync(foyer));
+        Assert.Empty(Unread(await OnAsync(child, -40, 0)));
+
+        // As one read before Foyer started: a week back from then, and not as far ahead.
+        foyer.Outside.Answering = false;
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using (var old = data.CreateCommand("UPDATE home.calendars SET read_at = now() - interval '20 days'")) await old.ExecuteNonQueryAsync(Ct);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow).DayNumber - Sunday.DayNumber;
+        Assert.Contains(Day(today - 30), Unread(await OnAsync(child, today - 30, today)));
+        Assert.DoesNotContain(Day(today), Unread(await OnAsync(child, today - 30, today)));
+        Assert.Contains(Day(today + 80), Unread(await OnAsync(child, today + 40, today + 80)));
+        Assert.DoesNotContain(Day(today + 60), Unread(await OnAsync(child, today + 40, today + 80)));
+
+        await using (var never = data.CreateCommand("UPDATE home.calendars SET read_at = NULL WHERE is_main")) await never.ExecuteNonQueryAsync(Ct);
+        Assert.Equal(7, Unread(await OnAsync(child)).Count);
+        // Connected, and its list was never read: nothing is known of it.
+        await using (var none = data.CreateCommand("DELETE FROM home.calendars")) await none.ExecuteNonQueryAsync(Ct);
+        var on = await OnAsync(child);
+        Assert.Equal(7, Unread(on).Count);
+        Assert.Equal("alex", on.GetProperty("behind")[0].GetProperty("personName").GetString(), ignoreCase: true);
+    }
+
+    /// <summary>A page fetched ahead, as a finger lands, isn't a choice; js/foyer.js keeps it once the press is made.</summary>
+    [Fact]
+    public async Task A_page_fetched_ahead_doesnt_choose_the_view()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var alex = await foyer.SignInAsync("alex");
+        using var early = new HttpRequestMessage(HttpMethod.Get, "/calendar?view=week");
+        early.Headers.Add("X-Foyer-Live", "1");
+        using var answer = await alex.SendAsync(early, Ct);
+        Assert.False(answer.Headers.TryGetValues("Set-Cookie", out var set) && set.Any(c => c.StartsWith("foyer.calendar=", StringComparison.Ordinal)));
+        Assert.Contains("aria-current=\"page\">Month<", await alex.GetStringAsync("/calendar", Ct));
+    }
+
+    [Fact]
+    public async Task A_days_piece_is_only_for_those_signed_in_and_has_only_that_day()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var alex = await foyer.SignInAsync("alex");
+        var piece = await alex.GetStringAsync($"/calendar/day?day={Day(0)}", Ct);
+        Assert.StartsWith("<div id=\"day-on\"", piece.TrimStart());
+        Assert.Contains("Roast chicken", piece);
+        Assert.DoesNotContain("Leftovers", piece);
+        using var nobody = foyer.NewBrowser();
+        Assert.DoesNotContain("Roast chicken", await (await nobody.GetAsync($"/calendar/day?day={Day(0)}", Ct)).Content.ReadAsStringAsync(Ct));
     }
 }

@@ -1,0 +1,232 @@
+using System.Net;
+using System.Text.RegularExpressions;
+using Foyer.Contracts.Home.V1;
+using Foyer.Host.Components;
+using Foyer.Host.Home;
+using Google.Protobuf.WellKnownTypes;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Primitives;
+using Contract = Foyer.Contracts.Home.V1.Setting;
+using Kind = Foyer.Contracts.Home.V1.SettingKind;
+using Setting = Foyer.Setting;
+
+namespace Foyer.UnitTests;
+
+/// <summary>ADR-0019's page: what each setting says of itself, what it's changed with, and which are shown.</summary>
+public sealed partial class SettingsPageTests
+{
+    private static readonly TimeZoneInfo Brisbane = TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
+
+    private sealed class NoToken : AntiforgeryStateProvider
+    {
+        public override AntiforgeryRequestToken? GetAntiforgeryToken() => null;
+    }
+
+    private static async Task<string> DrawAsync<T>(Dictionary<string, object?> with) where T : IComponent
+    {
+        await using var services = new ServiceCollection().AddLogging().AddSingleton<AntiforgeryStateProvider, NoToken>().BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
+        return await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<T>(ParameterView.FromDictionary(with))).ToHtmlString());
+    }
+
+    private static Task<string> RowAsync(Contract s, SettingsView? view = null) => DrawAsync<SettingRowForm>(new() { ["Of"] = s, ["Zone"] = Brisbane, ["View"] = view ?? SettingsView.All });
+
+    private static string Plain(string html) => Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", " ")), @"\s+", " ").Trim();
+
+    private static Contract Seats(Action<Contract>? with = null)
+    {
+        var s = new Contract { Id = "alpha.seats", Part = "alpha", Title = "Seats", Description = "At the table.", Kind = Kind.Number, Value = "4", UsualValue = "4", Least = 1, Most = 12, Source = SettingSource.Usual, YoursToChange = true };
+        with?.Invoke(s);
+        return s;
+    }
+
+    private static readonly Timestamp Then = Timestamp.FromDateTimeOffset(new(2026, 12, 27, 20, 0, 0, TimeSpan.Zero));
+
+    public static TheoryData<string, string> Sources => new()
+    {
+        { "usual", "Usual." }, { "files", "As Foyer was set up." }, { "platform", "Set by whoever runs Foyer." }, { "home", "Changed by sam on 28 December." }, { "gone", "Changed on 28 December." },
+        { "fixed", "Fixed by whoever runs Foyer." }, { "capped", "50 was chosen. The most allowed here is 30." }, { "low", "1 was chosen. The least allowed here is 2." }, { "restart", "In use: 4. After a restart: 8." },
+        { "each", "Each person may have their own." }, { "needs", "To change it you'd have to be allowed “Change the rota”, which an adult can do in People." },
+    };
+
+    private static Contract From(string which) => Seats(s =>
+    {
+        switch (which)
+        {
+            case "files": s.Source = SettingSource.Files; break;
+            case "platform": s.Source = SettingSource.Platform; break;
+            case "home": (s.Source, s.Chosen, s.ChangedBy, s.ChangedAt) = (SettingSource.Household, "4", "sam", Then); break;
+            case "gone": (s.Source, s.Chosen, s.ChangedAt) = (SettingSource.Household, "4", Then); break;
+            case "fixed": (s.Fixed, s.YoursToChange, s.Chosen, s.ChangedAt) = (true, false, "9", Then); break;
+            case "capped": (s.Source, s.Chosen, s.Value, s.Most) = (SettingSource.Household, "50", "30", 30); break;
+            case "low": (s.Source, s.Chosen, s.Value, s.Least) = (SettingSource.Household, "1", "2", 2); break;
+            case "restart": s.AfterRestart = "8"; break;
+            case "each": s.ForEachPerson = true; break;
+            case "needs": (s.Needs, s.YoursToChange, s.Chosen, s.ChangedAt) = ("Change the rota", false, "4", Then); break;
+        }
+    });
+
+    [Theory, MemberData(nameof(Sources))]
+    public async Task It_says_where_its_value_came_from(string which, string said) => Assert.Contains(said, Plain(await RowAsync(From(which))));
+
+    /// <summary>One that's fixed, or needs something they aren't allowed, is told and not offered. Its past changes are still there to see.</summary>
+    [Theory, InlineData("fixed"), InlineData("needs")]
+    public async Task What_isnt_theirs_to_change_isnt_offered(string which)
+    {
+        var row = await RowAsync(From(which));
+        foreach (var control in new[] { "<form", "<input", "<button", "<select" }) Assert.DoesNotContain(control, row);
+        Assert.Contains("Seats At the table.", Plain(row));
+        Assert.Contains("/settings/changes?of=alpha.seats", row);
+    }
+
+    [Fact]
+    public async Task Theres_a_way_back_only_from_a_choice()
+    {
+        var usual = await RowAsync(Seats());
+        Assert.DoesNotContain("Put back", usual);
+        Assert.DoesNotContain("Past changes", usual);
+        var chosen = await RowAsync(From("home"), SettingsView.Of(" at table ", "changed"));
+        Assert.Contains("formaction=\"/settings/reset\"", chosen);
+        Assert.Contains("aria-label=\"Put back seats, to 4\"", chosen);
+        // Pressing Enter in the box saves: the first button is the one for that.
+        Assert.True(chosen.IndexOf("alpha.seats-save", StringComparison.Ordinal) < chosen.IndexOf("alpha.seats-back", StringComparison.Ordinal));
+        // And saving comes back to the same list.
+        Assert.Contains("name=\"q\" value=\"at table\"", chosen);
+        Assert.Contains("name=\"show\" value=\"changed\"", chosen);
+    }
+
+    public static TheoryData<Setting, string> Every => new()
+    {
+        { Setting.Flag("odd.a", null, "A", "A.", true), "false" }, { Setting.Flag("odd.a", null, "A", "A.", false), "true" },
+        { Setting.Choice("odd.b", null, "B", "B.", "x", [("x", "Ex"), ("y", "Why")]), "y" }, { Setting.Weekday("odd.c", null, "C", "C.", DayOfWeek.Monday), "Saturday" },
+        { Setting.Number("odd.d", null, "D", "D.", 4, 1, 12), "7" }, { Setting.Words("odd.e", null, "E", "E.", ""), "Say \"hello\" & <wave>" }, { Setting.Zone("odd.f", null, "F", "F.", "UTC"), "Australia/Perth" },
+        { Setting.Duration("odd.g", null, "G", "G.", TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(5), TimeSpan.FromHours(2)), "5400" }, { Setting.Duration("odd.g", null, "G", "G.", TimeSpan.FromMinutes(15), TimeSpan.Zero, TimeSpan.FromHours(2)), "61" },
+        { Setting.TimeOfDay("odd.h", null, "H", "H.", new(17, 0)), "06:45" }, { Setting.Size("odd.i", null, "I", "I.", 1024 * 1024, 1024, 8 * 1024 * 1024), "3145728" },
+        { Setting.Order("odd.j", null, "J", "J.", [("x", "Ex"), ("y", "Why"), ("z", "Zed")]), "z,x,y" }, { Setting.Numbers("odd.k", null, "K", "K.", [1, 2], 0, 30), "3,14,30" },
+    };
+
+    /// <summary>Whatever kind it is, saving what the page shows changes nothing.</summary>
+    [Theory, MemberData(nameof(Every), DisableDiscoveryEnumeration = true)]
+    public async Task What_a_control_shows_is_what_it_sends(Setting setting, string value)
+    {
+        Assert.Equal(value, setting.Read(value));
+        var row = await RowAsync(new()
+        {
+            Id = setting.Id, Title = setting.Title, Description = setting.Description, Kind = (Kind)((int)setting.Kind + 1), Value = value, UsualValue = setting.Usual, Least = setting.Least, Most = setting.Most, YoursToChange = true,
+            Choices = { (setting.Choices ?? []).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }) },
+        });
+        var sent = new Dictionary<string, StringValues>();
+        void Send(string name, string said) => sent[name] = StringValues.Concat(sent.GetValueOrDefault(name), WebUtility.HtmlDecode(said));
+        string Of(string tag, string what) => Regex.Match(tag, $"\\b{what}=\"([^\"]*)\"").Groups[1].Value;
+        foreach (Match control in Controls().Matches(row))
+        {
+            var tag = control.Value;
+            if (tag.StartsWith("<select", StringComparison.Ordinal)) Send(Of(tag, "name"), Of(Regex.Match(tag, "<option[^>]* selected[^>]*>").Value, "value"));
+            else if (!tag.Contains("type=\"checkbox\"", StringComparison.Ordinal) || tag.Contains(" checked", StringComparison.Ordinal)) Send(Of(tag, "name"), Of(tag, "value"));
+        }
+
+        Assert.Equal(value, setting.Read(SettingsLook.Posted(new FormCollection(sent))));
+        Assert.DoesNotContain("formaction", row);
+        // Each control has a name to be called by.
+        Assert.All(Controls().Matches(row).Where(c => !c.Value.Contains("type=\"hidden\"", StringComparison.Ordinal)), c => Assert.Matches("aria-label(ledby)?=\"", c.Value));
+    }
+
+    [GeneratedRegex("<select.*?</select>|<input[^>]*>", RegexOptions.Singleline)]
+    private static partial Regex Controls();
+
+    [Theory]
+    [InlineData("99999999999", "3600")]
+    [InlineData("1.5", "3600")]
+    [InlineData("2000000", "3600")]
+    [InlineData("-9", "60")]
+    public void A_length_of_time_that_cant_be_is_refused_and_not_guessed(string value, string unit) =>
+        Assert.Null(Setting.Duration("odd.g", null, "G", "G.", TimeSpan.FromMinutes(15), TimeSpan.Zero, TimeSpan.FromHours(2)).Read(SettingsLook.Posted(new FormCollection(new() { ["value"] = value, ["unit"] = unit }))));
+
+    [Theory]
+    [InlineData(Foyer.SettingKind.Duration, "3600", "1 hour")]
+    [InlineData(Foyer.SettingKind.Duration, "5400", "90 minutes")]
+    [InlineData(Foyer.SettingKind.Size, "3145728", "3 MB")]
+    [InlineData(Foyer.SettingKind.TimeOfDay, "17:05", "5:05 pm")]
+    [InlineData(Foyer.SettingKind.Text, "", "nothing")]
+    [InlineData(Foyer.SettingKind.Order, "y,x,gone", "Why, Ex, gone")]
+    [InlineData(Foyer.SettingKind.Flag, "true", "on")]
+    public void Whats_kept_is_said_as_someone_would(Foyer.SettingKind kind, string kept, string said) => Assert.Equal(said, SettingWords.Of(kind, kept, [("x", "Ex"), ("y", "Why")]));
+
+    private static Contract One(string part, int n, bool everyday = false, bool chosen = false)
+    {
+        var one = Seats(s => (s.Id, s.Part, s.Title, s.Everyday) = ($"{part}.s{n}", part, $"Thing {n}", everyday));
+        if (chosen) one.Chosen = "5";
+        return one;
+    }
+
+    private static string NameOf(string part) => part == "mise" ? "Mise" : "Foyer";
+
+    [Fact]
+    public void A_part_with_many_shows_the_everyday_ones_and_the_rest_behind_more()
+    {
+        List<Contract> all = [.. Enumerable.Range(1, 8).Select(n => One("home", n)), .. Enumerable.Range(1, 12).Select(n => One("mise", n, everyday: n is 3 or 11))];
+        var groups = SettingsLook.Groups(all, SettingsView.All, NameOf);
+        Assert.Equal([("home", 8, 0), ("mise", 2, 10)], groups.Select(g => (g.Part, g.First.Count, g.More.Count)));
+        Assert.Equal(["mise.s3", "mise.s11"], groups[1].First.Select(s => s.Id));
+        // None marked: the first few, and none lost.
+        var plain = SettingsLook.Groups([.. Enumerable.Range(1, 12).Select(n => One("mise", n))], SettingsView.All, NameOf).Single();
+        Assert.Equal((8, 4), (plain.First.Count, plain.More.Count));
+        // Looked for, nothing is behind anything.
+        Assert.Equal((12, 0), SettingsLook.Groups(all, SettingsView.Of("mise", null), NameOf).Select(g => (g.First.Count, g.More.Count)).Single());
+    }
+
+    [Theory]
+    [InlineData("SEATS", 1)]
+    [InlineData("table seat", 1)]
+    [InlineData("mise", 1)]
+    [InlineData("cafe", 1)]
+    [InlineData("seats nowhere", 0)]
+    [InlineData("   ", 2)]
+    public void Search_finds_every_word_wherever_it_is(string q, int found)
+    {
+        List<Contract> all = [Seats(s => s.Part = "mise"), new() { Id = "home.x", Part = "home", Title = "Other", Choices = { new SettingChoice { Value = "c", Name = "Café" } } }];
+        Assert.Equal(found, SettingsLook.Groups(all, SettingsView.Of(q, null), NameOf).Sum(g => g.First.Count + g.More.Count));
+    }
+
+    [Fact]
+    public void Changed_is_what_somebody_chose()
+    {
+        var view = SettingsView.Of(null, "changed");
+        Assert.Equal("mise.s2", SettingsLook.Groups([One("mise", 1), One("mise", 2, chosen: true)], view, NameOf).Single().First.Single().Id);
+        Foyer.Contracts.Home.V1.Feature Rota(bool on, params bool?[] each)
+        {
+            var f = new Foyer.Contracts.Home.V1.Feature { Id = "mise.rota", Part = "mise", Title = "Rota", UsuallyOn = true, On = on };
+            foreach (var said in each) { var s = new Foyer.Contracts.Home.V1.FeatureSubject { Name = "Robin" }; if (said is { } v) s.Chosen = v; f.Subjects.Add(s); }
+            return f;
+        }
+
+        Assert.Equal([false, true, true, false], new[] { Rota(true), Rota(false), Rota(true, null, false), Rota(true, null, null) }.Select(f => SettingsLook.Features([f], view, NameOf).Count == 1));
+        Assert.Single(SettingsLook.Features([Rota(true, null, null)], SettingsView.Of("robin", null), NameOf));
+    }
+
+    [Fact]
+    public void An_address_says_which_list_and_why()
+    {
+        Assert.Equal("/settings", SettingsView.All.Address());
+        Assert.Equal("/settings?q=a%26b%3D%2F%2F&show=changed&error=No%21", SettingsView.Of("a&b=//", "changed").Address("No!"));
+        Assert.Equal(80, SettingsView.Of(new('x', 300), "else").Search!.Length);
+    }
+
+    [Fact]
+    public async Task Someones_own_is_beside_the_homes()
+    {
+        YourSetting mine = new() { Id = "home.week_starts", Title = "Weeks start on", Kind = Kind.Weekday, Value = "Monday", Household = "Monday", Choices = { new SettingChoice { Value = "Monday", Name = "Monday" }, new SettingChoice { Value = "Sunday", Name = "Sunday" } } };
+        Task<string> Row() => DrawAsync<YourSettingRow>(new() { ["Of"] = mine });
+        Assert.Contains("As at home: Monday.", Plain(await Row()));
+        Assert.DoesNotContain("formaction", await Row());
+        (mine.Value, mine.Chosen) = ("Sunday", "Sunday");
+        Assert.Contains("Home: Monday. You: Sunday.", Plain(await Row()));
+        Assert.Contains("formaction=\"/settings/yours/reset\"", await Row());
+        mine.Locked = true;
+        Assert.DoesNotContain("<form", await Row());
+    }
+}

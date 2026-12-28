@@ -11,7 +11,7 @@ namespace Foyer.Host.Notifications;
 /// Tells people things, from whichever container has something to say: on their list (<see cref="Notices"/>), and on their devices. One that's due is first claimed in
 /// <c>home.notifications_sent</c>, and only the claim that gets in goes on, so a restart or a second container never repeats it.
 /// </summary>
-internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, IPushTransport transport, Notices notices, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
+internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, IPushTransport transport, Notices notices, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
 {
     /// <summary>How long what was sent is remembered.</summary>
     public static readonly TimeSpan Kept = TimeSpan.FromDays(30);
@@ -29,6 +29,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
     public async Task<IReadOnlyList<Listener>> ListenersAsync(string module, NotificationKind kind, CancellationToken ct)
     {
         if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return [];
+        await house.TakeUpAsync(ct);
         var key = Key(module, kind);
         var people = await (from p in db.People.AsNoTracking()
                             let letIn = db.PersonAccess.Where(a => a.PersonId == p.Id && a.What == module).Select(a => (bool?)a.Allowed).FirstOrDefault()
@@ -56,6 +57,8 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         var at = new DateTimeOffset(due.UtcTicks - due.UtcTicks % TimeSpan.TicksPerSecond, TimeSpan.Zero);
         var (now, listed) = (clock.GetUtcNow(), kind.Listed > TimeSpan.Zero && MayOpen(part, person.SignedInAsAdult, person.LetIn));
         var key = listed ? Notices.KeyOf(module, notice, at) : null;
+        // "Off" holds from the moment it was said, whichever container was told: what's sent can't be had back. Before it's claimed, or one that failed here would never be sent.
+        await house.TakeUpAsync(ct);
         // Claimed and kept as one: a container that stops here has done both or neither.
         var claimed = key is null
             ? await db.Database.ExecuteSqlAsync($"INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at) VALUES ({person.Id}, {choice}, {Short(about)}, {at}, {now}) ON CONFLICT DO NOTHING", ct)

@@ -16,6 +16,8 @@ public sealed partial class AllSettingsTests
     private static readonly ModuleSet StandIns = new([new Alpha(), new Beta(), new Gamma(), new ChoresPart()], new ConfigurationBuilder().Build());
     private static readonly IReadOnlyList<(string Part, Setting Setting)> Everything = [.. Real.Settings.Concat(StandIns.Settings).DistinctBy(s => s.Setting.Id)];
 
+    private static readonly HashSet<string> All = [.. Real.Known.Concat(StandIns.Known).SelectMany(m => m.Permissions ?? []).Select(p => p.Id)];
+
     public static TheoryData<string> Ids => [.. Everything.Select(s => s.Setting.Id)];
 
     private static Setting Of(string id) => Everything.Single(s => s.Setting.Id == id).Setting;
@@ -97,7 +99,7 @@ public sealed partial class AllSettingsTests
     public void Nobody_sets_what_isnt_theirs(string id)
     {
         var setting = Of(id);
-        Asker Who(Standing standing, bool runs = false, bool assistant = false) => new(standing, runs, assistant, _ => true);
+        Asker Who(Standing standing, bool runs = false, bool assistant = false) => new(standing, runs, assistant, All);
         foreach (var level in Levels)
         {
             foreach (var (own, childs) in new[] { (false, false), (true, false), (false, true), (true, true) })
@@ -123,8 +125,10 @@ public sealed partial class AllSettingsTests
             foreach (var good in Good(setting))
             {
                 var said = new Dictionary<From, Said> { [From.Platform] = new(Locked: true), [level] = new(good) };
-                Assert.Equal((setting.Usual, From.Platform), SettingRules.Work(setting, said) is var w ? (w.Value, w.Locked!.Value) : default);
-                Assert.NotNull(SettingRules.Refusal(setting, level, good, said));
+                // What narrows may still be turned off below: a lock never gives anyone more.
+                var off = setting.Narrowing && good == "false";
+                Assert.Equal((off ? good : setting.Usual, From.Platform), SettingRules.Work(setting, said) is var w ? (w.Value, w.Locked!.Value) : default);
+                Assert.Equal(off || setting.Narrowing && setting.Usual == "true", SettingRules.Refusal(setting, level, good, said) is null);
                 if (!setting.IsFigure || setting.Least == setting.Most) continue;
                 said[From.Platform] = new(Most: setting.Most - 1);
                 var capped = SettingRules.Work(setting, said);

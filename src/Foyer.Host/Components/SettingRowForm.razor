@@ -1,53 +1,34 @@
-@* One setting. A switch is saved as it's changed, and its button is for a browser without JavaScript. A list or a box changes at each key, so those have to be saved. *@
+@* One of the home's settings: its value, where that came from, and the way back. A switch is saved as it's changed, and its button is for a browser without JavaScript. A list or a box changes at each key, so
+   those have to be saved. One that isn't theirs to change is only told. *@
 @using Kind = Foyer.Contracts.Home.V1.SettingKind
-<form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@Of.Id" method="post" action="/settings/value">
-    <AntiforgeryToken />
-    <input type="hidden" name="id" value="@Of.Id" />
-    @if (Of.Kind == Kind.Flag)
-    {
-        <span class="grow"><strong id="@Title">@Of.Title</strong><small id="@About">@Of.Description @Now</small></span>
-        <input type="hidden" name="value" value="false" />
-        <label class="onoff"><input class="sw2" id="@Input" type="checkbox" role="switch" name="value" value="true" checked="@(Of.Value == "true")" aria-labelledby="@Title" aria-describedby="@About" /></label>
-    }
-    else
-    {
-        <span class="grow"><strong id="@Title">@Of.Title</strong><small id="@About">@Of.Description @Now</small></span>
-        @if (Choices is { } choices)
-        {
-            <select id="@Input" name="value" aria-labelledby="@Title" aria-describedby="@About">
-                @foreach (var (value, name) in choices) { <option value="@value" selected="@(value == Of.Value)">@name</option> }
-            </select>
-        }
-        else if (Of.Kind == Kind.Number)
-        {
-            <input class="box" id="@Input" type="number" name="value" value="@Of.Value" min="@Of.Least" max="@Of.Most" required aria-labelledby="@Title" aria-describedby="@About" />
-        }
-        else
-        {
-            <input class="box" id="@Input" type="text" name="value" value="@Of.Value" maxlength="@Of.Most" aria-labelledby="@Title" aria-describedby="@About" />
-        }
-    }
-    <button class="btn save" id="@(Of.Id + "-save")" aria-label="Save @Of.Title.ToLowerInvariant()">Save</button>
-</form>
+@if (Of.YoursToChange)
+{
+    <form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@Of.Id" method="post" action="/settings/value">
+        <AntiforgeryToken />
+        <input type="hidden" name="id" value="@Of.Id" />
+        <ViewFields Of="View" />
+        <span class="grow"><strong id="@Title">@Of.Title</strong><small id="@About">@Of.Description @SettingsLook.Where(Of, Zone)</small></span>
+        <SettingControl Kind="Of.Kind" Value="@Of.Value" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Input="@Input" Title="@Title" About="@About" />
+        <button class="btn save" id="@(Of.Id + "-save")" aria-label="Save @Of.Title.ToLowerInvariant()">Save</button>
+        @if (Of.HasChosen) { <button class="btn" id="@(Of.Id + "-back")" formaction="/settings/reset" formnovalidate data-stay="@Input" aria-label="Put back @Of.Title.ToLowerInvariant(), to @SettingsLook.Words(Of, Of.UsualValue)">Put back</button> }
+        @if (Of.ChangedAt is not null) { <a class="past" href="/settings/changes?of=@Uri.EscapeDataString(Of.Id)" aria-label="Past changes to @Of.Title.ToLowerInvariant()">Past changes</a> }
+    </form>
+}
+else
+{
+    <div class="li part setting" id="@Of.Id">
+        <span class="grow"><strong>@Of.Title</strong><small>@Of.Description @SettingsLook.Where(Of, Zone)</small></span>
+        <span>@SettingsLook.Words(Of, Of.Value)</span>
+        @if (Of.ChangedAt is not null) { <a class="past" href="/settings/changes?of=@Uri.EscapeDataString(Of.Id)" aria-label="Past changes to @Of.Title.ToLowerInvariant()">Past changes</a> }
+    </div>
+}
 
 @code {
     [Parameter, EditorRequired] public Contracts.Home.V1.Setting Of { get; set; } = null!;
     [Parameter, EditorRequired] public TimeZoneInfo Zone { get; set; } = null!;
+    [Parameter] public SettingsView View { get; set; } = SettingsView.All;
 
     private string Title => Of.Id + "-title";
     private string Input => Of.Id + "-value";
     private string About => Of.Id + "-about";
-
-    private string Now => Of.Value == Of.UsualValue ? "" : Changed(Of.ChangedBy, Of.ChangedAt, Zone);
-
-    /// <summary>Who to ask, when it isn't as it usually is.</summary>
-    internal static string Changed(string by, Google.Protobuf.WellKnownTypes.Timestamp? on, TimeZoneInfo zone) => on is not { } at ? ""
-        : $"Changed{(by.Length > 0 ? " by " + by : "")} on {TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), zone).ToString("d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"))}.";
-
-    private IEnumerable<(string Value, string Name)>? Choices => Of.Kind switch
-    {
-        Kind.Choice => Of.Choices.Select(c => (c.Value, c.Name)),
-        Kind.TimeZone => Foyer.Setting.TimeZones.Order(StringComparer.Ordinal).Select(id => (id, id.Replace('_', ' '))),
-        _ => null,
-    };
 }

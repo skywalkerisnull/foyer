@@ -13,7 +13,7 @@ namespace Foyer.Host.Home;
 internal static class SettingChanges
 {
     public const string OfPart = "home.part:";
-    private const int Most = 100;
+    public const int Most = 100;
 
     /// <summary>What an adult may see the changes of, by id, and what each is called. A recipient's are by the part before it.</summary>
     internal sealed record Seen(IReadOnlyDictionary<string, (string Part, string Title)> Of, IReadOnlyList<string> Open);
@@ -35,7 +35,7 @@ internal static class SettingChanges
 
     /// <param name="id">One's alone, or empty for them all.</param>
     /// <returns>With each subject's id where its name goes.</returns>
-    public static async Task<List<SettingChange>> ReadAsync(NpgsqlDataSource data, ModuleSet modules, Seen seen, string id, CancellationToken ct)
+    public static async Task<List<PastChange>> ReadAsync(NpgsqlDataSource data, ModuleSet modules, Seen seen, string id, CancellationToken ct)
     {
         // What someone chose for themselves is theirs, so only the home's and what's for one of what a part looks after.
         await using var command = data.CreateCommand("""
@@ -45,15 +45,17 @@ internal static class SettingChanges
             ORDER BY c.at DESC, c.id DESC LIMIT $5
             """);
         foreach (var value in new object[] { new[] { (short)From.Household, (short)From.Subject }, id, seen.Of.Keys.ToArray(), seen.Open.ToArray(), Most }) command.Parameters.Add(new() { Value = value });
-        var changes = new List<SettingChange>();
+        var changes = new List<PastChange>();
         await using var read = await command.ExecuteReaderAsync(ct);
         while (await read.ReadAsync(ct))
         {
-            var row = read.GetString(0);
-            var (part, title) = seen.Of.TryGetValue(row, out var known) ? known : (row.Split(':')[1], "What may be sent to a company");
+            var (row, was, became) = (read.GetString(0), read.IsDBNull(2) ? null : read.GetString(2), read.IsDBNull(3) ? null : read.GetString(3));
+            // The words an adult agreed to are kept with the yes, not in its id.
+            var agreed = !seen.Of.TryGetValue(row, out var known);
+            var (part, title) = agreed ? (row.Split(':')[1], "May send to " + (became ?? was)!.Split('\n')[0]) : known;
             changes.Add(new()
             {
-                Id = row, Part = part, Title = title, Subject = read.GetString(1), Was = Words(modules, row, read.IsDBNull(2) ? null : read.GetString(2)), Became = Words(modules, row, read.IsDBNull(3) ? null : read.GetString(3)),
+                Id = row, Part = part, Title = title, Subject = read.GetString(1), Was = agreed ? YesOrNo(was) : Words(modules, row, was), Became = agreed ? YesOrNo(became) : Words(modules, row, became),
                 ChangedBy = read.IsDBNull(4) ? "" : read.GetString(4), At = Timestamp.FromDateTimeOffset(read.GetFieldValue<DateTimeOffset>(5)),
             });
         }
@@ -61,6 +63,8 @@ internal static class SettingChanges
         return changes;
     }
 
+    private static string YesOrNo(string? value) => value is null ? "no" : "yes";
+
     private static string Words(ModuleSet modules, string id, string? value) =>
-        value is null ? id.StartsWith("home.agreed:", StringComparison.Ordinal) ? "nobody" : "" : modules.Settings.FirstOrDefault(s => s.Setting.Id == id).Setting is { } setting ? SettingWords.Of(setting.Kind, value, setting.Choices) : value;
+        value is null ? "" : modules.Settings.FirstOrDefault(s => s.Setting.Id == id).Setting is { } setting ? SettingWords.Of(setting.Kind, value, setting.Choices) : value;
 }

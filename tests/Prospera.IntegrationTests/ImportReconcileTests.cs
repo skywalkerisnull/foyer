@@ -146,6 +146,27 @@ public class ImportReconcileTests(ProsperaFixture fixture) : IClassFixture<Prosp
     }
 
     [Fact]
+    public async Task Correcting_a_balance_says_first_how_many_statements_stop_agreeing()
+    {
+        using var home = await CreateAsync(fixture);
+        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        var request = home.NewAccount(AccountKind.Transaction, 100_00);
+        request.OpeningDate = Day(2026, 7, 1);
+        var account = await home.AddAsync(request);
+        await home.SpendAsync(account, Day(2026, 7, 5), -10_00, "July");
+        var page = $"/prospera/accounts/{account.Id}/balance";
+        Assert.DoesNotContain("finished reconciliation", await browser.ReadPageAsync(page));
+        await ReconcileAsync(home, account, Day(2026, 7, 31), 90_00, "July");
+        Assert.Contains("1 finished reconciliation agrees now", await browser.ReadPageAsync(page));
+
+        using var saved = await browser.SendFormAsync(page, page, ("balance_cents", "70"));
+
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        Assert.Equal([Day(2026, 7, 31)], await DisagreeingAsync(home, account));
+        Assert.DoesNotContain("finished reconciliation", await browser.ReadPageAsync(page));
+    }
+
+    [Fact]
     public async Task A_tick_made_since_the_page_was_looked_at_refuses_the_removal()
     {
         using var home = await CreateAsync(fixture);

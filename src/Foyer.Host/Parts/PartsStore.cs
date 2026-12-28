@@ -33,13 +33,16 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
     }
 
     /// <summary>What they may do in a part: nothing in one they can't open.</summary>
-    public async Task<IReadOnlySet<string>> PermissionsAsync(string id, ClaimsPrincipal user, CancellationToken ct = default)
+    public async Task<IReadOnlySet<string>> PermissionsAsync(string id, ClaimsPrincipal user, CancellationToken ct = default) => In(await KnownAsync(ct), modules.Known.Where(m => m.Id == id), user);
+
+    /// <summary>What they may do in every part, for what isn't in one.</summary>
+    public async Task<IReadOnlySet<string>> PermissionsAsync(ClaimsPrincipal user, CancellationToken ct = default) => In(await KnownAsync(ct), modules.Known, user);
+
+    private static HashSet<string> In(Known known, IEnumerable<ModuleInfo> which, ClaimsPrincipal user)
     {
-        var known = await KnownAsync(ct);
         var said = known.Of(user);
-        return known.Parts.GetValueOrDefault(id) is { } part && PartRules.MayOpen(part, user.IsMember(), user.IsAdult(), said)
-            ? modules.Known.First(m => m.Id == id).Permissions?.Where(p => PartRules.Has(p, user.IsAdult(), said) && (p.Assistants || !user.IsAssistant())).Select(p => p.Id).ToHashSet(StringComparer.Ordinal) ?? []
-            : new HashSet<string>();
+        return [.. which.Where(m => known.Parts.GetValueOrDefault(m.Id) is { } part && PartRules.MayOpen(part, user.IsMember(), user.IsAdult(), said))
+            .SelectMany(m => m.Permissions ?? []).Where(p => PartRules.Has(p, user.IsAdult(), said) && (p.Assistants || !user.IsAssistant())).Select(p => p.Id)];
     }
 
     /// <summary>The name of the time zone a person's browser last was in, or null when it hasn't said.</summary>
@@ -150,19 +153,22 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
     /// <summary>They're stopping: say so now rather than leave others to notice.</summary>
     public Task StopAsync(CancellationToken ct) => RunAsync("UPDATE home.parts SET instance = NULL, seen_at = NULL WHERE instance = $1", ct, instance);
 
-    /// <summary>An adult's choice; null leaves that as it is. False when there's no such part.</summary>
-    public async Task<bool> SetAsync(string id, bool? on, bool? adultsOnly, bool? letInOnly, CancellationToken ct)
+    /// <summary>An adult's choice, and a line in the home's history; null leaves that as it is. False when there's no such part.</summary>
+    public async Task<bool> SetAsync(string id, bool? on, bool? adultsOnly, bool? letInOnly, Guid by, CancellationToken ct)
     {
         // Closed to all but those let in, it keeps the adults who can open it now: nobody takes it from the others, and what was said of someone who
         // has never signed in doesn't count. Opened wider, adults' yeses go: they'd outlast their being adults.
         var changed = await RunAsync("""
-            WITH was AS (SELECT id, let_in_only FROM home.parts WHERE id = $1 AND is_installed FOR UPDATE),
+            WITH was AS (SELECT id, is_on, adults_only, let_in_only FROM home.parts WHERE id = $1 AND is_installed FOR UPDATE),
+            said AS (SELECT CASE WHEN is_on THEN 'on' ELSE 'off' END || CASE WHEN let_in_only THEN ', for those let in' WHEN adults_only THEN ', for adults' ELSE ', for everyone' END AS was,
+                CASE WHEN coalesce($2::boolean, is_on) THEN 'on' ELSE 'off' END || CASE WHEN coalesce($4::boolean, let_in_only) THEN ', for those let in' WHEN coalesce($3::boolean, adults_only) THEN ', for adults' ELSE ', for everyone' END AS now FROM was),
+            noted AS (INSERT INTO home.setting_changes (setting, level, subject, value_before, value, locked, changed_by, at) SELECT $7, $8, '', was, now, false, $6, $5 FROM said WHERE was <> now),
             kept AS (INSERT INTO home.person_access (person_id, what, allowed, updated_at)
                 SELECT p.id, $1, true, $5 FROM home.people p, was WHERE $4::boolean AND NOT was.let_in_only AND p.subject IS NOT NULL AND p.signed_in_as_adult ON CONFLICT DO NOTHING),
             dropped AS (DELETE FROM home.person_access a USING home.people p, was WHERE a.person_id = p.id AND a.what = $1 AND a.allowed
                 AND (($4::boolean AND NOT was.let_in_only AND p.signed_in_as_adult IS NULL) OR (NOT $4::boolean AND was.let_in_only AND p.signed_in_as_adult)))
             UPDATE home.parts p SET is_on = coalesce($2::boolean, is_on), adults_only = coalesce($3::boolean, adults_only), let_in_only = coalesce($4::boolean, p.let_in_only) FROM was WHERE p.id = was.id
-            """, ct, id, on, adultsOnly, letInOnly, clock.GetUtcNow());
+            """, ct, id, on, adultsOnly, letInOnly, clock.GetUtcNow(), by, SettingChanges.OfPart + id, (short)From.Household);
         kept = null;
         return changed > 0;
     }

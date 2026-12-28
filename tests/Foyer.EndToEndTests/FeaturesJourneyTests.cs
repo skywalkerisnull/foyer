@@ -65,6 +65,34 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         await Expect(Switch(page, "Rota for Juno")).ToBeCheckedAsync();
     }
 
+    /// <summary>A setting found, changed and put back, coming back each time to the list it was found in.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_setting_is_found_changed_and_put_back(bool script)
+    {
+        await using var foyer = await StartAsync();
+        var page = await SignInAsync(foyer, script);
+        await page.GotoAsync(foyer.Address + "settings");
+        await page.GetByLabel("Find a setting").FillAsync("seats");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Find", Exact = true }).ClickAsync();
+        await Expect(page.Locator("main form.setting")).ToHaveCountAsync(1);
+        var seats = page.Locator("[id='alpha.seats']");
+        await page.GetByLabel("Seats", new() { Exact = true }).FillAsync("6");
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(seats).ToContainTextAsync("Changed by alex on");
+        await Expect(page.Locator("main form.setting")).ToHaveCountAsync(1);
+        if (script) await Expect(page.Locator("[id='alpha.seats-save']")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Changed (1)" }).ClickAsync();
+        await Expect(page.GetByLabel("Seats", new() { Exact = true })).ToHaveValueAsync("6");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Put back seats, to 4" }).ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("Nothing has been changed");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Past changes" }).ClickAsync();
+        await Expect(page.Locator("ol.changes li").First).ToContainTextAsync("From 6 to usual, by alex");
+        await Expect(page.Locator("ol.changes li")).ToHaveCountAsync(2);
+        Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
+    }
+
     /// <summary>Logged with no connection, and the feature turned off before it was sent: it waits, saying why, and those after it go. Turned on again, it goes too.</summary>
     [Fact]
     public async Task Something_logged_offline_for_a_feature_since_turned_off_is_kept_with_why()

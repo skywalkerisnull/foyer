@@ -17,7 +17,7 @@ Meals, bills and jobs belong beside appointments, school and work, in one place.
   shares their own, from their own account. When it can't be told, a calendar starts as not shared.
 - **Sharing less takes effect at once.** What was kept is deleted before anything is read again, and a copy begun under the old choice is thrown away. Disconnecting, or no longer being let in to Foyer, deletes it all, the choices too. The nightly backups still hold
   what was shared when they were made, until they're replaced.
-- **Read every 15 minutes**, from a week back to three months ahead, and straight away after a choice. When it can't be read the last copy stays and the page says how old it is.
+- **Read every 15 minutes**, from six weeks back to three months ahead (a week back until the month view came), and straight away after a choice. When it can't be read the last copy stays and the page says how old it is.
 - **Times are kept in UTC** and shown by the home's clock. All-day events are kept as days, so they don't move with the time zone.
 
 ### Calendars by their address
@@ -33,6 +33,25 @@ A school, a club, Google and Apple give a calendar an address on the web (iCalen
 - **A time with no zone goes by the calendar's**, or else the home's. A zone with a name of its own goes by the file's rules for it.
 - **An entry shows the calendar's name**, not whoever added it. Marked private or confidential, it's only "busy".
 - **Read with Ical.Net** (MIT). Working out what repeats, with its exceptions and time zones, isn't worth writing again.
+
+### A month, a week and a list
+
+28 December 2026. Built.
+
+- **Three views in one address**, `/calendar?view=month&first=2026-12-01&day=2026-12-18`, so Back and a link work. Month to begin with; the last one chosen is kept in a cookie on the device. An old `?from=` is
+  still the list.
+- **A month is a table and a week is lists by day**, drawn on the server. On a phone each day has marks, how many are on in words, and the day tapped in full under them.
+- **Where things go is worked out in `Calendar/CalendarGrid`**, which knows nothing of what they are: bars split where the week ends, things at one time side by side, one over midnight in both days, and by the
+  clock on the wall when the clocks change.
+- **This month is read whole.** Its grid can begin 36 days back, so calendars are read from 45. That keeps up to half as many appointments again, still only what's shared. The most read of one calendar went up as much. A day
+  that isn't read is striped and says so: it never looks free. Every calendar from the web is read again as Foyer starts, so a version that reads more has it at once.
+- **An empty day is only free when everything was read.** With a part not answering, a calendar never read, or a copy too old to reach it, it says "Nothing on that could be read" (`unread_days`). How far a copy
+  reaches goes by when it was read. One from before Foyer last started may be an older version's, so it counts as going back 7 days until it's read again.
+- **Choosing a day fetches that day alone** (`/calendar/day`), so a slow part never empties the month. A week has its seven days already.
+- **A week shows 7 am to 9 pm**, and further when something is on or it is later than that. The rest is a press away. Nothing is left out unsaid.
+- **What a calendar's own entry opens is on the page already** (a popover): who, when and where, as shared. There's no page for one, so no new address says anything of it.
+- **Weeks start on the day the household chooses** (`home.week_starts`, Monday to begin with; `IWeeks` for any part), or the one a person chose for themselves. Mise's plan and Prospera's budgets keep weeks of their own.
+- **People's calendars and how they're shared have a page of their own**, `/calendar/calendars`.
 
 ## What follows
 

@@ -66,6 +66,21 @@ public sealed class SettingsReaderTests
         Assert.Equal((20, 20), (reader.Get(Size, Alex), reader.Get(Size)));
     }
 
+    /// <summary>A version number says nothing by itself: tables made again count from 1, and a container that has seen as many would never look.</summary>
+    [Fact]
+    public void Versions_count_only_against_the_same_tables()
+    {
+        var (these, others) = (Guid.NewGuid(), Guid.NewGuid());
+        var kept = new KeptSettings([], People, 5, these);
+        Assert.Equal(5, kept.Since(these, 5));
+        Assert.Equal(5, kept.Since(these, 8));
+        Assert.Null(kept.Since(these, 4)); // a kept copy put back
+        Assert.Null(kept.Since(others, 5));
+        Assert.Null(kept.Since(others, 8));
+        Assert.Null(KeptSettings.Nothing.Since(Guid.Empty, 0));
+        Assert.Equal(6, kept.With([], People, 6).Since(these, 6));
+    }
+
     [Fact]
     public void What_follows_goes_by_what_that_is_for_them()
     {
@@ -122,6 +137,7 @@ public sealed class SettingsReaderTests
         { [Size with { Narrowing = true }], "on or off" },
         { [Size with { Lowest = SettingLevel.Household, Children = true }], "isn't anyone's own" },
         { [Setting.Flag("odd.day.on", null, "On", "Taken.", true)], "notifications'" },
+        { [Size with { Needs = "odd.change" }], "isn't a permission" },
     };
 
     [Theory, MemberData(nameof(Mistakes), DisableDiscoveryEnumeration = true)]
@@ -166,6 +182,26 @@ public sealed class SettingsReaderTests
         Assert.Equal([new("alpha.seats", From.Household, null, "", null, Alex, Then), new("alpha.dinner.on", From.Person, Robin, "", "true", Robin, Then),
                 new(ChoresPart.Rota, From.Subject, null, "1", null, null, null), new("home.time_zone", From.Person, Alex, "", null, null, null)],
             Differences(Old([new("alpha.seats", null, Alex, Then)], notifications: [new(Robin, "alpha.dinner", true, null, null, Then)]), now).OrderBy(c => c.When is null).ThenBy(c => c.Setting == "home.time_zone").ThenBy(c => c.At == From.Person));
+    }
+
+    /// <summary>The old place always has on or off, so a row written there for a time alone says what held then. When what's usual has changed since, that isn't their choice; said by the older version, it is.</summary>
+    [Fact]
+    public void Who_chose_only_a_time_has_not_chosen_on_or_off()
+    {
+        KeptSetting[] now = [Of(Robin, "alpha.dinner.at", "18:30"), Of(Robin, "alpha.dinner.on", null) with { SaidOn = true }, Home("alpha.dinner.on", "false")];
+        OldPlaces.Everything Said(bool on) => Old(notifications: [new(Robin, "alpha.dinner", on, null, new(18, 30), Then)]);
+        Assert.Empty(Differences(Said(true), now));
+        Assert.Equal([new("alpha.dinner.on", From.Person, Robin, "", "false", Robin, Then)], Differences(Said(false), now));
+    }
+
+    [Fact]
+    public void One_without_a_key_can_be_fixed_too()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Foyer:Fixed"] = "odd.look, odd.typo" }).Build();
+        var modules = new ModuleSet([new Odd(Look)], configuration);
+        var reader = new SettingsReader(modules, HouseholdSettings.InFiles(modules, configuration));
+        reader.TakeUp(new([Home("odd.look", "night")], People, 1));
+        Assert.Equal("day", reader.Get(Look));
     }
 
     [Fact]

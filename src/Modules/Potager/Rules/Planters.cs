@@ -1,5 +1,6 @@
 namespace Potager.Rules;
 
+/// <param name="Name">Its maker's, without the maker: WaterUps, for all of these.</param>
 /// <param name="Litres">What its maker says it holds, to the whole litre.</param>
 public sealed record Planter(string Key, string Name, int WidthCm, int LengthCm, int Litres);
 
@@ -14,10 +15,10 @@ public static class Planters
 
     public static IReadOnlyList<Planter> Known { get; } =
     [
-        new("oasis-1680", "WaterUps Oasis 1680", 167, 87, 140),
-        new("oasis-1240", "WaterUps Oasis 1240", 127, 47, 53),
-        new("oasis-8080", "WaterUps Oasis 8080", 80, 80, 70),
-        new("square-planter", "WaterUps Square Planter", 47, 47, 18),
+        new("oasis-1680", "Oasis 1680", 167, 87, 140),
+        new("oasis-1240", "Oasis 1240", 127, 47, 53),
+        new("oasis-8080", "Oasis 8080", 80, 80, 70),
+        new("square-planter", "Square Planter", 47, 47, 18),
     ];
 
     /// <summary>About what one this size holds, to the nearest ten litres, or five for a small one. Null without a size.</summary>

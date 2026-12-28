@@ -200,6 +200,15 @@ public class ModelTests(Services services)
         Assert.Contains("Nothing you can see here goes to them now.", hers);
         (await AgreeAsync(outside, "alpha", Far, false)).EnsureSuccessStatusCode();
 
+        // Each yes and no is in the history by who it was to, and what's Gamma's only for who's in it.
+        var told = (await outside.GetFromJsonAsync<JsonElement>("/v1/setting-changes", Ct)).GetRawText();
+        Assert.Contains($"May send to {Far}", told);
+        Assert.Contains("\"home.model:home\"", told);
+        foreach (var hint in new[] { "agreed:gamma", "model:gamma", "Sorting lessons" }) Assert.DoesNotContain(hint, told);
+        var whole = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/changes", Ct));
+        Assert.Contains($"Gamma: May send to {Far}", whole);
+        Assert.Contains("From yes to no, by alex", whole);
+
         // Its settings aren't there either, whatever they're called, to see or to set.
         Assert.DoesNotContain("gamma", (await outside.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetRawText(), StringComparison.OrdinalIgnoreCase);
         async Task<(HttpStatusCode, string)> SetAsync(string id)

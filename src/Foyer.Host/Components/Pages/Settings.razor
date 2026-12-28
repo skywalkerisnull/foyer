@@ -1,11 +1,11 @@
 @page "/settings"
-@attribute [Authorize(Policy = Policies.Adult)]
+@attribute [Authorize(Policy = Policies.Member)]
 @inject HomeClient Api
 @inject ModuleSet Modules
 @inject IZones Zones
 @inject IConfiguration Configuration
 <PageTitle>Settings</PageTitle>
-@if (parts is not null)
+@if (yours is not null)
 {
     <div class="wrap narrow">
         <div class="head"><h1>Settings</h1></div>
@@ -13,58 +13,90 @@
         {
             <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p>
         }
-        <section>
-            <h2>Parts</h2>
-            @foreach (var p in parts)
-            {
-                <form class="li part now" method="post" action="/settings/part">
-                    <AntiforgeryToken />
-                    <input type="hidden" name="id" value="@p.Id" />
-                    <AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" />
-                    <span class="grow"><strong>@p.Name</strong><small>@(p.On && !p.Answering ? "Not running just now" : p.About)</small></span>
-                    <label class="only"><span class="unseen">Who can open @p.Name</span>
-                        <select id="who-@p.Id" name="who">@if (!p.NoChildren) { <option value="everyone" selected="@(!p.LetInOnly && !p.AdultsOnly)">Everyone</option> }<option value="adults" selected="@(!p.LetInOnly && p.AdultsOnly)">Adults</option><option value="let-in" selected="@p.LetInOnly">Only those let in</option></select>
-                    </label>
-                    <label class="onoff"><input class="sw2" id="on-@p.Id" type="checkbox" role="switch" name="on" value="true" checked="@p.On" /><span class="unseen">@p.Name on</span></label>
-                    <button class="btn save">Save</button>
-                </form>
-                @if (p.On && (p.NobodyIn || p.YoursToEnter))
-                {
-                    <p class="n">@(p.NobodyIn ? $"Nobody has been let into {p.Name} yet." : $"You aren't in {p.Name}.") @if (p.YoursToEnter) { <text><a href="/people/@me#access">Let yourself in</a>, then others from their own pages.</text> } else { <text>The server's settings say who may let themselves in.</text> }</p>
-                }
-                @if (p.Changes.Count > 0)
-                {
-                    <details><summary>Who's been let into @p.Name</summary>
-                        <ul>
-                            @foreach (var c in p.Changes) { <li>@(c.Allowed ? $"{c.Who} was let in by {c.By}" : $"{c.Who} was put out by {c.By}"), @TimeZoneInfo.ConvertTime(c.At.ToDateTimeOffset(), zone).ToString("d MMMM yyyy, h:mm tt", System.Globalization.CultureInfo.InvariantCulture)</li> }
-                        </ul>
-                    </details>
-                }
-            }
-            @if (parts.Count == 0)
-            {
-                <p class="n">This installation has no parts yet.</p>
-            }
-            <p class="n">A part that's turned off leaves the switcher, Home and search, and anything other parts showed from it goes too. The rest carries on. Its records stay, so turning it back on returns everything.</p>
-        </section>
-        <section>
-            <h2>Weather</h2>
-            <p>Say roughly where home is, and Foyer keeps the forecast for the parts that use it.</p>
-            <div class="btns"><a class="btn" href="/weather/place">Where home is</a><a class="btn" href="/weather">The weather</a></div>
-        </section>
-        @if (models is not null) { <ModelSettings Of="models" /> }
-        @foreach (var group in settings.GroupBy(s => s.Part))
+        <form class="find" method="get" action="/settings" role="search">
+            <label for="find">Find a setting</label>
+            <span><input class="box" id="find" name="q" type="search" value="@view.Search" maxlength="80" /><button class="btn">Find</button></span>
+        </form>
+        @if (adult)
+        {
+            <nav class="btns" aria-label="Which settings">
+                @if (!view.IsAll) { <a class="btn" href="/settings">All settings</a> }
+                <a class="btn" href="/settings?show=changed" aria-current="@(view.Changed ? "true" : null)">Changed (@changed)</a>
+                <a class="btn" href="/settings/changes">Past changes</a>
+            </nav>
+        }
+        else if (!view.IsAll) { <div class="btns"><a class="btn" href="/settings">All settings</a></div> }
+        @if (mine.Count > 0 || view.IsAll)
         {
             <section>
-                <h2>@NameOf(group.Key)</h2>
-                @foreach (var s in group) { <SettingRowForm Of="s" Zone="zone" /> }
+                <h2>Yours</h2>
+                @foreach (var s in mine) { <YourSettingRow @key="s.Id" Of="s" View="view" /> }
+                @if (view.IsAll) { <p class="n">Your <a href="/time-zone">time zone</a> and <a href="/notifications">notifications</a> have pages of their own.</p> }
+            </section>
+        }
+        @if (!view.IsAll && mine.Count == 0 && groups.Count == 0 && features.Count == 0) { <p role="status">@(view.Search is { } q ? $"No setting has \u201c{q}\u201d in it." : "Nothing has been changed: everything is as usual.")</p> }
+        @if (parts is not null)
+        {
+            <section>
+                <h2>Parts</h2>
+                @foreach (var p in parts)
+                {
+                    <form class="li part now" method="post" action="/settings/part">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="id" value="@p.Id" />
+                        <AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" />
+                        <span class="grow"><strong>@p.Name</strong><small>@(p.On && !p.Answering ? "Not running just now" : p.About)</small></span>
+                        <label class="only"><span class="unseen">Who can open @p.Name</span>
+                            <select id="who-@p.Id" name="who">@if (!p.NoChildren) { <option value="everyone" selected="@(!p.LetInOnly && !p.AdultsOnly)">Everyone</option> }<option value="adults" selected="@(!p.LetInOnly && p.AdultsOnly)">Adults</option><option value="let-in" selected="@p.LetInOnly">Only those let in</option></select>
+                        </label>
+                        <label class="onoff"><input class="sw2" id="on-@p.Id" type="checkbox" role="switch" name="on" value="true" checked="@p.On" /><span class="unseen">@p.Name on</span></label>
+                        <button class="btn save">Save</button>
+                    </form>
+                    @if (p.On && (p.NobodyIn || p.YoursToEnter))
+                    {
+                        <p class="n">@(p.NobodyIn ? $"Nobody has been let into {p.Name} yet." : $"You aren't in {p.Name}.") @if (p.YoursToEnter) { <text><a href="/people/@me#access">Let yourself in</a>, then others from their own pages.</text> } else { <text>The server's settings say who may let themselves in.</text> }</p>
+                    }
+                    @if (p.Changes.Count > 0)
+                    {
+                        <details><summary>Who's been let into @p.Name</summary>
+                            <ul>
+                                @foreach (var c in p.Changes) { <li>@(c.Allowed ? $"{c.Who} was let in by {c.By}" : $"{c.Who} was put out by {c.By}"), @TimeZoneInfo.ConvertTime(c.At.ToDateTimeOffset(), zone).ToString("d MMMM yyyy, h:mm tt", System.Globalization.CultureInfo.InvariantCulture)</li> }
+                            </ul>
+                        </details>
+                    }
+                }
+                @if (parts.Count == 0)
+                {
+                    <p class="n">This installation has no parts yet.</p>
+                }
+                <p class="n">A part that's turned off leaves the switcher, Home and search, and anything other parts showed from it goes too. The rest carries on. Its records stay, so turning it back on returns everything.</p>
+            </section>
+            <section>
+                <h2>Weather</h2>
+                <p>Say roughly where home is, and Foyer keeps the forecast for the parts that use it.</p>
+                <div class="btns"><a class="btn" href="/weather/place">Where home is</a><a class="btn" href="/weather">The weather</a></div>
+            </section>
+            @if (models is not null) { <ModelSettings Of="models" /> }
+        }
+        @foreach (var group in groups)
+        {
+            <section>
+                <h2>@NameOf(group.Part)</h2>
+                @foreach (var s in group.First) { <SettingRowForm @key="s.Id" Of="s" Zone="zone" View="view" /> }
+                @if (group.More.Count > 0)
+                {
+                    <details class="more">
+                        <summary>More in @NameOf(group.Part) (@group.More.Count)</summary>
+                        @foreach (var s in group.More) { <SettingRowForm @key="s.Id" Of="s" Zone="zone" View="view" /> }
+                    </details>
+                }
             </section>
         }
         @foreach (var group in features.GroupBy(f => f.Part))
         {
             <section>
                 <h2>What's used in @NameOf(group.Key)</h2>
-                @foreach (var f in group) { <FeatureRow Of="f" Part="@NameOf(f.Part)" Zone="zone" /> }
+                @foreach (var f in group) { <FeatureRow Of="f" Part="@NameOf(f.Part)" Zone="zone" View="view" /> }
                 <p class="n">What's off is hidden and takes nothing new. Nothing is deleted: turned on again, it's all there.</p>
             </section>
         }
@@ -75,21 +107,41 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] public string? Error { get; set; }
     private IReadOnlyList<Part>? parts;
+    [SupplyParameterFromQuery] public string? Q { get; set; }
+    [SupplyParameterFromQuery] public string? Show { get; set; }
+    private bool adult;
     private string me = "";
-    private IReadOnlyList<Contracts.Home.V1.Setting> settings = [];
+    private SettingsView view = SettingsView.All;
+    private int changed;
+    private IReadOnlyList<YourSetting>? yours;
+    private IReadOnlyList<YourSetting> mine = [];
+    private IReadOnlyList<SettingsLook.Group> groups = [];
     private ListModelsResponse? models;
     private IReadOnlyList<Contracts.Home.V1.Feature> features = [];
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
     protected override async Task OnInitializedAsync()
     {
-        zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
-        settings = await Api.SettingsAsync(Context.RequestAborted);
-        if (Foyer.Host.Lumen.LumenOptions.IsSet(Configuration)) models = await Api.ModelsAsync(Context.RequestAborted);
-        features = await Api.FeaturesAsync(Context.RequestAborted);
-        var all = await Api.PartsAsync(Context.RequestAborted);
-        if (all.Any(p => p.YoursToEnter)) me = (await Api.AccessAsync("me", Context.RequestAborted)).PersonId;
-        parts = all;
+        var ct = Context.RequestAborted;
+        (adult, view) = (Context.User.IsAdult(), SettingsView.Of(Q, Show));
+        zone = await Zones.OfAsync(Context.User, ct);
+        var all = await Api.YourSettingsAsync(ct);
+        mine = [.. all.Where(s => SettingsLook.Shown(view, s.HasChosen, [s.Title, s.Description, "yours", .. s.Choices.Select(c => c.Name)]))];
+        if (adult)
+        {
+            var (homes, uses) = (await Api.SettingsAsync(ct), await Api.FeaturesAsync(ct));
+            groups = SettingsLook.Groups(homes, view, NameOf);
+            features = SettingsLook.Features(uses, view, NameOf);
+            changed = homes.Count(s => s.HasChosen) + uses.Count(SettingsLook.IsChanged) + all.Count(s => s.HasChosen);
+            if (view.IsAll)
+            {
+                if (Foyer.Host.Lumen.LumenOptions.IsSet(Configuration)) models = await Api.ModelsAsync(ct);
+                parts = await Api.PartsAsync(ct);
+                if (parts.Any(p => p.YoursToEnter)) me = (await Api.AccessAsync("me", ct)).PersonId;
+            }
+        }
+
+        yours = all;
     }
 
     private string NameOf(string part) => Modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? "Foyer";
