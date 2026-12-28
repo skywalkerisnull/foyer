@@ -7,7 +7,7 @@
         <div class="tiles">
             @foreach (var i in all)
             {
-                <div class="fc" data-state="@i.State.ToString().ToLowerInvariant()" data-name="@i.Finds">
+                <div class="fc" data-state="@((i.Reacted ? FoodState.Reacted : i.State).ToString().ToLowerInvariant())" data-name="@i.Finds">
                     <LogFood Of="i" /><FoodName Of="i" />
                     <small><FoodMarks Of="i" Kinds="names" /></small>
                     @if (i.Times > 0 || i.Had.Length > 0 || i.Often.Length > 0)
@@ -17,9 +17,9 @@
                             <span class="unseen">last </span>
                         }@Words.List(i.Last.Length > 0 ? Home.Day(i.Last) : "", i.InOthers(Home), i.Often)</small>
                     }
-                    @if (i.State != FoodState.Fine)
+                    @if (i.Named || i.State != FoodState.Fine)
                     {
-                        <FoodStateLine Is="i.State" />
+                        <FoodStateLine Is="i.State" Named="i.Named" />
                     }
                 </div>
             }

@@ -5,7 +5,7 @@
 {
     <h2>@Food.Name</h2>
 }
-<FoodStateLine Is="Food.State" />
+<FoodStateLine Is="Food.State" Named="Food.NamedReacted" />
 @if (Food.State != FoodState.NotYet || Food.LastHad.Length > 0)
 {
     <p>@Given@(Food.TimesGiven > 0 && Of.InOthers(Home).Length > 0 ? $" Had in other foods since, last {Home.Day(Food.LastHad)}." : "")</p>
@@ -15,9 +15,9 @@
 {
     <p class="n">Meant to be given @Of.Often.</p>
 }
-@if (Food.State == FoodState.Reacted)
+@if (Of.Reacted)
 {
-    <p class="n">Ask your doctor before giving it again. <a href="/feeding/reactions">Reactions</a></p>
+    <p class="n">Ask your doctor before giving it@(Food.NamedReacted ? "" : " again"). <a href="/feeding/reactions">Reactions</a></p>
 }
 <div class="btns"><LogFood Of="Of" Now="true" />
     @if (Rights.Food || !Page)

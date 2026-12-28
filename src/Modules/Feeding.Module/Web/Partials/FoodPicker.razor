@@ -109,9 +109,9 @@
             <small>@i.Inside</small>
         }
         @Mark(i)
-        @if (i.State == FoodState.Reacted || i.Due)
+        @if (i.Reacted || i.Due)
         {
-            <FoodStateLine Is="i.State" />
+            <FoodStateLine Is="i.State" Named="i.Named" />
         }
         </span></label>;
 }

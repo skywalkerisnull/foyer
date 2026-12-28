@@ -38,9 +38,9 @@
             {
                 <small><b class="alg">Allergen</b></small>
             }
-            @if (b.Item.State != FoodState.Fine)
+            @if (b.Item.Named || b.Item.State != FoodState.Fine)
             {
-                <FoodStateLine Is="b.Item.State" />
+                <FoodStateLine Is="b.Item.State" Named="b.Item.Named" />
             }
         </div>
         @if (b.Under.Count > 0)

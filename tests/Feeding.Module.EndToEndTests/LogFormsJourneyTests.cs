@@ -22,12 +22,19 @@ public class LogFormsJourneyTests(Containers containers, Browsers browsers) : Jo
         var page = visit.Page;
         await OpenAsync(page, "Feed");
         await page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).CheckAsync();
-        var guide = page.Locator("#log [data-suggest]");
+        var guide = page.Locator("#log .if-formula [data-suggest]");
         var ml = await guide.GetAttributeAsync("data-suggest");
         await Expect(guide).ToContainTextAsync($"The guide is {ml} mL a feed, for 6.6 kg");
         await visit.LooksRightAsync($"plog-suggest-{width}");
         await Button(page, $"Suggest {ml} mL").ClickAsync();
         await Expect(page.GetByLabel("Formula, mL", new() { Exact = true })).ToHaveValueAsync(ml!);
+        // Expressed milk goes by the formula's guide too, and says whose it is.
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).UncheckAsync();
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Expressed" }).CheckAsync();
+        await Expect(page.Locator("#log .if-ebm [data-suggest]")).ToContainTextAsync($"The formula guide is {ml} mL a feed, for 6.6 kg");
+        await Button(page, $"Suggest {ml} mL").ClickAsync();
+        await Expect(page.GetByLabel("Expressed milk, mL", new() { Exact = true })).ToHaveValueAsync(ml!);
+        await visit.LooksRightAsync($"plog-suggest-ebm-{width}");
     }
 
     [Fact]

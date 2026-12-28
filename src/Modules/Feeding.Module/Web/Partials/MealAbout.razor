@@ -5,7 +5,7 @@
 {
     <h2>@Meal.Name</h2>
 }
-<FoodStateLine Is="Of.State" />
+<FoodStateLine Is="Of.State" Named="Of.Named" />
 @if (Of.State != FoodState.NotYet)
 {
     <p>@(Meal.TimesGiven switch { 0 => "Not given yet.", 1 => $"Given once, {Home.Day(Meal.LastGiven)}.", _ => $"Given {Meal.TimesGiven} times, last {Home.Day(Meal.LastGiven)}." })</p>
@@ -15,9 +15,9 @@
 {
     <p class="lines">@Meal.Notes</p>
 }
-@if (Meal.Reacted)
+@if (Of.Reacted)
 {
-    <p class="n">To something in it. Ask your doctor before giving it again. <a href="/feeding/reactions">Reactions</a></p>
+    <p class="n">@(Of.Named ? "Ask your doctor before giving it." : "To something in it. Ask your doctor before giving it again.") <a href="/feeding/reactions">Reactions</a></p>
 }
 <div class="btns"><LogFood Of="Of" Now="true" />
     @if (Rights.Food)

@@ -20,7 +20,7 @@
         var i = n.Item;
         <a class="@Class(i)" data-find="@i.Finds" href="@To(i)" data-panel aria-current="@(At.Open == i.Key ? "true" : null)" aria-label="@Say(i)">
             <rect x="@n.X" y="@n.Y" width="@n.Wide" height="@FoodWeb.Tall" rx="@(i.Meal is null ? 10 : 22)" />
-            <path class="is" transform="translate(@(n.X + 11) @(n.Y + 13)) scale(.75)" d="@FoodStateLine.ShapeOf(i.State)" />
+            <path class="is" transform="translate(@(n.X + 11) @(n.Y + 13)) scale(.75)" d="@FoodStateLine.ShapeOf(i.State, i.Named)" />
             @((MarkupString)$"<text x=\"{n.X + 35}\" y=\"{n.Y + 27}\">{(i.Meal is null ? "" : "<tspan class=\"kind\">Meal </tspan>")}{System.Net.WebUtility.HtmlEncode(n.Name)}</text>")
             @if (i.Allergen)
             {
@@ -57,5 +57,5 @@
     private string Tip(FoodWeb.Link l) => Lit(l) ? "url(#tip-lit)" : "url(#tip)";
     private string Class(FoodItem i) => $"node {i.State.ToString().ToLowerInvariant()}{(i.Meal is null ? "" : " meal")}{(seen.Contains(i.Key) ? "" : " dim")}{(near.Contains(i.Key) ? " near" : "")}";
     private string To(FoodItem i) => (At with { Open = i.Key }).Url() + "#drawn";
-    private static string Say(FoodItem i) => $"{i.Name}: {Words.List(i.Meal is null ? "" : "meal", FoodStateLine.Say(i.State), i.Marked.Length > 0 ? char.ToLowerInvariant(i.Marked[0]) + i.Marked[1..] : "")}";
+    private static string Say(FoodItem i) => $"{i.Name}: {Words.List(i.Meal is null ? "" : "meal", FoodStateLine.Say(i.State, i.Named), i.Marked.Length > 0 ? char.ToLowerInvariant(i.Marked[0]) + i.Marked[1..] : "")}";
 }

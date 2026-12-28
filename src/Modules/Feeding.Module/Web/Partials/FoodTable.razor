@@ -39,7 +39,7 @@
                         }</ul></details>
                     }
                 </th>
-                <td><FoodStateLine Is="i.State" /></td>
+                <td><FoodStateLine Is="i.State" Named="i.Named" /></td>
                 <td>@When(i)@if (i.InOthers(Home) is { Length: > 0 } others)
                 {
                     <small>@(i.Last.Length == 0 ? char.ToUpperInvariant(others[0]) + others[1..] : others)</small>

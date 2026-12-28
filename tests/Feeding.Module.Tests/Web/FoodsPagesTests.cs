@@ -150,6 +150,40 @@ public class FoodsPagesTests(Containers containers)
         Assert.Contains($"name=\"food_ids\" value=\"{powder.Id}\"", form);
     }
 
+    /// <summary>Wherever one is shown it says why it isn't offered, and never that there was a reaction to it: there wasn't.</summary>
+    [Fact]
+    public async Task Whats_only_named_after_a_reacted_food_says_so_everywhere()
+    {
+        const string Says = "Named like something reacted to";
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var powder = await api.PostAsync<Food>("foods", new Food { Name = "Egg powder", Tier = FoodTier.Ingredient, Allergen = true });
+        var plate = await api.PostAsync<Meal>("meals", new Meal { Name = "Big breakfast", Foods = { new MealFood { FoodId = powder.Id } } });
+        await ServeAsync(api, 24, powder.Id);
+        var today = LocalTimes.DayOf(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(Sydney));
+        await api.PutAsync<PlannedMeal>("plans", new PlannedMeal { Date = $"{today:yyyy-MM-dd}", MealOfDay = MealOfDay.Dinner, Items = { new PlannedItem { FoodId = powder.Id }, new PlannedItem { MealId = plate.Id } } });
+        Assert.DoesNotContain(Says, Browsing.Words(await browser.PageAsync("/feeding/foods")));
+        await ReactAsync(api, has.Egg.Id);
+
+        var food = Browsing.Words(await browser.PageAsync($"/feeding/foods/{powder.Id}"));
+        Assert.Contains(Says, food);
+        Assert.Contains("Ask your doctor before giving it.", food);
+        var meal = Browsing.Words(await browser.PageAsync($"/feeding/meals/{plate.Id}"));
+        Assert.Contains(Says, meal);
+        Assert.Contains("Ask your doctor before giving it.", meal);
+        var cards = await browser.PageAsync("/feeding/foods");
+        foreach (var name in (string[])["Egg powder", "Big breakfast"]) Assert.Contains(Says, Tile(cards, name));
+        Assert.Contains(Says, Browsing.Words(await browser.PageAsync("/feeding/foods?view=list")));
+        Assert.Contains(Says, Browsing.Words(await browser.PageAsync("/feeding/foods?view=from")));
+        Assert.Contains(Says, Browsing.Words(Regex.Match(await browser.PageAsync("/feeding/log/solids"), $"(?s)name=\"food_ids\" value=\"{powder.Id}\".*?</label>").Value));
+        var week = Browsing.Words(Regex.Match(await browser.PageAsync("/feeding/solids"), $"(?s)<tr data-food=\"{powder.Id}\".*?</tr>").Value);
+        Assert.Contains(Says, week);
+        Assert.DoesNotContain("Reaction recorded", week);
+        // Planned before the reaction, it's marked and not taken off.
+        Assert.Equal(2, Regex.Count(Browsing.Words(await browser.PageAsync("/feeding/solids/plan")), Says));
+        Assert.Contains("Egg powder (named like something reacted to)", Browsing.Words(await browser.PageAsync("/feeding/today")));
+    }
+
     private static string Row(string page, int allergen) => Browsing.Words(Regex.Match(page, $"(?s)<a class=\"over-row\" href=\"/feeding/foods/{allergen}\".*?</div>").Value);
 
     [Fact]

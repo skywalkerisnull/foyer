@@ -24,7 +24,7 @@
     </fieldset>
     <Field Name="breast_minutes" Label="Minutes at the breast" Number="true" Max="3" Class="if-breast" Step="1" From="@(began is null ? null : Home.MinutesSince(began).ToString(System.Globalization.CultureInfo.InvariantCulture))" />
     <Choice Name="attachment" Label="Attachment" Class="if-breast" Options="Attachments" />
-    <Field Name="ebm_ml" Label="Expressed milk, mL" Step="10" Number="true" Max="4" Class="if-ebm" Hint="@Noted("ebm_note")" />
+    <Field Name="ebm_ml" Label="Expressed milk, mL" Step="10" Number="true" Max="4" Class="if-ebm" Hint="@(Noted("ebm_note") ?? guide?.Replace("The guide", "The formula guide", StringComparison.Ordinal))" Suggest="suggested" />
     <Field Name="formula_ml" Label="Formula, mL" Step="10" Number="true" Max="4" Class="if-formula" Hint="@(Noted("formula_note") ?? guide)" Suggest="suggested" />
     <div class="vit"><label><input type="checkbox" name="vitamin_d" value="true" checked="@Of.Posted.Ticked("vitamin_d")" aria-describedby="@(given is null ? null : "vitamin-d-now")" /><Icon Name="drop" /><span>Vitamin D given</span></label>
         @if (given is { } times)
