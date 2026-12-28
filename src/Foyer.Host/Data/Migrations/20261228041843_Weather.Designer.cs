@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20261228032210_Weather")]
-partial class _20261228032210_Weather
+[Migration("20261228041843_Weather")]
+partial class _20261228041843_Weather
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -412,6 +412,37 @@ partial class _20261228032210_Weather
                     {
                         t.HasCheckConstraint("ck_connections_state", "state BETWEEN 1 AND 3");
                     });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.FeatureChoiceEntity", b =>
+            {
+                b.Property<string>("Feature")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("feature");
+
+                b.Property<string>("Subject")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("subject");
+
+                b.Property<DateTimeOffset>("ChangedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("changed_at");
+
+                b.Property<Guid?>("ChangedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("changed_by");
+
+                b.Property<bool>("On")
+                    .HasColumnType("boolean")
+                    .HasColumnName("on_");
+
+                b.HasKey("Feature", "Subject");
+
+                b.HasIndex("ChangedBy");
+
+                b.ToTable("feature_choices", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>
@@ -885,6 +916,10 @@ partial class _20261228032210_Weather
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("received_at");
 
+                b.Property<string>("SentBy")
+                    .HasColumnType("text")
+                    .HasColumnName("sent_by");
+
                 b.HasKey("Id");
 
                 b.HasIndex("ReceivedAt");
@@ -1272,6 +1307,14 @@ partial class _20261228032210_Weather
                     .WithMany()
                     .HasForeignKey("PersonId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.FeatureChoiceEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ChangedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>

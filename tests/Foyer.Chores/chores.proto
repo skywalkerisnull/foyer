@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package chores.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Foyer.Chores.V1";
+
+service ChoresService {
+  rpc ListTurns(ListTurnsRequest) returns (ListTurnsResponse) {
+    option (google.api.http) = {get: "/v1/turns"};
+  }
+  rpc AddTurn(AddTurnRequest) returns (AddTurnResponse) {
+    option (google.api.http) = {
+      post: "/v1/turns"
+      body: "*"
+    };
+  }
+}
+
+message ListTurnsRequest {}
+message ListTurnsResponse {
+  repeated string turns = 1;
+}
+message AddTurnRequest {
+  string text = 1;
+}
+message AddTurnResponse {}

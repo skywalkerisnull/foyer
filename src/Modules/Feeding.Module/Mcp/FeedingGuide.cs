@@ -16,6 +16,7 @@ internal static class FeedingGuide
         out yourself, suggest a dose, or say that one is safe when it says to wait. It knows only the doses that were logged,
         and not that two brands are the same drug.
         Solids: never suggest or plan a food whose state is FOOD_STATE_REACTED, or a meal with reacted set. Whether to give it again is for their doctor.
+        If they ask for one all the same, the tool asks them first, and only their yes will do.
         Any one of these is an emergency: difficult or noisy breathing, a swollen tongue, a swollen or tight throat, a wheeze or a cough that won't stop,
         a hoarse voice or cry, collapse, or going pale and floppy. Tell them to hold the baby lying flat, give the adrenaline device if there is one,
         and phone 000, before anything is logged.
