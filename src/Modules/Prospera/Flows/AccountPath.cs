@@ -50,9 +50,9 @@ internal sealed record AccountPath(IReadOnlySet<Guid> AccountIds, IReadOnlyList<
             var (leaves, arrives) = (Here(movement.From), Here(movement.To));
             if (leaves is { } card && exact.ContainsKey(card)) continue;
             if (leaves is not null) movements.Add(movement);
-            // Each account that paid this one, and only what it paid.
             // What a purchase gave back came from nowhere else.
             else if (movement.From.Kind == FlowEndKind.Spending && arrives is { } refunded && !exact.ContainsKey(refunded)) movements.Add(movement);
+            // Each account that paid this one, and only what it paid.
             else if (arrives == account) movements.Add(movement.From.Kind == FlowEndKind.Account ? movement with { From = movement.From with { Kind = FlowEndKind.OtherAccount } } : movement);
         }
 
