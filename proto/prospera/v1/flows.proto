@@ -201,8 +201,8 @@ message GetFlowResponse {
   int64 unlinked_cents = 11;
   // The accounts with transactions that were open and had nothing move through them, by name.
   repeated string quiet_account_ids = 12;
-  // The recurring incomes there are to go by, the largest first: those that are a person's, and the one asked for. Interest and
-  // other income that is nobody's pay isn't among them.
+  // The recurring incomes there are to go by, the largest first, whether or not anyone said whose they are. Interest that is nobody's
+  // isn't among them, unless it was asked for.
   repeated FlowPay pays = 13;
   // The one the period goes by; empty for a month.
   string pay_item_id = 14;

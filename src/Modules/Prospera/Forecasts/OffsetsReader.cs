@@ -122,6 +122,10 @@ internal static class OffsetPeriodsOf
         return accounts.Where(a => ids.Contains(a.Id) && a.ClosedOn is null && a.Kind != AccountKind.Offset && a.Kind.HoldsCash());
     }
 
+    /// <summary>Whether an account that becomes an offset needs an answer of its own to stay in its budget. One that someone gave stands.</summary>
+    public static bool StaysInBudget(AccountEntity account, bool isAnswered) =>
+        !isAnswered && Budgets.BudgetLines.IsInBudget(account.Source, account.Kind, null) && !Budgets.BudgetLines.IsInBudget(account.Source, AccountKind.Offset, null);
+
     /// <summary>By account, and then by date.</summary>
     public static IEnumerable<OffsetPeriod> ToMessages(this IEnumerable<AccountOffsetEntity> offsets) => offsets.OrderBy(o => o.OffsetId).ThenBy(o => o.From is not null).ThenBy(o => o.From)
         .Select(o => new OffsetPeriod { AccountId = o.OffsetId.ToString(), From = o.From.ToProto(), To = o.To.ToProto() });
