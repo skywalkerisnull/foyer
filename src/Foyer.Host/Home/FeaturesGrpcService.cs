@@ -12,7 +12,7 @@ namespace Foyer.Host.Home;
 
 /// <summary>Whom a feature is for is asked of its part each time, as the person asking: someone it's closed to never hears a name.</summary>
 [Authorize(Policy = Policies.Adult)]
-internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, PartsGateway gateway, HomeDbContext db, IConfiguration configuration) : FeaturesService.FeaturesServiceBase
+internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, PartsStore parts, PartsGateway gateway, HomeDbContext db, IConfiguration configuration) : FeaturesService.FeaturesServiceBase
 {
     public override async Task<ListFeaturesResponse> ListFeatures(ListFeaturesRequest request, ServerCallContext context) =>
         new() { Features = { await ReadAsync(f => request.Part.Length == 0 || f.Part == request.Part, request.Part, context) } };
@@ -31,7 +31,7 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsRe
         }
 
         var by = PeopleRules.Read(user) is { } signIn ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) : null;
-        var who = Asker.Of(user, by, configuration);
+        var who = await Asker.OfAsync(user, by, configuration, parts, ct);
         try
         {
             if (request.HasSubject) await settings.ChooseAsync(found.Feature, request.Subject, request.HasOn ? request.On : null, who, ct);

@@ -26,7 +26,7 @@ internal sealed class TimeZonesGrpcService(HomeDbContext db, PersonDirectory peo
         {
             try
             {
-                await house.WriteAsync([SettingChange.Value(HomeSettings.TimeZone.Id, From.Person, request.Chosen.Length > 0 ? request.Chosen : null, me.Id)], Asker.Of(context.GetHttpContext().User, me.Id, configuration), context.CancellationToken);
+                await house.WriteAsync([SettingChange.Value(HomeSettings.TimeZone.Id, From.Person, request.Chosen.Length > 0 ? request.Chosen : null, me.Id)], await Asker.OfAsync(context.GetHttpContext().User, me.Id, configuration, parts, context.CancellationToken), context.CancellationToken);
             }
             catch (SettingNotTheirsException no)
             {

@@ -126,7 +126,7 @@ public sealed class SettingRulesTests
         Assert.NotNull(SettingRules.Refusal(feature, From.Subject, "true", fixedOff));
     }
 
-    private static Asker Who(Standing standing, bool runs = false, bool assistant = false, bool may = true) => new(standing, runs, assistant, _ => may);
+    private static Asker Who(Standing standing, bool runs = false, bool assistant = false, bool may = true) => new(standing, runs, assistant, new HashSet<string>(may ? ["odd.change"] : []));
 
     [Fact]
     public void Who_may_set_one()

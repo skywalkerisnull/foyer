@@ -137,6 +137,7 @@ public sealed class SettingsReaderTests
         { [Size with { Narrowing = true }], "on or off" },
         { [Size with { Lowest = SettingLevel.Household, Children = true }], "isn't anyone's own" },
         { [Setting.Flag("odd.day.on", null, "On", "Taken.", true)], "notifications'" },
+        { [Size with { Needs = "odd.change" }], "isn't a permission" },
     };
 
     [Theory, MemberData(nameof(Mistakes), DisableDiscoveryEnumeration = true)]

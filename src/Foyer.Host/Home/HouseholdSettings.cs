@@ -83,7 +83,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
                 moved = true;
             }
 
-            moved |= await TakeUpOldAsync(connection, transaction, now, version, ct);
+            moved |= (await TakeUpOldAsync(connection, transaction, now, version, ct)).Count > 0;
             if (moved) await transaction.CommitAsync(ct);
         }
 
@@ -98,18 +98,19 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     }
 
     /// <summary>Takes up what the old places say that isn't kept here: what an older version was told.</summary>
-    private async Task<bool> TakeUpOldAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, KeptSettings now, long version, CancellationToken ct)
+    private async Task<List<KeptSetting>> TakeUpOldAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, KeptSettings now, long version, CancellationToken ct)
     {
-        var changes = OldPlaces.Differences(await OldPlaces.ReadAsync(connection, transaction, ct), now, reader);
-        foreach (var old in changes)
+        var taken = new List<KeptSetting>();
+        foreach (var old in OldPlaces.Differences(await OldPlaces.ReadAsync(connection, transaction, ct), now, reader))
         {
             var before = now.Says(old.Setting, old.At, old.Person, old.Subject) ?? new();
             var row = new KeptSetting(old.Setting, old.At, old.Person, old.Subject, before with { Value = old.Value });
             await KeepAsync(connection, transaction, row, version, old.By, old.When, ct);
             await NoteAsync(connection, transaction, row, before.Value, old.By, old.When ?? clock.GetUtcNow(), ct);
+            taken.Add(row);
         }
 
-        return changes.Count > 0;
+        return taken;
     }
 
     /// <summary>Takes up what has changed since last time, here or in another container, one of an older version too. When nothing has, that's one short question.</summary>
@@ -125,7 +126,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
             {
                 var version = await NextAsync(connection, transaction, ct);
                 var now = new KeptSettings(await RowsAsync(connection, transaction, "true", [], ct), new Dictionary<string, Guid>());
-                if (await TakeUpOldAsync(connection, transaction, now, version, ct)) await transaction.CommitAsync(ct);
+                if ((await TakeUpOldAsync(connection, transaction, now, version, ct)).Count > 0) await transaction.CommitAsync(ct);
             }
 
             olds = news;
@@ -274,7 +275,9 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         await using (var transaction = await connection.BeginTransactionAsync(ct))
         {
             var (version, at) = (await NextAsync(connection, transaction, ct), clock.GetUtcNow());
-            var same = new List<KeptSetting>();
+            // What an older version was told since the last look comes first, or writing to its tables below would undo it unseen.
+            changed.AddRange(await TakeUpOldAsync(connection, transaction, new(await RowsAsync(connection, transaction, "true", [], ct), new Dictionary<string, Guid>()), version, ct));
+            var said = new List<KeptSetting>();
             foreach (var change in changes)
             {
                 var levels = await RowsAsync(connection, transaction, "v.setting = $1 AND (v.person_id IS NULL OR v.person_id = $2) AND v.subject IN ('', $3)", [change.Setting, change.Person ?? Guid.Empty, change.Subject], ct);
@@ -283,7 +286,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
                 if (who is not null) await CheckAsync(connection, transaction, change, who, limits: after.Value == row.Says.Value && after != row.Says, ct);
                 if (after == row.Says)
                 {
-                    same.Add(row);
+                    said.Add(row);
                     continue;
                 }
 
@@ -301,12 +304,13 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
                 row = row with { Says = after };
                 await KeepAsync(connection, transaction, row, version, who?.Id, at, ct);
                 await NoteAsync(connection, transaction, row, before, who?.Id, at, ct);
-                changed.Add(row);
+                said.Add(row);
             }
 
             // One that's as it was here may not be where an older version looks. It was just said again, so that's what it is there too, or the other would be taken up later as the newer.
-            await OldPlaces.WriteAsync(connection, transaction, [.. changed, .. same], reader, version, who?.Id, at, ct);
+            await OldPlaces.WriteAsync(connection, transaction, said, reader, version, who?.Id, at, ct);
             await transaction.CommitAsync(ct);
+            changed.AddRange(said);
         }
 
         await AfterwardsAsync(changed);

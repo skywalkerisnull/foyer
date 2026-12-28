@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Foyer.Chores;
 using Foyer.Host.Home;
+using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
 using Foyer.StandIns;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,7 +25,7 @@ public sealed class SettingsCascadeTests(Services services)
     private static Setting Of(Arrangement foyer, string id) => foyer.Front.Services.GetRequiredService<ModuleSet>().Settings.Single(s => s.Setting.Id == id).Setting;
 
     /// <summary>One who runs Foyer too.</summary>
-    private static Asker Adult(Guid? id) => new(Standing.Adult, Runs: true, IsAssistant: false, _ => true, id);
+    private static Asker Adult(Guid? id) => new(Standing.Adult, Runs: true, IsAssistant: false, new HashSet<string>(), id);
 
     private static async Task UntilAsync(Func<bool> right)
     {
@@ -144,6 +145,30 @@ public sealed class SettingsCascadeTests(Services services)
         await Writer(foyer).WriteAsync([SettingChange.Value("alpha.seats", From.Household, "6")], Adult(me), Ct);
         await Task.Delay(2500, Ct);
         Assert.Equal(("6", "6"), (await AskAsync(foyer, "SELECT value FROM home.settings WHERE id = 'alpha.seats'"), Reader(foyer, "alpha").Work(Of(foyer, "alpha.seats"), Whom.Home).Value));
+        Assert.Equal("none 6, 6 9, 9 6", await AskAsync(foyer, "SELECT string_agg(coalesce(value_before, 'none') || ' ' || coalesce(value, 'none'), ', ' ORDER BY id) FROM home.setting_changes WHERE setting = 'alpha.seats'"));
+        // Off in the older one, and at once something else here that's kept in the same row there: off it stays.
+        await Writer(foyer).WriteAsync([SettingChange.Value("alpha.dinner.on", From.Person, "true", me)], Adult(me), Ct);
+        await AskAsync(foyer, "UPDATE home.notification_choices SET enabled = false WHERE kind = 'alpha.dinner'");
+        await Writer(foyer).WriteAsync([SettingChange.Value("alpha.dinner" + NotificationSettings.Days, From.Person, "3", me)], Adult(me), Ct);
+        Assert.Equal((false, "false"), (await AskAsync(foyer, "SELECT enabled FROM home.notification_choices WHERE kind = 'alpha.dinner'"), Reader(foyer, "foyer").Work(Of(foyer, "alpha.dinner.on"), Whom.Person("alex")).Value));
+        await UntilAsync(() => Reader(foyer, "alpha").Work(Of(foyer, "alpha.dinner" + NotificationSettings.Days), Whom.Person("alex")).Value == "3");
+        Assert.Equal("false", Reader(foyer, "alpha").Work(Of(foyer, "alpha.dinner.on"), Whom.Person("alex")).Value);
+    }
+
+    /// <summary>A setting only for those with one of its part's permissions, changed at Foyer's own address, which is in no part.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task One_that_needs_a_permission_is_for_whoever_has_it(bool split)
+    {
+        var info = new ChoresPart().Info with { Settings = [Setting.Number("chores.most", "Chores:Most", "Most jobs", "For each child in a day.", 3, 1, 9) with { Needs = "chores.change" }] };
+        await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "chores"], () => [new Alpha(), new ChoresPart { Info = info }], null);
+        using var parent = await foyer.ApiAsync("parent");
+        async Task<HttpStatusCode> SetAsync(string value) => (await parent.PutAsJsonAsync("/v1/settings/chores.most", new { value }, Ct)).StatusCode;
+        Assert.Equal(HttpStatusCode.OK, await SetAsync("5"));
+        var id = (await parent.GetFromJsonAsync<JsonElement>("/v1/people/me/access", Ct)).GetProperty("personId").GetString();
+        (await parent.PatchAsJsonAsync($"/v1/people/{id}/access", new { changes = new Dictionary<string, bool> { ["chores.change"] = false } }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, await SetAsync("6"));
+        Assert.Equal("5", Reader(foyer, "chores").Work(Of(foyer, "chores.most"), Whom.Home).Value);
     }
 
     /// <summary>However it's asked for: the one place that writes looks at whose it is to say.</summary>
@@ -155,7 +180,7 @@ public sealed class SettingsCascadeTests(Services services)
         using var gran = await foyer.SignInAsync("gran");
         using var robin = await foyer.SignInAsync("child-robin");
         var (me, hers, childs) = (await IdAsync(foyer, "alex"), await IdAsync(foyer, "gran"), await IdAsync(foyer, "child-robin"));
-        Asker adult = new(Standing.Adult, false, false, _ => false, me), child = new(Standing.Child, false, false, _ => false, childs), assistant = new(Standing.Adult, true, true, _ => true, me);
+        Asker adult = new(Standing.Adult, false, false, new HashSet<string>(), me), child = new(Standing.Child, false, false, new HashSet<string>(), childs), assistant = new(Standing.Adult, true, true, new HashSet<string>(), me);
         Task Set(Asker who, From at, Guid? person = null) => Writer(foyer).WriteAsync([SettingChange.Value("home.time_zone", at, "Australia/Perth", person)], who, Ct);
         foreach (var no in new Func<Task>[] { () => Set(child, From.Household), () => Set(assistant, From.Household), () => Set(assistant, From.Person, me), () => Set(adult, From.Person, hers), () => Set(child, From.Person, me) })
         {

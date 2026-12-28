@@ -16,6 +16,8 @@ public sealed partial class AllSettingsTests
     private static readonly ModuleSet StandIns = new([new Alpha(), new Beta(), new Gamma(), new ChoresPart()], new ConfigurationBuilder().Build());
     private static readonly IReadOnlyList<(string Part, Setting Setting)> Everything = [.. Real.Settings.Concat(StandIns.Settings).DistinctBy(s => s.Setting.Id)];
 
+    private static readonly HashSet<string> All = [.. Real.Known.Concat(StandIns.Known).SelectMany(m => m.Permissions ?? []).Select(p => p.Id)];
+
     public static TheoryData<string> Ids => [.. Everything.Select(s => s.Setting.Id)];
 
     private static Setting Of(string id) => Everything.Single(s => s.Setting.Id == id).Setting;
@@ -97,7 +99,7 @@ public sealed partial class AllSettingsTests
     public void Nobody_sets_what_isnt_theirs(string id)
     {
         var setting = Of(id);
-        Asker Who(Standing standing, bool runs = false, bool assistant = false) => new(standing, runs, assistant, _ => true);
+        Asker Who(Standing standing, bool runs = false, bool assistant = false) => new(standing, runs, assistant, All);
         foreach (var level in Levels)
         {
             foreach (var (own, childs) in new[] { (false, false), (true, false), (false, true), (true, true) })

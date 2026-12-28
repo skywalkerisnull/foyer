@@ -33,13 +33,16 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
     }
 
     /// <summary>What they may do in a part: nothing in one they can't open.</summary>
-    public async Task<IReadOnlySet<string>> PermissionsAsync(string id, ClaimsPrincipal user, CancellationToken ct = default)
+    public async Task<IReadOnlySet<string>> PermissionsAsync(string id, ClaimsPrincipal user, CancellationToken ct = default) => In(await KnownAsync(ct), modules.Known.Where(m => m.Id == id), user);
+
+    /// <summary>What they may do in every part, for what isn't in one.</summary>
+    public async Task<IReadOnlySet<string>> PermissionsAsync(ClaimsPrincipal user, CancellationToken ct = default) => In(await KnownAsync(ct), modules.Known, user);
+
+    private static HashSet<string> In(Known known, IEnumerable<ModuleInfo> which, ClaimsPrincipal user)
     {
-        var known = await KnownAsync(ct);
         var said = known.Of(user);
-        return known.Parts.GetValueOrDefault(id) is { } part && PartRules.MayOpen(part, user.IsMember(), user.IsAdult(), said)
-            ? modules.Known.First(m => m.Id == id).Permissions?.Where(p => PartRules.Has(p, user.IsAdult(), said) && (p.Assistants || !user.IsAssistant())).Select(p => p.Id).ToHashSet(StringComparer.Ordinal) ?? []
-            : new HashSet<string>();
+        return [.. which.Where(m => known.Parts.GetValueOrDefault(m.Id) is { } part && PartRules.MayOpen(part, user.IsMember(), user.IsAdult(), said))
+            .SelectMany(m => m.Permissions ?? []).Where(p => PartRules.Has(p, user.IsAdult(), said) && (p.Assistants || !user.IsAssistant())).Select(p => p.Id)];
     }
 
     /// <summary>The name of the time zone a person's browser last was in, or null when it hasn't said.</summary>

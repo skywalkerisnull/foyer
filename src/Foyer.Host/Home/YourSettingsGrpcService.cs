@@ -1,0 +1,75 @@
+using Foyer.Contracts.Home.V1;
+using Foyer.Host.Infrastructure;
+using Foyer.Host.Parts;
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+using Contract = Foyer.Contracts.Home.V1.YourSetting;
+
+namespace Foyer.Host.Home;
+
+[Authorize(Policy = Policies.Member)]
+internal sealed class YourSettingsGrpcService(HouseholdSettings house, SettingsReader reader, ModuleSet modules, PartsStore parts, PersonDirectory people, IConfiguration configuration) : YourSettingsService.YourSettingsServiceBase
+{
+    public override async Task<ListYourSettingsResponse> ListYourSettings(ListYourSettingsRequest request, ServerCallContext context)
+    {
+        var who = await WhoAsync(context);
+        // What another container has just kept, too.
+        await house.TakeUpAsync(context.CancellationToken);
+        return new() { Settings = { from s in await TheirsAsync(who, context) select ToContract(s.Part, s.Setting, who.Id!.Value) } };
+    }
+
+    public override async Task<UpdateYourSettingResponse> UpdateYourSetting(UpdateYourSettingRequest request, ServerCallContext context)
+    {
+        var who = await WhoAsync(context);
+        if ((await TheirsAsync(who, context)).FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting } found) throw RpcErrors.NotFound("Setting");
+        var value = request.HasValue ? setting.Read(request.Value) ?? throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.") : null;
+        try
+        {
+            await house.WriteAsync([SettingChange.Value(setting.Id, From.Person, value, who.Id)], who, context.CancellationToken);
+        }
+        catch (SettingNotTheirsException no)
+        {
+            throw RpcErrors.PermissionDenied(no.Message);
+        }
+        catch (SettingRefusedException no)
+        {
+            throw RpcErrors.Invalid("value", no.Message);
+        }
+
+        return new() { Setting = ToContract(found.Part, setting, who.Id!.Value) };
+    }
+
+    private async Task<Asker> WhoAsync(ServerCallContext context)
+    {
+        var user = context.GetHttpContext().User;
+        var me = await people.EnsureAsync(PeopleRules.Read(user) ?? throw RpcErrors.PermissionDenied("Sign in as someone in the household."), context.CancellationToken);
+        return await Asker.OfAsync(user, me.Id, configuration, parts, context.CancellationToken);
+    }
+
+    /// <summary>What they may choose for themselves: of Foyer, and of the parts that are on and open to them.</summary>
+    private async Task<List<(string Part, Foyer.Setting Setting)>> TheirsAsync(Asker who, ServerCallContext context)
+    {
+        var theirs = new List<(string, Foyer.Setting)>();
+        foreach (var (part, setting) in modules.Settings)
+        {
+            // Where someone is matters to their time zone, so it's asked for by itself.
+            if (setting.Id == HomeSettings.TimeZone.Id || !SettingsGrpcService.HasKind(setting) || !SettingRules.MaySet(setting, From.Person, who, own: true)) continue;
+            if (part == ModuleSet.Home || await parts.StateAsync(part, context.GetHttpContext().User, ct: context.CancellationToken) != PartState.Hidden) theirs.Add((part, setting));
+        }
+
+        return theirs;
+    }
+
+    private Contract ToContract(string part, Foyer.Setting setting, Guid me)
+    {
+        var worked = reader.Work(setting, me);
+        var contract = new Contract
+        {
+            Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Kind = SettingsGrpcService.KindOf(setting), Value = worked.Value, Household = reader.Work(setting, Whom.Home).Value,
+            Least = worked.Bounds.Least, Most = worked.Bounds.Most, Locked = worked.Locked is { } level && level < From.Person,
+        };
+        if (reader.Kept.Says(setting.Id, From.Person, me)?.Value is { } chosen) contract.Chosen = chosen;
+        contract.Choices.AddRange((setting.Choices ?? []).Where(c => worked.Bounds.Choices?.Contains(c.Value, StringComparer.Ordinal) != false).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }));
+        return contract;
+    }
+}

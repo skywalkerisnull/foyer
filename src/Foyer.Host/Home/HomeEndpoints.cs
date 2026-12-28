@@ -167,6 +167,20 @@ internal static class HomeEndpoints
             }
         });
 
+        // Nothing chosen follows the household.
+        app.MapPost("/calendar/weeks", async ([FromForm] string? day, HomeClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                await api.ChooseYourSettingAsync(HouseWeeks.Setting.Id, string.IsNullOrEmpty(day) ? null : day, ct);
+                return Results.LocalRedirect("/calendar/calendars?weeks=saved#weeks");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect($"/calendar/calendars?error={Uri.EscapeDataString(ex.Message)}");
+            }
+        });
+
         app.MapPost("/calendar/add", async ([FromForm] string? address, [FromForm] string? name, [FromForm] int sharing, HomeClient api, CancellationToken ct) =>
         {
             try

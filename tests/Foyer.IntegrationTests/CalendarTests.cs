@@ -335,8 +335,42 @@ public sealed class CalendarTests(Services services)
         // Any part can ask, wherever it runs, within a couple of seconds.
         await Task.Delay(3000, Ct);
         Assert.Equal(DayOfWeek.Saturday, foyer.Of("alpha").Services.GetRequiredService<IWeeks>().Home);
-        Assert.Contains("Weeks start on Saturday", await alex.GetStringAsync("/calendar/calendars", Ct));
-        Assert.DoesNotContain("Weeks start on", await (await foyer.SignInAsync("child-robin")).GetStringAsync("/calendar/calendars", Ct));
+        Assert.Contains("weeks start on Saturday", await alex.GetStringAsync("/calendar/calendars", Ct));
+        Assert.DoesNotContain("Change it in Settings", await (await foyer.SignInAsync("child-robin")).GetStringAsync("/calendar/calendars", Ct));
+    }
+
+    /// <summary>Each to their own, a child too: it's theirs alone, whatever the household then chooses, until they follow it again.</summary>
+    [Theory, MemberData(nameof(Both)), SettingAttribute("home.week_starts")]
+    public async Task Weeks_start_on_the_day_a_person_chose_for_themselves(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var parent = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        const string Mine = "/v1/people/me/settings";
+        async Task<(string Value, string? Chosen, string Household)> HasAsync(HttpClient http)
+        {
+            var one = (await http.GetFromJsonAsync<JsonElement>(Mine, Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "home.week_starts");
+            Assert.Equal(7, one.GetProperty("choices").GetArrayLength());
+            return (one.GetProperty("value").GetString()!, one.TryGetProperty("chosen", out var c) ? c.GetString() : null, one.GetProperty("household").GetString()!);
+        }
+
+        Assert.Equal(("Monday", null, "Monday"), await HasAsync(child));
+        (await child.PutAsJsonAsync(Mine + "/home.week_starts", new { value = "Sunday" }, Ct)).EnsureSuccessStatusCode();
+        (await parent.PutAsJsonAsync("/v1/settings/home.week_starts", new { value = "Saturday" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal((("Sunday", "Sunday", "Saturday"), ("Saturday", null, "Saturday")), (await HasAsync(child), await HasAsync(parent)));
+        Assert.Equal(HttpStatusCode.BadRequest, (await child.PutAsJsonAsync(Mine + "/home.week_starts", new { value = "Someday" }, Ct)).StatusCode);
+        // The home's alone, one there's no such thing as, and one with an address of its own.
+        foreach (var no in new[] { "home.assistants", "home.nothing", "home.time_zone" }) Assert.Equal(HttpStatusCode.NotFound, (await parent.PutAsJsonAsync($"{Mine}/{no}", new { value = "true" }, Ct)).StatusCode);
+        (await child.PutAsJsonAsync(Mine + "/home.week_starts", new { }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(("Saturday", null, "Saturday"), await HasAsync(child));
+
+        // From the page, and on the calendar.
+        using var robin = await foyer.SignInAsync("child-robin");
+        async Task<DayOfWeek> FirstAsync(HttpClient http) => DateOnly.Parse(System.Text.RegularExpressions.Regex.Match(await http.GetStringAsync("/calendar?view=month", Ct), "id=\"p-([^\"]+)\"").Groups[1].Value).DayOfWeek;
+        var token = System.Text.RegularExpressions.Regex.Match(await robin.GetStringAsync("/calendar/calendars", Ct), "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+        (await robin.PostAsync("/calendar/weeks", new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("day", "Wednesday")]), Ct)).EnsureSuccessStatusCode();
+        using var alex = await foyer.SignInAsync("alex");
+        Assert.Equal((DayOfWeek.Wednesday, DayOfWeek.Saturday), (await FirstAsync(robin), await FirstAsync(alex)));
     }
 
     /// <summary>This month's days that are over are read too, and what's kept of them is only what's shared.</summary>

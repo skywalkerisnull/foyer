@@ -25,6 +25,24 @@ service SettingsService {
   }
 }
 
+// What each person decides for themselves, where the household lets people differ. A child may change their own, a few settings apart, and no assistant may.
+// Your time zone and your notifications have services of their own.
+service YourSettingsService {
+  // Lists what the caller may choose for themselves.
+  rpc ListYourSettings(ListYourSettingsRequest) returns (ListYourSettingsResponse) {
+    option (google.api.http) = {get: "/v1/people/me/settings"};
+  }
+
+  // Chooses for the caller only. INVALID_ARGUMENT when it can't have that value.
+  rpc UpdateYourSetting(UpdateYourSettingRequest) returns (UpdateYourSettingResponse) {
+    option (google.api.http) = {
+      put: "/v1/people/me/settings/{id}"
+      body: "*"
+      response_body: "setting"
+    };
+  }
+}
+
 enum SettingKind {
   SETTING_KIND_UNSPECIFIED = 0;
   // On or off: "true" or "false".
@@ -78,4 +96,41 @@ message UpdateSettingRequest {
 
 message UpdateSettingResponse {
   Setting setting = 1;
+}
+
+message YourSetting {
+  string id = 1;
+  // The part's id, or "home".
+  string part = 2;
+  string title = 3;
+  string description = 4;
+  SettingKind kind = 5;
+  // What it is for the caller now.
+  string value = 6;
+  // What the caller chose. Left out while they follow the household.
+  optional string chosen = 7;
+  // What it is for the household, and so for anyone who hasn't chosen.
+  string household = 8;
+  // What the caller may choose, which can be less than there is.
+  repeated SettingChoice choices = 9;
+  int32 least = 10;
+  int32 most = 11;
+  // Settled for everyone. What the caller chose is kept, and not used.
+  bool locked = 12;
+}
+
+message ListYourSettingsRequest {}
+
+message ListYourSettingsResponse {
+  repeated YourSetting settings = 1;
+}
+
+message UpdateYourSettingRequest {
+  string id = 1;
+  // Left out, the caller follows the household again.
+  optional string value = 2;
+}
+
+message UpdateYourSettingResponse {
+  YourSetting setting = 1;
 }

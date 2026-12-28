@@ -11,7 +11,7 @@ using Contract = Foyer.Contracts.Home.V1.Setting;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Adult)]
-internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, HomeDbContext db, IConfiguration configuration) : SettingsService.SettingsServiceBase
+internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, PartsStore parts, HomeDbContext db, IConfiguration configuration) : SettingsService.SettingsServiceBase
 {
     public override async Task<ListSettingsResponse> ListSettings(ListSettingsRequest request, ServerCallContext context)
     {
@@ -30,7 +30,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         var by = PeopleRules.Read(context.GetHttpContext().User) is { } signIn ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) : null;
         try
         {
-            await settings.ChooseAsync(setting, value, Asker.Of(context.GetHttpContext().User, by, configuration), ct);
+            await settings.ChooseAsync(setting, value, await Asker.OfAsync(context.GetHttpContext().User, by, configuration, parts, ct), ct);
         }
         catch (SettingNotTheirsException no)
         {
@@ -64,16 +64,21 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
     /// <summary>What there is to set, as far as this adult is concerned. Of a part closed to them, nothing: it could be what the part asks a model for, or how often (ADR-0013).</summary>
     internal static IReadOnlyList<(string Part, Foyer.Setting Setting)> Theirs(ModuleSet modules, IReadOnlySet<string> closed, IConfiguration configuration) =>
         [.. modules.Settings.Where(s => s.Part == ModuleSet.Home || modules.IsInstalled(s.Part))
-            // The page has no way yet to show the kinds after these, nor what isn't the home's alone.
-            .Where(s => s.Setting is { Key: not null, Kind: <= SettingKind.TimeZone, Lowest: not SettingLevel.Platform })
+            .Where(s => s.Setting is { Key: not null, Lowest: not SettingLevel.Platform } && HasKind(s.Setting))
             .Where(s => !modules.Features.ContainsKey(s.Setting.Id) && !closed.Contains(s.Part) && (!Lumen.LumenSettings.IsOne(s.Setting) || Lumen.LumenOptions.IsSet(configuration)))];
+
+    /// <summary>Whether the page has a way to show it. It has none yet for lengths of time, sizes, times and lists.</summary>
+    internal static bool HasKind(Foyer.Setting setting) => setting.Kind is <= SettingKind.TimeZone or SettingKind.Weekday;
+
+    /// <summary>A weekday is one of seven choices to whoever draws it.</summary>
+    internal static Contracts.Home.V1.SettingKind KindOf(Foyer.Setting setting) => setting.Kind == SettingKind.Weekday ? Contracts.Home.V1.SettingKind.Choice : (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1);
 
     private Contract ToContract(string part, Foyer.Setting setting, SettingRow? row)
     {
         var usual = setting.Read(row?.Usual) ?? setting.Usual;
         var contract = new Contract
         {
-            Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1),
+            Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Kind = KindOf(setting),
             Value = reader.Work(setting, Whom.Home).Value, UsualValue = usual, Least = setting.Least, Most = setting.Most, ChangedBy = row?.ChangedBy ?? "", ChangedAt = row?.ChangedAt?.ToTimestamp(),
         };
         contract.Choices.AddRange((setting.Choices ?? []).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }));

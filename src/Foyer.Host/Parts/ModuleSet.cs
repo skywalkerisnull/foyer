@@ -69,6 +69,7 @@ public sealed class ModuleSet
         {
             if (!s.Id.StartsWith(part + ".", StringComparison.Ordinal) || s.Id.Length > 80) throw new InvalidOperationException($"A setting can't be called '{s.Id}': it starts with its part's id and a dot.");
             if (s.Fault is { } fault) throw new InvalidOperationException($"{s.Id} {fault}.");
+            if (s.Needs is { } needs && !permissions.Contains((part, needs))) throw new InvalidOperationException($"{s.Id} needs '{needs}', which isn't a permission of its part's.");
             if (Notifications.NotificationSettings.KindOf(s.Id) is not null) throw new InvalidOperationException($"A setting can't be called '{s.Id}': notifications' own end like that.");
         }
 

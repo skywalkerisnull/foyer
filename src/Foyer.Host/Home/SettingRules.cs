@@ -41,11 +41,12 @@ internal sealed record Worked(string Value, From Of, Bounds Bounds, From? Locked
 /// <summary>Who wants to change a setting, by what matters to whether they may.</summary>
 /// <param name="Id">Themselves, so that what's their own is known.</param>
 /// <param name="Runs">Named in <c>Foyer:RunBy</c>.</param>
-/// <param name="May">Whether they have a permission.</param>
-internal sealed record Asker(Standing Standing, bool Runs, bool IsAssistant, Func<string, bool> May, Guid? Id = null)
+/// <param name="May">The permissions they have, in every part.</param>
+internal sealed record Asker(Standing Standing, bool Runs, bool IsAssistant, IReadOnlySet<string> May, Guid? Id = null)
 {
-    public static Asker Of(ClaimsPrincipal user, Guid? id, IConfiguration configuration) =>
-        new(user.IsAdult() ? Standing.Adult : user.IsMember() ? Standing.Child : Standing.Guest, ServersOwn.Names(configuration, RunsFoyer.Key, user), user.IsAssistant(), user.May, id);
+    /// <summary>Whoever is asking. What they may do in each part is asked of the parts: a request to Foyer's own API is in none, so nothing on it says.</summary>
+    public static async Task<Asker> OfAsync(ClaimsPrincipal user, Guid? id, IConfiguration configuration, PartsStore parts, CancellationToken ct) =>
+        new(user.IsAdult() ? Standing.Adult : user.IsMember() ? Standing.Child : Standing.Guest, ServersOwn.Names(configuration, RunsFoyer.Key, user), user.IsAssistant(), await parts.PermissionsAsync(user, ct), id);
 }
 
 internal enum Standing { Adult, Child, Guest }
@@ -129,7 +130,7 @@ internal static class SettingRules
     public static bool MaySet(Setting setting, From at, Asker who, bool own = false, bool childs = false, bool limits = false) => !who.IsAssistant && (limits ? Counts(setting, at) : Holds(setting, at)) && at switch
     {
         From.Platform => who.Runs,
-        From.Household or From.Subject => who.Standing == Standing.Adult && (setting.Needs is null || who.May(setting.Needs)),
+        From.Household or From.Subject => who.Standing == Standing.Adult && (setting.Needs is null || who.May.Contains(setting.Needs)),
         From.Person => own ? who.Standing switch { Standing.Adult => true, Standing.Child => setting.Children, _ => setting.Guests } : who.Standing == Standing.Adult && childs,
         _ => false,
     };
