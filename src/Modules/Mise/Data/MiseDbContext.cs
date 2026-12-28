@@ -31,6 +31,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     public DbSet<KitchenTimerEntity> KitchenTimers => Set<KitchenTimerEntity>();
     public DbSet<SentChangeEntity> SentChanges => Set<SentChangeEntity>();
     public DbSet<MealEntryCookEntity> MealEntryCooks => Set<MealEntryCookEntity>();
+    public DbSet<WeekChangeEntity> WeekChanges => Set<WeekChangeEntity>();
+    public DbSet<WeekChangeMealEntity> WeekChangeMeals => Set<WeekChangeMealEntity>();
 
     /// <summary>PostgreSQL's array_to_string, so tag search can run in the database.</summary>
     public static string ArrayToString(string[] array, string separator) => throw new NotSupportedException("Database-only function.");
@@ -575,6 +577,29 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(x => x.PersonId).HasColumnName("person_id");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => x.PersonId);
+        });
+
+        model.Entity<WeekChangeEntity>(e =>
+        {
+            e.ToTable("week_changes", t => t.HasCheckConstraint("ck_week_changes_days", "starts BETWEEN 0 AND 6 AND was BETWEEN 0 AND 6 AND starts <> was"));
+            e.HasKey(c => c.Number);
+            e.Property(c => c.Number).HasColumnName("number").ValueGeneratedNever();
+            e.Property(c => c.Starts).HasColumnName("starts");
+            e.Property(c => c.Was).HasColumnName("was");
+            e.Property(c => c.PutBack).HasColumnName("put_back");
+            e.Property(c => c.ChangedBy).HasColumnName("changed_by").HasMaxLength(200).IsRequired();
+            e.Property(c => c.ChangedAt).HasColumnName("changed_at");
+        });
+
+        model.Entity<WeekChangeMealEntity>(e =>
+        {
+            e.ToTable("week_change_meals");
+            e.HasKey(m => m.EntryId);
+            e.Property(m => m.EntryId).HasColumnName("entry_id").ValueGeneratedNever();
+            e.Property(m => m.Date).HasColumnName("date");
+            e.Property(m => m.Before).HasColumnName("before");
+            e.Property(m => m.Given).HasColumnName("given");
+            e.HasOne<MealEntryEntity>().WithOne().HasForeignKey<WeekChangeMealEntity>(m => m.EntryId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<SentChangeEntity>(e =>

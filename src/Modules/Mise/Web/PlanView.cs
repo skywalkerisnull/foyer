@@ -46,12 +46,12 @@ public static class PlanView
 
     /// <summary>
     /// The week as the plan page shows it. Tonight is today's day when the week holds it. AskAbout (parents, this
-    /// week only) is last night's first planned dinner not yet marked as had; on a Saturday it comes from
+    /// week only) is last night's first planned dinner not yet marked as had; on a week's first day it comes from
     /// <paramref name="previousWeek"/>. UseSoonFreezer lists the stale freezer batches.
     /// </summary>
     public static PlanModel Build(Week week, Week? previousWeek, DateOnly today, bool canPlan, IReadOnlyList<FreezerBatch> freezer, string? error)
     {
-        var start = Weeks.TryParse(week.WeekStart, out var s) ? Weeks.StartOf(s) : Weeks.StartOf(today);
+        var start = Weeks.TryParse(week.WeekStart, out var s) ? s : today;
         var days = Days(week, start);
         var tonight = days.FirstOrDefault(d => d.Date == today);
 
@@ -69,7 +69,7 @@ public static class PlanView
     }
 
     /// <summary>A week's seven days, as <see cref="Build"/> makes them.</summary>
-    public static IReadOnlyList<DayPlan> DaysOf(Week week) => Weeks.TryParse(week.WeekStart, out var start) ? Days(week, Weeks.StartOf(start)) : [];
+    public static IReadOnlyList<DayPlan> DaysOf(Week week) => Weeks.TryParse(week.WeekStart, out var start) ? Days(week, start) : [];
 
     private static List<DayPlan> Days(Week week, DateOnly start) =>
         Weeks.Days(start).Select(d => new DayPlan(d, Order(week.Entries.Where(e => e.Date == Weeks.ToText(d))))).ToList();
@@ -114,7 +114,7 @@ public static class PlanView
 
     private static readonly CultureInfo Au = CultureInfo.GetCultureInfo("en-AU");
 
-    /// <summary>A Saturday–Friday week as one line: "Sat 19 – Fri 25 December" (both months named when it spans two).</summary>
+    /// <summary>A week as one line: "Sat 19 – Fri 25 December" (both months named when it spans two).</summary>
     public static string WeekRange(DateOnly weekStart)
     {
         var end = weekStart.AddDays(6);
@@ -360,7 +360,7 @@ public sealed class AddMealRequest
     public string[]? Days { get; set; }
     /// <summary>The form carried "Which days?", so no <see cref="Days"/> means none ticked (not the opened day).</summary>
     public bool DaysPosted { get; set; }
-    /// <summary>The Saturday of the week the day picker shows.</summary>
+    /// <summary>The first day of the week the day picker shows.</summary>
     public string? BulkWeek { get; set; }
     /// <summary>"once" or "each"; empty follows the recipe's batch cooking flag.</summary>
     public string? Cooking { get; set; }
@@ -459,7 +459,7 @@ public sealed record AddMealModel(
         ? $"Plan {PickedChoices[0].Title} for {BulkDays.Count(BulkDaysTicked)}"
         : MealText.PlanButton(Kind, PickedChoices.Count, PickedChoices.FirstOrDefault()?.Title, Date);
 
-    /// <summary>The Saturday of the week "Which days?" shows: the opened day's week unless stepped on.</summary>
+    /// <summary>The first day of the week "Which days?" shows: the opened day's week unless stepped on.</summary>
     public DateOnly? BulkWeek { get; init; }
 
     /// <summary>The days ticked under "Which days?" (the opened day and slot until changed), in order.</summary>
@@ -490,9 +490,9 @@ public sealed record AddMealModel(
     public bool IsTicked(DateOnly date, MealSlot slot) => BulkDaysTicked.Contains(new BatchDay(date, slot));
 
     /// <summary>Whether the picker can step back to an earlier week (not before the opened day's).</summary>
-    public bool CanStepBack => BulkWeek is { } w && Date is { } d && w > Weeks.StartOf(d);
+    public bool CanStepBack => BulkWeek is { } w && Date is { } d && w > Weeks.StartOf(d, Ways.WeekStarts);
 
-    public bool CanStepOn => BulkWeek is { } w && Date is { } d && w < Weeks.StartOf(d).AddDays(7 * Ways.WeeksAhead);
+    public bool CanStepOn => BulkWeek is { } w && Date is { } d && w < Weeks.StartOf(d, Ways.WeekStarts).AddDays(7 * Ways.WeeksAhead);
 
     /// <summary>The one ticked row, when it's a recipe (cook once or each time applies).</summary>
     public AddChoice? PickedRecipe => PickedChoices is [{ Kind: MealKind.Recipe, IsSaved: false } one] ? one : null;
@@ -609,7 +609,7 @@ public sealed record AddMealModel(
     public static async Task<AddMealModel> LoadAsync(MiseApiClient api, string? week, AddMealRequest request, DateOnly today, PlanWays ways, CancellationToken ct)
     {
         DateOnly? date = Weeks.TryParse(request.Date, out var d) ? d : null;
-        var start = date is { } known ? Weeks.StartOf(known) : Weeks.StartOf(Weeks.TryParse(week, out var w) ? w : today);
+        var start = Weeks.StartOf(date ?? (Weeks.TryParse(week, out var w) ? w : today), ways.WeekStarts);
         var slot = MealSlots.Parse(request.Slot) ?? ways.NewMeal;
         var picks = (request.Pick ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).Distinct(StringComparer.Ordinal).ToList();
         var kind = AddMealChoices.Kind(request.Kind, picks.FirstOrDefault());
@@ -645,7 +645,7 @@ public sealed record AddMealModel(
                 break;
             case MealKind.Leftovers when date is { } day:
                 var entries = new List<MealEntry>((await api.GetWeekAsync(Weeks.ToText(start), ct)).Entries);
-                var earliest = Weeks.StartOf(day.AddDays(-ways.LeftoversLatest));
+                var earliest = Weeks.StartOf(day.AddDays(-ways.LeftoversLatest), ways.WeekStarts);
                 if (earliest < start) entries.AddRange((await api.GetWeekAsync(Weeks.ToText(earliest), ct)).Entries);
                 (choices, unusable) = AddMealChoices.Leftovers(day, entries, ways.LeftoversLatest);
                 // With people, leftovers serve whoever's eating them unless typed.
@@ -684,7 +684,7 @@ public sealed record AddMealModel(
         if (date is { } opened)
         {
             // "Which days?": what was ticked (the opened day and slot to begin with), in the week stepped to.
-            var openedWeek = Weeks.StartOf(opened);
+            var openedWeek = Weeks.StartOf(opened, ways.WeekStarts);
             model = model with
             {
                 BulkWeek = BulkDays.Clamp(Weeks.TryParse(request.BulkWeek, out var shown) ? shown : openedWeek, openedWeek, ways.WeeksAhead),

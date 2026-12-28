@@ -1,7 +1,18 @@
 @* One of the home's settings: its value, where that came from, and the way back; and under it the same for each child, or whatever its part looks after, when it can be chosen for one. A switch is saved as it's changed, and its button is for a browser without JavaScript. A list or a box changes at each key, so
    those have to be saved. One that isn't theirs to change is only told. *@
 @using Kind = Foyer.Contracts.Home.V1.SettingKind
-@if (Of.YoursToChange)
+@if (Of.OwnPage.Length > 0 || Of.ValueUnavailable)
+{
+    <div class="li part setting" id="@Of.Id">
+        <span class="grow"><strong>@Of.Title</strong><small>@Of.Description @(Of.ValueUnavailable ? $"{Part} isn't running just now." : SettingsLook.Where(Of, Zone))</small></span>
+        @if (!Of.ValueUnavailable)
+        {
+            <span>@SettingsLook.Words(Of, Of.Value)</span>
+            @if (Of.YoursToChange) { <a class="btn" href="@Of.OwnPage" aria-label="Change @Of.Title.ToLowerInvariant()">Change</a> }
+        }
+    </div>
+}
+else if (Of.YoursToChange)
 {
     <form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@Of.Id" method="post" action="/settings/value">
         <AntiforgeryToken />

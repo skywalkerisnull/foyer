@@ -440,7 +440,7 @@ public class NotificationApiTests(MiseFixture fixture)
         var thaw = Assert.Single(To(earlyPhone), p => p.Title.Contains(name, StringComparison.OrdinalIgnoreCase));
         Assert.Equal($"Move the {NotificationRules.InSentence(name)} to the fridge", thaw.Title);
         Assert.Contains("dinner", thaw.Body);
-        Assert.Equal($"/mise/plan/{Mise.Server.Plans.Weeks.ToText(Mise.Server.Plans.Weeks.StartOf(date))}/day/{date:yyyy-MM-dd}", thaw.Path);
+        Assert.Equal($"/mise/plan/{date:yyyy-MM-dd}/day/{date:yyyy-MM-dd}", thaw.Path);
         Assert.DoesNotContain(To(myPhone), p => p.Title.Contains(name, StringComparison.OrdinalIgnoreCase));
 
         // The day before at 5 (the default): me, once.

@@ -1,3 +1,4 @@
+using Mise.Server.Plans;
 using Mise.Contracts.Plans.V1;
 using Mise.Server.Web;
 using static Mise.UnitTests.Web.PlanSamples;
@@ -50,8 +51,8 @@ public class PlanModelTests
     /// <summary>The plan with the weeks its range reaches into, as PlanLoader gives it.</summary>
     private static PlanModel Ranged(PlanRange? range, DateOnly today, bool earlier = false)
     {
-        var week = new Week { WeekStart = PlanModel.WeekOf(today) };
-        var days = PlanRanges.WeeksOf(range ?? PlanRange.Week, today, PlanWays.Usual).SelectMany(w => PlanView.DaysOf(new Week { WeekStart = PlanModel.WeekOf(w) }));
+        var week = new Week { WeekStart = Weeks.ToText(Weeks.StartOf(today, DayOfWeek.Saturday)) };
+        var days = PlanRanges.WeeksOf(range ?? PlanRange.Week, today, PlanWays.Usual).SelectMany(w => PlanView.DaysOf(new Week { WeekStart = Weeks.ToText(Weeks.StartOf(w, DayOfWeek.Saturday)) }));
         return Build(week, today) with { Range = range, Earlier = earlier, Days = [.. days] };
     }
 
@@ -64,8 +65,8 @@ public class PlanModelTests
     public void The_days_gone_by_are_called_what_they_are(string today, int back, string title)
     {
         var (on, ways) = (DateOnly.Parse(today, System.Globalization.CultureInfo.InvariantCulture), PlanWays.Usual with { DaysBack = back });
-        var days = PlanRanges.WeeksOf(PlanRange.Rolling, on, ways).SelectMany(w => PlanView.DaysOf(new Week { WeekStart = PlanModel.WeekOf(w) }));
-        var model = Build(new Week { WeekStart = PlanModel.WeekOf(on) }, on) with { Range = PlanRange.Rolling, Days = [.. days], Ways = ways };
+        var days = PlanRanges.WeeksOf(PlanRange.Rolling, on, ways).SelectMany(w => PlanView.DaysOf(new Week { WeekStart = Weeks.ToText(Weeks.StartOf(w, DayOfWeek.Saturday)) }));
+        var model = Build(new Week { WeekStart = Weeks.ToText(Weeks.StartOf(on, DayOfWeek.Saturday)) }, on) with { Range = PlanRange.Rolling, Days = [.. days], Ways = ways };
         Assert.Equal((back, title), (model.PastDays.Count, model.PastTitle));
     }
 

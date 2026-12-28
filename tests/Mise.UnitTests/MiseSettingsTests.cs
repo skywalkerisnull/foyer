@@ -42,6 +42,7 @@ public class MiseSettingsTests
     /// <summary>These are what Mise had fixed before any of them could be set: one that changes here changes it for a home that never chose.</summary>
     [Theory]
     [InlineData("mise.coles", "false")]
+    [InlineData("mise.week_starts", "Saturday")]
     [InlineData("mise.plan_range", "rolling")]
     [InlineData("mise.plan_days_back", "2")]
     [InlineData("mise.plan_days_shown", "7")]
@@ -144,7 +145,7 @@ public class MiseSettingsTests
     {
         var ways = Ways(new Chosen().With(MiseSettings.DaysBack, back).With(MiseSettings.DaysShown, shown));
         Assert.Equal((from, to), (Weeks.ToText(PlanRanges.Window(PlanRange.Rolling, Thursday, ways).From), Weeks.ToText(PlanRanges.Window(PlanRange.Rolling, Thursday, ways).To)));
-        Assert.Contains(PlanRanges.WeeksOf(PlanRange.Rolling, Thursday, ways), w => w == Weeks.StartOf(DateOnly.Parse(to, System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Contains(PlanRanges.WeeksOf(PlanRange.Rolling, Thursday, ways), w => w == Weeks.StartOf(DateOnly.Parse(to, System.Globalization.CultureInfo.InvariantCulture), DayOfWeek.Saturday));
     }
 
     [Fact]
@@ -485,8 +486,8 @@ public class MiseSettingsTests
     [Setting("mise.new_meal_slot")]
     public void An_assistant_that_doesnt_say_which_meal_plans_the_one_new_meals_start_as()
     {
-        var ways = PlanWays.Usual with { NewMeal = MealSlot.Lunch };
-        Assert.Equal((MealSlot.Lunch, MealSlot.Supper, MealSlot.Dinner), (((Meal?)null).Slot(ways), ((Meal?)Meal.Supper).Slot(ways), ((Meal?)null).Slot(PlanWays.Usual)));
+        var lunch = new Chosen().With(MiseSettings.NewMealSlot, "lunch");
+        Assert.Equal((MealSlot.Lunch, MealSlot.Supper, MealSlot.Dinner), (((Meal?)null).Slot(lunch, null), ((Meal?)Meal.Supper).Slot(lunch, null), ((Meal?)null).Slot(new Chosen(), null)));
     }
 
     /// <summary>A weight sent with no doneness (an assistant, or another app) isn't cooked to the guide's first, which is its least.</summary>
