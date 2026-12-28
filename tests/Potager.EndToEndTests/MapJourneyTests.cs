@@ -117,15 +117,15 @@ public class MapJourneyTests(Services services, Browser browser)
         await Button(page, "Put it on the map").ClickAsync();
         await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
         await phone.HasAsync("Box 1", "450 350 0 200 100");
-        await Button(page, "Right 10 cm").ClickAsync();
-        await phone.HasAsync("Box 1", "460 350 0 200 100");
+        await Button(page, "Right 5 cm").ClickAsync();
+        await phone.HasAsync("Box 1", "455 350 0 200 100");
         await Button(page, "Turn 15° clockwise").ClickAsync();
-        await phone.HasAsync("Box 1", "460 350 15 200 100");
+        await phone.HasAsync("Box 1", "455 350 15 200 100");
         await page.GetByLabel("From the left, m").FillAsync("3.4");
         await Button(page, "Save").ClickAsync();
         await phone.HasAsync("Box 1", "340 350 15 200 100");
         await page.GetByRole(AriaRole.Button, new() { Name = "Undo the last change" }).ClickAsync();
-        await phone.HasAsync("Box 1", "460 350 15 200 100");
+        await phone.HasAsync("Box 1", "455 350 15 200 100");
         Assert.Empty(phone.Problems);
     }
 
@@ -142,7 +142,7 @@ public class MapJourneyTests(Services services, Browser browser)
         await page.Touchscreen.TapAsync((float)bed.X, (float)bed.Y);
         await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
 
-        await phone.DragAsync(await phone.AtAsync(300, 300), await phone.AtAsync(503, 398));
+        await phone.DragAsync(await phone.AtAsync(300, 300), await phone.AtAsync(502, 399));
         await phone.HasAsync("Box 1", "500 400 0 300 200");
         await Expect(page.GetByLabel("From the left, m")).ToHaveValueAsync("5.00");
 
@@ -179,9 +179,9 @@ public class MapJourneyTests(Services services, Browser browser)
         await Expect(undo).ToHaveCountAsync(0);
 
         // Pressed before the arrows' change is sent, it's only that which goes.
-        await Button(page, "Right 10 cm").ClickAsync();
-        await Button(page, "Right 10 cm").ClickAsync();
-        await phone.HasAsync("Box 1", "320 300 0 300 200");
+        await Button(page, "Right 5 cm").ClickAsync();
+        await Button(page, "Right 5 cm").ClickAsync();
+        await phone.HasAsync("Box 1", "310 300 0 300 200");
         await undo.ClickAsync();
         await phone.HasAsync("Box 1", "300 300 0 300 200");
         Assert.Empty(phone.Problems);
@@ -199,12 +199,12 @@ public class MapJourneyTests(Services services, Browser browser)
         await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true }).ClickAsync();
         await page.Locator("a.b").ClickAsync();
         await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
-        await Button(page, "Right 10 cm").ClickAsync();
+        await Button(page, "Right 5 cm").ClickAsync();
         // Straight away: a change waits 600 ms for the next press.
         if (how == "closed") await page.GotoAsync("about:blank");
         else if (how == "back") await page.EvaluateAsync("history.back()");
         else await page.ReloadAsync();
-        await phone.HasAsync("Box 1", "310 300 0 300 200");
+        await phone.HasAsync("Box 1", "305 300 0 300 200");
     }
 
     [Fact]
@@ -223,11 +223,11 @@ public class MapJourneyTests(Services services, Browser browser)
             if (route.Request.Method != "POST" || held.Task.IsCompleted) { if (route.Request.Method == "POST") sent.TrySetResult(route.Request.PostData ?? ""); await route.ContinueAsync(); }
             else held.SetResult();
         });
-        await Button(page, "Right 10 cm").ClickAsync();
+        await Button(page, "Right 5 cm").ClickAsync();
         await held.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         var bed = (await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]![0]!;
         await AddAsync(phone.Api, $"beds/{bed["id"]}:place", new { placement = new { xCm = 600, yCm = 500 } });
-        await Button(page, "Right 10 cm").ClickAsync();
+        await Button(page, "Right 5 cm").ClickAsync();
         await page.EvaluateAsync("history.back()");
         Assert.Contains((string)bed["revision"]!, await sent.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct), StringComparison.Ordinal);
         await Task.Delay(1000, Ct);
@@ -275,7 +275,7 @@ public class MapJourneyTests(Services services, Browser browser)
         await using var phone = await StartAsync();
         var page = phone.Page;
         await phone.GoAsync("garden/edit?add=bed");
-        await phone.DragAsync(await phone.AtAsync(500, 450), await phone.AtAsync(802, 648));
+        await phone.DragAsync(await phone.AtAsync(500, 450), await phone.AtAsync(801, 649));
         await Expect(page.GetByLabel("Wide, m")).ToHaveValueAsync("3.00");
         await Expect(page.GetByLabel("Long, m")).ToHaveValueAsync("2.00");
         await page.GetByLabel("Name").FillAsync("Back bed");
@@ -322,13 +322,13 @@ public class MapJourneyTests(Services services, Browser browser)
         await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
         for (var i = 0; i < 3; i++) await page.Keyboard.PressAsync("ArrowRight");
         await page.Keyboard.PressAsync("Shift+ArrowDown");
-        await phone.HasAsync("Box 1", "330 400 0 300 200");
+        await phone.HasAsync("Box 1", "315 400 0 300 200");
         // In a box, an arrow is the box's.
         await page.GetByLabel("Wide, m").FocusAsync();
         await page.Keyboard.PressAsync("ArrowLeft");
         await page.GetByLabel("Wide, m").FillAsync("2.5");
         await page.Keyboard.PressAsync("Enter");
-        await phone.HasAsync("Box 1", "330 400 0 250 200");
+        await phone.HasAsync("Box 1", "315 400 0 250 200");
     }
 
     [Fact]

@@ -3,7 +3,7 @@
 // Rules/MapGeometry.cs has the same snapping.
 (() => {
   'use strict';
-  const STEP = 10, TURN = 15, TAP = 6, PAD = 26, CLOSEST = 0.12, WHY = 'Changing the garden needs a connection.';
+  const STEP = 5, LEAST = 10, TURN = 15, TAP = 6, PAD = 26, CLOSEST = 0.12, WHY = 'Changing the garden needs a connection.';
   const views = {}; // where each map was, for when its page is drawn again
   let map = null;
 
@@ -215,7 +215,7 @@
       // The corner across from the handle stays where it is.
       size(dx, dy) {
         const [across, along] = turned([dx, dy], -bed.t);
-        let w = clamp(snap(bed.w + across), STEP, 5000), l = clamp(snap(bed.l + along), STEP, 5000);
+        let w = clamp(snap(bed.w + across), LEAST, 5000), l = clamp(snap(bed.l + along), LEAST, 5000);
         if (bed.round) w = l = Math.max(w, l);
         const [mx, my] = turned([(w - bed.w) / 2, (l - bed.l) / 2], bed.t);
         return { ...bed, w, l, x: bed.x + mx, y: bed.y + my };
@@ -242,7 +242,7 @@
     const isRound = () => its.elements['New.Shape'].value === 'Round', [x0, y0] = at(event).map(snap);
     return { move(finger) {
       const [x1, y1] = at(finger).map(snap);
-      let w = clamp(Math.abs(x1 - x0), STEP, 5000), l = clamp(Math.abs(y1 - y0), STEP, 5000);
+      let w = clamp(Math.abs(x1 - x0), LEAST, 5000), l = clamp(Math.abs(y1 - y0), LEAST, 5000);
       if (isRound()) w = l = Math.max(w, l);
       const middle = inside({ x: x0 + (x1 < x0 ? -w : w) / 2, y: y0 + (y1 < y0 ? -l : l) / 2 });
       for (const [name, n] of [['X', middle.x], ['Y', middle.y], ['Wide', w], ['Long', l]]) if (its.elements['New.' + name]) its.elements['New.' + name].value = metres(n);
@@ -264,7 +264,7 @@
     const bed = place();
     if (!bed) return;
     if (foyer.offline()) { foyer.say(WHY); return; }
-    // On to the next ten centimetres, that way.
+    // On to the next five centimetres, that way.
     const next = (n, way) => way === 0 ? n : by !== STEP ? n + way * by : way > 0 ? (Math.floor(n / STEP) + 1) * STEP : (Math.ceil(n / STEP) - 1) * STEP;
     fill(inside({ ...bed, x: next(bed.x, x), y: next(bed.y, y), t: ((bed.t + t) % 360 + 360) % 360 }));
     soon();

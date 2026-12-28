@@ -12,7 +12,7 @@ everything must work as a plain form.
 - **The map is SVG in the page, drawn by the server** from centimetres in ordinary tables. No canvas, no drawing library, no interactive render mode. What must stay one size on the screen, a name or a handle, is drawn in points and scaled by one CSS variable, so zooming redraws nothing.
 - **Looking and changing are different addresses.** `/potager/garden` moves nothing and has no form that could. `/potager/garden/edit` has its own header, needs `potager.plan`, and moves only the one thing that's been chosen: a drag on anything else moves the map.
 - **Every change is a form with numbers**: position, size, turn. One small script of ours (`assets/map.js`) turns a drag into the same form and sends it. Without the script, with a keyboard, or through the API, it's the same change.
-- **Dragging and arrows snap** to 10 cm and 15 degrees. A number that's typed is kept to the centimetre: it was measured.
+- **Dragging and arrows snap** to 5 cm and 15 degrees. A number that's typed is kept to the centimetre: it was measured.
 - **Undo is kept by the server**, for a day and up to 20 changes, for whoever made them (`map_moves`). A page that's closed, reloaded or signed in elsewhere loses none of it, and it works without the script. A change is undone only while the bed is still where it left it: anyone else's
   change since wins, and it's no longer offered. Renaming the bed doesn't count.
 - **The list under the map says everything the map does**, in its order. It is what a screen reader reads, and where a bed without a position lives.

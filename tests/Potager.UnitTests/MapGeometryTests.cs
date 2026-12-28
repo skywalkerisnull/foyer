@@ -19,12 +19,12 @@ public sealed class MapGeometryTests
     }
 
     [Fact]
-    public void Everything_snaps_to_ten_centimetres_and_fifteen_degrees()
+    public void Everything_snaps_to_five_centimetres_and_fifteen_degrees()
     {
-        Assert.Equal([340, 350, 0, -10], new[] { 344, 345, 4.9, -5 }.Select(MapGeometry.Snap));
+        Assert.Equal([340, 345, 0, -5], new[] { 342, 343, 2.4, -2.5 }.Select(MapGeometry.Snap));
         Assert.Equal([0, 15, 345, 0, 90], new[] { 7, 8, -15, 359, 450.0 }.Select(MapGeometry.SnapTurn));
-        // An arrow goes on to the next ten, that way.
-        Assert.Equal((350, 340, 350, 330), (MapGeometry.Nudge(343, 1), MapGeometry.Nudge(343, -1), MapGeometry.Nudge(340, 1), MapGeometry.Nudge(340, -1)));
+        // An arrow goes on to the next five, that way.
+        Assert.Equal((345, 340, 345, 335), (MapGeometry.Nudge(343, 1), MapGeometry.Nudge(343, -1), MapGeometry.Nudge(340, 1), MapGeometry.Nudge(340, -1)));
     }
 
     [Fact]

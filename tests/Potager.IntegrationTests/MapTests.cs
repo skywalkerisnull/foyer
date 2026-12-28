@@ -166,7 +166,7 @@ public partial class MapTests(Services services)
         var form = Fields(page);
         form["Form.Do"] = "right";
         Assert.Equal(HttpStatusCode.Redirect, (await sam.PostAsync("/potager/garden/edit?bed=" + bed, new FormUrlEncodedContent(form), Ct)).StatusCode);
-        Assert.Equal(110, Where(await BedAsync(api, bed))!.Value.X);
+        Assert.Equal(105, Where(await BedAsync(api, bed))!.Value.X);
         // Sam's is what's there now, so mine isn't offered, and is refused if it's asked for.
         Assert.Null(await LastAsync(api));
         Assert.Equal(["id"], await (await api.PostAsJsonAsync($"/potager/v1/garden/moves/{mine}:undo", new { }, Ct)).RefusedAsync());

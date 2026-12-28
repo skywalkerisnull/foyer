@@ -23,6 +23,15 @@ service BedService {
     };
   }
 
+  // Adds more beds like one that's there: its kind, shape, size, sun, turn and reminders, each with the next number that's free ("Small box 2").
+  // On the map they go beside it, clear of everything; refused when there isn't room for them all. Nothing that's planted is copied. Each can be undone as a move.
+  rpc CopyBed(CopyBedRequest) returns (CopyBedResponse) {
+    option (google.api.http) = {
+      post: "/v1/beds/{id}:copy"
+      body: "*"
+    };
+  }
+
   // Replaces what's said of a bed. Where it is on the map isn't said here: see GardenService.PlaceBed.
   rpc UpdateBed(UpdateBedRequest) returns (UpdateBedResponse) {
     option (google.api.http) = {
@@ -135,6 +144,19 @@ message CreateBedRequest {
 message CreateBedResponse {
   // The bed as stored.
   Bed bed = 1;
+}
+
+message CopyBedRequest {
+  string id = 1;
+  // How many more, up to 20. Zero means one.
+  int32 count = 2;
+  // The first new one's identifier (UUID), if the client gives it: the same request sent twice adds them once. Empty: the server's own.
+  string first_id = 3;
+}
+
+message CopyBedResponse {
+  // As stored, in the order of their numbers. Empty when they'd been added already.
+  repeated Bed beds = 1;
 }
 
 message UpdateBedRequest {

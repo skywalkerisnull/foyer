@@ -38,6 +38,42 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
+    public override async Task<CopyBedResponse> CopyBed(CopyBedRequest request, ServerCallContext context)
+    {
+        var (count, ct) = (request.Count == 0 ? 1 : request.Count, context.CancellationToken);
+        if (count is < 1 or > Copies.Most) Problems.Throw("count", $"Between 1 and {Copies.Most}.");
+        var first = Guid.CreateVersion7();
+        if (request.FirstId.Length > 0 && (!Guid.TryParse(request.FirstId, out first) || first == Guid.Empty)) Problems.Throw("first_id", "That isn't an id.");
+        await using var held = await db.Database.BeginTransactionAsync(ct);
+        var garden = await MapPlaces.GardenAsync(db, ct);
+        // Held, so the same thing sent twice waits here and finds the first one's done.
+        var bed = await MapPlaces.HeldAsync(db, Rpc.Id(request.Id, "Bed"), "", "", ct);
+        if (await db.Beds.AnyAsync(b => b.Id == first, ct)) return new();
+        var all = await db.Beds.AsNoTracking().ToListAsync(ct);
+        IReadOnlyList<(int X, int Y)>? places = null;
+        if (garden is not null && On(bed) is { } its)
+        {
+            places = Copies.Places(its, all.Select(On).OfType<Rect>(), garden.WidthCm, garden.LengthCm, count);
+            if (places.Count < count) Problems.Throw("count", places.Count == 0 ? "There's no room in line with it. Move it first." : $"There's only room for {places.Count} more in line with it.");
+        }
+
+        var (now, who) = (Revisions.At(clock.Now), await gardeners.WhoAsync(context.User(), ct));
+        BedEntity[] more = [.. Copies.Names(bed.Name, all.Select(b => b.NameKey).ToHashSet(), count).Select((name, i) => new BedEntity
+        {
+            Id = i == 0 ? first : Guid.CreateVersion7(), Name = name, NameKey = Problems.Tidy(name).Key, Kind = bed.Kind, Size = bed.Size, Sun = bed.Sun, WaterEveryDays = bed.WaterEveryDays, FeedEveryWeeks = bed.FeedEveryWeeks,
+            Place = bed.Place with { XCm = places?[i].X, YCm = places?[i].Y, TurnDeg = places is null ? null : bed.TurnDeg }, AddedOn = clock.Today, UpdatedAt = now,
+        })];
+        db.Beds.AddRange(more);
+        await db.SaveNamedAsync("Bed", more[0].Name, ct);
+        // A moment apart, so Undo takes the last of them first.
+        if (places is not null) foreach (var (one, i) in more.Select((b, i) => (b, i))) await MapPlaces.RememberAsync(db, one, now, one.Place, who, now.AddMicroseconds(i), ct, added: true);
+        await held.CommitAsync(ct);
+        return new() { Beds = { more.Select(b => ToContract(b, [], clock.Today)) } };
+
+        static Rect? On(BedEntity b) => b is { XCm: { } x, YCm: { } y, WidthCm: { } width, LengthCm: { } length } ? new Rect(x, y, width, length, b.TurnDeg ?? 0) : null;
+    }
+
+    [Authorize(Policy = PotagerPolicies.Plan)]
     public override async Task<UpdateBedResponse> UpdateBed(UpdateBedRequest request, ServerCallContext context)
     {
         var (said, ct) = (request.Bed ?? new(), context.CancellationToken);

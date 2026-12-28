@@ -11,6 +11,7 @@ public sealed class PotagerClient(HttpClient http) : ApiClient(http)
     public async Task<IReadOnlyList<Bed>> BedsAsync(CancellationToken ct = default) => (await SendAsync<ListBedsResponse>(HttpMethod.Get, V1 + "beds", null, ct)).Beds;
     public Task<Bed> SaveBedAsync(Bed bed, CancellationToken ct = default) => bed.Id.Length == 0
         ? SendAsync<Bed>(HttpMethod.Post, V1 + "beds", bed, ct) : SendAsync<Bed>(HttpMethod.Put, V1 + "beds/" + Id(bed.Id), bed, ct);
+    public async Task<IReadOnlyList<Bed>> CopyBedAsync(CopyBedRequest copy, CancellationToken ct = default) => (await SendAsync<CopyBedResponse>(HttpMethod.Post, $"{V1}beds/{Id(copy.Id)}:copy", copy, ct)).Beds;
     public Task RemoveBedAsync(string id, CancellationToken ct = default) => SendAsync<DeleteBedResponse>(HttpMethod.Delete, V1 + "beds/" + Id(id), null, ct);
 
     public Task<GetGardenResponse> GardenAsync(CancellationToken ct = default) => SendAsync<GetGardenResponse>(HttpMethod.Get, V1 + "garden", null, ct);
