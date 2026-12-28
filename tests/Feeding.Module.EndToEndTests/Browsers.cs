@@ -75,7 +75,9 @@ public sealed class Visit : IAsyncDisposable
     /// <summary>Nothing runs off the side, and nothing to press is too small for a thumb. Keeps a picture when FEEDING_SHOTS names a folder.</summary>
     public async Task LooksRightAsync(string name)
     {
-        // Not a page half way through changing into the next.
+        // Not a page whose styles are still on their way: asked of the browser, as a page with its scripts off can't be asked twice.
+        await Page.WaitForLoadStateAsync(LoadState.Load);
+        // Nor one half way through changing into the next.
         await Page.WaitForFunctionAsync("() => !window.changing && !document.getAnimations().some(a => a.playState === 'running')");
         if (Environment.GetEnvironmentVariable("FEEDING_SHOTS") is { Length: > 0 } folder) await Page.ScreenshotAsync(new() { Path = Path.Combine(folder, name + ".png") });
         // As a string, evaluated by the browser's tools: works with the page's own scripts off.
@@ -88,7 +90,7 @@ public sealed class Visit : IAsyncDisposable
                 if (r.width && (r.height < 44 || r.right > innerWidth + 1)) out.push(`${e.outerHTML.slice(0, 80)}: ${r.width}x${r.height}`);
               }
               // A figure cut short is another figure: 24 hours read as 2.
-              for (const e of document.querySelectorAll('input:is([inputmode=numeric], [inputmode=decimal])')) {
+              for (const e of document.querySelectorAll('input:is([inputmode=numeric], [inputmode=decimal], [data-step])')) {
                 const s = getComputedStyle(e), room = e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), pen = document.createElement('canvas').getContext('2d');
                 pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
                 // At least three figures, whatever is in it now.

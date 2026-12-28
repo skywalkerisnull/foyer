@@ -120,7 +120,7 @@
 .fd form > .n + .field { margin-top: 1.25rem; }
 .fd .when.even { grid-template-columns: repeat(auto-fit, minmax(9.75rem, 1fr)); }
 /* Two with less and more side by side only where each has room for its figure: 24 hours mustn't read as 2. */
-.fd .when.even:has(.steps) { grid-template-columns: repeat(auto-fit, minmax(10.2rem, 1fr)); }
+.fd .when.even:has(.steps) { grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
 .fd .when.even .steps { gap: 4px; }
 .fd .when.even .steps .btn { width: 48px; }
 .fd .when.even .steps .box { padding-inline: 4px; }

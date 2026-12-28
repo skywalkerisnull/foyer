@@ -115,7 +115,7 @@
   document.addEventListener('pointerdown', () => { held = document.activeElement; }, true);
   document.addEventListener('click', event => {
     const box = event.target;
-    if (box !== held && box.matches?.('.fd input:is([inputmode=numeric], [inputmode=decimal])') && box.selectionStart === box.selectionEnd) box.setSelectionRange(0, box.value.length);
+    if (box !== held && box.matches?.('.fd input:is([inputmode=numeric], [inputmode=decimal], [data-step])') && box.selectionStart === box.selectionEnd) box.setSelectionRange(0, box.value.length);
   });
   // The time in a few taps, on the clock where home is. As a plain date and time, moved as if it were UTC, so no zone of the phone's gets in.
   const nowAtHome = box => { const at = new Intl.DateTimeFormat('sv-SE', { timeZone: box.closest('[data-zone]').dataset.zone, dateStyle: 'short', timeStyle: 'short' }).format(Date.now() - ahead); return Date.parse(at.replace(' ', 'T') + 'Z'); };
