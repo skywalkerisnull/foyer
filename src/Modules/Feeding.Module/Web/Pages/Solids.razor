@@ -34,8 +34,8 @@
             }
             @foreach (var a in allergens)
             {
-                <div class="li"><span class="grow"><a class="over-row" href="/feeding/foods/@a.FoodId">@a.Name</a><FoodStateLine Is="a.State" />
-                    <small>@(a.State == FoodState.Reacted ? "Reaction recorded. Ask your doctor before giving it again." : a.LastGiven.Length == 0 ? "" : $"Last had {Day(a.LastGiven)}, {Words.Count(a.TimesThisWeek, "time", "times")} in 7 days")</small></span></div>
+                <div class="li"><span class="grow"><a class="over-row" href="/feeding/foods/@a.FoodId">@a.Name</a><FoodStateLine Is="a.State" Named="a.NamedReacted" />
+                    <small>@(a.NamedReacted ? "Ask your doctor before giving it." : a.State == FoodState.Reacted ? "Reaction recorded. Ask your doctor before giving it again." : a.LastGiven.Length == 0 ? "" : $"Last had {Day(a.LastGiven)}, {Words.Count(a.TimesThisWeek, "time", "times")} in 7 days")</small></span></div>
             }
         </section>
         <section id="live-week" data-fresh>
