@@ -17,7 +17,7 @@ public class SittingJourneyTests(Containers containers, Browsers browsers) : Jou
         using var api = await app.ApiAsync();
         var foods = new List<int>();
         foreach (var name in (string[])["Pear", "Yoghurt", "Scrambled egg", "Sweet potato", "Banana"]) foods.Add((await api.FoodAsync(name)).Id);
-        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { Time = Rest.Ago(26), TimeZone = "UTC", MealOfDay = MealOfDay.Lunch, FoodIds = { foods.Take(4) } });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { Time = Rest.Ago(26), TimeZone = "Australia/Brisbane", MealOfDay = MealOfDay.Lunch, FoodIds = { foods.Take(4) } });
         await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
         var page = visit.Page;
         await page.GotoAsync(app.Address + "feeding/solids");
