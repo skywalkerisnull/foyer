@@ -135,6 +135,27 @@ public partial class SharedSpendingTests
     private static async Task OweAsync(Month month, Google.Type.Date on, long cents) =>
         await month.Api.SetForAsync(new() { Ids = { (await month.Home.SpendAsync(month.SamEveryday, on, -cents, "For us")).Id }, ForBudgetId = BudgetScene.Joint }, Ct);
 
+    /// <summary>
+    /// $500 is due to savings on the 11th, and left on the 8th. With no days early that is no longer marked, and is asked about. What arrives on the 16th may still be that one, so it isn't given to
+    /// another that left that day, whatever the words say.
+    /// </summary>
+    [Fact]
+    public async Task What_would_usually_wait_for_a_payment_still_stands_in_the_way_of_another()
+    {
+        await using var month = await MonthAsync();
+        var savings = await month.Home.AddAsync(month.Home.NewJointAccount(AccountKind.Savings));
+        await month.Scene.ItemAsync("Save", RecurringKind.Transfer, month.Scene.Everyday, -500_00, Day(2026, 12, 11), other: savings);
+        await ChooseAsync(month, ("match_before", 0));
+        var (paid, arrived) = (await month.Home.SpendAsync(month.Scene.Everyday, Day(2026, 11, 14), -77_00, "TO SAVINGS"), await month.Home.SpendAsync(savings, Day(2026, 11, 14), 77_00, "FROM JOINT"));
+        await month.Api.LinkTransferAsync(new() { OutId = paid.Id, InId = arrived.Id }, Ct);
+        await ImportAsync(month, month.Scene.Everyday, (new(2026, 12, 8), -500_00, "SAVE"), (new(2026, 12, 16), -500_00, "TO SAVINGS"));
+
+        var done = await ImportAsync(month, savings, (new(2026, 12, 16), 500_00, "FROM JOINT"));
+
+        Assert.Equal((0, 0), (done.LinkedCount, done.WaitingCount));
+        Assert.Empty((await month.Home.GetAsync<ListLearntTransfersResponse>("/prospera/v1/transfers:learnt")).Routes);
+    }
+
     private static readonly (string Setting, int Tight, int Loose)[] Bounds =
     [
         ("match_before", 0, 14), ("match_loan_before", 0, 14), ("match_after", 0, 6), ("match_amount", 0, 20), ("transfer_apart", 2, 6), ("transfer_waits", 7, 20), ("settle_before", 7, 28), ("transfer_fee", 66, 17),
