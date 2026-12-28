@@ -161,6 +161,8 @@
       }
       const swap = () => {
         htmx.swap('#app', got.html, { swapStyle: 'outerHTML' }, { select: '#app' });
+        // The page a visit began on has no state, and htmx brings back only a page with its own: Back would change the address and nothing else.
+        if (!history.state?.htmx) history.replaceState({ htmx: true }, '');
         history.pushState({ htmx: true }, '', got.href);
         arrived();
         document.dispatchEvent(new CustomEvent('foyer:page'));
@@ -300,9 +302,12 @@
   document.addEventListener('click', e => {
     const a = e.target.closest?.('#cal a[data-day]:not([hx-get])');
     if (!a || e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    // Before htmx, which would take the link as it does any other (hx-boost).
     e.preventDefault();
+    e.stopPropagation();
+    close();
     choose(a);
-  });
+  }, true);
   document.addEventListener('htmx:afterRequest', e => { if (e.detail.successful && e.detail.elt.matches('#cal a[data-day]')) choose(e.detail.elt); });
 
   // On a page that stays open, the line for now moves (a page as tall as its hours are minutes: a pixel is one), and past midnight it's read again, so today is today.
