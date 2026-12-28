@@ -4,6 +4,7 @@
 @inject TimeProvider Clock
 @inject IConfiguration Configuration
 @inject NavigationManager Nav
+@inject ISettings Settings
 
 @* The Cook tab (m-cook): tonight's dinner to start (or, with nothing to cook, the next recipe this week), the cook
    sessions in progress to join, the household's kitchen timers (live: kitchen-timers.js re-fetches them when the hub
@@ -15,6 +16,8 @@
 <HeadContent><script src="@Files.Url("/mise/_assets/js/signalr.min.js")" defer></script></HeadContent>
 @* For a tab swapped in, kitchen-timers.js loads it from here. *@
 <span id="signalr-src" data-src="@Files.Url("/mise/_assets/js/signalr.min.js")" hidden></span>
+
+<CookSounds />
 
 @if (loaded)
 {
@@ -248,8 +251,8 @@
         var servings = meal.Kind == MealKind.Freezer ? meal.ServingsNeeded : meal.Servings;
         var zone = Weeks.Zone(Configuration);
         var profile = recipe.RoastProfileId.Length > 0 ? await Api.GetRoastProfileAsync(recipe.RoastProfileId) : null;
-        // A roast works back from the weight kept on the meal; without one it waits for the start sheet.
-        if (CookText.RoastInput(recipe, profile, meal) is not var (grams, doneness)) return (CookText.WeighToStart(MealText.ServeClock(meal)!), false, true);
+        // As the reminder has it (NotificationScheduler), so how roasts are liked is the home's. A roast works back from the weight kept on the meal; without one it waits for the start sheet.
+        if (CookText.RoastInput(recipe, profile, meal, RoastCalculator.Liked(Settings.Get(MiseSettings.Doneness))) is not var (grams, doneness)) return (CookText.WeighToStart(MealText.ServeClock(meal)!), false, true);
         try
         {
             var plan = await Api.GetCookPlanAsync(recipe.Id, servings + meal.ExtraToFreeze, grams, doneness, ServeTimes.At(date, at, zone), null,

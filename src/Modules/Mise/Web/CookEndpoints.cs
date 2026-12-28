@@ -24,7 +24,7 @@ internal static class CookEndpoints
             var recipeId = form["recipe"].FirstOrDefault() ?? "";
             if (recipeId.Length == 0) return Results.NotFound();
             var query = StartCookingQuery.FromForm(form);
-            var model = await StartCookingModel.LoadAsync(api, recipeId, query, clock.GetUtcNow(), Weeks.Zone(configuration), ct);
+            var model = await StartCookingModel.LoadAsync(api, recipeId, query, clock.GetUtcNow(), Weeks.Zone(configuration), CookWays.For(http), ct);
             if (model is null) return Results.NotFound();
 
             string? error = null;
@@ -55,7 +55,7 @@ internal static class CookEndpoints
             {
                 if (error is not null)
                 {
-                    model = await StartCookingModel.LoadAsync(api, recipeId, query, clock.GetUtcNow(), Weeks.Zone(configuration), ct) ?? model;
+                    model = await StartCookingModel.LoadAsync(api, recipeId, query, clock.GetUtcNow(), Weeks.Zone(configuration), CookWays.For(http), ct) ?? model;
                     model = model with { Errors = new Dictionary<string, string>(model.Errors) { [""] = error } };
                 }
 

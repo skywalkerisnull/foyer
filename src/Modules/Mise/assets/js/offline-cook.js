@@ -169,8 +169,8 @@
         makes: query('makes') === 'eaters' || (query('makes') !== 'recipe' && entry) ? 'eaters' : 'recipe',
         servings: typed >= 1 && typed <= 100 ? typed : null, extra: Number(query('extra') || (entry ? entry.extraToFreeze : 0)) || 0, kg: query('kg') !== null ? query('kg') : keptGrams ? calc.kg(keptGrams) : '',
         doneness: profile ? (profile.timings.some(function (t) { return t.doneness === wanted; }) ? wanted : calc.defaultDoneness(profile)) : 'DONENESS_UNSPECIFIED',
-        when: query('when') || (mealAhead ? 'at' : local.hour * 60 + local.minute < 1110 ? 'at' : 'now'),
-        serve: query('serve') || (mealDay ? mealDay.time : '18:30'), day: mealDay ? mealDay.date : null,
+        when: query('when') || (mealAhead ? 'at' : ('0' + local.hour).slice(-2) + ':' + ('0' + local.minute).slice(-2) < calc.ways.eatAt ? 'at' : 'now'),
+        serve: query('serve') || (mealDay ? mealDay.time : calc.ways.eatAt), day: mealDay ? mealDay.date : null,
       };
       // Each dish's pick groups: ticked on the sheet (dpick "{entry id}:{name}" for those in dpicks_posted); else its own picks.
       var params = new URLSearchParams(location.search), posted = params.getAll('dpicks_posted'), dpick = params.getAll('dpick');
@@ -617,9 +617,9 @@
     var now = Date.now(), over = false;
     cook.timers.forEach(function (t, i) {
       if (state(t, now) !== 'done') { delete rang[i]; return; }
-      // Three beeps every eight seconds until someone stops it.
+      // Three beeps, as often as elsewhere, until someone stops it: no notification can come instead.
       if (!rang[i]) over = true;
-      if (!rang[i] || now - rang[i] > 8000) { rang[i] = now; if (window.miseCook) window.miseCook.chime(); }
+      if (window.miseCook && (!rang[i] || now - rang[i] >= window.miseCook.every())) { rang[i] = now; window.miseCook.chime(); }
     });
     if (over && drawn !== true && view === 'step') { cookDraw(); return; }
     root.querySelectorAll('[data-timer]').forEach(function (el) {
@@ -699,7 +699,7 @@
 
   var SLOTS = { 1: 'Breakfast', 2: 'Lunch', 3: 'Dinner', 4: 'Snacks', 5: 'Supper' };
   function add(week) {
-    var date = query('date') || week, slot = SLOTS[query('slot')] ? query('slot') : '3';
+    var date = query('date') || week, slot = SLOTS[query('slot')] ? query('slot') : String(calc.ways.newMeal || 3);
     document.title = 'Add a meal · Mise';
     if (!data.canPlan) return missing("You can't add to the plan. Ask an adult.");
     function option(value, title, sub, name) {
@@ -738,6 +738,8 @@
   json('/mise/offline/data').then(function (got) {
     data = got;
     calc.setZone(data.zone);
+    calc.use(data.ways || {});
+    if (window.miseCook) window.miseCook.use(data.ways || {});
     var path = location.pathname, m;
     if ((m = /^\/mise\/recipes\/([^/]+)\/prep$/.exec(path))) return prep(m[1]);
     if ((m = /^\/mise\/cook\/sessions\/([^/]+)/.exec(path))) return shared(m[1]);

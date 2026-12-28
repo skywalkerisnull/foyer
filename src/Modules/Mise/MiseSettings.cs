@@ -91,7 +91,41 @@ public static class MiseSettings
 
     public static readonly Setting<int> CooksListed = Homes(Setting.Number("mise.cooks_listed", "Mise:CooksListed", "Keep an unfinished cook listed for", "From when it was started. After that it still opens from its own link.", 24, 1, 72)) with { Measure = "hours", Group = Timers };
 
+    public static readonly Setting<TimeOnly> EatAt = Homes(Setting.TimeOfDay("mise.eat_at", "Mise:EatAt", "Eat at", "What “Eat at a set time” starts at, for a meal with no time of its own.", new(18, 30))) with { Group = Timers, Everyday = true };
+
+    public static readonly Setting<int> OvenHeats = Homes(Setting.Number("mise.oven_heats", "Mise:OvenHeats", "The oven heats up in", "How long before it's needed a cook says to turn it on.", 20, 5, 45)) with { Measure = "minutes", Group = Timers };
+
+    public static readonly Setting<int> AirFryerHeats = Homes(Setting.Number("mise.air_fryer_heats", "Mise:AirFryerHeats", "The air fryer heats up in", "How long before it's needed a cook says to turn it on. 0 when yours needs no heating.", 3, 0, 10)) with { Measure = "minutes", Group = Timers };
+
+    /// <summary>One of what a guide offers, and only where it does. What the probe should read for each is the guide's, and nobody's to set here.</summary>
+    public static readonly Setting<string> Doneness = Own(Setting.Choice("mise.doneness", "Mise:Doneness", "Roasts cooked to", "Where the roast's guide offers it. Poultry, pork and mince keep to what's safe for them.",
+        "medium_rare", [("rare", "Rare"), ("medium_rare", "Medium rare"), ("medium", "Medium"), ("medium_well", "Medium well"), ("well_done", "Well done")])) with { Group = Timers };
+
+    public static readonly Setting<int> KeptOffline = Homes(Setting.Number("mise.kept_offline", "Mise:KeptOffline", "Weeks kept for when you're offline", "This week and those after it: their plan, their shopping list and what's needed to cook them.", 2, 1, 4)) with { Measure = "weeks", Group = Planning };
+
+    /// <summary>A timer that's done is always heard at least once: neither can be nothing.</summary>
+    public static readonly Setting<TimeSpan> AlarmEvery = Everyones(Setting.Duration("mise.alarm_every", "Mise:AlarmEvery", "A done timer rings every", "Until somebody stops it, or it has rung for long enough.", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1)))
+        with { Lowest = SettingLevel.Device, Cookie = "mise-alarm-every", Group = Timers };
+
+    public static readonly Setting<TimeSpan> AlarmFor = Everyones(Setting.Duration("mise.alarm_for", "Mise:AlarmFor", "A done timer rings for", "Then it only shows that it's done.", TimeSpan.FromMinutes(2), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(10)))
+        with { Lowest = SettingLevel.Device, Cookie = "mise-alarm-for", Group = Timers };
+
+    /// <summary>There's no silent one: a timer nobody hears is a dinner burnt.</summary>
+    public static readonly Setting<string> ChimeLoud = Everyones(Setting.Choice("mise.chime_loud", "Mise:ChimeLoud", "Timers sound", "Each screen remembers its own.", "usual", [("quiet", "Quiet"), ("usual", "As usual"), ("loud", "Loud")]))
+        with { Lowest = SettingLevel.Device, Cookie = "mise-chime", Group = Timers, Everyday = true };
+
+    public static readonly Setting<int> StartByAhead = Own(Setting.Number("mise.start_by_ahead", "Mise:StartByAhead", "Say it's nearly time to start cooking", "This long before a planned meal with a time needs starting. You're told again when it does.", 15, 5, 60))
+        with { Measure = "minutes", Takes = Takes.NextRound, Group = Timers, Everyday = true };
+
     // Whoever runs Foyer's
+
+    public static readonly Setting<TimeSpan> StartByWorth = Runs(Setting.Duration("mise.start_by_worth", "Mise:StartByWorth", "“Time to start cooking” is still worth sending for", "One that's later than this isn't sent.", TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(20))) with { Takes = Takes.NextRound };
+
+    public static readonly Setting<TimeSpan> TimersWorth = Runs(Setting.Duration("mise.timers_worth", "Mise:TimersWorth", "A done timer is still worth sending for", "And the oven's changes. One that's later than this isn't sent.", TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(150), TimeSpan.FromMinutes(10))) with { Takes = Takes.NextRound };
+
+    public static readonly Setting<TimeSpan> ThawWorth = Runs(Setting.Duration("mise.thaw_worth", "Mise:ThawWorth", "“Thaw from the freezer” is still worth sending for", "One that's later than this isn't sent.", TimeSpan.FromHours(12), TimeSpan.FromHours(6), TimeSpan.FromHours(24))) with { Takes = Takes.NextRound };
+
+    public static readonly Setting<TimeSpan> NoticesLook = Runs(Setting.Duration("mise.notices_look", "Mise:NoticesLook", "Look for notifications to send every", "More often tells people sooner, and works the server harder.", TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(120))) with { Takes = Takes.NextRound };
 
     public static readonly Setting<int> MostPacks = Runs(Setting.Number("mise.most_packs", "Mise:MostPacks", "Most of one product sent to Coles", "Asked for more, the trolley gets this many.", 99, 10, 99)) with { Measure = "packs" };
 
@@ -121,8 +155,9 @@ public static class MiseSettings
     [
         Coles, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
         LeftoversLatest, FreezerStale, FreezerOnlyPortions, ServesWhenUnknown, NewRecipeServes, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
-        TimerPresets, TimerStartsAt, TimersListed, CooksListed,
+        EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
+        StartByWorth, TimersWorth, ThawWorth, NoticesLook,
     ];
 
     /// <summary>What it is until somebody says otherwise.</summary>

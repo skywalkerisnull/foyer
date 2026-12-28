@@ -44,16 +44,16 @@ internal static class WebEndpoints
 
         // htmx: the start sheet over the recipe page (the /recipes/{id}/prep page is its no-JS form), and its form,
         // re-rendered whole from its fields on every change (errors and hints depend on them, not only the preview). Any member may cook.
-        app.MapGet("/recipes/{id}/_prep", async Task<IResult> (string id, [AsParameters] StartCookingQuery query, MiseApiClient api, TimeProvider clock,
+        app.MapGet("/recipes/{id}/_prep", async Task<IResult> (string id, [AsParameters] StartCookingQuery query, HttpContext http, MiseApiClient api, TimeProvider clock,
             IConfiguration configuration, CancellationToken ct) =>
         {
-            var model = await StartCookingModel.LoadAsync(api, id, query, clock.GetUtcNow(), Weeks.Zone(configuration), ct);
+            var model = await StartCookingModel.LoadAsync(api, id, query, clock.GetUtcNow(), Weeks.Zone(configuration), CookWays.For(http), ct);
             return model is null ? Results.NotFound() : new RazorComponentResult<StartCookingPanel>(new { Model = model, Open = false });
         });
-        app.MapGet("/recipes/{id}/_prep-sheet", async Task<IResult> (string id, [AsParameters] StartCookingQuery query, MiseApiClient api, TimeProvider clock,
+        app.MapGet("/recipes/{id}/_prep-sheet", async Task<IResult> (string id, [AsParameters] StartCookingQuery query, HttpContext http, MiseApiClient api, TimeProvider clock,
             IConfiguration configuration, CancellationToken ct) =>
         {
-            var model = await StartCookingModel.LoadAsync(api, id, query, clock.GetUtcNow(), Weeks.Zone(configuration), ct);
+            var model = await StartCookingModel.LoadAsync(api, id, query, clock.GetUtcNow(), Weeks.Zone(configuration), CookWays.For(http), ct);
             return model is null ? Results.NotFound() : new RazorComponentResult<StartCookingSheet>(new { Model = model });
         });
 

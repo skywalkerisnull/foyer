@@ -2,6 +2,7 @@ using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Plans.V1;
 using Mise.Contracts.Recipes.V1;
 using Mise.Server.Cooking;
+using Mise.Server;
 using Mise.Server.Notifications;
 
 namespace Mise.UnitTests.Notifications;
@@ -14,9 +15,10 @@ public class NotificationRulesTests
     private static DateTimeOffset At(int day, int hour, int minute) => new(2026, 12, day, hour, minute, 0, Plus10);
 
     [Fact]
-    public void Start_by_says_so_15_minutes_ahead_and_again_at_the_time()
+    public void Start_by_says_so_as_far_ahead_as_asked_and_again_at_the_time()
     {
-        var times = NotificationRules.StartByTimes(At(22, 17, 10));
+        Assert.Equal([(At(22, 16, 10), true), (At(22, 17, 10), false)], NotificationRules.StartByTimes(At(22, 17, 10), 60));
+        var times = NotificationRules.StartByTimes(At(22, 17, 10), MiseSettings.StartByAhead.Usually());
 
         Assert.Equal([(At(22, 16, 55), true), (At(22, 17, 10), false)], times);
     }
@@ -30,6 +32,18 @@ public class NotificationRulesTests
     {
         var at = At(22, 17, 10);
         Assert.Equal(due, NotificationRules.IsDue(at, at.AddMinutes(minutesLate), NotificationRules.Grace(NotificationKinds.StartBy)));
+    }
+
+    [Fact]
+    public void Nearly_time_isnt_said_once_it_is_time()
+    {
+        var (start, grace) = (At(22, 17, 10), TimeSpan.FromMinutes(20));
+        bool Due(int ahead, bool headsUp, int minutesAfter) => NotificationRules.IsStartByDue(start.AddMinutes(-ahead), headsUp, start, start.AddMinutes(minutesAfter), grace);
+
+        Assert.True(Due(5, true, -1));
+        Assert.False(Due(5, true, 0)); // in time for its grace, but "Time to start" is what's true now
+        Assert.True(Due(0, false, 0));
+        Assert.True(Due(0, false, 19));
     }
 
     [Fact]
@@ -83,7 +97,7 @@ public class NotificationRulesTests
     {
         Assert.Equal(TimeSpan.Zero, NotificationKinds.PlanActivity.Listed);
         Assert.Equal(TimeSpan.FromHours(1), NotificationKinds.CookTimers.Listed);
-        Assert.Equal(NotificationRules.HeadsUp, NotificationKinds.StartBy.Listed);
+        Assert.Equal(TimeSpan.FromMinutes(15), NotificationKinds.StartBy.Listed);
         Assert.Equal(TimeSpan.FromHours(12), NotificationKinds.Thaw.Listed);
     }
 

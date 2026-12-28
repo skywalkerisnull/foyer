@@ -276,7 +276,6 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     }
 
     /// <summary>The serve time the sheet offers until it has passed.</summary>
-    public const string DefaultServe = "18:30";
 
     public const string WeightError = "Weigh it between 0.1 and 15 kg.";
 
@@ -413,17 +412,15 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     /// <summary>A freezer meal's batch as cook mode names it: "Bolognese ragu (Just the ragu, no pasta)".</summary>
     public static string FreezerName(MealEntry entry) => entry.FrozenPart.Length > 0 ? $"{entry.RecipeTitle} ({entry.FrozenPart})" : entry.RecipeTitle;
 
-    /// <summary>Medium rare, else medium, else the guide's first timing.</summary>
-    public static Doneness DefaultDoneness(RoastProfile profile) => RoastCalculator.DefaultDoneness(profile);
-
     /// <summary>The client side of <see cref="CookPlanner.NeedsWeight"/>: the sheet asks for a weight by the same rule.</summary>
     public static bool NeedsWeight(Recipe recipe) => CookPlanner.NeedsWeight(recipe);
 
     /// <summary>Reads the sheet's choices (pure). Nobody ticked is nobody; a serve time already gone is tomorrow;
     /// "now" without a pinned start pins one only when starting.</summary>
     public static StartCookingChoices Resolve(StartCookingQuery q, Recipe recipe, RoastProfile? profile, IReadOnlyList<Person> people,
-        DateTimeOffset now, TimeZoneInfo zone, MealEntry? entry = null)
+        DateTimeOffset now, TimeZoneInfo zone, MealEntry? entry = null, CookWays? ways = null)
     {
+        ways ??= CookWays.Usual;
         var errors = new Dictionary<string, string>();
         // Only a planned recipe meal can be cooked; anything else is cooked from the recipe alone.
         if (entry is not null && (entry.Id != q.Entry || CookRecipeId(entry) != recipe.Id)) entry = null;
@@ -473,10 +470,10 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         var doneness = Doneness.Unspecified;
         if (profile is not null)
         {
-            // The address wins; else the planned meal's (kept with its weight); else the guide's default.
+            // The address wins; else the planned meal's (kept with its weight); else as roasts are liked here, where the guide has it.
             doneness = Enum.TryParse<Doneness>(q.Doneness, ignoreCase: true, out var d) && d != Doneness.Unspecified && profile.Timings.Any(t => t.Doneness == d)
                 ? d
-                : RoastCalculator.DonenessOr(profile, entry is { WeightGrams: > 0 } meal ? meal.Doneness : Doneness.Unspecified);
+                : RoastCalculator.DonenessOr(profile, entry is { WeightGrams: > 0 } meal ? meal.Doneness : Doneness.Unspecified, ways.Liked);
         }
 
         var local = TimeZoneInfo.ConvertTime(now, zone);
@@ -488,10 +485,10 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         var mealAhead = mealDay is { } m && AtLocal(m.Date, m.Time, zone) > now;
         var when = q.When is "now" or "at" ? q.When
             : mealAhead ? "at"
-            : local.TimeOfDay < TimeOnly.ParseExact(DefaultServe, "HH:mm", CultureInfo.InvariantCulture).ToTimeSpan() ? "at" : "now";
+            : local.TimeOfDay < ways.EatAt.ToTimeSpan() ? "at" : "now";
         var serveText = !string.IsNullOrWhiteSpace(q.Serve) ? q.Serve.Trim()
             : mealDay is { } md ? ServeTimes.ToText(md.Time)
-            : DefaultServe;
+            : ServeTimes.ToText(ways.EatAt);
         DateTimeOffset? serveTime = null, startTime = null;
         var tomorrow = false;
         string? pin = null, started = null;
@@ -610,9 +607,9 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
 
     /// <summary>
     /// The "Cook with…" dishes as the sheet shows them (pure), in the order given: ticked from the sheet when posted (else the recipe's
-    /// defaults), a roast's weight as typed (paired by <c>wkg_for</c>) and doneness (else its guide's default).
+    /// defaults), a roast's weight as typed (paired by <c>wkg_for</c>) and doneness (else as roasts are <paramref name="liked"/>, or its guide's default).
     /// </summary>
-    public static IReadOnlyList<WithDish> ResolveWith(StartCookingQuery q, IEnumerable<(Recipe Recipe, RoastProfile? Profile)> recipes)
+    public static IReadOnlyList<WithDish> ResolveWith(StartCookingQuery q, IEnumerable<(Recipe Recipe, RoastProfile? Profile)> recipes, Doneness liked = Doneness.Unspecified)
     {
         var posted = (q.WithPicksPosted ?? []).ToHashSet(StringComparer.Ordinal);
         var ticked = (q.WithPick ?? []).Select(v => v.Split(':', 2)).Where(p => p.Length == 2).ToLookup(p => p[0], p => p[1].Trim(), StringComparer.Ordinal);
@@ -645,7 +642,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
                 grams = kgText.Trim().Length > 0 && ParseGrams(kgText) is { } g ? g : 0;
                 if (profile is not null)
                     doneness = done.TryGetValue(recipe.Id, out var d) && Enum.TryParse<Doneness>(d, ignoreCase: true, out var parsed) && parsed != Doneness.Unspecified
-                        && profile.Timings.Any(t => t.Doneness == parsed) ? parsed : RoastCalculator.DefaultDoneness(profile);
+                        && profile.Timings.Any(t => t.Doneness == parsed) ? parsed : RoastCalculator.DonenessOr(profile, liked);
             }
 
             dishes.Add(new WithDish(recipe, profile, picks, picksPosted, kgText, grams, doneness));
@@ -659,14 +656,14 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     /// recipe is missing. The API's field errors land on the sheet's fields.
     /// </summary>
     public static async Task<StartCookingModel?> LoadAsync(MiseApiClient api, string recipeId, StartCookingQuery q, DateTimeOffset now, TimeZoneInfo zone,
-        CancellationToken ct)
+        CookWays ways, CancellationToken ct)
     {
         var recipe = await api.GetRecipeAsync(recipeId, ct);
         if (recipe is null) return null;
         var profile = recipe.RoastProfileId.Length > 0 ? await api.GetRoastProfileAsync(recipe.RoastProfileId, ct) : null;
         var people = await api.ListPeopleAsync(ct);
         var entry = await FindEntryAsync(api, q, recipe.Id, now, zone, ct);
-        var choices = Resolve(q, recipe, profile, people, now, zone, entry);
+        var choices = Resolve(q, recipe, profile, people, now, zone, entry, ways);
         var errors = new Dictionary<string, string>(choices.Errors);
         if (q.Error is { Length: > 0 } error) errors[""] = error.Length > 300 ? error[..300] : error;
         IReadOnlyList<MealEntry> dishEntries = entry is null || choices.EntryId is null ? []
@@ -695,7 +692,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
                 withRecipes.Add((side, side.RoastProfileId.Length > 0 ? await api.GetRoastProfileAsync(side.RoastProfileId, ct) : null));
             }
 
-            with = ResolveWith(q, withRecipes);
+            with = ResolveWith(q, withRecipes, ways.Liked);
             foreach (var dish in with)
             {
                 if (dish.WeightError is { } wrong) errors[$"with:{dish.Recipe.Id}"] = wrong;

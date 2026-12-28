@@ -1,6 +1,7 @@
 @* "Meat weight" on a planned roast (a recipe with a roast guide or a per-kg step): how heavy it is and how well done, kept on the
    meal so the start sheet opens with them and the Cook tab and reminders can say when to start. Saving is a plan action (a
    plain post, or htmx swapping #plan); "Clear" takes them away. Anyone in the household may set it, until the meal is cooked. *@
+@inject ISettings Settings
 @if (!Entry.Cooked)
 {
     <PlanForm Action="@($"/mise/plan/entries/{Entry.Id}/roast")" Date="Date" class="roast-weight" data-roast-weight="@Entry.Id">
@@ -36,5 +37,7 @@
 
     private string Kg => Entry.WeightGrams > 0 ? MealRoasts.KgText(Entry.WeightGrams) : "";
 
-    private Doneness Chosen => Profile is null ? Doneness.Unspecified : RoastCalculator.DonenessOr(Profile, Entry.Doneness);
+    private Doneness Chosen => Profile is null ? Doneness.Unspecified : RoastCalculator.DonenessOr(Profile, Entry.Doneness, RoastCalculator.Liked(Settings.Get(MiseSettings.Doneness, Http)));
+
+    [CascadingParameter] private HttpContext? Http { get; set; }
 }

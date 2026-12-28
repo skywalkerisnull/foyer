@@ -18,20 +18,22 @@ public static class NotificationRules
 {
     private static readonly CultureInfo Au = CultureInfo.GetCultureInfo("en-AU");
 
-    /// <summary>How long before the start-by time the heads-up comes.</summary>
-    public static readonly TimeSpan HeadsUp = TimeSpan.FromMinutes(15);
-
     /// <summary>
     /// How late a notification is still worth sending (after a restart, or with the server busy): a timer or the oven
     /// minutes, a start-by a little longer, a thaw reminder hours.
     /// </summary>
     public static TimeSpan Grace(NotificationKind kind) => kind.GoodFor ?? TimeSpan.FromHours(1);
 
+    /// <summary>
+    /// Whether to say it now. Late, "nearly time to start" is worth as long as anything, but never once it's time: that says so itself.
+    /// </summary>
+    public static bool IsStartByDue(DateTimeOffset due, bool headsUp, DateTimeOffset start, DateTimeOffset now, TimeSpan grace) => IsDue(due, now, grace) && (!headsUp || now < start);
+
     /// <summary>Due at or before <paramref name="now"/>, and not so long ago it's no use.</summary>
     public static bool IsDue(DateTimeOffset due, DateTimeOffset now, TimeSpan grace) => due <= now && now - due <= grace;
 
     /// <summary>The start-by notifications for a meal that should start at <paramref name="start"/>: the heads-up, then the start.</summary>
-    public static IReadOnlyList<(DateTimeOffset Due, bool HeadsUp)> StartByTimes(DateTimeOffset start) => [(start - HeadsUp, true), (start, false)];
+    public static IReadOnlyList<(DateTimeOffset Due, bool HeadsUp)> StartByTimes(DateTimeOffset start, int minutesAhead) => [(start.AddMinutes(-minutesAhead), true), (start, false)];
 
     /// <summary>
     /// What a reminder set by the clock on the wall is remembered by: "5 pm on the 30th", whichever zone that's in. By the moment, changing the household's

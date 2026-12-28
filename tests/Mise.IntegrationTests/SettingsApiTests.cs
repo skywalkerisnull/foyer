@@ -100,4 +100,50 @@ public class SettingsApiTests(MiseFixture fixture)
         Assert.Equal(4, await RowsAsync(""));
         Assert.True(await RowsAsync("&all=true") >= 6);
     }
+
+    [Fact]
+    [Setting("mise.oven_heats")]
+    [Setting("mise.doneness")]
+    public async Task A_roast_is_planned_with_the_homes_oven_and_as_its_liked_there()
+    {
+        var parent = await ParentAsync(("Mise:OvenHeats", "35"), ("Mise:Doneness", "well_done"));
+        var usual = await fixture.ApiClientAsync("parent");
+        var guide = (await ReadAsync(await usual.GetAsync("/mise/v1/roast-profiles", Ct)))["profiles"]!.AsArray()
+            .First(p => p!["timings"]!.AsArray().Select(t => (string)t!["doneness"]!).ToList() is var d && d.Contains("DONENESS_WELL_DONE") && d.Contains("DONENESS_MEDIUM_RARE"))!;
+        var recipe = await MadeAsync(usual, "recipes", new { title = $"Roast {tag}", servings = 4, roastProfileId = (string)guide["id"]!, steps = new[] { "Roast it." } });
+        var meal = await MadeAsync(usual, "meal-entries", new { date = "2061-02-03", slot = "MEAL_SLOT_DINNER", recipeId = recipe });
+        // Weighed, and nobody said how well done.
+        await ReadAsync(await usual.PostAsJsonAsync($"/mise/v1/meal-entries/{meal}:roast", new { weightGrams = 2000 }, Ct));
+
+        async Task<(string, int, int)> PlannedAsync(HttpClient who)
+        {
+            var roast = (await ReadAsync(await who.GetAsync($"/mise/v1/recipes/{recipe}/cook-plan?mealEntryId={meal}&serveTime=2061-02-03T08:30:00Z", Ct)))["roast"]!;
+            return ((string)roast["doneness"]!, (int)roast["steps"]!.AsArray().Single(s => (string)s!["kind"]! == "ROAST_STEP_KIND_PREHEAT")!["minutes"]!, (int)roast["targetCoreC"]!);
+        }
+
+        int Probe(string doneness) => (int)guide["timings"]!.AsArray().Single(t => (string)t!["doneness"]! == doneness)!["targetCoreC"]!;
+        Assert.Equal(("DONENESS_WELL_DONE", 35, Probe("DONENESS_WELL_DONE")), await PlannedAsync(parent));
+        Assert.Equal(("DONENESS_MEDIUM_RARE", 20, Probe("DONENESS_MEDIUM_RARE")), await PlannedAsync(usual));
+    }
+
+    [Fact]
+    [Setting("mise.kept_offline")]
+    public async Task A_phone_keeps_as_many_weeks_as_was_chosen_and_again_when_something_it_works_from_changes()
+    {
+        async Task<JsonNode> DataAsync(params (string, string)[] files) =>
+            JsonNode.Parse(await (await fixture.PageClientAsync("settings-parent", With(files))).GetStringAsync("/mise/offline/data", Ct))!;
+        static int Days(JsonNode data) => data["saves"]!.AsArray().Count(s => ((string)s!["url"]!).Contains("/day/", StringComparison.Ordinal));
+        static string Stamp(JsonNode data) => (string)data["saves"]!.AsArray().Single(s => (string)s!["url"]! == "/mise/more")!["stamp"]!;
+
+        var (usual, one, four) = (await DataAsync(), await DataAsync(("Mise:KeptOffline", "1")), await DataAsync(("Mise:KeptOffline", "4")));
+        // This week the phone knows by itself: the rest are said, each week's list and plan.
+        Assert.Equal((0, 2, 6), (one["always"]!.AsArray().Count, usual["always"]!.AsArray().Count, four["always"]!.AsArray().Count));
+        Assert.Equal((7, 21), (Days(usual) - Days(one), Days(four) - Days(one)));
+        Assert.Equal((20, "18:30"), ((int)usual["ways"]!["ovenHeats"]!, (string)usual["ways"]!["eatAt"]!));
+
+        var slow = await DataAsync(("Mise:OvenHeats", "35"));
+        Assert.Equal(35, (int)slow["ways"]!["ovenHeats"]!);
+        Assert.Equal(Stamp(usual), Stamp(await DataAsync()));
+        Assert.NotEqual(Stamp(usual), Stamp(slow));
+    }
 }

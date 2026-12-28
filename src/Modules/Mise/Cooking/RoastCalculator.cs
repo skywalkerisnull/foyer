@@ -9,11 +9,10 @@ namespace Mise.Server.Cooking;
 /// </summary>
 public static class RoastCalculator
 {
-    /// <summary>How long a domestic oven takes to come up to temperature.</summary>
-    public const int PreheatMinutes = 20;
-
-    public static RoastPlan Plan(RoastProfile profile, int weightGrams, Doneness doneness, DateTimeOffset? serveTime)
+    /// <param name="heats">How long the oven takes to come up to temperature; as usual when not said.</param>
+    public static RoastPlan Plan(RoastProfile profile, int weightGrams, Doneness doneness, DateTimeOffset? serveTime, HeatingUp? heats = null)
     {
+        var preheat = (heats ?? HeatingUp.Usual).Oven;
         var timing = doneness == Doneness.Unspecified
             ? profile.Timings.First()
             : profile.Timings.First(t => t.Doneness == doneness);
@@ -26,7 +25,7 @@ public static class RoastCalculator
             steps.Add(Step(RoastStepKind.Bench, "Out of the fridge onto the bench", profile.BenchMinutes, -profile.BenchMinutes));
         }
 
-        steps.Add(Step(RoastStepKind.Preheat, $"Turn the oven on to {(profile.InitialMinutes > 0 ? InitialTemperature(profile) : $"{profile.OvenC}°C")}", PreheatMinutes, -PreheatMinutes));
+        steps.Add(Step(RoastStepKind.Preheat, $"Turn the oven on to {(profile.InitialMinutes > 0 ? InitialTemperature(profile) : $"{profile.OvenC}°C")}", preheat, -preheat));
         if (profile.InitialMinutes > 0)
         {
             steps.Add(Step(RoastStepKind.Initial, profile.InitialNote.Length > 0 ? $"Into the oven: {profile.InitialNote}" : "Into the oven", profile.InitialMinutes, 0));
@@ -61,16 +60,32 @@ public static class RoastCalculator
     // The initial note usually names its temperature ("220°C for the crackling"); fall back to the main one.
     private static string InitialTemperature(RoastProfile profile) => $"{InitialCelsius(profile)}°C";
 
-    /// <summary>The first stage's temperature: the first "220°C" in its note, else the main one.</summary>
     /// <summary>The doneness a guide is cooked to when nobody says: medium rare, else medium, else its first timing.</summary>
     public static Doneness DefaultDoneness(RoastProfile profile) =>
         new[] { Doneness.MediumRare, Doneness.Medium }.FirstOrDefault(d => profile.Timings.Any(t => t.Doneness == d),
             profile.Timings.FirstOrDefault()?.Doneness ?? Doneness.Unspecified);
 
-    /// <summary><paramref name="wanted"/> when the guide has a timing for it, else its <see cref="DefaultDoneness"/>.</summary>
-    public static Doneness DonenessOr(RoastProfile profile, Doneness wanted) =>
-        wanted != Doneness.Unspecified && profile.Timings.Any(t => t.Doneness == wanted) ? wanted : DefaultDoneness(profile);
+    /// <summary>
+    /// The first of <paramref name="wanted"/> (what was said for this one, then what the home or the person likes) the guide has a timing for, else its
+    /// <see cref="DefaultDoneness"/>. So nothing is ever cooked to less than its own guide offers.
+    /// </summary>
+    public static Doneness DonenessOr(RoastProfile profile, params ReadOnlySpan<Doneness> wanted)
+    {
+        foreach (var d in wanted) if (d != Doneness.Unspecified && profile.Timings.Any(t => t.Doneness == d)) return d;
+        return DefaultDoneness(profile);
+    }
 
+    /// <summary>How roasts are liked (<see cref="MiseSettings.Doneness"/>).</summary>
+    public static Doneness Liked(string chosen) => chosen switch
+    {
+        "rare" => Doneness.Rare,
+        "medium" => Doneness.Medium,
+        "medium_well" => Doneness.MediumWell,
+        "well_done" => Doneness.WellDone,
+        _ => Doneness.MediumRare,
+    };
+
+    /// <summary>The first stage's temperature: the first "220°C" in its note, else the main one.</summary>
     public static int InitialCelsius(RoastProfile profile)
     {
         var m = System.Text.RegularExpressions.Regex.Match(profile.InitialNote, @"(\d{2,3})\s*°C");

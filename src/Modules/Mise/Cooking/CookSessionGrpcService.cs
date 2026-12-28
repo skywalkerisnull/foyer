@@ -20,7 +20,7 @@ namespace Mise.Server.Cooking;
 /// </summary>
 [Authorize(Policy = MisePolicies.Member)]
 public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore store, PersonDirectory people, MealServings servings,
-    MealCooking cooking, CookSessionNotifier notifier, Listeners listeners, IConfiguration configuration, TimeProvider clock) : CookSessionService.CookSessionServiceBase
+    MealCooking cooking, CookSessionNotifier notifier, Listeners listeners, IConfiguration configuration, TimeProvider clock, ISettings settings) : CookSessionService.CookSessionServiceBase
 {
     private const int MaxCooks = 20;
     private const int MaxFreezePortions = 100;
@@ -70,13 +70,14 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         DateTimeOffset? serve = request.ServeTime?.ToDateTimeOffset();
         DateTimeOffset? start = request.StartTime?.ToDateTimeOffset();
         var picks = request.Picks ?? IngredientPicking.Load(entry?.Picks);
-        var (grams, doneness) = CookPlanSource.RoastOr(request.WeightGrams, request.Doneness, entry, recipe, profile);
-        var input = new CookPlanInput(recipe, profile, eating + extra, grams, doneness, serve, start, now, picks);
+        var liked = RoastCalculator.Liked(settings.Get(MiseSettings.Doneness));
+        var (grams, doneness) = CookPlanSource.RoastOr(request.WeightGrams, request.Doneness, entry, recipe, profile, liked);
+        var input = new CookPlanInput(recipe, profile, eating + extra, grams, doneness, serve, start, now, picks) { Heats = HeatingUp.Of(settings) };
         var errors = CookPlanner.Validate(input);
         if (eating is < 1 or > 100) errors["servings"] = "Servings must be between 1 and 100.";
         if (extra is < 0 or > 100) errors["extra_to_freeze"] = "Freeze between 0 and 100 extra portions.";
         if (CookPlanSource.DishPicksProblem(request.DishPicks) is { } dishPicksProblem) errors["dish_picks"] = dishPicksProblem;
-        var (extraDishes, extraProblem) = await CookPlanSource.ExtraDishesAsync(db, id, request.ExtraDishes, ct);
+        var (extraDishes, extraProblem) = await CookPlanSource.ExtraDishesAsync(db, id, request.ExtraDishes, liked, ct);
         if (extraProblem is not null) errors["extra_dishes"] = extraProblem;
         var cooks = await CooksAsync(request.CookPersonIds, me.Id, ct);
         if (cooks is null) errors["cook_person_ids"] = "Choose cooks from the household.";
@@ -110,7 +111,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             SessionId = session.Id, PersonId = person, JoinedAt = now.AddTicks(i * TimeSpan.TicksPerMicrosecond),
         }));
         // The meal's dishes (unless this recipe is cooked alone), then those asked for alongside it.
-        IReadOnlyList<PlanDish> mealDishes = entry is not null && !request.OnlyThisRecipe ? (await CookPlanSource.DishesAsync(db, entry.Id, ct, request.DishPicks)).Dishes : [];
+        IReadOnlyList<PlanDish> mealDishes = entry is not null && !request.OnlyThisRecipe ? (await CookPlanSource.DishesAsync(db, entry.Id, liked, ct, request.DishPicks)).Dishes : [];
         if (mealDishes.Count + extraDishes.Count > 0)
         {
             session.Dishes.AddRange(mealDishes.Concat(extraDishes).Select((d, i) => new CookSessionDishEntity

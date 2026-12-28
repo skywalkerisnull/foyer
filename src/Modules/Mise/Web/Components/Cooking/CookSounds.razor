@@ -1,0 +1,11 @@
+@* How a timer that's done sounds here, and for how long: js/cook-sound.js reads it. On every page a timer or a timeline can ring from. *@
+@inject ISettings Settings
+<span data-cook-sounds hidden data-every="@((int)ways.AlarmEvery.TotalSeconds)" data-for="@((int)ways.AlarmFor.TotalSeconds)" data-loud="@ways.Loud"></span>
+
+@code {
+    [CascadingParameter] private HttpContext? Http { get; set; }
+
+    private CookWays ways = CookWays.Usual;
+
+    protected override void OnInitialized() => ways = CookWays.For(Settings, Http);
+}

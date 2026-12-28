@@ -120,11 +120,11 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
         return sources;
     }
 
-    private static CookPlan Plan(CookSessionEntity s, IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> sources, DateTimeOffset now)
+    private CookPlan Plan(CookSessionEntity s, IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> sources, DateTimeOffset now)
     {
         var (recipe, profile) = sources[s.RecipeId];
         var main = new CookPlanInput(recipe, profile, s.Servings + s.ExtraToFreeze, s.WeightGrams, (Doneness)s.Doneness, s.ServeTime, s.StartTime, now,
-            IngredientPicking.Load(s.Picks));
+            IngredientPicking.Load(s.Picks)) { Heats = HeatingUp.Of(settings) };
         return CookPlanner.Together(main, [.. s.Dishes.OrderBy(d => d.Position).Select(d => main with
         {
             // A roast dish cooks with the weight it started with; one with none (or whose recipe no longer asks) as before.
@@ -135,7 +135,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
         })]);
     }
 
-    private static CookSession ToContract(CookSessionEntity s, IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> sources, DateTimeOffset now)
+    private CookSession ToContract(CookSessionEntity s, IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> sources, DateTimeOffset now)
     {
         var recipe = sources[s.RecipeId].Recipe;
         var plan = Plan(s, sources, now);

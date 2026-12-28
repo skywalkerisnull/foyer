@@ -59,6 +59,19 @@ public class BulkDaysTests
         Assert.False(BulkDays.IsStep(null));
     }
 
+    /// <summary>Whichever day the seven start on, it's Monday to Friday that are ticked.</summary>
+    [Theory]
+    [InlineData(19)]
+    [InlineData(20)]
+    [InlineData(21)]
+    [InlineData(23)]
+    public void Weekday_lunches_are_monday_to_friday(int from)
+    {
+        var start = new DateOnly(2026, 12, from);
+        var days = BulkDays.Lunches(start, start).Select(l => l.Date.DayOfWeek).ToList();
+        Assert.Equal([DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday], days.Order());
+    }
+
     [Fact]
     public void A_count_says_nights_for_dinners_else_days()
     {

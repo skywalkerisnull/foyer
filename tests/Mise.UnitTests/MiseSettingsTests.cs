@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Mise.Contracts.Cooking.V1;
@@ -13,14 +15,17 @@ using Mise.Server.Coles;
 using Mise.Server.Cooking;
 using Mise.Server.Data;
 using Mise.Server.Household;
+using Mise.Server.Notifications;
 using Mise.Server.Plans;
 using Mise.Server.Products;
 using Mise.Server.Recipes;
 using Mise.Server.Web;
+using Mise.Server.Web.Components.Cooking;
 using Mise.Server.Web.Components.Cooking.Timers;
 using Mise.Server.Web.Components.Plan;
 using Mise.Server.Web.Components.Recipes;
 using Mise.UnitTests.Ui;
+using Mise.UnitTests.Web;
 using static Mise.UnitTests.Web.PlanSamples;
 
 namespace Mise.UnitTests;
@@ -60,6 +65,19 @@ public class MiseSettingsTests
     [InlineData("mise.shopping_view", "all")]
     [InlineData("mise.products_first", "25")]
     [InlineData("mise.coles_store", "584")]
+    [InlineData("mise.eat_at", "18:30")]
+    [InlineData("mise.oven_heats", "20")]
+    [InlineData("mise.air_fryer_heats", "3")]
+    [InlineData("mise.doneness", "medium_rare")]
+    [InlineData("mise.kept_offline", "2")]
+    [InlineData("mise.start_by_ahead", "15")]
+    [InlineData("mise.chime_loud", "usual")]
+    [InlineData("mise.alarm_every", "10")]
+    [InlineData("mise.alarm_for", "120")]
+    [InlineData("mise.start_by_worth", "600")]
+    [InlineData("mise.timers_worth", "300")]
+    [InlineData("mise.thaw_worth", "43200")]
+    [InlineData("mise.notices_look", "30")]
     [InlineData("mise.timer_presets", "1,3,5,8,10,12,15,20")]
     [InlineData("mise.timer_starts_at", "10")]
     [InlineData("mise.timers_listed", "12")]
@@ -385,6 +403,144 @@ public class MiseSettingsTests
         var page = new string('x', 2 << 20);
         Assert.Equal("That page is too large to import.", await RefusedAsync(new Answers(_ => page), new Chosen().With(MiseSettings.ImportSize, 1 << 20)));
         Assert.Equal("No recipe found on that page.", await RefusedAsync(new Answers(_ => page), new()));
+    }
+
+    [Theory]
+    [Setting("mise.eat_at")]
+    [InlineData("18:30", 14, "at", "18:30")]
+    [InlineData("18:30", 19, "now", "18:30")]
+    [InlineData("12:15", 14, "now", "12:15")]
+    [InlineData("20:00", 19, "at", "20:00")]
+    public void A_meal_with_no_time_of_its_own_is_eaten_when_the_home_says(string eatAt, int hour, string when, string serve)
+    {
+        var ways = CookWays.For(new Chosen().With(MiseSettings.EatAt, TimeOnly.Parse(eatAt, System.Globalization.CultureInfo.InvariantCulture)), null);
+        var sheet = StartCookingModel.Resolve(new StartCookingQuery(), CookSamples.Bolognese(), null, CookSamples.People(), CookSamples.At(hour, 0), CookSamples.Zone, ways: ways);
+        Assert.Equal((when, serve), (sheet.When, sheet.Serve));
+    }
+
+    [Fact]
+    [Setting("mise.oven_heats")]
+    public void The_oven_goes_on_as_long_before_as_it_takes()
+    {
+        var home = HeatingUp.Of(new Chosen().With(MiseSettings.OvenHeats, 35));
+        var input = new CookPlanInput(CookSamples.RibEye(), CookSamples.RibEyeProfile(), 6, 2600, Doneness.MediumRare, CookSamples.At(18, 30), null, CookSamples.At(14, 0));
+        RoastStep On(HeatingUp heats) => CookPlanner.Plan(input with { Heats = heats }).Roast.Steps.Single(s => s.Kind == RoastStepKind.Preheat);
+
+        Assert.Equal((20, 35), (On(HeatingUp.Usual).Minutes, On(home).Minutes));
+        Assert.Equal(15, (On(HeatingUp.Usual).StartTime.ToDateTimeOffset() - On(home).StartTime.ToDateTimeOffset()).TotalMinutes);
+        // And nothing else of the roast is any different: not how long it's in, nor what the probe should read.
+        var (usual, longer) = (CookPlanner.Plan(input).Roast, CookPlanner.Plan(input with { Heats = home }).Roast);
+        Assert.Equal((usual.OvenMinutes, usual.TargetCoreC), (longer.OvenMinutes, longer.TargetCoreC));
+        Assert.Equal(usual.Steps.Where(s => s.Kind != RoastStepKind.Preheat), longer.Steps.Where(s => s.Kind != RoastStepKind.Preheat));
+    }
+
+    [Theory]
+    [Setting("mise.air_fryer_heats")]
+    [InlineData(3, "Chips · 3 min to heat")]
+    [InlineData(8, "Chips · 8 min to heat")]
+    [InlineData(0, "Chips")]
+    public void The_air_fryer_goes_on_as_long_before_as_it_takes(int minutes, string says)
+    {
+        var chips = new Recipe { Id = "chips", Title = "Chips", Servings = 4 };
+        chips.Method.Add(new RecipeStep { Text = "Air fry.", Appliance = Appliance.AirFryer, Celsius = 200, Timing = new StepTiming { Kind = StepTimingKind.Fixed, Minutes = 12 } });
+        var heats = HeatingUp.Of(new Chosen().With(MiseSettings.AirFryerHeats, minutes));
+        var on = CookPlanner.Plan(new CookPlanInput(chips, null, 4, 0, Doneness.Unspecified, CookSamples.At(18, 30), null, CookSamples.At(14, 0)) { Heats = heats }).Heat[0];
+        Assert.Equal((CookSamples.At(18, 18 - minutes), says), (on.Time.ToDateTimeOffset(), CookPlanText.HeatSub(on)));
+    }
+
+    /// <summary>What's safe is the guide's: a way of cooking it doesn't offer is never used, and its probe temperatures are nobody's to set.</summary>
+    [Theory]
+    [Setting("mise.doneness")]
+    [InlineData("rare", Doneness.Rare, Doneness.Medium, Doneness.WellDone)]
+    [InlineData("medium_rare", Doneness.MediumRare, Doneness.Medium, Doneness.WellDone)]
+    [InlineData("medium", Doneness.Medium, Doneness.Medium, Doneness.WellDone)]
+    [InlineData("medium_well", Doneness.MediumRare, Doneness.Medium, Doneness.WellDone)]
+    [InlineData("well_done", Doneness.WellDone, Doneness.WellDone, Doneness.WellDone)]
+    public void A_roast_is_cooked_as_its_liked_only_where_its_guide_offers_that(string liked, Doneness beef, Doneness pork, Doneness chicken)
+    {
+        var wanted = CookWays.For(new Chosen().With(MiseSettings.Doneness, liked), null).Liked;
+        static RoastProfile Guide(params Doneness[] offered)
+        {
+            var guide = new RoastProfile();
+            guide.Timings.AddRange(offered.Select(d => new RoastTiming { Doneness = d, MinutesPerKg = 40, TargetCoreC = 75 }));
+            return guide;
+        }
+
+        Assert.Equal(beef, RoastCalculator.DonenessOr(CookSamples.RibEyeProfile(), Doneness.Unspecified, wanted));
+        Assert.Equal(pork, RoastCalculator.DonenessOr(Guide(Doneness.Medium, Doneness.WellDone), Doneness.Unspecified, wanted));
+        Assert.Equal(chicken, RoastCalculator.DonenessOr(Guide(Doneness.WellDone), Doneness.Unspecified, wanted));
+        // What was said for this roast still wins.
+        Assert.Equal(Doneness.Medium, RoastCalculator.DonenessOr(CookSamples.RibEyeProfile(), Doneness.Medium, wanted));
+        Assert.Equal((2000, Doneness.Medium), MealRoasts.Stored(2000, (short)Doneness.Medium, CookSamples.RibEyeProfile(), wanted));
+        Assert.Equal((2000, beef), MealRoasts.Stored(2000, null, CookSamples.RibEyeProfile(), wanted));
+    }
+
+    [Fact]
+    [Setting("mise.doneness")]
+    public void The_start_sheet_opens_on_how_somebody_likes_theirs()
+    {
+        var ways = CookWays.For(new Chosen().With(MiseSettings.Doneness, "well_done"), null);
+        Doneness Of(StartCookingQuery q) => StartCookingModel.Resolve(q, CookSamples.RibEye(), CookSamples.RibEyeProfile(), CookSamples.People(), CookSamples.At(14, 0), CookSamples.Zone, ways: ways).Doneness;
+        Assert.Equal((Doneness.WellDone, Doneness.Rare), (Of(new()), Of(new() { Doneness = "Rare" })));
+        Assert.Equal(Doneness.WellDone, Assert.Single(StartCookingModel.ResolveWith(new(), [(CookSamples.RibEye(), CookSamples.RibEyeProfile())], ways.Liked)).Doneness);
+    }
+
+    [Fact]
+    [Setting("mise.alarm_every")]
+    [Setting("mise.alarm_for")]
+    [Setting("mise.chime_loud")]
+    public async Task Timers_sound_as_was_chosen_and_never_not_at_all()
+    {
+        async Task<string> SaysAsync(Chosen settings)
+        {
+            var said = (await UiRenderer.RenderAsync<CookSounds>(new Dictionary<string, object?>(), s => s.AddSettings(settings))).QuerySelector("[data-cook-sounds]")!;
+            return $"{said.GetAttribute("data-every")} {said.GetAttribute("data-for")} {said.GetAttribute("data-loud")}";
+        }
+
+        Assert.Equal("10 120 usual", await SaysAsync(new()));
+        Assert.Equal("30 60 quiet", await SaysAsync(new Chosen().With(MiseSettings.AlarmEvery, TimeSpan.FromSeconds(30)).With(MiseSettings.AlarmFor, TimeSpan.FromMinutes(1)).With(MiseSettings.ChimeLoud, "quiet")));
+        // A screen remembers its own.
+        Assert.Equal("loud", CookWays.For(Asking.With(new Chosen(), "mise-chime", "loud")).Loud);
+        Assert.Equal(TimeSpan.FromSeconds(45), CookWays.For(Asking.With(new Chosen(), "mise-alarm-every", "45")).AlarmEvery);
+        Assert.Equal(TimeSpan.FromMinutes(5), CookWays.For(Asking.With(new Chosen(), "mise-alarm-for", "300")).AlarmFor);
+        // The first ring is when it's done, so any length has one.
+        Assert.True(MiseSettings.AlarmFor.Least > 0);
+        Assert.Equal(["quiet", "usual", "loud"], MiseSettings.ChimeLoud.Choices!.Select(c => c.Value));
+    }
+
+    [Fact]
+    public void What_the_scripts_are_told_is_what_was_chosen()
+    {
+        var ways = CookWays.For(new Chosen().With(MiseSettings.EatAt, new(17, 45)).With(MiseSettings.OvenHeats, 12).With(MiseSettings.AirFryerHeats, 0).With(MiseSettings.Doneness, "medium_well"), null);
+        Assert.Equal("""{"eatAt":"17:45","ovenHeats":12,"airFryerHeats":0,"liked":"DONENESS_MEDIUM_WELL","alarmEvery":10,"alarmFor":120,"loud":"usual"}""", ways.ToJson().ToJsonString());
+    }
+
+    [Fact]
+    [Setting("mise.notices_look")]
+    public async Task Notifications_are_looked_for_as_often_as_was_chosen()
+    {
+        async Task<IReadOnlyList<TimeSpan>> PeriodsAsync(Chosen settings)
+        {
+            var clock = new Timers();
+            using var worker = new NotificationWorker(new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), new NotificationQueue(), clock, settings, NullLogger<NotificationWorker>.Instance);
+            await worker.StartAsync(Ct);
+            await worker.StopAsync(Ct);
+            return clock.Periods;
+        }
+
+        Assert.Equal([TimeSpan.FromSeconds(30)], await PeriodsAsync(new()));
+        Assert.Equal([TimeSpan.FromSeconds(90)], await PeriodsAsync(new Chosen().With(MiseSettings.NoticesLook, TimeSpan.FromSeconds(90))));
+    }
+
+    private sealed class Timers : TimeProvider
+    {
+        public List<TimeSpan> Periods { get; } = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Periods.Add(period);
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
     }
 
     private static ProductSearch Search(HttpMessageHandler shop, Chosen settings) =>

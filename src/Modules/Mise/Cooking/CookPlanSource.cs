@@ -35,10 +35,10 @@ public static class CookPlanSource
     /// The weight and doneness to cook a meal's own recipe at: what's given, else what the planned meal keeps
     /// (<c>MealEntry.weight_grams</c>). A doneness given alone still wins over the kept one.
     /// </summary>
-    public static (int Grams, Doneness Doneness) RoastOr(int grams, Doneness doneness, MealEntryEntity? entry, Recipe recipe, RoastProfile? profile)
+    public static (int Grams, Doneness Doneness) RoastOr(int grams, Doneness doneness, MealEntryEntity? entry, Recipe recipe, RoastProfile? profile, Doneness liked)
     {
         if (grams != 0 || entry is null || !CookPlanner.NeedsWeight(recipe)
-            || Plans.MealRoasts.Stored(entry.WeightGrams, entry.Doneness, profile) is not { } kept) return (grams, doneness);
+            || Plans.MealRoasts.Stored(entry.WeightGrams, entry.Doneness, profile, liked) is not { } kept) return (grams, doneness);
         return (kept.Grams, doneness == Doneness.Unspecified ? kept.Doneness : doneness);
     }
 
@@ -48,7 +48,7 @@ public static class CookPlanSource
     /// cooked with that weight, its doneness and its guide; the rest come back as <c>LeftOut</c> (their titles). Each dish's picks
     /// are its own, unless <paramref name="overrides"/> names it (<c>dish_picks</c>: one naming no dish of the meal is ignored).
     /// </summary>
-    public static async Task<(IReadOnlyList<PlanDish> Dishes, IReadOnlyList<string> LeftOut)> DishesAsync(MiseDbContext db, Guid mealEntryId, CancellationToken ct,
+    public static async Task<(IReadOnlyList<PlanDish> Dishes, IReadOnlyList<string> LeftOut)> DishesAsync(MiseDbContext db, Guid mealEntryId, Doneness liked, CancellationToken ct,
         IEnumerable<DishPicks>? overrides = null)
     {
         var given = new Dictionary<Guid, IngredientPicks?>();
@@ -64,7 +64,7 @@ public static class CookPlanSource
             if (await LoadAsync(db, row.RecipeId!.Value, ct) is not { } source) continue;
             var picks = given.TryGetValue(row.Id, out var p) ? p : IngredientPicking.Load(row.Picks);
             if (!CookPlanner.NeedsWeight(source.Recipe)) dishes.Add(new PlanDish(row.Id, source.Recipe, null, row.ServingsOverride, picks, 0, Doneness.Unspecified));
-            else if (Plans.MealRoasts.Stored(row.WeightGrams, row.Doneness, source.Profile) is { } roast)
+            else if (Plans.MealRoasts.Stored(row.WeightGrams, row.Doneness, source.Profile, liked) is { } roast)
                 dishes.Add(new PlanDish(row.Id, source.Recipe, source.Profile, row.ServingsOverride, picks, roast.Grams, roast.Doneness));
             else leftOut.Add(source.Recipe.Title);
         }
@@ -87,7 +87,7 @@ public static class CookPlanSource
     /// checked as the main's are. Errors are keyed <c>extra_dishes</c>; the dishes come back in the order given.
     /// </summary>
     public static async Task<(IReadOnlyList<PlanDish> Dishes, string? Problem)> ExtraDishesAsync(MiseDbContext db, Guid mainRecipeId,
-        IReadOnlyCollection<AdHocDish> extra, CancellationToken ct)
+        IReadOnlyCollection<AdHocDish> extra, Doneness liked, CancellationToken ct)
     {
         if (extra.Count == 0) return ([], null);
         if (extra.Count > MaxExtraDishes) return ([], $"Cook at most {MaxExtraDishes} other dishes with it.");
@@ -110,7 +110,7 @@ public static class CookPlanSource
                 if (profile is not null)
                 {
                     if (CookPlanner.DonenessError(profile, dish.Doneness) is { } wrong) return ([], $"{source.Recipe.Title}: {wrong}");
-                    doneness = RoastCalculator.DonenessOr(profile, dish.Doneness);
+                    doneness = RoastCalculator.DonenessOr(profile, dish.Doneness, liked);
                 }
             }
 

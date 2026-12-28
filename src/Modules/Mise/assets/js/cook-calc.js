@@ -8,7 +8,8 @@
   'use strict';
 
   var MINUTE = 60000;
-  var PREHEAT = 20;
+  // The home's own (settings), from /mise/offline/data. These are for a copy saved before it had them.
+  var ways = { eatAt: '18:30', ovenHeats: 20, airFryerHeats: 3, liked: 'DONENESS_MEDIUM_RARE' };
   var DONENESS = {
     DONENESS_RARE: 'Rare', DONENESS_MEDIUM_RARE: 'Medium rare', DONENESS_MEDIUM: 'Medium', DONENESS_MEDIUM_WELL: 'Medium well',
     DONENESS_WELL_DONE: 'Well done',
@@ -99,7 +100,7 @@
     var steps = [];
     function step(kind, label, length, offset) { steps.push({ kind: 'ROAST_STEP_KIND_' + kind, label: label, minutes: length, offsetMinutes: offset }); }
     if (profile.benchMinutes > 0) step('BENCH', 'Out of the fridge onto the bench', profile.benchMinutes, -profile.benchMinutes);
-    step('PREHEAT', 'Turn the oven on to ' + (profile.initialMinutes > 0 && first ? first[0].replace(/ /g, '') : main), PREHEAT, -PREHEAT);
+    step('PREHEAT', 'Turn the oven on to ' + (profile.initialMinutes > 0 && first ? first[0].replace(/ /g, '') : main), ways.ovenHeats, -ways.ovenHeats);
     if (profile.initialMinutes > 0) step('INITIAL', profile.initialNote ? 'Into the oven: ' + profile.initialNote : 'Into the oven', profile.initialMinutes, 0);
     step('ROAST', (profile.initialMinutes > 0 ? 'Turn the oven down to ' : 'Into the oven at ') + main, minutes, profile.initialMinutes);
     step('REST', 'Out of the oven when the probe reads ' + timing.targetCoreC + '°C; rest it, loosely covered', profile.restMinutes, oven);
@@ -148,7 +149,7 @@
 
   // ---- The oven and the air fryer (CookPlanner.Heat) ----
   var APPLIANCES = ['APPLIANCE_OVEN', 'APPLIANCE_AIR_FRYER'];
-  function heatUp(appliance) { return appliance === 'APPLIANCE_AIR_FRYER' ? 3 : PREHEAT; }
+  function heatUp(appliance) { return appliance === 'APPLIANCE_AIR_FRYER' ? ways.airFryerHeats : ways.ovenHeats; }
   function initialCelsius(profile) { var m = /(\d{2,3})\s*°C/.exec(profile.initialNote); return m ? Number(m[1]) : profile.ovenC; }
   // roasts: [{ roast, profile, dish, announced }]: each roast in the plan; announced is the plan's own, whose timeline says it all.
   function heat(p, roasts, title) {
@@ -177,7 +178,8 @@
           var other = started.find(function (o) { return o.to > u.from && o.celsius > 0 && o.celsius !== u.celsius; });
           if (other) clashes.push({ appliance: appliance, dish: u.dish, celsius: u.celsius, withDish: other.dish, withCelsius: other.celsius, time: iso(u.from) });
           else {
-            if (!u.announced) changes.push({ appliance: appliance, celsius: u.celsius, fromCelsius: setting, time: iso(setting === 0 ? u.from - heatUp(appliance) * MINUTE : u.from), dish: u.dish });
+            var heating = setting === 0 ? heatUp(appliance) : 0;
+            if (!u.announced) changes.push({ appliance: appliance, celsius: u.celsius, fromCelsius: setting, time: iso(u.from - heating * MINUTE), dish: u.dish, heatMinutes: heating });
             setting = u.celsius;
             setBy = u.dish;
           }
@@ -196,7 +198,9 @@
     if (h.fromCelsius === 0) return 'Turn the ' + name + ' on to ' + h.celsius + ' °C';
     return 'Turn the ' + name + ' ' + (h.celsius > h.fromCelsius ? 'up' : 'down') + ' to ' + h.celsius + ' °C';
   }
-  function heatSub(h) { return h.celsius === 0 ? '' : h.fromCelsius === 0 ? h.dish + ' · ' + heatUp(h.appliance) + ' min to heat' : h.dish; }
+  // A cook started before this was kept with the change has none: it was as it is now.
+  function heatMinutes(h) { return h.fromCelsius !== 0 ? 0 : h.heatMinutes === undefined ? heatUp(h.appliance) : h.heatMinutes; }
+  function heatSub(h) { return h.celsius === 0 ? '' : heatMinutes(h) > 0 ? h.dish + ' · ' + heatMinutes(h) + ' min to heat' : h.dish; }
   function clashText(c) {
     return c.dish + ' wants the ' + (c.appliance === 'APPLIANCE_AIR_FRYER' ? 'air fryer' : 'oven') + ' at ' + c.celsius + ' °C at ' + clock(Date.parse(c.time)) + ', while ' + c.withDish + ' has it at ' + c.withCelsius + ' °C.';
   }
@@ -398,8 +402,9 @@
     var t = timingFor(profile, doneness) || profile.timings[0];
     return t ? 'Probe ' + t.targetCoreC + ' °C in the centre for ' + DONENESS[t.doneness].toLowerCase() : '';
   }
+  // As RoastCalculator.DonenessOr: how roasts are liked here, where the guide has it; else its own.
   function defaultDoneness(profile) {
-    return ['DONENESS_MEDIUM_RARE', 'DONENESS_MEDIUM'].find(function (d) { return profile.timings.some(function (t) { return t.doneness === d; }); })
+    return [ways.liked, 'DONENESS_MEDIUM_RARE', 'DONENESS_MEDIUM'].find(function (d) { return profile.timings.some(function (t) { return t.doneness === d; }); })
       || (profile.timings[0] || {}).doneness || 'DONENESS_UNSPECIFIED';
   }
 
@@ -435,5 +440,6 @@
     duration: duration, clock: clock, local: local, addDays: addDays, dayName: dayName, at: at, scaleText: scaleText, summary: summary,
     lateWarning: lateWarning, rows: rows, donenessHint: donenessHint, defaultDoneness: defaultDoneness, donenessName: function (d) { return DONENESS[d] || ''; },
     grams: grams, kg: kg, servingsFor: servingsFor, clause: clause, countdown: countdown, setZone: function (z) { zone = z; },
+    ways: ways, use: function (w) { Object.assign(ways, w); },
   };
 })();
