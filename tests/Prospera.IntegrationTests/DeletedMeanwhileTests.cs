@@ -17,7 +17,7 @@ public sealed class DeletedMeanwhileTests(ProsperaFixture fixture) : IClassFixtu
     [InlineData("/prospera/goals/add")]
     [InlineData("/prospera/week/settings")]
     [InlineData("/prospera/week/settings/accounts/{account}")]
-    [InlineData("/prospera/settle/start?from=2026-12-01")]
+    [InlineData("/prospera/settle/start?from=2026-12-28")]
     public async Task A_page_about_every_budget_does_without_one_that_has_just_gone(string address)
     {
         var ct = TestContext.Current.CancellationToken;
