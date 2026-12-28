@@ -37,9 +37,11 @@ enum Advice {
   // Its months aren't known.
   ADVICE_UNSPECIFIED = 0;
   ADVICE_NOW = 1;
-  // Within six weeks.
+  // Within the days the home calls soon: six weeks, usually.
   ADVICE_SOON = 2;
   ADVICE_WAIT = 3;
+  // In a tray out of the frost, to be planted out later.
+  ADVICE_NOW_UNDER_COVER = 4;
 }
 
 // A packet of seed. What it says of spacing and days overrules its plant for what's sown from it.
@@ -79,9 +81,9 @@ message SeedPacket {
   string good_until = 19;
   // Output only.
   SeedAge age = 20;
-  // Whether to sow it now, by its plant's months. Output only.
+  // Whether to sow it now, by its plant's months and the frosts. Output only.
   Advice advice = 21;
-  // When: "Until 28 February". Output only.
+  // Until when, or why not: "Until 28 February". Output only.
   string why = 22;
   // Which state of it this is, as a planting's is.
   string revision = 23;

@@ -3,6 +3,7 @@
 @inject PotagerClient Api
 @inject NavigationManager Nav
 @inject GardenClock Clock
+@inject ISettings Settings
 <PageTitle>Plant something</PageTitle>
 @if (Form is not null)
 {
@@ -26,7 +27,7 @@
                             {
                                 <optgroup label="You have seed, and now's the time">@foreach (var p in seeds.Where(p => Now(p) && Before(p.PlantId) is null)) { @Option(From(p), Seed(p), Form.Plant, Fits(p.SpacingCm > 0 ? p.SpacingCm : Apart(p.PlantId))) }</optgroup>
                             }
-                            <optgroup label="Good to start this month">@foreach (var p in guide.Plants.Where(p => Before(p.Plant.Id) is null)) { @Option(p.Plant.Id, p.Plant.Name, Form.Plant, Fits(p.Plant.SpacingFromCm)) }</optgroup>
+                            <optgroup label="Good to start now">@foreach (var p in guide.Advice.Where(p => Good(p.Advice) && Before(p.Plant.Id) is null)) { @Option(p.Plant.Id, p.Plant.Name, Form.Plant, Fits(p.Plant.SpacingFromCm)) }</optgroup>
                             <optgroup label="At other times">@foreach (var p in others.Where(p => Before(p.Id) is null)) { @Option(p.Id, p.Name, Form.Plant, Fits(p.SpacingFromCm)) }</optgroup>
                             @if (seeds.Count > 0)
                             {
@@ -113,7 +114,8 @@
 
     private string Today => Clock.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private string? Error(string field) => errors.GetValueOrDefault(field);
-    private static bool Now(SeedPacket p) => p.Advice == Advice.Now && p.Age != SeedAge.Old;
+    private static bool Good(Advice advice) => advice is Advice.Now or Advice.NowUnderCover;
+    private static bool Now(SeedPacket p) => Good(p.Advice) && p.Age != SeedAge.Old;
     /// <summary>What it's of goes with it: the packet may be gone by the time a phone sends this.</summary>
     private static string From(SeedPacket p) => $"packet:{p.Id}:{p.PlantId}:{p.Variety}";
     private static string Seed(SeedPacket p) => GardenText.Named(p.PlantName, p.Variety) + p.Age switch { SeedAge.Old => ", probably too old", SeedAge.UseThisSeason => ", use this season", _ => "" };
@@ -124,7 +126,7 @@
     private string Fits(int apart) => space is not null && Fit.Count(space.WidthCm, space.LengthCm, inBed!.Shape == BedShape.Round, rows: false, apart, null) is { } n ? $", {n:#,0} fit in {inBed.Name}" : "";
 
     /// <summary>What of its family was there too lately, when where it's going is known.</summary>
-    private Grown? Before(string plant) => Rotation.Before(FamilyOf(plant), Clock.Today, space is null ? null : new(space.XCm, space.YCm, space.WidthCm, space.LengthCm), grown);
+    private Grown? Before(string plant) => Rotation.Before(FamilyOf(plant), Clock.Today, space is null ? null : new(space.XCm, space.YCm, space.WidthCm, space.LengthCm), grown, Settings.Get(GardenSettings.RotationRest));
     private Family FamilyOf(string plant) => all.FirstOrDefault(p => p.Id == plant)?.Family ?? default;
     private string Lately(string plant) => Before(plant) is not { } was ? "" : $", {JobRules.Name(Rotation.Name(was.Family))} was in {inBed!.Name} until {Rotation.Month(was.To)}";
 
@@ -134,7 +136,7 @@
         seeds = await s;
         guide = await g;
         all = await p;
-        others = [.. all.Where(x => guide.Plants.All(now => now.Plant.Id != x.Id))];
+        others = [.. all.Where(x => !guide.Advice.Any(now => now.Plant.Id == x.Id && Good(now.Advice)))];
         beds = [.. (await b).OrderBy(x => x.Growing.Count > 0)];
         Form ??= new() { Id = Guid.CreateVersion7().ToString(), Plant = seeds.FirstOrDefault(x => x.Id == Packet) is { } from ? From(from) : Plant, Bed = Places.First(beds.FirstOrDefault(x => x.Id == Bed), guide.Free, X, Y), Started = Today };
         // Where it's going is known, so each can say how many go there.

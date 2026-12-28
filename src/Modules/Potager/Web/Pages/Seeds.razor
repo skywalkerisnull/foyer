@@ -51,7 +51,7 @@
         var all = await Api.SeedsAsync(usedUp: true, Context.RequestAborted);
         toBuy = await buy;
         used = [.. all.Where(p => p.Left == SeedLeft.None)];
-        var left = all.Where(p => p.Left != SeedLeft.None).ToLookup(p => p.Age == SeedAge.Old ? Old : p.Advice == Advice.Now ? "Sow now" : p.Age == SeedAge.UseThisSeason ? "Use this season" : "The rest");
+        var left = all.Where(p => p.Left != SeedLeft.None).ToLookup(p => p.Age == SeedAge.Old ? Old : p.Advice is Advice.Now or Advice.NowUnderCover ? "Sow now" : p.Age == SeedAge.UseThisSeason ? "Use this season" : "The rest");
         groups = [.. new[] { "Sow now", "Use this season", "The rest", Old }.Select(g => (g, left[g].ToArray()))];
         packets = all;
     }
