@@ -1,0 +1,62 @@
+@page "/prospera/import/{id:guid}/undo-all"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@if (batch is null) { return; } @* still loading *@
+<PanelPage Title="Remove all of these files?" Subtitle="@($"{ImportWords.Count(going.Count, "file")} imported together")" Back="@($"/prospera/import/{Id}")">
+    @if (going.Count == 0) { <p>They have been removed already.</p> }
+    else
+    {
+        <PostForm Action="@($"/prospera/import/{Id}/undo-all")" Submit="Remove them all" Danger="true" Keep="Keep them">
+            <input type="hidden" name="shown" value="@ImportsTogether.Shown(batch)" />
+            <p><strong>@ImportWords.Count(going.Sum(i => i.TransactionCount), "transaction") will be removed.</strong> One that a file imported at another time has too stays, as that file’s.</p>
+            <ul class="bullets">
+                @foreach (var import in going) { <li>@import.FileName: @ImportWords.Count(import.TransactionCount, "transaction") from @Name(import)</li> }
+            </ul>
+            @if (Lost is { Length: > 0 } lost) { <p>Of those, @lost. That is lost with them, and so are their splits and notes, whenever they were added.</p> }
+            @if (made.Count > 0)
+            {
+                <p><strong>@string.Join(", ", made) @(made.Count == 1 ? "was" : "were") added for these files, and @(made.Count == 1 ? "goes" : "go") too</strong>, with any rate you gave and any file still waiting for @(made.Count == 1 ? "it" : "them").
+                    One with anything else on it stays: a transaction added by hand, a later file, a rule, a goal, or a place in the budget.</p>
+            }
+            @if (hasOthers) { <p>Accounts that were here before go back to how they opened, where nothing else rests on it.</p> }
+            <p>What you said the bank’s categories mean is kept.</p>
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private IReadOnlyList<Import>? batch;
+    private List<Import> going = [];
+    private List<string> made = [];
+    private bool hasOthers;
+    private Dictionary<string, string> names = [];
+
+    private string Name(Import import) => names.GetValueOrDefault(import.AccountId, "an account");
+
+    private string Lost
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (going.Sum(i => i.CategorisedCount) is > 0 and var sorted) parts.Add(ImportWords.Count(sorted, "has a category", "have a category"));
+            if (going.Sum(i => i.LinkedCount) is > 0 and var linked) parts.Add(ImportWords.Count(linked, "is linked as a transfer", "are linked as transfers"));
+            if (going.Sum(i => i.ReconciledCount) is > 0 and var ticked) parts.Add(ImportWords.Count(ticked, "is on a reconciled statement", "are on reconciled statements"));
+            return parts.Count < 2 ? string.Concat(parts) : string.Join(", ", parts[..^1]) + " and " + parts[^1];
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var all = await Api.ListImportsAsync();
+        var one = all.FirstOrDefault(i => i.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+        names = (await Api.ListAccountsAsync(true)).ToDictionary(a => a.Id, a => a.Name);
+        var found = ImportsTogether.Batch(one, all);
+        going = [.. found.Where(i => i.State == ImportState.Confirmed)];
+        made = [.. going.Where(i => i.MadeAccount).Select(Name).Distinct()];
+        hasOthers = going.Exists(i => !i.MadeAccount);
+        batch = found;
+    }
+}

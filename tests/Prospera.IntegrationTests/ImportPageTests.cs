@@ -364,8 +364,8 @@ public partial class ImportPageTests(ProsperaFixture fixture) : IClassFixture<Pr
         Assert.Contains("Choose a file.", await none.ReadHtmlAsync());
 
         // Past the request's own limit it isn't read as a form at all.
-        var address = AddressOf(await UploadAsync(browser, account, new byte[7 * 1024 * 1024]));
-        Assert.Contains(TooLarge, await browser.ReadPageAsync(address));
+        var address = AddressOf(await UploadAsync(browser, account, new byte[42 * 1024 * 1024]));
+        Assert.Contains("That is more than 40 MB.", await browser.ReadPageAsync(address));
 
         async Task RefusedAsync(byte[] file, string message)
         {

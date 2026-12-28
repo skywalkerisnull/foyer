@@ -1,0 +1,124 @@
+@page "/prospera/import/together"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@inject ProsperaApiClient Api
+<a class="back" href="/prospera/import"><Icon Name="left" />Import</a>
+@if (plan is null) { return; } @* still loading *@
+@if (plan.Accounts.Count == 0)
+{
+    <PageHead Title="No files are waiting" />
+    <EmptyState Title="Every file has been imported or let go"><a class="btn btn--primary" href="/prospera/import">Go to Import</a></EmptyState>
+}
+else
+{
+    <PageHead Title="Check before importing" Subtitle="@($"{ImportWords.Count(plan.Accounts.Sum(a => a.Files.Count), "file")}, {ImportWords.Count(plan.Accounts.Count, "account")}. Nothing is saved until you confirm.")" />
+    @if (CanImport)
+    {
+        <PostForm Action="@(ImportsTogether.Address + "/confirm")" Submit="@(asked ? "Add the accounts and import" : "Import")">
+            <input type="hidden" name="plan" value="@plan.PlanToken" />
+            @foreach (var (at, account) in plan.Accounts.Index()) { @Card(at, account) }
+            @if (plan.BankCategories.Count > 0) { <section class="sheet"><div class="part"><BankCategoryChoices Words="plan.BankCategories" Categories="categories" /></div></section> }
+            <p class="small soft">Your rules run on what you import. A file that needs a closer look waits, and all of these can be removed again together.</p>
+        </PostForm>
+    }
+    else
+    {
+        @foreach (var (at, account) in plan.Accounts.Index()) { @Card(at, account) }
+    }
+}
+
+@code {
+    private GetImportPlanResponse? plan;
+    private Dictionary<string, Account> accounts = [];
+    private List<Account> open = [];
+    private IReadOnlyList<Category> categories = [];
+    private IReadOnlyList<Person> people = [];
+    private bool asked;
+
+    private bool CanImport => plan!.Accounts.Any(a => a.Files.Any(f => f.Hold == ImportHold.Unspecified));
+
+    protected override async Task OnInitializedAsync()
+    {
+        people = await Api.ListPeopleAsync();
+        categories = await Api.ListCategoriesAsync();
+        var listed = await Api.ListAccountsAsync(true);
+        accounts = listed.ToDictionary(a => a.Id);
+        open = [.. listed.Where(a => a.Source == BalanceSource.Transactions && a.ClosedOn is null)];
+        var found = await Api.GetImportPlanAsync();
+        asked = found.Accounts.Any(ImportsTogether.Asks);
+        plan = found;
+    }
+
+    private string TitleOf(int at)
+    {
+        var account = plan!.Accounts[at];
+        if (accounts.TryGetValue(account.AccountId, out var known)) return known.Name;
+        var file = account.FileAccount;
+        return file.LastFour.Length > 0 ? $"Account ending {file.LastFour}" : file.Name.Length > 0 ? file.Name : account.Files[0].Import.FileName;
+    }
+
+    private RenderFragment Card(int at, ImportPlanAccount account) =>
+        @<section class="sheet imp-account" aria-labelledby="@($"account-{at}")">
+            <div class="part">
+                <div class="part-head"><h2 id="@($"account-{at}")">@TitleOf(at)</h2>@if (account.AccountId.Length == 0) { <span class="badge">Not in Prospera yet</span> }</div>
+                @if (account.TransactionCount > 0)
+                {
+                    <dl class="sums">
+                        <dt>Transactions</dt><dd class="num">@account.TransactionCount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)</dd>
+                        <dt>Dates</dt><dd>@ImportWords.Day(account.From) to @ImportWords.Day(account.To)</dd>
+                        <dt>Money in</dt><dd><Money Cents="account.MoneyInCents" /></dd>
+                        <dt>Money out</dt><dd><Money Cents="account.MoneyOutCents" /></dd>
+                        @if (account.Opening is { } opening) { <dt>Opens @ImportWords.Day(opening.Date) with@(account.OpeningKnown ? ", from the file" : "")</dt><dd><Money Cents="opening.BalanceCents" /></dd> }
+                        <dt class="sums-total">Balance on @ImportWords.Day(account.To)</dt><dd class="sums-total"><Money Cents="account.EndingCents" /></dd>
+                        @if (account.HasDifferenceCents) { <dt>The bank’s balance</dt><dd><Money Cents="@(account.EndingCents + account.DifferenceCents)" /></dd> }
+                    </dl>
+                    @if (!account.OpeningKnown) { <p class="part-note">These files have no balances, so it starts from $0.00. You can put in the real one on the account’s page.</p> }
+                    @if (account.HasDifferenceCents && account.DifferenceCents != 0)
+                    {
+                        <Notice Tone="Notice.NoticeTone.Warn"><p><strong>The balance is out by @MoneyText.Format(Math.Abs(account.DifferenceCents)).</strong> Some dates are probably missing: compare the dates of these files.</p></Notice>
+                    }
+                }
+                else if (account.Files.All(f => f.Hold == ImportHold.Unspecified)) { <p>Everything here is in the account already. Importing lets go of it.</p> }
+            </div>
+            @if (ImportsTogether.Asks(account)) { <div class="part">@Questions(at, account)</div> }
+            <div class="part">
+                <ul class="rows">
+                    @foreach (var file in account.Files)
+                    {
+                        <li>
+                            <div class="row-main">
+                                <span class="row-name">@file.Import.FileName</span>
+                                <span class="row-meta">@Says(file)</span>
+                                @if (file.Hold != ImportHold.Unspecified) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />Waits for you</span> }
+                            </div>
+                            <div class="row-end--acts"><a class="row-act" href="@($"/prospera/import/{file.Import.Id}")">Check<span class="visually-hidden"> @file.Import.FileName</span></a></div>
+                        </li>
+                    }
+                </ul>
+            </div>
+        </section>;
+
+    private RenderFragment Questions(int at, ImportPlanAccount account) => @<ImportAccountQuestions Account="account" Open="open" People="people" Others="OthersThan(at)" />;
+
+    /// <summary>The others here that it could be the same account as.</summary>
+    private List<(string Key, string Name)> OthersThan(int at) => plan!.Accounts[at].HasNumber ? []
+        : [.. plan.Accounts.Index().Where(a => a.Index != at && a.Item.HasNumber && ImportsTogether.Asks(a.Item)).Select(a => (ImportsTogether.Key(a.Item), TitleOf(a.Index)))];
+
+    private static string Says(ImportPlanFile file)
+    {
+        var parts = new List<string>();
+        if (file.NewRows > 0) parts.Add($"{ImportWords.Count(file.NewRows, "transaction")}.");
+        if (file.AlreadyHere > 0) parts.Add($"{ImportWords.Count(file.AlreadyHere, "is", "are")} here or in another of these files already, and {(file.AlreadyHere == 1 ? "counts" : "count")} once.");
+        if (file.PossibleDuplicates > 0 && file.Repeats == ImportRepeats.Separate) parts.Add($"{ImportWords.Count(file.PossibleDuplicates, "looks like a repeat", "look like repeats")}, but the bank’s balance counts {(file.PossibleDuplicates == 1 ? "it" : "them")}.");
+        if (file.PossibleDuplicates > 0 && file.Repeats == ImportRepeats.TheSame) parts.Add($"{ImportWords.Count(file.PossibleDuplicates, "repeat")} left out: the bank’s balance comes out without {(file.PossibleDuplicates == 1 ? "it" : "them")}.");
+        parts.Add(file.Hold switch
+        {
+            ImportHold.Columns => "Say what its columns hold.",
+            ImportHold.Problems => file.Problems > 0 ? $"{ImportWords.Count(file.Problems, "row")} can’t be read." : "It has no transactions.",
+            ImportHold.Repeats => $"{ImportWords.Count(file.PossibleDuplicates, "row")} may be {(file.PossibleDuplicates == 1 ? "a repeat" : "repeats")}: say which are.",
+            ImportHold.Mismatch => "Its number isn’t this account’s.",
+            ImportHold.Opening => "It goes back before the account starts, and has no balance to start from.",
+            _ => "",
+        });
+        return string.Join(' ', parts.Where(p => p.Length > 0));
+    }
+}

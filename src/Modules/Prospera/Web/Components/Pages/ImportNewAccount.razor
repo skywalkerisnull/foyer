@@ -8,6 +8,7 @@
 <PanelPage Title="Add the account" Subtitle="@($"For {preview.Import.FileName}")" Back="@($"/prospera/import/{Id}")">
     <PostForm Action="@($"/prospera/import/{Id}/new-account")" Submit="Add it and carry on" Said="Account added">
         <input type="hidden" name="draft_version" value="@preview.Import.Version" />
+        @if (preview.Summary is { HasOpeningBalanceCents: true, From: { } from }) { <p>The file says it held <Money Cents="preview.Summary.OpeningBalanceCents" /> at the start of @ImportWords.Day(from), so it opens with that.</p> }
         <AccountFields People="people" Today="Clock.Today" Start="FromFile" StartBalance="@(preview.Summary.HasOpeningBalanceCents ? preview.Summary.OpeningBalanceCents : null)" />
     </PostForm>
 </PanelPage>
@@ -30,7 +31,7 @@
         get
         {
             var file = preview!.Import.FileAccount;
-            var kind = file.Kind == AccountKind.Unspecified ? AccountKind.Transaction : file.Kind;
+            var kind = ImportsTogether.Guess(file.Kind, preview.Summary.HasClosingBalanceCents ? preview.Summary.ClosingBalanceCents : null);
             return new Account
             {
                 Name = file.Name.Length > 0 ? file.Name : file.Bank.Length > 0 ? $"{file.Bank} {AccountText.Name(kind).ToLowerInvariant()}" : "",

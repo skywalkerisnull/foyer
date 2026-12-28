@@ -1,0 +1,68 @@
+@* What no file says about an account that isn't here yet. ImportsTogether reads it. Whose it is is never filled in. *@
+<div class="stack">
+    @if (IsCertain) { <input type="hidden" name="@Named("into")" value="@ImportsTogether.New" /> }
+    else
+    {
+        <Field Name="@Named("into")" Label="Which account is it?" Value="@(Account.HasNumber ? ImportsTogether.New : "")" Context="f"
+               Hint="@(Account.HasNumber ? null : "The file doesn’t say.")">
+            <select class="select" @attributes="f.Attributes">
+                <option value="">Choose</option>
+                <option value="@ImportsTogether.New" selected="@(f.Value == ImportsTogether.New)">A new account</option>
+                @foreach (var (key, name) in Others) { <option value="@(ImportsTogether.SameAs + key)" selected="@(f.Value == ImportsTogether.SameAs + key)">The same as “@name” here</option> }
+                @foreach (var each in Open) { <option value="@each.Id" selected="@(f.Value == each.Id)">@each.Name</option> }
+            </select>
+        </Field>
+        <p class="hint">If it isn’t a new one, leave the rest. You check it once more before it is imported.</p>
+    }
+    <div class="form-grid">
+        <Field Name="@Named("name")" Label="Name" Value="@GuessedName" maxlength="100" autocomplete="off" />
+        <Field Name="@Named("kind")" Label="Kind" Value="@GuessedKind.ToString()" Context="f">
+            <select class="select" @attributes="f.Attributes">
+                @foreach (var kind in ImportsTogether.Kinds) { <option value="@kind" selected="@(f.Value == kind.ToString())">@AccountText.Name(kind)</option> }
+            </select>
+        </Field>
+    </div>
+    <fieldset class="@(Error is null ? "field" : "field field--error")" aria-describedby="@(Error is null ? null : Form.IdOf(Named("owners")) + "-err")">
+        <legend>Whose is it?</legend>
+        @foreach (var (order, person) in People.Index())
+        {
+            <label class="check"><input type="radio" name="@Named("owners")" value="@person.Id" id="@(order == 0 ? Form.IdOf(Named("owners")) : null)" checked="@(Typed == person.Id)" /><OwnerLabel Name="@person.DisplayName" Order="order + 1" /></label>
+        }
+        @if (People.Count == 2)
+        {
+            <label class="check"><input type="radio" name="@Named("owners")" value="@AccountFormReader.EqualShares" checked="@(Typed == AccountFormReader.EqualShares)" /><OwnerLabel Name="@($"{People[0].DisplayName} and {People[1].DisplayName}, 50/50")" Joint="true" /></label>
+        }
+        @if (Error is not null) { <p class="field-error" id="@(Form.IdOf(Named("owners")) + "-err")"><Icon Name="alert" />@Error</p> }
+    </fieldset>
+</div>
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public ImportPlanAccount Account { get; set; } = null!;
+    /// <summary>The household's accounts that can take a file.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<Account> Open { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<Person> People { get; set; } = [];
+    /// <summary>The others on the page it may be the same as.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(string Key, string Name)> Others { get; set; } = [];
+
+    /// <summary>There is nothing else it could be.</summary>
+    private bool IsCertain => Open.Count == 0 && Others.Count == 0 && Account.HasNumber;
+
+    private string? Error => Form.Refused?.Errors.GetValueOrDefault(Named("owners"));
+    private string? Typed => Form.Refused?.Values[Named("owners")].ToString();
+
+    private string Named(string field) => $"{field}_{ImportsTogether.Key(Account)}";
+
+    private AccountKind GuessedKind => ImportsTogether.Guess(Account.FileAccount.Kind, Account.OpeningKnown ? Account.EndingCents : null);
+
+    private string GuessedName
+    {
+        get
+        {
+            var file = Account.FileAccount;
+            if (file.Name.Length > 0) return file.Name;
+            return string.Join(' ', new[] { file.Bank, file.Bank.Length > 0 ? AccountText.Name(GuessedKind).ToLowerInvariant() : AccountText.Name(GuessedKind), file.LastFour }.Where(t => t.Length > 0));
+        }
+    }
+}

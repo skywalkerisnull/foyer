@@ -1,0 +1,38 @@
+@* What the bank's own words for categories mean here, in a form. The answers are remembered for the next file. ImportsTogether.RememberWordsAsync reads it. *@
+@if (Words.Count > 0)
+{
+    <details class="fold imp-words" open="@(unanswered > 0)">
+        <summary>The bank’s categories</summary>
+        <p class="part-note">They sort what none of your rules does, and are remembered for the next file. Leave one at “Not said” to be asked again.</p>
+        <ul class="rows">
+            @foreach (var (at, word) in Words.Index())
+            {
+                var name = $"category_{at}";
+                <li>
+                    <input type="hidden" name="@($"word_{at}")" value="@word.Name" />
+                    <label class="row-main" for="@Form.IdOf(name)"><span class="row-name">@word.Name</span><span class="row-meta">@ImportWords.Count(word.TransactionCount, "transaction")</span></label>
+                    <select class="select" id="@Form.IdOf(name)" name="@name">
+                        <option value="">Not said</option>
+                        <option value="@ImportsTogether.Unsorted" selected="@(ChosenFor(at, word) == ImportsTogether.Unsorted)">Leave unsorted</option>
+                        <CategoryOptions Categories="Categories" Selected="@ChosenFor(at, word)" />
+                    </select>
+                </li>
+            }
+        </ul>
+    </details>
+}
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public IReadOnlyList<BankCategory> Words { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<Category> Categories { get; set; } = [];
+
+    private int unanswered;
+
+    protected override void OnParametersSet() => unanswered = Words.Count(w => w.Answer != BankCategoryAnswer.Chosen);
+
+    private string ChosenFor(int at, BankCategory word) =>
+        Form.Refused is { } refused && refused.Values.TryGetValue($"category_{at}", out var typed) ? typed.ToString()
+        : word.Answer == BankCategoryAnswer.Chosen && word.CategoryId.Length == 0 ? ImportsTogether.Unsorted : word.CategoryId;
+}

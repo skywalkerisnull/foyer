@@ -15,8 +15,9 @@ public sealed record ParsedFile(IReadOnlyList<ParsedRow> Rows, IReadOnlyList<Pro
 /// share a line, its place among the transactions.
 /// </param>
 /// <param name="Description">Without account numbers: see <see cref="AccountNumberReducer"/>.</param>
+/// <param name="BankCategory">The bank's own word for its category, without account numbers; null when it gives none.</param>
 /// <param name="BankId">The bank's own id, or its SHA-256 when the id could give away an account number.</param>
-public sealed record ParsedRow(int Line, DateOnly Date, long AmountCents, string Description, string? BankId);
+public sealed record ParsedRow(int Line, DateOnly Date, long AmountCents, string Description, string? BankId, string? BankCategory = null);
 
 /// <summary>A row that can't be imported, numbered as <see cref="ParsedRow"/> is. The reason never quotes the row.</summary>
 public sealed record ProblemRow(int Line, string Reason);

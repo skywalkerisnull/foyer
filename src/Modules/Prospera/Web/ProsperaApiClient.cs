@@ -287,6 +287,14 @@ public sealed partial class ProsperaApiClient(HttpClient http)
     public Task<ImportPreview> SetImportAccountAsync(SetImportAccountRequest request, CancellationToken ct = default) =>
         SendAsync<ImportPreview>(HttpMethod.Put, $"v1/imports/{Uri.EscapeDataString(request.Id)}/account", request, ct);
 
+    /// <summary>What importing every waiting draft together would do.</summary>
+    public Task<GetImportPlanResponse> GetImportPlanAsync(CancellationToken ct = default) =>
+        SendAsync<GetImportPlanResponse>(HttpMethod.Get, "v1/imports:plan", null, ct);
+
+    /// <summary>Remembers what the bank's own words for categories mean.</summary>
+    public Task SetBankCategoriesAsync(SetBankCategoriesRequest request, CancellationToken ct = default) =>
+        SendAsync<SetBankCategoriesResponse>(HttpMethod.Post, "v1/imports:setBankCategories", request, ct);
+
     public Task<Import> ConfirmImportAsync(ConfirmImportRequest request, CancellationToken ct = default) =>
         SendAsync<Import>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(request.Id)}:confirm", request, ct);
 

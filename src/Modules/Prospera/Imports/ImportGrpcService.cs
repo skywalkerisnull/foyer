@@ -23,7 +23,7 @@ namespace Prospera.Server.Imports;
 /// once and two files for one account are planned one after the other.
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class ImportGrpcService(
+public sealed partial class ImportGrpcService(
     ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, ImportSecrets secrets, PersonClock theirs, TimeProvider time,
     PaymentLinker linker)
     : ImportService.ImportServiceBase
@@ -229,6 +229,7 @@ public sealed class ImportGrpcService(
         var id = RpcErrors.ParseId("id", request.Id);
         var read = new Fields();
         var newOpening = ReadOpening(read, request.NewOpening, await theirs.LatestAsync(ct));
+        Guid? batch = request.BatchId.Length == 0 ? null : RpcErrors.ParseId("batch_id", request.BatchId);
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
 
@@ -268,7 +269,8 @@ public sealed class ImportGrpcService(
         await MoveOpeningAsync(import, account, newOpening, reading, saved, ct);
 
         var rules = await db.ActiveRulesAsync(ct);
-        var rows = saved.Select(p => ToTransaction(p, import, rules)).ToList();
+        var words = await AnswersAsync(saved.Select(p => p.Row), ct);
+        var rows = saved.Select(p => ToTransaction(p, import, rules, words)).ToList();
         db.Transactions.AddRange(rows);
         await TickOlderAsync(import, rows, ct);
         await GiveIdsAsync(import, reading, ct);
@@ -280,6 +282,7 @@ public sealed class ImportGrpcService(
         import.State = ImportState.Confirmed;
         import.Content = null;
         import.RecordsShared = true;
+        (import.BatchId, import.MadeAccount) = (batch, batch is not null && request.MadeAccount);
         import.SavedCount = saved.Count;
         import.AlreadyImportedCount = reading.Plan.Count(p => p.State == RowState.AlreadyImported);
         import.DuplicatesLeftOutCount = reading.Plan.Count - import.AlreadyImportedCount - excluded.Count - saved.Count;
@@ -757,7 +760,7 @@ public sealed class ImportGrpcService(
                 Match = i.Match, GroupId = i.GroupId, FileLastFour = i.FileLastFour, FileKind = i.FileKind, FileBank = i.FileBank,
                 FileAccountName = i.FileAccountName, FileEndingFromName = i.FileEndingFromName,
                 NewOpeningDate = i.NewOpeningDate, SavedCount = i.SavedCount, AlreadyImportedCount = i.AlreadyImportedCount,
-                DuplicatesLeftOutCount = i.DuplicatesLeftOutCount, LeftOutCount = i.LeftOutCount, ProblemCount = i.ProblemCount, Version = i.Version,
+                DuplicatesLeftOutCount = i.DuplicatesLeftOutCount, LeftOutCount = i.LeftOutCount, ProblemCount = i.ProblemCount, Version = i.Version, BatchId = i.BatchId, MadeAccount = i.MadeAccount,
                 RemovedAt = i.RemovedAt, RemovedBy = i.RemovedBy, RemovedCount = i.RemovedCount, KeptCount = i.KeptCount,
             })
             .ToListAsync(context.CancellationToken);
@@ -842,11 +845,13 @@ public sealed class ImportGrpcService(
         (account.OpeningDate, account.OpeningBalanceCents) = (date, cents);
     }
 
-    private static TransactionEntity ToTransaction(PlannedRow planned, ImportEntity import, IReadOnlyList<Rule> rules)
+    private static TransactionEntity ToTransaction(PlannedRow planned, ImportEntity import, IReadOnlyList<Rule> rules, IReadOnlyDictionary<string, Guid> words)
     {
         var matchText = MatchText.From(planned.Row.Description);
         var rule = RuleMatcher.First(matchText, import.AccountId!.Value, rules);
-        var categoryId = rule?.CategoryId;
+        // The bank's word sorts only what no rule does.
+        var bank = rule is null && planned.Row.BankCategory is { } word && words.TryGetValue(BankWords.Key(word), out var meant) ? meant : (Guid?)null;
+        var categoryId = rule?.CategoryId ?? bank;
         return new TransactionEntity
         {
             Id = Guid.CreateVersion7(),
@@ -856,7 +861,7 @@ public sealed class ImportGrpcService(
             Description = planned.Row.Description,
             MatchText = matchText,
             CategoryId = categoryId,
-            CategorisedBy = categoryId is null ? CategorySource.None : CategorySource.Rule,
+            CategorisedBy = categoryId is null ? CategorySource.None : bank is null ? CategorySource.Rule : CategorySource.Bank,
             ForBudgetId = rule?.ForBudgetId,
             ForChosenBy = rule?.ForBudgetId is null ? ForSource.None : ForSource.Rule,
             ImportId = import.Id,
@@ -1092,8 +1097,12 @@ public sealed class ImportGrpcService(
                 && (first, opening) != (account.OpeningDate, account.OpeningBalanceCents))
             {
                 preview.SuggestedOpening = new OpeningBalance { Date = first.ToProto(), BalanceCents = opening };
+                preview.SuggestedOpeningFits = reading.FirstImport && account.OpeningBalanceCents == 0;
+                preview.SuggestedOpeningCheck = Checked(last, await BalanceAsync(account, (first, opening), true, [], last, ct), newRows.Sum(r => r.AmountCents), file.ClosingBalanceCents);
             }
 
+            preview.Repeats = Settle(preview.BalanceCheck is { HasDifferenceCents: true } check ? check.DifferenceCents : null, reading.Plan);
+            preview.BankCategories.AddRange(await WordsAsync(newRows, ct));
             await FindElsewhereAsync(preview, accountId, file, ct);
         }
 
@@ -1186,7 +1195,12 @@ public sealed class ImportGrpcService(
     private async Task<ImportBalanceCheck?> CheckBalanceAsync(AccountEntity account, DateOnly date, long newCents, long? fileCents, CancellationToken ct)
     {
         if ((await balances.DetailAsync(db.Accounts.Where(a => a.Id == account.Id), date, ct)).GetValueOrDefault(account.Id) is not { } now) return null;
-        var check = new ImportBalanceCheck { AsOf = date.ToProto(), BalanceNowCents = now.Cents, NewRowsCents = newCents, BalanceAfterCents = now.Cents + newCents };
+        return Checked(date, now.Cents, newCents, fileCents);
+    }
+
+    private static ImportBalanceCheck Checked(DateOnly date, long nowCents, long newCents, long? fileCents)
+    {
+        var check = new ImportBalanceCheck { AsOf = date.ToProto(), BalanceNowCents = nowCents, NewRowsCents = newCents, BalanceAfterCents = nowCents + newCents };
         if (fileCents is { } cents and >= -Fields.MaxCents and <= Fields.MaxCents)
         {
             check.FileBalanceCents = cents;
@@ -1318,7 +1332,7 @@ public sealed class ImportGrpcService(
         FileAccount = new ImportFileAccount
         {
             LastFour = import.FileLastFour ?? "", Kind = import.FileKind ?? AccountKind.Unspecified, Bank = import.FileBank ?? "",
-            Name = import.FileAccountName ?? "", FromFileName = import.FileEndingFromName,
+            Name = FileAccount.IsShortened(import.FileAccountName) ? "" : import.FileAccountName ?? "", FromFileName = import.FileEndingFromName,
         },
         FileName = import.FileName,
         Format = import.Format switch
@@ -1347,6 +1361,8 @@ public sealed class ImportGrpcService(
         RemovedBy = import.RemovedBy?.ToString() ?? "",
         RemovedCount = import.RemovedCount,
         KeptCount = import.KeptCount,
+        BatchId = import.BatchId?.ToString() ?? "",
+        MadeAccount = import.MadeAccount,
         Version = import.Version,
     };
 }

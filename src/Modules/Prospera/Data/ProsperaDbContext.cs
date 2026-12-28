@@ -16,6 +16,7 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<AccountNumberKeyEntity> AccountNumberKeys => Set<AccountNumberKeyEntity>();
     public DbSet<ImportAnswerEntity> ImportAnswers => Set<ImportAnswerEntity>();
     public DbSet<ImportGivenIdEntity> ImportGivenIds => Set<ImportGivenIdEntity>();
+    public DbSet<BankCategoryEntity> BankCategories => Set<BankCategoryEntity>();
     public DbSet<ImportFileEntity> ImportFiles => Set<ImportFileEntity>();
     public DbSet<ImportRecognisedEntity> ImportRecognised => Set<ImportRecognisedEntity>();
     public DbSet<AccountCsvMappingEntity> AccountCsvMappings => Set<AccountCsvMappingEntity>();

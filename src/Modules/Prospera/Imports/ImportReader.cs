@@ -67,8 +67,15 @@ internal static class ImportReader
 
     public static async Task<ImportReading> PlanAsync(ProsperaDbContext db, Guid accountId, ParsedFile file, CancellationToken ct, IReadOnlySet<int>? insisted = null)
     {
+        var (existing, isFirst) = await ExistingAsync(db, accountId, file, ct);
+        return new(file, ImportPlanner.Plan(file.Rows, existing, insisted), isFirst);
+    }
+
+    /// <summary>What the account has that the file's rows could be, and whether it has no transactions at all.</summary>
+    public static async Task<(IReadOnlyList<ExistingRow> Rows, bool IsFirst)> ExistingAsync(ProsperaDbContext db, Guid accountId, ParsedFile file, CancellationToken ct)
+    {
         var transactions = db.Transactions.Where(t => t.AccountId == accountId);
-        if (file.Rows.Count == 0) return new(file, [], !await transactions.AnyAsync(ct));
+        if (file.Rows.Count == 0) return ([], !await transactions.AnyAsync(ct));
 
         var from = file.Rows.Min(r => r.Date).AddDays(-ImportPlanner.SimilarDays);
         var to = file.Rows.Max(r => r.Date).AddDays(ImportPlanner.SimilarDays);
@@ -87,7 +94,7 @@ internal static class ImportReader
             .Where(a => ((a.Date >= from && a.Date <= to) || bankIds.Contains(a.BankId)) && transactions.Any(t => t.Id == a.TransactionId))
             .OrderBy(a => a.Id)
             .Select(a => new ExistingRow(a.TransactionId, a.Date, a.AmountCents, a.MatchText, a.BankId, 0, true)).ToListAsync(ct));
-        return new(file, ImportPlanner.Plan(file.Rows, existing, insisted), empty);
+        return (existing, empty);
     }
 
     /// <summary>What each column holds, for choosing a mapping. Account numbers are reduced, as they are in descriptions.</summary>

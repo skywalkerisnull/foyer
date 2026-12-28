@@ -18,14 +18,14 @@ public static class CsvParser
         var problems = new List<ProblemRow>();
         var text = ImportText.Decode(content);
         var foreign = new List<string>();
-        int? currencyColumn = null;
+        int? currencyColumn = null, categoryColumn = null;
         // Lines above the names, such as the account's number, are not rows.
         var toSkip = mapping.HasHeader ? Math.Max(0, CsvAccount.HeaderIndex([.. CsvReader.Read(text).Take(20)])) + 1 : 0;
         foreach (var record in CsvReader.Read(text))
         {
             if (toSkip > 0)
             {
-                if (--toSkip == 0) currencyColumn = CsvAccount.CurrencyColumn(record, mapping);
+                if (--toSkip == 0) (currencyColumn, categoryColumn) = (CsvAccount.CurrencyColumn(record, mapping), BankWords.Column(record));
                 continue;
             }
 
@@ -46,7 +46,7 @@ public static class CsvParser
                 continue;
             }
 
-            rows.Add(row!);
+            rows.Add(categoryColumn is null ? row! : row! with { BankCategory = BankWords.Read(record.Cell(categoryColumn)) });
             balances.Add(MoneyText.Read(record.Cell(mapping.BalanceColumn), out var balance) is null ? balance : null);
         }
 

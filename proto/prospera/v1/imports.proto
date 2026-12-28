@@ -99,6 +99,21 @@ service ImportService {
     option (google.api.http) = {get: "/v1/imports/{id}"};
   }
 
+  // Says what importing every waiting draft together would do: the drafts of each account, one after the other, so
+  // that a transaction two files have is counted once. It changes nothing.
+  rpc GetImportPlan(GetImportPlanRequest) returns (GetImportPlanResponse) {
+    option (google.api.http) = {get: "/v1/imports:plan"};
+  }
+
+  // Remembers which category each of the bank's own words means. Confirming a file then sorts, by those, what no
+  // rule sorts. Words not named here stay as they were. Transactions already saved don't change.
+  rpc SetBankCategories(SetBankCategoriesRequest) returns (SetBankCategoriesResponse) {
+    option (google.api.http) = {
+      post: "/v1/imports:setBankCategories"
+      body: "*"
+    };
+  }
+
   // Lists drafts, confirmed imports and undone ones, newest first. Discarded drafts are left out.
   rpc ListImports(ListImportsRequest) returns (ListImportsResponse) {
     option (google.api.http) = {get: "/v1/imports"};
@@ -219,6 +234,10 @@ message Import {
   int32 linked_count = 40;
   // How many are waiting for the other side of a transfer, from the other account's file. Not given in a list of imports.
   int32 waiting_count = 41;
+  // Shared by the imports confirmed together; empty otherwise.
+  string batch_id = 42;
+  // Whether its account was added for it.
+  bool made_account = 43;
 }
 
 // What a file says about the account it is from.
@@ -430,7 +449,143 @@ message ImportPreview {
   // Stands for what each row would do. Send it back when confirming: the confirm is then refused if that has
   // changed, and possible duplicates left out are remembered as the transactions they resemble.
   string plan_token = 18;
+  // The bank's own words for the new rows' categories, when its file has them. Words about transfers are left out.
+  repeated BankCategory bank_categories = 19;
+  // What the file's balance says about the possible duplicates.
+  ImportRepeats repeats = 20;
+  // balance_check as it would be with suggested_opening used. Set only with that.
+  ImportBalanceCheck suggested_opening_check = 21;
+  // Whether to offer suggested_opening as the answer: the account has no transactions, and nobody has said what it opened with.
+  bool suggested_opening_fits = 22;
 }
+
+// Whether a file's own balance settles what its possible duplicates are.
+enum ImportRepeats {
+  // There are none, or it doesn't settle it: a person has to say.
+  IMPORT_REPEATS_UNSPECIFIED = 0;
+  // The balance comes out right only when all of them are counted: they are separate transactions.
+  IMPORT_REPEATS_SEPARATE = 1;
+  // It comes out right only without them: they are in the account already.
+  IMPORT_REPEATS_THE_SAME = 2;
+}
+
+// One of the bank's own words for a category.
+message BankCategory {
+  // The word, as the bank writes it, without account numbers.
+  string name = 1;
+  // How many new rows have it.
+  int32 transaction_count = 2;
+  // The household's category it means; empty when it is to be left unsorted, or nothing is known.
+  string category_id = 3;
+  // How that is known.
+  BankCategoryAnswer answer = 4;
+}
+
+// How it is known what one of the bank's words means.
+enum BankCategoryAnswer {
+  // It isn't: someone has to say.
+  BANK_CATEGORY_ANSWER_UNSPECIFIED = 0;
+  // Someone said so. Only these sort anything.
+  BANK_CATEGORY_ANSWER_CHOSEN = 1;
+  // The words mean the same. It is only an offer.
+  BANK_CATEGORY_ANSWER_OFFERED = 2;
+}
+
+// Asks what importing every waiting draft would do.
+message GetImportPlanRequest {}
+
+// What importing every waiting draft would do, as things stand now.
+message GetImportPlanResponse {
+  // The accounts the drafts are from, in the order they were uploaded.
+  repeated ImportPlanAccount accounts = 1;
+  // The bank's own words found in them, the commonest first.
+  repeated BankCategory bank_categories = 2;
+  // Changes when anything here would. Compare it before importing.
+  string plan_token = 3;
+}
+
+// The drafts for one account, and what they come to together.
+message ImportPlanAccount {
+  // The account; empty when it isn't known, which may be because it isn't here yet.
+  string account_id = 1;
+  // The drafts, in the order to import them: the earliest first.
+  repeated ImportPlanFile files = 2;
+  // What the files say about the account.
+  ImportFileAccount file_account = 3;
+  // How many transactions would be saved. Files that wait aren't in this or in any figure below.
+  int32 transaction_count = 4;
+  // The date of the first; not set when there is none.
+  google.type.Date from = 5;
+  // The date of the last.
+  google.type.Date to = 6;
+  // What came in, in all.
+  int64 money_in_cents = 7;
+  // What went out, in all, as a positive amount.
+  int64 money_out_cents = 8;
+  // Where the account would start. For one that isn't here, or whose opening has to move back.
+  OpeningBalance opening = 9;
+  // Whether that comes from the files' balances. Otherwise it is 0, for want of any.
+  bool opening_known = 10;
+  // The balance on the last date. Not set when nothing would be saved.
+  optional int64 ending_cents = 11;
+  // The last file's own balance less that. Not set when it gives none.
+  optional int64 difference_cents = 12;
+  // Whether the file gives the account's full number. Without it, someone has to say which account it is.
+  bool has_number = 13;
+  // Another place in accounts, from 0, that has most of the same rows, which may be the same account.
+  optional int32 mostly_in = 14;
+}
+
+// One draft of the plan.
+message ImportPlanFile {
+  // The draft.
+  Import import = 1;
+  // Why it can't be imported without someone looking at it; unspecified when it can.
+  ImportHold hold = 2;
+  // How many rows would be saved, after the files before it.
+  int32 new_rows = 3;
+  // How many are in the account, or in a file before it, already.
+  int32 already_here = 4;
+  // How many can't be read.
+  int32 problems = 5;
+  // How many may be repeats.
+  int32 possible_duplicates = 6;
+  // What the file's balance says about those.
+  ImportRepeats repeats = 7;
+}
+
+// Why a draft waits for someone.
+enum ImportHold {
+  // It doesn't.
+  IMPORT_HOLD_UNSPECIFIED = 0;
+  // Its columns can't be made out.
+  IMPORT_HOLD_COLUMNS = 1;
+  // Some of its rows can't be read.
+  IMPORT_HOLD_PROBLEMS = 2;
+  // Some of its rows may be repeats, and its balance doesn't settle it.
+  IMPORT_HOLD_REPEATS = 3;
+  // Its number doesn't match its account.
+  IMPORT_HOLD_MISMATCH = 4;
+  // Some of its rows are before the account's opening, and it gives no earlier balance.
+  IMPORT_HOLD_OPENING = 5;
+}
+
+// Says what the bank's words mean.
+message SetBankCategoriesRequest {
+  // The words, at most 200.
+  repeated BankCategoryChoice choices = 1;
+}
+
+// What one of the bank's words means.
+message BankCategoryChoice {
+  // The word.
+  string name = 1;
+  // The category, or empty to leave its transactions unsorted.
+  string category_id = 2;
+}
+
+// The words are remembered.
+message SetBankCategoriesResponse {}
 
 // Uploads a bank file.
 message StartImportRequest {
@@ -512,6 +667,10 @@ message ConfirmImportRequest {
   repeated int32 exclude_lines = 5;
   // The preview's plan_token, or empty.
   string plan_token = 6;
+  // A UUID shared by the imports confirmed together, so that they can be found and undone together; or empty.
+  string batch_id = 7;
+  // Whether the account was added for this import, so that undoing them all takes it away again.
+  bool made_account = 8;
 }
 
 // The import after confirming.
