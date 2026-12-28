@@ -124,6 +124,10 @@ public class FilesJourneyTests(Containers containers, Browsers browsers) : Journ
         await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
         var page = visit.Page;
         await page.GotoAsync(app.Address + "feeding/files");
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "What's kept" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Clear out" })).ToHaveCountAsync(0);
+        await app.GiveAsync("feeding.clear", "sam");
+        await page.GotoAsync(app.Address + "feeding/files");
         await page.GetByRole(AriaRole.Link, new() { Name = "Clear out what was deleted long ago" }).ClickAsync();
         await Expect(page.GetByText("1 stays: something kept still points to it")).ToBeVisibleAsync();
         await visit.LooksRightAsync(Named("files-clear", script, width));

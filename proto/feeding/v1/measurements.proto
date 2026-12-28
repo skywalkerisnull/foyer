@@ -73,15 +73,17 @@ message Measurement {
   optional double clothing_grams = 11;
   // Where a temperature was taken. Left out: under the arm, or as it was.
   TemperatureSite temperature_site = 12;
-  // How it was done, each only with what it's of. Left out: nobody said, and that's how it's read back. Today's app fills in a usual answer whether
-  // or not anyone chose it, so for its records a usual answer is read as nobody having said.
+  // How it was done, each only with what it's of. Left out of a change: as it was. UNSPECIFIED: nobody said, and then it's left out when read back.
+  // Today's app fills in a usual answer whether or not anyone chose it, so for its records a usual answer is read as nobody having said.
   // With a weight.
-  ScaleKind scale = 13;
+  optional ScaleKind scale = 13;
   // With a length.
-  LengthMethod length_method = 14;
-  LengthPosture length_posture = 15;
-  // How warm the room was, with a temperature. 0 to 50.
+  optional LengthMethod length_method = 14;
+  optional LengthPosture length_posture = 15;
+  // How warm the room was, with a temperature. 0 to 50. Left out of a change: as it was.
   optional double room_temperature_c = 16;
+  // Nobody said how warm the room was, in place of room_temperature_c. Only for a change, and never read back.
+  bool no_room_temperature = 17;
 }
 
 enum ScaleKind {

@@ -14,8 +14,9 @@ namespace Feeding.Module.Api;
 /// </summary>
 internal sealed class Clearing(FeedingContext db, DateTime before)
 {
-    /// <summary>How long something deleted can still be brought back.</summary>
-    public static readonly TimeSpan Kept = TimeSpan.FromDays(30);
+    /// <summary>How long something deleted can still be brought back. Whatever says it takes it from here.</summary>
+    public const int Days = 30;
+    public static readonly TimeSpan Kept = TimeSpan.FromDays(Days);
 
     /// <param name="Ids">Those that go.</param>
     /// <param name="Held">How many are as old, but still pointed to.</param>

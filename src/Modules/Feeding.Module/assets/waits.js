@@ -46,6 +46,7 @@
     if (value(form, '_handler') === 'log-event' && !value(form, 'title').trim()) return [form.elements.title, 'Say what happened.'];
     if (value(form, '_handler') === 'log-measurement') {
       const filled = MEASURES.map(([name]) => name).filter(name => value(form, name).trim());
+      if (value(form, 'room_temperature_c').trim() && !filled.includes('temperature_c')) return [form.elements.temperature_c, "Enter the baby's temperature too, or clear the room's."];
       if (filled.length === 0) return [form.elements[MEASURES.map(([name]) => name).find(name => !form.elements[name].disabled)], 'Enter what was measured.'];
       if (filled.length > 1 && filled.includes('temperature_c')) return [form.elements.temperature_c, 'Record a temperature on its own.'];
       for (const [name, unit] of MEASURES) {

@@ -2,13 +2,13 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using DocumentFormat.OpenXml.Spreadsheet;
 using Feeding.Contracts.V1;
 using Feeding.Data;
 using Feeding.Module.Tests.Api;
 using Google.Protobuf;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using OfficeOpenXml;
 
 namespace Feeding.Module.Tests.Web;
 
@@ -18,8 +18,6 @@ public class TableFilesTests(Containers containers)
     private const string Sydney = "Australia/Sydney";
     private static readonly FileKind[] Tables = [FileKind.Feeds, FileKind.Nappies, FileKind.Sleeps, FileKind.Solids, FileKind.Reactions, FileKind.Doses, FileKind.Measurements, FileKind.Events];
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    static TableFilesTests() => ExcelPackage.License.SetNonCommercialPersonal("Tests");
 
     private static async Task<byte[]> FileAsync(HttpClient api, FileKind kind)
     {
@@ -143,21 +141,8 @@ public class TableFilesTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
-        // As its ExportService writes it: the local column is the server's, and dates are words.
-        using var book = new ExcelPackage();
-        Sheet(book, "Feeding Entries", ["ID", "Date & Time (Local)", "Date & Time (UTC)", "Breastfed (BF)", "Expressed Milk (EBM)", "Formula (IF)", "EBM Amount (ml)", "Formula Amount (ml)", "Sucking Code", "Wet Nappies", "Dirty Nappies", "Nappies Colour", "Bowels", "Clinical Comments", "Created At (UTC)", "Updated At (UTC)", "Is Deleted"],
-            [7, "01/05/2026 13:04:05", "01/05/2026 03:04:05", "No", "No", "Yes", null, "90", null, null, null, null, null, "Fine", "01/05/2026 03:05:00", null, "No"],
-            [8, "02/05/2026 13:04:05", "02/05/2026 03:04:05", "Yes", "No", "No", null, null, null, null, null, null, null, "Mistake", "01/05/2026 03:05:00", null, "Yes"]);
-        Sheet(book, "Temperature Measurements", ["ID", "Date & Time (Local)", "Date & Time (UTC)", "Temperature (°C)", "Method", "Body Location", "Room Temperature (°C)", "Clothing", "Status", "Notes", "Created At (UTC)"],
-            [1, "x", "03/05/2026 03:04:05", 37.5, "Ear", null, 21.5, "Vest", "High", null, "x"]);
-        Sheet(book, "Weight Measurements", ["ID", "Date & Time (Local)", "Date & Time (UTC)", "Weight (kg)", "Net Weight (kg)", "Is Clothed", "Clothing Description", "Clothing Weight (g)", "Scale Type", "Notes", "Created At (UTC)"],
-            [1, "x", "04/05/2026 03:04:05", 7.85, 7.65, "Yes", "Suit", 200, "HospitalGrade", null, "x"]);
-        Sheet(book, "Height Measurements", ["ID", "Date & Time (Local)", "Date & Time (UTC)", "Height/Length (cm)", "Measured Lying Down", "Method", "Was Cooperative", "Number of Measurements", "Notes", "Created At (UTC)"],
-            [1, "x", "05/05/2026 03:04:05", 68.5, "Yes (Length)", "InfantMeasuringMat", "Yes", 2, null, "x"]);
-        Sheet(book, "Growth Measurements", ["ID", "Date & Time (Local)", "Date & Time (UTC)", "Weight (kg)", "Net Weight (kg)", "Height/Length (cm)", "BMI", "Head Circumference (cm)", "Is Clothed", "Measured Lying Down", "Scale Type", "Height Method", "Notes", "Created At (UTC)"],
-            [1, "x", "06/05/2026 03:04:05", 8.1, 8.0, 69, 16.8, 43.5, "Yes", "No (Height)", "DigitalBaby", "InfantMeasuringMat", "Clinic", "x"]);
-        Sheet(book, "Export Info", ["Feeding Tracker Data Export"]);
-        var file = book.GetAsByteArray();
+        // Invented records, taken out by its own ExportService: the local column is the server's, and dates are words.
+        var file = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "Web/old-app.xlsx"), Ct);
         var brought = await BringAsync(api, file);
         Assert.Equal([("Feeds and nappies", 1, 0), ("Measurements", 4, 0)], Kinds(brought));
         Assert.Empty(brought.Problems);
@@ -173,12 +158,35 @@ public class TableFilesTests(Containers containers)
         Assert.Equal((8000m, 69m, 43.5m, false), (growth.NetWeightGrams, growth.HeightCentimetres, growth.HeadCircumferenceCm, growth.IsMeasuredLyingDown));
     }
 
-    private static void Sheet(ExcelPackage book, string name, string[] headings, params object?[][] rows)
+    /// <summary>However somebody's own spreadsheet keeps them.</summary>
+    [Fact]
+    public async Task A_sheet_is_read_however_it_keeps_its_words_and_dates()
     {
-        var sheet = book.Workbook.Worksheets.Add(name);
-        for (var c = 0; c < headings.Length; c++) sheet.Cells[1, c + 1].Value = headings[c];
-        for (var r = 0; r < rows.Length; r++)
-            for (var c = 0; c < rows[r].Length; c++) sheet.Cells[r + 2, c + 1].Value = rows[r][c];
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        static uint Style(uint n) => n;
+        var styles = new Stylesheet(
+            new NumberingFormats(new NumberingFormat { NumberFormatId = 170, FormatCode = "[$-C09]d mmmm yyyy h:mm AM/PM;@" }, new NumberingFormat { NumberFormatId = 171, FormatCode = "0.0\" days\"" }) { Count = 2 },
+            new Fonts(new Font()), new Fills(new Fill()), new Borders(new Border()), new CellStyleFormats(new CellFormat { NumberFormatId = 14 }),
+            new CellFormats(new CellFormat(), new CellFormat { NumberFormatId = 22, ApplyNumberFormat = true }, new CellFormat { NumberFormatId = 170, ApplyNumberFormat = true }, new CellFormat { NumberFormatId = 171, ApplyNumberFormat = true }));
+        var at = new DateTime(2026, 12, 1, 10, 0, 0).ToOADate().ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        Cell Date(uint style) => new() { StyleIndex = Style(style), CellValue = new(at) };
+        Cell Sum(string says) => new() { DataType = CellValues.String, CellFormula = new("A1"), CellValue = new(says) };
+        Cell Inline(params string[] runs) => new() { DataType = CellValues.InlineString, InlineString = new(runs.Select(r => new Run(new Text(r)))) };
+        Cell Wrong() => new() { DataType = CellValues.Error, CellValue = new("#N/A") };
+        object?[] headings = ["When", "Kind", "What", "Notes"];
+        var brought = await BringAsync(api, Book.Make(styles, ("Events",
+        [
+            headings, [Date(1), "Other", "Built in", Wrong()], [Date(2), "Other", "Its own", Sum("Worked out")], [new Cell { DataType = CellValues.Date, CellValue = new("2026-12-01T10:00:00") }, "Other", Inline("In ", "place"), "a_x000A_b"],
+            ["2026-12-01 10:00", "Other", 12.5, new Cell { StyleIndex = 3, CellValue = new("2") }],
+        ])));
+        Assert.Empty(brought.Problems);
+        Assert.Equal([("Events", 4, 0)], Kinds(brought));
+        await using var db = await ContextAsync(app);
+        var rows = await db.Events.OrderBy(e => e.Title).ToListAsync(Ct);
+        Assert.Equal(["12.5", "Built in", "In place", "Its own"], rows.Select(e => e.Title));
+        Assert.Equal(["2", "", "a\nb", "Worked out"], rows.Select(e => e.Notes ?? ""));
+        Assert.All(rows, e => Assert.Equal(new DateTime(2026, 11, 30, 23, 0, 0, DateTimeKind.Utc), e.OccurredAt));
     }
 
     [Fact]
@@ -219,10 +227,8 @@ public class TableFilesTests(Containers containers)
     /// <summary>A workbook as somebody means harm with it. Any sheet can say what it likes of itself.</summary>
     private static byte[] Trap(Action<ZipArchive> with)
     {
-        using var book = new ExcelPackage();
-        Sheet(book, "Events", ["When", "Kind", "What", "Notes"], ["2026-12-01 10:00", "Other", "Cake", null]);
         using var file = new MemoryStream();
-        file.Write(book.GetAsByteArray());
+        file.Write(Book.Make(null, ("Events", [["When", "Kind", "What", "Notes"], ["2026-12-01 10:00", "Other", "Cake", null]])));
         using (var zip = new ZipArchive(file, ZipArchiveMode.Update, leaveOpen: true)) with(zip);
         return file.ToArray();
     }
@@ -231,9 +237,12 @@ public class TableFilesTests(Containers containers)
     {
         string words;
         using (var reader = new StreamReader(zip.GetEntry(part)!.Open())) words = reader.ReadToEnd();
+        words = words.Replace("<x:", "<", StringComparison.Ordinal).Replace("</x:", "</", StringComparison.Ordinal).Replace("xmlns:x=", "xmlns=", StringComparison.Ordinal);
+        var made = with(words);
+        Assert.NotEqual(words, made);
         zip.GetEntry(part)!.Delete();
         using var writer = new StreamWriter(zip.CreateEntry(part).Open());
-        writer.Write(with(words));
+        writer.Write(made);
     }
 
     [Fact]
@@ -275,6 +284,9 @@ public class TableFilesTests(Containers containers)
 
         await using var db = await ContextAsync(app);
         Assert.Equal(0, await db.Events.CountAsync(Ct));
+        // As many rows as a sheet can have, each with next to nothing in it.
+        var long_ = Trap(zip => Rewrite(zip, Sheet1, x => x.Replace("</sheetData>", string.Concat(Enumerable.Range(3, 300_000).Select(r => $"<row r=\"{r}\"><c r=\"A{r}\"><v>1</v></c></row>")) + "</sheetData>")));
+        Assert.Contains(much, (await SendAsync(api, long_, save: true)).Text);
         // A cell far away is one cell.
         var far = await BringAsync(api, Trap(zip => Rewrite(zip, Sheet1, x => x.Replace("</sheetData>", "<row r=\"1048576\"><c r=\"XFD1048576\" t=\"str\"><v>x</v></c></row></sheetData>"))), save: false);
         Assert.Equal([("Events", 1, 0)], Kinds(far));

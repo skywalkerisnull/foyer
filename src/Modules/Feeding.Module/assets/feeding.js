@@ -346,6 +346,8 @@
       form.querySelector(`[data-pick="${box.name}"]`).setAttribute('aria-pressed', String(is));
     }
   };
+  // A figure in any box of it, such as the room's beside a temperature.
+  const holds = one => [...one.querySelectorAll('input[inputmode]')].some(box => box.value.trim());
   const measures = () => {
     for (const hint of document.querySelectorAll('.fd form [data-measures]')) {
       const form = hint.closest('form'), all = [...form.querySelectorAll('[data-measure]')], row = Object.assign(document.createElement('div'), { className: 'seg tight measures' });
@@ -362,7 +364,7 @@
       const say = Object.assign(document.createElement('p'), { className: 'n measures-say' });
       say.setAttribute('role', 'status');
       row.after(say);
-      const filled = all.map(one => one.querySelector('input')).filter(box => box.value.trim() || box.getAttribute('aria-invalid')).map(box => box.name);
+      const filled = all.filter(one => holds(one) || one.querySelector('input').getAttribute('aria-invalid')).map(one => one.querySelector('input').name);
       only(form, filled.length ? filled : ['weight_kg']);
     }
   };
@@ -370,7 +372,7 @@
     const press = event.target.closest?.('.fd [data-pick]');
     if (!press) return;
     const form = press.closest('form'), name = press.dataset.pick, was = [...form.querySelectorAll('[data-pick][aria-pressed=true]')].map(one => one.dataset.pick);
-    const say = form.querySelector('.measures-say'), filled = was.filter(one => form.elements[one]?.value.trim());
+    const say = form.querySelector('.measures-say'), filled = was.filter(one => holds(form.elements[one].closest('[data-measure]')));
     say.textContent = '';
     if (was.includes(name) && was.length > 1 && filled.includes(name)) { say.textContent = "Clear the figure first, or it wouldn't be recorded."; return; }
     if (was.includes(name)) { if (was.length > 1) only(form, was.filter(one => one !== name)); return; }

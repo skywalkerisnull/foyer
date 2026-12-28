@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Http;
 
 namespace Feeding.Module.Auth;
 
-/// <summary>What an adult can give someone or take away (Foyer's ADR-0007). Adults have them all to begin with, and children none. Looking needs only the part, but for the camera.</summary>
+/// <summary>What an adult can give someone or take away (Foyer's ADR-0007). To begin with adults have them all but for clearing out, which nobody has, and children none. Looking needs only the part, but for the camera.</summary>
 public static class FeedingPolicies
 {
     public const string Log = "feeding.log";
@@ -23,7 +23,7 @@ public static class FeedingPolicies
         new(Baby, "Change the baby's details", "The name, date of birth and sex, which the formula guide and the growth curves go by, and notes on allergies and conditions."),
         new(Lumen, "Ask Lumen", "It's off in Feeding for now, and nothing is sent. This is for what was asked before: keeping, deleting and restoring it, and saving what it drafted, which needs the permission for that too."),
         new(Camera, "Watch the camera", "The baby's room, live, with its sound. Without this, Feeding shows no sign of a camera.", Assistants: false),
-        new(Clear, "Clear out deleted records", "Takes away for good what was deleted over 30 days ago. It can't be undone.", Assistants: false),
+        new(Clear, "Clear out deleted records", $"Takes away for good what was deleted over {Api.Clearing.Days} days ago. It can't be undone, so nobody has this to begin with.", Assistants: false, StartsOff: true),
     ];
 }
 

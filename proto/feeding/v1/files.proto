@@ -39,7 +39,7 @@ service FileService {
     option (google.api.http) = {get: "/v1/files/kept"};
   }
 
-  // Takes away for good what was deleted over 30 days ago: all of it, or nothing if that fails. What something kept still points to stays, such
+  // Takes away for good what was deleted long enough ago (GetRecordsKept says when): all of it, or nothing if that fails. What something kept still points to stays, such
   // as a food that was eaten or a medicine with doses. It can't be undone, and no assistant may do it.
   rpc ClearDeleted(ClearDeletedRequest) returns (ClearDeletedResponse) {
     option (google.api.http) = {
@@ -157,12 +157,14 @@ message GetRecordsKeptResponse {
   google.protobuf.Timestamp last_write_time = 3;
   // Clearable is what was deleted before this.
   google.protobuf.Timestamp deleted_before = 4;
+  // How many days a deleted record is kept at least.
+  int32 days_kept = 5;
 }
 
 message ClearDeletedRequest {
   // The word DELETE, as whoever asks for it typed it.
   string confirm = 1;
-  // From GetRecordsKept, so that what's taken away is what was counted. At least 30 days ago.
+  // From GetRecordsKept, so that what's taken away is what was counted. No later than that.
   google.protobuf.Timestamp deleted_before = 2;
 }
 

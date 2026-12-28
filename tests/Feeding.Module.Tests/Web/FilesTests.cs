@@ -145,22 +145,24 @@ public class FilesTests(Containers containers)
         using var api = await app.ApiAsync();
         await FillAsync(api);
         await api.PostAsync<Event>("events", new Event { Time = Rest.At("2026-12-18T02:00Z"), Title = "@SUM(A1)", Notes = "-2+3", Category = EventCategory.Other });
+        await api.PostAsync<Event>("events", new Event { Time = Rest.At("2026-12-18T01:30Z"), Title = "Kept_x0041_as it is", Notes = "A bell \a, and\r\na line", Category = EventCategory.Other });
         using var book = await BookAsync(api);
-        Assert.Equal(["Feeds", "Nappies", "Sleeps", "Solids", "Reactions", "Doses", "Measurements", "Events", "About"], book.Workbook.Worksheets.Select(w => w.Name));
-        var feeds = book.Workbook.Worksheets["Feeds"];
+        Assert.Equal(["Feeds", "Nappies", "Sleeps", "Solids", "Reactions", "Doses", "Measurements", "Events", "About"], book.Names);
         // The same columns as the CSV file's.
-        Assert.Equal((await FileAsync(api, FileKind.Feeds)).TrimStart('\uFEFF').Split("\r\n")[0].Split(','), Enumerable.Range(1, feeds.Dimension.Columns).Select(c => feeds.Cells[1, c].Text));
-        Assert.Equal(("21/12/2026 01:30", new DateTime(2026, 12, 21, 1, 30, 0), 120.0), (feeds.Cells["A2"].Text, feeds.Cells["A2"].GetValue<DateTime>(), feeds.Cells["E2"].Value));
-        Assert.Equal(7.85, book.Workbook.Worksheets["Measurements"].Cells["B2"].Value);
+        Assert.Equal((await FileAsync(api, FileKind.Feeds)).TrimStart('\uFEFF').Split("\r\n")[0].Split(','), book.Headings("Feeds"));
+        Assert.Equal((new DateTime(2026, 12, 21, 1, 30, 0), "dd/mm/yyyy hh:mm", 120.0), (DateTime.FromOADate(book.Figure("Feeds", "A2")), book.Shown("Feeds", "A2"), book.Figure("Feeds", "E2")));
+        Assert.Equal((7.85, "dd/mm/yyyy"), (book.Figure("Measurements", "B2"), book.Shown("Solids", "A2")));
         // Words as they were written, and marked as words.
-        Assert.Equal("=1+1, \"quoted\"\nand more", feeds.Cells["J2"].Value);
-        var events = book.Workbook.Worksheets["Events"];
-        Assert.Equal(("@SUM(A1)", "-2+3"), (events.Cells["C3"].Value, events.Cells["D3"].Value));
-        Assert.All((OfficeOpenXml.ExcelRange[])[feeds.Cells["J2"], events.Cells["C3"], events.Cells["D3"]], c => Assert.True(c.Style.QuotePrefix));
-        foreach (var sheet in book.Workbook.Worksheets) Assert.All(sheet.Cells, c => Assert.Equal("", c.Formula));
-        Assert.Contains(book.Workbook.Worksheets["About"].Cells, c => c.Text == "Australia/Sydney");
+        Assert.Equal("=1+1, \"quoted\"\nand more", book.Text("Feeds", "J2"));
+        Assert.Equal(("@SUM(A1)", "-2+3"), (book.Text("Events", "C4"), book.Text("Events", "D4")));
+        Assert.All([("Feeds", "J2"), ("Events", "C4"), ("Events", "D4")], c => Assert.True(book.IsMarkedAsWords(c.Item1, c.Item2)));
+        Assert.False(book.IsMarkedAsWords("Events", "C3"));
+        // What XML can't hold is written as Excel writes it, and so is what would be taken for that.
+        Assert.Equal(("Kept_x005F_x0041_as it is", "A bell _x0007_, and_x000D_\na line"), (book.Text("Events", "C3"), book.Text("Events", "D3")));
+        Assert.False(book.HasSums);
+        Assert.Contains("Australia/Sydney", book.Words("About"));
         using var day = await BookAsync(api, "&first=2026-12-21&last=2026-12-21");
-        Assert.Equal((2, 1), (day.Workbook.Worksheets["Feeds"].Dimension.Rows, day.Workbook.Worksheets["Events"].Dimension.Rows));
+        Assert.Equal((2, 1), (day.Rows("Feeds"), day.Rows("Events")));
 
         var browser = await app.SignInAsync("sam");
         Assert.Contains("value=\"Workbook\"", await browser.PageAsync("/feeding/files"));
@@ -168,13 +170,12 @@ public class FilesTests(Containers containers)
         Assert.Equal($"feeding-records-{Today()}.xlsx", file.Content.Headers.ContentDisposition!.FileName);
     }
 
-    private static async Task<OfficeOpenXml.ExcelPackage> BookAsync(HttpClient api, string more = "")
+    private static async Task<Book> BookAsync(HttpClient api, string more = "")
     {
-        OfficeOpenXml.ExcelPackage.License.SetNonCommercialPersonal("Tests");
         using var response = await api.GetAsync($"/feeding/v1/files/export?kind=10&time_zone=Australia/Sydney{more}", Ct);
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
         Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", response.Content.Headers.ContentType!.MediaType);
-        return new(new MemoryStream(await response.Content.ReadAsByteArrayAsync(Ct)));
+        return new(await response.Content.ReadAsByteArrayAsync(Ct));
     }
 
     [Fact]

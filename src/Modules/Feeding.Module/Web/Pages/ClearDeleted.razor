@@ -16,7 +16,7 @@
             }
             @if (kept.Kinds.Any(k => k.Clearable > 0))
             {
-                <p>Deleted before @Home.Local(kept.DeletedBefore).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), over 30 days ago:</p>
+                <p>Deleted before @Home.Local(kept.DeletedBefore).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), over @kept.DaysKept days ago:</p>
             }
             @foreach (var kind in kept.Kinds.Where(k => k.Clearable + k.Held > 0))
             {
@@ -36,7 +36,7 @@
             }
             else
             {
-                <p>Nothing was deleted over 30 days ago@(kept.Kinds.Any(k => k.Held > 0) ? " that can go" : "").</p>
+                <p>Nothing was deleted over @kept.DaysKept days ago@(kept.Kinds.Any(k => k.Held > 0) ? " that can go" : "").</p>
                 <div class="btns"><a class="btn" href="/feeding/files">Back to Files</a></div>
             }
         </section>
