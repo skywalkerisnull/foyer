@@ -169,14 +169,14 @@ public class E2eFixture : IAsyncLifetime
 /// <summary>
 /// Stands in for what's in front of Mise: a browser with the <c>test-away</c> cookie gets the proxy's bare 403, as away from
 /// home, and one with <c>test-version</c> is told that build is now running. With <c>test-storage</c> (<c>fails</c> or <c>hangs</c>) its worker,
-/// once in charge, can't read the pages it saved.
+/// once in charge, can't read anything it saved.
 /// </summary>
 internal sealed class AwayFromHome : IStartupFilter
 {
     // It loads as ever, so it can take over; what goes wrong is what a page asks of it afterwards.
     private const string BadStorage = """
         const openWell = caches.open.bind(caches);
-        caches.open = (name) => (name !== 'foyer-pages-v1' || self.registration.active?.state !== 'activated' || self.registration.installing || self.registration.waiting ? openWell(name)
+        caches.open = (name) => (self.registration.active?.state !== 'activated' || self.registration.installing || self.registration.waiting ? openWell(name)
           : TEST_STORAGE === 'hangs' ? new Promise(() => {}) : Promise.reject(new Error('storage')));
 
         """;

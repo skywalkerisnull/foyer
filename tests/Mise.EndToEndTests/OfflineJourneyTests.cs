@@ -325,6 +325,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
             Assert.True(answer!.FromServiceWorker);
             await Expect(page.Locator("h1")).ToContainTextAsync(title);
             await Expect(page.Locator("html[data-saved], html[data-offline]")).ToHaveCountAsync(0);
+            Assert.NotEqual("none", await page.EvaluateAsync<string>("getComputedStyle(document.querySelector('.tabs')).borderTopStyle")); // styled
         }
 
         await page.Context.CloseAsync();

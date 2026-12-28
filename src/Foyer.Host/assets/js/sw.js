@@ -20,6 +20,9 @@ const SHELL = 'foyer-shell-' + VERSION + PARTS.map((part) => '-' + part.files).j
 const WAITS = 'foyer-waits';
 const PAGES = 'foyer-pages-v1';
 const SLOW = 5000;
+// As long as anything waits for what's kept when Foyer may answer anyway.
+const MOMENT = 300;
+const after = (time) => new Promise((resolve) => setTimeout(resolve, time, null));
 // The Home that's saved is asked for as one to keep, which leaves out the parts that keep nothing on a device. This marks it: one without is from before that.
 const HOME = 'to-keep';
 const OFFLINE = '/_foyer/offline.html';
@@ -130,22 +133,25 @@ function isOurs(response) {
   return version !== null;
 }
 
-// A file named by its content (?v=) or a font never changes, so a kept one is used without asking.
+// A file named by its content (?v=) or a font never changes, so a kept one is used without asking. When what's kept can't be read, or not soon, it comes from the network.
 async function asset(event) {
-  const cache = await caches.open(SHELL), url = new URL(event.request.url);
-  const fixed = url.searchParams.has('v') || url.pathname.startsWith('/_foyer/fonts/');
-  const kept = fixed && await cache.match(event.request);
+  const url = new URL(event.request.url), fixed = url.searchParams.has('v') || url.pathname.startsWith('/_foyer/fonts/');
+  const opened = caches.open(SHELL), find = (what) => opened.then((cache) => cache.match(what)).catch(() => undefined);
+  const kept = fixed && await Promise.race([find(event.request), after(MOMENT)]);
   if (kept) return kept;
   try {
     const response = await fetch(event.request, { cache: fixed ? 'default' : 'no-cache' });
     if (response.ok && isOurs(response)) {
       // Only what the server says is that content: mid-deploy, the other build answers with its own.
-      if (!url.search || /immutable/.test(response.headers.get('Cache-Control'))) event.waitUntil(cache.put(event.request, response.clone()));
+      if (!url.search || /immutable/.test(response.headers.get('Cache-Control'))) {
+        const copy = response.clone();
+        event.waitUntil(opened.then((cache) => cache.put(event.request, copy)).catch(() => {}));
+      }
       return response;
     }
-    return (await cache.match(url.pathname)) || response;
+    return (await Promise.race([find(url.pathname), after(SLOW)])) || response;
   } catch (error) {
-    const saved = await cache.match(url.pathname);
+    const saved = await find(url.pathname);
     if (saved) return saved;
     throw error;
   }
@@ -174,8 +180,6 @@ const always = (now) => ['/', ...parts.flatMap((part) => part.always?.(now) ?? [
 
 // Each part hears what its data said when it was saved: once as this worker wakes, and again when it's fetched. If it can't be read, the parts go by what's usual, and it's
 // tried again next time; nothing waits long for it.
-const MOMENT = 300;
-const after = (time) => new Promise((resolve) => setTimeout(resolve, time, null));
 let told = null;
 const tell = () => Promise.race([after(MOMENT), told ??= (async () => {
   const cache = await caches.open(PAGES);
