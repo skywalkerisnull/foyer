@@ -1,6 +1,6 @@
 @inject Household Home
 @inject Rights Rights
-@* Each food by day, newest first, a tap from logging it. A food counts whenever something made from it was had; what's made from others has no row. *@
+@* Each food by day, newest first, a tap from logging it. A food counts whenever something made from it was had. *@
 <section id="live-grid" data-fresh>
     <div class="sh"><h2>Food by day</h2></div>
     @if (had.Count + others.Count == 0)
@@ -19,7 +19,7 @@
         }
         @if (others.Count > 0)
         {
-            <details class="past" id="other-foods" open="@(had.Count == 0)"><summary>Other foods&nbsp;<small>@others.Count</small></summary>@Table(others, "Other foods, not had yet")</details>
+            <details class="past" id="other-foods" open><summary>Other foods&nbsp;<small>@others.Count</small></summary>@Table(others, "Other foods, not had yet")</details>
         }
     }
 </section>
@@ -36,14 +36,24 @@
     {
         var days = Servings.SelectMany(s => s.Foods.Select(f => (f.FoodId, s.Date))).ToLookup(x => x.FoodId, x => x.Date);
         var made = Foods.SelectMany(f => f.MadeFrom.Select(from => (from, f))).ToLookup(x => x.from, x => x.f);
-        var rows = Foods.Where(f => !f.Deleted && f.MadeFrom.Count == 0).Select(f =>
+        var (byId, bad) = (Foods.ToDictionary(f => f.Id), Foods.Where(f => f.State == FoodState.Reacted).ToList());
+        var rows = Foods.Where(f => !f.Deleted).Select(f =>
         {
             var all = new HashSet<int> { f.Id };
-            var (left, reacted) = (new Queue<Food>([f]), false);
+            var (left, reacted) = (new Queue<Food>([f]), Named(f, bad));
             while (left.TryDequeue(out var one))
             {
                 reacted |= one.State == FoodState.Reacted;
                 foreach (var next in made[one.Id].Where(n => all.Add(n.Id))) left.Enqueue(next);
+            }
+
+            // Nor what's made from something that was.
+            var (seen, from) = (new HashSet<int>(), new Queue<int>(f.MadeFrom));
+            while (from.TryDequeue(out var id))
+            {
+                if (!seen.Add(id) || !byId.TryGetValue(id, out var one)) continue;
+                reacted |= one.State == FoodState.Reacted;
+                foreach (var next in one.MadeFrom) from.Enqueue(next);
             }
 
             return new Row(f, [.. all.SelectMany(id => days[id])], reacted);
@@ -51,6 +61,9 @@
         had = [.. rows.Where(IsFirst)];
         others = [.. rows.Where(r => !IsFirst(r))];
     }
+
+    /// <summary>Peanut butter, once there's been a reaction to peanut, though nobody said it's made from it.</summary>
+    private static bool Named(Food f, List<Food> bad) => bad.Any(b => System.Text.RegularExpressions.Regex.IsMatch(f.Name, $@"\b{System.Text.RegularExpressions.Regex.Escape(b.Name.Trim())}(e?s)?\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant));
 
     private static readonly System.Globalization.CultureInfo English = System.Globalization.CultureInfo.GetCultureInfo("en-AU");
     /// <summary>How many times it was given, and how often it's meant to be. That isn't said of what's been reacted to.</summary>

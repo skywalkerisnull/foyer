@@ -9,6 +9,7 @@
     // Where each strip was scrolled to, and what had the focus.
     const strips = [...old.querySelectorAll('.over')].map(s => [s.closest('[data-day]')?.dataset.day, s.scrollLeft]);
     const opened = [...old.querySelectorAll('details[open][id]')].map(d => d.id);
+    const shut = [...old.querySelectorAll('details:not([open])[id]')].map(d => d.id);
     const at = old.contains(document.activeElement) && document.activeElement.getAttribute('href');
     const focused = document.activeElement;
     old.replaceWith(fresh);
@@ -18,6 +19,7 @@
       if (strip) { strip.dataset.at = 'kept'; strip.scrollLeft = left; }
     }
     if (at) [...fresh.querySelectorAll('a')].find(a => a.getAttribute('href') === at)?.focus({ preventScroll: true });
+    for (const id of shut) { const d = fresh.querySelector('#' + id); if (d) d.open = false; }
     for (const id of opened) { const d = fresh.querySelector('#' + id); if (d) d.open = true; }
     window.htmx?.process(fresh);
   };

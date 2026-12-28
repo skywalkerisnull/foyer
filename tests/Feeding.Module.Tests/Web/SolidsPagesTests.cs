@@ -72,14 +72,14 @@ public class SolidsPagesTests(Containers containers)
         IEnumerable<string> Given(string row) => Regex.Matches(row, "data-day=\"([\\d-]+)\" data-given").Select(m => m.Groups[1].Value);
 
         var page = await browser.PageAsync("/feeding/solids");
-        // Egg was had in the omelette, and milk in the custard. What it's made into has no row of its own.
+        // Egg was had in the omelette, and milk in the custard. What it's made into has a row of its own, after them.
         Assert.Equal([Date(2)], Given(Row(page, egg.Id)));
         Assert.Equal([Date(1)], Given(Row(page, milk.Id)));
         Assert.Equal([Date(1)], Given(Row(page, pear.Id)));
-        Assert.Empty(Row(page, omelette.Id));
+        Assert.Equal([Date(2)], Given(Row(page, omelette.Id)));
         Assert.Empty(Given(Row(page, leek.Id)));
         Assert.Equal(7, Regex.Count(Row(page, egg.Id), "data-day="));
-        // What was never had is folded away.
+        // What was never had comes last.
         Assert.True(page.IndexOf($"data-food=\"{leek.Id}\"", StringComparison.Ordinal) > page.IndexOf("Other foods", StringComparison.Ordinal));
 
         // An empty day leads to the form with both filled in.
@@ -251,7 +251,7 @@ public class SolidsPagesTests(Containers containers)
         var page = await browser.PageAsync(at);
         using var saved = await browser.SubmitAsync(page, "plan", ("food_ids", $"{egg.Id}"));
         Assert.EndsWith("/feeding/solids/plan?done=saved", saved.Headers.Location!.OriginalString, StringComparison.Ordinal);
-        Assert.Matches("today, dinner.{0,20}Egg", Browsing.Words(await browser.PageAsync("/feeding/today")));
+        Assert.Matches("Today, dinner.{0,20}Egg", Browsing.Words(await browser.PageAsync("/feeding/today")));
 
         // Someone else had it open from before there was anything.
         using var clash = await browser.SubmitAsync(page, "plan", ("food_ids", $"{pear.Id}"));
@@ -262,7 +262,7 @@ public class SolidsPagesTests(Containers containers)
         Assert.Equal(["Egg", "Pear"], planned.Items.Select(i => i.Name));
 
         await ServeAsync(api, 0, egg.Id, pear.Id);
-        Assert.DoesNotContain("today, dinner", Browsing.Words(await browser.PageAsync("/feeding/today")));
+        Assert.DoesNotContain("Today, dinner", Browsing.Words(await browser.PageAsync("/feeding/today")));
         foreach (var bad in (string[])[$"/feeding/solids/plan/{Today:yyyy-MM-dd}/brunch", "/feeding/solids/plan/2026-13-01/lunch", "/feeding/foods/999", "/feeding/meals/999"])
         {
             using var answer = await browser.GetAsync(bad, Ct);
