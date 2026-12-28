@@ -46,6 +46,12 @@ public sealed class Posted(IReadOnlyDictionary<string, string> values)
     private IEnumerable<string> Fields => values.Keys;
     public bool Has(string field) => values.ContainsKey(field);
 
+    /// <summary>
+    /// Whether the page had this box at all. One opened before a deploy that added it hadn't, and that isn't a no: ask before a missing answer changes
+    /// anything in a box that's newer than its form. A tick box that's empty isn't sent, so the form has a hidden field beside it to say that it was there.
+    /// </summary>
+    public bool Asked(string field, string? marker = null) => Has(field) || marker is not null && Has(marker);
+
     /// <summary>Boxes of one name, any number of them ticked. In order, so that the same ones are always the same words.</summary>
     public IReadOnlyList<int> Ids(string field) => Split(this[field]);
     public static string Text(IEnumerable<int> ids) => string.Join(',', ids.Distinct().Order().Select(id => id.ToString(CultureInfo.InvariantCulture)));

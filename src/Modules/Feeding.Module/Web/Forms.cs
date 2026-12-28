@@ -46,22 +46,29 @@ public sealed class Forms(Household home)
         m.ClearLengthCm();
         m.ClearHeadCm();
         m.ClearTemperatureC();
-        m.ClearRoomTemperatureC();
-        (m.Scale, m.LengthMethod, m.LengthPosture) = (0, 0, 0);
         if (p.Figure("weight_kg", "kg", errors) is { } weight)
         {
-            (m.WeightKg, m.Scale) = (weight, (ScaleKind)p.Choice("scale"));
+            m.WeightKg = weight;
+            if (p.Asked("scale")) m.Scale = (ScaleKind)p.Choice("scale");
             // The box is what the scales say.
             if (m.Id == 0 && p.Choice("clothing_grams") is > 0 and var worn) (m.WeightKg, m.ClothingGrams) = (Math.Round(weight - worn / 1000d, 4), worn);
         }
 
-        if (p.Figure("length_cm", "cm", errors) is { } length) (m.LengthCm, m.LengthMethod, m.LengthPosture) = (length, (LengthMethod)p.Choice("length_method"), (LengthPosture)p.Choice("length_posture"));
-        if (p.Figure("head_cm", "cm", errors) is { } head) m.HeadCm = head;
-        if (p.Figure("temperature_c", "°C", errors) is { } heat)
+        if (p.Figure("length_cm", "cm", errors) is { } length)
         {
-            (m.TemperatureC, m.TemperatureSite) = (heat, (TemperatureSite)p.Choice("temperature_site"));
-            if (p.Figure("room_temperature_c", "°C", errors) is { } room) m.RoomTemperatureC = room;
+            m.LengthCm = length;
+            if (p.Asked("length_method")) m.LengthMethod = (LengthMethod)p.Choice("length_method");
+            if (p.Asked("length_posture")) m.LengthPosture = (LengthPosture)p.Choice("length_posture");
         }
+
+        if (p.Figure("head_cm", "cm", errors) is { } head) m.HeadCm = head;
+        if (p.Figure("temperature_c", "°C", errors) is { } heat) (m.TemperatureC, m.TemperatureSite) = (heat, (TemperatureSite)p.Choice("temperature_site"));
+        if (!p.Asked("room_temperature_c")) return;
+        var room = p.Figure("room_temperature_c", "°C", errors);
+        if (room is not null && !m.HasTemperatureC) errors.TryAdd("temperature_c", "Enter the baby's temperature too, or clear the room's.");
+        m.NoRoomTemperature = room is null && m.HasRoomTemperatureC;
+        if (room is { } warm) m.RoomTemperatureC = warm;
+        else m.ClearRoomTemperatureC();
     }
 
     public void Fill(Event e, Posted p, Dictionary<string, string> errors) =>
@@ -121,8 +128,7 @@ public sealed class Forms(Household home)
     public static FormulaSettings Settings(Posted p, Dictionary<string, string> errors)
     {
         var settings = Rest(p, errors);
-        // A page from before the switch was on it says nothing of it, which isn't no.
-        if (p["asks_expressed"].Length > 0) settings.AdjustExpressed = p.Ticked("adjust_expressed");
+        if (p.Asked("adjust_expressed", "asks_expressed")) settings.AdjustExpressed = p.Ticked("adjust_expressed");
         if (p["schedule"] == "hours") settings.HoursBetweenFeeds = p.Figure("hours_between_feeds", "hours", errors) ?? 0;
         else settings.FeedsPerDay = p.Figure("feeds_per_day", "feeds", errors) ?? 0;
         return settings;

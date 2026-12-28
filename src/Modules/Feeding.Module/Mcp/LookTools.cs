@@ -111,7 +111,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
 
     [Rpc("ListRoomTemperatures")]
     [McpServerTool(Name = "get_room_temperatures", Title = "The nursery's temperature", ReadOnly = true, OpenWorld = false)]
-    [Description("The nursery's temperature in °C, averaged over parts of each day, with the lowest and highest read in each.")]
+    [Description("The nursery's temperature in °C, averaged over parts of each day, with the lowest and highest read in each: a figure for each 5 minutes when at most 2 days are asked for, 15 minutes for 7, an hour for 30, and 3 hours for more. minutesEach says which. Ask for few days: a night is one or two.")]
     public async Task<string> Room([Description(First)] string from, [Description(Last)] string to, CancellationToken ct) => tell.Of(await api.ChartRoomAsync(Telling.Date(from), Telling.Date(to), tell.Zone, ct));
 
     [Rpc("GetExport")]

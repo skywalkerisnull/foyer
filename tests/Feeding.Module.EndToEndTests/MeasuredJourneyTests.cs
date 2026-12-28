@@ -57,6 +57,19 @@ public class MeasuredJourneyTests(Containers containers, Browsers browsers) : Jo
         }
         else await room.FillAsync("21.5");
         await visit.LooksRightAsync(Named("measure-room", script, width));
+        // Nor is it put away where it wouldn't be sent.
+        if (script)
+        {
+            await page.GetByLabel("Temperature, °C", new() { Exact = true }).FillAsync("");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Weight", Exact = true }).ClickAsync();
+            await Expect(page.GetByText("A temperature is recorded by itself. Save or clear it first.")).ToBeVisibleAsync();
+            await Expect(room).ToBeVisibleAsync();
+            await Button(page, "Save").ClickAsync();
+            await Expect(page.GetByText("Enter the baby's temperature too, or clear the room's.")).ToBeVisibleAsync();
+            await Expect(room).ToHaveValueAsync("21.5");
+            await page.GetByLabel("Temperature, °C", new() { Exact = true }).FillAsync("37.1");
+        }
+
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today")).ToBeVisibleAsync();
         Assert.Equal(21.5, (await api.GetAsync<ListMeasurementsResponse>("measurements")).Measurements.Single(m => m.HasTemperatureC).RoomTemperatureC);
