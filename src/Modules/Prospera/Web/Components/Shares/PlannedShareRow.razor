@@ -29,7 +29,11 @@
         var (what, then) = ShareReportForms.Doubt(doubt, Share);
         @Warning(what, then)
     }
-    @if (Share.ReversedRows.Count > 0) { @Warning($"{ShareReportForms.Rows(Share.ReversedRows)} of the transactions sheet may take back an earlier trade", $"{(Share.ReversedRows.Count == 1 ? "It doesn’t" : "They don’t")} come in. Afterwards, delete the trade that was taken back.") }
+    @if (Share.ReversedRows.Count > 0)
+    {
+        var (what, then) = ShareReportForms.Reversed(Share);
+        @Warning(what, then)
+    }
     @foreach (var other in Share.Differing)
     {
         @Warning($"Different here: {ShareText.Name(other.Kind)} on {ImportWords.Day(other.Date)}", $"The report has {UnitText.Units(other.UnitsE8)} units for {MoneyText.Format(other.AmountCents)}, and here it is {UnitText.Units(other.HereUnitsE8)} for {MoneyText.Format(other.HereAmountCents)}. What is here stays.")
@@ -51,6 +55,7 @@
         get
         {
             if (Share.Problem == ShareReportProblem.Unspecified && Share.UnknownWords.Count == 0) yield return ShareReportForms.Ends(Share);
+            if (ShareReportForms.Unseen(Share) is { } unseen) yield return unseen;
             if (Share.AlreadyHereCount > 0) yield return $"{ImportWords.Count(Share.AlreadyHereCount, "trade is", "trades are")} here already.";
             if (Share.LeftOutCount > 0) yield return $"{ImportWords.Count(Share.LeftOutCount, "movement is", "movements are")} left out, as you said.";
             if (Share.RowsWithoutAmount.Count > 0) yield return $"{ShareReportForms.Rows(Share.RowsWithoutAmount)} of the transactions sheet {(Share.RowsWithoutAmount.Count == 1 ? "doesn’t" : "don’t")} say what was paid, so {(Share.RowsWithoutAmount.Count == 1 ? "it doesn’t" : "they don’t")} come in.";

@@ -261,7 +261,8 @@ public sealed class ReportPlanTests
                 {
                     var code = share.Plan.Code;
                     var divided = splits[code != "OGB"];
-                    if (!typed && turn == 0 && divided > to && changed > to) Assert.True(share is { CanComeIn: true, NeedsYes: false }, $"round {round}: {share.Plan.OutByE8}, {share.Plan.Problem}, {string.Join(", ", share.Plan.Doubts)}");
+                    // Where nothing says what they cost, as many as a split would give are asked about.
+                    if (!typed && turn == 0 && divided > to && changed > to) Assert.True(share is { CanComeIn: true, NeedsYes: false } || (share.Plan.Doubts is [ShareBeforeDoubt.Split] && share.Plan.Before!.CostBasis == CostBasis.NotKnown), $"round {round}: {share.Plan.OutByE8}, {share.Plan.Problem}, {string.Join(", ", share.Plan.Doubts)}: {holdings.Find(h => h.Code == code)}, {string.Join(", ", share.Plan.Entries.Select(e => $"{e.Kind} {Number(e.Date)} {e.UnitsE8 / Unit} {e.AmountCents}"))}");
                     if (share.Plan.NotInReport.Count > 0) asked++;
                     if (share.MayHaveBeen.Count > 0) recoded++;
                     if (share.Plan.Doubts.Contains(ShareBeforeDoubt.Split)) split++;
@@ -335,7 +336,22 @@ public sealed class ReportPlanTests
             {
                 var (old, day) = (code != "OGB", to);
                 if (old) day = random.Next(splits[old] <= to ? splits[old] : 1, to + 1);
-                return Held(code, units, Day(day)) with { PriceMicros = PriceOn(old, day) * Dollar / 100, AverageMicros = random.Next(2) == 0 ? null : PriceOn(old, to) * Dollar / 100 };
+                return Held(code, units, Day(day)) with { PriceMicros = PriceOn(old, day) * Dollar / 100, AverageMicros = random.Next(2) == 0 ? null : Average(old, to) };
+            }
+
+            // To a hundredth of a cent, as a broker works it out: a sale takes its part of the cost.
+            long? Average(bool old, int to)
+            {
+                var (units, cents, isSplit) = ((decimal)before[old], (decimal)before[old] * price, false);
+                foreach (var trade in truth[old].Where(t => Number(t.Date) <= to))
+                {
+                    if (!isSplit && Number(trade.Date) >= splits[old]) (units, isSplit) = (units * 2, true);
+                    cents = Signed(trade) > 0 ? cents + trade.SettledCents!.Value : cents - cents * (trade.UnitsE8 / Unit) / units;
+                    units += Signed(trade);
+                }
+
+                if (!isSplit && to >= splits[old]) units *= 2;
+                return units > 0 ? (long)Math.Round(cents / units * 100) * 100 : null;
             }
 
             List<ReportTrade> History(bool old)
@@ -458,14 +474,53 @@ public sealed class ReportPlanTests
     }
 
     [Fact]
-    public void Units_that_disagree_are_said_when_a_sale_is_written_both_ways()
+    public void Only_the_sales_with_the_less_common_sign_are_asked_about()
     {
-        ReportTrade[] trades = [Trade("KSM", 4, "Sell", 10) with { IsMinus = true, Row = 4 }, Trade("KSM", 5, "Sell", 10) with { Row = 5 }, Trade("KSM", 6, "Buy", 30)];
-        var share = Plan(new ReportFile([Held("KSM", 30, AsAt)], trades, 0, 0, []) { HasAllHoldings = true }).Single();
-        // Which of them takes the other back is anyone's guess.
-        Assert.Equal([4, 5], share.Plan.Reversed);
-        Assert.True(share.NeedsYes);
-        Assert.Empty(Plan(new ReportFile([Held("KSM", 10, AsAt)], [.. trades.Select(t => t with { IsMinus = t.Movement == "Sell" })], 0, 0, []) { HasAllHoldings = true }).Single().Plan.Reversed);
+        ReportTrade[] trades =
+        [
+            Trade("KSM", 3, "Buy", 40), Trade("KSM", 4, "Sell", 10) with { IsMinus = true, Row = 4 }, Trade("KSM", 5, "Sell", 10) with { Row = 5 }, Trade("OGB", 4, "Sell", 10) with { IsMinus = true, Row = 6 },
+            // Not a sale, and a sign of its own.
+            Trade("WBI", 4, "Exit", 10) with { Row = 7 },
+        ];
+        var shares = Signed(trades);
+        Assert.Equal([5], shares["KSM"].Plan.Reversed);
+        Assert.Equal((true, false, 2), (shares["KSM"].NeedsYes, shares["KSM"].Plan.IsSignUnclear, shares["KSM"].Plan.Entries.Count));
+        Assert.Equal((0, false), (shares["OGB"].Plan.Reversed.Count, shares["OGB"].NeedsYes));
+        Assert.Equal((0, false), (shares["WBI"].Plan.Reversed.Count, shares["WBI"].NeedsYes));
+        // The other way round.
+        shares = Signed([.. trades.Select(t => t with { IsMinus = t.Movement == "Sell" && !t.IsMinus })]);
+        Assert.Equal([5], shares["KSM"].Plan.Reversed);
+
+        // As many of each, so it is anyone's guess, but only where there are any.
+        shares = Signed([.. trades[..3], trades[4]]);
+        Assert.Equal([4, 5], shares["KSM"].Plan.Reversed);
+        Assert.True(shares["KSM"].Plan.IsSignUnclear);
+        Assert.Equal((0, false), (shares["WBI"].Plan.Reversed.Count, shares["WBI"].NeedsYes));
+        Assert.All(Signed([.. trades.Select(t => t with { IsMinus = t.Movement == "Sell" })]).Values, s => Assert.Empty(s.Plan.Reversed));
+
+        static Dictionary<string, PlannedSecurity> Signed(ReportTrade[] trades) => ReportPlan.Of(new ReportFile([Held("KSM", 30, AsAt), Held("OGB", 30, AsAt), Held("WBI", 30, AsAt)], [.. trades.Select(t => t with { SettledCents = t.UnitsE8 / Unit * 12_00 })], 0, 0, []) { HasAllHoldings = true }, Mine, [],
+            new Dictionary<string, HoldingEntryKind>(StringComparer.OrdinalIgnoreCase) { ["Exit"] = HoldingEntryKind.TransferOut }, AsAt).ToDictionary(s => s.Plan.Code);
+    }
+
+    [Fact]
+    public void An_average_of_two_rows_is_as_rounded_as_both()
+    {
+        // 10 bought, two for one, and 9,980 more, half of it with each of two accounts of the broker's: $50 of rounding in all.
+        var report = new ReportFile([Row(5_000), Row(5_000)], [Trade("KSM", 4, "Buy", 10) with { SettledCents = 10_00 }, Trade("KSM", 9, "Buy", 9_980) with { SettledCents = 9_980_00 }], 0, 0, []) { HasAllHoldings = true };
+        Assert.Contains(ShareBeforeDoubt.Split, Plan(report).Single().Plan.Doubts);
+        Assert.Equal(25_01, Row(5_000).RoundingCents);
+
+        static ReportHolding Row(long units) => Held("KSM", units, AsAt) with { PriceMicros = 1_020_000, AverageMicros = Dollar };
+    }
+
+    [Fact]
+    public void An_older_trade_that_comes_in_as_well_takes_the_units_to_its_day()
+    {
+        // Typed only from March on, and the report to June brought in. A sale of 20 on 1 March isn't here.
+        var here = Known("KSM", [Entry(HoldingEntryKind.Buy, new(2026, 2, 1), 10, 100_00), Entry(HoldingEntryKind.Buy, new(2026, 7, 1), 10, 100_00)]);
+        ReportTrade sale = Trade("KSM", 0, "Sell", 20) with { Date = new(2026, 3, 1) };
+        var share = ReportPlan.Of(new ReportFile([Held("KSM", 10, AsAt)], [sale], 0, 0, []) { HasAllHoldings = true }, Mine, [here], NoAnswers, AsAt, new DateOnly(2026, 6, 30)).Single();
+        Assert.Equal((sale.Date, null, true), (share.Plan.Before!.Date, share.Plan.Problem, share.NeedsYes));
     }
 
     [Fact]

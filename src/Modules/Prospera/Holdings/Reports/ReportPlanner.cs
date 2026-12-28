@@ -27,6 +27,8 @@ internal sealed record SecurityPlan(
     public IReadOnlyList<PossibleRepeat> Differing { get; init; } = [];
     /// <summary>Rows whose sign is the wrong way round for what they are, so each may take an earlier one back. They don't come in.</summary>
     public IReadOnlyList<int> Reversed { get; init; } = [];
+    /// <summary>Whether ordinary ones may be among <see cref="Reversed"/>, as the report has as many of the one sign as of the other.</summary>
+    public bool IsSignUnclear { get; init; }
     /// <summary>Why <see cref="Before"/> may not be units that were there before. Empty when nothing speaks against it.</summary>
     public IReadOnlyList<ShareBeforeDoubt> Doubts { get; init; } = [];
     /// <summary>Trades typed here, in the time the report's own trades cover, that it doesn't have: each may be one that comes in, typed on another day.</summary>
@@ -57,13 +59,13 @@ internal static class ReportPlanner
     /// <param name="firstTrade">The day of the first trade in the whole report, from which it has them all; null without one.</param>
     /// <param name="typed">Which of the entries here a person typed, and could be a row of the report.</param>
     /// <param name="notAllRead">Whether the report has a row of it that isn't among <paramref name="trades"/>.</param>
-    /// <param name="mixed">Kinds that take units and that the report writes both with a minus and without, so that nobody can tell which of them are taken back.</param>
+    /// <param name="odd">For kinds that take units and that the report writes both with a minus and without, whether those with one are the odd ones; null when nobody can tell.</param>
     public static SecurityPlan Plan(string code, ReportHolding? held, bool hasHoldings, IReadOnlyList<ReportTrade> trades, IReadOnlyDictionary<string, HoldingEntryKind> answers,
         IReadOnlyList<HoldingEntryEntity> here, IReadOnlyList<SecuritySplitEntity> splits, IReadOnlyList<SecurityPriceEntity> prices, DateOnly asAt, DateOnly? newest = null, DateOnly? firstTrade = null,
-        IReadOnlySet<Guid>? typed = null, bool notAllRead = false, IReadOnlySet<HoldingEntryKind>? mixed = null)
+        IReadOnlySet<Guid>? typed = null, bool notAllRead = false, IReadOnlyDictionary<HoldingEntryKind, bool?>? odd = null)
     {
         var (entries, unknown, noAmount, alreadyHere, leftOut) = (new List<HoldingEntryEntity>(), new List<string>(), new List<int>(), new List<Guid>(), 0);
-        var (rows, reversed, differing) = (new List<HoldingEntryEntity>(), new List<int>(), new List<PossibleRepeat>());
+        var (rows, reversed, differing, isSignUnclear) = (new List<HoldingEntryEntity>(), new List<int>(), new List<PossibleRepeat>(), false);
         foreach (var trade in trades)
         {
             if (Movement.Of(trade.Movement, answers) is not { } kind)
@@ -71,7 +73,12 @@ internal static class ReportPlanner
                 if (!unknown.Contains(trade.Movement, StringComparer.OrdinalIgnoreCase)) unknown.Add(trade.Movement);
             }
             else if (kind == HoldingEntryKind.Unspecified) leftOut++;
-            else if (TakesUnits(kind) ? mixed?.Contains(kind) == true : trade.IsMinus) reversed.Add(trade.Row);
+            else if (!TakesUnits(kind) && trade.IsMinus) reversed.Add(trade.Row);
+            else if (odd is not null && odd.TryGetValue(kind, out var sign) && (sign ?? trade.IsMinus) == trade.IsMinus)
+            {
+                reversed.Add(trade.Row);
+                isSignUnclear |= sign is null;
+            }
             else if (Entry(trade, kind) is not { } entry) noAmount.Add(trade.Row);
             else rows.Add(entry);
         }
@@ -101,7 +108,7 @@ internal static class ReportPlanner
             if (here.Count > 0) doubts.Add(ShareBeforeDoubt.EntriesHere);
             if (leftOut > 0) doubts.Add(ShareBeforeDoubt.LeftOut);
             if (notAllRead) doubts.Add(ShareBeforeDoubt.NotAllRead);
-            if (worked!.Value.IsFree || MayBeSplit(held, before.UnitsE8, [.. here.Concat(entries).Where(e => e.Date <= asAt).OrderBy(e => e.Date)])) doubts.Add(ShareBeforeDoubt.Split);
+            if (MayBeSplit(held, worked!, [.. here.Concat(entries).Where(e => e.Date <= asAt).OrderBy(e => e.Date)])) doubts.Add(ShareBeforeDoubt.Split);
             entries.Insert(0, before);
         }
 
@@ -120,7 +127,7 @@ internal static class ReportPlanner
         return new(code, held?.Name ?? trades[0].Name, entries, before, alreadyHere, leftOut, unknown, noAmount, reported, book.Lines.Values.Sum(l => l.UnitsOn(asAt)), found,
             entries.Count == 0 ? null : book.Check()?.What)
         {
-            Repeats = repeats, Differing = differing, Reversed = reversed, Doubts = doubts, OwnedLater = entries.Count == 0 ? null : here.Where(e => e.Kind == HoldingEntryKind.AlreadyOwn && e.Date > entries[0].Date).Select(e => (DateOnly?)e.Date).Min(),
+            Repeats = repeats, Differing = differing, Reversed = reversed, IsSignUnclear = isSignUnclear, Doubts = doubts, OwnedLater = entries.Count == 0 ? null : here.Where(e => e.Kind == HoldingEntryKind.AlreadyOwn && e.Date > entries[0].Date).Select(e => (DateOnly?)e.Date).Min(),
             // What is still left stands for no row, and isn't like one either.
             NotInReport = entries.Count == 0 || typed is null ? [] : [.. left.Where(e => typed.Contains(e.Id) && Movement.Choices.Contains(e.Kind) && ((e.Date >= firstTrade && e.Date <= asAt) || entries.Exists(n => IsNear(n, e))))],
             ChangesNewer = newest > asAt && entries.Sum(Change) != 0,
@@ -166,11 +173,11 @@ internal static class ReportPlanner
     /// <summary>
     /// The units there must have been before the trades for the report to hold what it does. With nothing here they came on the first trade's day, which
     /// they are counted ahead of, and which has a price. Without any trade they came on the day of the report's price. With entries here they came on the first day the
-    /// report can speak for, and after the last report: earlier days are as they were left. Nothing is worked back past a correction: it says how
+    /// report can speak for, and after the last report, so that earlier days are as they were left. Only an older trade that comes in as well brings them forward to its own day, as it may have
+    /// needed them. Nothing is worked back past a correction: it says how
     /// many there were, whatever came before.
     /// </summary>
-    /// <returns>The entry, and whether nothing is left of the cost for its units, as nothing is for those of a split.</returns>
-    private static (HoldingEntryEntity Entry, bool IsFree)? Earlier(ReportHolding? held, long reported, DateOnly asAt, IReadOnlyList<HoldingEntryEntity> here, IReadOnlyList<HoldingEntryEntity> coming,
+    private static Worked? Earlier(ReportHolding? held, long reported, DateOnly asAt, IReadOnlyList<HoldingEntryEntity> here, IReadOnlyList<HoldingEntryEntity> coming,
         IReadOnlyList<SecuritySplitEntity> splits, DateOnly? newest, DateOnly? firstTrade)
     {
         var until = here.Concat(coming).Where(e => e.Date <= asAt).OrderBy(e => e.Date).ToList();
@@ -181,7 +188,7 @@ internal static class ReportPlanner
             // An old price says nothing of the days that the last report settled, nor of those before this one's trades when something is here.
             var from = here.Count > 0 && firstTrade > priced ? firstTrade.Value : priced;
             if (newest >= from && newest < asAt) from = newest.Value.AddDays(1);
-            return Came(from, reported, held.AverageMicros is { } average ? Whole.Worth(reported, average) : null);
+            return Came(from, reported, held.AverageMicros is { } average ? Whole.Worth(reported, average) : null, null);
         }
 
         // Sales of more than there was hide in a book that stops at none, so the units are counted by themselves.
@@ -189,7 +196,11 @@ internal static class ReportPlanner
         var missing = reported - until.Sum(Change);
         if (missing <= 0 || splits.Any(s => s.Date > first && s.Date <= asAt)) return null;
         var day = here.Count == 0 ? first : Known();
-        return Came(day, missing, held?.AverageMicros is { } each && CostBefore(Whole.Worth(reported, each), reported, [.. until.Where(e => e.Date >= day)]) is { } all ? all - CostOf([.. until.Where(e => e.Date < day)]) : null);
+        long? total = held?.AverageMicros is { } each ? Whole.Worth(reported, each) : null;
+        return Came(day, missing, Left(total), Left(total - held?.RoundingCents));
+
+        // What is left of a cost for them.
+        long? Left(long? cents) => cents is { } all && CostBefore(all, reported, [.. until.Where(e => e.Date >= day)]) is { } then ? then - CostOf([.. until.Where(e => e.Date < day)]) : null;
 
         // On its first day here, or later, there is a price.
         DateOnly Known()
@@ -205,35 +216,50 @@ internal static class ReportPlanner
         static long? CostOf(IReadOnlyList<HoldingEntryEntity> earlier) =>
             earlier.Count == 0 ? 0 : new SecurityBook(earlier, [], []).Lines.Values.Aggregate((long?)0, (sum, line) => sum + (line.Levels.Count == 0 ? 0 : line.Levels[^1].CostCents));
 
-        static (HoldingEntryEntity, bool) Came(DateOnly day, long units, long? cents) => (new()
+        static Worked Came(DateOnly day, long units, long? cents, long? atLeast) => new(new()
         {
             Kind = HoldingEntryKind.AlreadyOwn, Date = day, UnitsE8 = units, AmountCents = cents is > 0 ? cents.Value : 0, CostBasis = cents is > 0 ? CostBasis.Estimate : CostBasis.NotKnown,
-        }, cents <= 0);
+        }, cents, atLeast <= 0);
     }
 
+    /// <summary>Units worked out.</summary>
+    /// <param name="CostCents">What is left of the cost for them; null when that can't be told.</param>
+    /// <param name="MayBeFree">Whether that can be all rounding.</param>
+    private sealed record Worked(HoldingEntryEntity Entry, long? CostCents, bool MayBeFree);
+
     /// <summary>
-    /// Whether the units that are said to have been there before may be of a split that nobody has entered: the price fell by as much, or, with no two prices to go by,
-    /// they are just as many as one would give.
+    /// Whether the units that are said to have been there before may be of a split that nobody has entered. Those cost nothing, or next to nothing for what they are worth now, as the report rounds its
+    /// average. Or the price fell by as much. Where neither the cost nor two prices settle it, they are asked about when they are just as many as a split would give.
     /// </summary>
-    private static bool MayBeSplit(ReportHolding? held, long unitsBefore, IReadOnlyList<HoldingEntryEntity> until)
+    private static bool MayBeSplit(ReportHolding? held, Worked worked, IReadOnlyList<HoldingEntryEntity> until)
     {
+        // Without a trade nothing is worked back.
+        if (until.Count == 0) return false;
+        var unitsBefore = worked.Entry.UnitsE8;
+        if (worked.CostCents <= 0 || (held?.PriceMicros is { } now && (Int128)worked.CostCents.GetValueOrDefault(long.MaxValue) * NextToNothing <= Whole.Worth(unitsBefore, now))) return true;
         List<(DateOnly Date, long Micros)> prices = [.. until.Where(e => e.Kind is HoldingEntryKind.Buy or HoldingEntryKind.Sell or HoldingEntryKind.Reinvested && e.AmountCents > 0)
             .Select(e => (e.Date, Whole.Price(e.Kind == HoldingEntryKind.Sell ? checked(e.AmountCents + e.BrokerageCents) : e.AmountCents - e.BrokerageCents, e.UnitsE8)))];
         if (held is { PriceMicros: { } micros, PricedOn: { } on }) prices.Add((on, micros));
         prices = [.. prices.OrderBy(p => p.Date)];
         // Two for one halves it, and it may have risen a little since.
-        if (prices.Count > 1) return prices.Zip(prices.Skip(1)).Any(p => (Int128)p.Second.Micros * 5 < (Int128)p.First.Micros * 3);
+        if (prices.Zip(prices.Skip(1)).Any(p => (Int128)p.Second.Micros * 5 < (Int128)p.First.Micros * 3)) return true;
+        // They cost something, and the price didn't fall.
+        if (prices.Count > 1 && worked is { CostCents: not null, MayBeFree: false }) return false;
 
-        var units = 0L;
-        foreach (var entry in until)
+        // What was sold before anything came was there before for certain, and only the rest can be of a split.
+        var units = -until.TakeWhile(e => Change(e) <= 0).Sum(Change);
+        var rest = unitsBefore - units;
+        foreach (var entry in rest > 0 ? until : [])
         {
             units = checked(units + Change(entry));
-            if (units > 0 && Ratios.Any(r => (Int128)unitsBefore * r.Old == (Int128)units * (r.New - r.Old))) return true;
+            if (units > 0 && Ratios.Any(r => (Int128)rest * r.Old == (Int128)units * (r.New - r.Old))) return true;
         }
 
         return false;
     }
 
+    /// <summary>A cost of less than one part in this many of what units are worth is none.</summary>
+    private const int NextToNothing = 50;
     private static readonly (int New, int Old)[] Ratios = [(2, 1), (3, 1), (3, 2), (4, 1), (5, 1), (10, 1)];
 
     private static bool TakesUnits(HoldingEntryKind kind) => kind is HoldingEntryKind.Sell or HoldingEntryKind.TransferOut;

@@ -66,8 +66,10 @@ internal static class ReportPlan
         string NameOf(string code) => codes[code]?.Code ?? code;
         var held = report.Holdings.ToLookup(h => NameOf(h.Code), StringComparer.Ordinal);
         var trades = report.Trades.ToLookup(t => NameOf(t.Code), StringComparer.Ordinal);
-        var mixed = report.Trades.Select(t => (Kind: Movement.Of(t.Movement, answers), t.IsMinus)).Where(t => t.Kind is HoldingEntryKind.Sell or HoldingEntryKind.TransferOut).Distinct()
-            .GroupBy(t => t.Kind!.Value).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        // The sign that fewer rows have is the odd one. With as many of each, either may be.
+        var odd = report.Trades.Select(t => (Kind: Movement.Of(t.Movement, answers), t.IsMinus)).Where(t => t.Kind is HoldingEntryKind.Sell or HoldingEntryKind.TransferOut)
+            .GroupBy(t => t.Kind!.Value, t => t.IsMinus).Select(g => (g.Key, Minus: g.Count(m => m), Plain: g.Count(m => !m))).Where(k => k is { Minus: > 0, Plain: > 0 })
+            .ToDictionary(k => k.Key, k => k.Minus == k.Plain ? (bool?)null : k.Minus < k.Plain);
         List<PlannedSecurity> shares = [.. codes.Select(c => (Code: NameOf(c.Key), Known: c.Value)).DistinctBy(c => c.Code).OrderBy(c => c.Code, StringComparer.Ordinal)
             .Select(c => One(c.Code, c.Known, [.. held[c.Code]], [.. trades[c.Code]]))];
 
@@ -89,7 +91,7 @@ internal static class ReportPlan
             {
                 var plan = ReportPlanner.Plan(code, Together(rows), report.HasAllHoldings, traded, answers, [.. (known?.Entries ?? []).SelectMany(e => In(e, accountId))], known?.Splits ?? [], known?.Prices ?? [], asAt, newest, firstTrade,
                     (known?.Entries ?? []).Where(e => e.AccountId == accountId && e.ShareReportId is null && e.OtherAccountId is null).Select(e => e.Id).ToHashSet(),
-                    rows.Select(r => r.Code).Concat(traded.Select(t => t.Code)).Any(report.CodesNotAllRead.Contains), mixed);
+                    rows.Select(r => r.Code).Concat(traded.Select(t => t.Code)).Any(report.CodesNotAllRead.Contains), odd);
                 foreach (var entry in plan.Entries) entry.AccountId = accountId;
                 var counted = (known?.Entries ?? []).Where(e => e.AccountId == accountId && e.ShareReportId is not null);
                 // When it ends at what the report has, all that makes that up is what the report says is held. Otherwise only the rows it has itself are its own.
@@ -177,7 +179,7 @@ internal static class ReportPlan
         var units = rows.Aggregate(0L, (sum, r) => checked(sum + r.UnitsE8));
         long? average = units > 0 && rows.All(r => r.AverageMicros is not null) ? Whole.Price(rows.Aggregate(0L, (sum, r) => checked(sum + Whole.Worth(r.UnitsE8, r.AverageMicros!.Value))), units) : null;
         var priced = rows.Where(r => r.PriceMicros is not null).MaxBy(r => r.PricedOn);
-        return rows[0] with { UnitsE8 = units, AverageMicros = average is > 0 ? average : null, PriceMicros = priced?.PriceMicros, PricedOn = priced?.PricedOn };
+        return rows[0] with { UnitsE8 = units, AverageMicros = average is > 0 ? average : null, PriceMicros = priced?.PriceMicros, PricedOn = priced?.PricedOn, RoundingCents = rows.Sum(r => r.RoundingCents) };
     }
 }
 
