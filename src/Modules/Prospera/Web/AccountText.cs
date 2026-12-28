@@ -7,6 +7,10 @@ namespace Prospera.Server.Web;
 /// <summary>Accounts in words, and each owner's part of one.</summary>
 internal static class AccountText
 {
+    /// <summary>Which balance to use when several transactions are on the last day, as the bank may have run them in another order.</summary>
+    public static string SameDay(int count, string where) =>
+        $"Leave out anything the bank shows after it.{(count > 1 ? $" There are {count} {(where == "here" ? "here" : $"in {where}")} from that day. Use the balance beside whichever of them the bank ran last." : "")}";
+
     /// <summary>A value older than this is shown with a warning beside its date.</summary>
     public const int OldValueDays = 90;
 

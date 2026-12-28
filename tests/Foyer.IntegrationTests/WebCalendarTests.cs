@@ -140,13 +140,13 @@ public sealed class WebCalendarTests(Services services)
         var added = await ConnectionTests.PostAsync(alex, "/calendar/add", ("address", Address), ("name", ""), ("sharing", "3"));
         Assert.Contains("added=", added.Headers.Location!.OriginalString, StringComparison.Ordinal);
         Assert.Contains("done=connected", (await alex.GetAsync(await ConnectionTests.AgreeAsync(alex), Ct)).Headers.Location!.OriginalString, StringComparison.Ordinal);
-        var page = await alex.GetStringAsync("/calendar", Ct);
+        var page = await alex.GetStringAsync("/calendar?view=list", Ct) + await alex.GetStringAsync("/calendar/calendars", Ct);
         Assert.All(["Sports day", "Hill School", ">Calendar<"], s => Assert.Contains(s, page, StringComparison.Ordinal));
         await ConnectionTests.PostAsync(alex, "/connections/disconnect", ("id", "microsoft-365"));
         Assert.Contains("Sports day", await alex.GetStringAsync("/calendar", Ct), StringComparison.Ordinal);
         // What's refused isn't sent back in an address.
         var refused = await ConnectionTests.PostAsync(alex, "/calendar/add", ("address", "https://calendars.example/none-5ecret"), ("name", ""), ("sharing", "3"));
-        Assert.Contains("refused=", refused.Headers.Location!.OriginalString, StringComparison.Ordinal);
+        Assert.StartsWith("/calendar/calendars?refused=", refused.Headers.Location!.OriginalString, StringComparison.Ordinal);
         Assert.DoesNotContain("5ecret", refused.Headers.Location!.OriginalString, StringComparison.Ordinal);
     }
 

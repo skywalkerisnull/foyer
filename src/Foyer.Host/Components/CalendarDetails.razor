@@ -1,0 +1,17 @@
+@* Who, when and where, for each of the calendars' own. A part's has a page. *@
+@foreach (var one in Of.On.Where(o => !o.Entry.Path.StartsWith('/')))
+{
+    <div class="pop one" id="e-@one.At.Id" popover role="dialog" aria-labelledby="t-@one.At.Id">
+        <h2 id="t-@one.At.Id">@CalendarLook.Name(one.Entry)</h2>
+        <dl>
+            @if (CalendarLook.Whose(one.Entry) is { Length: > 0 } who) { <dt>Who</dt><dd>@who</dd> }
+            <dt>When</dt><dd>@CalendarLook.Whole(one)</dd>
+            @if (one.Entry.Detail.Length > 0) { <dt>Where</dt><dd>@one.Entry.Detail</dd> }
+        </dl>
+        <button type="button" class="btn" popovertarget="e-@one.At.Id" popovertargetaction="hide" autofocus>Close</button>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public CalendarLook Of { get; set; } = null!;
+}
