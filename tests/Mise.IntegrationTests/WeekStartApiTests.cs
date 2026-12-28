@@ -59,7 +59,7 @@ public class WeekStartApiTests(MiseFixture fixture)
     {
         await RunAsync(db, "TRUNCATE meal_entries, shopping_checks, shopped_weeks, coles_sends, week_changes CASCADE");
         // Mise only heeds a number higher than the last it saw, so each home made up here has one.
-        await RunAsync(db, "INSERT INTO week_changes VALUES ($1, $2, 6, true, 'made up', now() - interval '1 year')", number += 1000, (short)starts);
+        await RunAsync(db, "INSERT INTO week_changes VALUES ($1, $2, ($2 + 6) % 7, true, 'made up', now() - interval '1 year')", number += 1000, (short)starts);
         var first = Weeks.StartOf(Today, starts).AddDays(-364);
         await RunAsync(db, """
             INSERT INTO meal_entries (id, date, slot, status, kind, title, shopping_week, created_by, created_at, placed_at)
@@ -69,10 +69,10 @@ public class WeekStartApiTests(MiseFixture fixture)
             INSERT INTO meal_entries (id, date, slot, status, kind, title, shopping_week, created_by, created_at, placed_at, with_entry_id)
             SELECT gen_random_uuid(), date, slot, status, 5, 'Peas', shopping_week, 'made up', now(), now(), id FROM meal_entries WHERE status = 1 AND extract(day FROM date) = 9
             """);
-        await RunAsync(db, "INSERT INTO shopping_checks SELECT $1::date + w * 7, 'item ' || k, k % 2 = 0, now() - interval '1 hour' FROM generate_series(0, 60, 3) w, generate_series(1, 5) k", first);
+        await RunAsync(db, "INSERT INTO shopping_checks (week_start, item_key, checked, checked_at) SELECT $1::date + w * 7, 'item ' || k, k % 2 = 0, now() - interval '1 hour' FROM generate_series(0, 60, 3) w, generate_series(1, 5) k", first);
         await RunAsync(db, "INSERT INTO shopped_weeks SELECT $1::date + w * 7, 1, 'made up', now() - interval '1 hour' FROM generate_series(0, 50, 4) w", first);
         await RunAsync(db, "INSERT INTO coles_sends SELECT $1::date + w * 7, s::text, 'Milk', s, 'made up', now() - interval '1 hour' FROM generate_series(1, 52, 3) w, generate_series(1, 3) s", first);
-        await RunAsync(db, "INSERT INTO shopping_checks SELECT $1::date + d, 'item 1', true, now() - interval '1 hour' FROM unnest(ARRAY[2, 4]) d", first);
+        await RunAsync(db, "INSERT INTO shopping_checks (week_start, item_key, checked, checked_at) SELECT $1::date + d, 'item 1', true, now() - interval '1 hour' FROM unnest(ARRAY[2, 4]) d", first);
     }
 
     private static async Task<JsonNode> ReadAsync(HttpResponseMessage response)
@@ -147,7 +147,7 @@ public class WeekStartApiTests(MiseFixture fixture)
         }
 
         // Another list begun since the preview would keep its meals: looked at again first.
-        await RunAsync(db, "INSERT INTO shopping_checks VALUES ($1, 'since', true, now())", list.AddDays(70));
+        await RunAsync(db, "INSERT INTO shopping_checks (week_start, item_key, checked, checked_at) VALUES ($1, 'since', true, now())", list.AddDays(70));
         Assert.Contains("A list has been begun since you looked", await (await ChangeAsync(parent, preview)).Content.ReadAsStringAsync(Ct));
         await RunAsync(db, "DELETE FROM shopping_checks WHERE item_key = 'since'");
         Assert.Equal(before, await AllAsync(db));
