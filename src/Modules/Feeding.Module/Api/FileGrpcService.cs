@@ -136,6 +136,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         if (sent is not null)
         {
             answer.LeftOut.Add(sent.LeftOut);
+            if (sent.Unsure is { } unsure) answer.Warnings.Add(unsure);
             await PutAsync("Feeds and nappies", sent.Feeds, e => (e.DateTime, e.IsBF, e.IsEBM, e.IsIF, e.WetNappies is not null, e.DirtyNappies is not null));
             await PutAsync("Measurements", sent.Measurements, m => (m.DateTime, m.MeasurementType));
             await PutAsync("Sleeps", sent.Sleeps, s => s.StartTime);
@@ -292,7 +293,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
     private static async Task<Everything.Who> WhoAsync(FeedingContext db, CancellationToken ct)
     {
         var all = await db.Babies.IgnoreQueryFilters([FeedingContext.Deleted]).Select(b => new { b.Id, b.ClientId }).ToListAsync(ct);
-        return new(all.Single(b => b.Id == WhoseRecords.Baby).ClientId, [.. all.Where(b => b.Id != WhoseRecords.Baby).Select(b => b.ClientId).OfType<Guid>()]);
+        return new(all.Single(b => b.Id == WhoseRecords.Baby).ClientId, [.. all.Where(b => b.Id != WhoseRecords.Baby).Select(b => b.ClientId).OfType<Guid>()], await ChildNames.ReadAsync(db, ct), WhoseRecords.Baby);
     }
 
     private const string NotOurs = "This isn't a file of records. Choose one that was taken out here or in the old app.";

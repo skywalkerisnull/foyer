@@ -298,15 +298,25 @@ public class FeaturesOffTests(Containers containers)
         var (action, fields) = Browsing.Form(form[..(form.IndexOf("</form>", StringComparison.Ordinal) + 7)], "feature", ("on", "false"));
         Assert.Equal($"{second}", fields["baby"]);
         using (var turned = await adult.PostAsync(action, new FormUrlEncodedContent(fields), Ct)) Assert.Contains($"/feeding/baby?done=feature&baby={second}", turned.Headers.Location!.ToString(), StringComparison.Ordinal);
-        for (var tries = 0; (await adult.GetAsync($"/feeding/solids?baby={second}", Ct)).StatusCode != HttpStatusCode.NotFound; tries++)
-        {
-            Assert.True(tries < 60, "Solids stayed on.");
-            await Task.Delay(100, Ct);
-        }
+        await UntilAsync(HttpStatusCode.NotFound);
+
+        // Chosen for them, there's a way back to what everyone has. Not when something else was chosen since the page was shown.
+        page = Browsing.Inside(await adult.PageAsync($"/feeding/baby?baby={second}"));
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "Same as everyone</button>"));
+        var back = new Dictionary<string, string>(fields) { ["seen"] = "true" };
+        using (var newer = await adult.PostAsync(action + "/reset", new FormUrlEncodedContent(back), Ct)) Assert.Contains("done=feature-not", newer.Headers.Location!.ToString(), StringComparison.Ordinal);
+        back["seen"] = "false";
+        using (var same = await adult.PostAsync(action + "/reset", new FormUrlEncodedContent(back), Ct)) Assert.Contains("done=feature&", same.Headers.Location!.ToString(), StringComparison.Ordinal);
+        await UntilAsync(HttpStatusCode.OK);
+        Assert.DoesNotContain("Same as everyone", await adult.PageAsync($"/feeding/baby?baby={second}"), StringComparison.Ordinal);
+        using (var again = await adult.PostAsync(action, new FormUrlEncodedContent(fields), Ct)) Assert.Contains("done=feature&", again.Headers.Location!.ToString(), StringComparison.Ordinal);
+        await UntilAsync(HttpStatusCode.NotFound);
 
         await adult.PageAsync("/feeding/solids?baby=1");
         // Without a child it's nobody's, and never the household's.
         fields.Remove("baby");
+        back.Remove("baby");
+        using (var nobodys = await adult.PostAsync(action + "/reset", new FormUrlEncodedContent(back), Ct)) Assert.Contains("done=feature-not", nobodys.Headers.Location!.ToString(), StringComparison.Ordinal);
         using (var nobody = await adult.PostAsync(action, new FormUrlEncodedContent(fields), Ct)) Assert.Contains("done=feature-not", nobody.Headers.Location!.ToString(), StringComparison.Ordinal);
         await Task.Delay(2500, Ct);
         await adult.PageAsync("/feeding/solids?baby=1");
@@ -314,6 +324,15 @@ public class FeaturesOffTests(Containers containers)
         // Left alone with it, they have their switches still, or nothing would say why it's gone.
         await api.SendAsync<DeleteBabyResponse>(HttpMethod.Delete, "babies/1");
         Assert.Contains("role=\"switch\"", Browsing.Inside(await adult.PageAsync("/feeding/baby")), StringComparison.Ordinal);
+
+        async Task UntilAsync(HttpStatusCode solids)
+        {
+            for (var tries = 0; (await adult.GetAsync($"/feeding/solids?baby={second}", Ct)).StatusCode != solids; tries++)
+            {
+                Assert.True(tries < 60, $"Solids never answered {solids}.");
+                await Task.Delay(100, Ct);
+            }
+        }
     }
 
     [Fact]

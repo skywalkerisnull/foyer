@@ -207,4 +207,24 @@ public sealed partial class AllSettingsTests
         var found = Sources("src").Where(f => reads.IsMatch(File.ReadAllText(f))).Select(f => Path.GetRelativePath(Root(), f).Replace('\\', '/')).Order(StringComparer.Ordinal);
         Assert.Equal(Before, found);
     }
+
+    /// <summary>Whoever runs Foyer can fix any of them at anything it can be, and what's below is only kept.</summary>
+    [Theory, MemberData(nameof(Ids))]
+    public void Any_can_be_fixed_at_anything_it_can_be(string id)
+    {
+        var setting = Of(id);
+        if (setting.Lowest == SettingLevel.Platform || setting.Takes == Takes.Converts) return;
+        foreach (var good in Good(setting))
+        {
+            var says = new Said(good, Locked: true);
+            Assert.Null(SettingRules.Refusal(setting, From.Platform, good, new Dictionary<From, Said> { [From.Platform] = says }));
+            Assert.Null(SettingRules.Unfit(setting, From.Platform, says));
+            foreach (var other in Good(setting))
+            {
+                var worked = SettingRules.Work(setting, new Dictionary<From, Said> { [From.Platform] = says, [From.Household] = new(other) });
+                // Off below still counts under what narrows.
+                Assert.Equal(setting.Narrowing && other == "false" ? "false" : good, worked.Value);
+            }
+        }
+    }
 }

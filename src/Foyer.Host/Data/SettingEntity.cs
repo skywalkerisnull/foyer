@@ -36,6 +36,8 @@ public sealed class SettingValueEntity
     public int? Most { get; set; }
     public string[]? Choices { get; set; }
     public bool Locked { get; set; }
+    /// <summary>What whoever runs Foyer fixed one at that's the home's to choose, in place of a value and a lock: a version from before there was this would read only the lock.</summary>
+    public string? FixedAt { get; set; }
     /// <summary>For a notification someone chose only a time for: whether the old table, which has to say, was given on or off. That isn't a choice, unless it's since been changed there. Goes with the old tables.</summary>
     public bool? SaidOn { get; set; }
     /// <summary>Which change it was last in (<see cref="SettingsVersionEntity"/>).</summary>
@@ -61,6 +63,19 @@ public sealed class SettingChangeEntity
     public bool Locked { get; set; }
     public Guid? ChangedBy { get; set; }
     public DateTimeOffset At { get; set; }
+}
+
+/// <summary>A change that's being tried (<see cref="Setting.Risky"/>). When its time is over it goes back to what it was, unless it was kept; then its row is gone. Only the platform's, which has a value and nothing else.</summary>
+public sealed class SettingTrialEntity
+{
+    public required string Setting { get; set; }
+    /// <summary>What keeping it names, so that it's this change that is kept and not one made since.</summary>
+    public Guid Id { get; set; }
+    /// <summary>What was said before the first of the changes being tried.</summary>
+    public string? ValueBefore { get; set; }
+    /// <summary>By the database's clock, as is <see cref="Until"/>: containers' own may differ.</summary>
+    public DateTimeOffset Since { get; set; }
+    public DateTimeOffset Until { get; set; }
 }
 
 /// <summary>Moves with every change, so one number says whether there's anything new. One row.</summary>

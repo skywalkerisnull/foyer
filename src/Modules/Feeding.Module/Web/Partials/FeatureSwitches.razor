@@ -14,17 +14,25 @@
     else
     {
         <p class="n">Off, it's hidden for @(name.Length > 0 ? name : "this child") and takes nothing new. What's recorded is kept, and is back when it's on again. Nobody else's changes.</p>
-        @foreach (var (of, on) in found.Each)
+        @foreach (var (of, on, chosen, may) in found.Each)
         {
-            var id = $"on-{of.Id[(FeedingModule.Id.Length + 1)..]}";
+            var (id, called) = ($"on-{of.Id[(FeedingModule.Id.Length + 1)..]}", of.Title.ToLowerInvariant());
             <form class="li part setting now" method="post" action="@ChildsFeaturesEndpoints.At">
                 <AntiforgeryToken /><Whose />
                 <input type="hidden" name="_handler" value="feature" />
                 <input type="hidden" name="id" value="@of.Id" />
                 <input type="hidden" name="on" value="false" />
                 <span class="grow"><strong id="@(id + "-title")">@of.Title</strong><small id="@(id + "-about")">@(on ? "" : "Off. ")@of.Description</small></span>
-                <label class="onoff"><input class="sw2" id="@id" type="checkbox" role="switch" name="on" value="true" checked="@on" aria-labelledby="@(id + "-title")" aria-describedby="@(id + "-about")" /></label>
-                <button class="btn save" aria-label="Save @of.Title.ToLowerInvariant()">Save</button>
+                @if (may)
+                {
+                    <label class="onoff"><input class="sw2" id="@id" type="checkbox" role="switch" name="on" value="true" checked="@on" aria-labelledby="@(id + "-title")" aria-describedby="@(id + "-about")" /></label>
+                    <button class="btn save" aria-label="Save @called">Save</button>
+                    @if (chosen is not null)
+                    {
+                        <input type="hidden" name="seen" value="@chosen" />
+                        <button class="btn" id="@(id + "-back")" formaction="@ChildsFeaturesEndpoints.AsEveryone" data-stay="@id" aria-label="Same as everyone: @called">Same as everyone</button>
+                    }
+                }
             </form>
         }
         @if (found.OffForAll.Count > 0)

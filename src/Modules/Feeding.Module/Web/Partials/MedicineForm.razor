@@ -2,13 +2,13 @@
 @inject Uses Uses
 <LogShell Name="medicine">
     <Field Name="name" Label="Name" Max="100" Hint="Doses are counted by this name. Two brands of the same drug, such as Panadol and Dymadon, aren't known to be the same: use one name for both" />
-    <Field Name="interval_hours" Label="@(Several ? "Hours between doses, at least, usually" : "Hours between doses, at least")" Number="true" Max="3" Step="1" From="4" Least="1" Most="744" Hint="As the label says, or your doctor" />
+    <Field Name="interval_hours" Label="@(Apart ? "Hours between doses, at least, usually" : "Hours between doses, at least")" Number="true" Max="3" Step="1" From="4" Least="1" Most="744" Hint="As the label says, or your doctor" />
     <div class="when even">
-        <Field Name="max_doses" Label="@(Several ? "Doses, at most, usually" : "Doses, at most")" Number="true" Max="3" Step="1" From="4" Least="1" Most="100" />
+        <Field Name="max_doses" Label="@(Apart ? "Doses, at most, usually" : "Doses, at most")" Number="true" Max="3" Step="1" From="4" Least="1" Most="100" />
         <Field Name="period_hours" Label="In how many hours" Number="true" Max="3" Step="6" From="24" Least="6" Most="744" />
     </div>
-    <Field Name="notes" Label="@(Several ? "Notes, for every child" : "Notes")" Long="true" Max="500" Placeholder="Such as how much, and with food or not" />
-    @if (!Several)
+    <Field Name="notes" Label="@(Apart ? "Notes, for every child" : "Notes")" Long="true" Max="500" Placeholder="Such as how much, and with food or not" />
+    @if (!Apart)
     {
         @Given
     }
@@ -32,16 +32,16 @@
     else
     {
         <fieldset class="own">
-            <legend>Only for @name</legend>
+            <legend>Only for @Them</legend>
             @Given
             <input type="hidden" name="asks_own" value="true" />
-            <p class="n">Limits a doctor gave for @name alone. Left empty, the usual ones above hold.</p>
+            <p class="n">Limits a doctor gave for @Them alone. Left empty, the usual ones above hold.</p>
             <Field Name="own_interval_hours" Label="Hours between doses, at least" Number="true" Max="3" Step="1" From="4" Least="1" Most="744" />
             <div class="when even">
                 <Field Name="own_max_doses" Label="Doses, at most" Number="true" Max="3" Step="1" From="4" Least="1" Most="100" />
                 <Field Name="own_period_hours" Label="In how many hours" Number="true" Max="3" Step="6" From="24" Least="6" Most="744" />
             </div>
-            <Field Name="own_notes" Label="@($"Notes, only for {name}")" Long="true" Max="500" />
+            <Field Name="own_notes" Label="@($"Notes, only for {Them}")" Long="true" Max="500" />
         </fieldset>
     }
 </LogShell>
@@ -52,6 +52,9 @@
     private string name = "";
     private IReadOnlyList<(int Id, string Name)> others = [];
     private bool Several => name.Length > 0;
+    /// <summary>Limits of a child's own still count once there's nobody else, so they're still here to be seen and changed.</summary>
+    private bool Apart => Several || !IsNew && (Of.Posted.Ticked("asks_own") || new[] { "own_interval_hours", "own_max_doses", "own_period_hours", "own_notes" }.Any(f => Of.Posted[f].Length > 0));
+    private string Them => Several ? name : "this child";
     private bool IsNew => Of.Action?.EndsWith("/new", StringComparison.Ordinal) == true;
     private RenderFragment Given => @<label class="pick"><input type="checkbox" name="active" value="true" checked="@Of.Posted.Ticked("active")" />@(Several ? $"Given to {name} now" : "Given now")</label>;
 

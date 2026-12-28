@@ -23,7 +23,6 @@ internal static class SettingChanges
     public static Seen Theirs(ModuleSet modules, IReadOnlySet<string> closed, IReadOnlyList<(string Part, Foyer.Setting Setting)> settings)
     {
         var seen = settings.ToDictionary(s => s.Setting.Id, s => (s.Part, s.Setting.Title), StringComparer.Ordinal);
-        foreach (var (part, feature) in FeaturesGrpcService.Theirs(modules, closed)) seen[feature.Id] = (part, feature.Title);
         var installed = modules.Known.Where(m => modules.IsInstalled(m.Id)).ToList();
         foreach (var part in installed) seen[OfPart + part.Id] = (part.Id, part.Name);
         var open = installed.Where(p => !closed.Contains(p.Id)).ToList();
@@ -58,6 +57,31 @@ internal static class SettingChanges
                 Id = row, Part = part, Title = title, Subject = read.GetString(1), Was = agreed ? YesOrNo(was) : Words(modules, models, row, was), Became = agreed ? was is not null && became is not null ? "yes, with more uses" : YesOrNo(became) : Words(modules, models, row, became),
                 ChangedBy = read.IsDBNull(4) ? "" : read.GetString(4), At = Timestamp.FromDateTimeOffset(read.GetFieldValue<DateTimeOffset>(5)),
             });
+        }
+
+        return changes;
+    }
+
+    /// <summary>What whoever runs Foyer changed, for all of it. What was said before is the row before, as all of what's said is in each.</summary>
+    /// <param name="settings">Those they may see.</param>
+    public static async Task<List<PastChange>> RunningAsync(NpgsqlDataSource data, IReadOnlyList<(string Part, Foyer.Setting Setting)> settings, string id, CancellationToken ct)
+    {
+        var known = settings.ToDictionary(s => s.Setting.Id, StringComparer.Ordinal);
+        await using var command = data.CreateCommand("""
+            SELECT c.setting, c.value, c.least, c.most, c.choices, c.locked, c.old_value, c.old_least, c.old_most, c.old_choices, coalesce(c.old_locked, false), p.name, c.at FROM (
+                SELECT *, lag(value) OVER w AS old_value, lag(least) OVER w AS old_least, lag(most) OVER w AS old_most, lag(choices) OVER w AS old_choices, lag(locked) OVER w AS old_locked
+                FROM home.setting_changes WHERE level = $1 AND ($2 = '' OR setting = $2) AND setting = ANY($3) WINDOW w AS (PARTITION BY setting ORDER BY id)) c
+            LEFT JOIN home.people p ON p.id = c.changed_by ORDER BY c.at DESC, c.id DESC LIMIT $4
+            """);
+        foreach (var value in new object[] { (short)From.Platform, id, known.Keys.ToArray(), Most }) command.Parameters.Add(new() { Value = value });
+        var changes = new List<PastChange>();
+        await using var read = await command.ExecuteReaderAsync(ct);
+        Said At(int first) => new(read.IsDBNull(first) ? null : read.GetString(first), read.IsDBNull(first + 1) ? null : read.GetInt32(first + 1), read.IsDBNull(first + 2) ? null : read.GetInt32(first + 2),
+            read.IsDBNull(first + 3) ? null : read.GetFieldValue<string[]>(first + 3), read.GetBoolean(first + 4));
+        while (await read.ReadAsync(ct))
+        {
+            var (part, setting) = known[read.GetString(0)];
+            changes.Add(new() { Id = setting.Id, Part = part, Title = setting.Title, Was = SettingWords.Of(setting, At(6)), Became = SettingWords.Of(setting, At(1)), ChangedBy = read.IsDBNull(11) ? "" : read.GetString(11), At = Timestamp.FromDateTimeOffset(read.GetFieldValue<DateTimeOffset>(12)) });
         }
 
         return changes;

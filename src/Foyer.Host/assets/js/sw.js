@@ -187,7 +187,10 @@ async function page(event, url) {
   const saved = (key && await load(key)) || (instead ? await shell(instead) : null);
   const slow = saved ? new Promise((resolve) => setTimeout(resolve, SLOW, null)) : network;
   if (saved) event.waitUntil(network);
-  return (await Promise.race([network, slow])) || saved || shell(OFFLINE);
+  const answer = await Promise.race([network, slow]);
+  // Asked for too much at once: the copy, if there's one, says so and looks again in a while.
+  if (answer?.status === 429) return (key && await load(key, ' data-busy')) || answer;
+  return answer || saved || shell(OFFLINE);
 }
 
 // The Home on the screen isn't the one to keep.
@@ -220,10 +223,10 @@ async function store(key, response, generation, started, stamp) {
 }
 
 // A saved page says so on <html>, which js/offline.js turns into the "You're offline" bar.
-async function load(key) {
+async function load(key, also = '') {
   const saved = await (await caches.open(PAGES)).match(key);
   if (!saved || (key === '/' && saved.headers.get('X-Stamp') !== HOME)) return null;
-  return new Response((await saved.text()).replace('<html ', `<html data-saved="${saved.headers.get('X-Saved')}" `), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+  return new Response((await saved.text()).replace('<html ', `<html data-saved="${saved.headers.get('X-Saved')}"${also} `), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
 // One at a time; asked again meanwhile, it goes once more at the end.
@@ -249,7 +252,8 @@ async function saveOnce() {
   const generation = signedOut, cache = await caches.open(PAGES), queue = [], keep = new Set(always(new Date()));
   const get = async (key, stamp) => {
     const started = Date.now(), response = await ask(key);
-    if (!isOurs(response)) throw new Error('not Foyer');
+    // Asked for too much at once: what's saved stays, and it's asked for again.
+    if (!isOurs(response) || response.status === 429) throw new Error('not now');
     // Not there, or not theirs to open any more: one permission taken away sends its pages to /denied (and so does a sign-in that didn't finish).
     const to = new URL(response.url), denied = response.redirected && to.pathname === '/denied' && !to.searchParams.has('unfinished');
     if (denied || response.status === 403 || response.status === 404) keep.delete(key);
@@ -262,7 +266,8 @@ async function saveOnce() {
     const text = await get(part.data);
     // Its container isn't answering: leave what's saved of it. Not open to this person any more: that goes.
     if (!text) {
-      if ((await fetch(part.data, { credentials: 'same-origin' })).status < 500) continue;
+      const { status } = await fetch(part.data, { credentials: 'same-origin' });
+      if (status < 500 && status !== 429) continue;
       const root = part.data.slice(0, part.data.indexOf('/', 1) + 1);
       for (const request of await cache.keys()) { const path = new URL(request.url).pathname; if (path.startsWith(root)) keep.add(path); }
       continue;

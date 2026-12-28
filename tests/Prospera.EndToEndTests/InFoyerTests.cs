@@ -1,8 +1,10 @@
 using Foyer.Tests;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using Prospera.Contracts.V1;
 using Prospera.IntegrationTests;
 using Prospera.Server;
+using Prospera.Server.Transactions;
 using static Microsoft.Playwright.Assertions;
 
 namespace Prospera.EndToEndTests;
@@ -61,6 +63,58 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         await Arrangement.SettleAsync();
         await page.GotoAsync(foyer.Address + "prospera/people");
         await Expect(page.Locator("main strong", new() { HasText = "Sam" })).ToBeVisibleAsync();
+    }
+
+    /// <summary>What it links by itself is changed among the home's settings, and Prospera goes by it wherever it runs. With FOYER_SHOTS set to a folder, how they look is put there.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task What_it_links_by_itself_is_chosen_on_the_settings_page(bool split, bool javaScript)
+    {
+        await using var foyer = await StartAsync(split);
+        var page = await SignInAsync(foyer, "alex", javaScript, "settings");
+        var here = foyer.Of("prospera").Services.GetRequiredService<Foyer.ISettings>();
+        foreach (var (setting, usual, title) in new[] { (TransferSettings.LinkBothSides, true, "Link transfers by themselves"), (TransferSettings.MarkOneSide, false, "Take one side for a transfer by its words") })
+        {
+            var row = page.Locator($"[id='{setting.Id}']");
+            await Expect(row).ToContainTextAsync(title);
+            await Expect(row.GetByRole(AriaRole.Switch)).ToBeCheckedAsync(new() { Checked = usual });
+
+            await row.GetByRole(AriaRole.Switch).SetCheckedAsync(!usual);
+            if (!javaScript) await row.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+            await Expect(row.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
+            await InUseAsync(!usual);
+            await page.ReloadAsync();
+            await Expect(row.GetByRole(AriaRole.Switch)).ToBeCheckedAsync(new() { Checked = !usual });
+            if (javaScript && !split) await PictureAsync(row, setting.Id);
+
+            await row.GetByRole(AriaRole.Button, new() { Name = "Put back to" }).ClickAsync();
+            await Expect(row.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
+            await Expect(row.GetByRole(AriaRole.Switch)).ToBeCheckedAsync(new() { Checked = usual });
+            await InUseAsync(usual);
+
+            async Task InUseAsync(bool so)
+            {
+                // A container of its own reads what was chosen every two seconds.
+                for (var i = 0; i < 50 && here.Get(setting) != so; i++) await Task.Delay(100, TestContext.Current.CancellationToken);
+                Assert.Equal(so, here.Get(setting));
+            }
+        }
+
+        async Task PictureAsync(ILocator row, string name)
+        {
+            if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is not { Length: > 0 } folder) return;
+            foreach (var (width, scheme) in new[] { (390, ColorScheme.Light), (390, ColorScheme.Dark), (1280, ColorScheme.Light), (1280, ColorScheme.Dark) })
+            {
+                await page.SetViewportSizeAsync(width, 844);
+                await page.EmulateMediaAsync(new() { ColorScheme = scheme });
+                await row.ScrollIntoViewIfNeededAsync();
+                await page.ScreenshotAsync(new() { Path = $"{folder}/settings-{name}-{width}{scheme}.png" });
+            }
+
+            await page.SetViewportSizeAsync(1280, 720);
+        }
     }
 
     [Fact]

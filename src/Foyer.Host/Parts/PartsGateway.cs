@@ -36,9 +36,16 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
     public Task<IReadOnlyList<FromPart<List<DatedItem>>>> DatesAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
         AskAsync(user, $"_parts/dates?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", (r, c) => r.Content.ReadFromJsonAsync<List<DatedItem>>(c), ct);
 
-    /// <summary>What features are for, in the parts that have any for each; or in one of them.</summary>
+    /// <summary>What each part looks after, of those with a setting that can be chosen for one; or of one part.</summary>
     internal Task<IReadOnlyList<FromPart<Subjects>>> SubjectsAsync(ClaimsPrincipal user, CancellationToken ct, string? part = null) =>
-        AskAsync(user, "_parts/feature-subjects", (r, c) => r.Content.ReadFromJsonAsync<Subjects>(c), ct, only: p => p.Switches?.Any(f => f.ForEach) == true && (part is null || p.Id == part));
+        AskAsync(user, "_parts/feature-subjects", (r, c) => r.Content.ReadFromJsonAsync<Subjects>(c), ct, only: p => modules.HasSubjects(p.Id) && (part is null || p.Id == part));
+
+    /// <summary>Goes on only if there's such a subject, as far as they may know.</summary>
+    internal async Task SubjectAsync(ClaimsPrincipal user, string part, string subject, CancellationToken ct)
+    {
+        if ((await SubjectsAsync(user, ct, part)).FirstOrDefault()?.Answer is not { } all) throw Infrastructure.RpcErrors.FailedPrecondition($"{modules.Known.First(m => m.Id == part).Name} isn't running just now, or isn't open to you.");
+        if (all.Of.All(s => s.Id != subject)) throw Infrastructure.RpcErrors.NotFound("Subject");
+    }
 
     internal sealed record Subjects(string Noun, IReadOnlyList<FeatureSubject> Of);
 

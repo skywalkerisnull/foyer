@@ -49,7 +49,7 @@ internal static class LumenSettings
     ];
 
     /// <summary>How often one of a part's other uses may be asked for, by everyone together.</summary>
-    public static Setting ADayOf(ModelUse use) => Setting.Number(use.Id + "_daily", ADayKey(use.Id), use.Title + ": times a day", "How often it may ask a model, answered or not. Then not until tomorrow.", use.ADay, 0, 500) with { Highest = SettingLevel.Platform };
+    public static Setting ADayOf(ModelUse use) => Setting.Number(use.Id + "_daily", ADayKey(use.Id), use.Title + ": times a day", "How often it may ask a model, answered or not. Then not until tomorrow.", use.ADay, 0, 500) with { Highest = SettingLevel.Platform, NoneIsOff = true };
 
     public static string ADayKey(string use) => "Lumen:UsesADay:" + use;
     public static bool IsOne(Setting setting) => setting.Key?.StartsWith("Lumen:", StringComparison.OrdinalIgnoreCase) == true;

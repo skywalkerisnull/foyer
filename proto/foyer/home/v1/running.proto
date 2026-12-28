@@ -1,0 +1,168 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "foyer/home/v1/settings.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// What whoever runs Foyer decides for all of it: its own limits and timings, and how much of the rest is left to those who use it.
+// Only for the adults the server's files name, and no assistant. A secret is never here, only whether it's set.
+service RunningService {
+  // Lists every setting there is, with what's said of it at each step above the household. Nothing of a part that's closed to the caller.
+  rpc ListRunningSettings(ListRunningSettingsRequest) returns (ListRunningSettingsResponse) {
+    option (google.api.http) = {get: "/v1/running/settings"};
+  }
+
+  // Says what one is, or may be, in place of all that was said here of it. INVALID_ARGUMENT when it can't be that, or was changed since it was seen.
+  // One that could shut people out is only tried: it goes back in ten minutes unless KeepRunningSetting keeps it.
+  rpc UpdateRunningSetting(UpdateRunningSettingRequest) returns (UpdateRunningSettingResponse) {
+    option (google.api.http) = {
+      put: "/v1/running/settings/{id}"
+      body: "*"
+      response_body: "setting"
+    };
+  }
+
+  // Keeps a change that's being tried. INVALID_ARGUMENT when it's over already, or was made only a moment ago.
+  rpc KeepRunningSetting(KeepRunningSettingRequest) returns (KeepRunningSettingResponse) {
+    option (google.api.http) = {
+      post: "/v1/running/settings/{id}:keep"
+      body: "*"
+      response_body: "setting"
+    };
+  }
+
+  // Lists what has been changed here, the newest first. A change that wasn't kept is there going back, by nobody.
+  rpc ListRunningChanges(ListRunningChangesRequest) returns (ListRunningChangesResponse) {
+    option (google.api.http) = {get: "/v1/running/changes"};
+  }
+}
+
+// When a change is in use.
+enum SettingTakes {
+  SETTING_TAKES_UNSPECIFIED = 0;
+  // Within seconds.
+  SETTING_TAKES_LIVE = 1;
+  // At the next turn of whatever works by it.
+  SETTING_TAKES_NEXT_ROUND = 2;
+  // When Foyer next starts.
+  SETTING_TAKES_RESTART = 3;
+  // It changes what's already recorded, so it's changed where those records are.
+  SETTING_TAKES_CONVERTS = 4;
+}
+
+// What whoever runs Foyer says of a setting. What's left out isn't said.
+message RunningWord {
+  // Only for one that's theirs to choose, or with locked, where it's what it's fixed at. For any other it's refused, unless it's what it is anyway or was fixed at.
+  optional string value = 1;
+  // The least and the most anyone below may choose.
+  optional int32 least = 2;
+  optional int32 most = 3;
+  // The choices left to those below. Empty for all of them.
+  repeated string choices = 4;
+  // Nobody below may change it. What they had chosen is kept, and not used.
+  bool locked = 5;
+}
+
+message RunningSetting {
+  string id = 1;
+  // The part's id, or "home".
+  string part = 2;
+  string title = 3;
+  string description = 4;
+  string group = 5;
+  SettingKind kind = 6;
+  // Everything it could be, whatever is said of it.
+  repeated SettingChoice choices = 7;
+  int32 least = 8;
+  int32 most = 9;
+  // What it is for the household now, and where that came from.
+  string value = 10;
+  SettingSource source = 11;
+  string built_in = 12;
+  // What the server's files say. Left out when they say nothing.
+  optional string in_files = 13;
+  // The server's files fix it, so nothing said here is used.
+  bool fixed_in_files = 14;
+  // What's said here. Left out when nothing is.
+  RunningWord says = 15;
+  // What the household chose. Left out when it hasn't.
+  optional string household = 16;
+  SettingTakes takes = 17;
+  // For one that's read only as Foyer starts: what it will be after that, when it isn't what it is now.
+  optional string after_restart = 18;
+  // It's whoever runs Foyer's to choose. The household's can only be limited or fixed.
+  bool yours_to_choose = 19;
+  // There's somebody below who may set it, so there's something to limit.
+  bool set_below = 20;
+  // Each change is tried for ten minutes first.
+  bool tried_first = 21;
+  // Left out when nothing is being tried.
+  RunningTrial trial = 22;
+  // Who last said something here and when. Left out when nobody has.
+  string changed_by = 23;
+  google.protobuf.Timestamp changed_at = 24;
+  // What it would be if the household hadn't chosen, once anything waiting for a restart is in use.
+  string without_household = 25;
+}
+
+message RunningTrial {
+  // What KeepRunningSetting asks for.
+  string id = 1;
+  google.protobuf.Timestamp until = 2;
+  // What it goes back to.
+  string before = 3;
+}
+
+// Something only the server's files say, which no page can change.
+message InFiles {
+  string key = 1;
+  string title = 2;
+  // What it is, for the few that are no secret; otherwise "set", or empty when it isn't.
+  string says = 3;
+}
+
+message ListRunningSettingsRequest {}
+
+message ListRunningSettingsResponse {
+  repeated RunningSetting settings = 1;
+  // Of the container that answers.
+  repeated InFiles in_files = 2;
+  // Foyer was started without what's chosen on its pages. It's all kept, and things can only be turned off here meanwhile.
+  bool ignoring = 3;
+}
+
+message UpdateRunningSettingRequest {
+  string id = 1;
+  // Left out, or empty, nothing is said here any more.
+  RunningWord says = 2;
+  // What the caller was shown as said. Given, and something else has been said since, nothing is changed.
+  optional RunningWord seen = 3;
+}
+
+message UpdateRunningSettingResponse {
+  RunningSetting setting = 1;
+}
+
+message KeepRunningSettingRequest {
+  string id = 1;
+  // The trial's, from a list asked for since the change.
+  string trial = 2;
+}
+
+message KeepRunningSettingResponse {
+  RunningSetting setting = 1;
+}
+
+message ListRunningChangesRequest {
+  // One setting's alone, or everything when it's empty.
+  string id = 1;
+}
+
+message ListRunningChangesResponse {
+  // The newest hundred.
+  repeated PastChange changes = 1;
+}

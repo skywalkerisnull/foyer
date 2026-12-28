@@ -297,6 +297,32 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         Assert.Single((await after.GetAsync<ListDosesResponse>($"doses?baby_id={second}")).Doses);
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task One_kept_until_its_kind_was_turned_off_says_so_and_goes_once_its_on_again(bool household)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        var second = await TwoAsync(app);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + $"feeding/log/nappy?baby={second}");
+        await app.TurnAsync(Feeding.Module.Switches.Nappies, false, household ? null : second);
+        visit.Away = true;
+        await app.GoAsync();
+        await page.Locator("#main input[name=wet][value='2']").CheckAsync(new() { Force = true });
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("Jay: Nappy");
+        await BackAsync(app, visit);
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("Nappies is turned off", new() { Timeout = 20_000 });
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("Jay: Nappy");
+        await visit.LooksRightAsync($"features-kept-{(household ? "home" : "child")}-390");
+        using var api = await app.ApiAsync();
+        await app.TurnAsync(Feeding.Module.Switches.Nappies, true, household ? null : second);
+        await page.GotoAsync(app.Address + $"feeding/today?baby={second}");
+        await UntilAsync(page, "() => !JSON.parse(localStorage.getItem('foyer.outbox') ?? '[]').length");
+        Assert.Single((await api.GetAsync<ListNappiesResponse>($"nappies?baby_id={second}")).Nappies);
+        Assert.Empty((await api.GetAsync<ListNappiesResponse>("nappies?baby_id=1")).Nappies);
+    }
+
     /// <summary>With the one it's off for being the last looked at, which is whose the pages with no child in their address are.</summary>
     [Fact]
     public async Task Whats_off_for_one_child_isnt_kept_for_them_and_still_is_for_the_other()

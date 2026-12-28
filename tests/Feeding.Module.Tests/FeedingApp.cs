@@ -100,7 +100,7 @@ public sealed class FeedingApp : IAsyncDisposable
     public async Task TurnAsync(string feature, bool on, int? child = null)
     {
         using var adult = await ApiAsync();
-        using var answer = await adult.PutAsync("/v1/features/" + feature, new StringContent(JsonSerializer.Serialize(child is null ? new { on } : (object)new { on, subject = $"{child}" }), System.Text.Encoding.UTF8, "application/json"));
+        using var answer = await adult.PutAsync("/v1/settings/" + feature, new StringContent(JsonSerializer.Serialize(child is null ? new { value = on ? "true" : "false" } : (object)new { value = on ? "true" : "false", subject = $"{child}" }), System.Text.Encoding.UTF8, "application/json"));
         if (!answer.IsSuccessStatusCode) throw new InvalidOperationException($"{feature}: {(int)answer.StatusCode} {await answer.Content.ReadAsStringAsync()}");
         foreach (var server in new[] { app, own }.OfType<WebApplication>())
         {

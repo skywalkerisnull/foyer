@@ -25,6 +25,10 @@
         {
             <form class="own" method="get" action="/feeding/charts/@at.Name">
                 <input type="hidden" name="range" value="@ChartAt.Own" />
+                @if (at.Baby is { } baby)
+                {
+                    <input type="hidden" name="@CurrentBaby.Field" value="@baby" />
+                }
                 @if (at.View.Length > 0)
                 {
                     <input type="hidden" name="view" value="@at.View" />

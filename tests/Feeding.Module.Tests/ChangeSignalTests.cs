@@ -20,6 +20,7 @@ public class ChangeSignalTests(Containers containers)
         builder.Services.AddLogging();
         builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(database));
         builder.Services.AddSingleton<IParts, AllOn>();
+        builder.Services.AddSingleton<IFeatures, AllOn>();
         new FeedingModule().AddServices(builder.Services, new ConfigurationBuilder().AddInMemoryCollection([new("ConnectionStrings:foyer", database)]).Build());
         var host = builder.Build();
         using (WhoseRecords.Nobody()) await host.StartAsync(Ct);
@@ -28,10 +29,12 @@ public class ChangeSignalTests(Containers containers)
     }
 
     /// <summary>Foyer's own part in this, which the host has.</summary>
-    private sealed class AllOn : IParts
+    private sealed class AllOn : IParts, IFeatures
     {
         public Task<PartState> StateAsync(string id, ClaimsPrincipal user, string? feature = null, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<bool> IsOnAsync(string id, CancellationToken ct = default) => Task.FromResult(true);
+        public bool On(string feature) => true;
+        public bool On(string feature, string subject) => true;
     }
 
     private static async Task UntilAsync(Func<bool> met, double seconds = 5)
