@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Google.Api.CommonProtos" />
+    <PackageReference Include="Grpc.AspNetCore" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Foyer.Shared/Foyer.Shared.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Protobuf Include="chores.proto" ProtoRoot="." AdditionalImportDirs="../../proto" GrpcServices="Server" />
+  </ItemGroup>
+</Project>
