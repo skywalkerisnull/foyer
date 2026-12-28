@@ -125,8 +125,7 @@ public class CsvParserTests
 
         Assert.Equal("GOOD", Assert.Single(file.Rows).Description);
         Assert.Equal([1, 6], file.Problems.Select(p => p.Line));
-        Assert.Equal(1100, file.ClosingBalanceCents);
-        Assert.Equal(1000, file.ImpliedOpeningCents);
+        Assert.Null(file.ClosingBalanceCents);
     }
 
     [Theory]
@@ -154,11 +153,42 @@ public class CsvParserTests
         Assert.Null(file.ImpliedOpeningCents);
     }
 
-    [Fact]
-    public void Dates_settle_an_order_the_balances_allow_both_ways()
+    [Theory]
+    // A card's rows by the day of the purchase, while the balance runs by the day it was processed: C, A, B, E, D.
+    [InlineData("05/12/2026,-7.00,E,-62.00\n04/12/2026,-8.00,D,-70.00\n03/12/2026,-20.00,C,-30.00\n02/12/2026,-15.00,B,-55.00\n01/12/2026,-10.00,A,-40.00", -7000L, -1000L)]
+    [InlineData("01/12/2026,-10.00,A,-40.00\n02/12/2026,-15.00,B,-55.00\n03/12/2026,-20.00,C,-30.00\n04/12/2026,-8.00,D,-70.00\n05/12/2026,-7.00,E,-62.00", -7000L, -1000L)] // oldest first
+    // A day's rows in no order, and one that comes back to where it began.
+    [InlineData("03/12/2026,-5.00,E,85.00\n03/12/2026,-30.00,D,90.00\n02/12/2026,20.00,B,120.00\n02/12/2026,-20.00,C,100.00\n01/12/2026,20.00,A,120.00\n01/12/2026,-10.00,A,100.00", 8500L, 11000L)]
+    public void Balances_are_followed_whatever_order_the_rows_are_in(string text, long closing, long opening)
     {
-        Assert.Equal(10000, Parse("01/12/2026,5.00,A,105.00\n02/12/2026,-5.00,B,100.00").ClosingBalanceCents);
-        Assert.Equal(10500, Parse("02/12/2026,5.00,A,105.00\n01/12/2026,-5.00,B,100.00").ClosingBalanceCents);
+        var file = Parse(text);
+
+        Assert.Equal((closing, opening), (file.ClosingBalanceCents, file.ImpliedOpeningCents));
+        Assert.Equal(closing - opening, file.Rows.Sum(r => r.AmountCents));
+
+        // The same with a debt shown as positive.
+        var card = Parse(text.Replace("-", "~", StringComparison.Ordinal).Replace(",", ",-", StringComparison.Ordinal).Replace("-~", "", StringComparison.Ordinal)
+            .Replace(",-A", ",A", StringComparison.Ordinal).Replace(",-B", ",B", StringComparison.Ordinal).Replace(",-C", ",C", StringComparison.Ordinal).Replace(",-D", ",D", StringComparison.Ordinal).Replace(",-E", ",E", StringComparison.Ordinal),
+            Plain with { FlipSigns = true });
+        Assert.Equal((closing, opening), (card.ClosingBalanceCents, card.ImpliedOpeningCents));
+    }
+
+    [Theory]
+    [InlineData("05/12/2026,-10.00,E,85.00\n04/12/2026,-5.00,D,95.00\nnonsense,20.00,C,100.00\n02/12/2026,-30.00,B,80.00")] // a row in the middle can't be read
+    [InlineData("05/12/2026,-10.00,E,85.00\n04/12/2026,-5.00,D,95.00\n02/12/2026,-30.00,B,")] // no balance on the first row
+    [InlineData("05/12/2026,-10.00,E,\n04/12/2026,-5.00,D,95.00\n02/12/2026,-30.00,B,100.00")] // or on the last
+    [InlineData("02/12/2026,-7.00,A,93.00\n02/12/2026,-5.00,C,98.00\n02/12/2026,10.00,B,103.00\n02/12/2026,2.00,D,100.00")] // it ends where it began, so any row could be the first
+    [InlineData("01/12/2026,-50.00,A,-50.00\n02/12/2026,oops,B,-80.00\n03/12/2026,80.00,C,0.00")] // what is left joins up, and wrongly
+    [InlineData("01/12/2026,-10.00,A,90.00\n03/12/2026,10.00,B,100.00")] // it ends where it began
+    [InlineData("02/12/2026,-5.00,A,95.00")] // one row can't be checked against another
+    [InlineData("02/12/2026,-5.00,A,-110.00\n01/12/2026,-5.00,B,-105.00")] // amounts all the same: owed, or in credit and the other way round
+    public void Balances_that_could_begin_in_more_than_one_place_are_asked_for(string text)
+    {
+        var file = Parse(text);
+
+        Assert.True(!file.IsWhole || (file.ClosingBalanceCents, file.ImpliedOpeningCents) == (null, null));
+        var flipped = Parse(text, Plain with { FlipSigns = true });
+        Assert.True(!flipped.IsWhole || (flipped.ClosingBalanceCents, flipped.ImpliedOpeningCents) == (null, null));
     }
 
     [Fact]

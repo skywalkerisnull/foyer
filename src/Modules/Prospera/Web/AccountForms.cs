@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
 using Prospera.Server.Accounts;
@@ -53,6 +54,22 @@ internal static class AccountForms
             };
             typed.ThrowIfInvalid();
             await api.RecordValueAsync(request, ct);
+        });
+
+        // The opening moves by as much as its balance is out, and every balance since with it.
+        app.MapForm("/prospera/accounts/{id:guid}/balance", AccountPage, async (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var typed = new AccountFormReader(form);
+            var account = await api.GetAccountAsync(id.ToString(), ct);
+            var now = typed.Balance("balance_cents", account.IsDebt, required: true) ?? 0;
+            typed.ThrowIfInvalid();
+            // A transaction added since would be counted twice. Its account's version doesn't change with it.
+            if (form["shown_cents"] != account.BalanceCents.ToString(CultureInfo.InvariantCulture)) throw new ApiStaleException("The balance changed.");
+            await api.UpdateAccountAsync(new()
+            {
+                Id = account.Id, Version = version, Name = account.Name, Institution = account.Institution, Kind = account.Kind, LastFour = account.LastFour, Source = account.Source,
+                OpeningDate = account.OpeningDate, OpeningBalanceCents = account.OpeningBalanceCents + now - account.BalanceCents, Owners = { account.Owners },
+            }, ct);
         });
 
         app.MapForm("/prospera/accounts/{id:guid}/values/{date}/delete", AccountPage, async (Guid id, string date, ProsperaApiClient api, CancellationToken ct) =>
@@ -142,6 +159,35 @@ internal sealed class AccountFormReader(IFormCollection form)
         return (request, fromValues ? balance : null);
     }
 
+    /// <summary>
+    /// The account to add for a bank file. What matters is what is in it now, so its opening balance is worked back from the balance
+    /// after the file's last row, which the form fills in when the file settles it.
+    /// </summary>
+    public CreateAccountRequest NewFor(ImportFileSummary file)
+    {
+        var (kind, _) = Kind();
+        var latest = Balance(LatestBalance, kind.IsDebt(), required: true) ?? 0;
+        // The file's own figure, filled in for one sort of account before the kind was changed to the other: owed loses its minus, and in credit has no tick.
+        if (kind.IsDebt() != (Text(FilledAsDebt) == "true") && file.HasClosingBalanceCents && latest == -file.ClosingBalanceCents) latest = file.ClosingBalanceCents;
+        return new()
+        {
+            Name = Name(),
+            Institution = Text("institution"),
+            Kind = kind,
+            LastFour = Text("last_four"),
+            Source = BalanceSource.Transactions,
+            OpeningDate = file.From,
+            OpeningBalanceCents = latest - file.TotalCents,
+            Owners = { Owners() },
+        };
+    }
+
+    /// <summary>The input for the balance after a file's last row.</summary>
+    public const string LatestBalance = "latest_balance_cents";
+
+    /// <summary>Whether that was filled in as an amount owed.</summary>
+    public const string FilledAsDebt = "filled_as_debt";
+
     public UpdateAccountRequest Edit(Account account, uint version)
     {
         var (kind, source) = Kind();
@@ -175,7 +221,7 @@ internal sealed class AccountFormReader(IFormCollection form)
     }
 
     /// <summary>
-    /// A balance in cents. For a debt what is typed is the amount owed, so it needs no minus, unless "in credit" is ticked.
+    /// A balance in cents. For a debt what is typed is the amount owed, with or without a minus, unless "in credit" is ticked.
     /// Null when it is empty or can't be read.
     /// </summary>
     public long? Balance(string name, bool debt, bool required)
@@ -189,8 +235,7 @@ internal sealed class AccountFormReader(IFormCollection form)
 
         if (!MoneyText.TryParse(text, out var cents)) errors.TryAdd(name, "Enter dollars and cents, such as 1,234.50.");
         else if (!debt) return cents;
-        else if (cents < 0) errors.TryAdd(name, "Leave out the minus: this is the amount owed. If nothing is owed, tick that it is in credit.");
-        else return form.ContainsKey(InCredit) ? cents : -cents;
+        else return form.ContainsKey(InCredit) ? Math.Abs(cents) : -Math.Abs(cents);
         return null;
     }
 

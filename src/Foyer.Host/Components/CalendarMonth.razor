@@ -1,0 +1,73 @@
+@* A month. On a wide screen each day has its lines; on a phone, marks, and the day chosen is under it either way. *@
+<section class="month" hx-target="#day-on" hx-select="unset" hx-swap="outerHTML" hx-sync="#cal:replace">
+    <table>
+        <caption class="unseen">@Of.Period</caption>
+        <thead>
+            <tr>
+                @foreach (var day in Enumerable.Range(0, 7).Select(weeks[0].First.AddDays)) { <th scope="col"><span aria-hidden="true">@day.ToString("ddd", CalendarLook.Words)</span><span class="unseen">@day.ToString("dddd", CalendarLook.Words)</span></th> }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var week in weeks)
+            {
+                <tr>
+                    @for (var c = 0; c < 7; c++)
+                    {
+                        var (column, day) = (c, week.First.AddDays(c));
+                        var (key, words) = (CalendarLook.Key(day), Of.Sums(day, week.Counts[column]));
+                        var bars = week.Bars.Where(b => b.Column <= column && b.Column + b.Span > column).ToDictionary(b => b.Lane);
+                        <td class="@Class(day)" data-day="@key">
+                            <a class="pick" id="p-@key" data-day="@key" href="@Of.To(Of.First, day)" hx-get="/calendar/day?day=@key" aria-current="@(day == Of.Day ? "true" : null)">
+                                <span class="day" aria-hidden="true">@day.Day</span>
+                                <span class="marks" aria-hidden="true">@foreach (var one in Of.OnDay(day).Take(Marks)) { <i style="@one.Colours"></i> }</span>
+                                <span class="unseen">@words</span>
+                            </a>
+                            <div class="lines" hx-swap="outerHTML show:#day:top">
+                                <a class="num" id="n-@key" data-day="@key" href="@(Of.To(Of.First, day))#day" hx-get="/calendar/day?day=@key" aria-current="@(day == Of.Day ? "true" : null)"><span class="day" aria-hidden="true">@day.Day</span><span class="unseen">@words</span></a>
+                                @if (!Host.Calendar.CalendarReader.Covers(day, Of.Today)) { <small class="unread" aria-hidden="true">Not read</small> }
+                                @for (var lane = 0; lane <= bars.Keys.DefaultIfEmpty(-1).Max(); lane++)
+                                {
+                                    <div class="ln">
+                                        @if (bars.GetValueOrDefault(lane) is { } bar)
+                                        {
+                                            if (bar.Column == column) { <CalendarOne Of="Of.Of(bar.Id)" At="@(bar.Before ? "" : CalendarLook.Begins(Of.Of(bar.Id)))" Before="bar.Before" After="bar.After" Place="@($";--span:{bar.Span}")" /> }
+                                            else { <span class="unseen">@CalendarLook.Name(Of.Of(bar.Id).Entry), still on</span> }
+                                        }
+                                    </div>
+                                }
+                                @if (week.More[column] is > 0 and var more)
+                                {
+                                    <a class="more" id="m-@key" data-day="@key" href="@(Of.To(Of.First, day))#day" hx-get="/calendar/day?day=@key">+@more more<span class="unseen"> on @day.ToString("dddd d MMMM", CalendarLook.Words)</span></a>
+                                }
+                            </div>
+                        </td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+</section>
+@if (unread)
+{
+    <p class="n">Appointments are read from @Of.Today.AddDays(1 - Host.Calendar.CalendarReader.Back).ToString("d MMMM", CalendarLook.Words) to @Of.Today.AddDays(Host.Calendar.CalendarReader.Ahead - 2).ToString("d MMMM", CalendarLook.Words). A striped day may have more on than it shows.</p>
+}
+<section id="day" aria-labelledby="day-name">
+    <h2 id="day-name" aria-live="polite">@Of.Say(Of.Day)</h2>
+    <CalendarChosen Of="Of" />
+</section>
+
+@code {
+    private const int Lines = 3, Marks = 4;
+
+    [Parameter, EditorRequired] public CalendarLook Of { get; set; } = null!;
+    private IReadOnlyList<WeekRow> weeks = [];
+    private bool unread;
+
+    protected override void OnParametersSet()
+    {
+        weeks = [.. CalendarGrid.Weeks(Of.First, Of.Starts).Select(w => CalendarGrid.Week(Of.On.Select(o => o.At), w, Lines))];
+        unread = weeks.SelectMany(w => Enumerable.Range(0, 7).Select(w.First.AddDays)).Any(d => !Host.Calendar.CalendarReader.Covers(d, Of.Today));
+    }
+
+    private string? Class(DateOnly day) => string.Join(' ', new[] { day.Month != Of.First.Month ? "dim" : "", day == Of.Today ? "today" : "", day == Of.Day ? "chosen" : "", Host.Calendar.CalendarReader.Covers(day, Of.Today) ? "" : "far" }.Where(c => c.Length > 0)) is { Length: > 0 } said ? said : null;
+}

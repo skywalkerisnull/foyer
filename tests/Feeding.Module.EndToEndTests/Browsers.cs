@@ -40,11 +40,13 @@ public sealed class Visit : IAsyncDisposable
     /// <summary>Part of an address that's meant to fail: the browser saying so isn't a fault.</summary>
     public string? Failing { get; set; }
 
-    public static async Task<Visit> StartAsync(Browsers browsers, FeedingApp app, bool script, int width, bool dark, DateTime? clock = null)
+    public static async Task<Visit> StartAsync(Browsers browsers, FeedingApp app, bool script, int width, bool dark, DateTime? clock = null, bool worker = true)
     {
         var context = await browsers.Chromium.NewContextAsync(new()
         {
             JavaScriptEnabled = script, ViewportSize = new() { Width = width, Height = 844 }, ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
+            // Once the page's worker has taken over, which is at no set moment, RouteAsync may not see what's sent.
+            ServiceWorkers = worker ? ServiceWorkerPolicy.Allow : ServiceWorkerPolicy.Block,
         });
         context.SetDefaultTimeout(6_000);
         // Until a view transition ends, the mouse reaches its picture of the page and not the page; and as it begins nothing is animated yet.
