@@ -243,7 +243,7 @@ public class ChildrenPagesTests(Containers containers)
         List<string> lost = [];
         var ways = 0;
         foreach (var path in (string[])["today", "timeline", "timeline?view=list", "more", "solids", "solids/plan", "foods", "foods?view=table", "foods?view=tree", "foods?view=graph", $"foods/{egg.Id}", $"foods/{pear.Id}", $"foods/{cake.Id}", $"meals/{meal.Id}", "reactions",
-            "events", "observations", "observations?kind=weight", "medicines", $"medicines/{medicine.Id}", "vitamin-d", "formula", "sleep", "charts", "charts/growth", "files", "baby", "log", "log/dose", "log/solids"])
+            "events", "observations", "observations?kind=weight", "medicines", $"medicines/{medicine.Id}", "vitamin-d", "formula", "sleep", "charts", "charts/growth", "charts/medicines?range=own&from=2026-12-01", "files", "baby", "log", "log/dose", "log/solids"])
         {
             using var got = await browser.GetAsync($"/feeding/{path}{(path.Contains('?', StringComparison.Ordinal) ? '&' : '?')}baby=1", Ct);
             if (got.StatusCode == HttpStatusCode.NotFound) { lost.Add($"{path} isn't there"); continue; }

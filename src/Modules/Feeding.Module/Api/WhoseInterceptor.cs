@@ -44,6 +44,8 @@ internal sealed class WhoseInterceptor(IDbContextFactory<FeedingContext> context
         var (ct, problems) = (context.CancellationToken, new Problems());
         // A request that's all body has it there. In its address nothing reads it, and that isn't the same as nobody having said.
         if (said == 0 && context.GetHttpContext().Request.Query.Any(q => q.Key.Replace("_", "", StringComparison.Ordinal).Equals("babyId", StringComparison.OrdinalIgnoreCase) && q.Value != "0")) problems.Add(Field, "Say which child in the body, not in the address.");
+        // Said in both, it has to be the same one.
+        else if (said != 0 && context.GetHttpContext().Request.Query.Any(q => q.Key.Replace("_", "", StringComparison.Ordinal).Equals("babyId", StringComparison.OrdinalIgnoreCase) && q.Value.Any(v => v != $"{said}"))) problems.Add(Field, "The address says one child and the body another.");
         problems.ThrowIfAny();
         await using var db = await contexts.CreateDbContextAsync(ct);
         if (said != 0) return await db.Babies.AnyAsync(b => b.Id == said, ct) ? said : throw Problems.NotFound("Child");

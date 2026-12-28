@@ -113,13 +113,17 @@ internal static class Everything
     };
 
     /// <summary>What a file has, each with how to tell whether it's there already.</summary>
-    public sealed record Contents(IReadOnlyList<FeedingEntry> Feeds, IReadOnlyList<BaseMeasurement> Measurements, IReadOnlyList<SleepSession> Sleeps, IReadOnlyList<BabyEvent> Events, IReadOnlyList<Had> Medicines, IReadOnlyList<string> LeftOut);
+    public sealed record Contents(IReadOnlyList<FeedingEntry> Feeds, IReadOnlyList<BaseMeasurement> Measurements, IReadOnlyList<SleepSession> Sleeps, IReadOnlyList<BabyEvent> Events, IReadOnlyList<Had> Medicines, IReadOnlyList<string> LeftOut, string? Unsure);
 
     /// <summary>What's said of a medicine for the child, which is known here by its name: its number is the other household's.</summary>
     public sealed record Had(string Medicine, MedicineForBaby Row);
 
     /// <summary>The child the records are to be, by the number that says who they are in a file, and the others there are here.</summary>
-    public sealed record Who(Guid? Child, IReadOnlyList<Guid> Others);
+    public sealed record Who(Guid? Child, IReadOnlyList<Guid> Others, IReadOnlyList<(int Id, string Name)> Names, int Id)
+    {
+        public string Name => Names.Single(n => n.Id == Id).Name;
+        public bool Another(string name) => Names.Any(n => n.Id != Id && string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>Only one child's records are read: the one chosen here, found in the file by their number. A file from before there were several, or of one child nobody here is, is all of it theirs.</summary>
     public static Contents Read(byte[] file, DateTime now, Who who)
@@ -138,6 +142,7 @@ internal static class Everything
         using var _ = json;
         var root = json!.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.EnumerateObject().Any(p => p.Name is "feedingEntries" or "sleepSessions" or "events" || p.Name.EndsWith("Measurements", StringComparison.Ordinal))) NotOurs();
+        string? unsure = null;
         var theirs = Theirs();
         var (others, alone) = (0, root.TryGetProperty("babies", out var said) && said.GetArrayLength() == 1);
         var feeds = Rows<FeedingEntry>("feedingEntries", e => e.DateTime, (e, t) => e.DateTime = t).ToList();
@@ -160,12 +165,17 @@ internal static class Everything
         Without(feeds, e => Can(e.AmountEBM) && Can(e.AmountFormula) && e.BFDurationMinutes is null or (>= 0 and <= 1440), "feed with an amount that can't be right", "feeds with amounts that can't be right");
         Without(measurements, Can, "measurement that can't be right", "measurements that can't be right");
         Without(medicines, m => MedicineGrpcService.Can(m.Row), "medicine with limits that can't be right", "medicines with limits that can't be right");
-        return new(feeds, measurements, sleeps, events, medicines, leftOut);
+        return new(feeds, measurements, sleeps, events, medicines, leftOut, unsure);
 
         // Null when it's all of one child.
         int? Theirs()
         {
-            if (!root.TryGetProperty("babies", out var rows)) return null;
+            if (!root.TryGetProperty("babies", out var rows))
+            {
+                Unsaid();
+                return null;
+            }
+
             if (rows.ValueKind != JsonValueKind.Array) NotOurs();
             List<Models.Baby> babies = [];
             try
@@ -180,8 +190,21 @@ internal static class Everything
             if (babies.FirstOrDefault(b => b.ClientId is not null && b.ClientId == who.Child) is { } one) return one.Id;
             if (babies.Any(b => b.ClientId is { } id && who.Others.Contains(id))) problems.Add("file", AnothersFile);
             else if (babies.Count > 1) problems.Add("file", "There's more than one child in this file, and none of them is this one.");
+            // Not known here by their number: by what they're called, as the tables' files are.
+            else if (babies is not [{ Name.Length: > 0 } only]) Unsaid();
+            else if (!string.Equals(only.Name, who.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                if (who.Another(only.Name)) problems.Add("file", AnothersFile);
+                else unsure = $"This file is about {only.Name}, and nobody here is called that. It would be brought in for {who.Name}.";
+            }
+
             problems.ThrowIfAny();
             return null;
+        }
+
+        void Unsaid()
+        {
+            if (who.Names.Count > 1) unsure = $"This file doesn't say whose records these are. They'd be brought in for {who.Name}.";
         }
 
         List<Had> Medicines()
