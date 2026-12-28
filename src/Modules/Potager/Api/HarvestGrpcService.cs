@@ -19,10 +19,11 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
         problems.Throw();
         var picked = await Whole().Where(h => h.PickedOn >= season.From && h.PickedOn <= season.To).OrderByDescending(h => h.PickedOn).ThenByDescending(h => h.Id).ToListAsync(ct);
         var who = await gardeners.WhoAsync(user, ct);
+        var areas = await AreaNames.ReadAsync(db, ct);
         return new()
         {
             Season = new Season { Name = season.Name, From = season.From.Day(), To = season.To.Day() },
-            Harvests = { picked.Select(h => ToContract(h, MayDelete(h, who, user))) },
+            Harvests = { picked.Select(h => ToContract(h, MayDelete(h, who, user), areas)) },
             Totals = { HarvestRules.Totals(picked.Select(h => new Picked(h.PlantId, h.Plant.Name, h.Amount, (Measure)h.Unit))).Select(t => new HarvestTotal { PlantId = t.PlantId.ToString(), PlantName = t.Plant, Amount = (double)t.Amount, Unit = (HarvestUnit)t.Unit }) },
             Pantry = user.May(PotagerPolicies.Harvests) ? await pantry.StateAsync(user, ct) : Pantry.Unspecified,
         };
@@ -32,6 +33,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
     public override async Task<RecordHarvestResponse> RecordHarvest(RecordHarvestRequest request, ServerCallContext context)
     {
         var (said, user, ct) = (request.Harvest ?? new(), context.User(), context.CancellationToken);
+        if (request.SaveSeed && !user.May(PotagerPolicies.Plan)) throw new RpcException(new Status(StatusCode.PermissionDenied, "The seed box is changed by whoever looks after the garden."));
         var problems = new Problems();
         var planting = Guid.TryParse(said.PlantingId, out var plantingId) ? await db.Plantings.Include(p => p.Plant).Include(p => p.Bed).FirstOrDefaultAsync(p => p.Id == plantingId, ct) : null;
         problems.Check(said.PlantingId.Length == 0 || planting is not null, "planting_id", "It's been removed. Choose another.");
@@ -57,9 +59,11 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
             Id = id == Guid.Empty ? Guid.CreateVersion7() : id, Plant = plant!, PlantId = plant!.Id, Planting = planting, PlantingId = planting?.Id, PickedOn = on, Amount = amount, Unit = (short)said.Unit, Note = note,
             PickedBy = await gardeners.WhoAsync(user, ct), PantryWanted = wanted, RecordedAt = clock.Now,
         };
+        SeedPacketEntity? kept = null;
         if (id == Guid.Empty || await BeforeAsync(harvest, ct) is null)
         {
             db.Harvests.Add(harvest);
+            if (request.SaveSeed) db.SeedPackets.Add(kept = SeedGrpcService.Kept(plant!, planting, on, harvest.PickedBy, clock.Now));
             try
             {
                 await db.SaveLinkedAsync("plant_id", "It's been removed. Choose another.", ct);
@@ -67,13 +71,14 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
             catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
             {
                 _ = await BeforeAsync(harvest, ct) ?? throw Rpc.NotFound("Harvest");
+                kept = null;
             }
         }
 
         if (planting is not null) await notifier.WithdrawAsync(PotagerModule.Id, Notifications.ReadyNotices.About(planting.Id.ToString()), ct: CancellationToken.None);
         // Theirs is saved. Whatever Mise says, or doesn't, it stays.
         var went = wanted ? await PutAsync(harvest.Id, owned: true, again: false, context) : Pantry.Unspecified;
-        return new() { Harvest = await AgainAsync(harvest.Id, context), Pantry = went };
+        return new() { Harvest = await AgainAsync(harvest.Id, context), Pantry = went, SavedPacketId = kept?.Id.ToString() ?? "" };
     }
 
     [Authorize(Policy = PotagerPolicies.Harvests)]
@@ -148,15 +153,15 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
     private async Task<Harvest> AgainAsync(Guid id, ServerCallContext context)
     {
         var harvest = await Whole().FirstOrDefaultAsync(h => h.Id == id, context.CancellationToken) ?? throw Rpc.NotFound("Harvest");
-        return ToContract(harvest, MayDelete(harvest, await gardeners.WhoAsync(context.User(), context.CancellationToken), context.User()));
+        return ToContract(harvest, MayDelete(harvest, await gardeners.WhoAsync(context.User(), context.CancellationToken), context.User()), await AreaNames.ReadAsync(db, context.CancellationToken));
     }
 
     /// <summary>Your own, or anyone's for whoever looks after the garden.</summary>
     private static bool MayDelete(HarvestEntity h, Guid? who, System.Security.Claims.ClaimsPrincipal user) => user.May(PotagerPolicies.Plan) || (user.May(PotagerPolicies.Harvests) && who is not null && h.PickedBy == who);
 
-    private Harvest ToContract(HarvestEntity h, bool mayDelete) => new()
+    private Harvest ToContract(HarvestEntity h, bool mayDelete, AreaNames areas) => new()
     {
-        Id = h.Id.ToString(), PlantId = h.PlantId.ToString(), PlantName = h.Plant.Name, PlantingId = h.PlantingId?.ToString() ?? "", BedName = h.Planting?.Bed?.Name ?? "", PickedOn = h.PickedOn.Day(),
+        Id = h.Id.ToString(), PlantId = h.PlantId.ToString(), PlantName = h.Plant.Name, PlantingId = h.PlantingId?.ToString() ?? "", BedName = h.Planting?.Bed?.Name ?? "", AreaName = areas.Of(h.Planting?.Bed), PickedOn = h.PickedOn.Day(),
         Amount = (double)h.Amount, Unit = (HarvestUnit)h.Unit, Note = h.Note, PickedBy = h.Person?.Name ?? "", MayDelete = mayDelete, InPantry = h.InPantryAt is not null, PantryWaiting = h.PantryWanted && h.InPantryAt is null && HarvestRules.ForPantry(h.PickedOn, clock.Today), ForPantry = HarvestRules.ForPantry(h.PickedOn, clock.Today),
     };
 }

@@ -10,11 +10,17 @@ internal static class GardenText
     private static readonly CultureInfo Here = CultureInfo.GetCultureInfo("en-AU");
 
     public static IReadOnlyList<string> Months { get; } = [.. Here.DateTimeFormat.MonthNames.Take(12)];
-    public static (BedKind Value, string Name)[] Kinds { get; } = [(BedKind.Bed, "Bed"), (BedKind.Pot, "Pot"), (BedKind.Tree, "Tree")];
+    public static (BedKind Value, string Name)[] Kinds { get; } = [(BedKind.Bed, "Bed, in the ground"), (BedKind.Raised, "Raised bed"), (BedKind.Pot, "Pot"), (BedKind.Tree, "Tree")];
     public static (Sun Value, string Name)[] Suns { get; } = [(Sun.Unspecified, "Not said"), (Sun.Full, "Full sun"), (Sun.Part, "Part shade"), (Sun.Shade, "Shade")];
     public static (Start Value, string Name)[] Starts { get; } = [(Start.Unspecified, "Not said"), (Start.Direct, "Seed, where it grows"), (Start.Tray, "Seed in a tray"), (Start.Seedling, "Seedling"), (Start.Cutting, "Clove, tuber, runner or cutting")];
+    public static (Family Value, string Name)[] Families { get; } = [.. Enum.GetValues<Family>().Select(f => (f, f == Family.Unspecified ? "Not said" : Rotation.Name(f)))];
     public static (Outcome Value, string Name)[] Outcomes { get; } = [(Outcome.Well, "Went well"), (Outcome.SoSo, "So-so"), (Outcome.Failed, "Didn't work")];
     public static (HarvestUnit Value, string Name)[] Units { get; } = [(HarvestUnit.Gram, "Grams"), (HarvestUnit.Kilogram, "Kilograms"), (HarvestUnit.Each, "Just a number"), (HarvestUnit.Bunch, "Bunches")];
+
+    public static (SeedOrigin Value, string Name)[] Origins { get; } = [(SeedOrigin.Bought, "Bought"), (SeedOrigin.Saved, "Saved from our own"), (SeedOrigin.Given, "Given to us")];
+    public static (SeedLeft Value, string Name)[] SomeLeft { get; } = [(SeedLeft.Plenty, "Plenty"), (SeedLeft.Some, "Some"), (SeedLeft.NearlyOut, "Nearly out")];
+    public static (SeedLeft Value, string Name)[] Lefts { get; } = [.. SomeLeft, (SeedLeft.None, "None")];
+    public static (CameUp Value, string Name)[] CameUps { get; } = [(CameUp.Well, "Came up well"), (CameUp.Patchy, "Came up patchy"), (CameUp.Hardly, "Hardly came up")];
 
     public static string Of<T>((T Value, string Name)[] names, T value) where T : struct => names.FirstOrDefault(n => n.Value.Equals(value)).Name ?? "";
 
@@ -22,10 +28,73 @@ internal static class GardenText
     /// <summary>Standing alone: "Today", "Friday 1 January".</summary>
     public static string Day(string day, DateOnly today) => Day(day) is { } d && JobRules.Day(d, today) is var said ? char.ToUpper(said[0], Here) + said[1..] : "";
 
-    public static string Bed(Bed bed) => string.Join(" · ", ((string[])[Of(Kinds, bed.Kind), bed.Size, bed.Sun == Sun.Unspecified ? "" : Of(Suns, bed.Sun)]).Where(t => t.Length > 0));
+    public static (BedShape Value, string Name)[] Shapes { get; } = [(BedShape.Rectangle, "Rectangle"), (BedShape.Round, "Round")];
+
+    /// <summary>"2.4 m", "40 cm".</summary>
+    public static string Length(int cm) => cm < 100 ? $"{cm} cm" : (cm / 100m).ToString("0.##", CultureInfo.InvariantCulture) + " m";
+
+    /// <summary>"2.4 × 1.2 m", "40 cm across", or in the words it was given.</summary>
+    public static string Size(Bed bed) => bed.WidthCm == 0 ? bed.Size : bed.Shape == BedShape.Round ? Length(bed.WidthCm) + " across" : Sides(bed.WidthCm, bed.LengthCm);
+    public static string Sides(int width, int length) => (width < 100) == (length < 100) ? $"{Length(width).Split(' ')[0]} × {Length(length)}" : $"{Length(width)} × {Length(length)}";
+
+    /// <summary>What the map marks, in words.</summary>
+    public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.NeedsFilling, "Needs filling", "drop"), (Mark.Ready, "Ready to pick", "check")];
+
+    public static (Found Value, string Name)[] Founds { get; } = [(Found.Empty, "Empty"), (Found.AboutHalf, "About half"), (Found.NearlyFull, "Nearly full"), (Found.Unspecified, "Didn't look")];
+    /// <summary>What a float shows: short enough for five across a phone. The words are what's read out.</summary>
+    public static (Found Value, string Name, string Words)[] Floats { get; } = [(Found.Empty, "Empty", "empty"), (Found.Quarter, "¼", "a quarter"), (Found.AboutHalf, "½", "half"), (Found.ThreeQuarters, "¾", "about three quarters"), (Found.Full, "Full", "full")];
+    public static string Was(Found found) => found == Found.Unspecified ? "" : Floats.FirstOrDefault(f => f.Value == found).Words ?? Of(Founds, found).ToLowerInvariant();
+
+    /// <summary>"About a third left. Fill it by Thu 1 January."</summary>
+    public static string Level(Water water, DateOnly today) => $"{char.ToUpper(water.About[0], Here)}{water.About[1..]}.{(Day(water.FillBy) is { } by ? $" Fill it {(by == today ? "today" : "by " + JobRules.Day(by, today))}." : "")}";
+
+    /// <summary>"today", "yesterday", "on Sat 20 December".</summary>
+    public static string On(DateOnly day, DateOnly today) => (today.DayNumber - day.DayNumber) switch { 0 => "today", 1 => "yesterday", _ => "on " + JobRules.Day(day, today) };
+
+    /// <summary>All of a bed the map shows, for someone who can't see it: "Box 1, raised bed, 2 × 1 m. Lettuce. Needs water."</summary>
+    public static string Says(Bed bed) => string.Concat(((string[])
+    [
+        string.Join(", ", ((string[])[bed.Name, Kind(bed).ToLowerInvariant(), Size(bed)]).Where(t => t.Length > 0)), string.Join(", ", bed.Growing.Select(g => g.PlantName).Distinct()),
+        .. Marks.Where(m => bed.Marks.Contains(m.Value)).Select(m => m.Name), bed.Water is { Known: true } water ? "Water: " + water.About : "",
+    ]).Where(t => t.Length > 0).Select(t => t + ". ")).TrimEnd();
+
+    /// <summary>Which way is north on the map, in words.</summary>
+    public static string North(int bearing) => bearing switch { 0 => "north is up", 90 => "north is to the left", 180 => "north is down", 270 => "north is to the right", _ => $"north is {360 - bearing}° clockwise from up" };
+
+    private static string Kind(Bed bed) => bed.ReservoirLitres > 0 ? "Wicking box" : Of(Kinds, bed.Kind);
+
+    public static string Bed(Bed bed) => string.Join(" · ", ((string[])[Kind(bed), Size(bed), bed.Sun == Sun.Unspecified ? "" : Of(Suns, bed.Sun)]).Where(t => t.Length > 0));
+
+    public static (Layout Value, string Name)[] Layouts { get; } = [(Layout.Unspecified, "Not said"), (Layout.Block, "A block"), (Layout.Rows, "Rows")];
+
+    /// <summary>"12 plants · Ready from Sat 3 January".</summary>
+    public static string Growing(Growing g, DateOnly today) => string.Join(" · ", ((string[])[Count(g.Count), Ready(g.ReadyOn, g.Ready, today)]).Where(t => t.Length > 0));
+    public static string Count(int n) => n switch { 0 => "", 1 => "1 plant", _ => $"{n:#,0} plants" };
+
+    /// <summary>Not the whole of its bed.</summary>
+    public static bool IsPart(FreeSpace space) => space.Where != Rules.ClearSpace.All;
+
+    /// <summary>The form to plant something in a clear space.</summary>
+    public static string PlantAt(FreeSpace space) => $"/potager/plantings/new?bed={space.BedId}&x={space.Patch.XCm + space.Patch.WidthCm / 2}&y={space.Patch.YCm + space.Patch.LengthCm / 2}";
+    /// <summary>The same, among beds of every area.</summary>
+    public static string Among(Bed bed) => string.Join(" · ", new[] { bed.AreaName, Bed(bed) }.Where(t => t.Length > 0));
+
+    /// <summary>"Small box 2, Patio": where a planting is. Empty when its bed has gone.</summary>
+    public static string In(Planting p) => JobRules.In(p.BedName, p.AreaName);
 
     /// <summary>"August to January", "All year", or nothing.</summary>
     public static string Window(Plant p) => SowingWindow.Of(p.SowFrom, p.SowTo) is not { } w ? "" : w.AllYear ? "All year" : w.From == w.To ? Months[w.From - 1] : $"{Months[w.From - 1]} to {Months[w.To - 1]}";
+
+    /// <summary>"Beans ‘Blue Lake’".</summary>
+    public static string Named(string plant, string variety) => variety.Length == 0 ? plant : $"{plant} ‘{variety}’";
+
+    /// <summary>"Nearly out · packed 2024 · shed tin".</summary>
+    public static string Packet(SeedPacket p) => string.Join(" · ", ((string[])
+    [
+        p.Left == SeedLeft.None ? "None left" : Of(Lefts, p.Left),
+        p.Origin == SeedOrigin.Saved ? Day(p.PackedOn) is { } saved ? $"saved from our own, {saved.ToString("MMMM yyyy", Here)}" : "saved from our own" : Day(p.PackedOn) is { } packed ? $"packed {packed.Year}" : "",
+        p.Age == SeedAge.UseThisSeason ? "use this season" : "", p.KeptIn,
+    ]).Where(t => t.Length > 0));
 
     public static string Between(int from, int to, string unit) => from == 0 ? "" : to == 0 || to == from ? $"{from:#,0} {unit}" : $"{from:#,0} to {to:#,0} {unit}";
 

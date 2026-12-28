@@ -33,7 +33,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
     public const string Lumen = "our lumen";
 
     public string NameOf(string assistant) => assistant == Lumen ? "Lumen" : names.GetValueOrDefault(assistant, "An assistant no longer set up");
-    public string PartName(string part) => part == AssistantProof.Home ? "Notifications" : modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? part;
+    public string PartName(string part) => AssistantProof.Own.FirstOrDefault(o => o.Id == part).Name ?? modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? part;
 
     /// <summary>Whose assistant it is. One whose sign-in isn't a person's here has nobody to ask, and gets nothing.</summary>
     public async Task<Guid?> PersonAsync(ClaimsPrincipal user, CancellationToken ct) => PeopleRules.Read(user) is { } signIn

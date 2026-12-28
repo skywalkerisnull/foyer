@@ -15,29 +15,56 @@
         else
         {
             <section>
-                <form method="post" @onsubmit="SaveAsync" @formname="planting" novalidate>
+                <form method="post" action="/potager/plantings/new" @onsubmit="SaveAsync" @formname="planting" data-home="@Clock.Zone.Id" novalidate>
                     <AntiforgeryToken />
-                    <Field Id="plant" Label="What" Error="@Error("plant_id")">
-                        <select class="box" id="plant" name="Form.Plant" aria-describedby="plant-error">
+                    <input type="hidden" name="Form.Id" value="@Form.Id" />
+                    @if (Error("id") is { } saved) { <p class="wrong" role="alert">@saved</p> }
+                    <Field Id="plant" Label="What" Error="@(Error("plant_id") ?? Error("packet_id"))">
+                        <select class="box" id="plant" name="Form.Plant" required aria-describedby="plant-error">
                             <option value="">Choose a plant</option>
-                            <optgroup label="Good to start this month">@foreach (var p in guide.Plants) { @Option(p.Plant.Id, p.Plant.Name, Form.Plant) }</optgroup>
-                            <optgroup label="At other times">@foreach (var p in others) { @Option(p.Id, p.Name, Form.Plant) }</optgroup>
+                            @if (seeds.Count > 0)
+                            {
+                                <optgroup label="You have seed, and now's the time">@foreach (var p in seeds.Where(p => Now(p) && Before(p.PlantId) is null)) { @Option(From(p), Seed(p), Form.Plant, Fits(p.SpacingCm > 0 ? p.SpacingCm : Apart(p.PlantId))) }</optgroup>
+                            }
+                            <optgroup label="Good to start this month">@foreach (var p in guide.Plants.Where(p => Before(p.Plant.Id) is null)) { @Option(p.Plant.Id, p.Plant.Name, Form.Plant, Fits(p.Plant.SpacingFromCm)) }</optgroup>
+                            <optgroup label="At other times">@foreach (var p in others.Where(p => Before(p.Id) is null)) { @Option(p.Id, p.Name, Form.Plant, Fits(p.SpacingFromCm)) }</optgroup>
+                            @if (seeds.Count > 0)
+                            {
+                                <optgroup label="The rest of the seed box">@foreach (var p in seeds.Where(p => !Now(p) && Before(p.PlantId) is null)) { @Option(From(p), Seed(p), Form.Plant, Fits(p.SpacingCm > 0 ? p.SpacingCm : Apart(p.PlantId))) }</optgroup>
+                            }
+                            @if (all.Any(p => Before(p.Id) is not null))
+                            {
+                                <optgroup label="Best not in @(inBed!.Name) yet">
+                                    @foreach (var p in seeds.Where(p => Before(p.PlantId) is not null)) { @Option(From(p), Seed(p), Form.Plant, Lately(p.PlantId)) }
+                                    @foreach (var p in all.Where(p => Before(p.Id) is not null)) { @Option(p.Id, p.Name, Form.Plant, Lately(p.Id)) }
+                                </optgroup>
+                            }
                         </select>
                     </Field>
+                    @if (seeds.Count > 0)
+                    {
+                        <Choices T="SeedLeft" Legend="Left in the packet afterwards, if it's from one" Name="Form.Left" Names="Left" Value="Form.Left" Error="@Error("packet_left")" />
+                        @if (seeds.Any(p => p.SeedsLeft > 0))
+                        {
+                            <Field Id="used" Label="Seeds used, if they're counted" Error="@Error("seeds_used")"><input class="box" type="number" min="1" inputmode="numeric" id="used" name="Form.Used" value="@Form.Used" aria-describedby="used-error" /></Field>
+                        }
+                    }
                     <Field Id="bed" Label="Where" Error="@Error("bed_id")">
-                        <select class="box" id="bed" name="Form.Bed" aria-describedby="bed-error">
+                        <select class="box" id="bed" name="Form.Bed" required aria-describedby="bed-error">
                             <option value="">Choose a bed</option>
-                            @foreach (var b in beds) { @Option(b.Id, b.Growing.Count == 0 ? $"{b.Name} (free)" : b.Name, Form.Bed) }
+                            <WhereOptions Beds="beds" Free="guide.Free" Chosen="@Form.Bed" />
                         </select>
                     </Field>
-                    <Field Id="started" Label="When it went in" Error="@Error("started_on")"><input class="box" type="date" id="started" name="Form.Started" value="@Form.Started" max="@Today" aria-describedby="started-error" /></Field>
+                    <Field Id="count" Label="How many plants" Hint="Leave it empty for as many as fit, when it has a place and how far apart they go is known." Error="@Error("count")"><input class="box" type="number" min="1" inputmode="numeric" id="count" name="Form.Count" value="@Form.Count" aria-describedby="count-hint count-error" /></Field>
+                    <PlaceBoxes X="@Form.X" Y="@Form.Y" Wide="@Form.Wide" Long="@Form.Long" Layout="Form.Layout" Apart="@Form.Apart" Rows="@Form.Rows" Error="Error" />
+                    <Field Id="started" Label="When it went in" Error="@Error("started_on")"><input class="box" type="date" id="started" name="Form.Started" value="@Form.Started" required max="@Today" aria-describedby="started-error" /></Field>
                     <Field Id="start" Label="As" Hint="Not said: the way that plant is usually started." Error="@Error("start")">
                         <select class="box" id="start" name="Form.Start" aria-describedby="start-hint start-error">
                             @foreach (var (value, name) in GardenText.Starts) { <option value="@value" selected="@(Form.Start == value)">@name</option> }
                         </select>
                     </Field>
                     <Field Id="ready" Label="Expected ready" Hint="Leave it empty to work it out from the plant." Error="@Error("ready_on")"><input class="box" type="date" id="ready" name="Form.Ready" value="@Form.Ready" aria-describedby="ready-hint ready-error" /></Field>
-                    <Field Id="note" Label="Note" Hint="The variety, or how many." Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-hint note-error" /></Field>
+                    <Field Id="note" Label="Note" Hint="The variety, or anything worth remembering." Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-hint note-error" /></Field>
                     <div class="btns"><button class="btn p">Save</button><a class="btn" href="/potager/garden">Cancel</a></div>
                 </form>
             </section>
@@ -48,8 +75,19 @@
 @code {
     public sealed class Input
     {
+        public string? Id { get; set; }
         public string? Plant { get; set; }
+        public SeedLeft Left { get; set; }
+        public string? Used { get; set; }
         public string? Bed { get; set; }
+        public string? Count { get; set; }
+        public string? X { get; set; }
+        public string? Y { get; set; }
+        public string? Wide { get; set; }
+        public string? Long { get; set; }
+        public Layout Layout { get; set; }
+        public string? Apart { get; set; }
+        public string? Rows { get; set; }
         public string? Started { get; set; }
         public Start Start { get; set; }
         public string? Ready { get; set; }
@@ -58,38 +96,86 @@
 
     [SupplyParameterFromForm(FormName = "planting")] private Input? Form { get; set; }
     [SupplyParameterFromQuery(Name = "plant")] private string? Plant { get; set; }
+    [SupplyParameterFromQuery(Name = "packet")] private string? Packet { get; set; }
     [SupplyParameterFromQuery(Name = "bed")] private string? Bed { get; set; }
+    [SupplyParameterFromQuery(Name = "x")] private int? X { get; set; }
+    [SupplyParameterFromQuery(Name = "y")] private int? Y { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private GetPlantingGuideResponse guide = new();
-    private IReadOnlyList<Plant> others = [];
+    private IReadOnlyList<Plant> all = [], others = [];
+    private Bed? inBed;
+    private Patch? space;
+    private IReadOnlyList<Grown> grown = [];
     private IReadOnlyList<Bed> beds = [];
+    private IReadOnlyList<SeedPacket> seeds = [];
+    private static readonly (SeedLeft Value, string Name)[] Left = [(SeedLeft.Unspecified, "As it was"), .. GardenText.Lefts];
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
 
     private string Today => Clock.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private string? Error(string field) => errors.GetValueOrDefault(field);
-    private static RenderFragment Option(string id, string name, string? chosen) => @<option value="@id" selected="@(id == chosen)">@name</option>;
+    private static bool Now(SeedPacket p) => p.Advice == Advice.Now && p.Age != SeedAge.Old;
+    /// <summary>What it's of goes with it: the packet may be gone by the time a phone sends this.</summary>
+    private static string From(SeedPacket p) => $"packet:{p.Id}:{p.PlantId}:{p.Variety}";
+    private static string Seed(SeedPacket p) => GardenText.Named(p.PlantName, p.Variety) + p.Age switch { SeedAge.Old => ", probably too old", SeedAge.UseThisSeason => ", use this season", _ => "" };
+    private static RenderFragment Option(string id, string name, string? chosen, string fits) => @<option value="@id" selected="@(id == chosen)" data-name="@name">@name@fits</option>;
+
+    private int Apart(string plant) => all.FirstOrDefault(p => p.Id == plant)?.SpacingFromCm ?? 0;
+    /// <summary>With the bed's name, for a phone keeps this page for every bed.</summary>
+    private string Fits(int apart) => space is not null && Fit.Count(space.WidthCm, space.LengthCm, inBed!.Shape == BedShape.Round, rows: false, apart, null) is { } n ? $", {n:#,0} fit in {inBed.Name}" : "";
+
+    /// <summary>What of its family was there too lately, when where it's going is known.</summary>
+    private Grown? Before(string plant) => Rotation.Before(FamilyOf(plant), Clock.Today, space is null ? null : new(space.XCm, space.YCm, space.WidthCm, space.LengthCm), grown);
+    private Family FamilyOf(string plant) => all.FirstOrDefault(p => p.Id == plant)?.Family ?? default;
+    private string Lately(string plant) => Before(plant) is not { } was ? "" : $", {JobRules.Name(Rotation.Name(was.Family))} was in {inBed!.Name} until {Rotation.Month(was.To)}";
 
     protected override async Task OnInitializedAsync()
     {
-        var (g, p, b) = (Api.GuideAsync(Context.RequestAborted), Api.PlantsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
+        var (s, g, p, b) = (Api.SeedsAsync(ct: Context.RequestAborted), Api.GuideAsync(ct: Context.RequestAborted), Api.PlantsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
+        seeds = await s;
         guide = await g;
-        others = [.. (await p).Where(x => guide.Plants.All(now => now.Plant.Id != x.Id))];
+        all = await p;
+        others = [.. all.Where(x => guide.Plants.All(now => now.Plant.Id != x.Id))];
         beds = [.. (await b).OrderBy(x => x.Growing.Count > 0)];
-        Form ??= new() { Plant = Plant, Bed = Bed, Started = Today };
+        Form ??= new() { Id = Guid.CreateVersion7().ToString(), Plant = seeds.FirstOrDefault(x => x.Id == Packet) is { } from ? From(from) : Plant, Bed = Places.First(beds.FirstOrDefault(x => x.Id == Bed), guide.Free, X, Y), Started = Today };
+        // Where it's going is known, so each can say how many go there.
+        inBed = beds.FirstOrDefault(x => x.Id == Places.BedOf(Form.Bed));
+        space = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds) ?? (inBed is { Shape: BedShape.Round, WidthCm: > 0, Growing.Count: 0 } ? new() { WidthCm = inBed.WidthCm, LengthCm = inBed.WidthCm } : null);
+        if (inBed is not null && Rotation.In(inBed.Kind))
+        {
+            grown = [.. (await Api.BedAsync(inBed.Id, Context.RequestAborted)).Before.Select(p => new Grown(FamilyOf(p.PlantId), p.PlantName, GardenText.Day(p.StartedOn)!.Value, GardenText.Day(p.FinishedOn)!.Value,
+                p.Patch is { } a ? new(a.XCm, a.YCm, a.WidthCm, a.LengthCm) : null))];
+        }
     }
 
     private async Task SaveAsync()
     {
+        var (packet, plant, variety) = (Form!.Plant ?? "").Split(':', 4) is ["packet", var id, var of, var kind] ? (id, seeds.FirstOrDefault(x => x.Id == id)?.PlantId ?? of, kind) : ("", Form.Plant ?? "", "");
+        var planting = new Planting { Id = Form.Id ?? "", PlantId = plant, PacketId = packet, Variety = variety, PacketLeft = packet.Length > 0 ? Form.Left : SeedLeft.Unspecified, SeedsUsed = packet.Length > 0 ? Numbers.Read(Form.Used) : 0, BedId = Places.BedOf(Form.Bed), Patch = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds), Layout = Form.Layout, SpacingCm = Numbers.Read(Form.Apart), RowSpacingCm = Numbers.Read(Form.Rows), Count = Numbers.Read(Form.Count), StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" };
         try
         {
-            await Api.SavePlantingAsync(new Planting { PlantId = Form!.Plant ?? "", BedId = Form.Bed ?? "", StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" }, Context.RequestAborted);
+            try
+            {
+                planting = await Api.PlantAsync(planting, Context.RequestAborted);
+            }
+            catch (ApiValidationException ex) when (Later.Is(Context) && planting.Patch is not null && ex.Fields.Keys.All(f => f is "patch" or "id"))
+            {
+                // The bed has been measured again since. What went in is in all the same, and there's nobody here to ask where. If that has been said already, this finds it.
+                planting.Patch = null;
+                var note = $"{planting.Note}\nWhereabouts in the bed is left out: it didn't fit any more.".Trim();
+                if (note.Length <= 500) planting.Note = note;
+                await Api.PlantAsync(planting, Context.RequestAborted);
+            }
         }
         catch (ApiValidationException ex)
         {
+            if (Later.Is(Context)) Nav.NavigateTo(Later.Refused("/potager/plantings/new", ex));
             errors = ex.Fields;
+            // Sending it again is meant this time.
+            if (errors.ContainsKey("id")) Form!.Id = Guid.CreateVersion7().ToString();
             return;
         }
 
-        Nav.NavigateTo("/potager/garden");
+        // What's worth knowing about it is on its own page.
+        Nav.NavigateTo(planting.Warnings.Count > 0 ? "/potager/plantings/" + planting.Id : "/potager/garden");
     }
 }

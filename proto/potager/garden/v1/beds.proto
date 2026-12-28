@@ -23,7 +23,16 @@ service BedService {
     };
   }
 
-  // Replaces what's said of a bed.
+  // Adds more beds like one that's there: its kind, shape, size, sun, turn, reminders and what it holds underneath, each with the next number that's free ("Small box 2").
+  // On the map they go beside it, clear of everything; refused when there isn't room for them all. Nothing that's planted is copied. Each can be undone as a move.
+  rpc CopyBed(CopyBedRequest) returns (CopyBedResponse) {
+    option (google.api.http) = {
+      post: "/v1/beds/{id}:copy"
+      body: "*"
+    };
+  }
+
+  // Replaces what's said of a bed. Where it is on the map isn't said here: see GardenService.PlaceBed.
   rpc UpdateBed(UpdateBedRequest) returns (UpdateBedResponse) {
     option (google.api.http) = {
       put: "/v1/beds/{bed.id}"
@@ -44,6 +53,110 @@ enum BedKind {
   BED_KIND_POT = 2;
   // One tree or long-lived bush. It's looked after whether or not a planting is recorded.
   BED_KIND_TREE = 3;
+  // Above the ground, with sides.
+  BED_KIND_RAISED = 4;
+}
+
+enum BedShape {
+  BED_SHAPE_UNSPECIFIED = 0;
+  BED_SHAPE_RECTANGLE = 1;
+  BED_SHAPE_ROUND = 2;
+}
+
+// Something the map shows about a bed today.
+enum Mark {
+  MARK_UNSPECIFIED = 0;
+  // Its watering is due.
+  MARK_NEEDS_WATER = 1;
+  // A wicking box that's low, or will be tomorrow.
+  MARK_NEEDS_FILLING = 2;
+  // Something in it is ready to pick.
+  MARK_READY = 3;
+}
+
+// What was left in a wicking box when somebody looked: a guess in three words, or what its float showed.
+enum Found {
+  // Nobody looked.
+  FOUND_UNSPECIFIED = 0;
+  FOUND_EMPTY = 1;
+  FOUND_ABOUT_HALF = 2;
+  FOUND_NEARLY_FULL = 3;
+  // These are for a box with a float.
+  FOUND_THREE_QUARTERS = 4;
+  FOUND_QUARTER = 5;
+  FOUND_FULL = 6;
+}
+
+// The water under a wicking box. How much is left is an estimate, and is to be shown as one.
+message Water {
+  string bed_id = 1;
+  string bed_name = 2;
+  int32 reservoir_litres = 3;
+  // Zero when it isn't measured.
+  double area_m2 = 4;
+  // False when nothing can be worked out: it was never filled or isn't measured. says has why.
+  bool known = 5;
+  // 0 to 1.
+  double fraction_left = 6;
+  // "about a third left", "probably empty".
+  string about = 7;
+  // The day to have it filled by, YYYY-MM-DD, never in the past. Empty when that's months away.
+  string fill_by = 8;
+  // The day it's probably empty.
+  string empty_on = 9;
+  // A quarter or less.
+  bool low = 10;
+  bool empty = 11;
+  // RFC 3339, in UTC. Empty: never.
+  string last_filled_at = 12;
+  string last_filled_by = 13;
+  // In sentences: "Tuesday's rain probably filled it. An estimate: it learns each time you fill it."
+  string says = 14;
+  string weather_as_of = 15;
+  bool weather_stale = 16;
+  // How much more than the plain sum this box uses, 0.5 to 2.5. It starts at 1.2 and learns.
+  double factor = 17;
+  // Whom to thank for the weather, wherever this is shown.
+  string credit = 18;
+  string credit_url = 19;
+  // Its area's name, when there's more than one area.
+  string area_name = 20;
+  // It has a float that shows its level.
+  bool has_float = 21;
+  // When somebody last said what the float showed without filling it, since it was last filled, and what that was. RFC 3339, in UTC. Empty: nobody has.
+  string last_looked_at = 22;
+  Found last_showed = 23;
+  // Nothing has ever been recorded in it, so it's counted as full of something grown.
+  bool counted_as_planted = 24;
+}
+
+// Part of a bed, in whole centimetres across and down from the bed's own top left corner, before it's turned.
+message Patch {
+  int32 x_cm = 1;
+  int32 y_cm = 2;
+  int32 width_cm = 3;
+  int32 length_cm = 4;
+}
+
+// Somewhere in a bed with nothing in it.
+message FreeSpace {
+  string bed_id = 1;
+  string bed_name = 2;
+  Patch patch = 3;
+  // "north end", "south-west corner", "middle", "all of it".
+  string where = 4;
+  // The bed's area, when there's more than one.
+  string area_name = 5;
+}
+
+// Where something is on an area's map: its centre, in whole centimetres across and down from the map's top left corner.
+message Placement {
+  int32 x_cm = 1;
+  int32 y_cm = 2;
+  // Clockwise, 0 to 345 in steps of 15.
+  int32 turn_deg = 3;
+  // Which area. Empty: the one it's in, or the only one there is.
+  string area_id = 4;
 }
 
 enum Sun {
@@ -73,6 +186,26 @@ message Bed {
   int32 feed_every_weeks = 8;
   // What's in it now. Output only.
   repeated Growing growing = 9;
+  // Unspecified on create: a pot or a tree is round, anything else a rectangle. Unspecified on update: as it was.
+  BedShape shape = 10;
+  // Across, before it's turned, 10 to 5000. A round one's is its diameter, and a tree's is how far it spreads. Zero: not measured. Zero on update: as it was.
+  int32 width_cm = 11;
+  // Down, before it's turned. The same as the width of a round one.
+  int32 length_cm = 12;
+  // Absent: not on the map, which stops nothing. Taken on create, and not on update.
+  Placement placement = 13;
+  // What it holds underneath, 5 to 2000, for a wicking box: a bed, raised bed or pot. Zero: it isn't one. A wicking box has no reminder to water it.
+  int32 reservoir_litres = 14;
+  // It has a float that shows how full it is. Only for a wicking box; no unless said.
+  bool has_float = 19;
+  // Of what was read. A change drawn from an older one is refused. Empty on update: whatever is there is changed.
+  string revision = 15;
+  // For today. Output only, and only from GardenService.GetGarden.
+  repeated Mark marks = 16;
+  // Absent unless it's a wicking box. Output only.
+  Water water = 17;
+  // Its area's name, when there's more than one area and it's on a map. Output only.
+  string area_name = 18;
 }
 
 // One planting, as its bed shows it.
@@ -83,6 +216,13 @@ message Growing {
   string ready_on = 3;
   // Whether that day has come.
   bool ready = 4;
+  string variety = 5;
+  // Absent when nobody has said whereabouts in the bed it is.
+  Patch patch = 6;
+  // How many plants. Zero when it isn't said.
+  int32 count = 7;
+  // "Tomato family". Empty when nobody has said.
+  string family_name = 8;
 }
 
 message ListBedsRequest {}
@@ -98,6 +238,19 @@ message CreateBedRequest {
 message CreateBedResponse {
   // The bed as stored.
   Bed bed = 1;
+}
+
+message CopyBedRequest {
+  string id = 1;
+  // How many more, up to 20. Zero means one.
+  int32 count = 2;
+  // The first new one's identifier (UUID), if the client gives it: the same request sent twice adds them once. Empty: the server's own.
+  string first_id = 3;
+}
+
+message CopyBedResponse {
+  // As stored, in the order of their numbers. Empty when they'd been added already.
+  repeated Bed beds = 1;
 }
 
 message UpdateBedRequest {

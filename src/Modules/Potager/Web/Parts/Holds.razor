@@ -1,0 +1,20 @@
+@* How much water a wicking box holds. The estimate is only ever used when it's ticked and nothing's typed; assets/map.js puts the figure in words as the size is typed. *@
+<Field Id="litres" Label="@Label" Hint="@Hint" Error="@Error"><input class="box" type="number" min="5" max="2000" inputmode="numeric" id="litres" name="@(Name).Litres" value="@Litres" aria-describedby="litres-hint litres-error" /></Field>
+<div class="ticks">
+    <label class="pick"><input type="checkbox" name="@(Name).Guess" value="true" checked="@Guess" /><span data-guess="@Name" data-per="@Planters.LitresPerM2" data-round="@(Round ? "true" : null)">@(About is { } n ? $"Not sure: use about {n} litres, an estimate for this size" : "Not sure: use an estimate for its size")</span></label>
+    <label class="pick"><input type="checkbox" name="@(Name).Float" value="true" checked="@Float" />It has a float that shows its level</label>
+    @if (FloatError is not null) { <p class="wrong">@FloatError</p> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public string Label { get; set; } = "How much water it holds, litres";
+    [Parameter] public string Hint { get; set; } = "Its maker's leaflet will say.";
+    [Parameter] public string? Litres { get; set; }
+    [Parameter] public int? About { get; set; }
+    [Parameter] public bool Guess { get; set; }
+    [Parameter] public bool Float { get; set; }
+    [Parameter] public bool Round { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public string? FloatError { get; set; }
+}

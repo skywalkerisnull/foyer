@@ -22,7 +22,7 @@ service JobService {
     };
   }
 
-  // Takes back a tick made today.
+  // Takes back a tick: today's, unless another day is given.
   rpc UndoJob(UndoJobRequest) returns (UndoJobResponse) {
     option (google.api.http) = {
       post: "/v1/jobs/{id}:undo"
@@ -39,6 +39,10 @@ enum JobKind {
   JOB_KIND_SOW = 3;
   // Something ready to pick, or about to be.
   JOB_KIND_HARVEST = 4;
+  // A wicking box that's low, or will be tomorrow. Ticking it records a fill, as RecordFill does when nobody looked.
+  JOB_KIND_FILL = 5;
+  // Wicking boxes nobody has ever said were filled, all in one job, about the newest of them. Ticking it records a fill of each.
+  JOB_KIND_FIRST_FILL = 6;
 }
 
 message Job {
@@ -49,7 +53,7 @@ message Job {
   string title = 3;
   // "Every 2 days, last done on Thursday".
   string detail = 4;
-  // The bed, plant or planting it's about, by kind: a bed to water or feed, a plant to sow, a planting to pick.
+  // The bed, plant or planting it's about, by kind: a bed to water, feed or fill, a plant to sow, a planting to pick. Of boxes never filled, the newest.
   string about_id = 5;
   // It won't wait: something is ready now, or these are the last weeks to sow it.
   bool pressing = 6;
@@ -58,6 +62,14 @@ message Job {
   // The first day of this time round: when it was ready or due, or its sowing time began. The same for as long as it waits, and another when it
   // comes round again. Empty for one done today.
   string due_from = 8;
+  // The day it was ticked off, to give UndoJob. Empty for one still to do.
+  string done_on = 9;
+  // Whether the caller may take back the tick. A fill is taken back by whoever recorded it, or with "potager.plan".
+  bool may_undo = 10;
+  // For a box to fill: when it was first seen to be probably empty, RFC 3339 in UTC. The same for as long as it waits, and empty while it's only low.
+  string worse_from = 11;
+  // For a box to fill: when it was first seen to need it, RFC 3339 in UTC, so two on one day are told apart. Empty until it's been looked at.
+  string seen_from = 12;
 }
 
 message ListJobsRequest {}
@@ -70,12 +82,16 @@ message ListJobsResponse {
 
 message MarkJobDoneRequest {
   string id = 1;
+  // The day it was done, for one ticked without a connection and sent later. Empty means today.
+  string done_on = 2;
 }
 
 message MarkJobDoneResponse {}
 
 message UndoJobRequest {
   string id = 1;
+  // The day of the tick to take back. Empty means today.
+  string done_on = 2;
 }
 
 message UndoJobResponse {}

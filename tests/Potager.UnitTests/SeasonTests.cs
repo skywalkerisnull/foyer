@@ -96,6 +96,29 @@ public class SeasonTests
     }
 
     [Fact]
+    public void The_day_is_the_households_wherever_the_server_is()
+    {
+        var zones = new SetZones { Home = TimeZoneInfo.FindSystemTimeZoneById("Pacific/Auckland") };
+        var clock = new GardenClock(new FixedClock(new(2026, 6, 1, 12, 30, 0, TimeSpan.Zero)), zones);
+        Assert.Equal((D("2026-06-02"), D("2026-06-01")), (clock.Today, clock.DayOf(new(2026, 6, 1, 11, 59, 0, TimeSpan.Zero))));
+        // It's asked for each time, so moving house needs no restart.
+        zones.Home = TimeZoneInfo.FindSystemTimeZoneById("Australia/Perth");
+        Assert.Equal(D("2026-06-01"), clock.Today);
+    }
+
+    private sealed class SetZones : IZones
+    {
+        public required TimeZoneInfo Home { get; set; }
+        public Task<TimeZoneInfo> OfAsync(System.Security.Claims.ClaimsPrincipal user, CancellationToken ct = default) => throw new InvalidOperationException("The garden goes by the household's.");
+        public Task<TimeZoneInfo> OfAsync(string subject, CancellationToken ct = default) => throw new InvalidOperationException("The garden goes by the household's.");
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    [Fact]
     public void Weights_add_up_and_numbers_stay_apart()
     {
         var (tomato, basil) = (Guid.NewGuid(), Guid.NewGuid());

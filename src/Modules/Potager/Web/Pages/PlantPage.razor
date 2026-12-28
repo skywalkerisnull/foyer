@@ -7,7 +7,7 @@
 {
     <div class="wrap narrow">
         <div class="head"><h1>@title</h1></div>
-        @if (Kept is not null) { <p class="wrong">It's been planted or picked, so it's part of the garden's history. Take it off your list instead.</p> }
+        @if (Kept is not null) { <p class="wrong">It's been planted or picked, or there's seed of it, so it's part of the garden's history. Take it off your list instead.</p> }
         @if (plant is not null)
         {
             <section>
@@ -37,6 +37,10 @@
                     <Field Id="days2" Label="Days to harvest, at the latest" Error="@Error("days_to")">@Number("days2", "Form.DaysTo", Form.DaysTo, 3650)</Field>
                     <Field Id="space" Label="Centimetres apart, at the closest" Error="@Error("spacing_from_cm")">@Number("space", "Form.Space", Form.Space, 2000)</Field>
                     <Field Id="space2" Label="Centimetres apart, at the widest" Error="@Error("spacing_to_cm")">@Number("space2", "Form.SpaceTo", Form.SpaceTo, 2000)</Field>
+                    <Field Id="keeps" Label="Years its seed keeps" Error="@Error("seed_keeps_years")">@Number("keeps", "Form.Keeps", Form.Keeps, 50)</Field>
+                    <Field Id="family" Label="Its family" Hint="Related plants share pests, so it's best not to follow one with another in the same bed." Error="@Error("family")">
+                        <select class="box" id="family" name="Form.Family" aria-describedby="family-hint family-error">@foreach (var (value, name) in GardenText.Families) { <option value="@value" selected="@(Form.Family == value)">@name</option> }</select>
+                    </Field>
                     <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
                     <Field Id="source" Label="Where the figures came from" Error="@Error("source")"><input class="box" id="source" name="Form.Source" value="@Form.Source" maxlength="200" autocomplete="off" aria-describedby="source-error" /></Field>
                     <div class="btns"><button class="btn p">Save</button><a class="btn" href="/potager/plants">Cancel</a></div>
@@ -46,7 +50,7 @@
             {
                 <section>
                     <h2>Remove @plant.Name</h2>
-                    <p class="n">Only one that's never been planted or picked.</p>
+                    <p class="n">Only one that's never been planted or picked, with no seed of it.</p>
                     <form method="post" action="/potager/plants/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@plant.Id" /><div class="btns"><button class="btn danger">Remove</button></div></form>
                 </section>
             }
@@ -66,6 +70,8 @@
         public string? DaysTo { get; set; }
         public string? Space { get; set; }
         public string? SpaceTo { get; set; }
+        public string? Keeps { get; set; }
+        public Family Family { get; set; }
         public string? Note { get; set; }
         public string? Source { get; set; }
     }
@@ -99,6 +105,7 @@
             {
                 ("When to start it", GardenText.Window(plant)), ("How", plant.Start == Start.Unspecified ? "" : GardenText.Of(GardenText.Starts, plant.Start)),
                 ("Ready in", GardenText.Between(plant.DaysFrom, plant.DaysTo, "days")), ("Apart", GardenText.Between(plant.SpacingFromCm, plant.SpacingToCm, "cm")),
+                ("Its seed keeps", GardenText.Between(plant.SeedKeepsYears, 0, plant.SeedKeepsYears == 1 ? "year" : "years")), ("Family", Rotation.Name(plant.Family)),
             }.Where(f => f.Item2.Length > 0)];
         }
         else if (!may) throw new ApiForbiddenException();
@@ -106,7 +113,7 @@
         Form ??= plant is null ? new() { Chosen = true } : new()
         {
             Name = plant.Name, Chosen = plant.Chosen, Start = plant.Start, From = plant.SowFrom, To = plant.SowTo, Days = Numbers.Box(plant.DaysFrom), DaysTo = Numbers.Box(plant.DaysTo),
-            Space = Numbers.Box(plant.SpacingFromCm), SpaceTo = Numbers.Box(plant.SpacingToCm), Note = plant.Note, Source = plant.Source,
+            Space = Numbers.Box(plant.SpacingFromCm), SpaceTo = Numbers.Box(plant.SpacingToCm), Keeps = Numbers.Box(plant.SeedKeepsYears), Family = plant.Family, Note = plant.Note, Source = plant.Source,
         };
     }
 
@@ -117,7 +124,7 @@
             await Api.SavePlantAsync(new Plant
             {
                 Id = Id?.ToString() ?? "", Name = Form!.Name ?? "", Chosen = Form.Chosen, Start = Form.Start, SowFrom = Form.From, SowTo = Form.To, DaysFrom = Numbers.Read(Form.Days), DaysTo = Numbers.Read(Form.DaysTo),
-                SpacingFromCm = Numbers.Read(Form.Space), SpacingToCm = Numbers.Read(Form.SpaceTo), Note = Form.Note ?? "", Source = Form.Source ?? "",
+                SpacingFromCm = Numbers.Read(Form.Space), SpacingToCm = Numbers.Read(Form.SpaceTo), SeedKeepsYears = Numbers.Read(Form.Keeps), Family = Form.Family, Note = Form.Note ?? "", Source = Form.Source ?? "",
             }, Context.RequestAborted);
         }
         catch (ApiValidationException ex)

@@ -234,8 +234,8 @@
   ownWay.mine = weekOf;
   foyer.takes(ownWay);
   foyer.sends({
-    waiting: function () { return waiting().length > 0; },
-    says: function () { var n = waiting().length; return n === 0 ? '' : ' ' + (n === 1 ? '1 tick' : n + ' ticks') + " will be sent when you're back."; },
+    waiting: function () { return waiting().length; },
+    says: function () { var n = waiting().length; return n === 0 ? '' : ' ' + (n === 1 ? '1 tick' : n + ' ticks') + (foyer.offline() ? " will be sent when you're back." : ' still to send.'); },
     send: async function () {
       var ticks = waiting();
       for (var week of new Set(ticks.map(function (tick) { return tick.week; }))) {
