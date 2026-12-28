@@ -8,7 +8,7 @@ public static class WeatherLine
     public static string Of(HomeWeather weather, DateTimeOffset now, DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(weather);
-        if (weather.FetchedAt is not { } fetched || now - fetched >= HomeWeather.TooOld) return "";
+        weather = weather.Within(HomeWeather.TooOld, now);
         var hour = weather.Hours.Where(h => h.At <= now && now - h.At < TimeSpan.FromHours(2)).MaxBy(h => h.At);
         var rain = weather.Days.FirstOrDefault(d => d.Day == today)?.RainMm;
         return string.Join(" · ", ((string?[])
