@@ -120,7 +120,7 @@ public class FoodsJourneyTests(Containers containers, Browsers browsers) : Journ
         var page = visit.Page;
         await OpenAsync(page, "Solids");
         await Expect(Tray(page)).ToBeHiddenAsync();
-        var sheet = page.Locator("dialog.sheet");
+        var sheet = page.Locator("dialog.fd-sheet");
         await sheet.GetByRole(AriaRole.Button, new() { Name = "Allergens", Exact = true }).ClickAsync();
         await Expect(Food(page, "Banana")).ToBeHiddenAsync();
         await Food(page, "Milk").CheckAsync();
