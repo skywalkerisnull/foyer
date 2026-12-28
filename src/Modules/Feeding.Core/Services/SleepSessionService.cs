@@ -97,7 +97,8 @@ public class SleepSessionService
     /// Ends the most recent ongoing sleep session.
     /// </summary>
     /// <returns>True if a session was found and ended, false otherwise.</returns>
-    public async Task<bool> EndCurrentSleepSessionAsync()
+    /// <param name="at">When they woke, if that was before now. A sleep begun since goes on.</param>
+    public async Task<bool> EndCurrentSleepSessionAsync(DateTime? at = null)
     {
         using var context = _contextFactory.CreateDbContext();
 
@@ -115,6 +116,9 @@ public class SleepSessionService
             .OrderByDescending(s => s.StartTime)
             .FirstOrDefaultAsync();
 
+        var endTime = at ?? DateTime.UtcNow;
+        if (currentSession is not null && currentSession.StartTime >= endTime) return false;
+
         if (currentSession == null)
         {
             _logger.LogInformation("SleepSessionService: No active sleep session to end");
@@ -129,7 +133,6 @@ public class SleepSessionService
             return false;
         }
 
-        var endTime = DateTime.UtcNow;
         currentSession.EndTime = endTime;
         currentSession.DurationMinutes = (int)(endTime - currentSession.StartTime).TotalMinutes;
         currentSession.UpdatedAt = DateTime.UtcNow;

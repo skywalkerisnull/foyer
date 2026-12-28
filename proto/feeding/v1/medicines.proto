@@ -216,6 +216,8 @@ message GetDoseCheckRequest {
   bool vitamin_d = 4;
   // Whose, as BabyService says.
   int32 baby_id = 5;
+  // With a medicine: a dose already recorded that this would be instead of, so it isn't in its own way.
+  int32 but_id = 6;
 }
 message GetDoseCheckResponse {
   // Nothing is against it.
@@ -241,7 +243,12 @@ message CreateDoseRequest {
   int32 baby_id = 3;
 }
 message CreateDoseResponse { Dose dose = 1; }
-message UpdateDoseRequest { Dose dose = 1; int32 baby_id = 2; }
+message UpdateDoseRequest {
+  Dose dose = 1;
+  int32 baby_id = 2;
+  // Refuse another time or medicine, under this field's name, when that's too soon, more than the most, or of a medicine nobody has said this child has.
+  bool only_if_due = 3;
+}
 message UpdateDoseResponse { Dose dose = 1; }
 message DeleteDoseRequest { int32 id = 1; int32 baby_id = 2; }
 message DeleteDoseResponse {}

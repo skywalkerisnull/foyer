@@ -37,7 +37,7 @@ internal sealed class NappyGrpcService(Records records, FeedingService feeds) : 
         var problems = new Problems();
         var entry = new FeedingEntry { ClientId = problems.ClientId(nappy.ClientId), DateTime = problems.Time(nappy.Time, "time", records.Now) };
         Apply(entry, nappy, problems);
-        return new() { Nappy = ToContract(await records.MakeOnceAsync(entry.ClientId, What, IsNappy, () => feeds.CreateEntryAsync(entry), context.CancellationToken)) };
+        return new() { Nappy = ToContract(await records.MakeOnceAsync(entry.ClientId, What, IsNappy, () => feeds.CreateEntryAsync(entry, logged: request.LoggedTime?.ToDateTime()), context.CancellationToken)) };
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]

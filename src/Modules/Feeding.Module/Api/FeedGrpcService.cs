@@ -43,7 +43,7 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds, Tur
             RefuseOff(new(), feed, problems);
             problems.Unless(!request.OnlyIfDue || !feed.VitaminD || await medicines.GetVitaminDClashAsync(entry.DateTime) is null, "only_if_due", "It's too soon for vitamin D, or more than the most.");
             problems.ThrowIfAny();
-            return await feeds.CreateEntryAsync(entry);
+            return await feeds.CreateEntryAsync(entry, logged: request.LoggedTime?.ToDateTime());
         }, context.CancellationToken);
     }
 

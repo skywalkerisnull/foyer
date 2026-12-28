@@ -98,7 +98,7 @@
     if (!(form instanceof HTMLFormElement) || !LOG.test(form.getAttribute('action') ?? '')) return;
     sent = form;
     then = event.submitter?.name === 'then' ? reaction(form) : null;
-    if (form.elements.ended) form.elements.ended.value = new Date().toISOString();
+    for (const name of ['ended', 'pressed']) if (form.elements[name]) form.elements[name].value = new Date().toISOString();
     const wrong = foyer.offline() && mistake(form);
     if (!wrong) return;
     event.preventDefault();

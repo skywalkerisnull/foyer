@@ -114,7 +114,11 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
             seen(mine, Forms.Seen(p["seen"]));
             try
             {
-                await api.ChangeAsync(kind, id, mine, home.Zone.Id, ct);
+                if (mine is Dose moved)
+                {
+                    if (await MoveAsync(id, moved, p, ct) is { } asked) return new(false, p, asked);
+                }
+                else await api.ChangeAsync(kind, id, mine, home.Zone.Id, ct);
                 return new(true, p, Logbook.NoErrors);
             }
             catch (ApiChangedException)
@@ -141,6 +145,25 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
         catch (ApiValidationException e)
         {
             return new(false, p, Named(e));
+        }
+    }
+
+    /// <summary>A dose moved, or of another medicine, is asked about as a new one is (<see cref="Logbook"/>): null once it's changed.</summary>
+    private async Task<Dictionary<string, string>?> MoveAsync(int id, Dose dose, Posted p, CancellationToken ct)
+    {
+        try
+        {
+            await api.ChangeIfDueAsync(id, dose, ct);
+            return null;
+        }
+        catch (ApiValidationException e) when (e.Fields.ContainsKey("only_if_due"))
+        {
+            var against = await api.DoseCheckAsync(dose.MedicineId, dose.Time?.ToDateTime(), ct, but: id);
+            var sure = $"{dose.MedicineId} {p["date"]} {p["time"]} {against.NearTime?.Seconds} {against.Given}";
+            // No longer so, or they've said yes to just this.
+            if (!against.Fine && p["sure"] != sure) return new() { ["sure"] = home.Against(against), ["sure_of"] = sure };
+            await api.ChangeAsync("dose", id, dose, home.Zone.Id, ct);
+            return null;
         }
     }
 

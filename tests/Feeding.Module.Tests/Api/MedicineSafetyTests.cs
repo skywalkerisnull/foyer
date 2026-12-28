@@ -98,6 +98,35 @@ public class MedicineSafetyTests(Containers containers)
     }
 
     [Fact]
+    public async Task One_moved_too_near_another_is_told_why_not_and_isnt_in_its_own_way()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var id = (await api.PostAsync<Medicine>("medicines", Of("Panadol"))).Id;
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = id, Time = Rest.Ago(9) });
+        var dose = await api.PostAsync<Dose>("doses", new Dose { MedicineId = id, Time = Rest.Ago(2) });
+        var at = $"doses/{dose.Id}?only_if_due=true";
+        // An hour either way is only nearer to itself.
+        dose.Time = Rest.Ago(3);
+        dose = await api.PutAsync<Dose>(at, dose);
+        dose.Time = Rest.Ago(7);
+        Assert.Equal(["only_if_due"], (await api.RefusedAsync(HttpMethod.Put, at, dose)).Keys);
+        var check = await api.GetAsync<GetDoseCheckResponse>($"doses:check?medicine_id={id}&but_id={dose.Id}&time={Uri.EscapeDataString(dose.Time.ToDateTime().ToString("O"))}");
+        Assert.Equal((false, 0), (check.Fine, check.Given));
+        Assert.NotNull(check.NearTime);
+        // It was given then, whatever anyone thinks of it.
+        dose = await api.PutAsync<Dose>($"doses/{dose.Id}", dose);
+        // Too near already, and only its notes are changed.
+        dose.Notes = "Half spat out";
+        dose = await api.PutAsync<Dose>(at, dose);
+        // To another medicine, that has one near.
+        var other = (await api.PostAsync<Medicine>("medicines", Of("Nurofen"))).Id;
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = other, Time = Rest.Ago(6) });
+        dose.MedicineId = other;
+        Assert.Equal(["only_if_due"], (await api.RefusedAsync(HttpMethod.Put, at, dose)).Keys);
+    }
+
+    [Fact]
     public async Task Two_parents_giving_it_at_once_arent_both_told_its_fine()
     {
         await using var app = await FeedingApp.StartAsync(containers);

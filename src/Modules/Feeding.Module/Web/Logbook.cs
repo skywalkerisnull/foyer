@@ -96,15 +96,18 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         var feed = new Feed { ClientId = p["client_id"] };
         forms.Fill(feed, p, errors);
         if (errors.Count > 0) return null;
-        var made = await AskedAsync(p, errors, "vitamin-d", due => api.AddAsync(feed, ct, due), () => api.VitaminDCheckAsync(feed.Time?.ToDateTime(), ct));
+        var made = await AskedAsync(p, errors, "vitamin-d", due => api.AddAsync(feed, ct, due, Pressed(p)), () => api.VitaminDCheckAsync(feed.Time?.ToDateTime(), ct));
         return made is null ? null : $"Feed recorded, {home.When(made.Time)}";
     }
+
+    /// <summary>When Save was pressed on one a phone kept: by then it's no longer now.</summary>
+    private static DateTime? Pressed(Posted p) => p["later"] == "true" ? Forms.Seen(p["pressed"])?.ToDateTime() : null;
 
     private async Task<string?> NappyAsync(Posted p, Dictionary<string, string> errors, CancellationToken ct)
     {
         var nappy = new Nappy { ClientId = p["client_id"] };
         forms.Fill(nappy, p, errors);
-        return errors.Count > 0 ? null : $"Nappy recorded, {home.When((await api.AddAsync(nappy, ct)).Time)}";
+        return errors.Count > 0 ? null : $"Nappy recorded, {home.When((await api.AddAsync(nappy, ct, Pressed(p))).Time)}";
     }
 
     private async Task<string?> StartAsync(Posted p, Dictionary<string, string> errors, CancellationToken ct)

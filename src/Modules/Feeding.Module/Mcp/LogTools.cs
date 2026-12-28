@@ -199,7 +199,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         return tell.Of(await tell.ChangeAsync<Dose>("dose", id, d => (d.MedicineId, d.Notes, d.Time) = (medicineId ?? d.MedicineId, notes ?? d.Notes, tell.At(time) ?? d.Time), ct));
     }
 
-    [Rpc("GetDose", "GetMedicine", "ListBabies")]
+    [Rpc("GetDose", "GetDoseCheck", "ListBabies")]
     private async Task<string?> SaysChangeDose(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
         using var whose = tell.Only(await tell.ChildAsync(Telling.HeldOr<string>(call, "child")));
@@ -207,9 +207,10 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         var time = tell.At(Telling.HeldOr<string>(call, "time")) ?? dose.Time;
         var medicine = Telling.HeldOr<int?>(call, "medicineId") ?? dose.MedicineId;
         if (time.Equals(dose.Time) && medicine == dose.MedicineId) return null;
-        var to = medicine == dose.MedicineId ? null : await api.GetAsync<Medicine>("medicine", medicine, ct);
-        var (name, unsaid) = (to?.Name ?? dose.MedicineName, to is { ForBaby.Said: false });
-        return tell.Say($"Change the dose of {AsksFirstAttribute.Named(dose.MedicineName)} given {tell.Said(dose.Time)} to {AsksFirstAttribute.Named(name)}, given {tell.Said(time)}.{(unsaid ? " Nobody has said this child has it." : "")}");
+        var check = await api.DoseCheckAsync(medicine, time.ToDateTime(), ct, but: dose.Id);
+        // It's known already that they were given this one.
+        if (medicine == dose.MedicineId) check.Unsaid = false;
+        return tell.Say($"Change the dose of {AsksFirstAttribute.Named(dose.MedicineName)} given {tell.Said(dose.Time)} to {AsksFirstAttribute.Named(check.Medicine?.Name ?? dose.MedicineName)}, given {tell.Said(time)}. {tell.Against(check)}".TrimEnd());
     }
 
     [NeedsFeature(Switches.Measurements)]

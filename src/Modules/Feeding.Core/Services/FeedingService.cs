@@ -88,7 +88,7 @@ public class FeedingService
     /// </summary>
     private static readonly TimeSpan AutoEndSleepRecencyWindow = TimeSpan.FromMinutes(5);
 
-    public Task<FeedingEntry> CreateEntryAsync(FeedingEntry entry, Guid? submissionKey = null)
+    public Task<FeedingEntry> CreateEntryAsync(FeedingEntry entry, Guid? submissionKey = null, DateTime? logged = null)
     {
         // Nonce dedup wraps the whole flow so a tap-twice/retry collapses
         // onto the same FeedingEntry row without running the auto-end-sleep
@@ -96,12 +96,12 @@ public class FeedingService
         if (_dedup is not null)
         {
             return _dedup.RunIdempotentAsync("feed", submissionKey,
-                () => CreateEntryCoreAsync(entry));
+                () => CreateEntryCoreAsync(entry, logged));
         }
-        return CreateEntryCoreAsync(entry);
+        return CreateEntryCoreAsync(entry, logged);
     }
 
-    private async Task<FeedingEntry> CreateEntryCoreAsync(FeedingEntry entry)
+    private async Task<FeedingEntry> CreateEntryCoreAsync(FeedingEntry entry, DateTime? logged)
     {
         // Determine UTC for the recency check up-front so we can branch consistently.
         var entryUtc = entry.DateTime.Kind switch
@@ -112,7 +112,10 @@ public class FeedingService
             _ => entry.DateTime.ToUniversalTime()
         };
 
-        var ageFromNow = DateTime.UtcNow - entryUtc;
+        // One a phone kept while there was no signal was "now" when it was logged, and not when it arrives.
+        var arrived = DateTime.UtcNow;
+        var now = logged is { } then && then < arrived ? then : arrived;
+        var ageFromNow = now - entryUtc;
         var isRealTimeRecord = ageFromNow <= AutoEndSleepRecencyWindow;
 
         // Only end the active sleep session for real-time records. Backfilling
@@ -123,7 +126,7 @@ public class FeedingService
             try
             {
                 _logger.LogInformation("FeedingService: Attempting to end sleep session before creating real-time feeding entry");
-                var sleepWasEnded = await _sleepSessionService.EndCurrentSleepSessionAsync();
+                var sleepWasEnded = await _sleepSessionService.EndCurrentSleepSessionAsync(now);
                 if (sleepWasEnded)
                 {
                     _logger.LogInformation("FeedingService: Successfully ended active sleep session");

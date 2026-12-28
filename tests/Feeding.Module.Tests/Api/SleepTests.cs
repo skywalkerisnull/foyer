@@ -102,4 +102,34 @@ public class SleepTests(Containers containers)
         using var woke = await api.PostAsync("/feeding/v1/sleeps/0:end?start_client_id=" + id, null, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, woke.StatusCode);
     }
+
+    /// <summary>With no signal for longer than what counts as just now, it's still what woke them.</summary>
+    [Theory, InlineData("feed"), InlineData("nappy")]
+    public async Task What_a_phone_kept_wakes_them_when_it_was_logged(string kind)
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=UTC");
+        using var api = await app.ApiAsync();
+        var browser = await app.SignInAsync("sam");
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(3), SaidTime = Rest.Ago(3) });
+        async Task<Sleep> SendAsync(double pressed, double had)
+        {
+            var (page, at) = (await browser.PageAsync($"/feeding/log/{kind}"), DateTime.UtcNow.AddHours(-had));
+            (string, string?)[] typed = [("pressed", $"{DateTime.UtcNow.AddHours(-pressed):O}"), ("date", $"{at:yyyy-MM-dd}"), ("time", $"{at:HH:mm}"), kind == "feed" ? ("formula", "true") : ("wet", "1")];
+            var (action, fields) = Browsing.Form(page, "log-" + kind, typed);
+            using var late = new HttpRequestMessage(HttpMethod.Post, action) { Content = new FormUrlEncodedContent(fields), Headers = { { "X-Foyer-Change", Rest.NewId() } } };
+            using (await browser.SendAsync(late, TestContext.Current.CancellationToken)) { }
+            return (await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps[0];
+        }
+
+        // Before they fell asleep, and one put in long after it was had.
+        Assert.Null((await SendAsync(4, 4)).EndTime);
+        Assert.Null((await SendAsync(0.5, 2)).EndTime);
+        var ended = (await SendAsync(1, 1)).EndTime;
+        Assert.NotNull(ended);
+        Assert.InRange((DateTime.UtcNow - ended.ToDateTime()).TotalMinutes, 58, 63);
+        // The next sleep, begun since, isn't ended by one from before it.
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(0.4), SaidTime = Rest.Ago(0.4) });
+        Assert.Null((await SendAsync(0.7, 0.7)).EndTime);
+        Assert.Equal(kind == "feed" ? 4 : 0, (await api.GetAsync<ListFeedsResponse>("feeds")).Feeds.Count);
+    }
 }

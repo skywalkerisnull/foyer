@@ -102,6 +102,8 @@ message CreateFeedRequest {
   bool only_if_due = 2;
   // Whose, as BabyService says.
   int32 baby_id = 3;
+  // When it was logged, if that's a while ago because it couldn't be sent. One logged as it was had ends a sleep still going then.
+  google.protobuf.Timestamp logged_time = 4;
 }
 message CreateFeedResponse { Feed feed = 1; }
 message UpdateFeedRequest { Feed feed = 1; int32 baby_id = 2; }
