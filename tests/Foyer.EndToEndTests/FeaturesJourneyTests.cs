@@ -82,11 +82,12 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         await page.GetByLabel("Seats", new() { Exact = true }).FillAsync("6");
         await page.Keyboard.PressAsync("Enter");
         await Expect(seats).ToContainTextAsync("Changed by alex on");
+        await Expect(seats.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
         await Expect(page.Locator("main form.setting")).ToHaveCountAsync(1);
         if (script) await Expect(page.Locator("[id='alpha.seats-save']")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Changed (1)" }).ClickAsync();
         await Expect(page.GetByLabel("Seats", new() { Exact = true })).ToHaveValueAsync("6");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Put back seats, to 4" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Put back to 4: seats" }).ClickAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("Nothing has been changed");
         await page.GetByRole(AriaRole.Link, new() { Name = "Past changes" }).ClickAsync();
         await Expect(page.Locator("ol.changes li").First).ToContainTextAsync("From 6 to usual, by alex");

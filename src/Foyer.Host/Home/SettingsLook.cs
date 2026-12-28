@@ -15,13 +15,15 @@ public sealed record SettingsView(string? Search, bool Changed)
 
     public static SettingsView Of(string? search, string? show) => new(search?.Trim() is { Length: > 0 } said ? said[..Math.Min(said.Length, 80)] : null, show == "changed");
 
-    public string Address(string? error = null)
+    /// <param name="saved">The id on the page of what was just changed: the address goes to it, so that a browser without JavaScript does too.</param>
+    public string Address(string? error = null, string? saved = null)
     {
         var said = new List<string>();
         if (Search is { } q) said.Add("q=" + Uri.EscapeDataString(q));
         if (Changed) said.Add("show=changed");
         if (error is not null) said.Add("error=" + Uri.EscapeDataString(error));
-        return said.Count == 0 ? "/settings" : "/settings?" + string.Join('&', said);
+        if (saved is not null) said.Add("saved=" + Uri.EscapeDataString(saved));
+        return (said.Count == 0 ? "/settings" : "/settings?" + string.Join('&', said)) + (saved is null ? "" : "#" + Uri.EscapeDataString(saved));
     }
 }
 
@@ -51,6 +53,17 @@ internal static class SettingsLook
 
     public static bool IsChanged(FeatureContract f) => f.On != f.UsuallyOn || f.Subjects.Any(s => s.HasChosen);
 
+    /// <summary>Turned off, or open to others than it was to begin with.</summary>
+    public static bool IsChanged(Part p, ModuleInfo info) => !p.On || p.LetInOnly != info.StartsClosed || !p.LetInOnly && p.AdultsOnly != info.AdultsOnly;
+
+    /// <summary>The models chosen and the yeses given: none of either is there until somebody says so.</summary>
+    public static int Changes(ListModelsResponse models) =>
+        (models.Chosen.Length > 0 ? 1 : 0) + models.Parts.Sum(p => (p.Chosen.Length > 0 ? 1 : 0) + p.Uses.Count(u => u.Chosen.Length > 0) + p.Recipients.Count(r => r.Agreed));
+
+    /// <summary>What that section can be found by.</summary>
+    public static IEnumerable<string> Says(ListModelsResponse models) =>
+        ["AI models", "Which model answers, and who may be sent what", .. models.Models.SelectMany(m => new[] { m.Title, m.SentTo }), .. models.Parts.SelectMany(p => p.Uses.SelectMany(u => new[] { u.Title, u.Description }).Prepend(p.Name))];
+
     /// <summary>Every word looked for is somewhere in what the page says of it.</summary>
     public static bool Shown(SettingsView view, bool changed, IEnumerable<string> says) => (!view.Changed || changed)
         && (view.Search?.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => says.Any(s => CultureInfo.InvariantCulture.CompareInfo.IndexOf(s, word, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0)) ?? true);
@@ -78,7 +91,7 @@ internal static class SettingsLook
 
         if (s.HasAfterRestart) said.Add($"In use: {Words(s, s.Value)}. After a restart: {Words(s, s.AfterRestart)}.");
         if (s.Needs.Length > 0) said.Add($"To change it you'd have to be allowed \u201c{s.Needs}\u201d, which an adult can do in People.");
-        else if (s.ForEachPerson) said.Add("Each person may have their own.");
+        else if (s.ForEachPerson && !s.Fixed) said.Add("Each person may have their own.");
         return string.Join(' ', said);
     }
 
@@ -92,6 +105,9 @@ internal static class SettingsLook
     /// <summary>Who to ask, when it isn't as it usually is.</summary>
     public static string Changed(string by, Google.Protobuf.WellKnownTypes.Timestamp? on, TimeZoneInfo zone) => on is not { } at ? ""
         : $"Changed{(by.Length > 0 ? " by " + by : "")} on {TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), zone).ToString("d MMMM", CultureInfo.GetCultureInfo("en-AU"))}.";
+
+    /// <summary>"Put back to on". Long words are cut short.</summary>
+    public static string Back(Contract s) => Words(s, s.UsualValue) is { Length: > 40 } all ? all[..39].TrimEnd() + "…" : Words(s, s.UsualValue);
 
     /// <summary>What a form says, as the API takes it: an order is a box for each place, and a length of time or a size is a number of the unit shown.</summary>
     public static string Posted(IFormCollection form)

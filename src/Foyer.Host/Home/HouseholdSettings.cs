@@ -246,6 +246,12 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     public Task ChooseAsync(Setting setting, string? value, Asker who, CancellationToken ct) =>
         WriteAsync([SettingChange.Value(setting.Id, From.Household, value == UsualOf(setting) ? null : value)], who, ct);
 
+    /// <summary>Takes back the home's choice, if it's still the one that was seen. Looked at with the version held, so nothing newer slips in between.</summary>
+    /// <param name="seen">Null when it doesn't matter what it was.</param>
+    public Task PutBackAsync(Setting setting, string? seen, Asker who, CancellationToken ct) =>
+        WriteAsync([new(setting.Id, From.Household, said => seen is null || said.Value is null || said.Value == seen ? said with { Value = null }
+            : throw new SettingRefusedException($"{setting.Title} was changed to {SettingWords.Of(setting.Kind, said.Value, setting.Choices)} since that page was opened, so it wasn't put back."))], who, ct);
+
     /// <summary>Everything chosen for a subject that's gone, features this version no longer has among them.</summary>
     public async Task ForgetAsync(string part, string subject, CancellationToken ct)
     {

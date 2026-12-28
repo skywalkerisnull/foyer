@@ -160,6 +160,8 @@ message UpdateSettingResponse {
 
 message ResetSettingRequest {
   string id = 1;
+  // What the caller was shown as chosen. Given, it's INVALID_ARGUMENT when something else has been chosen since, so nobody's newer choice is taken back unseen.
+  optional string chosen = 2;
 }
 
 message ResetSettingResponse {

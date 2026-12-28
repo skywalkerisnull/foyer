@@ -10,7 +10,7 @@ else
         <input type="hidden" name="id" value="@Of.Id" />
         <input type="hidden" name="on" value="false" />
         <ViewFields Of="View" />
-        <span class="grow"><strong id="@(Of.Id + "-title")">@Of.Title</strong><small id="@(Of.Id + "-about")">@Of.Description @(Of.On == Of.UsuallyOn ? "Usual." : SettingsLook.Changed(Of.ChangedBy, Of.ChangedAt, Zone))</small></span>
+        <span class="grow"><strong id="@(Of.Id + "-title")">@Of.Title</strong><small id="@(Of.Id + "-about")">@Of.Description @(Of.On == Of.UsuallyOn ? "Usual." : SettingsLook.Changed(Of.ChangedBy, Of.ChangedAt, Zone))</small>@if (Saved == Of.Id) { <small role="status">Saved.</small> }</span>
         <label class="onoff"><input class="sw2" id="@(Of.Id + "-value")" type="checkbox" role="switch" name="on" value="true" checked="@Of.On" aria-labelledby="@(Of.Id + "-title")" aria-describedby="@(Of.Id + "-about")" /></label>
         <button class="btn save" id="@(Of.Id + "-save")" aria-label="Save @Of.Title.ToLowerInvariant()">Save</button>
         @if (Of.ChangedAt is not null) { <a class="past" href="/settings/changes?of=@Uri.EscapeDataString(Of.Id)" aria-label="Past changes to @Of.Title.ToLowerInvariant()">Past changes</a> }
@@ -32,7 +32,7 @@ else if (Of.On && Of.Subjects.Count > 0)
                 <input type="hidden" name="subject" value="@s.Id" />
                 <input type="hidden" name="on" value="false" />
                 <ViewFields Of="View" />
-                <span class="grow">@s.Name<small>@(s.On ? "" : "Off. " + SettingsLook.Changed(s.ChangedBy, s.ChangedAt, Zone))</small></span>
+                <span class="grow">@s.Name<small>@(s.On ? "" : "Off. " + SettingsLook.Changed(s.ChangedBy, s.ChangedAt, Zone))</small>@if (Saved == id) { <small role="status">Saved.</small> }</span>
                 <label class="onoff"><input class="sw2" id="@(id + "-value")" type="checkbox" role="switch" name="on" value="true" checked="@s.On" aria-label="@Of.Title for @s.Name" /></label>
                 <button class="btn save" id="@(id + "-save")" aria-label="Save @Of.Title.ToLowerInvariant() for @s.Name">Save</button>
             </form>
@@ -50,4 +50,6 @@ else if (Of.Subjects.Any(s => s.HasChosen))
     [Parameter, EditorRequired] public string Part { get; set; } = "";
     [Parameter, EditorRequired] public TimeZoneInfo Zone { get; set; } = null!;
     [Parameter] public SettingsView View { get; set; } = SettingsView.All;
+    /// <summary>The id on the page of what was just saved.</summary>
+    [Parameter] public string? Saved { get; set; }
 }

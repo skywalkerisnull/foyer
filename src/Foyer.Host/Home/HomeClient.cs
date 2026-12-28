@@ -38,7 +38,14 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         SendAsync<Contracts.Home.V1.Setting>(HttpMethod.Put, "v1/settings/" + Uri.EscapeDataString(id), new UpdateSettingRequest { Value = value }, ct);
 
     /// <summary>What the household chose, taken back.</summary>
-    public Task ResetSettingAsync(string id, CancellationToken ct = default) => SendAsync<Contracts.Home.V1.Setting>(HttpMethod.Post, $"v1/settings/{Uri.EscapeDataString(id)}:reset", new ResetSettingRequest(), ct);
+    /// <param name="chosen">What it was seen to be, so that a newer choice isn't taken back unseen.</param>
+    public Task ResetSettingAsync(string id, string? chosen, CancellationToken ct = default)
+    {
+        var back = new ResetSettingRequest();
+        if (chosen is not null) back.Chosen = chosen;
+        return SendAsync<Contracts.Home.V1.Setting>(HttpMethod.Post, $"v1/settings/{Uri.EscapeDataString(id)}:reset", back, ct);
+    }
+
     /// <param name="id">One's alone, or empty for them all.</param>
     public async Task<IReadOnlyList<Contracts.Home.V1.PastChange>> SettingChangesAsync(string id, CancellationToken ct = default) =>
         (await SendAsync<ListSettingChangesResponse>(HttpMethod.Get, "v1/setting-changes?id=" + Uri.EscapeDataString(id), null, ct)).Changes;

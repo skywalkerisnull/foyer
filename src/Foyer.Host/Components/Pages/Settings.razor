@@ -5,7 +5,7 @@
 @inject IZones Zones
 @inject IConfiguration Configuration
 <PageTitle>Settings</PageTitle>
-@if (yours is not null)
+@if (ready)
 {
     <div class="wrap narrow">
         <div class="head"><h1>Settings</h1></div>
@@ -26,26 +26,28 @@
             </nav>
         }
         else if (!view.IsAll) { <div class="btns"><a class="btn" href="/settings">All settings</a></div> }
-        @if (mine.Count > 0 || view.IsAll)
+        @if (Saved is { Length: > 0 } && !shown.Contains(Saved)) { <p class="note" role="status">Saved.</p> }
+        @if (mine.Count > 0 || pages.Count > 0)
         {
             <section>
                 <h2>Yours</h2>
-                @foreach (var s in mine) { <YourSettingRow @key="s.Id" Of="s" View="view" /> }
-                @if (view.IsAll) { <p class="n">Your <a href="/time-zone">time zone</a> and <a href="/notifications">notifications</a> have pages of their own.</p> }
+                @foreach (var s in mine) { <YourSettingRow @key="s.Id" Of="s" View="view" Saved="@Saved" /> }
+                @foreach (var p in pages) { <a class="li" href="@p.Address"><span class="grow"><strong>@p.Title</strong><small>@p.About</small></span></a> }
             </section>
         }
-        @if (!view.IsAll && mine.Count == 0 && groups.Count == 0 && features.Count == 0) { <p role="status">@(view.Search is { } q ? $"No setting has \u201c{q}\u201d in it." : "Nothing has been changed: everything is as usual.")</p> }
-        @if (parts is not null)
+        @if (!view.IsAll && shown.Count == 0) { <p role="status">@(view.Search is { } q ? $"Nothing here has \u201c{q}\u201d in it." : "Nothing has been changed: everything is as usual.")</p> }
+        @if (parts.Count > 0 || adult && view.IsAll)
         {
             <section>
                 <h2>Parts</h2>
                 @foreach (var p in parts)
                 {
-                    <form class="li part now" method="post" action="/settings/part">
+                    <form class="li part now" id="@("part-" + p.Id)" method="post" action="/settings/part">
                         <AntiforgeryToken />
+                        <ViewFields Of="view" />
                         <input type="hidden" name="id" value="@p.Id" />
                         <AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" />
-                        <span class="grow"><strong>@p.Name</strong><small>@(p.On && !p.Answering ? "Not running just now" : p.About)</small></span>
+                        <span class="grow"><strong>@p.Name</strong><small>@(p.On && !p.Answering ? "Not running just now" : p.About)</small>@if (Saved == "part-" + p.Id) { <small role="status">Saved.</small> }</span>
                         <label class="only"><span class="unseen">Who can open @p.Name</span>
                             <select id="who-@p.Id" name="who">@if (!p.NoChildren) { <option value="everyone" selected="@(!p.LetInOnly && !p.AdultsOnly)">Everyone</option> }<option value="adults" selected="@(!p.LetInOnly && p.AdultsOnly)">Adults</option><option value="let-in" selected="@p.LetInOnly">Only those let in</option></select>
                         </label>
@@ -71,23 +73,26 @@
                 }
                 <p class="n">A part that's turned off leaves the switcher, Home and search, and anything other parts showed from it goes too. The rest carries on. Its records stay, so turning it back on returns everything.</p>
             </section>
+        }
+        @if (weather)
+        {
             <section>
                 <h2>Weather</h2>
                 <p>Say roughly where home is, and Foyer keeps the forecast for the parts that use it.</p>
                 <div class="btns"><a class="btn" href="/weather/place">Where home is</a><a class="btn" href="/weather">The weather</a></div>
             </section>
-            @if (models is not null) { <ModelSettings Of="models" /> }
         }
+        @if (models is not null) { <ModelSettings Of="models" View="view" Saved="@Saved" /> }
         @foreach (var group in groups)
         {
             <section>
                 <h2>@NameOf(group.Part)</h2>
-                @foreach (var s in group.First) { <SettingRowForm @key="s.Id" Of="s" Zone="zone" View="view" /> }
+                @foreach (var s in group.First) { <SettingRowForm @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" /> }
                 @if (group.More.Count > 0)
                 {
-                    <details class="more">
+                    <details class="more" open="@group.More.Any(s => s.Id == Saved)">
                         <summary>More in @NameOf(group.Part) (@group.More.Count)</summary>
-                        @foreach (var s in group.More) { <SettingRowForm @key="s.Id" Of="s" Zone="zone" View="view" /> }
+                        @foreach (var s in group.More) { <SettingRowForm @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" /> }
                     </details>
                 }
             </section>
@@ -96,7 +101,7 @@
         {
             <section>
                 <h2>What's used in @NameOf(group.Key)</h2>
-                @foreach (var f in group) { <FeatureRow Of="f" Part="@NameOf(f.Part)" Zone="zone" View="view" /> }
+                @foreach (var f in group) { <FeatureRow Of="f" Part="@NameOf(f.Part)" Zone="zone" View="view" Saved="@Saved" /> }
                 <p class="n">What's off is hidden and takes nothing new. Nothing is deleted: turned on again, it's all there.</p>
             </section>
         }
@@ -106,14 +111,20 @@
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] public string? Error { get; set; }
-    private IReadOnlyList<Part>? parts;
+    [SupplyParameterFromQuery] public string? Saved { get; set; }
+    private IReadOnlyList<Part> parts = [];
     [SupplyParameterFromQuery] public string? Q { get; set; }
     [SupplyParameterFromQuery] public string? Show { get; set; }
     private bool adult;
     private string me = "";
     private SettingsView view = SettingsView.All;
     private int changed;
-    private IReadOnlyList<YourSetting>? yours;
+    private bool weather;
+    /// <summary>What's decided on a page of its own.</summary>
+    private List<(string Address, string Title, string About)> pages = [];
+    /// <summary>The ids on the page of everything that's in the list.</summary>
+    private HashSet<string> shown = [];
+    private bool ready;
     private IReadOnlyList<YourSetting> mine = [];
     private IReadOnlyList<SettingsLook.Group> groups = [];
     private ListModelsResponse? models;
@@ -126,22 +137,40 @@
         (adult, view) = (Context.User.IsAdult(), SettingsView.Of(Q, Show));
         zone = await Zones.OfAsync(Context.User, ct);
         var all = await Api.YourSettingsAsync(ct);
-        mine = [.. all.Where(s => SettingsLook.Shown(view, s.HasChosen, [s.Title, s.Description, "yours", .. s.Choices.Select(c => c.Name)]))];
+        mine = [.. all.Where(s => Shown(s.HasChosen, [s.Title, s.Description, "Yours", .. s.Choices.Select(c => c.Name)]))];
+        changed = all.Count(s => s.HasChosen);
+        Page("/time-zone", "Your time zone", "What time it is for you, wherever you are.", (await Api.TimeZoneAsync(ct)).Chosen.Length > 0);
+        Page("/notifications", "Your notifications", "What you're told about, and on which phones.", (await Api.KindsAsync(ct)).Any(k => k.Enabled != k.DefaultEnabled));
         if (adult)
         {
             var (homes, uses) = (await Api.SettingsAsync(ct), await Api.FeaturesAsync(ct));
             groups = SettingsLook.Groups(homes, view, NameOf);
             features = SettingsLook.Features(uses, view, NameOf);
-            changed = homes.Count(s => s.HasChosen) + uses.Count(SettingsLook.IsChanged) + all.Count(s => s.HasChosen);
-            if (view.IsAll)
+            var every = await Api.PartsAsync(ct);
+            parts = [.. every.Where(p => Shown(IsChanged(p), ["Parts", "Who can open it", p.Name, p.About]))];
+            if (parts.Any(p => p.YoursToEnter)) me = (await Api.AccessAsync("me", ct)).PersonId;
+            var placed = await Api.WeatherPlaceAsync(ct) is not null;
+            weather = Shown(placed, ["Weather", "Where home is", "forecast"]);
+            changed += homes.Count(s => s.HasChosen) + uses.Count(SettingsLook.IsChanged) + every.Count(IsChanged) + (placed ? 1 : 0);
+            if (Foyer.Host.Lumen.LumenOptions.IsSet(Configuration) && await Api.ModelsAsync(ct) is { } asked)
             {
-                if (Foyer.Host.Lumen.LumenOptions.IsSet(Configuration)) models = await Api.ModelsAsync(ct);
-                parts = await Api.PartsAsync(ct);
-                if (parts.Any(p => p.YoursToEnter)) me = (await Api.AccessAsync("me", ct)).PersonId;
+                changed += SettingsLook.Changes(asked);
+                if (Shown(SettingsLook.Changes(asked) > 0, SettingsLook.Says(asked))) models = asked;
             }
         }
 
-        yours = all;
+        shown = [.. mine.Select(s => YourSettingRow.IdOf(s.Id)), .. pages.Select(p => p.Address), .. groups.SelectMany(g => g.First.Concat(g.More)).Select(s => s.Id), .. features.SelectMany(f => f.Subjects.Select(s => $"{f.Id}-{s.Id}").Prepend(f.Id)),
+            .. parts.Select(p => "part-" + p.Id), .. weather ? ["weather"] : Array.Empty<string>(), .. models is null ? Array.Empty<string>() : ["models"]];
+        ready = true;
+    }
+
+    private bool Shown(bool changed, IEnumerable<string> says) => SettingsLook.Shown(view, changed, says);
+    private bool IsChanged(Part p) => SettingsLook.IsChanged(p, Modules.Known.First(m => m.Id == p.Id));
+
+    private void Page(string address, string title, string about, bool differs)
+    {
+        if (differs) changed++;
+        if (Shown(differs, [title, about, "Yours"])) pages.Add((address, title, about));
     }
 
     private string NameOf(string part) => Modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? "Foyer";

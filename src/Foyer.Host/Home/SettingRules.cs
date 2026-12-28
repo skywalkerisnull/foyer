@@ -123,6 +123,10 @@ internal static class SettingRules
         return new(value, of, bounds, locked, lowest.Of > top && lowest.Value != value ? lowest.Value : null);
     }
 
+    /// <summary>What's wrong with an order that names one twice, which is otherwise read as the first of them: a page that changed what was picked without a word would look broken.</summary>
+    public static string? Twice(Setting setting, string value) =>
+        setting.Kind == SettingKind.Order && value.Split(',', StringSplitOptions.TrimEntries).CountBy(v => v).Any(c => c.Value > 1) ? $"{setting.Title}: each may appear only once." : null;
+
     /// <summary>Whether they may set it there. An assistant may read settings and never change one.</summary>
     /// <param name="own">For a person's: whether it's their own.</param>
     /// <param name="childs">For a person's: whether it's a child's.</param>

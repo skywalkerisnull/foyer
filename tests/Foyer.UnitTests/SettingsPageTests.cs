@@ -78,6 +78,7 @@ public sealed partial class SettingsPageTests
     public async Task What_isnt_theirs_to_change_isnt_offered(string which)
     {
         var row = await RowAsync(From(which));
+        if (which == "fixed") Assert.DoesNotContain("Each person", Plain(await RowAsync(Seats(s => (s.Fixed, s.ForEachPerson) = (true, true)))));
         foreach (var control in new[] { "<form", "<input", "<button", "<select" }) Assert.DoesNotContain(control, row);
         Assert.Contains("Seats At the table.", Plain(row));
         Assert.Contains("/settings/changes?of=alpha.seats", row);
@@ -91,12 +92,52 @@ public sealed partial class SettingsPageTests
         Assert.DoesNotContain("Past changes", usual);
         var chosen = await RowAsync(From("home"), SettingsView.Of(" at table ", "changed"));
         Assert.Contains("formaction=\"/settings/reset\"", chosen);
-        Assert.Contains("aria-label=\"Put back seats, to 4\"", chosen);
+        Assert.Contains("Put back to 4 : seats", Plain(chosen));
+        Assert.Contains("name=\"seen\" value=\"4\"", chosen);
         // Pressing Enter in the box saves: the first button is the one for that.
         Assert.True(chosen.IndexOf("alpha.seats-save", StringComparison.Ordinal) < chosen.IndexOf("alpha.seats-back", StringComparison.Ordinal));
         // And saving comes back to the same list.
         Assert.Contains("name=\"q\" value=\"at table\"", chosen);
         Assert.Contains("name=\"show\" value=\"changed\"", chosen);
+    }
+
+    /// <summary>Read only as Foyer starts: what was just saved is in the box, or saving again would put the old one back.</summary>
+    [Fact]
+    public async Task The_box_has_what_was_saved_and_not_whats_still_in_use()
+    {
+        var row = await RowAsync(Seats(s => (s.Chosen, s.AfterRestart, s.Source) = ("8", "8", SettingSource.Usual)));
+        Assert.Contains("name=\"value\" value=\"8\"", row);
+        Assert.DoesNotContain("name=\"value\" value=\"4\"", row);
+    }
+
+    [Fact]
+    public async Task What_was_just_saved_says_so()
+    {
+        Assert.Contains("<small role=\"status\">Saved.</small>", await DrawAsync<SettingRowForm>(new() { ["Of"] = Seats(), ["Zone"] = Brisbane, ["Saved"] = "alpha.seats" }));
+        Assert.DoesNotContain("Saved.", await DrawAsync<SettingRowForm>(new() { ["Of"] = Seats(), ["Zone"] = Brisbane, ["Saved"] = "alpha.style" }));
+    }
+
+    [Fact]
+    public void An_order_names_each_only_once()
+    {
+        var order = Setting.Order("odd.j", null, "Order", "J.", [("x", "Ex"), ("y", "Why")]);
+        Assert.Equal("Order: each may appear only once.", SettingRules.Twice(order, "x,x"));
+        Assert.Null(SettingRules.Twice(order, "y,x"));
+        Assert.Null(SettingRules.Twice(Setting.Numbers("odd.k", null, "K", "K.", [1], 0, 30), "3,3"));
+    }
+
+    [Fact]
+    public void Parts_and_models_are_among_whats_changed()
+    {
+        var info = new ModuleInfo("mise", "Mise", "", "mise", "#fff", [], []);
+        Assert.Equal([false, true, true, true], new Part[] { new() { On = true }, new(), new() { On = true, AdultsOnly = true }, new() { On = true, LetInOnly = true } }.Select(p => SettingsLook.IsChanged(p, info)));
+        Assert.False(SettingsLook.IsChanged(new() { On = true, LetInOnly = true, AdultsOnly = true }, info with { StartsClosed = true }));
+        ListModelsResponse models = new() { Parts = { new PartModels { Name = "Mise", Uses = { new Foyer.Contracts.Home.V1.ModelUse { Title = "Reading recipes" } }, Recipients = { new ModelRecipient { SentTo = "Elsewhere" } } } } };
+        Assert.Equal(0, SettingsLook.Changes(models));
+        Assert.True(SettingsLook.Shown(SettingsView.Of("recipes mise", null), false, SettingsLook.Says(models)));
+        models.Chosen = "far";
+        models.Parts[0].Recipients[0].Agreed = true;
+        Assert.Equal(2, SettingsLook.Changes(models));
     }
 
     public static TheoryData<Setting, string> Every => new()
@@ -213,6 +254,7 @@ public sealed partial class SettingsPageTests
     {
         Assert.Equal("/settings", SettingsView.All.Address());
         Assert.Equal("/settings?q=a%26b%3D%2F%2F&show=changed&error=No%21", SettingsView.Of("a&b=//", "changed").Address("No!"));
+        Assert.Equal("/settings?q=seats&saved=alpha.seats#alpha.seats", SettingsView.Of("seats", null).Address(saved: "alpha.seats"));
         Assert.Equal(80, SettingsView.Of(new('x', 300), "else").Search!.Length);
     }
 

@@ -35,7 +35,7 @@ internal static class SettingChanges
 
     /// <param name="id">One's alone, or empty for them all.</param>
     /// <returns>With each subject's id where its name goes.</returns>
-    public static async Task<List<PastChange>> ReadAsync(NpgsqlDataSource data, ModuleSet modules, Seen seen, string id, CancellationToken ct)
+    public static async Task<List<PastChange>> ReadAsync(NpgsqlDataSource data, ModuleSet modules, ModelChoices models, Seen seen, string id, CancellationToken ct)
     {
         // What someone chose for themselves is theirs, so only the home's and what's for one of what a part looks after.
         await using var command = data.CreateCommand("""
@@ -55,7 +55,7 @@ internal static class SettingChanges
             var (part, title) = agreed ? (row.Split(':')[1], "May send to " + (became ?? was)!.Split('\n')[0]) : known;
             changes.Add(new()
             {
-                Id = row, Part = part, Title = title, Subject = read.GetString(1), Was = agreed ? YesOrNo(was) : Words(modules, row, was), Became = agreed ? YesOrNo(became) : Words(modules, row, became),
+                Id = row, Part = part, Title = title, Subject = read.GetString(1), Was = agreed ? YesOrNo(was) : Words(modules, models, row, was), Became = agreed ? was is not null && became is not null ? "yes, with more uses" : YesOrNo(became) : Words(modules, models, row, became),
                 ChangedBy = read.IsDBNull(4) ? "" : read.GetString(4), At = Timestamp.FromDateTimeOffset(read.GetFieldValue<DateTimeOffset>(5)),
             });
         }
@@ -65,6 +65,8 @@ internal static class SettingChanges
 
     private static string YesOrNo(string? value) => value is null ? "no" : "yes";
 
-    private static string Words(ModuleSet modules, string id, string? value) =>
-        value is null ? "" : modules.Settings.FirstOrDefault(s => s.Setting.Id == id).Setting is { } setting ? SettingWords.Of(setting.Kind, value, setting.Choices) : value;
+    private static string Words(ModuleSet modules, ModelChoices models, string id, string? value) =>
+        value is null ? "" : modules.Settings.FirstOrDefault(s => s.Setting.Id == id).Setting is { } setting ? SettingWords.Of(setting.Kind, value, setting.Choices)
+        // One that's no longer offered has only the name the gateway knew it by.
+        : ModelChoices.IsOne(id) ? models.Offered.FirstOrDefault(m => m.Alias == value)?.Title is { Length: > 0 } title ? title : value : value;
 }

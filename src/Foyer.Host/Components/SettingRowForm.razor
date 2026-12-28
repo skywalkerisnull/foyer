@@ -7,10 +7,14 @@
         <AntiforgeryToken />
         <input type="hidden" name="id" value="@Of.Id" />
         <ViewFields Of="View" />
-        <span class="grow"><strong id="@Title">@Of.Title</strong><small id="@About">@Of.Description @SettingsLook.Where(Of, Zone)</small></span>
-        <SettingControl Kind="Of.Kind" Value="@Of.Value" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Input="@Input" Title="@Title" About="@About" />
+        <span class="grow"><strong id="@Title">@Of.Title</strong><small id="@About">@Of.Description @SettingsLook.Where(Of, Zone)</small>@if (Saved == Of.Id) { <small role="status">Saved.</small> }</span>
+        <SettingControl Kind="Of.Kind" Value="@(Of.HasAfterRestart ? Of.AfterRestart : Of.Value)" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Input="@Input" Title="@Title" About="@About" />
         <button class="btn save" id="@(Of.Id + "-save")" aria-label="Save @Of.Title.ToLowerInvariant()">Save</button>
-        @if (Of.HasChosen) { <button class="btn" id="@(Of.Id + "-back")" formaction="/settings/reset" formnovalidate data-stay="@Input" aria-label="Put back @Of.Title.ToLowerInvariant(), to @SettingsLook.Words(Of, Of.UsualValue)">Put back</button> }
+        @if (Of.HasChosen)
+        {
+            <input type="hidden" name="seen" value="@Of.Chosen" />
+            <button class="btn" id="@(Of.Id + "-back")" formaction="/settings/reset" formnovalidate data-stay="@Input">Put back to @SettingsLook.Back(Of)<span class="unseen">: @Of.Title.ToLowerInvariant()</span></button>
+        }
         @if (Of.ChangedAt is not null) { <a class="past" href="/settings/changes?of=@Uri.EscapeDataString(Of.Id)" aria-label="Past changes to @Of.Title.ToLowerInvariant()">Past changes</a> }
     </form>
 }
@@ -27,6 +31,8 @@ else
     [Parameter, EditorRequired] public Contracts.Home.V1.Setting Of { get; set; } = null!;
     [Parameter, EditorRequired] public TimeZoneInfo Zone { get; set; } = null!;
     [Parameter] public SettingsView View { get; set; } = SettingsView.All;
+    /// <summary>The id on the page of what was just saved.</summary>
+    [Parameter] public string? Saved { get; set; }
 
     private string Title => Of.Id + "-title";
     private string Input => Of.Id + "-value";

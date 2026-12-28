@@ -208,6 +208,8 @@ public class ModelTests(Services services)
         var whole = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/changes", Ct));
         Assert.Contains($"Gamma: May send to {Far}", whole);
         Assert.Contains("From yes to no, by alex", whole);
+        // By the name the page has for it.
+        Assert.DoesNotContain("to far, by", whole);
 
         // Its settings aren't there either, whatever they're called, to see or to set.
         Assert.DoesNotContain("gamma", (await outside.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetRawText(), StringComparison.OrdinalIgnoreCase);

@@ -22,6 +22,7 @@ internal sealed class YourSettingsGrpcService(HouseholdSettings house, SettingsR
     {
         var who = await WhoAsync(context);
         if ((await TheirsAsync(who, context)).FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting } found) throw RpcErrors.NotFound("Setting");
+        if (request.HasValue && SettingRules.Twice(setting, request.Value) is { } twice) throw RpcErrors.Invalid("value", twice);
         var value = request.HasValue ? setting.Read(request.Value) ?? throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.") : null;
         try
         {

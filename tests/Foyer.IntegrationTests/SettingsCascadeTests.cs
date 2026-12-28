@@ -180,6 +180,9 @@ public sealed class SettingsCascadeTests(Services services)
         Assert.Contains("chores.most-value", await (await foyer.SignInAsync("gran")).GetStringAsync("/settings", Ct));
     }
 
+    /// <summary>Without the menus, which have links of their own.</summary>
+    private static string MainOf(string page) => page[page.IndexOf("<main", StringComparison.Ordinal)..];
+
     /// <summary>The page that comes back.</summary>
     private static async Task<string> PostAsync(HttpClient who, string to, params (string, string)[] fields)
     {
@@ -202,6 +205,10 @@ public sealed class SettingsCascadeTests(Services services)
         var seats = await SeatsAsync();
         Assert.Equal(("4", "SETTING_SOURCE_USUAL", false), (seats.GetProperty("value").GetString(), seats.GetProperty("source").GetString(), seats.TryGetProperty("chosen", out _)));
         Assert.True(seats.GetProperty("yoursToChange").GetBoolean());
+        // Somebody chose something newer than the page showed: it stays, and the page says so.
+        (await parent.PutAsJsonAsync("/v1/settings/alpha.style", new { value = "curry" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Contains("wasn't put back", WebUtility.HtmlDecode(await PostAsync(alex, "/settings/reset", ("id", "alpha.style"), ("seen", "roast"))));
+        Assert.Contains("name=\"seen\" value=\"curry\"", await alex.GetStringAsync("/settings", Ct));
         // Again, and there's nothing to put back.
         (await parent.PostAsJsonAsync("/v1/settings/alpha.seats:reset", new { }, Ct)).EnsureSuccessStatusCode();
         await PostAsync(alex, "/settings/feature", ("id", Rota), ("subject", "1"), ("on", "false"));
@@ -213,7 +220,7 @@ public sealed class SettingsCascadeTests(Services services)
 
         async Task<List<string>> ToldAsync(string id = "") =>
             [.. (await parent.GetFromJsonAsync<JsonElement>("/v1/setting-changes?id=" + id, Ct)).GetProperty("changes").EnumerateArray().Select(c => string.Join('|', new[] { "title", "subject", "was", "became" }.Select(f => c.TryGetProperty(f, out var v) ? v.GetString() : "")))];
-        Assert.Equal(["Chores||off, for everyone|on, for adults", "Chores||on, for everyone|off, for everyone", "Rota|Robin||off", "Seats||6|", "Seats|||6"], await ToldAsync());
+        Assert.Equal(["Chores||off, for everyone|on, for adults", "Chores||on, for everyone|off, for everyone", "Rota|Robin||off", "Cooking|||Curries", "Seats||6|", "Seats|||6"], await ToldAsync());
         Assert.Equal(2, (await ToldAsync("alpha.seats")).Count);
         Assert.Empty(await ToldAsync("home.week_starts"));
         Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync("/v1/setting-changes", Ct)).StatusCode);
@@ -223,6 +230,11 @@ public sealed class SettingsCascadeTests(Services services)
         // Only what's not as usual is left in "Changed".
         var changed = await alex.GetStringAsync("/settings?show=changed", Ct);
         Assert.Contains("chores.rota-1", changed);
+        // A part opened to fewer is changed too, and search finds what isn't a setting.
+        Assert.Contains("part-chores", changed);
+        Assert.DoesNotContain("part-alpha", changed);
+        foreach (var (q, found) in new[] { ("alpha", "part-alpha"), ("weather", "/weather/place"), ("time zone", "/time-zone\""), ("phones", "/notifications\"") }) Assert.Contains(found, MainOf(await alex.GetStringAsync("/settings?q=" + q, Ct)));
+        Assert.Contains("Nothing here has", await alex.GetStringAsync("/settings?q=zebra", Ct));
         Assert.DoesNotContain("alpha.seats", changed);
     }
 

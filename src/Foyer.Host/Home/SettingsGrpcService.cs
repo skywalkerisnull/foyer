@@ -11,7 +11,7 @@ using Contract = Foyer.Contracts.Home.V1.Setting;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Adult)]
-internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, PartsStore parts, PartsGateway gateway, HomeDbContext db, Npgsql.NpgsqlDataSource data, IConfiguration configuration) : SettingsService.SettingsServiceBase
+internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, Models.ModelChoices choices, PartsStore parts, PartsGateway gateway, HomeDbContext db, Npgsql.NpgsqlDataSource data, IConfiguration configuration) : SettingsService.SettingsServiceBase
 {
     public override async Task<ListSettingsResponse> ListSettings(ListSettingsRequest request, ServerCallContext context)
     {
@@ -26,19 +26,25 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         if ((await InstalledAsync(context)).FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting } found) throw RpcErrors.NotFound("Setting");
         if ((await settings.RowsAsync(ct)).GetValueOrDefault(setting.Id)?.Usual is null) throw RpcErrors.FailedPrecondition("The part it belongs to hasn't started with this version yet.");
         if (!request.HasValue) throw RpcErrors.Invalid("value", "Say what it should be.");
+        if (SettingRules.Twice(setting, request.Value) is { } twice) throw RpcErrors.Invalid("value", twice);
         if (setting.Read(request.Value) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
-        return new() { Setting = await ChangeAsync(found.Part, setting, value, context) };
+        var who = await WhoAsync(context);
+        return new() { Setting = await ChangeAsync(found.Part, setting, ct => settings.ChooseAsync(setting, value, who, ct), who, context) };
     }
 
-    public override async Task<ResetSettingResponse> ResetSetting(ResetSettingRequest request, ServerCallContext context) =>
-        (await InstalledAsync(context)).FirstOrDefault(s => s.Setting.Id == request.Id) is { Setting: { } setting } found ? new() { Setting = await ChangeAsync(found.Part, setting, null, context) } : throw RpcErrors.NotFound("Setting");
-
-    private async Task<Contract> ChangeAsync(string part, Foyer.Setting setting, string? value, ServerCallContext context)
+    public override async Task<ResetSettingResponse> ResetSetting(ResetSettingRequest request, ServerCallContext context)
     {
-        var (ct, who) = (context.CancellationToken, await WhoAsync(context));
+        if ((await InstalledAsync(context)).FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting } found) throw RpcErrors.NotFound("Setting");
+        var who = await WhoAsync(context);
+        return new() { Setting = await ChangeAsync(found.Part, setting, ct => settings.PutBackAsync(setting, request.HasChosen ? request.Chosen : null, who, ct), who, context) };
+    }
+
+    private async Task<Contract> ChangeAsync(string part, Foyer.Setting setting, Func<CancellationToken, Task> act, Asker who, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
         try
         {
-            await settings.ChooseAsync(setting, value, who, ct);
+            await act(ct);
         }
         catch (SettingNotTheirsException no)
         {
@@ -66,7 +72,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
     {
         var (user, ct) = (context.GetHttpContext().User, context.CancellationToken);
         var closed = await letting.ClosedToAsync(user, ct);
-        var changes = await SettingChanges.ReadAsync(data, modules, SettingChanges.Theirs(modules, closed, Theirs(modules, closed, configuration)), request.Id, ct);
+        var changes = await SettingChanges.ReadAsync(data, modules, choices, SettingChanges.Theirs(modules, closed, Theirs(modules, closed, configuration)), request.Id, ct);
         // A child's name is its part's to say, and only to whom it's open.
         var names = changes.Any(c => c.Subject.Length > 0)
             ? (await gateway.SubjectsAsync(user, ct)).SelectMany(p => (p.Answer?.Of ?? []).Select(s => (Key: (p.Part.Id, s.Id), s.Name))).ToDictionary(s => s.Key, s => s.Name) : [];
