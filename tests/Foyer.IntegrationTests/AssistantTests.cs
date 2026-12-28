@@ -339,7 +339,7 @@ public class AssistantTests(Services services)
         await LetAsync(helper, person, "weather", false);
         Assert.Contains("Mallee Hollow", (await CallAsync(helper, "weather")).Text);
         (await person.PostAsJsonAsync("/v1/assistants/helper:remove", new { part = "home" }, Ct)).EnsureSuccessStatusCode();
-        Assert.Equal([.. Always.Append("weather").Order()], await NamesAsync(helper));
+        Assert.Equal(Always.Append("weather").Order(), await NamesAsync(helper));
     }
 
     /// <summary>Where home is, is an adult's to see and say in Foyer.</summary>
