@@ -19,11 +19,7 @@ public sealed class LettingIn(HomeDbContext db, ModuleSet modules, PartsStore pa
                select p.Id).ToListAsync(ct);
 
     /// <summary>Whether they're named, by what they sign in with, as one who may let themselves in.</summary>
-    public bool MayEnter(ClaimsPrincipal user)
-    {
-        var named = (configuration["Home:FirstIn"] ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return user.IsAdult() && !user.IsAssistant() && user.Claims.Any(c => c.Type is "preferred_username" or "sub" && named.Contains(c.Value, StringComparer.OrdinalIgnoreCase));
-    }
+    public bool MayEnter(ClaimsPrincipal user) => ServersOwn.Names(configuration, "Home:FirstIn", user);
 
     /// <summary>Notes that someone was let in or put out, for everyone who's in to see. Saved with the change itself.</summary>
     public Task NoteAsync(string part, string who, string by, bool allowed, DateTimeOffset at, CancellationToken ct) =>

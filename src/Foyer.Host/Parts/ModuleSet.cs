@@ -20,10 +20,6 @@ public sealed class ModuleSet
     /// <summary>Every part's features, by id, with whose each is.</summary>
     public IReadOnlyDictionary<string, (string Part, Feature Feature)> Features { get; }
 
-    // What only whoever runs the container may say.
-    private static readonly string[] NotSettings = ["ConnectionStrings", "Auth", "Authentication", "Authorization", "Microsoft365", "DataProtection", "Modules", "Remote", "Self", "Push", "ForwardedHeaders", "Kestrel", "Logging", "AllowedHosts", "Urls", "Features"];
-    private static readonly string[] NorThese = [Lumen.LumenOptions.Section, Lumen.LumenOptions.SentToKey, Models.ModelList.Section];
-
     public bool IsFront { get; }
     public IReadOnlyList<IModule> Here { get; }
     public IReadOnlyDictionary<string, Uri> Remote { get; }
@@ -48,7 +44,7 @@ public sealed class ModuleSet
     {
         Known = [.. catalogue.Select(m => m.Info)];
         wide = [.. catalogue.Where(m => m is IHasCard { Wide: true }).Select(m => m.Info.Id)];
-        if (Known.FirstOrDefault(m => Reserved.Contains(m.Id) || !m.Id.All(char.IsAsciiLetterLower)) is { } bad)
+        if (Known.FirstOrDefault(m => Reserved.Contains(m.Id) || ServersOwn.HasSection(m.Id) || !m.Id.All(char.IsAsciiLetterLower)) is { } bad)
         {
             throw new InvalidOperationException($"A part can't be called '{bad.Id}'.");
         }
@@ -66,11 +62,12 @@ public sealed class ModuleSet
         }
 
         if (ModelUses.CountBy(u => u.Id).FirstOrDefault(c => c.Value > 1) is { Key: { } again }) throw new InvalidOperationException($"Two uses of a model are called '{again}'.");
+        // Only what's allowed, rather than all but what's refused: a key nobody thought of is refused too.
+        if (Foyer.Host.Home.HomeSettings.All.Select(s => (Part: Home, s.Key)).Concat(Known.SelectMany(m => (m.Settings ?? []).Select(s => (Part: m.Id, s.Key)))).FirstOrDefault(s => !ServersOwn.Allows(s.Part, s.Key)) is { Key: { } theirs }) throw new InvalidOperationException($"'{theirs}' isn't the household's to set.");
         Settings = [.. Foyer.Host.Home.HomeSettings.All.Select(s => (Home, s)), .. Known.SelectMany(m => (m.Settings ?? []).Concat((m.Models ?? []).Select(Lumen.LumenSettings.ADayOf)).Select(s => (m.Id, s)))];
         foreach (var (part, s) in Settings)
         {
             if (!s.Id.StartsWith(part + ".", StringComparison.Ordinal) || s.Id.Length > 80) throw new InvalidOperationException($"A setting can't be called '{s.Id}': it starts with its part's id and a dot.");
-            if (NotSettings.Contains(s.Key.Split(':')[0], StringComparer.OrdinalIgnoreCase) || NorThese.Any(n => (s.Key + ":").StartsWith(n + ":", StringComparison.OrdinalIgnoreCase)) || !s.Key.Contains(':')) throw new InvalidOperationException($"'{s.Key}' isn't the household's to set.");
             if (s.Read(s.Usual) != s.Usual) throw new InvalidOperationException($"{s.Id} can't usually be '{s.Usual}'.");
         }
 
