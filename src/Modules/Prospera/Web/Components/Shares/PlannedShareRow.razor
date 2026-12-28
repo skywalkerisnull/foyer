@@ -11,6 +11,13 @@
         </ul>
     }
     @foreach (var line in Lines) { <span class="row-meta">@line</span> }
+    @foreach (var repeat in Share.PossibleRepeats)
+    {
+        <span class="badge badge--warn imp-badge"><Icon Name="alert" />May be here already: @ShareText.Name(repeat.Kind), @UnitText.Units(repeat.UnitsE8) units on @ImportWords.Day(repeat.Date)</span>
+        <span class="row-meta">The report has @MoneyText.Format(repeat.AmountCents), and the one here has @MoneyText.Format(repeat.HereAmountCents). If they are the same trade, correct or delete the one here, then come back to this.</span>
+    }
+    @if (Share.OwnedLater is { } owned) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />Units here that were already owned on @ImportWords.Day(owned) may include these</span> }
+    @if (Share.ChangesNewer) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />A newer report is here already, and this would change how many units there are now</span> }
     @if (Share.UnknownWords.Count > 0) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />Say what @string.Join(" and ", Share.UnknownWords.Select(w => $"“{w}”")) means first</span> }
     @if (Share.Problem != ShareReportProblem.Unspecified) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />@ShareReportForms.Why(Share.Problem)</span> }
     @if (Share.Entries.Count > 0 && Share.OutByE8 != 0) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />Not what the report holds</span> }

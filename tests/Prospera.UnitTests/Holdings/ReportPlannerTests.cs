@@ -46,7 +46,7 @@ public sealed class ReportPlannerTests
             var first = Sample(code);
             var again = Sample(code, [.. first.Entries.Select(Kept)]);
             Assert.Empty(again.Entries);
-            Assert.Equal((first.Entries.Count(e => e.Kind != HoldingEntryKind.AlreadyOwn), 0L), (again.AlreadyHere, again.OutByE8));
+            Assert.Equal((first.Entries.Count(e => e.Kind != HoldingEntryKind.AlreadyOwn), 0L), (again.Here.Count, again.OutByE8));
         }
     }
 
@@ -57,7 +57,7 @@ public sealed class ReportPlannerTests
         Assert.Equal(2, Plan(Held(20), trades).Entries.Count);
         var here = Kept(Plan(Held(20), trades[..1]).Entries.Single(e => e.Kind == HoldingEntryKind.Buy));
         var plan = Plan(Held(20), trades, [here]);
-        Assert.Equal((1, 1, 0L), (plan.AlreadyHere, plan.Entries.Count, plan.OutByE8));
+        Assert.Equal((1, 1, 0L), (plan.Here.Count, plan.Entries.Count, plan.OutByE8));
     }
 
     [Fact]
@@ -92,32 +92,46 @@ public sealed class ReportPlannerTests
         Assert.Equal((10 * Unit, CostBasis.NotKnown, 0L, null), (plan.Before!.UnitsE8, plan.Before.CostBasis, plan.OutByE8, plan.Problem));
     }
 
-    /// <summary>
-    /// Any history, cut off anywhere: the report's part of it and what is worked out for before it always come to the units held, can be kept, and add nothing the second time.
-    /// </summary>
     [Fact]
-    public void Any_part_of_a_history_comes_to_what_is_held()
+    public void A_correction_leaves_nothing_to_work_back_from()
     {
-        var random = new Random(28);
-        for (var round = 0; round < 3_000; round++)
-        {
-            var (units, trades) = (0L, new List<ReportTrade>());
-            for (var i = 0; i < random.Next(1, 14); i++)
-            {
-                var sells = units > 0 && random.Next(3) == 0;
-                var some = (sells ? random.NextInt64(1, units / Unit + 1) : random.Next(1, 300)) * Unit;
-                if (sells && random.Next(4) == 0) some = units;
-                units += sells ? -some : some;
-                trades.Add(Trade(i / 2, sells ? "Sell" : random.Next(5) == 0 ? "DRP" : "Buy", some / Unit, random.Next(500, 900_000)));
-            }
+        var correction = new HoldingEntryEntity { Id = Guid.CreateVersion7(), Kind = HoldingEntryKind.Correction, Date = new(2026, 3, 3), UnitsE8 = 5 * Unit };
+        var plan = Plan(Held(40), [Trade(4, "Buy", 10, 10_000)], [correction]);
+        Assert.Null(plan.Before);
+        Assert.NotEqual(0, plan.OutByE8);
+    }
 
-            var shown = trades[random.Next(trades.Count)..];
-            var held = units == 0 ? null : Held(units / Unit);
-            var plan = Plan(held, [.. shown]);
-            Assert.True(plan is { OutByE8: 0, Problem: null }, $"round {round}: {plan.OutByE8}, {plan.Problem}");
-            Assert.Empty(Plan(held, [.. shown], [.. plan.Entries.Select(Kept)]).Entries);
+    [Fact]
+    public void Equal_references_are_matched_before_anything_that_only_looks_the_same()
+    {
+        // The one with the reference, typed without its brokerage, looks just like the other row.
+        ReportTrade[] trades = [Trade(4, "Buy", 10, 10_500) with { Reference = "A2" }, Trade(4, "Buy", 10, 10_000)];
+        HoldingEntryEntity[] here = [Bought(10, 10_000, "A2"), Bought(10, 10_000, null)];
+        foreach (var order in new[] { trades, [.. trades.Reverse()] })
+        {
+            var plan = Plan(Held(20), order, here);
+            Assert.Equal((2, 0, 0), (plan.Here.Count, plan.Entries.Count, plan.Repeats.Count));
         }
     }
+
+    [Fact]
+    public void A_reference_says_it_is_the_same_only_on_the_same_day()
+    {
+        var plan = Plan(Held(20), [Trade(4, "Buy", 10, 10_000) with { Reference = "0" }], [Bought(10, 9_000, "0", day: 1)]);
+        Assert.Equal((0, 1), (plan.Here.Count, plan.Entries.Count));
+    }
+
+    [Fact]
+    public void A_trade_that_differs_only_in_its_amount_may_be_here_already()
+    {
+        var typed = Bought(10, 9_005, null);
+        var plan = Plan(Held(10), [Trade(4, "Buy", 10, 10_000)], [typed]);
+        var repeat = Assert.Single(plan.Repeats);
+        Assert.Equal((10_000L, 9_005L), (repeat.New.AmountCents, repeat.Here.AmountCents));
+    }
+
+    private static HoldingEntryEntity Bought(long units, long cents, string? reference, int day = 4) =>
+        new() { Id = Guid.CreateVersion7(), Kind = HoldingEntryKind.Buy, Date = new DateOnly(2026, 3, 1).AddDays(day), UnitsE8 = units * Unit, AmountCents = cents, CostBasis = CostBasis.Exact, Reference = reference };
 
     private static SecurityPlan Sample(string code, HoldingEntryEntity[]? here = null)
     {

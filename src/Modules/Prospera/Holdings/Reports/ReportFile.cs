@@ -29,15 +29,19 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
     public const int MostBytes = 8 * 1024 * 1024;
     /// <summary>The longest word for a movement. Real ones have a few words.</summary>
     public const int WordMax = 100;
-    private const int MostRows = 20_000, MostColumns = 60, MostBlankRows = 500, HeadingsWithin = 15;
-    private const string HoldingsSheet = "Domestic Holdings", TradesSheet = "Domestic Portfolio Transactions", Asx = ".ASX";
+    private const int MostRows = 20_000, MostColumns = 60, MostBlankRows = 500, HeadingsWithin = 15, MostSheets = 50;
+    private const string HoldingsSheet = "Domestic Holdings", TradesSheet = "Domestic Portfolio Transactions", IncomeSheet = "Interest and dividends", Asx = ".ASX";
     private static readonly string[] Abroad = ["International Holdings", "Int. Portfolio Transactions"];
+    private static readonly HashSet<string> Used = new([HoldingsSheet, TradesSheet, IncomeSheet, .. Abroad], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether all of what is held was read, so that what isn't among <see cref="Holdings"/> is held no more.</summary>
-    public bool HasAllHoldings { get; private init; }
+    public bool HasAllHoldings { get; init; }
 
     /// <summary>How many of the broker's accounts the rows are from.</summary>
     public int Accounts => Holdings.Select(h => h.Account).Concat(Trades.Select(t => t.Account)).Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+    /// <summary>The last day of any price or trade in it, which the units held can't be from before; null when nothing has a date.</summary>
+    public DateOnly? LastDay => Holdings.Select(h => h.PricedOn).Concat(Trades.Select(t => (DateOnly?)t.Date)).Max();
 
     static ReportFile() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -53,7 +57,7 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         if (held is null && traded is null) throw new ImportFileException("This Excel file isn't nabtrade's Transactions report. For a bank account, export CSV, OFX or QIF.");
 
         var (holdings, trades, unreadable, elsewhere) = (new List<ReportHolding>(), new List<ReportTrade>(), new List<string>(), 0);
-        foreach (var row in held is null ? [] : Rows(held, HoldingsSheet, "Code", "Quantity"))
+        foreach (var row in held is null ? [] : Rows(held, HoldingsSheet, unreadable, "Code", "Quantity"))
         {
             if (Code(row["Code"]) is not { } code) elsewhere++;
             else if (!CanBeKept(code) || Number(row["Quantity"], 8) is not { } units || !IsCount(units)) unreadable.Add($"{HoldingsSheet}, row {row.Number}");
@@ -63,7 +67,7 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
             }
         }
 
-        foreach (var row in traded is null ? [] : Rows(traded, TradesSheet, "Code", "Date", "Movement Type", "Quantity"))
+        foreach (var row in traded is null ? [] : Rows(traded, TradesSheet, unreadable, "Code", "Date", "Movement Type", "Quantity"))
         {
             if (Code(row["Code"]) is not { } code || Text(row["Exchange Currency"]) is not ("" or "AUD")) elsewhere++;
             else if (Day(row["Date"]) is not { } date || Number(row["Quantity"], 8) is not { } units || units == 0 || !IsCount(units)
@@ -81,10 +85,18 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         }
 
         elsewhere += Abroad.Sum(name => Count(sheets.GetValueOrDefault(name), "Code"));
-        return new(holdings, trades, elsewhere, Count(sheets.GetValueOrDefault("Interest and dividends"), "Date"), unreadable)
+        return new(holdings, OwnReferences(trades), elsewhere, Count(sheets.GetValueOrDefault(IncomeSheet), "Date"), unreadable)
         {
             HasAllHoldings = held is not null && !unreadable.Any(row => row.StartsWith(HoldingsSheet, StringComparison.Ordinal)),
         };
+    }
+
+    /// <summary>The trades, without a reference that different ones share: a broker that puts the same in every row says nothing by it.</summary>
+    internal static IReadOnlyList<ReportTrade> OwnReferences(IReadOnlyList<ReportTrade> trades)
+    {
+        var shared = trades.Where(t => t.Reference is not null).GroupBy(t => t.Reference!, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.DistinctBy(t => (t.Code, t.Date, t.Movement, t.UnitsE8, t.ValueCents, t.SettledCents)).Skip(1).Any()).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. trades.Select(t => t.Reference is { } reference && shared.Contains(reference) ? t with { Reference = null } : t)];
     }
 
     /// <summary>Without what is dated after a day, which can't have happened: those trades can't be read right, and such a price is nobody's.</summary>
@@ -101,8 +113,12 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         try
         {
             using var reader = ExcelReaderFactory.CreateBinaryReader(new MemoryStream(content, writable: false));
+            var read = 0;
             do
             {
+                if (++read > MostSheets) throw new ImportFileException("The Excel file has more than 50 sheets, so it isn't nabtrade's Transactions report.");
+                var name = OneLine(reader.Name);
+                if (!Used.Contains(name) || sheets.ContainsKey(name)) continue;
                 var rows = new List<object?[]>();
                 // A damaged file can say it goes on for ever with nothing in it.
                 var blank = 0;
@@ -115,7 +131,7 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
                     rows.Add(row);
                 }
 
-                sheets.TryAdd(OneLine(reader.Name), rows);
+                sheets.Add(name, rows);
             }
             while (reader.NextResult());
         }
@@ -135,8 +151,9 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         public object? this[string heading] => columns.TryGetValue(heading, out var at) && at < cells.Length ? cells[at] : null;
     }
 
-    /// <summary>The rows under the headings, to the first without anything in the first column that is needed. Footnotes are below that.</summary>
-    private static IEnumerable<SheetRow> Rows(List<object?[]> sheet, string name, params string[] needed)
+    /// <summary>The rows under the headings, to the first without anything in the first column that is needed. Footnotes are below that. A row further down that has
+    /// a code all the same is said to be unread.</summary>
+    private static IEnumerable<SheetRow> Rows(List<object?[]> sheet, string name, List<string> unread, params string[] needed)
     {
         for (var top = 0; top < Math.Min(sheet.Count, HeadingsWithin); top++)
         {
@@ -148,7 +165,11 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
 
             if (!columns.ContainsKey(needed[0])) continue;
             if (needed.FirstOrDefault(n => !columns.ContainsKey(n)) is { } missing) throw new ImportFileException($"The sheet \"{name}\" has no column called \"{missing}\".");
-            return sheet.Skip(top + 1).Select((cells, i) => new SheetRow(top + 2 + i, cells, columns)).TakeWhile(row => Text(row[needed[0]]).Length > 0);
+            var rows = sheet.Skip(top + 1).Select((cells, i) => new SheetRow(top + 2 + i, cells, columns)).ToList();
+            var end = rows.FindIndex(row => Text(row[needed[0]]).Length == 0);
+            if (end < 0) return rows;
+            unread.AddRange(rows.Skip(end).Where(row => Code(row[needed[0]]) is { } code && CanBeKept(code)).Select(row => $"{name}, row {row.Number}"));
+            return rows.Take(end);
         }
 
         // An empty part has no headings.
@@ -159,7 +180,7 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
     {
         try
         {
-            return sheet is null ? 0 : Rows(sheet, "", first).Count();
+            return sheet is null ? 0 : Rows(sheet, "", [], first).Count();
         }
         catch (ImportFileException)
         {
@@ -188,7 +209,9 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         _ => OneLine(Convert.ToString(cell, CultureInfo.InvariantCulture) ?? ""),
     };
 
-    private static string OneLine(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    /// <summary>Without control or invisible characters, as a bank file's text is read.</summary>
+    internal static string OneLine(string text) => string.Join(' ', string.Concat(text.Where(c => char.GetUnicodeCategory(c) != UnicodeCategory.Format).Select(c => char.IsControl(c) ? ' ' : c))
+        .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static DateOnly? Day(object? cell)
     {

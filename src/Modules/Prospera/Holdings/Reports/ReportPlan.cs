@@ -15,12 +15,17 @@ internal sealed record KnownSecurity(
 /// <param name="FarPrice">One that isn't, because it is more than double the last price here or less than half of it.</param>
 internal sealed record PlannedSecurity(Guid? Id, SecurityPlan Plan, IReadOnlyList<PricePoint> Prices, PricePoint? FarPrice)
 {
+    /// <summary>The entries of other reports that this one has too, or that are part of the units it has.</summary>
+    public IReadOnlyList<Guid> RestsOn { get; init; } = [];
+    /// <summary>The days of other reports' prices that this one has too.</summary>
+    public IReadOnlyList<DateOnly> SamePrices { get; init; } = [];
+
     public bool HasNew => Plan.Entries.Count + Prices.Count > 0;
 
     public bool CanComeIn => HasNew && Plan.Problem is null && Plan.Unknown.Count == 0;
 
-    /// <summary>It can come in, but not to what the report has, or not all of it: only when a person says so.</summary>
-    public bool NeedsYes => CanComeIn && Plan.Entries.Count > 0 && (Plan.OutByE8 != 0 || Plan.NoAmount.Count > 0);
+    /// <summary>It can come in, but not to what the report has as far as that can be told, or not all of it, or some may be here already: only when a person says so.</summary>
+    public bool NeedsYes => CanComeIn && Plan.Entries.Count > 0 && (Plan.OutByE8 != 0 || Plan.ReportUnitsE8 is null || Plan.NoAmount.Count > 0 || Plan.Repeats.Count > 0 || Plan.OwnedLater is not null || Plan.ChangesNewer);
 }
 
 /// <summary>The plan of a whole report for one account. Changes nothing, and asks for nothing: the caller has read it all.</summary>
@@ -38,9 +43,11 @@ internal static class ReportPlan
 
     /// <summary>Each security of the report, by code.</summary>
     /// <param name="here">The household's securities on the ASX.</param>
-    /// <param name="reportDay">The day the holdings are of, for when the report doesn't say.</param>
-    public static IReadOnlyList<PlannedSecurity> Of(ReportFile report, Guid accountId, IReadOnlyCollection<KnownSecurity> here, IReadOnlyDictionary<string, HoldingEntryKind> answers, DateOnly reportDay)
+    /// <param name="reportDay">The day the holdings are of, for when nothing in the report has a date.</param>
+    /// <param name="newest">The last day of the newest report brought into this account; null without one.</param>
+    public static IReadOnlyList<PlannedSecurity> Of(ReportFile report, Guid accountId, IReadOnlyCollection<KnownSecurity> here, IReadOnlyDictionary<string, HoldingEntryKind> answers, DateOnly reportDay, DateOnly? newest = null)
     {
+        var asAt = report.LastDay ?? reportDay;
         // One that changed its code can be in the report by both.
         var codes = report.Holdings.Select(h => h.Code).Concat(report.Trades.Select(t => t.Code)).Distinct(StringComparer.Ordinal)
             .ToDictionary(c => c, c => Find(c, here, s => s.Code, s => s.PastCodes), StringComparer.Ordinal);
@@ -54,13 +61,20 @@ internal static class ReportPlan
         {
             try
             {
-                var plan = ReportPlanner.Plan(code, Together(rows), report.HasAllHoldings, traded, answers, [.. (known?.Entries ?? []).SelectMany(e => In(e, accountId))], known?.Splits ?? [], known?.Prices ?? [], reportDay);
+                var plan = ReportPlanner.Plan(code, Together(rows), report.HasAllHoldings, traded, answers, [.. (known?.Entries ?? []).SelectMany(e => In(e, accountId))], known?.Splits ?? [], known?.Prices ?? [], asAt, newest);
                 foreach (var entry in plan.Entries) entry.AccountId = accountId;
-                return Priced(known, plan);
+                var counted = (known?.Entries ?? []).Where(e => e.AccountId == accountId && e.ShareReportId is not null);
+                // When it ends at what the report has, all that makes that up is what the report says is held. Otherwise only the rows it has itself are its own.
+                var agrees = plan is { ReportUnitsE8: not null, OutByE8: 0 };
+                return Priced(known, plan) with
+                {
+                    RestsOn = [.. counted.Where(e => agrees ? e.Date <= asAt : plan.Here.Contains(e.Id)).Select(e => e.Id)],
+                    SamePrices = [.. (known?.Prices ?? []).Where(p => p.ShareReportId is not null && plan.Prices.Any(q => q.Date == p.Date && q.Micros == p.PriceMicros)).Select(p => p.Date)],
+                };
             }
             catch (OverflowException)
             {
-                return new(known?.Id, new(code, rows.Count > 0 ? rows[0].Name : traded[0].Name, [], null, 0, 0, [], [], null, 0, [], BookProblem.TooLarge), [], null);
+                return new(known?.Id, new(code, rows.Count > 0 ? rows[0].Name : traded[0].Name, [], null, [], 0, [], [], null, 0, [], BookProblem.TooLarge), [], null);
             }
         }
     }
@@ -116,19 +130,35 @@ internal static class ReportPlan
     }
 }
 
-/// <summary>What taking a report out does to one security.</summary>
+/// <summary>What taking a report out does to one security. What another report rests on isn't touched, and is that report's from then on.</summary>
 /// <param name="Entries">What goes.</param>
-/// <param name="Prices">Those that go. None, when a day that units are held on would be left without one.</param>
+/// <param name="Prices">Those that go: not one for a day on which units are still held in any account, and none when a day that units are held on would be left without one.</param>
 /// <param name="Problem">Why it can't be done; null when it can.</param>
 internal sealed record ReportRemoval(IReadOnlyList<HoldingEntryEntity> Entries, IReadOnlyList<SecurityPriceEntity> Prices, BookProblem? Problem)
 {
-    public static ReportRemoval Of(Guid reportId, IReadOnlyList<HoldingEntryEntity> entries, IReadOnlyList<SecuritySplitEntity> splits, IReadOnlyList<SecurityPriceEntity> prices)
+    /// <param name="shared">The entries that another report rests on.</param>
+    /// <param name="sharedPrices">The days of the prices that another report has too.</param>
+    public static ReportRemoval Of(Guid reportId, IReadOnlyList<HoldingEntryEntity> entries, IReadOnlyList<SecuritySplitEntity> splits, IReadOnlyList<SecurityPriceEntity> prices, IReadOnlySet<Guid> shared, IReadOnlySet<DateOnly> sharedPrices)
     {
-        List<HoldingEntryEntity> going = [.. entries.Where(e => e.ShareReportId == reportId)], left = [.. entries.Where(e => e.ShareReportId != reportId)];
-        List<SecurityPriceEntity> priced = [.. prices.Where(p => p.ShareReportId == reportId)];
+        List<HoldingEntryEntity> going = [.. entries.Where(e => e.ShareReportId == reportId && !shared.Contains(e.Id))], left = [.. entries.Except(going)];
+        var held = Book(left, splits, prices);
+        List<SecurityPriceEntity> priced = [.. prices.Where(p => p.ShareReportId == reportId && !sharedPrices.Contains(p.Date) && held?.Lines.Values.Any(l => l.UnitsOn(p.Date) > 0) != true)];
         var problem = BookCheck.Of(left, splits, [.. prices.Except(priced)]);
         // Something else rests on one of its prices.
         return problem == BookProblem.NoPrice ? new(going, [], BookCheck.Of(left, splits, prices)) : new(going, priced, problem);
+    }
+
+    /// <summary>Null when it comes to more than can be kept, which the check then says.</summary>
+    private static SecurityBook? Book(IReadOnlyList<HoldingEntryEntity> entries, IReadOnlyList<SecuritySplitEntity> splits, IReadOnlyList<SecurityPriceEntity> prices)
+    {
+        try
+        {
+            return new(entries, splits, prices);
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
     }
 }
 

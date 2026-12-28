@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228141204_ShareReports";
+    public override string LastMigrationId => "20261228143538_ShareReports";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2275,6 +2275,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("account_id");
 
+                b.Property<DateOnly?>("AsAt")
+                    .HasColumnType("date")
+                    .HasColumnName("as_at");
+
                 b.Property<byte[]>("Content")
                     .HasColumnType("bytea")
                     .HasColumnName("content");
@@ -2341,6 +2345,42 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("ck_share_reports_kept_ones_have_an_account", "account_id IS NOT NULL OR state IN ('Draft', 'Discarded')");
 
                         t.HasCheckConstraint("ck_share_reports_only_drafts_have_content", "(state = 'Draft') = (content IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportRecognisedEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("EntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entry_id");
+
+                b.Property<DateOnly?>("PriceDate")
+                    .HasColumnType("date")
+                    .HasColumnName("price_date");
+
+                b.Property<Guid>("SecurityId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("security_id");
+
+                b.Property<Guid>("ShareReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("share_report_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EntryId");
+
+                b.HasIndex("SecurityId");
+
+                b.HasIndex("ShareReportId");
+
+                b.ToTable("share_report_recognised", t =>
+                    {
+                        t.HasCheckConstraint("ck_share_report_recognised_one_thing", "entry_id IS NULL OR price_date IS NULL");
                     });
             });
 
@@ -3261,6 +3301,26 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("AccountId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportRecognisedEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.HoldingEntryEntity", null)
+                    .WithMany()
+                    .HasForeignKey("EntryId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Prospera.Server.Data.SecurityEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SecurityId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.ShareReportEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ShareReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Prospera.Server.Data.TransactionEntity", b =>

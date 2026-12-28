@@ -25,7 +25,7 @@ else if (found.Plan is not { } plan)
         {
             <p>
                 <strong>What it brought in is out again.</strong>
-                @if (report.KeptCount > 0) { @($"{ImportWords.Count(report.KeptCount, "entry", "entries")} had been changed or deleted before. Whatever was changed stayed.") }
+                @if (report.KeptCount > 0) { @($"{ImportWords.Count(report.KeptCount, "entry", "entries")} stayed, or had gone before. What another report has too stayed, and so did what was changed.") }
                 @if (report.RemovedAt is { } at) { @($"Taken out {Day(at)} by {PersonName(report.RemovedBy)}.") }
                 To bring it in again, drop it on the Import page.
             </p>
@@ -140,7 +140,7 @@ else
                 <section class="sheet" aria-labelledby="coming">
                     <div class="part">
                         <div class="part-head"><h2 id="coming">What comes in</h2></div>
-                        <p class="part-note">Untick any you don’t want. One that doesn’t end at the units the report has comes in only if you tick it.</p>
+                        <p class="part-note">Untick any you don’t want. One that needs a closer look says why, and comes in only if you tick it.</p>
                         <ul class="rows">
                             @foreach (var share in coming)
                             {

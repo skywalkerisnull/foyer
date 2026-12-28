@@ -166,6 +166,139 @@ public sealed class ShareReportTests(ProsperaFixture fixture) : IClassFixture<Pr
         Assert.True((await ReadAsync(await StartAsync())).Plan.Shares.Single(s => s.Code == "WBI").CanComeIn);
     }
 
+    /// <summary>The same report with another bank's shares in place of OGB, and so without OGB.</summary>
+    private static byte[] Later
+    {
+        get
+        {
+            var content = Sample;
+            var at = content.AsSpan().IndexOf("OGB.ASX"u8);
+            Assert.True(at > 0);
+            "NEW.ASX"u8.CopyTo(content.AsSpan(at));
+            return content;
+        }
+    }
+
+    /// <summary>The sample, and after it one that has KSM and WBI too, and NEW in place of OGB.</summary>
+    private async Task<(ShareReport First, ShareReport Second)> BringInTwoAsync()
+    {
+        var first = await BringInAsync();
+        var second = await ReadAsync(await StartAsync(Later));
+        Assert.Equal(["NEW"], second.Plan.Shares.Where(s => s.CanComeIn).Select(s => s.Code));
+        return (first, await ConfirmAsync(All(second)));
+    }
+
+    [Fact]
+    public async Task The_first_of_two_reports_that_overlap_leaves_what_the_second_has()
+    {
+        await AddAccountAsync();
+        var (first, second) = await BringInTwoAsync();
+        var bank = (await EntriesAsync()).Count - first.EntryCount;
+        Assert.Equal(bank, second.EntryCount);
+
+        // Only OGB is the first one's alone.
+        var removal = (await ReadAsync(first)).Removal;
+        Assert.Equal((1, first.EntryCount - 1, 0), (removal.EntryCount, removal.HandedCount, removal.ChangedCount));
+        var undone = await UndoAsync(first);
+        Assert.Equal(first.EntryCount - 1, undone.KeptCount);
+        Assert.Equal(new Dictionary<string, long> { ["KSM"] = 150 * Unit, ["WBI"] = 80 * Unit + Unit / 2, ["NEW"] = 200 * Unit }, await UnitsAsync());
+
+        // They are the second one's now, and go with it.
+        var heir = await ReadAsync(second);
+        Assert.Equal((second.EntryCount + first.EntryCount - 1, 0), (heir.Removal.EntryCount, heir.Removal.ChangedCount));
+        Assert.Equal(heir.Removal.EntryCount, heir.Report.EntryCount);
+        await UndoAsync(second);
+        Assert.Empty(await EntriesAsync());
+        Assert.Empty(await SecuritiesAsync());
+    }
+
+    [Fact]
+    public async Task The_second_of_two_reports_that_overlap_takes_only_its_own()
+    {
+        await AddAccountAsync();
+        var (first, second) = await BringInTwoAsync();
+        await UndoAsync(second);
+        Assert.Equal(new Dictionary<string, long> { ["KSM"] = 150 * Unit, ["WBI"] = 80 * Unit + Unit / 2, ["OGB"] = 200 * Unit }, await UnitsAsync());
+        Assert.Equal((first.EntryCount, 0), ((await ReadAsync(first)).Removal.EntryCount, (await ReadAsync(first)).Removal.HandedCount));
+        await UndoAsync(first);
+        Assert.Empty(await SecuritiesAsync());
+    }
+
+    [Fact]
+    public async Task A_price_that_values_another_account_stays()
+    {
+        await AddAccountAsync();
+        var report = await BringInAsync();
+        var bank = (await SecuritiesAsync())["OGB"];
+        var other = await AddAccountAsync("Other shares");
+        await home.PostAsync<HoldingEntry>(Entries, new CreateEntryRequest { AccountId = other.Id, SecurityId = bank.Id, Kind = HoldingEntryKind.Buy, Date = Day(2026, 12, 1), UnitsE8 = 100 * Unit, AmountCents = 250_00 });
+        // 100 at the report's $3.005.
+        Assert.Equal(300_50, (await home.AccountAsync(other.Id)).BalanceCents);
+        await UndoAsync(report);
+        Assert.Equal(300_50, (await home.AccountAsync(other.Id)).BalanceCents);
+        Assert.Equal(["OGB"], (await SecuritiesAsync()).Keys);
+    }
+
+    [Fact]
+    public async Task Typing_the_same_price_makes_it_the_persons()
+    {
+        await AddAccountAsync();
+        var report = await BringInAsync();
+        var bank = (await SecuritiesAsync())["OGB"];
+        await home.PutAsync<SecurityPrice>($"/prospera/v1/securities/{bank.Id}/prices", new RecordPriceRequest { Date = Day(2026, 12, 24), PriceMicros = 3_005_000 });
+        await UndoAsync(report);
+        Assert.Equal(["OGB"], (await SecuritiesAsync()).Keys);
+    }
+
+    [Fact]
+    public async Task Confirmed_twice_at_once_it_comes_in_once()
+    {
+        await AddAccountAsync();
+        var request = All(await ReadAsync(await StartAsync()));
+        var both = await Task.WhenAll(ConfirmAsync(request), ConfirmAsync(request));
+        Assert.Equal(both[0], both[1]);
+        Assert.Equal(both[0].EntryCount, (await EntriesAsync()).Count);
+
+        // Two drafts of one file: the second to be saved was planned without the first.
+        await UndoAsync(both[0]);
+        var (one, two) = (All(await ReadAsync(await StartAsync())), All(await ReadAsync(await StartAsync())));
+        var sent = await Task.WhenAll(home.PostRawAsync($"{Root}/{one.Id}:confirm", one), home.PostRawAsync($"{Root}/{two.Id}:confirm", two));
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], sent.Select(s => s.StatusCode).Order());
+        foreach (var response in sent) response.Dispose();
+        Assert.Equal(both[0].EntryCount, (await EntriesAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Undone_as_a_sale_is_entered_only_one_of_them_is_done()
+    {
+        var account = await AddAccountAsync();
+        var report = await BringInAsync();
+        var sale = new CreateEntryRequest { AccountId = account.Id, SecurityId = (await SecuritiesAsync())["OGB"].Id, Kind = HoldingEntryKind.Sell, Date = Day(2026, 12, 28), UnitsE8 = 50 * Unit, AmountCents = 150_00 };
+        using var undone = home.PostRawAsync($"{Root}/{report.Id}:undo", new UndoShareReportRequest());
+        using var sold = home.PostRawAsync(Entries, sale);
+        await Task.WhenAll(undone, sold);
+        using var first = await undone;
+        using var second = await sold;
+        Assert.NotEqual(first.IsSuccessStatusCode, second.IsSuccessStatusCode);
+        Assert.Equal(first.IsSuccessStatusCode ? 0 : report.EntryCount + 1, (await EntriesAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Undo_waits_until_a_closed_account_is_open_again()
+    {
+        var account = await AddAccountAsync();
+        var report = await BringInAsync();
+        foreach (var (code, units) in await UnitsAsync())
+        {
+            await home.PostAsync<HoldingEntry>(Entries, new CreateEntryRequest { AccountId = account.Id, SecurityId = (await SecuritiesAsync())[code].Id, Kind = HoldingEntryKind.Sell, Date = Day(2026, 12, 28), UnitsE8 = units, AmountCents = 100_00 });
+        }
+
+        await home.CloseAsync(await home.AccountAsync(account.Id));
+        await home.PostRawAsync($"{Root}/{report.Id}:undo", new UndoShareReportRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        Assert.Equal(report.EntryCount + 3, (await EntriesAsync()).Count);
+        Assert.Equal(ImportState.Confirmed, (await ReadAsync(report)).Report.State);
+    }
+
     [Fact]
     public async Task Undo_is_refused_when_a_later_sale_needs_the_units()
     {

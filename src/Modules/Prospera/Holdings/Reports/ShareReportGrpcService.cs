@@ -70,7 +70,7 @@ public sealed partial class ShareReportGrpcService(
         var response = new GetShareReportResponse { Report = ToMessage(report) };
         var entries = await db.HoldingEntries.Where(e => e.ShareReportId == id).GroupBy(e => e.SecurityId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
         var prices = await db.SecurityPrices.Where(p => p.ShareReportId == id).GroupBy(p => p.SecurityId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
-        var ids = entries.Keys.Union(prices.Keys).ToList();
+        var ids = entries.Keys.Union(prices.Keys).ToArray();
         var securities = await db.Securities.AsNoTracking().Where(s => ids.Contains(s.Id)).OrderBy(s => s.Code).ThenBy(s => s.Id).ToListAsync(ct);
         response.Holdings.AddRange(securities.Select(s => new ShareReportHolding
         {
@@ -78,10 +78,10 @@ public sealed partial class ShareReportGrpcService(
         }));
         if (report.State != ImportState.Confirmed) return response;
 
-        var removals = await RemovalsAsync(id, ids, ct);
+        var (removals, shared) = await RemovalsAsync(id, ids, ct);
         response.Removal = new()
         {
-            EntryCount = removals.Values.Sum(r => r.Entries.Count), PriceCount = removals.Values.Sum(r => r.Prices.Count), ChangedCount = Math.Max(0, report.EntryCount - entries.Values.Sum()),
+            EntryCount = removals.Values.Sum(r => r.Entries.Count), PriceCount = removals.Values.Sum(r => r.Prices.Count), HandedCount = shared.Entries.Count, ChangedCount = Math.Max(0, report.EntryCount - entries.Values.Sum()),
             Blocks = { securities.Where(s => removals[s.Id].Problem is not null).Select(s => new ShareReportBlock { Code = s.Code, Problem = ToMessage(removals[s.Id].Problem) }) },
         };
         return response;
@@ -166,12 +166,24 @@ public sealed partial class ShareReportGrpcService(
             db.SecurityPrices.AddRange(share.Prices.Select(p => new SecurityPriceEntity { SecurityId = securityId, Date = p.Date, PriceMicros = p.Micros, Source = p.Source, ShareReportId = id }));
         }
 
+        // What it has that an earlier report brought is its own once that one is taken out. Of a security that a person left out it wants nothing.
+        foreach (var share in shares.Where(s => s.Id is not null && (!s.CanComeIn || chosen.Contains(s))))
+        {
+            db.ShareReportRecognised.AddRange(share.RestsOn.Select(e => Recognised(share.Id!.Value, entry: e)));
+            db.ShareReportRecognised.AddRange(share.SamePrices.Select(p => Recognised(share.Id!.Value, price: p)));
+            if (chosen.Contains(share) || share.RestsOn.Count + share.SamePrices.Count > 0) db.ShareReportRecognised.Add(Recognised(share.Id!.Value));
+        }
+
+        report.AsAt = file.LastDay;
         (report.State, report.Content) = (ImportState.Confirmed, null);
         (report.EntryCount, report.PriceCount, report.SecurityCount) = (chosen.Sum(s => s.Plan.Entries.Count), chosen.Sum(s => s.Prices.Count), chosen.Count(s => s.Id is null));
         changes.Record(RecordTypes.ShareReport, id, "confirmed", FieldChange.Between([], Describe(report, account, report.EntryCount, report.PriceCount)));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new() { Report = ToMessage(report) };
+
+        ShareReportRecognisedEntity Recognised(Guid security, Guid? entry = null, DateOnly? price = null) =>
+            new() { Id = Guid.CreateVersion7(), ShareReportId = id, SecurityId = security, EntryId = entry, PriceDate = price };
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
@@ -197,6 +209,18 @@ public sealed partial class ShareReportGrpcService(
         var id = RpcErrors.ParseId("id", request.Id);
         var me = await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Those that may be handed something are locked with it, in one order, before the account.
+        var locked = await db.Database.SqlQuery<Guid>(
+            $"""
+            SELECT id AS "Value" FROM share_reports
+            WHERE id = {id} OR (state = 'Confirmed' AND id IN (
+                SELECT r.share_report_id FROM share_report_recognised r
+                LEFT JOIN holding_entries e ON e.id = r.entry_id
+                LEFT JOIN security_prices p ON p.security_id = r.security_id AND p.date = r.price_date
+                LEFT JOIN securities s ON s.id = r.security_id
+                WHERE e.share_report_id = {id} OR p.share_report_id = {id} OR s.share_report_id = {id}))
+            ORDER BY id FOR NO KEY UPDATE
+            """).ToListAsync(ct);
         var report = await LockAsync(id, ct);
         if (report.State == ImportState.Undone) return new() { Report = ToMessage(report) };
         if (report.State != ImportState.Confirmed) throw RpcErrors.Precondition("Only a report that was brought in can be taken out.");
@@ -205,7 +229,9 @@ public sealed partial class ShareReportGrpcService(
             .Union(db.SecurityPrices.Where(p => p.ShareReportId == id).Select(p => p.SecurityId)).Union(db.Securities.Where(s => s.ShareReportId == id).Select(s => s.Id)).ToArrayAsync(ct);
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM securities WHERE id = ANY({ids}) ORDER BY id FOR UPDATE", ct);
 
-        var removals = await RemovalsAsync(id, ids, ct);
+        var (removals, shared) = await RemovalsAsync(id, ids, ct);
+        // One confirmed between the two locks isn't held. None can be from here on.
+        if (shared.Heirs.Any(h => !locked.Contains(h))) throw RpcErrors.Stale();
         // Which ones they are is on the page: a refusal is logged, so it names none.
         if (removals.Values.Select(r => r.Problem).FirstOrDefault(p => p is not null) is { } problem)
         {
@@ -219,18 +245,38 @@ public sealed partial class ShareReportGrpcService(
         }
 
         var (entries, prices) = (removals.Values.Sum(r => r.Entries.Count), removals.Values.Sum(r => r.Prices.Count));
-        await db.HoldingEntries.Where(e => e.ShareReportId == id).ExecuteDeleteAsync(ct);
-        foreach (var (securityId, removal) in removals)
+        var heirs = await db.ShareReports.Where(r => shared.Heirs.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        var going = removals.Values.SelectMany(r => r.Entries).Select(e => e.Id).ToList();
+        await db.HoldingEntries.Where(e => going.Contains(e.Id)).ExecuteDeleteAsync(ct);
+        foreach (var (heir, kept) in shared.Entries.GroupBy(e => e.Value, e => e.Key).Select(g => (g.Key, g.ToList())))
         {
-            // Those that something rests on are the household's from now on.
-            if (removal.Prices.Count > 0) await db.SecurityPrices.Where(p => p.SecurityId == securityId && p.ShareReportId == id).ExecuteDeleteAsync(ct);
-            else await db.SecurityPrices.Where(p => p.SecurityId == securityId && p.ShareReportId == id).ExecuteUpdateAsync(s => s.SetProperty(p => p.ShareReportId, (Guid?)null), ct);
+            heirs[heir].EntryCount += await db.HoldingEntries.Where(e => kept.Contains(e.Id)).ExecuteUpdateAsync(s => s.SetProperty(e => e.ShareReportId, heir), ct);
         }
 
-        var unused = db.Securities.Where(s => s.ShareReportId == id && !db.HoldingEntries.Any(e => e.SecurityId == s.Id) && !db.SecurityPrices.Any(p => p.SecurityId == s.Id)
-            && !db.SecuritySplits.Any(p => p.SecurityId == s.Id) && !db.SecurityPastCodes.Any(c => c.SecurityId == s.Id));
-        await unused.ExecuteDeleteAsync(ct);
-        await db.Securities.Where(s => s.ShareReportId == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.ShareReportId, (Guid?)null), ct);
+        foreach (var (securityId, removal) in removals)
+        {
+            var days = removal.Prices.Select(p => p.Date).ToList();
+            var its = db.SecurityPrices.Where(p => p.SecurityId == securityId && p.ShareReportId == id);
+            await its.Where(p => days.Contains(p.Date)).ExecuteDeleteAsync(ct);
+            foreach (var ((_, day), heir) in shared.Prices.Where(p => p.Key.Security == securityId))
+            {
+                heirs[heir].PriceCount += await its.Where(p => p.Date == day).ExecuteUpdateAsync(s => s.SetProperty(p => p.ShareReportId, heir), ct);
+            }
+
+            // Those that something else rests on are the household's from now on.
+            await its.ExecuteUpdateAsync(s => s.SetProperty(p => p.ShareReportId, (Guid?)null), ct);
+        }
+
+        var added = db.Securities.Where(s => s.ShareReportId == id);
+        await added.Where(s => !db.HoldingEntries.Any(e => e.SecurityId == s.Id) && !db.SecurityPrices.Any(p => p.SecurityId == s.Id)
+            && !db.SecuritySplits.Any(p => p.SecurityId == s.Id) && !db.SecurityPastCodes.Any(c => c.SecurityId == s.Id)).ExecuteDeleteAsync(ct);
+        foreach (var (securityId, heir) in shared.Securities)
+        {
+            heirs[heir].SecurityCount += await added.Where(s => s.Id == securityId).ExecuteUpdateAsync(s => s.SetProperty(x => x.ShareReportId, heir), ct);
+        }
+
+        await added.ExecuteUpdateAsync(s => s.SetProperty(x => x.ShareReportId, (Guid?)null), ct);
+        await db.ShareReportRecognised.Where(r => r.ShareReportId == id).ExecuteDeleteAsync(ct);
 
         report.State = ImportState.Undone;
         var now = time.GetUtcNow();
@@ -314,11 +360,12 @@ public sealed partial class ShareReportGrpcService(
         {
             var here = await CodesAsync(ct);
             var ids = Matched(file, here);
-            var entries = (await db.HoldingEntries.AsNoTracking().Where(e => ids.Contains(e.SecurityId)).ToListAsync(ct)).ToLookup(e => e.SecurityId);
+            var entries = (await db.HoldingEntries.AsNoTracking().Where(e => ids.Contains(e.SecurityId)).OrderBy(e => e.Date).ThenBy(e => e.Id).ToListAsync(ct)).ToLookup(e => e.SecurityId);
             var splits = (await db.SecuritySplits.AsNoTracking().Where(s => ids.Contains(s.SecurityId)).ToListAsync(ct)).ToLookup(s => s.SecurityId);
             var prices = (await db.SecurityPrices.AsNoTracking().Where(p => ids.Contains(p.SecurityId)).ToListAsync(ct)).ToLookup(p => p.SecurityId);
             here = [.. here.Select(s => s with { Entries = [.. entries[s.Id]], Splits = [.. splits[s.Id]], Prices = [.. prices[s.Id]] })];
-            shares = ReportPlan.Of(file, accountId, here, answers, DateOnly.FromDateTime(clock.Local(report.CreatedAt)));
+            var newest = await db.ShareReports.Where(r => r.AccountId == accountId && r.State == ImportState.Confirmed).MaxAsync(r => r.AsAt, ct);
+            shares = ReportPlan.Of(file, accountId, here, answers, DateOnly.FromDateTime(clock.Local(report.CreatedAt)), newest);
         }
 
         var message = new ShareReportPlan
@@ -337,12 +384,32 @@ public sealed partial class ShareReportGrpcService(
         return (shares, message);
     }
 
-    private async Task<Dictionary<Guid, ReportRemoval>> RemovalsAsync(Guid reportId, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    /// <summary>What of a report's another one has too, each with the report that gets it: the earliest that is still in.</summary>
+    private sealed record Shared(Dictionary<Guid, Guid> Entries, Dictionary<(Guid Security, DateOnly Day), Guid> Prices, Dictionary<Guid, Guid> Securities)
     {
-        var entries = (await db.HoldingEntries.AsNoTracking().Where(e => ids.Contains(e.SecurityId)).ToListAsync(ct)).ToLookup(e => e.SecurityId);
+        public IReadOnlyCollection<Guid> Heirs { get; } = [.. Entries.Values.Concat(Prices.Values).Concat(Securities.Values).Distinct()];
+    }
+
+    private async Task<(Dictionary<Guid, ReportRemoval> Removals, Shared Shared)> RemovalsAsync(Guid reportId, Guid[] ids, CancellationToken ct)
+    {
+        var entries = await db.HoldingEntries.AsNoTracking().Where(e => ids.Contains(e.SecurityId)).OrderBy(e => e.Date).ThenBy(e => e.Id).ToListAsync(ct);
         var splits = (await db.SecuritySplits.AsNoTracking().Where(s => ids.Contains(s.SecurityId)).ToListAsync(ct)).ToLookup(s => s.SecurityId);
-        var prices = (await db.SecurityPrices.AsNoTracking().Where(p => ids.Contains(p.SecurityId)).ToListAsync(ct)).ToLookup(p => p.SecurityId);
-        return ids.ToDictionary(id => id, id => ReportRemoval.Of(reportId, [.. entries[id]], [.. splits[id]], [.. prices[id]]));
+        var prices = await db.SecurityPrices.AsNoTracking().Where(p => ids.Contains(p.SecurityId)).ToListAsync(ct);
+        var added = await db.Securities.Where(s => s.ShareReportId == reportId).Select(s => s.Id).ToListAsync(ct);
+        var others = await (
+            from r in db.ShareReportRecognised.AsNoTracking()
+            join other in db.ShareReports on r.ShareReportId equals other.Id
+            where ids.Contains(r.SecurityId) && other.Id != reportId && other.State == ImportState.Confirmed
+            orderby other.CreatedAt, other.Id
+            select new { r.ShareReportId, r.SecurityId, r.EntryId, r.PriceDate }).ToListAsync(ct);
+        var (its, itsPrices) = (entries.Where(e => e.ShareReportId == reportId).Select(e => e.Id).ToHashSet(), prices.Where(p => p.ShareReportId == reportId).Select(p => (p.SecurityId, p.Date)).ToHashSet());
+        var shared = new Shared(
+            others.Where(o => o.EntryId is { } entry && its.Contains(entry)).DistinctBy(o => o.EntryId).ToDictionary(o => o.EntryId!.Value, o => o.ShareReportId),
+            others.Where(o => o.PriceDate is { } day && itsPrices.Contains((o.SecurityId, day))).DistinctBy(o => (o.SecurityId, o.PriceDate)).ToDictionary(o => (o.SecurityId, o.PriceDate!.Value), o => o.ShareReportId),
+            others.Where(o => o.EntryId is null && o.PriceDate is null && added.Contains(o.SecurityId)).DistinctBy(o => o.SecurityId).ToDictionary(o => o.SecurityId, o => o.ShareReportId));
+        var (byId, pricesById, kept) = (entries.ToLookup(e => e.SecurityId), prices.ToLookup(p => p.SecurityId), shared.Entries.Keys.ToHashSet());
+        return (ids.ToDictionary(id => id, id => ReportRemoval.Of(reportId, [.. byId[id]], [.. splits[id]], [.. pricesById[id]], kept,
+            shared.Prices.Keys.Where(p => p.Security == id).Select(p => p.Day).ToHashSet())), shared);
     }
 
     /// <summary>A security that wasn't here. The caller goes through them by code, so two reports at once don't wait for each other.</summary>
@@ -387,9 +454,11 @@ public sealed partial class ShareReportGrpcService(
         var plan = share.Plan;
         var message = new PlannedShare
         {
-            Code = plan.Code, Name = plan.Name, SecurityId = share.Id?.ToString() ?? "", AlreadyHereCount = plan.AlreadyHere, LeftOutCount = plan.LeftOut, UnknownWords = { plan.Unknown }, RowsWithoutAmount = { plan.NoAmount },
+            Code = plan.Code, Name = plan.Name, SecurityId = share.Id?.ToString() ?? "", AlreadyHereCount = plan.Here.Count, LeftOutCount = plan.LeftOut, UnknownWords = { plan.Unknown }, RowsWithoutAmount = { plan.NoAmount },
             UnitsE8 = plan.UnitsE8, OutByE8 = plan.OutByE8, Prices = { share.Prices.Select(ToMessage) }, FarPrice = share.FarPrice is { } far ? ToMessage(far) : null, Problem = ToMessage(plan.Problem),
             CanComeIn = share.CanComeIn, NeedsYes = share.NeedsYes,
+            OwnedLater = plan.OwnedLater?.ToProto(), ChangesNewer = plan.ChangesNewer,
+            PossibleRepeats = { plan.Repeats.Select(r => new PossibleShareRepeat { Kind = r.New.Kind, Date = r.New.Date.ToProto(), UnitsE8 = r.New.UnitsE8, AmountCents = r.New.AmountCents, HereAmountCents = r.Here.AmountCents }) },
             Entries =
             {
                 plan.Entries.Select(e => new PlannedShareEntry

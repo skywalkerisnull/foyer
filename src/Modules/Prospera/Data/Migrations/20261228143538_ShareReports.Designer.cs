@@ -12,8 +12,8 @@ using Prospera.Server.Data;
 namespace Prospera.Server.Data.Migrations;
 
 [DbContext(typeof(ProsperaDbContext))]
-[Migration("20261228141204_ShareReports")]
-partial class _20261228141204_ShareReports
+[Migration("20261228143538_ShareReports")]
+partial class _20261228143538_ShareReports
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2273,6 +2273,10 @@ partial class _20261228141204_ShareReports
                     .HasColumnType("uuid")
                     .HasColumnName("account_id");
 
+                b.Property<DateOnly?>("AsAt")
+                    .HasColumnType("date")
+                    .HasColumnName("as_at");
+
                 b.Property<byte[]>("Content")
                     .HasColumnType("bytea")
                     .HasColumnName("content");
@@ -2339,6 +2343,42 @@ partial class _20261228141204_ShareReports
                         t.HasCheckConstraint("ck_share_reports_kept_ones_have_an_account", "account_id IS NOT NULL OR state IN ('Draft', 'Discarded')");
 
                         t.HasCheckConstraint("ck_share_reports_only_drafts_have_content", "(state = 'Draft') = (content IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportRecognisedEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("EntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entry_id");
+
+                b.Property<DateOnly?>("PriceDate")
+                    .HasColumnType("date")
+                    .HasColumnName("price_date");
+
+                b.Property<Guid>("SecurityId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("security_id");
+
+                b.Property<Guid>("ShareReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("share_report_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EntryId");
+
+                b.HasIndex("SecurityId");
+
+                b.HasIndex("ShareReportId");
+
+                b.ToTable("share_report_recognised", t =>
+                    {
+                        t.HasCheckConstraint("ck_share_report_recognised_one_thing", "entry_id IS NULL OR price_date IS NULL");
                     });
             });
 
@@ -3259,6 +3299,26 @@ partial class _20261228141204_ShareReports
                     .WithMany()
                     .HasForeignKey("AccountId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportRecognisedEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.HoldingEntryEntity", null)
+                    .WithMany()
+                    .HasForeignKey("EntryId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Prospera.Server.Data.SecurityEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SecurityId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.ShareReportEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ShareReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Prospera.Server.Data.TransactionEntity", b =>

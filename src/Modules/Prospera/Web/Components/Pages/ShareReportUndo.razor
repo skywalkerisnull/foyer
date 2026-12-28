@@ -17,6 +17,7 @@
         <PostForm Action="@(ShareReportForms.Address(Id.ToString()) + "/undo")" Submit="Take it out" Danger="true" Keep="Keep it" Said="Report taken out">
             <p><strong>@(removal.EntryCount + removal.PriceCount == 0 ? "Nothing it brought in is left to go." : $"{ShareReportForms.Brought(removal.EntryCount, removal.PriceCount)} will go.")</strong></p>
             <p>A share or fund it added goes too, unless something else uses it.</p>
+            @if (removal.HandedCount > 0) { <p>@ImportWords.Count(removal.HandedCount, "entry stays", "entries stay"), as another report has @(removal.HandedCount == 1 ? "it" : "them") too or counts on @(removal.HandedCount == 1 ? "it" : "them"). @(removal.HandedCount == 1 ? "It goes" : "They go") when that one is taken out.</p> }
             @if (removal.ChangedCount > 0) { <p>@ImportWords.Count(removal.ChangedCount, "entry was", "entries were") changed or deleted since. Whatever was changed stays.</p> }
             <p>You can drop the file again to bring it back.</p>
         </PostForm>

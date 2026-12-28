@@ -41,6 +41,40 @@ public sealed class ReportFileTests
         Assert.Equal((2, 1), (report.Elsewhere, report.Income));
     }
 
+    /// <summary>The sample with some text put in place of other text of the same length, so that nothing else in the file moves.</summary>
+    private static byte[] Changed(string from, string to)
+    {
+        var content = Sample;
+        var at = content.AsSpan().IndexOf(Encoding.ASCII.GetBytes(from));
+        Assert.True(at > 0 && from.Length == to.Length);
+        Encoding.ASCII.GetBytes(to).CopyTo(content, at);
+        return content;
+    }
+
+    [Fact]
+    public void A_row_below_one_without_a_code_is_said_to_be_unread()
+    {
+        var report = ReportFile.Read(Changed("WBI.ASX", "       "));
+        Assert.Equal(["KSM"], report.Holdings.Select(h => h.Code));
+        Assert.Equal(["Domestic Holdings, row 5"], report.Unreadable);
+        // OGB isn't sold: nobody knows how much there is.
+        Assert.False(report.HasAllHoldings);
+        Assert.True(ReportFile.Read(Sample).HasAllHoldings);
+    }
+
+    [Fact]
+    public void Control_characters_are_taken_out() => Assert.Equal("KESTREL MINING LTD", ReportFile.OneLine(" KESTREL\u0001 MIN\u200bING\r\nLTD\u0007"));
+
+    [Fact]
+    public void A_reference_that_different_trades_share_is_none()
+    {
+        var trades = ReportFile.Read(Sample).Trades;
+        var shared = ReportFile.OwnReferences([.. trades.Select(t => t with { Reference = "0" })]);
+        Assert.All(shared, t => Assert.Null(t.Reference));
+        // One row twice is one trade's reference still.
+        Assert.All(ReportFile.OwnReferences([trades[0], trades[0] with { Row = 9 }]), t => Assert.Equal("N100001", t.Reference));
+    }
+
     [Theory]
     [InlineData(10.1995, 6, 10_199_500)]
     [InlineData(0.1 + 0.2, 2, 30)]

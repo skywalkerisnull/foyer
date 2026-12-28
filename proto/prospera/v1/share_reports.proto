@@ -73,8 +73,9 @@ service ShareReportService {
     };
   }
 
-  // Takes out the entries, prices and securities a report brought in, however old it is. What was changed since stays, and
-  // so does a price or a security that something else uses. FAILED_PRECONDITION when more units would then be sold than
+  // Takes out the entries, prices and securities a report brought in, however old it is. What a later report has too, or
+  // has as part of its units, is that report's from then on. What was changed since stays, and so does a price for a day on
+  // which any account still holds units, or a security that something else uses. FAILED_PRECONDITION when more units would then be sold than
   // are held on some day, or the account is closed. All or nothing. Undoing again answers the same and does nothing.
   rpc UndoShareReport(UndoShareReportRequest) returns (UndoShareReportResponse) {
     option (google.api.http) = {
@@ -118,17 +119,17 @@ message ShareReport {
   string created_by = 5;
   // When it was uploaded.
   google.protobuf.Timestamp created_at = 6;
-  // How many entries confirming it added.
+  // How many entries confirming it added, with those it got when another report was taken out.
   int32 entry_count = 7;
-  // How many prices confirming it recorded.
+  // How many prices confirming it recorded, with those it got the same way.
   int32 price_count = 8;
-  // How many securities confirming it added.
+  // How many securities confirming it added, with those it got the same way.
   int32 security_count = 9;
   // When it was taken out again; absent unless it was.
   google.protobuf.Timestamp removed_at = 10;
   // The person who took it out; empty unless it was.
   string removed_by = 11;
-  // How many of the entries it had brought in stayed, or had been deleted before.
+  // How many of its entries stayed, as another report has them or a person had changed them, or had been deleted before.
   int32 kept_count = 12;
   // Changes on every save. Send it back with a change.
   uint32 version = 13;
@@ -230,8 +231,30 @@ message PlannedShare {
   ShareReportProblem problem = 14;
   // Whether there is anything new, and nothing in its way.
   bool can_come_in = 15;
-  // Whether it can come in, but not to the units the report has, or without some of its rows. Naming it when confirming says that is right.
+  // Whether it can come in, but not to units that the report confirms, or without some of its rows, or with something that
+  // may be here already. Naming it when confirming says that is right.
   bool needs_yes = 16;
+  // Trades that would come in and may be here already.
+  repeated PossibleShareRepeat possible_repeats = 17;
+  // The day on which units here are said to have been owned already, when some of what would come in is from before it and
+  // may be counted in them; otherwise absent.
+  google.type.Date owned_later = 18;
+  // Whether a newer report is here and this one would change how many units there are after it.
+  bool changes_newer = 19;
+}
+
+// A trade that would come in, where one of the same kind, day and units is here that the report doesn't account for.
+message PossibleShareRepeat {
+  // What happened.
+  HoldingEntryKind kind = 1;
+  // When.
+  google.type.Date date = 2;
+  // The units.
+  int64 units_e8 = 3;
+  // The amount in the report.
+  int64 amount_cents = 4;
+  // The amount of the one that is here.
+  int64 here_amount_cents = 5;
 }
 
 // An entry that a report would add.
@@ -274,6 +297,8 @@ message ShareReportRemoval {
   int32 changed_count = 3;
   // What stands in the way.
   repeated ShareReportBlock blocks = 4;
+  // How many entries would stay as another report's, which has them too or as part of its units.
+  int32 handed_count = 5;
 }
 
 // A security that keeps a report from being taken out.

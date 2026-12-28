@@ -233,7 +233,13 @@ public sealed partial class ShareGrpcService
     private async Task<bool> RecordAsync(SecurityEntity security, DateOnly date, long micros, CancellationToken ct)
     {
         var price = await db.SecurityPrices.SingleOrDefaultAsync(p => p.SecurityId == security.Id && p.Date == date && p.Source == PriceSource.Typed, ct);
-        if (price?.PriceMicros == micros) return false;
+        if (price?.PriceMicros == micros)
+        {
+            // Nothing to tell anyone, but it is theirs now: taking out the report it came in leaves it.
+            price.ShareReportId = null;
+            return false;
+        }
+
         // The security and the date are always kept, though they stay the same: without them nobody could tell which price this was.
         changes.Record(RecordTypes.Security, security.Id, "price_recorded",
         [

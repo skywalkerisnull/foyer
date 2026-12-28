@@ -8,7 +8,7 @@ namespace Prospera.Server.Data.Migrations;
 
 /// <inheritdoc />
 [CopiesFit(true, because: "an older copy has no reports, and an entry, price or security without one is one that was typed")]
-public partial class _20261228141204_ShareReports : Migration
+public partial class _20261228143538_ShareReports : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -51,6 +51,7 @@ public partial class _20261228141204_ShareReports : Migration
                 account_id = table.Column<Guid>(type: "uuid", nullable: true),
                 file_name = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
                 state = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                as_at = table.Column<DateOnly>(type: "date", nullable: true),
                 created_by = table.Column<Guid>(type: "uuid", nullable: false),
                 created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                 content = table.Column<byte[]>(type: "bytea", nullable: true),
@@ -75,6 +76,40 @@ public partial class _20261228141204_ShareReports : Migration
                     onDelete: ReferentialAction.Cascade);
             });
 
+        migrationBuilder.CreateTable(
+            name: "share_report_recognised",
+            columns: table => new
+            {
+                id = table.Column<Guid>(type: "uuid", nullable: false),
+                share_report_id = table.Column<Guid>(type: "uuid", nullable: false),
+                security_id = table.Column<Guid>(type: "uuid", nullable: false),
+                entry_id = table.Column<Guid>(type: "uuid", nullable: true),
+                price_date = table.Column<DateOnly>(type: "date", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_share_report_recognised", x => x.id);
+                table.CheckConstraint("ck_share_report_recognised_one_thing", "entry_id IS NULL OR price_date IS NULL");
+                table.ForeignKey(
+                    name: "FK_share_report_recognised_holding_entries_entry_id",
+                    column: x => x.entry_id,
+                    principalTable: "holding_entries",
+                    principalColumn: "id",
+                    onDelete: ReferentialAction.Cascade);
+                table.ForeignKey(
+                    name: "FK_share_report_recognised_securities_security_id",
+                    column: x => x.security_id,
+                    principalTable: "securities",
+                    principalColumn: "id",
+                    onDelete: ReferentialAction.Cascade);
+                table.ForeignKey(
+                    name: "FK_share_report_recognised_share_reports_share_report_id",
+                    column: x => x.share_report_id,
+                    principalTable: "share_reports",
+                    principalColumn: "id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
         migrationBuilder.CreateIndex(
             name: "IX_security_prices_share_report_id",
             table: "security_prices",
@@ -92,6 +127,21 @@ public partial class _20261228141204_ShareReports : Migration
             table: "holding_entries",
             column: "share_report_id",
             filter: "share_report_id IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_share_report_recognised_entry_id",
+            table: "share_report_recognised",
+            column: "entry_id");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_share_report_recognised_security_id",
+            table: "share_report_recognised",
+            column: "security_id");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_share_report_recognised_share_report_id",
+            table: "share_report_recognised",
+            column: "share_report_id");
 
         migrationBuilder.CreateIndex(
             name: "IX_share_reports_account_id",
@@ -146,6 +196,9 @@ public partial class _20261228141204_ShareReports : Migration
 
         migrationBuilder.DropTable(
             name: "movement_words");
+
+        migrationBuilder.DropTable(
+            name: "share_report_recognised");
 
         migrationBuilder.DropTable(
             name: "share_reports");
