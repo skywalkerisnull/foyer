@@ -11,10 +11,11 @@ namespace Mise.Server.Mcp;
 
 /// <summary>The week's meals and who's home for them.</summary>
 [McpServerToolType]
-internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfiguration configuration, IHttpContextAccessor http)
+internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfiguration configuration, ISettings settings, IHttpContextAccessor http)
 {
     private const string Unsaid = "Leave out for the one their new meals start as (usually dinner).";
-    private MealSlot SlotOf(Meal? meal) => meal.Slot(http.HttpContext is { } context ? PlanWays.For(context) : PlanWays.Usual);
+    // This one setting and no more: where Mise runs in a container of its own, what tools run in has none of its services.
+    private MealSlot SlotOf(Meal? meal) => meal.Slot(settings, http.HttpContext);
 
     private const string MealId = "The planned meal's id, from get_week.";
     private const string Day = "The day, YYYY-MM-DD.";
