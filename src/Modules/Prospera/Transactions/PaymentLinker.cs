@@ -60,7 +60,7 @@ public sealed class PaymentLinker(
         var (first, last) = (newRows.Min(r => r.Date), newRows.Max(r => r.Date));
         // What fits a side that is waiting is that one's, or a person's to choose.
         var learnt = await LearntTransfers.ReadAsync(db, ct);
-        var fits = await CompleteAsync(fresh, first, last, suggested, learnt.Words, accounts, ct);
+        var fits = await CompleteAsync(fresh, first, last, suggested, learnt, accounts, ct);
 
         var paid = await PaidTransfersAsync(first, last, ct);
         // Off is off: only the other side of what is already marked is still found.
@@ -170,10 +170,10 @@ public sealed class PaymentLinker(
     /// <summary>
     /// Links the sides that were waiting to what has arrived for them, where each is the only one that fits the other within three days, or
     /// failing that within ten. Nothing else on that account may fit in the whole ten days, unless it is as clearly another waiting side's, and what has a
-    /// category or looks like a refund is left for a person. Returns everything that fits a side that was waiting, linked or not.
+    /// category, looks like a refund, or says what always came from another account is left for a person. Returns everything that fits a side that was waiting, linked or not.
     /// </summary>
     private async Task<HashSet<Guid>> CompleteAsync(
-        HashSet<Guid> fresh, DateOnly first, DateOnly last, HashSet<Guid> suggested, TransferWords words, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
+        HashSet<Guid> fresh, DateOnly first, DateOnly last, HashSet<Guid> suggested, Learnt learnt, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
     {
         var withTransactions = accounts.Values.Where(a => a.Source == BalanceSource.Transactions && a.ClosedOn == null).Select(a => a.Id).ToArray();
         // Far enough to see every other side that what fits a new one could belong to.
@@ -194,7 +194,7 @@ public sealed class PaymentLinker(
                 // Where Prospera marked it, the money may have gone to another account after all.
                 && (t.AccountId == w.TransferAccountId ? days <= WaitingDays : w.LinkedBy == LinkSource.Prospera && days <= TransferMatcher.MaxDaysApart))
             .Select(t => (Waiting: w, Arrived: t))).ToList();
-        var refunds = await RefundDoubt.MayBeRefundsAsync(db, pairs.Select(p => p.Arrived), words, ct);
+        var refunds = await RefundDoubt.MayBeRefundsAsync(db, pairs.Select(p => p.Arrived), learnt.Words, ct);
         // A pair as near as any transfer's sides are comes first: a payment the same as last week's isn't in doubt because of it.
         foreach (var reach in new[] { TransferMatcher.MaxDaysApart, WaitingDays })
         {
@@ -203,7 +203,7 @@ public sealed class PaymentLinker(
             foreach (var (side, arrived) in near)
             {
                 if (arrived.AccountId != side.TransferAccountId || uses[side.Id] > 1 || uses[arrived.Id] > 1 || suggested.Contains(arrived.Id) || !(fresh.Contains(side.Id) || fresh.Contains(arrived.Id))) continue;
-                if (IsSorted(arrived) || refunds.Contains(arrived.Id) || HasAnother(side, arrived)) continue;
+                if (IsSorted(arrived) || refunds.Contains(arrived.Id) || HasAnother(side, arrived) || IsFromElsewhere(side, arrived)) continue;
                 Complete(side, arrived);
             }
         }
@@ -214,6 +214,9 @@ public sealed class PaymentLinker(
         bool HasAnother(TransactionEntity side, TransactionEntity arrived) =>
             pairs.Where(p => p.Waiting.Id == side.Id && p.Arrived.Id != arrived.Id && p.Arrived.AccountId == arrived.AccountId)
                 .Any(p => !pairs.Exists(o => o.Arrived.Id == p.Arrived.Id && o.Waiting.Id != side.Id && Math.Abs(o.Arrived.Date.DayNumber - o.Waiting.Date.DayNumber) <= TransferMatcher.MaxDaysApart));
+
+        bool IsFromElsewhere(TransactionEntity side, TransactionEntity arrived) =>
+            learnt.Routes.Never(new(arrived.Id, arrived.AccountId, arrived.Date, arrived.AmountCents, learnt.Words.Of(arrived.AccountId, arrived.AmountCents > 0, arrived.MatchText)), side.AccountId);
 
         void Complete(TransactionEntity side, TransactionEntity arrived)
         {

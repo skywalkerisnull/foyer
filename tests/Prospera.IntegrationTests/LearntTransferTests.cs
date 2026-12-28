@@ -371,6 +371,34 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
     }
 
     [Fact]
+    public async Task A_marked_side_is_not_given_what_always_came_from_another_account()
+    {
+        await using var factory = fixture.OnNewDatabase();
+        using var home = await CreateAsync(fixture, factory);
+        var (everyday, robins, rainy) = (await home.AddAsync(), await home.AddAsync(), await home.AddAsync(AccountKind.Savings));
+        async Task ConfirmAsync(Account from, string paid, string got, int day)
+        {
+            var cents = NewAmount();
+            await LinkAsync(home, await home.SpendAsync(from, Day(2026, 1, day), -cents, paid), await home.SpendAsync(rainy, Day(2026, 1, day), cents, got));
+        }
+
+        await ConfirmAsync(everyday, "To rainy", "From everyday", 5);
+        await ConfirmAsync(robins, "Rainy please", "From robin", 7);
+        var cents = NewAmount();
+        // Here before the mark, so nothing takes it as it arrives.
+        var other = await home.SpendAsync(rainy, Day(2026, 2, 5), cents, "From robin");
+        var marked = await home.SpendAsync(everyday, Day(2026, 2, 5), -cents, "To rainy");
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{marked.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = rainy.Id });
+
+        await LinkSureAsync(home);
+        await ConfirmAsync(everyday, "To rainy", "From everyday", 9);
+
+        Assert.Empty((await home.ReadAsync(other)).TransferAccountId);
+        marked = await home.ReadAsync(marked);
+        Assert.Equal((rainy.Id, ""), (marked.TransferAccountId, marked.TransferTransactionId));
+    }
+
+    [Fact]
     public async Task A_persons_mark_waits_again_when_what_came_for_it_is_undone_and_what_came_teaches_nothing()
     {
         await using var factory = fixture.OnNewDatabase();
