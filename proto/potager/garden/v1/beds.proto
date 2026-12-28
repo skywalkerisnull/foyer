@@ -23,7 +23,7 @@ service BedService {
     };
   }
 
-  // Adds more beds like one that's there: its kind, shape, size, sun, turn and reminders, each with the next number that's free ("Small box 2").
+  // Adds more beds like one that's there: its kind, shape, size, sun, turn, reminders and what it holds underneath, each with the next number that's free ("Small box 2").
   // On the map they go beside it, clear of everything; refused when there isn't room for them all. Nothing that's planted is copied. Each can be undone as a move.
   rpc CopyBed(CopyBedRequest) returns (CopyBedResponse) {
     option (google.api.http) = {
@@ -74,13 +74,17 @@ enum Mark {
   MARK_READY = 3;
 }
 
-// What was left in a wicking box when it was filled.
+// What was left in a wicking box when somebody looked: a guess in three words, or what its float showed.
 enum Found {
   // Nobody looked.
   FOUND_UNSPECIFIED = 0;
   FOUND_EMPTY = 1;
   FOUND_ABOUT_HALF = 2;
   FOUND_NEARLY_FULL = 3;
+  // These are for a box with a float.
+  FOUND_THREE_QUARTERS = 4;
+  FOUND_QUARTER = 5;
+  FOUND_FULL = 6;
 }
 
 // The water under a wicking box. How much is left is an estimate, and is to be shown as one.
@@ -115,6 +119,13 @@ message Water {
   // Whom to thank for the weather, wherever this is shown.
   string credit = 18;
   string credit_url = 19;
+  // Its area's name, when there's more than one area.
+  string area_name = 20;
+  // It has a float that shows its level.
+  bool has_float = 21;
+  // When somebody last said what the float showed without filling it, since it was last filled, and what that was. RFC 3339, in UTC. Empty: nobody has.
+  string last_looked_at = 22;
+  Found last_showed = 23;
 }
 
 // Part of a bed, in whole centimetres across and down from the bed's own top left corner, before it's turned.
@@ -183,6 +194,8 @@ message Bed {
   Placement placement = 13;
   // What it holds underneath, 5 to 2000, for a wicking box: a bed, raised bed or pot. Zero: it isn't one. A wicking box has no reminder to water it.
   int32 reservoir_litres = 14;
+  // It has a float that shows how full it is. Only for a wicking box; no unless said.
+  bool has_float = 19;
   // Of what was read. A change drawn from an older one is refused. Empty on update: whatever is there is changed.
   string revision = 15;
   // For today. Output only, and only from GardenService.GetGarden.

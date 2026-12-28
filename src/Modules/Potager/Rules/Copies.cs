@@ -39,6 +39,9 @@ public static partial class Copies
         return found;
     }
 
+    /// <summary>All of a name there's room for on a small one: its number, or its first letter.</summary>
+    public static string Number(string name) => Numbered().Match(name) is { Success: true } m ? m.Groups[2].Value : name.Length == 0 ? "" : StringInfo.GetNextTextElement(name).ToUpper(CultureInfo.InvariantCulture);
+
     /// <summary>The first number that's free: "Pot 1", "Pot 2".</summary>
     public static string Next(string what, IReadOnlySet<string> taken) => Enumerable.Range(1, taken.Count + 1).Select(n => $"{what} {n}").First(n => !taken.Contains(n.ToLowerInvariant()));
 

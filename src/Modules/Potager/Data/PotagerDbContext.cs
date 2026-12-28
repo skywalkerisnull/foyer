@@ -40,6 +40,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
                 t.HasCheckConstraint("ck_beds_sun", "sun BETWEEN 0 AND 3");
                 t.HasCheckConstraint("ck_beds_water", "water_every_days BETWEEN 1 AND 60");
                 t.HasCheckConstraint("ck_beds_feed", "feed_every_weeks BETWEEN 1 AND 52");
+                t.HasCheckConstraint("ck_beds_float", "reservoir_litres IS NOT NULL OR NOT has_float");
                 t.HasCheckConstraint("ck_beds_reservoir", "reservoir_litres BETWEEN 5 AND 2000 AND water_factor BETWEEN 0.5 AND 2.5");
             });
             e.Property(b => b.Id).HasColumnName("id").ValueGeneratedNever();
@@ -62,6 +63,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(b => b.TurnDeg).HasColumnName("turn_deg");
             e.Ignore(b => b.Place);
             e.Property(b => b.ReservoirLitres).HasColumnName("reservoir_litres");
+            e.Property(b => b.HasFloat).HasColumnName("has_float");
             e.Property(b => b.WaterFactor).HasColumnName("water_factor").HasPrecision(4, 2).HasDefaultValue(1.20m);
             e.Property(b => b.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(b => b.NameKey).IsUnique();
@@ -70,7 +72,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
         {
             e.ToTable("fills", t =>
             {
-                t.HasCheckConstraint("ck_fills_found", "found BETWEEN 0 AND 3");
+                t.HasCheckConstraint("ck_fills_found", "found BETWEEN 0 AND 6 AND (found > 0 OR NOT only_looked)");
                 t.HasCheckConstraint("ck_fills_factor", "factor_before BETWEEN 0.5 AND 2.5 AND factor_after BETWEEN 0.5 AND 2.5");
                 t.HasCheckConstraint("ck_fills_expected", "expected_left BETWEEN 0 AND 1");
             });
@@ -78,6 +80,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(f => f.BedId).HasColumnName("bed_id");
             e.Property(f => f.FilledAt).HasColumnName("filled_at");
             e.Property(f => f.Found).HasColumnName("found");
+            e.Property(f => f.OnlyLooked).HasColumnName("only_looked");
             e.Property(f => f.FactorBefore).HasColumnName("factor_before").HasPrecision(4, 2);
             e.Property(f => f.FactorAfter).HasColumnName("factor_after").HasPrecision(4, 2);
             e.Property(f => f.ExpectedLeft).HasColumnName("expected_left").HasPrecision(4, 2);

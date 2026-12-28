@@ -24,6 +24,8 @@ public sealed class BedEntity
     public short? TurnDeg { get; set; }
     /// <summary>What it holds underneath. Null when it isn't a wicking box.</summary>
     public short? ReservoirLitres { get; set; }
+    /// <summary>Shows how full it is.</summary>
+    public bool HasFloat { get; set; }
     public decimal WaterFactor { get; set; } = (decimal)Rules.Reservoir.StartingFactor;
     public DateTimeOffset UpdatedAt { get; set; }
 
@@ -42,6 +44,8 @@ public sealed class FillEntity
     public BedEntity? Bed { get; set; }
     public DateTimeOffset FilledAt { get; set; }
     public short Found { get; set; }
+    /// <summary>Its float was read and nothing was added.</summary>
+    public bool OnlyLooked { get; set; }
     public decimal FactorBefore { get; set; }
     public decimal FactorAfter { get; set; }
     /// <summary>What the estimate had left just before.</summary>

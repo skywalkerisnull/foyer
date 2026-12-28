@@ -11,26 +11,40 @@
     <p class="n">@Water.Says</p>
     @if (Water.WeatherStale) { <p class="n stale">@HomeWeather.Age(Moment(Water.WeatherAsOf), Clock.Now, Clock.Zone)</p> }
     @if (Moment(Water.LastFilledAt) is { } last) { <p class="n">Filled @When(last)@(Water.LastFilledBy.Length > 0 ? " by " + Water.LastFilledBy : "")</p> }
-    @if (MayFill)
+    @if (Moment(Water.LastLookedAt) is { } looked) { <p class="n">The float showed @GardenText.Was(Water.LastShowed) @When(looked)</p> }
+    @if (MayFill && Water.HasFloat)
+    {
+        <div data-fill>
+            <p id="shows">The float shows</p>
+            <div class="btns five" role="group" aria-labelledby="shows">
+                @foreach (var (found, name, words) in GardenText.Floats) { @Press("float", found, name, $"{Water.BedName}'s float shows {words}") }
+            </div>
+        </div>
+        <div data-fill>
+            <p id="was">I've filled it. Before that, the float showed</p>
+            <div class="btns five" role="group" aria-labelledby="was">
+                @foreach (var (found, name, words) in GardenText.Floats[..^1]) { @Press("fill", found, name, $"Filled {Water.BedName}. Its float showed {words}") }
+                @Press("fill", Found.Unspecified, "Didn't look", $"Filled {Water.BedName}. Didn't look")
+            </div>
+        </div>
+    }
+    else if (MayFill)
     {
         <div data-fill>
             <p id="was">I've filled it. It was:</p>
             <div class="btns" role="group" aria-labelledby="was">
-                @foreach (var (found, name) in GardenText.Founds)
-                {
-                    <form method="post" action="/potager/beds/@Water.BedId/fill"><AntiforgeryToken /><input type="hidden" name="id" value="@Guid.CreateVersion7()" /><input type="hidden" name="at" /><input type="hidden" name="found" value="@found" /><button class="btn" aria-label="Filled @Water.BedName. It was: @name">@name</button></form>
-                }
+                @foreach (var (found, name) in GardenText.Founds) { @Press("fill", found, name, $"Filled {Water.BedName}. It was: {name}") }
             </div>
         </div>
     }
     @if (Fills.Count > 0)
     {
         <details>
-            <summary>When it was filled</summary>
+            <summary>@(Water.HasFloat ? "When it was filled or looked at" : "When it was filled")</summary>
             @foreach (var fill in Fills.Take(10))
             {
                 <div class="li">
-                    <span class="grow"><strong>@When(Moment(fill.FilledAt)!.Value)</strong><small>@string.Join(" · ", ((string[])[fill.FilledBy, fill.Found == Found.Unspecified ? "" : "it was " + GardenText.Of(GardenText.Founds, fill.Found).ToLowerInvariant()]).Where(t => t.Length > 0))</small></span>
+                    <span class="grow"><strong>@When(Moment(fill.FilledAt)!.Value)</strong><small>@string.Join(" · ", ((string[])[fill.FilledBy, fill.OnlyLooked ? "looked: it showed " + GardenText.Was(fill.Found) : fill.Found == Found.Unspecified ? "" : "it was " + GardenText.Was(fill.Found)]).Where(t => t.Length > 0))</small></span>
                     @if (fill.MayDelete) { <form method="post" action="/potager/fills/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@fill.Id" /><input type="hidden" name="bed" value="@fill.BedId" /><button class="btn" aria-label="Remove the one from @When(Moment(fill.FilledAt)!.Value)">Remove</button></form> }
                 </div>
             }
@@ -44,6 +58,8 @@
     [Parameter] public IReadOnlyList<Fill> Fills { get; set; } = [];
     [Parameter] public bool MayFill { get; set; }
     [Parameter] public bool Kept { get; set; }
+
+    private RenderFragment Press(string to, Found found, string name, string says) => @<form method="post" action="/potager/beds/@Water.BedId/@to"><AntiforgeryToken /><input type="hidden" name="id" value="@Guid.CreateVersion7()" /><input type="hidden" name="at" /><input type="hidden" name="found" value="@found" /><button class="btn" aria-label="@says">@name</button></form>;
 
     private string Percent => (Math.Clamp(Water.FractionLeft, 0, 1) * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
     private static DateTimeOffset? Moment(string at) => DateTimeOffset.TryParse(at, System.Globalization.CultureInfo.InvariantCulture, out var moment) ? moment : null;

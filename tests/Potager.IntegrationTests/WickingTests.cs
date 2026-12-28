@@ -131,6 +131,46 @@ public sealed partial class WickingTests(Services services)
     }
 
     [Fact]
+    public async Task What_its_float_shows_corrects_the_estimate_with_a_fill_or_without()
+    {
+        var (foyer, api, box) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = api;
+        await FillAsync(api, box, new { filledAt = Ago(4) });
+        // Three words and no float, unless it's said to have one.
+        using var robin = await foyer.SignInAsync("child-robin");
+        Assert.DoesNotContain("/float\"", await robin.GetStringAsync("/potager/beds/" + box, Ct), StringComparison.Ordinal);
+        Assert.Equal(["only_looked"], await (await api.PostAsJsonAsync($"/potager/v1/beds/{box}:fill", new { found = "FOUND_QUARTER", onlyLooked = true }, Ct)).RefusedAsync());
+        var bed = (await api.ReadAsync("/potager/v1/beds/" + box))["bed"]!;
+        Assert.False((bool)bed["hasFloat"]!);
+        bed["hasFloat"] = true;
+        (await api.PutAsJsonAsync("/potager/v1/beds/" + box, bed, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(["found"], await (await api.PostAsJsonAsync($"/potager/v1/beds/{box}:fill", new { onlyLooked = true }, Ct)).RefusedAsync());
+
+        // Fuller than we thought: one tap, by a child, and nothing was added.
+        var page = WebUtility.HtmlDecode(await robin.GetStringAsync("/potager/beds/" + box, Ct));
+        Assert.Equal("/potager/beds/" + box, await SendAsync(robin, Form(page, "Box 1's float shows half")));
+        var water = await WaterAsync(api);
+        Assert.InRange((double)water["fractionLeft"]!, 0.49, 0.5);
+        Assert.Equal(("FOUND_ABOUT_HALF", true), ((string)water["lastShowed"]!, (double)water["factor"]! < 1.2));
+        Assert.Contains("The float showed half today", await robin.GetStringAsync("/potager/beds/" + box, Ct), StringComparison.Ordinal);
+        Assert.StartsWith(Ago(4)[..10], (string)water["lastFilledAt"]!, StringComparison.Ordinal);
+
+        // With a fill it's full, whatever the float showed before.
+        await SendAsync(robin, Form(page, "Filled Box 1. Its float showed a quarter"));
+        water = await WaterAsync(api);
+        Assert.InRange((double)water["fractionLeft"]!, 0.99, 1);
+        Assert.Equal("", (string)water["lastLookedAt"]!);
+        var fills = (await api.ReadAsync($"/potager/v1/beds/{box}/fills")).All("fills");
+        Assert.Equal([("FOUND_QUARTER", false), ("FOUND_ABOUT_HALF", true), ("FOUND_UNSPECIFIED", false)], fills.Select(f => ((string)f!["found"]!, (bool)f["onlyLooked"]!)));
+
+        // Copied, it has one too, and what it holds; not its fills.
+        var more = (await api.AddAsync($"/potager/v1/beds/{box}:copy", new { count = 2, firstId = "" })).All("beds");
+        Assert.Equal([("Box 2", 100, true), ("Box 3", 100, true)], more.Select(b => ((string)b!["name"]!, (int)b["reservoirLitres"]!, (bool)b["hasFloat"]!)));
+        Assert.Empty((await api.ReadAsync($"/potager/v1/beds/{more[0]!["id"]}/fills")).All("fills"));
+    }
+
+    [Fact]
     public async Task Deleting_the_latest_fill_puts_the_factor_back()
     {
         var (foyer, api, box) = await StartAsync();

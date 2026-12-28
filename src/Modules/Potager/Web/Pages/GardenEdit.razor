@@ -21,7 +21,12 @@
             @if (said is not null) { <p class="wrong" role="alert" data-wrong>@said</p> }
             @if (Add is not null)
             {
-                <div class="sh"><h2>@(kind switch { BedKind.Pot => "A pot", BedKind.Tree => "A tree", _ => "A bed" })</h2><a href="@AreaPages.Edit(its)">Cancel</a></div>
+                <div class="sh"><h2>@(kind switch { BedKind.Raised => "A wicking box", BedKind.Pot => "A pot", BedKind.Tree => "A tree", _ => "A bed" })</h2><a href="@AreaPages.Edit(its)">Cancel</a></div>
+                @if (kind is BedKind.Raised)
+                {
+                    <p class="n" id="known">Is it one of these? Its size and litres are filled in, to change if you like.</p>
+                    <div class="btns known" role="group" aria-labelledby="known">@foreach (var p in Planters.Known) { <a class="btn@(p.Key == Model ? " on" : "")" href="@AreaPages.Edit(its, $"add={Add}&model={p.Key}")" aria-current="@(p.Key == Model ? "true" : null)">@p.Name</a> }</div>
+                }
                 <p class="n js">Draw it on the map with a finger, or say how big it is.</p>
                 <form method="post" action="@AreaPages.Edit(its, "add=" + Add)" @formname="add" @onsubmit="AddAsync" data-add novalidate>
                     <AntiforgeryToken />
@@ -31,11 +36,12 @@
                         <Choices T="BedKind" Legend="What it is" Name="New.Kind" Names="GardenText.Kinds[..2]" Value="New.Kind" Error="@Error("kind")" />
                         <Choices T="BedShape" Legend="Shape" Name="New.Shape" Names="GardenText.Shapes" Value="New.Shape" Error="@Error("shape")" />
                     }
-                    else { <input type="hidden" name="New.Kind" value="@kind" /><input type="hidden" name="New.Shape" value="@BedShape.Round" /> }
+                    else { <input type="hidden" name="New.Kind" value="@kind" /><input type="hidden" name="New.Shape" value="@New.Shape" /> }
                     <div class="numbers">
-                        <Field Id="wide" Label="@(kind == BedKind.Bed ? "Wide, m" : "Across, m")" Error="@Error("width_cm")"><input class="box" id="wide" name="New.Wide" value="@New.Wide" inputmode="decimal" autocomplete="off" aria-describedby="wide-error" /></Field>
-                        @if (kind is BedKind.Bed) { <div class="field long"><label for="long">Long, m</label><input class="box" id="long" name="New.Long" value="@New.Long" inputmode="decimal" autocomplete="off" aria-describedby="long-error" /><p class="wrong" id="long-error">@Error("length_cm")</p></div> }
+                        <Field Id="wide" Label="@(isSided ? "Wide, m" : "Across, m")" Error="@Error("width_cm")"><input class="box" id="wide" name="New.Wide" value="@New.Wide" inputmode="decimal" autocomplete="off" aria-describedby="wide-error" /></Field>
+                        @if (isSided) { <div class="field long"><label for="long">Long, m</label><input class="box" id="long" name="New.Long" value="@New.Long" inputmode="decimal" autocomplete="off" aria-describedby="long-error" /><p class="wrong" id="long-error">@Error("length_cm")</p></div> }
                     </div>
+                    @if (kind is BedKind.Raised) { <Holds Name="New" Litres="@New.Litres" About="@Planters.About(Numbers.Size(New.Wide) ?? 0, Numbers.Size(New.Long) ?? 0)" Guess="New.Guess" Float="New.Float" Error="@Error("reservoir_litres")" FloatError="@Error("has_float")" /> }
                     <Field Id="name" Label="Name" Error="@Error("name")"><input class="box" id="name" name="New.Name" value="@New.Name" maxlength="60" autocomplete="off" aria-describedby="name-error" /></Field>
                     <div class="btns"><button class="btn p">Put it on the map</button></div>
                 </form>
@@ -45,8 +51,9 @@
                 <div class="sh"><h2>@chosen.Name</h2><a href="@AreaPages.Edit(its)">Close</a></div>
                 <form method="post" action="@AreaPages.Edit(its, "bed=" + chosen.Id)" @formname="copy" @onsubmit="CopyAsync" class="more" novalidate>
                     <AntiforgeryToken /><input type="hidden" name="Copy.First" value="@Guid.CreateVersion7()" />
-                    <label for="copies">More like this one</label><input class="box" id="copies" name="Copy.Count" value="@(Copy?.Count ?? "1")" inputmode="numeric" autocomplete="off" aria-describedby="copies-error" /><button class="btn" id="copy">Add</button>
-                    @if (Error("count") is { } most) { <p class="wrong" id="copies-error">@most</p> }
+                    <span id="more">How many more like this one?</span>
+                    <div class="moves" role="group" aria-labelledby="more">@for (var n = 1; n <= 5; n++) { <button class="btn" name="Copy.Count" value="@n" id="copy-@n" aria-label="Add @n more like @chosen.Name">+@n</button> }</div>
+                    @if (Error("count") is { } most) { <p class="wrong" role="alert">@most</p> }
                 </form>
                 <BedSheet Bed="chosen" Area="area" Several="its is not null" Form="Form!" Errors="errors" OnSave="PlaceAsync" />
                 @if (chosen.Placement is not null && its is not null)
@@ -86,6 +93,9 @@
         public string? Name { get; set; }
         public string? Wide { get; set; }
         public string? Long { get; set; }
+        public string? Litres { get; set; }
+        public bool Guess { get; set; }
+        public bool Float { get; set; }
         public string? X { get; set; }
         public string? Y { get; set; }
     }
@@ -102,11 +112,13 @@
         public string? Revision { get; set; }
     }
 
-    private static readonly (string What, string Name)[] Adds = [("bed", "Bed"), ("pot", "Pot"), ("tree", "Tree")];
+    private static readonly (string What, string Name)[] Adds = [("bed", "Bed"), ("box", "Wicking box"), ("pot", "Pot"), ("tree", "Tree")];
 
     [SupplyParameterFromQuery(Name = "area")] private string? AreaId { get; set; }
     [SupplyParameterFromQuery] private string? Bed { get; set; }
     [SupplyParameterFromQuery] private string? Add { get; set; }
+    /// <summary>One of <see cref="Planters.Known"/>, picked from the list.</summary>
+    [SupplyParameterFromQuery] private string? Model { get; set; }
     [SupplyParameterFromQuery] private int? Zoom { get; set; }
     [SupplyParameterFromForm(FormName = "place")] private BedSheet.Input? Form { get; set; }
     [SupplyParameterFromForm(FormName = "copy")] private CopyOf? Copy { get; set; }
@@ -121,6 +133,7 @@
     private IReadOnlyList<Bed> placed = [], off = [];
     private Bed? chosen;
     private BedKind kind;
+    private bool isSided;
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private string? said;
 
@@ -128,9 +141,11 @@
 
     protected override async Task OnInitializedAsync()
     {
-        kind = Add switch { "pot" => BedKind.Pot, "tree" => BedKind.Tree, _ => BedKind.Bed };
+        kind = Add switch { "box" => BedKind.Raised, "pot" => BedKind.Pot, "tree" => BedKind.Tree, _ => BedKind.Bed };
+        isSided = kind is BedKind.Bed or BedKind.Raised;
         await ReadAsync();
-        New ??= new() { Kind = kind, Name = Copies.Next(kind switch { BedKind.Pot => "Pot", BedKind.Tree => "Tree", _ => "Bed" }, now!.Beds.Select(b => b.Name.ToLowerInvariant()).ToHashSet()) };
+        var planter = kind is BedKind.Raised ? Planters.Known.FirstOrDefault(p => p.Key == Model) : null;
+        New ??= new() { Kind = kind, Shape = isSided ? BedShape.Rectangle : BedShape.Round, Wide = planter is null ? null : Numbers.Metres(planter.WidthCm), Long = planter is null ? null : Numbers.Metres(planter.LengthCm), Litres = Numbers.Box(planter?.Litres ?? 0), Name = Copies.Next(kind switch { BedKind.Raised => "Box", BedKind.Pot => "Pot", BedKind.Tree => "Tree", _ => "Bed" }, now!.Beds.Select(b => b.Name.ToLowerInvariant()).ToHashSet()) };
         if ((Form ?? Copy ?? (object?)To) is not null && chosen is null) throw new ApiNotFoundException();
         if (Kept is not null) said = "That can't be undone: it's been changed or planted since.";
         if (AreaId is not null && its is not null) AreaPages.Remember(Context, its, Clock.Now);
@@ -213,6 +228,7 @@
             id = (await Api.SaveBedAsync(new Bed
             {
                 Name = New.Name ?? "", Kind = New.Kind, Shape = New.Shape, WidthCm = wide, LengthCm = New.Shape == BedShape.Round ? wide : @long,
+                ReservoirLitres = Numbers.Litres(New.Litres, New.Guess, wide, @long, false), HasFloat = New.Float,
                 Placement = new() { AreaId = area.Id, XCm = Numbers.Cm(New.X) ?? clear.X, YCm = Numbers.Cm(New.Y) ?? clear.Y },
             }, Context.RequestAborted)).Id;
         }

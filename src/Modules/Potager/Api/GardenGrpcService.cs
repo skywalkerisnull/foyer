@@ -21,7 +21,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var growing = (await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId != null).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.BedId!.Value);
         var wicking = await boxes.NowAsync(ct);
         var due = await DueAsync(wicking, ct);
-        var areas = await AreaNames.ReadAsync(db, ct);
+        var areas = wicking.Areas;
         var response = new GetGardenResponse { Areas = { areas.All.Select(ToContract) }, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, areas, Marks(due, b.Id, growing[b.Id]), Water(wicking, b.Id))) } };
         if (wicking.Weather is { } home)
         {
@@ -42,7 +42,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     /// <summary>What the map marks is what Jobs says: something picked yesterday isn't marked again today.</summary>
     private async Task<HashSet<JobKey>> DueAsync(BoxesNow wicking, CancellationToken ct) => [.. (await TodaysJobs.DueAsync(db, wicking, clock.Today, ct)).Where(j => j.Pressing || j.Key.Sort is JobSort.Water or JobSort.Fill).Select(j => j.Key)];
 
-    private Water? Water(BoxesNow wicking, Guid bed) => wicking.All.TryGetValue(bed, out var box) ? boxes.ToContract(box, wicking.Weather) : null;
+    private Water? Water(BoxesNow wicking, Guid bed) => wicking.All.TryGetValue(bed, out var box) ? boxes.ToContract(box, wicking) : null;
 
     private static IEnumerable<Mark> Marks(HashSet<JobKey> due, Guid bed, IEnumerable<PlantingEntity> growing)
     {
@@ -57,7 +57,8 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var bed = await db.Beds.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id, ct) ?? throw Rpc.NotFound("Bed");
         var all = await db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).Where(p => p.BedId == id).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct);
         PlantingEntity[] growing = [.. all.Where(p => p.FinishedOn is null)];
-        var (areas, wicking) = (await AreaNames.ReadAsync(db, ct), await boxes.NowAsync(ct));
+        var wicking = await boxes.NowAsync(ct);
+        var areas = wicking.Areas;
         return new()
         {
             Bed = BedGrpcService.ToContract(bed, growing, today, areas, Marks(await DueAsync(wicking, ct), id, growing), Water(wicking, id)),

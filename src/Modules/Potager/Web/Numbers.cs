@@ -34,6 +34,9 @@ internal static partial class Numbers
         return (int)Math.Round((decimal)n * 100 / (unit > 0 ? unit : n >= 1000 ? 1000 : n >= 20 ? 100 : 1), MidpointRounding.AwayFromZero);
     }
 
+    /// <summary>What's typed, or the estimate when that's asked for instead.</summary>
+    public static int Litres(string? box, bool guess, int width, int length, bool round) => guess && string.IsNullOrWhiteSpace(box) ? Rules.Planters.About(width, length, round) ?? 0 : Read(box);
+
     public static string Metres(int cm) => (cm / 100m).ToString("0.00", CultureInfo.InvariantCulture);
 
     [GeneratedRegex(@"^0*([.,]0*)?$", RegexOptions.CultureInvariant)]

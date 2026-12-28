@@ -125,10 +125,80 @@ public sealed class ReservoirTests
     [Fact]
     public void Too_soon_or_too_little_used_teaches_nothing()
     {
-        Assert.Equal(1.2, Learn(1.2, 0.5, FoundLeft.Empty, days: 2));
+        Assert.Equal(1.2, Learn(1.2, 0.75, FoundLeft.Empty, days: 2));
+        Assert.Equal(1.2, Reservoir.Learn(1.2, 0.5, FoundLeft.Empty, TimeSpan.FromHours(20), false));
         Assert.Equal(1.2, Learn(1.2, 0.9, FoundLeft.Empty));
         Assert.Equal(1.2, Learn(1.2, 0.5, FoundLeft.Empty, rain: true));
         Assert.Equal(1.2, Learn(1.2, null, FoundLeft.Empty));
+    }
+
+    // Nobody's figures: a hot week, 7 mm a day, and something grown in it.
+    private static readonly DateTime Eight = Start(0).AddHours(8);
+    private static Level Small(int litres, double hours = 0, double et0 = 7, double area = 0.47 * 0.47) => Reservoir.Estimate(new(area, litres, 1.2), Grown, Days(30, et0), _ => null, Eight, Eight.AddHours(hours))!;
+
+    [Theory]
+    [InlineData(10, 2, 3), InlineData(18, 4, 6), InlineData(25, 6, 9)]
+    public void A_small_box_in_a_hot_week_is_said_in_time(int litres, int fillBy, int empty)
+    {
+        var level = Small(litres);
+        Assert.Equal((Day0.AddDays(fillBy), Day0.AddDays(empty)), (level.FillBy, level.EmptyOn));
+        // Seven that morning, when it's said, it still has some in it.
+        Assert.True(Small(litres, (fillBy * 24) - 1).Left > 0.15);
+    }
+
+    [Fact]
+    public void It_isnt_asked_for_again_the_day_its_filled()
+    {
+        // Five litres, and as dry as it gets: low by the next day.
+        var level = Small(5, et0: 10);
+        Assert.Equal(Day0.AddDays(1), level.FillBy);
+        // The hot day after doesn't bring it back to today either.
+        Assert.Equal(Day0.AddDays(1), Reservoir.Estimate(new(0.22, 5, 1.2), Grown, Days(30, 10).Select(d => d with { MaxC = 41 }), _ => null, Eight, Eight)!.FillBy);
+        // Only looked at, and low tomorrow: today.
+        Assert.Equal(Day0, Reservoir.Estimate(new(0.22, 10, 1.2), Grown, Days(30), _ => null, Eight, Eight, 0.5)!.FillBy);
+    }
+
+    [Fact]
+    public void A_small_one_uses_more_for_its_size_and_a_big_one_doesnt()
+    {
+        Assert.Equal([1.4, 1.4, 1.2, 1, 1], ((double[])[0.2, 0.5, 0.75, 1, 2.88]).Select(a => Math.Round(Reservoir.Edge(a), 2)));
+        // Never past the most there is a source for, whatever it has learned.
+        Assert.Equal(Small(100, 24).Left - (7 * 1.05 * (2.5 - 1.68) * 0.2209 / 100), Reservoir.Estimate(new(0.2209, 100, 2.4), Grown, Days(30, 7), _ => null, Eight, Eight.AddHours(24))!.Left, 6);
+    }
+
+    [Fact]
+    public void Two_days_teach_when_much_was_used() => Assert.Equal(1.7, Learn(1.2, 0.5, FoundLeft.Empty, days: 2));
+
+    [Fact]
+    public void What_a_float_shows_is_where_the_estimate_starts_again()
+    {
+        double Left(double from) => Reservoir.Estimate(Box, Grown, Days(30), _ => null, Start(4), Start(6), from)!.Left;
+        Assert.Equal(Left(1) - 0.5, Left(0.5), 9);
+        Assert.Equal((true, Day0.AddDays(4)), (Reservoir.Estimate(Box, Grown, Days(30), _ => null, Start(4), Start(4), 0.25)!.Low, Reservoir.Estimate(Box, Grown, Days(30), _ => null, Start(4), Start(4), 0.25)!.FillBy));
+    }
+
+    [Fact]
+    public void Its_learned_from_the_last_time_it_was_full_and_not_the_last_look()
+    {
+        static Reading Fill(int day) => new(Start(day), 1, true);
+        static Reading Look(int day, double left) => new(Start(day), left, false);
+        Assert.Equal(0, Reservoir.Began([Fill(0)]));
+        Assert.Equal(0, Reservoir.Began([Fill(0), Look(3, 0.75), Look(5, 0.5), Look(6, 0.5)]));
+        Assert.Equal(2, Reservoir.Began([Fill(0), Look(3, 0.25), Look(5, 1), Look(6, 0.75)]));
+        // Somebody filled it and never said.
+        Assert.Equal(2, Reservoir.Began([Fill(0), Look(3, 0.25), Look(5, 0.75), Look(6, 0.5)]));
+        Assert.Equal(0, Reservoir.Began([Look(3, 0.5)]));
+    }
+
+    [Theory]
+    [InlineData(FoundLeft.Quarter, 1.5), InlineData(FoundLeft.AboutHalf, 1.22), InlineData(FoundLeft.ThreeQuarters, 0.87), InlineData(FoundLeft.Full, 1.2)]
+    public void Each_quarter_teaches_its_own(FoundLeft found, double factor) => Assert.Equal(factor, Learn(1.2, 0.52, found));
+
+    [Fact]
+    public void From_half_its_what_was_used_since_that_counts()
+    {
+        Assert.Equal(1.34, Math.Round(Reservoir.Learn(1.2, 0.3, FoundLeft.Quarter, TimeSpan.FromDays(9), false, 0.5), 2));
+        Assert.Equal(1.2, Reservoir.Learn(1.2, 0.3, FoundLeft.AboutHalf, TimeSpan.FromDays(9), false, 0.5));
     }
 
     [Fact]

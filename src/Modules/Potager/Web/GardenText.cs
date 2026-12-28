@@ -40,6 +40,9 @@ internal static class GardenText
     public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.NeedsFilling, "Needs filling", "drop"), (Mark.Ready, "Ready to pick", "check")];
 
     public static (Found Value, string Name)[] Founds { get; } = [(Found.Empty, "Empty"), (Found.AboutHalf, "About half"), (Found.NearlyFull, "Nearly full"), (Found.Unspecified, "Didn't look")];
+    /// <summary>What a float shows: short enough for five across a phone. The words are what's read out.</summary>
+    public static (Found Value, string Name, string Words)[] Floats { get; } = [(Found.Empty, "Empty", "empty"), (Found.Quarter, "¼", "a quarter"), (Found.AboutHalf, "½", "half"), (Found.ThreeQuarters, "¾", "about three quarters"), (Found.Full, "Full", "full")];
+    public static string Was(Found found) => found == Found.Unspecified ? "" : Floats.FirstOrDefault(f => f.Value == found).Words ?? Of(Founds, found).ToLowerInvariant();
 
     /// <summary>"About a third left. Fill it by Thu 1 January."</summary>
     public static string Level(Water water, DateOnly today) => $"{char.ToUpper(water.About[0], Here)}{water.About[1..]}.{(Day(water.FillBy) is { } by ? $" Fill it {(by == today ? "today" : "by " + JobRules.Day(by, today))}." : "")}";

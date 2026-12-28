@@ -17,7 +17,7 @@
             {
                 @if (Edit)
                 {
-                    <a href="@Href(bed)" id="map-@bed.Id" class="b @Kind(bed) @(bed.Id == Chosen ? "chosen" : null)" data-bed="@bed.Id" data-wide="@N(Extent(bed).Width)" data-high="@N(Extent(bed).Length)" aria-current="@(bed.Id == Chosen ? "true" : null)">
+                    <a href="@Href(bed)" id="map-@bed.Id" class="b @Kind(bed) @(bed.Id == Chosen ? "chosen" : null)" data-bed="@bed.Id" data-x="@bed.Placement.XCm" data-y="@bed.Placement.YCm" data-wide="@N(Extent(bed).Width)" data-high="@N(Extent(bed).Length)" aria-current="@(bed.Id == Chosen ? "true" : null)">
                         <title>@GardenText.Says(bed)</title>
                         <g class="body" transform="@Turned(bed)">
                             @Shape(bed)
@@ -29,7 +29,7 @@
                 else
                 {
                     @* Bare ground goes to planting something just there, what's planted to itself, and the bed's name to its page. *@
-                    <g id="map-@bed.Id" class="b @Kind(bed) @(bed.ReservoirLitres > 0 ? "wicking" : null)" data-bed="@bed.Id" data-wide="@N(Extent(bed).Width)" data-high="@N(Extent(bed).Length)">
+                    <g id="map-@bed.Id" class="b @Kind(bed) @(bed.ReservoirLitres > 0 ? "wicking" : null)" data-bed="@bed.Id" data-x="@bed.Placement.XCm" data-y="@bed.Placement.YCm" data-wide="@N(Extent(bed).Width)" data-high="@N(Extent(bed).Length)">
                         <g class="body" transform="@Turned(bed)">
                             @if (IsBare(bed)) { <a href="/potager/plantings/new?bed=@bed.Id" class="bare" data-across="@bed.WidthCm" data-down="@bed.LengthCm"><title>Plant something in @bed.Name</title>@Shape(bed)</a> }
                             else { <a href="@Whole(bed)" tabindex="-1" aria-hidden="true">@Shape(bed)</a> }
@@ -129,7 +129,7 @@
     private static RenderFragment Plot(Patch at) => @<rect x="@at.XCm" y="@at.YCm" width="@at.WidthCm" height="@at.LengthCm" />;
 
     /// <summary>Its name and marks: in the middle, or above it when what's in it is drawn.</summary>
-    private static RenderFragment Label(Bed bed, bool above) => @<g class="at" style="@(above ? Scaled(bed.Placement.XCm, bed.Placement.YCm - Extent(bed).Length / 2) : At(bed))">
+    private static RenderFragment Label(Bed bed, bool above) => @<g class="at@(above ? " over" : "")" style="@(above ? Scaled(bed.Placement.XCm, bed.Placement.YCm - Extent(bed).Length / 2) : At(bed))">
         <g transform="translate(0 @(above ? -12 : 0))">
             <g class="words" data-letters="@Short(bed.Name, 16).Length">
                 <text class="name" y="5">@Short(bed.Name, 16)</text>
@@ -144,6 +144,8 @@
                     }
                 </g>
             }
+            @* In its name's place when that doesn't fit: how one small box is told from the next. *@
+            <text class="num" y="5" aria-hidden="true">@Copies.Number(bed.Name)</text>
         </g>
     </g>;
 

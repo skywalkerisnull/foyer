@@ -49,6 +49,7 @@ internal sealed class GardenTools(PotagerClient api)
 
     private const string Place = "Whereabouts in its bed, which has to be measured: in centimetres from the bed's top left corner before it's turned. what_to_plant and get_bed list the clear spaces.";
     private const string Litres = "What it holds underneath, 5 to 2000, for a wicking box. 0 when it isn't one.";
+    private const string Floats = "It has a float that shows how full it is. Only for a wicking box, and only when they say.";
     private const string FromBeds = "From list_beds.", FromPlants = "From list_plants.", FromPlantings = "From list_plantings.", Date = "YYYY-MM-DD. Leave out for today.";
 
     private static string Of(IMessage message) => JsonFormatter.Default.Format(message);
@@ -64,17 +65,18 @@ internal sealed class GardenTools(PotagerClient api)
     [Rpc("CreateBed")]
     [McpServerTool(Name = "add_bed", Title = "Add a bed, pot or tree", Destructive = false, OpenWorld = false), Description("Adds somewhere things grow.")]
     public async Task<string> AddBed(string name, GrowsIn kind = GrowsIn.Bed, [Description("In their own words: \"2.4 by 1.2 m\".")] string? size = null, Light? sun = null, string? note = null,
-        [Description("For a reminder to water it, 1 to 60. Only when they say.")] int waterEveryDays = 0, [Description("For a reminder to feed it, 1 to 52. Only when they say.")] int feedEveryWeeks = 0, [Description(Litres)] int reservoirLitres = 0, CancellationToken ct = default) =>
-        Of(await api.SaveBedAsync(new Bed { Name = name, Kind = (BedKind)kind, Size = size ?? "", Sun = (Sun)(sun ?? 0), Note = note ?? "", WaterEveryDays = waterEveryDays, FeedEveryWeeks = feedEveryWeeks, ReservoirLitres = reservoirLitres }, ct));
+        [Description("For a reminder to water it, 1 to 60. Only when they say.")] int waterEveryDays = 0, [Description("For a reminder to feed it, 1 to 52. Only when they say.")] int feedEveryWeeks = 0, [Description(Litres)] int reservoirLitres = 0, [Description(Floats)] bool hasFloat = false, CancellationToken ct = default) =>
+        Of(await api.SaveBedAsync(new Bed { Name = name, Kind = (BedKind)kind, Size = size ?? "", Sun = (Sun)(sun ?? 0), Note = note ?? "", WaterEveryDays = waterEveryDays, FeedEveryWeeks = feedEveryWeeks, ReservoirLitres = reservoirLitres, HasFloat = hasFloat }, ct));
 
     [Rpc("ListBeds", "UpdateBed")]
     [McpServerTool(Name = "update_bed", Title = "Change a bed", Destructive = true, Idempotent = true, OpenWorld = false), Description("Changes a bed, pot or tree. Only what's given changes; 0 stops a reminder.")]
-    public async Task<string> UpdateBed([Description(FromBeds)] string bedId, string? name = null, GrowsIn? kind = null, string? size = null, Light? sun = null, string? note = null, int? waterEveryDays = null, int? feedEveryWeeks = null, [Description(Litres)] int? reservoirLitres = null, CancellationToken ct = default)
+    public async Task<string> UpdateBed([Description(FromBeds)] string bedId, string? name = null, GrowsIn? kind = null, string? size = null, Light? sun = null, string? note = null, int? waterEveryDays = null, int? feedEveryWeeks = null, [Description(Litres)] int? reservoirLitres = null, [Description(Floats)] bool? hasFloat = null, CancellationToken ct = default)
     {
         var bed = Find(await api.BedsAsync(ct), b => b.Id, bedId, "list_beds").Clone();
         bed.Growing.Clear();
         (bed.Name, bed.Kind, bed.Size, bed.Sun) = (name ?? bed.Name, kind is { } k ? (BedKind)k : bed.Kind, size ?? bed.Size, sun is { } s ? (Sun)s : bed.Sun);
         bed.ReservoirLitres = reservoirLitres ?? bed.ReservoirLitres;
+        bed.HasFloat = hasFloat ?? (bed.HasFloat && bed.ReservoirLitres != 0);
         (bed.Note, bed.WaterEveryDays, bed.FeedEveryWeeks) = (note ?? bed.Note, waterEveryDays ?? bed.WaterEveryDays, feedEveryWeeks ?? bed.FeedEveryWeeks);
         return Of(await api.SaveBedAsync(bed, ct));
     }

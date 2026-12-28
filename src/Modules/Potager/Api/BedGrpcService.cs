@@ -15,8 +15,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         var beds = await db.Beds.AsNoTracking().OrderBy(b => b.NameKey).ToListAsync(context.CancellationToken);
         var growing = (await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId != null).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(context.CancellationToken)).ToLookup(p => p.BedId!.Value);
         var now = await boxes.NowAsync(context.CancellationToken);
-        var areas = await AreaNames.ReadAsync(db, context.CancellationToken);
-        return new() { Beds = { beds.Select(b => ToContract(b, growing[b.Id], clock.Today, areas, water: now.All.TryGetValue(b.Id, out var box) ? boxes.ToContract(box, now.Weather) : null)) } };
+        return new() { Beds = { beds.Select(b => ToContract(b, growing[b.Id], clock.Today, now.Areas, water: now.All.TryGetValue(b.Id, out var box) ? boxes.ToContract(box, now) : null)) } };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -62,7 +61,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         var (now, who) = (Revisions.At(clock.Now), await gardeners.WhoAsync(context.User(), ct));
         BedEntity[] more = [.. Copies.Names(bed.Name, all.Select(b => b.NameKey).ToHashSet(), count).Select((name, i) => new BedEntity
         {
-            Id = i == 0 ? first : Guid.CreateVersion7(), Name = name, NameKey = Problems.Tidy(name).Key, Kind = bed.Kind, Size = bed.Size, Sun = bed.Sun, WaterEveryDays = bed.WaterEveryDays, FeedEveryWeeks = bed.FeedEveryWeeks,
+            Id = i == 0 ? first : Guid.CreateVersion7(), Name = name, NameKey = Problems.Tidy(name).Key, Kind = bed.Kind, Size = bed.Size, Sun = bed.Sun, ReservoirLitres = bed.ReservoirLitres, HasFloat = bed.HasFloat, WaterEveryDays = bed.WaterEveryDays, FeedEveryWeeks = bed.FeedEveryWeeks,
             Place = bed.Place with { AreaId = places is null ? null : bed.AreaId, XCm = places?[i].X, YCm = places?[i].Y, TurnDeg = places is null ? null : bed.TurnDeg }, AddedOn = clock.Today, UpdatedAt = now,
         })];
         db.Beds.AddRange(more);
@@ -124,11 +123,13 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         problems.Check(said.ReservoirLitres is 0 or (>= 5 and <= 2000), "reservoir_litres", "Between 5 and 2,000 litres, or leave it empty.");
         problems.Check(said.ReservoirLitres == 0 || said.Kind != BedKind.Tree, "reservoir_litres", "A tree doesn't hold water underneath.");
         bed.ReservoirLitres = said.ReservoirLitres is >= 5 and <= 2000 ? (short)said.ReservoirLitres : null;
+        problems.Check(!said.HasFloat || said.ReservoirLitres != 0, "has_float", "Only a box that holds water underneath has a float.");
+        bed.HasFloat = said.HasFloat && bed.ReservoirLitres is not null;
     }
 
     internal static Bed ToContract(BedEntity b, IEnumerable<PlantingEntity> growing, DateOnly today, AreaNames areas, IEnumerable<Mark>? marks = null, Water? water = null) => new()
     {
-        Id = b.Id.ToString(), Name = b.Name, Kind = (BedKind)b.Kind, Size = b.Size, Sun = (Sun)b.Sun, Note = b.Note, WaterEveryDays = b.WaterEveryDays ?? 0, FeedEveryWeeks = b.FeedEveryWeeks ?? 0, ReservoirLitres = b.ReservoirLitres ?? 0, Water = water,
+        Id = b.Id.ToString(), Name = b.Name, Kind = (BedKind)b.Kind, Size = b.Size, Sun = (Sun)b.Sun, Note = b.Note, WaterEveryDays = b.WaterEveryDays ?? 0, FeedEveryWeeks = b.FeedEveryWeeks ?? 0, ReservoirLitres = b.ReservoirLitres ?? 0, HasFloat = b.HasFloat, Water = water,
         Shape = (BedShape)b.Shape, WidthCm = b.WidthCm ?? 0, LengthCm = b.LengthCm ?? 0, Placement = b is { AreaId: { } area, XCm: { } x, YCm: { } y, TurnDeg: { } turn } ? new() { AreaId = area.ToString(), XCm = x, YCm = y, TurnDeg = turn } : null, AreaName = areas.Of(b),
         Revision = Revisions.Of(b.UpdatedAt), Marks = { marks ?? [] },
         Growing = { growing.Select(p => new Growing { PlantingId = p.Id.ToString(), PlantName = p.Plant.Name, ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today), Variety = p.Variety, Patch = p.Plot is { } plot ? BedPlots.ToContract(plot) : null, Count = p.Count ?? 0 }) },

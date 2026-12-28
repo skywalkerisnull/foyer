@@ -37,7 +37,8 @@ public sealed class MapDrawingTests
         XElement[] beds = [.. map.Descendants("g").Where(a => ((string?)a.Attribute("class"))?.StartsWith("b ", StringComparison.Ordinal) == true)];
         Assert.Equal(["b raised", "b tree"], beds.Select(b => ((string)b.Attribute("class")!).Trim()));
         Assert.Equal("translate(300 200) rotate(45)", (string)beds[0].Descendants("g").First(g => (string?)g.Attribute("class") == "body").Attribute("transform")!);
-        Assert.Equal(["Bed 1", "Basil"], beds[0].Descendants("text").Select(t => t.Value));
+        // Its number is there for when the name doesn't fit.
+        Assert.Equal(["Bed 1", "Basil", "1"], beds[0].Descendants("text").Select(t => t.Value));
         Assert.Equal(["#i-drop", "#i-check"], beds[0].Descendants("use").Select(u => (string)u.Attribute("href")!));
         Assert.Equal(("0", "100"), ((string)beds[0].Descendants("rect").Single().Attribute("rx")!, (string)beds[1].Descendants("rect").Single().Attribute("rx")!));
         Assert.DoesNotContain(map.Descendants(), e => e.Attribute("data-grip") is not null);

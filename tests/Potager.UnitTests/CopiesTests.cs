@@ -63,4 +63,8 @@ public sealed class CopiesTests
 
         Assert.Equal((100, 100), Copies.Clear(300, 300, [], 200, 200));
     }
+
+    [Theory]
+    [InlineData("Box 7", "7"), InlineData("Small box 12", "12"), InlineData("herbs", "H"), InlineData("", "")]
+    public void A_small_one_is_told_by_its_number(string name, string shown) => Assert.Equal(shown, Copies.Number(name));
 }
