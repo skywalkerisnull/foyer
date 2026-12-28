@@ -424,7 +424,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("#switcher")).ToHaveCountAsync(0);
         await page.GetByRole(AriaRole.Button, new() { Name = "I'm Gran" }).ClickAsync();
         await Expect(page).ToHaveURLAsync(foyer.Address + "alpha/notes");
-        await Expect(page.Locator("#me summary")).ToHaveAttributeAsync("aria-label", "Gran: your menu");
+        await Expect(page.Locator("#me > summary")).ToHaveAttributeAsync("aria-label", "Gran: your menu");
 
         await alex.GotoAsync(foyer.Address + "attention");
         await Expect(alex.Locator("main")).ToContainTextAsync("Is this Gran?");
