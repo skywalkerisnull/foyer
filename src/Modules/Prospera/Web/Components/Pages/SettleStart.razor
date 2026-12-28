@@ -10,9 +10,9 @@
     @if (sharing.On) { <p class="soft small">What is bought before the start stays as it was, and what was owed on that day is worked out again when it changes.</p> }
     <form class="form" method="get" action="/prospera/settle/start">
         <div class="field">
-            <label for="from">Starts on a Monday</label>
+            <label for="from">Starts in the week of</label>
             <input class="input" id="from" name="from" type="date" value="@(asked || !sharing.On ? fromText : DayText.ForInput(sharing.From.ToDay()))" min="@DayText.ForInput(sharing.Earliest.ToDay())" aria-describedby="from-hint" />
-            <span class="hint" id="from-hint">Any day in its week. The joint budget starts on @DayText.Short(sharing.Earliest).</span>
+            <span class="hint" id="from-hint">Any day in it. Weeks start on @names.Budgets[0].WeekStarts.ToDay(). The joint budget starts on @DayText.Short(sharing.Earliest).</span>
         </div>
         @if (!sharing.On)
         {
@@ -46,6 +46,7 @@
     {
         <PostForm Action="@(sharing.On ? "/prospera/settle/change" : "/prospera/settle/on")" Submit="@(sharing.On ? "Save the start" : "Turn shared spending on")" Said="@(sharing.On ? "Start saved" : "Shared spending is on")">
             <input type="hidden" name="version" value="@sharing.Version" />
+            <input type="hidden" name="week_number" value="@names.Budgets[0].WeekNumber" />
             <input type="hidden" name="from" value="@fromText" />
             @foreach (var category in choice!.Categories) { <input type="hidden" name="@(category.ForBudgetId.Length > 0 ? "category" : "offered")" value="@category.Id" /> }
             @foreach (var account in choice.Accounts) { <input type="hidden" name="@("account-" + account.Id)" value="@account.ForBudgetId" /> }

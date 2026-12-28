@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Http.Extensions;
 using Prospera.Contracts.V1;
 using Prospera.Server.Budgets;
+using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
 
@@ -36,7 +37,7 @@ public sealed record BudgetAddress(Budget Budget, BudgetView View, DateOnly Date
 
     public bool IsMonth => View == BudgetView.Month;
 
-    public DateOnly From => IsMonth ? BudgetCalendar.MonthOf(Date).First : BudgetCalendar.WeekStart(Date);
+    public DateOnly From => IsMonth ? BudgetCalendar.MonthOf(Date).First : BudgetCalendar.WeekStart(Date, Budget.WeekStarts.ToDay());
 
     public DateOnly To => IsMonth ? BudgetCalendar.MonthOf(Date).Last : From.AddDays(6);
 

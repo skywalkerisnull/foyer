@@ -17,7 +17,8 @@ namespace Prospera.Server.Budgets;
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed partial class BudgetGrpcService(
-    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs, BudgetLines lines, RecurringOccurrences occurrences, AccountBalances balances, HomeChoices home)
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs, BudgetLines lines, RecurringOccurrences occurrences, AccountBalances balances, HomeChoices home,
+    WeekRule weekRule, TimeProvider time)
     : BudgetService.BudgetServiceBase
 {
     private const int PositionMax = 10_000;
@@ -28,8 +29,8 @@ public sealed partial class BudgetGrpcService(
     {
         var ct = context.CancellationToken;
         var budgets = await db.Budgets.AsNoTracking().Include(b => b.Person).ToListAsync(ct);
-        var accounts = await lines.AccountsAsync(ct);
-        return new() { Budgets = { budgets.OrderBy(b => b.PersonId is not null).ThenBy(b => b.Person?.CreatedAt).ThenBy(b => b.Id).Select(b => ToMessage(b, accounts)) } };
+        var (accounts, week) = (await lines.AccountsAsync(ct), await weekRule.ReadAsync(ct));
+        return new() { Budgets = { budgets.OrderBy(b => b.PersonId is not null).ThenBy(b => b.Person?.CreatedAt).ThenBy(b => b.Id).Select(b => ToMessage(b, accounts, week)) } };
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
@@ -38,22 +39,25 @@ public sealed partial class BudgetGrpcService(
         var ct = context.CancellationToken;
         var read = new Fields();
         var id = read.Id("id", request.Id);
-        var startWeek = ReadWeek(read, "start_week", request.StartWeek, "Enter the week it starts in.");
+        var asked = ReadDay(read, "start_week", request.StartWeek, "Enter the week it starts in.");
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var starts = await weekRule.HoldAsync(request.WeekNumber, ct);
         var budget = await LockBudgetAsync(id!.Value, ct);
         if (budget.Version != request.Version) throw RpcErrors.Stale();
+        // The day it has now is kept as it is: it can be in the middle of a week since weeks start on another day.
+        var startWeek = asked == budget.StartWeek ? budget.StartWeek : BudgetCalendar.WeekStart(asked!.Value, starts);
         if (budget.StartWeek != startWeek)
         {
             changes.Record(RecordTypes.Budget, budget.Id, "changed",
                 [new("name", NameOf(budget), NameOf(budget)), new("start_week", RecordedField.Date("start_week", budget.StartWeek).Value, RecordedField.Date("start_week", startWeek).Value)]);
-            budget.StartWeek = startWeek!.Value;
+            budget.StartWeek = startWeek;
             await db.SaveChangesAsync(ct);
         }
 
         await transaction.CommitAsync(ct);
-        return new() { Budget = ToMessage(budget, await lines.AccountsAsync(ct)) };
+        return new() { Budget = ToMessage(budget, await lines.AccountsAsync(ct), await weekRule.ReadAsync(ct)) };
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
@@ -107,15 +111,16 @@ public sealed partial class BudgetGrpcService(
         var name = ReadName(read, request.Name, request.Kind);
         var weekly = ReadNotNegative(read, "weekly_cents", request.WeeklyCents);
         var opening = ReadNotNegative(read, "opening_cents", request.OpeningCents);
-        var asked = ReadWeek(read, "start_week", request.StartWeek);
+        var asked = ReadDay(read, "start_week", request.StartWeek);
         var (categoryIds, accountIds) = (ReadIds(read, "category_ids", request.CategoryIds), ReadIds(read, "account_ids", request.AccountIds));
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var starts = await weekRule.HoldAsync(request.WeekNumber, ct);
         var budget = await LockBudgetAsync(budgetId!.Value, ct);
-        var thisWeek = BudgetCalendar.WeekStart(clock.Today());
-        var startWeek = asked ?? (thisWeek > budget.StartWeek ? thisWeek : budget.StartWeek);
+        var thisWeek = BudgetCalendar.WeekStart(clock.Today(), starts);
+        var startWeek = asked is { } day ? WeekOf(day, starts, budget.StartWeek) : thisWeek > budget.StartWeek ? thisWeek : budget.StartWeek;
         if (startWeek < budget.StartWeek) throw RpcErrors.Invalid("start_week", "This is before the budget starts.");
         var envelope = new EnvelopeEntity
         {
@@ -169,12 +174,14 @@ public sealed partial class BudgetGrpcService(
         var read = new Fields();
         var id = read.Id("id", request.Id);
         var weekly = ReadNotNegative(read, "weekly_cents", request.WeeklyCents);
-        var week = ReadWeek(read, "from_week", request.FromWeek) ?? BudgetCalendar.WeekStart(clock.Today());
+        var day = ReadDay(read, "from_week", request.FromWeek) ?? clock.Today();
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var starts = await weekRule.HoldAsync(request.WeekNumber, ct);
         var (envelope, budget) = await LockEnvelopeAsync(id!.Value, null, ct);
+        var week = WeekOf(day, starts, envelope.StartWeek);
         if (week < envelope.StartWeek) throw RpcErrors.Invalid("from_week", "This is before the envelope starts.");
         var before = envelope.Amounts.Where(a => a.FromWeek <= week).MaxBy(a => a.FromWeek)?.WeeklyCents ?? 0;
         var amount = envelope.Amounts.Find(a => a.FromWeek == week);
@@ -182,17 +189,28 @@ public sealed partial class BudgetGrpcService(
         {
             if (amount is null) envelope.Amounts.Add(amount = new EnvelopeAmountEntity { EnvelopeId = envelope.Id, FromWeek = week });
             amount.WeeklyCents = weekly;
-            changes.Record(RecordTypes.Envelope, envelope.Id, "amount_set",
-            [
-                new("name", envelope.Name, envelope.Name),
-                new("from_week", null, RecordedField.Date("from_week", week).Value),
-                new("weekly_cents", RecordedField.Cents("weekly_cents", before).Value, RecordedField.Cents("weekly_cents", weekly).Value),
-            ]);
-            await db.SaveChangesAsync(ct);
+            Record(week, before);
         }
+
+        // One that starts inside the week, from when weeks started on another day, would otherwise take over a few days in. What it was is in the list of changes.
+        var last = BudgetCalendar.WeekStart(week, starts).AddDays(6);
+        foreach (var inside in envelope.Amounts.Where(a => a.FromWeek > week && a.FromWeek <= last && a.WeeklyCents != weekly).OrderBy(a => a.FromWeek))
+        {
+            Record(inside.FromWeek, inside.WeeklyCents);
+            inside.WeeklyCents = weekly;
+        }
+
+        await db.SaveChangesAsync(ct);
 
         await transaction.CommitAsync(ct);
         return new() { Envelope = await ToMessageAsync(envelope.Id, budget.Id, ct) };
+
+        void Record(DateOnly from, long was) => changes.Record(RecordTypes.Envelope, envelope.Id, "amount_set",
+        [
+            new("name", envelope.Name, envelope.Name),
+            new("from_week", null, RecordedField.Date("from_week", from).Value),
+            new("weekly_cents", RecordedField.Cents("weekly_cents", was).Value, RecordedField.Cents("weekly_cents", weekly).Value),
+        ]);
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
@@ -200,9 +218,9 @@ public sealed partial class BudgetGrpcService(
     {
         var read = new Fields();
         var id = read.Id("id", request.Id);
-        var week = ReadWeek(read, "from_week", request.FromWeek) ?? BudgetCalendar.WeekStart(clock.Today());
+        var day = ReadDay(read, "from_week", request.FromWeek) ?? clock.Today();
         read.ThrowIfInvalid();
-        return new() { Envelope = await SetArchivedAsync(id!.Value, request.Version, "archived", week, context.CancellationToken) };
+        return new() { Envelope = await SetArchivedAsync(id!.Value, request.Version, "archived", (day, request.WeekNumber), context.CancellationToken) };
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
@@ -283,11 +301,13 @@ public sealed partial class BudgetGrpcService(
         return new();
     }
 
-    private async Task<Envelope> SetArchivedAsync(Guid id, uint version, string action, DateOnly? week, CancellationToken ct)
+    private async Task<Envelope> SetArchivedAsync(Guid id, uint version, string action, (DateOnly Day, uint WeekNumber)? from, CancellationToken ct)
     {
         await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var starts = from is { } drawn ? await weekRule.HoldAsync(drawn.WeekNumber, ct) : (DayOfWeek?)null;
         var (envelope, budget) = await LockEnvelopeAsync(id, version, ct);
+        var week = from is { } wanted ? WeekOf(wanted.Day, starts!.Value, envelope.StartWeek) : (DateOnly?)null;
         if (week < envelope.StartWeek) throw RpcErrors.Invalid("from_week", "This is before the envelope starts.");
         if (envelope.ArchivedFrom != week)
         {
@@ -389,9 +409,15 @@ public sealed partial class BudgetGrpcService(
         return read.Cents(field, cents);
     }
 
-    /// <summary>The Monday of the week a date is in; null when it is left out.</summary>
-    private DateOnly? ReadWeek(Fields read, string field, Google.Type.Date? date, string? missing = null) =>
-        read.PlanDay(field, date, clock.Today(), missing) is { } day ? BudgetCalendar.WeekStart(day) : null;
+    /// <summary>Any day of a week; null when it is left out. Which week that is depends on the day weeks start on, and that is only certain once it's held.</summary>
+    private DateOnly? ReadDay(Fields read, string field, Google.Type.Date? date, string? missing = null) => read.PlanDay(field, date, clock.Today(), missing);
+
+    /// <summary>
+    /// The first day of the week a day is in, or what it's about when that begins later in the same week: an envelope or a budget that started before weeks started on
+    /// another day can begin in the middle of one, and its first week is what is left of it.
+    /// </summary>
+    private static DateOnly WeekOf(DateOnly day, DayOfWeek starts, DateOnly begins) =>
+        BudgetCalendar.WeekStart(day, starts) is var week && week < begins && begins <= day ? begins : week;
 
     private static List<Guid> ReadIds(Fields read, string field, IEnumerable<string> ids) => [.. ids.Select(id => read.Id(field, id)).OfType<Guid>().Distinct()];
 
@@ -423,7 +449,7 @@ public sealed partial class BudgetGrpcService(
         new("note", move.Note.Length == 0 ? null : move.Note),
     ];
 
-    private static Budget ToMessage(BudgetEntity budget, IReadOnlyDictionary<Guid, Guid> accounts) => new()
+    private static Budget ToMessage(BudgetEntity budget, IReadOnlyDictionary<Guid, Guid> accounts, WeekRule.InForce week) => new()
     {
         Id = budget.Id.ToString(),
         PersonId = budget.PersonId?.ToString() ?? "",
@@ -431,6 +457,8 @@ public sealed partial class BudgetGrpcService(
         StartWeek = budget.StartWeek.ToProto(),
         AccountIds = { accounts.Where(a => a.Value == budget.Id).Select(a => a.Key).Order().Select(id => id.ToString()) },
         Version = budget.Version,
+        WeekStarts = week.Starts.ToProto(),
+        WeekNumber = (uint)week.Number,
     };
 
     private static EnvelopeMove ToMessage(EnvelopeMoveEntity move) => new()

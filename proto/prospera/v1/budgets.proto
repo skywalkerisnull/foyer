@@ -3,7 +3,9 @@ syntax = "proto3";
 package prospera.v1;
 
 import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
 import "google/type/date.proto";
+import "google/type/dayofweek.proto";
 import "prospera/v1/recurring.proto";
 
 option csharp_namespace = "Prospera.Contracts.V1";
@@ -11,8 +13,10 @@ option csharp_namespace = "Prospera.Contracts.V1";
 // The joint budget, one budget for each person, and their envelopes, by week or by month.
 //
 // Every method needs the "member" role, and every change needs a sign-in linked to a person. Amounts are in
-// whole cents. Weeks start on Monday: wherever a week is asked for, any day in it will do. Nothing is stored
-// for a week or a month, so changing an old transaction changes every figure after it.
+// whole cents. Weeks start on Monday until the home chooses another day: wherever a week is asked for, any day
+// in it will do. A change that names a week, or means this one, also gives the week_number it was drawn up
+// under, and is FAILED_PRECONDITION when weeks have started on another day since. Nothing is stored for a week or
+// a month, so changing an old transaction changes every figure after it.
 //
 // A budget spends the money of its accounts: transaction accounts and credit cards, unless someone switched
 // one out or another in. One with a single owner is in that person's budget, and one with more is in the joint
@@ -22,6 +26,30 @@ service BudgetService {
   // week.
   rpc ListBudgets(ListBudgetsRequest) returns (ListBudgetsResponse) {
     option (google.api.http) = {get: "/v1/budgets"};
+  }
+
+  // Which day weeks start on, for every budget.
+  rpc GetWeekStart(GetWeekStartRequest) returns (GetWeekStartResponse) {
+    option (google.api.http) = {
+      get: "/v1/budget-week"
+      response_body: "week_start"
+    };
+  }
+
+  // What each budget's week would be with weeks that start on another day. Nothing is saved.
+  rpc PreviewWeekStart(PreviewWeekStartRequest) returns (PreviewWeekStartResponse) {
+    option (google.api.http) = {get: "/v1/budget-week:preview"};
+  }
+
+  // Makes weeks start on another day. No record changes, and no balance on any day does: only where one week ends
+  // and the next begins, for past weeks too. Changing it back puts every figure back. FAILED_PRECONDITION when it was
+  // changed since the number given, or while somebody is changing a budget.
+  rpc ChangeWeekStart(ChangeWeekStartRequest) returns (ChangeWeekStartResponse) {
+    option (google.api.http) = {
+      put: "/v1/budget-week"
+      body: "*"
+      response_body: "week_start"
+    };
   }
 
   // Changes when a budget starts. Earlier transactions and moves are ignored. ABORTED when it changed since the
@@ -215,7 +243,7 @@ service BudgetService {
 enum BudgetView {
   // A week.
   BUDGET_VIEW_UNSPECIFIED = 0;
-  // Monday to Sunday.
+  // Seven days, from the day that weeks start on.
   BUDGET_VIEW_WEEK = 1;
   // A calendar month.
   BUDGET_VIEW_MONTH = 2;
@@ -263,12 +291,16 @@ message Budget {
   string person_id = 2;
   // "Joint", or what the person is called.
   string name = 3;
-  // The Monday it starts on.
+  // The day it starts on: the first of a week, as weeks were when it was saved.
   google.type.Date start_week = 4;
   // The ids of the accounts whose money it spends, closed ones included.
   repeated string account_ids = 5;
   // Changes each time the budget is saved. Send it back when changing it.
   uint32 version = 6;
+  // The day weeks start on, the same for every budget.
+  google.type.DayOfWeek week_starts = 7;
+  // How often that has changed. Send it back with a change that names a week.
+  uint32 week_number = 8;
 }
 
 // An envelope.
@@ -283,9 +315,9 @@ message Envelope {
   EnvelopeKind kind = 4;
   // What was already set aside when it started.
   int64 opening_cents = 5;
-  // The Monday it starts on.
+  // The day it starts on: the first of a week, as weeks were when it was saved.
   google.type.Date start_week = 6;
-  // The Monday it stops on; not set while it goes on.
+  // The day it stops on; not set while it goes on.
   google.type.Date archived_from = 7;
   // Its place among the budget's envelopes.
   int32 position = 8;
@@ -305,7 +337,7 @@ message Envelope {
 
 // A weekly amount from one week on.
 message EnvelopeAmount {
-  // The first Monday it is for.
+  // The first day it is for.
   google.type.Date from_week = 1;
   // How much a week.
   int64 weekly_cents = 2;
@@ -622,6 +654,8 @@ message UpdateBudgetRequest {
   google.type.Date start_week = 2;
   // The version of the budget this change was made from.
   uint32 version = 3;
+  // The week_number of the budget it was drawn up from.
+  uint32 week_number = 4;
 }
 
 // The budget after the change.
@@ -827,7 +861,7 @@ message SuggestEnvelopesRequest {
 
 // Envelopes to start from.
 message SuggestEnvelopesResponse {
-  // The first day looked at, a Monday: 13 weeks back, or the week of the budget's first transaction when that is
+  // The first day looked at, the first of a week: 13 weeks back, or the week of the budget's first transaction when that is
   // later. Not set when there is no whole week to look at.
   google.type.Date from = 1;
   // The last day looked at, the Sunday before this week. Not set when there is no whole week to look at.
@@ -873,6 +907,8 @@ message CreateEnvelopeRequest {
   repeated string category_ids = 7;
   // The ids of the accounts outside the budgets whose transfers it covers, under the same rule.
   repeated string account_ids = 8;
+  // The week_number of the budget it was drawn up from.
+  uint32 week_number = 9;
 }
 
 // The envelope added.
@@ -914,6 +950,8 @@ message SetEnvelopeAmountRequest {
   // The first week it is for: not before the envelope starts, and at most ten years from now. Not set for this
   // week.
   google.type.Date from_week = 3;
+  // The week_number of the budget it was drawn up from.
+  uint32 week_number = 4;
 }
 
 // The envelope after the change.
@@ -931,6 +969,8 @@ message ArchiveEnvelopeRequest {
   google.type.Date from_week = 2;
   // The version of the envelope this change was made from.
   uint32 version = 3;
+  // The week_number of the budget it was drawn up from.
+  uint32 week_number = 4;
 }
 
 // The envelope after the change.
@@ -981,7 +1021,7 @@ message GetEnvelopeResponse {
 
 // An envelope's figures for one week.
 message EnvelopeWeek {
-  // The week's Monday.
+  // The week's first day.
   google.type.Date week = 1;
   // The figures.
   EnvelopeLine figures = 2;
@@ -1060,9 +1100,9 @@ message OwedAmount {
 message SharedSpending {
   // Whether it is on.
   bool on = 1;
-  // The Monday it starts on. Not set while it is off.
+  // The day it starts on. Not set while it is off.
   google.type.Date from = 2;
-  // The earliest Monday it can start on: the joint budget's first.
+  // The earliest day it can start on: the joint budget's first.
   google.type.Date earliest = 3;
   // Changes each time it is saved. Send it back when changing it.
   uint32 version = 4;
@@ -1117,7 +1157,7 @@ message OwedMonth {
 message SharingChoice {
   // Whether it is on. The rest is ignored when it isn't.
   bool on = 1;
-  // The Monday it starts on.
+  // The week it starts in: not before the joint budget starts, and no later than this one.
   google.type.Date from = 2;
   // What accounts are usually for. Those that aren't here stay as they are.
   repeated UsualFor accounts = 3;
@@ -1126,6 +1166,8 @@ message SharingChoice {
   // What the household owed people on that day. For those that aren't here it is worked out again when the day changes, and stays as it
   // is when it doesn't. What two people owed each other always is.
   repeated OwedAmount opening = 5;
+  // The week_number of the budget it was drawn up from.
+  uint32 week_number = 6;
 }
 
 // Asks what shared spending is.
@@ -1272,3 +1314,76 @@ message SetUsualForRequest {
 
 // The account or category has it now.
 message SetUsualForResponse {}
+
+// Which day weeks start on.
+message WeekStart {
+  // The day.
+  google.type.DayOfWeek starts = 1;
+  // How often it has changed.
+  uint32 number = 2;
+  // When it last did; not set when it never has.
+  google.protobuf.Timestamp change_time = 3;
+}
+
+// Asks which day weeks start on.
+message GetWeekStartRequest {}
+
+// The day weeks start on.
+message GetWeekStartResponse {
+  // It.
+  WeekStart week_start = 1;
+}
+
+// Asks what another day would do.
+message PreviewWeekStartRequest {
+  // The day weeks would start on.
+  google.type.DayOfWeek starts = 1;
+}
+
+// One budget's week with today in it.
+message WeekFigures {
+  // Its first day.
+  google.type.Date from = 1;
+  // Its last day.
+  google.type.Date to = 2;
+  // What its spending envelopes get for the week.
+  int64 budget_cents = 3;
+  // What was spent from them in the week so far.
+  int64 spent_cents = 4;
+  // What they have left for the rest of the week.
+  int64 left_cents = 5;
+  // What is safe to spend; not set when there is nothing to work it out from.
+  optional int64 safe_cents = 6;
+}
+
+// One budget's week as it is and as it would be.
+message WeekStartEffect {
+  // The budget's id.
+  string budget_id = 1;
+  // As weeks start now.
+  WeekFigures now = 2;
+  // As they would start.
+  WeekFigures then = 3;
+}
+
+// What another day would do.
+message PreviewWeekStartResponse {
+  // The day weeks start on now.
+  WeekStart now = 1;
+  // Each budget that has accounts, the joint one first.
+  repeated WeekStartEffect budgets = 2;
+}
+
+// Makes weeks start on another day.
+message ChangeWeekStartRequest {
+  // The day.
+  google.type.DayOfWeek starts = 1;
+  // The number of the week start this was made from.
+  uint32 number = 2;
+}
+
+// Weeks start on another day now.
+message ChangeWeekStartResponse {
+  // It, after the change.
+  WeekStart week_start = 1;
+}

@@ -1,0 +1,76 @@
+@page "/prospera/week/starts"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@using Prospera.Server.Infrastructure
+@inject ProsperaApiClient Api
+@inject PageState State
+@* The setting prospera.week_starts: choose a day, see what it would do, then change it. Foyer's settings page leads here. *@
+@if (now is null) { return; } @* still loading *@
+<PanelPage Title="Budget weeks start on" Subtitle="@($"{now.Starts.ToDay()} now")" Back="/prospera/week/settings">
+    @if (Changed) { <Notice Icon="check"><p>Your budget weeks start on @now.Starts.ToDay() now.</p></Notice> }
+    <form class="form" method="get" action="/prospera/week/starts">
+        <div class="field">
+            <label for="starts">First day of the week</label>
+            <select class="select" id="starts" name="starts">
+                @foreach (var choice in ProsperaSettings.WeekStarts.Choices!) { <option value="@choice.Value" selected="@(choice.Value == (then ?? now.Starts.ToDay()).ToString())">@choice.Name</option> }
+            </select>
+        </div>
+        <div class="actions"><button class="btn" type="submit">See what changes</button></div>
+    </form>
+    @if (then == now.Starts.ToDay()) { <p>Your budget weeks already start on @then.</p> }
+    else if (preview is not null)
+    {
+        <section aria-labelledby="changes">
+            <h2 id="changes">What changes</h2>
+            <ul>@foreach (var line in WeekStartText.Changes(then!.Value)) { <li>@line</li> }</ul>
+            @foreach (var budget in preview.Budgets)
+            {
+                <h3>@Capital(BudgetText.Budget(names!.BudgetName(budget.BudgetId)))</h3>
+                <table class="table flow">
+                    <thead><tr><th scope="col">This week</th><th scope="col" class="r">Now<br />@WeekStartText.Days(budget.Now)</th><th scope="col" class="r">After<br />@WeekStartText.Days(budget.Then)</th></tr></thead>
+                    <tbody>
+                        @foreach (var (label, before, after) in WeekStartText.Rows(budget))
+                        {
+                            <tr><th scope="row">@label</th><td class="r"><span class="money">@before</span></td><td class="r"><span class="money">@after</span></td></tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            <h2>What stays the same</h2>
+            <ul>@foreach (var line in WeekStartText.Stays) { <li>@line</li> }</ul>
+        </section>
+        <PostForm Action="/prospera/week/starts/change" Submit="@($"Start weeks on {then}")" Cancel="true">
+            <input type="hidden" name="starts" value="@then" />
+            <input type="hidden" name="week_number" value="@preview.Now.Number" />
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Starts { get; set; }
+    [SupplyParameterFromQuery] public bool Changed { get; set; }
+
+    private WeekStart? now;
+    private DayOfWeek? then;
+    private PreviewWeekStartResponse? preview;
+    private HouseholdNames? names;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var current = await Api.GetWeekStartAsync(ct);
+        // A refused form shows what its day would do now.
+        then = BudgetForms.Day(State.Refused is { Action: "/prospera/week/starts/change" } refused ? refused.Values["starts"].ToString() : Starts);
+        if (then is { } day && day != current.Starts.ToDay())
+        {
+            var (known, read) = (HouseholdNames.LoadAsync(Api, ct), Api.PreviewWeekStartAsync(day.ToProto(), ct));
+            await Task.WhenAll(known, read);
+            (names, preview) = (await known, await read);
+        }
+
+        now = current;
+    }
+
+    private static string Capital(string text) => char.ToUpperInvariant(text[0]) + text[1..];
+}

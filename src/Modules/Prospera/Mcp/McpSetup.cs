@@ -28,7 +28,7 @@ internal static class McpSetup
         """
         Prospera is one household's budget, bills, goals, net worth and forecast, in Australian dollars. You can read figures and nothing else: no tool
         changes, saves or deletes anything, and you aren't given single transactions. To change something, tell the person what to do in Prospera.
-        Call get_overview first: it has today's date and the ids of people and budgets. Dates are YYYY-MM-DD, and weeks start on Monday.
+        Call get_overview first: it has today's date and the ids of people and budgets. Dates are YYYY-MM-DD, and weeks start on the day the home chose: get_budget gives the first and last day of this one.
         Money comes as text and as whole cents; money out and what is owed are negative unless a field says otherwise.
         Past figures come as totals for whole months that are over, and the budget as this week so far. Balances are as they are now. Don't compare one day with another to
         work out single payments.
