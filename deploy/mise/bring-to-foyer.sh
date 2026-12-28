@@ -286,7 +286,7 @@ undo)
     say "Undoing the move in $from."
     [ -e "$from/moved" ] || say "It was cut off before it could say how it went. Either way, this puts back what was there before it."
     [ -e "$from/mise-back.sql.gz" ] || stop "Foyer had no Mise before that move, so there's nothing to put back."
-    gunzip -t "$from/mise-back.sql.gz" || stop "What was kept in $from can't be read."
+    [ "$(gunzip -c "$from/mise-back.sql.gz" 2>/dev/null | tail -n 1)" = 'COMMIT;' ] || stop "What was kept in $from isn't whole, or can't be read. Nothing was changed. $from/foyer.dump has it too."
     foyer_may
     nobody_in "$FOYER_APP" foyer
     now="$(holds live foyer mise)"; was="$(cat "$from/was")"
