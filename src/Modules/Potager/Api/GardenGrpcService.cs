@@ -158,7 +158,8 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         await db.MapMoves.Where(m => m.Id == id).ExecuteDeleteAsync(ct);
         var why = bed.UpdatedAt != move.MadeRevision || MapPlaces.IsKept(move) ? "It's been changed since, so that can't be undone."
             : !Fits(move.Before, areas) ? "Its area has been made smaller since, so that can't be undone."
-            : move.Added && await db.Plantings.AnyAsync(p => p.BedId == bed.Id, ct) ? "Something has been planted there since, so it stays." : "";
+            : move.Added && await db.Plantings.AnyAsync(p => p.BedId == bed.Id, ct) ? "Something has been planted there since, so it stays."
+            : move.Added && await db.Fills.AnyAsync(f => f.BedId == bed.Id, ct) ? "Its water has been recorded since, so it stays." : "";
         if (why.Length > 0)
         {
             await held.CommitAsync(ct);

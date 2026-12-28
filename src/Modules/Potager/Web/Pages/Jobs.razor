@@ -29,7 +29,7 @@
                         }
                         else if (may)
                         {
-                            <form method="post" action="/potager/jobs/done"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><input type="hidden" name="at" /><button class="btn" aria-label="Done: @job.Title"><Icon Name="check" />Done</button></form>
+                            <form method="post" action="/potager/jobs/done"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><input type="hidden" name="at" /><button class="btn" aria-label="@(job.Kind == JobKind.FirstFill ? "Filled today" : "Done"): @job.Title"><Icon Name="check" />@(job.Kind == JobKind.FirstFill ? "Filled today" : "Done")</button></form>
                         }
                         </div>
                     </div>
@@ -60,7 +60,7 @@
     private ListJobsResponse? jobs;
     private bool may;
 
-    private static string Picture(JobKind kind) => kind switch { JobKind.Water or JobKind.Fill => "drop", JobKind.Feed => "plus", JobKind.Sow => "potager", _ => "box" };
+    private static string Picture(JobKind kind) => kind switch { JobKind.Water or JobKind.Fill or JobKind.FirstFill => "drop", JobKind.Feed => "plus", JobKind.Sow => "potager", _ => "box" };
 
     protected override async Task OnInitializedAsync()
     {

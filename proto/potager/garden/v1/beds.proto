@@ -94,7 +94,7 @@ message Water {
   int32 reservoir_litres = 3;
   // Zero when it isn't measured.
   double area_m2 = 4;
-  // False when nothing can be worked out: it was never filled, isn't measured, or there's no weather at all. says has why.
+  // False when nothing can be worked out: it was never filled or isn't measured. says has why.
   bool known = 5;
   // 0 to 1.
   double fraction_left = 6;
@@ -126,6 +126,8 @@ message Water {
   // When somebody last said what the float showed without filling it, since it was last filled, and what that was. RFC 3339, in UTC. Empty: nobody has.
   string last_looked_at = 22;
   Found last_showed = 23;
+  // Nothing has ever been recorded in it, so it's counted as full of something grown.
+  bool counted_as_planted = 24;
 }
 
 // Part of a bed, in whole centimetres across and down from the bed's own top left corner, before it's turned.

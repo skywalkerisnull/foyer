@@ -189,6 +189,21 @@ public partial class ShellTests(Services services)
         Assert.Equal(0, await RemindAsync(foyer, NextMorning));
     }
 
+    [Theory]
+    [InlineData("INSERT INTO potager.fills (id, bed_id, filled_at, found, only_looked, factor_before, factor_after) SELECT gen_random_uuid(), id, now(), 4, true, 1.2, 1.2 FROM potager.beds")]
+    [InlineData("UPDATE home.weather_days SET rain_mm = 60 WHERE day = (now() AT TIME ZONE 'Australia/Brisbane')::date - 1")]
+    public async Task Low_well_above_and_low_again_is_said_again(string better)
+    {
+        var (foyer, api, _) = await WithBoxesAsync(split: false, 4.5);
+        await using var __ = foyer;
+        using var ___ = api;
+        Assert.Equal(1, await RemindAsync(foyer));
+        // By its float, or by the rain, there's plenty in it. Nothing's said of that.
+        Assert.Equal(0, await RemindAsync(foyer, better));
+        // Low as it was before, another morning.
+        Assert.Equal(1, await RemindAsync(foyer, NextMorning + "; DELETE FROM potager.fills WHERE only_looked; UPDATE home.weather_days SET rain_mm = 0"));
+    }
+
     [Fact]
     public async Task A_fill_ends_the_reminder()
     {

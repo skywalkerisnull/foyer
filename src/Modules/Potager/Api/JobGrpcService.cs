@@ -19,7 +19,7 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
 
         var (may, who) = (context.User().May(PotagerPolicies.Jobs), await gardeners.WhoAsync(context.User(), ct));
         var since = GardenClock.At(today, TimeOnly.MinValue, clock.Zone);
-        foreach (var fill in (await db.Fills.AsNoTracking().Include(f => f.Bed).Include(f => f.Person).Where(f => f.FilledAt >= since).OrderBy(f => f.FilledAt).ToListAsync(ct)).GroupBy(f => f.BedId).Select(g => g.Last()))
+        foreach (var fill in (await db.Fills.AsNoTracking().Include(f => f.Bed).Include(f => f.Person).Where(f => f.FilledAt >= since && !f.OnlyLooked).OrderBy(f => f.FilledAt).ToListAsync(ct)).GroupBy(f => f.BedId).Select(g => g.Last()))
         {
             var job = ToContract(new(JobSort.Fill, fill.BedId), "Fill " + fill.Bed!.Name, "", false);
             (job.DoneBy, job.DoneOn, job.MayUndo) = (fill.Person?.Name ?? "", Rpc.Day(today), may && Boxes.May(fill, who, context.User().May(PotagerPolicies.Plan)));
@@ -48,6 +48,14 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
             return new();
         }
 
+        if (key.Sort == JobSort.FirstFill)
+        {
+            // Each is a fill of its own, and is taken back by itself. Pressed twice, there are none left.
+            foreach (var bed in await db.Beds.Where(b => b.ReservoirLitres != null && !db.Fills.Any(f => f.BedId == b.Id)).OrderBy(b => b.NameKey).Select(b => b.Id).ToListAsync(context.CancellationToken))
+                await boxes.FillAsync(bed, Found.Unspecified, null, Guid.CreateVersion7(), who, context.CancellationToken, on);
+            return new();
+        }
+
         await db.Database.ExecuteSqlAsync($"INSERT INTO potager.job_ticks (kind, about, done_on, done_by) VALUES ({(short)key.Sort}, {key.About}, {on}, {who}) ON CONFLICT DO NOTHING", context.CancellationToken);
         return new();
     }
@@ -60,11 +68,12 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         {
             var (from, to) = (GardenClock.At(on, TimeOnly.MinValue, clock.Zone), GardenClock.At(on.AddDays(1), TimeOnly.MinValue, clock.Zone));
             // Taken back already is what was wanted.
-            if (await db.Fills.Where(f => f.BedId == key.About && f.FilledAt >= from && f.FilledAt < to).OrderByDescending(f => f.FilledAt).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(context.CancellationToken) is { } fill
+            if (await db.Fills.Where(f => f.BedId == key.About && !f.OnlyLooked && f.FilledAt >= from && f.FilledAt < to).OrderByDescending(f => f.FilledAt).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(context.CancellationToken) is { } fill
                 && !await boxes.RemoveAsync(fill, await gardeners.WhoAsync(context.User(), context.CancellationToken), context.User().May(PotagerPolicies.Plan), context.CancellationToken)) throw new RpcException(new(StatusCode.PermissionDenied, "Someone else filled it."));
             return new();
         }
 
+        if (key.Sort == JobSort.FirstFill) return new();
         await db.JobTicks.Where(t => t.Kind == (short)key.Sort && t.About == key.About && t.DoneOn == on).ExecuteDeleteAsync(context.CancellationToken);
         return new();
     }
@@ -87,6 +96,7 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         JobSort.Water => await db.Beds.Where(b => b.Id == key.About).Select(b => b.Name).FirstOrDefaultAsync(ct) is { } bed ? "Water " + bed : null,
         JobSort.Feed => await db.Beds.Where(b => b.Id == key.About).Select(b => b.Name).FirstOrDefaultAsync(ct) is { } bed ? "Feed " + bed : null,
         JobSort.Fill => await db.Beds.Where(b => b.Id == key.About && b.ReservoirLitres != null).Select(b => b.Name).FirstOrDefaultAsync(ct) is { } box ? "Fill " + box : null,
+        JobSort.FirstFill => await db.Beds.AnyAsync(b => b.Id == key.About && b.ReservoirLitres != null, ct) ? "Say when you filled your wicking boxes" : null,
         JobSort.Sow => await db.Plants.Where(p => p.Id == key.About).Select(p => new { p.Name, p.Start }).FirstOrDefaultAsync(ct) is { } plant ? JobRules.SowTitle(plant.Name, TodaysJobs.Whole(plant.Start)) : null,
         _ => await db.Plantings.Where(p => p.Id == key.About).Select(p => p.Plant.Name).FirstOrDefaultAsync(ct) is { } picked ? "Pick " + JobRules.Name(picked) : null,
     };

@@ -195,7 +195,8 @@ public sealed partial class WickingTests(Services services)
         await using var _ = foyer;
         using var __ = api;
         async Task<JsonNode[]> JobsAsync(HttpClient who, string list = "jobs") => [.. (await who.ReadAsync("/potager/v1/jobs")).All(list).Where(j => (string)j!["aboutId"]! == box).Select(j => j!)];
-        Assert.Empty(await JobsAsync(api));
+        // Until there's an estimate it's watered as it was, and asked about.
+        Assert.Equal(["JOB_KIND_FIRST_FILL", "JOB_KIND_WATER"], (await JobsAsync(api)).Select(j => (string)j["kind"]!).Order(StringComparer.Ordinal));
         await FillAsync(api, box, new { filledAt = Ago(9) });
         var job = Assert.Single(await JobsAsync(api));
         Assert.Equal(("Fill Box 1", "Probably empty, by our estimate", true), ((string)job["title"]!, (string)job["detail"]!, (bool)job["pressing"]!));
@@ -218,6 +219,58 @@ public sealed partial class WickingTests(Services services)
         Assert.Empty(await JobsAsync(api));
         Assert.False((bool)Assert.Single(await JobsAsync(child, "doneToday"))["mayUndo"]!);
         Assert.Equal(HttpStatusCode.Forbidden, (await child.PostAsJsonAsync($"/potager/v1/jobs/{job["id"]}:undo", new { }, Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Nine_boxes_never_filled_are_one_job_and_one_tap()
+    {
+        await using var foyer = await Garden.StartAsync(services, split: false, ["potager"]);
+        using var api = await foyer.ApiAsync("parent");
+        await api.ReadAsync("/v1/assistants");
+        for (var n = 1; n <= 9; n++) await api.BedAsync(also: new { name = $"Box {n}", widthCm = 47, lengthCm = 47, reservoirLitres = 18 });
+        var job = Assert.Single((await api.ReadAsync("/potager/v1/jobs")).All("jobs"))!;
+        Assert.Equal("Say when you filled your wicking boxes", (string)job["title"]!);
+        using var robin = await foyer.SignInAsync("child-robin");
+        Assert.Equal("/potager/jobs", await SendAsync(robin, Form(await robin.GetStringAsync("/potager/jobs", Ct), "Filled today: Say when")));
+        var after = await api.ReadAsync("/potager/v1/jobs");
+        Assert.Empty(after.All("jobs"));
+        Assert.Equal(9, after.All("doneToday").Count);
+        await api.AddAsync($"/potager/v1/jobs/{job["id"]}:done", new { });
+        Assert.Single((await api.ReadAsync($"/potager/v1/beds/{job["aboutId"]}/fills")).All("fills"));
+    }
+
+    [Fact]
+    public async Task Reading_a_float_is_no_fill_job_done_and_undo_leaves_it()
+    {
+        var (foyer, api, box) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = api;
+        var bed = (await api.ReadAsync("/potager/v1/beds/" + box))["bed"]!;
+        bed["hasFloat"] = true;
+        (await api.PutAsJsonAsync("/potager/v1/beds/" + box, bed, Ct)).EnsureSuccessStatusCode();
+        await FillAsync(api, box, new { found = "FOUND_ABOUT_HALF", onlyLooked = true });
+        async Task<int> DoneAsync() => (await api.ReadAsync("/potager/v1/jobs")).All("doneToday").Count;
+        Assert.Equal(0, await DoneAsync());
+        await FillAsync(api, box, new { });
+        await FillAsync(api, box, new { found = "FOUND_FULL", onlyLooked = true });
+        Assert.Equal(1, await DoneAsync());
+        await api.AddAsync($"/potager/v1/jobs/fill-{box}:undo", new { });
+        Assert.Equal(0, await DoneAsync());
+        Assert.Equal([true, true], (await api.ReadAsync($"/potager/v1/beds/{box}/fills")).All("fills").Select(f => (bool)f!["onlyLooked"]!));
+    }
+
+    [Fact]
+    public async Task Undoing_a_box_just_drawn_leaves_one_thats_been_filled()
+    {
+        var (foyer, api, _) = await StartAsync();
+        await using var __ = foyer;
+        using var ___ = api;
+        var area = await api.AreaAsync("Garden");
+        var box = await api.BedAsync(also: new { name = "Box 2", widthCm = 47, lengthCm = 47, reservoirLitres = 18, placement = new { areaId = area, xCm = 200, yCm = 200 } });
+        await FillAsync(api, box, new { });
+        var drawn = (string)(await api.ReadAsync("/potager/v1/garden"))["lastMove"]!["id"]!;
+        Assert.Equal(["id"], await (await api.PostAsJsonAsync($"/potager/v1/garden/moves/{drawn}:undo", new { }, Ct)).RefusedAsync());
+        Assert.Single((await api.ReadAsync($"/potager/v1/beds/{box}/fills")).All("fills"));
     }
 
     [Fact]
@@ -249,8 +302,15 @@ public sealed partial class WickingTests(Services services)
         var bed = (await api.ReadAsync("/potager/v1/beds/" + box))["bed"]!;
         (bed["widthCm"], bed["lengthCm"]) = (100, 50);
         (await api.PutAsJsonAsync("/potager/v1/beds/" + box, bed, Ct)).EnsureSuccessStatusCode();
-        // Measured, with no weather anywhere.
+        // Measured, with no weather anywhere: an early estimate, and how to have a better one.
         var water = await WaterAsync(api);
-        Assert.Equal((false, 0.5, "There's no weather to go by, so we can't say when it needs filling next."), ((bool)water["known"]!, (double)water["areaM2"]!, (string)water["says"]!));
+        Assert.Equal((true, 0.5, true), ((bool)water["known"]!, (double)water["areaM2"]!, (bool)water["countedAsPlanted"]!));
+        Assert.Contains("every day counts as hot and dry", (string)water["says"]!, StringComparison.Ordinal);
+        using var alex = await foyer.SignInAsync("alex");
+        var page = await alex.GetStringAsync("/potager/beds/" + box, Ct);
+        Assert.Contains("href=\"/weather/place\"", page, StringComparison.Ordinal);
+        Assert.Contains($"href=\"/potager/plantings/new?bed={box}\"", page, StringComparison.Ordinal);
+        await api.PlantingAsync("Basil", box, 1, 30);
+        Assert.False((bool)(await WaterAsync(api))["countedAsPlanted"]!);
     }
 }

@@ -35,12 +35,24 @@ public class JobRulesTests
     {
         static Level Left(double left, int by, DateOnly? hot = null) => new(left, Today.AddDays(by), Today.AddDays(by + 2), null, null, hot, false, false);
         IReadOnlyList<DueJob> With(Level? level) => JobRules.Due([Bed(water: 1)], [], [], new Dictionary<JobKey, DateOnly>(), Today, [new(Id, "Box 1", level)]);
-        Assert.Empty(With(null));
+        // With no estimate it's watered as it was.
+        Assert.Equal(JobSort.Water, Assert.Single(With(null)).Key.Sort);
         Assert.Empty(With(Left(0.6, 1)));
         var job = Assert.Single(With(Left(0.3, 0)));
         Assert.Equal((new JobKey(JobSort.Fill, Id), "Fill Box 1", "About a third left, by our estimate", false), (job.Key, job.Title, job.Detail, job.Pressing));
         Assert.True(Assert.Single(With(Left(0, 0))).Pressing);
         Assert.EndsWith("Hot days coming", Assert.Single(With(Left(0.4, 0, Today.AddDays(1)))).Detail);
+    }
+
+    [Fact]
+    public void Boxes_never_filled_are_one_line_together()
+    {
+        IReadOnlyList<DueJob> With(int boxes) => JobRules.Due([], [], [], new Dictionary<JobKey, DateOnly>(), Today, [.. Enumerable.Range(1, boxes).Select(n => new BoxToFill(n == 1 ? Id : Guid.NewGuid(), $"Box {n}", null, "", true))]);
+        var one = Assert.Single(With(1));
+        Assert.Equal((new JobKey(JobSort.FirstFill, Id), "Say when you filled Box 1", false), (one.Key, one.Title, one.Pressing));
+        var nine = Assert.Single(With(9));
+        Assert.Equal((new JobKey(JobSort.FirstFill, Id), "Say when you filled your wicking boxes"), (nine.Key, nine.Title));
+        Assert.StartsWith("Box 1, Box 2, Box 3,", nine.Detail);
     }
 
     [Fact]

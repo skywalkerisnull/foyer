@@ -36,8 +36,9 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         var first = since.Select(s => clock.DayOf(s.Last().FilledAt)).Append(today.AddDays(-7)).Min();
         var home = await weather.GetAsync(first, today.AddDays(Forecast), ct);
         var crops = await CropsAsync(ids, first, ct);
+        var said = await SaidAsync(ids, ct);
         double? Rain(DateOnly day) => home?.Days.FirstOrDefault(d => d.Day == day)?.RainMm;
-        BoxNow Now(BedEntity bed) => since[bed.Id].ToList() is { Count: > 0 } its ? new(bed, its, Estimate(bed, crops[bed.Id], home, its[^1], clock.Now)) : new(bed, [], null);
+        BoxNow Now(BedEntity bed) => since[bed.Id].ToList() is { Count: > 0 } its ? new(bed, its, Estimate(bed, crops[bed.Id], said.Contains(bed.Id), home, its[^1], clock.Now)) : new(bed, [], null);
         return new(beds.ToDictionary(b => b.Id, Now), home, (Rain(today.AddDays(-1)), Rain(today)), await AreaNames.ReadAsync(db, ct));
     }
 
@@ -53,12 +54,17 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         (beds.Length == 0 ? [] : await db.Plantings.AsNoTracking().Where(p => p.BedId != null && beds.Contains(p.BedId.Value) && (p.FinishedOn == null || p.FinishedOn >= since)).Select(p => new { p.BedId, p.StartedOn, p.ReadyOn, p.FinishedOn }).ToListAsync(ct))
         .ToLookup(p => p.BedId!.Value, p => new Crop(p.StartedOn, p.ReadyOn, p.FinishedOn));
 
-    private Level? Estimate(BedEntity bed, IEnumerable<Crop> crops, HomeWeather? home, FillEntity since, DateTimeOffset at)
+    /// <summary>Those anything has ever been recorded in.</summary>
+    private async Task<HashSet<Guid>> SaidAsync(Guid[] beds, CancellationToken ct) =>
+        beds.Length == 0 ? [] : [.. await db.Plantings.Where(p => p.BedId != null && beds.Contains(p.BedId.Value)).Select(p => p.BedId!.Value).Distinct().ToListAsync(ct)];
+
+    /// <summary>Null only when it isn't measured.</summary>
+    private Level? Estimate(BedEntity bed, IEnumerable<Crop> crops, bool said, HomeWeather? home, FillEntity since, DateTimeOffset at)
     {
-        if (Area(bed) is not { } area || home is null) return null;
+        if (Area(bed) is not { } area) return null;
         DateTime AtHome(DateTimeOffset moment) => TimeZoneInfo.ConvertTime(moment, clock.Zone).DateTime;
-        return Reservoir.Estimate(new(area, bed.ReservoirLitres!.Value, (double)bed.WaterFactor), [.. crops], home.Days.Select(d => new WaterDay(d.Day, d.Et0Mm, d.RainMm, d.Forecast ? d.MaxC : null, d.Et0Rough)),
-            month => home.Usual.FirstOrDefault(m => m.Month == month)?.MeanEt0Mm, AtHome(since.FilledAt), AtHome(at), Reading(since).Left);
+        return Reservoir.Estimate(new(area, bed.ReservoirLitres!.Value, (double)bed.WaterFactor, !said), [.. crops], (home?.Days ?? []).Select(d => new WaterDay(d.Day, d.Et0Mm, d.RainMm, d.Forecast ? d.MaxC : null, d.Et0Rough)),
+            month => home?.Usual.FirstOrDefault(m => m.Month == month)?.MeanEt0Mm, AtHome(since.FilledAt), AtHome(at), Reading(since).Left);
     }
 
     /// <summary>Records that a box was filled, or only what its float shows, and learns from what was found.</summary>
@@ -96,10 +102,17 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
             var began = since[Reservoir.Began([.. since.Select(Reading)])];
             var home = await weather.GetAsync(clock.DayOf(began.FilledAt), clock.Today, ct);
             var crops = (await CropsAsync([bedId], clock.DayOf(began.FilledAt), ct))[bedId];
-            expected = Estimate(bed, crops, home, last, filled)?.Left;
-            var level = Estimate(bed, crops, home, began, filled);
-            // A float that shows more than it did: somebody filled it since, and what it used can't be told.
-            if (!(last.OnlyLooked && Reservoir.Share((FoundLeft)found) > Reading(last).Left)) learned = (decimal)Math.Round(Reservoir.Learn((double)bed.WaterFactor, level?.Left, (FoundLeft)found, filled - began.FilledAt, level?.RainFilled is not null, Reading(began).Left), 2);
+            var recorded = (await SaidAsync([bedId], ct)).Contains(bedId);
+            expected = Estimate(bed, crops, recorded, home, last, filled)?.Left;
+            var level = Estimate(bed, crops, recorded, home, began, filled);
+            var share = Reservoir.Share((FoundLeft)found);
+            // A float that shows more than it did: somebody filled it since, and what it used can't be told. Nor can it with no weather to go by.
+            if (level is { NoWeather: false } && !(last.OnlyLooked && share > Reading(last).Left))
+            {
+                // More than we thought, with rain about today or nothing said to be in it, needn't mean it uses less.
+                var maybe = share > level.Left && (level.RainToday || level.Assumed);
+                learned = (decimal)Math.Round(Reservoir.Learn((double)bed.WaterFactor, level.Left, (FoundLeft)found, filled - began.FilledAt, level.RainFilled is not null || maybe, Reading(began).Left), 2);
+            }
         }
 
         var fill = new FillEntity { Id = id, BedId = bedId, FilledAt = filled, Found = (short)found, OnlyLooked = onlyLooked, FactorBefore = bed.WaterFactor, FactorAfter = learned, ExpectedLeft = expected is { } left ? (decimal)Math.Round(left, 2) : null, FilledBy = who };
@@ -141,12 +154,12 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         if (last is { OnlyLooked: true }) (water.LastLookedAt, water.LastShowed) = (Moment(last.FilledAt), (Found)last.Found);
         if (level is null)
         {
-            water.Says = area is null ? "Measure it, wide and long, and we can work out when it needs filling." : last is null ? $"Tell us {(bed.HasFloat ? "what the float shows, or " : "")}when you fill it, and we'll work out when it needs it next."
-                : "There's no weather to go by, so we can't say when it needs filling next.";
+            water.Says = area is null ? "Measure it, wide and long, and we can work out when it needs filling." : $"Tell us {(bed.HasFloat ? "what the float shows, or " : "")}when you fill it, and we'll work out when it needs it next.";
             return water;
         }
 
         (water.FractionLeft, water.About, water.FillBy, water.EmptyOn) = (Math.Round(level.Left, 2), Reservoir.About(level.Left), level.FillBy.Day(), level.EmptyOn.Day());
+        water.CountedAsPlanted = level.Assumed;
         (water.Low, water.Empty, water.Says) = (level.Low, level.Empty, string.Join(' ', [.. Reservoir.Says(level, today, bed.HasFloat), .. home is not null && Reservoir.IsCool(today.Month, home.Latitude) ? (string[])["In cool weather it needn't be filled to the top."] : []]));
         if (home is not null) (water.WeatherAsOf, water.WeatherStale, water.Credit, water.CreditUrl) = (home.FetchedAt is { } at ? Moment(at) : "", home.FetchedAt is not { } fetched || clock.Now - fetched >= HomeWeather.Stale, home.Credit, home.CreditUrl);
         return water;

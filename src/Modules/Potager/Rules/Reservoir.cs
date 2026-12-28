@@ -10,7 +10,8 @@ public enum FoundLeft : short { NotSaid = 0, Empty = 1, AboutHalf = 2, NearlyFul
 public sealed record Reading(DateTime At, double Left, bool Filled);
 
 /// <param name="Factor">How much more than the plain sum this one uses, learned from what's found in it.</param>
-public sealed record WickingBox(double AreaM2, int Litres, double Factor);
+/// <param name="Unsaid">Nothing has ever been recorded in it, which doesn't mean it's bare: it's counted as full of something grown.</param>
+public sealed record WickingBox(double AreaM2, int Litres, double Factor, bool Unsaid = false);
 
 /// <summary>Something that grew in it, and when.</summary>
 public sealed record Crop(DateOnly Started, DateOnly? Ready, DateOnly? Finished = null);
@@ -25,7 +26,10 @@ public sealed record WaterDay(DateOnly Day, double? Et0Mm, double? RainMm, doubl
 /// <param name="Hot">The hot day that brings filling it forward.</param>
 /// <param name="Rough">Some of the evapotranspiration was worked out from temperatures alone.</param>
 /// <param name="RainUnknown">Nobody said whether it rained.</param>
-public sealed record Level(double Left, DateOnly? FillBy, DateOnly? EmptyOn, DateOnly? RainFilled, DateOnly? Drenched, DateOnly? Hot, bool Rough, bool RainUnknown)
+/// <param name="Assumed">It was counted as planted, with nothing recorded in it.</param>
+/// <param name="NoWeather">There was nothing to go by, so days were taken as hot and dry ones.</param>
+/// <param name="RainToday">Rain is said for today. It isn't counted until the day's over: nobody says how much of it has fallen.</param>
+public sealed record Level(double Left, DateOnly? FillBy, DateOnly? EmptyOn, DateOnly? RainFilled, DateOnly? Drenched, DateOnly? Hot, bool Rough, bool RainUnknown, bool Assumed = false, bool NoWeather = false, bool RainToday = false)
 {
     public bool Low => Left <= Reservoir.Low;
     public bool Empty => Left <= 0;
@@ -33,18 +37,19 @@ public sealed record Level(double Left, DateOnly? FillBy, DateOnly? EmptyOn, Dat
 
 /// <summary>
 /// How much is left under a wicking box: what evaporates and what falls, day by day since it was last filled. The sums and where each figure comes from are in
-/// its own notes, section 10. It's an estimate, and everything that shows it says so.
+/// its own notes, section 10. It's an estimate, and everything that shows it says so. Where something isn't known, it's taken the way that has the box filled sooner.
 /// </summary>
 public static class Reservoir
 {
     public const double Low = 0.25, StartingFactor = 1.2, LeastFactor = 0.5, MostFactor = 2.5;
     public const double RainThatCounts = 2, Drenching = 25, HotFrom = 35;
+    /// <summary>What evaporates on a hot day where nobody knows better: the most FAO-56's table 2 has for warm, humid places, and in the middle for dry ones.</summary>
+    public const double HotDayEt0 = 7;
     private const int Ahead = 90;
 
-    /// <summary>Null when there's nothing at all to go by.</summary>
     /// <param name="usualEt0">For a month, 1 to 12.</param>
     /// <param name="filled">When it held <paramref name="from"/> of all it holds, by the clock at home, as is <paramref name="now"/>.</param>
-    public static Level? Estimate(WickingBox box, IReadOnlyCollection<Crop> crops, IEnumerable<WaterDay> days, Func<int, double?> usualEt0, DateTime filled, DateTime now, double from = 1)
+    public static Level Estimate(WickingBox box, IReadOnlyCollection<Crop> crops, IEnumerable<WaterDay> days, Func<int, double?> usualEt0, DateTime filled, DateTime now, double from = 1)
     {
         ArgumentNullException.ThrowIfNull(box);
         ArgumentNullException.ThrowIfNull(usualEt0);
@@ -53,21 +58,25 @@ public static class Reservoir
         var known = by.Values.Where(d => d.Et0Mm is not null).ToList();
         var lately = known.Where(d => d.Day <= today && d.Day > today.AddDays(-7)).ToList();
         double? mean = lately.Count > 0 ? lately.Average(d => d.Et0Mm) : known.Count > 0 ? known.Average(d => d.Et0Mm) : null;
-        var last = known.Count > 0 ? known.Max(d => d.Day) : DateOnly.MinValue;
+        var (last, noWeather) = (known.Count > 0 ? known.Max(d => d.Day) : DateOnly.MinValue, false);
         double? Et0(DateOnly day) => by.GetValueOrDefault(day)?.Et0Mm ?? (day > last ? mean ?? usualEt0(day.Month) : usualEt0(day.Month) ?? mean);
 
         double full = box.Litres, left = full * from;
-        var factor = Math.Min(box.Factor * Edge(box.AreaM2), MostFactor);
+        // Each has its own limit. What a small one has been found to use is no less so for being small.
+        var factor = box.Factor * Edge(box.AreaM2);
         double? atNow = null;
         DateOnly? low = null, empty = null, rainFilled = null, drenched = null;
         var ends = new Dictionary<DateOnly, double>();
         var (first, rough) = (DateOnly.FromDateTime(filled), false);
         for (var day = first; day <= today.AddDays(Ahead); day = day.AddDays(1))
         {
-            if (Et0(day) is not { } et0) return null;
+            var known0 = Et0(day);
+            noWeather |= known0 is null;
+            var et0 = known0 ?? HotDayEt0;
             var (start, then) = (day == first ? filled.TimeOfDay.TotalDays : 0, left);
-            var rain = by.GetValueOrDefault(day)?.RainMm is >= RainThatCounts and var fell ? fell : 0;
-            double After(double end) => Math.Clamp(then - et0 * Kc(crops, day) * factor * box.AreaM2 * (end - start) + rain * box.AreaM2 * (end - start), 0, full);
+            // Only what has surely fallen: a forecast doesn't put off filling it.
+            var rain = day < today && by.GetValueOrDefault(day)?.RainMm is >= RainThatCounts and var fell ? fell : 0;
+            double After(double end) => Math.Clamp(then - et0 * (box.Unsaid ? Grown : Kc(crops, day)) * factor * box.AreaM2 * (end - start) + rain * box.AreaM2 * (end - start), 0, full);
             if (day == today) atNow = After(Math.Max(start, now.TimeOfDay.TotalDays));
             left = ends[day] = After(1);
             if (day <= today)
@@ -90,13 +99,24 @@ public static class Reservoir
         // On from one very hot day it would be low the next: filled before it.
         DateOnly? hot = by.Values.Where(d => d.MaxC >= HotFrom && d.Day > today && ends.GetValueOrDefault(d.Day.AddDays(1), full) <= Low * full).Select(d => (DateOnly?)d.Day).Min();
         if (hot is { } h && h.AddDays(-1) < fillBy) fillBy = Later(h.AddDays(-1), soonest);
-        return new(share, fillBy, share <= 0 ? today : empty, rainFilled, drenched, hot is { } soon && fillBy <= soon ? hot : null, rough, by.Values.All(d => d.RainMm is null));
+        return new(share, fillBy, share <= 0 ? today : empty, rainFilled, drenched, hot is { } soon && fillBy <= soon ? hot : null, rough, by.Values.All(d => d.RainMm is null),
+            box.Unsaid, noWeather, by.GetValueOrDefault(today)?.RainMm >= RainThatCounts);
     }
 
     /// <summary>
     /// How much more a small one uses for its size: the drier air around it reaches the middle. Nothing more from a square metre, and up to 1.4 at half of one.
     /// </summary>
     public static double Edge(double areaM2) => 1 + 0.4 * Math.Clamp((1 - areaM2) / 0.5, 0, 1);
+
+    /// <summary>
+    /// Well above low and with days to go, after rain or a look at its float or a fill nobody recorded: what's been said of it is forgotten, so the next time is said again.
+    /// A day to spare for whoever is told days ahead, or a forecast that wavers would have it said twice.
+    /// </summary>
+    public static bool IsWell(Level level, int daysBefore, DateOnly today)
+    {
+        ArgumentNullException.ThrowIfNull(level);
+        return level.Left >= 0.4 && (level.FillBy is not { } by || by.AddDays(-daysBefore) > today.AddDays(Math.Min(1, daysBefore)));
+    }
 
     /// <summary>What was found, 0 to 1. Null when nobody looked.</summary>
     public static double? Share(FoundLeft found) => found switch
@@ -123,19 +143,23 @@ public static class Reservoir
     public static double Learn(double factor, double? expected, FoundLeft found, TimeSpan since, bool rainFilled, double from = 1)
     {
         // A small one can be near empty in two days, and that teaches as much as a big one's week. Full: filled, or rained on.
-        if (Share(found) is not (< 1 and var there) || expected is not { } left || there >= from || since < TimeSpan.FromDays(1) || rainFilled || from - left < (since < TimeSpan.FromDays(3) ? 0.3 : 0.15)) return factor;
-        var used = Math.Clamp((from - there) / (from - left), 0.5, 2);
+        if (Share(found) is not (< 1 and var there) || expected is not { } left || there >= from || since < TimeSpan.FromDays(1) || rainFilled) return factor;
+        // Empty is never a near thing, however soon and however little was thought to be used.
+        if (found != FoundLeft.Empty && from - left < (since < TimeSpan.FromDays(3) ? 0.3 : 0.15)) return factor;
+        var used = from - left < 0.01 ? 2 : Math.Clamp((from - there) / (from - left), 0.5, 2);
         // It may have run dry days ago, so empty never says it uses less.
         if (found == FoundLeft.Empty) used = Math.Max(used, 1);
         return Math.Clamp(factor * Math.Sqrt(used), LeastFactor, MostFactor);
     }
 
+    private const double Grown = 1.05;
+
     /// <summary>What's growing against a lawn's use: little when nothing is, more as it grows. The thirstiest thing there counts.</summary>
     public static double Kc(IEnumerable<Crop> crops, DateOnly day) => crops.Where(c => c.Started <= day && (c.Finished is not { } over || day < over)).Select(c =>
     {
-        if (c.Ready is not { } ready || ready <= c.Started) return 1.05;
+        if (c.Ready is not { } ready || ready <= c.Started) return Grown;
         var grown = (day.DayNumber - c.Started.DayNumber) / (double)(ready.DayNumber - c.Started.DayNumber);
-        return grown <= 0.25 ? 0.7 : grown >= 0.5 ? 1.05 : 0.7 + (grown - 0.25) / 0.25 * 0.35;
+        return grown <= 0.25 ? 0.7 : grown >= 0.5 ? Grown : 0.7 + (grown - 0.25) / 0.25 * 0.35;
     }).DefaultIfEmpty(0.3).Max();
 
     /// <summary>"about a third left".</summary>
@@ -154,6 +178,14 @@ public static class Reservoir
         if (level.Hot is { } hot) yield return $"Hot days coming: fill it before {(hot == today.AddDays(1) ? "tomorrow" : hot.ToString("dddd", Here))}.";
         if (level.RainFilled is { } rain && level.Left > 0.5) yield return $"{Whose(rain, today)} rain probably filled it.";
         if (level.Drenched is not null) yield return "After that much rain, check the overflow is running clear.";
+        if (level.RainToday) yield return "Today's rain isn't counted until tomorrow.";
+        if (level.Assumed) yield return "Counted as planted: say what's in it.";
+        if (level.NoWeather)
+        {
+            yield return "An estimate, and an early one: there's no weather to go by, so every day counts as hot and dry.";
+            yield break;
+        }
+
         if (level.RainUnknown) yield return "Rain isn't counted: your weather doesn't have any in it.";
         yield return $"{(level.Rough ? "A rougher estimate, from the temperature alone" : "An estimate")}: it learns each time you {(hasFloat ? "say what the float shows" : "fill it")}.";
     }

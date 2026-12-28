@@ -73,8 +73,12 @@ public sealed class ReservoirTests
         Assert.True(Litres(At(6, gap, usual: _ => 1)) > Litres(At(6, gap)));
         // Nothing but the usual.
         Assert.Equal(Litres(At(6, Days(30))), Litres(At(6, [], usual: _ => 5.5)));
-        Assert.Null(At(6, []));
-        Assert.Null(At(6, Days(30, null)));
+        // Nothing at all: hot, dry days, and it says so.
+        var early = At(6, [])!;
+        Assert.Equal((true, Litres(At(6, Days(30, Reservoir.HotDayEt0)))), (early.NoWeather, Litres(early)));
+        Assert.Equal(["An estimate, and an early one: there's no weather to go by, so every day counts as hot and dry."], Reservoir.Says(early, Day0.AddDays(6)));
+        Assert.True(At(6, Days(30, null))!.NoWeather);
+        Assert.False(At(6, Days(30))!.NoWeather);
     }
 
     [Fact]
@@ -125,9 +129,9 @@ public sealed class ReservoirTests
     [Fact]
     public void Too_soon_or_too_little_used_teaches_nothing()
     {
-        Assert.Equal(1.2, Learn(1.2, 0.75, FoundLeft.Empty, days: 2));
+        Assert.Equal(1.2, Learn(1.2, 0.75, FoundLeft.AboutHalf, days: 2));
         Assert.Equal(1.2, Reservoir.Learn(1.2, 0.5, FoundLeft.Empty, TimeSpan.FromHours(20), false));
-        Assert.Equal(1.2, Learn(1.2, 0.9, FoundLeft.Empty));
+        Assert.Equal(1.2, Learn(1.2, 0.9, FoundLeft.AboutHalf));
         Assert.Equal(1.2, Learn(1.2, 0.5, FoundLeft.Empty, rain: true));
         Assert.Equal(1.2, Learn(1.2, null, FoundLeft.Empty));
     }
@@ -162,8 +166,46 @@ public sealed class ReservoirTests
     public void A_small_one_uses_more_for_its_size_and_a_big_one_doesnt()
     {
         Assert.Equal([1.4, 1.4, 1.2, 1, 1], ((double[])[0.2, 0.5, 0.75, 1, 2.88]).Select(a => Math.Round(Reservoir.Edge(a), 2)));
-        // Never past the most there is a source for, whatever it has learned.
-        Assert.Equal(Small(100, 24).Left - (7 * 1.05 * (2.5 - 1.68) * 0.2209 / 100), Reservoir.Estimate(new(0.2209, 100, 2.4), Grown, Days(30, 7), _ => null, Eight, Eight.AddHours(24))!.Left, 6);
+        // What it has been found to use counts as much in a small one: 1.4 of 2.4, and not the 2.5 that is the most to learn.
+        Assert.Equal(1 - (7 * 1.05 * 2.4 * 1.4 * 0.2209 / 100), Reservoir.Estimate(new(0.2209, 100, 2.4), Grown, Days(30, 7), _ => null, Eight, Eight.AddHours(24)).Left, 6);
+    }
+
+    [Theory]
+    [InlineData(1, 0.95, 1.7), InlineData(2, 0.75, 1.7), InlineData(9, 1, 1.7)]
+    public void Empty_always_teaches_after_a_day(int days, double left, double factor) => Assert.Equal(factor, Learn(1.2, left, FoundLeft.Empty, days));
+
+    [Fact]
+    public void One_nobody_has_said_anything_of_is_counted_as_planted()
+    {
+        // Bare soil would last till the third week. Grown tomatoes that weren't entered don't.
+        var (unsaid, grown) = (At(1, Days(30), Box with { Unsaid = true }, [])!, At(1, Days(30))!);
+        Assert.Equal((grown.FillBy, grown.Left, true, false), (unsaid.FillBy, unsaid.Left, unsaid.Assumed, grown.Assumed));
+        Assert.Contains("Counted as planted: say what's in it.", Reservoir.Says(unsaid, Day0.AddDays(1)));
+        // Once something has been, and has come out, it's bare.
+        Assert.True(At(1, Days(30), crops: [])!.FillBy > grown.FillBy!.Value.AddDays(14));
+    }
+
+    [Fact]
+    public void Rain_that_hasnt_surely_fallen_doesnt_put_it_off()
+    {
+        var dry = At(5, Days(30))!;
+        var forecast = At(5, Days(30, 5.5, (5, 60), (6, 60)))!;
+        Assert.Equal((dry.Left, dry.FillBy, dry.EmptyOn, null, null, true), (forecast.Left, forecast.FillBy, forecast.EmptyOn, forecast.RainFilled, forecast.Drenched, forecast.RainToday));
+        Assert.Contains("Today's rain isn't counted until tomorrow.", Reservoir.Says(forecast, Day0.AddDays(5)));
+        Assert.True(At(6, Days(30, 5.5, (5, 60)))!.Left > dry.Left);
+    }
+
+    [Fact]
+    public void Well_above_low_is_forgotten_and_a_wavering_forecast_isnt_enough()
+    {
+        static Level Now(double left, int? by) => new(left, by is { } days ? Day0.AddDays(days) : null, null, null, null, null, false, false);
+        Assert.True(Reservoir.IsWell(Now(0.75, 1), 0, Day0));
+        Assert.True(Reservoir.IsWell(Now(1, null), 3, Day0));
+        Assert.False(Reservoir.IsWell(Now(0.75, 0), 0, Day0));
+        Assert.False(Reservoir.IsWell(Now(0.35, 1), 0, Day0));
+        // Told three days ahead, and four days off is one waver from it.
+        Assert.False(Reservoir.IsWell(Now(0.75, 4), 3, Day0));
+        Assert.True(Reservoir.IsWell(Now(0.75, 5), 3, Day0));
     }
 
     [Fact]

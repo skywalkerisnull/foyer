@@ -41,6 +41,8 @@ enum JobKind {
   JOB_KIND_HARVEST = 4;
   // A wicking box that's low, or will be tomorrow. Ticking it records a fill, as RecordFill does when nobody looked.
   JOB_KIND_FILL = 5;
+  // Wicking boxes nobody has ever said were filled, all in one job, about the first of them. Ticking it records a fill of each.
+  JOB_KIND_FIRST_FILL = 6;
 }
 
 message Job {
