@@ -5,6 +5,12 @@ namespace Prospera.Server.Imports.Parsing;
 /// <param name="ImpliedOpeningCents">The balance before its first transaction, worked out from its balances.</param>
 public sealed record ParsedFile(IReadOnlyList<ParsedRow> Rows, IReadOnlyList<ProblemRow> Problems, long? ClosingBalanceCents, long? ImpliedOpeningCents)
 {
+    /// <summary>
+    /// Whether every row was read. When not, the rest may still join up, and wrongly: its balances are then good enough to check an
+    /// account against, which only says something, but never to set one by.
+    /// </summary>
+    public bool IsWhole { get; init; } = true;
+
     /// <summary>What the file says about the account these rows are from.</summary>
     public FileAccount Account { get; init; } = FileAccount.Unknown;
 }

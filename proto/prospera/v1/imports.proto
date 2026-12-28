@@ -260,8 +260,10 @@ message ImportFileSummary {
   optional int64 opening_balance_cents = 5;
   // The first few rows.
   repeated ImportRow first_rows = 6;
-  // What the rows that could be read add up to, money in less money out.
+  // What the rows that could be read add up to, money in less money out. One the file has twice under one of the bank's ids counts once.
   int64 total_cents = 7;
+  // How many of the rows can't be read or saved.
+  int32 problem_count = 8;
 }
 
 // What confirming an import did.

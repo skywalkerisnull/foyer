@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel(Modal = true)]
 @inherits AccountPanelBase
+@using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Accounts
 @if (Account is null) { return; } @* still loading *@
 <PanelPage Title="Correct the balance" Subtitle="@Account.Name" Back="@Page">
@@ -9,11 +10,29 @@
     else if (!HasTransactions) { <p>Its balance doesn’t come from transactions, so there is nothing to correct here.</p> }
     else
     {
+        var day = DayText.Short(last);
         <PostForm Action="@($"{Page}/balance")" Submit="Correct the balance" Said="Balance corrected">
             <input type="hidden" name="version" value="@Account.Version" />
-            <p>Prospera has <strong><Money Cents="Account.BalanceCents" Debt="@(Account.BalanceCents < 0)" /></strong> today.</p>
-            <BalanceField Name="balance_cents" Label="What does the bank say today?" DebtLabel="How much does the bank say is owed today?" Debt="Account.IsDebt" />
-            <p class="small soft">No transaction changes. Every earlier balance moves by the same amount, so if some transactions are missing, import them first. To undo it, correct it back: <a class="tap tap--after" href="/prospera/changes?record_id=@Account.Id">Changes to this account</a> keeps the old opening balance.</p>
+            <input type="hidden" name="shown_cents" value="@Account.BalanceCents" />
+            <p>Prospera’s last transaction here is on @day. At the end of that day it has <strong><Money Cents="Account.BalanceCents" Debt="@(Account.BalanceCents < 0)" /></strong>.</p>
+            <BalanceField Name="balance_cents" Label="@($"What does the bank say it held at the end of {day}?")" DebtLabel="@($"How much was owed at the end of {day}?")" Debt="Account.IsDebt"
+                          Hint="@($"Not today’s balance, if the bank has transactions after {day}.{(Account.IsDebt ? " A minus or not, it is saved as owed." : "")}")" />
+            @if (agreeing > 0) { <p><strong>@(agreeing == 1 ? "1 finished reconciliation agrees now and won’t" : $"{agreeing} finished reconciliations agree now and won’t") once this changes the balance.</strong></p> }
+            <p class="small soft">No transaction changes. Every earlier balance moves by the same amount, so if some transactions before then are missing, import them first. To undo it, correct it back: <a class="tap tap--after" href="/prospera/changes?record_id=@Account.Id">Changes to this account</a> keeps the old opening balance.</p>
         </PostForm>
     }
 </PanelPage>
+
+@code {
+    /// <summary>The day of its last transaction so far. The bank may have later ones, so a balance is asked for that day.</summary>
+    private DateOnly last;
+    private int agreeing;
+
+    protected override async Task LoadAsync(Account account, CancellationToken ct)
+    {
+        if (account.Source != BalanceSource.Transactions) return;
+        var newest = Api.ListTransactionsAsync(new() { AccountId = account.Id, To = Today.ToProto(), PageSize = 1 }, ct);
+        agreeing = (await Api.ListValuesAsync(account.Id, ct)).Count(v => v.Reconciled && v.HasCalculatedCents && v.CalculatedCents == v.AmountCents);
+        last = (await newest).Transactions is [var one, ..] ? one.Date.ToDay() : account.OpeningDate.ToDay();
+    }
+}

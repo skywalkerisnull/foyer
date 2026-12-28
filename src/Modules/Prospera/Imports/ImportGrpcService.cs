@@ -1088,7 +1088,7 @@ public sealed class ImportGrpcService(
             var last = file.Rows.Max(r => r.Date);
             if (before == 0) preview.BalanceCheck = await CheckBalanceAsync(account, last, newRows.Sum(r => r.AmountCents), file.ClosingBalanceCents, ct);
             var first = file.Rows.Min(r => r.Date);
-            if ((reading.FirstImport || before > 0) && file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents
+            if ((reading.FirstImport || before > 0) && file.IsWhole && file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents
                 && (first, opening) != (account.OpeningDate, account.OpeningBalanceCents))
             {
                 preview.SuggestedOpening = new OpeningBalance { Date = first.ToProto(), BalanceCents = opening };
@@ -1102,13 +1102,13 @@ public sealed class ImportGrpcService(
 
     private static ImportFileSummary Summarise(ParsedFile file)
     {
-        var summary = new ImportFileSummary { RowCount = file.Rows.Count + file.Problems.Count };
+        var summary = new ImportFileSummary { RowCount = file.Rows.Count + file.Problems.Count, ProblemCount = file.Problems.Count };
         if (file.Rows.Count == 0) return summary;
         summary.From = file.Rows.Min(r => r.Date).ToProto();
         summary.To = file.Rows.Max(r => r.Date).ToProto();
-        summary.TotalCents = file.Rows.Sum(r => r.AmountCents);
-        if (file.ClosingBalanceCents is { } closing and >= -Fields.MaxCents and <= Fields.MaxCents) summary.ClosingBalanceCents = closing;
-        if (file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents) summary.OpeningBalanceCents = opening;
+        summary.TotalCents = ImportPlanner.Total(file.Rows);
+        if (file.IsWhole && file.ClosingBalanceCents is { } closing and >= -Fields.MaxCents and <= Fields.MaxCents) summary.ClosingBalanceCents = closing;
+        if (file.IsWhole && file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents) summary.OpeningBalanceCents = opening;
         summary.FirstRows.AddRange(file.Rows.Take(FirstRows)
             .Select(r => new ImportRow { Line = r.Line, Date = r.Date.ToProto(), AmountCents = r.AmountCents, Description = r.Description }));
         return summary;

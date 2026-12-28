@@ -54,10 +54,8 @@ public static partial class CsvParser
         if (rows.Count + problems.Count == 0) throw ImportText.NoRows();
         if (rows.Count == 0 && foreign.Count > 0) throw FileCurrency.Refused(foreign.Distinct().Count() == 1 ? foreign[0] : FileCurrency.Several);
 
-        // Where amounts are flipped the balance usually is too (a card's debt shown as positive), but not always.
-        IReadOnlyList<IReadOnlyList<long?>> ways = mapping.FlipSigns ? [[.. balances.Select(b => -b)], balances] : [balances];
-        var ends = ways.Select(way => BalanceChain.Ends(rows, way)).FirstOrDefault(e => e is not null) ?? ways.Select(way => BalanceChain.InAnyOrder(rows, way)).FirstOrDefault(e => e is not null);
-        return new ParsedFile(rows, problems, ends?.Closing, ends?.Opening);
+        var ends = BalanceChain.Ends(rows, balances);
+        return new ParsedFile(rows, problems, ends?.Closing, ends?.Opening) { IsWhole = problems.Count == 0 };
     }
 
     /// <summary>

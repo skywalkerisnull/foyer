@@ -17,16 +17,11 @@
 @if (File is not null)
 {
     var last = ImportWords.Day(File.To);
-    @if (File.HasClosingBalanceCents)
-    {
-        <p>Balance on @last, from the file: <strong><Money Cents="File.ClosingBalanceCents" Debt="@(File.ClosingBalanceCents < 0)" /></strong></p>
-    }
-    else
-    {
-        <div class="stack stack--tight">
-            <BalanceField Name="@AccountFormReader.LatestBalance" Label="@($"Balance on {last}")" DebtLabel="@($"How much was owed on {last}?")" Hint="The file doesn’t say. It is the balance after the file’s last transaction." />
-        </div>
-    }
+    <div class="stack stack--tight">
+        <BalanceField Name="@AccountFormReader.LatestBalance" Cents="@Latest" SavedAsDebt="@(Values?.IsDebt ?? false)" Label="@($"Balance at the end of {last}")" DebtLabel="@($"How much was owed at the end of {last}?")"
+                      Hint="@(File.HasClosingBalanceCents ? "The file’s balance after its last transaction. Change it if the bank says otherwise." : "The file doesn’t settle it. Use the bank’s balance after the file’s last transaction.")" />
+    </div>
+    @if (File.ProblemCount > 0) { <p class="small soft">@ImportWords.Count(File.ProblemCount, "row") in the file can’t be read. If you add @(File.ProblemCount == 1 ? "it" : "them") later, the balance needs correcting again.</p> }
 }
 else if (SourceIsOpen)
 {
@@ -64,7 +59,7 @@ else if (SourceIsOpen)
     [Parameter] public bool HasEntries { get; set; }
     /// <summary>What to fill in a new one with, as far as a bank file says. Only kinds that take a file are then offered.</summary>
     [Parameter] public Account? Start { get; set; }
-    /// <summary>What that file holds, once its rows can be read: its latest balance is shown, or asked for, instead of an opening one.</summary>
+    /// <summary>What that file holds, once its rows can be read: its latest balance is asked for, with the file's own filled in, instead of an opening one.</summary>
     [Parameter] public ImportFileSummary? File { get; set; }
 
     private Account? Values => Account ?? Start;
@@ -72,6 +67,8 @@ else if (SourceIsOpen)
     private bool SourceIsOpen => !HasEntries;
 
     private long? Opening => Account is { Source: BalanceSource.Transactions } ? Account.OpeningBalanceCents : null;
+
+    private long? Latest => File is { HasClosingBalanceCents: true } ? File.ClosingBalanceCents : null;
 
     private IEnumerable<AccountKind> Kinds => Start is not null ? AccountText.Kinds.Where(k => k.Sources().Contains(BalanceSource.Transactions))
         : SourceIsOpen ? AccountText.Kinds : AccountText.Kinds.Where(k => Account!.Source == BalanceSource.Holdings ? k.CanHaveHoldings() : k.Sources().Contains(Account.Source));

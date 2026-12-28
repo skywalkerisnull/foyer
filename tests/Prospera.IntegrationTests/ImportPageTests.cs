@@ -65,7 +65,9 @@ public partial class ImportPageTests(ProsperaFixture fixture) : IClassFixture<Pr
     [InlineData("70.00", null, 70_00, "Transaction")] // the file's own
     [InlineData("", "1,070.00", 1070_00, "Transaction")] // it gives none, so it is asked for
     [InlineData("-930.00", null, -930_00, "CreditCard")] // owed, so a card is guessed
-    public async Task A_new_account_from_a_file_ends_at_its_latest_balance(string latest, string? typed, long cents, string kind)
+    [InlineData("-930.00", null, -930_00, "CreditCard", "Transaction")] // overdrawn, once it is said to be no card
+    [InlineData("70.00", "50", 50_00, "Transaction")] // what the bank says instead
+    public async Task A_new_account_from_a_file_ends_at_its_latest_balance(string latest, string? typed, long cents, string kind, string? chosen = null)
     {
         using var home = await CreateAsync(fixture);
         using var browser = await BrowserAsync();
@@ -75,12 +77,12 @@ public partial class ImportPageTests(ProsperaFixture fixture) : IClassFixture<Pr
         var draft = AddressOf(sent);
         var form = await browser.ReadPageAsync($"{draft}/new-account");
         Assert.DoesNotContain("name=\"opening_balance_cents\"", form);
-        Assert.Equal(typed is not null, form.Contains("name=\"latest_balance_cents\"", StringComparison.Ordinal));
+        var shown = Regex.Match(form, "<input(?=[^>]*name=\"latest_balance_cents\")[^>]*value=\"(?<value>[^\"]*)").Groups["value"].Value;
+        Assert.Equal(latest.TrimStart('-'), shown); // never a minus beside "How much was owed"
         Assert.Matches($"<option value=\"{kind}\"[^>]* selected", form);
 
         var name = $"New {Guid.NewGuid():N}";
-        (string, string)[] asked = typed is null ? [] : [("latest_balance_cents", typed)];
-        using var added = await browser.SendAsync(Pages.FormRequest(form, $"{draft}/new-account", [("name", name), ("kind", kind), ("owners", home.Alex.Id), .. asked]), Ct);
+        using var added = await browser.SendAsync(Pages.FormRequest(form, $"{draft}/new-account", [("name", name), ("kind", chosen ?? kind), ("owners", home.Alex.Id), ("latest_balance_cents", typed ?? shown)]), Ct);
         Assert.Equal(draft, AddressOf(added));
         using var confirmed = await SendRowsAsync(browser, await browser.ReadPageAsync(draft));
         Assert.Equal(HttpStatusCode.Redirect, confirmed.StatusCode);
@@ -88,6 +90,20 @@ public partial class ImportPageTests(ProsperaFixture fixture) : IClassFixture<Pr
         var account = (await home.GetAsync<ListAccountsResponse>("/prospera/v1/accounts")).Accounts.Single(a => a.Name == name);
         Assert.Equal((cents, cents + 30_00, Day(2026, 2, 3)), (account.BalanceCents, account.OpeningBalanceCents, account.OpeningDate));
         Assert.Matches("the first day in <a[^>]*>bank.csv</a>", await browser.ReadPageAsync($"/prospera/accounts/{account.Id}"));
+    }
+
+    [Fact]
+    public async Task A_balance_is_asked_for_when_a_row_cant_be_read()
+    {
+        using var browser = await BrowserAsync();
+        // What is left joins up, from 80.00 owed to 50.00 owed. The bank's own went from nothing to nothing.
+        using var sent = await UploadAsync(browser, null, Encoding.UTF8.GetBytes(Header + "01/12/2026,-50.00,A,-50.00\nnonsense,-30.00,B,-80.00\n03/12/2026,80.00,C,0.00\n"));
+
+        var form = await browser.ReadPageAsync($"{AddressOf(sent)}/new-account");
+
+        Assert.Contains("The file doesn’t settle it.", form);
+        Assert.Contains("1 row in the file can’t be read.", form);
+        Assert.DoesNotMatch("<input(?=[^>]*name=\"latest_balance_cents\")[^>]*value=\"[^\"]", form);
     }
 
     [Fact]
