@@ -1,4 +1,5 @@
 using Microsoft.Playwright;
+using Prospera.Contracts.V1;
 
 namespace Prospera.EndToEndTests;
 
@@ -11,6 +12,7 @@ public class ShareReportJourneyTests(E2eFixture fixture)
     public async Task A_report_is_checked_brought_in_and_taken_out(bool javaScript)
     {
         await using var scene = await Scene.StartAsync(fixture);
+        await scene.AddAccountAsync("Index funds", AccountKind.Shares, 0);
         var page = await scene.SignInAsync(javaScript);
         await page.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Report(), javaScript);
         await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("Check before bringing it in");
@@ -39,6 +41,7 @@ public class ShareReportJourneyTests(E2eFixture fixture)
     public async Task What_the_next_report_lacks_is_listed_and_a_new_code_waits_for_a_tick()
     {
         await using var scene = await Scene.StartAsync(fixture);
+        await scene.AddAccountAsync("Index funds", AccountKind.Shares, 0);
         var page = await scene.SignInAsync(true);
         await page.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Report());
         await page.ClickAsync("button:text-is('Bring them in')");
