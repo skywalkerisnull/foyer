@@ -1,6 +1,7 @@
 using System.Net;
 using System.Reflection;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
 using Yarp.ReverseProxy.Forwarder;
 
 namespace Foyer.Host.Parts;
@@ -79,8 +80,20 @@ internal static class PartRoutes
         {
             var to = address.GetLeftPart(UriPartial.Authority);
             app.MapForwarder($"/{id}/_assets/{{**rest}}", to, ForwarderRequestConfig.Empty, asItCame, client).AllowAnonymous();
-            app.MapForwarder($"/{id}/{{**rest}}", to, ForwarderRequestConfig.Empty, asItCame, client);
+            app.MapPart(id, to, asItCame, client, ForwarderRequestConfig.Empty, new() { ActivityTimeout = LongestChange });
         }
+    }
+
+    /// <summary>
+    /// How long a part may work on something sent to it without a word. The usual 100 seconds is right for a page, but many files at once can take longer,
+    /// and giving up then says that it failed while the part goes on and saves it.
+    /// </summary>
+    private static readonly TimeSpan LongestChange = TimeSpan.FromMinutes(10);
+
+    internal static void MapPart(this IEndpointRouteBuilder app, string id, string to, HttpTransformer transformer, HttpMessageInvoker client, ForwarderRequestConfig reading, ForwarderRequestConfig sending)
+    {
+        app.MapForwarder($"/{id}/{{**rest}}", to, reading, transformer, client);
+        app.MapForwarder($"/{id}/{{**rest}}", to, sending, transformer, client).WithMetadata(new HttpMethodMetadata([HttpMethods.Post]));
     }
 }
 
