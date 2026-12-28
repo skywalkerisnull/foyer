@@ -150,7 +150,7 @@ internal static class Everything
 
         void NotOurs()
         {
-            problems.Add("file", "This isn't a file of records. Choose one that Everything made, ending in .json.");
+            problems.Add("file", "This isn't a file of records. Choose one that was taken out here or in the old app.");
             problems.ThrowIfAny();
         }
 
@@ -195,7 +195,7 @@ internal static class Everything
     }
 
     /// <summary>As what's typed on a page, but for clothes in a weight. Words have no figure to doubt.</summary>
-    private static bool Can(BaseMeasurement m) => m switch
+    public static bool Can(BaseMeasurement m) => m switch
     {
         WeightMeasurement w => Weight(w.WeightGrams, w.ClothingWeightGrams),
         HeightMeasurement h => h.HeightCentimetres is >= 20 and <= 130,
@@ -208,7 +208,7 @@ internal static class Everything
 
     private static bool Weight(decimal grams, decimal? clothes) => grams is >= 300 and <= 45_000 && clothes is null or (>= 0 and <= 5000);
 
-    private static bool Can(string? amount) => Amounts.Read(amount).Ml is null or (>= 0 and <= 2000);
+    public static bool Can(string? amount) => Amounts.Read(amount).Ml is null or (>= 0 and <= 2000);
 
     private static bool Defined(object row) => row.GetType().GetProperties().All(p => (Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType) is not { IsEnum: true } choice || !p.CanWrite || p.GetValue(row) is not { } value || Enum.IsDefined(choice, value));
 

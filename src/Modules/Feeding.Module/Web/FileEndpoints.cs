@@ -30,13 +30,13 @@ internal static class FileEndpoints
                 return Results.LocalRedirect($"/feeding/files?kind={Uri.EscapeDataString(kind ?? "")}&first={Uri.EscapeDataString(first ?? "")}&last={Uri.EscapeDataString(last ?? "")}&wrong={(e.Fields.ContainsKey("kind") ? "kind" : "days")}");
             }
         });
-        routes.MapPost("/files/bring", async ([FromForm] IFormCollection form, FeedingClient api, IMemoryCache held, HttpContext http, CancellationToken ct) =>
+        routes.MapPost("/files/bring", async ([FromForm] IFormCollection form, FeedingClient api, Household home, IMemoryCache held, HttpContext http, CancellationToken ct) =>
         {
             var key = Key(http.User);
             if (!held.TryGetValue(key, out (string Id, byte[] Data) file) || file.Id != form["ready"].ToString()) return Results.LocalRedirect("/feeding/files?wrong=gone#file");
             try
             {
-                var brought = await api.ImportAsync(file.Data, save: true, ct);
+                var brought = await api.ImportAsync(file.Data, save: true, home.Zone.Id, ct);
                 held.Remove(key);
                 return Results.LocalRedirect($"/feeding/files?added={brought.Kinds.Sum(k => k.Added)}");
             }

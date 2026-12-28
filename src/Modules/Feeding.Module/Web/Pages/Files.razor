@@ -66,13 +66,28 @@
                 {
                     <div class="li"><span class="grow">@kind.Name<small>@kind.AlreadyThere there already</small></span><strong class="fig">@kind.Added to bring in</strong></div>
                 }
+                @foreach (var warning in found.Warnings)
+                {
+                    <p class="state"><Icon Name="bell" />@warning</p>
+                }
+                @if (found.ProblemCount > 0)
+                {
+                    <h3>@Words.Count(found.ProblemCount, "row", "rows") can't be brought in</h3>
+                    <ul class="rows-wrong">
+                        @foreach (var problem in found.Problems)
+                        {
+                            <li><strong>@problem.Table, row @problem.Row:</strong> @problem.Reason.</li>
+                        }
+                    </ul>
+                    <p class="n">@(found.ProblemCount > found.Problems.Count ? $"These are the first {found.Problems.Count}. " : "")Correct the file and bring it in again: what's here by then isn't doubled.</p>
+                }
                 @if (found.LeftOut.Count > 0)
                 {
                     <p class="n">Also in the file, and not brought in: @Words.And(found.LeftOut).</p>
                 }
                 @if (some > 0)
                 {
-                    <p>Nothing that's here changes. They can only be taken away again one at a time.</p>
+                    <p>Nothing that's here changes. What comes in can only be taken away again one at a time.</p>
                     <form method="post" action="/feeding/files/bring" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="_handler" value="bring" /><input type="hidden" name="ready" value="@ready" />
                         <div class="btns"><button class="btn p">Bring in @some</button><a class="btn" href="/feeding/files">Cancel</a></div></form>
                 }
@@ -85,9 +100,9 @@
             else
             {
                 <form method="post" action="/feeding/files" enctype="multipart/form-data" hx-encoding="multipart/form-data" @formname="check" @onsubmit="CheckAsync" hx-disabled-elt="find button"><AntiforgeryToken />
-                    <div class="field"><label for="file">A file that Everything made, here or in the old app</label><input class="box" type="file" id="file" name="file" accept=".json,application/json" aria-invalid="@(wrong is null ? null : "true")" aria-describedby="file-error" />
+                    <div class="field"><label for="file">A file taken out here or in the old app</label><input class="box" type="file" id="file" name="file" accept=".json,.csv,.xlsx,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-invalid="@(wrong is null ? null : "true")" aria-describedby="file-error" />
                         <p class="wrong" id="file-error" role="@(wrong is null ? null : "alert")">@wrong</p></div>
-                    <p class="n">Feeds, nappies, measurements, sleeps and events that aren't here yet. You see how many first.</p>
+                    <p class="n">JSON, CSV or Excel. What isn't here yet comes in, and you see how much first. From JSON that's feeds, nappies, measurements, sleeps and events. From a table it's also solids, doses and reactions, if the foods and medicines they name are here.</p>
                     <div class="btns"><button class="btn">Look at it</button></div>
                 </form>
             }
@@ -143,7 +158,7 @@
         await file!.CopyToAsync(copy, Context.RequestAborted);
         try
         {
-            found = await Api.ImportAsync(copy.ToArray(), save: false, Context.RequestAborted);
+            found = await Api.ImportAsync(copy.ToArray(), save: false, Home.Zone.Id, Context.RequestAborted);
             ready = FileEndpoints.Hold(Held, Context.User, copy.ToArray());
         }
         catch (ApiValidationException e)

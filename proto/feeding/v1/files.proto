@@ -15,9 +15,12 @@ service FileService {
     option (google.api.http) = {get: "/v1/files/export"};
   }
 
-  // Brings in what isn't there yet from a file of EVERYTHING, made here or by today's app: feeds and nappies, measurements, sleeps and
-  // events. Something of the same kind at the same time is taken to be there already, deleted or not. Nothing there is changed or taken
-  // away. If any of it can't be read, none of it is brought in. At most 25 MB.
+  // Brings in what isn't there yet from a file made here or by today's app. What kind of file it is, is told from what's in it.
+  // Something of the same kind at the same time is taken to be there already, deleted or not. Nothing there is changed or taken away.
+  // From EVERYTHING: feeds and nappies, measurements, sleeps and events. If any of it can't be read, none of it is brought in. At most 25 MB.
+  // From a table, which is any of the CSV files or an Excel workbook: every kind there's a table of. What was given is found by its name
+  // among the foods, meals and medicines there are. A row that can't be right is left out and named in problems, and the rest is brought in.
+  // At most 5 MB and 50,000 rows.
   rpc ImportRecords(ImportRecordsRequest) returns (ImportRecordsResponse) {
     option (google.api.http) = {
       post: "/v1/files:import"
@@ -62,6 +65,8 @@ message ImportRecordsRequest {
   google.api.HttpBody file = 1;
   // False: only counts what there is to bring in.
   bool save = 2;
+  // An IANA name: the zone a table's times are in, where the file itself doesn't say. Left out: UTC.
+  string time_zone = 3;
 }
 
 message ImportedKind {
@@ -76,6 +81,21 @@ message ImportRecordsResponse {
   repeated ImportedKind kinds = 1;
   // What's in the file that isn't brought in, in words. Empty when that's nothing.
   repeated string left_out = 2;
+  // The first 50 rows of a table that can't be brought in.
+  repeated ImportProblem problems = 3;
+  // How many there are altogether.
+  int32 problem_count = 4;
+  // What to know before bringing it in, in words.
+  repeated string warnings = 5;
+}
+
+message ImportProblem {
+  // The sheet, or the kind of record in a CSV file.
+  string table = 1;
+  // As a spreadsheet numbers them: the headings are row 1.
+  int32 row = 2;
+  // In words.
+  string reason = 3;
 }
 
 message GetExportCountsRequest {

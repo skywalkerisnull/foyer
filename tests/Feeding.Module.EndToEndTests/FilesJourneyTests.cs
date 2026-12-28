@@ -80,7 +80,7 @@ public class FilesJourneyTests(Containers containers, Browsers browsers) : Journ
         await there.GotoAsync(empty.Address + "feeding/files");
         await there.GetByRole(AriaRole.Button, new() { Name = "Look at it" }).ClickAsync();
         await Expect(there.GetByText("Choose a file.")).ToBeVisibleAsync();
-        await there.GetByLabel("A file that Everything made").SetInputFilesAsync(new FilePayload { Name = "everything.json", MimeType = "application/json", Buffer = System.Text.Encoding.UTF8.GetBytes(file) });
+        await there.GetByLabel("A file taken out here").SetInputFilesAsync(new FilePayload { Name = "everything.json", MimeType = "application/json", Buffer = System.Text.Encoding.UTF8.GetBytes(file) });
         await there.GetByRole(AriaRole.Button, new() { Name = "Look at it" }).ClickAsync();
         await Expect(there.GetByRole(AriaRole.Button, new() { Name = "Bring in 2" })).ToBeVisibleAsync();
         await Expect(there.GetByRole(AriaRole.Button, new() { Name = "Download", Exact = true })).ToHaveCountAsync(0);
@@ -88,6 +88,13 @@ public class FilesJourneyTests(Containers containers, Browsers browsers) : Journ
         await there.GetByRole(AriaRole.Button, new() { Name = "Bring in 2" }).ClickAsync();
         await Expect(there.GetByText("2 brought in")).ToBeVisibleAsync();
         await other.LooksRightAsync(Named("files-in", script, width));
+        // A table with a row that can't be right: it's said which and why, and the rest comes in.
+        await there.GetByLabel("A file taken out here").SetInputFilesAsync(new FilePayload { Name = "nappies.csv", MimeType = "text/csv", Buffer = "When,Wet,Dirty,Bowels,Colour,Notes\n2026-12-01 10:00,L,,,,\n2026-12-01 11:00,Soaked,,,,\n"u8.ToArray() });
+        await there.GetByRole(AriaRole.Button, new() { Name = "Look at it" }).ClickAsync();
+        await Expect(there.GetByText("Nappies, row 3: Wet can't be Soaked.")).ToBeVisibleAsync();
+        await other.LooksRightAsync(Named("files-rows", script, width));
+        await there.GetByRole(AriaRole.Button, new() { Name = "Bring in 1" }).ClickAsync();
+        await Expect(there.GetByText("1 brought in")).ToBeVisibleAsync();
         await there.GotoAsync(empty.Address + "feeding");
         await Expect(there.GetByText("120").First).ToBeVisibleAsync();
     }
