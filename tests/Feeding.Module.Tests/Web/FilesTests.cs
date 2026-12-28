@@ -72,15 +72,22 @@ public class FilesTests(Containers containers)
         Assert.Contains("2026-12-18 13:00,Paracetamol", await FileAsync(api, FileKind.Doses));
         var measured = await FileAsync(api, FileKind.Measurements);
         // New columns are after the old ones: a spreadsheet may count on where those are.
-        Assert.Contains("When,Weight kg,Length cm,Head cm,Temperature °C,Notes,Scales,Length measured with,Lying or standing,Taken,Room °C\r\n", measured);
-        Assert.Contains("2026-12-19 12:00,7.85,,,,,Digital baby,,,,\r\n", measured);
-        Assert.Contains("2026-12-19 12:00,,,,37.2,,,,,Under the arm,22\r\n", measured);
+        Assert.Contains("When,Weight kg,Length cm,Head cm,Temperature °C,Notes,Scales,Length measured with,Lying or standing,Taken,Room °C,Clothes g\r\n", measured);
+        Assert.Contains("2026-12-19 12:00,7.85,,,,,Digital baby,,,,,\r\n", measured);
+        Assert.Contains("2026-12-19 12:00,,,,37.2,,,,,Under the arm,22,\r\n", measured);
         Assert.Contains("First word", await FileAsync(api, FileKind.Events));
         // The days are the household's: the feed was on the 21st there.
         Assert.DoesNotContain("120", await FileAsync(api, FileKind.Feeds, "&last=2026-12-20"));
         Assert.Contains("120", await FileAsync(api, FileKind.Feeds, "&first=2026-12-21&last=2026-12-21"));
+        // A night is the morning's, in a file as on the charts.
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.At("2026-12-22T10:00Z"), EndTime = Rest.At("2026-12-22T19:00Z") });
+        Assert.DoesNotContain("540", await FileAsync(api, FileKind.Sleeps, "&first=2026-12-22&last=2026-12-22"));
+        Assert.Contains("2026-12-22 21:00,2026-12-23 06:00,540", await FileAsync(api, FileKind.Sleeps, "&first=2026-12-23&last=2026-12-23"));
+        Assert.Equal((0, 1), ((await CountAsync("22")).Entries, (await CountAsync("23")).Entries));
         Assert.Equal(["kind"], (await api.RefusedAsync(HttpMethod.Get, "files/export")).Keys);
         Assert.Equal(["first"], (await api.RefusedAsync(HttpMethod.Get, "files/export?kind=2&first=2026-12-22&last=2026-12-21")).Keys);
+
+        Task<GetExportCountsResponse> CountAsync(string day) => api.GetAsync<GetExportCountsResponse>($"files/counts?time_zone=Australia/Sydney&first=2026-12-{day}&last=2026-12-{day}");
     }
 
     [Fact]

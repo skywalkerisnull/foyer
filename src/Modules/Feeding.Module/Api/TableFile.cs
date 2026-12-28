@@ -289,6 +289,15 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
                 how.RoomTemperatureC = room is >= 0 and <= 50 ? (double)room : throw new NotRight("Room °C can't be right");
             }
 
+            // The weight is without them, as it's shown, and kept with them.
+            if (of.Figure("Clothes g") is { } worn)
+            {
+                if (kg is null) throw new NotRight("Clothes g is only for a weight");
+                if (worn is < 0 or > 5000) throw new NotRight("Clothes g can't be right");
+                if (row is WeightMeasurement clothed) (clothed.WeightGrams, clothed.IsClothed, clothed.ClothingWeightGrams) = (clothed.WeightGrams + worn, true, worn);
+                if (row is GrowthMeasurement both) (both.WeightGrams, both.IsClothed, both.ClothingWeightGrams) = (both.WeightGrams + worn, true, worn);
+            }
+
             MeasurementGrpcService.Say(row, how, new());
             if (row is TemperatureMeasurement warm && warm.Says(HowMeasured.NoSite) && !Warnings.Contains(NoSite)) Warnings.Add(NoSite);
             Keep(row, "When");
