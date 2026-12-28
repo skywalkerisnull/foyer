@@ -58,7 +58,7 @@ public static class Forecaster
         for (var number = plan.Start.DayNumber; number <= plan.End.DayNumber; number++)
         {
             day.Date = DateOnly.FromDayNumber(number);
-            if (day.Date is { Month: 7, Day: 1 } && day.Date > plan.Start)
+            if (plan.Assumptions.Rises.Is(day.Date) && day.Date > plan.Start)
             {
                 foreach (var pay in pays) pay.Step(day.Date);
                 foreach (var flow in flows) flow.Amount.Step(day.Date);
@@ -352,10 +352,10 @@ public static class Forecaster
 
         public Indexed? Net { get; } = pay.NetPerPayCents is { } net ? new(net, Indexation.Wages, 0, pay.AmountAsAt, plan) : null;
 
-        public void Step(DateOnly firstOfJuly)
+        public void Step(DateOnly day)
         {
-            Gross.Step(firstOfJuly);
-            Net?.Step(firstOfJuly);
+            Gross.Step(day);
+            Net?.Step(day);
         }
 
         public bool IsDue(DateOnly date) => _dates.IsDue(date);

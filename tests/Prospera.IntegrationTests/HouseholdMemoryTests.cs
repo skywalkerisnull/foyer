@@ -369,7 +369,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         using var home = await Household.CreateAsync(fixture, host);
         var time = new SetTime { Now = new(2026, 12, 26, 2, 0, 0, TimeSpan.Zero) };
         var clock = new HouseholdClock(time, host.Services.GetRequiredService<Foyer.IZones>());
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), clock, host.Services.GetRequiredService<IHostApplicationLifetime>(), new HttpContextAccessor());
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), clock, host.Services.GetRequiredService<IHostApplicationLifetime>(), new HttpContextAccessor(), host.Services.GetRequiredService<HomeChoices>());
         Task<string> DayAsync(object question, long bytes = 1) => WithAsync(host, db => memory.AskAsync<string>(db, question, (_, _) => Task.FromResult(() => Task.FromResult(clock.Today().ToString("O"))), _ => bytes, Ct));
 
         Assert.Equal("2026-12-26", await DayAsync("day"));
@@ -390,17 +390,18 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         Assert.Equal(2, refusals);
 
         // By number, then by size, and what was asked longest ago goes first.
-        for (var i = 0; i < HouseholdMemory.Most + 10; i++) await DayAsync(i);
-        Assert.Equal(HouseholdMemory.Most, memory.Kept.Count);
+        const long MostBytes = 16_000_000;
+        for (var i = 0; i < 40 + 10; i++) await DayAsync(i);
+        Assert.Equal(40, memory.Kept.Count);
         var worked = memory.WorkedOut;
-        await DayAsync(HouseholdMemory.Most + 9);
+        await DayAsync(40 + 9);
         Assert.Equal(0, memory.WorkedOut - worked);
         await DayAsync(0);
         Assert.Equal(1, memory.WorkedOut - worked);
-        for (var i = 0; i < 4; i++) await DayAsync($"large {i}", HouseholdMemory.MostBytes / 3);
-        Assert.InRange(memory.Kept.Bytes, 1, HouseholdMemory.MostBytes);
-        await DayAsync("too large", HouseholdMemory.MostBytes + 1);
-        Assert.InRange(memory.Kept.Bytes, 1, HouseholdMemory.MostBytes);
+        for (var i = 0; i < 4; i++) await DayAsync($"large {i}", MostBytes / 3);
+        Assert.InRange(memory.Kept.Bytes, 1, MostBytes);
+        await DayAsync("too large", MostBytes + 1);
+        Assert.InRange(memory.Kept.Bytes, 1, MostBytes);
     }
 
     /// <summary>What an assistant may be told is less, so the same question has two answers, whoever asks first.</summary>
@@ -412,7 +413,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var http = new HttpContextAccessor();
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http);
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>());
 
         foreach (var assistant in new[] { assistantFirst, !assistantFirst, assistantFirst })
         {
@@ -435,7 +436,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var http = new HttpContextAccessor();
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http);
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>());
         var order = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var (begun, go) = (new TaskCompletionSource(), new TaskCompletionSource());
         using var impatient = new CancellationTokenSource();
@@ -477,7 +478,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var http = new HttpContextAccessor();
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http);
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>());
         var go = new TaskCompletionSource();
 
         var assistants = AskAsync("goals", true);

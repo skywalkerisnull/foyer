@@ -58,7 +58,8 @@ internal sealed class FilePlan(Guid id)
 /// Two files are joined by their balances, never by their dates: a bank dates a purchase when it was made and runs the balance when it was processed.
 /// </summary>
 /// <param name="account">Null for one that isn't here yet.</param>
-internal sealed class AccountFiles(AccountNow? account)
+/// <param name="similarDays">How far apart the same amount is a possible duplicate.</param>
+internal sealed class AccountFiles(AccountNow? account, int similarDays)
 {
     /// <summary>A quiet week isn't a gap.</summary>
     private const int QuietDays = 7;
@@ -210,14 +211,15 @@ internal sealed class AccountFiles(AccountNow? account)
 
     /// <summary>
     /// What a file's balance says about its possible duplicates: with every one of them it comes out, or without any. Null, or anything else, and
-    /// someone has to look. Two that cancel out say nothing either way.
+    /// someone has to look. Two that cancel out say nothing either way. Nor is it asked of one that is further off than usual: by chance a balance fits
+    /// one of so many, so a person says.
     /// </summary>
     /// <param name="difference">The file's balance less the account's with the new rows only.</param>
     /// <param name="plan">The rows.</param>
     public static ImportRepeats Settle(long? difference, IReadOnlyList<PlannedRow> plan)
     {
         var similar = plan.Where(p => p.State == RowState.PossibleDuplicate).Sum(p => p.Row.AmountCents);
-        return similar == 0 ? ImportRepeats.Unspecified : difference == similar ? ImportRepeats.Separate : difference == 0 ? ImportRepeats.TheSame : ImportRepeats.Unspecified;
+        return similar == 0 || plan.Any(p => p.IsFar) ? ImportRepeats.Unspecified : difference == similar ? ImportRepeats.Separate : difference == 0 ? ImportRepeats.TheSame : ImportRepeats.Unspecified;
     }
 
     /// <summary>
@@ -233,7 +235,7 @@ internal sealed class AccountFiles(AccountNow? account)
         var opens = isOpen ? (first, (closing ?? 0) - rows.Sum(r => r.AmountCents)) : opening;
         // With a file of an account that is here waiting, or one that said the account is out, something may be missing from it, and that can be as much as a row.
         var isInDoubt = !isOpen && (outOn is not null || files.Exists(f => f != plan && f.Hold != ImportHold.Unspecified));
-        var planned = ImportPlanner.Separate(file, ImportPlanner.Plan(file.Rows, here), here, opens, isInDoubt ? null : Now(plan));
+        var planned = ImportPlanner.Separate(file, ImportPlanner.Plan(file.Rows, here, similarDays), here, opens, isInDoubt ? null : Now(plan));
         plan.NewRows = planned.Count(p => p.State == RowState.New);
         plan.AlreadyHere = planned.Count(p => p.State == RowState.AlreadyImported);
         plan.Possible = planned.Count - plan.NewRows - plan.AlreadyHere;
@@ -248,7 +250,7 @@ internal sealed class AccountFiles(AccountNow? account)
     {
         List<long?> now = [Now(plan)];
         // The last days' rows can have been processed before it, whatever they are dated.
-        if (existing.Concat(before).All(e => e.Date <= plan.To!.Value.AddDays(ImportPlanner.SimilarDays))) now.Add(isOpen ? closing : Latest([]));
+        if (existing.Concat(before).All(e => e.Date <= plan.To!.Value.AddDays(ImportPlanner.AroundDays))) now.Add(isOpen ? closing : Latest([]));
         ParsedFile[] ways = file.Settles ? [file] : [file, Turned(file)];
         var differences = ways.SelectMany(f => now.Select(n => f.ClosingBalanceCents - n)).ToList();
         if (differences.Contains(0)) return null;

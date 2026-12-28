@@ -2,6 +2,7 @@
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Scenarios
 @inject ProsperaApiClient Api
+@inject HomeChoices Home
 @inject HouseholdClock Clock
 @if (scenario is null) { return; } @* still loading *@
 <PageTitle>@scenario.Name · Prospera</PageTitle>
@@ -99,7 +100,7 @@
     private int shownYears;
 
     private ForecastAsk Ask => new(Period, "") { ScenarioId = Id.ToString() };
-    private int Period => ScenarioForms.PeriodOf(Years);
+    private int Period => ScenarioForms.PeriodOf(Years, Home);
     private (string, string) Showing => ("show", Show ?? "");
     /// <summary>Whether there is anything to compare. Without a change there isn't, nor when there is no forecast.</summary>
     private bool HasAnswer => scenario!.Changes.Count > 0 && (view is null || view.Outcome is not null);
