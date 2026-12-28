@@ -65,7 +65,10 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
 
         var run = await RunAsync(home);
 
-        Assert.DoesNotContain(run.Gaps, g => g.Kind == ForecastGapKind.OtherIncomeFromHistory);
+        // It is said, as it could be someone else's.
+        var gap = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.OtherIncomeFromHistory);
+        Assert.Equal(0, gap.WeeklyCents);
+        Assert.StartsWith("$390.00 that came in these weeks looks like your recurring income", gap.Message);
         Assert.Equal(130_00, run.Points[2].MoneyInCents);
     }
 

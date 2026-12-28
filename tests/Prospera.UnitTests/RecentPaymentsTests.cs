@@ -61,6 +61,7 @@ public class RecentPaymentsTests
         var came = Of(false, Long, Paid(new(2025, 11, 4), 8_000_00, "Bonus"), Paid(new(2026, 11, 3), 8_000_00, "Bonus"));
 
         Assert.Equal((2_000_00, 0), (came.Cents, came.Once.Count));
+        Assert.Equal([8_000_00], came.Seldom);
     }
 
     [Fact]
@@ -131,6 +132,9 @@ public class RecentPaymentsTests
 
         Assert.Equal(12_000_00, Of(false, Long, [Paid(new(2025, 11, 1), 4_000_00, "Any Client"), .. months]).Cents);
         Assert.Equal(12_000_00, Of(false, Long, months).Cents);
+        Assert.Empty(Of(false, Long, months).Seldom);
+        // Two don't show that yet, so they count for less, which is said.
+        Assert.Equal(2, Of(false, Long, [Paid(new(2025, 11, 1), 4_000_00, "Any Client"), .. months[1..]]).Seldom.Count);
     }
 
     [Theory]
