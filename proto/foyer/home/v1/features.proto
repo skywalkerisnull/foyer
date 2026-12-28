@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// What the household uses of each part, and for each of what a part looks after: Feeding's children. Off, a feature is hidden and
+// takes nothing new; nothing is deleted. Adults only, and no assistant. A change is in use everywhere within a few seconds.
+service FeaturesService {
+  // Lists every feature of the parts installed. One its part hasn't yet started with isn't listed, and can't be changed.
+  rpc ListFeatures(ListFeaturesRequest) returns (ListFeaturesResponse) {
+    option (google.api.http) = {get: "/v1/features"};
+  }
+
+  // Turns one on or off. FAILED_PRECONDITION for a subject while its part isn't running or isn't open to the caller; NOT_FOUND
+  // when there's no such feature or subject.
+  rpc SetFeature(SetFeatureRequest) returns (SetFeatureResponse) {
+    option (google.api.http) = {
+      put: "/v1/features/{feature}"
+      body: "*"
+      response_body: "feature"
+    };
+  }
+}
+
+message Feature {
+  // The part's id and a name: "feeding.solids".
+  string id = 1;
+  string part = 2;
+  string title = 3;
+  string description = 4;
+  // For the household. Off here is off for every subject.
+  bool on = 5;
+  // What it is when nobody has chosen.
+  bool usually_on = 6;
+  // Whether it can also be turned off for one subject.
+  bool for_each = 7;
+  // What a subject is called: "child". Empty when they can't be had.
+  string noun = 8;
+  repeated FeatureSubject subjects = 9;
+  // The part isn't running or isn't open to the caller, so its subjects aren't here and can't be changed.
+  bool subjects_unavailable = 10;
+  // Who last changed it and when. Left out when nobody has.
+  string changed_by = 11;
+  google.protobuf.Timestamp changed_at = 12;
+}
+
+message FeatureSubject {
+  string id = 1;
+  string name = 2;
+  // What holds: on for the household, and not turned off here.
+  bool on = 3;
+  // What was chosen for this one. Left out, it follows the household.
+  optional bool chosen = 4;
+  string changed_by = 5;
+  google.protobuf.Timestamp changed_at = 6;
+}
+
+message ListFeaturesRequest {
+  // A part's id. Left out, every part's.
+  string part = 1;
+}
+
+message ListFeaturesResponse {
+  repeated Feature features = 1;
+}
+
+message SetFeatureRequest {
+  string feature = 1;
+  // Left out, it's for the household.
+  optional string subject = 2;
+  // Left out, a subject follows the household again, and the household what's usual.
+  optional bool on = 3;
+}
+
+message SetFeatureResponse {
+  Feature feature = 1;
+}

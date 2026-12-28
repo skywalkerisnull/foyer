@@ -50,6 +50,21 @@ public class FoodRulesTests
     }
 
     [Theory]
+    [InlineData("Scrambled eggs", null, true)]
+    [InlineData("Scrambled eggs", 1, false)] // Said already: made from egg.
+    [InlineData("Eggs with cheese", 2, false)] // Or from an omelette.
+    [InlineData("Scrambled eggs", 3, true)] // Milk says nothing of the egg.
+    [InlineData("Eggplant", null, false)]
+    [InlineData("Egg-free pancakes", null, false)]
+    public void A_name_says_what_nobody_else_has(string name, int? from, bool asked)
+    {
+        var (egg, omelette, milk) = (Food(1, null, Allergen), Food(2), Food(3));
+        (egg.Name, omelette.Name, milk.Name) = ("Egg", "Omelette", "Milk");
+        Link(egg, omelette);
+        Assert.Equal(asked ? ["Egg"] : [], FoodRules.OnlyNamedIn(name, from is { } id ? [id] : [], [egg, omelette, milk], new HashSet<int> { 1, 2 }).Select(f => f.Name));
+    }
+
+    [Theory]
     [InlineData(null, 7, FoodState.NotYet)]
     [InlineData(0, 7, FoodState.Fine)]
     [InlineData(4, 7, FoodState.Fine)]

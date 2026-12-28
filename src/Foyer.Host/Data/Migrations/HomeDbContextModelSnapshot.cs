@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227214432_Lumen";
+    public override string LastMigrationId => "20261228004900_SentBy";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -375,6 +375,37 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_connections_state", "state BETWEEN 1 AND 3");
                     });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.FeatureChoiceEntity", b =>
+            {
+                b.Property<string>("Feature")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("feature");
+
+                b.Property<string>("Subject")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("subject");
+
+                b.Property<DateTimeOffset>("ChangedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("changed_at");
+
+                b.Property<Guid?>("ChangedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("changed_by");
+
+                b.Property<bool>("On")
+                    .HasColumnType("boolean")
+                    .HasColumnName("on_");
+
+                b.HasKey("Feature", "Subject");
+
+                b.HasIndex("ChangedBy");
+
+                b.ToTable("feature_choices", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>
@@ -848,6 +879,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("received_at");
 
+                b.Property<string>("SentBy")
+                    .HasColumnType("text")
+                    .HasColumnName("sent_by");
+
                 b.HasKey("Id");
 
                 b.HasIndex("ReceivedAt");
@@ -968,6 +1003,14 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("PersonId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.FeatureChoiceEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ChangedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>

@@ -8,7 +8,9 @@
 //   foyer.onPage(() => …)                          what each of their pages needs, loaded or swapped in
 //
 // A change waits in this device's storage, in order, with an id, so sending it twice does it once (SentChanges.cs). The bar
-// lists what's waiting, with Undo. One that's refused is dropped and the bar says why.
+// lists what's waiting, with Undo. One that's refused is dropped and the bar says why, but for one refused with keep= beside the
+// error= in its address, for something that may yet change (a feature turned off, ADR-0012): it stays, saying why, and is tried
+// again from the next page, until it goes or is removed.
 (() => {
   'use strict';
   const OUTBOX = 'foyer.outbox', PROBLEMS = 'foyer.problems';
@@ -16,7 +18,7 @@
   const saved = root.dataset.saved;                 // sw.js: this is a copy from then
   const standIn = root.dataset.offline !== undefined; // sw.js: this stands in for another page
   const user = document.querySelector('meta[name=foyer-user]')?.content ?? '';
-  const kinds = [], takers = [], senders = [], pages = [];
+  const kinds = [], takers = [], senders = [], pages = [], kept = new Set();
   let offline = saved !== undefined || standIn, sending = false, stuck = false;
 
   const list = name => { try { return JSON.parse(localStorage.getItem(name)) ?? []; } catch { return []; } };
@@ -88,7 +90,7 @@
   function waitingList() {
     const el = document.getElementById('sync-bar'), changes = list(OUTBOX), problems = list(PROBLEMS);
     if (!el) return;
-    const open = el.querySelector('details')?.open ?? false;
+    const open = el.querySelector('details')?.open || changes.some(c => c.why);
     el.hidden = changes.length + problems.length === 0;
     el.textContent = '';
     for (const problem of problems) {
@@ -102,7 +104,11 @@
     for (const change of changes) {
       const li = document.createElement('li');
       li.append(change.label + ' ');
-      if (change.undo) li.append(button('Undo', () => { setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id)); location.reload(); }, 'Undo ' + change.label));
+      const drop = () => { setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id)); location.reload(); };
+      if (change.why) {
+        li.append(change.why + ' Kept here until it can be sent. ');
+        li.append(button('Remove', () => { if (confirm(`“${change.label}” hasn't been sent. If you remove it, it's lost. Remove it anyway?`)) drop(); }, 'Remove ' + change.label));
+      } else if (change.undo) li.append(button('Undo', drop, 'Undo ' + change.label));
       ul.append(li);
     }
     details.append(Object.assign(document.createElement('summary'), { textContent: `${changes.length === 1 ? '1 change' : changes.length + ' changes'} to send` }), ul);
@@ -158,7 +164,7 @@
     if (list(OUTBOX).length === 0) return true;
     const session = await signedIn('/');
     if (!session) return false;
-    for (let change; (change = list(OUTBOX)[0]);) {
+    for (let change; (change = list(OUTBOX).find(c => !kept.has(c.id)));) {
       if (change.user && change.user !== session.who) return false;
       const body = new URLSearchParams([['__RequestVerificationToken', session.token], ...change.fields]);
       const { response } = await live(change.url, { method: 'POST', body, headers: { 'X-Foyer-Change': change.id } }, 20000);
@@ -166,6 +172,11 @@
       const at = new URL(response.url);
       let why = at.searchParams.get('error');
       if (!why && (!response.ok || at.pathname === '/denied')) why = response.status === 404 ? "It's no longer there." : "You can't do that.";
+      if (why && at.searchParams.has('keep')) {
+        kept.add(change.id);
+        setList(OUTBOX, list(OUTBOX).map(c => c.id === change.id ? { ...c, why } : c));
+        continue;
+      }
       if (why) setList(PROBLEMS, [...list(PROBLEMS), { label: change.label, why }]);
       setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id));
     }
@@ -173,13 +184,16 @@
   }
 
   async function reconnect() {
-    const some = senders.some(s => s.waiting()) || (list(OUTBOX).length > 0 && !stuck);
+    const parts = senders.some(s => s.waiting()), before = list(OUTBOX).length;
+    let some = parts || (list(OUTBOX).some(c => !kept.has(c.id)) && !stuck);
     if (sending || (!offline && !some)) return;
     sending = true;
     try {
       if (!(await live('/health/live')).response.ok) return;
       for (const sender of senders) await sender.send();
       stuck = !(await sendChanges());
+      // Nothing went but what's kept: the page has no news to load again for.
+      if (!parts && !stuck && list(OUTBOX).length === before) some = false;
       offline = false;
       bar();
       // What was sent isn't on the kept pages yet, however lately they were saved.
@@ -276,7 +290,7 @@
     onPage: ready => { pages.push(ready); },
     refresh: bar,
     // Called by js/foyer.js once a page is up, loaded or swapped in.
-    arrived() { bar(); showChanges(); offer(); for (const ready of pages) ready(); save(true); },
+    arrived() { kept.clear(); bar(); showChanges(); offer(); for (const ready of pages) ready(); save(true); },
     start() { reconnect(); },
     updated() { sessionStorage.removeItem(SAVED_AT); }, // the new build's pages are saved once things are quiet
   };
