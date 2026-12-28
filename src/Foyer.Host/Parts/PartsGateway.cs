@@ -14,9 +14,8 @@ public sealed record FromPart<T>(ModuleInfo Part, T? Answer) where T : class;
 /// and as them, from this container or another, so the part's own rules decide what they see. All at once, a
 /// second at most, and one that fails takes only itself.
 /// </summary>
-public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore parts, IConfiguration configuration, IHttpContextAccessor accessor, IAntiforgery antiforgery, IServiceProvider services, ILogger<PartsGateway> log)
+public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore parts, ISettings settings, IConfiguration configuration, IHttpContextAccessor accessor, IAntiforgery antiforgery, IServiceProvider services, ILogger<PartsGateway> log)
 {
-    public static readonly TimeSpan Limit = TimeSpan.FromSeconds(1);
     public const string FormCookie = "foyer.af";
     private string firstPage = "";
 
@@ -75,7 +74,7 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
     private async Task<FromPart<T>> AskOneAsync<T>(ModuleInfo part, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, Words? words, CancellationToken ct) where T : class
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(Limit);
+        limit.CancelAfter(settings.AnswerWithin());
         try
         {
             // Only ever to the addresses in our own settings: the session goes with it.

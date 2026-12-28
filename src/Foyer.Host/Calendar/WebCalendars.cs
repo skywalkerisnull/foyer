@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Foyer.Host.Data;
+using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -12,18 +13,13 @@ namespace Foyer.Host.Calendar;
 /// Calendars added by their address on the web: a school's, a club's, one of Google's. The address is kept encrypted and is never shown, logged or traced,
 /// since whoever has it can often read the calendar. It's fetched only from the internet (<see cref="SafeHttp"/>). One that can't be read keeps its last copy.
 /// </summary>
-internal sealed class WebCalendars(HomeDbContext db, IHttpClientFactory http, IDataProtectionProvider keys, TimeProvider clock, IZones zones, ILogger<WebCalendars> log)
+internal sealed class WebCalendars(HomeDbContext db, IHttpClientFactory http, IDataProtectionProvider keys, ISettings settings, TimeProvider clock, IZones zones, ILogger<WebCalendars> log)
 {
     public const string Client = "web-calendars";
-    public const int Most = 10, MostBytes = 5 << 20;
     private const int LongestAddress = 2000, LongestName = 60;
 
     /// <summary>On a request whose address isn't to be written down.</summary>
     public static readonly HttpRequestOptionsKey<bool> Secret = new("foyer.secret-address");
-
-    public static readonly TimeSpan Every = TimeSpan.FromHours(1);
-    /// <summary>Missed a few times over.</summary>
-    public static readonly TimeSpan Late = TimeSpan.FromHours(3.5);
 
     private readonly IDataProtector protector = keys.CreateProtector("foyer.calendars.v1");
 
@@ -65,7 +61,7 @@ internal sealed class WebCalendars(HomeDbContext db, IHttpClientFactory http, ID
     private async Task CheckAsync(Uri address, Guid person, CancellationToken ct)
     {
         var there = await db.Calendars.AsNoTracking().Where(c => c.PersonId == person && c.Address != null).ToListAsync(ct);
-        if (there.Count >= Most) throw RpcErrors.Invalid("address", $"You have {Most} calendars from the web, the most there can be. Remove one first.");
+        if (settings.Get(ServerSettings.WebCalendarsEach) is var most && there.Count >= most) throw RpcErrors.Invalid("address", $"You have {there.Count} {(there.Count == 1 ? "calendar" : "calendars")} from the web, the most there can be. Remove one first.");
         if (there.FirstOrDefault(c => AddressOf(c) == address) is { } same) throw RpcErrors.Invalid("address", $"You have this one already: {same.Name}.");
     }
 
@@ -98,8 +94,8 @@ internal sealed class WebCalendars(HomeDbContext db, IHttpClientFactory http, ID
     /// <summary>The same for a page that's waiting: a few seconds at most, and the next round does it if that isn't enough.</summary>
     public async Task<bool> ReadSoonAsync(Guid id, CancellationToken ct)
     {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(4));
+        using var longest = new CancellationTokenSource(settings.Get(ServerSettings.CalendarWait), clock);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, longest.Token);
         try
         {
             return await ReadAsync(id, limit.Token);
@@ -144,7 +140,7 @@ internal sealed class WebCalendars(HomeDbContext db, IHttpClientFactory http, ID
 
         if (!WebCalendarText.IsCalendar(text)) throw new Unreadable("That's a web page or a file, not a calendar. Look for an address ending in .ics.");
         var now = clock.GetUtcNow();
-        var found = WebCalendarText.Read(text, calendar.Id, calendar.Sharing == CalendarEntity.Full, now.AddDays(-CalendarReader.Back), now.AddDays(CalendarReader.Ahead), zones.Home)
+        var found = WebCalendarText.Read(text, calendar.Id, calendar.Sharing == CalendarEntity.Full, now.AddDays(-CalendarReader.Back), now.AddDays(CalendarReader.Ahead), zones.Home, settings.Get(ServerSettings.WebCalendarEvents))
             ?? throw new Unreadable("There's too much in that calendar to be read.");
         if (found.Unread > 0) log.LogWarning("{Count} events of a calendar from the web couldn't be read; the others are.", found.Unread);
         // Nothing of it shared: it was only to see that it's there.
@@ -173,8 +169,8 @@ internal sealed class WebCalendars(HomeDbContext db, IHttpClientFactory http, ID
     }
 }
 
-/// <summary>Reads each again every hour, and one whose choice has changed within ten minutes. All of them as Foyer starts: a new version may read more days.</summary>
-internal sealed class WebCalendarWatch(IServiceScopeFactory scopes, TimeProvider clock, CalendarReach reach, ILogger<WebCalendarWatch> log) : BackgroundService
+/// <summary>Reads each again every so often (<see cref="ServerSettings.WebCalendarRefresh"/>), and one whose choice has changed within ten minutes. All of them as Foyer starts: a new version may read more days.</summary>
+internal sealed class WebCalendarWatch(IServiceScopeFactory scopes, ISettings settings, TimeProvider clock, CalendarReach reach, ILogger<WebCalendarWatch> log) : BackgroundService
 {
     private static readonly TimeSpan Unread = TimeSpan.FromMinutes(10);
     private readonly Dictionary<Guid, DateTimeOffset> tried = [];
@@ -209,7 +205,7 @@ internal sealed class WebCalendarWatch(IServiceScopeFactory scopes, TimeProvider
             .OrderBy(c => c.ReadAt != null).ThenBy(c => c.ReadAt).Select(c => new { c.Id, c.ReadAt }).ToListAsync(ct);
         var now = clock.GetUtcNow();
         foreach (var gone in tried.Keys.Except(all.Select(c => c.Id)).ToList()) tried.Remove(gone);
-        var due = all.Where(c => (c.ReadAt is null || c.ReadAt < reach.Began || now - c.ReadAt >= WebCalendars.Every) && (!tried.TryGetValue(c.Id, out var last) || now - last >= (c.ReadAt is null ? Unread : WebCalendars.Every))).ToList();
+        var due = all.Where(c => (c.ReadAt is null || c.ReadAt < reach.Began || now - c.ReadAt >= settings.Get(ServerSettings.WebCalendarRefresh)) && (!tried.TryGetValue(c.Id, out var last) || now - last >= (c.ReadAt is null ? Unread : settings.Get(ServerSettings.WebCalendarRefresh)))).ToList();
         if (due.Count == 0) return;
         await Telemetry.RoundAsync("home", "read web calendars", async () =>
         {

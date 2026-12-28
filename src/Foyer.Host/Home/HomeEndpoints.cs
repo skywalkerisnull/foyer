@@ -254,16 +254,17 @@ internal static class HomeEndpoints
         app.MapGet("/attention/listed", async (HomeClient api, CancellationToken ct) => Results.Json((await api.AttentionAsync(ct)).Items.Select(i => i.Key))).RequireAuthorization(Policies.Member);
 
         // The service worker, with this build and every part's files written in (js/sw.js). It's asked about each time.
-        app.MapGet("/sw.js", async (Assets assets, ModuleSet modules, PartsStore store, TimeProvider clock, BuildId build, HttpContext http, CancellationToken ct) =>
+        app.MapGet("/sw.js", async (Assets assets, ISettings settings, ModuleSet modules, PartsStore store, TimeProvider clock, BuildId build, HttpContext http, CancellationToken ct) =>
         {
             var all = await store.AllAsync(ct);
             http.Response.Headers.CacheControl = "no-cache";
             string[] files = [.. ((string[])["offline.html", "css/foyer.css", "js/htmx.min.js", "js/offline.js", "js/foyer.js", "js/notifications.js", "fonts/atkinson-hyperlegible-next.woff2", "icons/icon-192.png", "icons/favicon-32.png"]).Select(f => $"{Assets.ShellPath}/{f}"), "/manifest.webmanifest"];
             return Results.Text(assets.Read("js/sw.js").Replace("__BUILD__", build.Value, StringComparison.Ordinal)
+                .Replace("__SLOW__", ((int)settings.Get(ServerSettings.SavedPageAfter).TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
                 .Replace("__PARTS__", System.Text.Json.JsonSerializer.Serialize(modules.Known.Where(m => m.Worker is not null && all.TryGetValue(m.Id, out var p) && p.On).Select(m => new
                 {
                     at = assets.Url(m.Worker!), root = $"/{m.Id}/", files = all[m.Id].Files,
-                    here = modules.Here.Any(h => h.Info.Id == m.Id) || clock.GetUtcNow() - all[m.Id].SeenAt <= PartRules.Silence,
+                    here = modules.Here.Any(h => h.Info.Id == m.Id) || clock.GetUtcNow() - all[m.Id].SeenAt <= PartSettings.SilenceOf(settings),
                 })), StringComparison.Ordinal)
                 .Replace("__FILES__", System.Text.Json.JsonSerializer.Serialize(files), StringComparison.Ordinal), "text/javascript");
         }).AllowAnonymous();

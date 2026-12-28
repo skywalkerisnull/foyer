@@ -58,6 +58,27 @@ public sealed class WeatherTests(Services services)
     }
 
     [Fact]
+    [Setting("home.weather_refresh"), Setting("home.house_weather_refresh"), Setting("home.weather_kept")]
+    public async Task How_often_its_fetched_and_how_long_its_kept_is_as_whoever_runs_Foyer_says()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, "--Home:WeatherRefresh=01:00:00", "--Home:HouseWeatherRefresh=00:15:00", "--Home:WeatherKept=100");
+        using var alex = await foyer.ApiAsync("parent");
+        await SayAsync(alex, Hollow);
+        await FetchAsync(foyer, Fetched);
+        await DoAsync(foyer, "INSERT INTO home.weather_hours (at) SELECT date_trunc('hour', now()) - make_interval(days => d) FROM unnest(ARRAY[90, 101]) d");
+        await DoAsync(foyer, "UPDATE home.weather_place SET next_fetch_at = now()");
+        await FetchAsync(foyer, "next_fetch_at BETWEEN now() + interval '55 minutes' AND now() + interval '71 minutes'");
+        for (var i = 0; i < 100 && await CountAsync(foyer, "SELECT count(*) FROM home.weather_hours WHERE at < now() - interval '30 days'") != 1; i++) await Task.Delay(100, Ct);
+        Assert.Equal(1, await CountAsync(foyer, "SELECT count(*) FROM home.weather_hours WHERE at < now() - interval '30 days'"));
+
+        // From Home Assistant, sooner. Only taken here, so there's nothing for the fetching to say of it.
+        await DoAsync(foyer, $"UPDATE home.weather_place SET source = {Foyer.Host.Data.WeatherPlaceEntity.HomeAssistant}, next_fetch_at = now()");
+        await using var scope = foyer.Front.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<WeatherStore>().ClaimAsync(Ct);
+        Assert.Equal(1, await CountAsync(foyer, "SELECT count(*) FROM home.weather_place WHERE next_fetch_at BETWEEN now() + interval '14 minutes' AND now() + interval '26 minutes'"));
+    }
+
+    [Fact]
     public async Task Nothing_is_fetched_until_an_adult_says_where()
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
@@ -190,7 +211,7 @@ public sealed class WeatherTests(Services services)
         foyer.Weather.Temperature = 3;
         var whole = foyer.Weather.Forecast(DateTimeOffset.UtcNow);
         var failures = 0;
-        foreach (var half in new[] { whole[..(whole.Length / 2)], whole.Replace("\"cloud_cover\":[40,", "\"cloud_cover\":[", StringComparison.Ordinal), new string(' ', OpenMeteo.MostBytes + 1) + whole })
+        foreach (var half in new[] { whole[..(whole.Length / 2)], whole.Replace("\"cloud_cover\":[40,", "\"cloud_cover\":[", StringComparison.Ordinal), new string(' ', (1 << 20) + 1) + whole })
         {
             foyer.Weather.Instead = (HttpStatusCode.OK, half);
             await DoAsync(foyer, "UPDATE home.weather_place SET next_fetch_at = now()");

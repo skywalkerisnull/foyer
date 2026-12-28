@@ -14,8 +14,6 @@ namespace Foyer.Host.Notifications;
 internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, IPushTransport transport, Notices notices, IZones zones, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
 {
     /// <summary>How long what was sent is remembered.</summary>
-    public static readonly TimeSpan Kept = TimeSpan.FromDays(30);
-    private static readonly TimeSpan Usual = TimeSpan.FromHours(1);
     private static readonly Counter<long> Pushes = Telemetry.Meter.CreateCounter<long>("foyer.notifications", null, "Notifications handed to a push service, by part, kind and what became of them.");
 
     /// <summary>How a kind is kept: "mise.start_by".</summary>
@@ -116,7 +114,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
             PushOutcome outcome;
             try
             {
-                outcome = await transport.SendAsync(device, notice, key?.ToString(), kind.GoodFor ?? Usual, kind.Urgent, ct);
+                outcome = await transport.SendAsync(device, notice, key?.ToString(), kind.GoodFor ?? settings.Get(ServerSettings.PushLife), kind.Urgent, ct);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -156,7 +154,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
 }
 
 /// <summary>Forgets, once an hour, what was sent long ago, and what Lumen was asked longer ago than the home keeps. The front's work.</summary>
-internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, TimeProvider clock, ILogger<SentNotificationsTidy> log) : BackgroundService
+internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, ISettings settings, TimeProvider clock, ILogger<SentNotificationsTidy> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -167,16 +165,7 @@ internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, TimePro
             {
                 try
                 {
-                    await Telemetry.RoundAsync("home", "tidy notifications", async () =>
-                    {
-                        await using var scope = scopes.CreateAsyncScope();
-                        var before = clock.GetUtcNow() - Notifier.Kept;
-                        await scope.ServiceProvider.GetRequiredService<HomeDbContext>().NotificationsSent.Where(n => n.SentAt < before).ExecuteDeleteAsync(stoppingToken);
-                        // Put back a moment ago, nothing goes.
-                        await scope.ServiceProvider.GetRequiredService<HouseholdSettings>().TakeUpAsync(stoppingToken);
-                        await Lumen.LumenKeeping.TidyAsync(scope.ServiceProvider.GetRequiredService<HomeDbContext>(), scope.ServiceProvider.GetRequiredService<SettingsReader>(), clock.GetUtcNow(), stoppingToken);
-                        await scope.ServiceProvider.GetRequiredService<Assistants.AssistantStore>().TidyAsync(stoppingToken);
-                    });
+                    await RoundAsync(stoppingToken);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
@@ -189,4 +178,15 @@ internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, TimePro
             // Shutting down.
         }
     }
+
+    internal Task RoundAsync(CancellationToken ct) => Telemetry.RoundAsync("home", "tidy notifications", async () =>
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var before = clock.GetUtcNow().AddDays(-settings.Get(ServerSettings.SentKept));
+        await scope.ServiceProvider.GetRequiredService<HomeDbContext>().NotificationsSent.Where(n => n.SentAt < before).ExecuteDeleteAsync(ct);
+        // Put back a moment ago, nothing goes.
+        await scope.ServiceProvider.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct);
+        await Lumen.LumenKeeping.TidyAsync(scope.ServiceProvider.GetRequiredService<HomeDbContext>(), scope.ServiceProvider.GetRequiredService<SettingsReader>(), clock.GetUtcNow(), ct);
+        await scope.ServiceProvider.GetRequiredService<Assistants.AssistantStore>().TidyAsync(ct);
+    });
 }

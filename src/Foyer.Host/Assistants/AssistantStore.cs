@@ -13,16 +13,11 @@ using ModelContextProtocol;
 namespace Foyer.Host.Assistants;
 
 /// <summary>What people have let their assistants do, what's being asked, and what was done. Nothing here is kept in memory: taking access back counts from the next call.</summary>
-public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider keys, IConfiguration configuration, ModuleSet modules, TimeProvider clock, IServiceProvider services)
+public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider keys, IConfiguration configuration, ModuleSet modules, ISettings settings, TimeProvider clock, IServiceProvider services)
 {
-    public static readonly TimeSpan ActsKept = TimeSpan.FromDays(90);
-    private static readonly TimeSpan AskLasts = TimeSpan.FromHours(1), YesLasts = TimeSpan.FromMinutes(15);
-    private const int MostWaiting = 10;
-    private const int NoesUntilPause = 3;
-    private static readonly TimeSpan NoLasts = TimeSpan.FromHours(1), BetweenPushes = TimeSpan.FromMinutes(5);
     private const long AskLock = 0x466f7965_41736b73; // "FoyeAsks"
     /// <summary>The one kind that's Foyer's own.</summary>
-    public static NotificationKind Asking { get; } = new("assistant_asks", "An assistant is asking", "When one wants to use a part, or waits for your yes. Once in five minutes at most.", Urgent: true) { AnyHour = true };
+    public static NotificationKind Asking { get; } = new("assistant_asks", "An assistant is asking", "When one wants to use a part, or waits for your yes. A few minutes apart at least.", Urgent: true) { AnyHour = true };
     private readonly KeptWords words = new(keys, "foyer.assistant-asks.v1");
     private readonly Dictionary<string, string> names = new(configuration.GetSection(FoyerAuthOptions.Section).Get<FoyerAuthOptions>()?.Assistants ?? [], StringComparer.OrdinalIgnoreCase);
 
@@ -72,18 +67,18 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         {
             // One at a time, so that many at once are still counted.
             await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({AskLock})", ct);
-            var (lately, since) = (now - NoLasts, now - BetweenPushes);
+            var (lately, since) = (now - settings.Get(ServerSettings.NoLasts), now - settings.Get(ServerSettings.BetweenAsks));
             var recent = await db.AssistantAsks.AsNoTracking().Where(a => a.PersonId == person && a.Assistant == assistant && (a.AskedAt > lately || a.State == AssistantAskEntity.Waiting)).ToListAsync(ct);
             var waiting = recent.Where(a => a.State == AssistantAskEntity.Waiting && a.RunsOutAt > now).ToList();
             if (tool is null && waiting.FirstOrDefault(a => a.Tool is null && a.Part == part && a.Change == change) is { } already) return already;
-            if (waiting.Count >= MostWaiting) throw new McpException("Too much is waiting for their answer already. Ask them to look in Foyer first.");
+            if (waiting.Count >= settings.Get(ServerSettings.AsksWaiting)) throw new McpException("Too much is waiting for their answer already. Ask them to look in Foyer first.");
             var noes = recent.Where(a => a.State == AssistantAskEntity.No && a.AskedAt > lately).ToList();
             if (tool is null && noes.Any(a => a.Tool is null && a.Part == part && (a.Change == change || change))) throw new McpException("They've just said no to that. Don't ask again now.");
-            if (noes.Count >= NoesUntilPause) throw new McpException("They've said no several times. Stop asking for a while, and talk to them instead.");
+            if (noes.Count >= settings.Get(ServerSettings.NoesUntilPause)) throw new McpException("They've said no several times. Stop asking for a while, and talk to them instead.");
             tell = recent.All(a => a.AskedAt <= since);
             ask = new AssistantAskEntity
             {
-                Id = Guid.NewGuid(), PersonId = person, Assistant = assistant, Part = part, Change = change, Tool = tool?.Name, AskedAt = now, RunsOutAt = now + AskLasts,
+                Id = Guid.NewGuid(), PersonId = person, Assistant = assistant, Part = part, Change = change, Tool = tool?.Name, AskedAt = now, RunsOutAt = now + settings.Get(ServerSettings.AskLasts),
                 Arguments = arguments is null ? null : words.Close(arguments), Says = says is null ? null : words.Close(says),
             };
             db.AssistantAsks.Add(ask);
@@ -118,7 +113,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         var now = clock.GetUtcNow();
         ask.State = yes ? AssistantAskEntity.Yes : AssistantAskEntity.No;
         if (!yes) ask.Arguments = ask.Says = null;
-        else if (ask.Tool is not null) ask.RunsOutAt = now + YesLasts;
+        else if (ask.Tool is not null) ask.RunsOutAt = now + settings.Get(ServerSettings.YesLasts);
         else
         {
             if (hours is not { } lasts) throw RpcErrors.Invalid("hours", "Say how long it lasts.");
@@ -172,7 +167,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
     public async Task TidyAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var (acts, asks) = (now - ActsKept, now.AddDays(-1));
+        var (acts, asks) = (now.AddDays(-settings.Get(ServerSettings.ActsKept)), now.AddDays(-1));
         await db.AssistantActs.Where(a => a.At < acts).ExecuteDeleteAsync(ct);
         await db.AssistantAsks.Where(a => a.RunsOutAt < asks).ExecuteDeleteAsync(ct);
         await db.AssistantGrants.Where(g => g.Until < now).ExecuteDeleteAsync(ct);

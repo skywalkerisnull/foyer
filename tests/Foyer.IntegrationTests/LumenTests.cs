@@ -279,7 +279,7 @@ public class LumenTests(Services services)
     [Fact]
     public async Task A_gateway_that_is_down_slow_or_hangs_up_leaves_a_question_that_can_be_asked_again()
     {
-        await using var foyer = await StartAsync(extra: "--Lumen:LiteLlm:QuietSeconds=1");
+        await using var foyer = await StartAsync(extra: "--Lumen:LiteLlm:QuietSeconds=5");
         using var parent = await foyer.ApiAsync("parent");
         Turn next = new(Down: true);
         foyer.Gateway.Does = (_, _) => next;
@@ -339,6 +339,37 @@ public class LumenTests(Services services)
         using var child = await foyer.ApiAsync("child");
         await AnswerAsync(child, "Me too");
         foreach (var text in new[] { "", " ", new string('a', 2001) }) Assert.Equal(HttpStatusCode.BadRequest, (await child.PostAsJsonAsync("/v1/lumen/questions", new { text }, Ct)).StatusCode);
+    }
+
+    [Fact]
+    [Setting("home.lumen_question"), Setting("home.lumen_history"), Setting("home.lumen_history_letters"), Setting("home.lumen_found"), Setting("home.lumen_drafts"), Setting("home.lumen_at_once"), Setting("home.lumen_tools")]
+    public async Task How_much_it_sends_is_as_whoever_runs_Foyer_says()
+    {
+        await using var foyer = await StartAsync(extra: ["--Lumen:Question=1000", "--Lumen:History=10", "--Lumen:HistoryLetters=15000", "--Lumen:Found=12000", "--Lumen:Drafts=5", "--Lumen:AtOnce=16", "--Lumen:Tools=50"]);
+        using var parent = await foyer.ApiAsync("parent");
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PostAsJsonAsync("/v1/lumen/questions", new { text = new string('a', 1001) }, Ct)).StatusCode);
+        using (var alex = await foyer.SignInAsync("alex")) Assert.Contains("maxlength=\"1000\"", await alex.GetStringAsync("/lumen", Ct), StringComparison.Ordinal);
+
+        // Fewer suggestions than it makes, though all twelve may be made at once.
+        foyer.Gateway.Does = (_, found) => found == 0 ? new(Asks: [.. Enumerable.Range(0, 12).Select(i => ("add_note", (object)new { text = "Buy " + i }))]) : new("Done.");
+        Assert.Equal(5, Drafts(await AnswerAsync(parent, "Add them")).Length);
+
+        // What it reads of one thing is cut.
+        for (var i = 0; i < 40; i++) await NoteAsync(parent, new string('n', 400));
+        foyer.Gateway.Does = (_, found) => found == 0 ? new(Asks: [("read_notes", new { })]) : new("Read.");
+        await AnswerAsync(parent, "Read them");
+        Assert.InRange(MockGateway.LastFound(foyer.Gateway.Asked.Last()).Length, 11_000, 12_500);
+
+        // Ten messages of a conversation at most, and fewer when they're long.
+        foyer.Gateway.Does = (_, _) => new("Yes.");
+        var talk = "";
+        for (var i = 0; i < 8; i++) talk = (await AnswerAsync(parent, "Question " + i, talk: talk)).GetProperty("id").GetString()!;
+        static int Sent(System.Text.Json.Nodes.JsonObject asked) => asked["messages"]!.AsArray().Count(m => m!["role"]!.GetValue<string>() != "system");
+        Assert.InRange(Sent(foyer.Gateway.Asked.Last()), 9, 10);
+        foyer.Gateway.Does = (_, _) => new(new string('y', 9000));
+        for (var i = 0; i < 3; i++) await AnswerAsync(parent, "Long " + i, talk: talk);
+        Assert.InRange(Sent(foyer.Gateway.Asked.Last()), 1, 5);
+        Assert.All(foyer.Gateway.Asked, a => Assert.InRange(MockGateway.Offered(a).Length, 3, 53));
     }
 
     [Fact]

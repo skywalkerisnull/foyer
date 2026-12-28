@@ -8,9 +8,8 @@ namespace Foyer.Host.Parts;
 /// Draws what a part puts round its own pages (<see cref="IHasAround"/>). In a scope, a renderer and a request of its own, so one that fails or dawdles leaves the page as it was. The page's own request isn't for more
 /// than one thread: its query, cookies and items are made the first time they're read, and it's used for another once the page is done.
 /// </summary>
-internal sealed partial class Around(ModuleSet modules, IServiceScopeFactory scopes, IHttpContextAccessor accessor, ILoggerFactory logs)
+internal sealed partial class Around(ModuleSet modules, ISettings settings, IServiceScopeFactory scopes, IHttpContextAccessor accessor, ILoggerFactory logs)
 {
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(1);
     private readonly ILogger log = logs.CreateLogger<Around>();
 
     /// <summary>Both at once. Null is nothing to show: the part has none, runs elsewhere, or it didn't work.</summary>
@@ -59,7 +58,7 @@ internal sealed partial class Around(ModuleSet modules, IServiceScopeFactory sco
             Task<string> drawing;
             var activity = Activity.Current;
             using (ExecutionContext.SuppressFlow()) drawing = Task.Run(() => RenderAsync(what, request, activity), ct);
-            var html = await drawing.WaitAsync(Limit, ct);
+            var html = await drawing.WaitAsync(settings.AnswerWithin(), ct);
             return string.IsNullOrWhiteSpace(html) ? null : new MarkupString(html);
         }
         catch (TimeoutException)

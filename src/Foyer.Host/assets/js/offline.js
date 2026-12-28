@@ -19,6 +19,7 @@
   const saved = root.dataset.saved;                 // sw.js: this is a copy from then
   const standIn = root.dataset.offline !== undefined; // sw.js: this stands in for another page
   const busy = root.dataset.busy !== undefined;      // sw.js: and it's shown because Foyer was asked for too much at once
+  const waits = JSON.parse(root.dataset.waits ?? '{}'); // in ms, where whoever runs Foyer has changed one
   const user = document.querySelector('meta[name=foyer-user]')?.content ?? '';
   const kinds = [], takers = [], senders = [], pages = [], kept = new Set();
   let offline = saved !== undefined || standIn, sending = false, stuck = false;
@@ -132,7 +133,7 @@
 
   document.addEventListener('htmx:beforeSend', event => {
     const form = event.detail.elt;
-    if (form instanceof HTMLFormElement && (takers.some(t => t.mine?.(form)) || kindOf(form.getAttribute('action') ?? ''))) event.detail.xhr.timeout = 8000; // a shop's one bar of signal
+    if (form instanceof HTMLFormElement && (takers.some(t => t.mine?.(form)) || kindOf(form.getAttribute('action') ?? ''))) event.detail.xhr.timeout = waits.form ?? 8000; // a shop's one bar of signal
   });
 
   // Here first (js/foyer.js says "That didn't save" about the rest): a change that can wait is kept instead.
@@ -150,7 +151,7 @@
   // ---- Coming back ----
 
   // Asked of Foyer itself, never the worker's copy.
-  async function live(url, options = {}, wait = 8000) {
+  async function live(url, options = {}, wait = waits.form ?? 8000) {
     const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(wait), ...options, headers: { 'X-Foyer-Live': '1', ...options.headers } });
     if (!response.headers.has('X-Foyer')) throw new Error('not Foyer');
     // Too much at once isn't a no: what waits is kept, and goes later.
@@ -178,7 +179,7 @@
     for (let change; (change = list(OUTBOX).find(c => !kept.has(c.id)));) {
       if (change.user && change.user !== session.who) return false;
       const body = new URLSearchParams([['__RequestVerificationToken', session.token], ...change.fields]);
-      const { response } = await live(change.url, { method: 'POST', body, headers: { 'X-Foyer-Change': change.id, 'X-Foyer-Made': String(change.at ?? '') } }, 20000);
+      const { response } = await live(change.url, { method: 'POST', body, headers: { 'X-Foyer-Change': change.id, 'X-Foyer-Made': String(change.at ?? '') } }, waits.send ?? 20000);
       if (response.status >= 500) throw new Error(String(response.status));
       const at = new URL(response.url);
       let why = at.searchParams.get('error');
@@ -228,13 +229,13 @@
   window.addEventListener('online', reconnect);
   window.addEventListener('offline', wentOffline);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reconnect(); });
-  setInterval(() => { if (!document.hidden) reconnect(); }, 15000);
+  setInterval(() => { if (!document.hidden) reconnect(); }, waits.again ?? 15000);
 
   // ---- Keeping the saved pages fresh ----
 
   // After a page load only every few minutes, but always after a change or an update. Never while someone is tapping about: on
   // an iPhone the worker's saving holds up the next page, so it waits for the screen to be left alone for a few seconds.
-  const SAVED_AT = 'foyer.saved', EVERY = 300000, QUIET = 4000, AGAIN = 20000;
+  const SAVED_AT = 'foyer.saved', EVERY = waits.save ?? 300000, QUIET = 4000, AGAIN = 20000;
   let saving = null, pending = false, active = null;
   function save(loaded) {
     if (loaded && Date.now() - Number(sessionStorage.getItem(SAVED_AT) ?? 0) < EVERY) return;
@@ -296,6 +297,7 @@
   });
 
   const foyer = window.foyer = {
+    waits,
     user, saved, queue, live, signedIn, couldnt, field, save, wentOffline,
     offline: () => offline,
     waiting: () => list(OUTBOX),

@@ -130,7 +130,8 @@ internal sealed class SettingsReader : ISettings
         }
 
         // One that follows another depends on what's kept of that too, so it's worked out each time.
-        var keep = device is null && setting.Follows is null;
+        // And nothing is kept with "nothing", which every reader in the process begins with.
+        var keep = device is null && setting.Follows is null && from != KeptSettings.Nothing;
         if (keep && from.Answers.TryGetValue((setting.Id, person, subject), out var before)) return before;
 
         Add(F.Files, Files(setting.Id, from));

@@ -15,7 +15,7 @@
                 @if (ask.Call.Length > 0)
                 {
                     <p class="says">@(ask.Says.Length > 0 ? ask.Says : "Foyer can't say what this would do. Better to say no.")</p>
-                    <p class="n">It happens once, when the assistant next asks after it. Your yes lasts 15 minutes.</p>
+                    <p class="n">It happens once, when the assistant next asks after it. Your yes lasts @SettingWords.Of(ServerSettings.YesLasts, Settings).</p>
                 }
                 else
                 {
@@ -65,7 +65,7 @@
             {
                 <div class="li"><span class="grow"><strong>@act.Tool</strong><small>@act.AssistantName, @act.PartName, @When(act.At)</small></span><span class="n">@Said(act.Outcome)</span></div>
             }
-            @if (acts.Acts.Count == 0) { <p class="n">Nothing @(From is null ? "yet" : "more"). It's kept for 90 days.</p> }
+            @if (acts.Acts.Count == 0) { <p class="n">Nothing @(From is null ? "yet" : "more"). It's kept for @SettingWords.Of(ServerSettings.ActsKept, Settings).</p> }
             <div class="btns">
                 @if (acts.NextPageToken.Length > 0) { <a class="btn" href="@($"/assistants?from={acts.NextPageToken}{(Looks ? "&looks=true" : "")}#done")">Earlier</a> }
                 <a class="btn" href="@($"/assistants{(Looks ? "" : "?looks=true")}#done")">@(Looks ? "What they've done" : "What they looked at")</a>

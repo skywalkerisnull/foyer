@@ -19,7 +19,7 @@ const FILES = __FILES__;
 const SHELL = 'foyer-shell-' + VERSION + PARTS.map((part) => '-' + part.files).join('');
 const WAITS = 'foyer-waits';
 const PAGES = 'foyer-pages-v1';
-const SLOW = 5000;
+const SLOW = Number('__SLOW__') || 5000; // as whoever runs Foyer has it
 // The Home that's saved is asked for as one to keep, which leaves out the parts that keep nothing on a device. This marks it: one without is from before that.
 const HOME = 'to-keep';
 const OFFLINE = '/_foyer/offline.html';

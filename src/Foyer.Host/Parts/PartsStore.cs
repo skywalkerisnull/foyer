@@ -6,12 +6,10 @@ using Npgsql;
 namespace Foyer.Host.Parts;
 
 /// <summary>Reads and writes <c>home.parts</c>, and reads what adults have said of each person. One short query, kept for a second, answers every "is it there?" and "may they?" on a page.</summary>
-public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets assets, TimeProvider clock) : IParts
+public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets assets, ISettings settings, TimeProvider clock) : IParts
 {
-    private static readonly TimeSpan Keep = TimeSpan.FromSeconds(1);
-    /// <summary>How long the last answer does while the database doesn't.</summary>
-    private static readonly TimeSpan MakeDo = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(2);
+    private TimeSpan Keep => TimeSpan.FromMilliseconds(settings.Get(ServerSettings.PartsKept));
     private readonly SemaphoreSlim turn = new(1, 1);
     private readonly Guid instance = Guid.NewGuid();
     private DateTimeOffset? started;
@@ -29,7 +27,7 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
     public async Task<PartState> StateAsync(string id, ClaimsPrincipal user, string? feature = null, CancellationToken ct = default)
     {
         var known = await KnownAsync(ct);
-        return PartRules.For(known.Parts.GetValueOrDefault(id), user, clock.GetUtcNow(), feature, known.Of(user));
+        return PartRules.For(known.Parts.GetValueOrDefault(id), user, clock.GetUtcNow(), feature, known.Of(user), PartSettings.SilenceOf(settings));
     }
 
     /// <summary>What they may do in a part: nothing in one they can't open.</summary>
@@ -87,7 +85,7 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
     }
 
     private Known LastKnown(Exception? why) =>
-        kept is { } k && clock.GetElapsedTime(k.At) < MakeDo ? k.Known : throw new PartsUnknownException(why);
+        kept is { } k && clock.GetElapsedTime(k.At) < settings.Get(ServerSettings.PartsMakeDo) ? k.Known : throw new PartsUnknownException(why);
 
     private async Task<Known> ReadAsync(CancellationToken ct)
     {
@@ -145,8 +143,8 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
             await RunAsync("""
                 INSERT INTO home.parts AS p (id, adults_only, features, instance, started_at, files, seen_at, let_in_only) VALUES ($1, $2, $3, $4, $5, $6, now(), $7)
                 ON CONFLICT (id) DO UPDATE SET features = excluded.features, instance = excluded.instance, started_at = excluded.started_at, files = excluded.files, seen_at = excluded.seen_at
-                WHERE p.instance IS NULL OR p.instance = excluded.instance OR p.started_at <= excluded.started_at OR p.seen_at < now() - interval '15 seconds'
-                """, ct, part.Id, part.AdultsOnly, part.Features.ToArray(), instance, started, assets.PartHash(part), part.StartsClosed);
+                WHERE p.instance IS NULL OR p.instance = excluded.instance OR p.started_at <= excluded.started_at OR p.seen_at < now() - $8::interval
+                """, ct, part.Id, part.AdultsOnly, part.Features.ToArray(), instance, started, assets.PartHash(part), part.StartsClosed, PartSettings.SilenceOf(settings));
         }
     }
 
@@ -185,13 +183,14 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
 public sealed class PartsUnknownException(Exception? why) : Exception("The database didn't answer.", why);
 
 /// <summary>Says every few seconds that the parts here are running, and says so when they stop.</summary>
-internal sealed class Heartbeat(PartsStore parts, TimeProvider clock, ILogger<Heartbeat> log) : BackgroundService
+internal sealed class Heartbeat(PartsStore parts, ISettings settings, TimeProvider clock, ILogger<Heartbeat> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
-        using var timer = new PeriodicTimer(PartRules.Beat, clock);
+        using var timer = new PeriodicTimer(settings.Get(PartSettings.Beat), clock);
         do
         {
+            timer.Period = settings.Get(PartSettings.Beat);
             try
             {
                 await parts.BeatAsync(stopping);
@@ -213,7 +212,7 @@ internal sealed class Heartbeat(PartsStore parts, TimeProvider clock, ILogger<He
         }
         catch (Exception ex)
         {
-            log.LogWarning(ex, "Couldn't record that these parts have stopped. Others will notice within {Silence}.", PartRules.Silence);
+            log.LogWarning(ex, "Couldn't record that these parts have stopped. Others will notice within {Silence}.", PartSettings.SilenceOf(settings));
         }
     }
 }

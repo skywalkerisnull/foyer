@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using Foyer.Host.Auth;
+using Foyer.Host.Home;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -149,7 +150,6 @@ internal static class Pipeline
     /// </summary>
     public static void UseTooBig(this WebApplication app) => app.Use(async (context, next) =>
     {
-        const long MostRead = 200 * 1024 * 1024;
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is not { IsReadOnly: false, MaxRequestBodySize: { } most } limit || !(context.Request.ContentLength > most)
             || context.User.Identity?.IsAuthenticated != true || AuthSetup.IsApiRequest(context.Request) || AuthSetup.IsHubRequest(context.Request))
         {
@@ -158,16 +158,21 @@ internal static class Pipeline
         }
 
         limit.MaxRequestBodySize = null;
-        var read = 0L;
-        while (read < MostRead && await context.Request.BodyReader.ReadAsync(context.RequestAborted) is var part)
-        {
-            read += part.Buffer.Length;
-            context.Request.BodyReader.AdvanceTo(part.Buffer.End);
-            if (part.IsCompleted) break;
-        }
-
+        await ReadAwayAsync(context.Request.BodyReader, context.RequestServices.GetRequiredService<ISettings>().Get(ServerSettings.FormTooBig), context.RequestAborted);
         context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
     });
+
+    /// <summary>Reads to the end, or until there's been enough, and keeps none of it.</summary>
+    internal static async Task ReadAwayAsync(System.IO.Pipelines.PipeReader body, long enough, CancellationToken ct)
+    {
+        var read = 0L;
+        while (read < enough && await body.ReadAsync(ct) is var part)
+        {
+            read += part.Buffer.Length;
+            body.AdvanceTo(part.Buffer.End);
+            if (part.IsCompleted) break;
+        }
+    }
 
     /// <summary>When the API refuses a page's token, sign in again; when it forbids the call, say so.</summary>
     public static void UseApiFailures(this WebApplication app) => app.Use(async (context, next) =>

@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json.Nodes;
+using Foyer.Host.Home;
 using Foyer.Host.Lumen;
 using Foyer.Host.Parts;
 namespace Foyer.Host.Models;
@@ -14,13 +15,9 @@ internal sealed record Question(string Use, string Instructions, string Text, st
 /// Answers a part's question for one of its uses, in the front. Everything that could stop it comes before anything is sent: whether it's on, which model was chosen, whether an adult agreed to who
 /// receives that, the names to hide, and how many there have been today. Lumen goes by the same choices, hiding and gateway (<see cref="LumenWriter"/>), with its tools besides.
 /// </summary>
-internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, ModuleSet modules, IParts parts, IModelCount count, IZones zones, TimeProvider clock, IConfiguration configuration, ILogger<ModelDesk> log)
+internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, ModuleSet modules, IParts parts, IModelCount count, IZones zones, TimeProvider clock, IConfiguration configuration, ISettings settings, ILogger<ModelDesk> log)
 {
-    /// <summary>For a whole answer.</summary>
-    public static readonly TimeSpan Longest = TimeSpan.FromMinutes(3);
-    private const int MostLetters = 100_000, MostTokens = 16_000;
-
-    public static bool IsTooLong(Question question) => question.Instructions.Length + question.Text.Length > MostLetters;
+    public static bool IsTooLong(Question question, ISettings settings) => question.Instructions.Length + question.Text.Length > settings.Get(ServerSettings.ModelLetters);
 
     public async Task<ModelState> StateAsync(string use, bool alone, CancellationToken ct)
     {
@@ -56,7 +53,7 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
     public async Task<ModelAnswer<string>> AskAsync(Question question, CancellationToken ct)
     {
         var (its, to, why) = await ReadyAsync(question.Use, question.Alone, ct);
-        why ??= question.Names is null ? NoAnswer.NothingHidden : IsTooLong(question) ? NoAnswer.TooLong : null;
+        why ??= question.Names is null ? NoAnswer.NothingHidden : IsTooLong(question, settings) ? NoAnswer.TooLong : null;
         var day = Today;
         why ??= await CountedAsync(() => count.TakeAsync(question.Use, day, ADay(its), ct));
         if (why is not null) return new(null, to?.SentTo, why);
@@ -65,7 +62,7 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
         Outgoing? going = null;
         try
         {
-            using var limit = new CancellationTokenSource(Longest, clock);
+            using var limit = new CancellationTokenSource(settings.Get(ServerSettings.ModelAnswer), clock);
             using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
             // The gateway may have been a while saying what it has, and a yes can have been taken back since.
             var (_, now, whyNow) = await AllowedAsync(question.Use, question.Alone, ct);
@@ -76,7 +73,7 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
             going.Say("system", question.Instructions, question.Schema is null ? "" : $"\n\nAnswer with JSON alone, to this schema: {question.Schema}");
             going.Say("user", question.Text);
             var (said, end) = (new System.Text.StringBuilder(), (Ending?)null);
-            await foreach (var piece in gateway.AskAsync(going, [], false, Math.Clamp(question.Longest, 1, MostTokens), question.Schema is null ? null : JsonNode.Parse(question.Schema), either.Token))
+            await foreach (var piece in gateway.AskAsync(going, [], false, Math.Clamp(question.Longest, 1, settings.Get(ServerSettings.ModelTokens)), question.Schema is null ? null : JsonNode.Parse(question.Schema), either.Token))
             {
                 said.Append(piece.Text);
                 end = piece.End ?? end;
@@ -123,14 +120,14 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
     private async Task<(ModelUse Use, Model? To, NoAnswer? Why)> AllowedAsync(string id, bool alone, CancellationToken ct)
     {
         var use = modules.ModelUses.First(u => u.Id == id && !ModuleSet.IsChat(u));
-        if (!configuration.GetValue<bool>(LumenSettings.OnKey) || !LumenOptions.IsSet(configuration) || !await parts.IsOnAsync(ModuleSet.PartOf(use), ct)) return (use, null, NoAnswer.Off);
+        if (!settings.Get(LumenSettings.On) || !LumenOptions.IsSet(configuration) || !await parts.IsOnAsync(ModuleSet.PartOf(use), ct)) return (use, null, NoAnswer.Off);
         if (alone && !use.Background) return (use, null, NoAnswer.NobodyAsking);
         if (choices.AgreedFor(ModuleSet.PartOf(use)).Count == 0) return (use, null, NoAnswer.Off);
         if (choices.For(use).Model is not { } model) return (use, null, NoAnswer.NoModel);
         return (use, model, choices.Agreed(use, model.SentTo) ? null : NoAnswer.NotAgreed);
     }
 
-    private int ADay(ModelUse use) => configuration.GetValue(LumenSettings.ADayKey(use.Id), use.ADay);
+    private int ADay(ModelUse use) => settings.Get(LumenSettings.ADayOf(use));
 
     /// <summary>The household's: a use is everyone's together.</summary>
     private DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zones.Home).DateTime);

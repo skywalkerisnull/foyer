@@ -193,7 +193,7 @@ message GetLumenConversationResponse {
 message AskLumenRequest {
   // Empty for a new conversation.
   string conversation_id = 1;
-  // Required, up to 2000 characters, unless it's asking again.
+  // Required, up to 2000 characters or as many as whoever runs Foyer has set, unless it's asking again.
   string text = 2;
   // The id of the part they were in: its tools are at hand from the start. Used for a new conversation. One Lumen can't look in is ignored.
   string part = 3;

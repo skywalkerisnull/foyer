@@ -6,11 +6,12 @@ using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Foyer.Host.Data;
+using Foyer.Host.Home;
 
 namespace Foyer.Host.Connections;
 
 /// <summary>Home Assistant's REST API, at the one address an adult gave, with the token they made there.</summary>
-internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, ConnectionStore store, ILogger<HomeAssistantLink> log) : IHomeAssistant
+internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, ConnectionStore store, ISettings settings, ILogger<HomeAssistantLink> log) : IHomeAssistant
 {
     public const string Client = "home-assistant";
     private const string Config = "api/config", States = "api/states", History = "api/history/period/";
@@ -19,7 +20,6 @@ internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, Conn
     internal const string Forecasts = "api/services/weather/get_forecasts?return_response";
 
     /// <summary>A large house has a few thousand things, and a day of a busy sensor is long.</summary>
-    private const int MostOfAList = 16 << 20;
 
     public async Task<bool> IsConnectedAsync(CancellationToken ct = default) => await store.FindAsync(ConnectionStore.HomeAssistant, null, ct) is { State: not ConnectionEntity.NeedsAgain };
 
@@ -112,7 +112,7 @@ internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, Conn
     {
         if (!MaySend(method, path)) throw new ArgumentException("Foyer never asks that of Home Assistant.", nameof(path));
         using var http = clients.CreateClient(Client);
-        if (path == States || path.StartsWith(History, StringComparison.Ordinal)) http.MaxResponseContentBufferSize = MostOfAList;
+        if (path == States || path.StartsWith(History, StringComparison.Ordinal)) http.MaxResponseContentBufferSize = settings.Get(ServerSettings.HouseListSize);
         using var request = new HttpRequestMessage(method, new Uri(new Uri(address), path)) { Content = body };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         try

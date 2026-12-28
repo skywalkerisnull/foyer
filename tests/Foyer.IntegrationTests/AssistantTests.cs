@@ -4,6 +4,7 @@ using System.Net;
 using System.Reflection;
 using System.Text;
 using Foyer.Tests;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -237,6 +238,50 @@ public class AssistantTests(Services services)
         await CallAsync(helper, "ask_for_access", new() { ["part"] = "beta" });
         for (var i = 0; i < 3; i++) (await AnswerAsync(person, yes: false)).EnsureSuccessStatusCode();
         Assert.StartsWith("They've said no several times", (await CallAsync(helper, "shout", new() { ["text"] = "more" })).Text);
+    }
+
+    [Fact]
+    [Setting("home.asks_waiting"), Setting("home.noes_until_pause"), Setting("home.no_lasts"), Setting("home.ask_lasts"), Setting("home.yes_lasts"), Setting("home.between_asks"), Setting("home.assistant_acts_kept")]
+    public async Task How_much_and_how_long_it_may_ask_is_as_whoever_runs_Foyer_says()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, "--Home:AsksWaiting=5", "--Home:NoesUntilPause=2", "--Home:NoLasts=02:00:00", "--Home:AskLasts=02:00:00", "--Home:YesLasts=00:30:00", "--Home:BetweenAsks=00:10:00", "--Home:AssistantActsKept=100");
+        async Task<object?> SqlAsync(string sql)
+        {
+            await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+            await using var command = data.CreateCommand(sql);
+            return await command.ExecuteScalarAsync(Ct);
+        }
+
+        using var person = await foyer.ApiAsync("parent");
+        (await person.PostAsJsonAsync("/v1/push-devices", new { endpoint = "https://push.example.com/a", p256dh = "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth = "tBHItJI5svbpez7KI4CCXg" }, Ct)).EnsureSuccessStatusCode();
+        await using var helper = await ConnectAsync(foyer, "parent");
+        await LetAsync(helper, person, "alpha", true);
+        var asked = await Task.WhenAll(Enumerable.Range(0, 12).Select(i => CallAsync(helper, "shout", new() { ["text"] = $"n{i}" })));
+        Assert.Equal(5, asked.Count(a => a.Text.StartsWith("Held:", StringComparison.Ordinal)));
+        Assert.Equal(5L, await SqlAsync("SELECT count(*) FROM home.assistant_asks WHERE state = 0 AND runs_out_at BETWEEN now() + interval '119 minutes' AND now() + interval '121 minutes'"));
+        Assert.Single(foyer.Pushes.Sent);
+
+        (await AnswerAsync(person)).EnsureSuccessStatusCode();
+        Assert.Equal(1L, await SqlAsync("SELECT count(*) FROM home.assistant_asks WHERE runs_out_at BETWEEN now() + interval '29 minutes' AND now() + interval '31 minutes'"));
+        // Seven minutes on it isn't told again, as it would be usually; eleven on it is.
+        await SqlAsync("UPDATE home.assistant_asks SET asked_at = asked_at - interval '7 minutes'");
+        await CallAsync(helper, "shout", new() { ["text"] = "later" });
+        Assert.Single(foyer.Pushes.Sent);
+        await SqlAsync("UPDATE home.assistant_asks SET asked_at = asked_at - interval '11 minutes'");
+        for (var i = 0; i < 2; i++) (await AnswerAsync(person, yes: false)).EnsureSuccessStatusCode();
+        // Ninety minutes after two noes it still has to wait.
+        await SqlAsync("UPDATE home.assistant_asks SET asked_at = now() - interval '90 minutes'");
+        Assert.StartsWith("They've said no several times", (await CallAsync(helper, "shout", new() { ["text"] = "more" })).Text);
+        await SqlAsync("UPDATE home.assistant_asks SET asked_at = now() - interval '121 minutes'");
+        Assert.StartsWith("Held:", (await CallAsync(helper, "shout", new() { ["text"] = "more" })).Text);
+        Assert.Equal(2, foyer.Pushes.Sent.Count);
+
+        // What it did goes after a hundred days, and not after ninety-five.
+        await SqlAsync("INSERT INTO home.assistant_acts (person_id, assistant, part, tool, looked, outcome, at) SELECT id, 'helper', 'alpha', 'add_note', false, 1, now() - make_interval(days => d) FROM home.people, unnest(ARRAY[95, 101]) d WHERE subject = 'test-parent'");
+        await using var scope = foyer.Front.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<Foyer.Host.Assistants.AssistantStore>().TidyAsync(Ct);
+        Assert.Equal(1L, await SqlAsync("SELECT count(*) FROM home.assistant_acts WHERE at < now() - interval '90 days'"));
+        Assert.Contains("kept for 100 days", await (await foyer.SignInAsync("alex")).GetStringAsync("/assistants", Ct), StringComparison.Ordinal);
     }
 
     [Fact]

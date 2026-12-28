@@ -61,7 +61,7 @@ internal sealed class ModelsHere(ModelDesk desk, ModuleSet modules, IHttpContext
 }
 
 /// <summary>In a part's own container, which has neither the gateway nor its key: the front is asked (<see cref="ModelsSetup.MapModelsDoor"/>).</summary>
-internal sealed partial class ModelsAtFront(IHttpClientFactory clients, ModelProof proof, IConfiguration configuration, ModuleSet modules, IHttpContextAccessor accessor, ILogger<ModelsAtFront> log) : AskedModels(modules, accessor)
+internal sealed partial class ModelsAtFront(IHttpClientFactory clients, ModelProof proof, IConfiguration configuration, ISettings settings, ModuleSet modules, IHttpContextAccessor accessor, ILogger<ModelsAtFront> log) : AskedModels(modules, accessor)
 {
     public const string Client = "foyer-models";
 
@@ -69,7 +69,7 @@ internal sealed partial class ModelsAtFront(IHttpClientFactory clients, ModelPro
         await PutAsync<ModelState>(ModelsSetup.State, new(use, "", "", "", null, 1, null, alone), ct) ?? new(null, NoAnswer.NotAnswering);
 
     protected override async Task<ModelAnswer<string>> SendAsync(Question question, CancellationToken ct) =>
-        ModelDesk.IsTooLong(question) ? new(null, null, NoAnswer.TooLong) : await PutAsync<ModelAnswer<string>>(ModelsSetup.Ask, question, ct) ?? new(null, null, NoAnswer.NotAnswering);
+        ModelDesk.IsTooLong(question, settings) ? new(null, null, NoAnswer.TooLong) : await PutAsync<ModelAnswer<string>>(ModelsSetup.Ask, question, ct) ?? new(null, null, NoAnswer.NotAnswering);
 
     private async Task<T?> PutAsync<T>(string path, Question question, CancellationToken ct) where T : class
     {

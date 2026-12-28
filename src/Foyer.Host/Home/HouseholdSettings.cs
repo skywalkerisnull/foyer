@@ -33,6 +33,9 @@ internal static class HomeSettings
         Setting.Choice("home.assistant_grant", "Home:AssistantGrant", "Assistants: how long to offer first", "What's chosen to begin with when one asks to use a part. You can always choose another.", "720", [("1", "an hour"), ("24", "a day"), ("720", "30 days"), ("0", "until I take it back")])
             with { Lowest = SettingLevel.Person, Group = "Assistants" };
 
+    public static Setting<bool> Assistants { get; } =
+        Setting.Flag("home.assistants", AssistantsOn, "Assistants", "Off, none can connect or do anything. What each was allowed is kept for when it's back on.", on: true) with { Group = "Assistants", Everyday = true };
+
     public static IReadOnlyList<Setting> All { get; } =
     [
         TimeZone,
@@ -44,9 +47,10 @@ internal static class HomeSettings
         .. Notifications.QuietHours.All,
         HouseWeeks.Setting,
         .. HouseSettings.All,
-        Setting.Flag("home.assistants", AssistantsOn, "Assistants", "Off, none can connect or do anything. What each was allowed is kept for when it's back on.", on: true) with { Group = "Assistants", Everyday = true },
+        Assistants,
         .. Lumen.LumenSettings.Ours,
         .. Infrastructure.RequestLimits.All,
+        .. ServerSettings.All,
     ];
 }
 
@@ -102,7 +106,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     public static readonly TimeSpan TriedFor = TimeSpan.FromMinutes(10);
 
     /// <summary>Until it's in use in every container, a page that loads shows nothing.</summary>
-    private static readonly TimeSpan InUseAfter = TimeSpan.FromSeconds(5);
+    private TimeSpan InUseAfter => reader.Get(ServerSettings.SettingsLook) + TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// Begins: what the server's files say of the parts here is written down for the other containers, what an older version was told is taken up, and what's chosen is in memory before anything is answered.
@@ -647,13 +651,11 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
 }
 
 /// <summary>Takes up what's been changed in another container. Without the database, what was last read holds.</summary>
-internal sealed class SettingsWatch(HouseholdSettings settings, TimeProvider clock, ILogger<SettingsWatch> log) : BackgroundService
+internal sealed class SettingsWatch(HouseholdSettings settings, SettingsReader reader, TimeProvider clock, ILogger<SettingsWatch> log) : BackgroundService
 {
-    private static readonly TimeSpan Every = TimeSpan.FromSeconds(2);
-
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
-        using var timer = new PeriodicTimer(Every, clock);
+        using var timer = new PeriodicTimer(reader.Get(ServerSettings.SettingsLook), clock);
         var failing = false;
         try
         {
@@ -662,6 +664,7 @@ internal sealed class SettingsWatch(HouseholdSettings settings, TimeProvider clo
                 try
                 {
                     await settings.TakeUpAsync(stopping);
+                    timer.Period = reader.Get(ServerSettings.SettingsLook);
                     failing = false;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)

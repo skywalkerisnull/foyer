@@ -180,10 +180,13 @@ public sealed class Arrangement : IAsyncDisposable
 public sealed class Recorded : IPushTransport
 {
     public System.Collections.Concurrent.ConcurrentQueue<(string Endpoint, Notice Notice)> Sent { get; } = new();
+    /// <summary>How long each may wait for its phone.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<TimeSpan> Lives { get; } = new();
 
     public Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, string? key, TimeSpan timeToLive, bool urgent, CancellationToken ct)
     {
         Sent.Enqueue((device.Endpoint, notice));
+        Lives.Enqueue(timeToLive);
         return Task.FromResult(PushOutcome.Delivered);
     }
 }
