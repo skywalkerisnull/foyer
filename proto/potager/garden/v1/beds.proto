@@ -72,6 +72,8 @@ enum Mark {
   MARK_NEEDS_FILLING = 2;
   // Something in it is ready to pick.
   MARK_READY = 3;
+  // Frost's likely tonight, and something in it would be harmed.
+  MARK_FROST = 4;
 }
 
 // What was left in a wicking box when somebody looked: a guess in three words, or what its float showed.

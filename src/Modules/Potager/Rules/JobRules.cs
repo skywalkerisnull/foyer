@@ -1,4 +1,5 @@
 using System.Globalization;
+using Potager.Contracts.Garden.V1;
 
 namespace Potager.Rules;
 
@@ -27,7 +28,9 @@ public sealed record BoxToFill(Guid Id, string Name, Level? Level, string Area =
 
 /// <param name="Whole">It goes in as a seedling, a clove or a cutting rather than as seed.</param>
 /// <param name="LastStarted">The latest any of it went in.</param>
-public sealed record PlantToSow(Guid Id, string Name, bool Whole, SowingWindow? Window, DateOnly? LastStarted);
+/// <param name="EveryDays">How long after one lot the next is sown.</param>
+/// <param name="Advised">What's said of starting it today; null, and its months are all there is to go by.</param>
+public sealed record PlantToSow(Guid Id, string Name, bool Whole, SowingWindow? Window, DateOnly? LastStarted, int? EveryDays = null, Advised? Advised = null);
 
 public sealed record PlantToPick(Guid PlantingId, string Name, string? Bed, DateOnly? ReadyOn, DateOnly? LastPicked, string Area = "");
 
@@ -96,10 +99,12 @@ public static class JobRules
 
     private static DueJob? Sow(PlantToSow p, DateOnly? ticked, DateOnly today)
     {
+        if (p.Advised?.Advice is Advice.Wait or Advice.Soon) return null;
+        if (Succession.Due(p.Window, p.EveryDays, p.LastStarted, ticked, today) is { } again) return new(new(JobSort.Sow, p.Id), $"{(p.Whole ? "Plant" : "Sow")} more {Name(p.Name)}", $"The last lot went in {(again.Ago == 1 ? "yesterday" : $"{again.Ago} days ago")}", false, again.From);
         // What can go in all year has no time it must.
         if (p.Window is not { } window || window.Around(today) is not { } open || p.LastStarted >= open.First || ticked >= open.First) return null;
         var pressing = window.IsLastWeeks(today);
-        return new(new(JobSort.Sow, p.Id), SowTitle(p.Name, p.Whole), $"{(pressing ? "Last weeks: until" : "Until")} {Day(open.Last, today)}", pressing, open.First);
+        return new(new(JobSort.Sow, p.Id), SowTitle(p.Name, p.Whole), p.Advised is { Advice: Advice.NowUnderCover, Why: var cover } ? cover : $"{(pressing ? "Last weeks: until" : "Until")} {Day(open.Last, today)}", pressing, open.First);
     }
 
     public static string SowTitle(string plant, bool whole) => $"{(whole ? "Plant" : "Sow")} {Name(plant)}";

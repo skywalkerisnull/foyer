@@ -65,6 +65,28 @@ public sealed class FillNoticeEntity
     public bool Empty { get; set; }
 }
 
+/// <summary>That someone has been told that a plant can go in.</summary>
+public sealed class SowNoticeEntity
+{
+    public Guid PlantId { get; set; }
+    public string Subject { get; set; } = "";
+    /// <summary>When this run of its months began, or when it was time for the next lot.</summary>
+    public DateOnly FromOn { get; set; }
+    /// <summary>That these are its last weeks, rather than that it can go in.</summary>
+    public bool LastWeeks { get; set; }
+}
+
+/// <summary>A night whose frost someone has been told of, and which may have to be taken back.</summary>
+public sealed class FrostNightEntity
+{
+    public DateOnly Night { get; set; }
+    public string Subject { get; set; } = "";
+    /// <summary>It's been taken back.</summary>
+    public bool CalledOff { get; set; }
+    /// <summary>It came back into the forecast, and they've been told of it a second time. There's no third.</summary>
+    public bool Again { get; set; }
+}
+
 /// <summary>What a change to the map changes about a bed.</summary>
 public sealed record BedPlace(short Shape, int? WidthCm, int? LengthCm, Guid? AreaId, int? XCm, int? YCm, short? TurnDeg);
 
@@ -130,7 +152,41 @@ public sealed class PlantEntity
     /// <summary>How long its seed keeps, in years.</summary>
     public short? SeedKeepsYears { get; set; }
     public short Family { get; set; }
+    public short Frost { get; set; }
+    public short? SowEveryDays { get; set; }
+    public short? MinSoilC { get; set; }
+    /// <summary>Which of the starting plants it is, whatever it's called now; null for the family's own.</summary>
+    public string? Key { get; set; }
+    /// <summary>The climate its months are for; null once the family has changed them.</summary>
+    public short? MonthsFor { get; set; }
+    /// <summary>Its days to harvest are the ones it first came with, from before they were looked up again. Never once the family has changed them.</summary>
+    public bool OldDays { get; set; }
+    /// <summary>The same of its spacing.</summary>
+    public bool OldSpacing { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>A starting plant's days to harvest and spacing. Read from sources and never changed by the family: theirs are on the plant. Empty where there's no source.</summary>
+public sealed class PlantFiguresEntity
+{
+    public string PlantKey { get; set; } = "";
+    public short? DaysFrom { get; set; }
+    public short? DaysTo { get; set; }
+    public short? SpacingFromCm { get; set; }
+    public short? SpacingToCm { get; set; }
+    public string Source { get; set; } = "";
+}
+
+/// <summary>When a starting plant can be started in one climate. Read from sources and never changed by the family: theirs are on the plant.</summary>
+public sealed class PlantMonthsEntity
+{
+    public string PlantKey { get; set; } = "";
+    public short Climate { get; set; }
+    public short SowFrom { get; set; }
+    public short SowTo { get; set; }
+    public string Source { get; set; } = "";
+    /// <summary>What two months can't say: "Seedlings can go in until March."</summary>
+    public string Note { get; set; } = "";
 }
 
 public sealed class PlantingEntity

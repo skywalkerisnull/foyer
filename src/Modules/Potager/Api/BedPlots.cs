@@ -30,19 +30,19 @@ internal static class BedPlots
     public static IEnumerable<Grown> Grown(IEnumerable<PlantingEntity> plantings) => plantings.Where(p => p.FinishedOn is not null).Select(p => new Grown((Family)p.Plant.Family, p.Plant.Name, p.StartedOn, p.FinishedOn!.Value, p.Plot));
 
     /// <summary>What's worth knowing about each that's growing: which others its place lies over, and whether its family was there too lately.</summary>
-    public static async Task<ILookup<Guid, string>> WarningsAsync(PotagerDbContext db, IEnumerable<PlantingEntity> plantings, CancellationToken ct)
+    public static async Task<ILookup<Guid, string>> WarningsAsync(PotagerDbContext db, IEnumerable<PlantingEntity> plantings, int rest, CancellationToken ct)
     {
         PlantingEntity[] growing = [.. plantings.Where(p => p is { FinishedOn: null, BedId: not null })];
         if (growing.Length == 0) return Array.Empty<PlantingEntity>().ToLookup(p => p.Id, _ => "");
         Guid?[] beds = [.. growing.Select(p => p.BedId).Distinct()];
         var there = (await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => beds.Contains(p.BedId)).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.BedId);
-        return growing.SelectMany(p => About(p, [.. there[p.BedId]]).Select(says => (p.Id, says))).ToLookup(p => p.Id, p => p.says);
+        return growing.SelectMany(p => About(p, [.. there[p.BedId]], rest).Select(says => (p.Id, says))).ToLookup(p => p.Id, p => p.says);
     }
 
-    private static IEnumerable<string> About(PlantingEntity p, PlantingEntity[] there)
+    private static IEnumerable<string> About(PlantingEntity p, PlantingEntity[] there, int rest)
     {
         var over = p.Plot is not { } plot ? [] : there.Where(o => o.Id != p.Id && o.FinishedOn is null && o.Plot?.Overlaps(plot) == true).Select(o => JobRules.Name(o.Plant.Name)).Distinct().ToList();
         if (over.Count > 0) yield return $"This overlaps the {(over.Count == 1 ? over[0] : string.Join(", ", over[..^1]) + " and the " + over[^1])}.";
-        if (Rotation.In((BedKind)p.Bed!.Kind) && Rotation.Before((Family)p.Plant.Family, p.StartedOn, p.Plot, Grown(there)) is { } before) yield return Rotation.Says(before);
+        if (Rotation.In((BedKind)p.Bed!.Kind) && Rotation.Before((Family)p.Plant.Family, p.StartedOn, p.Plot, Grown(there), rest) is { } before) yield return Rotation.Says(before, rest);
     }
 }

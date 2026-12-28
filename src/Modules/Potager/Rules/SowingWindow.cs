@@ -23,6 +23,9 @@ public readonly record struct SowingWindow(int From, int To)
         return (new(opened, From, 1), new(closes, To, DateTime.DaysInMonth(closes, To)));
     }
 
+    /// <summary>The day it next opens; null when it's open.</summary>
+    public DateOnly? Opens(DateOnly on) => Has(on.Month) ? null : new(From > on.Month ? on.Year : on.Year + 1, From, 1);
+
     /// <summary>Open now, and closing within three weeks.</summary>
     public bool IsLastWeeks(DateOnly on) => Around(on) is { } open && open.Last.DayNumber - on.DayNumber < LastWeeks;
 }
