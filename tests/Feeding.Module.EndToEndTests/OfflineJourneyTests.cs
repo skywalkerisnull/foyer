@@ -439,6 +439,10 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await Button(page, "Save").ClickAsync();
         Assert.Equal("Use 0 to 50 °C.", await room.EvaluateAsync<string>("box => box.validationMessage"));
         await room.FillAsync("21,5");
+        await page.GetByLabel("Temperature, °C", new() { Exact = true }).FillAsync("");
+        await Button(page, "Save").ClickAsync();
+        Assert.Equal("Enter the baby's temperature too, or clear the room's.", await page.GetByLabel("Temperature, °C", new() { Exact = true }).EvaluateAsync<string>("box => box.validationMessage"));
+        await page.GetByLabel("Temperature, °C", new() { Exact = true }).FillAsync("37.1");
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today .waits li")).ToContainTextAsync("37.1 °C");
         await BackAsync(app, visit);

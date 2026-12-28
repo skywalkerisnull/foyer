@@ -92,6 +92,11 @@ public class MeasurementsTests(Containers containers)
         Assert.Equal((ScaleKind.Unspecified, LengthMethod.Unspecified, LengthPosture.Unspecified), (both.Scale, both.LengthMethod, both.LengthPosture));
         var hot = await api.PostAsync<Measurement>("measurements", new Measurement { TemperatureC = 37, RoomTemperatureC = 22 });
         hot.ClearRoomTemperatureC();
+        hot = await api.PutAsync<Measurement>($"measurements/{hot.Id}", hot);
+        Assert.Equal(22, hot.RoomTemperatureC); // Left out is as it was.
+        hot.NoRoomTemperature = true;
+        Assert.Equal(["no_room_temperature"], (await api.RefusedAsync(HttpMethod.Put, $"measurements/{hot.Id}", hot)).Keys);
+        hot.ClearRoomTemperatureC();
         Assert.False((await api.PutAsync<Measurement>($"measurements/{hot.Id}", hot)).HasRoomTemperatureC);
 
         // Each is only of what it's of.
@@ -103,6 +108,26 @@ public class MeasurementsTests(Containers containers)
         await Refused("room_temperature_c", new() { WeightKg = 7, RoomTemperatureC = 20 });
         await Refused("room_temperature_c", new() { TemperatureC = 37, RoomTemperatureC = 72 });
         await Refused("room_temperature_c", new() { TemperatureC = 37, RoomTemperatureC = double.NaN });
+    }
+
+    /// <summary>Whoever was written before there were such fields, or has nothing to say of them, takes nothing away.</summary>
+    [Fact]
+    public async Task What_a_change_leaves_out_stays_as_it_was()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct);
+        var at = DateTime.UtcNow.AddHours(-3);
+        var (grown, hot) = (new GrowthMeasurement { DateTime = at, WeightGrams = 7700, HeightCentimetres = 67, ScaleType = WeightScaleType.HospitalGrade, HeightMethod = HeightMeasureMethod.MeasuringTape, IsMeasuredLyingDown = false },
+            new TemperatureMeasurement { DateTime = at, TemperatureCelsius = 37, RoomTemperature = 25 });
+        db.AddRange(grown, hot);
+        await db.SaveChangesAsync(Ct);
+        var (was, warm) = (await api.GetAsync<Measurement>($"measurements/{grown.Id}"), await api.GetAsync<Measurement>($"measurements/{hot.Id}"));
+        await api.PutAsync<Measurement>($"measurements/{was.Id}", new Measurement { Id = was.Id, Time = was.Time, UpdateTime = was.UpdateTime, WeightKg = 7.75, LengthCm = 67 });
+        await api.PutAsync<Measurement>($"measurements/{warm.Id}", new Measurement { Id = warm.Id, Time = warm.Time, UpdateTime = warm.UpdateTime, TemperatureC = 37.4 });
+        (was, warm) = (await api.GetAsync<Measurement>($"measurements/{was.Id}"), await api.GetAsync<Measurement>($"measurements/{warm.Id}"));
+        Assert.Equal((7.75, ScaleKind.Hospital, LengthMethod.Tape, LengthPosture.Standing), (was.WeightKg, was.Scale, was.LengthMethod, was.LengthPosture));
+        Assert.Equal((37.4, 25), (warm.TemperatureC, warm.RoomTemperatureC));
     }
 
     /// <summary>It writes a usual answer whether or not anyone chose it, so that isn't said to have been chosen. Any other had to be.</summary>
