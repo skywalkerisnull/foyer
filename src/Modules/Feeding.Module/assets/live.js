@@ -6,17 +6,13 @@
   let latest = '', busy = false, owed = false, hub;
 
   const swap = (old, fresh) => {
-    // Where each strip was scrolled to, and what had the focus.
-    const strips = [...old.querySelectorAll('.over')].map(s => [s.closest('[data-day]')?.dataset.day, s.scrollLeft]);
     const opened = [...old.querySelectorAll('details[open][id]')].map(d => d.id);
     const at = old.contains(document.activeElement) && (document.activeElement.getAttribute('href') ?? document.activeElement.getAttribute('formaction'));
     const focused = document.activeElement;
+    // A row left with less to say stays as tall: what's below it doesn't move up under a finger, where Give would be another medicine's.
+    for (const row of old.querySelectorAll('[data-tall]')) fresh.querySelector(`[data-tall="${row.dataset.tall}"]`)?.style.setProperty('min-height', `${row.getBoundingClientRect().height}px`);
     old.replaceWith(fresh);
     document.dispatchEvent(new CustomEvent('feeding:swapped', { detail: { old, fresh, focused } }));
-    for (const [day, left] of strips) {
-      const strip = fresh.querySelector(`[data-day="${day}"] .over`);
-      if (strip) { strip.dataset.at = 'kept'; strip.scrollLeft = left; }
-    }
     if (at) [...fresh.querySelectorAll('a, button[formaction]')].find(a => (a.getAttribute('href') ?? a.getAttribute('formaction')) === at)?.focus({ preventScroll: true });
     for (const id of opened) { const d = fresh.querySelector('#' + id); if (d) d.open = true; }
     window.htmx?.process(fresh);
@@ -81,7 +77,11 @@
       for (const old of document.querySelectorAll('[data-medicine]')) {
         const fresh = next.querySelector(`[data-medicine="${old.dataset.medicine}"]`);
         if (fresh) old.replaceWith(document.importNode(fresh, true));
-        else old.textContent = 'No longer given';
+        else {
+          const row = old.closest('[data-tall]');
+          if (row) row.style.minHeight = `${row.getBoundingClientRect().height}px`; // As in swap.
+          old.textContent = 'No longer given';
+        }
       }
       document.dispatchEvent(new CustomEvent('feeding:states', { detail: { asked: true } }));
     } catch { document.dispatchEvent(new CustomEvent('feeding:states', { detail: { asked: false } })); } finally { asking = false; }

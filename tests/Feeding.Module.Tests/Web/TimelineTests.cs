@@ -68,6 +68,22 @@ public class TimelineTests(Containers containers)
         foreach (var gone in (string[])["feed/999", "elephant/1", "event/1"]) Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/feeding/timeline/" + gone, Ct)).StatusCode);
     }
 
+    /// <summary>What's too small to press on a day's strip is in its list, one press away.</summary>
+    [Fact]
+    public async Task A_day_leads_to_its_list_and_the_marks_are_explained_once()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.At("2026-07-02T00:00Z") });
+        await api.PostAsync<Nappy>("nappies", new Nappy { Time = Rest.At("2026-07-01T00:00Z"), Wet = NappySize.Small });
+        var ribbon = await browser.PageAsync("/feeding/timeline?day=2026-07-03&view=ribbon&deleted=true");
+        var to = Regex.Match(ribbon, "<a href=\"([^\"]+)\">Thu 2 Jul[^<]*<").Groups[1].Value;
+        Assert.Equal("/feeding/timeline?day=2026-07-02&view=list&deleted=true", WebUtility.HtmlDecode(to));
+        Assert.Contains($"feed-{feed.Id}", On(await browser.PageAsync(WebUtility.HtmlDecode(to)), "2026-07-02"));
+        Assert.Contains("Feeds Nappies", Browsing.Words(Assert.Single(Regex.Matches(ribbon, "<p class=\"key\".*?</p>", RegexOptions.Singleline)).Value));
+        Assert.DoesNotContain("class=\"key\"", await browser.PageAsync("/feeding/timeline?day=2026-07-03&view=lanes"));
+    }
+
     [Fact]
     public async Task One_kind_alone()
     {

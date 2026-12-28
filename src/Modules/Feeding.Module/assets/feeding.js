@@ -8,6 +8,11 @@
       const words = span(Math.max(0, Math.floor((Date.now() - ahead - Date.parse(t.dateTime)) / 60000)));
       if (t.textContent !== words) t.textContent = words;
     }
+    // To the end of the minute, as Household.MinutesUntil has it. At none left it still says to wait, until the server says otherwise (live.js).
+    for (const t of document.querySelectorAll('.fd time[data-until]')) {
+      const words = span(Math.max(0, Math.ceil((Date.parse(t.dateTime) - Date.now() + ahead) / 60000)));
+      if (t.textContent !== words) t.textContent = words;
+    }
     // After three hours it was only never timed, as Household.StillGoing has it.
     for (const link of document.querySelectorAll('.fd [data-going]')) link.hidden = Date.now() - ahead - Date.parse(link.querySelector('time').dateTime) >= 3 * 3600000;
     for (const one of document.querySelectorAll('.fd [data-of]')) {
@@ -34,13 +39,6 @@
       ahead = (kept ? Date.parse(kept) : Date.now()) - Date.parse(now);
     }
     tick();
-    // Today's strip opens at now. Only once each: after that it's where it was scrolled to.
-    for (const now of document.querySelectorAll('.fd .now')) {
-      const strip = now.closest('.over');
-      if (strip.dataset.at) continue;
-      strip.dataset.at = 'now';
-      strip.scrollLeft += now.getBoundingClientRect().left - strip.getBoundingClientRect().left - strip.clientWidth * 0.8;
-    }
   };
 
   // The sheet a form opens in, over any page: from the plus, or a tile. First in the page, so its boxes are found before any of the

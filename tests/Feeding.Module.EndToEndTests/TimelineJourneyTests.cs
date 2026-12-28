@@ -11,11 +11,12 @@ public class LookBackJourneyTests(Containers containers, Browsers browsers) : Jo
     [Theory, MemberData(nameof(Ways))]
     public async Task Looking_back_over_a_week(bool script, int width, bool dark)
     {
+        await using var model = await ModelGateway.StartAsync();
         // Home is where it's evening, so that now starts off a phone's screen.
-        await using var app = await FeedingApp.StartAsync(Containers, null, "--Home:TimeZone=" + TimeZoneInfo.GetSystemTimeZones().First(z => z.HasIanaId && z.Id.Contains('/') && TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, z).Hour is 21 or 22).Id);
+        await using var app = await FeedingApp.StartAsync(Containers, null, [.. model.Settings, "--Home:TimeZone=" + TimeZoneInfo.GetSystemTimeZones().First(z => z.HasIanaId && z.Id.Contains('/') && TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, z).Hour is 21 or 22).Id]);
         using var api = await app.ApiAsync();
         var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
-        for (var day = 0; day < 3; day++)
+        for (var day = 0; day < 5; day++)
         {
             var ago = 24 * day;
             await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(ago + 14), EndTime = Rest.Ago(ago + 6) });
@@ -33,24 +34,26 @@ public class LookBackJourneyTests(Containers containers, Browsers browsers) : Jo
         await page.Locator("nav.tabs").GetByRole(AriaRole.Link, new() { Name = "Timeline" }).ClickAsync();
         await Expect(page.Locator(".strip.ribbon").First).ToBeVisibleAsync();
         await visit.LooksRightAsync(Named("ribbon", script, width));
-        // Today opens at now, not at midnight. (Without scripts it's a swipe away.)
-        if (script) await Expect(page.Locator(".now").First).ToBeInViewportAsync();
+        await WholeDayAsync();
+        // Four days at a look on a phone.
+        if (width == 390) Assert.InRange((await page.Locator("section[data-day] .strip").Nth(3).BoundingBoxAsync())!.Y, 0, 700);
 
         await page.GetByRole(AriaRole.Navigation, new() { Name = "View" }).GetByRole(AriaRole.Link, new() { Name = "Lanes" }).ClickAsync();
-        var strip = page.Locator(".over").First;
         await Expect(page.Locator(".strip.lanes").First).ToBeVisibleAsync();
         await visit.LooksRightAsync(Named("lanes", script, width));
-        if (width == 390)
+        await WholeDayAsync();
+        // What can't be pressed there is in the day's list.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Yesterday as a list" }).ClickAsync();
+        await Expect(page.Locator("section[data-day]").First.Locator("h2")).ToHaveTextAsync("Yesterday");
+        await Expect(page.Locator("section[data-day]").First.Locator(".li[data-entry^=dose]")).ToHaveCountAsync(1);
+        await page.GoBackAsync();
+
+        async Task WholeDayAsync()
         {
-            // It scrolls as anything does: by a wheel or a finger, with no script of ours.
-            await strip.HoverAsync();
-            await page.Mouse.WheelAsync(300, 0);
-            // Asked from here: Playwright's own waiting needs the page's scripts.
-            for (var tries = 0; await strip.EvaluateAsync<double>("e => e.scrollLeft") <= 100; tries++)
-            {
-                Assert.True(tries < 40, "The strip didn't scroll.");
-                await Task.Delay(50, TestContext.Current.CancellationToken);
-            }
+            var (strip, edge) = (await page.Locator("section[data-day] .strip").First.BoundingBoxAsync(), await page.EvaluateAsync<double>("() => document.documentElement.clientWidth"));
+            Assert.InRange(strip!.X + strip.Width, 0, edge);
+            await Expect(page.Locator(".now").First).ToBeInViewportAsync();
+            Assert.Empty(await page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('#live-days *')].filter(e => ['auto', 'scroll'].includes(getComputedStyle(e).overflowX)).map(e => e.className)"));
         }
 
         // Two kinds of the nine, over a month.
@@ -69,6 +72,8 @@ public class LookBackJourneyTests(Containers containers, Browsers browsers) : Jo
 
         await page.GetByLabel("Medicines", new() { Exact = true }).CheckAsync();
         await visit.LooksRightAsync(Named("filter", script, width));
+        // What's for a page without scripts isn't shown as text on one with them.
+        if (script) Assert.DoesNotContain("<button", await page.Locator("main").InnerTextAsync());
         if (!script) await Button(page, "Show").First.ClickAsync();
         await Expect(page.Locator("#sift-says")).ToHaveTextAsync("Filter: 2 of 9");
         await Expect(page.Locator(".mk-nappy, [data-entry^=nappy]")).ToHaveCountAsync(0);
@@ -89,13 +94,14 @@ public class LookBackJourneyTests(Containers containers, Browsers browsers) : Jo
         {
             await from.BlurAsync();
             await Expect(page.Locator("section[data-day]")).ToHaveCountAsync(3);
+            await visit.LooksRightAsync(Named("dates", script, width));
             // Half typed, it isn't a date to go to.
             await from.EvaluateAsync("e => { e.value = '0002-07-01'; e.dispatchEvent(new Event('change', { bubbles: true })); }");
             await Task.Delay(600, TestContext.Current.CancellationToken);
         }
         else await Button(page, "Show").First.ClickAsync();
         await Expect(page.Locator("section[data-day]")).ToHaveCountAsync(3);
-        await visit.LooksRightAsync(Named("dates", script, width));
+        if (!script) await visit.LooksRightAsync(Named("dates", script, width));
         await page.GetByRole(AriaRole.Link, new() { Name = "Show what's been deleted" }).ClickAsync();
         await Expect(page.Locator($"[data-entry=feed-{wrong.Id}]").First).ToBeAttachedAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Hide what's been deleted" }).ClickAsync();
@@ -108,6 +114,12 @@ public class LookBackJourneyTests(Containers containers, Browsers browsers) : Jo
         await page.ReloadAsync();
         await Expect(page.Locator("nav.seg[aria-label=View] [aria-current=page]")).ToHaveTextAsync("Lanes");
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Later" })).ToBeVisibleAsync();
+
+        // All the days shown, to Lumen: written there, to be sent or not.
+        await page.GotoAsync(app.Address + "feeding/timeline?days=30");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Summarise the last 30 days" }).ClickAsync();
+        await Expect(page.Locator("main textarea[name=text]")).ToHaveValueAsync("Summarise the last 30 days.");
+        await Expect(page.GetByRole(AriaRole.Radio, new() { Name = "30 days" })).ToBeCheckedAsync();
     }
 }
 
