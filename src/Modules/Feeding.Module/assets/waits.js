@@ -34,6 +34,23 @@
 
   const shown = box => box.getClientRects().length > 0;
 
+  // With several children, each one's pages are kept apart (worker.js), beside those of no child in particular, which are of whoever was
+  // looked at last when they were kept. To the page of this one; else, when it's a form, to nothing rather than another child's.
+  const CHILDREN = 'feeding.children';
+  const whose = part => (part?.closest('form')?.elements.baby ?? document.querySelector('#main form [name=baby][data-name]'))?.value ?? document.querySelector('#main [data-baby]')?.dataset.baby;
+  const several = () => !!(document.querySelector('#main [data-children]') ?? document.querySelector('#main form [name=baby][data-name]'));
+  const goTo = async (address, baby) => {
+    const to = new URL(address, location.href);
+    if (!baby || !several() || to.searchParams.has('baby')) { location.assign(to); return; }
+    const plain = to.href, path = to.pathname;
+    to.searchParams.set('baby', baby);
+    try {
+      const its = await caches.match(`${path}?baby=${baby}`), any = its ? '' : await (await caches.match(path))?.text() ?? '';
+      if (!its && any && (path === '/feeding/today' || new RegExp(`name="baby" value="${Number(baby)}"|data-baby="${Number(baby)}"`).test(any))) { location.assign(plain); return; }
+    } catch { /* said to be offline, by its own address */ }
+    location.assign(to);
+  };
+
   // What would certainly be refused. Later is too late to put it right.
   const mistake = form => {
     const ticked = names => names.some(name => form.elements[name]?.checked);
@@ -96,9 +113,9 @@
       // Also called for a form on a page just opened, about something kept earlier.
       if (form !== sent) return;
       sent = null;
-      if (then) { location.assign(then); return; }
+      if (then) { goTo(then, whose(form)); return; }
       const panel = form.closest('#log');
-      if (!panel) { location.assign('/feeding/today'); return; }
+      if (!panel) { goTo('/feeding/today', whose(form)); return; }
       document.dispatchEvent(new CustomEvent('feeding:kept'));
       // Noted now: the signal may be back before another page is opened.
       setTimeout(() => { waiting(); late(); });
@@ -207,7 +224,26 @@
     form.before(says);
   };
 
+  // A page kept while there was one child says nothing of whose it is, and by now there may be another it could be taken for. Who there are
+  // is known from the last page that came from Foyer itself.
+  const named = () => {
+    const says = document.querySelector('#main [data-children]'), its = document.querySelector('#main > .wrap.fd, #main > .fd-strip .wrap.fd');
+    if (!foyer.saved || !foyer.offline()) {
+      if (says) localStorage.setItem(CHILDREN, says.dataset.children);
+      else if (its?.matches('[data-baby]')) localStorage.removeItem(CHILDREN);
+      return;
+    }
+    const known = JSON.parse(localStorage.getItem(CHILDREN) ?? 'null'), baby = its?.dataset.baby ?? its?.querySelector('form [name=baby]')?.value;
+    if (says || !known || !baby) return;
+    const name = known[baby], p = Object.assign(document.createElement('p'), { className: name ? 'lead' : 'wrong', textContent: name ?? "This was kept before there was more than one child, and can't say whose it is. Open it again when there's a connection." });
+    if (!name) { its.replaceChildren(p); return; }
+    p.dataset.children = JSON.stringify(known);
+    (its.querySelector('.head') ?? its).append(p);
+    for (const box of its.querySelectorAll('form [name=baby]')) if (known[box.value]) box.dataset.name = known[box.value];
+  };
+
   foyer.onPage(() => {
+    named();
     waiting();
     late();
     after();
@@ -243,9 +279,9 @@
     if (!link || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    location.assign(link.href);
+    goTo(link.href, whose());
   }, true);
   // One bar of signal, or a phone just woken: don't wait on it.
   document.addEventListener('htmx:beforeSend', event => { if (panel(event.detail.elt)) event.detail.xhr.timeout = 4000; });
-  for (const lost of ['htmx:sendError', 'htmx:timeout', 'htmx:responseError']) document.addEventListener(lost, event => { if (panel(event.detail.elt)) location.assign(event.detail.elt.href); });
+  for (const lost of ['htmx:sendError', 'htmx:timeout', 'htmx:responseError']) document.addEventListener(lost, event => { if (panel(event.detail.elt)) goTo(event.detail.elt.href, whose()); });
 })();
