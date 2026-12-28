@@ -30,11 +30,11 @@ internal static class FeedingEndpoints
             http.Response.Headers.CacheControl = "no-store";
             // What's off for a child isn't there to be kept, and the one kept from before goes with it.
             IEnumerable<string> Pages(Baby child) => rights.Log ? ["today", "log", .. Logbook.Kinds.Where(k => uses.Of(child).Kind(k)).Select(k => $"log/{k}")] : ["today"];
-            if (children.Count < 2) return Results.Json(new { saves = Array.Empty<object>() });
+            if (children.Count < 2) return Results.Json(new { saves = Array.Empty<object>(), always = Array.Empty<string>() });
             var kept = children.Where(c => !c.PutAway).SelectMany(c => Pages(c).Select(p => (Page: $"/feeding/{p}", c.Id))).ToList();
             // The worker goes by the address without the child when it clears away, and one that's off for the child last looked at isn't there under that. So it's named as well, or every other child's would
             // go with it. With no stamp it isn't asked for.
-            return Results.Json(new { saves = (object[])[.. kept.Select(k => new { url = $"{k.Page}?{CurrentBaby.Field}={k.Id}", stamp = Guid.NewGuid().ToString("N") }), .. kept.GroupBy(k => k.Page).Where(p => p.Count() < children.Count(c => !c.PutAway)).Select(p => new { url = p.Key })] });
+            return Results.Json(new { saves = (object[])[.. kept.Select(k => new { url = $"{k.Page}?{CurrentBaby.Field}={k.Id}", stamp = Guid.NewGuid().ToString("N") }), .. kept.GroupBy(k => k.Page).Where(p => p.Count() < children.Count(c => !c.PutAway)).Select(p => new { url = p.Key })], always = Array.Empty<string>() });
         }).WithMetadata(new NoFeatureAttribute("Which pages there are of what's on."));
         routes.MapGet("/room", (bool? tile) => new RazorComponentResult<RoomNow>(new { Tile = tile ?? false })).WithMetadata(new NoFeatureAttribute("Empty when the room is off, so that it goes from a page that's open."));
         routes.MapGet("/log/panel", (Rights rights) =>
