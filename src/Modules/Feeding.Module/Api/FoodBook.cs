@@ -33,15 +33,9 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         public SolidFood? Find(int id) => ById.GetValueOrDefault(id);
 
         /// <summary>
-        /// Refuses with a question when any of <paramref name="these"/> has been reacted to and isn't among those said yes to. Never a ban: a doctor may have said to try it again. It names
-        /// them all each time, and gives their ids to say yes with, so a yes is to what was read and nothing else.
+        /// What there is to ask when any of <paramref name="these"/> has been reacted to, and about which: none is nothing. Never a ban: a doctor may have said to try it again. It names
+        /// them all each time, and their ids are what a yes is said with, so a yes is to what was read and nothing else.
         /// </summary>
-        public void Ask(string field, IEnumerable<int> these, IEnumerable<int> yes, string before = "", string after = "")
-        {
-            if (Question(these, before, after) is var (text, asked) && asked.Except(yes).Any()) Refuse(field, text, asked);
-        }
-
-        /// <summary>What there is to ask, and about which. None is nothing.</summary>
         public (string Text, IReadOnlyList<int> Asked) Question(IEnumerable<int> these, string before = "", string after = "")
         {
             var asked = these.Where(Reacted.Contains).Distinct().Order().ToList();
@@ -55,9 +49,14 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         internal static void Refuse(string field, string text, IEnumerable<int> asked)
         {
             var problems = new Problems();
+            Question(problems, field, text, asked);
+            problems.ThrowIfAny();
+        }
+
+        internal static void Question(Problems problems, string field, string text, IEnumerable<int> asked)
+        {
             problems.Add(field, text);
             problems.Add(Yes, string.Join(',', asked));
-            problems.ThrowIfAny();
         }
 
         /// <summary>What's in it that's an allergen, by name: these foods, and all they're made from. Deleting one takes it out of nothing.</summary>

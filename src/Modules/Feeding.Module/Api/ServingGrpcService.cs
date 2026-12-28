@@ -45,37 +45,54 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
         var problems = new Problems();
         var id = problems.ClientId(request.ClientId);
         problems.ThrowIfAny();
-        if (await BeforeAsync() is { Count: > 0 } before) return new() { Servings = { before } };
-        try
+        IReadOnlyList<AlsoFor.Child> children;
+        await using (var db = await contexts.CreateDbContextAsync(ct)) children = await AlsoFor.ReadAsync(db, request.AlsoFor, ct);
+        for (var again = true; ; again = false)
         {
-            return new() { Servings = { await MakeAsync(request, id, problems, ct) } };
-        }
-        catch (DbUpdateException e) when (id is not null && e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            // The same one arrived twice at once.
-            return new() { Servings = { await BeforeAsync() is { Count: > 0 } made ? made : throw new InvalidOperationException("A client id was taken and then wasn't.", e) } };
-        }
-
-        async Task<List<Serving>> BeforeAsync()
-        {
-            if (id is null) return [];
-            var ids = Enumerable.Range(0, Most).Select(n => (Guid?)Nth(id.Value, n)).ToList();
-            await using var db = await contexts.CreateDbContextAsync(ct);
-            var whose = WhoseRecords.Baby;
-            using (WhoseRecords.Everyone())
+            var made = new Dictionary<int, List<Serving>>();
+            foreach (var child in children) made[child.Id] = await BeforeAsync(child.Id, id, ct);
+            var left = children.Where(c => made[c.Id].Count == 0).ToList();
+            try
             {
-                problems.Unless(!await db.SolidFoodLogs.IgnoreQueryFilters([FeedingContext.Deleted]).AnyAsync(l => ids.Contains(l.ClientId) && l.BabyId != whose, ct)
-                    && !await db.MealLogs.IgnoreQueryFilters([FeedingContext.Deleted]).AnyAsync(l => ids.Contains(l.ClientId) && l.BabyId != whose, ct), "client_id", "That id was used for something else.");
-                problems.ThrowIfAny();
+                if (left.Count > 0)
+                    foreach (var (child, servings) in await MakeAsync(request, id, left, left.Count == children.Count, ct)) made[child] = servings;
+                return new() { Servings = { made[children[0].Id] }, Also = { children.Skip(1).Select(c => new ServingsOfChild { BabyId = c.Id, Servings = { made[c.Id] } }) } };
             }
-
-            return await ReadAsync(db.SolidFoodLogs.Where(l => ids.Contains(l.ClientId)), db.MealLogs.Where(l => ids.Contains(l.ClientId)), ct);
+            catch (DbUpdateException e) when (again && id is not null && e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+            {
+                // The same one arrived twice at once: what the other made is there now.
+            }
         }
     }
 
-    private async Task<List<Serving>> MakeAsync(CreateServingsRequest request, Guid? id, Problems problems, CancellationToken ct)
+    /// <summary>What this id made for one child the last time it was sent, deleted since or not.</summary>
+    private async Task<List<Serving>> BeforeAsync(int baby, Guid? id, CancellationToken ct)
+    {
+        if (id is null) return [];
+        var its = For(id.Value, baby);
+        var ids = Enumerable.Range(0, Most).Select(n => (Guid?)Nth(its, n)).ToList();
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        using (WhoseRecords.Everyone())
+        {
+            var problems = new Problems();
+            problems.Unless(!await db.SolidFoodLogs.IgnoreQueryFilters([FeedingContext.Deleted]).AnyAsync(l => ids.Contains(l.ClientId) && l.BabyId != baby, ct)
+                && !await db.MealLogs.IgnoreQueryFilters([FeedingContext.Deleted]).AnyAsync(l => ids.Contains(l.ClientId) && l.BabyId != baby, ct), "client_id", "That id was used for something else.");
+            problems.ThrowIfAny();
+        }
+
+        using var whose = WhoseRecords.Of(baby);
+        return await ReadAsync(db.SolidFoodLogs.Where(l => ids.Contains(l.ClientId)), db.MealLogs.Where(l => ids.Contains(l.ClientId)), ct);
+    }
+
+    /// <summary>The id each child's rows are made from. The child of the request has the one that was sent, as before there could be others.</summary>
+    private static Guid For(Guid id, int baby) => baby == WhoseRecords.Baby ? id : Nth(id, -baby);
+
+    /// <param name="children">Those it isn't recorded for yet.</param>
+    /// <param name="first">Nothing was made of this id before, so its new foods weren't either.</param>
+    private async Task<Dictionary<int, List<Serving>>> MakeAsync(CreateServingsRequest request, Guid? id, IReadOnlyList<AlsoFor.Child> children, bool first, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
+        var problems = new Problems();
         var now = records.Now;
         var at = problems.Time(request.Time, "time", now);
         var zone = problems.Zone(request.TimeZone);
@@ -94,23 +111,63 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
         problems.Unless(foodIds.Count + mealIds.Count + added.Count <= Most, "food_ids", $"Choose {Most} or fewer.");
         problems.ThrowIfAny();
 
-        foreach (var food in await NamedAsync(db, added, id, now, ct))
+        var others = children.Where(c => c.Id != WhoseRecords.Baby).ToList();
+        AlsoFor.RefusePutAway(others);
+        await AskAsync(db, others, [.. foodIds, .. meals.SelectMany(m => m.Components).Select(c => c.FoodId)], added, LocalTimes.DayOf(at, zone), request.AlsoIfReacted, ct);
+
+        foreach (var food in await NamedAsync(db, added, first ? id : null, now, ct))
             if (!foods.Contains(food)) foods.Add(food);
 
         var (date, clock) = (LocalTimes.DayOf(at, zone), LocalTimes.ToLocal(at, zone));
         var meal = request.MealOfDay == MealOfDay.Unspecified ? SolidsService.InferMealType(clock) : request.MealOfDay.ToStored();
-        var n = 0;
-        var given = foods.Select(f => Given(f, Next(), at, date, meal, notes, now)).ToList();
-        var had = meals.Select(m => Given(m, Next(), at, date, meal, notes, now)).ToList();
-        db.AddRange(given);
-        db.AddRange(had);
-        // One save is one transaction: all of it, or none.
-        await db.SaveChangesAsync(ct);
-        await changes.NotifyDataChanged();
-        var (foodRows, mealRows) = (given.Select(l => l.Id).ToList(), had.Select(l => l.Id).ToList());
-        return await ReadAsync(db.SolidFoodLogs.Where(l => foodRows.Contains(l.Id)), db.MealLogs.Where(l => mealRows.Contains(l.Id)), ct);
+        var rows = new Dictionary<int, (List<SolidFoodLog> Foods, List<MealLog> Meals)>();
+        // All of it for all of them, or none.
+        await using (var held = await db.Database.BeginTransactionAsync(ct))
+        {
+            foreach (var child in children)
+            {
+                var (its, n) = (id is { } sent ? For(sent, child.Id) : (Guid?)null, 0);
+                using var whose = WhoseRecords.Of(child.Id);
+                var given = foods.Select(f => Given(f, Next(), at, date, meal, notes, now)).ToList();
+                var had = meals.Select(m => Given(m, Next(), at, date, meal, notes, now)).ToList();
+                db.AddRange(given);
+                db.AddRange(had);
+                await db.SaveChangesAsync(ct);
+                rows[child.Id] = (given, had);
 
-        Guid? Next() => id is { } sent ? Nth(sent, n++) : null;
+                Guid? Next() => its is { } from ? Nth(from, n++) : null;
+            }
+
+            await held.CommitAsync(ct);
+        }
+
+        await changes.NotifyDataChanged();
+        var made = new Dictionary<int, List<Serving>>();
+        foreach (var (child, (given, had)) in rows)
+        {
+            using var whose = WhoseRecords.Of(child);
+            var (foodRows, mealRows) = (given.Select(l => l.Id).ToList(), had.Select(l => l.Id).ToList());
+            made[child] = await ReadAsync(db.SolidFoodLogs.Where(l => foodRows.Contains(l.Id)), db.MealLogs.Where(l => mealRows.Contains(l.Id)), ct);
+        }
+
+        return made;
+    }
+
+    /// <summary>About the others only: ticking a child's name is quickly done, and what the child of the form ate has been eaten.</summary>
+    private static async Task AskAsync(FeedingContext db, IReadOnlyList<AlsoFor.Child> others, IReadOnlyList<int> foods, List<(string Name, bool Allergen)> added, DateOnly day, IEnumerable<string> yes, CancellationToken ct)
+    {
+        var asked = new List<AlsoFor.Asked>();
+        foreach (var child in others)
+        {
+            using var whose = WhoseRecords.Of(child.Id);
+            var book = await FoodBook.OpenAsync(db, day, ct);
+            // What's typed may be a food there is, or something new that's called after one.
+            var (text, about) = book.Question([.. foods, .. added.SelectMany(a => FoodRules.OnlyNamedIn(a.Name, [], book.All, book.Reacted)).Select(f => f.Id),
+                .. book.All.Where(f => !f.IsDeleted && added.Any(a => string.Equals(a.Name, f.Name, StringComparison.OrdinalIgnoreCase))).Select(f => f.Id)]);
+            asked.Add(new(child, text, about));
+        }
+
+        AlsoFor.Ask("food_ids", null, [], asked, yes);
     }
 
     private static List<(string Name, bool Allergen)> Called(IEnumerable<NewFood> sent, Problems problems)

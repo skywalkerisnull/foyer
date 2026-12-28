@@ -165,8 +165,21 @@ message CreateServingsRequest {
   string notes = 8;
   // Whose, as BabyService says.
   int32 baby_id = 9;
+  // Other children who ate the same: each gets records of their own, and all of them are recorded or none. Nobody who's been put away. Sent again with the same client_id, it's
+  // still recorded once for each.
+  repeated int32 also_for = 10;
+  // What one of the others has reacted to is refused with a question for the person, which names each child and food. For a yes, send again with what the refusal gives for this field:
+  // a child and a food, such as "2-7". A yes is only to those: with another child or food, it's asked again about them all. The child of baby_id is never asked about, as it's been eaten.
+  repeated string also_if_reacted = 11;
 }
-message CreateServingsResponse { repeated Serving servings = 1; }
+// What was made for one of also_for.
+message ServingsOfChild { int32 baby_id = 1; repeated Serving servings = 2; }
+message CreateServingsResponse {
+  // Those of the child of baby_id.
+  repeated Serving servings = 1;
+  // The others', in the order they were asked for.
+  repeated ServingsOfChild also = 2;
+}
 message UpdateServingRequest {
   Serving serving = 1;
   string time_zone = 2;
