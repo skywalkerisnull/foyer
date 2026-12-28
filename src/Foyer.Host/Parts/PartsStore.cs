@@ -167,7 +167,7 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
                 SELECT p.id, $1, true, $5 FROM home.people p, was WHERE $4::boolean AND NOT was.let_in_only AND p.subject IS NOT NULL AND p.signed_in_as_adult ON CONFLICT DO NOTHING),
             dropped AS (DELETE FROM home.person_access a USING home.people p, was WHERE a.person_id = p.id AND a.what = $1 AND a.allowed
                 AND (($4::boolean AND NOT was.let_in_only AND p.signed_in_as_adult IS NULL) OR (NOT $4::boolean AND was.let_in_only AND p.signed_in_as_adult)))
-            UPDATE home.parts p SET is_on = coalesce($2::boolean, is_on), adults_only = coalesce($3::boolean, adults_only), let_in_only = coalesce($4::boolean, p.let_in_only) FROM was WHERE p.id = was.id
+            UPDATE home.parts p SET is_on = coalesce($2::boolean, p.is_on), adults_only = coalesce($3::boolean, p.adults_only), let_in_only = coalesce($4::boolean, p.let_in_only) FROM was WHERE p.id = was.id
             """, ct, id, on, adultsOnly, letInOnly, clock.GetUtcNow(), by, SettingChanges.OfPart + id, (short)From.Household);
         kept = null;
         return changed > 0;

@@ -368,7 +368,7 @@ public sealed class CalendarTests(Services services)
         using var robin = await foyer.SignInAsync("child-robin");
         async Task<DayOfWeek> FirstAsync(HttpClient http) => DateOnly.Parse(System.Text.RegularExpressions.Regex.Match(await http.GetStringAsync("/calendar?view=month", Ct), "id=\"p-([^\"]+)\"").Groups[1].Value).DayOfWeek;
         var token = System.Text.RegularExpressions.Regex.Match(await robin.GetStringAsync("/calendar/calendars", Ct), "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
-        (await robin.PostAsync("/calendar/weeks", new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("day", "Wednesday")]), Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Redirect, (await robin.PostAsync("/calendar/weeks", new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("day", "Wednesday")]), Ct)).StatusCode);
         using var alex = await foyer.SignInAsync("alex");
         Assert.Equal((DayOfWeek.Wednesday, DayOfWeek.Saturday), (await FirstAsync(robin), await FirstAsync(alex)));
     }

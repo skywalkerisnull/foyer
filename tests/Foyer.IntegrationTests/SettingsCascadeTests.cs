@@ -164,15 +164,16 @@ public sealed class SettingsCascadeTests(Services services)
         using var parent = await foyer.ApiAsync("parent");
         async Task<HttpStatusCode> SetAsync(string value) => (await parent.PutAsJsonAsync("/v1/settings/chores.most", new { value }, Ct)).StatusCode;
         Assert.Equal(HttpStatusCode.OK, await SetAsync("5"));
+        using var alex = await foyer.SignInAsync("alex");
+        var alexs = (await parent.GetFromJsonAsync<JsonElement>("/v1/people", Ct)).GetProperty("people").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "alex").GetProperty("id").GetString();
         var id = (await parent.GetFromJsonAsync<JsonElement>("/v1/people/me/access", Ct)).GetProperty("personId").GetString();
-        (await parent.PatchAsJsonAsync($"/v1/people/{id}/access", new { changes = new Dictionary<string, bool> { ["chores.change"] = false } }, Ct)).EnsureSuccessStatusCode();
+        foreach (var one in new[] { alexs, id }) (await parent.PatchAsJsonAsync($"/v1/people/{one}/access", new { changes = new Dictionary<string, bool> { ["chores.change"] = false } }, Ct)).EnsureSuccessStatusCode();
         await Arrangement.SettleAsync();
         Assert.Equal(HttpStatusCode.Forbidden, await SetAsync("6"));
-        Assert.Equal("5", Reader(foyer, "chores").Work(Of(foyer, "chores.most"), Whom.Home).Value);
+        await UntilAsync(() => Reader(foyer, "chores").Work(Of(foyer, "chores.most"), Whom.Home).Value == "5");
         Assert.Equal(HttpStatusCode.Forbidden, (await parent.PostAsJsonAsync("/v1/settings/chores.most:reset", new { }, Ct)).StatusCode);
 
         // The page tells it and has nothing to change it with. Sent all the same, it says why not.
-        using var alex = await foyer.SignInAsync("alex");
         var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
         Assert.Contains("“Change the rota”", page);
         Assert.DoesNotContain("chores.most-value", page);
