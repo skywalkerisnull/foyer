@@ -49,13 +49,13 @@ public class MealBatchesTests
     [Fact]
     public void Cook_once_needs_the_other_days_after_the_cooking_day_and_within_six_days()
     {
-        Assert.Null(MealBatches.CookOnceProblem(MealBatches.Order([Lunch(2), Lunch(3), Lunch(4), Lunch(5), Lunch(6)])));
-        Assert.Null(MealBatches.CookOnceProblem(MealBatches.Order([Dinner(0), Dinner(6)])));
+        Assert.Null(MealBatches.CookOnceProblem(MealBatches.Order([Lunch(2), Lunch(3), Lunch(4), Lunch(5), Lunch(6)]), 6));
+        Assert.Null(MealBatches.CookOnceProblem(MealBatches.Order([Dinner(0), Dinner(6)]), 6));
 
         Assert.Equal("Cook once: the other days have to come after the day it's cooked (Saturday). Pick other days or cook each time.",
-            MealBatches.CookOnceProblem(MealBatches.Order([Lunch(0), Dinner(0)])));
+            MealBatches.CookOnceProblem(MealBatches.Order([Lunch(0), Dinner(0)]), 6));
         Assert.Equal("Cook once covers up to 6 days after it's cooked: Saturday 26 is 7 days on. Pick fewer days or cook each time.",
-            MealBatches.CookOnceProblem(MealBatches.Order([Dinner(0), Dinner(7)])));
+            MealBatches.CookOnceProblem(MealBatches.Order([Dinner(0), Dinner(7)]), 6));
     }
 
     [Fact]
@@ -69,9 +69,9 @@ public class MealBatchesTests
     [Fact]
     public void Some_days_are_needed_and_not_too_many()
     {
-        Assert.Equal("Tick at least one day.", MealBatches.CheckDays([]));
-        Assert.Null(MealBatches.CheckDays([Dinner(0)]));
-        Assert.Equal("That's a lot of days: keep it to 14.", MealBatches.CheckDays(Enumerable.Range(0, 8).SelectMany(d => new[] { Lunch(d), Dinner(d) }).ToList()));
+        Assert.Equal("Tick at least one day.", MealBatches.CheckDays([], 14));
+        Assert.Null(MealBatches.CheckDays([Dinner(0)], 14));
+        Assert.Equal("That's a lot of days: keep it to 14.", MealBatches.CheckDays(Enumerable.Range(0, 8).SelectMany(d => new[] { Lunch(d), Dinner(d) }).ToList(), 14));
     }
 
     [Fact]

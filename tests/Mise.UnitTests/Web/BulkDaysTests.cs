@@ -44,10 +44,10 @@ public class BulkDaysTests
     [Fact]
     public void The_picker_steps_up_to_three_weeks_ahead_and_never_back_past_the_day_opened()
     {
-        Assert.Equal(Saturday.AddDays(7), BulkDays.StepWeek(BulkDays.NextWeek, Saturday, Saturday));
-        Assert.Equal(Saturday, BulkDays.StepWeek(BulkDays.PreviousWeek, Saturday, Saturday));
-        Assert.Equal(Saturday.AddDays(21), BulkDays.StepWeek(BulkDays.NextWeek, Saturday.AddDays(21), Saturday));
-        Assert.Equal(Saturday.AddDays(7), BulkDays.Clamp(Saturday.AddDays(9), Saturday));
+        Assert.Equal(Saturday.AddDays(7), BulkDays.StepWeek(BulkDays.NextWeek, Saturday, Saturday, 3));
+        Assert.Equal(Saturday, BulkDays.StepWeek(BulkDays.PreviousWeek, Saturday, Saturday, 3));
+        Assert.Equal(Saturday.AddDays(21), BulkDays.StepWeek(BulkDays.NextWeek, Saturday.AddDays(21), Saturday, 3));
+        Assert.Equal(Saturday.AddDays(7), BulkDays.Clamp(Saturday.AddDays(9), Saturday, 3));
     }
 
     [Fact]
@@ -57,6 +57,19 @@ public class BulkDaysTests
         Assert.True(BulkDays.IsStep(BulkDays.NextWeek));
         Assert.False(BulkDays.IsStep("plan"));
         Assert.False(BulkDays.IsStep(null));
+    }
+
+    /// <summary>Whichever day the seven start on, it's Monday to Friday that are ticked.</summary>
+    [Theory]
+    [InlineData(19)]
+    [InlineData(20)]
+    [InlineData(21)]
+    [InlineData(23)]
+    public void Weekday_lunches_are_monday_to_friday(int from)
+    {
+        var start = new DateOnly(2026, 12, from);
+        var days = BulkDays.Lunches(start, start).Select(l => l.Date.DayOfWeek).ToList();
+        Assert.Equal([DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday], days.Order());
     }
 
     [Fact]

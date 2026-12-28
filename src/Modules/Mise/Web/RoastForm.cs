@@ -22,8 +22,8 @@ public sealed class RoastForm
     public double?[] MinutesPerKg { get; set; } = new double?[5];
     public int?[] TargetCoreC { get; set; } = new int?[5];
 
-    /// <summary>A new guide: a 180 °C oven, everything else blank.</summary>
-    public static RoastForm New() => new() { OvenC = 180 };
+    /// <summary>A new guide: the oven where the home starts one, everything else blank.</summary>
+    public static RoastForm New(int ovenC) => new() { OvenC = ovenC };
 
     public static RoastForm From(RoastProfile p)
     {

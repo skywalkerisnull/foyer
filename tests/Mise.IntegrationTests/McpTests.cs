@@ -164,6 +164,10 @@ public class McpTests(MiseFixture fixture)
         Assert.Equal((2, 2, 10), ((int)updated["servings"]!, updated["ingredients"]!.AsArray().Count, (int)updated["method"]![0]!["timing"]!["minutes"]!));
 
         const string Date = "2021-03-09";
+        // Which meal needn't be said: it's the one their new meals start as.
+        var unsaid = await ReadAsync(client, "plan_meal", new { date = "2021-03-10", recipeId = id });
+        Assert.Equal("MEAL_SLOT_DINNER", (string)unsaid["slot"]!);
+        await CallAsync(client, "remove_meal", new { mealId = (string)unsaid["id"]! });
         var meal = await ReadAsync(client, "plan_meal", new { date = Date, meal = "Dinner", recipeId = id, servings = 4, extraToFreeze = 2 });
         var mealId = (string)meal["id"]!;
         Assert.Equal("MEAL_SLOT_DINNER", (string)meal["slot"]!);

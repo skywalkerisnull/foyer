@@ -1,4 +1,5 @@
 @inject TablinumClient Api
+@inject ISettings Settings
 @* The house, on Foyer's Home. *@
 <section>
     <div class="sh"><h2>The house</h2><a href="/tablinum/upkeep">Upkeep</a></div>
@@ -14,13 +15,13 @@
     {
         <div class="li"><span class="grow"><strong>Nothing due</strong><small>@(now.Next is { } n ? $"Next: {Text.InSentence(n.Name)}, {Text.Day(n.NextDue, today)}" : "Nothing coming up for you")</small></span></div>
     }
-    @foreach (var job in now.Due.Take(3))
+    @foreach (var job in now.Due.Take(shows))
     {
         <a class="li" href="/tablinum/upkeep/@job.Id"><span class="grow"><strong>@job.Name</strong><small>@job.ThingName. @Text.Due(job.NextDue, today)</small></span><Icon Name="right" /></a>
     }
-    @if (now.Due.Count > 3)
+    @if (now.Due.Count > shows)
     {
-        <p class="n">and @(now.Due.Count - 3) more</p>
+        <p class="n">and @(now.Due.Count - shows) more</p>
     }
 </section>
 
@@ -28,9 +29,11 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private GetOverviewResponse now = new();
     private DateOnly today;
+    private int shows;
 
     protected override async Task OnInitializedAsync()
     {
+        shows = Settings.Get(TablinumSettings.CardShows);
         now = await Api.OverviewAsync(Context.RequestAborted);
         today = Text.Date(now.Today)!.Value;
     }

@@ -26,7 +26,7 @@ public static class ShoppingListBuilder
         ["ml"] = ("ml", 1m), ["l"] = ("ml", 1000m),
     };
 
-    public static IReadOnlyList<ShoppingItem> Build(IEnumerable<PlannedRecipe> recipes, ProductChooser? products = null)
+    public static IReadOnlyList<ShoppingItem> Build(IEnumerable<PlannedRecipe> recipes, ProductChooser? products = null, decimal tablespoon = ProductPacks.Australian)
     {
         products ??= ProductChooser.None;
         var items = new Dictionary<string, Accumulator>(StringComparer.Ordinal);
@@ -81,7 +81,7 @@ public static class ShoppingListBuilder
             .OrderBy(a => a.Key, StringComparer.Ordinal)
             .Select(a =>
             {
-                var item = new ShoppingItem { Key = a.Key, Name = a.Name, HasUnquantified = a.Unquantified, Product = Product(a) };
+                var item = new ShoppingItem { Key = a.Key, Name = a.Name, HasUnquantified = a.Unquantified, Product = Product(a, tablespoon) };
                 item.Amounts.AddRange(a.Amounts.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => Display(kv.Key, kv.Value)));
                 item.RecipeTitles.AddRange(a.Recipes.Order(StringComparer.Ordinal));
                 item.EntryIds.AddRange(a.Entries);
@@ -117,14 +117,14 @@ public static class ShoppingListBuilder
         return word;
     }
 
-    private static ShoppingProduct? Product(Accumulator a) => a.Product is not { Link: var link } ? null : new ShoppingProduct
+    private static ShoppingProduct? Product(Accumulator a, decimal tablespoon) => a.Product is not { Link: var link } ? null : new ShoppingProduct
     {
         LinkId = link.Id.ToString(),
         Store = (Contracts.Products.V1.Store)link.Store,
         Name = link.Name,
         Url = link.Url,
         Stockcode = link.Stockcode,
-        Packs = ProductPacks.Needed([.. a.Amounts.Select(kv => new Amount { Unit = kv.Key, Quantity = (double)kv.Value })], link.PackQuantity, link.PackUnit),
+        Packs = ProductPacks.Needed([.. a.Amounts.Select(kv => new Amount { Unit = kv.Key, Quantity = (double)kv.Value })], link.PackQuantity, link.PackUnit, tablespoon),
     };
 
     // A key is a column of 200: what doesn't fit (a long address) is hashed.

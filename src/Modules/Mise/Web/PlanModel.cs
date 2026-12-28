@@ -91,16 +91,19 @@ public sealed record PlanModel(
     /// <summary>How the days round today are shown; null shows the whole week, and so does a week without today.</summary>
     public PlanRange? Range { get; init; }
 
+    /// <summary>How the plan goes for whoever is looking.</summary>
+    public PlanWays Ways { get; init; } = PlanWays.Usual;
+
     /// <summary>The whole week was asked for, with the days <see cref="PlanRange.Week"/> leaves off ("Earlier this week").</summary>
     public bool Earlier { get; init; }
 
-    /// <summary>The days on the page: at most <see cref="PlanRanges.PastDays"/> before today, unless <see cref="Earlier"/>.</summary>
+    /// <summary>The days on the page: at most <see cref="PlanWays.DaysBack"/> before today, unless <see cref="Earlier"/>.</summary>
     public IReadOnlyList<DayPlan> ShownDays
     {
         get
         {
             var (from, to) = Range is { } range && ContainsToday && !(Earlier && range == PlanRange.Week)
-                ? PlanRanges.Window(range, Today) : (Start, Start.AddDays(6));
+                ? PlanRanges.Window(range, Today, Ways) : (Start, Start.AddDays(6));
             return [.. Days.Where(d => d.Date >= from && d.Date <= to)];
         }
     }
@@ -109,6 +112,9 @@ public sealed record PlanModel(
     public bool HidesEarlier => ContainsToday && Range == PlanRange.Week && ShownDays[0].Date > Start;
 
     public IReadOnlyList<DayPlan> PastDays => ContainsToday ? [.. ShownDays.Where(d => d.Date < Today)] : [];
+
+    /// <summary>What they're called: a home that looks further back can see into last week.</summary>
+    public string PastTitle => PastDays.Count switch { 1 => "Yesterday", 2 => "Last 2 days", _ when PastDays.All(d => d.Date >= Weeks.StartOf(Today)) => "Earlier this week", var n => $"Last {n} days" };
 
     /// <summary>A day before today, on the page that holds today.</summary>
     public bool IsPast(DateOnly date) => ContainsToday && date < Today;
@@ -175,10 +181,10 @@ public static class PlanLinks
     public static string AddFragment(string weekStart, DateOnly date, MealSlot slot) => $"/mise/plan/{weekStart}/_add?date={Weeks.ToText(date)}&slot={(int)slot}";
 
     /// <summary>The add panel for a shelf item, with no day chosen yet (leftovers start on today, within their fridge window).</summary>
-    public static string AddPick(string path, ShelfItem item, DateOnly today)
+    public static string AddPick(string path, ShelfItem item, DateOnly today, MealSlot slot)
     {
         var url = $"{path}?kind={item.KindName}&pick={Uri.EscapeDataString(item.Pick)}";
-        return item.Kind == Components.Ui.KindTone.Leftovers ? url + $"&date={Weeks.ToText(today)}&slot={(int)MealSlot.Dinner}" : url;
+        return item.Kind == Components.Ui.KindTone.Leftovers ? url + $"&date={Weeks.ToText(today)}&slot={(int)slot}" : url;
     }
 
     public static string Out(string weekStart, DateOnly date, MealSlot slot) => $"/mise/plan/{weekStart}/out?date={Weeks.ToText(date)}&slot={(int)slot}";
@@ -285,7 +291,7 @@ public sealed record DayPanelModel(string WeekStart, DayPlan Day, bool CanPlan, 
 /// page waits for the slowest rather than for them all in turn.</summary>
 public static class PlanLoader
 {
-    public static async Task<PlanModel> LoadAsync(MiseApiClient api, string? weekText, DateOnly today, PlanMay may, string? error,
+    public static async Task<PlanModel> LoadAsync(MiseApiClient api, string? weekText, DateOnly today, PlanMay may, PlanWays ways, string? error,
         CancellationToken ct, string? myName = null, string? shelfQuery = null, PlanRange? range = null, bool earlier = false)
     {
         var start = Weeks.StartOf(Weeks.TryParse(weekText, out var w) ? w : today);
@@ -293,7 +299,7 @@ public static class PlanLoader
         Task<Week> WeekAsync(DateOnly s) => loading.TryGetValue(s, out var task) ? task : loading[s] = api.GetWeekAsync(Weeks.ToText(s), ct);
         var week = WeekAsync(start);
         // A rolling range reaches into the weeks either side of this one.
-        var starts = range is { } r && start == Weeks.StartOf(today) ? PlanRanges.WeeksOf(r, today).Append(start).Distinct().Order().ToList() : [start];
+        var starts = range is { } r && start == Weeks.StartOf(today) ? PlanRanges.WeeksOf(r, today, ways).Append(start).Distinct().Order().ToList() : [start];
         var weeks = starts.Select(WeekAsync).ToList();
         // Saturday morning asks about Friday, which is last week.
         var previous = may.Plan && may.Cook && today == start ? WeekAsync(start.AddDays(-7)) : null;
@@ -301,13 +307,13 @@ public static class PlanLoader
         var people = api.ListPeopleAsync(ct);
         var absences = api.ListAbsencesAsync(Weeks.ToText(starts[0]), Weeks.ToText(starts[^1].AddDays(6)), ct);
         var toBuy = ToBuyAsync(api, Weeks.ToText(start), ct);
-        var shelf = freezer is null ? null : ShelfAsync(api, today, shelfQuery, freezer, WeekAsync, ct);
+        var shelf = freezer is null ? null : ShelfAsync(api, today, ways, shelfQuery, freezer, WeekAsync, ct);
 
         var model = PlanView.Build(await week, previous is null ? null : await previous, today, may.Plan,
             freezer is null ? [] : await freezer, error) with { People = await people, Absences = await absences, CanMarkCooked = may.Cook };
         // "Did it happen?" can only be asked of someone who can answer either way.
         if (!may.Cook) model = model with { AskAbout = null };
-        model = model with { Range = range, Earlier = earlier, Days = [.. (await Task.WhenAll(weeks)).SelectMany(PlanView.DaysOf)] };
+        model = model with { Ways = ways, Range = range, Earlier = earlier, Days = [.. (await Task.WhenAll(weeks)).SelectMany(PlanView.DaysOf)] };
         // Votes carry the voter's person's name, so "(your vote)" matches on the caller's person when they have one.
         model = model with { MyName = model.People.FirstOrDefault(p => p.IsMe)?.Name ?? myName };
 
@@ -316,11 +322,11 @@ public static class PlanLoader
     }
 
     /// <summary>The shelf: the stale batches and recent meals to use soon, garden recipes and places, or the search results.</summary>
-    public static Task<ShelfModel> LoadShelfAsync(MiseApiClient api, DateOnly today, string? query, IReadOnlyList<FreezerBatch> freezer,
+    public static Task<ShelfModel> LoadShelfAsync(MiseApiClient api, DateOnly today, PlanWays ways, string? query, IReadOnlyList<FreezerBatch> freezer,
         CancellationToken ct) =>
-        ShelfAsync(api, today, query, Task.FromResult(freezer), d => api.GetWeekAsync(Weeks.ToText(d), ct), ct);
+        ShelfAsync(api, today, ways, query, Task.FromResult(freezer), d => api.GetWeekAsync(Weeks.ToText(d), ct), ct);
 
-    private static async Task<ShelfModel> ShelfAsync(MiseApiClient api, DateOnly today, string? query, Task<IReadOnlyList<FreezerBatch>> freezer,
+    private static async Task<ShelfModel> ShelfAsync(MiseApiClient api, DateOnly today, PlanWays ways, string? query, Task<IReadOnlyList<FreezerBatch>> freezer,
         Func<DateOnly, Task<Week>> weekOf, CancellationToken ct)
     {
         var q = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
@@ -328,7 +334,7 @@ public static class PlanLoader
         if (q is not null)
         {
             var recipes = api.ListRecipesAsync(q, ct);
-            return Shelf.Build(q, today, await freezer, [], [], [], await places, (await recipes).Recipes);
+            return Shelf.Build(q, today, await freezer, [], [], [], await places, (await recipes).Recipes, ways);
         }
 
         // Meals from the last three days, which may sit in last week.
@@ -337,7 +343,7 @@ public static class PlanLoader
         var garden = Shelf.GardenNames(pantry);
         IReadOnlyList<RecipeMatch> matches = garden.Count == 0 ? [] : await api.MatchRecipesAsync(garden.Take(20), ct);
         var recent = (await Task.WhenAll(weeks)).SelectMany(w => w.Entries).ToList();
-        return Shelf.Build(null, today, await freezer, recent, pantry, matches, await places, []);
+        return Shelf.Build(null, today, await freezer, recent, pantry, matches, await places, [], ways);
     }
 
     /// <summary>A nicety for the board's button: any failure hides the count rather than failing the plan.</summary>

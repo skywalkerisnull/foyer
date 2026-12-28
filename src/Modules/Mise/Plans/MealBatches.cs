@@ -15,24 +15,22 @@ public sealed record BatchPlanDay(BatchDay Day, BatchRole Role, bool PastFridge)
 
 /// <summary>
 /// One meal (a recipe or a freezer batch) planned on several days at once. A recipe is cooked once (the first day and
-/// slot, with every later one its leftovers, up to <see cref="LeftoversRules.MaxDays"/> on) or cooked each time; a
+/// slot, with every later one its leftovers, up to the home's latest for leftovers) or cooked each time; a
 /// freezer batch is a freezer meal each day, taking its portions. Pure.
 /// </summary>
 public static class MealBatches
 {
-    public const int MaxDays = 14;
-
     private static readonly CultureInfo Au = CultureInfo.GetCultureInfo("en-AU");
 
     /// <summary>The days by date then slot, each once.</summary>
     public static IReadOnlyList<BatchDay> Order(IEnumerable<BatchDay> days) =>
         days.Distinct().OrderBy(d => d.Date).ThenBy(d => d.Slot).ToList();
 
-    /// <summary>Null when the days can be planned; else why not.</summary>
-    public static string? CheckDays(IReadOnlyCollection<BatchDay> days) => days.Count switch
+    /// <summary>Null when the days can be planned, no more than <paramref name="most"/> of them; else why not.</summary>
+    public static string? CheckDays(IReadOnlyCollection<BatchDay> days, int most) => days.Count switch
     {
         0 => "Tick at least one day.",
-        > MaxDays => $"That's a lot of days: keep it to {MaxDays}.",
+        var n when n > most => $"That's a lot of days: keep it to {most}.",
         _ => null,
     };
 
@@ -49,9 +47,9 @@ public static class MealBatches
 
     /// <summary>
     /// Null when the <paramref name="ordered"/> days can be cooked once on the first: every other day comes after it
-    /// (leftovers never share the cooking day) and at most <see cref="LeftoversRules.MaxDays"/> on. Else why not.
+    /// (leftovers never share the cooking day) and at most <paramref name="latest"/> days on. Else why not.
     /// </summary>
-    public static string? CookOnceProblem(IReadOnlyList<BatchDay> ordered)
+    public static string? CookOnceProblem(IReadOnlyList<BatchDay> ordered, int latest)
     {
         if (ordered.Count < 2) return null;
         var cooked = ordered[0].Date;
@@ -62,8 +60,8 @@ public static class MealBatches
 
         var last = ordered[^1].Date;
         var days = last.DayNumber - cooked.DayNumber;
-        return days > LeftoversRules.MaxDays
-            ? $"Cook once covers up to {LeftoversRules.MaxDays} days after it's cooked: {last.ToString("dddd d", Au)} is {days} days on. Pick fewer days or cook each time."
+        return days > latest
+            ? $"Cook once covers up to {(latest == 1 ? "a day" : $"{latest} days")} after it's cooked: {last.ToString("dddd d", Au)} is {days} days on. Pick fewer days or cook each time."
             : null;
     }
 

@@ -32,20 +32,16 @@ public sealed record ShelfModel(
 /// <summary>Builds the shelf from what the API returned. Pure.</summary>
 public static class Shelf
 {
-    /// <summary>The most search results shown.</summary>
-    public const int MaxResults = 12;
-
-    /// <summary>The most garden recipes shown.</summary>
-    public const int MaxGarden = 4;
-
     /// <summary>
     /// Use soon: stale freezer batches, then planned recipe meals from the last three days that have no leftovers
     /// planned yet. Garden: recipes matching the in-season garden items. Places: most ordered first. With a query,
-    /// only the recipes, places and batches whose name holds it (up to <see cref="MaxResults"/>).
+    /// only the recipes, places and batches whose name holds it (up to <see cref="PlanWays.ShelfResults"/>).
     /// </summary>
     public static ShelfModel Build(string? query, DateOnly today, IReadOnlyList<FreezerBatch> freezer, IReadOnlyList<MealEntry> recentEntries,
-        IReadOnlyList<PantryItem> garden, IReadOnlyList<RecipeMatch> matches, IReadOnlyList<TakeawayPlace> places, IReadOnlyList<Recipe> searchRecipes)
+        IReadOnlyList<PantryItem> garden, IReadOnlyList<RecipeMatch> matches, IReadOnlyList<TakeawayPlace> places, IReadOnlyList<Recipe> searchRecipes, PlanWays? ways = null)
     {
+        ways ??= PlanWays.Usual;
+        var keeps = Math.Min(LeftoversRules.FridgeDays, ways.LeftoversLatest);
         var q = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
         var orderedPlaces = places.OrderByDescending(p => p.OrderCount).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
@@ -58,7 +54,7 @@ public static class Shelf
                 .Concat(orderedPlaces.Where(p => Has(p.Name)).Select(PlaceItem))
                 .Concat(freezer.Where(b => b.Portions > 0 && (Has(b.Name) || Has(b.Part))).OrderBy(b => b.Name, StringComparer.OrdinalIgnoreCase)
                     .Select(b => new ShelfItem("f:" + b.Id, KindTone.Freezer, IconName.Freezer, b.Name, $"{PartOf(b)}{PlanView.Portions(b.Portions)} left")))
-                .Take(MaxResults)
+                .Take(ways.ShelfResults)
                 .ToList();
             return new ShelfModel(q, [], null, [], [], results);
         }
@@ -73,20 +69,20 @@ public static class Shelf
         var recent = recentEntries
             .Where(e => e.Status == MealEntryStatus.Planned && e.Kind is MealKind.Recipe or MealKind.Unspecified && e.Leftovers.Count == 0)
             .Select(e => (Entry: e, Date: Weeks.TryParse(e.Date, out var d) ? d : (DateOnly?)null))
-            .Where(x => x.Date is { } d && d < today && today.DayNumber - d.DayNumber <= LeftoversRules.FridgeDays)
+            .Where(x => x.Date is { } d && d < today && today.DayNumber - d.DayNumber <= keeps)
             .DistinctBy(x => x.Entry.Id)
             .OrderByDescending(x => x.Date).ThenBy(x => x.Entry.Slot);
         foreach (var (entry, date) in recent)
         {
             var d = date!.Value;
             useSoon.Add(new ShelfItem("l:" + entry.Id, KindTone.Leftovers, IconName.Leftovers, $"{entry.RecipeTitle} leftovers",
-                $"From {MealText.DayName(d)} · until {MealText.DayName(d.AddDays(LeftoversRules.FridgeDays))}"));
+                $"From {MealText.DayName(d)} · until {MealText.DayName(d.AddDays(keeps))}"));
         }
 
         var inSeason = GardenNames(garden);
         var gardenItems = inSeason.Count == 0
             ? []
-            : matches.Take(MaxGarden).Select(m => new ShelfItem("r:" + m.RecipeId, KindTone.Recipe, IconName.Recipe, m.Title, Missing(m.Missing.Count))).ToList();
+            : matches.Take(ways.ShelfGarden).Select(m => new ShelfItem("r:" + m.RecipeId, KindTone.Recipe, IconName.Recipe, m.Title, Missing(m.Missing.Count))).ToList();
 
         return new ShelfModel(null, useSoon, inSeason.Count == 0 ? null : "From the garden: " + string.Join(", ", inSeason), gardenItems,
             orderedPlaces.Select(PlaceItem).ToList(), []);

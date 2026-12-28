@@ -21,17 +21,17 @@ public sealed class MoveRefusedException(string message) : Exception(message);
 /// </summary>
 public static class MovePlanner
 {
-    public const int FreeNightSearchDays = 14;
     public const string CannotMove = "Only planned meals and options can be moved.";
     public const string CannotSwap = "Only planned meals can swap.";
-    public const string LeftoversWindow = "Leftovers have to stay 1 to 6 days after the meal they come from.";
 
     /// <param name="entryId">The meal to move.</param>
-    /// <param name="items">Every non-skipped entry from (min(from, to, today) − 6 days) to (max(from, to, today) + 21 days).</param>
+    /// <param name="items">Every non-skipped entry from (min(from, to, today) − 6 days) to <paramref name="nights"/> and a week after (max(from, to, today)).</param>
     /// <param name="today">The household's today: a swap never sends meals to a night before it.</param>
+    /// <param name="latest">How many days after their meal leftovers may be.</param>
+    /// <param name="nights">How many nights from today are looked through for a free one.</param>
     /// <param name="titles">Meal titles for refusal messages, where known.</param>
     public static MovePlan Plan(Guid entryId, DateOnly toDate, MealSlot toSlot, bool swap, IReadOnlyList<PlanItem> items, DateOnly today,
-        IReadOnlyDictionary<Guid, string>? titles = null)
+        int latest, int nights, IReadOnlyDictionary<Guid, string>? titles = null)
     {
         var entry = items.FirstOrDefault(i => i.Id == entryId);
         if (entry is null || entry.Status is not (MealEntryStatus.Planned or MealEntryStatus.Candidate)) throw new MoveRefusedException(CannotMove);
@@ -49,7 +49,7 @@ public static class MovePlanner
                 .ToList();
             if (others.Count > 0)
             {
-                var night = entry.Date >= today ? entry.Date : FreeNight(entry.Slot, toDate, items, moves, today, others[0], titles);
+                var night = entry.Date >= today ? entry.Date : FreeNight(entry.Slot, toDate, items, moves, today, nights, others[0], titles);
                 foreach (var other in others) MoveWithFollowers(other, night, entry.Slot, items, moves, moving);
             }
         }
@@ -60,7 +60,7 @@ public static class MovePlanner
             var item = byId[move.Id];
             if (item.Kind != MealKind.Leftovers || item.LeftoversOf is not { } sourceId || !byId.TryGetValue(sourceId, out var source)) continue;
             var sourceDate = moves.FirstOrDefault(m => m.Id == sourceId)?.Date ?? source.Date;
-            if (LeftoversRules.CheckSource(source.Kind, source.Status, sourceDate, move.Date) is not null) throw new MoveRefusedException(LeftoversWindow);
+            if (LeftoversRules.CheckSource(source.Kind, source.Status, sourceDate, move.Date, LeftoversRules.OrAsFar(latest, source.Date, item.Date)) is not null) throw new MoveRefusedException(LeftoversRules.Window(latest));
         }
 
         var landings = moves.Where(m => byId[m.Id].Status == MealEntryStatus.Planned).Select(m => (m.Date, m.Slot)).ToHashSet();
@@ -86,7 +86,7 @@ public static class MovePlanner
     }
 
     /// <summary>The first night from today, other than the target, whose slot has no planned meal once the moves so far are made.</summary>
-    private static DateOnly FreeNight(MealSlot slot, DateOnly toDate, IReadOnlyList<PlanItem> items, List<Relocation> moves, DateOnly today,
+    private static DateOnly FreeNight(MealSlot slot, DateOnly toDate, IReadOnlyList<PlanItem> items, List<Relocation> moves, DateOnly today, int nights,
         PlanItem firstOther, IReadOnlyDictionary<Guid, string>? titles)
     {
         var placed = moves.ToDictionary(m => m.Id);
@@ -96,12 +96,12 @@ public static class MovePlanner
             .Where(p => p.Slot == slot)
             .Select(p => p.Date)
             .ToHashSet();
-        for (var d = today; d < today.AddDays(FreeNightSearchDays); d = d.AddDays(1))
+        for (var d = today; d < today.AddDays(nights); d = d.AddDays(1))
         {
             if (d != toDate && !taken.Contains(d)) return d;
         }
 
         var title = titles is not null && titles.TryGetValue(firstOther.Id, out var t) ? t : "that meal";
-        throw new MoveRefusedException($"There's no free night in the next fortnight for {title}.");
+        throw new MoveRefusedException($"There's no free night in the next {(nights == 14 ? "fortnight" : $"{nights} days")} for {title}.");
     }
 }

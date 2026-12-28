@@ -25,12 +25,12 @@ public static class PlanView
     /// <summary>Breakfast, lunch and dinner: always on the plan, and what people are marked out for.</summary>
     public static readonly (MealSlot Slot, string Name)[] MainSlots = [.. Slots.Where(s => !IsExtra(s.Slot))];
 
-    /// <summary>Snacks and supper: on the plan only once something is in them.</summary>
+    /// <summary>Snacks and supper: on the plan only once something is in them, unless the home always wants them.</summary>
     public static bool IsExtra(MealSlot slot) => slot is MealSlot.Snacks or MealSlot.Supper;
 
-    /// <summary>The meals a day or week shows: the main three, and snacks or supper when any of <paramref name="days"/> has some.</summary>
-    public static IEnumerable<(MealSlot Slot, string Name)> Shown(params IEnumerable<DayPlan> days) =>
-        Slots.Where(s => !IsExtra(s.Slot) || days.Any(d => d.Entries.Any(e => e.Slot == s.Slot)));
+    /// <summary>The meals a day or week shows: the main three, and snacks or supper when any of <paramref name="days"/> has some or the home always shows them.</summary>
+    public static IEnumerable<(MealSlot Slot, string Name)> Shown(PlanWays ways, params IEnumerable<DayPlan> days) =>
+        Slots.Where(s => ways.Always(s.Slot) || days.Any(d => d.Entries.Any(e => e.Slot == s.Slot)));
 
     public static string SlotName(MealSlot slot) => Slots.First(s => s.Slot == slot).Name;
 
@@ -295,18 +295,18 @@ public static class AddMealChoices
             .ToList();
 
     /// <summary>
-    /// Meals leftovers can come from for <paramref name="date"/>: planned recipe meals 1 to 6 days earlier, latest
+    /// Meals leftovers can come from for <paramref name="date"/>: planned recipe meals 1 to <paramref name="most"/> days earlier, latest
     /// first; those 4 to 6 days earlier are flagged to freeze some portions. Meals that are leftovers already come back
     /// separately so the panel can say why.
     /// </summary>
-    public static (IReadOnlyList<AddChoice> Usable, IReadOnlyList<AddChoice> Unusable) Leftovers(DateOnly date, IEnumerable<MealEntry> entries)
+    public static (IReadOnlyList<AddChoice> Usable, IReadOnlyList<AddChoice> Unusable) Leftovers(DateOnly date, IEnumerable<MealEntry> entries, int most)
     {
         var usable = new List<AddChoice>();
         var unusable = new List<AddChoice>();
         var earlier = entries
             .Where(e => e.Status == MealEntryStatus.Planned)
             .Select(e => (Entry: e, Date: Weeks.TryParse(e.Date, out var d) ? d : (DateOnly?)null))
-            .Where(x => x.Date is { } d && d < date && date.DayNumber - d.DayNumber <= LeftoversRules.MaxDays)
+            .Where(x => x.Date is { } d && d < date && date.DayNumber - d.DayNumber <= most)
             .OrderByDescending(x => x.Date).ThenBy(x => x.Entry.Slot)
             .ToList();
         foreach (var (entry, day) in earlier)
@@ -419,11 +419,11 @@ public sealed record AddMealModel(
     /// <summary>"Just for the freezer" is ticked: nobody eats it, it cooks <see cref="FreezerPortions"/> to freeze.</summary>
     public bool FreezerCook { get; init; }
 
-    /// <summary>The portions a freezer cook makes (8 to begin with).</summary>
-    public int FreezerPortions { get; init; } = DefaultFreezerPortions;
+    /// <summary>How the plan goes for whoever is looking.</summary>
+    public PlanWays Ways { get; init; } = PlanWays.Usual;
 
-    /// <summary>What "Portions to freeze" starts at.</summary>
-    public const int DefaultFreezerPortions = 8;
+    /// <summary>The portions a freezer cook makes.</summary>
+    public int FreezerPortions { get; init; } = PlanWays.Usual.FreezerPortions;
 
     /// <summary>Everyone in the household, for "Who's eating" (shown once a day is chosen and there are people).</summary>
     public IReadOnlyList<Person> People { get; init; } = [];
@@ -480,9 +480,9 @@ public sealed record AddMealModel(
     /// <summary>The seven days "Which days?" shows.</summary>
     public IReadOnlyList<DateOnly> PickerDays => BulkWeek is { } w ? Weeks.Days(w).ToList() : Days;
 
-    /// <summary>The slots "Which days?" has a row for: lunch and dinner, and any other that is the meal opened or ticked.</summary>
+    /// <summary>The slots "Which days?" has a row for: those the home chose, and any other that is the meal opened or ticked.</summary>
     public IReadOnlyList<MealSlot> PickerSlots =>
-        MealSlots.InOrder.Where(s => s is MealSlot.Lunch or MealSlot.Dinner || s == Slot || BulkDaysTicked.Any(b => b.Slot == s)).ToList();
+        MealSlots.InOrder.Where(s => Ways.AsksWhichDays(s) || s == Slot || BulkDaysTicked.Any(b => b.Slot == s)).ToList();
 
     /// <summary>Ticked days outside the week shown (kept as hidden fields and listed).</summary>
     public IReadOnlyList<BatchDay> TickedElsewhere => BulkDaysTicked.Where(b => !PickerDays.Contains(b.Date) || !PickerSlots.Contains(b.Slot)).ToList();
@@ -492,7 +492,7 @@ public sealed record AddMealModel(
     /// <summary>Whether the picker can step back to an earlier week (not before the opened day's).</summary>
     public bool CanStepBack => BulkWeek is { } w && Date is { } d && w > Weeks.StartOf(d);
 
-    public bool CanStepOn => BulkWeek is { } w && Date is { } d && w < Weeks.StartOf(d).AddDays(7 * BulkDays.WeeksAhead);
+    public bool CanStepOn => BulkWeek is { } w && Date is { } d && w < Weeks.StartOf(d).AddDays(7 * Ways.WeeksAhead);
 
     /// <summary>The one ticked row, when it's a recipe (cook once or each time applies).</summary>
     public AddChoice? PickedRecipe => PickedChoices is [{ Kind: MealKind.Recipe, IsSaved: false } one] ? one : null;
@@ -513,10 +513,10 @@ public sealed record AddMealModel(
         && MealBatches.Plan(MealKind.Recipe, cookOnce: true, BulkDaysTicked).Any(p => p.PastFridge);
 
     /// <summary>Why cooking once can't cover the ticked days (null when it can, or when cooking each time).</summary>
-    public string? CookOnceProblem => PickedRecipe is not null && CookOnce ? MealBatches.CookOnceProblem(BulkDaysTicked) : null;
+    public string? CookOnceProblem => PickedRecipe is not null && CookOnce ? MealBatches.CookOnceProblem(BulkDaysTicked, Ways.LeftoversLatest) : null;
 
     /// <summary>The servings each ticked day is reckoned at: typed, else what who's eating on the opened day works out to.</summary>
-    public int PerDayServings => Servings ?? BlankServings ?? (Kind == MealKind.Freezer ? MealServings.DefaultServings : 1);
+    public int PerDayServings => Servings ?? BlankServings ?? (Kind == MealKind.Freezer ? Ways.Serves : 1);
 
     /// <summary>"Only 4 portions of Lasagne left — enough for 2 nights.", when the ticked freezer meal won't cover the ticked days.</summary>
     public string? FreezerShort => PickedFreezer is { Portions: { } left } batch && BulkDaysTicked.Count > 0
@@ -606,11 +606,11 @@ public sealed record AddMealModel(
         return path + "?" + string.Join('&', query);
     }
 
-    public static async Task<AddMealModel> LoadAsync(MiseApiClient api, string? week, AddMealRequest request, DateOnly today, CancellationToken ct)
+    public static async Task<AddMealModel> LoadAsync(MiseApiClient api, string? week, AddMealRequest request, DateOnly today, PlanWays ways, CancellationToken ct)
     {
         DateOnly? date = Weeks.TryParse(request.Date, out var d) ? d : null;
         var start = date is { } known ? Weeks.StartOf(known) : Weeks.StartOf(Weeks.TryParse(week, out var w) ? w : today);
-        var slot = MealSlots.Parse(request.Slot) ?? MealSlot.Dinner;
+        var slot = MealSlots.Parse(request.Slot) ?? ways.NewMeal;
         var picks = (request.Pick ?? []).Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).Distinct(StringComparer.Ordinal).ToList();
         var kind = AddMealChoices.Kind(request.Kind, picks.FirstOrDefault());
         var query = string.IsNullOrWhiteSpace(request.Q) ? null : request.Q.Trim();
@@ -645,11 +645,11 @@ public sealed record AddMealModel(
                 break;
             case MealKind.Leftovers when date is { } day:
                 var entries = new List<MealEntry>((await api.GetWeekAsync(Weeks.ToText(start), ct)).Entries);
-                var earliest = Weeks.StartOf(day.AddDays(-LeftoversRules.MaxDays));
+                var earliest = Weeks.StartOf(day.AddDays(-ways.LeftoversLatest));
                 if (earliest < start) entries.AddRange((await api.GetWeekAsync(Weeks.ToText(earliest), ct)).Entries);
-                (choices, unusable) = AddMealChoices.Leftovers(day, entries);
+                (choices, unusable) = AddMealChoices.Leftovers(day, entries, ways.LeftoversLatest);
                 // With people, leftovers serve whoever's eating them unless typed.
-                if (people.Count == 0) servings ??= LeftoversRules.DefaultServings;
+                if (people.Count == 0) servings ??= ways.Serves;
                 break;
             case MealKind.Takeaway:
                 choices = AddMealChoices.Takeaway(await api.ListTakeawayPlacesAsync(ct));
@@ -672,12 +672,13 @@ public sealed record AddMealModel(
         var model = new AddMealModel(Weeks.ToText(start), date, slot, kind, query, picks.FirstOrDefault(), choices, unusable,
             servings, request.ExtraToFreeze, note, error)
         {
+            Ways = ways,
             With = with,
             Course = request.Course,
             Separate = request.Separate,
             Picks = picks,
             FreezerCook = request.FreezerCook && kind == MealKind.Recipe && with is null,
-            FreezerPortions = request.FreezerPortions is >= 1 and <= 100 ? request.FreezerPortions.Value : DefaultFreezerPortions,
+            FreezerPortions = request.FreezerPortions is >= 1 and <= 100 ? request.FreezerPortions.Value : ways.FreezerPortions,
         }.WithEaters(people, absences, slotEntries,
                 with is not null ? [.. with.EatingIds] : request.Eaters is { Length: > 0 } ticked ? ticked : request.EatersPosted ? [] : null);
         if (date is { } opened)
@@ -686,7 +687,7 @@ public sealed record AddMealModel(
             var openedWeek = Weeks.StartOf(opened);
             model = model with
             {
-                BulkWeek = BulkDays.Clamp(Weeks.TryParse(request.BulkWeek, out var shown) ? shown : openedWeek, openedWeek),
+                BulkWeek = BulkDays.Clamp(Weeks.TryParse(request.BulkWeek, out var shown) ? shown : openedWeek, openedWeek, ways.WeeksAhead),
                 BulkDaysTicked = request.DaysPosted ? BulkDays.Parse(request.Days) : [new BatchDay(opened, slot)],
                 Cooking = request.Cooking is "once" or "each" ? request.Cooking : null,
             };

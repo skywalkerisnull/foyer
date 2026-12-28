@@ -95,7 +95,9 @@ public static class PeopleRules
     /// <summary>The name as compared for uniqueness: trimmed, lower case, single spaces.</summary>
     public static string NameKey(string name) => Collapse(name).ToLowerInvariant();
 
-    public static decimal DefaultPortion(HouseholdRole role) => role == HouseholdRole.Child ? 0.75m : 1m;
+    /// <summary>What someone added now starts on: an adult's, or for a child the home's setting for one.</summary>
+    public static decimal DefaultPortion(HouseholdRole role, ISettings settings) =>
+        role == HouseholdRole.Child ? decimal.Parse(settings.Get(MiseSettings.ChildPortion), System.Globalization.CultureInfo.InvariantCulture) : 1m;
 
     /// <summary>The least used of colours 1 to 5, lowest first.</summary>
     public static int NextColour(IEnumerable<int> used)

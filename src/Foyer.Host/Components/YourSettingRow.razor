@@ -13,8 +13,8 @@ else
         <AntiforgeryToken />
         <input type="hidden" name="id" value="@Of.Id" />
         <ViewFields Of="View" />
-        <span class="grow"><strong id="@(Id + "-title")">@Of.Title<span class="unseen">, for you</span></strong><small id="@(Id + "-about")">@Of.Description @(Of.HasChosen ? $"Home: {Words(Of.Household)}. You: {Words(Of.Value)}." : $"As at home: {Words(Of.Household)}.")</small>@if (Saved == Id) { <small role="status">Saved.</small> }</span>
-        <SettingControl Kind="Of.Kind" Value="@Of.Value" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Input="@(Id + "-value")" Title="@(Id + "-title")" About="@(Id + "-about")" />
+        <span class="grow"><strong id="@(Id + "-title")">@Of.Title<span class="unseen">, for you</span></strong><small id="@(Id + "-about")">@Of.Description @(Of.HasChosen ? $"Home: {Words(Of.Household)}. You: {Words(Of.Value)}." : $"As at home: {Words(Of.Household)}.")</small>@if (Saved == Id) { <small role="status"> Saved.</small> }</span>
+        <SettingControl Kind="Of.Kind" Value="@Of.Value" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Measure="@Of.Measure" Input="@(Id + "-value")" Title="@(Id + "-title")" About="@(Id + "-about")" />
         <button class="btn save" id="@(Id + "-save")" aria-label="Save @Of.Title.ToLowerInvariant(), for you">Save</button>
         @if (Of.HasChosen) { <button class="btn" id="@(Id + "-back")" formaction="/settings/yours/reset" formnovalidate data-stay="@(Id + "-value")" aria-label="@Of.Title for you as at home, @Words(Of.Household)">As at home</button> }
     </form>
@@ -29,5 +29,5 @@ else
     // The home's own row may be on the same page.
     private string Id => IdOf(Of.Id);
     internal static string IdOf(string setting) => "yours-" + setting;
-    private string Words(string value) => SettingsLook.Words(Of.Kind, value, Of.Choices);
+    private string Words(string value) => SettingsLook.Words(Of.Kind, value, Of.Choices, Of.Measure);
 }

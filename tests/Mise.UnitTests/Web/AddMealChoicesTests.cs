@@ -73,7 +73,7 @@ public class AddMealChoicesTests
             Entry("old", "2026-12-18", MealKind.Recipe, "A week ago Friday"),
         };
 
-        var (usable, unusable) = AddMealChoices.Leftovers(Friday, entries);
+        var (usable, unusable) = AddMealChoices.Leftovers(Friday, entries, 6);
 
         Assert.Equal(["l:thu", "l:tue", "l:sun", "l:sat"], usable.Select(c => c.Pick));
         Assert.Equal("Thursday 24 · 1 day earlier, within the fridge window", usable[0].Sub);
