@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Foyer.EndToEndTests;
@@ -160,7 +161,8 @@ public partial class GardenJourneyTests(Services services, Browser browser)
 
         using var added = await api.PostAsJsonAsync("/potager/v1/seed-packets:add", new { packets = new object[] { new { plantName = "Beans", variety = "Blue Lake", packedOn = Day(-400), keptIn = "Shed tin" }, new { plantName = "Sweet corn", packedOn = Day(-1200) }, new { plantName = "Basil", left = "SEED_LEFT_NONE" } } }, Ct);
         var packet = (string)JsonNode.Parse(await added.Content.ReadAsStringAsync(Ct))!["packets"]![0]!["id"]!;
-        string[] paths = ["", "potager/garden", "potager/jobs", "potager/plants", "potager/harvests", "potager/beds/new", $"potager/beds/{pot}/edit", "potager/beds/" + fence, "potager/beds/" + box, "potager/beds/" + small, "potager/garden/edit?add=box&model=square-planter", "potager/garden/edit?bed=" + small, $"potager/plantings/new?bed={fence}&x=200&y=60", "potager/garden/setup", "potager/garden/edit", "potager/garden/edit?bed=" + fence, "potager/garden/edit?add=bed", "potager/plantings/new", "potager/plantings/" + tomatoes, "potager/plants/" + Plant("Tomatoes"), "potager/harvests/new?planting=" + tomatoes, "potager/seeds", "potager/seeds/new", "potager/seeds/" + packet, "settings"];
+        await WeatherAsync(foyer, api);
+        string[] paths = ["", "weather", "potager/garden", "potager/jobs", "potager/plants", "potager/harvests", "potager/beds/new", $"potager/beds/{pot}/edit", "potager/beds/" + fence, "potager/beds/" + box, "potager/beds/" + small, "potager/garden/edit?add=box&model=square-planter", "potager/garden/edit?bed=" + small, $"potager/plantings/new?bed={fence}&x=200&y=60", "potager/garden/setup", "potager/garden/edit", "potager/garden/edit?bed=" + fence, "potager/garden/edit?add=bed", "potager/plantings/new", "potager/plantings/" + tomatoes, "potager/plants/" + Plant("Tomatoes"), "potager/harvests/new?planting=" + tomatoes, "potager/seeds", "potager/seeds/new", "potager/seeds/" + packet, "settings"];
         var shots = Environment.GetEnvironmentVariable("SHOTS");
         foreach (var (width, height, scheme) in new[] { (390, 844, ColorScheme.Light), (390, 844, ColorScheme.Dark), (1280, 900, ColorScheme.Light), (1280, 900, ColorScheme.Dark) })
         {
@@ -182,6 +184,35 @@ public partial class GardenJourneyTests(Services services, Browser browser)
 
             await page.Context.CloseAsync();
         }
+    }
+
+    /// <summary>The weather of an invented house with a Home Assistant: warm, dry and windy in the afternoons, with a shower in three days.</summary>
+    private static async Task WeatherAsync(Arrangement foyer, HttpClient api)
+    {
+        var (says, now) = (foyer.Outside.HouseSays, DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 3600 * 3600));
+        var weather = new { entity_id = "weather.home", state = "sunny", last_changed = now, attributes = new { friendly_name = "Our forecast", temperature_unit = "°C", wind_speed_unit = "km/h", precipitation_unit = "mm", supported_features = 3, attribution = "Weather by Someone" } };
+        // A day's height is at 2 pm, which is 4 am UTC where home is.
+        double Sun(int h) => Math.Cos((now.AddHours(h).Hour - 4) / 12.0 * Math.PI);
+        says["/api/config"] = """{"location_name":"Our place","version":"2026.12.1","latitude":-30.05123,"longitude":150.04444,"elevation":412}""";
+        says["/api/states"] = JsonSerializer.Serialize(new[] { weather });
+        says["/api/states/weather.home"] = JsonSerializer.Serialize(weather);
+        object Of(object forecast) => new { service_response = new Dictionary<string, object> { ["weather.home"] = new { forecast } } };
+        says["/api/services/weather/get_forecasts hourly"] = JsonSerializer.Serialize(Of(Enumerable.Range(0, 120).Select(h => new { datetime = now.AddHours(h), temperature = Math.Round(23 + (7 * Sun(h)), 1), humidity = Math.Round(60 - (25 * Sun(h))), wind_speed = Math.Round(12 + (8 * Sun(h))), wind_gust_speed = Math.Round(20 + (13 * Sun(h))), precipitation = h is > 70 and < 74 ? 2.4 : 0, precipitation_probability = h is > 66 and < 78 ? 70 : 5 })));
+        says["/api/services/weather/get_forecasts daily"] = JsonSerializer.Serialize(Of(Enumerable.Range(0, 7).Select(d => new { datetime = now.AddDays(d), temperature = 30 + (d % 3), templow = 16 - (d % 2), precipitation = d == 3 ? 7.2 : 0, precipitation_probability = d == 3 ? 70 : 5 })));
+        foreach (var (path, body) in new (string, object)[]
+        {
+            ("connections/home-assistant", new { address = "http://192.168.1.20:8123", token = Outside.HouseToken }),
+            ("weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow" }),
+            ("weather/source", new { kind = "WEATHER_SOURCE_KIND_HOME_ASSISTANT", weather = "weather.home" }),
+        })
+        {
+            using var answer = await api.PutAsJsonAsync("/v1/" + path, body, Ct);
+            Assert.True(answer.IsSuccessStatusCode, await answer.Content.ReadAsStringAsync(Ct));
+        }
+
+        // Foyer's own round fetches it, every ten seconds.
+        for (var i = 0; i < 60 && (await api.GetFromJsonAsync<JsonNode>("/v1/weather", Ct))!["hours"]?.AsArray() is not { Count: > 0 }; i++) await Task.Delay(500, Ct);
+        Assert.NotEmpty((await api.GetFromJsonAsync<JsonNode>("/v1/weather", Ct))!["hours"]!.AsArray());
     }
 
     [GeneratedRegex("/?=?[0-9a-f]{8}-[0-9a-f-]{27}")]

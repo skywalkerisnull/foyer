@@ -44,7 +44,7 @@
             }
             <p class="wrong">@Error("starts")</p>
             <details open="@(Point is not null)">
-                <summary class="words">Not in the list</summary>
+                <summary class="btn">Not in the list</summary>
                 <form method="post" action="/weather/place" @onsubmit="UsePointAsync" @formname="point" novalidate>
                     <AntiforgeryToken />
                     <div class="field"><label for="name">What to call it</label><input class="box" id="name" name="Point.Town" value="@Point?.Town" maxlength="80" autocomplete="off" /><p class="wrong">@Error("town")</p></div>

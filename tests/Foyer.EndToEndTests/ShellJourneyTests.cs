@@ -66,7 +66,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Button, new() { Name = "Find" }).ClickAsync();
         await page.GetByLabel("Brisbane, Queensland").CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Use this town" }).ClickAsync();
-        await Expect(page.Locator("main")).ToContainTextAsync("What's sent to the weather service: −27.5, 153.0 and 50 m. Nothing else.");
+        await Expect(page.Locator("main")).ToContainTextAsync("What's sent to Open-Meteo: −27.5, 153.0 and 50 m. Nothing else.");
         await page.GetByLabel("Subtropical", new() { Exact = true }).CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("Saved.");
