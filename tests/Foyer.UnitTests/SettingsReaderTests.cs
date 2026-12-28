@@ -187,10 +187,10 @@ public sealed class SettingsReaderTests
     [Fact]
     public void Who_chose_only_a_time_has_not_chosen_on_or_off()
     {
-        KeptSetting[] now = [Of(Robin, "alpha.dinner.at", "18:30") with { When = Then }, Home("alpha.dinner.on", "false")];
-        OldPlaces.Everything Said(DateTimeOffset at) => Old(notifications: [new(Robin, "alpha.dinner", true, null, new(18, 30), at)]);
-        Assert.Empty(Differences(Said(Then), now));
-        Assert.Equal([new("alpha.dinner.on", From.Person, Robin, "", "true", Robin, Then.AddDays(1))], Differences(Said(Then.AddDays(1)), now));
+        KeptSetting[] now = [Of(Robin, "alpha.dinner.at", "18:30"), Of(Robin, "alpha.dinner.on", null) with { SaidOn = true }, Home("alpha.dinner.on", "false")];
+        OldPlaces.Everything Said(bool on) => Old(notifications: [new(Robin, "alpha.dinner", on, null, new(18, 30), Then)]);
+        Assert.Empty(Differences(Said(true), now));
+        Assert.Equal([new("alpha.dinner.on", From.Person, Robin, "", "false", Robin, Then)], Differences(Said(false), now));
     }
 
     [Fact]

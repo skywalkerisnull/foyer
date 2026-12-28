@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261228102428_SettingsCascade : Migration
+public partial class _20261228103503_SettingsCascade : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -67,6 +67,7 @@ public partial class _20261228102428_SettingsCascade : Migration
                 most = table.Column<int>(type: "integer", nullable: true),
                 choices = table.Column<string[]>(type: "text[]", nullable: true),
                 locked = table.Column<bool>(type: "boolean", nullable: false),
+                said_on = table.Column<bool>(type: "boolean", nullable: true),
                 version = table.Column<long>(type: "bigint", nullable: false),
                 changed_by = table.Column<Guid>(type: "uuid", nullable: true),
                 changed_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)

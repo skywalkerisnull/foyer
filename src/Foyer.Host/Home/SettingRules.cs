@@ -125,7 +125,8 @@ internal static class SettingRules
     /// <summary>Whether they may set it there. An assistant may read settings and never change one.</summary>
     /// <param name="own">For a person's: whether it's their own.</param>
     /// <param name="childs">For a person's: whether it's a child's.</param>
-    public static bool MaySet(Setting setting, From at, Asker who, bool own = false, bool childs = false) => !who.IsAssistant && Holds(setting, at) && at switch
+    /// <param name="limits">Whether it's only what those below may have that changes: whoever runs Foyer may cap or lock what isn't theirs to choose.</param>
+    public static bool MaySet(Setting setting, From at, Asker who, bool own = false, bool childs = false, bool limits = false) => !who.IsAssistant && (limits ? Counts(setting, at) : Holds(setting, at)) && at switch
     {
         From.Platform => who.Runs,
         From.Household or From.Subject => who.Standing == Standing.Adult && (setting.Needs is null || who.May(setting.Needs)),

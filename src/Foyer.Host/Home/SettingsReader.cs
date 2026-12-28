@@ -6,7 +6,8 @@ using F = Foyer.Host.Home.From;
 namespace Foyer.Host.Home;
 
 /// <summary>One row of <c>home.setting_values</c>: what one level says, for the home, a subject or a person.</summary>
-internal sealed record KeptSetting(string Setting, From At, Guid? Person, string Subject, Said Says, DateTimeOffset? When = null)
+/// <param name="SaidOn">What <see cref="OldPlaces"/> had to say of a notification nobody chose on or off for.</param>
+internal sealed record KeptSetting(string Setting, From At, Guid? Person, string Subject, Said Says, bool? SaidOn = null)
 {
     public (string, From, Guid?, string) Key => (Setting, At, Person, Subject);
 }

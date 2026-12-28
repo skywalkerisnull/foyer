@@ -99,6 +99,14 @@ public sealed class SettingsCascadeTests(Services services)
         // On, since that one always says; the days left for its own usual.
         Assert.Equal("alpha.dinner true  18:30:00", await AskAsync(foyer, "SELECT concat(kind, ' ', enabled::text, ' ', lead_days, ' ', lead_time) FROM home.notification_choices"));
 
+        // What's usual for the home changing meanwhile makes none of it a choice of theirs.
+        await Writer(foyer).WriteAsync([SettingChange.Value("alpha.dinner.on", From.Household, "false")], Adult(me), Ct);
+        await foyer.StopOneAsync("chores");
+        await foyer.StartOneAsync("chores");
+        Assert.Equal(("false", From.Household), Reader(foyer, "foyer").Work(Of(foyer, "alpha.dinner.on"), Whom.Person("alex")) is var usual ? (usual.Value, usual.Of) : default);
+        await Writer(foyer).WriteAsync([SettingChange.Value("alpha.dinner.on", From.Household, null)], Adult(me), Ct);
+        Assert.Equal(From.Usual, Reader(foyer, "foyer").Work(Of(foyer, "alpha.dinner.on"), Whom.Person("alex")).Of);
+
         await foyer.StopOneAsync("chores");
         await AskAsync(foyer, """
             UPDATE home.settings SET value = NULL WHERE id = 'alpha.seats'; DELETE FROM home.feature_choices; UPDATE home.people SET time_zone = 'Asia/Tokyo' WHERE subject = 'alex';

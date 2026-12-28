@@ -58,7 +58,7 @@ internal sealed class SettingNotTheirsException(string title) : SettingRefusedEx
 /// </summary>
 internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules, IConfiguration configuration, LiveSettings live, SettingsReader reader, Models.ModelChoices models, TimeProvider clock, ILogger<HouseholdSettings> log)
 {
-    private const string Columns = "v.setting, v.level, v.person_id, v.subject, v.value, v.least, v.most, v.choices, v.locked, v.changed_at";
+    private const string Columns = "v.setting, v.level, v.person_id, v.subject, v.value, v.least, v.most, v.choices, v.locked, v.said_on";
     private readonly SemaphoreSlim turn = new(1, 1);
     private string people = "", choices = "", olds = "";
 
@@ -276,10 +276,10 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
             var same = new List<KeptSetting>();
             foreach (var change in changes)
             {
-                if (who is not null) await CheckAsync(connection, transaction, change, who, ct);
                 var levels = await RowsAsync(connection, transaction, "v.setting = $1 AND (v.person_id IS NULL OR v.person_id = $2) AND v.subject IN ('', $3)", [change.Setting, change.Person ?? Guid.Empty, change.Subject], ct);
                 var row = levels.FirstOrDefault(r => r.At == change.At && r.Person == change.Person && r.Subject == change.Subject) ?? new(change.Setting, change.At, change.Person, change.Subject, new());
                 var after = change.To(row.Says);
+                if (who is not null) await CheckAsync(connection, transaction, change, who, limits: after.Value == row.Says.Value && after != row.Says, ct);
                 if (after == row.Says)
                 {
                     same.Add(row);
@@ -297,21 +297,21 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
                 }
 
                 var before = row.Says.Value;
-                row = row with { Says = after, When = at };
+                row = row with { Says = after };
                 await KeepAsync(connection, transaction, row, version, who?.Id, at, ct);
                 await NoteAsync(connection, transaction, row, before, who?.Id, at, ct);
                 changed.Add(row);
             }
 
             // One that's as it was here may not be where an older version looks. It was just said again, so that's what it is there too, or the other would be taken up later as the newer.
-            await OldPlaces.WriteAsync(connection, transaction, [.. changed, .. same], reader, who?.Id, at, ct);
+            await OldPlaces.WriteAsync(connection, transaction, [.. changed, .. same], reader, version, who?.Id, at, ct);
             await transaction.CommitAsync(ct);
         }
 
         await AfterwardsAsync(changed);
     }
 
-    private async Task CheckAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, SettingChange change, Asker who, CancellationToken ct)
+    private async Task CheckAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, SettingChange change, Asker who, bool limits, CancellationToken ct)
     {
         if (reader.Find(change.Setting) is not { } setting) throw new SettingRefusedException("There's no such setting.");
         var own = change.Person is not null && change.Person == who.Id;
@@ -324,7 +324,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
             childs = await command.ExecuteScalarAsync(ct) is true;
         }
 
-        if (!SettingRules.MaySet(setting, change.At, who, own, childs)) throw new SettingNotTheirsException(setting.Title);
+        if (!SettingRules.MaySet(setting, change.At, who, own, childs, limits)) throw new SettingNotTheirsException(setting.Title);
     }
 
     /// <summary>It's saved by now, so nothing that goes wrong here may say it isn't. What was changed is in use here at once either way, and the next look has the rest.</summary>
@@ -395,7 +395,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         while (await read.ReadAsync(ct))
         {
             rows.Add(new(read.GetString(0), (From)read.GetInt16(1), read.IsDBNull(2) ? null : read.GetGuid(2), read.GetString(3),
-                new(read.IsDBNull(4) ? null : read.GetString(4), read.IsDBNull(5) ? null : read.GetInt32(5), read.IsDBNull(6) ? null : read.GetInt32(6), read.IsDBNull(7) ? null : read.GetFieldValue<string[]>(7), read.GetBoolean(8)), read.IsDBNull(9) ? null : read.GetFieldValue<DateTimeOffset>(9)));
+                new(read.IsDBNull(4) ? null : read.GetString(4), read.IsDBNull(5) ? null : read.GetInt32(5), read.IsDBNull(6) ? null : read.GetInt32(6), read.IsDBNull(7) ? null : read.GetFieldValue<string[]>(7), read.GetBoolean(8)), read.IsDBNull(9) ? null : read.GetBoolean(9)));
         }
 
         return rows;

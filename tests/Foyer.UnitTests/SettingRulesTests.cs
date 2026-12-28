@@ -138,6 +138,11 @@ public sealed class SettingRulesTests
         Assert.False(SettingRules.MaySet(Seats with { Needs = "odd.change" }, From.Household, Who(Standing.Adult, may: false)));
         Assert.False(SettingRules.MaySet(Seats, From.Household, Who(Standing.Child)));
         Assert.False(SettingRules.MaySet(Seats, From.Household, Who(Standing.Guest)));
+        var homes = Seats with { Highest = SettingLevel.Household };
+        Assert.False(SettingRules.MaySet(homes, From.Platform, Who(Standing.Adult, runs: true)));
+        Assert.True(SettingRules.MaySet(homes, From.Platform, Who(Standing.Adult, runs: true), limits: true));
+        Assert.False(SettingRules.MaySet(homes, From.Platform, adult, limits: true));
+        Assert.False(SettingRules.MaySet(homes, From.Household, Who(Standing.Child), limits: true));
         Assert.False(SettingRules.MaySet(Seats, From.Files, Who(Standing.Adult, runs: true)));
 
         Assert.True(SettingRules.MaySet(Seats, From.Person, adult, own: true));
