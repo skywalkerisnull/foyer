@@ -1,3 +1,4 @@
+@using Prospera.Server.Forecasts
 @using Prospera.Server.Infrastructure
 @* The key facts of an open loan: its rate, repayment, offsets, when it is paid off and what the interest check says.
    Whatever it lacks is said, with where to add it. On /loans and on the loan's account page. *@
@@ -18,7 +19,15 @@
             <dd><Money Cents="Math.Abs(item.AmountCents)" /> @item.Frequency.Words().ToLowerInvariant(), from @Names.AccountName(item.AmountCents < 0 ? item.AccountId : item.OtherAccountId)</dd>
             <dd class="row-meta">Next due @DayText.Short(item.NextDue)</dd>
         }
-        @if (Loan.Repayments.Count == 0)
+        @foreach (var found in Loan.Found)
+        {
+            var from = Names.AccountName(found.AmountCents < 0 ? found.AccountId : found.OtherAccountId);
+            <dd>@if (found.Varies) { <text>About </text> }<Money Cents="Math.Abs(found.AmountCents)" /> @found.Frequency.Words().ToLowerInvariant(), from @from</dd>
+            <dd class="row-meta">Not in Bills and income yet. <PanelLink Href="@($"/prospera/recurring/add?kind=transfer&from={SuggestionItem.IdOf(found)}")" Query="false" Class="tap tap--after" aria-label="@($"Add the repayment from {from}")">Add it</PanelLink></dd>
+        }
+        @if (Loan.Repayments.Count + Loan.Found.Count > 1 && PerMonth is { } each) { <dd class="row-meta">Together about <Money Cents="each" /> a month</dd> }
+        @if (Loan.Repayments.Count > 0) { <dd class="row-meta"><PanelLink Href="/prospera/recurring/add?kind=transfer" Query="false" Class="tap tap--after">Add another repayment</PanelLink></dd> }
+        else if (Loan.Found.Count == 0)
         {
             <dd>Not in Bills and income yet. <PanelLink Href="/prospera/recurring/add?kind=transfer" Query="false" Class="tap tap--after">Add the repayment</PanelLink></dd>
             @if (Loan.Terms is { } terms)
@@ -37,7 +46,7 @@
             }
             @if (Loan.Offsets.Count == 0)
             {
-                <dd>None linked. @if (Names.Accounts.Any(a => a.Kind == AccountKind.Offset && a.ClosedOn is null)) { <PanelLink Href="@Terms" Query="false" Class="tap tap--after">Link one</PanelLink> } else { <PanelLink Href="/prospera/accounts/add" Query="false" Class="tap tap--after">Add an offset account</PanelLink> }</dd>
+                <dd>None linked. @if (Names.Accounts.Any(a => a.ClosedOn is null && a.Kind.HoldsCash())) { <PanelLink Href="@Terms" Query="false" Class="tap tap--after">Link one</PanelLink> } else { <PanelLink Href="/prospera/accounts/add" Query="false" Class="tap tap--after">Add an offset account</PanelLink> }</dd>
             }
             else if (Loan.ChargedOnCents is { } on) { <dd class="row-meta">Interest is charged on <Money Cents="on" /></dd> }
         </div>
@@ -67,6 +76,19 @@
     [Parameter, EditorRequired] public LoanView Loan { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    /// <summary>What the repayments come to in a month of ordinary length. Null when it is too much to count.</summary>
+    private long? PerMonth
+    {
+        get
+        {
+            var year = Loan.Repayments.Select(r => (r.AmountCents, r.Frequency, Next: r.NextDue)).Concat(Loan.Found.Select(f => (f.AmountCents, f.Frequency, Next: f.NextDue)))
+                .Aggregate((Int128)0, (sum, r) => sum + (Int128)Math.Abs(r.AmountCents) * PerYear(r.Frequency, r.Next));
+            return (year + 6) / 12 is var month && month <= long.MaxValue ? (long)month : null;
+        }
+    }
+
+    private static int PerYear(Frequency often, Google.Type.Date next) => Recurring.Frequencies.FromProto(often) is { } known ? new Prospera.Forecasting.Schedule(known, next.ToDay()).PerYear : 0;
 
     private string Terms => $"/prospera/accounts/{Loan.Account.Id}/terms";
     private RateStep? Now => Loan.Terms is { } terms ? RateText.On(terms.Rates, Today) : null;

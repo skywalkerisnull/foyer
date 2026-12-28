@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Net;
 using Grpc.Core;
 using Prospera.Contracts.V1;
@@ -158,5 +159,35 @@ public sealed class LoanTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         Assert.Contains("href=\"/prospera/recurring/add?kind=transfer\"", html);
         foreach (var words in new[] { "Not entered yet.", "Not in Bills and income yet.", "Not worked out without its rate and term", "It has no rate yet." }) Assert.Contains(words, page);
         Assert.DoesNotContain("Offset", page[page.IndexOf("Total owed", StringComparison.Ordinal)..]);
+    }
+
+    /// <summary>What two accounts pay into one loan every week shows as two repayments, whether or not they are in Bills and income.</summary>
+    [Fact]
+    public async Task Every_regular_repayment_shows_and_one_that_is_not_in_bills_can_be_added()
+    {
+        var rental = home.NewJointAccount(opening: 20_000_00);
+        rental.Name = "Rental income";
+        var rent = await home.AddAsync(rental);
+        var home2 = home.NewJointAccount(AccountKind.Mortgage, -300_000_00);
+        (home2.Name, home2.Source) = ("Home loan", BalanceSource.Transactions);
+        var loan = await home.AddAsync(home2);
+        foreach (var (from, cents, words) in new[] { (everyday, 750_00, "ONLINE HOME LOAN"), (rent, 300_00, "ONLINE RENT TO LOAN") })
+        {
+            for (var week = 0; week < 6; week++)
+            {
+                var day = Today.AddDays(-3 - 7 * week);
+                var date = Day(day.Year, day.Month, day.Day);
+                var (paid, received) = (await home.SpendAsync(from, date, -cents, words), await home.SpendAsync(loan, date, cents, words));
+                if ((await home.ReadAsync(paid)).TransferTransactionId.Length == 0)
+                    await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = paid.Id, InId = received.Id });
+            }
+        }
+
+        var html = await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}");
+        var page = Pages.Words(html);
+        foreach (var words in new[] { "$750.00 weekly, from Everyday", "$300.00 weekly, from Rental income", "Together about $4,550.00 a month" }) Assert.Contains(words, page);
+        var add = Assert.Single(Regex.Matches(html, "href=\"(/prospera/recurring/add\\?kind=transfer&from=[^\"]+)\"[^>]*Add the repayment from Rental income"));
+        var form = await browser.ReadPageAsync(add.Groups[1].Value);
+        Assert.Contains("300.00", form);
     }
 }

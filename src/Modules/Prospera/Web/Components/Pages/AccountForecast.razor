@@ -14,7 +14,7 @@
         @switch (Kind)
         {
             case TermsKind.Loan:
-                <LoanFields Names="Names" Today="Today" Saved="terms.Loan" Found="found" />
+                <LoanFields Names="Names" Today="Today" Saved="terms.Loan" Found="found" ForHome="Account.Kind == AccountKind.Mortgage" />
                 break;
             case TermsKind.Savings:
                 <RateFieldset Rates="@(terms.Savings?.Rates ?? [])" Today="Today">

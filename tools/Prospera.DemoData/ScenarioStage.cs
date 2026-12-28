@@ -106,9 +106,10 @@ internal sealed class ScenarioStage(Ready ready, TextWriter output)
             return null;
         }
 
-        var extra = savedWeekly * 52 / 12 / 1000 * 1000;
+        // Four weeks of it, so that the joint account keeps a little: it gets by on little more than it needs.
+        var extra = savedWeekly * 4 / 1000 * 1000;
         changes.Add(new() { SetRepayment = new() { LoanId = accounts[HomeLoan].Id, From = HistoryStage.ToDate(from), RepaymentCents = repayment + extra } });
-        return new(name, $"Less eating out, groceries and holidays: {Report.Money(savedWeekly)} a week. What it saves, {Report.Money(extra)} a month, goes on the home loan.", changes);
+        return new(name, $"Less eating out, groceries and holidays: {Report.Money(savedWeekly)} a week. Four weeks of that, {Report.Money(extra)}, goes on the home loan each month.", changes);
     }
 
     /// <summary>Six months without the second person's pay. Their share of the costs comes out of the offset meanwhile.</summary>
