@@ -25,6 +25,28 @@ public partial class BoundaryTests(Services services)
         return await who.PostAsync(to, new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), .. fields.Select(f => KeyValuePair.Create(f.Item1, f.Item2))]), Ct);
     }
 
+    /// <summary>What's between containers isn't there for anyone else, signed in or not. Refused on the front before who's asking or any part comes into it.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Addresses_between_containers_arent_there_for_anyone_else(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        static List<string> Inside(IEndpointRouteBuilder app) =>
+            [.. app.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().Select(e => "/" + e.RoutePattern.RawText?.TrimStart('/')).Where(p => p.StartsWith("/_", StringComparison.Ordinal)).Distinct().Order(StringComparer.Ordinal)];
+        // All there are. Another needs a proof of its own, and a line in Pipeline.IsInside.
+        Assert.Equal(["/_models/ask", "/_models/state"], Inside(foyer.Front));
+        Assert.Equal(split ? ["/_about-people/alpha"] : ["/_models/ask", "/_models/state"], Inside(foyer.Of("alpha")));
+
+        using var app = await foyer.ApiAsync("parent");
+        foreach (var who in new[] { foyer.NewBrowser(), await foyer.SignInAsync("alex"), app })
+        {
+            foreach (var path in new[] { "/_models/ask", "/_models/state", "/_about-people/alpha", "/_about-people/beta", "/_ABOUT-people/alpha", "/%5Fabout-people/alpha", "/_parts/card", "/_assets/alpha.css", "/_anything", "/_" })
+            {
+                Assert.Equal((path, HttpStatusCode.NotFound), (path, (await who.PostAsJsonAsync(path, new { What = 1 }, Ct)).StatusCode));
+                Assert.Equal((path, true), (path, (await who.GetAsync(path, Ct)).StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed));
+            }
+        }
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task Without_signing_in_only_public_things_answer(bool split)
     {
