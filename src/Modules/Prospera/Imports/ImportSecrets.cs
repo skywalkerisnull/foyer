@@ -41,9 +41,13 @@ public sealed class ImportSecrets(ProsperaDbContext db, IDataProtectionProvider 
     {
         if (account.Number is null) return (null, null);
         var secret = (await KeyAsync(ct)).Secret;
-        string Print(string text) => Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(text)));
-        return (Print("number:" + account.Number), account.Bsb is null ? null : Print("bsb:" + account.Bsb));
+        return (Print(secret, "number:" + account.Number), account.Bsb is null ? null : Print(secret, "bsb:" + account.Bsb));
     }
+
+    /// <summary>The fingerprint of a broker's account number. It is never that of a bank account with the same digits.</summary>
+    public async Task<string> BrokerPrintAsync(string number, CancellationToken ct) => Print((await KeyAsync(ct)).Secret, "broker:" + number);
+
+    private static string Print(byte[] secret, string text) => Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(text)));
 
     /// <summary>The id of the key this server's fingerprints are made with.</summary>
     public async Task<int> KeyIdAsync(CancellationToken ct) => (await KeyAsync(ct)).Id;

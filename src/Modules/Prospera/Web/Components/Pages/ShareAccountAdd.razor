@@ -1,17 +1,12 @@
 @page "/prospera/shares/account/add"
 @attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel]
-@using Prospera.Server.Web.Components.Accounts
+@using Prospera.Server.Web.Components.Shares
 @inject ProsperaApiClient Api
 @if (people is null) { return; } @* still loading *@
 <PanelPage Title="Add a shares account" Back="/prospera/shares">
     <PostForm Action="/prospera/shares/account/add" Submit="Add account" Said="Added">
-        <div class="form-grid">
-            <Field Name="name" Label="Name" Hint="What you call it, such as Index funds." autocomplete="off" />
-            <Field Name="institution" Label="Broker (optional)" autocomplete="off" />
-        </div>
-        <OwnersField People="people" />
-        <p class="small soft">Money waiting in the broker's cash account isn't counted here. Add that as an everyday account.</p>
+        <ShareAccountFields People="people" />
     </PostForm>
 </PanelPage>
 

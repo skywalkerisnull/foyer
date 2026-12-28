@@ -24,9 +24,9 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "accounts",
         "assistant_agreements", "assistant_calls", "assumptions", "bank_categories", "budget_accounts", "budgets", "categories", "category_rules", "changed_fields", "changes",
         "envelope_accounts", "envelope_amounts", "envelope_categories", "envelope_moves", "envelopes", "goals", "holding_entries", "import_answers", "import_files",
-        "import_given_ids", "import_recognised", "imports", "link_lots", "owed_openings", "pay_details", "people", "person_tax", "reconciliation_ticks", "reconciliations",
+        "import_given_ids", "import_recognised", "imports", "link_lots", "movement_words", "owed_openings", "pay_details", "people", "person_tax", "reconciliation_ticks", "reconciliations",
         "recorded_values", "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items", "rental_details", "rental_flows",
-        "scenario_change_owners", "scenario_changes", "scenarios", "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms",
+        "scenario_change_owners", "scenario_changes", "scenarios", "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms", "share_report_numbers", "share_report_recognised", "share_reports",
         "transaction_splits", "transactions",
     ];
 
@@ -476,11 +476,13 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         {
             var data = scope.ServiceProvider.GetRequiredService<Server.Data.ProsperaDbContext>();
             data.Imports.Add(new() { Id = Guid.NewGuid(), FileName = "invented.csv", Format = Server.Imports.ImportFormat.Csv, State = ImportState.Draft, CreatedBy = await PersonAsync(), CreatedAt = clock.Now, Content = [1, 2, 3] });
+            data.ShareReports.Add(new() { Id = Guid.NewGuid(), FileName = "invented.xls", State = ImportState.Draft, CreatedBy = await PersonAsync(), CreatedAt = clock.Now, Content = [1, 2, 3] });
             await data.SaveChangesAsync(Ct);
         }
 
         var cleared = await ClearAsync();
         Assert.Equal(0L, await ScalarAsync($"SELECT count(*) FROM prospera_kept_{Guid.Parse(cleared.LatestId):N}.imports WHERE content IS NOT NULL"));
+        Assert.Equal(0L, await ScalarAsync($"SELECT count(*) FROM prospera_kept_{Guid.Parse(cleared.LatestId):N}.share_reports WHERE content IS NOT NULL"));
         await PutBackAsync(cleared.LatestId);
         Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM prospera.imports WHERE state = 'Discarded' AND content IS NULL"));
         Assert.Equal(0L, await ScalarAsync("SELECT count(*) FROM prospera.assistant_agreements"));

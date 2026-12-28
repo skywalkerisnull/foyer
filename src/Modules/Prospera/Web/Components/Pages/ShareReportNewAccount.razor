@@ -1,0 +1,33 @@
+@page "/prospera/import/shares/{id:guid}/new-account"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@using Prospera.Server.Web.Components.Shares
+@inject ProsperaApiClient Api
+@if (report is null) { return; } @* still loading *@
+<PanelPage Title="Add the shares account" Subtitle="@($"For {report.FileName}")" Back="@ShareReportForms.Address(Id.ToString())">
+    <PostForm Action="@(ShareReportForms.Address(Id.ToString()) + "/new-account")" Submit="Add it and carry on" Said="Account added">
+        <input type="hidden" name="draft_version" value="@report.Version" />
+        <ShareAccountFields People="people" Broker="nabtrade" />
+    </PostForm>
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private ShareReport? report;
+    private IReadOnlyList<Person> people = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        people = await Api.ListPeopleAsync();
+        try
+        {
+            var found = (await Api.GetShareReportAsync(Id.ToString())).Report;
+            report = found.State == ImportState.Draft ? found : throw new ApiNotFoundException();
+        }
+        catch (ApiPreconditionException)
+        {
+            throw new ApiNotFoundException();
+        }
+    }
+}
