@@ -70,6 +70,7 @@ public sealed partial class SettingsPageTests
     [Theory]
     [InlineData("", "900 a minute", "Set to 900 a minute")]
     [InlineData("900 a minute", "", "Put back from 900 a minute")]
+    [InlineData("", "", "Put back")]
     [InlineData("on", "off", "From on to off")]
     public void A_change_is_said_in_a_few_words(string was, string became, string said) => Assert.Equal(said, RunningLook.Said(new() { Was = was, Became = became }));
 

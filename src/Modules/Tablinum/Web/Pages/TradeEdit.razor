@@ -62,7 +62,7 @@
         if (Id is { } id)
         {
             one = (await Api.TradesAsync(Context.RequestAborted)).FirstOrDefault(t => t.Id == id.ToString()) ?? throw new ApiNotFoundException();
-            work = await Api.WorkAsync(Context.RequestAborted, trade: one.Id);
+            work = await Api.WorkAsync(Context.RequestAborted, trade: one.Id, limit: 50);
             title = one.Name;
         }
 

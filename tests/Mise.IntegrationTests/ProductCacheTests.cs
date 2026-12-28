@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Foyer.Tests;
 using Mise.Server.Coles;
 using Mise.Server.Data;
 
@@ -13,6 +14,7 @@ public class ProductCacheTests(MiseFixture fixture)
 
     private readonly Shop shop = new();
     private readonly Clock clock = new();
+    private readonly Chosen settings = new();
     private readonly string tag = Guid.NewGuid().ToString("N")[..6];
 
     [Fact]
@@ -28,7 +30,7 @@ public class ProductCacheTests(MiseFixture fixture)
         await SearchAsync($"butter {tag} unsalted"); // other words
         Assert.Equal(2, shop.Asked);
 
-        clock.Now += ProductCache.Fresh;
+        clock.Now += TimeSpan.FromDays(30);
         shop.Down = true;
         Assert.Equal([wine, butter], await SearchAsync($"butter {tag}")); // old beats nothing
         shop.Down = false;
@@ -51,9 +53,28 @@ public class ProductCacheTests(MiseFixture fixture)
         Assert.Empty(await SearchAsync($"zzz {tag}"));
         Assert.Empty(await SearchAsync($"zzz {tag}"));
         Assert.Equal(2, shop.Asked);
-        clock.Now += ProductCache.FreshNothing;
+        clock.Now += TimeSpan.FromDays(1);
         await SearchAsync($"zzz {tag}");
         Assert.Equal(3, shop.Asked);
+    }
+
+    [Fact]
+    [Setting("mise.products_kept")]
+    [Setting("mise.nothing_kept")]
+    public async Task Whats_found_is_kept_as_long_as_was_chosen()
+    {
+        settings.With(Mise.Server.MiseSettings.ProductsKept, 5).With(Mise.Server.MiseSettings.NothingKept, 3);
+        await SearchAsync($"none {tag}");
+        shop.Found = [new("70003", "Coles", "Jam", "Jam", 0.25m, "kg", 400)];
+        await SearchAsync($"jam {tag}");
+        clock.Now += TimeSpan.FromDays(4);
+        await SearchAsync($"jam {tag}");
+        Assert.Equal(2, shop.Asked);
+        await SearchAsync($"none {tag}");
+        Assert.Equal(3, shop.Asked);
+        clock.Now += TimeSpan.FromDays(1);
+        await SearchAsync($"jam {tag}");
+        Assert.Equal(4, shop.Asked);
     }
 
     [Fact]
@@ -67,7 +88,7 @@ public class ProductCacheTests(MiseFixture fixture)
     private async Task<IReadOnlyList<FoundProduct>> SearchAsync(string words)
     {
         using var scope = fixture.Factory.Services.CreateScope(); // a request each
-        return await new ProductCache(scope.ServiceProvider.GetRequiredService<MiseDbContext>(), shop, clock).SearchAsync(words, Ct);
+        return await new ProductCache(scope.ServiceProvider.GetRequiredService<MiseDbContext>(), shop, clock, settings).SearchAsync(words, Ct);
     }
 
     private sealed class Clock : TimeProvider

@@ -171,7 +171,7 @@ public class MealRoastTests
         var oven = meal.Heat.Where(h => h.Appliance == Appliance.Oven).Select(h => (h.Celsius, h.FromCelsius, h.Dish)).ToList();
         Assert.Equal([(220, 0, "Rolled rib eye roast"), (180, 220, "Rolled rib eye roast"), (0, 180, "Rolled rib eye roast")], oven);
         var initial = alone.Roast.Steps.Single(s => s.Kind == RoastStepKind.Initial).StartTime.ToDateTimeOffset();
-        Assert.Equal(initial.AddMinutes(-RoastCalculator.PreheatMinutes), meal.Heat[0].Time.ToDateTimeOffset());
+        Assert.Equal(initial.AddMinutes(-HeatingUp.Usual.Oven), meal.Heat[0].Time.ToDateTimeOffset());
     }
 
     [Fact]

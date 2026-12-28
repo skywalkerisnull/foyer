@@ -473,6 +473,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(s => s.Doneness).HasColumnName("doneness");
             e.Property(s => s.ServeTime).HasColumnName("serve_time");
             e.Property(s => s.StartTime).HasColumnName("start_time");
+            e.Property(s => s.OvenHeats).HasColumnName("oven_heats");
+            e.Property(s => s.AirFryerHeats).HasColumnName("air_fryer_heats");
             e.Property(s => s.State).HasColumnName("state");
             e.Property(s => s.Version).HasColumnName("version").HasDefaultValue(1L);
             e.Property(s => s.StartedBy).HasColumnName("started_by");

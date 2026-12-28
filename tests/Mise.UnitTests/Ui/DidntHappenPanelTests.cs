@@ -21,6 +21,19 @@ public class DidntHappenPanelTests
     private static Task<IElement> RenderAsync(DidntHappenModel model, bool open = false) =>
         UiRenderer.RenderAsync<DidntHappenPanel>(new Dictionary<string, object?> { ["Model"] = model, ["Open"] = open });
 
+    [Theory]
+    [Setting("mise.leftovers_latest")]
+    [InlineData(6, "they keep 3 days in the fridge")]
+    [InlineData(2, "here they're eaten within 2 days")]
+    [InlineData(1, "here they're eaten within a day")]
+    public async Task Too_late_for_leftovers_says_what_the_home_chose(int latest, string why)
+    {
+        var week = Week();
+        var days = PlanView.Build(week, null, Monday, true, [], null).Days;
+        var model = DidntHappenModel.Build(WeekStart, week.Entries.Single(e => e.Id == "roast"), days, DidntHappenModel.TurnIntoLeftovers, null, Monday, false, PlanWays.Usual with { LeftoversLatest = latest }) with { Nights = [] };
+        Assert.Contains(why, (await RenderAsync(model)).TextContent);
+    }
+
     [Fact]
     public async Task Moving_to_a_night_with_a_vote_shows_what_changes()
     {

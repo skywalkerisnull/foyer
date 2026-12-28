@@ -1,0 +1,42 @@
+using System.Text.Json.Nodes;
+using Google.Protobuf.Reflection;
+using Mise.Contracts.Cooking.V1;
+using Mise.Server.Cooking;
+
+namespace Mise.Server.Web;
+
+/// <summary>How cooking goes for whoever is looking, as they or the home chose (<see cref="MiseSettings"/>). The scripts have it too: on the page (<c>CookSounds</c>), and in what a phone keeps.</summary>
+public sealed record CookWays
+{
+    /// <summary>When a meal with no time of its own is eaten, and until when "Eat at a set time" is what a sheet starts on.</summary>
+    public TimeOnly EatAt { get; init; } = MiseSettings.EatAt.Usually();
+    public HeatingUp Heats { get; init; } = HeatingUp.Usual;
+    /// <summary>How roasts are liked, where their guide offers it; unspecified when nobody has chosen.</summary>
+    public Doneness Liked { get; init; } = RoastCalculator.Liked(MiseSettings.Doneness.Usually());
+    public TimeSpan AlarmEvery { get; init; } = MiseSettings.AlarmEvery.Usually();
+    public TimeSpan AlarmFor { get; init; } = MiseSettings.AlarmFor.Usually();
+    /// <summary>"quiet", "usual" or "loud".</summary>
+    public string Loud { get; init; } = MiseSettings.ChimeLoud.Usually();
+
+    public static CookWays Usual { get; } = new();
+
+    public static CookWays For(HttpContext http) => For(http.RequestServices.GetRequiredService<ISettings>(), http);
+
+    public static CookWays For(ISettings settings, HttpContext? http) => new()
+    {
+        EatAt = settings.Get(MiseSettings.EatAt, http), Heats = HeatingUp.Of(settings), Liked = RoastCalculator.Liked(settings.Get(MiseSettings.Doneness, http)),
+        AlarmEvery = settings.Get(MiseSettings.AlarmEvery, http), AlarmFor = settings.Get(MiseSettings.AlarmFor, http), Loud = settings.Get(MiseSettings.ChimeLoud, http),
+    };
+
+    /// <summary>For <c>js/cook-calc.js</c> and <c>js/cook-sound.js</c>, which have no figures of their own but these.</summary>
+    public JsonObject ToJson() => new()
+    {
+        ["eatAt"] = Plans.ServeTimes.ToText(EatAt),
+        ["ovenHeats"] = Heats.Oven,
+        ["airFryerHeats"] = Heats.AirFryer,
+        ["liked"] = CookingReflection.Descriptor.FindTypeByName<EnumDescriptor>("Doneness").FindValueByNumber((int)Liked).Name,
+        ["alarmEvery"] = (int)AlarmEvery.TotalSeconds,
+        ["alarmFor"] = (int)AlarmFor.TotalSeconds,
+        ["loud"] = Loud,
+    };
+}

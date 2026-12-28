@@ -139,7 +139,7 @@ public class RecipeFormTests
     [Fact]
     public void A_new_form_has_one_blank_row()
     {
-        Assert.Equal([("", StepTimingKind.None, null)], Shape(RecipeForm.New()));
+        Assert.Equal([("", StepTimingKind.None, null)], Shape(RecipeForm.New(4)));
     }
 
     [Fact]

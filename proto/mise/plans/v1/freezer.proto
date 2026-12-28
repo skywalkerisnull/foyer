@@ -55,7 +55,7 @@ message FreezerBatch {
   string frozen_on = 5;
   // Free text, e.g. "blue lid, top shelf".
   string note = 6;
-  // True when it was frozen more than three months ago: eat it soon. Output only.
+  // True when it was frozen longer ago than the home keeps them (mise.freezer_stale, usually three months): eat it soon. Output only.
   bool stale = 7;
   // When the batch was recorded. Output only.
   google.protobuf.Timestamp create_time = 8;

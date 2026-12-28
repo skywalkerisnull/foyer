@@ -61,23 +61,23 @@ public static class BulkDays
     public static IReadOnlyList<BatchDay> Nights(DateOnly start, int count) =>
         Enumerable.Range(0, count).Select(i => new BatchDay(start.AddDays(i), MealSlot.Dinner)).ToList();
 
-    /// <summary>Monday to Friday lunches of the Saturday–Friday week from <paramref name="weekStart"/>, from today on.</summary>
+    /// <summary>Monday to Friday lunches in the seven days from <paramref name="weekStart"/>, from today on.</summary>
     public static IReadOnlyList<BatchDay> Lunches(DateOnly weekStart, DateOnly today) =>
-        Enumerable.Range(2, 5).Select(i => weekStart.AddDays(i)).Where(d => d >= today).Select(d => new BatchDay(d, MealSlot.Lunch)).ToList();
+        Enumerable.Range(0, 7).Select(weekStart.AddDays).Where(d => d >= today && d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).Select(d => new BatchDay(d, MealSlot.Lunch)).ToList();
 
-    /// <summary>The week the picker shows after a week step, kept within the opened day's week and <see cref="WeeksAhead"/> after.</summary>
-    public static DateOnly StepWeek(string? mode, DateOnly shown, DateOnly openedWeek) => Clamp(mode switch
+    /// <summary>The week the picker shows after a week step, kept within the opened day's week and <paramref name="ahead"/> after.</summary>
+    public static DateOnly StepWeek(string? mode, DateOnly shown, DateOnly openedWeek, int ahead) => Clamp(mode switch
     {
         NextWeek => shown.AddDays(7),
         PreviousWeek => shown.AddDays(-7),
         _ => shown,
-    }, openedWeek);
+    }, openedWeek, ahead);
 
-    /// <summary>A shown week within the opened day's week and <see cref="WeeksAhead"/> weeks after it.</summary>
-    public static DateOnly Clamp(DateOnly shown, DateOnly openedWeek)
+    /// <summary>A shown week within the opened day's week and <paramref name="ahead"/> weeks after it.</summary>
+    public static DateOnly Clamp(DateOnly shown, DateOnly openedWeek, int ahead)
     {
         var week = Weeks.StartOf(shown);
-        var last = openedWeek.AddDays(7 * WeeksAhead);
+        var last = openedWeek.AddDays(7 * ahead);
         return week < openedWeek ? openedWeek : week > last ? last : week;
     }
 

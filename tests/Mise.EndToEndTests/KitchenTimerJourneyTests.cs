@@ -119,6 +119,28 @@ public class KitchenTimerJourneyTests(E2eFixture fixture)
         await Expect(Row(b, pasta)).ToHaveCountAsync(0, new() { Timeout = Live });
     }
 
+    /// <summary>However it's set, a timer that's done rings the moment it is.</summary>
+    [Theory]
+    [InlineData(10, 120)]
+    [InlineData(5, 30)]
+    [InlineData(60, 600)]
+    public async Task A_done_timer_rings_again_as_often_and_as_long_as_the_page_says(int every, int lasts)
+    {
+        var page = await CookTabAsync("aubrey");
+        var rang = await page.EvaluateAsync<int[]>("""
+            ([every, lasts]) => {
+              const says = document.querySelector('[data-cook-sounds]');
+              says.setAttribute('data-every', every);
+              says.setAttribute('data-for', lasts);
+              const rang = [];
+              for (let at = 0, last; at <= lasts + 120; at++) if (window.miseCook.rings(1000, last, 1000 + at * 1000)) { rang.push(at); last = 1000 + at * 1000; }
+              return rang;
+            }
+            """, new object[] { every, lasts });
+        Assert.Equal(Enumerable.Range(0, (lasts / every) + 1).Select(i => i * every), rang);
+        await page.Context.CloseAsync();
+    }
+
     [Fact]
     public async Task A_timer_that_runs_out_rings_says_it_is_done_and_can_be_dismissed()
     {

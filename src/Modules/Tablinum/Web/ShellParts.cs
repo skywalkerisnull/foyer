@@ -59,9 +59,8 @@ internal sealed class HouseDates(TablinumClient api) : IDates
 /// Things, papers, jobs and trades, from Foyer's search. There are at most a few hundred, so it looks through what the API lists: what
 /// someone searches for is then never in an address.
 /// </summary>
-internal sealed class HouseSearch(TablinumClient api, Infrastructure.HomeClock clock) : ISearch
+internal sealed class HouseSearch(TablinumClient api, Infrastructure.HomeClock clock, ISettings settings) : ISearch
 {
-    private const int Most = 12;
     public string Module => TablinumModule.Id;
 
     [Rpc("ListThings", "ListPapers", "ListJobs", "ListTrades")]
@@ -78,7 +77,7 @@ internal sealed class HouseSearch(TablinumClient api, Infrastructure.HomeClock c
                 .Concat((await jobs).Where(j => Has(j.Name, j.ThingName)).Select(j => new SearchHit(j.Name, $"{j.ThingName}. {Text.Due(j.NextDue, today)}", $"/tablinum/upkeep/{j.Id}")))
                 .Concat((await papers).Where(p => Has(p.Name, p.ThingName, Text.Of(p.Kind))).Select(p => new SearchHit(p.Name, $"{Text.Of(p.Kind)}, {p.ThingName}", $"/tablinum/things/{p.ThingId}")))
                 .Concat((await trades).Where(t => Has(t.Name, t.Does)).Select(t => new SearchHit(t.Name, t.Does.Length > 0 ? t.Does : "Trade", "/tablinum/trades")))
-                .Take(Most),
+                .Take(settings.Get(TablinumSettings.SearchShows)),
         ];
     }
 }

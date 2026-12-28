@@ -21,6 +21,7 @@ internal static class UiRenderer
     {
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton<ISettings>(new Chosen());
         configure?.Invoke(services);
         services.AddSingleton<AntiforgeryStateProvider, TestAntiforgeryStateProvider>();
         await using var provider = services.BuildServiceProvider();
