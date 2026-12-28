@@ -171,6 +171,10 @@ public class ToolTests(Containers containers)
         var (early, _) = await helper.AskAsync("log_dose", new { medicineId = id, clientId = again });
         Assert.Contains("“Paracetamol” was given at", early);
         Assert.Contains("needs 4h between doses", early);
+        // Said yes to later, it's still this medicine at this time. What only makes it happen once isn't shown.
+        Assert.Contains($"\nMedicine: {id} (an id)", early);
+        Assert.Matches(@"\nTime: \d+ \w+ \d{4}, \d+:\d\d [ap]m \(UTC\+10:00\)", early);
+        Assert.DoesNotContain(again, early);
         await helper.ReadAsync("log_dose", new { medicineId = id, clientId = again });
         // The same id on another kind of record says nothing about this one.
         var onAFeed = Guid.NewGuid().ToString();
