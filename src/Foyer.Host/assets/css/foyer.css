@@ -62,7 +62,7 @@ a{color:var(--ink);font-weight:640;text-decoration:underline;text-underline-offs
 .sw,.row,.ib,.tab,.btn,.link,a.li{text-decoration:none;font-weight:inherit}.sw{font-weight:720}.btn{font-weight:680}.tab{font-weight:560}
 summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}.menu[open]>.sw{background:var(--sunken)}
 .menu .pop.l{top:64px;left:12px}.menu .pop.r{top:64px;right:12px}a.row:hover,button.row:hover{background:var(--sunken)}.row.quiet{color:var(--soft)}.row.quiet .tile{filter:grayscale(1);opacity:.55}
-.steps{margin:0 10px 10px;padding-left:44px;list-style:decimal}.steps li{padding:3px 0}.who{padding:8px 10px 6px;font-weight:720;font-size:18px}.themes{display:flex;gap:4px;padding:6px;margin:4px 0;background:var(--sunken);border-radius:13px}.themes button{flex:1;min-height:44px;text-align:center;border-radius:10px}.themes button[aria-pressed=true]{background:var(--raised);font-weight:680}
+.install-steps{margin:0 10px 10px;padding-left:44px;list-style:decimal}.install-steps li{padding:3px 0}.who{padding:8px 10px 6px;font-weight:720;font-size:18px}.themes{display:flex;gap:4px;padding:6px;margin:4px 0;background:var(--sunken);border-radius:13px}.themes button{flex:1;min-height:44px;text-align:center;border-radius:10px}.themes button[aria-pressed=true]{background:var(--raised);font-weight:680}
 .link{color:inherit}.head{grid-column:1/-1}.narrow{max-width:640px}.gone svg{width:18px;height:18px}
 .box{width:100%;min-height:48px;border-radius:12px;border:1.5px solid var(--strong);background:var(--surface);padding:0 14px;font-size:16px;color:var(--ink)}.box[aria-invalid]{border-color:var(--bad)}
 /* iPhones draw a date or a time at a size of their own, wider than its place and not as tall, unless told not to. */

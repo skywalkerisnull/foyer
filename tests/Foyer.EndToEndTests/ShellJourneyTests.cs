@@ -171,7 +171,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await using var foyer = await Arrangement.StartAsync(services, split);
         var page = await SignInAsync(foyer, "alex");
         await Expect(page.Locator("a[href='/attention'] b")).ToContainTextAsync("1");
-        await page.Locator("#me summary").ClickAsync();
+        await page.Locator("#me > summary").ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Settings" }).ClickAsync();
         await page.GetByRole(AriaRole.Switch, new() { Name = "Beta on" }).ClickAsync();
         await Expect(page.Locator("#switcher nav a", new() { HasText = "Beta" })).ToHaveCountAsync(0);
@@ -306,7 +306,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Button, new() { Name = "Search" }).ClickAsync();
         await page.Locator("a.li", new() { HasText = "Roast chicken" }).ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("This week's dinners");
-        await page.Locator("#me summary").ClickAsync();
+        await page.Locator("#me > summary").ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "People" }).ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Add someone" }).ClickAsync();
         await page.GetByLabel("Name").FillAsync("Robin");
@@ -317,7 +317,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Switch, new() { Name = "Alpha on" }).UncheckAsync();
         await page.Locator("form.part", new() { HasText = "Alpha" }).GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.Locator("#switcher nav a", new() { HasText = "Alpha" })).ToHaveCountAsync(0);
-        await page.Locator("#me summary").ClickAsync();
+        await page.Locator("#me > summary").ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
         await page.GotoAsync(foyer.Address.ToString());
         await Expect(page.Locator("input[name=username]")).ToBeVisibleAsync();
