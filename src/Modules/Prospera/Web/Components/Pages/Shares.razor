@@ -15,6 +15,7 @@
                 <PanelLink Href="@ShareText.Add(HoldingEntryKind.AlreadyOwn)" Query="false"><Icon Name="shares" />Add what you already own</PanelLink>
                 <PanelLink Href="/prospera/shares/prices" Query="false"><Icon Name="tag" />Enter prices</PanelLink>
                 <PanelLink Href="/prospera/shares/account/add" Query="false"><Icon Name="accounts" />Add a shares account</PanelLink>
+                <PanelLink Href="/prospera/import" Query="false"><Icon Name="import" />Import nabtrade’s report</PanelLink>
                 @if (all.Holdings.Count > 0) { <ExportLink Page="@ShareText.WithPeriod("/prospera/shares", period)" /> }
             </PageMenu>
         </div>
@@ -25,6 +26,7 @@
     <EmptyState Title="Nothing held yet">
         <p>Enter what you own and what it cost. Prospera then shows what it is worth and how it is doing. It never buys or sells anything.</p>
         <PanelLink Href="/prospera/shares/account/add" Query="false" Class="@($"btn {(valued.Count == 0 ? "btn--primary" : "")}".TrimEnd())"><Icon Name="plus" />Add a shares account</PanelLink>
+        <PanelLink Href="/prospera/import" Query="false" Class="btn"><Icon Name="import" />Import nabtrade’s report</PanelLink>
     </EmptyState>
 }
 else if (held.Count > 0)

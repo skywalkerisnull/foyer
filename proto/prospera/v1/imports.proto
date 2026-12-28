@@ -623,6 +623,8 @@ message ImportPlanFile {
   OpeningBalance new_opening = 12;
   // How far out a balance would be, when it is held for that.
   optional int64 out_by_cents = 13;
+  // The first of its rows that look like repeats and are saved all the same, as its balance counts them: at most five.
+  repeated ImportRow counted_repeats = 14;
 }
 
 // Why a draft waits for someone.

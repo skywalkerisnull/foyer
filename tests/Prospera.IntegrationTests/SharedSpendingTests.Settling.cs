@@ -217,6 +217,9 @@ public partial class SharedSpendingTests
         var settled = Assert.Single((await month.Api.ListCardPaymentsAsync(ct: Ct)).Settled);
 
         Assert.Equal([70_00, 42_00], settled.Purchases.Select(p => p.Cents));
+        // Following the joint account's money, the card has only what was its own.
+        var card = Assert.Single((await month.Home.GetAsync<GetFlowResponse>($"/prospera/v1/flow?date.year=2026&date.month=12&date.day=20&accountId={month.Scene.Everyday.Id}")).Followed.Cards, c => c.AccountId == month.SamCard.Id);
+        Assert.Equal((112_00, 112_00), (card.PaidCents, card.MatchedCents));
         // And in November, $30.00 of lunches, and $80.00 of fuel from before it started.
         Assert.Equal(-140_00, Spending(await LinesAsync(month, month.Sam)));
     }

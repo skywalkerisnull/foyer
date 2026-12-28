@@ -15,14 +15,20 @@ internal static class ShareForms
     /// <summary>The input for one security's price where many are typed at once.</summary>
     public static string PriceName(string securityId) => $"price_{securityId}";
 
+    /// <summary>What ShareAccountFields asks for.</summary>
+    public static CreateAccountRequest NewAccount(IFormCollection form)
+    {
+        var typed = new AccountFormReader(form);
+        var request = new CreateAccountRequest { Name = form["name"].ToString(), Institution = form["institution"].ToString(), Kind = AccountKind.Shares, Source = BalanceSource.Holdings, Owners = { typed.Owners() } };
+        typed.ThrowIfInvalid();
+        return request;
+    }
+
     public static void MapShareForms(this IEndpointRouteBuilder app)
     {
         app.MapForm("/prospera/shares/account/add", ListPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
-            var typed = new AccountFormReader(form);
-            var request = new CreateAccountRequest { Name = form["name"].ToString(), Institution = form["institution"].ToString(), Kind = AccountKind.Shares, Source = BalanceSource.Holdings, Owners = { typed.Owners() } };
-            typed.ThrowIfInvalid();
-            var account = await api.CreateAccountAsync(request, ct);
+            var account = await api.CreateAccountAsync(NewAccount(form), ct);
             return Results.LocalRedirect(ShareText.Add(HoldingEntryKind.AlreadyOwn, account.Id));
         });
 

@@ -352,4 +352,32 @@ public class ImportPlannerTests
 
         Assert.Equal((RowState.AlreadyImported, here[3].Id), (plan[3].State, plan[3].Recognised!.Value));
     }
+
+    [Fact]
+    public void A_purchase_the_balance_counts_again_is_saved_beside_the_other_and_found_next_time()
+    {
+        var here = Here(5, -500);
+        ParsedFile file = new([Row(5, -500), Row(5, -500), Row(6, 700)], [], 92_00, 95_00);
+
+        var plan = ImportPlanner.Separate(file, ImportPlanner.Plan(file.Rows, [here]), [here], (new(2026, 2, 1), 100_00), 95_00);
+
+        Assert.Equal([RowState.PossibleDuplicate, RowState.New, RowState.New], plan.Select(p => p.State));
+        Assert.Equal((here.Id, null), (plan[0].SimilarTo, plan[0].Recognised));
+        Assert.Equal([2], ImportPlanner.Choose(plan, p => p.State == RowState.New && p.Row.AmountCents < 0).Select(p => p.Occurrence));
+
+        var saved = ImportPlanner.Choose(plan, _ => true);
+        Assert.Equal([2, 3], saved.Where(p => p.Row.AmountCents < 0).Select(p => p.Occurrence).Order());
+
+        // Both files again: each finds what it has, and neither has anything more to say.
+        List<ExistingRow> all = [here, .. saved.Select(p => new ExistingRow(Guid.NewGuid(), p.Row.Date, p.Row.AmountCents, MatchText.From(p.Row.Description), null, p.Occurrence))];
+        foreach (var again in new[] { file, new ParsedFile([Row(4, -100), Row(5, -500)], [], 95_00, 101_00) })
+        {
+            var found = ImportPlanner.Separate(again, ImportPlanner.Plan(again.Rows, all), all, (new(2026, 2, 1), 100_00), 92_00);
+            Assert.DoesNotContain(found, p => p.State == RowState.PossibleDuplicate);
+            Assert.Equal(again == file ? 0 : 1, found.Count(p => p.State == RowState.New));
+        }
+
+        // With the first file's removed, the other's is still there.
+        Assert.All(ImportPlanner.Plan(file.Rows, all[1..]), p => Assert.Equal(RowState.AlreadyImported, p.State));
+    }
 }

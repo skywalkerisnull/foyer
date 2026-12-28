@@ -265,4 +265,204 @@ public class AccountFilesTests
 
         Assert.Equal("Latest", Plan(null, whole, part).LastRow!.Description);
     }
+
+    private static ParsedFile One(long opening, int month, int day, long cents, string text) => File(opening, (month, day, cents, text)) with { Settles = false };
+
+    /// <summary>One coffee in the file made at noon, the other in the next one, and no id on either.</summary>
+    [Fact]
+    public void The_same_purchase_twice_in_a_day_is_two_when_the_next_file_goes_on_from_the_balance()
+    {
+        var noon = File(500_00, (4, 9, -20_00, "Shop"), (4, 10, -5_00, "Coffee"));
+        var next = File(475_00, (4, 10, -5_00, "Coffee"), (4, 11, 30_00, "Refund"));
+        foreach (var account in new[] { null, new AccountNow(Day(4, 1), 0, true), April with { IsEmpty = true } })
+        {
+            FileToPlan Told(ParsedFile file) => New(file) with { BalanceCents = account?.OpeningCents, LatestCents = account?.OpeningCents };
+            var plan = Plan(account, Told(next), Told(noon));
+
+            Assert.All(plan.Files, f => Assert.Equal(ImportHold.Unspecified, f.Hold));
+            Assert.Equal((2, 1, ImportRepeats.Separate), (plan.Files[1].NewRows, plan.Files[1].Possible, plan.Files[1].Repeats));
+            Assert.Equal((4, (Day(4, 11), 500_00L, 0L)), (plan.Rows.Count, plan.Ending()!.Value));
+        }
+
+        // The first file is here already.
+        var here = new[] { Here(4, 9, -20_00, "Shop"), Here(4, 10, -5_00, "Coffee") };
+        var later = Plan(April, new FileToPlan(Guid.NewGuid(), next, here, 475_00, LatestCents: 475_00));
+        Assert.Equal((2, (Day(4, 11), 500_00L, 0L)), (later.Rows.Count, later.Ending()!.Value));
+    }
+
+    [Theory]
+    [InlineData(470_00, 475_00, 1)]
+    [InlineData(-470_00, -465_00, 0)] // as a card that shows its debt as positive has it: which way round one row's is proves nothing, so it waits
+    public void It_is_two_when_the_next_file_has_nothing_else(long shown, long before, int saved)
+    {
+        var next = One(475_00, 4, 10, -5_00, "Coffee") with { ClosingBalanceCents = shown, ImpliedOpeningCents = before };
+        var plan = Plan(April, new FileToPlan(Guid.NewGuid(), next, [Here(4, 10, -5_00, "Coffee")], 475_00, LatestCents: 475_00));
+
+        Assert.Equal((saved == 1 ? ImportHold.Unspecified : ImportHold.Balance, saved), (plan.Files[0].Hold, plan.Rows.Count));
+        Assert.Equal(saved == 1 ? null : -5_00L, plan.Files[0].OutByCents);
+    }
+
+    /// <summary>Coffee every day: the next day's looks like yesterday's, which no row of the file is.</summary>
+    [Fact]
+    public void It_is_settled_together_with_a_row_that_only_looks_like_a_repeat()
+    {
+        var next = File(490_00, (4, 10, -5_00, "Coffee"), (4, 11, -5_00, "Coffee"));
+        var plan = Plan(April, new FileToPlan(Guid.NewGuid(), next, [Here(4, 9, -5_00, "Coffee"), Here(4, 10, -5_00, "Coffee")], 490_00, LatestCents: 490_00));
+
+        Assert.Equal((ImportHold.Unspecified, 2, 2), (plan.Files[0].Hold, plan.Files[0].Possible, plan.Rows.Count));
+    }
+
+    public static TheoryData<string> Doubts => ["other rows in common", "another day", "out by something else", "it went out and came back", "something is here after it", "an id on the one here", "an id in the file",
+        "someone said it is the same", "it leads up to the opening", "it is here twice already"];
+
+    [Theory]
+    [MemberData(nameof(Doubts))]
+    public void It_is_never_two_while_anything_else_fits(string doubt)
+    {
+        // The account is at 475, and as it stands the file would go on from there.
+        var (account, file, balance) = (April, One(475_00, 4, 10, -5_00, "Coffee"), 475_00L);
+        List<ExistingRow> here = [Here(4, 9, -20_00, "Shop"), Here(4, 10, -5_00, "Coffee")];
+        switch (doubt)
+        {
+            case "other rows in common":
+                // Another coffee is missing from days that both have.
+                file = File(495_00, (4, 9, -20_00, "Shop"), (4, 10, -5_00, "Coffee")) with { ClosingBalanceCents = 470_00 };
+                break;
+            case "another day":
+                here = [Here(4, 9, -5_00, "Coffee"), Here(4, 10, -20_00, "Shop")];
+                file = One(475_00, 4, 9, -5_00, "Coffee");
+                break;
+            case "out by something else":
+                file = One(474_00, 4, 10, -5_00, "Coffee");
+                break;
+            case "it went out and came back":
+                // The file may be from before the refund.
+                here.Add(Here(4, 10, 5_00, "Refund"));
+                break;
+            case "something is here after it":
+                here.Add(Here(4, 12, -1_00, "Bus"));
+                break;
+            case "an id on the one here":
+                here[1] = here[1] with { BankId = "a" };
+                break;
+            case "an id in the file":
+                file = file with { Rows = [file.Rows[0] with { BankId = "a" }] };
+                break;
+            case "someone said it is the same":
+                here.Add(here[1] with { Occurrence = 0, IsAnswer = true });
+                break;
+            case "it leads up to the opening":
+                (account, here) = (new(Day(4, 10), 470_00, false), [here[1], Here(4, 10, 10_00, "Gift")]);
+                break;
+            default:
+                here.Add(Here(4, 10, -5_00, "Coffee") with { Occurrence = 2 });
+                balance = 470_00;
+                break;
+        }
+
+        var plan = Plan(account, new FileToPlan(Guid.NewGuid(), file, here, balance, LatestCents: balance));
+
+        Assert.Empty(plan.Rows);
+        Assert.Equal(0, plan.Files[0].Possible);
+    }
+
+    /// <summary>The file from the morning after the one from the evening: it doesn't lead up to the opening without its coffee, and that waits.</summary>
+    [Fact]
+    public void An_earlier_file_with_the_same_purchase_waits()
+    {
+        var noon = File(500_00, (4, 9, -20_00, "Shop"), (4, 10, -5_00, "Coffee"));
+        var plan = Plan(new(Day(4, 10), 475_00, false), new FileToPlan(Guid.NewGuid(), noon, [Here(4, 10, -5_00, "Coffee")], 470_00, LatestCents: 470_00));
+
+        Assert.Equal((ImportHold.Opening, 5_00L), (plan.Files[0].Hold, plan.Files[0].OutByCents));
+        Assert.Empty(plan.Rows);
+    }
+
+    /// <summary>Three coffees in three files. The order of two that have one day and one row each isn't known.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Three_the_same_in_three_files_go_in_or_wait(bool lastFirst)
+    {
+        FileToPlan Coffee(long opening) => new(Guid.NewGuid(), One(opening, 4, 10, -5_00, "Coffee"), [Here(4, 10, -5_00, "Coffee")], 495_00, LatestCents: 495_00);
+        FileToPlan[] files = [Coffee(495_00), Coffee(490_00)];
+        if (lastFirst) files = [files[1], files[0]];
+
+        var plan = Plan(April, files);
+
+        Assert.Equal(lastFirst ? [ImportHold.Balance, ImportHold.Balance] : [ImportHold.Unspecified, ImportHold.Unspecified], Holds(plan));
+        Assert.Equal(lastFirst ? 0 : 2, plan.Rows.Count);
+    }
+
+    /// <summary>A day from $0 to $0: the file of its end goes on from anywhere on it that the account was at the same balance.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_day_that_comes_to_nothing_proves_no_second_purchase(bool endFirst)
+    {
+        var start = New(File(0, (4, 2, -225_00, "Tyres"), (4, 2, -225_00, "Tyres"), (4, 2, -38_01, "Fuel")));
+        var end = New(File(-450_00, (4, 2, -38_01, "Fuel"), (4, 2, 488_01, "Pay")));
+        foreach (var account in new[] { null, new AccountNow(Day(4, 1), 0, true), new AccountNow(Day(4, 1), 0, false) })
+        {
+            var plan = endFirst ? Plan(account, end, start) : Plan(account, start, end);
+            Assert.True(plan.Rows.Count(r => r.AmountCents == -38_01) <= 1);
+        }
+    }
+
+    [Fact]
+    public void A_file_that_says_the_account_is_out_leaves_the_next_ones_repeat_unproven()
+    {
+        // A coffee on the 3rd was never saved. The first file shows that $5.00 is missing before it, and the next has another coffee, which is here.
+        ExistingRow[] here = [Here(4, 8, -7_00, "Lunch"), Here(4, 9, -20_00, "Shop"), Here(4, 10, -5_00, "Coffee")];
+        var known = new FileToPlan(Guid.NewGuid(), File(495_00, (4, 8, -7_00, "Lunch"), (4, 9, -20_00, "Shop")), here, 473_00, LatestCents: 468_00);
+        var next = new FileToPlan(Guid.NewGuid(), File(468_00, (4, 10, -5_00, "Coffee"), (4, 11, 30_00, "Refund")), here, 468_00, LatestCents: 468_00);
+
+        Assert.Equal(2, Plan(April, next).Rows.Count); // by itself its balance counts it
+        var plan = Plan(April, known, next);
+        Assert.Equal((ImportHold.Unspecified, 0), (plan.Files[0].Hold, plan.Files[0].NewRows)); // it only says so
+        Assert.DoesNotContain(plan.Rows, r => r.Description == "Coffee");
+    }
+
+    [Fact]
+    public void A_file_that_ends_earlier_doesnt_settle_what_a_later_one_said()
+    {
+        // The first file says that $5.00 is missing by the 9th. The second ends before that and comes out, which says nothing of the 9th.
+        ExistingRow[] here = [Here(4, 6, -4_00, "Bread"), Here(4, 7, -7_00, "Lunch"), Here(4, 9, -20_00, "Shop"), Here(4, 10, -5_00, "Coffee")];
+        var says = new FileToPlan(Guid.NewGuid(), File(495_00, (4, 6, -4_00, "Bread"), (4, 7, -7_00, "Lunch"), (4, 9, -20_00, "Shop")), here, 469_00, LatestCents: 464_00);
+        var earlier = new FileToPlan(Guid.NewGuid(), File(496_00, (4, 7, -7_00, "Lunch")), here, 489_00, LatestCents: 464_00);
+        var next = new FileToPlan(Guid.NewGuid(), File(464_00, (4, 10, -5_00, "Coffee"), (4, 11, 30_00, "Refund")), here, 464_00, LatestCents: 464_00);
+
+        var plan = Plan(April, says, earlier, next);
+        Assert.Equal([ImportHold.Unspecified, ImportHold.Unspecified], plan.Files.Take(2).Select(f => f.Hold));
+        Assert.DoesNotContain(plan.Rows, r => r.Description == "Coffee");
+    }
+
+    [Fact]
+    public void The_same_rows_with_another_balance_wait()
+    {
+        (int, int, long, string)[] rows = [(4, 2, -20_00, "Shop"), (4, 3, -7_00, "Lunch")];
+        var plan = Plan(null, New(File(100_00, rows)), New(File(90_00, rows)));
+
+        Assert.Equal((ImportHold.Balance, -10_00L), (plan.Files[1].Hold, plan.Files[1].OutByCents!.Value));
+        Assert.Equal((2, (Day(4, 2), 100_00L)), (plan.Rows.Count, plan.Opening!.Value));
+    }
+
+    [Theory]
+    [InlineData(-3_00, ImportHold.Balance)]
+    [InlineData(-300_00, ImportHold.Unspecified)] // said for the account, but no reason to doubt what the row is
+    public void A_small_row_doesnt_explain_every_difference(long outBy, ImportHold hold)
+    {
+        var plan = Plan(April, new FileToPlan(Guid.NewGuid(), File(500_00 + outBy, (4, 2, -20_00, "Shop"), (4, 3, -1_00, "Fee")), [Here(4, 2, -20_00, "Shop"), Here(4, 3, -1_00, "Fee")], 479_00, LatestCents: 479_00));
+        Assert.Equal(hold, plan.Files[0].Hold);
+    }
+
+    [Theory]
+    [InlineData(1, 1, "10 Apr 2026 “Coffee 1” −$5.00 looks like a repeat, but the bank’s balance counts it.")]
+    [InlineData(2, 2, "10 Apr 2026 “Coffee 1” −$5.00 and 10 Apr 2026 “Coffee 2” −$5.00 look like repeats, but the bank’s balance counts them.")]
+    [InlineData(2, 4, "10 Apr 2026 “Coffee 1” −$5.00, 10 Apr 2026 “Coffee 2” −$5.00 and 2 more look like repeats, but the bank’s balance counts them.")]
+    public void The_page_says_which_repeats_are_counted(int named, int all, string words)
+    {
+        var file = new ImportPlanFile { PossibleDuplicates = all, Repeats = ImportRepeats.Separate };
+        file.CountedRepeats.AddRange(Enumerable.Range(1, named).Select(i => new ImportRow { Date = new() { Year = 2026, Month = 4, Day = 10 }, AmountCents = -5_00, Description = $"Coffee {i}" }));
+        Assert.Equal(words, Prospera.Server.Web.ImportWords.Counted(file));
+    }
 }
