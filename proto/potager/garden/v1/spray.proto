@@ -89,7 +89,7 @@ message GetSprayOutlookResponse {
   string none = 5;
   // Say it with every answer.
   string label = 6;
-  // For one whose label warns about bees. Say it with every answer.
+  // For one whose label warns about bees; without a product, which of the family's do. Say it with every answer.
   string bees = 7;
   // An adult would do well to say where home is, or where its weather comes from.
   bool needs_weather = 8;

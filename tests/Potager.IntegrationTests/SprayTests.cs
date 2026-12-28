@@ -90,10 +90,18 @@ public sealed partial class SprayTests(Services services)
         var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/potager/spray?for=" + (string)spray["id"]!, Ct));
         Assert.Contains("but bees are about by day", page, StringComparison.Ordinal);
         Assert.Contains("How this is worked out", page, StringComparison.Ordinal);
+        Assert.Contains("Cold isn't judged", page, StringComparison.Ordinal);
+        Assert.Matches(@"Worked out at \d+:\d\d [ap]m on \w+day \d+ \w+\.", page);
         Assert.Contains("Check its label for how long it needs without rain.", page, StringComparison.Ordinal);
         Assert.Matches("(?s)id=\"outlook\".*?" + Label + ".*?</section>", page);
-        // One that's gone is nothing chosen, not a broken page.
-        Assert.Contains("Anything", await alex.GetStringAsync("/potager/spray?for=" + Guid.NewGuid(), Ct), StringComparison.Ordinal);
+        // Asked of nothing in particular, it says whose label warns.
+        Assert.StartsWith("The label of Shed spray warns about bees", (string)(await api.ReadAsync(Outlook))["bees"]!, StringComparison.Ordinal);
+        Assert.Contains("The label of Shed spray warns about bees", WebUtility.HtmlDecode(await alex.GetStringAsync("/potager/spray", Ct)), StringComparison.Ordinal);
+        // One that's gone gets no answer, and not the one for anything.
+        (await api.DeleteAsync($"{Products}/{(string)spray["id"]!}", Ct)).EnsureSuccessStatusCode();
+        var gone = WebUtility.HtmlDecode(await alex.GetStringAsync("/potager/spray?for=" + (string)spray["id"]!, Ct));
+        Assert.Contains("That's no longer in what you spray", gone, StringComparison.Ordinal);
+        Assert.DoesNotContain("The weather", gone, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -135,13 +143,16 @@ public sealed partial class SprayTests(Services services)
         Assert.DoesNotContain("href=\"/weather/place\"", await robin.GetStringAsync("/potager/spray", Ct), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task Old_weather_cant_say()
+    /// <summary>Either is enough: a source can give its days and not its hours.</summary>
+    [Theory]
+    [InlineData("last_ok_at")]
+    [InlineData("hours_at")]
+    public async Task Old_weather_cant_say(string which)
     {
         var (foyer, api) = await StartAsync();
         await using var _1 = foyer;
         await using var data = NpgsqlDataSource.Create(foyer.Database);
-        await using (var age = data.CreateCommand("UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours'")) Assert.Equal(1, await age.ExecuteNonQueryAsync(Ct));
+        await using (var age = data.CreateCommand($"UPDATE home.weather_place SET {which} = now() - interval '7 hours'")) Assert.Equal(1, await age.ExecuteNonQueryAsync(Ct));
         var outlook = await api.ReadAsync(Outlook);
         Assert.Equal(("SUITS_CANT_SAY", 0), ((string)outlook["now"]!, outlook.All("next").Count));
         Assert.Contains("7 hours ago", (string)outlook["says"]!, StringComparison.Ordinal);

@@ -52,6 +52,33 @@ public class SprayJourneyTests(Services services, Browser browser)
         await EachFitsAsync(foyer, context, "fine", "potager/spray", "potager/spray?for=" + shed, "potager/spray/products/" + shed);
     }
 
+    /// <summary>An answer goes by the hour: a page left open asks again, and without a connection its yes doesn't stand.</summary>
+    [Fact]
+    public async Task A_page_left_open_doesnt_go_on_saying_yes()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, "--Push:Enabled=false");
+        var context = await browser.Chromium.NewContextAsync();
+        context.SetDefaultTimeout(10_000);
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync(foyer.Address.ToString());
+        await page.Locator("input[name=username]").FillAsync("alex");
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
+        await page.GotoAsync(new Uri(foyer.Address, "/potager/spray").ToString());
+        async Task LeftAsync()
+        {
+            await page.EvaluateAsync("document.querySelector('#outlook h2').textContent = 'Left open'");
+            await page.Clock.FastForwardAsync("01:00:30");
+        }
+
+        await LeftAsync();
+        await Expect(page.Locator("#outlook h2")).ToContainTextAsync("Can't say: nobody has said");
+        await context.SetOfflineAsync(true);
+        await LeftAsync();
+        await Expect(page.Locator("#outlook h2")).ToHaveTextAsync("Can't say: this was worked out earlier, and there's no connection.");
+    }
+
     /// <summary>On a phone and a desk, light and dark, nothing runs off the side. SHOTS names a folder to keep pictures in.</summary>
     private async Task EachFitsAsync(Arrangement foyer, IBrowserContext signedIn, string called, params string[] paths)
     {

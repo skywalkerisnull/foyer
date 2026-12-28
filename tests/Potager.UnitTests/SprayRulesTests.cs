@@ -59,6 +59,29 @@ public class SprayRulesTests
     public void Wind_at_two_metres_is_three_quarters_of_the_forecasts() => Assert.Equal(7.48, SprayRules.AtTwoMetres(10), 0.01);
 
     [Fact]
+    public void Either_end_of_the_hour_can_refuse_it_and_neither_may_be_missing()
+    {
+        SprayTime Then(Func<WeatherHour, WeatherHour> change) => Assess((h, w) => h == 11 ? change(w) : w)[0];
+        Assert.Equal([SprayRule.Windy], Then(w => w with { WindKmh = 16 }).Fails);
+        Assert.Equal([SprayRule.Still], Then(w => w with { WindKmh = 2 }).Fails);
+        Assert.Equal([SprayRule.Hot], Then(w => w with { TemperatureC = 31, HumidityPct = 60 }).Fails);
+        Assert.Equal([SprayRule.Dry], Then(w => w with { HumidityPct = 20 }).Fails);
+        Assert.Equal([SprayRule.Damp], Then(w => w with { HumidityPct = 95 }).Fails);
+        Assert.Equal((null, "wind"), (Then(w => w with { WindKmh = null }).Suits, Then(w => w with { WindKmh = null }).Missing.Single()));
+        Assert.Equal("temperature", Then(w => w with { TemperatureC = null }).Missing.Single());
+        Assert.Equal("humidity", Then(w => w with { HumidityPct = null }).Missing.Single());
+    }
+
+    /// <summary>A sensor's wind stands in for the forecast's on the weather page, but how high it is nobody has said.</summary>
+    [Theory]
+    [InlineData(8, 22, SprayRule.Windy)]
+    [InlineData(22, 8, SprayRule.Windy)]
+    [InlineData(2, 10, SprayRule.Still)]
+    [InlineData(10, 2, SprayRule.Still)]
+    public void Whichever_is_stricter_of_the_sensor_and_the_forecast_is_gone_by(double sensor, double forecast, SprayRule rule) =>
+        Assert.Equal([rule], Assess((h, w) => h == 10 ? w with { WindKmh = sensor, ForecastWindKmh = forecast } : w)[0].Fails);
+
+    [Fact]
     public void Gusts_are_those_of_the_hour_ahead()
     {
         // Kept with the hour's end, so the one at 10 is of 9 to 10.
@@ -81,6 +104,9 @@ public class SprayRulesTests
     {
         Assert.Contains(SprayRule.HotDay, Assess(limits: Limits with { LabelMaxC = 25 })[0].Fails);
         Assert.Empty(Assess(limits: Limits with { LabelMaxC = 28 })[0].Fails);
+        // The hours can be hotter than the day was said to be.
+        Assert.Equal([SprayRule.HotDay], Assess((h, w) => h == 15 ? w with { TemperatureC = 29 } : w, Limits with { LabelMaxC = 28 })[0].Fails);
+        Assert.Equal([SprayRule.HotDay], Assess((h, w) => h == 15 ? w with { TemperatureC = 29 } : w, Limits with { LabelMaxC = 28 }, max: null)[0].Fails);
     }
 
     [Theory]
@@ -97,7 +123,22 @@ public class SprayRulesTests
     }
 
     [Fact]
-    public void A_drizzle_that_is_unlikely_is_not_rain() => Assert.Empty(Fails(w => w with { RainMm = 0.1, RainChancePct = 39 }));
+    public void Drizzle_is_added_up_over_the_hours_that_must_be_dry()
+    {
+        Assert.Empty(Assess((h, w) => h == 14 ? w with { RainMm = 0.1, RainChancePct = 39 } : w)[0].Fails);
+        Assert.Equal([SprayRule.Rain], Assess((h, w) => h is 14 or 20 ? w with { RainMm = 0.1 } : w)[0].Fails);
+        // The second is past the label's six hours.
+        Assert.Empty(Assess((h, w) => h is 14 or 20 ? w with { RainMm = 0.1 } : w, Limits with { RainFreeHours = 6 })[0].Fails);
+    }
+
+    [Theory]
+    [InlineData(15.2, 15, 0, "15.2")]
+    [InlineData(15.04, 15, 0, "15.04")]
+    [InlineData(18.4, 15, 0, "18")]
+    [InlineData(2.96, 3, 0, "2.96")]
+    [InlineData(2.2, 3, 0, "2")]
+    [InlineData(8.04, 8, 1, "8.04")]
+    public void A_figure_never_reads_as_the_limit_its_past(double figure, double limit, int decimals, string said) => Assert.Equal(said, SprayRules.Beside(figure, limit, decimals));
 
     [Fact]
     public void What_is_missing_cant_be_said_and_is_named()
@@ -121,7 +162,7 @@ public class SprayRulesTests
     public void A_forecast_that_ends_too_soon_for_the_rain_cant_say() => Assert.Equal([["rain far enough ahead"], []], new[] { Assess(hours: 35)[0].Missing, Assess(hours: 36)[0].Missing });
 
     [Fact]
-    public void An_hour_that_fails_ends_a_window() => Assert.Equal([new(At(10), At(12)), new(At(13), At(17))], SprayRules.In(Assess((h, w) => h == 12 ? w with { WindKmh = 20 } : w)).Take(2));
+    public void An_hour_that_fails_ends_a_window() => Assert.Equal([new(At(10), At(11)), new(At(13), At(17))], SprayRules.In(Assess((h, w) => h == 12 ? w with { WindKmh = 20 } : w)).Take(2));
 
     [Fact]
     public void What_stood_in_the_way_most_is_by_day()

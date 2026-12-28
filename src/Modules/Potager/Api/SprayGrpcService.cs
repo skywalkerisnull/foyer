@@ -26,7 +26,7 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
 
         var limits = new SprayLimits(settings.Get(GardenSettings.SprayWind), settings.Get(GardenSettings.SprayGust), product?.RainFreeHours ?? settings.Get(GardenSettings.SprayRainFree), product?.MaxC);
         var home = await weather.GetAsync(clock.Today, clock.Today.AddDays((SprayRules.Hours + limits.RainFreeHours) / 24 + 2), ct);
-        var response = new GetSprayOutlookResponse { Now = Suits.CantSay, Label = Label, Bees = product?.BeeWarning == true ? Bees : "", Rules = { Rules(limits, product) } };
+        var response = new GetSprayOutlookResponse { Now = Suits.CantSay, Label = Label, Bees = product is not null ? product.BeeWarning ? Bees : "" : Warned(await db.SprayProducts.AsNoTracking().Where(p => p.BeeWarning).OrderBy(p => p.NameKey).Select(p => p.Name).ToListAsync(ct)), Rules = { Rules(limits, product) } };
         if (home is null)
         {
             (response.Says, response.NeedsWeather) = ("Can't say: nobody has said where home is, so there's no weather.", true);
@@ -34,10 +34,10 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
         }
 
         (response.Credit, response.CreditUrl) = (home.Credit, home.CreditUrl);
-        response.WeatherAsOf = home.FetchedAt?.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture) ?? "";
-        if (home.FetchedAt is not { } at || clock.Now - at >= HomeWeather.Stale)
+        response.WeatherAsOf = home.Oldest?.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture) ?? "";
+        if (home.Oldest is not { } at || clock.Now - at >= HomeWeather.Stale)
         {
-            (response.Says, response.NeedsWeather) = ($"Can't say: the weather is too old to go by. {HomeWeather.Age(home.FetchedAt, clock.Now, clock.Zone)}.", true);
+            (response.Says, response.NeedsWeather) = ($"Can't say: the weather is too old to go by. {HomeWeather.Age(home.Oldest, clock.Now, clock.Zone)}.", true);
             return response;
         }
 
@@ -65,6 +65,9 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
         return response;
     }
 
+    /// <summary>For anything at all: which of theirs isn't plainly suitable.</summary>
+    private static string Warned(List<string> names) => names.Count == 0 ? "" : $"The {(names.Count == 1 ? "label" : "labels")} of {JobRules.List(names)} {(names.Count == 1 ? "warns" : "warn")} about bees, and they're about by day. Choose what you're spraying first.";
+
     private static string Iso(DateTimeOffset at) => at.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
     /// <summary>"9 am", "noon", "6:30 am".</summary>
@@ -82,19 +85,17 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
 
     private static string Reason(SprayRule rule, SprayTime hour, SprayLimits limits)
     {
-        static string Of(double? n) => Math.Round(n ?? 0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);
-        var w = hour.Weather;
-        var delta = w is { TemperatureC: { } degrees, HumidityPct: { } damp } ? SprayRules.DeltaT(degrees, damp).ToString("0.0", CultureInfo.InvariantCulture) : "";
+        var w = hour.Worst;
         return rule switch
         {
             SprayRule.Light => "It's night, or within two hours of sunrise or sunset, when still air can carry spray a long way.",
-            SprayRule.Windy => $"The wind is {Of(w?.WindKmh)} km/h, over {limits.WindKmh}.",
-            SprayRule.Still => $"The wind is only {Of(w?.WindKmh)} km/h, and less near the ground: spray hangs and drifts.",
-            SprayRule.Gusty => $"Gusts to {Of(hour.GustKmh)} km/h, over {limits.GustKmh}.",
-            SprayRule.Hot => $"It's {Of(w?.TemperatureC)}°, over {SprayRules.HotFrom}°.",
+            SprayRule.Windy => $"The wind gets to {SprayRules.Beside(w.WindKmh ?? 0, limits.WindKmh)} km/h, over {limits.WindKmh}.",
+            SprayRule.Still => $"The wind near the ground drops to about {SprayRules.Beside(w.StillKmh ?? 0, SprayRules.WindLeast)} km/h, under {SprayRules.WindLeast}: spray hangs and drifts.",
+            SprayRule.Gusty => $"Gusts to {SprayRules.Beside(w.GustKmh ?? 0, limits.GustKmh)} km/h, over {limits.GustKmh}.",
+            SprayRule.Hot => $"It gets to {SprayRules.Beside(w.Celsius ?? 0, SprayRules.HotFrom)}°, over {SprayRules.HotFrom}°.",
             SprayRule.HotDay => $"The day gets hotter than the label's {limits.LabelMaxC}°.",
-            SprayRule.Damp => $"The air is too damp for it to dry: a Delta T of {delta}, under {SprayRules.DeltaLeast}.",
-            SprayRule.Dry => $"The air is so dry that it evaporates: a Delta T of {delta}, over {SprayRules.DeltaMost}.",
+            SprayRule.Damp => $"The air is too damp for it to dry: a Delta T of {SprayRules.Beside(w.DampDelta ?? 0, SprayRules.DeltaLeast, 1)}, under {SprayRules.DeltaLeast}.",
+            SprayRule.Dry => $"The air is so dry that it evaporates: a Delta T of {SprayRules.Beside(w.DryDelta ?? 0, SprayRules.DeltaMost, 1)}, over {SprayRules.DeltaMost}.",
             _ => $"There may be rain in the next {limits.RainFreeHours + 1} hours.",
         };
     }
@@ -103,19 +104,19 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
     {
         const string Wa = "Western Australia's Department of Primary Industries and Regional Development", WaUrl = "https://web-prd.dpird.wa.gov.au/businesses/pests-weeds-and-diseases/control-methods/chemicals/herbicides/avoiding-herbicide-spray-drift/";
         const string Qld = "Business Queensland", QldUrl = "https://www.business.qld.gov.au/industries/farms-fishing-forestry/agriculture/sustainable/chemical/spray-drift/minimise";
-        yield return new() { Says = $"Wind from {SprayRules.WindLeast} to {limits.WindKmh} km/h.", Source = Wa, SourceUrl = WaUrl, Ours = $"They say 3 to 15. Which height they measure it at isn't said, so the lower is held against the wind near the ground and the higher against the forecast's, up at ten metres.{(limits.WindKmh < SprayRules.WindMost ? $" {limits.WindKmh} is what this home has chosen." : "")}" };
+        yield return new() { Says = $"Wind from {SprayRules.WindLeast} to {limits.WindKmh} km/h.", Source = Wa, SourceUrl = WaUrl, Ours = $"They say 3 to 15. Which height they measure it at isn't said, so the lower is held against the wind near the ground and the higher against the forecast's, up at ten metres. A wind sensor at home is held to both as well, and whichever is stricter goes: nobody has said how high it is.{(limits.WindKmh < SprayRules.WindMost ? $" {limits.WindKmh} is what this home has chosen." : "")}" };
         yield return new() { Says = $"Gusts no more than {limits.GustKmh} km/h.", Ours = "Our own number. Queensland says only that gusts make it hard to tell where spray will go." };
-        yield return new() { Says = $"No hotter than {SprayRules.HotFrom}°.", Source = Qld, SourceUrl = QldUrl };
-        if (product?.MaxC is { } most) yield return new() { Says = $"Not on a day that gets over {most}°.", Source = $"The label of {product.Name}, as you've typed it" };
+        yield return new() { Says = $"No hotter than {SprayRules.HotFrom}°.", Source = Qld, SourceUrl = QldUrl, Ours = "Cold isn't judged: look for it on the label." };
+        if (product?.MaxC is { } most) yield return new() { Says = $"Not on a day that gets over {most}°.", Source = $"The label of {product.Name}, as you've typed it", Ours = "By the higher of the forecast for the day and for its hours." };
         yield return new() { Says = $"Air neither too damp nor too dry: a Delta T from {SprayRules.DeltaLeast} to {SprayRules.DeltaMost}. That's the temperature less what a wet thermometer would say.", Source = Wa, SourceUrl = WaUrl };
         yield return product?.RainFreeHours is { } dry
             ? new() { Says = $"No rain in that hour or the {dry} after it.", Source = $"The label of {product.Name}, as you've typed it", Ours = Raining }
             : new() { Says = $"No rain in that hour or the {limits.RainFreeHours} after it.", Ours = $"Our own number, for when the label doesn't say how long. {Raining}" };
         yield return new() { Says = "From two hours after sunrise to two hours before sunset.", Ours = "Our own hours. Air is often still around dawn, dusk and at night, and can hold spray and carry it off." };
-        yield return new() { Says = "By weather less than six hours old, with every figure there.", Ours = "Our own rule. When one is missing, it can't say." };
+        yield return new() { Says = "By weather less than six hours old, with every figure there, at both ends of the hour.", Ours = "Our own rule. When one is missing, it can't say." };
     }
 
-    private const string Raining = "Rain is 0.2 mm or more in an hour, or a chance of 40% or more. Those are our own numbers.";
+    private const string Raining = "Rain is 0.2 mm or more over all of those hours, or a chance of 40% or more in any of them. Those are our own numbers.";
 
     public override async Task<ListSprayProductsResponse> ListSprayProducts(ListSprayProductsRequest request, ServerCallContext context) =>
         new() { Products = { (await db.SprayProducts.AsNoTracking().OrderBy(p => p.NameKey).ToListAsync(context.CancellationToken)).Select(ToContract) } };

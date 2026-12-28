@@ -186,6 +186,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(h => h.RainMm).HasColumnName("rain_mm").HasPrecision(5, 2);
             e.Property(h => h.RainChancePct).HasColumnName("rain_chance_pct");
             e.Property(h => h.WindKmh).HasColumnName("wind_kmh").HasPrecision(5, 1);
+            e.Property(h => h.ForecastWindKmh).HasColumnName("forecast_wind_kmh").HasPrecision(5, 1);
             e.Property(h => h.GustKmh).HasColumnName("gust_kmh").HasPrecision(5, 1);
             e.Property(h => h.WindFromDeg).HasColumnName("wind_from_deg");
             e.Property(h => h.CloudPct).HasColumnName("cloud_pct");

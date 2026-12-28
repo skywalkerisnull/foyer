@@ -9,10 +9,14 @@ public enum SprayRule { Light, Windy, Still, Gusty, Hot, HotDay, Damp, Dry, Rain
 /// <param name="LabelMaxC">The label's own "not above", for the whole of the day.</param>
 public sealed record SprayLimits(int WindKmh, int GustKmh, int RainFreeHours, int? LabelMaxC = null);
 
+/// <summary>The most and the least of each figure at either end of the hour. The wind is the forecast's, or a sensor's at home where that's stricter.</summary>
+/// <param name="StillKmh">The least wind, at two metres.</param>
+public readonly record struct Worst(double? WindKmh, double? StillKmh, double? GustKmh, double? Celsius, double? DampDelta, double? DryDelta);
+
 /// <summary>An hour from <paramref name="At"/>, held against the rules.</summary>
 /// <param name="Fails">What stands in the way.</param>
 /// <param name="Missing">What the forecast doesn't give, where nothing it does give stands in the way already.</param>
-public sealed record SprayTime(DateTimeOffset At, IReadOnlyList<SprayRule> Fails, IReadOnlyList<string> Missing, WeatherHour? Weather = null, double? GustKmh = null)
+public sealed record SprayTime(DateTimeOffset At, IReadOnlyList<SprayRule> Fails, IReadOnlyList<string> Missing, Worst Worst = default)
 {
     /// <summary>Null: can't say.</summary>
     public bool? Suits => Fails.Count > 0 ? false : Missing.Count > 0 ? null : true;
@@ -28,7 +32,7 @@ public static class SprayRules
 {
     public const int WindLeast = 3, WindMost = 15, DeltaLeast = 2, DeltaMost = 8, HotFrom = 30;
 
-    /// <summary>Ours: rain is this much in an hour, or this likely.</summary>
+    /// <summary>Ours: rain is this much over the hours it must stay dry, or this likely in any of them.</summary>
     public const double Rain = 0.2;
     public const int RainChance = 40;
 
@@ -54,8 +58,11 @@ public static class SprayRules
     {
         var hours = weather.Hours.DistinctBy(h => h.At).ToDictionary(h => h.At);
         var days = weather.Days.DistinctBy(d => d.Day).ToDictionary(d => d.Day);
+        var hottest = weather.Hours.Where(h => h.TemperatureC is not null).GroupBy(h => DayOf(h.At)).ToDictionary(d => d.Key, d => d.Max(h => h.TemperatureC));
         var first = new DateTimeOffset(now.UtcTicks / TimeSpan.TicksPerHour * TimeSpan.TicksPerHour, TimeSpan.Zero);
         return [.. Enumerable.Range(0, Hours).Select(h => Hour(first.AddHours(h)))];
+
+        DateOnly DayOf(DateTimeOffset at) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, home).DateTime);
 
         SprayTime Hour(DateTimeOffset at)
         {
@@ -63,7 +70,20 @@ public static class SprayRules
             var its = hours.GetValueOrDefault(at);
             // Rain and gusts are kept with the end of their hour.
             var next = hours.GetValueOrDefault(at.AddHours(1));
-            var day = days.GetValueOrDefault(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, home).DateTime));
+            var day = days.GetValueOrDefault(DayOf(at));
+
+            // What happens in the hour is between its ends.
+            WeatherHour?[] ends = [its, next];
+            double?[] winds = [.. ends.SelectMany(e => new[] { e?.WindKmh, e?.ForecastWindKmh })];
+            double?[] deltas = [.. ends.Select(e => e is { TemperatureC: { } t, HumidityPct: { } h } ? DeltaT(t, h) : (double?)null)];
+            var worst = new Worst(winds.Max(), winds.Min() is { } least ? AtTwoMetres(least) : null, next?.GustKmh, ends.Max(e => e?.TemperatureC), deltas.Min(), deltas.Max());
+
+            // Either end can say no; only both can say yes.
+            void Ends(Func<WeatherHour, bool> known, string what, params (bool Bad, SprayRule Rule)[] rules)
+            {
+                fails.AddRange(rules.Where(r => r.Bad).Select(r => r.Rule));
+                if (!ends.All(e => e is not null && known(e))) missing.Add(what);
+            }
 
             void Look(bool known, string what, params (bool Bad, SprayRule Rule)[] rules)
             {
@@ -72,16 +92,21 @@ public static class SprayRules
             }
 
             Look(day is { Sunrise: not null, Sunset: not null }, "sunrise and sunset", (at < day?.Sunrise + Edge || at.AddHours(1) > day?.Sunset - Edge, SprayRule.Light));
-            Look(its?.WindKmh is not null, "wind", (its?.WindKmh > limits.WindKmh, SprayRule.Windy), (AtTwoMetres(its?.WindKmh ?? 0) < WindLeast, SprayRule.Still));
+            Ends(e => e.WindKmh is not null, "wind", (worst.WindKmh > limits.WindKmh, SprayRule.Windy), (worst.StillKmh < WindLeast, SprayRule.Still));
             Look(next?.GustKmh is not null, "gusts", (next?.GustKmh > limits.GustKmh, SprayRule.Gusty));
-            Look(its?.TemperatureC is not null, "temperature", (its?.TemperatureC > HotFrom, SprayRule.Hot));
-            if (limits.LabelMaxC is { } most) Look(day?.MaxC is not null, "the day's highest temperature", (day?.MaxC > most, SprayRule.HotDay));
-            if (its?.HumidityPct is not { } humidity) missing.Add("humidity");
-            else if (its.TemperatureC is { } degrees) Look(true, "", (DeltaT(degrees, humidity) < DeltaLeast, SprayRule.Damp), (DeltaT(degrees, humidity) > DeltaMost, SprayRule.Dry));
+            Ends(e => e.TemperatureC is not null, "temperature", (worst.Celsius > HotFrom, SprayRule.Hot));
+            if (limits.LabelMaxC is { } most)
+            {
+                // A forecast's day and its hours needn't agree.
+                if (day?.MaxC > most || hottest.TryGetValue(DayOf(at), out var top) && top > most) fails.Add(SprayRule.HotDay);
+                else if (day?.MaxC is null) missing.Add("the day's highest temperature");
+            }
+
+            Ends(e => e.HumidityPct is not null, "humidity", (worst.DampDelta < DeltaLeast, SprayRule.Damp), (worst.DryDelta > DeltaMost, SprayRule.Dry));
 
             // The hour itself, and those the label asks for after it.
             List<WeatherHour?> after = [.. Enumerable.Range(1, limits.RainFreeHours + 1).Select(h => hours.GetValueOrDefault(at.AddHours(h)))];
-            if (after.Any(h => h?.RainMm >= Rain || h?.RainChancePct >= RainChance)) fails.Add(SprayRule.Rain);
+            if (after.Sum(h => h?.RainMm ?? 0) >= Rain - 1e-9 || after.Any(h => h?.RainChancePct >= RainChance)) fails.Add(SprayRule.Rain);
             else
             {
                 if (after.Any(h => h is null)) missing.Add("rain far enough ahead");
@@ -89,7 +114,7 @@ public static class SprayRules
                 if (after.Any(h => h is { RainChancePct: null })) missing.Add("the chance of rain");
             }
 
-            return new(at, [.. fails.Order()], fails.Count > 0 ? [] : missing, its, next?.GustKmh);
+            return new(at, [.. fails.Order()], fails.Count > 0 ? [] : missing, worst);
         }
     }
 
@@ -111,6 +136,13 @@ public static class SprayRules
 
     /// <summary>What the forecast lacks by day, the most often lacking first.</summary>
     public static IReadOnlyList<string> Missing(IEnumerable<SprayTime> times) => [.. times.SelectMany(t => t.Missing).GroupBy(m => m).OrderByDescending(g => g.Count()).Select(g => g.Key)];
+
+    /// <summary>With as many decimals as show which side of its limit it's on: 15.2 is over 15, and never "15, over 15".</summary>
+    public static string Beside(double figure, double limit, int decimals = 0)
+    {
+        for (; decimals < 6 && figure != limit && Math.Sign(Math.Round(figure, decimals, MidpointRounding.AwayFromZero) - limit) != Math.Sign(figure - limit); decimals++) { }
+        return figure.ToString("F" + decimals, System.Globalization.CultureInfo.InvariantCulture);
+    }
 
     /// <summary>In a few words, after "Mostly".</summary>
     public static string Word(SprayRule rule) => rule switch
