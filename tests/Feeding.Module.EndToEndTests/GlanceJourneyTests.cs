@@ -111,4 +111,34 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.Locator("#main").GetByRole(AriaRole.Link, new() { Name = "Give Vitamin D" }).ClickAsync();
         await Expect(page.Locator("#main [data-medicine]")).ToBeVisibleAsync();
     }
+
+    /// <summary>A sleep under way is longer each minute, though nobody records anything.</summary>
+    [Fact]
+    public async Task Sleep_so_far_grows_on_an_open_page()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(0.5) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await page.Clock.InstallAsync();
+        foreach (var (path, part) in ((string, string)[])[("more", "#live-more"), ("sleep", "#live-sums")])
+        {
+            await SetAsync(30);
+            await page.GotoAsync(app.Address + "feeding/" + path);
+            await visit.ListeningAsync();
+            await Expect(page.Locator(part)).ToContainTextAsync(new System.Text.RegularExpressions.Regex("3[01]m"));
+            // As if the time had passed: nothing is told of it.
+            await SetAsync(150);
+            await page.Clock.RunForAsync(95_000);
+            await Expect(page.Locator(part)).ToContainTextAsync(new System.Text.RegularExpressions.Regex("2h 3[01]m"));
+        }
+
+        async Task SetAsync(int minutes)
+        {
+            await using var data = Npgsql.NpgsqlDataSource.Create(app.Tables);
+            await using var began = data.CreateCommand($"UPDATE \"SleepSessions\" SET \"StartTime\" = now() - interval '{minutes} minutes'");
+            await began.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+    }
 }

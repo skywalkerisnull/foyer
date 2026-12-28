@@ -10,7 +10,7 @@
     <div class="wrap narrow fd" id="sleep" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
         <div class="head"><h1>Sleep</h1></div>
         <Said Done="@Done" Back="sleep" />
-        <section id="live-sums" data-fresh>
+        <section id="live-sums" data-fresh data-ages="@today.Any(Home.UnderWay)">
             <dl class="sums three" style="@Marks.Colour("sleep")">
                 <div><dt>Today</dt><dd><b>@Household.Span(today.Sum(Home.Minutes))</b><small>@(today.Any(Home.UnderWay) ? "Asleep now" : "In all")</small></dd></div>
                 <div><dt>Sleeps today</dt><dd><b>@today.Count</b><small>@Words.Count(shown.Count, "sleep", "sleeps") in @Days days</small></dd></div>

@@ -61,7 +61,7 @@
                     <LogTiles Asleep="today.CurrentSleep is not null" />
                 </section>
             }
-            <div class="col" id="live-now" data-fresh>
+            <div class="col" id="live-now" data-fresh data-ages="@(today.CurrentSleep is not null)">
             <section>
                 <div class="sh"><h2>So far today</h2><LumenLink Label="Today" Range="LumenRange.Today" Text="Summarise today so far." /></div>
                 <dl class="sums">
