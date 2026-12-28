@@ -90,6 +90,18 @@ public sealed class MovedJourneyTests(E2eFixture fixture) : IAsyncLifetime
         if (saved) await NothingIsLeftAsync(page);
     }
 
+    /// <summary>The page was open from before and has heard of nothing yet. Mise's own htmx sends what's pressed, and its script keeps what isn't answered.</summary>
+    [Fact]
+    public async Task What_is_pressed_on_a_page_left_open_is_kept_and_shown()
+    {
+        var page = await InstalledAsync();
+        await page.GotoAsync($"{old.Url}/shopping/{OldAddress.Week}");
+        await page.WaitForFunctionAsync("() => window.htmx && !document.documentElement.dataset.saved");
+        old.Now = Answering.Moved;
+        await page.GetByRole(AriaRole.Checkbox).ClickAsync();
+        await Expect(page.Locator("#changes")).ToContainTextAsync("Already have, or bought: butter", new() { Timeout = 30_000 });
+    }
+
     [Fact]
     public async Task Everything_that_can_wait_is_said_in_words()
     {
@@ -181,6 +193,7 @@ public sealed class MovedJourneyTests(E2eFixture fixture) : IAsyncLifetime
         using var pressed = new HttpRequestMessage(HttpMethod.Post, "/plan/entries/x/vote") { Headers = { { "HX-Request", "true" } } };
         using var refused = await http.SendAsync(pressed, TestContext.Current.CancellationToken);
         Assert.False(refused.Headers.Contains("X-Mise"));
+        Assert.False(refused.Headers.Contains("HX-Refresh"));
         using var piece = new HttpRequestMessage(HttpMethod.Get, "/plan/_add") { Headers = { { "HX-Request", "true" } } };
         using var whole = await http.SendAsync(piece, TestContext.Current.CancellationToken);
         Assert.Equal(["true"], whole.Headers.GetValues("HX-Refresh"));
@@ -299,19 +312,20 @@ internal sealed class OldAddress : IAsyncDisposable
         var path = http.Request.Path.Value!;
         if (path == "/sw.js") await PlainAsync(http, 200, "text/javascript", (await File.ReadAllTextAsync(Path.Combine(Files, "mise-as-it-was", "sw.js"))).Replace("__MISE_VERSION__", Build, StringComparison.Ordinal));
         else if (path == "/js/pwa.js") await PlainAsync(http, 200, "text/javascript", await File.ReadAllTextAsync(Path.Combine(Files, "mise-as-it-was", "pwa.js")));
+        else if (path == "/js/htmx.min.js") await PlainAsync(http, 200, "text/javascript", await File.ReadAllTextAsync(Path.Combine(Files, "mise-as-it-was", "htmx.min.js")));
         else if (path == "/offline/data") await PlainAsync(http, 200, "application/json", """{"saves":[]}""");
         else if (path.StartsWith("/plan", StringComparison.Ordinal)) await PageAsync(http, """
             <h1>Old plan</h1><div class="entry"><h3>Old lasagne</h3><form method="post" action="/plan/entries/0197c9d4-0000-7000-8000-000000000002/delete"><button>Remove</button></form></div>
             """);
         else if (path.StartsWith("/shopping", StringComparison.Ordinal)) await PageAsync(http, $"""
-            <h1>Old shopping</h1><div id="shopping-list"><ul><li data-item-key="butter"><form method="post" action="/shopping/{Week}/check"><input type="hidden" name="key" value="butter"><input type="hidden" name="checked" value="true">
+            <h1>Old shopping</h1><div id="shopping-list"><ul><li data-item-key="butter"><form method="post" action="/shopping/{Week}/check" hx-post="/shopping/{Week}/check" hx-target="#shopping-list" hx-swap="outerHTML"><input type="hidden" name="key" value="butter"><input type="hidden" name="checked" value="true">
             <button role="checkbox" aria-checked="false" aria-label="Already have butter"><span class="check"></span><span class="row__title">butter</span></button></form></li></ul></div>
             """);
         else await PlainAsync(http, 200, path.EndsWith(".js", StringComparison.Ordinal) ? "text/javascript" : "text/plain", "");
     }
 
     private static Task PageAsync(HttpContext http, string main) => PlainAsync(http, 200, "text/html; charset=utf-8", $"""
-        <!DOCTYPE html><html lang="en-AU"><head><title>Mise</title><meta name="mise-user" content="alex"><meta name="mise-version" content="{Build}"><script src="/js/pwa.js" defer></script></head>
+        <!DOCTYPE html><html lang="en-AU"><head><title>Mise</title><meta name="mise-user" content="alex"><meta name="mise-version" content="{Build}"><script src="/js/htmx.min.js" defer></script><script src="/js/pwa.js" defer></script></head>
         <body><div id="app"><p id="offline-bar" class="offline-bar" role="status" hidden></p><main>{main}</main></div></body></html>
         """);
 

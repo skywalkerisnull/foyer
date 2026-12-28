@@ -135,6 +135,7 @@ public static class FoyerApp
         app.UseTooBig();
         // Outside the next: what the API refused wasn't done, though the answer is only a way to sign in again.
         app.UseApiFailures();
+        app.UseMiddleware<BeforeReplaced>();
         app.UseMiddleware<SentChanges>();
         app.UseAntiforgery();
 

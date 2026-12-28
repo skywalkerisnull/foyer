@@ -136,6 +136,52 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.Context.CloseAsync();
     }
 
+    /// <summary>Mise's records are replaced when it moves in for good. What a phone kept from the trial isn't done to the real plan, and it says so; what was done since is.</summary>
+    [Fact]
+    public async Task What_was_kept_before_mises_records_were_replaced_is_refused_and_said()
+    {
+        var page = await SignInAsync();
+        var (_, mince, onion) = await PlanTonightAsync(page);
+        await AwayAsync(page);
+        await page.GotoAsync(fixture.BaseUrl + "/mise/shopping");
+        await page.EvaluateAsync("foyer.queue('/mise/pantry', [['name', 'from the trial'], ['location', '1']], 'Add from the trial')");
+        await Item(page, mince).GetByRole(AriaRole.Checkbox).ClickAsync();
+        await Expect(Item(page, mince).GetByRole(AriaRole.Checkbox)).ToHaveAttributeAsync("aria-checked", "true");
+
+        await using var db = Npgsql.NpgsqlDataSource.Create(fixture.Database);
+        async Task SayAsync(string what)
+        {
+            await using var command = db.CreateCommand("COMMENT ON SCHEMA mise IS " + what);
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        await page.WaitForTimeoutAsync(50);
+        await SayAsync($"'Replaced {DateTimeOffset.UtcNow:yyyy-MM-ddTHH:mm:ss.fffZ}'");
+        try
+        {
+            await page.WaitForTimeoutAsync(50);
+            await Item(page, onion).GetByRole(AriaRole.Checkbox).ClickAsync();
+            await Expect(Item(page, onion).GetByRole(AriaRole.Checkbox)).ToHaveAttributeAsync("aria-checked", "true");
+            await HomeAsync(page);
+            await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
+            await Expect(page.Locator("html[data-saved]")).ToHaveCountAsync(0);
+            var said = page.Locator("#sync-bar");
+            await Expect(said).ToContainTextAsync("Couldn't save “Add from the trial”. It was done before Mise's records were replaced. If it's still wanted, do it again.");
+            await Expect(said).ToContainTextAsync($"Couldn't save “Have it: {mince}”");
+            await Expect(Item(page, onion)).ToHaveClassAsync(new Regex("checked"));
+            await Expect(Item(page, mince)).Not.ToHaveClassAsync(new Regex("checked"));
+            Assert.Equal("0 0", await page.EvaluateAsync<string>("Object.keys(JSON.parse(localStorage.getItem('mise-ticks') || '{}')).length + ' ' + foyer.waiting().length"));
+            await page.GotoAsync(fixture.BaseUrl + "/mise/pantry");
+            await Expect(page.Locator("main")).Not.ToContainTextAsync("from the trial");
+        }
+        finally
+        {
+            await SayAsync("NULL");
+        }
+
+        await page.Context.CloseAsync();
+    }
+
     [Fact]
     public async Task Losing_signal_on_an_open_list_keeps_the_tick()
     {

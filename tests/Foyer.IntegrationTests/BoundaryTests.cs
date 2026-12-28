@@ -503,6 +503,41 @@ public partial class BoundaryTests(Services services)
         Assert.Equal("204 ", await SendAsync(kept, "Fine"));
     }
 
+    /// <summary>A phone may still hold what was done to a part's records before they were replaced whole. The same ids are in the new ones, so it's refused, with why.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task What_was_kept_before_a_parts_records_were_replaced_isnt_done_to_the_new_ones(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        var token = TokenField().Match(await alex.GetStringAsync("/alpha/notes", Ct)).Groups[1].Value;
+        async Task<string> SendAsync(string text, DateTimeOffset? made, bool change = true, bool live = true)
+        {
+            using var post = new HttpRequestMessage(HttpMethod.Post, "/alpha/notes/add") { Content = new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), KeyValuePair.Create("text", text)]) };
+            if (change) post.Headers.Add("X-Foyer-Change", Guid.NewGuid().ToString());
+            if (live) post.Headers.Add("X-Foyer-Live", "1");
+            if (made is { } at) post.Headers.Add("X-Foyer-Made", at.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return (await alex.SendAsync(post, Ct)).Headers.Location?.OriginalString ?? "";
+        }
+
+        var replaced = DateTimeOffset.UtcNow.AddMinutes(-10);
+        Assert.Equal("/alpha/notes", await SendAsync("never replaced", null));
+        await using (var db = Npgsql.NpgsqlDataSource.Create(foyer.Database))
+        {
+            await using var say = db.CreateCommand($"COMMENT ON SCHEMA alpha IS 'Replaced {replaced:yyyy-MM-ddTHH:mm:ss.fffZ}'");
+            await say.ExecuteNonQueryAsync(Ct);
+        }
+
+        const string why = "/?error=It%20was%20done%20before%20Alpha%27s%20records%20were%20replaced.%20If%20it%27s%20still%20wanted%2C%20do%20it%20again.";
+        Assert.Equal(why, await SendAsync("before", replaced.AddMinutes(-1)));
+        Assert.Equal(why, await SendAsync("who knows when", null));
+        Assert.Equal(why, await SendAsync("with no id, as ticks are", null, change: false));
+        Assert.Equal("/alpha/notes", await SendAsync("since", replaced.AddMinutes(1)));
+        Assert.Equal("/alpha/notes", await SendAsync("pressed just now", null, change: false, live: false));
+        var notes = await alex.GetStringAsync("/alpha/notes", Ct);
+        Assert.DoesNotContain("who knows when", notes, StringComparison.Ordinal);
+        Assert.Contains("pressed just now", notes, StringComparison.Ordinal);
+    }
+
     /// <summary>A sign-in come back to in another browser has nothing to finish: it's tried again once, then left to the person.</summary>
     [Fact]
     public async Task A_sign_in_that_cant_be_finished_is_tried_again_once()

@@ -7,7 +7,8 @@
 //   foyer.sends(async live => …)                   what that other way has waiting, sent once Foyer answers
 //   foyer.onPage(() => …)                          what each of their pages needs, loaded or swapped in
 //
-// A change waits in this device's storage, in order, with an id, so sending it twice does it once (SentChanges.cs). The bar
+// A change waits in this device's storage, in order, with an id, so sending it twice does it once (SentChanges.cs), and
+// with when it was made, so it isn't done to records that have since been replaced (BeforeReplaced.cs). The bar
 // lists what's waiting, with Undo. One that's refused is dropped and the bar says why, but for one refused with keep= beside the
 // error= in its address, for something that may yet change (a feature turned off, ADR-0012): it stays, saying why, and is tried
 // again from the next page, until it goes or is removed.
@@ -29,7 +30,7 @@
   // ---- Keeping a change ----
 
   function queue(url, fields, label, options = {}) {
-    const change = { id: crypto.randomUUID(), url, fields, label, user: options.user || user, undo: options.undo !== false };
+    const change = { id: crypto.randomUUID(), url, fields, label, user: options.user || user, undo: options.undo !== false, at: Date.now() };
     foyer.forgetAhead?.();
     if (!setList(OUTBOX, [...list(OUTBOX), change])) return null;
     bar();
@@ -149,6 +150,8 @@
     return { response, text: await response.text() };
   }
 
+  const couldnt = (label, why) => setList(PROBLEMS, [...list(PROBLEMS), { label, why }]);
+
   // A page's form token and whose page it is, or null when signed out.
   async function signedIn(url) {
     const { response, text } = await live(url);
@@ -167,7 +170,7 @@
     for (let change; (change = list(OUTBOX).find(c => !kept.has(c.id)));) {
       if (change.user && change.user !== session.who) return false;
       const body = new URLSearchParams([['__RequestVerificationToken', session.token], ...change.fields]);
-      const { response } = await live(change.url, { method: 'POST', body, headers: { 'X-Foyer-Change': change.id } }, 20000);
+      const { response } = await live(change.url, { method: 'POST', body, headers: { 'X-Foyer-Change': change.id, 'X-Foyer-Made': String(change.at ?? '') } }, 20000);
       if (response.status >= 500) throw new Error(String(response.status));
       const at = new URL(response.url);
       let why = at.searchParams.get('error');
@@ -177,7 +180,7 @@
         setList(OUTBOX, list(OUTBOX).map(c => c.id === change.id ? { ...c, why } : c));
         continue;
       }
-      if (why) setList(PROBLEMS, [...list(PROBLEMS), { label: change.label, why }]);
+      if (why) couldnt(change.label, why);
       setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id));
     }
     return true;
@@ -281,7 +284,7 @@
   });
 
   const foyer = window.foyer = {
-    user, saved, queue, live, signedIn, field, save, wentOffline,
+    user, saved, queue, live, signedIn, couldnt, field, save, wentOffline,
     offline: () => offline,
     waiting: () => list(OUTBOX),
     canWait: more => { kinds.push(...more); },
