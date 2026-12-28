@@ -109,6 +109,17 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
     public static DateOnly Date(string date) => DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : throw new McpException($"Give dates as YYYY-MM-DD, not \"{date}\".");
 
     /// <summary>The first instant of the first day, and the one after the last day ends.</summary>
+    /// <summary>The sleeps that were over between these, as everywhere: a night is the morning's. The API has them by when they began, so it's asked for the day before too, apart, as it gives 92 days at once.</summary>
+    public async Task<IEnumerable<Sleep>> SleepsAsync(DateTime from, DateTime to, CancellationToken ct)
+    {
+        var before = (await api.BetweenAsync<ListSleepsResponse>("sleeps", from.AddDays(-1), from, ct)).Sleeps;
+        var now = clock.GetUtcNow().UtcDateTime;
+        return (await api.BetweenAsync<ListSleepsResponse>("sleeps", from, to, ct)).Sleeps.Concat(before).Where(s => At(s) >= from && At(s) < to);
+
+        // Longer than a day, one of its times is wrong, and so is one never ended: it's where it began.
+        DateTime At(Sleep s) => s.StartTime.ToDateTime() is var began && (s.EndTime?.ToDateTime() ?? now) is var over && over - began <= TimeSpan.FromDays(1) ? over : began;
+    }
+
     public (DateTime From, DateTime To) Span(string from, string to) => (LocalTimes.StartOf(Date(from), home.Zone), LocalTimes.StartOf(Date(to).AddDays(1), home.Zone));
 
     public string Against(GetDoseCheckResponse check) => home.Against(check);

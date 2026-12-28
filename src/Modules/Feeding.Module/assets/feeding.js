@@ -277,6 +277,9 @@
       const on = when.closest('fieldset').querySelector('[data-on]'), day = when.querySelector('input[type=date]')?.value;
       const was = back => new Intl.DateTimeFormat('sv-SE', { timeZone: 'UTC' }).format(Date.parse(new Intl.DateTimeFormat('sv-SE', { timeZone: when.dataset.zone }).format(Date.now() - ahead) + 'T12:00Z') - back * 864e5);
       if (on) put(on, day && day === was(0) ? 'Today' : day && day === was(1) ? 'Yesterday' : '', false);
+      // Folded away, it's still said.
+      const at = when.closest('details')?.querySelector('summary [data-at]'), time = when.querySelector('input[type=time]')?.value;
+      if (at && time) put(at, time, false);
     }
     for (const says of document.querySelectorAll('.fd [data-ago]')) {
       const ago = Math.floor((Date.now() - ahead - timeOf(says.closest('fieldset').querySelector('.when'))) / 60000);

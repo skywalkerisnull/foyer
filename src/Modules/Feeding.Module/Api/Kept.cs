@@ -21,7 +21,7 @@ internal static class Kept
         [typeof(Models.Medications.Medicine)] = "Medicines",
     };
 
-    private const string Noted = "ClearedOut:";
+    internal const string Noted = "ClearedOut:";
     /// <summary>A later version may have said more, and then been gone back from.</summary>
     private static readonly Google.Protobuf.JsonParser ReadPast = new(Google.Protobuf.JsonParser.Settings.Default.WithIgnoreUnknownFields(true));
 

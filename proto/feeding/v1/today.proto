@@ -32,7 +32,7 @@ message GetTodayResponse {
   // The sleep under way, or when the last one ended.
   Sleep current_sleep = 4;
   google.protobuf.Timestamp awake_since = 5;
-  // Since midnight.
+  // Since midnight. A sleep counts on the day it ended.
   int32 feeds = 6;
   int32 breast_minutes = 7;
   int32 ebm_ml = 8;

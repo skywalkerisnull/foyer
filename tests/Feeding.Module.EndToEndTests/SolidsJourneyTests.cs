@@ -181,8 +181,12 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         {
             // The phone's own way of showing a date doesn't say that it's today.
             await Expect(page.Locator("[data-on]")).ToHaveTextAsync("Today");
-            await page.Locator("[name=date]").FillAsync(DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+            var day = DateOnly.ParseExact(await page.Locator("[name=date]").InputValueAsync(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            await page.Locator("[name=date]").FillAsync(day.AddDays(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
             await Expect(page.Locator("[data-on]")).ToHaveTextAsync("Yesterday");
+            // What it says when it's folded is what's in it.
+            await page.Locator("[name=time]").FillAsync("08:15");
+            await Expect(page.Locator("summary [data-at]")).ToHaveTextAsync("08:15");
             await page.Locator("[name=date]").FillAsync(DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
         }
 

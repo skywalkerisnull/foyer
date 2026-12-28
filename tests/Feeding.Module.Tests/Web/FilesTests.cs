@@ -79,8 +79,15 @@ public class FilesTests(Containers containers)
         // The days are the household's: the feed was on the 21st there.
         Assert.DoesNotContain("120", await FileAsync(api, FileKind.Feeds, "&last=2026-12-20"));
         Assert.Contains("120", await FileAsync(api, FileKind.Feeds, "&first=2026-12-21&last=2026-12-21"));
+        // A night is the morning's, in a file as on the charts.
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.At("2026-12-22T10:00Z"), EndTime = Rest.At("2026-12-22T19:00Z") });
+        Assert.DoesNotContain("540", await FileAsync(api, FileKind.Sleeps, "&first=2026-12-22&last=2026-12-22"));
+        Assert.Contains("2026-12-22 21:00,2026-12-23 06:00,540", await FileAsync(api, FileKind.Sleeps, "&first=2026-12-23&last=2026-12-23"));
+        Assert.Equal((0, 1), ((await CountAsync("22")).Entries, (await CountAsync("23")).Entries));
         Assert.Equal(["kind"], (await api.RefusedAsync(HttpMethod.Get, "files/export")).Keys);
         Assert.Equal(["first"], (await api.RefusedAsync(HttpMethod.Get, "files/export?kind=2&first=2026-12-22&last=2026-12-21")).Keys);
+
+        Task<GetExportCountsResponse> CountAsync(string day) => api.GetAsync<GetExportCountsResponse>($"files/counts?time_zone=Australia/Sydney&first=2026-12-{day}&last=2026-12-{day}");
     }
 
     [Fact]

@@ -31,7 +31,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         await using var db = await contexts.CreateDbContextAsync(ct);
         // One moment of all the tables.
         await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-        if (request.Kind == FileKind.Everything) return File("application/json", await Everything.WriteAsync(db, records.Now, days, ct));
+        if (request.Kind == FileKind.Everything) return File("application/json", await Everything.WriteAsync(db, records.Now, days, MayClear(context), ct));
         if (request.Kind == FileKind.Workbook)
         {
             List<Table> sheets = [];
@@ -69,10 +69,11 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         var kept = await Kept.ReadAsync(db, records.Now - Clearing.Kept, ct);
         // Who did it is for those who may do it.
-        var person = context.GetHttpContext().User;
-        if (!person.IsAdult() || !person.May(FeedingPolicies.Clear)) kept.Cleared.Clear();
+        if (!MayClear(context)) kept.Cleared.Clear();
         return kept;
     }
+
+    private static bool MayClear(ServerCallContext context) => context.GetHttpContext().User is var person && person.IsAdult() && person.May(FeedingPolicies.Clear);
 
     [Authorize(Policy = FeedingPolicies.Clear)]
     public override async Task<ClearDeletedResponse> ClearDeleted(ClearDeletedRequest request, ServerCallContext context)
