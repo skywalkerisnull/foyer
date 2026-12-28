@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228065344_Places";
+    public override string LastMigrationId => "20261228070403_Wicking";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -97,6 +97,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("feed_every_weeks");
 
+                b.Property<bool>("HasFloat")
+                    .HasColumnType("boolean")
+                    .HasColumnName("has_float");
+
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
                     .HasColumnName("kind");
@@ -122,6 +126,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)")
                     .HasColumnName("note");
+
+                b.Property<short?>("ReservoirLitres")
+                    .HasColumnType("smallint")
+                    .HasColumnName("reservoir_litres");
 
                 b.Property<short>("Shape")
                     .ValueGeneratedOnAdd()
@@ -151,6 +159,13 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("water_every_days");
 
+                b.Property<decimal>("WaterFactor")
+                    .ValueGeneratedOnAdd()
+                    .HasPrecision(4, 2)
+                    .HasColumnType("numeric(4,2)")
+                    .HasDefaultValue(1.20m)
+                    .HasColumnName("water_factor");
+
                 b.Property<int?>("WidthCm")
                     .HasColumnType("integer")
                     .HasColumnName("width_cm");
@@ -174,11 +189,15 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_beds_feed", "feed_every_weeks BETWEEN 1 AND 52");
 
+                        t.HasCheckConstraint("ck_beds_float", "reservoir_litres IS NOT NULL OR NOT has_float");
+
                         t.HasCheckConstraint("ck_beds_kind", "kind BETWEEN 1 AND 4");
 
                         t.HasCheckConstraint("ck_beds_measured", "(width_cm IS NULL) = (length_cm IS NULL) AND width_cm BETWEEN 10 AND 5000 AND length_cm BETWEEN 10 AND 5000");
 
                         t.HasCheckConstraint("ck_beds_placed", "num_nulls(area_id, x_cm, y_cm, turn_deg) IN (0, 4) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 345 AND turn_deg % 15 = 0");
+
+                        t.HasCheckConstraint("ck_beds_reservoir", "reservoir_litres BETWEEN 5 AND 2000 AND water_factor BETWEEN 0.5 AND 2.5");
 
                         t.HasCheckConstraint("ck_beds_shape", "shape BETWEEN 1 AND 2 AND (shape = 1 OR width_cm IS NOT DISTINCT FROM length_cm)");
 
@@ -186,6 +205,82 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_beds_water", "water_every_days BETWEEN 1 AND 60");
                     });
+            });
+
+        modelBuilder.Entity("Potager.Data.FillEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("BedId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("bed_id");
+
+                b.Property<decimal?>("ExpectedLeft")
+                    .HasPrecision(4, 2)
+                    .HasColumnType("numeric(4,2)")
+                    .HasColumnName("expected_left");
+
+                b.Property<decimal>("FactorAfter")
+                    .HasPrecision(4, 2)
+                    .HasColumnType("numeric(4,2)")
+                    .HasColumnName("factor_after");
+
+                b.Property<decimal>("FactorBefore")
+                    .HasPrecision(4, 2)
+                    .HasColumnType("numeric(4,2)")
+                    .HasColumnName("factor_before");
+
+                b.Property<DateTimeOffset>("FilledAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("filled_at");
+
+                b.Property<Guid?>("FilledBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("filled_by");
+
+                b.Property<short>("Found")
+                    .HasColumnType("smallint")
+                    .HasColumnName("found");
+
+                b.Property<bool>("OnlyLooked")
+                    .HasColumnType("boolean")
+                    .HasColumnName("only_looked");
+
+                b.HasKey("Id");
+
+                b.HasIndex("FilledBy");
+
+                b.HasIndex("BedId", "FilledAt");
+
+                b.ToTable("fills", "potager", t =>
+                    {
+                        t.HasCheckConstraint("ck_fills_expected", "expected_left BETWEEN 0 AND 1");
+
+                        t.HasCheckConstraint("ck_fills_factor", "factor_before BETWEEN 0.5 AND 2.5 AND factor_after BETWEEN 0.5 AND 2.5");
+
+                        t.HasCheckConstraint("ck_fills_found", "found BETWEEN 0 AND 6 AND (found > 0 OR NOT only_looked)");
+                    });
+            });
+
+        modelBuilder.Entity("Potager.Data.FillNoticeEntity", b =>
+            {
+                b.Property<Guid>("FillId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("fill_id");
+
+                b.Property<string>("Subject")
+                    .HasColumnType("text")
+                    .HasColumnName("subject");
+
+                b.Property<bool>("Empty")
+                    .HasColumnType("boolean")
+                    .HasColumnName("empty");
+
+                b.HasKey("FillId", "Subject", "Empty");
+
+                b.ToTable("fill_notices", "potager");
             });
 
         modelBuilder.Entity("Potager.Data.HarvestEntity", b =>
@@ -703,6 +798,33 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("AreaId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Potager.Data.FillEntity", b =>
+            {
+                b.HasOne("Potager.Data.BedEntity", "Bed")
+                    .WithMany()
+                    .HasForeignKey("BedId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Potager.Data.HomePerson", "Person")
+                    .WithMany()
+                    .HasForeignKey("FilledBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.Navigation("Bed");
+
+                b.Navigation("Person");
+            });
+
+        modelBuilder.Entity("Potager.Data.FillNoticeEntity", b =>
+            {
+                b.HasOne("Potager.Data.FillEntity", null)
+                    .WithMany()
+                    .HasForeignKey("FillId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Potager.Data.HarvestEntity", b =>
