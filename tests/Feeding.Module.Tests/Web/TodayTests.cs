@@ -34,6 +34,35 @@ public class TodayTests(Containers containers)
         Assert.Empty((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
     }
 
+    /// <summary>As today's app: what's new is the wheat, though it was bread that was given, and in what.</summary>
+    [Fact]
+    public async Task A_new_food_says_what_it_was_in()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var (wheat, egg, pear) = (await api.FoodAsync("Wheat"), await api.FoodAsync("Egg"), await api.FoodAsync("Pear"));
+        var bread = await api.FoodAsync("Bread", from: wheat.Id);
+        var sandwich = await api.PostAsync<Meal>("meals", new Meal { Name = "Sandwich", Foods = { new MealFood { FoodId = egg.Id }, new MealFood { FoodId = bread.Id } } });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", MealIds = { sandwich.Id }, Time = Rest.Ago(50) });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", FoodIds = { pear.Id, egg.Id }, Time = Rest.Ago(1) });
+        var foods = (await api.GetAsync<ListFoodsResponse>("foods?time_zone=Australia/Sydney")).Foods.ToDictionary(f => f.Name);
+        Assert.Equal(("Sandwich", "Sandwich", "Sandwich", ""), (foods["Wheat"].FirstHadVia, foods["Egg"].FirstHadVia, foods["Bread"].FirstHadVia, foods["Pear"].FirstHadVia));
+        Assert.Equal(("", foods["Bread"].FirstGiven), (foods["Wheat"].FirstGiven, foods["Wheat"].FirstHad));
+        var words = Browsing.Words(await browser.PageAsync("/feeding/today"));
+        // The bread isn't a new food: the wheat in it is.
+        Assert.Matches("New lately Pear \\S.* Egg via Sandwich .* Wheat via Sandwich ", words);
+        Assert.DoesNotMatch("New lately .*Bread.* the plan|Pear via", words);
+
+        // Its own first time, before that, was as itself; of a food made from it, by that food's name.
+        var oats = await api.FoodAsync("Oats");
+        var biscuit = await api.FoodAsync("Oat biscuit", from: oats.Id);
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", FoodIds = { biscuit.Id }, Time = Rest.Ago(2) });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", FoodIds = { wheat.Id }, Time = Rest.Ago(80) });
+        foods = (await api.GetAsync<ListFoodsResponse>("foods?time_zone=Australia/Sydney")).Foods.ToDictionary(f => f.Name);
+        Assert.Equal(("Oat biscuit", "", ""), (foods["Oats"].FirstHadVia, foods["Oat biscuit"].FirstHadVia, foods["Wheat"].FirstHadVia));
+        Assert.Equal(foods["Wheat"].FirstGiven, foods["Wheat"].FirstHad);
+    }
+
     [Fact]
     public async Task Htmx_gets_a_panel_and_is_told_its_saved()
     {

@@ -112,7 +112,10 @@
                 }
                 @foreach (var f in introduced)
                 {
-                    <div class="li"><span class="grow"><a class="over-row" href="/feeding/foods/@f.Id">@f.Name</a></span><small class="fig">@Named(f.FirstGiven)</small></div>
+                    <div class="li"><span class="grow"><a class="over-row" href="/feeding/foods/@f.Id">@f.Name</a>@if (f.FirstHadVia.Length > 0)
+                    {
+                        <small>via @f.FirstHadVia</small>
+                    }</span><small class="fig">@Named(f.FirstHad)</small></div>
                 }
                 <div class="btns"><a class="btn" href="/feeding/solids/plan">@(Rights.Food ? "Change the plan" : "The plan")</a></div>
             </section>
@@ -187,7 +190,8 @@
         var answer = await Api.TodayAsync(Home.Zone.Id, default);
         allergens = [.. (await all).OrderBy(a => a.Name)];
         allergensToday = allergens.Count(a => a.LastGiven == day);
-        introduced = [.. (await foods).Where(f => f.FirstGiven.Length > 0).OrderByDescending(f => f.FirstGiven, StringComparer.Ordinal).ThenBy(f => f.Name).Take(3)];
+        // As today's app: the wheat is what's new, and not the bread it was in. A food nobody said what's in is new itself.
+        introduced = [.. (await foods).Where(f => f.FirstHad.Length > 0 && (f.Tier == FoodTier.Ingredient || f.MadeFrom.Count == 0)).OrderByDescending(f => f.FirstHad, StringComparer.Ordinal).ThenBy(f => f.Name).Take(3)];
         overdue = [.. (await foods).Where(f => f.State == FoodState.Overdue).Select(f => f.Name)];
         sittings = [.. (await eaten).GroupBy(s => (s.Time, s.MealOfDay)).Select(g => g.Key.MealOfDay)];
         // From this meal on, by the hour, and not those that have all been given.
