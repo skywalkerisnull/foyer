@@ -3,13 +3,14 @@ using System.Globalization;
 using Prospera.Contracts.V1;
 using Prospera.Server.Imports;
 using Prospera.Server.Imports.Parsing;
+using Prospera.Server.Transactions;
 
 namespace Prospera.UnitTests.Imports;
 
 /// <summary>
 /// Files cut at random from invented ledgers: whole, a single row, or without balances, overlapping or with something missing between them, with several
 /// rows a day and accounts that go back to $0. The ledger says what is right, never the plan's own sums. A plan may ask, wait or say that something is
-/// missing, but never be wrong without a word. PROSPERA_LEDGERS runs another number of them.
+/// missing, but never be wrong without a word, nor count anything twice, then or when the same files come again. PROSPERA_LEDGERS runs another number of them.
 /// </summary>
 public class AccountFilesLedgerTests(ITestOutputHelper output)
 {
@@ -22,7 +23,7 @@ public class AccountFilesLedgerTests(ITestOutputHelper output)
     /// <param name="To">The place after its last.</param>
     private sealed record Cut(int From, int To, bool HasBalance, bool IsTurned);
 
-    private static Ledger Invent(Random random, bool returnsToZero, bool sharesDays, bool isDatedBefore)
+    private static Ledger Invent(Random random, bool returnsToZero, bool sharesDays, bool isDatedBefore, bool repeats)
     {
         var (day, balance) = (new DateOnly(2026, 9, 1), returnsToZero ? 0 : random.Next(-2000, 2000) * 100L);
         var (rows, balances) = (new List<ParsedRow>(), new List<long> { balance });
@@ -34,6 +35,12 @@ public class AccountFilesLedgerTests(ITestOutputHelper output)
             // In the order the bank processed them; a card's purchases can have the day they were made on.
             rows.Add(new(i + 1, isDatedBefore && random.Next(3) == 0 ? day.AddDays(-random.Next(1, 4)) : day, cents, $"R{i}", null));
             balances.Add(balance += cents);
+            // The same again on the same day, with nothing that tells the two apart.
+            while (repeats && random.Next(3) == 0)
+            {
+                rows.Add(rows[^1] with { Line = rows.Count + 1 });
+                balances.Add(balance += cents);
+            }
         }
 
         return new(rows, balances, isDatedBefore);
@@ -92,8 +99,25 @@ public class AccountFilesLedgerTests(ITestOutputHelper output)
         if (kept.Count == 0) return "all wait";
         var (first, last) = (kept.Min(c => c.From), kept.Max(c => c.To));
         var covered = kept.SelectMany(c => Enumerable.Range(c.From, c.To - c.From)).ToHashSet();
-        // Which rows go in is never in doubt here, whatever is said of the balance.
-        if (!plan.Rows.Select(r => r.Description).Order(StringComparer.Ordinal).SequenceEqual(covered.Select(i => ledger.Rows[i].Description).Order(StringComparer.Ordinal))) return "WRONG rows";
+        var due = covered.CountBy(i => ledger.Rows[i].Description).ToDictionary();
+        var saved = plan.Rows.CountBy(r => r.Description).ToDictionary();
+        // One more of several that are the same is as right as the one a file has: the bank has them all.
+        if (saved.Any(s => s.Value > ledger.Rows.Count(r => r.Description == s.Key) || !due.ContainsKey(s.Key)) || due.Keys.Except(saved.Keys).Any()) return "WRONG rows";
+        // Where files wait or the balance isn't settled, the account can be out by just what a row is. Someone was told of that.
+        var isRight = into == Into.New || (plan.Opening?.Cents ?? account!.OpeningCents) + plan.Rows.Sum(r => r.AmountCents) == ledger.Balances[last];
+        if (isRight && AddsAgain(ledger, files.ConvertAll(f => f.Cut), plan, account, ledger.Balances[last]) is { } again) return again;
+        // Only one of several that are the same may be left out, and never without a word.
+        if (saved.Values.Sum() < covered.Count)
+        {
+            // It was before the first of the others, which open with it paid.
+            if (plan.OpeningKnown && plan.Opening is { } opens && Enumerable.Range(first, last - first).Any(i => opens.Cents == ledger.Balances[i] && last - i == plan.Rows.Count)) return "right, and opens after one of several";
+            // It is the same as one that was there, by all that the files say.
+            if (kept.Exists(c => !c.HasBalance)) return "leaves one of several out, and a file has no balance";
+            return into == Into.New && !plan.OpeningKnown ? "asks" : plan.BalanceUnsaid ? "says it isn't settled" : kept.Count < files.Count ? "leaves one of several out, and says a file waits"
+                : plan.Ending()?.OutBy is not (null or 0) ? "leaves one of several out, and says it is out" : plan.GoesByDates ? "leaves one of several out, and says it goes by dates"
+                : plan.Gaps().Count > 0 ? "leaves one of several out, and says days are missing" : plan.Ending() is { OutBy: null } ? "leaves one of several out, and says nothing shows it" : "WRONG with one of several left out";
+        }
+
         if (into == Into.New && !plan.OpeningKnown) return "asks";
         if (plan.BalanceUnsaid) return "says it isn't settled";
         var has = (plan.Opening?.Cents ?? account!.OpeningCents) + plan.Rows.Sum(r => r.AmountCents);
@@ -106,6 +130,25 @@ public class AccountFilesLedgerTests(ITestOutputHelper output)
         // Only where dates mislead: otherwise the files show it, and saying so would hide a fault.
         if (ledger.IsDatedBefore && plan.GoesByDates) return "says it goes by dates";
         return covered.Count == last - first ? "WRONG with every row there" : "WRONG with rows missing";
+    }
+
+    /// <summary>Each file by itself into the account as the plan leaves it. What is there is never more than the bank has; null when it isn't.</summary>
+    private static string? AddsAgain(Ledger ledger, List<Cut> cuts, AccountFiles plan, AccountNow? account, long latest)
+    {
+        // A new account whose files don't say is given the latest balance by a person.
+        var (date, cents) = plan.Opening ?? (account is null ? (plan.Rows.Min(r => r.Date), latest - plan.Rows.Sum(r => r.AmountCents)) : (account.Opened, account.OpeningCents));
+        List<ExistingRow> here = [.. plan.Rows.Select((r, i) => new ExistingRow(Guid.NewGuid(), r.Date, r.AmountCents, MatchText.From(r.Description), null, i + 1))];
+        foreach (var cut in cuts)
+        {
+            var file = File(ledger, cut);
+            var last = file.Rows.Max(r => r.Date);
+            var again = new AccountFiles(new(date, cents, false));
+            again.Add(new(Guid.NewGuid(), file, here, last < date ? null : cents + plan.Rows.Where(r => r.Date <= last).Sum(r => r.AmountCents), LatestCents: cents + plan.Rows.Sum(r => r.AmountCents)));
+            again.Finish();
+            if (again.Rows.Concat(plan.Rows).CountBy(r => r.Description).Any(c => c.Value > ledger.Rows.Count(r => r.Description == c.Key))) return "WRONG when a file comes again";
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -129,7 +172,7 @@ public class AccountFilesLedgerTests(ITestOutputHelper output)
         Parallel.For(0, count, new() { MaxDegreeOfParallelism = 4 }, seed =>
         {
             var random = new Random(seed);
-            var ledger = Invent(random, returnsToZero: seed % 4 >= 2, sharesDays: seed % 3 == 0, isDatedBefore: seed % 5 == 0);
+            var ledger = Invent(random, returnsToZero: seed % 4 >= 2, sharesDays: seed % 3 == 0, isDatedBefore: seed % 5 == 0, repeats: seed % 7 < 3);
             var cuts = CutUp(random, ledger.Rows.Count, joinsUp: seed % 2 == 0);
             foreach (var into in Enum.GetValues<Into>())
             {

@@ -133,6 +133,8 @@ internal sealed class AccountFiles(AccountNow? account)
         plan.Hold = next.Disagrees ? ImportHold.Mismatch : plan.Problems > 0 ? ImportHold.Problems : next.Elsewhere > plan.AlreadyHere ? ImportHold.Elsewhere : ImportHold.Unspecified;
         // A row is missing inside the file itself.
         if (plan.Hold == ImportHold.Unspecified && file.ClosingBalanceCents - file.ImpliedOpeningCents - file.Rows.Sum(r => r.AmountCents) is not (null or 0) and var inside) (plan.Hold, plan.OutByCents) = (ImportHold.Balance, inside);
+        // By its words it has nothing new, but by its balance some of what it has is another purchase, and it isn't sure enough which.
+        if (plan.Hold == ImportHold.Unspecified && plan.NewRows + plan.Possible == 0 && OutByItsOwn(plan, file, next.Existing) is { } own) (plan.Hold, plan.OutByCents) = (ImportHold.Balance, own);
         if (plan.Hold != ImportHold.Unspecified) return;
         if (isOpen) AddToNew(plan, file, next.Existing);
         else AddToKnown(plan, file, next.Existing);
@@ -214,11 +216,31 @@ internal sealed class AccountFiles(AccountNow? account)
 
     private IReadOnlyList<PlannedRow> Read(FilePlan plan, ParsedFile file, IReadOnlyList<ExistingRow> existing)
     {
-        var planned = ImportPlanner.Plan(file.Rows, [.. existing, .. before]);
+        List<ExistingRow> here = [.. existing, .. before];
+        var opens = isOpen ? (first, (closing ?? 0) - rows.Sum(r => r.AmountCents)) : opening;
+        // With a file of an account that is here waiting, something may be missing from it, and that can be as much as a row.
+        var isInDoubt = !isOpen && files.Exists(f => f != plan && f.Hold != ImportHold.Unspecified);
+        var planned = ImportPlanner.Separate(file, ImportPlanner.Plan(file.Rows, here), here, opens, isInDoubt ? null : Now(plan));
         plan.NewRows = planned.Count(p => p.State == RowState.New);
         plan.AlreadyHere = planned.Count(p => p.State == RowState.AlreadyImported);
         plan.Possible = planned.Count - plan.NewRows - plan.AlreadyHere;
         return planned;
+    }
+
+    /// <summary>What the account comes to on a file's last date without it; null when nothing says.</summary>
+    private long? Now(FilePlan plan) => !isOpen ? At(plan.To!.Value, opening, balances[plan.To.Value], []) : plan.To >= last ? closing : null;
+
+    /// <summary>How far a file with nothing new is out, when that is one of its last day's rows, once or several times; null when it isn't.</summary>
+    private long? OutByItsOwn(FilePlan plan, ParsedFile file, IReadOnlyList<ExistingRow> existing)
+    {
+        List<long?> now = [Now(plan)];
+        // The last days' rows can have been processed before it, whatever they are dated.
+        if (existing.Concat(before).All(e => e.Date <= plan.To!.Value.AddDays(ImportPlanner.SimilarDays))) now.Add(isOpen ? closing : Latest([]));
+        ParsedFile[] ways = file.Settles ? [file] : [file, Turned(file)];
+        var differences = ways.SelectMany(f => now.Select(n => f.ClosingBalanceCents - n)).ToList();
+        if (differences.Contains(0)) return null;
+        // Any number of times: more of them may be in no file at all.
+        return differences.Where(d => file.Rows.Any(r => r.Date == plan.To && r.AmountCents != 0 && d % r.AmountCents == 0 && d / r.AmountCents > 0)).MinBy(d => Math.Abs(d!.Value));
     }
 
     /// <summary>
@@ -282,7 +304,7 @@ internal sealed class AccountFiles(AccountNow? account)
                     return;
                 }
             }
-            else if (planned.Count(p => p is { State: RowState.AlreadyImported, RepeatsInFile: false }) >= rows.Count || follows == 0) next = says; // it has all of theirs, or follows them
+            else if ((planned.Count(p => p is { State: RowState.AlreadyImported, RepeatsInFile: false }) >= rows.Count && (closing is null || news.Count > 0)) || follows == 0) next = says; // it has all of theirs and more, or follows them
             // The latest only when nothing of the others can be after it.
             else if (closing is null) next = to > last || (to == last && HasAllUpTo(last, planned)) ? says : null;
             else if (leads == 0 || news.Count == 0) next = closing;
