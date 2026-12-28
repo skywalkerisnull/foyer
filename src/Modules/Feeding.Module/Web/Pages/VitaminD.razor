@@ -44,7 +44,7 @@
                     <LogLink Kind="feed" Class="btn"><Icon Name="feeding" />Log a feed</LogLink>
                     @if (medicines.Count == 0 && Rights.Medicines && answer.UnsaidMedicineIds.Count > 0)
                     {
-                        <a class="btn" href="@Api.To("/feeding/medicines")">Say whether @name has it as a medicine</a>
+                        <a class="btn named" href="@Api.To("/feeding/medicines")">Say whether @name has it as a medicine</a>
                     }
                     else if (medicines.Count == 0 && Rights.Medicines)
                     {

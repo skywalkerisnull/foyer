@@ -32,7 +32,7 @@ else if (medicines is not null)
                 <a class="add" href="@Api.To("/feeding/medicines/new")"><Icon Name="plus" />Add a medicine</a>
                 @if (name.Length > 0)
                 {
-                    <a class="add" href="@Api.To("/feeding/medicines")">Not here? Say what @name has</a>
+                    <div><a class="add" href="@Api.To("/feeding/medicines")">Not here? Say what @name has</a></div>
                 }
             }
             <p class="wrong" id="medicine_id-error">@Of.Error("medicine_id")</p>

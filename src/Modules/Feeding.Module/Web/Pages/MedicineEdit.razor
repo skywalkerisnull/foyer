@@ -14,8 +14,8 @@
     private string Who => name.Length > 0 ? name : "this child";
 
     /// <summary>In one press, whatever else is on the form: that's for its rules.</summary>
-    private RenderFragment? Switch => medicine is null ? null : @<section class="switch"><p class="state"><Icon Name="@(medicine.Active ? "check" : "off")" /><strong>@(medicine.Active ? "Being given" : medicine.ForBaby.Said ? "No longer given" : $"Nobody has said {Who} has it")</strong></p>
-        <form method="post" action="/feeding/medicines/@medicine.Id/given" hx-boost="false"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="given" /><input type="hidden" name="given" value="@(medicine.Active ? "false" : "true")" /><button class="btn">@(medicine.Active ? $"Stop giving it{To}" : medicine.ForBaby.Said ? $"Start giving it{To} again" : $"{Who} has it")</button></form></section>;
+    private RenderFragment? Switch => medicine is null ? null : @<section class="switch"><p class="state"><Icon Name="@(medicine.Active ? "check" : medicine.ForBaby.Said ? "off" : "bell")" /><strong>@(medicine.Active ? "Being given" : medicine.ForBaby.Said ? "No longer given" : $"Nobody has said {Who} has it")</strong></p>
+        <form method="post" action="/feeding/medicines/@medicine.Id/given" hx-boost="false"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="given" /><input type="hidden" name="given" value="@(medicine.Active ? "false" : "true")" /><button class="btn@(name.Length > 0 ? " named" : "")">@(medicine.Active ? $"Stop giving it{To}" : medicine.ForBaby.Said ? $"Start giving it{To} again" : $"{Who} has it")</button></form></section>;
 
     protected override async Task OnInitializedAsync()
     {

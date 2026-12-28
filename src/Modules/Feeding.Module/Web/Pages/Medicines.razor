@@ -76,10 +76,10 @@
                     @if (Rights.Medicines)
                     {
                         var to = $"/feeding/medicines/{m.Id}/given";
-                        <button class="btn stop" form="given" formaction="@to" name="given" value="@(m.Active ? "false" : "true")" hx-post="@(Deleted ? null : to)" hx-include="#given" hx-swap="none">@if (m.Active || m.ForBaby.Said)
-                        {<text>@(m.Active ? "Stop" : "Start again")<span class="unseen"> giving @m.Name</span>@(name.Length > 0 ? $" for {name}" : "")</text>}
+                        <button class="btn stop@(name.Length > 0 ? " named" : "")" form="given" formaction="@to" name="given" value="@(m.Active ? "false" : "true")" hx-post="@(Deleted ? null : to)" hx-include="#given" hx-swap="none">@if (m.Active || m.ForBaby.Said)
+                        {<span>@(m.Active ? "Stop" : "Start again")<span class="unseen"> giving @m.Name</span>@(name.Length > 0 ? $" for {name}" : "")</span>}
                         else
-                        {<text>@Who has it<span class="unseen">: @m.Name</span></text>}</button>
+                        {<span>@Who has it<span class="unseen">: @m.Name</span></span>}</button>
                     }
                     <details class="past given" id="given-@m.Id">
                         <summary>Rules and doses<span class="unseen"> of @m.Name</span></summary>
