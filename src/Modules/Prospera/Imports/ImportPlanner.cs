@@ -195,7 +195,7 @@ public static class ImportPlanner
     /// <list type="bullet">
     /// <item>every row it has in common with the account is of the file's first day, which is the last day here, and was found by its words alone;</item>
     /// <item>the balance doesn't come out with those rows passed over;</item>
-    /// <item>the account wasn't at that same balance earlier in those days, as then the file may be from before the rest of what is here;</item>
+    /// <item>nothing of those days, here or in the file, comes to nothing together: the account may then have been at that same balance before, and the file be from before the rest of what is here;</item>
     /// <item>the file doesn't lead up to the opening instead, and nobody has said that a row is the one here.</item>
     /// </list>
     /// </summary>
@@ -224,7 +224,7 @@ public static class ImportPlanner
         var sum = plan.Where(p => p.State == RowState.New).Sum(p => p.Row.AmountCents);
         var similar = plan.Where(p => p.State == RowState.PossibleDuplicate).Sum(p => p.Row.AmountCents);
         if (closings.Any(c => c - now - sum == 0 || c - now - sum == similar || (opening.Date == day && c == opening.Cents))) return plan;
-        if (closing != now + file.Rows.Sum(r => r.AmountCents) || AnyCancelOut(here.Select(e => e.AmountCents))) return plan;
+        if (closing != now + file.Rows.Sum(r => r.AmountCents) || AnyCancelOut(here.Select(e => e.AmountCents).Concat(file.Rows.Where(r => r.Date == day).Select(r => r.AmountCents)))) return plan;
 
         var numbers = new Dictionary<(DateOnly, long, string), int>();
         return [.. plan.Select(p => p.State != RowState.AlreadyImported ? p

@@ -12,6 +12,16 @@ internal static class ImportWords
     public static string Count(int count, string one, string? many = null) =>
         string.Create(CultureInfo.InvariantCulture, $"{count:N0} {(count == 1 ? one : many ?? one + "s")}");
 
+    /// <summary>Which rows look like repeats and are saved all the same: "2 Apr “Coffee” −$5.00 looks like a repeat, but the bank’s balance counts it."</summary>
+    public static string Counted(ImportPlanFile file)
+    {
+        var named = file.CountedRepeats.Select(r => $"{Day(r.Date)} “{r.Description}” {MoneyText.Format(r.AmountCents)}").ToList();
+        var more = file.PossibleDuplicates - named.Count;
+        if (more > 0) named.Add(named.Count == 0 ? Count(more, "row") : $"{more} more");
+        var which = named.Count < 2 ? string.Concat(named) : string.Join(", ", named[..^1]) + " and " + named[^1];
+        return file.PossibleDuplicates == 1 ? $"{which} looks like a repeat, but the bank’s balance counts it." : $"{which} look like repeats, but the bank’s balance counts them.";
+    }
+
     /// <summary>What confirming would do, plainly: "12 new. 85 already here, left out."</summary>
     public static string Plan(ImportCounts counts)
     {
