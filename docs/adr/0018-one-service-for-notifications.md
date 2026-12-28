@@ -28,7 +28,7 @@ A part has two ways to say something, and they stay different:
 
 ### 3. "Off" means off the phone
 
-The switch on `/notifications` is about being interrupted. A kind that's off isn't sent to that person's phones and is still listed; the page will say so. Nothing is kept for someone who can't open the part, or when the feature the kind belongs to is off.
+The switch on `/notifications` is about being interrupted. A kind that's off isn't sent to that person's phones and is still listed; the page will say so. Nothing is kept for someone who can't open the part, or when the feature the kind belongs to is off. Nor for someone who has never signed in, or whose latest sign-in had no role here: that sign-in also deletes what was kept for them, and what they'd been let in to.
 
 `Push:Enabled=false` is the same for the whole house: nothing is sent to any phone, and everything is still listed.
 

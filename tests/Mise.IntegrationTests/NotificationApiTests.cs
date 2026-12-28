@@ -39,6 +39,8 @@ public class NotificationApiTests(MiseFixture fixture)
     {
         var client = await fixture.ApiClientAsync(role, Unique(name));
         var me = await ReadAsync(await client.PostAsJsonAsync("/mise/v1/people:claim", new { }, Ct));
+        // Signing in makes them one of Foyer's household too, and only they are told. A token alone doesn't; this does.
+        await ReadAsync(await client.GetAsync("/v1/assistants", Ct));
         return (client, me["id"]!.GetValue<string>());
     }
 

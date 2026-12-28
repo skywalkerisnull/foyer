@@ -46,6 +46,9 @@ public class NoticesTests
     [InlineData(false, false, false, false, null, true)]
     [InlineData(true, false, false, false, null, false)]
     [InlineData(true, false, false, null, null, false)]
+    // Nothing for someone who hasn't signed in, or has lost their role, whatever was said of them.
+    [InlineData(false, false, false, null, null, false)]
+    [InlineData(false, true, false, null, true, false)]
     [InlineData(true, false, false, true, null, true)]
     [InlineData(true, false, false, false, true, true)]
     [InlineData(false, true, false, true, null, false)]

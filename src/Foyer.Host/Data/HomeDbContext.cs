@@ -402,7 +402,7 @@ public sealed class PersonEntity
     public short Colour { get; set; }
     /// <summary>The sign-in's OIDC subject.</summary>
     public string? Subject { get; set; }
-    /// <summary>Whether their latest sign-in was an adult's, for showing what they may do. Null until they sign in.</summary>
+    /// <summary>Whether their latest sign-in was an adult's, for showing what they may do and for what they're told. Null until they sign in, and again once they do with no role here.</summary>
     public bool? SignedInAsAdult { get; set; }
     /// <summary>The zone they chose, or null to go by where their device is.</summary>
     public string? TimeZone { get; set; }
