@@ -34,7 +34,7 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         {
             if (await TitleAsync(new((JobSort)done.Kind, done.About), ct) is not { } title) continue;
             var job = ToContract(new((JobSort)done.Kind, done.About), title, "", false);
-            job.DoneBy = done.Person?.Name ?? "";
+            (job.DoneBy, job.DoneOn) = (done.Person?.Name ?? "", Rpc.Day(done.DoneOn));
             response.DoneToday.Add(job);
         }
 

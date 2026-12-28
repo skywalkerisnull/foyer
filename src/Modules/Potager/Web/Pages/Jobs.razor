@@ -42,7 +42,7 @@
                         <span class="grow"><strong>@job.Title</strong>@if (job.DoneBy.Length > 0) { <small>@job.DoneBy</small> }</span>
                         @if (may)
                         {
-                            <form method="post" action="/potager/jobs/undo"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><input type="hidden" name="at" /><button class="btn" aria-label="Undo: @job.Title">Undo</button></form>
+                            <form method="post" action="/potager/jobs/undo"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><input type="hidden" name="on" value="@job.DoneOn" /><button class="btn" aria-label="Undo: @job.Title">Undo</button></form>
                         }
                     </div>
                 }
