@@ -135,7 +135,7 @@ public sealed class RotationTests(Services services)
         await using var db = new PotagerDbContext(new DbContextOptionsBuilder<PotagerDbContext>().UseNpgsql(await services.NewDatabaseAsync(), n => n.MigrationsHistoryTable("__migrations", PotagerDbContext.Schema)).Options);
         await db.Database.ExecuteSqlRawAsync("CREATE SCHEMA home; CREATE TABLE home.people (id uuid PRIMARY KEY)", Ct);
         var migrator = db.GetService<IMigrator>();
-        await migrator.MigrateAsync("20261228041102_Wicking", Ct);
+        await migrator.MigrateAsync("20261228070403_Wicking", Ct);
         await db.Database.ExecuteSqlRawAsync("UPDATE potager.plants SET name = 'Passionfruit', name_key = 'passionfruit' WHERE name_key = 'tomatoes'", Ct);
         await migrator.MigrateAsync(cancellationToken: Ct);
         Assert.Equal(["Capsicums 1", "Passionfruit 0"], await db.Plants.Where(p => p.NameKey == "passionfruit" || p.NameKey == "capsicums").OrderBy(p => p.Name).Select(p => p.Name + " " + p.Family).ToListAsync(Ct));
