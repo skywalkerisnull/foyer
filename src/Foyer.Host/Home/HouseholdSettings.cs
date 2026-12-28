@@ -416,7 +416,8 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
                 if (after.Value is { } value)
                 {
                     if (setting is null) throw new SettingRefusedException("There's no such setting.");
-                    var above = levels.Where(r => r.At < change.At).ToDictionary(r => r.At, r => r.Says);
+                    // What isn't in force meanwhile keeps nobody from turning something off: fixed on, it's on again when Foyer is started as usual, and off until then.
+                    var above = levels.Where(r => r.At < change.At).Select(r => (r.At, Says: reader.Ignoring ? SettingRules.OnlyOff(setting, r.Says) : r.Says)).Where(r => r.Says is not null).ToDictionary(r => r.At, r => r.Says!);
                     if (reader.Files(setting.Id) is { } files) above[From.Files] = files;
                     above[change.At] = after;
                     if (SettingRules.Refusal(setting, change.At, value, above) is { } no) throw new SettingRefusedException(no);
