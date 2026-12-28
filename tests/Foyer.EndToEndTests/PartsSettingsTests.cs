@@ -15,8 +15,8 @@ public class PartsSettingsTests(Services services, Browser browser)
     public async Task Each_parts_settings_the_start_sheet_and_cook_mode_look_like_this()
     {
         if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is not { Length: > 0 } folder) return;
-        await using var foyer = await Arrangement.StartAsync(services, split: false, ["mise", "potager", "tablinum"],
-            () => [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule()], null, "--Foyer:RunBy=alex", "--Mise:Doneness=well_done", "--Mise:OvenHeats=35");
+        await using var foyer = await Arrangement.StartAsync(services, split: false, ["mise", "potager", "tablinum", "prospera"],
+            () => [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule(), new Prospera.Server.ProsperaModule()], null, "--Foyer:RunBy=alex", "--Home:FirstIn=alex", "--Mise:Doneness=well_done", "--Mise:OvenHeats=35");
         using var api = await foyer.ApiAsync("parent");
         async Task<JsonElement> SaysAsync(HttpResponseMessage answer)
         {
@@ -25,6 +25,10 @@ public class PartsSettingsTests(Services services, Browser browser)
             return JsonDocument.Parse(text).RootElement;
         }
 
+        // Prospera starts closed. Its settings are only for whoever is in, and opened wider than it starts, it says so.
+        var me = (await SaysAsync(await api.GetAsync("/v1/people/me/access", Ct))).GetProperty("personId").GetString();
+        await SaysAsync(await api.PatchAsJsonAsync($"/v1/people/{me}/access", new { changes = new Dictionary<string, bool> { ["prospera"] = true } }, Ct));
+        await SaysAsync(await api.PutAsJsonAsync("/v1/parts/prospera", new { letInOnly = false }, Ct));
         var guide = (await SaysAsync(await api.GetAsync("/mise/v1/roast-profiles", Ct))).GetProperty("profiles").EnumerateArray().First(p => p.GetProperty("name").GetString()!.StartsWith("Beef", StringComparison.Ordinal)).GetProperty("id").GetString();
         var recipe = (await SaysAsync(await api.PostAsJsonAsync("/mise/v1/recipes", new
         {
@@ -60,7 +64,7 @@ public class PartsSettingsTests(Services services, Browser browser)
                 await page.GotoAsync(foyer.Address + where);
                 await page.EvaluateAsync("() => document.querySelectorAll('details.more').forEach(d => d.open = true)");
                 await page.SetViewportSizeAsync(width, await page.EvaluateAsync<int>("() => { const m = document.querySelector('main'); return m.scrollHeight + innerHeight - m.clientHeight; }"));
-                foreach (var part in new[] { "Mise", "Potager", "Tablinum" })
+                foreach (var part in new[] { "Parts", "Mise", "Potager", "Tablinum", "Prospera" })
                 {
                     var section = page.Locator("main section").Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = part, Exact = true, Level = 2 }) });
                     if (await section.CountAsync() > 0) await PictureAsync($"{where}-{part}", section.First);
