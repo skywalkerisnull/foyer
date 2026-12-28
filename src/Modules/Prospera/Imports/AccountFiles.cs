@@ -43,6 +43,8 @@ internal sealed class FilePlan(Guid id)
     public (DateOnly Date, long Cents)? NewOpening { get; set; }
     public long? OutByCents { get; set; }
     public bool HasOpening { get; set; }
+    /// <summary>Whether its balance fits both before the files so far and after them, on days that they have too, so that only dates say which.</summary>
+    public bool IsPlacedByDates { get; set; }
     /// <summary>What the file by itself says the account opened with, and when; null when it can't say.</summary>
     public (DateOnly Date, long Cents)? Suggests { get; set; }
     public long? ClosingCents { get; set; }
@@ -87,6 +89,12 @@ internal sealed class AccountFiles(AccountNow? account)
     /// Whether its files go into an account that is here and that nobody gave an opening, and don't settle one: it stays as it is, which someone has to be told.
     /// </summary>
     public bool BalanceUnsaid => account is not null && isOpen && rows.Count > 0 && closing is null;
+
+    /// <summary>
+    /// Whether the balance they settle rests on dates: a file has none that can be used, or fits both before the others and after them. A purchase can
+    /// have the day it was made on and be processed later, which nothing there would show.
+    /// </summary>
+    public bool GoesByDates => isOpen && closing is not null && files.Exists(f => f is { Hold: ImportHold.Unspecified, NewRows: > 0 } && (f.ClosingCents is null || f.IsPlacedByDates));
 
     /// <summary>
     /// The earliest first, and of those that begin together the longest. But what is from before the account's opening goes backwards from it: each then
@@ -276,7 +284,7 @@ internal sealed class AccountFiles(AccountNow? account)
             }
             else if (planned.Count(p => p is { State: RowState.AlreadyImported, RepeatsInFile: false }) >= rows.Count || follows == 0) next = says; // it has all of theirs, or follows them
             // The latest only when nothing of the others can be after it.
-            else if (closing is null) next = to > last || (to == last && HasAllOf(last, planned)) ? says : null;
+            else if (closing is null) next = to > last || (to == last && HasAllUpTo(last, planned)) ? says : null;
             else if (leads == 0 || news.Count == 0) next = closing;
             else if (to < last)
             {
@@ -297,6 +305,8 @@ internal sealed class AccountFiles(AccountNow? account)
             return;
         }
 
+        plan.IsPlacedByDates = rows.Count > 0 && from <= last && to >= first && says - closing == news.Sum(r => r.AmountCents)
+            && closing - rows.Sum(r => r.AmountCents) - file.ImpliedOpeningCents == news.Sum(r => r.AmountCents) && news.Sum(r => r.AmountCents) != 0;
         if (account is not null && next is null && news.Exists(r => r.Date < account.Opened))
         {
             plan.Hold = ImportHold.Opening;
@@ -335,8 +345,8 @@ internal sealed class AccountFiles(AccountNow? account)
             plan.From <= first && plan.To <= last ? closing - rows.Sum(r => r.AmountCents) - file.ImpliedOpeningCents - sum : null);
     }
 
-    /// <summary>Whether a file has every row that the files so far have on a day.</summary>
-    private bool HasAllOf(DateOnly day, IReadOnlyList<PlannedRow> planned) => planned.Count(p => p is { State: RowState.AlreadyImported, RepeatsInFile: false } && p.Row.Date == day) >= rows.Count(r => r.Date == day);
+    /// <summary>Whether a file has every row that the files so far have up to a day. One dated earlier can have been processed on the last day, or after.</summary>
+    private bool HasAllUpTo(DateOnly day, IReadOnlyList<PlannedRow> planned) => planned.Count(p => p is { State: RowState.AlreadyImported, RepeatsInFile: false } && p.Row.Date <= day) >= rows.Count(r => r.Date <= day);
 
     /// <summary>Whether the files so far, whose balance is known, bear out the balance of one that can't settle its own.</summary>
     private bool IsBorneOut(FilePlan plan, ParsedFile file, IReadOnlyList<PlannedRow> planned, List<ParsedRow> news)
@@ -389,7 +399,7 @@ internal sealed class AccountFiles(AccountNow? account)
 
         // Nothing of it goes in, so it doesn't wait, but what it says still counts. One that ends before the day was over says nothing of the day.
         if (differences.Contains(0)) outBefore = null;
-        else if (news.Count == 0 && differences.Count > 0 && HasAllOf(plan.To!.Value, planned)) outBefore = differences[0];
+        else if (news.Count == 0 && differences.Count > 0 && HasAllUpTo(plan.To!.Value, planned)) outBefore = differences[0];
         if (settled != opening) plan.NewOpening = settled;
         opening = settled;
         Take(plan, planned, news);

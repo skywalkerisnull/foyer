@@ -582,6 +582,9 @@ message ImportPlanAccount {
   // Whether the account is here without an opening that someone gave, and the files don't settle its balance either: it goes on from
   // what it has, which may be wrong.
   bool balance_unsaid = 21;
+  // Whether the balance rests on the dates of a file that has none of its own, or that fits both before the others and after them. One of its
+  // transactions may have been processed later than its date, which nothing in the file would show.
+  bool goes_by_dates = 22;
 }
 
 // Days that no file covers.

@@ -104,6 +104,7 @@ else
                 }
                 else if (account.Files.All(f => f.Hold == ImportHold.Unspecified)) { <p>Everything here is in the account already. Importing adds nothing, and lets go of the file.</p> }
                 @if (account is { AccountId.Length: > 0, BalanceUnsaid: false, HasEndingCents: true, HasDifferenceCents: false }) { <p>No file here says what the bank has on @ImportWords.Day(account.EndingOn). This balance takes it that nothing is missing before these files or between them.</p> }
+                @if (account.GoesByDates) { <p>The balances alone don’t show the order of these files, so this goes by their dates. If the bank processed a transaction later than its date, this balance may be out by it.</p> }
                 @if (account.BalanceUnsaid) { <p>These files don’t settle what this account holds, so it goes on from what it opened with. Correct its balance on its own page once they are in.</p> }
                 @if (account.MostlyInAccountId.Length > 0)
                 {

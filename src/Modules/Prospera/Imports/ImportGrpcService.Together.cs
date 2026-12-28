@@ -229,7 +229,7 @@ public sealed partial class ImportGrpcService
         var about = drafts.FirstOrDefault(d => d.FileNumberPrint is not null) ?? drafts[0];
         var plan = new ImportPlanAccount
         {
-            AccountId = account?.Id.ToString() ?? "", FileAccount = ToMessage(about, 0).FileAccount, HasNumber = about.FileNumberPrint is not null, OpeningKnown = files.OpeningKnown, BalanceUnsaid = files.BalanceUnsaid,
+            AccountId = account?.Id.ToString() ?? "", FileAccount = ToMessage(about, 0).FileAccount, HasNumber = about.FileNumberPrint is not null, OpeningKnown = files.OpeningKnown, BalanceUnsaid = files.BalanceUnsaid, GoesByDates = files.GoesByDates,
             Files = { files.Files.Select(f => ToMessage(f, byId[f.Id])) },
             Gaps = { files.Gaps().Select(g => new ImportGap { From = g.From.ToProto(), To = g.To.ToProto() }) },
         };

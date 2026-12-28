@@ -16,13 +16,13 @@ public class AccountFilesLedgerTests(ITestOutputHelper output)
     private enum Into { New, EmptyBefore, EmptyAfter, Given }
 
     /// <param name="Balances">Before each row, and after the last.</param>
-    private sealed record Ledger(IReadOnlyList<ParsedRow> Rows, IReadOnlyList<long> Balances);
+    private sealed record Ledger(IReadOnlyList<ParsedRow> Rows, IReadOnlyList<long> Balances, bool IsDatedBefore = false);
 
     /// <param name="From">The place of its first row in the ledger.</param>
     /// <param name="To">The place after its last.</param>
     private sealed record Cut(int From, int To, bool HasBalance, bool IsTurned);
 
-    private static Ledger Invent(Random random, bool returnsToZero, bool sharesDays)
+    private static Ledger Invent(Random random, bool returnsToZero, bool sharesDays, bool isDatedBefore)
     {
         var (day, balance) = (new DateOnly(2026, 9, 1), returnsToZero ? 0 : random.Next(-2000, 2000) * 100L);
         var (rows, balances) = (new List<ParsedRow>(), new List<long> { balance });
@@ -31,11 +31,12 @@ public class AccountFilesLedgerTests(ITestOutputHelper output)
             day = day.AddDays(random.Next(sharesDays ? 0 : 1, 6));
             var cents = (random.Next(3) > 0 ? -1 : 1) * ((random.Next(1, 400) * 100L) + i);
             if (returnsToZero && balance != 0 && random.Next(6) == 0) cents = -balance;
-            rows.Add(new(i + 1, day, cents, $"R{i}", null));
+            // In the order the bank processed them; a card's purchases can have the day they were made on.
+            rows.Add(new(i + 1, isDatedBefore && random.Next(3) == 0 ? day.AddDays(-random.Next(1, 4)) : day, cents, $"R{i}", null));
             balances.Add(balance += cents);
         }
 
-        return new(rows, balances);
+        return new(rows, balances, isDatedBefore);
     }
 
     private static List<Cut> CutUp(Random random, int length, bool joinsUp)
@@ -79,7 +80,7 @@ public class AccountFilesLedgerTests(ITestOutputHelper output)
             Into.New => null,
             Into.EmptyBefore => new AccountNow(new(2026, 8, 1), 0, true),
             Into.EmptyAfter => new AccountNow(new(2026, 12, 31), 0, true),
-            _ => new AccountNow(ledger.Rows[0].Date, opening, false),
+            _ => new AccountNow(ledger.Rows.Min(r => r.Date), opening, false),
         };
         if (into == Into.Given && opening == 0) return "not run";
         var files = cuts.Select(c => (Cut: c, File: new FileToPlan(Guid.NewGuid(), File(ledger, c), [], into == Into.Given ? opening : null, LatestCents: account?.OpeningCents))).ToList();
@@ -102,6 +103,8 @@ public class AccountFilesLedgerTests(ITestOutputHelper output)
         if (into == Into.Given && kept.Count < files.Count) return "says a file waits";
         // An account that goes on from its own opening, with no file that says what the bank has at the end.
         if (into == Into.Given && plan.Ending() is { OutBy: null }) return "says nothing shows whether rows are missing";
+        // Only where dates mislead: otherwise the files show it, and saying so would hide a fault.
+        if (ledger.IsDatedBefore && plan.GoesByDates) return "says it goes by dates";
         return covered.Count == last - first ? "WRONG with every row there" : "WRONG with rows missing";
     }
 
@@ -126,7 +129,7 @@ public class AccountFilesLedgerTests(ITestOutputHelper output)
         Parallel.For(0, count, new() { MaxDegreeOfParallelism = 4 }, seed =>
         {
             var random = new Random(seed);
-            var ledger = Invent(random, returnsToZero: seed % 4 >= 2, sharesDays: seed % 3 == 0);
+            var ledger = Invent(random, returnsToZero: seed % 4 >= 2, sharesDays: seed % 3 == 0, isDatedBefore: seed % 5 == 0);
             var cuts = CutUp(random, ledger.Rows.Count, joinsUp: seed % 2 == 0);
             foreach (var into in Enum.GetValues<Into>())
             {
@@ -142,6 +145,6 @@ public class AccountFilesLedgerTests(ITestOutputHelper output)
         foreach (var (outcome, times) in outcomes.OrderBy(o => o.Key, StringComparer.Ordinal)) output.WriteLine($"{outcome,-70} {times}");
         Assert.True(examples.IsEmpty, string.Join("\n\n", examples.Values));
         // It isn't by asking about everything.
-        Assert.True(outcomes["New: right"] > count / 4, "Too few come out by themselves.");
+        Assert.True(outcomes["New: right"] > count * 7 / 10, "Too few come out by themselves.");
     }
 }
