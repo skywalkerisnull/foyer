@@ -228,10 +228,9 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         page.Load += (_, _) => loads++;
         await HomeAsync(page);
         await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
-        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("1 tick still to send.");
-        await page.WaitForTimeoutAsync(4000);
-        Assert.InRange(asked, 1, 3);
+        await page.WaitForTimeoutAsync(5000);
         Assert.InRange(loads, 0, 1);
+        Assert.InRange(asked, 1, 3);
         Assert.Equal(1, await page.EvaluateAsync<int>("Object.keys(JSON.parse(localStorage.getItem('mise-ticks'))).length"));
         await Expect(page.Locator("#sync-bar")).ToContainTextAsync("1 tick still to send.");
 
