@@ -134,7 +134,7 @@
       } else if (child.nodeType === Node.ELEMENT_NODE) draw(to, child, strength);
     }
   };
-  const picture = async button => {
+  const picture = button => {
     const page = document.getElementById('chart'), section = page.querySelector('#live-chart > section'), heading = page.querySelector('h1');
     // The days are said under the name, in place of the row for going to others.
     const span = section.querySelector('.span'), when = span?.querySelector('.n'), whole = section.getBoundingClientRect(), edge = parseFloat(getComputedStyle(section).paddingLeft);
@@ -164,8 +164,10 @@
     to.clip();
     to.translate(-box.left, above - box.top);
     draw(to, section, 1);
-    const file = await new Promise(done => canvas.toBlob(done, 'image/png'));
-    if (!file) throw new Error('no picture');
+    // Not toBlob: now and then Chromium never answers it on a page only just opened, and the press did nothing.
+    const [kind, said] = canvas.toDataURL('image/png').split(';base64,');
+    if (!said) throw new Error('no picture');
+    const file = new Blob([Uint8Array.from(atob(said), c => c.charCodeAt(0))], { type: kind.slice(5) });
     const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: `${page.dataset.picture}.png` });
     link.click();
     // Some browsers are still reading it after the click.
@@ -180,7 +182,8 @@
   };
   document.addEventListener('click', event => {
     const button = event.target.closest?.('#chart-picture');
-    if (button) picture(button).catch(() => { button.textContent = 'No picture could be made. Try again'; });
+    if (!button) return;
+    try { picture(button); } catch { button.textContent = 'No picture could be made. Try again'; }
   });
   const set = () => { ready(); offered(); };
   set();

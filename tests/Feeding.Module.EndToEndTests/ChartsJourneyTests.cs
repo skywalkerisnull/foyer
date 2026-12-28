@@ -66,6 +66,15 @@ public class ChartsJourneyTests(Containers containers, Browsers browsers) : Jour
         await FillAsync(app);
         await using var visit = await Visit.StartAsync(Browsers, app, script: true, 390, dark: false);
         var page = visit.Page;
+        // What's left of a phone's height by its browser's own bars.
+        await page.SetViewportSizeAsync(390, 760);
+        // Its limit is the most the axis has to go to.
+        using (var api = await app.ApiAsync())
+        {
+            var few = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Advil", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Active = true });
+            await api.PostAsync<Dose>("doses", new Dose { MedicineId = few.Id });
+        }
+
         foreach (var at in (string[])["intake", "feeds", "breastfeeding", "sleep", "nappies", "medicines", "medicines?view=each", "temperature?range=30", "growth", "solids", "nursery"])
         {
             await page.GotoAsync($"{app.Address}feeding/charts/{at}");
@@ -92,8 +101,6 @@ public class ChartsJourneyTests(Containers containers, Browsers browsers) : Jour
             // It can't work without the script, so isn't there.
             await Expect(Button(page, "Download picture")).ToHaveCountAsync(script ? 1 : 0);
             if (!script) continue;
-            // Nothing hears a press while the page is still changing into this one.
-            await page.WaitForFunctionAsync("() => !document.getAnimations().some(a => a.playState === 'running')");
             var box = (await page.Locator("#live-chart > section").BoundingBoxAsync())!;
             var file = await page.RunAndWaitForDownloadAsync(() => Button(page, "Download picture").ClickAsync());
             Assert.Matches($"^feeding-{at.Split('?')[0]}-\\d{{4}}-\\d\\d-\\d\\d\\.png$", file.SuggestedFilename);

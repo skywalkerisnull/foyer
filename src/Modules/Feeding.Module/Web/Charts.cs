@@ -71,7 +71,10 @@ public sealed record Plot(string Name, string Unit, IReadOnlyList<string> Key)
         var step = new[] { 1, 2, 5, 10 }.Select(n => n * ten).First(n => n >= rough * 0.999);
         // Counts have no halves.
         if (Whole) step = Math.Max(1, step);
-        return this with { From = Math.Floor(low / step + 1e-9) * step, To = Math.Ceiling(high / step - 1e-9) * step, Step = step };
+        var (from, to) = (Math.Floor(low / step + 1e-9) * step, Math.Ceiling(high / step - 1e-9) * step);
+        // A limit's words stand on its line, so there's room for them above it.
+        if (Limits.Any(l => l.Figure > to - 0.1 * (to - from))) to += step;
+        return this with { From = from, To = to, Step = step };
     }
 
     public bool Whole { get; init; }
@@ -149,7 +152,7 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
         "intake" => [("total", "By day"), ("side", "Side by side"), ("each", "Each bottle")],
         "feeds" => [("count", "Count"), ("clock", "Clock"), ("gap", "Usual gap"), ("gaps", "Each gap")],
         "breastfeeding" => [("total", "By day"), ("count", "Count"), ("each", "Each feed")],
-        "sleep" => [("total", "Total"), ("longest", "Longest"), ("grid", "Each day"), ("hours", "By hour")],
+        "sleep" => [("total", "Total"), ("longest", "Longest stretch"), ("hours", "24h distribution"), ("grid", "Each day")],
         "medicines" => [("all", "Together"), ("each", "One each")],
         // Which of the WHO's lines are beside the middle one.
         "growth" => [("quarters", "25th, 75th"), ("outer", "15th, 85th")], _ => [],

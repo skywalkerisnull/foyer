@@ -39,7 +39,7 @@
         }
         @if (at.Views.Count > 0 && (!at.ByAge || chart.Parts.Any(p => p.Id == "curves")))
         {
-            <nav class="seg tight" aria-label="@(at.ByAge ? "WHO lines" : "View")">
+            <nav class="@(at.Name == "sleep" ? "seg tight run" : "seg tight")" aria-label="@(at.ByAge ? "WHO lines" : "View")">
                 @foreach (var (id, name) in at.Views)
                 {
                     <a href="@((at with { View = id }).Url(Home.Today))" aria-current="@(at.View == id ? "page" : null)"><Icon Name="check" />@name</a>
@@ -66,6 +66,11 @@
                 {
                     <p class="hero small">@chart.Headline</p>
                 }
+                @* What each colour is goes under the first plot, so that a phone has all of it in view. *@
+                @foreach (var plot in chart.Plots.Take(1))
+                {
+                    <PlotView Of="plot" />
+                }
                 @if (chart.Parts.Count > 0)
                 {
                     <nav class="chips" aria-label="Show or hide">@foreach (var part in chart.Parts)
@@ -73,7 +78,7 @@
                         <a id="show-@part.Id" class="@(at.Shows(part.Id) ? null : "off")" href="@at.Turned(part.Id).Url(Home.Today)"><i class="@part.Look" style="@(part.Colour.Length > 0 ? $"--c1:var(--k-{part.Colour})" : null)"></i><span>@part.Name</span><span class="unseen">@(at.Shows(part.Id) ? "is shown: hide it" : "is hidden: show it")</span></a>
                     }</nav>
                 }
-                @foreach (var plot in chart.Plots)
+                @foreach (var plot in chart.Plots.Skip(1))
                 {
                     <PlotView Of="plot" />
                 }
