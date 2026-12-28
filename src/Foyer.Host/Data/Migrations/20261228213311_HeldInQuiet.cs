@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Foyer.Host.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261228202726_HeldInQuiet : Migration
+public partial class _20261228213311_HeldInQuiet : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

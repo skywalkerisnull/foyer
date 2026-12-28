@@ -21,17 +21,14 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public DbSet<FillNoticeEntity> FillNotices => Set<FillNoticeEntity>();
     public DbSet<SowNoticeEntity> SowNotices => Set<SowNoticeEntity>();
     public DbSet<FrostNightEntity> FrostNights => Set<FrostNightEntity>();
-    public DbSet<HomePerson> People => Set<HomePerson>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(Schema);
-        model.Entity<HomePerson>(e =>
+        model.Entity<PersonRow>(e =>
         {
             e.ToTable("people", "home", t => t.ExcludeFromMigrations());
             e.Property(p => p.Id).HasColumnName("id");
-            e.Property(p => p.Name).HasColumnName("name");
-            e.Property(p => p.Subject).HasColumnName("subject");
         });
         model.Entity<BedEntity>(e =>
         {
@@ -92,7 +89,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(f => f.LowFrom).HasColumnName("low_from");
             e.Property(f => f.EmptyFrom).HasColumnName("empty_from");
             e.HasOne(f => f.Bed).WithMany().HasForeignKey(f => f.BedId).OnDelete(DeleteBehavior.Cascade);
-            e.HasOne(f => f.Person).WithMany().HasForeignKey(f => f.FilledBy).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(f => f.FilledBy).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(f => new { f.BedId, f.FilledAt });
         });
         model.Entity<FillNoticeEntity>(e =>
@@ -162,7 +159,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(m => m.MadeRevision).HasColumnName("made_revision");
             e.HasIndex(m => new { m.MovedBy, m.MovedAt });
             e.HasOne(m => m.Bed).WithMany().HasForeignKey(m => m.BedId).OnDelete(DeleteBehavior.Cascade);
-            e.HasOne(m => m.Person).WithMany().HasForeignKey(m => m.MovedBy).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(m => m.MovedBy).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<PlantEntity>(e =>
         {
@@ -296,7 +293,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at").IsConcurrencyToken();
             e.HasOne(p => p.Plant).WithMany().HasForeignKey(p => p.PlantId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(p => p.Source).WithMany().HasForeignKey(p => p.SavedFrom).OnDelete(DeleteBehavior.SetNull);
-            e.HasOne(p => p.Person).WithMany().HasForeignKey(p => p.AddedBy).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(p => p.AddedBy).OnDelete(DeleteBehavior.SetNull);
         });
         model.Entity<JobTickEntity>(e =>
         {
@@ -307,7 +304,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(t => t.About).HasColumnName("about");
             e.Property(t => t.DoneOn).HasColumnName("done_on");
             e.Property(t => t.DoneBy).HasColumnName("done_by");
-            e.HasOne(t => t.Person).WithMany().HasForeignKey(t => t.DoneBy).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(t => t.DoneBy).OnDelete(DeleteBehavior.SetNull);
         });
         model.Entity<HarvestEntity>(e =>
         {
@@ -330,7 +327,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.HasIndex(h => h.PickedOn);
             e.HasOne(h => h.Plant).WithMany().HasForeignKey(h => h.PlantId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(h => h.Planting).WithMany().HasForeignKey(h => h.PlantingId).OnDelete(DeleteBehavior.SetNull);
-            e.HasOne(h => h.Person).WithMany().HasForeignKey(h => h.PickedBy).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(h => h.PickedBy).OnDelete(DeleteBehavior.SetNull);
         });
     }
 }
