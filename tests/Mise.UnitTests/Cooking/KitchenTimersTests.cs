@@ -158,12 +158,12 @@ public class KitchenTimersTests
         var done = Pasta(60);
         var now = T.AddMinutes(1);
 
-        Assert.True(KitchenTimers.IsListed(running, now));
-        Assert.True(KitchenTimers.IsListed(paused, now));
-        Assert.True(KitchenTimers.IsListed(done, now));
-        Assert.False(KitchenTimers.IsListed(dismissed, now));
-        Assert.True(KitchenTimers.IsListed(done, T.AddMinutes(1).AddHours(12)));
-        Assert.False(KitchenTimers.IsListed(done, T.AddMinutes(1).AddHours(12).AddSeconds(1)));
+        Assert.True(KitchenTimers.IsListed(running, now, TimeSpan.FromHours(12)));
+        Assert.True(KitchenTimers.IsListed(paused, now, TimeSpan.FromHours(12)));
+        Assert.True(KitchenTimers.IsListed(done, now, TimeSpan.FromHours(12)));
+        Assert.False(KitchenTimers.IsListed(dismissed, now, TimeSpan.FromHours(12)));
+        Assert.True(KitchenTimers.IsListed(done, T.AddMinutes(1).AddHours(12), TimeSpan.FromHours(12)));
+        Assert.False(KitchenTimers.IsListed(done, T.AddMinutes(1).AddHours(12).AddSeconds(1), TimeSpan.FromHours(12)));
     }
 
     [Fact]

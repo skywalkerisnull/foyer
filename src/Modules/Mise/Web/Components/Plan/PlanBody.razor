@@ -39,8 +39,8 @@
                 <Actions>
                     @if (Model.CanPlan)
                     {
-                        <Button Href="@Model.AddUrl(Model.Start)" Size="UiSize.Lg" Block="true" Icon="IconName.Plus"
-                                data-panel hx-get="@Model.AddFragmentUrl(Model.Start)" hx-target="#panel-host" hx-swap="innerHTML">Plan Saturday</Button>
+                        <Button Href="@Model.AddUrl(Model.Start, Model.Ways.NewMeal)" Size="UiSize.Lg" Block="true" Icon="IconName.Plus"
+                                data-panel hx-get="@Model.AddFragmentUrl(Model.Start, Model.Ways.NewMeal)" hx-target="#panel-host" hx-swap="innerHTML">Plan Saturday</Button>
                     }
                 </Actions>
             </EmptyState>
@@ -53,7 +53,7 @@
         {
             @if (Model.PastDays.Count > 0)
             {
-                <h3 class="section-title">@(Model.PastDays.Count switch { 1 => "Yesterday", 2 => "Last 2 days", _ => "Earlier this week" })</h3>
+                <h3 class="section-title">@Model.PastTitle</h3>
                 <div class="list week-tiles week-tiles--past">
                     @foreach (var day in Model.PastDays)
                     {

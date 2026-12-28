@@ -182,7 +182,7 @@ public class FoyerTests(Services services)
     {
         await using var scope = foyer.Of("tablinum").Services.CreateAsyncScope();
         var given = scope.ServiceProvider;
-        return await new ReminderRound(given.GetRequiredService<TablinumDbContext>(), given.GetRequiredService<INotifier>(), new HomeClock(new At(now), given.GetRequiredService<IConfiguration>()), given.GetRequiredService<Household>()).RunAsync(Ct);
+        return await new ReminderRound(given.GetRequiredService<TablinumDbContext>(), given.GetRequiredService<INotifier>(), new HomeClock(new At(now), given.GetRequiredService<IZones>()), given.GetRequiredService<Household>(), given.GetRequiredService<ISettings>()).RunAsync(Ct);
     }
 
     [Fact]

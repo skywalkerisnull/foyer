@@ -134,7 +134,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
             Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1),
             Value = worked.Value, UsualValue = reader.Work(setting, Whom.Platform).Value, Least = worked.Bounds.Least, Most = worked.Bounds.Most, ChangedBy = row?.ChangedBy ?? "", ChangedAt = row?.ChangedAt?.ToTimestamp(),
             Source = (SettingSource)((int)worked.Of + 1), Fixed = worked.Locked is < From.Household, Everyday = setting.Everyday, Group = setting.Group, ForEachPerson = setting.Lowest >= SettingLevel.Person,
-            Feature = modules.Features.ContainsKey(setting.Id), ForEachSubject = setting.Lowest == SettingLevel.Subject, OnlyOff = reader.Ignoring,
+            Feature = modules.Features.ContainsKey(setting.Id), ForEachSubject = setting.Lowest == SettingLevel.Subject, OnlyOff = reader.Ignoring, Measure = setting.Measure,
         };
         var may = SettingRules.MaySet(setting, From.Household, who);
         // Fixed on, the home may still have it off, as it may for one child. Fixed off, there's nothing left to choose.

@@ -34,7 +34,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         Stylesheets: [Files + "css/mise.css"],
         Scripts: [.. ((string[])["waits", "cook-sound", "kitchen-timers", "roast-timer", "panel", "search-select", "board", "find-product"]).Select(n => $"{Files}js/{n}.js")],
         OwnStyles: true, PicturesFrom: ["productimages.coles.com.au"], SharedTo: "/mise/products/shared", Worker: Files + "worker.js", Notifications: NotificationKinds.All, Permissions: MisePolicies.All,
-        Settings: [Setting.Flag("mise.coles", ColesOptions.Section + ":" + nameof(ColesOptions.Enabled), "Coles", "Sends the shopping list to your Coles trolley, and finds products there.", on: false)],
+        Settings: MiseSettings.All,
         Shortcuts: [new("Shopping", "/mise/shopping"), new("Cook tonight", "/mise/cook"), new("Freezer", "/mise/freezer")], HearsBack: true);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(MiseModule).Assembly, "assets");
@@ -73,8 +73,9 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddHostedService<NotificationWorker>();
         services.AddSingleton<SearchToken>();
         services.AddScoped<ProductCache>();
-        services.AddHttpClient<IProductSearch, ProductSearch>(c => c.Timeout = TimeSpan.FromSeconds(10)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
-        services.AddHttpClient<RecipeImporter>(c => c.Timeout = TimeSpan.FromSeconds(15)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
+        // How long each waits is a setting, read at each call.
+        services.AddHttpClient<IProductSearch, ProductSearch>(c => c.Timeout = Timeout.InfiniteTimeSpan).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
+        services.AddHttpClient<RecipeImporter>(c => c.Timeout = Timeout.InfiniteTimeSpan).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
         // Notify-only (Mise's ADR-0004): one hub tells open cook pages a session changed; it carries no state.
         services.AddSignalR();
         AddClient(services, configuration);

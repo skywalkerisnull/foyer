@@ -1,6 +1,7 @@
 @page "/mise/products"
 @attribute [Authorize(Policy = MisePolicies.Shopping)]
 @inject MiseApiClient Api
+@inject ISettings Settings
 @inject NavigationManager Navigation
 
 <PageTitle>Products · Mise</PageTitle>
@@ -106,7 +107,7 @@
     [SupplyParameterFromQuery] public bool Undo { get; set; }
     private bool Linked => View == "linked" || (View != "needs" && coverage.Unlinked.Count == 0);
     private IReadOnlyList<SegmentedOption> Views => [new("needs", $"Needs a product ({coverage.Unlinked.Count})"), new("linked", $"Has a product ({links!.Count})")];
-    private const int First = 25;
+    private int First => Settings.Get(MiseSettings.ProductsFirst);
     private IReadOnlyList<ProductLink>? links;
     private GetProductCoverageResponse coverage = new();
     private IReadOnlyList<string> unlinked = [];

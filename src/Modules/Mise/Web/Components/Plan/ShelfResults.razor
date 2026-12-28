@@ -1,4 +1,5 @@
 @* What the shelf lists: the search results while searching, else its sections. Also the /plan/{week}/_shelf fragment. *@
+@inject ISettings Settings
 @if (Shelf.Searching)
 {
     <section class="list" aria-labelledby="shelf-found">
@@ -24,6 +25,7 @@ else
 }
 
 @code {
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
     [Parameter, EditorRequired] public string WeekStart { get; set; } = "";
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
     [Parameter, EditorRequired] public ShelfModel Shelf { get; set; } = null!;
@@ -46,8 +48,8 @@ else
             <Icon Name="IconName.Grip" Size="14" class="grip" />
             <Magnet Kind="item.Kind" Icon="item.Icon" Size="UiSize.Sm" />
             <span class="row__body"><span class="row__title">@item.Title</span><span class="row__sub">@item.Sub</span></span>
-            <IconButton Icon="IconName.Plus" Small="true" Label="@($"Add {item.Title} to a day")" Href="@PlanLinks.AddPick($"/mise/plan/{WeekStart}/add", item, Today)"
-                        data-panel hx-get="@PlanLinks.AddPick($"/mise/plan/{WeekStart}/_add", item, Today)" hx-target="#panel-host" hx-swap="innerHTML" />
+            <IconButton Icon="IconName.Plus" Small="true" Label="@($"Add {item.Title} to a day")" Href="@PlanLinks.AddPick($"/mise/plan/{WeekStart}/add", item, Today, PlanWays.NewMealOf(Settings, HttpContext))"
+                        data-panel hx-get="@PlanLinks.AddPick($"/mise/plan/{WeekStart}/_add", item, Today, PlanWays.NewMealOf(Settings, HttpContext))" hx-target="#panel-host" hx-swap="innerHTML" />
         </div>
     };
 }

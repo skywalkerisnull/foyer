@@ -189,13 +189,76 @@ public static class ImportPlanner
         here.AmountCents == row.AmountCents && Math.Abs(here.Date.DayNumber - row.Date.DayNumber) <= SameIdDays;
 
     /// <summary>
+    /// The plan, with rows that were taken for transactions here made possible duplicates of them where the file's balance counts them again: someone
+    /// bought the same thing twice in a day, one file ends between the two and the other goes on from there. <see cref="AccountFiles.Settle"/> then
+    /// finds them separate. Only where the whole file goes on, to the cent, from what the account comes to, and nothing else explains that:
+    /// <list type="bullet">
+    /// <item>every row it has in common with the account is of the file's first day, which is the last day here, and was found by its words alone;</item>
+    /// <item>the balance doesn't come out with those rows passed over;</item>
+    /// <item>nothing of those days, here or in the file, comes to nothing together: the account may then have been at that same balance before, and the file be from before the rest of what is here;</item>
+    /// <item>the file doesn't lead up to the opening instead, and nobody has said that a row is the one here.</item>
+    /// </list>
+    /// </summary>
+    /// <param name="file">The file.</param>
+    /// <param name="plan">Its rows, as <see cref="Plan"/> has them.</param>
+    /// <param name="existing">What they were planned against.</param>
+    /// <param name="opening">When the account opens, and with what.</param>
+    /// <param name="balance">What it comes to on the file's last date without the file; null when that isn't known.</param>
+    public static IReadOnlyList<PlannedRow> Separate(
+        ParsedFile file, IReadOnlyList<PlannedRow> plan, IReadOnlyList<ExistingRow> existing, (DateOnly Date, long Cents) opening, long? balance)
+    {
+        var same = plan.Where(p => p.State == RowState.AlreadyImported).ToList();
+        if (same.Count == 0 || balance is not { } now || file.ClosingBalanceCents is not { } closing || file.Rows.Any(r => r.BankId is not null)) return plan;
+
+        var day = file.Rows.Min(r => r.Date);
+        // Of an account that is here only the days around the file's are read, and its last transaction.
+        var here = existing.Where(e => !e.IsAnswer && e.Date >= day.AddDays(-SimilarDays)).ToList();
+        var withoutId = here.Where(e => e.BankId is null).Select(e => e.Id).ToHashSet();
+        if (opening.Date > day || here.Exists(e => e.Date > day)) return plan;
+        if (same.Exists(p => p.RepeatsInFile || p.Answered || p.Row.Date != day || !withoutId.Contains(p.Recognised!.Value))) return plan;
+        var said = existing.Where(e => e.IsAnswer).Select(e => (e.Date, e.AmountCents, e.MatchText)).ToHashSet();
+        if (same.Exists(p => said.Contains(Key(p.Row)))) return plan;
+
+        // One row's balance may be the other way round, which is enough to doubt it by and not to prove anything.
+        long[] closings = file.Settles ? [closing] : [closing, -closing];
+        var sum = plan.Where(p => p.State == RowState.New).Sum(p => p.Row.AmountCents);
+        var similar = plan.Where(p => p.State == RowState.PossibleDuplicate).Sum(p => p.Row.AmountCents);
+        if (closings.Any(c => c - now - sum == 0 || c - now - sum == similar || (opening.Date == day && c == opening.Cents))) return plan;
+        if (closing != now + file.Rows.Sum(r => r.AmountCents) || AnyCancelOut(here.Select(e => e.AmountCents).Concat(file.Rows.Where(r => r.Date == day).Select(r => r.AmountCents)))) return plan;
+
+        var numbers = new Dictionary<(DateOnly, long, string), int>();
+        return [.. plan.Select(p => p.State != RowState.AlreadyImported ? p
+            : p with { State = RowState.PossibleDuplicate, Occurrence = NextFree(Key(p.Row)), SimilarTo = p.Recognised, Recognised = null })];
+
+        int NextFree((DateOnly, long, string) key) => numbers[key] = 1 + (numbers.TryGetValue(key, out var number) ? number
+            : here.Where(e => (e.Date, e.AmountCents, e.MatchText) == key).Select(e => e.Occurrence).Concat(plan.Where(p => Key(p.Row) == key).Select(p => p.Occurrence)).Max());
+    }
+
+    /// <summary>Whether some of the amounts come to nothing together. So many that it can't be told count as if they do.</summary>
+    private static bool AnyCancelOut(IEnumerable<long> amounts)
+    {
+        const int most = 100_000;
+        var sums = new HashSet<long>();
+        // Money in first: once only money out is left, a sum below nothing never comes back to it.
+        foreach (var cents in amounts.Where(a => a != 0).OrderDescending())
+        {
+            var next = sums.Select(s => s + cents).Append(cents).Where(s => s >= 0).ToList();
+            if (next.Contains(0)) return true;
+            sums.UnionWith(next);
+            if (sums.Count > most) return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// The chosen rows of a plan, none of them already imported. Identical rows are numbered again without the gaps that the
     /// ones not chosen would leave, so a later import counts them right.
     /// </summary>
     public static IReadOnlyList<PlannedRow> Choose(IReadOnlyList<PlannedRow> plan, Func<PlannedRow, bool> isChosen)
     {
         var numbers = plan.Where(p => p.State != RowState.AlreadyImported && p.Row.BankId is null).GroupBy(p => Key(p.Row))
-            .ToDictionary(g => g.Key, g => new Queue<int>(g.Select(p => p.Occurrence)));
+            .ToDictionary(g => g.Key, g => new Queue<int>(g.Select(p => p.Occurrence).Order()));
         return [.. plan.Where(isChosen).Select(p => p.Row.BankId is null ? p with { Occurrence = numbers[Key(p.Row)].Dequeue() } : p)];
     }
 

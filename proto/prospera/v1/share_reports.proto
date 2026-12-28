@@ -1,0 +1,478 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "google/type/date.proto";
+import "prospera/v1/imports.proto";
+import "prospera/v1/shares.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// Bringing a broker's report of what is held and what was traded into a shares account. The one it reads is nabtrade's
+// "Transactions report", an old Excel file.
+//
+// Every method needs the "member" role, and every change needs a sign-in linked to a person. A report is held as a draft
+// until it is confirmed, discarded or a day old; then its contents are gone. Units, prices and money are whole numbers, as
+// in ShareService. The broker's account numbers are never shown or returned, and outside the draft only a keyed
+// print of each is kept, to tell when a report is of another one. No assistant can
+// call any of it.
+service ShareReportService {
+  // Reads a report of at most 8 MB and holds it as a draft. INVALID_ARGUMENT on "content" when it can't be read. Without
+  // an account it takes the one that the broker's account was brought into before, or else the only open one whose balance
+  // comes from holdings. It takes none when that one has had another of the broker's accounts.
+  rpc StartShareReport(StartShareReportRequest) returns (StartShareReportResponse) {
+    option (google.api.http) = {
+      post: "/v1/share-reports"
+      body: "*"
+      response_body: "report"
+    };
+  }
+
+  // Gets a report: a draft with what confirming it would do as things stand now, any other with what it brought in and
+  // what taking it out would do. FAILED_PRECONDITION when it was discarded or is more than a day old.
+  rpc GetShareReport(GetShareReportRequest) returns (GetShareReportResponse) {
+    option (google.api.http) = {get: "/v1/share-reports/{id}"};
+  }
+
+  // Says which account a draft is for. ABORTED when the draft changed since the version given. FAILED_PRECONDITION when
+  // the account is closed or its balance doesn't come from holdings.
+  rpc SetShareReportAccount(SetShareReportAccountRequest) returns (SetShareReportAccountResponse) {
+    option (google.api.http) = {
+      put: "/v1/share-reports/{id}/account"
+      body: "*"
+      response_body: "report"
+    };
+  }
+
+  // Says what words under Movement Type mean. The answers are remembered for the household, and later reports go by them.
+  // Words not named stay as they were, and so does what was brought in before. ABORTED when the draft changed since the
+  // version given.
+  rpc SetMovementWords(SetMovementWordsRequest) returns (SetMovementWordsResponse) {
+    option (google.api.http) = {
+      put: "/v1/share-reports/{id}/words"
+      body: "*"
+    };
+  }
+
+  // Brings in the securities named, each whole, all or nothing. It is worked out again first. Confirming again answers the
+  // same and brings in nothing more. ABORTED when the draft changed since the version given, or what it would do is no
+  // longer as the plan token says. INVALID_ARGUMENT on "codes" for one that can't come in, or needs a yes that isn't given.
+  rpc ConfirmShareReport(ConfirmShareReportRequest) returns (ConfirmShareReportResponse) {
+    option (google.api.http) = {
+      post: "/v1/share-reports/{id}:confirm"
+      body: "*"
+      response_body: "report"
+    };
+  }
+
+  // Drops a draft. FAILED_PRECONDITION when it was confirmed.
+  rpc DiscardShareReport(DiscardShareReportRequest) returns (DiscardShareReportResponse) {
+    option (google.api.http) = {
+      post: "/v1/share-reports/{id}:discard"
+      body: "*"
+    };
+  }
+
+  // Takes out the entries, prices and securities a report brought in, however old it is. What a later report has too, or
+  // has as part of its units, is that report's from then on. What was changed since stays, and so does a price for a day on
+  // which any account still holds units, or a security that something else uses. FAILED_PRECONDITION when more units would then be sold than
+  // are held on some day, or the account is closed. All or nothing. Undoing again answers the same and does nothing.
+  rpc UndoShareReport(UndoShareReportRequest) returns (UndoShareReportResponse) {
+    option (google.api.http) = {
+      post: "/v1/share-reports/{id}:undo"
+      body: "*"
+      response_body: "report"
+    };
+  }
+
+  // Lists drafts, reports brought in and those taken out again, newest first. Discarded drafts are left out.
+  rpc ListShareReports(ListShareReportsRequest) returns (ListShareReportsResponse) {
+    option (google.api.http) = {get: "/v1/share-reports"};
+  }
+}
+
+// Why a security can't come in, or a report can't be taken out.
+enum ShareReportProblem {
+  // Nothing is wrong.
+  SHARE_REPORT_PROBLEM_UNSPECIFIED = 0;
+  // On some day more units would go than there are.
+  SHARE_REPORT_PROBLEM_TOO_FEW_UNITS = 1;
+  // A correction says units are held on a day when none would be.
+  SHARE_REPORT_PROBLEM_NOTHING_TO_CORRECT = 2;
+  // Units would be held on a day without a price.
+  SHARE_REPORT_PROBLEM_NO_PRICE = 3;
+  // It comes to more than can be kept.
+  SHARE_REPORT_PROBLEM_TOO_LARGE = 4;
+}
+
+// Why units that are said to have been owned already may not have been.
+enum ShareBeforeDoubt {
+  // Not given.
+  SHARE_BEFORE_DOUBT_UNSPECIFIED = 0;
+  // The account has entries of it: something between them and the report is missing.
+  SHARE_BEFORE_DOUBT_ENTRIES_HERE = 1;
+  // A movement of it is left out because of what its word means.
+  SHARE_BEFORE_DOUBT_LEFT_OUT = 2;
+  // A row of it can't be read, or isn't in Australian dollars.
+  SHARE_BEFORE_DOUBT_NOT_ALL_READ = 3;
+  // They look like those of a split that isn't here. Entering it later would count them twice.
+  SHARE_BEFORE_DOUBT_SPLIT = 4;
+}
+
+// A report.
+message ShareReport {
+  // Its id.
+  string id = 1;
+  // The shares account; empty while nobody has said.
+  string account_id = 2;
+  // The file's name, without account numbers.
+  string file_name = 3;
+  // How far it is.
+  ImportState state = 4;
+  // The person who uploaded it.
+  string created_by = 5;
+  // When it was uploaded.
+  google.protobuf.Timestamp created_at = 6;
+  // How many entries confirming it added, with those it got when another report was taken out.
+  int32 entry_count = 7;
+  // How many prices confirming it recorded, with those it got the same way.
+  int32 price_count = 8;
+  // How many securities confirming it added, with those it got the same way.
+  int32 security_count = 9;
+  // When it was taken out again; absent unless it was.
+  google.protobuf.Timestamp removed_at = 10;
+  // The person who took it out; empty unless it was.
+  string removed_by = 11;
+  // How many of its entries stayed, as another report has them or a person had changed them, or had been deleted before.
+  int32 kept_count = 12;
+  // Changes on every save. Send it back with a change.
+  uint32 version = 13;
+}
+
+// A report to hold as a draft.
+message StartShareReportRequest {
+  // The file's name.
+  string file_name = 1;
+  // The file.
+  bytes content = 2;
+  // The shares account; may be empty.
+  string account_id = 3;
+}
+
+// The draft.
+message StartShareReportResponse {
+  // The draft.
+  ShareReport report = 1;
+}
+
+// Which report to get.
+message GetShareReportRequest {
+  // Its id.
+  string id = 1;
+}
+
+// A report with what it would do or did.
+message GetShareReportResponse {
+  // The report.
+  ShareReport report = 1;
+  // What confirming it would do; absent unless it is a draft.
+  ShareReportPlan plan = 2;
+  // What of it is here now, by security.
+  repeated ShareReportHolding holdings = 3;
+  // What taking it out would do; absent unless it is confirmed.
+  ShareReportRemoval removal = 4;
+}
+
+// What a draft holds, and what confirming it would do.
+message ShareReportPlan {
+  // Rows that aren't on an Australian market in Australian dollars, which don't come in.
+  int32 elsewhere_count = 1;
+  // Rows of interest and dividends, which aren't read.
+  int32 income_count = 2;
+  // The rows that can't be read, by sheet and row as Excel counts them.
+  repeated string unreadable = 3;
+  // How many of the broker's accounts the rows are from. All of them go into the one shares account.
+  int32 broker_account_count = 4;
+  // The words under Movement Type that can mean more than one thing.
+  repeated MovementWord words = 5;
+  // Each security, by code; none while the draft has no account.
+  repeated PlannedShare shares = 6;
+  // Stands for all of this. Send it with ConfirmShareReport.
+  string plan_token = 7;
+  // Whether the report is of another of the broker's accounts than those brought into this account before, or of one that was
+  // brought into another account. Confirming then has to say that the account is right.
+  bool is_other_broker_account = 8;
+  // What the account holds on the report's day that the report doesn't have; none when it doesn't say all that is held. It
+  // was sold, or has another code now, or is with another broker. Confirming changes nothing of it.
+  repeated HeldNotInReport held_not_in_report = 9;
+}
+
+// A security that is held here and not in the report.
+message HeldNotInReport {
+  // The security.
+  string security_id = 1;
+  // Its code.
+  string code = 2;
+  // Its name.
+  string name = 3;
+  // The units held in the account on the report's day.
+  int64 units_e8 = 4;
+}
+
+// A word under Movement Type, and what it means when somebody has said.
+message MovementWord {
+  // The word, as the report has it.
+  string word = 1;
+  // Whether somebody has said what it means.
+  bool is_answered = 2;
+  // What a movement with it becomes; unspecified when it is left out, or nobody has said.
+  HoldingEntryKind kind = 3;
+  // How many rows have it.
+  int32 row_count = 4;
+}
+
+// What a report would do to one security.
+message PlannedShare {
+  // Its code: the one it has here, when it is here.
+  string code = 1;
+  // Its name.
+  string name = 2;
+  // The security, when it is here already; otherwise empty.
+  string security_id = 3;
+  // What would be added, oldest first.
+  repeated PlannedShareEntry entries = 4;
+  // How many of its trades are here already.
+  int32 already_here_count = 5;
+  // How many are left out because of what their word means.
+  int32 left_out_count = 6;
+  // The words of its trades that nobody has explained.
+  repeated string unknown_words = 7;
+  // The rows that don't say what was paid, which don't come in.
+  repeated int32 rows_without_amount = 8;
+  // The units the report holds; absent when it doesn't say.
+  optional int64 report_units_e8 = 9;
+  // The units there would be in the account on the report's day.
+  int64 units_e8 = 10;
+  // How many more that is than the report has, below zero for fewer; zero when they agree or the report doesn't say.
+  int64 out_by_e8 = 11;
+  // The prices that would be recorded.
+  repeated SecurityPrice prices = 12;
+  // A price that wouldn't be, because it is more than double the last one here or less than half of it.
+  SecurityPrice far_price = 13;
+  // Why it can't come in as it is.
+  ShareReportProblem problem = 14;
+  // Whether there is anything new, and nothing in its way.
+  bool can_come_in = 15;
+  // Whether it can come in, but not to units that the report confirms, or without some of its rows, or with something that
+  // may be here already. Confirming then has to name it among agreed_codes too.
+  bool needs_yes = 16;
+  // Trades that would come in and may be here already.
+  repeated PossibleShareRepeat possible_repeats = 17;
+  // The day on which units here are said to have been owned already, when some of what would come in is from before it and
+  // may be counted in them; otherwise absent.
+  google.type.Date owned_later = 18;
+  // Whether a newer report is here and this one would change how many units there are after it.
+  bool changes_newer = 19;
+  // Trades typed here, in the time the report's own trades cover, that it doesn't have. Each may be one of those that would
+  // come in, typed on another day. None when no entry would come in.
+  repeated ShareEntryNotInReport not_in_report = 20;
+  // Trades that are here by the broker's reference, with other units or another amount. What is here stays.
+  repeated DifferingShareEntry differing = 21;
+  // The rows whose sign is the wrong way round for their word, so that each may take an earlier one back. They don't come in.
+  repeated int32 reversed_rows = 22;
+  // Why the entry from before the trades may be wrong; empty when nothing speaks against it.
+  repeated ShareBeforeDoubt before_doubts = 23;
+  // The codes that its units may have had before, when it is new here: they are held here, and the report doesn't have them.
+  repeated string may_have_been = 24;
+  // Whether far_price can be recorded when a person says it is right.
+  bool can_take_far_price = 25;
+  // Whether ordinary ones may be among reversed_rows, as the report's other rows don't show which sign it gives those.
+  bool is_sign_unclear = 26;
+}
+
+// A trade that is here, and what the report says of it.
+message DifferingShareEntry {
+  // What happened.
+  HoldingEntryKind kind = 1;
+  // When.
+  google.type.Date date = 2;
+  // The units in the report.
+  int64 units_e8 = 3;
+  // The amount in the report.
+  int64 amount_cents = 4;
+  // The units here.
+  int64 here_units_e8 = 5;
+  // The amount here.
+  int64 here_amount_cents = 6;
+}
+
+// A trade that somebody typed and the report doesn't have.
+message ShareEntryNotInReport {
+  // What happened.
+  HoldingEntryKind kind = 1;
+  // When, as it was typed.
+  google.type.Date date = 2;
+  // The units.
+  int64 units_e8 = 3;
+}
+
+// A trade that would come in, where one of the same kind, day and units is here that the report doesn't account for.
+message PossibleShareRepeat {
+  // What happened.
+  HoldingEntryKind kind = 1;
+  // When.
+  google.type.Date date = 2;
+  // The units.
+  int64 units_e8 = 3;
+  // The amount in the report.
+  int64 amount_cents = 4;
+  // The amount of the one that is here.
+  int64 here_amount_cents = 5;
+}
+
+// An entry that a report would add.
+message PlannedShareEntry {
+  // What happened.
+  HoldingEntryKind kind = 1;
+  // When.
+  google.type.Date date = 2;
+  // The units.
+  int64 units_e8 = 3;
+  // What was paid or got in all, or what the units cost.
+  int64 amount_cents = 4;
+  // How well the cost is known.
+  CostBasis cost_basis = 5;
+  // Whether it stands for the units there were before the report's trades, which is worked out.
+  bool is_from_before = 6;
+}
+
+// What a report brought into one security.
+message ShareReportHolding {
+  // The security.
+  string security_id = 1;
+  // Its code.
+  string code = 2;
+  // Its name.
+  string name = 3;
+  // How many of the report's entries are here, as they came in.
+  int32 entry_count = 4;
+  // How many of its prices are.
+  int32 price_count = 5;
+}
+
+// What taking a report out would do.
+message ShareReportRemoval {
+  // How many entries would go.
+  int32 entry_count = 1;
+  // How many prices would go.
+  int32 price_count = 2;
+  // How many of the entries it brought in were changed or deleted since. Those that are here stay.
+  int32 changed_count = 3;
+  // What stands in the way.
+  repeated ShareReportBlock blocks = 4;
+  // How many entries would stay as another report's, which has them too or as part of its units.
+  int32 handed_count = 5;
+}
+
+// A security that keeps a report from being taken out.
+message ShareReportBlock {
+  // Its code.
+  string code = 1;
+  // Why.
+  ShareReportProblem problem = 2;
+}
+
+// The account a draft is for.
+message SetShareReportAccountRequest {
+  // The draft.
+  string id = 1;
+  // The version it had.
+  uint32 version = 2;
+  // The shares account.
+  string account_id = 3;
+}
+
+// The draft as it is now.
+message SetShareReportAccountResponse {
+  // The draft.
+  ShareReport report = 1;
+}
+
+// What some words mean.
+message SetMovementWordsRequest {
+  // The draft that has them.
+  string id = 1;
+  // The version it had.
+  uint32 version = 2;
+  // At least one, each a word that the draft has and that can mean more than one thing.
+  repeated MovementWordAnswer answers = 3;
+}
+
+// What a word means.
+message MovementWordAnswer {
+  // The word. Capitals don't matter.
+  string word = 1;
+  // What a movement with it becomes: a buy, a sale, a dividend reinvested, or a transfer in or out.
+  HoldingEntryKind kind = 2;
+  // Leave every movement with it out, instead.
+  bool leave_out = 3;
+}
+
+// The words are remembered.
+message SetMovementWordsResponse {}
+
+// Which of a draft's securities to bring in.
+message ConfirmShareReportRequest {
+  // The draft.
+  string id = 1;
+  // The version it had.
+  uint32 version = 2;
+  // The plan that was looked at.
+  string plan_token = 3;
+  // The codes of the securities to bring in. Any other is left out.
+  repeated string codes = 4;
+  // Those of them that need a yes, and have it.
+  repeated string agreed_codes = 5;
+  // The codes whose far price is right, and is recorded. One that has something else to bring in must be among codes too.
+  repeated string price_codes = 6;
+  // That the account is right, for a report of another of the broker's accounts than before.
+  bool is_right_account = 7;
+}
+
+// The report as it is now.
+message ConfirmShareReportResponse {
+  // The report.
+  ShareReport report = 1;
+}
+
+// Which draft to drop.
+message DiscardShareReportRequest {
+  // Its id.
+  string id = 1;
+}
+
+// It is gone.
+message DiscardShareReportResponse {}
+
+// Which report to take out.
+message UndoShareReportRequest {
+  // Its id.
+  string id = 1;
+}
+
+// The report as it is now.
+message UndoShareReportResponse {
+  // The report.
+  ShareReport report = 1;
+}
+
+// All of them.
+message ListShareReportsRequest {}
+
+// The reports.
+message ListShareReportsResponse {
+  // Newest first.
+  repeated ShareReport reports = 1;
+}

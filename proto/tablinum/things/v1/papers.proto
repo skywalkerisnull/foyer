@@ -16,7 +16,7 @@ service PaperService {
     option (google.api.http) = {get: "/v1/papers"};
   }
 
-  // Keeps a file with a thing: a PDF, JPEG, PNG or WebP of up to 10 MB, and up to 50 for each thing. What it is comes from the
+  // Keeps a file with a thing: a PDF, JPEG, PNG or WebP, of up to 10 MB and up to 50 for each thing unless whoever runs Foyer chose otherwise. What it is comes from the
   // file itself, whatever it's called.
   rpc AddPaper(AddPaperRequest) returns (AddPaperResponse) {
     option (google.api.http) = {

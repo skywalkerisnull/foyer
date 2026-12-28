@@ -16,9 +16,6 @@ public static class KitchenTimers
     /// <summary>A timer runs for at most a day in all, time added included.</summary>
     public const int MaxSeconds = 86_400;
 
-    /// <summary>A done timer drops off the list this long after it ended.</summary>
-    public static readonly TimeSpan DoneListedFor = TimeSpan.FromHours(12);
-
     /// <summary>A new timer, running from <paramref name="now"/>.</summary>
     public static KitchenTimerEntity Create(string label, int seconds, Guid? cookSessionId, Guid? createdBy, DateTimeOffset now) => new()
     {
@@ -136,11 +133,11 @@ public static class KitchenTimers
     public static KitchenTimerChange Heard(KitchenTimerEntity t, string occasion, DateTimeOffset now) =>
         StateAt(t, now) == KitchenTimerState.Done && Occasion(t.EndsAt!.Value) == occasion ? Dismiss(t, now) : KitchenTimerChange.Unchanged;
 
-    /// <summary>Listed: running, paused, or done within <see cref="DoneListedFor"/> of its end.</summary>
-    public static bool IsListed(KitchenTimerEntity t, DateTimeOffset now) => StateAt(t, now) switch
+    /// <summary>Listed: running, paused, or done within <paramref name="listedFor"/> of its end.</summary>
+    public static bool IsListed(KitchenTimerEntity t, DateTimeOffset now, TimeSpan listedFor) => StateAt(t, now) switch
     {
         KitchenTimerState.Running or KitchenTimerState.Paused => true,
-        KitchenTimerState.Done => now - t.EndsAt!.Value <= DoneListedFor,
+        KitchenTimerState.Done => now - t.EndsAt!.Value <= listedFor,
         _ => false,
     };
 

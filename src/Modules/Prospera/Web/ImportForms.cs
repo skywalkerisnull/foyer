@@ -35,16 +35,23 @@ internal static class ImportForms
         {
             var files = context.Request.Form.Files.GetFiles("content");
             if (files.Count is 0 or > MaxFiles) Check(new() { ["content"] = files.Count == 0 ? "Choose a file." : TooMany });
-            if (files.Count == 1) return Results.Redirect($"/prospera/import/{(await StartAsync(files[0], accountId, api, ct)).Id}");
+            if (files.Count == 1)
+            {
+                return Results.Redirect(await ShareReportForms.IsReportAsync(files[0], ct) ? ShareReportForms.Address((await ShareReportForms.StartAsync(files[0], api, ct)).Id)
+                    : $"/prospera/import/{(await StartAsync(files[0], accountId, api, ct)).Id}");
+            }
 
             // Each by itself: one that can't be read says so, and the others go on.
             var read = new List<Import>();
+            // A broker's report has a page of its own, and waits there: the pages for bank files say so.
+            var reports = new List<ShareReport>();
             var refused = new List<string>();
             foreach (var file in files)
             {
                 try
                 {
-                    read.Add(await StartAsync(file, accountId, api, ct));
+                    if (await ShareReportForms.IsReportAsync(file, ct)) reports.Add(await ShareReportForms.StartAsync(file, api, ct));
+                    else read.Add(await StartAsync(file, accountId, api, ct));
                 }
                 catch (ApiValidationException ex)
                 {
@@ -52,10 +59,11 @@ internal static class ImportForms
                 }
             }
 
-            var next = read is [{ GroupId.Length: 0 } only] ? $"/prospera/import/{only.Id}" : ImportsTogether.Address;
+            var next = read.Count == 0 && reports.Count > 0 ? reports.Count == 1 ? ShareReportForms.Address(reports[0].Id) : "/prospera/import" : read is [{ GroupId.Length: 0 } only] ? $"/prospera/import/{only.Id}" : ImportsTogether.Address;
             if (refused.Count == 0) return Results.Redirect(next);
-            if (read.Count > 0) context.Items[ReadItem] = next;
-            var others = read.Count == 0 ? "Nothing was uploaded." : read.Count == 1 ? "The other file is ready to check." : $"The other {read.Count} files are ready to check.";
+            var ready = read.Count + reports.Count;
+            if (ready > 0) context.Items[ReadItem] = next;
+            var others = ready == 0 ? "Nothing was uploaded." : ready == 1 ? "The other file is ready to check." : $"The other {ready} files are ready to check.";
             throw new ApiValidationException($"{ImportWords.Count(refused.Count, "file")} couldn't be read. {string.Join(' ', refused)} {others}", new Dictionary<string, string>());
         })
         .WithUploadLimit(MaxUploadBytes);

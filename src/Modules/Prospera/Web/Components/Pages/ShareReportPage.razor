@@ -1,0 +1,270 @@
+@page "/prospera/import/shares/{id:guid}"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@using Prospera.Server.Holdings.Reports
+@using Prospera.Server.Web.Components.Shares
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject Prospera.Server.Infrastructure.HouseholdClock Clock
+@if (!isLoaded) { return; }
+<a class="back" href="/prospera/import"><Icon Name="left" />Import</a>
+@if (found is null)
+{
+    <PageHead Title="This report is no longer held" />
+    <Notice Tone="Notice.NoticeTone.Warn">
+        <p>It was discarded, or uploaded more than a day ago without being brought in. Nothing from it was saved. Upload it again to bring it in.</p>
+        <a class="btn" href="/prospera/import">Upload a file</a>
+    </Notice>
+}
+else if (found.Plan is not { } plan)
+{
+    var report = found.Report;
+    var removed = report.State == ImportState.Undone;
+    <PageHead Title="@(removed ? "Report taken out" : "Report brought in")" Subtitle="@($"{report.FileName} into {accountName}. Uploaded {Day(report.CreatedAt)} by {PersonName(report.CreatedBy)}.")" />
+    <Notice Icon="check">
+        @if (removed)
+        {
+            <p>
+                <strong>What it brought in is out again.</strong>
+                @if (report.KeptCount > 0) { @($"{ImportWords.Count(report.KeptCount, "entry", "entries")} stayed, or had gone before. What another report has too stayed, and so did what was changed.") }
+                @if (report.RemovedAt is { } at) { @($"Taken out {Day(at)} by {PersonName(report.RemovedBy)}.") }
+                To bring it in again, drop it on the Import page.
+            </p>
+            <a class="btn" href="/prospera/import">Go to Import</a>
+        }
+        else
+        {
+            <p>
+                <strong>@ShareReportForms.Brought(report.EntryCount, report.PriceCount) brought into @accountName.</strong>
+                @if (report.SecurityCount > 0) { @($"{ImportWords.Count(report.SecurityCount, "share or fund is", "shares or funds are")} new here.") }
+            </p>
+            <a class="btn btn--primary" href="/prospera/shares">See your shares</a>
+        }
+    </Notice>
+    @if (!removed)
+    {
+        <section class="sheet" aria-labelledby="brought">
+            <div class="part">
+                <div class="part-head"><h2 id="brought">What it brought in</h2></div>
+                @if (found.Holdings.Count == 0) { <p class="part-note">Nothing of it is left as it came in.</p> }
+                <ul class="rows">
+                    @foreach (var holding in found.Holdings)
+                    {
+                        <li>
+                            <div class="row-main">
+                                @if (holding.EntryCount > 0) { <a class="row-name" href="@ShareText.Link(report.AccountId, holding.SecurityId)">@holding.Code <span class="soft">@holding.Name</span></a> }
+                                else { <span class="row-name">@holding.Code <span class="soft">@holding.Name</span></span> }
+                                <span class="row-meta">@ShareReportForms.Brought(holding.EntryCount, holding.PriceCount)</span>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </div>
+        </section>
+        <PanelLink Href="@(address + "/undo")" Query="false" Class="btn btn--danger">Take this report out</PanelLink>
+    }
+}
+else
+{
+    var report = found.Report;
+    <PageHead Title="@(report.AccountId.Length == 0 ? "Which account is this report for?" : "Check before bringing it in")" Subtitle="@($"{report.FileName}. Nothing is saved until you confirm.")" />
+    @if (report.AccountId.Length == 0)
+    {
+        <section class="sheet" aria-labelledby="accounts">
+            <div class="part">
+                <div class="part-head"><h2 id="accounts">Your shares accounts</h2></div>
+                @if (accounts.Count == 0) { <p class="part-note">You have none that keeps what it holds yet. Add one here.</p> }
+                @Picks(accounts)
+                <PanelLink Href="@(address + "/new-account")" Query="false" Class="btn"><Icon Name="plus" />It’s a new account</PanelLink>
+            </div>
+        </section>
+    }
+    else
+    {
+        <section class="sheet imp-into">
+            <div class="part">
+                <p><strong>Into @accountName.</strong></p>
+                <details class="fold">
+                    <summary>Use another account</summary>
+                    @Picks(accounts.Where(a => a.Id != report.AccountId))
+                    <PanelLink Href="@(address + "/new-account")" Query="false" Class="btn"><Icon Name="plus" />It’s a new account</PanelLink>
+                </details>
+            </div>
+        </section>
+    }
+    @if (byValue.Count > 0)
+    {
+        <Notice Tone="Notice.NoticeTone.Warn"><p>@string.Join(" and ", byValue) @(byValue.Count == 1 ? "is a shares account kept by its recorded value. If it" : "are shares accounts kept by their recorded values. If one") has these shares too, they count twice: close it, or turn on tracking what it holds and use it for this report.</p></Notice>
+    }
+    @if (plan.HeldNotInReport.Count > 0)
+    {
+        <section class="sheet" aria-labelledby="missing">
+            <div class="part">
+                <div class="part-head"><h2 id="missing">Held here, but not in the report</h2></div>
+                <p class="part-note">These stay as they are. If one was sold, enter the sale. If its code changed, change it there first, then come back to this.</p>
+                <ul class="rows">
+                    @foreach (var share in plan.HeldNotInReport)
+                    {
+                        <li><div class="row-main"><a class="row-name" href="@ShareText.Link(report.AccountId, share.SecurityId)">@share.Code <span class="soft">@share.Name</span></a><span class="row-meta">@UnitText.Units(share.UnitsE8) units</span></div></li>
+                    }
+                </ul>
+            </div>
+        </section>
+    }
+    @if (LeftOut(plan) is { Count: > 0 } left)
+    {
+        <Notice>
+            <div>
+                @foreach (var line in left) { <p>@line</p> }
+                @if (plan.Unreadable.Count > 0)
+                {
+                    <details class="fold"><summary>Which rows can’t be read</summary><ul>@foreach (var row in plan.Unreadable.Take(MostRows)) { <li>@row</li> }</ul>@if (plan.Unreadable.Count > MostRows) { <p>And @ImportWords.Count(plan.Unreadable.Count - MostRows, "more").</p> }</details>
+                }
+            </div>
+        </Notice>
+    }
+    @if (plan.Words.Count > 0)
+    {
+        var unanswered = plan.Words.Any(w => !w.IsAnswered);
+        <section class="sheet"><div class="part">
+            <details class="fold imp-words" open="@(unanswered || State.Refused?.Action == address + "/words")">
+                <summary>@(unanswered ? "What do these words mean?" : "What the report’s words mean")</summary>
+                <p class="part-note">nabtrade has these under Movement Type. Your answers are remembered for the next report.</p>
+                <PostForm Action="@(address + "/words")" Submit="Save what they mean">
+                    <input type="hidden" name="version" value="@report.Version" />
+                    @foreach (var (at, word) in plan.Words.Index())
+                    {
+                        <input type="hidden" name="@($"answers[{at}].word")" value="@word.Word" />
+                        <Field Name="@($"answers[{at}].kind")" Label="@word.Word" Hint="@ImportWords.Count(word.RowCount, "row")" Value="@Said(word)" Context="f">
+                            <select class="select" @attributes="f.Attributes">
+                                <option value="">Choose</option>
+                                @foreach (var kind in Movement.Choices) { <option value="@ShareText.Slug(kind)" selected="@(f.Value == ShareText.Slug(kind))">@ShareReportForms.Meaning(kind)</option> }
+                                <option value="@ShareReportForms.LeaveOut" selected="@(f.Value == ShareReportForms.LeaveOut)">@ShareReportForms.Meaning(HoldingEntryKind.Unspecified)</option>
+                            </select>
+                        </Field>
+                    }
+                </PostForm>
+            </details>
+        </div></section>
+    }
+    @if (report.AccountId.Length > 0)
+    {
+        var coming = plan.Shares.Where(s => s.CanComeIn || s.CanTakeFarPrice).ToList();
+        var stuck = plan.Shares.Where(s => !s.CanComeIn && (s.UnknownWords.Count > 0 || s.Problem != ShareReportProblem.Unspecified)).ToList();
+        var same = plan.Shares.Except(coming).Except(stuck).ToList();
+        @if (coming.Count > 0)
+        {
+            <PostForm Action="@(address + "/confirm")" Submit="Bring them in">
+                <input type="hidden" name="version" value="@report.Version" />
+                <input type="hidden" name="plan_token" value="@plan.PlanToken" />
+                @if (plan.IsOtherBrokerAccount)
+                {
+                    <Notice Tone="Notice.NoticeTone.Warn">
+                        <div>
+                            <p>This report is of another nabtrade account than the one brought into @accountName before, or of one that went into another account.</p>
+                            <label class="check"><input type="checkbox" name="is_right_account" value="true" />It is for @accountName</label>
+                        </div>
+                    </Notice>
+                }
+                <section class="sheet" aria-labelledby="coming">
+                    <div class="part">
+                        <div class="part-head"><h2 id="coming">What comes in</h2></div>
+                        <p class="part-note">Untick any you don’t want. One that needs a closer look says why, and comes in only if you tick it.</p>
+                        <ul class="rows">
+                            @foreach (var share in coming)
+                            {
+                                <li>
+                                    <PlannedShareRow Share="share" />
+                                    <div>
+                                        @if (share.CanComeIn) { <label class="check"><input type="checkbox" name="@(share.NeedsYes ? "agreed_codes" : "codes")" value="@share.Code" checked="@IsTicked(share)" />@(share.NeedsYes ? "Bring it in anyway" : "Bring it in")<span class="visually-hidden">, @share.Code</span></label> }
+                                        @if (share.CanTakeFarPrice) { <label class="check"><input type="checkbox" name="price_codes" value="@share.Code" checked="@WasTicked("price_codes", share)" />The price is right<span class="visually-hidden">, @share.Code</span></label> }
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                </section>
+            </PostForm>
+        }
+        else { <Notice><p><strong>@(stuck.Count > 0 ? "Nothing can come in yet." : "There is nothing new in this report.")</strong></p></Notice> }
+        @if (stuck.Count > 0) { @Others("stuck", "Can’t come in yet", stuck) }
+        @if (same.Count > 0) { @Others("same", "Nothing new", same) }
+    }
+    <PostForm Action="@(address + "/discard")" Submit="Discard report" Danger="true" />
+}
+
+@code {
+    private const int MostRows = 50;
+
+    [Parameter] public Guid Id { get; set; }
+
+    private bool isLoaded;
+    private string address = "";
+    private GetShareReportResponse? found;
+    private List<Account> accounts = [];
+    private string accountName = "the account";
+    private List<string> byValue = [];
+    private IReadOnlyList<Person> people = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        address = ShareReportForms.Address(Id.ToString());
+        try
+        {
+            var response = await Api.GetShareReportAsync(Id.ToString());
+            var all = await Api.ListAccountsAsync(true);
+            accounts = [.. all.Where(a => a.Source == BalanceSource.Holdings && a.ClosedOn is null)];
+            byValue = [.. all.Where(a => a.Kind == AccountKind.Shares && a.Source == BalanceSource.Values && a.ClosedOn is null).Select(a => a.Name)];
+            accountName = all.FirstOrDefault(a => a.Id == response.Report.AccountId)?.Name ?? accountName;
+            people = await Api.ListPeopleAsync();
+            found = response;
+        }
+        catch (ApiPreconditionException)
+        {
+            // Dropped, or held too long: the page says so.
+        }
+
+        isLoaded = true;
+    }
+
+    private RenderFragment Picks(IEnumerable<Account> from) =>
+        @<form method="post" action="@(address + "/account")" class="account-picks">
+            <AntiforgeryToken />
+            <input type="hidden" name="version" value="@found!.Report.Version" />
+            @foreach (var each in from)
+            {
+                <button type="submit" class="account-pick" name="account_id" value="@each.Id"><strong>@each.Name</strong><small>@each.Institution</small></button>
+            }
+        </form>;
+
+    private RenderFragment Others(string id, string title, List<PlannedShare> shares) =>
+        @<section class="sheet" aria-labelledby="@id">
+            <div class="part">
+                <div class="part-head"><h2 id="@id">@title</h2></div>
+                <ul class="rows">@foreach (var share in shares) { <li><PlannedShareRow Share="share" /></li> }</ul>
+            </div>
+        </section>;
+
+    /// <summary>What of the file doesn't come in, and that it may be of more than one account.</summary>
+    private static List<string> LeftOut(ShareReportPlan plan)
+    {
+        var lines = new List<string>();
+        if (plan.BrokerAccountCount > 1) lines.Add($"The report is of {plan.BrokerAccountCount} nabtrade accounts. All of them go into this one shares account. To keep them apart, export a report for each.");
+        if (plan.ElsewhereCount > 0) lines.Add($"{ImportWords.Count(plan.ElsewhereCount, "row isn’t", "rows aren’t")} on an Australian market in Australian dollars, and {(plan.ElsewhereCount == 1 ? "doesn’t" : "don’t")} come in.");
+        if (plan.IncomeCount > 0) lines.Add($"{ImportWords.Count(plan.IncomeCount, "row")} of interest and dividends {(plan.IncomeCount == 1 ? "isn’t" : "aren’t")} read.");
+        if (plan.Unreadable.Count > 0) lines.Add($"{ImportWords.Count(plan.Unreadable.Count, "row")} can’t be read, and {(plan.Unreadable.Count == 1 ? "doesn’t" : "don’t")} come in.");
+        return lines;
+    }
+
+    private static string Said(MovementWord word) => !word.IsAnswered ? "" : word.Kind == HoldingEntryKind.Unspecified ? ShareReportForms.LeaveOut : ShareText.Slug(word.Kind);
+
+    /// <summary>As it was sent, when that was refused for what was ticked. Anything else may have changed what is being agreed to.</summary>
+    private bool IsTicked(PlannedShare share) => Again is null ? !share.NeedsYes : WasTicked(share.NeedsYes ? "agreed_codes" : "codes", share);
+
+    private bool WasTicked(string name, PlannedShare share) => Again?.Values[name].Contains(share.Code) == true;
+
+    private RefusedForm? Again => State.Refused is { Errors.Count: > 0 } refused && refused.Action == address + "/confirm" ? refused : null;
+
+    private string Day(Google.Protobuf.WellKnownTypes.Timestamp at) => DayText.Short(DateOnly.FromDateTime(Clock.Local(at.ToDateTimeOffset())));
+
+    private string PersonName(string id) => people.FirstOrDefault(p => p.Id == id)?.DisplayName ?? "someone who isn’t here any more";
+}

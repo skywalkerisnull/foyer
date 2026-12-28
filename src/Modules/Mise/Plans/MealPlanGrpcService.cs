@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Mise.Contracts.Plans.V1;
 using Mise.Server.Auth;
 using Mise.Server.Coles;
+using Mise.Server.Cooking;
 using Mise.Server.Data;
 using Mise.Server.Household;
 using Mise.Server.Infrastructure;
@@ -16,7 +17,7 @@ namespace Mise.Server.Plans;
 
 /// <summary>Hand-written handlers behind the generated <c>MealPlanService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IConfiguration configuration, IOptionsSnapshot<ColesOptions> coles, PersonDirectory people, MealServings servings, MealCooking cooking,
+public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IConfiguration configuration, IOptionsSnapshot<ColesOptions> coles, PersonDirectory people, MealServings servings, MealCooking cooking, ISettings settings,
     Notifications.NotificationQueue notices, Notifications.Listeners listeners) : MealPlanService.MealPlanServiceBase
 {
     private const short Planned = (short)MealEntryStatus.Planned;
@@ -59,7 +60,8 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         var leftovers = await LeftoversFromAsync(entries.Where(e => e.Kind == RecipeKind).Select(e => e.Id).ToList(), context.CancellationToken);
         var eating = await servings.ResolveAsync(entries, context.CancellationToken);
         var warnings = await servings.WarningsAsync(entries, eating, context.CancellationToken);
-        return [.. entries.Select(e => ToContract(e, me, leftovers, eating[e.Id], warnings[e.Id]))];
+        var liked = await LikedAsync(entries, context.CancellationToken);
+        return [.. entries.Select(e => ToContract(e, me, leftovers, eating[e.Id], warnings[e.Id], liked(e)))];
     }
 
     public override async Task<ListMealEntriesResponse> ListMealEntries(ListMealEntriesRequest request, ServerCallContext context)
@@ -182,7 +184,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         {
             // Locked so the meal can't be removed while its leftovers are being added.
             var source = await LockAsync(sourceId, ct) ?? throw RpcErrors.Invalid("leftovers_of_entry_id", NoSuchMeal);
-            if (LeftoversRules.CheckSource((MealKind)source.Kind, (MealEntryStatus)source.Status, source.Date, date) is { } problem)
+            if (LeftoversRules.CheckSource((MealKind)source.Kind, (MealEntryStatus)source.Status, source.Date, date, settings.Get(MiseSettings.LeftoversLatest)) is { } problem)
             {
                 throw RpcErrors.Invalid("leftovers_of_entry_id", problem);
             }
@@ -266,7 +268,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         }
 
         var ordered = MealBatches.Order(days);
-        if (!errors.ContainsKey("days") && MealBatches.CheckDays(ordered) is { } dayProblem) errors["days"] = dayProblem;
+        if (!errors.ContainsKey("days") && MealBatches.CheckDays(ordered, settings.Get(MiseSettings.MostDaysAtOnce)) is { } dayProblem) errors["days"] = dayProblem;
         if (request.Cooking is not (BatchCooking.Unspecified or BatchCooking.CookOnce or BatchCooking.EachTime)) errors["cooking"] = "Say whether to cook once or each time.";
         if (request.Servings is < 0 or > 100) errors["servings"] = "Servings must be between 1 and 100.";
         if (request.ExtraToFreeze is < 0 or > 100) errors["extra_to_freeze"] = "Extra to freeze must be between 0 and 100.";
@@ -306,7 +308,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
                 ?? throw RpcErrors.Invalid("recipe_id", "That recipe doesn't exist.");
             var cookOnce = request.Cooking == BatchCooking.CookOnce || (request.Cooking == BatchCooking.Unspecified && recipe.Batchable);
             cooking = cookOnce ? BatchCooking.CookOnce : BatchCooking.EachTime;
-            if (cookOnce && MealBatches.CookOnceProblem(ordered) is { } problem) throw RpcErrors.Invalid("days", problem);
+            if (cookOnce && MealBatches.CookOnceProblem(ordered, settings.Get(MiseSettings.LeftoversLatest)) is { } problem) throw RpcErrors.Invalid("days", problem);
 
             MealEntryEntity? cooked = null;
             foreach (var day in MealBatches.Plan(MealKind.Recipe, cookOnce, ordered))
@@ -497,7 +499,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
             var source = entry.LeftoversOfEntryId is { } sourceId ? await LockAsync(sourceId, context.CancellationToken) : null;
             var problem = source is null
                 ? "The meal these leftovers came from isn't on the plan any more."
-                : LeftoversRules.CheckSource((MealKind)source.Kind, (MealEntryStatus)source.Status, source.Date, entry.Date);
+                : LeftoversRules.CheckSource((MealKind)source.Kind, (MealEntryStatus)source.Status, source.Date, entry.Date, settings.Get(MiseSettings.LeftoversLatest));
             if (problem is not null) throw RpcErrors.FailedPrecondition(problem);
         }
 
@@ -640,13 +642,14 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
             var recipe = source.ToContract();
             return new ShoppingListBuilder.PlannedRecipe(recipe.Title, recipe.Servings, servingsToBuy[m.Id], recipe.Ingredients, m.Id.ToString(), source.Id,
                 m.Recipe is null ? null : IngredientPicking.Load(m.Picks));
-        }), products);
+        }), products, Products.ProductPacks.Tablespoon(settings.Get(MiseSettings.Measures)));
 
         var list = new ShoppingList { WeekStart = Weeks.ToText(start) };
         var me = Caller(context).Subject;
+        var liked = await LikedAsync(meals, context.CancellationToken);
         list.Meals.AddRange(meals.Select(m => new ShoppingMeal
         {
-            Entry = ToContract(m, me, m.Kind == RecipeKind ? leftoversOf : null, eating[m.Id], warnings[m.Id]),
+            Entry = ToContract(m, me, m.Kind == RecipeKind ? leftoversOf : null, eating[m.Id], warnings[m.Id], liked(m)),
             ServingsToBuy = servingsToBuy.GetValueOrDefault(m.Id),
         }));
         var shopped = await db.ShoppedWeeks.AsNoTracking().FirstOrDefaultAsync(w => w.WeekStart == start, ct);
@@ -669,7 +672,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         {
             var sent = await db.ColesSends.AsNoTracking().Where(s => s.WeekStart == start).OrderBy(s => s.Name).ThenBy(s => s.Stockcode)
                 .Select(s => new ColesTrolleyLine { Stockcode = s.Stockcode, Name = s.Name, Quantity = s.Quantity }).ToListAsync(ct);
-            list.ColesTrolley = ColesTrolleyLink.Build(list.Items, sent);
+            list.ColesTrolley = ColesTrolleyLink.Build(list.Items, sent, settings.Get(MiseSettings.MostPacks, Whom.Platform));
         }
 
         return list;
@@ -746,7 +749,8 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         if (locked.WithEntryId is not null) throw RpcErrors.FailedPrecondition("It moves with the meal it's part of: move that instead.");
         var today = Weeks.Today(clock, configuration);
         var from = Min(Min(locked.Date, toDate), today).AddDays(-LeftoversRules.MaxDays);
-        var until = Max(Max(locked.Date, toDate), today).AddDays(21);
+        var (latest, nights) = (settings.Get(MiseSettings.LeftoversLatest), settings.Get(MiseSettings.FreeNightReach));
+        var until = Max(Max(locked.Date, toDate), today).AddDays(nights + 7);
         var rows = await db.MealEntries
             .Where(m => m.Date >= from && m.Date <= until && m.Status != Skipped)
             .ToListAsync(ct);
@@ -757,7 +761,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         MovePlan plan;
         try
         {
-            plan = MovePlanner.Plan(id, toDate, request.Slot, request.Swap, items, today, rows.ToDictionary(r => r.Id, r => r.Title));
+            plan = MovePlanner.Plan(id, toDate, request.Slot, request.Swap, items, today, latest, nights, rows.ToDictionary(r => r.Id, r => r.Title));
         }
         catch (MoveRefusedException refused)
         {
@@ -767,7 +771,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         // The day a move takes a meal to is another time to start it. One brought forward may still need thawing; one put off is told of again.
         var (moved, putOff) = (new List<Guid>(), new List<Guid>());
         plan = plan with { Moves = [.. plan.Moves.SelectMany(m => dishes[m.Id].Select(d => new Relocation(d.Id, m.Date, m.Slot)).Prepend(m))] };
-        CheckDishLeftovers(rows, plan.Moves);
+        CheckDishLeftovers(rows, plan.Moves, latest);
         if (plan.Moves.Count > 0)
         {
             var byId = rows.ToDictionary(r => r.Id);
@@ -818,8 +822,8 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         return new MoveMealEntryResponse { Entry = await ContractAsync(await LoadAsync(id, ct), Caller(context).Subject, ct) };
     }
 
-    /// <summary>Refuses a move that would leave a dish's leftovers (or a dish that is leftovers) outside their 1 to 6 days.</summary>
-    private static void CheckDishLeftovers(List<MealEntryEntity> rows, IReadOnlyList<Relocation> moves)
+    /// <summary>Refuses a move that would leave a dish's leftovers (or a dish that is leftovers) too long after their meal.</summary>
+    private static void CheckDishLeftovers(List<MealEntryEntity> rows, IReadOnlyList<Relocation> moves, int latest)
     {
         var byId = rows.ToDictionary(r => r.Id);
         var moved = moves.ToDictionary(m => m.Id, m => m.Date);
@@ -829,9 +833,10 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
             if (row.WithEntryId is null && source.WithEntryId is null) continue; // the planner's to check
             if (!moved.ContainsKey(row.Id) && !moved.ContainsKey(sourceId)) continue;
             if (LeftoversRules.CheckSource((MealKind)source.Kind, (MealEntryStatus)source.Status, moved.GetValueOrDefault(sourceId, source.Date),
-                    moved.GetValueOrDefault(row.Id, row.Date)) is not null)
+                    moved.GetValueOrDefault(row.Id, row.Date), LeftoversRules.OrAsFar(latest, source.Date, row.Date)) is not null)
             {
-                throw RpcErrors.FailedPrecondition($"{row.Title}: {char.ToLowerInvariant(MovePlanner.LeftoversWindow[0])}{MovePlanner.LeftoversWindow[1..]}");
+                var why = LeftoversRules.Window(latest);
+                throw RpcErrors.FailedPrecondition($"{row.Title}: {char.ToLowerInvariant(why[0])}{why[1..]}");
             }
         }
     }
@@ -1192,10 +1197,21 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
     {
         var eating = await servings.ResolveAsync([e], ct);
         var warnings = await servings.WarningsAsync([e], eating, ct);
-        return ToContract(e, me, e.Kind == RecipeKind ? await LeftoversFromAsync([e.Id], ct) : null, eating[e.Id], warnings[e.Id]);
+        return ToContract(e, me, e.Kind == RecipeKind ? await LeftoversFromAsync([e.Id], ct) : null, eating[e.Id], warnings[e.Id], (await LikedAsync([e], ct))(e));
     }
 
-    private static MealEntry ToContract(MealEntryEntity e, string me, ILookup<Guid, LeftoversUse>? leftovers, Eating eating, IReadOnlyList<FoodWarning> warnings)
+    // A dish is cooked by its meal's cooks.
+    private static IReadOnlyList<MealEntryCookEntity> CooksOf(MealEntryEntity e) => e.WithEntryId is null ? e.Cooks : e.With?.Cooks ?? [];
+
+    /// <summary>How each meal's roasts are liked (<see cref="RoastsLiked"/>), in one look for them all.</summary>
+    private async Task<Func<MealEntryEntity, Contracts.Cooking.V1.Doneness>> LikedAsync(IReadOnlyCollection<MealEntryEntity> entries, CancellationToken ct)
+    {
+        var alone = entries.Select(CooksOf).Where(c => c.Count == 1).Select(c => c[0].PersonId).Distinct().ToList();
+        var subjects = alone.Count == 0 ? [] : await db.People.AsNoTracking().Where(p => alone.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Subject, ct);
+        return e => RoastsLiked.By(settings, CooksOf(e) is [var one] ? subjects.GetValueOrDefault(one.PersonId) : null);
+    }
+
+    private static MealEntry ToContract(MealEntryEntity e, string me, ILookup<Guid, LeftoversUse>? leftovers, Eating eating, IReadOnlyList<FoodWarning> warnings, Contracts.Cooking.V1.Doneness liked)
     {
         var entry = new MealEntry
         {
@@ -1238,6 +1254,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
             // A dish's weight is its own: it may be the roast.
             WeightGrams = e.WeightGrams ?? 0,
             Doneness = e.WeightGrams is null ? Contracts.Cooking.V1.Doneness.Unspecified : (Contracts.Cooking.V1.Doneness)(e.Doneness ?? 0),
+            LikedDoneness = liked,
             VotedByMe = e.Votes.Any(v => v.VoterSubject == me),
             CreateTime = Timestamp.FromDateTimeOffset(e.CreatedAt),
             PlaceTime = Timestamp.FromDateTimeOffset(e.PlacedAt),
@@ -1246,8 +1263,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         entry.VoterNames.AddRange(votes.Select(v => v.Person?.Name ?? v.VoterName));
         entry.VoterIds.AddRange(votes.Select(v => v.PersonId?.ToString() ?? ""));
         entry.EaterIds.AddRange(e.Eaters.Select(x => x.PersonId.ToString()));
-        // A dish is cooked by its meal's cooks.
-        entry.CookPersonIds.AddRange((e.WithEntryId is null ? e.Cooks : e.With?.Cooks ?? []).Select(x => x.PersonId.ToString()));
+        entry.CookPersonIds.AddRange(CooksOf(e).Select(x => x.PersonId.ToString()));
         entry.EatingIds.AddRange(eating.PersonIds.Select(p => p.ToString()));
         entry.Warnings.AddRange(warnings);
         if (leftovers is not null) entry.Leftovers.AddRange(leftovers[e.Id]);

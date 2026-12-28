@@ -147,6 +147,8 @@ message Setting {
   bool subjects_unavailable = 26;
   // Foyer was started without what's chosen on its pages: until it's started as usual this can only be turned off, for the household or for one, and not put back.
   bool only_off = 27;
+  // What a number counts, as it's said after it: "days", or "a minute". Often empty.
+  string measure = 28;
 }
 
 message SettingSubject {
@@ -245,6 +247,8 @@ message YourSetting {
   int32 most = 11;
   // Settled for everyone. What the caller chose is kept, and not used.
   bool locked = 12;
+  // What a number counts, as it's said after it: "days", or "a minute". Often empty.
+  string measure = 13;
 }
 
 message ListYourSettingsRequest {}

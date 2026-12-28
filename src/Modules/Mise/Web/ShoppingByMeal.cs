@@ -49,8 +49,9 @@ public static class ShoppingByMeal
             .Where(g => g.Rows.Count > 0),
     ];
 
-    /// <summary>The view asked for in the query, else the one remembered in the cookie, else All items.</summary>
-    public static ShoppingView ViewFrom(string? query, string? cookie) => Parse(query) ?? Parse(cookie) ?? ShoppingView.All;
+    /// <summary>The view asked for in the query, else the one this screen remembers or the home chose.</summary>
+    public static ShoppingView ViewFrom(string? query, HttpContext http) =>
+        Parse(query) ?? Parse(http.RequestServices.GetRequiredService<ISettings>().Get(MiseSettings.ShoppingView, http)) ?? ShoppingView.All;
 
     /// <summary>"meal" or "all", for the query and the cookie.</summary>
     public static string Name(ShoppingView view) => view == ShoppingView.Meal ? "meal" : "all";

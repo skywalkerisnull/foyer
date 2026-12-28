@@ -116,6 +116,7 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
         // People were told that an uploaded file is gone within a day, so none is kept for seven more. And nobody's agreement to assistants comes back
         // without their being asked.
         await RunAsync("UPDATE imports SET state = 'Discarded', content = NULL WHERE state = 'Draft'", ct);
+        await RunAsync("UPDATE share_reports SET state = 'Discarded', content = NULL WHERE state = 'Draft'", ct);
         await RunAsync("DELETE FROM import_files", ct);
         await RunAsync("DELETE FROM assistant_agreements", ct);
 

@@ -121,9 +121,9 @@ public static partial class CookPlanText
         return $"Turn the {name} {(h.Celsius > h.FromCelsius ? "up" : "down")} to {h.Celsius} °C";
     }
 
-    /// <summary>"Roast vegetables · 20 min to heat", "Roast vegetables", or "" when it goes off.</summary>
+    /// <summary>"Roast vegetables · 20 min to heat", "Roast vegetables", or "" when it goes off. The minutes are left out for one that needs none.</summary>
     public static string HeatSub(HeatChange h) =>
-        h.Celsius == 0 ? "" : h.FromCelsius == 0 ? $"{h.Dish} · {Mise.Server.Cooking.CookPlanner.HeatUpMinutes(h.Appliance)} min to heat" : h.Dish;
+        h.Celsius == 0 ? "" : h.HeatMinutes > 0 ? $"{h.Dish} · {h.HeatMinutes} min to heat" : h.Dish;
 
     /// <summary>"Roast vegetables wants the oven at 200 °C at 5:30 pm, while Beef roast has it at 160 °C."</summary>
     public static string ClashText(HeatClash c, TimeZoneInfo zone) =>

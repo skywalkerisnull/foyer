@@ -1,0 +1,43 @@
+@page "/prospera/import/shares/{id:guid}/undo"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@if (found is null) { return; } @* still loading *@
+<PanelPage Title="Take this report out?" Subtitle="@found.Report.FileName" Back="@ShareReportForms.Address(Id.ToString())">
+    @if (found.Removal is not { } removal) { <p>@(found.Report.State == ImportState.Undone ? "It has been taken out already." : "Nothing from this report has been brought in, so there is nothing to take out.")</p> }
+    else if (removal.Blocks.Count > 0)
+    {
+        <Notice Tone="Notice.NoticeTone.Warn"><p><strong>It can’t be taken out yet.</strong> Nothing has changed.</p></Notice>
+        <ul class="rows">
+            @foreach (var block in removal.Blocks) { <li><div class="row-main"><span class="row-name">@block.Code</span><span class="row-meta">@ShareReportForms.Stops(block.Problem)</span></div></li> }
+        </ul>
+    }
+    else
+    {
+        <PostForm Action="@(ShareReportForms.Address(Id.ToString()) + "/undo")" Submit="Take it out" Danger="true" Keep="Keep it" Said="Report taken out">
+            <p><strong>@(removal.EntryCount + removal.PriceCount == 0 ? "Nothing it brought in is left to go." : $"{ShareReportForms.Brought(removal.EntryCount, removal.PriceCount)} will go.")</strong></p>
+            <p>A share or fund it added goes too, unless something else uses it.</p>
+            @if (removal.HandedCount > 0) { <p>@ImportWords.Count(removal.HandedCount, "entry stays", "entries stay"), as another report has @(removal.HandedCount == 1 ? "it" : "them") too or counts on @(removal.HandedCount == 1 ? "it" : "them"). @(removal.HandedCount == 1 ? "It goes" : "They go") when that one is taken out.</p> }
+            @if (removal.ChangedCount > 0) { <p>@ImportWords.Count(removal.ChangedCount, "entry was", "entries were") changed or deleted since. Whatever was changed stays.</p> }
+            <p>You can drop the file again to bring it back.</p>
+        </PostForm>
+    }
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private GetShareReportResponse? found;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            found = await Api.GetShareReportAsync(Id.ToString());
+        }
+        catch (ApiPreconditionException)
+        {
+            throw new ApiNotFoundException();
+        }
+    }
+}

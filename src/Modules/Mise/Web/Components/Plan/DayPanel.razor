@@ -8,7 +8,7 @@
         {
             <WhosHome Plan="Model.Plan" Date="Model.Day.Date" />
         }
-        @foreach (var (slot, name) in PlanView.Shown(Model.Day))
+        @foreach (var (slot, name) in PlanView.Shown(Model.Plan.Ways, Model.Day))
         {
             var planned = Model.Day.Planned(slot);
             var options = Model.Day.Options(slot);
@@ -46,7 +46,7 @@
         @if (Model.CanPlan)
         {
             <div class="form-actions">
-                @foreach (var (slot, name) in PlanView.Slots.Except(PlanView.Shown(Model.Day)))
+                @foreach (var (slot, name) in PlanView.Slots.Except(PlanView.Shown(Model.Plan.Ways, Model.Day)))
                 {
                     <Button Href="@PlanLinks.Add(Model.WeekStart, Model.Day.Date, slot)" Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Plus"
                             data-panel hx-get="@PlanLinks.AddFragment(Model.WeekStart, Model.Day.Date, slot)" hx-target="#panel-host" hx-swap="innerHTML">Add @name.ToLowerInvariant()</Button>

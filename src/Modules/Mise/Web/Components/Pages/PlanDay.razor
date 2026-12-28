@@ -29,8 +29,8 @@
             return;
         }
 
-        var plan = await PlanLoader.LoadAsync(Api, Weeks.ToText(date), Weeks.Today(Clock, Configuration), PlanMay.Of(HttpContext.User), null,
-            default, SignedIn.Name(HttpContext.User), null, PlanRanges.FromRequest(HttpContext.Request));
+        var plan = await PlanLoader.LoadAsync(Api, Weeks.ToText(date), Weeks.Today(Clock, Configuration), PlanMay.Of(HttpContext.User), PlanWays.For(HttpContext), null,
+            default, SignedIn.Name(HttpContext.User), null, PlanRanges.For(HttpContext));
         day = await DayPanelModel.LoadAsync(Api, plan, date, default) with { Error = Error };
     }
 }
