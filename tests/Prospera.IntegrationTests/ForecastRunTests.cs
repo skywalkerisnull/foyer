@@ -237,7 +237,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     }
 
     [Fact]
-    public async Task Repayments_that_are_not_linked_are_counted()
+    public async Task Repayments_that_are_not_linked_are_taken_as_transfers_and_said()
     {
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
@@ -252,8 +252,9 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
 
         await ImportedToYesterdayAsync(home, everyday);
         var gap = (await RunAsync(home)).Gaps.Single(g => g.Kind == ForecastGapKind.SpendingFromHistory);
-        Assert.Equal(3, gap.TransferSuggestions);
-        Assert.Contains("3 loan or card repayments", gap.Message);
+        // They can be nothing else, so they aren't spent as well as repaid by the loan's terms.
+        Assert.Equal((3, 0), (gap.TransferSuggestions, gap.WeeklyCents));
+        Assert.Contains("3 payments that look like transfers", gap.Message);
 
         await home.PostAsync<LinkUnambiguousTransfersResponse>("/prospera/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
         gap = (await RunAsync(home)).Gaps.Single(g => g.Kind == ForecastGapKind.SpendingFromHistory);

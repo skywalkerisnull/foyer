@@ -99,7 +99,17 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         IReadOnlyList<RecurringItemEntity> every = [.. items];
         // An item on a closed account is over. Its past still belongs to the first tax year, but its account isn't in the plan.
         items.RemoveAll(i => !open.ContainsKey(i.AccountId) || (i.OtherAccountId is { } other && !open.ContainsKey(other)));
-        var catchUp = await CatchUpAsync(items, due, pays, records, accounts, gaps, ct);
+        // Of the transfers into a loan with terms, one is the repayment those terms make. The rest are paid besides it. A card's terms pay all it needs.
+        var (byTerms, elsewhere) = (items.Where(i => TermRepayments.To(i, start) is { } to && repaid.Contains(to)).Select(i => i.Id).ToHashSet(), new Dictionary<Guid, Guid>());
+        foreach (var account in accounts)
+        {
+            if (account.Terms is not LoanTerms loan) continue;
+            var own = TermRepayments.Of(account.Id, loan, items, start);
+            byTerms.ExceptWith(items.Where(i => TermRepayments.To(i, start) == account.Id && TermRepayments.GoesOn(i, start) && i != own?.Item).Select(i => i.Id));
+            if (own is { Named: false }) elsewhere.Add(own.Value.Item.Id, loan.PaidFrom);
+        }
+
+        var catchUp = await CatchUpAsync(items, due, pays, records, accounts, byTerms, gaps, ct);
         accounts = [.. accounts.Select(a => a with { Known = catchUp.Known.GetValueOrDefault(a.Id) })];
         var budgets = await BudgetsAsync(open, start, ct);
         var paidDown = await PaidDownAsync([.. accounts.Where(a => a.Type == AccountType.Loan && still.Contains(a.Id))], catchUp.Flows, open, start, gaps, ct);
@@ -131,9 +141,11 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
             }
 
             var flow = ToFlow(item, start, rentalOf.TryGetValue(item.Id, out var property) ? property : null);
-            if (flow is { Kind: FlowKind.Transfer, ToAccount: { } to } && repaid.Contains(to))
+            if (byTerms.Contains(item.Id) && flow.ToAccount is { } to)
             {
-                if (item.Schedule.NextAfter(start.AddDays(-1)) is not null) gaps.Add(new(ForecastGapKind.RepaidByTerms, item.Name, $"{open[to].Name} is repaid by its own terms, so this transfer is left out.", to, item.Id));
+                if (item.Schedule.NextAfter(start.AddDays(-1)) is not null) gaps.Add(new(ForecastGapKind.RepaidByTerms, item.Name, elsewhere.TryGetValue(item.Id, out var named)
+                    ? $"{open[to].Name}'s terms say {open[named].Name} pays it, and nothing recurring comes from there, so this transfer is taken to be that repayment and is left out. If it is paid besides that one, add the recurring transfer from {open[named].Name} too."
+                    : $"{open[to].Name} is repaid by its own terms, so this transfer is left out.", to, item.Id));
                 continue;
             }
 
@@ -148,12 +160,12 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
             if (kept.RentalId is not null && before.TryGetValue(item.Id, out var had)) flowsBefore.Add(new(kept, had.Times, had.Assumed));
         }
 
-        var history = await HistoryAsync(budgets, open, items, every, repaid, still, paidDown, start, gaps, ct);
+        var history = await HistoryAsync(budgets, open, accounts, items, every, repaid, still, paidDown, taxed: planPays.Count > 0, start, gaps, ct);
         flows.AddRange([.. paidDown.Values.SelectMany(p => p.Flows), .. history.Flows]);
         flows.AddRange(catchUp.Flows);
 
         var interest = await RentalInterestAsync(rentals, still, open, items, start, gaps, ct);
-        var plan = new Plan(start, start, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, items, accounts, history.Covered, history.Spends, start, gaps), .. history.Spending],
+        var plan = new Plan(start, start, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, [.. items.Where(i => !byTerms.Contains(i.Id))], accounts, history.Covered, history.Spends, start, gaps), .. history.Spending],
             [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.GetValueOrDefault(loan)?.Kind.Terms() == TermsKind.Loan ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome,
                 InterestYearlyCents: interest.GetValueOrDefault(r.PropertyAccountId), InterestUntil: r.LoanAccountId is { } owed ? paidDown.GetValueOrDefault(owed)?.Last : null))],
             new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore, await EarnedAsync(accounts, open, start, gaps, ct)));

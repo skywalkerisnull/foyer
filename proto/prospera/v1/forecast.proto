@@ -955,7 +955,8 @@ enum ForecastGapKind {
   FORECAST_GAP_KIND_NO_BALANCE = 3;
   // Pay details are on an item that is no longer a person's income, so it isn't taxed or paid super on.
   FORECAST_GAP_KIND_PAY_WITHOUT_PERSON = 4;
-  // A recurring transfer to a loan or card is left out, because the account's own terms repay it.
+  // A recurring transfer to a loan or card is left out, because the account's own terms repay it. A loan's terms stand for one
+  // transfer: any other is paid besides, and isn't one of these.
   FORECAST_GAP_KIND_REPAID_BY_TERMS = 5;
   // A person's income has no pay details: it is taken to be after tax, and to rise with wages. No tax or super is
   // worked out for it.
@@ -1000,6 +1001,14 @@ enum ForecastGapKind {
   FORECAST_GAP_KIND_EARNED_BEFORE_LEFT_OUT = 24;
   // Something due before the start, or that left an account and never reached the other, isn't in any balance and isn't counted.
   FORECAST_GAP_KIND_DUE_LEFT_OUT = 25;
+  // A budget with recurring income has other money in as well, which goes on at the average of recent weeks, rising with
+  // inflation.
+  FORECAST_GAP_KIND_OTHER_INCOME_FROM_HISTORY = 26;
+  // Payments far bigger than the rest, with nothing like them in the records, aren't in the average that spending goes by. How
+  // many and their total are in the message.
+  FORECAST_GAP_KIND_ONE_OFF_SPENDING_LEFT_OUT = 27;
+  // The same for money in.
+  FORECAST_GAP_KIND_ONE_OFF_INCOME_LEFT_OUT = 28;
 }
 
 // Something a forecast lacks, took for granted or left out.
@@ -1020,8 +1029,8 @@ message ForecastGap {
   google.type.Date history_from = 7;
   // For an average, the last day it is of. Not set otherwise.
   google.type.Date history_to = 8;
-  // For spending, how many loan and card repayments in the average are suggested as transfers but not linked. They are
-  // counted twice until they are.
+  // For spending, how many payments are suggested as transfers but not linked. Those that can be only one transfer are taken as
+  // that. A loan or card repayment that could be several is in the average, and counted twice until it is linked.
   int32 transfer_suggestions = 9;
 }
 
