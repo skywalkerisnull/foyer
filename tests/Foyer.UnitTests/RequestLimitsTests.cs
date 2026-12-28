@@ -206,6 +206,9 @@ public sealed class RequestLimitsTests : IDisposable
     [Theory]
     [InlineData("document", "navigate", "", true)]
     [InlineData("empty", "navigate", "", true)] // passed on by js/sw.js
+    [InlineData("empty", "same-origin", "", true)] // the same, as another browser may say it
+    [InlineData("empty", "", "", true)]
+    [InlineData("empty", "no-cors", "", false)]
     [InlineData("", "", "text/html,*/*;q=0.8", true)]
     [InlineData("image", "no-cors", "", false)]
     [InlineData("iframe", "navigate", "", false)]
