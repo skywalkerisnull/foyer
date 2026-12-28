@@ -210,7 +210,7 @@ public sealed class SettingsCascadeTests(Services services)
     [Theory, InlineData(false), InlineData(true)]
     public async Task One_child_may_have_another_than_the_home(bool split)
     {
-        var info = new ChoresPart().Info with { Switches = null, Tabs = [new("/chores/jobs", "Jobs", "list")], Notifications = null, Settings = [Setting.Number("chores.most", "Chores:Most", "Most jobs", "In a day.", 3, 1, 9) with { Lowest = SettingLevel.Subject }, Setting.Number("chores.breaks", "Chores:Breaks", "Breaks", "In a day.", 1, 0, 9)] };
+        var info = new ChoresPart().Info with { Settings = [Setting.Number("chores.most", "Chores:Most", "Most jobs", "In a day.", 3, 1, 9) with { Lowest = SettingLevel.Subject }, Setting.Number("chores.breaks", "Chores:Breaks", "Breaks", "In a day.", 1, 0, 9)] };
         await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "chores"], () => [new Alpha(), new ChoresPart { Info = info }], null);
         using var parent = await foyer.ApiAsync("parent");
         using var alex = await foyer.SignInAsync("alex");
