@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier, GardenConditions conditions) : PlantingService.PlantingServiceBase
+public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier, GardenConditions conditions, Supports supports) : PlantingService.PlantingServiceBase
 {
     private const string Gone = "It's been removed. Choose another.";
 
@@ -18,7 +18,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         var (from, to) = (problems.Day(request.ReadyFrom, "ready_from"), problems.Day(request.ReadyTo, "ready_to"));
         var on = problems.Past(request.On, clock.Today);
         problems.Throw();
-        var asked = db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).AsQueryable();
+        var asked = db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).Include(p => p.Support!.Bed).AsQueryable();
         if (request.BedId.Length > 0)
         {
             var bed = Rpc.Id(request.BedId, "Bed");
@@ -30,9 +30,9 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         if (from is not null) asked = asked.Where(p => p.ReadyOn >= from);
         if (to is not null) asked = asked.Where(p => p.ReadyOn <= to);
         var found = await asked.OrderByDescending(p => p.StartedOn).ThenByDescending(p => p.Id).ToListAsync(context.CancellationToken);
-        var warnings = await BedPlots.WarningsAsync(db, found, conditions.Rest, context.CancellationToken);
+        var warnings = await BedPlots.WarningsAsync(db, found, conditions.Rest, supports, context.CancellationToken);
         var areas = await AreaNames.ReadAsync(db, context.CancellationToken);
-        return new() { Plantings = { found.Select(p => ToContract(p, clock.Today, areas, warnings[p.Id])) } };
+        return new() { Plantings = { found.Select(p => ToContract(p, clock.Today, areas, warnings[p.Id], supports.Needs(p))) } };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -60,15 +60,16 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         return new() { Planting = await AnswerAsync(planting, ct) };
     }
 
-    private async Task<Planting> AnswerAsync(PlantingEntity planting, CancellationToken ct) => ToContract(planting, clock.Today, await AreaNames.ReadAsync(db, ct), (await BedPlots.WarningsAsync(db, [planting], conditions.Rest, ct))[planting.Id]);
+    private async Task<Planting> AnswerAsync(PlantingEntity planting, CancellationToken ct) => ToContract(planting, clock.Today, await AreaNames.ReadAsync(db, ct), (await BedPlots.WarningsAsync(db, [planting], conditions.Rest, supports, ct))[planting.Id], supports.Needs(planting));
 
     /// <summary>The same planting, sent before: its answer was lost, or a button was pressed twice. Anything else under its id is refused rather than lost.</summary>
     private async Task<PlantingEntity?> BeforeAsync(Guid id, Planting said, CancellationToken ct)
     {
-        if (await db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).FirstOrDefaultAsync(p => p.Id == id, ct) is not { } before) return null;
+        if (await db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).Include(p => p.Support!.Bed).FirstOrDefaultAsync(p => p.Id == id, ct) is not { } before) return null;
         var packetGone = before.PacketId is null && Guid.TryParse(said.PacketId, out var packet) && !await db.SeedPackets.AnyAsync(p => p.Id == packet, ct);
+        var supportGone = before.SupportId is null && Guid.TryParse(said.SupportId, out var support) && !await db.Supports.AnyAsync(s => s.Id == support, ct);
         var same = (said.PlantId.Length == 0 || (Guid.TryParse(said.PlantId, out var plant) && plant == before.PlantId)) && (packetGone || said.PacketId == (before.PacketId?.ToString() ?? "")) && Guid.TryParse(said.BedId, out var bed) && bed == before.BedId
-            && (said.StartedOn.Length == 0 || said.StartedOn == before.StartedOn.Day()) && said.Note.Trim() == before.Note
+            && (!said.HasSupportId || said.SupportId == (before.SupportId?.ToString() ?? "") || supportGone) && (said.StartedOn.Length == 0 || said.StartedOn == before.StartedOn.Day()) && said.Note.Trim() == before.Note
             && (said.Patch is null || before.Plot is not { } plot || said.Patch.Equals(BedPlots.ToContract(plot)));
         if (!same) Problems.Throw("id", "That one's already saved. Save again to record this as well.");
         return before;
@@ -151,7 +152,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     private async Task<PlantingEntity> FindAsync(string id, CancellationToken ct)
     {
         var key = Rpc.Id(id, "Planting");
-        return await db.Plantings.Include(p => p.Plant).Include(p => p.Bed).Include(p => p.Packet).FirstOrDefaultAsync(p => p.Id == key, ct) ?? throw Rpc.NotFound("Planting");
+        return await db.Plantings.Include(p => p.Plant).Include(p => p.Bed).Include(p => p.Support!.Bed).Include(p => p.Packet).FirstOrDefaultAsync(p => p.Id == key, ct) ?? throw Rpc.NotFound("Planting");
     }
 
     private async Task SaveAsync(PlantingEntity planting, Planting said, bool add, CancellationToken ct)
@@ -178,6 +179,16 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
             problems.Check(bed is not null, "bed_id", Gone);
         }
 
+        // Said nothing of, it's as it was.
+        var support = planting.Support;
+        if (said.HasSupportId)
+        {
+            support = said.SupportId.Length == 0 ? null : Guid.TryParse(said.SupportId, out var supportId) ? await db.Supports.FromSql($"SELECT * FROM potager.supports WHERE id = {supportId} FOR SHARE").Include(s => s.Bed).FirstOrDefaultAsync(ct) : null;
+            problems.Check(support is not null || said.SupportId.Length == 0, "support_id", Gone);
+        }
+
+        // What it climbed in the bed it was in doesn't come with it.
+        if (!add && bed is not null && bed.Id != planting.BedId && support?.Id == planting.SupportId && support?.BedId == planting.BedId) support = null;
         var plot = Place(planting, said, bed, problems, add);
         problems.Check(Enum.IsDefined(said.Layout), "layout", "Choose a block or rows.");
         var (spacing, rows, count) = (problems.Number(said.SpacingCm, "spacing_cm", 500), problems.Number(said.RowSpacingCm, "row_spacing_cm", 500), (int?)problems.Number(said.Count, "count", Fit.Most));
@@ -196,7 +207,18 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         var used = add ? problems.Number(said.SeedsUsed, "seeds_used", 10_000) : null;
         problems.Throw();
 
+        if (add && said.HasClimbs && plant!.Climbs is null)
+        {
+            // The first to say it is kept, and a page of the plant open meanwhile is out of date.
+            var at = MapPlaces.After(plant.UpdatedAt, clock.Now);
+            await db.Plants.Where(p => p.Id == plant.Id && p.Climbs == null).ExecuteUpdateAsync(s => s.SetProperty(p => p.Climbs, said.Climbs).SetProperty(p => p.UpdatedAt, at), ct);
+            await db.Entry(plant).ReloadAsync(ct);
+        }
+
         (planting.Plant, planting.PlantId, planting.Bed, planting.BedId) = (plant!, plant!.Id, bed, bed?.Id);
+        (planting.Support, planting.SupportId) = (support, support?.Id);
+        // Somebody has said it climbs.
+        planting.BeforeSupports &= support is null;
         (planting.StartedOn, planting.ReadyOn, planting.FinishedOn) = (started, ready, finished);
         planting.Start = said.Start == Start.Unspecified ? plant.Start : (short)said.Start;
         planting.Outcome = finished is null ? (short)0 : (short)said.Outcome;
@@ -251,11 +273,12 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         packet.UpdatedAt = Revisions.At(clock.Now);
     }
 
-    internal static Planting ToContract(PlantingEntity p, DateOnly today, AreaNames areas, IEnumerable<string>? warnings = null) => new()
+    internal static Planting ToContract(PlantingEntity p, DateOnly today, AreaNames areas, IEnumerable<string>? warnings = null, bool needsSupport = false) => new()
     {
         Id = p.Id.ToString(), PlantId = p.PlantId.ToString(), PlantName = p.Plant.Name, BedId = p.BedId?.ToString() ?? "", BedName = p.Bed?.Name ?? "", AreaName = areas.Of(p.Bed), StartedOn = p.StartedOn.Day(), Start = (Start)p.Start,
         ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today), FinishedOn = p.FinishedOn.Day(), Outcome = (Outcome)p.Outcome, Note = p.Note, Revision = Revisions.Of(p.UpdatedAt),
         PacketId = p.PacketId?.ToString() ?? "", Variety = p.Variety, CameUp = (CameUp)p.CameUp, SeedsUsed = p.SeedsUsed ?? 0,
         Patch = p.Plot is { } plot ? BedPlots.ToContract(plot) : null, Layout = (Layout)p.Layout, SpacingCm = p.SpacingCm ?? 0, RowSpacingCm = p.RowSpacingCm ?? 0, Count = p.Count ?? 0, Where = BedPlots.Where(p, areas), Warnings = { warnings ?? [] },
+        SupportId = p.SupportId?.ToString() ?? "", SupportName = p.Support is { } support ? SupportText.Called(support, areas) : "", NeedsSupport = needsSupport,
     };
 }

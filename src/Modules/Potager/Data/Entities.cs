@@ -104,6 +104,28 @@ public sealed class AreaEntity
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
+/// <summary>Something to climb: on a bed, along one of its own sides, or standing by itself between two points of an area.</summary>
+public sealed class SupportEntity
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public short Kind { get; set; }
+    public Guid? BedId { get; set; }
+    public BedEntity? Bed { get; set; }
+    /// <summary>The bed's side, <see cref="Rules.Side"/>, before it's turned.</summary>
+    public short? Side { get; set; }
+    public Guid? AreaId { get; set; }
+    public int? X1Cm { get; set; }
+    public int? Y1Cm { get; set; }
+    public int? X2Cm { get; set; }
+    public int? Y2Cm { get; set; }
+    public short HeightCm { get; set; }
+    public bool BlocksSun { get; set; }
+    public string Note { get; set; } = "";
+    public DateTimeOffset AddedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
 /// <summary>A change someone made to the map in the last day, and how the bed was before it.</summary>
 public sealed class MapMoveEntity
 {
@@ -155,6 +177,9 @@ public sealed class PlantEntity
     public short Frost { get; set; }
     public short? SowEveryDays { get; set; }
     public short? MinSoilC { get; set; }
+    /// <summary>Null: nobody has said.</summary>
+    public bool? Climbs { get; set; }
+    public short? HeightCm { get; set; }
     /// <summary>Which of the starting plants it is, whatever it's called now; null for the family's own.</summary>
     public string? Key { get; set; }
     /// <summary>The climate its months are for; null once the family has changed them.</summary>
@@ -218,6 +243,11 @@ public sealed class PlantingEntity
     public short? RowSpacingCm { get; set; }
     public int? Count { get; set; }
     public string Note { get; set; } = "";
+    /// <summary>What it climbs. Null when that's nothing, or it's been removed.</summary>
+    public Guid? SupportId { get; set; }
+    public SupportEntity? Support { get; set; }
+    /// <summary>In the ground before there was anything here to climb, so nothing is said of its having none.</summary>
+    public bool BeforeSupports { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
     public Rules.Plot? Plot

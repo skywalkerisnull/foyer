@@ -1,0 +1,14 @@
+@* What a plant climbs, of what there is. *@
+<Field Id="support" Label="What it climbs" Error="@Error">
+    <select class="box" id="support" name="@Name" aria-describedby="support-error">
+        <option value="">Nothing</option>
+        @foreach (var s in Supports) { <option value="@s.Id" selected="@(s.Id == Chosen)">@s.Called@(s.Climbing.Count > 0 ? $" ({JobRules.List([.. s.Climbing.Select(c => JobRules.Name(c.PlantName)).Distinct()])} on it)" : "")</option> }
+    </select>
+</Field>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<Support> Supports { get; set; } = [];
+    [Parameter] public string? Chosen { get; set; }
+    [Parameter] public string? Error { get; set; }
+}

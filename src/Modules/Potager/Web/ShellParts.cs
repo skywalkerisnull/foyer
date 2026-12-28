@@ -11,13 +11,14 @@ internal sealed class GardenSearch(PotagerClient api) : ISearch
 {
     public string Module => PotagerModule.Id;
 
-    [Rpc("ListPlants", "ListBeds", "ListSeedPackets")]
+    [Rpc("ListPlants", "ListBeds", "ListSeedPackets", "ListSupports")]
     public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct)
     {
-        var (plants, beds, seeds) = (api.PlantsAsync(ct), api.BedsAsync(ct), api.SeedsAsync(ct: ct));
+        var (plants, beds, seeds, supports) = (api.PlantsAsync(ct), api.BedsAsync(ct), api.SeedsAsync(ct: ct), api.SupportsAsync(ct));
         bool Has(string text) => text.Contains(words, StringComparison.OrdinalIgnoreCase);
         var found = (await beds).Where(b => Has(b.Name) || b.Growing.Any(g => Has(g.PlantName)))
             .Select(b => new SearchHit(b.Name, $"{(b.AreaName.Length > 0 ? b.AreaName : "In the garden")}{(b.Growing.Count == 0 ? "" : ": ")}{string.Join(", ", b.Growing.Select(g => g.PlantName).Distinct())}", "/potager/beds/" + b.Id));
+        found = found.Concat((await supports).Where(s => Has(s.Called)).Select(s => new SearchHit(s.Called, GardenText.Support(s), "/potager/supports/" + s.Id)));
         return [.. found.Concat((await plants).Where(p => Has(p.Name)).Select(p => new SearchHit(p.Name, GardenText.Window(p) is { Length: > 0 } w ? $"Plant, {char.ToLowerInvariant(w[0])}{w[1..]}" : "Plant", "/potager/plants/" + p.Id)))
             .Concat((await seeds).Where(p => Has(p.PlantName) || Has(p.Variety)).Select(p => new SearchHit(p.Variety.Length > 0 ? p.Variety : p.PlantName, $"Seed: {p.PlantName}, {GardenText.Of(GardenText.Lefts, p.Left).ToLowerInvariant()}{(p.Left == SeedLeft.Some ? " left" : "")}", "/potager/seeds/" + p.Id))).Take(8)];
     }
@@ -69,6 +70,7 @@ internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IA
         return
         [
             .. all.Frost is { } frost && user.May(PotagerPolicies.Jobs) ? (AttentionItem[])[new(frost.Title, frost.Detail, "/potager/garden", "Cover", frost.Night, FrostNotices.About)] : [],
+            .. all.Wind.Length > 0 && user.May(PotagerPolicies.Jobs) ? (AttentionItem[])[new("Strong wind on the way", all.Wind, "/potager/garden", "Look", Iso(clock.Today), "wind")] : [],
             .. fills.Count > 0 ? (AttentionItem[])[Fill(fills, GardenClock.At(clock.Today, TimeOnly.MinValue, clock.Zone))] : [],
             .. from j in jobs
                where j.Kind == JobKind.FirstFill && user.May(PotagerPolicies.Jobs)
@@ -78,6 +80,8 @@ internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IA
                select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant", Occasion(j, clock.Today), j.Kind == JobKind.Harvest ? ReadyNotices.About(j.AboutId) : null),
         ];
     }
+
+    private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>One line for all of them, as they're told of: it's one trip with the hose.</summary>
     /// <param name="today">When today began, for one low since the last look.</param>

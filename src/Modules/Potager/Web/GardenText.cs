@@ -38,6 +38,44 @@ internal static class GardenText
     public static string Size(Bed bed) => bed.WidthCm == 0 ? bed.Size : bed.Shape == BedShape.Round ? Length(bed.WidthCm) + " across" : Sides(bed.WidthCm, bed.LengthCm);
     public static string Sides(int width, int length) => (width < 100) == (length < 100) ? $"{Length(width).Split(' ')[0]} × {Length(length)}" : $"{Length(width)} × {Length(length)}";
 
+    public static (SupportKind Value, string Name)[] Supports { get; } = [(SupportKind.Trellis, "Trellis"), (SupportKind.Fence, "Fence"), (SupportKind.Arch, "Arch"), (SupportKind.Stakes, "Stakes or a teepee"), (SupportKind.Wall, "Wall")];
+    public static (Edge Value, string Name)[] Edges { get; } = [(Edge.North, "The north edge"), (Edge.East, "The east edge"), (Edge.South, "The south edge"), (Edge.West, "The west edge"), (Edge.Middle, "The middle")];
+
+    public static (MayClimb Value, string Name)[] Climbs { get; } = [(MayClimb.NotSaid, "Not sure"), (MayClimb.Yes, "Yes"), (MayClimb.No, "No")];
+
+    /// <summary>What goes when a bed does, besides itself: what's on it to climb, and what in other beds climbs that. Empty when there's nothing.</summary>
+    public static string Goes(IEnumerable<Support> supports, string bed)
+    {
+        List<Support> its = [.. supports.Where(s => s.BedId == bed)];
+        if (its.Count == 0) return "";
+        List<string> climbing = [.. its.SelectMany(s => s.Climbing).Select(c => $"the {JobRules.Name(c.PlantName)} in {c.BedName}").Distinct()];
+        return $"What's on it to climb goes too: {JobRules.List([.. its.Select(s => s.Name.Length > 0 ? s.Name : Of(Supports, s.Kind).ToLowerInvariant())])}.{(climbing.Count > 0 ? $" That leaves {JobRules.List(climbing)} with nothing to climb." : "")}";
+    }
+
+    /// <summary>With whether it climbs, when that's been said.</summary>
+    public static Plant Climbing(this Plant plant, bool? climbs)
+    {
+        if (climbs is { } does) plant.Climbs = does;
+        return plant;
+    }
+
+    /// <summary>With the answer to whether its plant climbs, when there's been one.</summary>
+    public static Planting Climbing(this Planting planting, bool? climbs)
+    {
+        if (climbs is { } does) planting.Climbs = does;
+        return planting;
+    }
+
+    /// <summary>With what it climbs, when the page asked. Null leaves it as it is.</summary>
+    public static Planting With(this Planting planting, string? support)
+    {
+        if (support is not null) planting.SupportId = support;
+        return planting;
+    }
+
+    /// <summary>"1.8 m high, 2.4 m long · Beans, cucumbers".</summary>
+    public static string Support(Support s) => string.Join(" · ", new[] { $"{Length(s.HeightCm)} high{(s.LengthCm > 0 ? $", {Length(s.LengthCm)} long" : "")}", JobRules.List([.. s.Climbing.Select(c => c.PlantName).Distinct()]) }.Where(t => t.Length > 0));
+
     /// <summary>What the map marks, in words.</summary>
     public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.NeedsFilling, "Needs filling", "drop"), (Mark.Ready, "Ready to pick", "check"), (Mark.Frost, "Frost's likely tonight", "thermometer")];
 
@@ -69,7 +107,7 @@ internal static class GardenText
     public static (Layout Value, string Name)[] Layouts { get; } = [(Layout.Unspecified, "Not said"), (Layout.Block, "A block"), (Layout.Rows, "Rows")];
 
     /// <summary>"12 plants · Ready from Sat 3 January".</summary>
-    public static string Growing(Growing g, DateOnly today) => string.Join(" · ", ((string[])[Count(g.Count), Ready(g.ReadyOn, g.Ready, today)]).Where(t => t.Length > 0));
+    public static string Growing(Growing g, DateOnly today) => string.Join(" · ", ((string[])[Count(g.Count), Ready(g.ReadyOn, g.Ready, today), g.NeedsSupport ? "Nothing to climb yet" : ""]).Where(t => t.Length > 0));
     public static string Count(int n) => n switch { 0 => "", 1 => "1 plant", _ => $"{n:#,0} plants" };
 
     /// <summary>Not the whole of its bed.</summary>
@@ -109,3 +147,6 @@ internal static class GardenText
     public static string? Usual(IEnumerable<string> sources) => sources.GroupBy(s => s).OrderByDescending(s => s.Count()).FirstOrDefault(s => s.Count() > 1)?.Key;
     public static string From(string usual, bool all) => all ? $"From {usual}." : $"From {usual}, unless it says otherwise.";
 }
+
+/// <summary>Whether a plant needs something to climb, as a page asks it.</summary>
+public enum MayClimb { NotSaid, Yes, No }
