@@ -1,0 +1,46 @@
+@inject FeedingClient Api
+@inject Live Live
+@* How long since the last feed, over every page. It's fetched again by itself where it can be seen (live.js), as not every page has anything else to keep up. *@
+<p class="last" id="live-round" data-at="@version">
+    @if (version.Length > 0)
+    {
+        <Icon Name="feeding" />
+        <span>@if (feed is not null)
+        {
+            <text>Last feed <Since At="feed.Time" /> ago</text>
+        }
+        else
+        {
+            <text>No feeds yet</text>
+        }</span>
+    }
+</p>
+
+@code {
+    /// <summary>How long it may take, when something else is waiting for it. Then it's empty, and the page asks again.</summary>
+    [Parameter] public TimeSpan? Within { get; set; }
+    private Feed? feed;
+    private string version = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var asked = Live.Version; // Before reading: behind is only a look too many.
+        if (Within is not { } most)
+        {
+            feed = await Api.LastFeedAsync(default);
+            version = asked;
+            return;
+        }
+
+        using var limit = new CancellationTokenSource(most);
+        try
+        {
+            feed = await Api.LastFeedAsync(limit.Token).WaitAsync(limit.Token);
+            version = asked;
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        {
+            // The page asks again.
+        }
+    }
+}

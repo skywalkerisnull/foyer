@@ -7,8 +7,12 @@
 @if (reactions is not null)
 {
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head"><h1>Reactions</h1></div>
+        <div class="head"><Up /><h1>Reactions</h1></div>
         <PhoneFirst />
+        @if (Rights.Log)
+        {
+            <div class="btns"><a class="btn p" href="/feeding/log/reaction"><Icon Name="plus" />Record a reaction</a></div>
+        }
         <section id="live-reactions" data-fresh>
             @if (reactions.Count == 0)
             {
@@ -20,14 +24,10 @@
             }
             @foreach (var r in reactions)
             {
-                <div class="li"><Icon Name="bell" /><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/reaction/{r.Id}" : null)">@r.Description</RowLink>
-                    <small>@Words.List([r.Severity.ToString(), .. r.Foods.Select(f => f.Name)])@(r.FoodIds.Count == 0 ? ". No food chosen, so reminders carry on" : "")</small></span><small class="fig">@Home.When(r.Time)</small></div>
+                <div class="li"><Icon Name="bell" /><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/reaction/{r.Id}" : null)">@(r.Foods.Count > 0 ? Words.And([.. r.Foods.Select(f => f.Name)]) : "No food chosen")</RowLink>
+                    <small><b>@r.Severity</b>. @r.Description@(r.FoodIds.Count == 0 ? ". No food chosen, so reminders carry on" : "")</small></span><small class="fig">@Home.When(r.Time)</small></div>
             }
         </section>
-        @if (Rights.Log)
-        {
-            <div class="btns"><a class="btn p" href="/feeding/log/reaction"><Icon Name="plus" />Record a reaction</a></div>
-        }
     </div>
 }
 

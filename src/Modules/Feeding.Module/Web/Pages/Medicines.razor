@@ -7,7 +7,7 @@
 @if (medicines is not null)
 {
     <div class="wrap narrow fd" id="medicines" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head side"><div><h1>Medicines</h1>
+        <div class="head side"><Up /><div><h1>Medicines</h1>
             @if (Kept.Count > 0)
             {
                 <p class="n" id="live-count" data-fresh="@(!Deleted)">@Kept.Count(m => m.Active) being given, of @Kept.Count</p>

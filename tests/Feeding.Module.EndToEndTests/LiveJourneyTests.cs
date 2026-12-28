@@ -81,6 +81,91 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await Expect(page.Locator("#today .head")).ToContainTextAsync("Formula 120 mL", Soon);
     }
 
+    /// <summary>The other parent has pressed Awake, with this form open to do the same.</summary>
+    [Fact]
+    public async Task An_open_sleep_form_follows_what_someone_else_pressed()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var sleep = await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(1) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await visit.ListeningAsync();
+        ILocator InSheet(string name) => page.Locator("#log").GetByRole(AriaRole.Button, new() { Name = name });
+        await OpenAsync(page, "Awake");
+        await Expect(InSheet("Awake now")).ToBeVisibleAsync();
+        sleep.EndTime = Rest.Ago(0);
+        await api.PutAsync<Sleep>($"sleeps/{sleep.Id}", sleep);
+        await Expect(page.Locator("#log .sleep-says")).ToContainTextAsync("The sleep was ended elsewhere", Soon);
+        await Expect(InSheet("Asleep")).ToBeVisibleAsync();
+        await Expect(InSheet("Awake now")).ToHaveCountAsync(0);
+        // A press meant for the button that was there does nothing yet.
+        await Expect(InSheet("Asleep")).ToBeEnabledAsync();
+        // One being filled in is left as it is, and it's said.
+        await page.Locator("#log summary").ClickAsync();
+        await page.Locator("#log [name=start_time]").FillAsync("01:00");
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(0.01) });
+        await Expect(page.Locator("#log .sleep-says")).ToContainTextAsync("A sleep was started elsewhere", Soon);
+        await Expect(page.Locator("#log [name=start_time]")).ToHaveValueAsync("01:00");
+        await visit.LooksRightAsync("sleep-elsewhere-390");
+    }
+
+    /// <summary>A phone's own picker of times closes when the box it was opened from goes.</summary>
+    [Fact]
+    public async Task An_open_sleep_form_waits_while_its_time_is_being_chosen()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await visit.ListeningAsync();
+        await OpenAsync(page, "Sleep");
+        var (panel, says) = (page.Locator("#log [data-sleeping]"), page.Locator("#log .sleep-says"));
+        var time = panel.Locator("[name=time]").First;
+        await time.FocusAsync();
+        var sleep = await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(1) });
+        await Expect(says).ToContainTextAsync("A sleep was started elsewhere", Soon);
+        await Expect(time).ToBeFocusedAsync();
+        await time.BlurAsync();
+        await Expect(panel.GetByRole(AriaRole.Button, new() { Name = "Awake now" })).ToBeVisibleAsync(new() { Timeout = 3_000 });
+        // Put back as it was while something is being filled in: there's nothing left to say.
+        sleep.EndTime = Rest.Ago(0);
+        await api.PutAsync<Sleep>($"sleeps/{sleep.Id}", sleep);
+        await Expect(panel.GetByRole(AriaRole.Button, new() { Name = "Asleep" })).ToBeVisibleAsync(new() { Timeout = 3_000 });
+        await panel.EvaluateAsync("p => p.querySelector('[name=time]').dispatchEvent(new Event('input', { bubbles: true }))");
+        var next = await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(0.01) });
+        await Expect(says).ToContainTextAsync("A sleep was started elsewhere", Soon);
+        next.EndTime = Rest.Ago(0);
+        await api.PutAsync<Sleep>($"sleeps/{next.Id}", next);
+        await Expect(says).ToBeEmptyAsync(new() { Timeout = 3_000 });
+        await Expect(panel.GetByRole(AriaRole.Button, new() { Name = "Asleep" })).ToBeVisibleAsync();
+    }
+
+    /// <summary>Awake was pressed here and saved, and then something went wrong, so the form stayed: nobody else ended it.</summary>
+    [Fact]
+    public async Task Ones_own_awake_isnt_said_to_be_someone_elses()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(1) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await visit.ListeningAsync();
+        await OpenAsync(page, "Awake");
+        visit.Failing = "/feeding/log/sleep/panel";
+        await page.RouteAsync("**/feeding/log/sleep/panel", async r =>
+        {
+            if (r.Request.Method != "POST") { await r.ContinueAsync(); return; }
+            await r.FetchAsync();
+            await r.FulfillAsync(new() { Status = 500, Body = "", Headers = new Dictionary<string, string> { ["X-Foyer"] = "1" } });
+        });
+        await page.Locator("#log").GetByRole(AriaRole.Button, new() { Name = "Awake now" }).ClickAsync();
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        await api.PostAsync<Nappy>("nappies", new Nappy { Wet = NappySize.Medium });
+        await Expect(page.Locator("#log .sleep-says")).ToHaveTextAsync("The sleep has ended.", new() { Timeout = 3_000 });
+        await Expect(page.Locator("#log [data-sleeping]").GetByRole(AriaRole.Button, new() { Name = "Asleep" })).ToBeVisibleAsync();
+    }
+
     [Fact]
     public async Task An_entry_open_to_be_changed_is_left_alone()
     {

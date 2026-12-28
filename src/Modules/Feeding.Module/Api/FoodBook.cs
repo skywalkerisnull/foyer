@@ -75,8 +75,8 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         /// <summary>So called, or made from one that is, and not itself counted with what was reacted to. It may not be asked for either.</summary>
         public bool NamedReacted(int id) => !Reacted.Contains(id) && (onlyNamed ??= FoodRules.AndMadeFrom(all, [.. all.Where(f => !Reacted.Contains(f.Id) && NamedReacted(f.Name)).Select(f => f.Id)])).Contains(id);
 
-        /// <summary>What's in the foods reactions are recorded to, and isn't counted with them: it may have been that. What's only made from the culprit, or called after it, says nothing of the rest in it.</summary>
-        public IReadOnlySet<int> Within => within ??= AllIn(suspected.SelectMany(From)).Select(f => f.Id).Where(id => !Reacted.Contains(id)).ToHashSet();
+        /// <summary>What's in the foods reactions are recorded to, and what's made from that, and isn't counted with them: it may have been that. What's only made from the culprit, or called after it, says nothing of the rest in it.</summary>
+        public IReadOnlySet<int> Within => within ??= FoodRules.AndMadeFrom(all, [.. AllIn(suspected.SelectMany(From)).Select(f => f.Id)]).Where(id => !Reacted.Contains(id)).ToHashSet();
 
         /// <summary>Every one of them: what's left out of a question hasn't been asked.</summary>
         public string Named(IEnumerable<int> ids) => string.Join(", ", ids.Select(id => Find(id)?.Name).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase));
@@ -107,12 +107,12 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         public Allergen ToContract(AllergenGroup g)
         {
             var ids = g.Foods.Select(f => f.Id).ToHashSet();
-            var named = NamedReacted(g.Top.Id);
-            var (last, every) = (Last(ids), named ? null : FoodRules.EveryDays(g.Top));
+            var (named, within) = (NamedReacted(g.Top.Id), Within.Contains(g.Top.Id));
+            var (last, every) = (Last(ids), named || within ? null : FoodRules.EveryDays(g.Top));
             var state = FoodRules.State(last, every, today, g.Reacted);
             return new()
             {
-                FoodId = g.Top.Id, Name = g.Top.Name, NamedReacted = named, State = ToContract(state), LastGiven = Text(last), EveryDays = every ?? 0,
+                FoodId = g.Top.Id, Name = g.Top.Name, NamedReacted = named, WithinReacted = within, State = ToContract(state), LastGiven = Text(last), EveryDays = every ?? 0,
                 DueDate = state != Feeding.Services.FoodState.Reacted && last is { } day && every is > 0 ? Text(day.AddDays(every.Value)) : "",
                 TimesThisWeek = ids.Sum(id => given.GetValueOrDefault(id)?.Lately ?? 0),
                 Foods = { g.Foods.Where(f => !f.IsDeleted).OrderByDescending(f => given.GetValueOrDefault(f.Id)?.Last ?? DateOnly.MinValue).ThenBy(f => f.Name).Select(ToContract) },

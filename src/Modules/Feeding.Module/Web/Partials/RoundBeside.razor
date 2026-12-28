@@ -1,0 +1,16 @@
+@using System.Globalization
+@inject FeedingClient Api
+@inject Household Home
+@* At the side of a wide screen: whose pages these are. *@
+@if (baby is { Name.Length: > 0 })
+{
+    <a class="whose" href="/feeding/baby"><strong>@baby.Name</strong>@if (DateOnly.TryParseExact(baby.BirthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var born))
+    {
+        <small>@Words.Age(born, Home.Today)</small>
+    }</a>
+}
+
+@code {
+    private Baby? baby;
+    protected override async Task OnInitializedAsync() => baby = await Api.GetAsync<Baby>("baby", 0, default);
+}

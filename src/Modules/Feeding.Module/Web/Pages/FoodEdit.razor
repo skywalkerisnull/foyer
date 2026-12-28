@@ -4,7 +4,7 @@
 @inject Household Home
 @if (ready)
 {
-    <EditRecord Kind="food" One="a food" Id="Id" At="/feeding/foods" List="/feeding/foods" Name="@food?.Name" Fresh="Fresh">
+    <EditRecord Kind="food" One="a food" Id="Id" At="/feeding/foods" List="/feeding/foods" Name="@food?.Name" Fresh="@(new Dictionary<string, string> { ["tier"] = Tier == (int)FoodTier.Ingredient ? "2" : "1" })">
         @if (food is not null && item is not null)
         {
             <LogNow At="@FoodEndpoints.On(item)" Done="@Done" />
@@ -17,8 +17,8 @@
 }
 
 @code {
-    private static readonly Dictionary<string, string> Fresh = new() { ["tier"] = "1" };
     [Parameter] public int? Id { get; set; }
+    [SupplyParameterFromQuery] private int? Tier { get; set; }
     [SupplyParameterFromQuery] private string? Done { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private Food? food;

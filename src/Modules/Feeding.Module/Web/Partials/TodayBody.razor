@@ -76,6 +76,10 @@
             {
                 <AllergenGrid Of="allergens" />
             }
+            else
+            {
+                <section><div class="sh"><h2>Allergens</h2><a href="/feeding/foods">Foods</a></div><p class="n">No allergens tracked. Tick "Allergen" on a food to start.</p></section>
+            }
             <section>
                 <div class="sh"><h2>Medicines</h2><a href="/feeding/medicines">Manage</a></div>
                 @if (today.Medicines.Count == 0)
@@ -94,7 +98,7 @@
                 <div class="sh"><h2>Solids</h2><a href="/feeding/solids">All</a></div>
                 @if (overdue.Count > 0)
                 {
-                    <p class="late-foods"><FoodStateLine Is="FoodState.Overdue" /><span>@Words.And(overdue)</span></p>
+                    <a class="late-foods" href="/feeding/solids"><strong>@overdue.Count</strong><FoodStateLine Is="FoodState.Overdue" /><span>@Words.And(overdue)</span></a>
                 }
                 <h3>Next planned</h3>
                 @if (planned.Count == 0)
@@ -103,7 +107,7 @@
                 }
                 @foreach (var p in planned)
                 {
-                    <div class="li"><Icon Name="week" /><span class="grow"><strong>@char.ToUpperInvariant(Named(p.Date)[0])@Named(p.Date)[1..], @p.MealOfDay.ToString().ToLowerInvariant()</strong><small>@string.Join(", ", p.Items.Where(i => !i.Given).Select(i => i.Name + (i.Reacted ? " (reaction recorded)" : i.NamedReacted ? " (named like something reacted to)" : i.WithinReacted ? " (something with it in was reacted to)" : "")))</small></span></div>
+                    <div class="li"><Icon Name="week" /><span class="grow"><strong>@char.ToUpperInvariant(Named(p.Date)[0])@Named(p.Date)[1..], @p.MealOfDay.ToString().ToLowerInvariant()</strong><small>@string.Join(", ", p.Items.Where(i => !i.Given).Select(i => i.Name + (i.Reacted ? " (reaction recorded)" : i.NamedReacted ? " (named like something reacted to)" : i.WithinReacted ? " (could be what a reaction was to)" : "")))</small></span></div>
                 }
                 <h3>New lately</h3>
                 @if (introduced.Count == 0)
