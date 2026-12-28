@@ -109,9 +109,14 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IClassFi
         Assert.Equal((-150_50, -130_50, account.OpeningDate), (now.BalanceCents, now.OpeningBalanceCents, now.OpeningDate));
         Assert.Equal(-20_00, Assert.Single(await home.TransactionsAsync(account)).AmountCents);
 
-        // Asked for the day its transactions go up to, as the bank may have later ones.
-        Assert.Contains("How much was owed at the end of 3 Feb 2026?", await browser.ReadPageAsync($"{page}/balance"));
+        // Asked for straight after the last transaction here, as the bank may have later ones, even that day.
         var open = await browser.ReadPageAsync($"{page}/balance");
+        Assert.Contains("The last transaction here is Corner store, −$20.00 on 3 Feb 2026.", Pages.Words(open).Replace('-', '−'));
+        Assert.Contains("How much was owed straight after it?", open);
+        Assert.DoesNotContain("from that day", open);
+        var another = await home.SpendAsync(account, Household.Day(2026, 2, 3), 0_01);
+        Assert.Contains("There are 2 here from that day.", await browser.ReadPageAsync($"{page}/balance"));
+        (await home.DeleteRawAsync($"/prospera/v1/transactions/{another.Id}")).Dispose();
         var late = await home.SpendAsync(account, Household.Day(2026, 2, 4), -1_00);
         using var moved = await browser.SendAsync(Pages.FormRequest(open, $"{page}/balance", ("balance_cents", "1")), Ct);
         Assert.Equal(HttpStatusCode.Conflict, moved.StatusCode);

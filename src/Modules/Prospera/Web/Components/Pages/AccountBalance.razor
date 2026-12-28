@@ -10,13 +10,19 @@
     else if (!HasTransactions) { <p>Its balance doesn’t come from transactions, so there is nothing to correct here.</p> }
     else
     {
-        var day = DayText.Short(last);
         <PostForm Action="@($"{Page}/balance")" Submit="Correct the balance" Said="Balance corrected">
             <input type="hidden" name="version" value="@Account.Version" />
             <input type="hidden" name="shown_cents" value="@Account.BalanceCents" />
-            <p>Prospera’s last transaction here is on @day. At the end of that day it has <strong><Money Cents="Account.BalanceCents" Debt="@(Account.BalanceCents < 0)" /></strong>.</p>
-            <BalanceField Name="balance_cents" Label="@($"What does the bank say it held at the end of {day}?")" DebtLabel="@($"How much was owed at the end of {day}?")" Debt="Account.IsDebt"
-                          Hint="@($"Not today’s balance, if the bank has transactions after {day}.{(Account.IsDebt ? " A minus or not, it is saved as owed." : "")}")" />
+            @if (last is null)
+            {
+                <p>It has no transactions yet. On @DayText.Short(Account.OpeningDate) it opens with <strong><Money Cents="Account.BalanceCents" Debt="@(Account.BalanceCents < 0)" /></strong>.</p>
+                <BalanceField Name="balance_cents" Label="How much was in it at the start of that day?" DebtLabel="How much was owed at the start of that day?" Debt="Account.IsDebt" />
+            }
+            else
+            {
+                <p>The last transaction here is <strong>@last.Description</strong>, <Money Cents="last.AmountCents" /> on @DayText.Short(last.Date). Straight after it, Prospera has <strong><Money Cents="Account.BalanceCents" Debt="@(Account.BalanceCents < 0)" /></strong>.</p>
+                <BalanceField Name="balance_cents" Label="The balance the bank shows beside it" DebtLabel="How much was owed straight after it?" Debt="Account.IsDebt" Hint="@AccountText.SameDay(sameDay, "here")" />
+            }
             @if (agreeing > 0) { <p><strong>@(agreeing == 1 ? "1 finished reconciliation agrees now and won’t" : $"{agreeing} finished reconciliations agree now and won’t") once this changes the balance.</strong></p> }
             <p class="small soft">No transaction changes. Every earlier balance moves by the same amount, so if some transactions before then are missing, import them first. To undo it, correct it back: <a class="tap tap--after" href="/prospera/changes?record_id=@Account.Id">Changes to this account</a> keeps the old opening balance.</p>
         </PostForm>
@@ -24,8 +30,9 @@
 </PanelPage>
 
 @code {
-    /// <summary>The day of its last transaction so far. The bank may have later ones, so a balance is asked for that day.</summary>
-    private DateOnly last;
+    /// <summary>The bank may have later ones, even that day, so the balance is asked for straight after it. Null with none yet.</summary>
+    private Transaction? last;
+    private int sameDay;
     private int agreeing;
 
     protected override async Task LoadAsync(Account account, CancellationToken ct)
@@ -33,6 +40,7 @@
         if (account.Source != BalanceSource.Transactions) return;
         var newest = Api.ListTransactionsAsync(new() { AccountId = account.Id, To = Today.ToProto(), PageSize = 1 }, ct);
         agreeing = (await Api.ListValuesAsync(account.Id, ct)).Count(v => v.Reconciled && v.HasCalculatedCents && v.CalculatedCents == v.AmountCents);
-        last = (await newest).Transactions is [var one, ..] ? one.Date.ToDay() : account.OpeningDate.ToDay();
+        last = (await newest).Transactions.FirstOrDefault();
+        if (last is not null) sameDay = (await Api.ListTransactionsAsync(new() { AccountId = account.Id, From = last.Date, To = last.Date, PageSize = 1 }, ct)).TotalCount;
     }
 }

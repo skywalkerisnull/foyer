@@ -66,6 +66,7 @@ public partial class ImportPageTests(ProsperaFixture fixture) : IClassFixture<Pr
     [InlineData("", "1,070.00", 1070_00, "Transaction")] // it gives none, so it is asked for
     [InlineData("-930.00", null, -930_00, "CreditCard")] // owed, so a card is guessed
     [InlineData("-930.00", null, -930_00, "CreditCard", "Transaction")] // overdrawn, once it is said to be no card
+    [InlineData("930.00", null, 930_00, "Transaction", "CreditCard")] // in credit, once it is said to be a card
     [InlineData("70.00", "50", 50_00, "Transaction")] // what the bank says instead
     public async Task A_new_account_from_a_file_ends_at_its_latest_balance(string latest, string? typed, long cents, string kind, string? chosen = null)
     {
@@ -101,8 +102,9 @@ public partial class ImportPageTests(ProsperaFixture fixture) : IClassFixture<Pr
 
         var form = await browser.ReadPageAsync($"{AddressOf(sent)}/new-account");
 
-        Assert.Contains("The file doesn’t settle it.", form);
+        Assert.Contains("The file doesn’t settle its balance", form);
         Assert.Contains("1 row in the file can’t be read.", form);
+        Assert.Contains("The file’s last transaction is C, $80.00 on 3 Dec 2026.", Pages.Words(form));
         Assert.DoesNotMatch("<input(?=[^>]*name=\"latest_balance_cents\")[^>]*value=\"[^\"]", form);
     }
 

@@ -167,8 +167,8 @@ internal sealed class AccountFormReader(IFormCollection form)
     {
         var (kind, _) = Kind();
         var latest = Balance(LatestBalance, kind.IsDebt(), required: true) ?? 0;
-        // Filled in as an amount owed, without its minus, and then the kind was changed to one that isn't a debt.
-        if (!kind.IsDebt() && file.HasClosingBalanceCents && latest == -file.ClosingBalanceCents) latest = file.ClosingBalanceCents;
+        // The file's own figure, filled in for one sort of account before the kind was changed to the other: owed loses its minus, and in credit has no tick.
+        if (kind.IsDebt() != (Text(FilledAsDebt) == "true") && file.HasClosingBalanceCents && latest == -file.ClosingBalanceCents) latest = file.ClosingBalanceCents;
         return new()
         {
             Name = Name(),
@@ -184,6 +184,9 @@ internal sealed class AccountFormReader(IFormCollection form)
 
     /// <summary>The input for the balance after a file's last row.</summary>
     public const string LatestBalance = "latest_balance_cents";
+
+    /// <summary>Whether that was filled in as an amount owed.</summary>
+    public const string FilledAsDebt = "filled_as_debt";
 
     public UpdateAccountRequest Edit(Account account, uint version)
     {

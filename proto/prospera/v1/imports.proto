@@ -264,6 +264,10 @@ message ImportFileSummary {
   int64 total_cents = 7;
   // How many of the rows can't be read or saved.
   int32 problem_count = 8;
+  // The last row by date and, on that date, by the file's order; not set when no row could be read.
+  ImportRow last_row = 9;
+  // How many rows have that date.
+  int32 last_day_count = 10;
 }
 
 // What confirming an import did.

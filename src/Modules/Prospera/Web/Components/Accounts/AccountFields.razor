@@ -16,10 +16,14 @@
 </div>
 @if (File is not null)
 {
-    var last = ImportWords.Day(File.To);
+    @if (!File.HasClosingBalanceCents)
+    {
+        <p>The file doesn’t settle its balance, so look for it at the bank. The file’s last transaction is <strong>@File.LastRow.Description</strong>, <Money Cents="File.LastRow.AmountCents" /> on @ImportWords.Day(File.To).</p>
+    }
+    <input type="hidden" name="@AccountFormReader.FilledAsDebt" value="@((Values?.IsDebt ?? false) ? "true" : "false")" />
     <div class="stack stack--tight">
-        <BalanceField Name="@AccountFormReader.LatestBalance" Cents="@Latest" SavedAsDebt="@(Values?.IsDebt ?? false)" Label="@($"Balance at the end of {last}")" DebtLabel="@($"How much was owed at the end of {last}?")"
-                      Hint="@(File.HasClosingBalanceCents ? "The file’s balance after its last transaction. Change it if the bank says otherwise." : "The file doesn’t settle it. Use the bank’s balance after the file’s last transaction.")" />
+        <BalanceField Name="@AccountFormReader.LatestBalance" Cents="@Latest" SavedAsDebt="@(Values?.IsDebt ?? false)" Label="@(File.HasClosingBalanceCents ? "Latest balance" : "The balance the bank shows beside it")" DebtLabel="@(File.HasClosingBalanceCents ? "How much is owed now?" : "How much was owed straight after it?")"
+                      Hint="@(File.HasClosingBalanceCents ? $"The file’s balance after its last transaction, up to {ImportWords.Day(File.To)}. Change it if the bank shows another." : AccountText.SameDay(File.LastDayCount, "the file"))" />
     </div>
     @if (File.ProblemCount > 0) { <p class="small soft">@ImportWords.Count(File.ProblemCount, "row") in the file can’t be read. If you add @(File.ProblemCount == 1 ? "it" : "them") later, the balance needs correcting again.</p> }
 }

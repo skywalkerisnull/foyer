@@ -1107,11 +1107,17 @@ public sealed class ImportGrpcService(
         summary.From = file.Rows.Min(r => r.Date).ToProto();
         summary.To = file.Rows.Max(r => r.Date).ToProto();
         summary.TotalCents = ImportPlanner.Total(file.Rows);
+        var day = file.Rows.Max(r => r.Date);
+        var latest = file.Rows.Where(r => r.Date == day).ToList();
+        summary.LastDayCount = latest.Count;
+        // Most banks put the newest first.
+        summary.LastRow = Shown(file.Rows[0].Date >= file.Rows[^1].Date ? latest[0] : latest[^1]);
         if (file.IsWhole && file.ClosingBalanceCents is { } closing and >= -Fields.MaxCents and <= Fields.MaxCents) summary.ClosingBalanceCents = closing;
         if (file.IsWhole && file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents) summary.OpeningBalanceCents = opening;
-        summary.FirstRows.AddRange(file.Rows.Take(FirstRows)
-            .Select(r => new ImportRow { Line = r.Line, Date = r.Date.ToProto(), AmountCents = r.AmountCents, Description = r.Description }));
+        summary.FirstRows.AddRange(file.Rows.Take(FirstRows).Select(Shown));
         return summary;
+
+        static ImportRow Shown(ParsedRow r) => new() { Line = r.Line, Date = r.Date.ToProto(), AmountCents = r.AmountCents, Description = r.Description };
     }
 
     /// <summary>The accounts the file could be from, with what points to each, the likeliest first.</summary>
