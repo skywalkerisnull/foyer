@@ -166,7 +166,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         Assert.False(second.NotGivenAJobKnown);
 
         // An amount already entered for later counts: $100 more in each of March's five weeks.
-        await home.PostAsync<Envelope>($"/prospera/v1/envelopes/{kitchen.Id}:setAmount", new SetEnvelopeAmountRequest { WeeklyCents = 200_00, FromWeek = Day(2027, 3, 1) });
+        await home.PostAsync<SetEnvelopeAmountResponse>($"/prospera/v1/envelopes/{kitchen.Id}:setAmount", new SetEnvelopeAmountRequest { WeeklyCents = 200_00, FromWeek = Day(2027, 3, 1) });
         Assert.Equal(25_00, (await ProgressAsync(cupboards)).ShortCents);
 
         // It can stop, and its goals wait for it.

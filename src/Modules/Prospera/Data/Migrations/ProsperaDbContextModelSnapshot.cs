@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228163129_ShareReports";
+    public override string LastMigrationId => "20261228221629_WeekStartsOn";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -544,8 +544,6 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("budgets", t =>
                     {
                         t.HasCheckConstraint("ck_budgets_id_says_whose", "id = COALESCE(person_id, 'b0d6e7a0-5a0e-4c3e-9f5b-6a6f696e7400')");
-
-                        t.HasCheckConstraint("ck_budgets_start_week", "EXTRACT(ISODOW FROM start_week) = 1");
                     });
             });
 
@@ -753,7 +751,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("envelope_amounts", t =>
                     {
-                        t.HasCheckConstraint("ck_envelope_amounts_week", "EXTRACT(ISODOW FROM from_week) = 1 AND weekly_cents >= 0");
+                        t.HasCheckConstraint("ck_envelope_amounts_week", "weekly_cents >= 0");
                     });
             });
 
@@ -824,9 +822,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("envelopes", t =>
                     {
-                        t.HasCheckConstraint("ck_envelopes_archived_from", "EXTRACT(ISODOW FROM archived_from) = 1 AND archived_from >= start_week");
-
-                        t.HasCheckConstraint("ck_envelopes_start_week", "EXTRACT(ISODOW FROM start_week) = 1");
+                        t.HasCheckConstraint("ck_envelopes_archived_from", "archived_from >= start_week");
                     });
             });
 
@@ -2672,6 +2668,36 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("transaction_splits", t =>
                     {
                         t.HasCheckConstraint("ck_transaction_splits_amount", "amount_cents <> 0");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.WeekChangeEntity", b =>
+            {
+                b.Property<int>("Number")
+                    .HasColumnType("integer")
+                    .HasColumnName("number");
+
+                b.Property<DateTimeOffset>("ChangedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("changed_at");
+
+                b.Property<Guid>("ChangedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("changed_by");
+
+                b.Property<short>("Starts")
+                    .HasColumnType("smallint")
+                    .HasColumnName("starts");
+
+                b.Property<short>("Was")
+                    .HasColumnType("smallint")
+                    .HasColumnName("was");
+
+                b.HasKey("Number");
+
+                b.ToTable("week_changes", t =>
+                    {
+                        t.HasCheckConstraint("ck_week_changes_days", "starts BETWEEN 0 AND 6 AND was BETWEEN 0 AND 6 AND starts <> was");
                     });
             });
 

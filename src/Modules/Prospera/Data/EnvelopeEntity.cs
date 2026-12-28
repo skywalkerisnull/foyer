@@ -15,9 +15,9 @@ public sealed class EnvelopeEntity
     public EnvelopeKind Kind { get; set; }
     /// <summary>What was already set aside when it started.</summary>
     public long OpeningCents { get; set; }
-    /// <summary>The Monday it starts on.</summary>
+    /// <summary>The day it starts on: the first of a week, by the day the home's weeks started on when it was saved.</summary>
     public DateOnly StartWeek { get; set; }
-    /// <summary>The Monday it stops on; null while it goes on.</summary>
+    /// <summary>The day it stops on, the first of a week in the same way; null while it goes on.</summary>
     public DateOnly? ArchivedFrom { get; set; }
     public int Position { get; set; }
     public List<EnvelopeAmountEntity> Amounts { get; set; } = [];
@@ -27,7 +27,7 @@ public sealed class EnvelopeEntity
     public uint Version { get; set; }
 }
 
-/// <summary>An envelope's weekly amount, from a Monday until the next one.</summary>
+/// <summary>An envelope's weekly amount, from the first day of a week until the next one. It stays that day when the home's weeks start on another.</summary>
 public sealed class EnvelopeAmountEntity
 {
     public Guid EnvelopeId { get; set; }
@@ -75,8 +75,7 @@ internal sealed class EnvelopeConfiguration : IEntityTypeConfiguration<EnvelopeE
     {
         e.ToTable("envelopes", t =>
         {
-            t.HasCheckConstraint("ck_envelopes_start_week", "EXTRACT(ISODOW FROM start_week) = 1");
-            t.HasCheckConstraint("ck_envelopes_archived_from", "EXTRACT(ISODOW FROM archived_from) = 1 AND archived_from >= start_week");
+            t.HasCheckConstraint("ck_envelopes_archived_from", "archived_from >= start_week");
         });
         e.HasKey(v => v.Id);
         e.Property(v => v.Id).HasColumnName("id").ValueGeneratedNever();
@@ -99,7 +98,7 @@ internal sealed class EnvelopeAmountConfiguration : IEntityTypeConfiguration<Env
 {
     public void Configure(EntityTypeBuilder<EnvelopeAmountEntity> e)
     {
-        e.ToTable("envelope_amounts", t => t.HasCheckConstraint("ck_envelope_amounts_week", "EXTRACT(ISODOW FROM from_week) = 1 AND weekly_cents >= 0"));
+        e.ToTable("envelope_amounts", t => t.HasCheckConstraint("ck_envelope_amounts_week", "weekly_cents >= 0"));
         e.HasKey(a => new { a.EnvelopeId, a.FromWeek });
         e.Property(a => a.EnvelopeId).HasColumnName("envelope_id");
         e.Property(a => a.FromWeek).HasColumnName("from_week");

@@ -55,6 +55,7 @@ internal static class SearchPlaces
         new("New what if", "/prospera/whatif/new", "/prospera/whatif/new", "branch", "scenario add create compare"),
         new("Forecast events", "/prospera/forecast/events", "/prospera/forecast/events", "ahead", "when paid off payoff ends warnings timeline"),
         new("Forecast assumptions", "/prospera/forecast/assumptions", "/prospera/forecast/assumptions", "ahead", "inflation interest rate tax growth"),
+        new("The day budget weeks start on", "/prospera/week/starts", "/prospera/week/starts", "calendar", "week starts monday sunday first day of the week"),
         new("Budget settings", "/prospera/week/settings", "/prospera/week/settings", "week", "start week accounts in the budget"),
         new("Category rules", CategoryForms.Rules, "/prospera/categories", "rule", "automatic categorise"),
         new("Export", "/prospera/export", "/prospera/export", "export", "excel download spreadsheet backup"),

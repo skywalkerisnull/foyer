@@ -42,7 +42,7 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
         PersonEntity person;
         if (newName is not null)
         {
-            person = NewPerson(newName);
+            person = await NewPersonAsync(newName, ct);
         }
         else
         {
@@ -94,7 +94,7 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
     public override async Task<CreatePersonResponse> CreatePerson(CreatePersonRequest request, ServerCallContext context)
     {
         await current.GetAsync(context.CancellationToken);
-        var person = NewPerson(ReadName("display_name", request.DisplayName));
+        var person = await NewPersonAsync(ReadName("display_name", request.DisplayName), context.CancellationToken);
         changes.Record(RecordTypes.Person, person.Id, "created", FieldChange.Between([], Describe(person)));
         await db.SaveChangesAsync(context.CancellationToken);
         return new() { Person = ToMessage(person) };
@@ -157,11 +157,11 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
         return new() { Person = ToMessage(person) };
     }
 
-    private PersonEntity NewPerson(string name)
+    private async Task<PersonEntity> NewPersonAsync(string name, CancellationToken ct)
     {
         var person = new PersonEntity { Id = Guid.CreateVersion7(), DisplayName = name, CreatedAt = clock.GetUtcNow() };
         db.People.Add(person);
-        db.Budgets.Add(BudgetSetup.For(person, household.Today()));
+        db.Budgets.Add(BudgetSetup.For(person, await new WeekRule(db).WeekStartAsync(household.Today(), ct)));
         return person;
     }
 

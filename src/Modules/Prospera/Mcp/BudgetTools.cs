@@ -51,7 +51,7 @@ internal sealed class BudgetTools(ProsperaApiClient api, AssistantNote note, Hou
         + "This week also has what is left in each envelope, and how much is safe to spend until the next pay and how that was worked out. Earlier weeks and this month so far can't be asked about.")]
     public async Task<BudgetFigures> BudgetAsync(
         [Description("The budget's id from get_overview. Leave out for the joint budget.")] string budget = "",
-        [Description("A month that is over, YYYY-MM. Leave out for this week, Monday to Sunday.")] string month = "",
+        [Description("A month that is over, YYYY-MM. Leave out for this week, which starts on the day the home chose.")] string month = "",
         CancellationToken ct = default)
     {
         // One kind of stretch for what is over. With weeks too, a month less its weeks is a day or two; and what an envelope carried

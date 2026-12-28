@@ -10,10 +10,11 @@
     <p><PanelLink Class="tap" Href="/prospera/week/setup">Start from what you spend</PanelLink></p>
     <PostForm Action="/prospera/week/add" Submit="Add envelope" Cancel="true" Said="Envelope added">
         <input type="hidden" name="budget_id" value="@read.At.Budget.Id" />
+        <input type="hidden" name="week_number" value="@read.At.Budget.WeekNumber" />
         <EnvelopeFields All="envelopes" Names="read.Names" BudgetAccounts="@(read.Names.Budgets.SelectMany(b => b.AccountIds).ToHashSet())">
             <Field Name="weekly_cents" Label="Each week" Money="true" Hint="You can change it from any week on." autocomplete="off" />
             <Field Name="opening_cents" Label="Already set aside (optional)" Money="true" autocomplete="off" />
-            <Field Name="start_week" Label="First week" Type="date" Value="@DayText.ForInput(FirstWeek)" Hint="Any day in it. Weeks start on Monday." />
+            <Field Name="start_week" Label="First week" Type="date" Value="@DayText.ForInput(FirstWeek)" Hint="@($"Any day in it. Weeks start on {read.At.Budget.WeekStarts.ToDay()}.")" />
         </EnvelopeFields>
     </PostForm>
 </PanelPage>
