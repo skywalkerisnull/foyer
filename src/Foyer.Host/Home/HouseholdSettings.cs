@@ -389,9 +389,14 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     /// <summary>Takes back the home's choice, if it's still the one that was seen. Looked at with the version held, so nothing newer slips in between.</summary>
     /// <param name="seen">Null when it doesn't matter what it was.</param>
     /// <param name="subject">Whose, or null for the home's.</param>
-    public Task PutBackAsync(Setting setting, string? seen, Asker who, CancellationToken ct, string? subject = null) =>
-        WriteAsync([new(setting.Id, subject is null ? From.Household : From.Subject, said => seen is null || said.Value is null || said.Value == seen ? said with { Value = null }
-            : throw new SettingRefusedException($"{setting.Title} was changed to {SettingWords.Of(setting, said.Value)} since that page was opened, so it wasn't put back."), null, subject ?? "")], who, ct);
+    public Task PutBackAsync(Setting setting, string? seen, Asker who, CancellationToken ct, string? subject = null)
+    {
+        // An order as they were shown it, which may name fewer (OrderSeen).
+        return WriteAsync([new(setting.Id, subject is null ? From.Household : From.Subject, said => seen is null || said.Value is null || said.Value == seen || Shown(said.Value) == seen ? said with { Value = null }
+            : throw new SettingRefusedException($"{setting.Title} was changed to {SettingWords.Of(setting, Shown(said.Value))} since that page was opened, so it wasn't put back."), null, subject ?? "")], who, ct);
+
+        string Shown(string value) => setting.Kind == SettingKind.Order ? setting.Read(value) ?? "" : value;
+    }
 
     /// <summary>Everything chosen for a subject that's gone, features this version no longer has among them.</summary>
     public async Task ForgetAsync(string part, string subject, CancellationToken ct)

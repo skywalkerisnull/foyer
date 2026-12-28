@@ -107,6 +107,22 @@ public sealed class HomeSettingsTests
         Assert.Null(new ModuleSet([new Alpha()], new ConfigurationBuilder().Build()).Order);
     }
 
+    [Fact]
+    [Setting("home.parts_order")]
+    public void The_order_names_no_part_thats_closed_and_leaves_it_where_it_was()
+    {
+        var order = new ModuleSet([new Alpha(), new Beta(), new Gamma()], new ConfigurationBuilder().Build()).Order!;
+        var closed = new HashSet<string> { "beta" };
+        Assert.Equal(("alpha,gamma", "alpha,gamma"), (OrderSeen.Of(order, closed).Usual, OrderSeen.Value(order, closed, "beta,alpha,gamma")));
+        Assert.DoesNotContain(OrderSeen.Of(order, closed).Choices!, c => c.Value == "beta");
+        Assert.Equal("beta,gamma,alpha", OrderSeen.Kept(order, closed, "gamma,alpha", "beta,alpha,gamma"));
+        Assert.Equal("gamma,beta,alpha", OrderSeen.Kept(order, closed, "gamma,alpha", "alpha,beta,gamma"));
+        // Named all the same, it's no different from one there isn't.
+        Assert.Equal(OrderSeen.Kept(order, closed, "nothing,gamma,alpha", "alpha,beta,gamma"), OrderSeen.Kept(order, closed, "beta,gamma,alpha", "alpha,beta,gamma"));
+        Assert.False(OrderSeen.Offered(order, new HashSet<string> { "beta", "gamma" }));
+        Assert.Equal((true, "beta,alpha,gamma"), (OrderSeen.Offered(order, new HashSet<string>()), OrderSeen.Value(order, new HashSet<string>(), "beta,alpha,gamma")));
+    }
+
     [Theory]
     [Setting("home.quiet")]
     [Setting("home.quiet_from")]

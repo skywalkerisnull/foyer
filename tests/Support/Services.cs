@@ -25,12 +25,32 @@ public sealed class Services : IAsyncLifetime
     /// <summary>The same provider, whose sign-ins last a few seconds.</summary>
     public string ShortIssuer => Issuer + "-short";
 
+    /// <summary>One whose tokens say what Entra's do, for a browser and an app alike: a subject that says nothing, a name, a username and an "oid". An app signs in as someone by their subject.</summary>
+    public string LikeEntra => Issuer + "-entra";
+
+    /// <summary>Those it knows, by subject.</summary>
+    public static readonly IReadOnlyList<(string Subject, string Name, string Username, string ObjectId)> InEntra =
+    [
+        ("Zq3x-Alx_7fKd20aVnT", "Alex Example", "alex.example@example.com", "6f0c1a52-0000-4000-8000-0000000000a1"), ("Hw81-Smm_e5Rb93cYpL", "Sam Example", "sam.example@example.com", "6f0c1a52-0000-4000-8000-0000000000a2"),
+        ("Nt46-Joo_u2Mg58dXsQ", "Jo Example", "jo.example@example.com", "6f0c1a52-0000-4000-8000-0000000000a3"), ("Kc29-Oth_r8Wj17eBzU", "Alex Other", "alex.other@example.com", "6f0c1a52-0000-4000-8000-0000000000b1"),
+        ("Pv57-Wil_y4Lh36fCxE", "Wilhelmina Other", "wilhelmina.other@example.com", "6f0c1a52-0000-4000-8000-0000000000b2"),
+    ];
+
     private static byte[] Provider()
     {
         var config = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "mock-oidc.json")))!;
         var brief = config["tokenCallbacks"]![0]!.DeepClone();
         (brief["issuerId"], brief["tokenExpiry"]) = ("foyer-short", 8);
         config["tokenCallbacks"]!.AsArray().Add(brief);
+        config["tokenCallbacks"]!.AsArray().Add(new JsonObject
+        {
+            ["issuerId"] = "foyer-entra", ["tokenExpiry"] = 43200,
+            ["requestMappings"] = new JsonArray([.. from who in InEntra from param in new[] { "subject", "client_id" } select new JsonObject
+            {
+                ["requestParam"] = param, ["match"] = who.Subject,
+                ["claims"] = new JsonObject { ["sub"] = who.Subject, ["aud"] = new JsonArray("foyer-web", "foyer-api"), ["roles"] = new JsonArray("parent"), ["name"] = who.Name, ["preferred_username"] = who.Username, ["oid"] = who.ObjectId },
+            }]),
+        });
         return System.Text.Encoding.UTF8.GetBytes(config.ToJsonString());
     }
 

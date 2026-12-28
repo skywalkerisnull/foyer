@@ -159,7 +159,7 @@ public sealed class WeatherTests(Services services)
         await SayAsync(alex, Hollow);
         await FetchAsync(foyer, Fetched);
         foyer.Weather.Instead = (HttpStatusCode.InternalServerError, "Sorry");
-        await DoAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours', next_fetch_at = now()");
+        await DoAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours', hours_at = now() - interval '7 hours', next_fetch_at = now()");
         await FetchAsync(foyer, "failures = 1 AND next_fetch_at BETWEEN now() + interval '10 minutes' AND now() + interval '16 minutes'");
         var weather = await ReadAsync(alex);
         Assert.True(weather.GetProperty("stale").GetBoolean());
@@ -208,7 +208,7 @@ public sealed class WeatherTests(Services services)
         await SayAsync(alex, Hollow);
         await FetchAsync(foyer, Fetched);
         Assert.Contains("The next two days", await browser.GetStringAsync("/weather", Ct), StringComparison.Ordinal);
-        await DoAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '25 hours'");
+        await DoAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '25 hours', hours_at = now() - interval '25 hours'");
         var page = await browser.GetStringAsync("/weather", Ct);
         Assert.Contains("No weather since", page, StringComparison.Ordinal);
         Assert.DoesNotContain("The next two days", page, StringComparison.Ordinal);

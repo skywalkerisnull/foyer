@@ -140,7 +140,7 @@ public sealed class HouseWeatherTests(Services services)
         else if (what == "refused") foyer.Outside.HouseTokenGood = false;
         else if (what == "removed") Assert.True(foyer.Outside.HouseSays.TryRemove("/api/states/weather.home", out var gone));
         else (await alex.DeleteAsync("/v1/connections/home-assistant", Ct)).EnsureSuccessStatusCode();
-        await DoAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours', next_fetch_at = now()");
+        await DoAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours', hours_at = now() - interval '7 hours', next_fetch_at = now()");
         await FetchAsync(foyer, "failures = 1");
         var weather = await ReadAsync(alex);
         Assert.Equal((said, true), (weather.GetProperty("trouble").GetString(), weather.GetProperty("stale").GetBoolean()));
@@ -202,6 +202,43 @@ public sealed class HouseWeatherTests(Services services)
         Assert.InRange(weather.GetProperty("hours").GetArrayLength(), hours - 1, hours + 1);
         Assert.InRange(weather.GetProperty("days").GetArrayLength(), days - 1, days + 1);
         Assert.Equal(31, weather.GetProperty("days").EnumerateArray().Last().GetProperty("maxC").GetDouble());
+    }
+
+    /// <summary>The days came and the hours didn't, or the other way about: what was kept is as old as it was, and says so.</summary>
+    [Theory]
+    [InlineData("hourly")]
+    [InlineData("daily")]
+    public async Task What_was_kept_isnt_said_to_be_new(string kind)
+    {
+        var (foyer, alex) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = alex;
+        await FetchAsync(foyer);
+        Assert.True(foyer.Outside.HouseSays.TryRemove($"{Forecasts} {kind}", out var gone));
+        var hourly = kind == "hourly";
+        // The days are for hotter weather now.
+        if (hourly) foyer.Outside.HouseSays[Forecasts + " daily"] = foyer.Outside.HouseSays[Forecasts + " daily"].Replace("31", "36", StringComparison.Ordinal);
+        await DoAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours', hours_at = now() - interval '7 hours', next_fetch_at = now()");
+        await FetchAsync(foyer, "trouble LIKE '%didn''t give%'");
+        var weather = await ReadAsync(alex);
+        double Old(string name) => (DateTimeOffset.UtcNow - weather.GetProperty(name).GetDateTimeOffset()).TotalHours;
+        var (kept, given) = hourly ? ("hoursFetchedAt", "daysFetchedAt") : ("daysFetchedAt", "hoursFetchedAt");
+        Assert.InRange(Old(kept), 6.9, 7.1);
+        Assert.InRange(Old(given), -0.1, 0.1);
+        Assert.InRange(Old("fetchedAt"), 6.9, 7.1);
+        Assert.True(weather.GetProperty("stale").GetBoolean());
+        using var browser = await foyer.SignInAsync("alex");
+        Assert.Contains(hourly ? "By the hour: Weather from 7 hours ago" : "Weather from 7 hours ago", WebUtility.HtmlDecode(await browser.GetStringAsync("/weather", Ct)), StringComparison.Ordinal);
+        if (!hourly) return;
+        // Tomorrow is as the days have it, not added up from the hours before.
+        var tomorrow = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(10)).AddDays(1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(36, weather.GetProperty("days").EnumerateArray().Single(d => d.GetProperty("day").GetString() == tomorrow).GetProperty("maxC").GetDouble());
+
+        // Once the hours come again, all of it is new.
+        Furnish(foyer);
+        await DoAsync(foyer, "UPDATE home.weather_place SET next_fetch_at = now()");
+        await FetchAsync(foyer, "trouble = '' AND hours_at > now() - interval '1 minute'");
+        Assert.False((await ReadAsync(alex)).GetProperty("stale").GetBoolean());
     }
 
     [Fact]

@@ -7,8 +7,8 @@ import "google/api/annotations.proto";
 option csharp_namespace = "Foyer.Contracts.Home.V1";
 
 // The people in the household, shared by every part. Anyone in the household can read them; only adults add, change or
-// remove them. A sign-in is linked to a person as it arrives: the oldest person without one who has the same first name,
-// else a new person.
+// remove them. A sign-in is linked to a person as it arrives: the oldest person without one who has the same first name
+// and may ever sign in, else a new person.
 //
 // What someone may do always comes from their sign-in, never from a person's role here.
 service PeopleService {
@@ -34,7 +34,7 @@ service PeopleService {
     };
   }
 
-  // Replaces a person's name, role and colour. Their sign-in is unchanged.
+  // Replaces a person's name, role and colour, and their birth year and never_signs_in when given. Their sign-in is unchanged.
   rpc UpdatePerson(UpdatePersonRequest) returns (UpdatePersonResponse) {
     option (google.api.http) = {
       put: "/v1/people/{person.id}"
@@ -68,6 +68,11 @@ message Person {
   bool has_sign_in = 5;
   // Whether that sign-in is the caller's. Set by the server.
   bool is_me = 6;
+  // The year they were born, for their age. 0 when nobody has said. Left out of a change, it stays as it was.
+  optional int32 birth_year = 7;
+  // Someone who won't be signing in, such as a baby: no sign-in is ever linked to them. Left out of a change, it stays as it was.
+  // Can't be true of someone who has a sign-in.
+  optional bool never_signs_in = 8;
 }
 
 message ListPeopleRequest {}

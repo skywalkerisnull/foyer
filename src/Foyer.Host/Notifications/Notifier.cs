@@ -36,7 +36,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
                             where p.Subject != null && letIn != false && (letIn == true || !part.LetInOnly)
                             select new { p.Id, p.Subject, p.SignedInAsAdult, LetIn = letIn, Phone = db.PushDevices.Any(d => d.PersonId == p.Id && d.Enabled && (d.IsAdult || !part.NoChildren && (!part.AdultsOnly || letIn == true))) }).ToListAsync(ct);
         // Whoever has it on and a phone; and for what's listed, whoever can open the part.
-        return [.. people.Where(p => p.Phone && settings.Get(NotificationSettings.IsOn(key, kind), p.Id) || kind.Listed > TimeSpan.Zero && MayOpen(part, p.SignedInAsAdult, p.LetIn)).Select(p => new Listener(p.Subject!, LeadOf(key, kind, p.Id)))];
+        return [.. people.Where(p => p.Phone && settings.Get(NotificationSettings.IsOn(key, kind), p.Id) || kind.Listed > TimeSpan.Zero && MayOpen(part, p.SignedInAsAdult, p.LetIn)).Select(p => new Listener(p.Subject!, LeadOf(key, kind, p.Id), p.Id))];
     }
 
     public async Task<bool> SendOnceAsync(string module, NotificationKind kind, string subject, string about, DateTimeOffset due, Notice notice, CancellationToken ct)

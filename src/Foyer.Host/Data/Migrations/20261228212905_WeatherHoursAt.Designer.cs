@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20261228202726_HeldInQuiet")]
-partial class _20261228202726_HeldInQuiet
+[Migration("20261228212905_WeatherHoursAt")]
+partial class _20261228212905_WeatherHoursAt
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -535,6 +535,28 @@ partial class _20261228202726_HeldInQuiet
                 b.ToTable("heard_back", "home");
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.HouseholdEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.HasKey("Id");
+
+                b.ToTable("households", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -712,6 +734,42 @@ partial class _20261228202726_HeldInQuiet
                 b.ToTable("lumen_use", "home");
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.MembershipEntity", b =>
+            {
+                b.Property<Guid>("HouseholdId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<DateOnly?>("EndsOn")
+                    .HasColumnType("date")
+                    .HasColumnName("ends_on");
+
+                b.Property<short>("Kind")
+                    .HasColumnType("smallint")
+                    .HasColumnName("kind");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.HasKey("HouseholdId", "PersonId");
+
+                b.HasIndex("PersonId");
+
+                b.ToTable("memberships", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_memberships_kind", "kind IN (1, 2, 3)");
+                    });
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.ModelUseEntity", b =>
             {
                 b.Property<string>("Use")
@@ -856,26 +914,11 @@ partial class _20261228202726_HeldInQuiet
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("due_at");
 
-                b.Property<bool>("Held")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(false)
-                    .HasColumnName("held");
-
-                b.Property<string>("Item")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)")
-                    .HasColumnName("item");
-
                 b.Property<DateTimeOffset>("SentAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("sent_at");
 
                 b.HasKey("PersonId", "Kind", "About", "DueAt");
-
-                b.HasIndex("PersonId")
-                    .HasDatabaseName("ix_notifications_sent_held")
-                    .HasFilter("held");
 
                 b.HasIndex("SentAt");
 
@@ -974,6 +1017,10 @@ partial class _20261228202726_HeldInQuiet
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<short?>("BirthYear")
+                    .HasColumnType("smallint")
+                    .HasColumnName("birth_year");
+
                 b.Property<short>("Colour")
                     .HasColumnType("smallint")
                     .HasColumnName("colour");
@@ -998,6 +1045,12 @@ partial class _20261228202726_HeldInQuiet
                     .HasMaxLength(40)
                     .HasColumnType("character varying(40)")
                     .HasColumnName("name_key");
+
+                b.Property<bool>("NeverSignsIn")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("never_signs_in");
 
                 b.Property<short>("Role")
                     .HasColumnType("smallint")
@@ -1362,6 +1415,65 @@ partial class _20261228202726_HeldInQuiet
                 b.ToTable("settings_version", "home");
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.SignInEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Issuer")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("issuer");
+
+                b.Property<DateTimeOffset>("LinkedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("linked_at");
+
+                b.Property<string>("LinkedBy")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("linked_by");
+
+                b.Property<string>("ObjectId")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("object_id");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("subject");
+
+                b.Property<bool>("Unconfirmed")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("unconfirmed");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PersonId")
+                    .IsUnique();
+
+                b.HasIndex("Issuer", "ObjectId")
+                    .IsUnique()
+                    .HasFilter("object_id IS NOT NULL");
+
+                var index = b.HasIndex("Issuer", "Subject")
+                    .IsUnique();
+
+                NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
+
+                b.ToTable("sign_ins", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.VapidKeyEntity", b =>
             {
                 b.Property<short>("Id")
@@ -1544,6 +1656,10 @@ partial class _20261228202726_HeldInQuiet
                     .HasMaxLength(255)
                     .HasColumnType("character varying(255)")
                     .HasColumnName("gust_sensor");
+
+                b.Property<DateTimeOffset?>("HoursAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("hours_at");
 
                 b.Property<string>("HouseCredit")
                     .HasMaxLength(200)
@@ -1774,6 +1890,21 @@ partial class _20261228202726_HeldInQuiet
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.MembershipEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.HouseholdEntity", null)
+                    .WithMany()
+                    .HasForeignKey("HouseholdId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.NoticeEntity", b =>
             {
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
@@ -1851,6 +1982,15 @@ partial class _20261228202726_HeldInQuiet
                     .WithMany()
                     .HasForeignKey("PersonId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.SignInEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Foyer.Host.Data.WeatherPlaceEntity", b =>

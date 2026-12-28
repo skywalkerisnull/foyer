@@ -13,6 +13,7 @@ public sealed class ModuleSet
 
     /// <summary>"Foyer itself", where something belongs to no part.</summary>
     public const string Home = "home";
+    public const string OrderId = "home.parts_order";
 
     /// <summary>Every setting this image knows, Foyer's own first, with whose it is.</summary>
     public IReadOnlyList<(string Part, Setting Setting)> Settings { get; }
@@ -76,7 +77,7 @@ public sealed class ModuleSet
         if (Foyer.Host.Home.HomeSettings.All.Select(s => (Part: Home, s.Key)).Concat(Known.SelectMany(m => (m.Settings ?? []).Select(s => (Part: m.Id, s.Key)))).FirstOrDefault(s => s.Key is not null && !ServersOwn.Allows(s.Part, s.Key)) is { Key: { } theirs }) throw new InvalidOperationException($"'{theirs}' isn't the household's to set.");
         if (Known.Count > 1)
         {
-            Order = Setting.Order("home.parts_order", null, "Order of the parts", "In the switcher and on Home.", [.. Known.Select(m => (m.Id, m.Name))]) with { Lowest = SettingLevel.Person, Group = "How it looks" };
+            Order = Setting.Order(OrderId, null, "Order of the parts", "In the switcher and on Home.", [.. Known.Select(m => (m.Id, m.Name))]) with { Lowest = SettingLevel.Person, Group = "How it looks" };
         }
 
         Settings = [.. Foyer.Host.Home.HomeSettings.All.Concat(Order is null ? [] : [Order]).Select(s => (Home, s)), .. Known.SelectMany(m => (m.Settings ?? []).Concat((m.Models ?? []).Select(Lumen.LumenSettings.ADayOf)).Select(s => (m.Id, s)))];

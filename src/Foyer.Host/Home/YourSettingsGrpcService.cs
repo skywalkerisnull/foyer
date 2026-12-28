@@ -8,8 +8,11 @@ using Contract = Foyer.Contracts.Home.V1.YourSetting;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class YourSettingsGrpcService(HouseholdSettings house, SettingsReader reader, ModuleSet modules, PartsStore parts, PersonDirectory people, IConfiguration configuration) : YourSettingsService.YourSettingsServiceBase
+internal sealed class YourSettingsGrpcService(HouseholdSettings house, SettingsReader reader, ModuleSet modules, PartsStore parts, PersonDirectory people, LettingIn letting, IConfiguration configuration) : YourSettingsService.YourSettingsServiceBase
 {
+    /// <summary>The parts closed to them, once <see cref="TheirsAsync"/> has looked.</summary>
+    private IReadOnlySet<string> closed = new HashSet<string>();
+
     public override async Task<ListYourSettingsResponse> ListYourSettings(ListYourSettingsRequest request, ServerCallContext context)
     {
         var who = await WhoAsync(context);
@@ -23,7 +26,8 @@ internal sealed class YourSettingsGrpcService(HouseholdSettings house, SettingsR
         var who = await WhoAsync(context);
         if ((await TheirsAsync(who, context)).FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting } found) throw RpcErrors.NotFound("Setting");
         if (request.HasValue && SettingRules.Twice(setting, request.Value) is { } twice) throw RpcErrors.Invalid("value", twice);
-        var value = request.HasValue ? setting.Read(request.Value) ?? throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.") : null;
+        var value = request.HasValue ? OrderSeen.Of(setting, closed).Read(request.Value) ?? throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.") : null;
+        if (value is not null) value = OrderSeen.Kept(setting, closed, value, reader.Work(setting, who.Id!.Value).Value);
         try
         {
             await house.WriteAsync([SettingChange.Value(setting.Id, From.Person, value, who.Id)], who, context.CancellationToken);
@@ -51,10 +55,11 @@ internal sealed class YourSettingsGrpcService(HouseholdSettings house, SettingsR
     private async Task<List<(string Part, Foyer.Setting Setting)>> TheirsAsync(Asker who, ServerCallContext context)
     {
         var theirs = new List<(string, Foyer.Setting)>();
+        closed = await letting.ClosedToAsync(context.GetHttpContext().User, context.CancellationToken);
         foreach (var (part, setting) in modules.Settings)
         {
             // Where someone is matters to their time zone, so it's asked for by itself.
-            if (setting.Id == HomeSettings.TimeZone.Id || Notifications.NotificationSettings.KindOf(setting.Id) is not null || !SettingRules.MaySet(setting, From.Person, who, own: true)) continue;
+            if (setting.Id == HomeSettings.TimeZone.Id || Notifications.NotificationSettings.KindOf(setting.Id) is not null || !SettingRules.MaySet(setting, From.Person, who, own: true) || !OrderSeen.Offered(setting, closed)) continue;
             if (part == ModuleSet.Home || await parts.StateAsync(part, context.GetHttpContext().User, ct: context.CancellationToken) != PartState.Hidden) theirs.Add((part, setting));
         }
 
@@ -66,11 +71,13 @@ internal sealed class YourSettingsGrpcService(HouseholdSettings house, SettingsR
         var worked = reader.Work(setting, me);
         var contract = new Contract
         {
-            Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1), Value = worked.Value, Household = reader.Work(setting, Whom.Home).Value,
+            Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1), Value = Seen(worked.Value), Household = Seen(reader.Work(setting, Whom.Home).Value),
             Least = worked.Bounds.Least, Most = worked.Bounds.Most, Locked = worked.Locked is { } level && level < From.Person,
         };
-        if (reader.Kept.Says(setting.Id, From.Person, me)?.Value is { } chosen) contract.Chosen = chosen;
-        contract.Choices.AddRange((setting.Choices ?? []).Where(c => worked.Bounds.Choices?.Contains(c.Value, StringComparer.Ordinal) != false).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }));
+        if (reader.Kept.Says(setting.Id, From.Person, me)?.Value is { } chosen) contract.Chosen = Seen(chosen);
+        contract.Choices.AddRange((OrderSeen.Of(setting, closed).Choices ?? []).Where(c => worked.Bounds.Choices?.Contains(c.Value, StringComparer.Ordinal) != false).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }));
         return contract;
+
+        string Seen(string value) => OrderSeen.Value(setting, closed, value);
     }
 }
