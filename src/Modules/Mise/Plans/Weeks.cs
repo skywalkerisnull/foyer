@@ -2,13 +2,18 @@ using System.Globalization;
 
 namespace Mise.Server.Plans;
 
-/// <summary>The household plans Saturday to Friday: the big shop is on Saturday.</summary>
+/// <summary>Weeks of the plan and its shopping list. They start on the home's day (<see cref="WeekRule"/>), Saturday until somebody says otherwise: the big shop is on Saturday.</summary>
 public static class Weeks
 {
-    public const DayOfWeek FirstDay = DayOfWeek.Saturday;
     private const string Format = "yyyy-MM-dd";
 
-    public static DateOnly StartOf(DateOnly date) => date.AddDays(-(((int)date.DayOfWeek - (int)FirstDay + 7) % 7));
+    public static DateOnly StartOf(DateOnly date, DayOfWeek first) => date.AddDays(-(((int)date.DayOfWeek - (int)first + 7) % 7));
+
+    /// <summary>
+    /// The day that says which week a form is for. The day halfway through is in the same list's week whichever day weeks start on later (<see cref="WeekChange"/>),
+    /// so a page left open, or a tick waiting on a phone, still finds its list.
+    /// </summary>
+    public static DateOnly Middle(DateOnly weekStart) => weekStart.AddDays(3);
 
     public static IEnumerable<DateOnly> Days(DateOnly weekStart) => Enumerable.Range(0, 7).Select(weekStart.AddDays);
 

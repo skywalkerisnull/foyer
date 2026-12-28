@@ -40,6 +40,10 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
     internal Task<IReadOnlyList<FromPart<Subjects>>> SubjectsAsync(ClaimsPrincipal user, CancellationToken ct, string? part = null) =>
         AskAsync(user, "_parts/feature-subjects", (r, c) => r.Content.ReadFromJsonAsync<Subjects>(c), ct, only: p => modules.HasSubjects(p.Id) && (part is null || p.Id == part));
 
+    /// <summary>The settings parts keep themselves, by id. One that isn't here couldn't be asked for.</summary>
+    internal async Task<IReadOnlyDictionary<string, KeptByPart>> KeptAsync(ClaimsPrincipal user, IReadOnlyCollection<string> of, CancellationToken ct) => of.Count == 0 ? new Dictionary<string, KeptByPart>()
+        : (await AskAsync(user, "_parts/settings", (r, c) => r.Content.ReadFromJsonAsync<List<KeptByPart>>(c), ct, only: Only(of))).SelectMany(p => p.Answer ?? []).ToDictionary(k => k.Id, StringComparer.Ordinal);
+
     /// <summary>Goes on only if there's such a subject, as far as they may know.</summary>
     internal async Task SubjectAsync(ClaimsPrincipal user, string part, string subject, CancellationToken ct)
     {

@@ -67,7 +67,7 @@ public static class MoveText
     /// week); and the vote it closes. Only recipe meals are bought, so only they get the freshness and shopping lines.
     /// </summary>
     public static IReadOnlyList<(AlertTone Tone, string Text)> Consequences(MealEntry e, DateOnly to, IReadOnlyList<MealEntry> leftovers,
-        bool weekShopped, bool closesVote)
+        bool weekShopped, bool closesVote, DayOfWeek weekStarts)
     {
         var lines = new List<(AlertTone, string)>();
         if (!Weeks.TryParse(e.Date, out var from)) return lines;
@@ -87,7 +87,7 @@ public static class MoveText
             }
 
             if (weekShopped) lines.Add((AlertTone.Info, "Already on this week's shopping. It won't be bought again."));
-            else if (Weeks.StartOf(to) != Weeks.StartOf(from)) lines.Add((AlertTone.Info, "It moves to that week's shopping list."));
+            else if (Weeks.StartOf(to, weekStarts) != Weeks.StartOf(from, weekStarts)) lines.Add((AlertTone.Info, "It moves to that week's shopping list."));
         }
 
         if (closesVote) lines.Add((AlertTone.Info, $"{MealText.DayName(to)}'s vote closes."));

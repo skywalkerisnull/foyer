@@ -23,7 +23,9 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   `/offline/data`'s `ways`, and they're part of every stamp. How roasts are liked is only ever one of what the guide offers; a done timer always rings once. How long leftovers keep in the fridge (3 days), meat's bench
   time and probe temperatures are food safety, so never settings.
 - **Permissions** — `MisePolicies`: `mise.plan` (also marking others out), `mise.recipes`, `mise.shopping`, `mise.freezer` (also marking cooked), `mise.kitchen` (people, takeaway, roast guides); "parent" below means someone who has the one that fits. Pages take what they need (`PlanMay`, `CanEdit`, `CanShop`), offline data carries `canPlan` and `canMarkCooked`.
-- **Plans** — `MealPlanGrpcService` (`proto/mise/plans/v1`). Weeks run **Saturday–Friday** (`Plans/Weeks.cs`); any
+- **Plans** — `MealPlanGrpcService` (`proto/mise/plans/v1`). Weeks start on the home's day, usually **Saturday**
+  (`mise.week_starts`, kept in `week_changes` and read from `WeekRule`; never from the settings). Whatever writes a week's column calls `WeekRule.HoldAsync` first in its transaction and works the week out after it.
+  `/mise/week` changes the day (`WeekChange`, pure; `WeekStartGrpcService`): begun lists keep their meals and are renamed, the rest go by date. The shopping list's forms name the week's middle day. Any
   date in a week addresses it. Entries are PLANNED or CANDIDATE: parents add candidates, anyone votes (one vote per
   person per day+slot, re-voting withdraws), `:choose` (`mise.plan`) plans one and drops the rest. The shopping list is
   built on read by the pure `ShoppingListBuilder` from PLANNED entries only; only pantry ticks are stored.

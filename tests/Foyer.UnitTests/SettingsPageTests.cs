@@ -346,6 +346,23 @@ public sealed partial class SettingsPageTests
         Assert.Equal(80, SettingsView.Of(new('x', 300), "else").Search!.Length);
     }
 
+    /// <summary>One that changes what's recorded is changed on its part's own page, and never guessed at while the part is away.</summary>
+    [Fact]
+    public async Task One_its_part_keeps_leads_to_the_parts_page()
+    {
+        var kept = Seats();
+        (kept.OwnPage, kept.YoursToChange) = ("/alpha/seats", true);
+        var row = await RowAsync(kept);
+        Assert.Contains("href=\"/alpha/seats\"", row);
+        Assert.DoesNotContain("<form", row);
+        kept.YoursToChange = false;
+        Assert.DoesNotContain("href=", await RowAsync(kept));
+        (kept.OwnPage, kept.ValueUnavailable) = ("", true);
+        row = await DrawAsync<SettingRowForm>(new() { ["Of"] = kept, ["Part"] = "Alpha", ["Zone"] = Brisbane });
+        Assert.Contains("Alpha isn't running just now.", System.Net.WebUtility.HtmlDecode(row));
+        Assert.DoesNotContain("<form", row);
+    }
+
     [Fact]
     public async Task Someones_own_is_beside_the_homes()
     {

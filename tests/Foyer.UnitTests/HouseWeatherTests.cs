@@ -190,6 +190,8 @@ public sealed class HouseWeatherTests
         Assert.Equal((16m, 32m, 5m, true), (kept[1].MinC, kept[1].MaxC, kept[1].RainMm, kept[1].Et0Rough));
         // Without a low there's nothing to work it out from.
         Assert.Equal((33m, null, null, false), (kept[2].MaxC, kept[2].MinC, kept[2].Et0Mm, kept[2].Et0Rough));
+        // Hours kept from an earlier forecast don't go before the days that have just come.
+        Assert.Equal(32m, WeatherRules.Complete([added[0], new() { Day = first.AddDays(1), Hours = 24, MinC = 10, MaxC = 21 }], given, [], -27.5, after: first)[1].MaxC);
         // The evening's forecast may no longer have today in it.
         Assert.Equal(29m, Assert.Single(WeatherRules.Complete([new() { Day = first, Hours = 9, MaxC = 21 }], [], [added[0]], -27.5)).MaxC);
     }

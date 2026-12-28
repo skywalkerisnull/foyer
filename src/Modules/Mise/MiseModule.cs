@@ -59,6 +59,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
     {
         services.AddModuleDatabaseOfItsOwn<MiseDbContext>(configuration, Id);
         services.Configure<ColesOptions>(configuration.GetSection(ColesOptions.Section));
+        services.AddSingleton<WeekRule>();
         services.AddScoped<PersonDirectory>();
         services.AddScoped<MealServings>();
         services.AddScoped<MealCooking>();
@@ -81,12 +82,14 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         AddClient(services, configuration);
         services.AddScoped<ISearch, RecipeSearch>();
         services.AddScoped<IDates, MealDates>();
+        services.AddScoped<IKeepsSettings, WeekStartKept>();
     }
 
     public void Map(IEndpointRouteBuilder routes)
     {
         routes.MapGrpcService<RecipeGrpcService>();
         routes.MapGrpcService<MealPlanGrpcService>();
+        routes.MapGrpcService<WeekStartGrpcService>();
         routes.MapGrpcService<FreezerGrpcService>();
         routes.MapGrpcService<TakeawayGrpcService>();
         routes.MapGrpcService<SavedMealGrpcService>();
@@ -104,5 +107,10 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         routes.MapShellParts();
     }
 
-    public Task MigrateAsync(IServiceProvider services, CancellationToken ct) => ModuleDatabase.MigrateItsOwnAsync<MiseDbContext>(services, Id, ct);
+    public async Task MigrateAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await ModuleDatabase.MigrateItsOwnAsync<MiseDbContext>(services, Id, ct);
+        await using var scope = services.CreateAsyncScope();
+        await services.GetRequiredService<WeekRule>().ReadAsync(scope.ServiceProvider.GetRequiredService<MiseDbContext>(), ct);
+    }
 }

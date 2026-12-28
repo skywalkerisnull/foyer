@@ -3,7 +3,7 @@ namespace Foyer;
 /// <summary>
 /// The weather where home is, for any part, wherever it runs (ADR-0015). Foyer fetches it, from the household's Home Assistant or Open-Meteo; a part never does. Null until an adult has said where home is.
 /// Many sources lack gusts, humidity or the chance of rain: a figure that isn't there is null, and a rule that needs it can't say.
-/// Look at its age before acting on it, and show <see cref="HomeWeather.Credit"/> with any of it.
+/// Take it <see cref="HomeWeather.Within"/> an age before acting on it, and show <see cref="HomeWeather.Credit"/> with any of it.
 /// </summary>
 public interface IWeather
 {
@@ -16,7 +16,7 @@ public enum Climate { Unknown, Tropical, Subtropical, WarmTemperate, CoolTempera
 
 /// <param name="Climate">Chosen by an adult, else what it looks like.</param>
 /// <param name="Latitude">To a tenth of a degree, for the sun.</param>
-/// <param name="FetchedAt">Null: not yet.</param>
+/// <param name="FetchedAt">When its days were. Null: not yet.</param>
 /// <param name="Usual">Empty until it's been worked out.</param>
 /// <param name="FirstFrost">The usual first one: only its month and day mean anything. Null when there's no usual frost.</param>
 /// <param name="Credit">Whom to thank, wherever any of it is shown, linked to <paramref name="CreditUrl"/> when that isn't empty.</param>
@@ -24,6 +24,15 @@ public enum Climate { Unknown, Tropical, Subtropical, WarmTemperate, CoolTempera
 public sealed record HomeWeather(string Town, Climate Climate, double Latitude, double Longitude, DateTimeOffset? FetchedAt, IReadOnlyList<WeatherHour> Hours, IReadOnlyList<WeatherDay> Days, IReadOnlyList<ClimateMonth> Usual, DateOnly? FirstFrost, DateOnly? LastFrost,
     string Credit, string CreditUrl, string Trouble)
 {
+    /// <summary>When its hours were fetched: a source can give the days and not the hours, and then the hours before are kept. Null: it has none.</summary>
+    public DateTimeOffset? HoursAt { get; init; } = FetchedAt;
+
+    /// <summary>When the older of the two was, for saying how old it is.</summary>
+    public DateTimeOffset? Oldest => HoursAt < FetchedAt ? HoursAt : FetchedAt;
+
+    /// <summary>Without its hours, or its days, when those are this old: each is judged by its own age before it's acted on.</summary>
+    public HomeWeather Within(TimeSpan age, DateTimeOffset now) => this with { Hours = now - HoursAt < age ? Hours : [], Days = now - FetchedAt < age ? Days : [] };
+
     /// <summary>Said to be old from here.</summary>
     public static readonly TimeSpan Stale = TimeSpan.FromHours(6);
 

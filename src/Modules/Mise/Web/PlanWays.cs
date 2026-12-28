@@ -6,6 +6,8 @@ namespace Mise.Server.Web;
 /// <summary>How the plan goes for whoever is looking, as they or the home chose (<see cref="MiseSettings"/>): read once for a page, and handed to what works it out.</summary>
 public sealed record PlanWays
 {
+    /// <summary>The day the home's weeks start on.</summary>
+    public DayOfWeek WeekStarts { get; init; } = MiseSettings.WeekStarts.Usually();
     /// <summary>However the plan is shown, at most this many days before today are on it.</summary>
     public int DaysBack { get; init; } = MiseSettings.DaysBack.Usually();
     /// <summary>The days in a rolling week, past ones and today with them.</summary>
@@ -34,6 +36,7 @@ public sealed record PlanWays
         T Get<T>(Setting<T> setting) => settings.Get(setting, http);
         return new()
         {
+            WeekStarts = http.RequestServices.GetRequiredService<WeekRule>().Starts,
             DaysBack = Get(MiseSettings.DaysBack), DaysShown = Get(MiseSettings.DaysShown), WeeksAhead = Get(MiseSettings.WeeksAhead),
             SnacksAlways = Get(MiseSettings.SnacksAlways), SupperAlways = Get(MiseSettings.SupperAlways),
             NewMeal = Slot(Get(MiseSettings.NewMealSlot)), WhichDays = Get(MiseSettings.WhichDaysSlots), FreeNightReach = Get(MiseSettings.FreeNightReach),
