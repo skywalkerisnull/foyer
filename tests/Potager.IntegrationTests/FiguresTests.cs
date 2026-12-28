@@ -43,9 +43,9 @@ public sealed partial class FiguresTests(Services services)
         await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
         using var api = await foyer.ApiAsync("parent");
         var plants = await PlantsAsync(api);
-        Assert.Equal((60, 70, 15, 30), (Of(plants["Beans"], "daysFrom"), Of(plants["Beans"], "daysTo"), Of(plants["Beans"], "spacingFromCm"), Of(plants["Beans"], "spacingToCm")));
+        Assert.Equal((60, 90, 15, 30), (Of(plants["Beans"], "daysFrom"), Of(plants["Beans"], "daysTo"), Of(plants["Beans"], "spacingFromCm"), Of(plants["Beans"], "spacingToCm")));
         Assert.All(plants.Values, p => Assert.DoesNotContain("Gardenate", (string)p["source"]!, StringComparison.Ordinal));
-        Assert.Equal(["Basil", "Coriander", "Garlic", "Mint", "Strawberries"], plants.Where(p => Of(p.Value, "daysFrom") == 0).Select(p => p.Key).Order());
+        Assert.Equal(["Basil", "Coriander", "Garlic", "Mint", "Snow peas", "Strawberries"], plants.Where(p => Of(p.Value, "daysFrom") == 0).Select(p => p.Key).Order());
         Assert.Equal(["Beans", "Beetroot", "Broccoli", "Carrots", "Coriander", "Garlic", "Mint", "Potatoes", "Snow peas", "Strawberries"], plants.Where(p => Of(p.Value, "sowFrom") == 0).Select(p => p.Key).Order());
         Assert.Equal((10, 12, "Its months are from a chart of October to December, so others may do too."), (Of(plants["Pumpkins"], "sowFrom"), Of(plants["Pumpkins"], "sowTo"), (string)plants["Pumpkins"]["note"]!));
         Assert.Equal("These figures are for climbing beans.", (string)plants["Beans"]["note"]!);
@@ -53,6 +53,8 @@ public sealed partial class FiguresTests(Services services)
         Assert.Equal("", (string?)plants["Tomatoes"]["monthsSays"] ?? "");
         Assert.Empty((await api.ReadAsync(Figures)).All("plants"));
         using var robin = await foyer.SignInAsync("robin");
+        Assert.Contains("how long it takes to harvest", await robin.GetStringAsync("/potager/plants/" + (string)plants["Snow peas"]["id"]!, Ct), StringComparison.Ordinal);
+        Assert.DoesNotContain("how long it takes to harvest", await robin.GetStringAsync("/potager/plants/" + (string)plants["Tomatoes"]["id"]!, Ct), StringComparison.Ordinal);
         Assert.DoesNotContain("/potager/plants/figures", await robin.GetStringAsync("/potager/plants", Ct), StringComparison.Ordinal);
     }
 
@@ -81,7 +83,7 @@ public sealed partial class FiguresTests(Services services)
         plants["Carrots"]["spacingFromCm"] = 6;
         (await api.PutAsJsonAsync("/potager/v1/plants/" + Id("Carrots"), plants["Carrots"], Ct)).EnsureSuccessStatusCode();
         var used = (await api.AddAsync(Use, new { plantIds = new[] { Id("Beans"), Id("Capsicums"), Id("Carrots"), Id("Mint") } })).All("plants").ToDictionary(p => (string)p!["name"]!, p => p!);
-        Assert.Equal((60, 70, 15, 30, 8, 3), (Of(used["Beans"], "daysFrom"), Of(used["Beans"], "daysTo"), Of(used["Beans"], "spacingFromCm"), Of(used["Beans"], "spacingToCm"), Of(used["Beans"], "sowFrom"), Of(used["Beans"], "sowTo")));
+        Assert.Equal((60, 90, 15, 30, 8, 3), (Of(used["Beans"], "daysFrom"), Of(used["Beans"], "daysTo"), Of(used["Beans"], "spacingFromCm"), Of(used["Beans"], "spacingToCm"), Of(used["Beans"], "sowFrom"), Of(used["Beans"], "sowTo")));
         Assert.Equal((100, 0, 30, 38), (Of(used["Capsicums"], "daysFrom"), Of(used["Capsicums"], "daysTo"), Of(used["Capsicums"], "spacingFromCm"), Of(used["Capsicums"], "spacingToCm")));
         Assert.Equal((60, 6), (Of(used["Carrots"], "daysFrom"), Of(used["Carrots"], "spacingFromCm")));
         Assert.Equal((0, 45), (Of(used["Mint"], "daysFrom"), Of(used["Mint"], "spacingFromCm")));

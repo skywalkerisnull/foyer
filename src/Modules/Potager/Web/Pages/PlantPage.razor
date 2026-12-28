@@ -17,6 +17,7 @@
                 }
                 @if (plant.MonthsFor.Length > 0) { <p class="n">These months are for @plant.MonthsFor.@if (toChange) { @(" ")<a href="/potager/plants/months">Use the ones for where we are</a> }</p> }
                 @if (plant.MonthsSays.Length > 0) { <p class="n">@plant.MonthsSays</p> }
+                @if (may && plant.DaysFrom == 0) { <p class="n">We don't know how long it takes to harvest. Fill in “Days to harvest” below, from the seed packet if you have one, and we'll say when it should be ready.</p> }
                 @if (may && plant.Frost == Frost.Unspecified) { <p class="n">Fill in “What frost does to it” below, and it's counted when there's frost about.</p> }
                 @if (plant.Note.Length > 0) { <p>@plant.Note</p> }
                 @if (plant.Source.Length > 0) { <p class="n">Figures from: @plant.Source</p> }
