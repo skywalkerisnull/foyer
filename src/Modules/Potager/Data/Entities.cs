@@ -13,7 +13,62 @@ public sealed class BedEntity
     public short? FeedEveryWeeks { get; set; }
     /// <summary>The day at home it was added: a tree has been looked after since then.</summary>
     public DateOnly AddedOn { get; set; }
+    public short Shape { get; set; } = 1;
+    /// <summary>Null when nobody has measured it.</summary>
+    public int? WidthCm { get; set; }
+    public int? LengthCm { get; set; }
+    /// <summary>Its centre on the map. Null when it isn't on it.</summary>
+    public int? XCm { get; set; }
+    public int? YCm { get; set; }
+    public short? TurnDeg { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+
+    public BedPlace Place
+    {
+        get => new(Shape, WidthCm, LengthCm, XCm, YCm, TurnDeg);
+        set => (Shape, WidthCm, LengthCm, XCm, YCm, TurnDeg) = value;
+    }
+}
+
+/// <summary>What a change to the map changes about a bed.</summary>
+public sealed record BedPlace(short Shape, int? WidthCm, int? LengthCm, int? XCm, int? YCm, short? TurnDeg);
+
+/// <summary>The garden's own size: one row, and none until someone says.</summary>
+public sealed class GardenEntity
+{
+    public short Id { get; set; } = 1;
+    public int WidthCm { get; set; }
+    public int LengthCm { get; set; }
+    public short NorthDeg { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>A change someone made to the map in the last day, and how the bed was before it.</summary>
+public sealed class MapMoveEntity
+{
+    public Guid Id { get; set; }
+    public Guid BedId { get; set; }
+    public BedEntity? Bed { get; set; }
+    public Guid MovedBy { get; set; }
+    public HomePerson? Person { get; set; }
+    public DateTimeOffset MovedAt { get; set; }
+    /// <summary>The bed was made by it.</summary>
+    public bool Added { get; set; }
+    public short Shape { get; set; }
+    public int? WidthCm { get; set; }
+    public int? LengthCm { get; set; }
+    public int? XCm { get; set; }
+    public int? YCm { get; set; }
+    public short? TurnDeg { get; set; }
+    /// <summary>The bed's revision that was changed, and the one this made. It can be undone only while the bed is still at that.</summary>
+    public DateTimeOffset FromRevision { get; set; }
+    public DateTimeOffset MadeRevision { get; set; }
+
+    public BedPlace Before
+    {
+        get => new(Shape, WidthCm, LengthCm, XCm, YCm, TurnDeg);
+        set => (Shape, WidthCm, LengthCm, XCm, YCm, TurnDeg) = value;
+    }
 }
 
 public sealed class PlantEntity

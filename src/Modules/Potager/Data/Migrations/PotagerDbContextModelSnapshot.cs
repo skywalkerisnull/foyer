@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228024646_Seeds";
+    public override string LastMigrationId => "20261228031130_Map";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -46,6 +46,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("kind");
 
+                b.Property<int?>("LengthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("length_cm");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(60)
@@ -64,6 +68,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("note");
 
+                b.Property<short>("Shape")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)1)
+                    .HasColumnName("shape");
+
                 b.Property<string>("Size")
                     .IsRequired()
                     .HasMaxLength(60)
@@ -74,6 +84,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("sun");
 
+                b.Property<short?>("TurnDeg")
+                    .HasColumnType("smallint")
+                    .HasColumnName("turn_deg");
+
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("updated_at");
@@ -81,6 +95,18 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<short?>("WaterEveryDays")
                     .HasColumnType("smallint")
                     .HasColumnName("water_every_days");
+
+                b.Property<int?>("WidthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("width_cm");
+
+                b.Property<int?>("XCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("x_cm");
+
+                b.Property<int?>("YCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("y_cm");
 
                 b.HasKey("Id");
 
@@ -91,11 +117,51 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_beds_feed", "feed_every_weeks BETWEEN 1 AND 52");
 
-                        t.HasCheckConstraint("ck_beds_kind", "kind BETWEEN 1 AND 3");
+                        t.HasCheckConstraint("ck_beds_kind", "kind BETWEEN 1 AND 4");
+
+                        t.HasCheckConstraint("ck_beds_measured", "(width_cm IS NULL) = (length_cm IS NULL) AND width_cm BETWEEN 10 AND 5000 AND length_cm BETWEEN 10 AND 5000");
+
+                        t.HasCheckConstraint("ck_beds_placed", "num_nulls(x_cm, y_cm, turn_deg) IN (0, 3) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 345 AND turn_deg % 15 = 0");
+
+                        t.HasCheckConstraint("ck_beds_shape", "shape BETWEEN 1 AND 2 AND (shape = 1 OR width_cm IS NOT DISTINCT FROM length_cm)");
 
                         t.HasCheckConstraint("ck_beds_sun", "sun BETWEEN 0 AND 3");
 
                         t.HasCheckConstraint("ck_beds_water", "water_every_days BETWEEN 1 AND 60");
+                    });
+            });
+
+        modelBuilder.Entity("Potager.Data.GardenEntity", b =>
+            {
+                b.Property<short>("Id")
+                    .HasColumnType("smallint")
+                    .HasColumnName("id");
+
+                b.Property<int>("LengthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("length_cm");
+
+                b.Property<short>("NorthDeg")
+                    .HasColumnType("smallint")
+                    .HasColumnName("north_deg");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<int>("WidthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("width_cm");
+
+                b.HasKey("Id");
+
+                b.ToTable("garden", "potager", t =>
+                    {
+                        t.HasCheckConstraint("ck_garden_north", "north_deg BETWEEN 0 AND 359");
+
+                        t.HasCheckConstraint("ck_garden_one", "id = 1");
+
+                        t.HasCheckConstraint("ck_garden_size", "width_cm BETWEEN 100 AND 20000 AND length_cm BETWEEN 100 AND 20000");
                     });
             });
 
@@ -216,6 +282,69 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_job_ticks_kind", "kind BETWEEN 1 AND 4");
                     });
+            });
+
+        modelBuilder.Entity("Potager.Data.MapMoveEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Added")
+                    .HasColumnType("boolean")
+                    .HasColumnName("added");
+
+                b.Property<Guid>("BedId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("bed_id");
+
+                b.Property<DateTimeOffset>("FromRevision")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("from_revision");
+
+                b.Property<int?>("LengthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("length_cm");
+
+                b.Property<DateTimeOffset>("MadeRevision")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("made_revision");
+
+                b.Property<DateTimeOffset>("MovedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("moved_at");
+
+                b.Property<Guid>("MovedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("moved_by");
+
+                b.Property<short>("Shape")
+                    .HasColumnType("smallint")
+                    .HasColumnName("shape");
+
+                b.Property<short?>("TurnDeg")
+                    .HasColumnType("smallint")
+                    .HasColumnName("turn_deg");
+
+                b.Property<int?>("WidthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("width_cm");
+
+                b.Property<int?>("XCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("x_cm");
+
+                b.Property<int?>("YCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("y_cm");
+
+                b.HasKey("Id");
+
+                b.HasIndex("BedId");
+
+                b.HasIndex("MovedBy", "MovedAt");
+
+                b.ToTable("map_moves", "potager");
             });
 
         modelBuilder.Entity("Potager.Data.PlantEntity", b =>
@@ -532,6 +661,25 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("DoneBy")
                     .OnDelete(DeleteBehavior.SetNull);
+
+                b.Navigation("Person");
+            });
+
+        modelBuilder.Entity("Potager.Data.MapMoveEntity", b =>
+            {
+                b.HasOne("Potager.Data.BedEntity", "Bed")
+                    .WithMany()
+                    .HasForeignKey("BedId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Potager.Data.HomePerson", "Person")
+                    .WithMany()
+                    .HasForeignKey("MovedBy")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Bed");
 
                 b.Navigation("Person");
             });

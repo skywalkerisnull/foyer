@@ -8,6 +8,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public const string Schema = PotagerModule.Id;
 
     public DbSet<BedEntity> Beds => Set<BedEntity>();
+    public DbSet<GardenEntity> Garden => Set<GardenEntity>();
+    public DbSet<MapMoveEntity> MapMoves => Set<MapMoveEntity>();
     public DbSet<PlantEntity> Plants => Set<PlantEntity>();
     public DbSet<PlantingEntity> Plantings => Set<PlantingEntity>();
     public DbSet<SeedPacketEntity> SeedPackets => Set<SeedPacketEntity>();
@@ -29,7 +31,10 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
         {
             e.ToTable("beds", t =>
             {
-                t.HasCheckConstraint("ck_beds_kind", "kind BETWEEN 1 AND 3");
+                t.HasCheckConstraint("ck_beds_kind", "kind BETWEEN 1 AND 4");
+                t.HasCheckConstraint("ck_beds_shape", "shape BETWEEN 1 AND 2 AND (shape = 1 OR width_cm IS NOT DISTINCT FROM length_cm)");
+                t.HasCheckConstraint("ck_beds_measured", "(width_cm IS NULL) = (length_cm IS NULL) AND width_cm BETWEEN 10 AND 5000 AND length_cm BETWEEN 10 AND 5000");
+                t.HasCheckConstraint("ck_beds_placed", "num_nulls(x_cm, y_cm, turn_deg) IN (0, 3) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 345 AND turn_deg % 15 = 0");
                 t.HasCheckConstraint("ck_beds_sun", "sun BETWEEN 0 AND 3");
                 t.HasCheckConstraint("ck_beds_water", "water_every_days BETWEEN 1 AND 60");
                 t.HasCheckConstraint("ck_beds_feed", "feed_every_weeks BETWEEN 1 AND 52");
@@ -44,8 +49,50 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(b => b.WaterEveryDays).HasColumnName("water_every_days");
             e.Property(b => b.FeedEveryWeeks).HasColumnName("feed_every_weeks");
             e.Property(b => b.AddedOn).HasColumnName("added_on");
+            e.Property(b => b.Shape).HasColumnName("shape").HasDefaultValue((short)1);
+            e.Property(b => b.WidthCm).HasColumnName("width_cm");
+            e.Property(b => b.LengthCm).HasColumnName("length_cm");
+            e.Property(b => b.XCm).HasColumnName("x_cm");
+            e.Property(b => b.YCm).HasColumnName("y_cm");
+            e.Property(b => b.TurnDeg).HasColumnName("turn_deg");
+            e.Ignore(b => b.Place);
             e.Property(b => b.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(b => b.NameKey).IsUnique();
+        });
+        model.Entity<GardenEntity>(e =>
+        {
+            e.ToTable("garden", t =>
+            {
+                t.HasCheckConstraint("ck_garden_one", "id = 1");
+                t.HasCheckConstraint("ck_garden_size", "width_cm BETWEEN 100 AND 20000 AND length_cm BETWEEN 100 AND 20000");
+                t.HasCheckConstraint("ck_garden_north", "north_deg BETWEEN 0 AND 359");
+            });
+            e.Property(g => g.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(g => g.WidthCm).HasColumnName("width_cm");
+            e.Property(g => g.LengthCm).HasColumnName("length_cm");
+            e.Property(g => g.NorthDeg).HasColumnName("north_deg");
+            e.Property(g => g.UpdatedAt).HasColumnName("updated_at");
+        });
+        model.Entity<MapMoveEntity>(e =>
+        {
+            e.ToTable("map_moves");
+            e.Property(m => m.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(m => m.BedId).HasColumnName("bed_id");
+            e.Property(m => m.MovedBy).HasColumnName("moved_by");
+            e.Property(m => m.MovedAt).HasColumnName("moved_at");
+            e.Property(m => m.Added).HasColumnName("added");
+            e.Property(m => m.Shape).HasColumnName("shape");
+            e.Property(m => m.WidthCm).HasColumnName("width_cm");
+            e.Property(m => m.LengthCm).HasColumnName("length_cm");
+            e.Property(m => m.XCm).HasColumnName("x_cm");
+            e.Property(m => m.YCm).HasColumnName("y_cm");
+            e.Property(m => m.TurnDeg).HasColumnName("turn_deg");
+            e.Ignore(m => m.Before);
+            e.Property(m => m.FromRevision).HasColumnName("from_revision");
+            e.Property(m => m.MadeRevision).HasColumnName("made_revision");
+            e.HasIndex(m => new { m.MovedBy, m.MovedAt });
+            e.HasOne(m => m.Bed).WithMany().HasForeignKey(m => m.BedId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(m => m.Person).WithMany().HasForeignKey(m => m.MovedBy).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<PlantEntity>(e =>
         {

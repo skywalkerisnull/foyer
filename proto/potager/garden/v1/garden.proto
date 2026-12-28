@@ -1,0 +1,118 @@
+syntax = "proto3";
+
+package potager.garden.v1;
+
+import "google/api/annotations.proto";
+import "potager/garden/v1/beds.proto";
+
+option csharp_namespace = "Potager.Contracts.Garden.V1";
+
+// The garden from above, to scale. Anyone who can open the garden may look; changing it needs the permission "potager.plan".
+service GardenService {
+  // The map: the garden's size, every bed whether or not it's on the map, and the weather in a line.
+  rpc GetGarden(GetGardenRequest) returns (GetGardenResponse) {
+    option (google.api.http) = {get: "/v1/garden"};
+  }
+
+  // Says how big the garden is and which way it faces. It can't be made too small for what's on the map.
+  rpc SetGarden(SetGardenRequest) returns (SetGardenResponse) {
+    option (google.api.http) = {
+      put: "/v1/garden"
+      body: "garden"
+      response_body: "garden"
+    };
+  }
+
+  // Puts a bed on the map, or moves, turns or measures it, or takes it off. Remembered for a day, so whoever did it can undo it.
+  rpc PlaceBed(PlaceBedRequest) returns (PlaceBedResponse) {
+    option (google.api.http) = {
+      post: "/v1/beds/{id}:place"
+      body: "*"
+    };
+  }
+
+  // Puts back one change this person made to the map: GetGarden's last_move. Refused when the bed has been changed since by anyone, and not offered again.
+  // One that's been undone already does nothing, so it can be sent twice.
+  rpc UndoMove(UndoMoveRequest) returns (UndoMoveResponse) {
+    option (google.api.http) = {
+      post: "/v1/garden/moves/{id}:undo"
+      body: "*"
+    };
+  }
+}
+
+message Garden {
+  // Across the map, 100 to 20000.
+  int32 width_cm = 1;
+  // Down the map, 100 to 20000.
+  int32 length_cm = 2;
+  // The compass bearing of the map's top, 0 to 359: 0 when north is up, 90 when east is.
+  int32 north_deg = 3;
+  // Of what was read. A change drawn from an older one is refused. Empty on the first.
+  string revision = 7;
+}
+
+message GetGardenRequest {}
+
+message GetGardenResponse {
+  // Absent until someone has said how big it is.
+  Garden garden = 1;
+  // By name, with today's marks.
+  repeated Bed beds = 2;
+  // "24° · wind 9 km/h · no rain today". Empty with no weather, or with none from the last day.
+  string weather_line = 6;
+  // When it was fetched, RFC 3339 in UTC. Empty: not yet.
+  string weather_as_of = 7;
+  // Over 6 hours old.
+  bool weather_stale = 8;
+  // To be shown, as a link, wherever the weather is. Empty when nobody has said where home is.
+  string credit = 9;
+  string credit_url = 10;
+  // What this person changed last, if they can still undo it.
+  Move last_move = 12;
+}
+
+// A change to the map.
+message Move {
+  string id = 1;
+  string bed_id = 2;
+  string bed_name = 3;
+}
+
+message SetGardenRequest {
+  Garden garden = 1;
+}
+
+message SetGardenResponse {
+  // As stored.
+  Garden garden = 1;
+}
+
+message PlaceBedRequest {
+  string id = 1;
+  // Unspecified: as it was.
+  BedShape shape = 2;
+  // Zero: as it was. It has to be measured to go on the map.
+  int32 width_cm = 3;
+  int32 length_cm = 4;
+  // Absent: off the map. Its centre has to be inside the garden.
+  Placement placement = 5;
+  // From the bed as it was read. Empty: whatever is there is changed.
+  string revision = 6;
+}
+
+message PlaceBedResponse {
+  // As stored.
+  Bed bed = 1;
+  // For UndoMove. Empty when nothing changed.
+  string move_id = 2;
+}
+
+message UndoMoveRequest {
+  string id = 1;
+}
+
+message UndoMoveResponse {
+  // As it is again. Absent when undoing it removed a bed that had just been added, or there was nothing to undo.
+  Bed bed = 1;
+}
