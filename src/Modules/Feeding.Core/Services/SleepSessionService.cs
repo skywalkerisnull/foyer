@@ -110,13 +110,14 @@ public class SleepSessionService
         // its EndTime gets stamped with the event time. That breaks the
         // dashboard awake counter (it reads the latest EndTime in the table
         // and reports time-since-event, not time-since-real-sleep).
-        var freshnessThreshold = DateTime.UtcNow.AddHours(-24);
+        // It's counted back from when they woke, which for one a phone kept may be long before it arrives.
+        var endTime = at ?? DateTime.UtcNow;
+        var freshnessThreshold = endTime.AddHours(-24);
         var currentSession = await context.SleepSessions
             .Where(s => s.EndTime == null && s.StartTime >= freshnessThreshold)
             .OrderByDescending(s => s.StartTime)
             .FirstOrDefaultAsync();
 
-        var endTime = at ?? DateTime.UtcNow;
         if (currentSession is not null && currentSession.StartTime >= endTime) return false;
 
         if (currentSession == null)

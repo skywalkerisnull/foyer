@@ -317,6 +317,20 @@ public class FilesTests(Containers containers)
         await FileAsync(api, FileKind.Measurements);
     }
 
+    /// <summary>It was the baby who was measured: only what's said of the room is left out.</summary>
+    [Fact]
+    public async Task A_room_that_cant_be_right_doesnt_lose_the_temperature()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var brought = await BringAsync(api, """
+            {"temperatureMeasurements":[{"DateTime":"2026-12-19T02:00:00Z","TemperatureCelsius":37,"RoomTemperature":99999999999},{"DateTime":"2026-12-19T03:00:00Z","TemperatureCelsius":37.2,"RoomTemperature":500},{"DateTime":"2026-12-19T04:00:00Z","TemperatureCelsius":37.4,"RoomTemperature":21.5}]}
+            """, true);
+        Assert.Equal(3, brought.Kinds.Sum(k => k.Added));
+        Assert.Contains("2 room temperatures that can't be right", brought.LeftOut);
+        Assert.Equal([false, false, true], (await api.GetAsync<ListMeasurementsResponse>("measurements?from=2026-12-19T00:00:00Z&to=2026-12-20T00:00:00Z")).Measurements.OrderBy(m => m.Time.Seconds).Select(m => m.HasRoomTemperatureC));
+    }
+
     [Fact]
     public async Task A_file_thats_too_big_is_refused_in_words()
     {
@@ -342,7 +356,6 @@ public class FilesTests(Containers containers)
     }
 
     [Theory]
-    [InlineData("""{"temperatureMeasurements":[{"DateTime":"2026-05-01T03:04:05Z","TemperatureCelsius":37,"RoomTemperature":99999999999}]}""")]
     [InlineData("not a file at all")]
     [InlineData("[1,2]")]
     [InlineData("{}")]

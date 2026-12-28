@@ -31,9 +31,15 @@ public class AsTodaysAppTests(Containers containers)
         var pear = await api.FoodAsync("Pear");
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, zone));
         await api.PutAsync<PlannedMeal>("plans", new PlannedMeal { Date = $"{today:yyyy-MM-dd}", MealOfDay = MealOfDay.Breakfast, Items = { new PlannedItem { FoodId = pear.Id } } });
+        foreach (var meal in (MealOfDay[])[MealOfDay.Lunch, MealOfDay.Snack, MealOfDay.Dinner])
+            await api.PutAsync<PlannedMeal>("plans", new PlannedMeal { Date = $"{today:yyyy-MM-dd}", MealOfDay = meal, Items = { new PlannedItem { FoodId = pear.Id } } });
+        await api.PutAsync<PlannedMeal>("plans", new PlannedMeal { Date = $"{today.AddDays(1):yyyy-MM-dd}", MealOfDay = MealOfDay.Lunch, Items = { new PlannedItem { FoodId = pear.Id } } });
         var words = Browsing.Words(await browser.PageAsync("/feeding/today"));
         Assert.DoesNotContain("Nothing planned", words);
         Assert.Contains("Today, breakfast", words);
+        // Nor do those hide what's next.
+        Assert.Contains("Today, dinner", words);
+        Assert.DoesNotContain("Tomorrow, lunch", words);
     }
 
     [Fact]
@@ -170,9 +176,9 @@ public class AsTodaysAppTests(Containers containers)
             ["28/12/2026, so far", "6h 20m", "–", "2 in 24h of 4", "6h 20m said", "37.0"],
             ["27/12/2026", "45m", "2h", "1 in 24h", "–", "38.5"],
         ]);
-        Assert.Equal(["Day", "Night, minutes", "Longest, minutes", "Most in one period", "Notes", "°C"], columns);
-        Assert.Equal(["2026-12-28", "380", "", "2", "6h 20m said", "37.0"], rows[0]);
-        Assert.Equal(["2026-12-27", "45", "120", "1", "", "38.5"], rows[1]);
+        Assert.Equal(["Day", "Night, minutes", "Longest, minutes", "Most in one period", "Most in one period, hours", "Most in one period, allowed", "Notes", "°C"], columns);
+        Assert.Equal(["2026-12-28", "380", "", "2", "24", "4", "6h 20m said", "37.0"], rows[0]);
+        Assert.Equal(["2026-12-27", "45", "120", "1", "24", "", "", "38.5"], rows[1]);
         Assert.Equal(["2026-12-28 09:05"], ChartFigures.For(["When"], [["28/12/2026 09:05"]]).Rows[0]);
     }
 
@@ -191,8 +197,7 @@ public class AsTodaysAppTests(Containers containers)
         await using var _ = app;
         await api.PostAsync<Measurement>("measurements", new Measurement { TemperatureC = 36.9, Time = Rest.Ago(5) });
         await api.PostAsync<Measurement>("measurements", new Measurement { TemperatureC = 37.1, Time = Rest.Ago(2) });
-        var words = Browsing.Words(await browser.PageAsync("/feeding/charts/temperature"));
-        Assert.Matches(@"(?<!\d)35(?![\d:/])", words);
+        Assert.Matches("class=\"tick\" style=\"bottom:0%\"><b>35</b>", await browser.PageAsync("/feeding/charts/temperature"));
     }
 
     [Fact]

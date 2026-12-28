@@ -113,8 +113,9 @@ public class FeedingService
         };
 
         // One a phone kept while there was no signal was "now" when it was logged, and not when it arrives.
+        // Logged before it was had, the phone's clock is behind, and can't say when they woke.
         var arrived = DateTime.UtcNow;
-        var now = logged is { } then && then < arrived ? then : arrived;
+        var now = logged is { } then && then < arrived && entryUtc <= then + AutoEndSleepRecencyWindow ? then : arrived;
         var ageFromNow = now - entryUtc;
         var isRealTimeRecord = ageFromNow <= AutoEndSleepRecencyWindow;
 

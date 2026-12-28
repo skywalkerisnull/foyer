@@ -1,4 +1,6 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Feeding.Contracts.V1;
 using Feeding.Module.Tests.Web;
 
@@ -127,9 +129,19 @@ public class SleepTests(Containers containers)
         var ended = (await SendAsync(1, 1)).EndTime;
         Assert.NotNull(ended);
         Assert.InRange((DateTime.UtcNow - ended.ToDateTime()).TotalMinutes, 58, 63);
+        // A phone whose clock is behind says it was pressed before it was had: that isn't when they woke.
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(0.9), SaidTime = Rest.Ago(0.9) });
+        Assert.Null((await SendAsync(0.7, 0.5)).EndTime);
+        Assert.NotNull((await SendAsync(0.5, 0.5)).EndTime);
         // The next sleep, begun since, isn't ended by one from before it.
         await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(0.4), SaidTime = Rest.Ago(0.4) });
         Assert.Null((await SendAsync(0.7, 0.7)).EndTime);
-        Assert.Equal(kind == "feed" ? 4 : 0, (await api.GetAsync<ListFeedsResponse>("feeds")).Feeds.Count);
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<Feeding.Data.FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken);
+        // No signal for so long that the sleep is over a day old when it comes, though it was a night's when it was logged.
+        await db.SleepSessions.ExecuteUpdateAsync(s => s.SetProperty(x => x.StartTime, x => x.StartTime.AddHours(-30)).SetProperty(x => x.EndTime, x => x.EndTime == null ? null : x.EndTime.Value.AddHours(-30)), TestContext.Current.CancellationToken);
+        var night = (await SendAsync(20, 20)).EndTime;
+        Assert.NotNull(night);
+        Assert.InRange((DateTime.UtcNow - night.ToDateTime()).TotalHours, 19.9, 20.1);
+        Assert.Equal(kind == "feed" ? 7 : 0, (await api.GetAsync<ListFeedsResponse>("feeds")).Feeds.Count);
     }
 }

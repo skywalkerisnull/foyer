@@ -171,6 +171,10 @@ internal static class Everything
         if (sleeps.RemoveAll(s => s.EndTime is null) > 0) leftOut.Add("a sleep that hasn't ended");
         Without(feeds, e => Can(e.AmountEBM) && Can(e.AmountFormula) && e.BFDurationMinutes is null or (>= 0 and <= 1440), "feed with an amount that can't be right", "feeds with amounts that can't be right");
         Without(measurements, Can, "measurement that can't be right", "measurements that can't be right");
+        // The room's is only beside the baby's, so that's all that goes.
+        var rooms = measurements.OfType<TemperatureMeasurement>().Where(t => t.RoomTemperature is not null and not (>= -50 and <= 60)).ToList();
+        foreach (var t in rooms) t.RoomTemperature = null;
+        if (rooms.Count > 0) leftOut.Add($"{rooms.Count} room {(rooms.Count == 1 ? "temperature" : "temperatures")} that can't be right");
         Without(medicines, m => MedicineGrpcService.Can(m.Row), "medicine with limits that can't be right", "medicines with limits that can't be right");
         return new(feeds, measurements, sleeps, events, medicines, leftOut, unsure);
 
@@ -231,6 +235,8 @@ internal static class Everything
             }
         }
 
+        static JsonElement? Said(JsonElement row, string name) => row.EnumerateObject().Where(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).Select(p => (JsonElement?)p.Value).LastOrDefault();
+
         static string Called(string rows) => rows switch
         {
             "feedingEntries" => "feeds and nappies", "sleepSessions" => "sleeps", "events" => "events", _ => "measurements",
@@ -262,6 +268,17 @@ internal static class Everything
                 }
                 catch (JsonException)
                 {
+                }
+
+                // Whose it is, and whether it's there at all, may be readable when the rest isn't.
+                if (one is null && row.ValueKind == JsonValueKind.Object)
+                {
+                    if (Said(row, "IsDeleted") is { ValueKind: JsonValueKind.True }) continue;
+                    if (theirs is { } id && !(Said(row, "BabyId") is { ValueKind: JsonValueKind.Number } of && of.TryGetInt32(out var whose) ? whose == id || alone && whose == 0 : alone))
+                    {
+                        others++;
+                        continue;
+                    }
                 }
 
                 string? why = one is null ? "something that can't be read" : null;

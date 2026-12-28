@@ -242,8 +242,8 @@
         introduced = [.. (await foods).Where(f => f.FirstHad.Length > 0 && (f.Tier == FoodTier.Ingredient || f.MadeFrom.Count == 0)).OrderByDescending(f => f.FirstHad, StringComparer.Ordinal).ThenBy(f => f.Name).Take(3)];
         overdue = [.. (await foods).Where(f => f.State == FoodState.Overdue).Select(f => f.Name)];
         sittings = [.. (await eaten).GroupBy(s => (s.Time, s.MealOfDay)).Select(g => g.Key.MealOfDay)];
-        // All of today's, as one that was missed may still be given, and not those that have been.
-        planned = [.. (await plan).Where(m => m.Items.Any(i => !i.Given)).OrderBy(m => m.Date, StringComparer.Ordinal).ThenBy(m => Array.IndexOf(Order, m.MealOfDay)).Take(3)];
+        // All of today's, as one that was missed may still be given, and not those that have been. Three at least, if there are.
+        planned = [.. (await plan).Where(m => m.Items.Any(i => !i.Given)).OrderBy(m => m.Date, StringComparer.Ordinal).ThenBy(m => Array.IndexOf(Order, m.MealOfDay)).TakeWhile((m, n) => n < 3 || m.Date == day)];
         latest = [.. (await entries).Where(e => Home.UtcNow - e.Time.ToDateTime() <= TimeSpan.FromHours(72)).GroupBy(e => e.Kind is EntryKind.Solids or EntryKind.Meal ? $"{e.Time} {Meal(e)}" : $"{e.Kind} {e.Id}").Select(g => (IReadOnlyList<TimelineEntry>)[.. g]).Take(Most)];
         (today, on) = (answer, used);
 

@@ -160,9 +160,10 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
         {
             var against = await api.DoseCheckAsync(dose.MedicineId, dose.Time?.ToDateTime(), ct, but: id);
             var sure = $"{dose.MedicineId} {p["date"]} {p["time"]} {against.NearTime?.Seconds} {against.Given}";
-            // No longer so, or they've said yes to just this.
-            if (!against.Fine && p["sure"] != sure) return new() { ["sure"] = home.Against(against), ["sure_of"] = sure };
-            await api.ChangeAsync("dose", id, dose, home.Zone.Id, ct);
+            // No longer so, unless another has been given since: that isn't what anybody said yes to.
+            if (against.Fine) await api.ChangeIfDueAsync(id, dose, ct);
+            else if (p["sure"] != sure) return new() { ["sure"] = home.Against(against), ["sure_of"] = sure };
+            else await api.ChangeAsync("dose", id, dose, home.Zone.Id, ct);
             return null;
         }
     }

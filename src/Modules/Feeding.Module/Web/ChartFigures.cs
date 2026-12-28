@@ -10,15 +10,21 @@ public static partial class ChartFigures
 
     public static (IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Rows) For(IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyList<string>> rows)
     {
-        // A column is of one sort, or it's words: a note that begins as a length does stays as it was written.
-        var made = Enumerable.Range(0, columns.Count).Select(n =>
-        {
-            var cells = rows.Select(r => r[n]).ToList();
-            var some = cells.Where(c => c is not ("" or None)).ToList();
-            var minutes = some.Count > 0 && some.All(c => Length().IsMatch(c));
-            return (Name: minutes ? columns[n] + ", minutes" : columns[n], Cells: cells.Select(c => c == None ? "" : minutes && c.Length > 0 ? Minutes(c) : Dated(Most().Replace(c, "$1"))).ToList());
-        }).ToList();
+        var made = Enumerable.Range(0, columns.Count).SelectMany(n => Column(columns[n], [.. rows.Select(r => r[n])])).ToList();
         return ([.. made.Select(c => c.Name)], [.. rows.Select((_, row) => (IReadOnlyList<string>)[.. made.Select(c => c.Cells[row])])]);
+    }
+
+    /// <summary>A column is of one sort, or it's words: a note that begins as a length does stays as it was written.</summary>
+    private static IEnumerable<(string Name, IReadOnlyList<string> Cells)> Column(string name, IReadOnlyList<string> cells)
+    {
+        var some = cells.Where(c => c is not ("" or None)).ToList();
+        // "5 in 24h of 4" is three figures, and the last two say whether the first was too many.
+        if (some.Count > 0 && some.All(c => Most().IsMatch(c)))
+            return [(name, Part("n")), (name + ", hours", Part("h")), (name + ", allowed", Part("of"))];
+        var minutes = some.Count > 0 && some.All(c => Length().IsMatch(c));
+        return [(minutes ? name + ", minutes" : name, [.. cells.Select(c => c == None ? "" : minutes && c.Length > 0 ? Minutes(c) : Dated(c))])];
+
+        IReadOnlyList<string> Part(string of) => [.. cells.Select(c => Most().Match(c).Groups[of].Value)];
     }
 
     private static string Minutes(string length) => Length().Match(length) is var m
@@ -31,7 +37,7 @@ public static partial class ChartFigures
     [GeneratedRegex(@"^(?=\d)((?<h>\d+)h)?\s?((?<m>\d+)m)?$")]
     private static partial Regex Length();
 
-    [GeneratedRegex(@"^(\d+) in \d+h( of \d+)?$")]
+    [GeneratedRegex(@"^(?<n>\d+) in (?<h>\d+)h( of (?<of>\d+))?$")]
     private static partial Regex Most();
 
     [GeneratedRegex(@"^(?<d>\d\d)/(?<m>\d\d)/(?<y>\d{4})(?<at> \d\d:\d\d)?(, so far)?$")]

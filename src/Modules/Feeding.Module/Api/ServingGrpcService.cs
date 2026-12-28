@@ -163,7 +163,7 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
             var book = await FoodBook.OpenAsync(db, day, ct);
             // What's typed may be a food there is, or something new that's called after one.
             var (text, about) = book.Question([.. foods, .. added.SelectMany(a => FoodRules.OnlyNamedIn(a.Name, [], book.All, book.Reacted)).Select(f => f.Id),
-                .. book.All.Where(f => !f.IsDeleted && added.Any(a => string.Equals(a.Name, f.Name, StringComparison.OrdinalIgnoreCase))).Select(f => f.Id)]);
+                .. added.Select(a => FoodNames.Find(a.Name, book.All)).OfType<SolidFood>().Select(f => f.Id)]);
             asked.Add(new(child, text, about));
         }
 
@@ -172,7 +172,7 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
 
     private static List<(string Name, bool Allergen)> Called(IEnumerable<NewFood> sent, Problems problems)
     {
-        var added = sent.Select(f => (Name: f.Name.Trim(), f.Allergen)).Where(f => f.Name.Length > 0).DistinctBy(f => f.Name.ToLowerInvariant()).ToList();
+        var added = sent.Select(f => (Name: f.Name.Trim(), f.Allergen)).Where(f => f.Name.Length > 0).DistinctBy(f => FoodNames.Key(f.Name)).ToList();
         problems.Unless(added.All(f => f.Name.Length <= 200), "new_foods", "Use 200 characters or fewer.");
         return added;
     }
@@ -188,7 +188,7 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
         var n = 0;
         foreach (var (name, allergen) in added)
         {
-            if ((known.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) ?? known.FirstOrDefault(f => FoodNames.Key(f.Name) == FoodNames.Key(name))) is { } same)
+            if (FoodNames.Find(name, known) is { } same)
             {
                 foods.Add(same);
                 continue;
