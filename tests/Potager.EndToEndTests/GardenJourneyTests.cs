@@ -175,6 +175,7 @@ public partial class GardenJourneyTests(Services services, Browser browser)
                 await Expect(page.Locator("h1").First).ToBeVisibleAsync();
                 Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"), $"/{path} runs off the side at {width}");
                 Assert.Empty(await page.EvaluateAsync<string[]>("[...document.querySelectorAll('main input:not([type=hidden]), main select')].filter(e => !e.labels?.length && !e.ariaLabel && !e.hasAttribute('aria-labelledby')).map(e => e.name)"));
+                if (path.StartsWith("potager/", StringComparison.Ordinal)) Assert.Empty(await page.EvaluateAsync<string[]>(RunTogether));
                 if (shots is null) continue;
                 // The page scrolls inside the shell, so a picture of all of it needs a window that tall.
                 var tall = await page.EvaluateAsync<int>("Math.max(...[...document.querySelectorAll('*')].map(e => e.scrollHeight))");
@@ -187,6 +188,14 @@ public partial class GardenJourneyTests(Services services, Browser browser)
             await page.Context.CloseAsync();
         }
     }
+
+    /// <summary>In a row or a tick, a name or a small line that starts before the one above it has ended.</summary>
+    private const string RunTogether = """
+        [...document.querySelectorAll('main .li>.grow, main .pick>.grow')].flatMap(row => {
+            const lines = [...row.querySelectorAll(':scope>strong, :scope>small')].filter(e => e.offsetHeight);
+            return lines.slice(1).filter((e, i) => e.getBoundingClientRect().top < lines[i].getBoundingClientRect().bottom - 1).map(e => row.textContent.trim());
+        })
+        """;
 
     /// <summary>The weather of an invented house with a Home Assistant: warm, dry and windy in the afternoons, with a shower in three days.</summary>
     private static async Task WeatherAsync(Arrangement foyer, HttpClient api)

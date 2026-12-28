@@ -24,7 +24,7 @@
                 @if (may && plant.DaysFrom == 0) { <p class="n">We don't know how long it takes to harvest. Fill in “Days to harvest” below, from the seed packet if you have one, and we'll say when it should be ready.</p> }
                 @if (may && plant.Frost == Frost.Unspecified) { <p class="n">Fill in “What frost does to it” below, and it's counted when there's frost about.</p> }
                 @if (plant.Note.Length > 0) { <p>@plant.Note</p> }
-                @if (plant.Source.Length > 0) { <p class="n">Figures from: @plant.Source</p> }
+                @if (plant.Source.Length > 0) { <p class="n">@PlantMonths.Says(plant.Source)</p> }
                 @if (may) { <div class="btns"><a class="btn p" href="/potager/plantings/new?plant=@plant.Id">Plant some</a></div> }
             </section>
         }

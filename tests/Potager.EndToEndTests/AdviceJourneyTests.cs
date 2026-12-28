@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Foyer.EndToEndTests;
 using Foyer.Tests;
 using Microsoft.Playwright;
@@ -44,7 +45,7 @@ public class AdviceJourneyTests(Services services, Browser browser)
 
         await page.GetByRole(AriaRole.Link, new() { Name = "See what would change" }).TapAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Months for where we are");
-        await page.GetByLabel("Potatoes").UncheckAsync();
+        await page.GetByLabel(new Regex("^\\s*Potatoes")).UncheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Use these months" }).TapAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Plants", Exact = true })).ToBeVisibleAsync();
         await Expect(page.GetByText("One plant has the months for another climate.")).ToBeVisibleAsync();

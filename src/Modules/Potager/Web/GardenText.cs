@@ -104,4 +104,8 @@ internal static class GardenText
 
     /// <summary>Of a planting: "Ready now", "Ready from Sat 3 January".</summary>
     public static string Ready(string readyOn, bool ready, DateOnly today) => ready ? "Ready to pick" : readyOn.Length == 0 ? "" : $"Ready from {JobRules.Day(Day(readyOn)!.Value, today)}";
+
+    /// <summary>The source that's said once at the foot of a list and not on each: the one most have. Null when no two share one.</summary>
+    public static string? Usual(IEnumerable<string> sources) => sources.GroupBy(s => s).OrderByDescending(s => s.Count()).FirstOrDefault(s => s.Count() > 1)?.Key;
+    public static string From(string usual, bool all) => all ? $"From {usual}." : $"From {usual}, unless it says otherwise.";
 }

@@ -1,4 +1,5 @@
 using Potager.Rules;
+using Potager.Web;
 
 namespace Potager.UnitTests;
 
@@ -30,4 +31,18 @@ public class PlantFiguresTests
     [InlineData("Grandad", true, "Grandad; Two extensions")]
     [InlineData("", true, "Two extensions")]
     public void The_months_keep_their_source_and_the_familys_words_stay(string before, bool months, string after) => Assert.Equal(after, PlantFigures.Source(before, Now, months, 400));
+
+    [Theory]
+    [InlineData("Grandad", "Figures from Grandad.")]
+    [InlineData("Months: Two southern guides", "Months from Two southern guides.")]
+    [InlineData("Months: Two southern guides. Other figures: Two extensions; spacing from Nan", "Months from Two southern guides. Other figures from Two extensions; spacing from Nan.")]
+    public void Its_said_in_a_sentence(string source, string says) => Assert.Equal(says, PlantMonths.Says(source));
+
+    [Fact]
+    public void A_source_most_share_is_said_once()
+    {
+        Assert.Equal("A", GardenText.Usual(["B", "A", "A"]));
+        Assert.Null(GardenText.Usual(["A", "B"]));
+        Assert.Null(GardenText.Usual([]));
+    }
 }
