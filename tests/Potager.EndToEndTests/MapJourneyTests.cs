@@ -539,7 +539,11 @@ public class MapJourneyTests(Services services, Browser browser)
         // The other page comes while it's down, and the finger's lifting is never heard.
         await page.EvaluateAsync("addEventListener('pointerup', event => event.stopImmediatePropagation(), { capture: true, once: true }); document.querySelector('main a[href=\"/potager/garden\"]').click()");
         await Expect(page.Locator("[data-map=view]")).ToBeVisibleAsync();
+        for (var up = 20; up <= 200; up += 20) await touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchMove", ["touchPoints"] = new[] { new { x = from.X, y = from.Y - up } } });
         await touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchEnd", ["touchPoints"] = Array.Empty<object>() });
+        // Playwright scrolls about for a button that the change of page is still drawn over.
+        await phone.StillAsync();
+        Assert.Equal(0, await page.EvaluateAsync<double>("document.getElementById('main').scrollTop"));
         await page.Locator("[data-zoom=in]").ClickAsync();
         await page.Locator("[data-zoom=in]").ClickAsync();
         var (box, to) = ((await page.Locator(".map .frame").BoundingBoxAsync())!, await page.Locator(".map svg").First.GetAttributeAsync("viewBox"));
