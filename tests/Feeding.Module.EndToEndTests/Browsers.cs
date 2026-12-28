@@ -87,6 +87,14 @@ public sealed class Visit : IAsyncDisposable
                 const r = e.getBoundingClientRect();
                 if (r.width && (r.height < 44 || r.right > innerWidth + 1)) out.push(`${e.outerHTML.slice(0, 80)}: ${r.width}x${r.height}`);
               }
+              // A figure cut short is another figure: 24 hours read as 2.
+              for (const e of document.querySelectorAll('input:is([inputmode=numeric], [inputmode=decimal])')) {
+                const s = getComputedStyle(e), room = e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), pen = document.createElement('canvas').getContext('2d');
+                pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+                // At least three figures, whatever is in it now.
+                const need = Math.max(pen.measureText(e.value).width, pen.measureText('000').width);
+                if (e.clientWidth && room < need) out.push(`${e.name}: room for ${room} of ${need}`);
+              }
               // An iPhone draws these at a size of its own, over what's beside them, unless told not to. No browser here does, so it's the telling that's looked for.
               for (const e of document.querySelectorAll('input:is([type=date], [type=time], [type=month])')) {
                 const s = getComputedStyle(e), r = e.getBoundingClientRect(), p = e.parentElement.getBoundingClientRect();

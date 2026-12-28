@@ -63,9 +63,8 @@
         var ct = Context.RequestAborted;
         if (Id is { } id && (meal = (await Api.MealsAsync(ct)).FirstOrDefault(m => m.Id == id)) is not null)
         {
-            var items = FoodItem.Of(await Api.FoodsAsync(Home.Zone.Id, ct), [meal]);
-            item = items.Single(i => i.Meal is not null);
-            allergens = [.. items.Where(i => i.Meal is null && i.Allergen).Select(i => i.Id).Intersect(meal.Foods.Select(f => f.FoodId)), .. meal.Foods.Where(f => f.Allergen).Select(f => f.FoodId)];
+            item = FoodItem.Of(await Api.FoodsAsync(Home.Zone.Id, ct), [meal]).Single(i => i.Meal is not null);
+            allergens = [.. meal.Foods.Where(f => f.Allergens.Count > 0).Select(f => f.FoodId)];
             if (meal.TimesGiven > 0) given = [.. (await Api.ServingsAsync(Home.Today.AddDays(-91), Home.Today, ct)).Where(s => s.HasMealId && s.MealId == id)];
         }
         else if (Id is null && From is { } of && (await Api.FoodsAsync(Home.Zone.Id, ct)).FirstOrDefault(f => f.Id == of) is { } food)
