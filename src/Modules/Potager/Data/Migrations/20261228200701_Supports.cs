@@ -111,13 +111,13 @@ public partial class _20261228200701_Supports : Migration
             principalColumn: "id",
             onDelete: ReferentialAction.SetNull);
 
-        // A family's own plants, and beans, which may be bush, are asked about when they're next planted.
+        // A family's own plants, those it has renamed, and beans, which may be bush, are asked about when they're next planted.
         // In a garden in use so are the others that climb, and nothing is said of what's already growing.
         migrationBuilder.Sql("""
             CREATE TEMP TABLE in_use ON COMMIT DROP AS SELECT 1 WHERE EXISTS (SELECT 1 FROM potager.beds) OR EXISTS (SELECT 1 FROM potager.plantings) OR EXISTS (SELECT 1 FROM potager.harvests) OR EXISTS (SELECT 1 FROM potager.seed_packets) OR EXISTS (SELECT 1 FROM potager.plants WHERE chosen);
-            UPDATE potager.plants SET climbs = false WHERE key NOT IN ('beans', 'cucumbers', 'snow peas', 'tomatoes');
-            UPDATE potager.plants SET climbs = true WHERE key IN ('cucumbers', 'snow peas', 'tomatoes') AND NOT EXISTS (SELECT 1 FROM in_use);
-            UPDATE potager.plants SET height_cm = 180 WHERE key = 'tomatoes' AND NOT EXISTS (SELECT 1 FROM in_use);
+            UPDATE potager.plants SET climbs = false WHERE key NOT IN ('beans', 'cucumbers', 'snow peas', 'tomatoes') AND name_key = key;
+            UPDATE potager.plants SET climbs = true WHERE key IN ('cucumbers', 'snow peas', 'tomatoes') AND name_key = key AND NOT EXISTS (SELECT 1 FROM in_use);
+            UPDATE potager.plants SET height_cm = 180 WHERE key = 'tomatoes' AND name_key = key AND NOT EXISTS (SELECT 1 FROM in_use);
             UPDATE potager.plantings SET before_supports = true WHERE finished_on IS NULL;
             DROP TABLE in_use;
             """);

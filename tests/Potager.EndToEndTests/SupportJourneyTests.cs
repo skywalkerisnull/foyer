@@ -35,7 +35,12 @@ public partial class MapJourneyTests
         var second = await page.Locator("#x2").InputValueAsync();
         await phone.DragAsync(await phone.AtAsync(300, 200), await phone.AtAsync(400, 300));
         Assert.Equal((first, second), (Metres(await page.Locator("#x1").InputValueAsync()), await page.Locator("#x2").InputValueAsync()));
+        // What was typed since is a step of its own.
+        await page.Locator("#y2").FillAsync("6.10");
         var undo = page.GetByRole(AriaRole.Button, new() { Name = "Undo" });
+        await undo.TapAsync();
+        await Expect(page.Locator("#y2")).Not.ToHaveValueAsync("6.10");
+        await Expect(page.Locator("#x2")).ToHaveValueAsync(second);
         await undo.TapAsync();
         Assert.InRange(Metres(await page.Locator("#x2").InputValueAsync()), 6.8, 7.2);
         await undo.TapAsync();
@@ -66,6 +71,20 @@ public partial class MapJourneyTests
         var asked = page.GetByRole(AriaRole.Group, new() { Name = "Does it need something to climb?" });
         await page.Locator("#plant").SelectOptionAsync(Plant("Lettuce"));
         await Expect(asked).ToBeHiddenAsync();
+        await page.Locator("#plant").SelectOptionAsync(Plant("Beans"));
+        await api.PostAsJsonAsync("/potager/v1/supports", new { kind = "SUPPORT_KIND_STAKES", bedId = bed, along = "EDGE_MIDDLE", heightCm = 150 }, Ct);
+        // Chosen for cucumbers, it's hidden for lettuce, and not sent.
+        await phone.GoAsync($"plantings/new?bed={bed}&plant={Plant("Cucumbers")}");
+        await Expect(page.Locator("#support")).Not.ToHaveValueAsync("");
+        await page.Locator("#plant").SelectOptionAsync(Plant("Lettuce"));
+        await Expect(page.Locator("#support")).ToBeHiddenAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+        await Expect(page.Locator("h1")).Not.ToHaveTextAsync("Plant something");
+        var lettuce = Assert.Single((await api.GetFromJsonAsync<JsonNode>("/potager/v1/plantings", Ct))!["plantings"]!.AsArray())!;
+        Assert.Equal("", (string?)lettuce["supportId"] ?? "");
+        (await api.DeleteAsync("/potager/v1/plantings/" + lettuce["id"], Ct)).EnsureSuccessStatusCode();
+        (await api.DeleteAsync("/potager/v1/supports/" + (await SupportsAsync(api))[0]["id"], Ct)).EnsureSuccessStatusCode();
+        await phone.GoAsync("plantings/new?bed=" + bed);
         await page.Locator("#plant").SelectOptionAsync(Plant("Beans"));
         await asked.GetByText("Yes", new() { Exact = true }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();

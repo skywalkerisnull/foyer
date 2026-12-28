@@ -217,6 +217,8 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
 
         (planting.Plant, planting.PlantId, planting.Bed, planting.BedId) = (plant!, plant!.Id, bed, bed?.Id);
         (planting.Support, planting.SupportId) = (support, support?.Id);
+        // Somebody has said it climbs.
+        planting.BeforeSupports &= support is null;
         (planting.StartedOn, planting.ReadyOn, planting.FinishedOn) = (started, ready, finished);
         planting.Start = said.Start == Start.Unspecified ? plant.Start : (short)said.Start;
         planting.Outcome = finished is null ? (short)0 : (short)said.Outcome;

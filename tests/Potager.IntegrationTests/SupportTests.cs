@@ -56,6 +56,12 @@ public sealed partial class SupportTests(Services services)
         Assert.Equal((460, 180, 460, 420), Ends(now));
         Assert.Equal("Trellis on the east edge of Back fence", (string)now["called"]!);
 
+        // Made round, it has only a middle.
+        async Task ShapeAsync(string shape) => await api.AddAsync($"/potager/v1/beds/{bed}:place", new { shape, widthCm = 240, lengthCm = 120, placement = new { xCm = 400, yCm = 300, turnDeg = 90 } });
+        await ShapeAsync("BED_SHAPE_ROUND");
+        Assert.Equal(("Trellis in the middle of Back fence", "EDGE_MIDDLE"), ((string)(await OneAsync(api, (string)now["id"]!))["called"]!, (string)(await OneAsync(api, (string)now["id"]!))["along"]!));
+        await ShapeAsync("BED_SHAPE_RECTANGLE");
+
         // An update that doesn't say which edge leaves it there; an old one is refused.
         now["along"] = "EDGE_UNSPECIFIED";
         now["heightCm"] = 200;
@@ -274,17 +280,18 @@ public sealed partial class SupportTests(Services services)
         {
             await db.GetService<IMigrator>().MigrateAsync(db.Database.GetMigrations().Single(m => m.EndsWith("_Figures", StringComparison.Ordinal)), Ct);
             await db.Database.ExecuteSqlRawAsync("""
-                INSERT INTO potager.beds (id, name, name_key, kind, size, sun, note, added_at, updated_at) VALUES ('0190a000-0000-7000-8000-000000000001', 'Back', 'back', 1, '', 0, '', now(), now());
+                INSERT INTO potager.beds (id, name, name_key, kind, size, sun, note, added_on, updated_at) VALUES ('0190a000-0000-7000-8000-000000000001', 'Back', 'back', 1, '', 0, '', current_date, now());
                 UPDATE potager.plants SET name = 'Bush beans', name_key = 'bush beans' WHERE key = 'beans';
-                INSERT INTO potager.plantings (id, plant_id, bed_id, started_on, start, outcome, note, variety, came_up, layout, added_at, updated_at)
-                    SELECT gen_random_uuid(), id, '0190a000-0000-7000-8000-000000000001', current_date - 40, 1, 0, '', '', 0, 0, now(), now() FROM potager.plants WHERE key IN ('beans', 'cucumbers');
+                UPDATE potager.plants SET name = 'Climbing spinach', name_key = 'climbing spinach' WHERE key = 'silverbeet';
+                INSERT INTO potager.plantings (id, plant_id, bed_id, started_on, start, outcome, note, variety, came_up, layout, updated_at)
+                    SELECT gen_random_uuid(), id, '0190a000-0000-7000-8000-000000000001', current_date - 40, 1, 0, '', '', 0, 0, now() FROM potager.plants WHERE key IN ('beans', 'cucumbers');
                 """, Ct);
         }
 
         await using var foyer = await Arrangement.StartOnAsync(database, services, false, ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], Arrangement.NoRounds);
         using var api = await foyer.ApiAsync("parent");
         var plants = (await api.ReadAsync("/potager/v1/plants")).All("plants");
-        Assert.Equal(["Bush beans", "Cucumbers", "Snow peas", "Tomatoes"], plants.Where(p => p!["climbs"] is null).Select(p => (string)p!["name"]!).Order());
+        Assert.Equal(["Bush beans", "Climbing spinach", "Cucumbers", "Snow peas", "Tomatoes"], plants.Where(p => p!["climbs"] is null).Select(p => (string)p!["name"]!).Order());
         Assert.Equal(0, (int?)plants.First(p => (string)p!["name"]! == "Tomatoes")!["heightCm"] ?? 0);
         var next = await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync("Cucumbers"), bedId = "0190a000-0000-7000-8000-000000000001", start = "START_DIRECT", climbs = true });
         Assert.True((bool)next["needsSupport"]!);
@@ -292,6 +299,12 @@ public sealed partial class SupportTests(Services services)
         var old = (await api.ReadAsync("/potager/v1/plantings")).All("plantings").Where(p => (string)p!["id"]! != (string)next["id"]!).ToList();
         Assert.Equal(2, old.Count);
         Assert.All(old, p => Assert.DoesNotContain(Warnings(p!), w => w.Contains("climb", StringComparison.Ordinal)));
+        // Until one is given something to climb: without it again, it's like any other.
+        const string Bed = "0190a000-0000-7000-8000-000000000001";
+        var cucumbers = old.Single(p => (string)p!["plantName"]! == "Cucumbers")!;
+        var trellis = await api.AddAsync($"{Supports}?planting_id={cucumbers["id"]}", new { kind = "SUPPORT_KIND_TRELLIS", bedId = Bed, along = "EDGE_MIDDLE", heightCm = 180 });
+        (await api.DeleteAsync($"{Supports}/{trellis["id"]}", Ct)).EnsureSuccessStatusCode();
+        Assert.True((bool)(await PlantingAsync(api, (string)cucumbers["id"]!))["needsSupport"]!);
     }
 
     [Fact]
@@ -307,6 +320,15 @@ public sealed partial class SupportTests(Services services)
         Assert.Single((await api.ReadAsync(Supports)).All("supports"));
         Assert.Equal(id, (string)(await PlantingAsync(api, beans))["supportId"]!);
         Assert.Equal(["id"], await (await api.PostAsJsonAsync(Supports, Trellis(200), Ct)).RefusedAsync());
+        // Pressed twice at once, both are told it's there.
+        for (var i = 0; i < 5; i++)
+        {
+            var (peas, own) = ((string)(await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync("Snow peas"), bedId = bed }))["id"]!, Guid.CreateVersion7().ToString());
+            var pressed = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => api.AddAsync($"{Supports}?planting_id={peas}", new { id = own, kind = "SUPPORT_KIND_ARCH", bedId = bed, along = "EDGE_WEST", heightCm = 180 })));
+            Assert.All(pressed, p => Assert.Equal(own, (string)p["id"]!));
+            (await api.DeleteAsync($"{Supports}/{own}", Ct)).EnsureSuccessStatusCode();
+        }
+
         // Gone, or up something already: nothing is added.
         foreach (var planting in new[] { beans, Guid.NewGuid().ToString() })
             Assert.Equal(["planting_id"], await (await api.PostAsJsonAsync($"{Supports}?planting_id={planting}", new { kind = "SUPPORT_KIND_ARCH", bedId = bed, along = "EDGE_SOUTH", heightCm = 180 }, Ct)).RefusedAsync());

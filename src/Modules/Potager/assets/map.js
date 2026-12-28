@@ -33,6 +33,7 @@
     const was = views[map.key];
     Object.assign(map, was ?? { x: map.w / 2, y: map.l / 2, u: Infinity });
     fit();
+    if (map.line) noted();
     if (!map.edit) return;
     const bed = place();
     if (bed && !seen(bed)) { [map.x, map.y] = [bed.x, bed.y]; show(); }
@@ -338,11 +339,13 @@
     const were = ENDS.map(name => line()['Form.' + name].value), said = line()['Form.Where'].value, now = ends(), spot = at(event);
     const known = !now.includes(null) && said === 'area:' + map.el.dataset.area, far = [0, 2].map(i => known ? Math.hypot(now[i] - spot[0], now[i + 1] - spot[1]) : Infinity), end = Math.min(...far) < 24 * map.u ? far.indexOf(Math.min(...far)) : -1;
     if (known && end < 0) return null;
+    // What's been typed since the last drag is a step of its own.
+    noted();
     const held = end < 0 ? null : now.slice(2 - 2 * end, 4 - 2 * end), put = ([x, y]) => [clamp(snap(x), 0, map.w), clamp(snap(y), 0, map.l)];
     const fillIn = values => { ENDS.forEach((name, i) => { line()['Form.' + name].value = values[i]; }); lined(); };
     return {
       stop() { line()['Form.Where'].value = said; fillIn(were); },
-      done() { (map.lines ??= []).push([said, were]); undoing(); },
+      done: noted,
       move(finger) {
         const to = put(at(finger)), from = held ?? put(spot);
         line()['Form.Where'].value = 'area:' + map.el.dataset.area;
@@ -350,10 +353,21 @@
       },
     };
   }
+  /** Where the line is now, and where it was before, if that's changed: for Undo. */
+  function noted() {
+    if (!line()) return;
+    const now = [line()['Form.Where'].value, ...ENDS.map(name => line()['Form.' + name].value)];
+    if (map.lineIs && String(map.lineIs.slice(1)) !== String(now.slice(1))) (map.lines ??= []).push(map.lineIs);
+    map.lineIs = now;
+    undoing();
+  }
   const undoing = () => { const undo = $('[data-unline]'); if (undo) undo.disabled = !map?.lines?.length; };
+  addEventListener('change', event => { if (map?.line && event.target.form === $('form[data-line]')) noted(); });
   addEventListener('click', event => {
-    if (!event.target.closest?.('[data-unline]') || !map?.lines?.length || !line()) return;
-    const [said, were] = map.lines.pop();
+    if (!event.target.closest?.('[data-unline]') || !map?.line || !line()) return;
+    noted();
+    if (!map.lines?.length) return;
+    const [said, ...were] = map.lineIs = map.lines.pop();
     line()['Form.Where'].value = said;
     ENDS.forEach((name, i) => { line()['Form.' + name].value = were[i]; });
     lined();

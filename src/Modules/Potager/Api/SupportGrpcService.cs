@@ -33,7 +33,11 @@ public sealed class SupportGrpcService(PotagerDbContext db, GardenClock clock, S
         db.Supports.Add(support);
         try
         {
-            await SaveAsync(support, said, ct, request.PlantingId);
+            if (!await SaveAsync(support, said, ct, request.PlantingId))
+            {
+                db.ChangeTracker.Clear();
+                return new() { Support = await BeforeAsync(id, said, ct) ?? throw Rpc.NotFound("Support") };
+            }
         }
         catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
         {
@@ -77,7 +81,8 @@ public sealed class SupportGrpcService(PotagerDbContext db, GardenClock clock, S
     }
 
     /// <param name="planting">What's to climb it.</param>
-    private async Task SaveAsync(SupportEntity support, Support said, CancellationToken ct, string planting = "")
+    /// <returns>False when a second press found it there already.</returns>
+    private async Task<bool> SaveAsync(SupportEntity support, Support said, CancellationToken ct, string planting = "")
     {
         var problems = new Problems();
         // Held until this is saved: an area isn't made smaller, or a bed removed, under it.
@@ -113,9 +118,11 @@ public sealed class SupportGrpcService(PotagerDbContext db, GardenClock clock, S
         if (planting.Length > 0)
         {
             var climber = Guid.TryParse(planting, out var key) ? await db.Plantings.FromSql($"SELECT * FROM potager.plantings WHERE id = {key} FOR UPDATE").FirstOrDefaultAsync(ct) : null;
+            // The first press held the planting till it was saved.
+            if (climber?.SupportId == support.Id) return false;
             if (climber is not { FinishedOn: null }) problems.Add("planting_id", "What it's for has been finished or removed. Save again to add it by itself.");
             else if (climber.SupportId is not null) problems.Add("planting_id", "What it's for has something to climb now. Save again to add this one by itself.");
-            else (climber.Support, climber.UpdatedAt) = (support, MapPlaces.After(climber.UpdatedAt, clock.Now));
+            else (climber.Support, climber.BeforeSupports, climber.UpdatedAt) = (support, false, MapPlaces.After(climber.UpdatedAt, clock.Now));
         }
 
         problems.Throw();
@@ -131,6 +138,7 @@ public sealed class SupportGrpcService(PotagerDbContext db, GardenClock clock, S
         }
 
         await held.CommitAsync(ct);
+        return true;
     }
 
     /// <param name="was">The side it's along now, on this bed.</param>

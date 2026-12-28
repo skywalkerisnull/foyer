@@ -80,7 +80,7 @@ internal static class SupportText
 
     /// <summary>Which edge, by the compass. Unspecified for one whose bed isn't on the map.</summary>
     public static Edge Along(SupportEntity s, AreaNames areas) =>
-        s is not { Bed: { } bed, Side: { } side } ? Edge.Unspecified : (Side)side == Side.Middle ? Edge.Middle : areas.Up(bed) is { } up ? (Edge)(1 + SupportPlaces.Faces((Side)side, up)) : Edge.Unspecified;
+        s is not { Bed: { } bed, Side: { } side } ? Edge.Unspecified : bed.Round() || (Side)side == Side.Middle ? Edge.Middle : areas.Up(bed) is { } up ? (Edge)(1 + SupportPlaces.Faces((Side)side, up)) : Edge.Unspecified;
 
     /// <summary>"Trellis on the north edge of Back fence", or the name it's been given.</summary>
     public static string Called(SupportEntity s, AreaNames areas)

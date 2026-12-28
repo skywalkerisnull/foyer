@@ -166,6 +166,8 @@
     {
         var (packet, plant, variety) = (Form!.Plant ?? "").Split(':', 4) is ["packet", var id, var of, var kind] ? (id, seeds.FirstOrDefault(x => x.Id == id)?.PlantId ?? of, kind) : ("", Form.Plant ?? "", "");
         var planting = new Planting { Id = Form.Id ?? "", SupportId = Form.Support ?? "", PlantId = plant, PacketId = packet, Variety = variety, PacketLeft = packet.Length > 0 ? Form.Left : SeedLeft.Unspecified, SeedsUsed = packet.Length > 0 ? Numbers.Read(Form.Used) : 0, BedId = Places.BedOf(Form.Bed), Patch = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds), Layout = Form.Layout, SpacingCm = Numbers.Read(Form.Apart), RowSpacingCm = Numbers.Read(Form.Rows), Count = Numbers.Read(Form.Count), StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" };
+        // It may have been chosen before the plant was, and be hidden by now.
+        if (Of(Form.Plant ?? "") is { HasClimbs: true } known ? !known.Climbs : Form.Climbs == MayClimb.No) planting.SupportId = "";
         planting.Climbing(Form.Climbs == MayClimb.NotSaid ? null : Form.Climbs == MayClimb.Yes);
         try
         {
