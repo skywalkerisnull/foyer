@@ -20,6 +20,9 @@ public sealed partial class AllSettingsTests
 
     public static TheoryData<string> Ids => [.. Everything.Select(s => s.Setting.Id)];
 
+    // Lumen's are shown only where there's a gateway to ask.
+    private static readonly IConfiguration WithLumen = new ConfigurationBuilder().AddInMemoryCollection([new("Lumen:LiteLlm:BaseUrl", "http://gateway.example:4000"), new("Lumen:LiteLlm:DefaultModel", "mock"), new("Lumen:SentTo", "Nobody Pty Ltd")]).Build();
+
     private static Setting Of(string id) => Everything.Single(s => s.Setting.Id == id).Setting;
 
     /// <summary>As many good values as show its least, its most and something between.</summary>
@@ -205,6 +208,18 @@ public sealed partial class AllSettingsTests
         var reads = new Regex($@"(\[|GetValue(<[^>]+>)?\(|GetSection\()\s*(\w+\.)*({string.Join('|', keys.Select(Regex.Escape))})\b*");
         var found = Sources("src").Where(f => reads.IsMatch(File.ReadAllText(f))).Select(f => Path.GetRelativePath(Root(), f).Replace('\\', '/')).Order(StringComparer.Ordinal);
         Assert.Equal(Before, found);
+    }
+
+    /// <summary>What the home chooses is on Settings, what each person does is under "Yours" or with their notifications, and the rest is on Running Foyer.</summary>
+    [Theory, MemberData(nameof(Ids))]
+    public void Each_is_on_a_page(string id)
+    {
+        var setting = Of(id);
+        var modules = Real.Settings.Any(s => s.Setting.Id == id) ? Real : StandIns;
+        var reader = new SettingsReader(modules, HouseholdSettings.InFiles(modules, WithLumen));
+        var onSettings = SettingsGrpcService.Theirs(modules, new HashSet<string>(), WithLumen).Any(s => s.Setting.Id == id) && HouseholdSettings.HasStarted(reader, setting);
+        if (NotificationSettings.KindOf(id) is null && setting.Highest is SettingLevel.Household) Assert.True(onSettings, $"{id} is the home's to choose, and isn't on Settings.");
+        else Assert.True(NotificationSettings.KindOf(id) is not null || setting.Highest is SettingLevel.Platform or SettingLevel.Person, $"{id} is on no page.");
     }
 
     /// <summary>Whoever runs Foyer can fix any of them at anything it can be, and what's below is only kept.</summary>

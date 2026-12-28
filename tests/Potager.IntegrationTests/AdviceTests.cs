@@ -193,15 +193,15 @@ public sealed partial class AdviceTests(Services services)
         using var __ = api;
         await ListenAsync(api, "potager.frost");
         await api.PlantingAsync("Tomatoes", await api.BedAsync(), 90, 10);
-        await SqlAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours'");
+        await SqlAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours', hours_at = now() - interval '7 hours'");
         Assert.Equal(0, await RunAsync<FrostNotices>(foyer));
-        await SqlAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now()");
+        await SqlAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now(), hours_at = now()");
         Assert.Equal(1, await RunAsync<FrostNotices>(foyer));
         // Too old to say either way.
-        await SqlAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours'; UPDATE home.weather_hours SET temperature_c = 9");
+        await SqlAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours', hours_at = now() - interval '7 hours'; UPDATE home.weather_hours SET temperature_c = 9");
         await RunAsync<FrostNotices>(foyer);
         Assert.Equal(1, await ListedAsync(foyer, "frost"));
-        await SqlAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now()");
+        await SqlAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now(), hours_at = now()");
         await RunAsync<FrostNotices>(foyer);
         Assert.Equal(0, await ListedAsync(foyer, "frost"));
 

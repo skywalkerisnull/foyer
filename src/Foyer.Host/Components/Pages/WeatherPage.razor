@@ -16,13 +16,14 @@
             else
             {
                 <p><strong>@weather.Town</strong></p>
-                <p class="@(weather.Stale ? "wrong" : "n")">@HomeWeather.Age(fetched, Clock.GetUtcNow(), Zones.Home)</p>
+                <p class="@(Old(days, HomeWeather.Stale) ? "wrong" : "n")">@HomeWeather.Age(days, Clock.GetUtcNow(), Zones.Home)</p>
+                @if (hours is not null && hours != days) { <p class="@(Old(hours, HomeWeather.Stale) ? "wrong" : "n")">By the hour: @HomeWeather.Age(hours, Clock.GetUtcNow(), Zones.Home)</p> }
                 @if (weather.Trouble.Length > 0) { <p class="wrong">@weather.Trouble</p> }
                 <p class="n">@(weather.Source switch { WeatherSourceKind.HomeAssistant => "From your Home Assistant.", WeatherSourceKind.OpenMeteo => "From Open-Meteo.", _ => "Nobody has chosen where it comes from yet." })@(" ")
                     @if (Context.User.IsAdult()) { <a href="/weather/place">Where home is, and where the weather comes from</a> }</p>
             }
         </section>
-        @if (fetched is not null && !TooOld)
+        @if (days is not null && !Old(days, HomeWeather.TooOld))
         {
             <section>
                 <h2>The week</h2>
@@ -31,8 +32,9 @@
                     <div class="li"><span class="grow"><strong>@Name(d.Day)</strong><small>@string.Join(" · ", Said(d))</small></span></div>
                 }
             </section>
-            @if (weather.Hours.Any(h => At(h.At) > Clock.GetUtcNow()))
-            {
+        }
+        @if (hours is not null && !Old(hours, HomeWeather.TooOld) && weather.Hours.Any(h => At(h.At) > Clock.GetUtcNow()))
+        {
             <section>
                 <h2>The next two days</h2>
                 <div class="md">
@@ -56,9 +58,8 @@
                     </table>
                 </div>
             </section>
-            }
         }
-        @if (fetched is not null)
+        @if (days is not null)
         {
             <WeatherCredit Credit="@weather.Credit" Url="@weather.CreditUrl" />
         }
@@ -69,9 +70,9 @@
     private static readonly CultureInfo Words = CultureInfo.GetCultureInfo("en-AU");
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private GetWeatherResponse? weather;
-    private DateTimeOffset? fetched;
+    private DateTimeOffset? days, hours;
 
-    private bool TooOld => Clock.GetUtcNow() - fetched >= HomeWeather.TooOld;
+    private bool Old(DateTimeOffset? fetched, TimeSpan from) => Clock.GetUtcNow() - fetched >= from;
     private DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), Zones.Home).DateTime);
     private static DateTimeOffset At(string at) => DateTimeOffset.Parse(at, CultureInfo.InvariantCulture);
     private DateTimeOffset There(Contracts.Home.V1.WeatherHour h) => TimeZoneInfo.ConvertTime(At(h.At), Zones.Home);
@@ -94,7 +95,7 @@
     protected override async Task OnInitializedAsync()
     {
         var said = await Api.WeatherAsync(Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Today.AddDays(6).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Context.RequestAborted);
-        fetched = said.FetchedAt.Length > 0 ? At(said.FetchedAt) : null;
+        (days, hours) = (said.DaysFetchedAt.Length > 0 ? At(said.DaysFetchedAt) : null, said.HoursFetchedAt.Length > 0 ? At(said.HoursFetchedAt) : null);
         weather = said;
     }
 }

@@ -86,7 +86,7 @@
         }
         else if (From is not null && Plans.Weeks.TryParse(Date, out var day))
         {
-            var entries = (await Api.GetWeekAsync(Plans.Weeks.ToText(Plans.Weeks.StartOf(day)))).Entries;
+            var entries = (await Api.GetWeekAsync(Plans.Weeks.ToText(day))).Entries;
             if (entries.FirstOrDefault(e => e.Id == From) is { } planned) found = SavedMealForm.From(planned, entries.Where(e => e.WithEntryId == From));
         }
 

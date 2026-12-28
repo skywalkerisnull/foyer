@@ -39,9 +39,8 @@
         today = Weeks.Today(Clock, Configuration);
         view = ShoppingByMeal.ViewFrom(ViewQuery, HttpContext);
         if (ShoppingByMeal.Parse(ViewQuery) is { } chosen && !HttpContext.Response.HasStarted) WebEndpoints.RememberShoppingView(HttpContext, chosen, Clock);
-        var requested = Weeks.TryParse(Week, out var w) ? w : today;
-        start = Weeks.StartOf(requested);
-        list = await Api.GetShoppingListAsync(Weeks.ToText(start));
+        list = await Api.GetShoppingListAsync(Weeks.ToText(Weeks.TryParse(Week, out var w) ? w : today));
+        start = Weeks.TryParse(list.WeekStart, out var first) ? first : today;
         people = await Api.ListPeopleAsync();
     }
 }
