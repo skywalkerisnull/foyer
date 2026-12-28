@@ -37,7 +37,7 @@ public sealed class PartsGrpcService(PartsStore parts, LettingIn letting, Person
             if (!LettingIn.MayChange(now, await letting.AdultsInAsync(info.Id, context.CancellationToken), me.Id)) throw RpcErrors.Invalid("who", $"Only an adult who's in {info.Name} can open it to others.");
         }
 
-        if (info is null || !await parts.SetAsync(info.Id, request.HasOn ? request.On : null, request.HasAdultsOnly ? request.AdultsOnly : null, request.HasLetInOnly ? request.LetInOnly : null, context.CancellationToken)) throw RpcErrors.NotFound("Part");
+        if (info is null || !await parts.SetAsync(info.Id, request.HasOn ? request.On : null, request.HasAdultsOnly ? request.AdultsOnly : null, request.HasLetInOnly ? request.LetInOnly : null, me.Id, context.CancellationToken)) throw RpcErrors.NotFound("Part");
         return new UpdatePartResponse { Part = await ToContractAsync(info, (await parts.AllAsync(context.CancellationToken))[info.Id], await parts.StateAsync(info.Id, context.GetHttpContext().User, ct: context.CancellationToken) != PartState.Hidden, context) };
     }
 

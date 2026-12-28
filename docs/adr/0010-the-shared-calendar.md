@@ -50,7 +50,7 @@ A school, a club, Google and Apple give a calendar an address on the web (iCalen
 - **Choosing a day fetches that day alone** (`/calendar/day`), so a slow part never empties the month. A week has its seven days already.
 - **A week shows 7 am to 9 pm**, and further when something is on or it is later than that. The rest is a press away. Nothing is left out unsaid.
 - **What a calendar's own entry opens is on the page already** (a popover): who, when and where, as shared. There's no page for one, so no new address says anything of it.
-- **Weeks start on the day the household chooses** (`home.week_starts`, Monday to begin with; `IWeeks` for any part). Mise's plan and Prospera's budgets keep weeks of their own.
+- **Weeks start on the day the household chooses** (`home.week_starts`, Monday to begin with; `IWeeks` for any part), or the one a person chose for themselves. Mise's plan and Prospera's budgets keep weeks of their own.
 - **People's calendars and how they're shared have a page of their own**, `/calendar/calendars`.
 
 ## What follows

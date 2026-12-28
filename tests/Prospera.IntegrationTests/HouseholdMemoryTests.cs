@@ -1,8 +1,8 @@
+using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Prospera.Contracts.V1;
@@ -364,7 +364,6 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var time = new SetTime { Now = new(2026, 12, 26, 2, 0, 0, TimeSpan.Zero) };
-        var homeZone = host.Services.GetRequiredService<IConfiguration>();
         var clock = new HouseholdClock(time, host.Services.GetRequiredService<Foyer.IZones>());
         var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), clock, host.Services.GetRequiredService<IHostApplicationLifetime>(), new HttpContextAccessor());
         Task<string> DayAsync(object question, long bytes = 1) => WithAsync(host, db => memory.AskAsync<string>(db, question, (_, _) => Task.FromResult(() => Task.FromResult(clock.Today().ToString("O"))), _ => bytes, Ct));
@@ -372,7 +371,8 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         Assert.Equal("2026-12-26", await DayAsync("day"));
         time.Now = time.Now.AddDays(1);
         Assert.Equal("2026-12-27", await DayAsync("day"));
-        homeZone["Home:TimeZone"] = "Pacific/Honolulu";
+        // As it's changed on the Settings page.
+        (await home.Client.PutAsJsonAsync("/v1/settings/home.time_zone", new { value = "Pacific/Honolulu" }, Ct)).EnsureSuccessStatusCode();
         Assert.Equal("2026-12-26", await DayAsync("day"));
 
         var refusals = 0;

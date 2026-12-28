@@ -60,7 +60,7 @@ public sealed class ServersOwnTests
     [Fact]
     public void Nothing_Foyer_lets_the_household_set_is_the_servers()
     {
-        Assert.All(HomeSettings.All, s => Assert.False(ServersOwn.Has(s.Key), s.Key));
+        Assert.All(HomeSettings.All, s => Assert.False(ServersOwn.Has(s.Key!), s.Key));
         Assert.True(ServersOwn.Has("home:firstin"));
         Assert.True(ServersOwn.Has("Auth:Scopes:0"));
         Assert.True(ServersOwn.Has("Logging:LogLevel:Default"));

@@ -79,7 +79,8 @@ public class PartsMatrixTests(Services services)
         Is(!adult || beta == "off", week.Text.Contains("There&#x27;s nothing here") || week.Text.Contains("There's nothing here"), "Beta's page looks like one that isn't there");
         // Everything of Foyer's own.
         Is(true, (await Get("/people")).Status == 200, "People");
-        Is(adult, (await Get("/settings")).Status == 200, "Settings");
+        Is(true, (await Get("/settings")).Status == 200, "Settings");
+        Is(adult, (await Get("/settings/changes")).Status == 200, "past changes");
         Is(true, (await Get("/weather")).Status == 200, "the weather");
         Is(adult, (await Get("/weather/place")).Status == 200, "where home is");
         Is(true, (await Get("/nothing-like-this")).Status == 404, "an address that isn't one");

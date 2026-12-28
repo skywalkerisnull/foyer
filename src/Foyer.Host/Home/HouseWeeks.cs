@@ -2,16 +2,13 @@ using System.Security.Claims;
 
 namespace Foyer.Host.Home;
 
-/// <summary>The setting, read each time it's asked for.</summary>
-internal sealed class HouseWeeks(IConfiguration configuration) : IWeeks
+internal sealed class HouseWeeks(ISettings settings) : IWeeks
 {
-    public const string Key = "Home:WeekStarts";
-    private static readonly DayOfWeek[] Days = [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday];
+    /// <summary>The home's, and anyone's own.</summary>
+    public static Setting<DayOfWeek> Setting { get; } =
+        Foyer.Setting.Weekday("home.week_starts", "Home:WeekStarts", "Weeks start on", "How the calendar shows weeks and months. Meal plans and budgets keep weeks of their own.", DayOfWeek.Monday) with { Lowest = SettingLevel.Person, Children = true, Guests = true };
 
-    public static Setting Setting { get; } = new("home.week_starts", Key, "Weeks start on", "How the calendar shows weeks and months. Meal plans and budgets keep weeks of their own.", SettingKind.Choice, nameof(DayOfWeek.Monday),
-        [.. Days.Select(d => (d.ToString(), d.ToString()))]);
+    public DayOfWeek Home => settings.Get(Setting);
 
-    public DayOfWeek Home => Setting.Read(configuration[Key]) is { } said ? Enum.Parse<DayOfWeek>(said) : DayOfWeek.Monday;
-
-    public Task<DayOfWeek> OfAsync(ClaimsPrincipal user, CancellationToken ct = default) => Task.FromResult(Home);
+    public Task<DayOfWeek> OfAsync(ClaimsPrincipal user, CancellationToken ct = default) => Task.FromResult(settings.Get(Setting, Whom.Person(user)));
 }

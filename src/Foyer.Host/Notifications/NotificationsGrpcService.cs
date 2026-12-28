@@ -14,7 +14,7 @@ namespace Foyer.Host.Notifications;
 
 /// <summary>Each caller's own devices and choices.</summary>
 [Authorize(Policy = Policies.Member)]
-internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory people, ModuleSet modules, IParts parts, IFeatures features, VapidKeys vapid, Notifier notifier, Assistants.AssistantStore assistants, TimeProvider clock)
+internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory people, ModuleSet modules, PartsStore parts, IFeatures features, VapidKeys vapid, Notifier notifier, Assistants.AssistantStore assistants, SettingsReader settings, HouseholdSettings house, IConfiguration configuration, TimeProvider clock)
     : NotificationService.NotificationServiceBase
 {
     public const int MaxDevices = 20;
@@ -90,7 +90,7 @@ internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory
     }
 
     public override async Task<GetNotificationPreferencesResponse> GetNotificationPreferences(GetNotificationPreferencesRequest request, ServerCallContext context) =>
-        new() { Preferences = await PreferencesAsync((await MeAsync(context)).Id, await KindsAsync(context), context.CancellationToken) };
+        new() { Preferences = PreferencesOf((await MeAsync(context)).Id, await KindsAsync(context)) };
 
     public override async Task<UpdateNotificationPreferencesResponse> UpdateNotificationPreferences(UpdateNotificationPreferencesRequest request, ServerCallContext context)
     {
@@ -120,19 +120,26 @@ internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory
 
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
         var (me, _) = await MeAsync(context);
-        var now = clock.GetUtcNow();
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        foreach (var (key, enabled, lead) in changes.OrderBy(c => c.Key, StringComparer.Ordinal))
+        var said = changes.SelectMany(c => c.Lead is not { } lead ? [SettingChange.Value(c.Key + NotificationSettings.On, From.Person, c.Enabled ? "true" : "false", me)] : new[]
         {
-            var (days, time) = ((short?)lead?.DaysBefore, lead?.Time);
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO home.notification_choices AS c (person_id, kind, enabled, lead_days, lead_time, updated_at) VALUES ({me}, {key}, {enabled}, {days}, {time}, {now})
-                ON CONFLICT (person_id, kind) DO UPDATE SET enabled = excluded.enabled, lead_days = coalesce(excluded.lead_days, c.lead_days), lead_time = coalesce(excluded.lead_time, c.lead_time), updated_at = excluded.updated_at
-                """, ct);
+            SettingChange.Value(c.Key + NotificationSettings.On, From.Person, c.Enabled ? "true" : "false", me),
+            SettingChange.Value(c.Key + NotificationSettings.Days, From.Person, lead.DaysBefore.ToString(CultureInfo.InvariantCulture), me),
+            SettingChange.Value(c.Key + NotificationSettings.Time, From.Person, lead.Time.ToString("HH:mm", CultureInfo.InvariantCulture), me),
+        });
+        try
+        {
+            await house.WriteAsync([.. said], await Asker.OfAsync(context.GetHttpContext().User, me, configuration, parts, ct), ct);
+        }
+        catch (SettingNotTheirsException no)
+        {
+            throw RpcErrors.PermissionDenied(no.Message);
+        }
+        catch (SettingRefusedException no)
+        {
+            throw RpcErrors.Invalid("kinds", no.Message);
         }
 
-        await transaction.CommitAsync(ct);
-        return new UpdateNotificationPreferencesResponse { Preferences = await PreferencesAsync(me, kinds, ct) };
+        return new UpdateNotificationPreferencesResponse { Preferences = PreferencesOf(me, kinds) };
     }
 
     public override async Task<SendTestNotificationResponse> SendTestNotification(SendTestNotificationRequest request, ServerCallContext context)
@@ -159,15 +166,13 @@ internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory
         return kinds;
     }
 
-    private async Task<NotificationPreferences> PreferencesAsync(Guid me, IReadOnlyList<(string Part, string Key, NotificationKind Kind)> kinds, CancellationToken ct)
+    private NotificationPreferences PreferencesOf(Guid me, IReadOnlyList<(string Part, string Key, NotificationKind Kind)> kinds)
     {
-        var said = await db.NotificationChoices.AsNoTracking().Where(c => c.PersonId == me).ToDictionaryAsync(c => c.Kind, ct);
         var preferences = new NotificationPreferences();
         foreach (var (part, key, kind) in kinds)
         {
-            var choice = said.GetValueOrDefault(key);
-            var setting = new NotificationKindSetting { Kind = key, Title = kind.Title, Description = kind.Description, Enabled = choice?.Enabled ?? kind.DefaultOn, DefaultEnabled = kind.DefaultOn, Part = part };
-            if (Notifier.LeadOf(kind, choice) is { } lead) setting.Lead = new() { DaysBefore = lead.DaysBefore, Time = lead.Time.ToString("HH:mm", CultureInfo.InvariantCulture) };
+            var setting = new NotificationKindSetting { Kind = key, Title = kind.Title, Description = kind.Description, Enabled = settings.Get(NotificationSettings.IsOn(key, kind), me), DefaultEnabled = kind.DefaultOn, Part = part };
+            if (notifier.LeadOf(key, kind, me) is { } lead) setting.Lead = new() { DaysBefore = lead.DaysBefore, Time = lead.Time.ToString("HH:mm", CultureInfo.InvariantCulture) };
             preferences.Kinds.Add(setting);
         }
 
