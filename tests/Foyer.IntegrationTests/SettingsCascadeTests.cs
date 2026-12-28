@@ -1,0 +1,236 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Foyer.Chores;
+using Foyer.Host.Home;
+using Foyer.Host.Parts;
+using Foyer.StandIns;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+
+namespace Foyer.Tests;
+
+/// <summary>ADR-0019: what's chosen at each level, in every container, and nobody's choice from the version before lost. How a value is worked out is the unit tests'.</summary>
+public sealed class SettingsCascadeTests(Services services)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private const string Rota = ChoresPart.Rota;
+
+    private Task<Arrangement> StartAsync(bool split = true, params string[] extra) => Arrangement.StartAsync(services, split, ["alpha", "chores"], () => [new Alpha(), new ChoresPart()], null, extra);
+
+    private static HouseholdSettings Writer(Arrangement foyer) => foyer.Front.Services.GetRequiredService<HouseholdSettings>();
+    private static SettingsReader Reader(Arrangement foyer, string part) => foyer.Of(part).Services.GetRequiredService<SettingsReader>();
+    private static Setting Of(Arrangement foyer, string id) => foyer.Front.Services.GetRequiredService<ModuleSet>().Settings.Single(s => s.Setting.Id == id).Setting;
+
+    private static async Task UntilAsync(Func<bool> right)
+    {
+        for (var i = 0; i < 60 && !right(); i++) await Task.Delay(100, Ct);
+        Assert.True(right());
+    }
+
+    private static async Task<object?> AskAsync(Arrangement foyer, string sql)
+    {
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        await using var command = data.CreateCommand(sql);
+        return await command.ExecuteScalarAsync(Ct) is var said && said is DBNull ? null : said;
+    }
+
+    private static async Task<Guid> IdAsync(Arrangement foyer, string subject) => (Guid)(await AskAsync(foyer, $"SELECT id FROM home.people WHERE subject = '{subject}'"))!;
+
+    /// <summary>As the version before left it: only its own tables have anything. Each part then starts with this one.</summary>
+    [Fact]
+    public async Task What_was_chosen_before_is_all_there()
+    {
+        await using var foyer = await StartAsync();
+        using var alex = await foyer.SignInAsync("alex");
+        using var robin = await foyer.SignInAsync("child-robin");
+        await foyer.StopOneAsync("alpha");
+        await AskAsync(foyer, """
+            TRUNCATE home.setting_values, home.setting_changes, home.settings_version;
+            UPDATE home.settings SET value = '6', changed_by = (SELECT id FROM home.people WHERE subject = 'alex'), changed_at = '2026-12-01T08:00Z' WHERE id = 'alpha.seats';
+            INSERT INTO home.settings (id, value, changed_by, changed_at) SELECT 'alpha.seats', '6', id, '2026-12-01T08:00Z' FROM home.people WHERE subject = 'alex' ON CONFLICT DO NOTHING;
+            INSERT INTO home.feature_choices (feature, subject, on_, changed_at) VALUES ('chores.rota', '1', false, now());
+            INSERT INTO home.notification_choices (person_id, kind, enabled, lead_days, lead_time, updated_at) SELECT id, 'alpha.dinner', false, 3, '18:30', now() FROM home.people WHERE subject = 'child-robin';
+            UPDATE home.people SET time_zone = 'Australia/Perth' WHERE subject = 'alex'
+            """);
+        await foyer.StartOneAsync("alpha");
+        foreach (var part in new[] { "foyer", "alpha", "chores" })
+        {
+            var reader = Reader(foyer, part);
+            await UntilAsync(() => reader.Work(Of(foyer, "alpha.seats"), Whom.Home).Value == "6");
+            Assert.Equal("false", reader.Work(Of(foyer, Rota), Whom.For("1")).Value);
+            Assert.Equal("true", reader.Work(Of(foyer, Rota), Whom.For("2")).Value);
+            Assert.Equal(("false", "3", "18:30"), (reader.Work(Of(foyer, "alpha.dinner.on"), Whom.Person("child-robin")).Value, reader.Work(Of(foyer, "alpha.dinner.days_ahead"), Whom.Person("child-robin")).Value, reader.Work(Of(foyer, "alpha.dinner.at"), Whom.Person("child-robin")).Value));
+            Assert.Equal("true", reader.Work(Of(foyer, "alpha.dinner.on"), Whom.Person("alex")).Value);
+            Assert.Equal("Australia/Perth", reader.Work(HomeSettings.TimeZone, Whom.Person("alex")).Value);
+            Assert.Equal("Australia/Brisbane", reader.Work(HomeSettings.TimeZone, Whom.Home).Value);
+        }
+
+        // With who and when, where that was known.
+        Assert.Equal(true, await AskAsync(foyer, "SELECT c.at = '2026-12-01T08:00Z' AND p.subject = 'alex' AND c.value_before IS NULL AND c.value = '6' FROM home.setting_changes c JOIN home.people p ON p.id = c.changed_by WHERE c.setting = 'alpha.seats'"));
+        var changes = await AskAsync(foyer, "SELECT count(*) FROM home.setting_changes");
+        // Once.
+        await foyer.StopOneAsync("alpha");
+        await foyer.StartOneAsync("alpha");
+        Assert.Equal(changes, await AskAsync(foyer, "SELECT count(*) FROM home.setting_changes"));
+    }
+
+    /// <summary>Going back a version finds each choice where that one looks, and what's then chosen there is in use when this one is back.</summary>
+    [Fact]
+    public async Task The_version_before_finds_everything_and_its_changes_are_kept()
+    {
+        await using var foyer = await StartAsync();
+        using var alex = await foyer.SignInAsync("alex");
+        var me = await IdAsync(foyer, "alex");
+        await Writer(foyer).WriteAsync(
+        [
+            SettingChange.Value("alpha.seats", From.Household, "6"), SettingChange.Value(Rota, From.Subject, "false", subject: "1"), SettingChange.Value("home.time_zone", From.Person, "Australia/Perth", me),
+            SettingChange.Value("alpha.dinner.at", From.Person, "18:30", me),
+        ], me, Ct);
+        Assert.Equal("6", await AskAsync(foyer, "SELECT value FROM home.settings WHERE id = 'alpha.seats'"));
+        Assert.Equal("chores.rota 1 false", await AskAsync(foyer, "SELECT concat_ws(' ', feature, subject, on_::text) FROM home.feature_choices"));
+        Assert.Equal("Australia/Perth", await AskAsync(foyer, "SELECT time_zone FROM home.people WHERE subject = 'alex'"));
+        // On, since that one always says; the days left for its own usual.
+        Assert.Equal("alpha.dinner true  18:30:00", await AskAsync(foyer, "SELECT concat(kind, ' ', enabled::text, ' ', lead_days, ' ', lead_time) FROM home.notification_choices"));
+
+        await foyer.StopOneAsync("chores");
+        await AskAsync(foyer, """
+            UPDATE home.settings SET value = NULL WHERE id = 'alpha.seats'; DELETE FROM home.feature_choices; UPDATE home.people SET time_zone = 'Asia/Tokyo' WHERE subject = 'alex';
+            UPDATE home.notification_choices SET enabled = false
+            """);
+        await foyer.StartOneAsync("chores");
+        var reader = Reader(foyer, "alpha");
+        await UntilAsync(() => reader.Work(HomeSettings.TimeZone, Whom.Person("alex")).Value == "Asia/Tokyo");
+        Assert.Equal(("4", "true", "false", "18:30"), (reader.Work(Of(foyer, "alpha.seats"), Whom.Home).Value, reader.Work(Of(foyer, Rota), Whom.For("1")).Value, reader.Work(Of(foyer, "alpha.dinner.on"), Whom.Person("alex")).Value, reader.Work(Of(foyer, "alpha.dinner.at"), Whom.Person("alex")).Value));
+    }
+
+    /// <summary>Each setting there is, at each level it has, seen in another container by whoever it's for and nobody else; then a lock over it, and gone again. Writers take turns.</summary>
+    [Fact]
+    public async Task Each_level_is_seen_in_every_container_by_whom_its_for()
+    {
+        await using var foyer = await StartAsync();
+        using var alex = await foyer.SignInAsync("alex");
+        using var robin = await foyer.SignInAsync("child-robin");
+        var me = await IdAsync(foyer, "alex");
+        var far = Reader(foyer, "chores");
+        var all = foyer.Front.Services.GetRequiredService<ModuleSet>().Settings.Select(s => s.Setting).ToList();
+        foreach (var (at, whom, other) in new[] { (From.Platform, Whom.Platform, (Whom?)null), (From.Household, Whom.Home, Whom.Platform), (From.Subject, Whom.For("1"), Whom.For("2")), (From.Person, Whom.Person("alex"), Whom.Person("child-robin")) })
+        {
+            var some = all.Where(s => SettingRules.Holds(s, at)).ToList();
+            SettingChange To(Setting s, string? value) => SettingChange.Value(s.Id, at, value, at == From.Person ? me : null, at == From.Subject ? "1" : "");
+            // All at once, each on its own.
+            await Task.WhenAll(some.Select(s => Writer(foyer).WriteAsync([To(s, Another(s))], me, Ct)));
+            await UntilAsync(() => some.All(s => far.Work(s, whom).Value == Another(s)));
+            if (other is { } someone) Assert.All(some, s => Assert.Equal(far.Work(s, Whom.Platform).Value, far.Work(s, someone).Value));
+            if (at > From.Platform)
+            {
+                await Writer(foyer).WriteAsync([.. some.Select(s => new SettingChange(s.Id, From.Platform, said => said with { Locked = true }))], me, Ct);
+                await UntilAsync(() => some.All(s => far.Work(s, whom).Locked == From.Platform));
+                Assert.All(some, s => Assert.NotEqual(at, far.Work(s, whom).Of));
+                foreach (var s in some) await Assert.ThrowsAsync<SettingRefusedException>(() => Writer(foyer).WriteAsync([To(s, s.Usual)], me, Ct));
+                await Writer(foyer).WriteAsync([.. some.Select(s => new SettingChange(s.Id, From.Platform, said => said with { Locked = false }))], me, Ct);
+                await UntilAsync(() => some.All(s => far.Work(s, whom).Value == Another(s)));
+            }
+
+            await Writer(foyer).WriteAsync([.. some.Select(s => To(s, null))], me, Ct);
+            await UntilAsync(() => some.All(s => far.Work(s, whom).Of < at));
+        }
+
+        // The history has each of them, and none that changed nothing.
+        var count = await AskAsync(foyer, "SELECT count(*) FROM home.setting_changes");
+        await Writer(foyer).WriteAsync([SettingChange.Value("alpha.seats", From.Household, null)], me, Ct);
+        Assert.Equal(count, await AskAsync(foyer, "SELECT count(*) FROM home.setting_changes"));
+        Assert.Equal("none 5, 5 none", await AskAsync(foyer, "SELECT string_agg(coalesce(value_before, 'none') || ' ' || coalesce(value, 'none'), ', ' ORDER BY id) FROM home.setting_changes WHERE setting = 'alpha.seats' AND level = 4"));
+    }
+
+    /// <summary>One that isn't what's usual, and for one that narrows, "off": "on" is only what's above it.</summary>
+    private static string Another(Setting s) => s.Kind switch
+    {
+        SettingKind.Flag => s.Narrowing || s.Usual == "true" ? "false" : "true",
+        SettingKind.Choice or SettingKind.Weekday => s.Choices!.Select(c => c.Value).First(v => v != s.Usual),
+        SettingKind.TimeZone => "Australia/Perth",
+        SettingKind.TimeOfDay => s.Usual == "18:30" ? "18:45" : "18:30",
+        SettingKind.Text => "Something else",
+        _ => (int.Parse(s.Usual, CultureInfo.InvariantCulture) is var n && n < s.Most ? n + 1 : n - 1).ToString(CultureInfo.InvariantCulture),
+    };
+
+    /// <summary>All or none, and one refused leaves no trace.</summary>
+    [Fact]
+    public async Task One_that_cant_be_kept_takes_the_others_with_it()
+    {
+        await using var foyer = await StartAsync(split: false);
+        await Assert.ThrowsAsync<SettingRefusedException>(() => Writer(foyer).WriteAsync([SettingChange.Value("alpha.seats", From.Household, "6"), SettingChange.Value("alpha.style", From.Household, "stew")], null, Ct));
+        await Assert.ThrowsAsync<SettingRefusedException>(() => Writer(foyer).WriteAsync([SettingChange.Value("alpha.nothing", From.Household, "6")], null, Ct));
+        Assert.Equal(0L, await AskAsync(foyer, "SELECT count(*) FROM home.setting_changes"));
+        Assert.Equal("4", Reader(foyer, "alpha").Work(Of(foyer, "alpha.seats"), Whom.Home).Value);
+    }
+
+    /// <summary>Named in the server's own Foyer:Fixed, no page changes it, and the page is told why.</summary>
+    [Fact]
+    public async Task What_the_server_fixes_stays()
+    {
+        await using var foyer = await StartAsync(split: true, "--Alpha:Seats=8", "--Foyer:Fixed=alpha.seats");
+        using var parent = await foyer.ApiAsync("parent");
+        await parent.GetAsync("/v1/people/me/access", Ct);
+        using var no = await parent.PutAsJsonAsync("/v1/settings/alpha.seats", new { value = "6" }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, no.StatusCode);
+        Assert.Contains("whoever runs Foyer", await no.Content.ReadAsStringAsync(Ct));
+        Assert.StartsWith("8 seats", await parent.GetStringAsync("/alpha/v1/table", Ct));
+    }
+
+    /// <summary>Everything at its least, at its most, and mixed: it starts, is ready, and Home answers.</summary>
+    [Fact]
+    public async Task Whatever_is_chosen_it_starts_and_home_answers()
+    {
+        await using var foyer = await StartAsync();
+        using var alex = await foyer.SignInAsync("alex");
+        var me = await IdAsync(foyer, "alex");
+        var random = new Random(19);
+        var all = foyer.Front.Services.GetRequiredService<ModuleSet>().Settings.Select(s => s.Setting).ToList();
+        for (var round = 0; round < 5; round++)
+        {
+            string End(Setting s)
+            {
+                var most = round == 1 || round > 1 && random.Next(2) == 0;
+                return s.Kind switch
+                {
+                    SettingKind.Flag => most ? "true" : "false",
+                    SettingKind.Choice or SettingKind.Weekday => (most ? s.Choices![^1] : s.Choices![0]).Value,
+                    SettingKind.TimeZone => most ? "Pacific/Kiritimati" : "Pacific/Pago_Pago",
+                    SettingKind.TimeOfDay => most ? "23:59" : "00:00",
+                    SettingKind.Text => most ? new('x', s.Most) : "",
+                    _ => (most ? s.Most : s.Least).ToString(CultureInfo.InvariantCulture),
+                };
+            }
+
+            await Writer(foyer).WriteAsync([.. all.Where(s => SettingRules.Holds(s, From.Household)).Select(s => SettingChange.Value(s.Id, From.Household, End(s))),
+                .. all.Where(s => SettingRules.Holds(s, From.Person)).Select(s => SettingChange.Value(s.Id, From.Person, End(s), me))], me, Ct);
+            await foyer.StopOneAsync("alpha");
+            await foyer.StartOneAsync("alpha");
+            foreach (var path in new[] { "/", "/settings", "/notifications", "/alpha/plan" }) Assert.Equal((path, HttpStatusCode.OK), (path, (await alex.GetAsync(path, Ct)).StatusCode));
+        }
+    }
+
+    /// <summary>The page's own switches still go where they did, and one person's leave another's alone.</summary>
+    [Fact]
+    public async Task A_persons_notifications_and_time_zone_are_theirs()
+    {
+        await using var foyer = await StartAsync();
+        using var parent = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        foreach (var http in new[] { parent, child }) await http.GetAsync("/v1/people/me/access", Ct);
+        (await child.PatchAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "alpha.dinner", enabled = false } } }, Ct)).EnsureSuccessStatusCode();
+        (await child.PatchAsJsonAsync("/v1/time-zone", new { chosen = "Australia/Perth" }, Ct)).EnsureSuccessStatusCode();
+        static async Task<(bool, string)> HasAsync(HttpClient http) =>
+        (
+            (await http.GetFromJsonAsync<JsonElement>("/v1/notification-preferences", Ct)).GetProperty("kinds").EnumerateArray().Single(k => k.GetProperty("kind").GetString() == "alpha.dinner") is var kind && kind.TryGetProperty("enabled", out var on) && on.GetBoolean(),
+            (await http.GetFromJsonAsync<JsonElement>("/v1/time-zone", Ct)).GetProperty("inUse").GetString()!
+        );
+        Assert.Equal((false, "Australia/Perth"), await HasAsync(child));
+        Assert.Equal((true, "Australia/Brisbane"), await HasAsync(parent));
+        // Back to the home's.
+        (await child.PatchAsJsonAsync("/v1/time-zone", new { chosen = "" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal((false, "Australia/Brisbane"), await HasAsync(child));
+    }
+}

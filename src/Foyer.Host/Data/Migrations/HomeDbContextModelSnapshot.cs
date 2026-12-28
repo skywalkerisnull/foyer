@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228072412_Weather";
+    public override string LastMigrationId => "20261228101156_SettingsCascade";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1108,6 +1108,80 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("sent_changes", "home");
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.SettingChangeEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<Guid?>("ChangedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("changed_by");
+
+                b.Property<string[]>("Choices")
+                    .HasColumnType("text[]")
+                    .HasColumnName("choices");
+
+                b.Property<int?>("Least")
+                    .HasColumnType("integer")
+                    .HasColumnName("least");
+
+                b.Property<short>("Level")
+                    .HasColumnType("smallint")
+                    .HasColumnName("level");
+
+                b.Property<bool>("Locked")
+                    .HasColumnType("boolean")
+                    .HasColumnName("locked");
+
+                b.Property<int?>("Most")
+                    .HasColumnType("integer")
+                    .HasColumnName("most");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Setting")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("setting");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("subject");
+
+                b.Property<string>("Value")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("value");
+
+                b.Property<string>("ValueBefore")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("value_before");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ChangedBy");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("Setting", "At");
+
+                b.ToTable("setting_changes", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.SettingEntity", b =>
             {
                 b.Property<string>("Id")
@@ -1138,6 +1212,99 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ChangedBy");
 
                 b.ToTable("settings", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.SettingValueEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTimeOffset?>("ChangedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("changed_at");
+
+                b.Property<Guid?>("ChangedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("changed_by");
+
+                b.Property<string[]>("Choices")
+                    .HasColumnType("text[]")
+                    .HasColumnName("choices");
+
+                b.Property<int?>("Least")
+                    .HasColumnType("integer")
+                    .HasColumnName("least");
+
+                b.Property<short>("Level")
+                    .HasColumnType("smallint")
+                    .HasColumnName("level");
+
+                b.Property<bool>("Locked")
+                    .HasColumnType("boolean")
+                    .HasColumnName("locked");
+
+                b.Property<int?>("Most")
+                    .HasColumnType("integer")
+                    .HasColumnName("most");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Setting")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("setting");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("subject");
+
+                b.Property<string>("Value")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("value");
+
+                b.Property<long>("Version")
+                    .HasColumnType("bigint")
+                    .HasColumnName("version");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ChangedBy");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("Version");
+
+                var index = b.HasIndex("Setting", "Level", "PersonId", "Subject")
+                    .IsUnique();
+
+                NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
+
+                b.ToTable("setting_values", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.SettingsVersionEntity", b =>
+            {
+                b.Property<short>("Id")
+                    .HasColumnType("smallint")
+                    .HasColumnName("id");
+
+                b.Property<long>("Version")
+                    .HasColumnType("bigint")
+                    .HasColumnName("version");
+
+                b.HasKey("Id");
+
+                b.ToTable("settings_version", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.VapidKeyEntity", b =>
@@ -1597,12 +1764,38 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.SettingChangeEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ChangedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.SettingEntity", b =>
             {
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
                     .WithMany()
                     .HasForeignKey("ChangedBy")
                     .OnDelete(DeleteBehavior.SetNull);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.SettingValueEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ChangedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
         modelBuilder.Entity("Foyer.Host.Data.WeatherPlaceEntity", b =>

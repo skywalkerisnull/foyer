@@ -89,10 +89,10 @@ public sealed partial class FeaturesTests(Services services)
     [Fact]
     public async Task A_feature_its_part_hasnt_started_with_waits_for_it()
     {
-        await using var foyer = await StartAsync(split: false);
+        await using var foyer = await StartAsync(split: true);
         using var parent = await foyer.ApiAsync("parent");
-        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
-        await using (var older = data.CreateCommand("DELETE FROM home.settings WHERE id = 'chores.rota'")) await older.ExecuteNonQueryAsync(Ct);
+        await KeptOddly.ForgetPartsWordAsync(foyer.Database, Rota);
+        for (var i = 0; i < 40 && (await parent.GetStringAsync("/v1/features", Ct)).Contains(Rota, StringComparison.Ordinal); i++) await Task.Delay(150, Ct);
         Assert.DoesNotContain(Rota, await parent.GetStringAsync("/v1/features", Ct));
         Assert.Equal(HttpStatusCode.BadRequest, await SetAsync(parent, Rota, new { on = false }));
     }
@@ -307,9 +307,9 @@ public sealed partial class FeaturesTests(Services services)
         using var parent = await foyer.ApiAsync("parent");
         foreach (var child in new[] { "1", "2" }) await SetAsync(parent, Rota, new { subject = child, on = false });
         await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
-        await using (var other = data.CreateCommand("INSERT INTO home.feature_choices (feature, subject, on_, changed_at) VALUES ('alpha.thing', '1', false, now())")) await other.ExecuteNonQueryAsync(Ct);
+        await KeptOddly.SetAsync(foyer.Database, "alpha.thing", "false", level: 5, subject: "1");
         (await parent.PostAsync("/chores/v1/gone?child=1", null, Ct)).EnsureSuccessStatusCode();
-        await using var left = data.CreateCommand("SELECT string_agg(feature || ' ' || subject, ', ' ORDER BY feature) FROM home.feature_choices");
+        await using var left = data.CreateCommand("SELECT string_agg(setting || ' ' || subject, ', ' ORDER BY setting) FROM home.setting_values WHERE level = 5 AND value IS NOT NULL");
         Assert.Equal("alpha.thing 1, chores.rota 2", await left.ExecuteScalarAsync(Ct));
         Assert.Equal("true", await parent.GetStringAsync($"/chores/v1/on?feature={Rota}&child=1", Ct));
         Assert.Equal(HttpStatusCode.NotFound, await SetAsync(parent, Rota, new { subject = "1", on = false }));

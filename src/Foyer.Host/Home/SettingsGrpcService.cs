@@ -28,7 +28,15 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, ModuleSet 
         if (!request.HasValue) throw RpcErrors.Invalid("value", "Say what it should be.");
         if (setting.Read(request.Value) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
         var by = PeopleRules.Read(context.GetHttpContext().User) is { } signIn ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) : null;
-        await settings.ChooseAsync(setting, value, by, ct);
+        try
+        {
+            await settings.ChooseAsync(setting, value, by, ct);
+        }
+        catch (SettingRefusedException no)
+        {
+            throw RpcErrors.Invalid("value", no.Message);
+        }
+
         return new() { Setting = ToContract(found.Part, setting, (await settings.RowsAsync(ct)).GetValueOrDefault(setting.Id)) };
     }
 
@@ -42,6 +50,8 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, ModuleSet 
     /// <summary>What there is to set, as far as this adult is concerned. Of a part closed to them, nothing: it could be what the part asks a model for, or how often (ADR-0013).</summary>
     internal static IReadOnlyList<(string Part, Foyer.Setting Setting)> Theirs(ModuleSet modules, IReadOnlySet<string> closed, IConfiguration configuration) =>
         [.. modules.Settings.Where(s => s.Part == ModuleSet.Home || modules.IsInstalled(s.Part))
+            // The page has no way yet to show the kinds after these, nor what isn't the home's alone.
+            .Where(s => s.Setting is { Key: not null, Kind: <= SettingKind.TimeZone, Lowest: not SettingLevel.Platform })
             .Where(s => !modules.Features.ContainsKey(s.Setting.Id) && !closed.Contains(s.Part) && (!Lumen.LumenSettings.IsOne(s.Setting) || Lumen.LumenOptions.IsSet(configuration)))];
 
     private static Contract ToContract(string part, Foyer.Setting setting, SettingRow? row)

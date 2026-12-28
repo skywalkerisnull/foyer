@@ -20,3 +20,50 @@ public sealed class FeatureChoiceEntity
     public Guid? ChangedBy { get; set; }
     public DateTimeOffset ChangedAt { get; set; }
 }
+
+/// <summary>What one level says of a setting (ADR-0019), for the home, a subject or a person. A row that no longer says anything stays: the other containers are told so by it.</summary>
+public sealed class SettingValueEntity
+{
+    public long Id { get; set; }
+    public required string Setting { get; set; }
+    /// <summary>As <c>Home.From</c> numbers them.</summary>
+    public short Level { get; set; }
+    public Guid? PersonId { get; set; }
+    /// <summary>Empty when it isn't for one of what a part looks after.</summary>
+    public string Subject { get; set; } = "";
+    public string? Value { get; set; }
+    public int? Least { get; set; }
+    public int? Most { get; set; }
+    public string[]? Choices { get; set; }
+    public bool Locked { get; set; }
+    /// <summary>Which change it was last in (<see cref="SettingsVersionEntity"/>).</summary>
+    public long Version { get; set; }
+    public Guid? ChangedBy { get; set; }
+    public DateTimeOffset? ChangedAt { get; set; }
+}
+
+/// <summary>One change to a setting. Only ever added to; a person's own go with them.</summary>
+public sealed class SettingChangeEntity
+{
+    public long Id { get; set; }
+    public required string Setting { get; set; }
+    public short Level { get; set; }
+    public Guid? PersonId { get; set; }
+    public string Subject { get; set; } = "";
+    public string? ValueBefore { get; set; }
+    /// <summary>This and what follows are what was said from then on.</summary>
+    public string? Value { get; set; }
+    public int? Least { get; set; }
+    public int? Most { get; set; }
+    public string[]? Choices { get; set; }
+    public bool Locked { get; set; }
+    public Guid? ChangedBy { get; set; }
+    public DateTimeOffset At { get; set; }
+}
+
+/// <summary>Moves with every change, so one number says whether there's anything new. One row.</summary>
+public sealed class SettingsVersionEntity
+{
+    public short Id { get; set; } = 1;
+    public long Version { get; set; }
+}
