@@ -83,4 +83,6 @@ public static class Policies
     /// <summary>Anyone in the household. Also what applies when nothing is said.</summary>
     public const string Member = "member";
     public const string Adult = "adult";
+    /// <summary>The adults the server's <c>Foyer:RunBy</c> names, and no one else (ADR-0019).</summary>
+    public const string RunsFoyer = "runs-foyer";
 }

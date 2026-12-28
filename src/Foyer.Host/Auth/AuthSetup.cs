@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using Foyer.Host.Home;
+using Foyer.Host.Parts;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -222,6 +224,7 @@ internal static class AuthSetup
             .AddPolicy(Policies.Member, p => p.RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult, Roles.Child))
             .AddPolicy(Assistants.McpSetup.Policy, p => p.RequireAuthenticatedUser().RequireAssertion(c => c.User.IsMember() && c.User.IsAssistant()))
             .AddPolicy(Policies.Adult, p => p.RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult))
+            .AddPolicy(Policies.RunsFoyer, p => p.RequireAuthenticatedUser().RequireAssertion(c => ServersOwn.Names(configuration, RunsFoyer.Key, c.User)))
             // Deny by default (IDN-032): anything not explicitly public needs a household role.
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult, Roles.Child).Build());
 
