@@ -112,14 +112,23 @@ public sealed class Forms(Household home)
         if (p.Number("period_hours", errors) is { } hours) m.PeriodHours = hours;
     }
 
-    public static FormulaSettings Settings(Posted p, Dictionary<string, string> errors) => new()
+    public static FormulaSettings Settings(Posted p, Dictionary<string, string> errors)
     {
-        FeedsPerDay = p.Figure("feeds_per_day", "feeds", errors) ?? 0, AdjustmentPercent = p.Number("adjustment_percent", errors) ?? 0, RoundToMl = p.Choice("round_to_ml"), Suggest = p.Ticked("suggest"),
+        var settings = Rest(p, errors);
+        if (p["schedule"] == "hours") settings.HoursBetweenFeeds = p.Figure("hours_between_feeds", "hours", errors) ?? 0;
+        else settings.FeedsPerDay = p.Figure("feeds_per_day", "feeds", errors) ?? 0;
+        return settings;
+    }
+
+    private static FormulaSettings Rest(Posted p, Dictionary<string, string> errors) => new()
+    {
+        AdjustmentPercent = p.Number("adjustment_percent", errors) ?? 0, RoundToMl = p.Choice("round_to_ml"), Suggest = p.Ticked("suggest"),
     };
 
     public static Posted Of(FormulaSettings s) => new(new Dictionary<string, string>
     {
-        ["feeds_per_day"] = Words.Figure(Math.Round(s.FeedsPerDay, 1)), ["adjustment_percent"] = Text(s.AdjustmentPercent), ["round_to_ml"] = Text(s.RoundToMl), ["suggest"] = Tick(s.Suggest),
+        ["schedule"] = s.HasHoursBetweenFeeds ? "hours" : "feeds", ["feeds_per_day"] = Words.Figure(Math.Round(s.FeedsPerDay, 1)),
+        ["hours_between_feeds"] = Words.Figure(s.HasHoursBetweenFeeds ? s.HoursBetweenFeeds : Math.Round(48 / s.FeedsPerDay) / 2), ["adjustment_percent"] = Text(s.AdjustmentPercent), ["round_to_ml"] = Text(s.RoundToMl), ["suggest"] = Tick(s.Suggest),
     });
 
     public Posted Of(Medicine m) => Read(m.UpdateTime, null, new()

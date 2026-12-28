@@ -9,8 +9,10 @@ The baby's part of Foyer: feeds, nappies, sleep, medicines, measurements, solids
   give it: the API asks first (`FoodBook.Page.Ask`), and `even_if_reacted` carries the ids they were asked about. A tool sends those only from its own `[AsksFirst]` (`Telling.Yes`).
 - Foods to look through or choose from are `FoodItem`s, on the foods page and in `FoodPicker` alike; what the foods page shows is in its address (`FoodsAt`). `LogFood` is the only way from a food to logging it.
 - What was eaten together (a sitting) is the foods and meals with the same time, day and meal, and nothing is stored for it (`Api/Sittings.cs`). Whatever is taken off or deleted at once is brought back at once, and a reaction is to a food, so it stays.
-- Every page works without JavaScript. A part of a page with `data-fresh` and an id keeps itself up to date; never put a form in one.
+- Every page works without JavaScript. A part of a page with `data-fresh` and an id keeps itself up to date; never put a form in one. `data-ages` in it has it asked for again each minute, while a sleep is under way.
 - Charts: `ChartAt` is the address, `ChartMaker` the figures (`ChartsOfEach.cs` for a mark per feed or hour), `PlotView` the drawing. What can be turned off is a `ChartPart`: it's drawn as nothing and stays in what's said and in the table. Colours are the `--k-` ones, checked for colour-blind readers, and a mark has its kind's own shape too.
+- An entry opened from a page other than the timeline says so (`?back=sleep`, `TimelineAt.FromPage`), and that page shows `<Said>` when it's come back to.
+- A medicine's `<MedicineState>` is one piece, asked for again every half minute: any figure that ages (how many, how long yet) goes inside it.
 - `assets/worker.js` says which pages are kept for being offline, and `assets/waits.js` which forms wait.
 - Times are kept in UTC and shown in the household's zone. Metric, DD/MM/YYYY, 24 hours. Never red and green, or colour alone, to tell things apart.
 - `Api/Answers.cs` writes Lumen's answers out of any request, `Api/RoomReadings.cs` reads the sensors: with several servers one does each round.
