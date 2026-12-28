@@ -46,6 +46,7 @@
 
   // map.x and map.y are what's in the middle of the frame, and map.u the centimetres to a point.
   function show() {
+    grips();
     const [w, h] = size(), u = map.u;
     const keep = (at, frame, garden) => frame * u >= garden + 2 * PAD * u - 0.01 ? garden / 2 : clamp(at, frame * u / 2 - PAD * u, garden + PAD * u - frame * u / 2);
     map.x = keep(map.x, w, map.w);
@@ -176,7 +177,7 @@
       return;
     }
     if (!map.edit || event.button > 0) return;
-    const press = target.closest('form[data-place] button');
+    const press = target.closest('form[data-place] button, form[data-add] button');
     if (press && STEPS[press.value]) { stop(); step(...STEPS[press.value]); return; }
     // Anything else waits for what's still being sent, so it isn't lost and Undo is of that.
     const other = target.closest('#garden-edit a[href], header a[href], nav a[href], #undo, #off, #garden-edit .more button, #garden-edit .to button');
@@ -200,7 +201,9 @@
   const STEPS = { left: [-1, 0, 0], right: [1, 0, 0], up: [0, -1, 0], down: [0, 1, 0], back: [0, 0, -TURN], on: [0, 0, TURN], quarter: [0, 0, 90] };
   let sending = false, again = false, timer = 0, resend = false, skipped = false, after = null;
 
-  const form = () => $('#garden-edit form[data-place]');
+  // The chosen one's form, which is sent as it's changed, or a new one's, which waits to be put on the map.
+  const form = () => $('#garden-edit form[data-place]'), adding = () => $('#garden-edit form[data-add]'), sheet = () => form() ?? adding();
+  const box = name => sheet().elements[(form() ? 'Form.' : 'New.') + name];
   const cm = box => { const n = parseFloat(box?.value.trim().replace(',', '.')); return Number.isFinite(n) ? Math.round(n * 100) : null; };
   // A bed's side may be in centimetres or millimetres: Web/Numbers.Size.
   const side = box => {
@@ -209,20 +212,20 @@
   };
   const metres = n => (n / 100).toFixed(2);
 
-  // The bed that's chosen, as its form has it. Null when it isn't on the map or a box doesn't hold a number.
+  // The bed that's chosen or new, as its form has it. Null when it isn't on the map or a box doesn't hold a number.
   function place() {
-    const its = form()?.elements;
-    if (!its || !$('.hold', map.svg)) return null;
-    const isRound = its['Form.Shape'].value === 'Round', w = side(its['Form.Wide']);
-    const bed = { x: cm(its['Form.X']), y: cm(its['Form.Y']), w, l: isRound ? w : side(its['Form.Long']), t: +its['Form.Turn'].value, round: isRound };
+    if (!sheet() || !$('.hold', map.svg)) return null;
+    const isRound = box('Shape').value === 'Round', w = side(box('Wide'));
+    const bed = { x: cm(box('X')), y: cm(box('Y')), w, l: isRound ? w : side(box('Long')), t: isRound && adding() ? 0 : +box('Turn').value, round: isRound };
     return [bed.x, bed.y].includes(null) || !(bed.w > 0 && bed.l > 0) ? null : bed;
   }
   function fill(bed) {
-    const its = form().elements;
-    for (const [name, n] of [['X', bed.x], ['Y', bed.y], ['Wide', bed.w], ['Long', bed.l]]) its['Form.' + name].value = metres(n);
-    its['Form.Turn'].value = bed.t;
-    const says = $('[data-turned]', form());
-    if (says) says.textContent = `Turned ${bed.t}°.`;
+    delete sheet().dataset.free;
+    for (const [name, n] of [['X', bed.x], ['Y', bed.y], ['Wide', bed.w], ['Long', bed.l]]) if (box(name)) box(name).value = metres(n);
+    box('Turn').value = bed.t;
+    if (adding()) guess();
+    const says = $('[data-turned]', sheet());
+    if (says) says.textContent = bed.t || form() ? `Turned ${bed.t}°.` : '';
     draw(bed);
   }
   const scaled = (x, y) => `translate(${round(x)}px,${round(y)}px) scale(var(--u))`;
@@ -230,25 +233,32 @@
     for (const [name, n] of [['x', -bed.w / 2], ['y', -bed.l / 2], ['width', bed.w], ['height', bed.l], ['rx', bed.round ? bed.w / 2 : 0]]) shape.setAttribute(name, n);
   }
   function draw(bed) {
-    const its = $('a.b.chosen', map.svg), hold = $('.hold', map.svg);
+    const its = $(form() ? 'a.b.chosen' : '.ghost', map.svg), hold = $('.hold', map.svg);
     if (!bed || !its) return;
     const transform = `translate(${bed.x} ${bed.y}) rotate(${bed.t})`;
     $('.body', its).setAttribute('transform', transform);
     hold.setAttribute('transform', transform);
     outline($('.shape', its), bed);
-    $('.plots', its).setAttribute('transform', `translate(${-bed.w / 2} ${-bed.l / 2})`);
-    $('.at', its).style.transform = scaled(bed.x, bed.y);
+    $('.plots', its)?.setAttribute('transform', `translate(${-bed.w / 2} ${-bed.l / 2})`);
+    if ($('.at', its)) $('.at', its).style.transform = scaled(bed.x, bed.y);
+    hold.classList.toggle('round', bed.round);
     $('.turn', hold).style.transform = scaled(0, -bed.l / 2);
     $('.size', hold).style.transform = scaled(bed.w / 2, bed.l / 2);
+    grips();
+  }
+  // Off a small one, or its middle would be under the handle.
+  function grips() {
+    const bed = map.edit && place();
+    if (bed) $('.hold .size', map.svg).style.setProperty('--away', Math.max(0, 16 - Math.min(bed.w, bed.l) / 2 / map.u));
   }
   const inside = bed => { bed.x = clamp(Math.round(bed.x), 0, map.w); bed.y = clamp(Math.round(bed.y), 0, map.l); return bed; };
 
   // What a finger put down here would do, other than pan: nothing that isn't chosen is ever moved.
   function changing(event) {
-    const its = $('form[data-add]');
-    if (its) return drawing(its, event);
-    const grip = event.target.closest('[data-grip]')?.dataset.grip, bed = place();
-    if (!bed || !(grip || event.target.closest('a[data-bed]')?.dataset.bed === $('a.b.chosen', map.svg)?.dataset.bed)) return null;
+    const grip = event.target.closest('[data-grip]')?.dataset.grip, bed = place(), isNew = Boolean(adding());
+    if (isNew && !bed) return drawing(adding(), event);
+    // A finger put down anywhere else moves the map, unless it's a new one's to go there.
+    if (!bed || !(grip || isNew || event.target.closest('a[data-bed]')?.dataset.bed === $('a.b.chosen', map.svg)?.dataset.bed)) return null;
     if (foyer.offline()) { foyer.say(WHY); return null; }
     const [px, py] = at(event);
     let unsent = false;
@@ -274,23 +284,18 @@
         if (!this.moved) { unsent = timer !== 0; clearTimeout(timer); timer = 0; }
         this.moved = true;
         fill(inside(moves[grip ?? 'bed'](x - px, y - py))); },
-      done: send,
-      stop() { fill(bed); if (unsent || skipped) soon(); },
+      done: isNew ? null : send,
+      tap: isNew && !grip ? () => fill(inside({ ...bed, x: snap(px), y: snap(py) })) : null,
+      stop() { fill(bed); if (!isNew && (unsent || skipped)) soon(); },
     };
   }
 
   // A new one's outline, drawn with a finger.
   function drawing(its, event) {
-    const boxes = its.elements, isRound = () => boxes['New.Shape'].value === 'Round', [px, py] = at(event), [x0, y0] = [px, py].map(snap);
+    const boxes = its.elements, isRound = () => boxes['New.Shape'].value === 'Round', [x0, y0] = at(event).map(snap);
     const names = ['X', 'Y', 'Wide', 'Long'].filter(name => boxes['New.' + name]), were = names.map(name => boxes['New.' + name].value);
     // A second finger makes it a pinch, and then nothing was drawn or moved.
     const stop = () => { names.forEach((name, i) => { boxes['New.' + name].value = were[i]; }); drawNew(); guess(); };
-    // Its size is known already, typed or from the list: it's moved and never drawn again.
-    if (side(boxes['New.Wide']) > 0 && (isRound() || side(boxes['New.Long']) > 0)) {
-      const x = cm(boxes['New.X']) ?? map.x, y = cm(boxes['New.Y']) ?? map.y;
-      const put = (x, y) => { const to = inside({ x: snap(x), y: snap(y) }); [boxes['New.X'].value, boxes['New.Y'].value] = [metres(to.x), metres(to.y)]; drawNew(); };
-      return { move(finger) { const [nx, ny] = at(finger); put(x + nx - px, y + ny - py); }, tap() { put(px, py); }, stop };
-    }
     return { stop, move(finger) {
       const [x1, y1] = at(finger).map(snap);
       let w = clamp(Math.abs(x1 - x0), LEAST, 5000), l = clamp(Math.abs(y1 - y0), LEAST, 5000);
@@ -302,13 +307,28 @@
     } };
   }
   function drawNew() {
-    const its = $('form[data-add]')?.elements, ghost = $('.ghost', map.svg);
-    if (!its || !ghost) return;
-    const isRound = its['New.Shape'].value === 'Round', w = side(its['New.Wide']), l = isRound ? w : side(its['New.Long']), x = cm(its['New.X']) ?? map.x, y = cm(its['New.Y']) ?? map.y;
-    ghost.toggleAttribute('hidden', !(w > 0 && l > 0));
-    if (!(w > 0 && l > 0)) return;
-    outline($('.shape', ghost), { w, l, round: isRound });
-    ghost.setAttribute('transform', `translate(${x} ${y})`);
+    if (!adding()) return;
+    const isRound = box('Shape').value === 'Round', w = side(box('Wide')), l = isRound ? w : side(box('Long')), known = w > 0 && l > 0;
+    // Until someone has put it somewhere, it's wherever there's room for it.
+    if (known && (!box('X').value || adding().dataset.free)) {
+      const [x, y] = clear(w, l, isRound ? 0 : +box('Turn').value);
+      [box('X').value, box('Y').value, adding().dataset.free] = [metres(x), metres(y), 'yes'];
+    }
+    for (const el of map.svg.querySelectorAll('.ghost, .hold')) el.toggleAttribute('hidden', !known);
+    adding().classList.toggle('sized', known);
+    draw(place());
+  }
+  // As near the middle of what's showing as nothing is, as Rules/Copies.Clear has it for the whole map.
+  function clear(w, l, t) {
+    const [a, b] = turned([w, l], t).map(Math.abs), [c, d] = turned([w, -l], t).map(Math.abs), [wide, high] = [Math.max(a, c) + 20, Math.max(b, d) + 20];
+    const [x0, y0] = map.near ? [snap(map.x), snap(map.y)] : [snap(map.w / 2), snap(map.l / 2)], by = Math.max(20, snap(Math.max(map.w, map.l) / 40));
+    let best = [x0, y0], least = Infinity;
+    for (let i = -40; i <= 40; i++) for (let j = -40; j <= 40; j++) {
+      const [x, y, far] = [x0 + i * by, y0 + j * by, i * i + j * j];
+      if (far >= least || x < wide / 2 || y < high / 2 || x > map.w - wide / 2 || y > map.l - high / 2) continue;
+      if (map.beds.every(o => Math.abs(o.x - x) >= (o.wide + wide) / 2 || Math.abs(o.y - y) >= (o.high + high) / 2)) [best, least] = [[x, y], far];
+    }
+    return best;
   }
 
   // Presses run together: one change is sent once they stop.
@@ -319,7 +339,7 @@
     // On to the next five centimetres, that way.
     const next = (n, way) => way === 0 ? n : by !== STEP ? n + way * by : way > 0 ? (Math.floor(n / STEP) + 1) * STEP : (Math.ceil(n / STEP) - 1) * STEP;
     fill(inside({ ...bed, x: next(bed.x, x), y: next(bed.y, y), t: ((bed.t + t) % 360 + 360) % 360 }));
-    soon();
+    if (form()) soon();
   }
   function soon() { clearTimeout(timer); timer = setTimeout(send, 600); }
   function send() {
@@ -459,12 +479,12 @@
   document.addEventListener('input', event => {
     if (/\.(Wide|Long)$/.test(event.target.name)) guess();
     if (!map?.edit) return;
-    if (event.target.form === form()) draw(place()); else if (event.target.form?.dataset.add !== undefined) drawNew();
+    if (event.target.form === form()) draw(place()); else if (event.target.form === adding()) drawNew();
   });
-  // One that wasn't drawn goes in the middle of what's showing, looked at closer. Otherwise the server finds it somewhere clear.
   addEventListener('submit', event => {
     const its = event.target;
-    if (map?.edit && map.near && its.dataset?.add !== undefined && !its.elements['New.X'].value) [its.elements['New.X'].value, its.elements['New.Y'].value] = [metres(snap(map.x)), metres(snap(map.y))];
+    // Another size may not have room where the last one did.
+    if (map?.edit && its.dataset?.free && event.submitter?.id.startsWith('is-')) box('X').value = box('Y').value = '';
     // Pressing Save sends what the arrows did too.
     if (its === form()) { clearTimeout(timer); timer = 0; }
   }, true);

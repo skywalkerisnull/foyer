@@ -30,6 +30,16 @@ public class MapJourneyTests(Services services, Browser browser)
             await Foyer.DisposeAsync();
         }
 
+        private int pictures;
+
+        /// <summary>A picture of what's on the screen, for whoever asks for them: SHOTS is the folder.</summary>
+        public async Task PictureAsync(string name)
+        {
+            if (Environment.GetEnvironmentVariable("SHOTS") is not { } folder) return;
+            await StillAsync();
+            await File.WriteAllBytesAsync(Path.Combine(folder, $"walk-{Page.ViewportSize!.Width}-{++pictures:00}-{name}.png"), await Page.ScreenshotAsync(), Ct);
+        }
+
         public Task GoAsync(string path) => Page.GotoAsync(new Uri(Foyer.Address, "/potager/" + path).ToString());
 
         /// <summary>Where a bed is, as the server has it: across, down, turned, wide and long.</summary>
@@ -134,7 +144,7 @@ public class MapJourneyTests(Services services, Browser browser)
         await LinkAsync("Draw the garden");
         await ButtonAsync("10 × 8 m");
         await LinkAsync("Wicking box");
-        await LinkAsync("WaterUps Oasis 1680");
+        await ButtonAsync("WaterUps Oasis 1680");
         await Expect(page.GetByLabel("How much water it holds, litres")).ToHaveValueAsync("140");
         await Expect(page.GetByLabel("It has a float that shows its level")).Not.ToBeCheckedAsync();
         await PressAsync(page.GetByLabel("It has a float that shows its level"));
@@ -152,7 +162,7 @@ public class MapJourneyTests(Services services, Browser browser)
         await LinkAsync("Close");
 
         await LinkAsync("Wicking box");
-        await LinkAsync("WaterUps Square Planter");
+        await ButtonAsync("WaterUps Square Planter");
         await PressAsync(page.GetByLabel("It has a float that shows its level"));
         await ButtonAsync("Put it on the map");
         await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 4");
@@ -180,6 +190,86 @@ public class MapJourneyTests(Services services, Browser browser)
         Assert.Equal([.. Enumerable.Repeat((167, 87, 140, true), 3), .. Enumerable.Repeat((47, 47, 18, true), 6)], beds.OrderBy(b => (string)b!["name"]!, StringComparer.Ordinal).Select(b => ((int)b!["widthCm"]!, (int)b["lengthCm"]!, (int)b["reservoirLitres"]!, (bool)b["hasFloat"]!)));
         // And opening the garden, which every start is by. The drag isn't a press.
         Assert.Equal(22, presses);
+        Assert.Empty(phone.Problems);
+    }
+
+    /// <summary>What someone with a phone in one hand does: three long boxes and six small ones, one of each turned. Every tap is counted, and every scroll to what's tapped.</summary>
+    [Fact]
+    public async Task Nine_boxes_with_two_turned_are_drawn_with_one_thumb()
+    {
+        await using var phone = await StartAsync(drawn: false);
+        var (page, taps, scrolls) = (phone.Page, 0, 0);
+        async Task TapAsync(ILocator what)
+        {
+            await what.WaitForAsync();
+            await phone.StillAsync();
+            if (!await InReachAsync(what)) scrolls++;
+            taps++;
+            await what.TapAsync();
+        }
+        Task LinkAsync(string name) => TapAsync(page.Locator("main").GetByRole(AriaRole.Link, new() { Name = name, Exact = true }));
+        Task ButtonAsync(string name) => TapAsync(Button(page, name));
+        async Task OnMapAsync(string name)
+        {
+            // The small ones are looked at closer first, by the same tap.
+            for (var i = 0; i < 2 && !(await page.Locator(".sheet h2").AllTextContentsAsync()).Contains(name); i++)
+            {
+                await phone.StillAsync();
+                taps++;
+                var at = (await phone.WhereAsync(name)).Split(' ');
+                var (x, y) = await phone.AtAsync(int.Parse(at[0], System.Globalization.CultureInfo.InvariantCulture), int.Parse(at[1], System.Globalization.CultureInfo.InvariantCulture));
+                await page.Touchscreen.TapAsync((float)x, (float)y);
+                await Task.Delay(700, Ct);
+            }
+
+            await Expect(page.Locator(".sheet h2")).ToHaveTextAsync(name);
+        }
+
+        await phone.GoAsync("garden");
+        await phone.PictureAsync("empty");
+        await LinkAsync("Draw the garden");
+        await phone.PictureAsync("how-big");
+        await ButtonAsync("10 × 8 m");
+        await phone.PictureAsync("nothing-yet");
+        await LinkAsync("Wicking box");
+        await phone.PictureAsync("which");
+        await ButtonAsync("WaterUps Oasis 1680");
+        await Expect(page.Locator(".ghost .shape")).ToBeVisibleAsync();
+        await phone.PictureAsync("picked");
+        await TapAsync(page.GetByLabel("It has a float that shows its level"));
+        await phone.PictureAsync("float");
+        await ButtonAsync("Put it on the map");
+        await phone.HasAsync("Box 1", "500 400 0 167 87");
+        await phone.PictureAsync("put");
+        await ButtonAsync("Add 2 more like Box 1");
+        await Expect(page.Locator(".map a.b")).ToHaveCountAsync(3);
+        await phone.PictureAsync("three");
+        await OnMapAsync("Box 2");
+        await ButtonAsync("Turn 90°");
+        for (var i = 0; i < 50 && !(await phone.WhereAsync("Box 2")).Contains(" 90 ", StringComparison.Ordinal); i++) await Task.Delay(100, Ct);
+        await phone.PictureAsync("turned");
+        await LinkAsync("Close");
+        await LinkAsync("Wicking box");
+        await ButtonAsync("WaterUps Square Planter");
+        await phone.PictureAsync("square");
+        await TapAsync(page.GetByLabel("It has a float that shows its level"));
+        await ButtonAsync("Put it on the map");
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 4");
+        await phone.PictureAsync("square-put");
+        await ButtonAsync("Add 5 more like Box 4");
+        await Expect(page.Locator(".map a.b")).ToHaveCountAsync(9);
+        await phone.PictureAsync("nine");
+        await OnMapAsync("Box 9");
+        await phone.PictureAsync("closer");
+        await ButtonAsync("Turn 15° clockwise");
+        for (var i = 0; i < 50 && !(await phone.WhereAsync("Box 9")).Contains(" 15 ", StringComparison.Ordinal); i++) await Task.Delay(100, Ct);
+        await phone.PictureAsync("small-turned");
+        await LinkAsync("Done");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Garden");
+        await Expect(page.Locator(".map .b")).ToHaveCountAsync(9);
+        await phone.PictureAsync("done");
+        // The two scrolls are to say it has a float.
+        Assert.Equal((19, 2), (taps, scrolls));
         Assert.Empty(phone.Problems);
     }
 
@@ -224,7 +314,8 @@ public class MapJourneyTests(Services services, Browser browser)
         await using var phone = await StartAsync(script: false, drawn: false);
         var page = phone.Page;
         (await phone.Api.PostAsJsonAsync("/potager/v1/areas", new { name = "Garden", widthCm = 1000, lengthCm = 800 }, Ct)).EnsureSuccessStatusCode();
-        await phone.GoAsync("garden/edit?add=box&model=square-planter");
+        await phone.GoAsync("garden/edit?add=box");
+        await Button(page, "WaterUps Square Planter").ClickAsync();
         // Something typed goes over what the list filled in, and nothing typed is worked out only when asked.
         await page.GetByLabel("How much water it holds, litres").FillAsync("");
         await page.GetByLabel("Not sure: use about 20 litres").CheckAsync();
@@ -472,6 +563,95 @@ public class MapJourneyTests(Services services, Browser browser)
         Assert.True(await page.EvaluateAsync<bool>("window.still === true"));
     }
 
+    /// <summary>Whether all of it can be seen, with nothing over it.</summary>
+    private static Task<bool> InReachAsync(ILocator what) => what.EvaluateAsync<bool>("e => { const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.top >= 0 && r.bottom <= innerHeight && (hit === e || e.contains(hit)); }");
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_new_box_is_turned_before_its_saved(bool script)
+    {
+        await using var phone = await StartAsync(script);
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit?add=box");
+        await Button(page, "WaterUps Oasis 1680").TapAsync();
+        await Expect(page.GetByLabel("How much water it holds, litres")).ToHaveValueAsync("140");
+        await phone.PictureAsync("picked" + script);
+        // Under the map, before anything that's scrolled to.
+        foreach (var name in new[] { "Turn 15° anticlockwise", "Turn 90°", "Turn 15° clockwise", "Put it on the map" }) Assert.True(await InReachAsync(Button(page, name)), name);
+        await Button(page, "Turn 90°").TapAsync();
+        await Expect(page.Locator("[data-turned]")).ToHaveTextAsync("Turned 90°.");
+        await Button(page, "Turn 15° clockwise").TapAsync();
+        await Expect(page.Locator("[data-turned]")).ToHaveTextAsync("Turned 105°.");
+        await page.GetByLabel("It has a float that shows its level").CheckAsync();
+        await page.GetByLabel("Name").FillAsync("");
+        await Button(page, "Put it on the map").TapAsync();
+        await Expect(page.Locator(".sheet [role=alert]")).ToHaveTextAsync("Give it a name.");
+        await Expect(page.Locator("[data-turned]")).ToHaveTextAsync("Turned 105°.");
+        await Expect(page.GetByLabel("It has a float that shows its level")).ToBeCheckedAsync();
+        await page.GetByLabel("Name").FillAsync("Long box");
+        await Button(page, "Put it on the map").TapAsync();
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Long box");
+        Assert.EndsWith(" 105 167 87", await phone.WhereAsync("Long box"), StringComparison.Ordinal);
+        foreach (var name in new[] { "Turn 90°", "Add 1 more like Long box" }) Assert.True(await InReachAsync(Button(page, name)), name);
+        Assert.Empty(phone.Problems);
+    }
+
+    [Fact]
+    public async Task A_new_box_has_the_handles_a_placed_one_has_and_is_saved_where_its_shown()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit?add=bed");
+        await Expect(page.Locator("[data-grip=turn]")).ToBeHiddenAsync();
+        await page.GetByLabel("Wide, m").FillAsync("2");
+        await page.GetByLabel("Long, m").FillAsync("1");
+        // Clear of the box that's there, where it will be: not on it, to jump when it's saved.
+        async Task<(int X, int Y)> SaysAsync() => ((int)Math.Round(double.Parse(await page.Locator("input[name='New.X']").InputValueAsync(), System.Globalization.CultureInfo.InvariantCulture) * 100), (int)Math.Round(double.Parse(await page.Locator("input[name='New.Y']").InputValueAsync(), System.Globalization.CultureInfo.InvariantCulture) * 100));
+        var (x, y) = await SaysAsync();
+        Assert.True(Math.Abs(x - 300) >= 250 || Math.Abs(y - 300) >= 150, $"{x} {y}");
+        var (middle, shown) = (await phone.AtAsync(x, y), (await page.Locator(".ghost .shape").BoundingBoxAsync())!);
+        Assert.InRange(shown.X + shown.Width / 2, middle.X - 2, middle.X + 2);
+        // A quarter turn by its handle, then somewhere else by itself.
+        await phone.DragAsync(await phone.GripAsync("turn"), await phone.AtAsync(x + 250, y));
+        await Expect(page.Locator("[data-turned]")).ToHaveTextAsync("Turned 90°.");
+        await phone.DragAsync(await phone.AtAsync(x, y), await phone.AtAsync(700, 500));
+        (x, y) = await SaysAsync();
+        Assert.True(x is > 680 and < 720 && y is > 480 and < 520, $"{x} {y}");
+        await page.GetByLabel("Name").FillAsync("Back bed");
+        await Button(page, "Put it on the map").TapAsync();
+        await phone.HasAsync("Back bed", $"{x} {y} 90 200 100");
+        // Its handles are there, to go on with.
+        await phone.GripAsync("turn");
+        await phone.GripAsync("size");
+        Assert.Empty(phone.Problems);
+    }
+
+    [Fact]
+    public async Task Theres_nothing_to_turn_on_a_round_one()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit?add=pot");
+        await page.GetByLabel("Across, m").FillAsync("0.6");
+        await Expect(page.Locator("[data-grip=size]")).ToBeVisibleAsync();
+        await Expect(page.Locator("[data-grip=turn]")).ToBeHiddenAsync();
+        await Expect(Button(page, "Turn 90°")).ToBeHiddenAsync();
+        await phone.GoAsync("garden/edit?add=bed");
+        await page.GetByLabel("Wide, m").FillAsync("2");
+        await page.GetByLabel("Long, m").FillAsync("1");
+        await Button(page, "Turn 90°").TapAsync();
+        await page.GetByRole(AriaRole.Radio, new() { Name = "Round", Exact = true }).CheckAsync();
+        await Expect(page.Locator("[data-grip=turn]")).ToBeHiddenAsync();
+        await Expect(Button(page, "Turn 90°")).ToBeHiddenAsync();
+        await page.GetByLabel("Name").FillAsync("Ring");
+        await Button(page, "Put it on the map").TapAsync();
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Ring");
+        Assert.EndsWith(" 0 200 200", await phone.WhereAsync("Ring"), StringComparison.Ordinal);
+        await Expect(page.Locator("[data-grip=turn]")).ToBeHiddenAsync();
+        Assert.Empty(phone.Problems);
+    }
+
     [Fact]
     public async Task A_new_bed_is_drawn_with_a_finger()
     {
@@ -495,8 +675,10 @@ public class MapJourneyTests(Services services, Browser browser)
         await phone.GoAsync("garden/edit?add=bed");
         await page.GetByLabel("Wide, m").FillAsync("1.67");
         await page.GetByLabel("Long, m").FillAsync("0.87");
-        // Its outline is in the middle, where it is until it's put somewhere.
-        await phone.DragAsync(await phone.AtAsync(450, 350), await phone.AtAsync(601, 549));
+        // Its outline is somewhere clear until it's put somewhere, and any drag takes it along.
+        await phone.DragAsync(await phone.AtAsync(100, 600), await phone.AtAsync(100, 550));
+        var (x0, y0) = (float.Parse(await page.Locator("input[name='New.X']").InputValueAsync(), System.Globalization.CultureInfo.InvariantCulture) * 100, float.Parse(await page.Locator("input[name='New.Y']").InputValueAsync(), System.Globalization.CultureInfo.InvariantCulture) * 100);
+        await phone.DragAsync(await phone.AtAsync(x0, y0), await phone.AtAsync(601, 549));
         await Expect(page.Locator("input[name='New.X']")).ToHaveValueAsync("6.00");
         await Expect(page.Locator("input[name='New.Y']")).ToHaveValueAsync("5.50");
         // Two fingers look closer, and leave it where it was.
