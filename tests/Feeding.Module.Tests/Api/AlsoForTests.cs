@@ -93,7 +93,7 @@ public class AlsoForTests(Containers containers)
         var home = await HomeAsync(api);
         await ReactedAsync(api, home.Jay, home.Egg);
         await ReactedAsync(api, 1, home.Nut);
-        var brunch = (await api.PostAsync<Meal>("meals?baby_id=1", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = home.Egg } }, EvenIfReacted = { home.Egg } })).Id;
+        var brunch = (await api.PostAsync<Meal>("meals?baby_id=1", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = home.Egg } }, AlsoIfReacted = { $"{home.Jay}-{home.Egg}" } })).Id;
         var sent = Eaten(1, home.Nut);
         sent.MealIds.Add(brunch);
         sent.AlsoFor.Add([home.Jay, home.Robin]);

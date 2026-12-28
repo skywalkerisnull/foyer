@@ -118,6 +118,53 @@ public class AlsoForPagesTests(Containers containers)
         }
     }
 
+    /// <summary>A meal and a food are every child's, so their forms ask about each, and a yes read before somebody else's change or another's reaction is none.</summary>
+    [Fact]
+    public async Task A_shared_meal_or_food_needs_a_yes_for_each_child()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var home = await AlsoForTests.HomeAsync(api);
+        await AlsoForTests.ReactedAsync(api, home.Jay, home.Egg);
+        var browser = await app.SignInAsync("sam");
+        static string Box(string html) => Regex.Match(html, $"<input[^>]*name=\"{Yes}\"[^>]*>").Value;
+
+        var page = await browser.PageAsync("/feeding/meals/new?baby=1");
+        Assert.Equal("", Box(page));
+        using var first = await browser.SubmitAsync(page, "recipe", ("name", "Brunch"), ("food_ids", $"{home.Egg}"));
+        var asked = await first.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Jay: A reaction to Egg is recorded", Browsing.Words(asked), StringComparison.Ordinal);
+        Assert.Contains($"value=\"{home.Jay}-{home.Egg}\"", Box(asked), StringComparison.Ordinal);
+        Assert.DoesNotContain(" checked", Box(asked), StringComparison.Ordinal);
+        // Wren has reacted to it since it was read.
+        await AlsoForTests.ReactedAsync(api, 1, home.Egg);
+        using var second = await browser.SubmitAsync(asked, "recipe", (Yes, $"{home.Jay}-{home.Egg}"));
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        asked = await second.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Wren: A reaction to Egg is recorded", Browsing.Words(asked), StringComparison.Ordinal);
+        Assert.DoesNotContain(" checked", Box(asked), StringComparison.Ordinal);
+        using var third = await browser.SubmitAsync(asked, "recipe", (Yes, $"1-{home.Egg},{home.Jay}-{home.Egg}"));
+        Assert.Equal(HttpStatusCode.Redirect, third.StatusCode);
+
+        using var named = await browser.SubmitAsync(await browser.PageAsync("/feeding/foods/new?baby=1"), "food", ("name", "Boiled egg"));
+        asked = await named.Content.ReadAsStringAsync(Ct);
+        Assert.Contains($"value=\"1-{home.Egg},{home.Jay}-{home.Egg}\"", Box(asked), StringComparison.Ordinal);
+        using var sure = await browser.SubmitAsync(asked, "food", (Yes, $"1-{home.Egg},{home.Jay}-{home.Egg}"));
+        Assert.Equal(HttpStatusCode.Redirect, sure.StatusCode);
+
+        // Someone else changes the meal meanwhile: a yes was to it as it was.
+        var meal = await api.PostAsync<Meal>("meals?baby_id=1", new Meal { Name = "Lunch box", Foods = { new MealFood { FoodId = home.Pear } } });
+        page = await browser.PageAsync($"/feeding/meals/{meal.Id}?baby=1");
+        meal.Notes = "Cold";
+        await api.PutAsync<Meal>($"meals/{meal.Id}?baby_id=1", meal);
+        using var crossed = await browser.SubmitAsync(page, "recipe", ("food_ids", $"{home.Egg},{home.Pear}"), (Yes, $"1-{home.Egg},{home.Jay}-{home.Egg}"));
+        Assert.Equal(HttpStatusCode.OK, crossed.StatusCode);
+        using var again = await browser.SubmitAsync(await crossed.Content.ReadAsStringAsync(Ct), "recipe");
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Contains($"value=\"1-{home.Egg},{home.Jay}-{home.Egg}\"", Box(await again.Content.ReadAsStringAsync(Ct)), StringComparison.Ordinal);
+        Assert.Single((await api.GetAsync<Meal>($"meals/{meal.Id}?baby_id=1")).Foods);
+    }
+
     /// <summary>A phone's queue takes a page for a success, so what's wrong is in the address, in words, and nobody's is recorded.</summary>
     [Fact]
     public async Task Refused_later_it_says_so_in_its_address()

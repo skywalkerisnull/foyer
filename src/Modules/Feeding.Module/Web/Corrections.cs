@@ -124,7 +124,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
                 // What wasn't touched here is left as they made it.
                 var opened = now.Clone();
                 fill(opened, p.Before(), []);
-                p = p.Onto(of(now)).With(Forms.Sure, ""); // A yes was to it as it was.
+                p = p.Onto(of(now)).With(Forms.Sure, "").With(Partials.AlsoFor.Sure, ""); // A yes was to it as it was.
                 mine = now.Clone();
                 fill(mine, p, errors);
                 if (mine is Dose given && now is Dose { MedicineId: var before } && given.MedicineId != before) given.MedicineName = await NameAsync(given.MedicineId, ct);

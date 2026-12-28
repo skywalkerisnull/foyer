@@ -91,6 +91,7 @@ public sealed class Forms(Household home)
         Set(f.KindIds, p.Ids("kind_ids"));
         Set(f.MadeFrom, p.Ids("food_ids"));
         Set(f.EvenIfReacted, p.Ids(Sure));
+        Set(f.AlsoIfReacted, Partials.AlsoFor.Yes(p));
     }
 
     public static void Fill(Meal m, Posted p, Dictionary<string, string> errors)
@@ -101,6 +102,7 @@ public sealed class Forms(Household home)
         foreach (var id in ids.Where(id => m.Foods.All(f => f.FoodId != id))) m.Foods.Add(new MealFood { FoodId = id });
         foreach (var food in m.Foods.Where(f => p.Has(Amount(f.FoodId)))) food.Amount = p[Amount(food.FoodId)].Trim();
         Set(m.EvenIfReacted, p.Ids(Sure));
+        Set(m.AlsoIfReacted, Partials.AlsoFor.Yes(p));
     }
 
     /// <summary>The box that says yes to foods that have been reacted to: those the question named (AskReacted).</summary>
@@ -110,7 +112,7 @@ public sealed class Forms(Household home)
     public static string Amount(int food) => $"amount_{Text(food)}";
 
     /// <summary>Those that stay keep their places, so that the same ones are never a change.</summary>
-    private static void Set(Google.Protobuf.Collections.RepeatedField<int> has, IReadOnlyList<int> wants)
+    private static void Set<T>(Google.Protobuf.Collections.RepeatedField<T> has, IReadOnlyList<T> wants)
     {
         foreach (var gone in has.Except(wants).ToList()) has.Remove(gone);
         has.AddRange(wants.Except(has).ToList());

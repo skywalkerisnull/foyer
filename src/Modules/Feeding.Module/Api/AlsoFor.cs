@@ -13,6 +13,8 @@ internal static class AlsoFor
     /// <summary>The field a yes about them comes in: a child and a food, "2-7", so that it's never a yes for another child.</summary>
     private const string Yes = "also_if_reacted";
 
+    public static string Pair(int child, int food) => $"{child}-{food}";
+
     public sealed record Child(int Id, string Name, bool PutAway);
 
     /// <summary>What there is to ask about one child: their own reactions to what's new to them.</summary>
@@ -41,16 +43,17 @@ internal static class AlsoFor
     /// Refuses until each question has its own yes. All of them are asked each time, as a yes that had been given would otherwise be gone from the next form. What's asked about
     /// the child of the request itself, if anything is, goes in <paramref name="field"/> as it does when they're the only one.
     /// </summary>
-    public static void Ask(string field, Asked? mine, IEnumerable<int> yes, IEnumerable<Asked> others, IEnumerable<string> alsoYes)
+    /// <param name="theirField">Where what's asked about the others goes: by who else it's for, unless it's for them all.</param>
+    public static void Ask(string field, Asked? mine, IEnumerable<int> yes, IEnumerable<Asked> others, IEnumerable<string> alsoYes, string theirField = Field)
     {
         var (own, theirs) = (mine?.Foods ?? [], others.Where(a => a.Foods.Count > 0).ToList());
-        var pairs = theirs.SelectMany(a => a.Foods.Select(f => $"{a.Of.Id}-{f}")).ToList();
+        var pairs = theirs.SelectMany(a => a.Foods.Select(f => Pair(a.Of.Id, f))).ToList();
         if (!own.Except(yes).Any() && !pairs.Except(alsoYes).Any()) return;
         var problems = new Problems();
         if (own.Count > 0) FoodBook.Page.Question(problems, field, mine!.Text, own);
         if (pairs.Count > 0)
         {
-            problems.Add(Field, string.Join(' ', theirs.Select(a => $"{a.Of.Name}: {a.Text}")));
+            problems.Add(theirField, string.Join(' ', theirs.Select(a => $"{a.Of.Name}: {a.Text}")));
             problems.Add(Yes, string.Join(',', pairs));
         }
 

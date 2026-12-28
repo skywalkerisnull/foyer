@@ -113,6 +113,9 @@ message Food {
 
   // Only sent: a yes to a new name with these foods in it, which have been reacted to, when made_from doesn't say so. As PlannedMeal's.
   repeated int32 even_if_reacted = 19;
+  // Only sent, and in place of even_if_reacted when there are several children, as a food is every child's: each who isn't put away is asked about by their own reactions, and a yes is a child
+  // and a food, such as "2-7". The refusal gives them for this field. A yes is only to those: with another child or food, it's asked again about them all.
+  repeated string also_if_reacted = 25;
 
   // Read only. The allergens it's made from, by name, at any remove: deleted ones too, as deleting egg takes none out of an omelette. Not itself.
   repeated string made_from_allergens = 20;
