@@ -55,7 +55,7 @@ internal sealed class GardenTools(PotagerClient api)
         """;
 
     private const string Place = "Whereabouts in its bed, which has to be measured: in centimetres from the bed's top left corner before it's turned. what_to_plant and get_bed list the clear spaces.";
-    private const string Related = "Its botanical family, by the vegetable it's named for: Tomato has capsicums and potatoes, Daisy lettuce, Grass sweet corn. For not growing one family in one place more than once in three years.";
+    private const string Related = "Its botanical family, by the vegetable it's named for: Tomato has capsicums and potatoes, Daisy lettuce, Grass sweet corn. For not growing one family in the same place again too soon.";
     private const string Litres = "What it holds underneath, 5 to 2000, for a wicking box. 0 when it isn't one.";
     private const string Floats = "It has a float that shows how full it is. Only for a wicking box, and only when they say.";
     private const string FromBeds = "From list_beds.", FromPlants = "From list_plants.", FromPlantings = "From list_plantings.", Date = "YYYY-MM-DD. Leave out for today.";
