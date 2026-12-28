@@ -1,17 +1,17 @@
 @inject FeedingClient Api
 @inject Household Home
 <LogShell Name="log-reaction">
-    <Field Name="description" Label="What you saw" Long="true" Max="1000" Hint="Such as hives, vomiting, or swollen lips, and how soon after eating" />
-    <Choice Name="severity" Label="How bad it was" Options="Severities" />
     <When />
-    <FoodPicker Label="What it may have been" Foods="foods" Kinds="kinds" First="first" />
+    <FoodPicker Label="Suspected foods" Foods="foods" Kinds="kinds" First="first" />
     <p class="n">While this is recorded, these foods and the allergens in them are never said to be due.</p>
     @if (Of.Posted["cause"] is { Length: > 0 } cause)
     {
         <p>Suspected cause, from before: @cause</p>
         <input type="hidden" name="cause" value="@cause" />
     }
-    <Field Name="notes" Label="Notes" Long="true" Max="1000" />
+    <Choice Name="severity" Label="Severity" Options="Severities" />
+    <Field Name="description" Label="What did you see?" Long="true" Max="1000" Hint="Such as hives, vomiting, or swollen lips, and how soon after eating" />
+    <Field Name="notes" Label="Notes for the clinician" Long="true" Max="1000" />
 </LogShell>
 
 @code {

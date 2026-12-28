@@ -79,7 +79,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         // A reaction saved without its food would leave the food among what's due.
         await page.GotoAsync(app.Address + $"feeding/log/reaction?food={egg}");
         await Expect(page.Locator($"[name=food_ids][value='{egg}']")).ToBeCheckedAsync();
-        await page.GetByLabel("What you saw").FillAsync("Hives");
+        await page.GetByLabel("What did you see?").FillAsync("Hives");
         await page.GetByRole(AriaRole.Radio, new() { Name = "Mild" }).CheckAsync();
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
@@ -441,7 +441,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await Expect(page.Locator("#today .waits li")).ToContainTextAsync("Egg, Pear, Kiwi");
 
         await page.GotoAsync(app.Address + "feeding/log/reaction");
-        await page.GetByLabel("What you saw").FillAsync("Hives");
+        await page.GetByLabel("What did you see?").FillAsync("Hives");
         await Button(page, "Save").ClickAsync();
         Assert.Equal("Say how bad it was.", await page.Locator("[name=severity]").First.EvaluateAsync<string>("box => box.validationMessage"));
         await page.GetByRole(AriaRole.Radio, new() { Name = "Mild" }).CheckAsync();
@@ -476,7 +476,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await Expect(page.Locator(".lead")).ToContainTextAsync("Asleep since");
         await BackAsync(app, visit);
         await page.GotoAsync(app.Address + "feeding/log/sleep");
-        await Expect(Button(page, "Awake now")).ToBeVisibleAsync();
+        await Expect(page.Locator("main .btn.p", new() { HasText = "Awake now, save" })).ToBeVisibleAsync();
         Assert.Equal(0, await page.EvaluateAsync<int>("() => foyer.waiting().length"));
     }
 

@@ -68,7 +68,7 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         // Typed minutes are what's saved by Enter: it isn't ended behind their back.
         await page.GetByLabel("Minutes at the breast", new() { Exact = true }).FillAsync("9");
         await page.Keyboard.PressAsync("Enter");
-        await Expect(page.Locator(".done")).ToBeVisibleAsync();
+        await Expect(page.Locator("#said")).ToContainTextAsync("Saved");
         Assert.Equal(9, (await api.GetAsync<Feed>($"feeds/{feed.Id}")).BreastMinutes);
     }
 

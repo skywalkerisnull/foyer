@@ -60,7 +60,8 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
             await Finder(page).PressAsync("Enter");
             await Food(page, "Açaí").CheckAsync();
             await Finder(page).FillAsync("kiwi");
-            await Expect(page.Locator(".sift [role=status]")).ToContainTextAsync("None called that. Add it below");
+            await Expect(page.Locator(".sift [role=status]")).ToHaveTextAsync("None called that");
+            await Expect(page.Locator(".add-new")).ToHaveTextAsync("Add “kiwi”");
             await Finder(page).FillAsync("");
             await Expect(Food(page, "Banana")).ToBeCheckedAsync();
         }
@@ -85,7 +86,7 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         // It didn't agree with them.
         await page.GetByRole(AriaRole.Link, new() { Name = "Record a reaction" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Phone 000" })).ToBeInViewportAsync();
-        await page.GetByLabel("What you saw").FillAsync("Hives");
+        await page.GetByLabel("What did you see?").FillAsync("Hives");
         await page.GetByRole(AriaRole.Radio, new() { Name = "Moderate" }).CheckAsync();
         await Food(page, "Kiwi").CheckAsync();
         await visit.LooksRightAsync(Named("reaction", script, width));

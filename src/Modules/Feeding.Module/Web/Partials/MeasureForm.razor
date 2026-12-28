@@ -28,7 +28,7 @@
 </LogShell>
 
 @code {
-    private static readonly IReadOnlyList<(string Name, string Label, string Unit, string Least, string Most, string Step, string From)> Boxes =
+    internal static readonly IReadOnlyList<(string Name, string Label, string Unit, string Least, string Most, string Step, string From)> Boxes =
         [("weight_kg", "Weight", "kg", "0.3", "40", "0.05", "3.5"), ("length_cm", "Length", "cm", "20", "130", "0.5", "50"), ("head_cm", "Round the head", "cm", "15", "65", "0.1", "35"), ("temperature_c", "Temperature", "°C", "30", "45", "0.1", "36.8")];
     private static readonly IReadOnlyList<(string, string)> Clothes = [("0", "No"), ("50", "50 g"), ("100", "100 g"), ("150", "150 g"), ("200", "200 g"), ("300", "300 g")];
     private static readonly IReadOnlyList<(string, string)> Sites = [("1", "Under the arm"), ("2", "Mouth"), ("3", "Ear"), ("4", "Forehead"), ("5", "Bottom"), ("6", "No contact")];

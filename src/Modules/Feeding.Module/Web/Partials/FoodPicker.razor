@@ -2,7 +2,8 @@
 @* Any number of foods, and of meals. What's likeliest comes first and the rest by kind, each once. foods.js adds a box to find one by name, a few of one sort, and what's been chosen, to take out again. *@
 <fieldset class="finds" aria-describedby="food_ids-error meal_ids-error">
     <legend>@Label</legend>
-    <div class="field sift" hidden><input class="box" type="search" aria-label="Find a food" placeholder="Find a food" autocomplete="off" />
+    <div class="field sift" hidden><div class="by"><input class="box" type="search" aria-label="Find a food" placeholder="Find a food" autocomplete="off" />
+        <select class="box" aria-label="Order" autocomplete="off"><option value="">Suggested</option><option value="name">A to Z</option><option value="last">Recent</option></select></div>
         @if (sorts.Count > 1)
         {
             <div class="seg tight" role="group" aria-label="Show">@foreach (var (id, name) in sorts)
@@ -91,6 +92,8 @@
         if ((i.State != FoodState.Reacted || Of.Kind == "reaction") && string.CompareOrdinal(i.Last, $"{Home.Today.AddDays(-Lately):yyyy-MM-dd}") >= 0) yield return "lately";
     }
 
+    /// <summary>To put in order by. What's been reacted to comes last there, but for finding what caused a reaction.</summary>
+    private string Last(FoodItem i) => i.State != FoodState.Reacted || Of.Kind == "reaction" ? i.Last : "";
     private static string? Said(FoodItem i) => i.Allergen ? i.Marked : null;
     /// <summary>For the eye. A screen reader is told in the box's description, and the food keeps its plain name.</summary>
     private static RenderFragment Mark(FoodItem i) => @<text>@if (Said(i) is { } said)
@@ -99,8 +102,8 @@
     }</text>;
 
     private RenderFragment Box(Food f) => Box(items[$"food-{f.Id}"], "food_ids", chosen.Contains(f.Id), f.Deleted);
-    private RenderFragment Box(Meal m) => Box(items[$"meal-{m.Id}"], "meal_ids", meant.Contains(m.Id), false);
-    private RenderFragment Box(FoodItem i, string field, bool on, bool deleted) => @<label class="pick" data-name="@i.Finds" data-is="@string.Join(' ', Sorts(i))"><input type="checkbox" name="@field" value="@i.Id" checked="@on" aria-description="@Said(i)" /><span class="grow"><span class="name">@i.Name</span>@(deleted ? " (deleted)" : "")
+    private RenderFragment Box(Meal m) => Box(items[$"meal-{m.Id}"], "meal_ids", meant.Contains(m.Id), false, string.Join(',', m.Foods.Select(f => f.FoodId)));
+    private RenderFragment Box(FoodItem i, string field, bool on, bool deleted, string? holds = null) => @<label class="pick" data-name="@i.Finds" data-is="@string.Join(' ', Sorts(i))" data-last="@Last(i)" data-holds="@holds"><input type="checkbox" name="@field" value="@i.Id" checked="@on" aria-description="@Said(i)" /><span class="grow"><span class="name">@i.Name</span>@(deleted ? " (deleted)" : "")
         @if (i.Meal is not null)
         {
             <small>@i.Inside</small>

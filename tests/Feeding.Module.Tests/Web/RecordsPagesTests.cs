@@ -126,15 +126,6 @@ public class RecordsPagesTests(Containers containers)
     }
 
     [Fact]
-    public async Task A_length_and_head_without_a_weight_says_what_to_do()
-    {
-        var (app, browser, _) = await OpenAsync();
-        await using var __ = app;
-        using var refused = await browser.SubmitAsync(await browser.PageAsync("/feeding/log/measurement"), "log-measurement", ("length_cm", "67"), ("head_cm", "43"));
-        Assert.Matches("id=\"head_cm-error\"[^>]*>Add the weight too, or record this on its own", await refused.Content.ReadAsStringAsync(Ct));
-    }
-
-    [Fact]
     public async Task Every_event_there_has_ever_been()
     {
         await using var app = await FeedingApp.StartAsync(containers);

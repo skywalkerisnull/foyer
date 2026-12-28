@@ -3,11 +3,15 @@
   'use strict';
   let ahead = 0; // how far this device's clock is ahead of the server's
   const span = m => m < 60 ? `${m}m` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
+  // What someone has moved a feed's start by, in seconds, until it's saved.
+  const shifted = clock => Number(clock.closest('[data-shifts]')?.dataset.shift ?? 0);
   const tick = () => {
     for (const t of document.querySelectorAll('.fd time[data-since]')) {
-      const words = span(Math.max(0, Math.floor((Date.now() - ahead - Date.parse(t.dateTime)) / 60000)));
+      const typed = t.closest('[data-shifts]') && t.closest('form').elements.breast_minutes?.value.trim();
+      const words = span(/^\d+$/.test(typed) ? Number(typed) : Math.max(0, Math.floor(((Date.now() - ahead - Date.parse(t.dateTime)) / 1000 + shifted(t)) / 60)));
       if (t.textContent !== words) t.textContent = words;
     }
+    lengths();
     // After three hours it was only never timed, as Household.StillGoing has it.
     for (const link of document.querySelectorAll('.fd [data-going]')) link.hidden = Date.now() - ahead - Date.parse(link.querySelector('time').dateTime) >= 3 * 3600000;
     for (const one of document.querySelectorAll('.fd [data-of]')) {
@@ -18,12 +22,14 @@
     }
   };
   // A feed under way counts its seconds, where someone's watching it.
-  setInterval(() => {
+  const clocks = () => {
     for (const t of document.querySelectorAll('.fd time[data-clock]')) {
-      const s = Math.max(0, Math.floor((Date.now() - ahead - Date.parse(t.dateTime)) / 1000)), two = n => String(n).padStart(2, '0');
+      const s = Math.max(0, Math.floor((Date.now() - ahead - Date.parse(t.dateTime)) / 1000) + shifted(t)), two = n => String(n).padStart(2, '0');
       t.textContent = `${s >= 3600 ? Math.floor(s / 3600) + ':' : ''}${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
     }
-  }, 1000);
+    for (const row of document.querySelectorAll('.fd .shifts')) able(row);
+  };
+  setInterval(clocks, 1000);
   let known = '';
   const arrived = () => {
     const now = document.querySelector('.fd[data-now]')?.dataset.now;
@@ -49,9 +55,23 @@
   const sheet = () => document.querySelector('dialog.fd-sheet');
   // Emptied at once: htmx says afterSwap even when nothing is to be swapped, and would open it again.
   const close = () => { sheet()?.querySelector('#log').replaceChildren(); sheet()?.close(); };
+  // What's recorded opens in it too, from a list that keeps itself up to date and so shows what was changed. The link stays its page's:
+  // that is where it goes in another tab, with no connection, or if the sheet can't be had (waits.js).
+  const RECORDED = /^\/feeding\/(timeline\/[a-z]+\/\d+|solids\/sitting\/(food|meal)-\d+)$/;
+  const panelled = (link, panel) => { for (const [name, value] of [['hx-get', panel], ['hx-target', '#log'], ['hx-select', 'unset'], ['hx-swap', 'innerHTML']]) link.setAttribute(name, value); };
+  const changes = within => {
+    for (const link of within.querySelectorAll('.fd[data-version] [data-fresh] a[href^="/feeding/timeline/"], .fd[data-version] [data-fresh] a[href^="/feeding/solids/sitting/"], .fd-sheet a[href^="/feeding/timeline/"], .fd-sheet a[href^="/feeding/solids/sitting/"]')) {
+      const to = new URL(link.href);
+      if (link.dataset.panel !== undefined || !RECORDED.test(to.pathname)) continue;
+      link.dataset.panel = '';
+      panelled(link, `${to.pathname}/panel${to.search}`);
+      window.htmx?.process(link);
+    }
+  };
   const ready = () => {
     const main = document.getElementById('main');
-    if (!main || !document.querySelector('a[data-panel][href^="/feeding/log"]')) return;
+    changes(document);
+    if (!main || !document.querySelector('a[data-panel]:is([href^="/feeding/log"], [hx-get])')) return;
     if (!sheet()) {
       const box = Object.assign(document.createElement('dialog'), { className: 'fd fd-sheet' });
       box.setAttribute('aria-label', 'Log');
@@ -67,7 +87,7 @@
     }
     const plus = document.querySelector('nav.tabs a.plus[href="/feeding/log"]:not([hx-get])');
     if (!plus) return;
-    for (const [name, value] of [['hx-get', '/feeding/log/panel'], ['hx-target', '#log'], ['hx-select', 'unset'], ['hx-swap', 'innerHTML']]) plus.setAttribute(name, value);
+    panelled(plus, '/feeding/log/panel');
     window.htmx?.process(plus);
   };
   document.addEventListener('click', event => {
@@ -79,6 +99,7 @@
   document.addEventListener('htmx:afterSwap', event => {
     if (event.detail.target?.id !== 'log' || !sheet() || !event.detail.target.firstElementChild) return;
     typed = event.detail.requestConfig?.verb === 'post';
+    sheet().setAttribute('aria-label', event.detail.target.querySelector('h2')?.textContent ?? 'Log');
     if (!sheet().open) sheet().showModal();
     sheet().scrollTop = 0;
   });
@@ -166,9 +187,105 @@
     if (event.target.name === 'clothing_grams') { const box = event.target.form.elements.weight_kg; if (box) say(box); }
   });
 
-  const came = () => { ready(); steps(); moves(); arrived(); };
+  // A feed that was started late or left running: its length moved, before it's saved.
+  const elapsed = row => (Date.now() - ahead - Date.parse(row.parentElement.querySelector('time[data-clock]').dateTime)) / 1000;
+  const able = row => {
+    const by = shifted(row), now = elapsed(row) + by;
+    for (const press of row.children) {
+      const off = press.dataset.shift === 'reset' ? by === 0 : press.dataset.shift === 'zero' ? now < 1 : Number(press.dataset.shift) < 0 && now < 60;
+      if (press.getAttribute('aria-disabled') !== String(off)) press.setAttribute('aria-disabled', String(off));
+    }
+  };
+  const shifts = () => {
+    for (const going of document.querySelectorAll('.fd [data-shifts]')) {
+      if (going.querySelector('.shifts')) continue;
+      const row = Object.assign(document.createElement('div'), { className: 'shifts' });
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', 'Change how long');
+      for (const [by, says, named] of [['zero', 'Zero', 'Start again from nothing'], [-5, '\u22125m', '5 minutes less'], [-1, '\u22121m', '1 minute less'], ['reset', 'Reset', 'Back to when it began'], [1, '+1m', '1 minute more'], [5, '+5m', '5 minutes more']]) {
+        const press = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: says });
+        press.dataset.shift = by;
+        press.setAttribute('aria-label', named);
+        row.append(press);
+      }
+      going.querySelector('.count').after(row);
+      able(row);
+    }
+  };
+  document.addEventListener('click', event => {
+    const press = event.target.closest?.('.fd .shifts button');
+    if (!press || press.getAttribute('aria-disabled') === 'true') return;
+    const row = press.parentElement, going = row.parentElement, box = going.closest('form').elements.breast_minutes, was = Math.max(0, elapsed(row)), by = press.dataset.shift;
+    going.dataset.shift = by === 'zero' ? -was : by === 'reset' ? 0 : Math.max(-was, shifted(row) + by * 60);
+    // The last thing said is what counts.
+    if (box?.value) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }
+    going.closest('dialog')?.dispatchEvent(new Event('input'));
+    clocks();
+    tick();
+  });
+  window.addEventListener('submit', event => {
+    const going = event.submitter?.name === 'ended' && event.submitter.closest('[data-shifts]'), box = going && event.target.elements.breast_minutes;
+    if (box && Number(going.dataset.shift ?? 0) && !box.value.trim()) box.value = Math.floor(Math.max(0, elapsed(going.querySelector('.shifts')) + Number(going.dataset.shift)) / 60);
+  }, true);
+
+  // A time on the family's clock, as an instant. Twice, for the nights the clocks change.
+  const instant = (zone, local) => {
+    const said = Date.parse(local + 'Z'), off = when => Date.parse(new Intl.DateTimeFormat('sv-SE', { timeZone: zone, dateStyle: 'short', timeStyle: 'medium' }).format(when).replace(' ', 'T') + 'Z') - when;
+    return Number.isFinite(said) ? said - off(said - off(said)) : NaN;
+  };
+  const timeOf = when => { const [day, time] = when.querySelectorAll('input'); return day.value && time.value ? instant(when.dataset.zone, `${day.value}T${time.value.slice(0, 5)}:00`) : NaN; };
+  const put = (says, words, wrong) => { if (says.textContent !== words) says.textContent = words; says.classList.toggle('wrong', wrong); };
+  // How long ago a sleep is said to have begun, and how long one that's over was.
+  const lengths = () => {
+    for (const says of document.querySelectorAll('.fd [data-ago]')) {
+      const ago = Math.floor((Date.now() - ahead - timeOf(says.closest('fieldset').querySelector('.when'))) / 60000);
+      put(says, Number.isNaN(ago) ? '' : ago < -1 ? 'That is later than now.' : ago < 1 ? 'Starting now' : `Back-timed ${span(ago)}`, ago < -1);
+    }
+    for (const says of document.querySelectorAll('.fd [data-length]')) {
+      const [from, to] = [...says.closest('form').querySelectorAll('.when')].map(timeOf), long = Math.round((to - from) / 60000);
+      put(says, Number.isNaN(long) ? '' : long > 0 ? `Length ${span(long)}` : 'It ends before it starts. Change either time before saving.', long <= 0);
+    }
+  };
+  // Which meal it is by the time, lit as the time is moved, until someone says otherwise. The server goes by the same hours.
+  const mealtime = () => {
+    for (const auto of document.querySelectorAll('.fd form [name=meal_by_time]')) {
+      const meals = [...auto.form.querySelectorAll('[name=meal_of_day]')], none = meals.find(one => one.value === '0'), hour = Number(auto.form.elements.time?.value.slice(0, 2) || NaN);
+      if (none.checked) auto.value = 'true';
+      if (auto.value !== 'true' || Number.isNaN(hour)) continue;
+      const by = hour < 10 ? '1' : hour < 14 ? '2' : hour < 17 ? '4' : '3';
+      none.closest('label').hidden = true;
+      for (const one of meals) one.checked = one.value === by;
+    }
+  };
+  document.addEventListener('change', event => { if (event.target.matches?.('.fd [name=meal_of_day]')) { const auto = event.target.form.elements.meal_by_time; if (auto) auto.value = ''; } });
+  for (const kind of ['input', 'change']) document.addEventListener(kind, event => {
+    if (event.target.name === 'breast_minutes') tick();
+    if (!event.target.matches?.('.fd .when input')) return;
+    lengths();
+    mealtime();
+  });
+  document.addEventListener('feeding:timed', () => { lengths(); mealtime(); });
+
+  // The guide's own amount, in a press.
+  const suggests = () => {
+    for (const guide of document.querySelectorAll('.fd [data-suggest]')) {
+      if (guide.querySelector('.suggest')) continue;
+      const press = Object.assign(document.createElement('button'), { type: 'button', className: 'btn suggest', textContent: `Suggest ${guide.dataset.suggest} mL` });
+      guide.append(press);
+    }
+  };
+  document.addEventListener('click', event => {
+    const press = event.target.closest?.('.fd .suggest');
+    if (!press) return;
+    const box = press.closest('.field').querySelector('input');
+    box.value = press.parentElement.dataset.suggest;
+    for (const kind of ['input', 'change']) box.dispatchEvent(new Event(kind, { bubbles: true }));
+  });
+
+  const came = () => { ready(); steps(); moves(); shifts(); suggests(); mealtime(); arrived(); };
   came();
   document.addEventListener('foyer:page', came);
+  document.addEventListener('feeding:fresh', () => changes(document));
   // Kept with the page it was in, where it can't be open as it was.
   document.addEventListener('htmx:historyRestore', () => { sheet()?.remove(); came(); });
   document.addEventListener('htmx:afterSettle', e => {

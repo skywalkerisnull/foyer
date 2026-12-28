@@ -7,11 +7,11 @@
     }
     else
     {
-        <input class="box" id="@Name" name="@Name" type="@Type" inputmode="@(Number ? "numeric" : Unit is null ? null : "decimal")" data-least="@Least" data-most="@Most" data-step="@Step" data-from="@From" data-last="@Last" value="@Of.Posted[Name]" maxlength="@Max" autocomplete="off" aria-invalid="@(Of.Error(Name) is null ? null : "true")" aria-describedby="@Name-error" />
+        <input class="box" id="@Name" name="@Name" type="@Type" inputmode="@(Number ? "numeric" : Unit is null ? null : "decimal")" data-least="@Least" data-most="@Most" data-step="@Step" data-from="@From" data-last="@Last" value="@Of.Posted[Name]" maxlength="@Max" placeholder="@Placeholder" autocomplete="off" aria-invalid="@(Of.Error(Name) is null ? null : "true")" aria-describedby="@Name-error" />
     }
     @if (Hint is { Length: > 0 })
     {
-        <p class="n">@Hint</p>
+        <p class="n" data-suggest="@Suggest">@Hint</p>
     }
     <p class="wrong" id="@Name-error">@Of.Error(Name)</p>
 </div>
@@ -35,5 +35,8 @@
     [Parameter] public bool Long { get; set; }
     [Parameter] public int? Max { get; set; }
     [Parameter] public string? Hint { get; set; }
+    /// <summary>What a press fills in, beside the hint that says why (feeding.js).</summary>
+    [Parameter] public int? Suggest { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
     [Parameter] public string? Class { get; set; }
 }

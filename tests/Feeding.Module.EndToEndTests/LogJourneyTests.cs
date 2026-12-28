@@ -98,7 +98,7 @@ public class LogSleepJourneyTests(Containers containers, Browsers browsers) : Jo
         await Button(page, "Asleep").ClickAsync();
         await Expect(page.Locator("#today")).ToContainTextAsync(new System.Text.RegularExpressions.Regex("Asleep [01]m"));
         await OpenAsync(page, "Awake");
-        await Button(page, "Awake now").ClickAsync();
+        await Button(page, "Awake now, save 0m").Or(Button(page, "Awake now, save 1m")).ClickAsync();
         await Expect(page.Locator("#today")).ToContainTextAsync("Awake 0m");
     }
 }

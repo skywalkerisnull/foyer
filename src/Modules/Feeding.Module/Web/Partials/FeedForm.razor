@@ -5,7 +5,7 @@
     {
         @* Enter in a box presses a form's first button, and that has to be the plain one. *@
         <button hidden>Save</button>
-        <div class="going">
+        <div class="going" data-shifts>
             <p class="state"><Icon Name="clock" /><span>In progress</span></p>
             <p class="count"><time datetime="@began.ToDateTime().ToString("yyyy-MM-ddTHH:mm:ssZ")" data-clock>@Household.Span(Home.MinutesSince(began))</time></p>
             <p class="n">Started @Home.When(began)</p>
@@ -25,7 +25,7 @@
     <Field Name="breast_minutes" Label="Minutes at the breast" Number="true" Max="3" Class="if-breast" Step="1" From="@(began is null ? null : Home.MinutesSince(began).ToString(System.Globalization.CultureInfo.InvariantCulture))" />
     <Choice Name="attachment" Label="Attachment" Class="if-breast" Options="Attachments" />
     <Field Name="ebm_ml" Label="Expressed milk, mL" Step="10" Number="true" Max="4" Class="if-ebm" Hint="@Noted("ebm_note")" />
-    <Field Name="formula_ml" Label="Formula, mL" Step="10" Number="true" Max="4" Class="if-formula" Hint="@(Noted("formula_note") ?? guide)" />
+    <Field Name="formula_ml" Label="Formula, mL" Step="10" Number="true" Max="4" Class="if-formula" Hint="@(Noted("formula_note") ?? guide)" Suggest="suggested" />
     <label class="pick"><input type="checkbox" name="vitamin_d" value="true" checked="@Of.Posted.Ticked("vitamin_d")" />Vitamin D given</label>
     <When />
     <Field Name="notes" Label="Notes" Long="true" Max="4000" />
@@ -38,6 +38,7 @@
     private string? Noted(string field) => Of.Posted[field] is { Length: > 0 } note ? $"Recorded as “{note}”" : null;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     private string? guide;
+    private int? suggested;
     /// <summary>When a breastfeed that's still going began.</summary>
     private Timestamp? began;
 
@@ -51,7 +52,8 @@
 
         try
         {
-            if (await Api.FormulaAsync(null, null, Home.Zone.Id, default) is { State: FormulaGuideState.Ready, Settings.Suggest: true, WeighedTime: { } weighed } found && Home.MinutesSince(weighed) <= 28 * 1440) guide = $"The guide is {found.MlPerFeed} mL a feed";
+            if (await Api.FormulaAsync(null, null, Home.Zone.Id, default) is { State: FormulaGuideState.Ready, Settings.Suggest: true, WeighedTime: { } weighed } found && Home.MinutesSince(weighed) <= 28 * 1440)
+                (guide, suggested) = ($"The guide is {found.MlPerFeed} mL a feed, for {Words.Figure(found.WeightKg)} kg", found.MlPerFeed);
         }
         catch (HttpRequestException)
         {
