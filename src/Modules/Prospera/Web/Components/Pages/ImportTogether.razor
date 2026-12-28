@@ -103,6 +103,7 @@ else
                     }
                 }
                 else if (account.Files.All(f => f.Hold == ImportHold.Unspecified)) { <p>Everything here is in the account already. Importing adds nothing, and lets go of the file.</p> }
+                @if (account.BalanceUnsaid) { <p>These files don’t settle what this account holds, so it goes on from what it opened with. Correct its balance on its own page once they are in.</p> }
                 @if (account.MostlyInAccountId.Length > 0)
                 {
                     <Notice Tone="Notice.NoticeTone.Warn"><p><strong>Most of these are already in @NameOf(account.MostlyInAccountId).</strong> @ImportWords.Count(account.MostlyInCount, "row is", "rows are") there. Check that it isn’t the same account.</p></Notice>
@@ -154,7 +155,7 @@ else
             ImportHold.Repeats => $"{ImportWords.Count(file.PossibleDuplicates, "row")} may be {(file.PossibleDuplicates == 1 ? "a repeat" : "repeats")}: say which are.",
             ImportHold.Mismatch => "Its number isn’t this account’s.",
             ImportHold.Opening when file.HasOutByCents => $"It doesn’t lead up to what comes after it: something between is missing, and every later balance would change by {MoneyText.Format(Math.Abs(file.OutByCents))}.",
-            ImportHold.Opening => "It goes back before the account starts, and has no balance to start from.",
+            ImportHold.Opening => "Its balances don’t say what the account had before it, so the account’s own can’t be kept right.",
             ImportHold.Balance => $"The balance would be out by {MoneyText.Format(Math.Abs(file.OutByCents))}: something is missing, or the account’s own balance is wrong.",
             ImportHold.Elsewhere => $"Most of its rows are in {NameOf(account.MostlyInAccountId)} already.",
             ImportHold.Unreadable => "It can’t be opened any more. Drop it again.",

@@ -43,6 +43,8 @@ internal sealed class FilePlan(Guid id)
     public (DateOnly Date, long Cents)? NewOpening { get; set; }
     public long? OutByCents { get; set; }
     public bool HasOpening { get; set; }
+    /// <summary>What the file by itself says the account opened with, and when; null when it can't say.</summary>
+    public (DateOnly Date, long Cents)? Suggests { get; set; }
     public long? ClosingCents { get; set; }
 }
 
@@ -82,6 +84,11 @@ internal sealed class AccountFiles(AccountNow? account)
     public bool OpeningKnown => account is not null || (rows.Count > 0 && closing is not null);
 
     /// <summary>
+    /// Whether its files go into an account that is here and that nobody gave an opening, and don't settle one: it stays as it is, which someone has to be told.
+    /// </summary>
+    public bool BalanceUnsaid => account is not null && isOpen && rows.Count > 0 && closing is null;
+
+    /// <summary>
     /// The earliest first, and of those that begin together the longest. But what is from before the account's opening goes backwards from it: each then
     /// leads up to a balance that is known.
     /// </summary>
@@ -111,6 +118,7 @@ internal sealed class AccountFiles(AccountNow? account)
         }
 
         (plan.From, plan.To, plan.HasOpening, plan.ClosingCents) = (file.Rows.Min(r => r.Date), file.Rows.Max(r => r.Date), file.ImpliedOpeningCents is not null, file.ClosingBalanceCents);
+        if (file is { Settles: true, ImpliedOpeningCents: { } opens }) plan.Suggests = (plan.From.Value, opens);
         balances[plan.To.Value] = next.BalanceCents;
         latestCents ??= next.LatestCents;
         Read(plan, file, next.Existing);
@@ -148,7 +156,16 @@ internal sealed class AccountFiles(AccountNow? account)
     /// <summary>On an account whose own opening moves with its first file, that file moves it.</summary>
     public void Finish()
     {
-        if (account is not null && isOpen && Opening is { } moved && moved != (account.Opened, account.OpeningCents) && files.Find(f => f.Hold == ImportHold.Unspecified) is { } earliest) earliest.NewOpening = moved;
+        if (account is null || !isOpen || Opening is not { } moved || moved == (account.Opened, account.OpeningCents)) return;
+        if (files.Find(f => f.Hold == ImportHold.Unspecified && f.Suggests == moved) is { } its)
+        {
+            its.NewOpening = moved;
+            return;
+        }
+
+        // None of them says so by itself, so confirming them one at a time can't: they say that they wait.
+        foreach (var file in files.Where(f => f.Hold == ImportHold.Unspecified)) (file.Hold, file.InCents, file.OutCents) = (ImportHold.Opening, 0, 0);
+        (rows, closing, LastRow) = ([], null, null);
     }
 
     /// <summary>The days no file covers, more than a quiet week together, where the balances on both sides don't show that nothing is missing.</summary>
@@ -201,10 +218,33 @@ internal sealed class AccountFiles(AccountNow? account)
     {
         var planned = Read(plan, file, existing);
         var news = planned.Where(p => p.State == RowState.New).Select(p => p.Row).ToList();
-        if (!file.Settles && !IsBorneOut(plan, file, news))
+        if (!file.Settles)
         {
-            file = file with { ClosingBalanceCents = null, ImpliedOpeningCents = null };
-            (plan.HasOpening, plan.ClosingCents) = (false, null);
+            // Nothing in it shows which way round its balance is. The files before it may; without them it says nothing.
+            var borne = closing is null || news.Count + plan.Possible == 0 ? null : new[] { file, Turned(file) }.FirstOrDefault(f => IsBorneOut(plan, f, planned, news));
+            if (borne is null && closing is not null && news.Count + plan.Possible > 0)
+            {
+                // The balance there is stays, as it is good without this file.
+                (plan.Hold, plan.OutByCents) = (ImportHold.Balance, new[] { file, Turned(file) }.Select(f => f.ClosingBalanceCents - closing - news.Sum(r => r.AmountCents)).OfType<long>().MinBy(Math.Abs));
+                return;
+            }
+
+            file = borne ?? file with { ClosingBalanceCents = null, ImpliedOpeningCents = null };
+            (plan.HasOpening, plan.ClosingCents) = (file.ImpliedOpeningCents is not null, file.ClosingBalanceCents);
+        }
+
+        if (account is not null && rows.Count > 0 && news.Count > 0 && (closing is null) != (file.ClosingBalanceCents is null))
+        {
+            // Nobody is asked for the latest balance of an account that is here, so it is only settled by files that all say theirs. Of those that
+            // don't and one that does, the one that does goes on.
+            if (closing is not null)
+            {
+                plan.Hold = ImportHold.Opening;
+                return;
+            }
+
+            StartAgainWith(plan, file, existing, null);
+            return;
         }
 
         var (from, to, says) = (plan.From!.Value, plan.To!.Value, file.ClosingBalanceCents);
@@ -242,13 +282,7 @@ internal sealed class AccountFiles(AccountNow? account)
             }
             else
             {
-                foreach (var earlier in files.SkipLast(1).Where(f => f.Hold == ImportHold.Unspecified))
-                {
-                    (earlier.Hold, earlier.OutByCents, earlier.InCents, earlier.OutCents) = (ImportHold.Opening, follows, 0, 0);
-                }
-
-                (rows, before, closing) = ([], [], null);
-                AddToNew(plan, file, existing);
+                StartAgainWith(plan, file, existing, follows);
                 return;
             }
         }
@@ -264,15 +298,28 @@ internal sealed class AccountFiles(AccountNow? account)
         Take(plan, planned, news);
     }
 
-    /// <summary>
-    /// Whether the files before it bear out the balance of a file that can't settle one by itself, such as one with a single row: it may be the
-    /// wrong way round, and nothing in the file would show it.
-    /// </summary>
-    private bool IsBorneOut(FilePlan plan, ParsedFile file, List<ParsedRow> news)
+    /// <summary>The files before this one wait, and it is the first that goes in.</summary>
+    private void StartAgainWith(FilePlan plan, ParsedFile file, IReadOnlyList<ExistingRow> existing, long? outBy)
     {
-        if (rows.Count == 0 || closing is not { } latest || plan.Possible > 0) return false;
+        foreach (var earlier in files.SkipLast(1).Where(f => f.Hold == ImportHold.Unspecified))
+        {
+            (earlier.Hold, earlier.OutByCents, earlier.InCents, earlier.OutCents) = (ImportHold.Opening, outBy, 0, 0);
+        }
+
+        (rows, before, closing, LastRow, lastRowDay) = ([], [], null, null, 0);
+        AddToNew(plan, file, existing);
+    }
+
+    /// <summary>With its balance the other way round, as a card that shows its debt as positive means it.</summary>
+    private static ParsedFile Turned(ParsedFile file) =>
+        file with { ClosingBalanceCents = -file.ClosingBalanceCents, ImpliedOpeningCents = -file.ClosingBalanceCents - file.Rows.Sum(r => r.AmountCents) };
+
+    /// <summary>Whether the files so far, whose balance is known, bear out the balance of one that can't settle its own.</summary>
+    private bool IsBorneOut(FilePlan plan, ParsedFile file, IReadOnlyList<PlannedRow> planned, List<ParsedRow> news)
+    {
         var sum = news.Sum(r => r.AmountCents);
-        return file.ClosingBalanceCents - latest == sum || latest - rows.Sum(r => r.AmountCents) - file.ImpliedOpeningCents == sum;
+        long?[] differences = [file.ClosingBalanceCents - closing - sum, closing - rows.Sum(r => r.AmountCents) - file.ImpliedOpeningCents - sum];
+        return plan.Possible == 0 ? differences.Contains(0) : differences.Any(d => Settle(d, planned) != ImportRepeats.Unspecified);
     }
 
     /// <summary>A file of an account that has transactions, or an opening someone gave.</summary>

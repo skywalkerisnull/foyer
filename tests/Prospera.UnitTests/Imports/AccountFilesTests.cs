@@ -240,8 +240,13 @@ public class AccountFilesTests
         var one = new ParsedFile([new(1, Day(12, 5), -10_00, "Fuel", null)], [], 120_00, 130_00) { Settles = false };
         Assert.Equal((Day(12, 1), 100_00L), Plan(null, New(before), New(one)).Opening);
 
-        // It doesn't follow from the other's, so the latest balance is asked for.
-        Assert.Null(Plan(null, New(before), New(one with { ClosingBalanceCents = -120_00, ImpliedOpeningCents = -110_00 })).Opening);
+        // The other way round it does too, as a card that shows its debt as positive has it.
+        Assert.Equal((Day(12, 1), 100_00L), Plan(null, New(before), New(one with { ClosingBalanceCents = -120_00, ImpliedOpeningCents = -110_00 })).Opening);
+
+        // Neither way: it waits, and what the other settled stays.
+        var plan = Plan(null, New(before), New(one with { ClosingBalanceCents = 99_00, ImpliedOpeningCents = 109_00 }));
+        Assert.Equal([ImportHold.Unspecified, ImportHold.Balance], Holds(plan));
+        Assert.Equal((-21_00L, (Day(12, 1), 100_00L)), (plan.Files[1].OutByCents!.Value, plan.Opening!.Value));
     }
 
     [Fact]

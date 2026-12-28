@@ -579,6 +579,9 @@ message ImportPlanAccount {
   ImportRow last_row = 19;
   // How many rows that would be saved have that date.
   int32 last_day_count = 20;
+  // Whether the account is here without an opening that someone gave, and the files don't settle its balance either: it goes on from
+  // what it has, which may be wrong.
+  bool balance_unsaid = 21;
 }
 
 // Days that no file covers.
