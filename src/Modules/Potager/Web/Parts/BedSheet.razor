@@ -7,7 +7,7 @@
     @if (Bed.Placement is not null)
     {
         <div class="moves turns">
-            <button class="btn" name="Form.Do" value="back" id="turn-back" aria-label="Turn 15° anticlockwise">↺ 15°</button><button class="btn" name="Form.Do" value="quarter" id="turn-quarter" aria-label="Turn 90°">Turn 90°</button><button class="btn" name="Form.Do" value="on" id="turn-on" aria-label="Turn 15° clockwise">↻ 15°</button>
+            <TurnButtons Name="Form.Do" />
         </div>
         <div class="moves">
             <button class="btn" name="Form.Do" value="left" id="go-left" aria-label="Left 5 cm">←</button><button class="btn" name="Form.Do" value="up" id="go-up" aria-label="Up 5 cm">↑</button>

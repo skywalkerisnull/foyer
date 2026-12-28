@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace Prospera.Server.Imports.Parsing;
 
@@ -6,7 +7,7 @@ namespace Prospera.Server.Imports.Parsing;
 /// Reads a CSV file by its mapping. A file with only problems is returned, not refused: the mapping may be what's wrong, and
 /// the preview is where it is corrected.
 /// </summary>
-public static class CsvParser
+public static partial class CsvParser
 {
     public static ParsedFile Parse(byte[] content, CsvMapping mapping) => Parse(content, mapping, null);
 
@@ -53,14 +54,22 @@ public static class CsvParser
         if (rows.Count + problems.Count == 0) throw ImportText.NoRows();
         if (rows.Count == 0 && foreign.Count > 0) throw FileCurrency.Refused(foreign.Distinct().Count() == 1 ? foreign[0] : FileCurrency.Several);
 
-        // Where amounts are flipped the balance usually is too (a card's debt shown as positive), but not always.
-        var ends = mapping.FlipSigns ? BalanceChain.Ends(rows, [.. balances.Select(b => -b)]) ?? BalanceChain.Ends(rows, balances) : BalanceChain.Ends(rows, balances);
-        return new ParsedFile(rows, problems, ends?.Closing, ends?.Opening);
+        var ends = BalanceChain.Ends(rows, balances);
+        return new ParsedFile(rows, problems, ends?.Closing, ends?.Opening) { IsWhole = problems.Count == 0 };
     }
 
-    /// <summary>Reads a date as the format says, also with one-digit days and months or a time after it.</summary>
+    /// <summary>
+    /// Reads a date as the format says, also with one-digit days and months or a time after it. A month's name may be whole or
+    /// shortened in any usual way: Australian English has "June", "July" and "Sept" where .NET's own short names have three letters.
+    /// </summary>
     internal static bool TryReadDate(string text, string format, out DateOnly date)
     {
+        if (format.Contains("MMM", StringComparison.Ordinal))
+        {
+            format = format.Replace("MMMM", "MMM", StringComparison.Ordinal);
+            text = MonthName().Replace(text, m => m.Value[..3], 1);
+        }
+
         var lenient = format.Contains("ddMM", StringComparison.Ordinal) || format.Contains("MMdd", StringComparison.Ordinal)
             ? format
             : format.Replace("dd", "d", StringComparison.Ordinal);
@@ -103,4 +112,7 @@ public static class CsvParser
         cents = debitCents != 0 ? -Math.Abs(debitCents) : creditCents; // some banks write debits as negative, some don't
         return null;
     }
+
+    [GeneratedRegex(@"(?<![a-z])(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])\.?", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex MonthName();
 }

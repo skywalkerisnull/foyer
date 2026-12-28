@@ -13,13 +13,13 @@ public sealed class MapDrawingTests
 {
     private static Task<XElement> DrawAsync(bool edit, string? chosen, params Bed[] beds) => DrawAsync(edit, chosen, false, beds);
 
-    private static async Task<XElement> DrawAsync(bool edit, string? chosen, bool mayPlant, Bed[] beds)
+    private static async Task<XElement> DrawAsync(bool edit, string? chosen, bool mayPlant, Bed[] beds, Bed? adding = null)
     {
         await using var services = new ServiceCollection().BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, NullLoggerFactory.Instance);
         var html = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<GardenMap>(ParameterView.FromDictionary(new Dictionary<string, object?>
         {
-            [nameof(GardenMap.Area)] = new Area { Id = "a", Name = "Patio", WidthCm = 900, LengthCm = 700, NorthDeg = 90 }, [nameof(GardenMap.Beds)] = beds, [nameof(GardenMap.Edit)] = edit, [nameof(GardenMap.Chosen)] = chosen, [nameof(GardenMap.MayPlant)] = mayPlant,
+            [nameof(GardenMap.Area)] = new Area { Id = "a", Name = "Patio", WidthCm = 900, LengthCm = 700, NorthDeg = 90 }, [nameof(GardenMap.Beds)] = beds, [nameof(GardenMap.Edit)] = edit, [nameof(GardenMap.Chosen)] = chosen, [nameof(GardenMap.MayPlant)] = mayPlant, [nameof(GardenMap.New)] = adding,
         }))).ToHtmlString());
         return XElement.Parse(html.Replace(" hidden", " hidden=\"\"", StringComparison.Ordinal));
     }
@@ -83,5 +83,19 @@ public sealed class MapDrawingTests
         var map = await DrawAsync(true, "1", Bed("1", BedKind.Bed), Bed("2", BedKind.Pot));
         Assert.Equal(["turn", "size"], map.Descendants().Select(e => (string?)e.Attribute("data-grip")).OfType<string>());
         Assert.Equal("b soil chosen", (string)Assert.Single(map.Descendants("a"), a => a.Attribute("aria-current") is not null).Attribute("class")!);
+    }
+
+    [Fact]
+    public async Task A_new_one_is_drawn_turned_and_held_once_its_size_is_known()
+    {
+        async Task<XElement[]> NewAsync(Bed bed) => [.. (await DrawAsync(true, null, false, [Bed("1", BedKind.Bed)], bed)).Descendants("g").Where(g => (string?)g.Attribute("class") is "ghost chosen" or "hold" or "hold round")];
+        var box = Bed("", BedKind.Raised);
+        var drawn = await NewAsync(box);
+        Assert.Equal(["ghost chosen", "hold"], drawn.Select(g => (string)g.Attribute("class")!));
+        Assert.Equal("translate(300 200) rotate(45)", (string)drawn[1].Attribute("transform")!);
+        Assert.All(drawn, g => Assert.Null(g.Attribute("hidden")));
+        (box.WidthCm, box.LengthCm) = (0, 0);
+        Assert.All(await NewAsync(box), g => Assert.NotNull(g.Attribute("hidden")));
+        Assert.Equal("hold round", (string)(await NewAsync(Bed("", BedKind.Tree)))[1].Attribute("class")!);
     }
 }
