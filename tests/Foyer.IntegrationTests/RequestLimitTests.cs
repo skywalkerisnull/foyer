@@ -44,7 +44,12 @@ public sealed class RequestLimitTests(Services services)
         using var picture = From(foyer.NewBrowser(), "203.0.113.7");
         picture.DefaultRequestHeaders.Add("Sec-Fetch-Dest", "image");
         Assert.True(Refused(await AskAsync(picture, "/", 40)) > 20);
-        Assert.All(await AskAsync(picture, "/signin-oidc", 40), a => Assert.Equal(HttpStatusCode.BadRequest, a.StatusCode));
+        foreach (var none in await AskAsync(picture, "/signin-oidc", 40))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, none.StatusCode);
+            Assert.Empty(await none.Content.ReadAsStringAsync(Ct));
+        }
+
         Assert.Equal(0, Refused(await AskAsync(stranger, "/signin-oidc", 40)));
         using var robin = await foyer.SignInAsync("child-robin", on: From(foyer.NewBrowser(), "203.0.113.7"));
         Assert.Equal(HttpStatusCode.OK, (await robin.GetAsync("/", Ct)).StatusCode);

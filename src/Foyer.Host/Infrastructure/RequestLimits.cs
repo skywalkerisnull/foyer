@@ -68,14 +68,15 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
     public Counted? BeforeSignIn(HttpContext context) => !IsWayBack(context) || IsOurOwn(context) ? null : Of(SignIn, Address(context.Connection.RemoteIpAddress));
 
     /// <summary>
-    /// Asked for by a browser to show by itself. It says so, and no page can have it say otherwise of a picture, a script or a frame. Passed on by js/sw.js it says only that somebody went there.
+    /// Asked for by a browser to show by itself. It says so, and no page can have it say otherwise of a picture, a script or a frame. Passed on by js/sw.js it says only that somebody went there, or
+    /// that it's asked for from Foyer itself, which no other site's page can say either. In doubt it's taken for a page: a sign-in refused here can't be finished at all.
     /// One too old to say is taken at what it accepts, and what accepts nothing in particular is no browser.
     /// </summary>
     internal static bool IsPage(HttpRequest request)
     {
         var (what, how, accepts) = (request.Headers["Sec-Fetch-Dest"].ToString(), request.Headers["Sec-Fetch-Mode"].ToString(), request.Headers.Accept.ToString());
         if (request.Headers.ContainsKey("HX-Request")) return false;
-        if (what.Length > 0) return what == "document" || (what == "empty" && how == "navigate");
+        if (what.Length > 0) return what == "document" || (what == "empty" && how is "navigate" or "same-origin" or "");
         return accepts.Length == 0 || accepts.Contains("text/html", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -160,7 +161,12 @@ internal static class RequestLimitsPipeline
             if (limits.IsNoWayBack(context))
             {
                 if (RequestLimits.IsPage(context.Request)) AuthSetup.Unfinished(context);
-                else context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                else
+                {
+                    // As few words as it was asked with: the page that says something failed isn't counted either.
+                    if (context.Features.Get<IStatusCodePagesFeature>() is { } pages) pages.Enabled = false;
+                    context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                }
             }
             else if (limits.BeforeSignIn(context) is { } counted && limits.Take(counted) is { } wait) await RefuseAsync(context, wait);
             else await next(context);
