@@ -16,6 +16,11 @@
         <span class="badge badge--warn imp-badge"><Icon Name="alert" />May be here already: @ShareText.Name(repeat.Kind), @UnitText.Units(repeat.UnitsE8) units on @ImportWords.Day(repeat.Date)</span>
         <span class="row-meta">The report has @MoneyText.Format(repeat.AmountCents), and the one here has @MoneyText.Format(repeat.HereAmountCents). If they are the same trade, correct or delete the one here, then come back to this.</span>
     }
+    @foreach (var typed in Share.NotInReport)
+    {
+        <span class="badge badge--warn imp-badge"><Icon Name="alert" />Not in the report: @ShareText.Name(typed.Kind), @UnitText.Units(typed.UnitsE8) units on @ImportWords.Day(typed.Date)</span>
+        <span class="row-meta">It is here already, and may be one of these on another day. If it is, correct its day or delete it, then come back to this.</span>
+    }
     @if (Share.OwnedLater is { } owned) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />Units here that were already owned on @ImportWords.Day(owned) may include these</span> }
     @if (Share.ChangesNewer) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />A newer report is here already, and this would change how many units there are now</span> }
     @if (Share.UnknownWords.Count > 0) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />Say what @string.Join(" and ", Share.UnknownWords.Select(w => $"“{w}”")) means first</span> }

@@ -459,6 +459,7 @@ public sealed partial class ShareReportGrpcService(
             CanComeIn = share.CanComeIn, NeedsYes = share.NeedsYes,
             OwnedLater = plan.OwnedLater?.ToProto(), ChangesNewer = plan.ChangesNewer,
             PossibleRepeats = { plan.Repeats.Select(r => new PossibleShareRepeat { Kind = r.New.Kind, Date = r.New.Date.ToProto(), UnitsE8 = r.New.UnitsE8, AmountCents = r.New.AmountCents, HereAmountCents = r.Here.AmountCents }) },
+            NotInReport = { plan.NotInReport.Select(e => new ShareEntryNotInReport { Kind = e.Kind, Date = e.Date.ToProto(), UnitsE8 = e.UnitsE8 }) },
             Entries =
             {
                 plan.Entries.Select(e => new PlannedShareEntry

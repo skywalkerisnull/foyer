@@ -25,7 +25,7 @@ internal sealed record PlannedSecurity(Guid? Id, SecurityPlan Plan, IReadOnlyLis
     public bool CanComeIn => HasNew && Plan.Problem is null && Plan.Unknown.Count == 0;
 
     /// <summary>It can come in, but not to what the report has as far as that can be told, or not all of it, or some may be here already: only when a person says so.</summary>
-    public bool NeedsYes => CanComeIn && Plan.Entries.Count > 0 && (Plan.OutByE8 != 0 || Plan.ReportUnitsE8 is null || Plan.NoAmount.Count > 0 || Plan.Repeats.Count > 0 || Plan.OwnedLater is not null || Plan.ChangesNewer);
+    public bool NeedsYes => CanComeIn && Plan.Entries.Count > 0 && (Plan.OutByE8 != 0 || Plan.ReportUnitsE8 is null || Plan.NoAmount.Count > 0 || Plan.Repeats.Count > 0 || Plan.OwnedLater is not null || Plan.ChangesNewer || Plan.NotInReport.Count > 0);
 }
 
 /// <summary>The plan of a whole report for one account. Changes nothing, and asks for nothing: the caller has read it all.</summary>
@@ -48,6 +48,7 @@ internal static class ReportPlan
     public static IReadOnlyList<PlannedSecurity> Of(ReportFile report, Guid accountId, IReadOnlyCollection<KnownSecurity> here, IReadOnlyDictionary<string, HoldingEntryKind> answers, DateOnly reportDay, DateOnly? newest = null)
     {
         var asAt = report.LastDay ?? reportDay;
+        var firstTrade = report.Trades.Select(t => (DateOnly?)t.Date).Min();
         // One that changed its code can be in the report by both.
         var codes = report.Holdings.Select(h => h.Code).Concat(report.Trades.Select(t => t.Code)).Distinct(StringComparer.Ordinal)
             .ToDictionary(c => c, c => Find(c, here, s => s.Code, s => s.PastCodes), StringComparer.Ordinal);
@@ -61,7 +62,8 @@ internal static class ReportPlan
         {
             try
             {
-                var plan = ReportPlanner.Plan(code, Together(rows), report.HasAllHoldings, traded, answers, [.. (known?.Entries ?? []).SelectMany(e => In(e, accountId))], known?.Splits ?? [], known?.Prices ?? [], asAt, newest);
+                var plan = ReportPlanner.Plan(code, Together(rows), report.HasAllHoldings, traded, answers, [.. (known?.Entries ?? []).SelectMany(e => In(e, accountId))], known?.Splits ?? [], known?.Prices ?? [], asAt, newest, firstTrade,
+                    (known?.Entries ?? []).Where(e => e.AccountId == accountId && e.ShareReportId is null && e.OtherAccountId is null).Select(e => e.Id).ToHashSet());
                 foreach (var entry in plan.Entries) entry.AccountId = accountId;
                 var counted = (known?.Entries ?? []).Where(e => e.AccountId == accountId && e.ShareReportId is not null);
                 // When it ends at what the report has, all that makes that up is what the report says is held. Otherwise only the rows it has itself are its own.

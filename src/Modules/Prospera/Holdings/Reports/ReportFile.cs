@@ -109,31 +109,10 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
 
     private static Dictionary<string, List<object?[]>> Sheets(byte[] content)
     {
-        var sheets = new Dictionary<string, List<object?[]>>(StringComparer.OrdinalIgnoreCase);
         try
         {
             using var reader = ExcelReaderFactory.CreateBinaryReader(new MemoryStream(content, writable: false));
-            var read = 0;
-            do
-            {
-                if (++read > MostSheets) throw new ImportFileException("The Excel file has more than 50 sheets, so it isn't nabtrade's Transactions report.");
-                var name = OneLine(reader.Name);
-                if (!Used.Contains(name) || sheets.ContainsKey(name)) continue;
-                var rows = new List<object?[]>();
-                // A damaged file can say it goes on for ever with nothing in it.
-                var blank = 0;
-                while (blank < MostBlankRows && reader.Read())
-                {
-                    if (rows.Count == MostRows) throw new ImportFileException("A sheet in the file has more than 20,000 rows. Export a shorter period.");
-                    var row = new object?[Math.Min(reader.FieldCount, MostColumns)];
-                    for (var i = 0; i < row.Length; i++) row[i] = reader.GetValue(i);
-                    blank = row.All(cell => cell is null) ? blank + 1 : 0;
-                    rows.Add(row);
-                }
-
-                sheets.Add(name, rows);
-            }
-            while (reader.NextResult());
+            return Sheets(reader);
         }
         // A damaged file fails in the reader in many ways, and none of them says more to a person than this.
         catch (Exception ex) when (ex is ExcelReaderException or IOException or ArgumentException or InvalidOperationException or IndexOutOfRangeException or FormatException
@@ -141,6 +120,33 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         {
             throw new ImportFileException("The Excel file can't be read. It may be damaged or have a password.");
         }
+    }
+
+    /// <summary>The sheets that are used, by name. Any other is passed over unread.</summary>
+    internal static Dictionary<string, List<object?[]>> Sheets(IExcelDataReader reader)
+    {
+        var sheets = new Dictionary<string, List<object?[]>>(StringComparer.OrdinalIgnoreCase);
+        var read = 0;
+        do
+        {
+            if (++read > MostSheets) throw new ImportFileException("The Excel file has more than 50 sheets, so it isn't nabtrade's Transactions report.");
+            var name = OneLine(reader.Name);
+            if (!Used.Contains(name) || sheets.ContainsKey(name)) continue;
+            var rows = new List<object?[]>();
+            // A damaged file can say it goes on for ever with nothing in it.
+            var blank = 0;
+            while (blank < MostBlankRows && reader.Read())
+            {
+                if (rows.Count == MostRows) throw new ImportFileException("A sheet in the file has more than 20,000 rows. Export a shorter period.");
+                var row = new object?[Math.Min(reader.FieldCount, MostColumns)];
+                for (var i = 0; i < row.Length; i++) row[i] = reader.GetValue(i);
+                blank = row.All(cell => cell is null) ? blank + 1 : 0;
+                rows.Add(row);
+            }
+
+            sheets.Add(name, rows);
+        }
+        while (reader.NextResult());
 
         return sheets;
     }

@@ -241,6 +241,19 @@ message PlannedShare {
   google.type.Date owned_later = 18;
   // Whether a newer report is here and this one would change how many units there are after it.
   bool changes_newer = 19;
+  // Trades typed here, in the time the report's own trades cover, that it doesn't have. Each may be one of those that would
+  // come in, typed on another day. None when no entry would come in.
+  repeated ShareEntryNotInReport not_in_report = 20;
+}
+
+// A trade that somebody typed and the report doesn't have.
+message ShareEntryNotInReport {
+  // What happened.
+  HoldingEntryKind kind = 1;
+  // When, as it was typed.
+  google.type.Date date = 2;
+  // The units.
+  int64 units_e8 = 3;
 }
 
 // A trade that would come in, where one of the same kind, day and units is here that the report doesn't account for.

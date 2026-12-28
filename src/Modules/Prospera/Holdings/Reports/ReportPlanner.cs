@@ -23,6 +23,8 @@ internal sealed record SecurityPlan(
 {
     /// <summary>What comes in that may be here already, under another amount or reference.</summary>
     public IReadOnlyList<PossibleRepeat> Repeats { get; init; } = [];
+    /// <summary>Trades typed here, in the time the report's own trades cover, that it doesn't have: each may be one that comes in, typed on another day.</summary>
+    public IReadOnlyList<HoldingEntryEntity> NotInReport { get; init; } = [];
     /// <summary>The day on which units are said to have been owned already, when some of what comes in is from before it: it may be counted in them.</summary>
     public DateOnly? OwnedLater { get; init; }
     /// <summary>
@@ -43,8 +45,11 @@ internal static class ReportPlanner
     /// <param name="here">Every entry of the security in this account.</param>
     /// <param name="asAt">The day the units held are of: the last one in the whole report. A price can be from before the last trades, and says nothing of the units.</param>
     /// <param name="newest">The last day of the newest report brought into this account; null without one.</param>
+    /// <param name="firstTrade">The day of the first trade in the whole report, from which it has them all; null without one.</param>
+    /// <param name="typed">Which of the entries here a person typed, and could be a row of the report.</param>
     public static SecurityPlan Plan(string code, ReportHolding? held, bool hasHoldings, IReadOnlyList<ReportTrade> trades, IReadOnlyDictionary<string, HoldingEntryKind> answers,
-        IReadOnlyList<HoldingEntryEntity> here, IReadOnlyList<SecuritySplitEntity> splits, IReadOnlyList<SecurityPriceEntity> prices, DateOnly asAt, DateOnly? newest = null)
+        IReadOnlyList<HoldingEntryEntity> here, IReadOnlyList<SecuritySplitEntity> splits, IReadOnlyList<SecurityPriceEntity> prices, DateOnly asAt, DateOnly? newest = null, DateOnly? firstTrade = null,
+        IReadOnlySet<Guid>? typed = null)
     {
         var (entries, unknown, noAmount, alreadyHere, leftOut) = (new List<HoldingEntryEntity>(), new List<string>(), new List<int>(), new List<Guid>(), 0);
         var rows = new List<HoldingEntryEntity>();
@@ -91,6 +96,8 @@ internal static class ReportPlanner
             entries.Count == 0 ? null : book.Check()?.What)
         {
             Repeats = repeats, OwnedLater = entries.Count == 0 ? null : here.Where(e => e.Kind == HoldingEntryKind.AlreadyOwn && e.Date > entries[0].Date).Select(e => (DateOnly?)e.Date).Min(),
+            // What is still left stands for no row, and isn't like one either.
+            NotInReport = entries.Count == 0 || typed is null ? [] : [.. left.Where(e => typed.Contains(e.Id) && Movement.Choices.Contains(e.Kind) && e.Date >= firstTrade && e.Date <= asAt)],
             ChangesNewer = newest > asAt && entries.Sum(Change) != 0,
         };
 

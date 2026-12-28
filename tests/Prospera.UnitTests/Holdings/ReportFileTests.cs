@@ -122,6 +122,47 @@ public sealed class ReportFileTests
     }
 
     [Fact]
+    public void At_most_fifty_sheets_are_gone_through_and_only_those_that_are_used_are_read()
+    {
+        var (reader, book) = Book.Of(50);
+        Assert.Equal(["Domestic Holdings"], ReportFile.Sheets(reader).Keys);
+        Assert.Equal([50], book.Opened);
+        Assert.Throws<ImportFileException>(() => ReportFile.Sheets(Book.Of(51).Reader));
+    }
+
+    /// <summary>A workbook of one-row sheets, of which only the last has a name that is used.</summary>
+    public class Book : System.Reflection.DispatchProxy
+    {
+        private int sheets, at = 1;
+
+        public List<int> Opened { get; } = [];
+
+        internal static (ExcelDataReader.IExcelDataReader Reader, Book Book) Of(int sheets)
+        {
+            var reader = Create<ExcelDataReader.IExcelDataReader, Book>();
+            var book = (Book)(object)reader;
+            book.sheets = sheets;
+            return (reader, book);
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            switch (targetMethod!.Name)
+            {
+                case "get_Name": return at == sheets ? "Domestic Holdings" : $"Other {at}";
+                case "get_FieldCount": return 1;
+                case "GetValue": return "x";
+                case "NextResult": return ++at <= sheets;
+                case "Read":
+                    if (Opened.Contains(at)) return false;
+                    Opened.Add(at);
+                    return true;
+                default: throw new NotSupportedException(targetMethod.Name);
+            }
+        }
+    }
+
+    [Fact]
     public void Another_file_is_not_a_report()
     {
         Assert.False(ReportFile.IsOldExcel(Encoding.ASCII.GetBytes("Date,Amount\n")));

@@ -178,15 +178,37 @@ public sealed class ReportPlanTests
         Assert.True(Plan(report with { HasAllHoldings = false, Holdings = [] }).Single().NeedsYes);
     }
 
+    [Fact]
+    public void A_trade_typed_in_the_reports_time_that_it_does_not_have_needs_a_yes()
+    {
+        // 110 held: 100 from before, and 10 bought on the 10th that were typed on the 12th. The two together make up the units all the same.
+        var typed = Entry(HoldingEntryKind.Buy, new(2026, 12, 12), 10, 500_00);
+        var share = Only(110, typed);
+        Assert.Equal((0L, true, true), (share.Plan.OutByE8, share.CanComeIn, share.NeedsYes));
+        Assert.Equal(typed.Id, Assert.Single(share.Plan.NotInReport).Id);
+
+        // Not one from before the report's trades, nor what another report brought, nor units that another account here got or sent.
+        Assert.Empty(Only(110, Entry(HoldingEntryKind.Buy, new(2026, 12, 4), 10, 500_00)).Plan.NotInReport);
+        Assert.Empty(Only(110, Entry(HoldingEntryKind.Buy, new(2026, 12, 12), 10, 500_00, report: Report)).Plan.NotInReport);
+        Assert.Empty(Only(110, Entry(HoldingEntryKind.TransferOut, new(2026, 12, 12), 10, 0, other: Other)).Plan.NotInReport);
+        // Nothing new comes in, so there is nothing to ask.
+        var same = Only(20, Entry(HoldingEntryKind.Buy, new(2026, 12, 10), 10, 500_00), typed);
+        Assert.Equal((0, 0, false), (same.Plan.Entries.Count, same.Plan.NotInReport.Count, same.NeedsYes));
+
+        // The time is the whole report's: its first trade is another security's.
+        static PlannedSecurity Only(long units, params HoldingEntryEntity[] here) =>
+            Plan(new([Held("KSM", units, AsAt)], [Trade("KSM", 10, "Buy", 10), Trade("OGB", 5, "Buy", 1)], 0, 0, []) { HasAllHoldings = true }, Known("KSM", here)).Single(s => s.Plan.Code == "KSM");
+    }
+
     /// <summary>
-    /// Any two histories, some of them typed by hand, and two reports of any part of each in any order. Whatever needs no yes has every trade once and comes to the units there
+    /// Any two histories, some of them typed by hand and now and then a few days off, and two reports of any part of each in any order. Whatever needs no yes has every trade once and comes to the units there
     /// truly were.
     /// </summary>
     [Fact]
     public void Any_part_of_a_history_comes_to_what_is_held()
     {
         var random = new Random(28);
-        var (came, again) = (0, 0);
+        var (came, again, asked) = (0, 0, 0);
         for (var round = 0; round < 3_000; round++)
         {
             string[] codes = ["KSM", "OGB"];
@@ -194,7 +216,18 @@ public sealed class ReportPlanTests
             var before = codes.ToDictionary(c => c, _ => random.Next(2) * random.Next(1, 200));
             foreach (var code in codes) truth[code] = Possible(truth[code], before[code]);
             var typed = round % 3 != 0;
-            var here = codes.ToDictionary(c => c, c => truth[c].Where(_ => typed && random.Next(4) == 0).Select(Typed).ToList());
+            var slips = new List<(ReportTrade Trade, HoldingEntryEntity Entry)>();
+            var here = codes.ToDictionary(c => c, c => truth[c].Where(_ => typed && random.Next(4) == 0).Select(t =>
+            {
+                var entry = Typed(t);
+                if (round % 3 == 2 && random.Next(3) == 0)
+                {
+                    entry.Date = Day(Math.Clamp(Number(t.Date) + random.Next(1, 4) * (random.Next(2) * 2 - 1), 1, 60));
+                    slips.Add((t, entry));
+                }
+
+                return entry;
+            }).ToList());
             var ids = codes.ToDictionary(c => c, _ => Guid.NewGuid());
             var last = 0;
             DateOnly? newest = null;
@@ -204,7 +237,7 @@ public sealed class ReportPlanTests
             {
                 var from = random.Next(1, 50);
                 var to = random.Next(from, 61);
-                var shown = codes.SelectMany(c => truth[c]).Where(t => Number(t.Date) >= from && Number(t.Date) <= to).ToList();
+                var shown = codes.SelectMany(c => truth[c]).Where(t => Number(t.Date) >= from && Number(t.Date) <= to).OrderBy(t => t.Date).ToList();
                 // One is priced on the last day, as whatever still trades is, and the other on any day before.
                 var holdings = codes.Select(c => (Code: c, Units: Units(c, to))).Where(h => h.Units > 0).Select(h => Held(h.Code, h.Units, Day(h.Code == "OGB" ? to : random.Next(1, to + 1)))).ToList();
                 if (!holdings.Exists(h => h.Code == "OGB") && !shown.Exists(t => Number(t.Date) == to)) continue;
@@ -213,6 +246,14 @@ public sealed class ReportPlanTests
                 {
                     var code = share.Plan.Code;
                     if (!typed && turn == 0) Assert.True(share is { CanComeIn: true, NeedsYes: false }, $"round {round}: {share.Plan.OutByE8}, {share.Plan.Problem}");
+                    if (share.Plan.NotInReport.Count > 0) asked++;
+                    // One that slipped out of the report's time can't be told from one that it has no reason to have.
+                    if (slips.Exists(s => s.Trade.Code == code && (Number(s.Entry.Date) > to != Number(s.Trade.Date) > to || (shown.Contains(s.Trade) && (s.Entry.Date < shown[0].Date || s.Entry.Date > report.LastDay)))))
+                    {
+                        good[code] = false;
+                        continue;
+                    }
+
                     // With no entry only a price comes in, whatever is held.
                     if (!share.CanComeIn || share.NeedsYes || share.Plan.Entries.Count == 0)
                     {
@@ -220,6 +261,8 @@ public sealed class ReportPlanTests
                         continue;
                     }
 
+                    // Never the same trade on two days: its row and what was typed for it.
+                    Assert.False(slips.Exists(s => s.Trade.Code == code && here[code].Contains(s.Entry) && shown.Contains(s.Trade) && !shown.Exists(t => t.Code == code && Key(t) == Key(s.Entry))), $"round {round}, turn {turn}: twice");
                     // A report has all of a day's trades or none, so each kind of trade on a day is there as often as in the report or as it was here.
                     var (told, had) = (Counted(shown.Where(t => t.Code == code).Select(Key)), Counted(here[code].Where(e => e.Kind != HoldingEntryKind.AlreadyOwn).Select(Key)));
                     var expected = told.Keys.Union(had.Keys).Order().ToDictionary(k => k, k => Math.Max(told.GetValueOrDefault(k), had.GetValueOrDefault(k)));
@@ -242,7 +285,7 @@ public sealed class ReportPlanTests
             long Sum(string code, int day) => here[code].Where(e => Number(e.Date) <= day).Sum(e => (e.Kind == HoldingEntryKind.Sell ? -e.UnitsE8 : e.UnitsE8) / Unit);
         }
 
-        Assert.True(came > 3_000 && again > 500, $"Only {came} came in, {again} of them second.");
+        Assert.True(came > 3_000 && again > 500 && asked > 100, $"Only {came} came in, {again} of them second, and {asked} were asked about.");
 
         List<ReportTrade> History(string code)
         {
