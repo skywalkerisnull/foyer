@@ -64,7 +64,14 @@ public sealed class HomeSettingsTests(Services services)
         // In the switcher of a page drawn where the part runs, too.
         foreach (var path in new[] { "/", "/alpha/plan" })
         {
+            // The part's own container asks what's new every two seconds.
             var page = await alex.GetStringAsync(path, Ct);
+            for (var i = 0; i < 40 && !page.Contains("data-clock=\"24\"", StringComparison.Ordinal); i++)
+            {
+                await Task.Delay(150, Ct);
+                page = await alex.GetStringAsync(path, Ct);
+            }
+
             Assert.Contains("data-clock=\"24\"", page, StringComparison.Ordinal);
             Assert.InRange(page.IndexOf("data-to=\"beta\"", StringComparison.Ordinal), 1, page.IndexOf("data-to=\"alpha\"", StringComparison.Ordinal));
         }

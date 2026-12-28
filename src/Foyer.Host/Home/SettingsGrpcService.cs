@@ -14,6 +14,9 @@ namespace Foyer.Host.Home;
 [Authorize(Policy = Policies.Adult)]
 internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, Models.ModelChoices choices, PartsStore parts, PartsGateway gateway, HomeDbContext db, Npgsql.NpgsqlDataSource data, TimeProvider clock, IConfiguration configuration) : SettingsService.SettingsServiceBase
 {
+    /// <summary>The parts closed to whoever is asking, once <see cref="InstalledAsync"/> has looked.</summary>
+    private IReadOnlySet<string> closed = new HashSet<string>();
+
     public override async Task<ListSettingsResponse> ListSettings(ListSettingsRequest request, ServerCallContext context)
     {
         var rows = await settings.RowsAsync(context.CancellationToken);
@@ -29,7 +32,8 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         if ((await settings.RowsAsync(ct)).GetValueOrDefault(setting.Id)?.Usual is null) throw RpcErrors.FailedPrecondition("The part it belongs to hasn't started with this version yet.");
         if (!request.HasValue) throw RpcErrors.Invalid("value", "Say what it should be.");
         if (SettingRules.Twice(setting, request.Value) is { } twice) throw RpcErrors.Invalid("value", twice);
-        if (setting.Read(request.Value) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
+        if (OrderSeen.Of(setting, closed).Read(request.Value) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
+        value = OrderSeen.Kept(setting, closed, value, reader.Work(setting, Whom.Home).Value);
         if (request.HasSubject) await SubjectAsync(found.Part, setting, request.Subject, context);
         var who = await WhoAsync(context);
         // Whether it's theirs to change is said first, and by what changes it.
@@ -53,7 +57,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         if ((await InstalledAsync(context)).FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting } found) throw RpcErrors.NotFound("Setting");
         if (request.HasSubject) await SubjectAsync(found.Part, setting, request.Subject, context);
         var who = await WhoAsync(context);
-        return new() { Setting = await ChangeAsync(found.Part, setting, ct => settings.PutBackAsync(setting, request.HasChosen ? request.Chosen : null, who, ct, request.HasSubject ? request.Subject : null), who, context) };
+        return new() { Setting = await ChangeAsync(found.Part, setting, ct => settings.PutBackAsync(OrderSeen.Of(setting, closed), request.HasChosen ? request.Chosen : null, who, ct, request.HasSubject ? request.Subject : null), who, context) };
     }
 
     private async Task SubjectAsync(string part, Foyer.Setting setting, string subject, ServerCallContext context)
@@ -110,7 +114,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
     public override async Task<ListSettingChangesResponse> ListSettingChanges(ListSettingChangesRequest request, ServerCallContext context)
     {
         var (user, ct) = (context.GetHttpContext().User, context.CancellationToken);
-        var closed = await letting.ClosedToAsync(user, ct);
+        closed = await letting.ClosedToAsync(user, ct);
         var changes = await SettingChanges.ReadAsync(data, modules, choices, SettingChanges.Theirs(modules, closed, Theirs(modules, closed, configuration)), request.Id, ct);
         // A child's name is its part's to say, and only to whom it's open.
         var names = changes.Any(c => c.Subject.Length > 0)
@@ -129,7 +133,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
     // Where Lumen isn't set up there's nothing to decide about it.
     private async Task<IReadOnlyList<(string Part, Foyer.Setting Setting)>> InstalledAsync(ServerCallContext context)
     {
-        var closed = await letting.ClosedToAsync(context.GetHttpContext().User, context.CancellationToken);
+        closed = await letting.ClosedToAsync(context.GetHttpContext().User, context.CancellationToken);
         return Theirs(modules, closed, configuration);
     }
 
@@ -138,7 +142,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         [.. modules.Settings.Where(s => s.Part == ModuleSet.Home || modules.IsInstalled(s.Part))
             // Each person's notifications have a page of their own, and what's Foyer's alone will have.
             .Where(s => SettingRules.Holds(s.Setting, From.Household) && Notifications.NotificationSettings.KindOf(s.Setting.Id) is null)
-            .Where(s => !closed.Contains(s.Part) && (!Lumen.LumenSettings.IsOne(s.Setting) || Lumen.LumenOptions.IsSet(configuration)))];
+            .Where(s => !closed.Contains(s.Part) && OrderSeen.Offered(s.Setting, closed) && (!Lumen.LumenSettings.IsOne(s.Setting) || Lumen.LumenOptions.IsSet(configuration)))];
 
     private Contract ToContract(string part, Foyer.Setting setting, SettingRow? row, Asker who, Each each)
     {
@@ -146,7 +150,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         var contract = new Contract
         {
             Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1),
-            Value = worked.Value, UsualValue = reader.Work(setting, Whom.Platform).Value, Least = worked.Bounds.Least, Most = worked.Bounds.Most, ChangedBy = row?.ChangedBy ?? "", ChangedAt = row?.ChangedAt?.ToTimestamp(),
+            Value = Seen(worked.Value), UsualValue = Seen(reader.Work(setting, Whom.Platform).Value), Least = worked.Bounds.Least, Most = worked.Bounds.Most, ChangedBy = row?.ChangedBy ?? "", ChangedAt = row?.ChangedAt?.ToTimestamp(),
             Source = (SettingSource)((int)worked.Of + 1), Fixed = worked.Locked is < From.Household, Everyday = setting.Everyday, Group = setting.Group, ForEachPerson = setting.Lowest >= SettingLevel.Person,
             Feature = modules.Features.ContainsKey(setting.Id), ForEachSubject = setting.Lowest == SettingLevel.Subject, OnlyOff = reader.Ignoring, Measure = setting.Measure,
         };
@@ -154,9 +158,9 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         // Fixed on, the home may still have it off, as it may for one child. Fixed off, there's nothing left to choose.
         contract.YoursToChange = may && (!contract.Fixed || setting.Narrowing && contract.UsualValue == "true") && Offered(worked.Value);
         if (!may && setting.Needs is { } needs) contract.Needs = modules.Known.SelectMany(m => m.Permissions ?? []).First(p => p.Id == needs).Title;
-        if (row?.Value is { } chosen) contract.Chosen = chosen;
-        if (next != worked.Value) contract.AfterRestart = next;
-        contract.Choices.AddRange((setting.Choices ?? []).Where(c => worked.Bounds.Choices?.Contains(c.Value, StringComparer.Ordinal) != false).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }));
+        if (row?.Value is { } chosen) contract.Chosen = Seen(chosen);
+        if (next != worked.Value) contract.AfterRestart = Seen(next);
+        contract.Choices.AddRange((OrderSeen.Of(setting, closed).Choices ?? []).Where(c => worked.Bounds.Choices?.Contains(c.Value, StringComparer.Ordinal) != false).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }));
         if (!contract.ForEachSubject) return contract;
         var all = each.Parts.GetValueOrDefault(part);
         (contract.Noun, contract.SubjectsUnavailable) = (all?.Noun ?? "", all is null);
@@ -170,6 +174,8 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         }
 
         return contract;
+
+        string Seen(string value) => OrderSeen.Value(setting, closed, value);
 
         // Started without what's stored, there's only turning off, and what's off has nothing left to offer.
         bool Offered(string inForce) => !reader.Ignoring || (setting.Kind == Foyer.SettingKind.Flag || setting.NoneIsOff) && !SettingRules.IsOff(setting, inForce);

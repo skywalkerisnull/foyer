@@ -78,7 +78,8 @@ public partial class ShellTests(Services services)
         Assert.NotEqual(first.Stamp, second.Stamp);
         // Nor is it the same page with its times written another way.
         (await api.PutAsJsonAsync("/v1/settings/home.clock", new { value = "24" }, Ct)).EnsureSuccessStatusCode();
-        await Arrangement.SettleAsync();
+        // The part's own container asks what's new every two seconds.
+        for (var i = 0; i < 40 && (await OnlyAsync()).Stamp == second.Stamp; i++) await Task.Delay(150, Ct);
         Assert.NotEqual(second.Stamp, (await OnlyAsync()).Stamp);
 
         await api.AddAsync("/potager/v1/seed-packets:add", new { packets = new[] { new { plantName = "Basil" } } });
