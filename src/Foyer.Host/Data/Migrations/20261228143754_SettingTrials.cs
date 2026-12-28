@@ -26,11 +26,24 @@ public partial class _20261228143754_SettingTrials : Migration
             {
                 table.PrimaryKey("PK_setting_trials", x => x.setting);
             });
+
+        migrationBuilder.AddColumn<string>(
+            name: "fixed_at",
+            schema: "home",
+            table: "setting_values",
+            type: "character varying(500)",
+            maxLength: 500,
+            nullable: true);
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropColumn(
+            name: "fixed_at",
+            schema: "home",
+            table: "setting_values");
+
         migrationBuilder.DropTable(
             name: "setting_trials",
             schema: "home");

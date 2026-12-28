@@ -77,11 +77,10 @@ internal static class RunningLook
         }
     }
 
-    /// <summary>What a form says. A value counts only for one that's theirs to choose, or as what it's fixed at.</summary>
+    /// <summary>What a form says. That a value is only for one that's theirs to choose, or as what it's fixed at, is the API's to say: left out here, it would be lost without a word.</summary>
     public static RunningWord Posted(IFormCollection form)
     {
-        var word = new RunningWord { Locked = form["locked"].LastOrDefault() == "true", Choices = { form["only"].OfType<string>() } };
-        if (word.Locked || form["theirs"] == "true") word.Value = SettingsLook.Posted(form);
+        var word = new RunningWord { Value = SettingsLook.Posted(form), Locked = form["locked"].LastOrDefault() == "true", Choices = { form["only"].OfType<string>() } };
         // With none left ticked it's refused, and never read as all of them.
         if (form["picks"] == "true" && word.Choices.Count == 0) word.Choices.Add("");
         if (Limit(form, "least") is { } least) word.Least = least;

@@ -106,7 +106,7 @@ public sealed class RunningFoyerTests(Services services)
         // A page from before that change is told so, and changes nothing.
         Assert.Equal(HttpStatusCode.BadRequest, (await SayAsync(parent, "alpha.seats", new { most = 12 }, seen: new { most = 6 })).StatusCode);
         // Nor can it be looser than what it is, or chosen for the home and left open.
-        foreach (var bad in new object[] { new { most = 13 }, new { least = 5, most = 4 }, new { value = "5" }, new { value = "99", locked = true } }) Assert.Equal(HttpStatusCode.BadRequest, (await SayAsync(parent, "alpha.seats", bad)).StatusCode);
+        foreach (var bad in new object[] { new { most = 13 }, new { least = 5, most = 4 }, new { value = "7" }, new { value = "99", locked = true } }) Assert.Equal(HttpStatusCode.BadRequest, (await SayAsync(parent, "alpha.seats", bad)).StatusCode);
         Assert.Equal("5", InForce(foyer, "alpha.seats", part));
         (await SayAsync(parent, "alpha.seats", new { }, seen: new { value = "5", locked = true })).EnsureSuccessStatusCode();
         await UntilAsync(() => InForce(foyer, "alpha.seats", part) == "9");
@@ -175,7 +175,7 @@ public sealed class RunningFoyerTests(Services services)
     {
         await using var foyer = await StartAsync(split: false);
         using var alex = await foyer.SignInAsync("alex");
-        var page = await PostAsync(alex, "/running/say", ("id", "alpha.ovens"), ("theirs", "true"), ("value", "4"));
+        var page = await PostAsync(alex, "/running/say", ("id", "alpha.ovens"), ("value", "4"));
         Assert.Contains("Waiting for a restart", page);
         Assert.Contains("In use: 1. After a restart: 4.", page);
         await foyer.StopOneAsync("foyer");
@@ -200,10 +200,54 @@ public sealed class RunningFoyerTests(Services services)
         using var robin = await foyer.SignInAsync("child-robin");
         Assert.Contains("started without what", await alex.GetStringAsync("/", Ct));
         Assert.DoesNotContain("started without what", await robin.GetStringAsync("/", Ct));
-        Assert.DoesNotContain("/running/say", await alex.GetStringAsync("/running", Ct));
         using var api = await foyer.ApiAsync("parent");
         Assert.Equal(HttpStatusCode.BadRequest, (await SayAsync(api, "alpha.seats", new { most = 2 })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await api.PutAsJsonAsync("/v1/settings/alpha.seats", new { value = "2" }, Ct)).StatusCode);
         Assert.Equal(rows, await AskAsync(foyer, "SELECT string_agg(v::text, ';' ORDER BY id) FROM home.setting_values v WHERE level IN (3, 4)"));
+        // Turning something off is all that can be done, for the home and for everyone, and what was stored beside it stays.
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.PutAsJsonAsync("/v1/settings/home.lumen", new { value = "true" }, Ct)).StatusCode);
+        (await api.PutAsJsonAsync("/v1/settings/home.assistants", new { value = "false" }, Ct)).EnsureSuccessStatusCode();
+        (await api.PutAsJsonAsync("/v1/settings/home.lumen", new { value = "false" }, Ct)).EnsureSuccessStatusCode();
+        await UntilAsync(() => InForce(foyer, "home.assistants", "foyer") == "false");
+        // Usually off already, it's said all the same, or it could be on again once what's stored counts.
+        Assert.Equal("false", await AskAsync(foyer, "SELECT value FROM home.setting_values WHERE setting = 'home.lumen' AND level = 4"));
+        Assert.Equal(rows, await AskAsync(foyer, "SELECT string_agg(v::text, ';' ORDER BY id) FROM home.setting_values v WHERE level IN (3, 4) AND NOT starts_with(setting, 'home.')"));
+    }
+
+    /// <summary>The version before honours a lock and passes over what it's fixed at, so what's fixed is kept where it doesn't look: the home's choice is what it finds.</summary>
+    [Fact]
+    public async Task Whats_fixed_isnt_half_read_by_the_version_before()
+    {
+        await using var foyer = await StartAsync(split: false);
+        using var parent = await foyer.ApiAsync("parent");
+        (await SayAsync(parent, "alpha.seats", new { value = "5", most = 8, locked = true })).EnsureSuccessStatusCode();
+        Assert.Equal(("5", "false||8|5"), (InForce(foyer, "alpha.seats", "foyer"), await AskAsync(foyer, "SELECT concat_ws('|', locked, coalesce(value, ''), most, fixed_at) FROM home.setting_values WHERE setting = 'alpha.seats' AND level = 3")));
+        // Read again from what's kept, as when it starts, it's fixed all the same.
+        await foyer.StopOneAsync("foyer");
+        await foyer.StartOneAsync("foyer");
+        Assert.Equal("5", InForce(foyer, "alpha.seats", "foyer"));
+        (await SayAsync(parent, "alpha.pace", new { value = "7" })).EnsureSuccessStatusCode();
+        Assert.Equal("7|", await AskAsync(foyer, "SELECT concat(value, '|', fixed_at) FROM home.setting_values WHERE setting = 'alpha.pace' AND level = 3"));
+    }
+
+    /// <summary>The form as it's sent from a page that shows it.</summary>
+    [Fact]
+    public async Task A_limit_doesnt_make_the_homes_choice_everyones()
+    {
+        await using var foyer = await StartAsync(split: false);
+        using var alex = await foyer.SignInAsync("alex");
+        using var parent = await foyer.ApiAsync("parent");
+        (await parent.PutAsJsonAsync("/v1/settings/alpha.seats", new { value = "9" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal("4", (await OneAsync(parent, "alpha.seats")).GetProperty("withoutHousehold").GetString());
+        var refused = await PostAsync(alex, "/running/say", ("id", "alpha.seats"), ("value", "5"), ("least", "1"), ("most", "12"));
+        Assert.Contains("Nothing was changed", refused);
+        Assert.False((await OneAsync(parent, "alpha.seats")).TryGetProperty("says", out _));
+        // Even where the limit is under what it usually is.
+        foreach (var most in new[] { "8", "3" })
+        {
+            await PostAsync(alex, "/running/say", ("id", "alpha.seats"), ("value", "4"), ("least", "1"), ("most", most));
+            Assert.Equal(most, InForce(foyer, "alpha.seats", "foyer"));
+            Assert.False((await OneAsync(parent, "alpha.seats")).GetProperty("says").TryGetProperty("value", out _));
+        }
     }
 }

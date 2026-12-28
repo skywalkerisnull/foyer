@@ -56,7 +56,7 @@ enum SettingTakes {
 
 // What whoever runs Foyer says of a setting. What's left out isn't said.
 message RunningWord {
-  // Only for one that's theirs to choose, or with locked, where it's what it's fixed at.
+  // Only for one that's theirs to choose, or with locked, where it's what it's fixed at. For any other it's refused, unless it's what it is anyway or was fixed at.
   optional string value = 1;
   // The least and the most anyone below may choose.
   optional int32 least = 2;
@@ -105,6 +105,8 @@ message RunningSetting {
   // Who last said something here and when. Left out when nobody has.
   string changed_by = 23;
   google.protobuf.Timestamp changed_at = 24;
+  // What it would be if the household hadn't chosen, once anything waiting for a restart is in use.
+  string without_household = 25;
 }
 
 message RunningTrial {
@@ -129,7 +131,7 @@ message ListRunningSettingsResponse {
   repeated RunningSetting settings = 1;
   // Of the container that answers.
   repeated InFiles in_files = 2;
-  // Foyer was started without what's chosen on its pages. It's all kept, and nothing can be changed here meanwhile.
+  // Foyer was started without what's chosen on its pages. It's all kept, and things can only be turned off here meanwhile.
   bool ignoring = 3;
 }
 

@@ -60,6 +60,9 @@ public record Setting(string Id, string? Key, string Title, string Description, 
     /// <summary>One that could shut people out, so a change is tried for ten minutes and goes back unless it's kept from a page loaded after it. Whoever runs Foyer's alone.</summary>
     public bool Risky { get; init; }
 
+    /// <summary>For a figure whose least is nought: at nought, what it's for doesn't happen at all.</summary>
+    public bool NoneIsOff { get; init; }
+
     /// <summary>What it's listed under on the page.</summary>
     public string Group { get; init; } = "";
     /// <summary>Among the few most people change, shown first. Eight a part at most.</summary>
@@ -165,6 +168,7 @@ public record Setting(string Id, string? Key, string Title, string Description, 
         : Lowest == SettingLevel.Device && string.IsNullOrEmpty(Cookie) ? "is a device's, so it names its cookie"
         : Risky && Lowest != SettingLevel.Platform ? "is tried before it's kept, so it's whoever runs Foyer's alone"
         : Risky && Takes is (Takes.Restart or Takes.Converts) ? "is tried before it's kept, so it has to be in use at once"
+        : NoneIsOff && !(IsFigure && Least == 0) ? "is off at nought, so it's a figure that may be that"
         : Least > Most ? "has a least that's more than its most"
         : Kind == SettingKind.TimeOfDay && (Least < 0 || Most > LastMinute) ? "is a time outside a day"
         : Narrowing && Kind != SettingKind.Flag ? "narrows, so it's on or off"

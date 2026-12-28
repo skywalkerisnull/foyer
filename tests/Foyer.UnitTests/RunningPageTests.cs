@@ -23,7 +23,7 @@ public sealed partial class SettingsPageTests
 
     private static RunningSetting Running(Setting setting, string value, RunningWord? says = null, bool theirs = false) => new()
     {
-        Id = setting.Id, Title = setting.Title, Description = setting.Description, Kind = (Kind)((int)setting.Kind + 1), Value = value, BuiltIn = setting.Usual, Least = setting.Least, Most = setting.Most, Says = says, Source = SettingSource.Usual,
+        Id = setting.Id, Title = setting.Title, Description = setting.Description, Kind = (Kind)((int)setting.Kind + 1), Value = value, WithoutHousehold = setting.Usual, BuiltIn = setting.Usual, Least = setting.Least, Most = setting.Most, Says = says, Source = SettingSource.Usual,
         Choices = { (setting.Choices ?? []).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }) }, YoursToChoose = theirs, SetBelow = !theirs, Takes = SettingTakes.Live,
     };
 
@@ -60,7 +60,7 @@ public sealed partial class SettingsPageTests
     {
         var wait = Setting.Duration("odd.g", null, "Wait", "G.", TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(5), TimeSpan.FromHours(2));
         var posted = RunningLook.Posted(Sent(await RunningAsync(Running(wait, "900", new() { Least = 600, Most = 3600 }))));
-        Assert.Equal((false, false, 600, 3600), (posted.HasValue, posted.Locked, posted.Least, posted.Most));
+        Assert.Equal((false, 600, 3600), (posted.Locked, posted.Least, posted.Most));
         var at = Setting.TimeOfDay("odd.h", null, "At", "H.", new(17, 0));
         posted = RunningLook.Posted(Sent(await RunningAsync(Running(at, "17:00", new() { Least = 16 * 60 }))));
         Assert.Equal((16 * 60, 23 * 60 + 59), (posted.Least, posted.Most));
@@ -74,6 +74,57 @@ public sealed partial class SettingsPageTests
         sent = Sent(await RunningAsync(Running(wait, "900")));
         var odd = new Dictionary<string, StringValues>(sent) { ["most"] = "soon" };
         Assert.NotNull(SettingRules.Unfit(wait, Level.Platform, new(Most: RunningLook.Posted(new FormCollection(odd)).Most)));
+    }
+
+    /// <summary>What the home chose is never in the box, or a limit saved beside it would choose that for everyone.</summary>
+    [Fact]
+    public async Task The_box_is_whats_there_without_the_home()
+    {
+        var seats = Setting.Number("odd.d", null, "Seats", "D.", 4, 1, 12) with { Highest = SettingLevel.Platform };
+        var s = Running(seats, "10", theirs: true);
+        (s.Household, s.SetBelow, s.Source) = ("10", true, SettingSource.Household);
+        Assert.Equal(("4", false), (RunningLook.Posted(Sent(await RunningAsync(s))).Value, RunningLook.Posted(Sent(await RunningAsync(s))).Locked));
+        // What's typed in one that's only to be fixed is sent, with the tick or without, so that it's never dropped unsaid.
+        var typed = new Dictionary<string, StringValues>(Sent(await RunningAsync(Running(seats, "4")))) { ["value"] = "7" };
+        Assert.Equal("7", RunningLook.Posted(new FormCollection(typed)).Value);
+    }
+
+    [Fact]
+    public async Task While_whats_stored_is_ignored_something_on_can_be_turned_off()
+    {
+        var on = Setting.Flag("odd.a", null, "Stars", "A.", on: true);
+        Assert.Equal(new RunningWord { Value = "false", Locked = true }, RunningLook.Posted(Sent(await RunningAsync(Running(on, "true"), open: false))));
+        Assert.Equal(new RunningWord { Value = "false" }, RunningLook.Posted(Sent(await RunningAsync(Running(on, "true", theirs: true), open: false))));
+        Assert.DoesNotContain("<form", await RunningAsync(Running(on, "false"), open: false));
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData(" 1", true)]
+    [InlineData("YES", true)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    [InlineData("0", false)]
+    [InlineData("please", null)]
+    public void Any_plain_yes_starts_without_whats_stored(string? said, bool? ignores) => Assert.Equal(ignores, SettingsReader.Ignores(said));
+
+    /// <summary>A use of AI models has no switch: nought times a day is how it's stopped, said or as the most there may be.</summary>
+    [Theory]
+    [InlineData(4, "0", null, "0")]
+    [InlineData(3, "0", null, "0")]
+    [InlineData(3, null, 0, "0")]
+    [InlineData(3, "9", 0, "0")]
+    [InlineData(4, "9", null, "20")]
+    [InlineData(3, null, 5, "20")]
+    public void A_use_stopped_by_nought_stays_stopped(int at, string? value, int? most, string there)
+    {
+        var use = Foyer.Host.Lumen.LumenSettings.ADayOf(new("alpha.tips", "Tips", "T."));
+        var other = Setting.Number("odd.d", null, "Seats", "D.", 4, 0, 500);
+        string Of(Setting setting) => SettingRules.Work(setting, SettingRules.OnlyOff(setting, new(value, Most: most)) is { } left ? new Dictionary<Level, Said> { [(Level)at] = left } : []).Value;
+        Assert.Equal(there, Of(use));
+        // Nought of anything else is only a figure.
+        Assert.Equal("4", Of(other));
+        Assert.NotNull((Setting.Number("odd.d", null, "Seats", "D.", 4, 1, 12) with { NoneIsOff = true }).Fault);
     }
 
     [Fact]
