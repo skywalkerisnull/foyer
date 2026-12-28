@@ -6,7 +6,7 @@
     <div class="field">
         <label for="adjustment_percent">More or less than the guide, %</label>
         <div><input class="box" id="adjustment_percent" name="adjustment_percent" value="@Of.Posted["adjustment_percent"]" maxlength="3" autocomplete="off" data-slide aria-invalid="@(Of.Error("adjustment_percent") is null ? null : "true")" aria-describedby="adjustment_percent-error adjustment_percent-hint" /><output for="adjustment_percent"></output></div>
-        <p class="n" id="adjustment_percent-hint">From -50 to 50. Talk to your clinician before a big change.</p>
+        <p class="n" id="adjustment_percent-hint"><noscript>From -50 to 50. </noscript>Talk to your clinician before a big change.</p>
         <p class="wrong" id="adjustment_percent-error">@Of.Error("adjustment_percent")</p>
     </div>
     <Choice Name="round_to_ml" Label="To the nearest" Options="@([("1", "1 mL"), ("5", "5 mL"), ("10", "10 mL")])" />

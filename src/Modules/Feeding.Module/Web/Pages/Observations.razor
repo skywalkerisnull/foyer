@@ -7,15 +7,15 @@
 @if (rows is not null)
 {
     <div class="wrap narrow fd" id="observations" data-now="@Home.ServerTime" data-version="@version" data-left="@Home.Left">
-        <div class="head"><h1>Observations</h1><p class="n" id="live-count" data-fresh>@rows.Count in the last @Days days</p></div>
+        <div class="head side"><div><h1>Observations</h1><p class="n" id="live-count" data-fresh>@rows.Count in the last @Days days</p></div>
+            <a class="btn" href="/feeding/files@(kind == "medicine" ? "?kind=Doses" : kind is "" or "notes" ? "" : "?kind=Measurements")"><Icon Name="down" />Export</a></div>
         <Said Done="@Done" Back="@Here" />
-        <nav class="seg" aria-label="Kind">
-            @foreach (var (id, name) in Kinds)
+        <nav class="seg mini run" aria-label="Kind">
+            @foreach (var (id, name, all) in Kinds)
             {
-                <a href="/feeding/observations@(id.Length > 0 ? "?kind=" + id : "")" aria-current="@(id == kind ? "page" : null)"><Icon Name="check" />@name</a>
+                <a href="/feeding/observations@(id.Length > 0 ? "?kind=" + id : "")" aria-label="@all" aria-current="@(id == kind ? "page" : null)">@name</a>
             }
         </nav>
-        <div class="btns"><a class="btn" href="/feeding/files@(kind == "medicine" ? "?kind=Doses" : kind is "" or "notes" ? "" : "?kind=Measurements")"><Icon Name="down" />Take them out as a file</a></div>
         <section id="live-observations" data-fresh>
             @if (rows.Count == 0)
             {
@@ -36,8 +36,8 @@
 
 @code {
     private const int Days = 90;
-    private static readonly IReadOnlyList<(string Id, string Name)> Kinds =
-        [("", "All"), ("temperature", "Temperature"), ("weight", "Weight"), ("length", "Length"), ("head", "Head"), ("medicine", "Medicines"), ("notes", "With notes")];
+    private static readonly IReadOnlyList<(string Id, string Name, string All)> Kinds =
+        [("", "All", "All"), ("temperature", "Temp", "Temperature"), ("weight", "Weight", "Weight"), ("length", "Length", "Length"), ("head", "Head", "Head"), ("medicine", "Meds", "Medicines"), ("notes", "Notes", "With notes")];
 
     private sealed record Row(string Kind, EntryKind Entry, int Id, string Name, Google.Protobuf.WellKnownTypes.Timestamp Time, string What, string Notes, params string[] Of);
 

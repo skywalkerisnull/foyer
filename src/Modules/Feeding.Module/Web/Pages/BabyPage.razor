@@ -18,7 +18,7 @@
         <section>
             @if (DateOnly.TryParseExact(baby.BirthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var born))
             {
-                <p class="hero small">@Words.Age(born, Home.Today)</p>
+                <p class="hero small">@Words.AgeToTheDay(born, Home.Today)</p>
                 <p class="lead">Born @born.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), @Words.Count(Home.Today.DayNumber - born.DayNumber, "day", "days") ago</p>
             }
             else

@@ -53,6 +53,15 @@ internal static class Words
         return months < 24 ? Count(months, "month", "months") + " old" : List(Count(months / 12, "year", "years"), months % 12 > 0 ? Count(months % 12, "month", "months") : "") + " old";
     }
 
+    /// <summary>The same with the days left over: "7 months, 10 days old".</summary>
+    public static string AgeToTheDay(DateOnly born, DateOnly today)
+    {
+        var (days, months) = (today.DayNumber - born.DayNumber, (today.Year - born.Year) * 12 + today.Month - born.Month - (today.Day < born.Day ? 1 : 0));
+        if (days < 14 || months >= 24) return Age(born, today);
+        var left = months < 3 ? days % 7 : today.DayNumber - born.AddMonths(months).DayNumber;
+        return left == 0 ? Age(born, today) : List(months < 3 ? Count(days / 7, "week", "weeks") : Count(months, "month", "months"), Count(left, "day", "days")) + " old";
+    }
+
     private static string Amount(int? ml, string note) => ml is null ? note : $"{ml} mL";
     private static string Size(NappySize size) => size switch { NappySize.Small => "S", NappySize.Medium => "M", _ => "L" };
 }

@@ -2,7 +2,7 @@ using Feeding.Contracts.V1;
 
 namespace Feeding.Module.Web;
 
-/// <summary>The guide with settings that aren't saved: the same sums as the API's (FormulaGuideGrpcService), which has no way to ask. A test holds them together.</summary>
+/// <summary>The guide with settings that aren't saved: the same sums as the API's, which has no way to ask. A test holds them together.</summary>
 internal static class FormulaTried
 {
     /// <summary>What a try sends, and nothing else of the form.</summary>

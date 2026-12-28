@@ -11,10 +11,18 @@
         <div class="head"><h1>Sleep</h1></div>
         <Said Done="@Done" Back="sleep" />
         <section id="live-sums" data-fresh data-ages="@today.Any(Home.UnderWay)">
+            @if (today.FirstOrDefault(Home.UnderWay) is { } now)
+            {
+                var began = now.StartTime.ToDateTime();
+                var passed = Home.UtcNow > began ? Home.UtcNow - began : TimeSpan.Zero;
+                <div class="under-way"><p class="state"><Icon Name="moon" />Asleep since @Home.When(now.StartTime)</p>
+                    <p class="count"><time datetime="@began.ToString("yyyy-MM-ddTHH:mm:ssZ")" data-clock>@(passed.TotalHours >= 1 ? $"{(int)passed.TotalHours}:" : "")@passed.ToString("mm\\:ss", CultureInfo.InvariantCulture)</time></p>
+                    <LogLink Kind="sleep" Class="btn p">Now awake, end the <Since At="now.StartTime" /> sleep</LogLink></div>
+            }
             <dl class="sums three" style="@Marks.Colour("sleep")">
                 <div><dt>Today</dt><dd><b>@Household.Span(today.Sum(Home.Minutes))</b><small>@(today.Any(Home.UnderWay) ? "Asleep now" : "In all")</small></dd></div>
                 <div><dt>Sleeps today</dt><dd><b>@today.Count</b><small>@Words.Count(shown.Count, "sleep", "sleeps") in @Days days</small></dd></div>
-                <div><dt>On average</dt><dd><b>@(average is { } minutes ? $"{Household.Span(minutes)} a day" : "–")</b><small>@(counted == 0 ? "Nothing in the last 7 days" : $"{Words.Count(counted, "day", "days")} with sleep, of the last 7")</small></dd></div>
+                <div><dt>On average</dt><dd><b>@(average is { } minutes ? $"{Household.Span(minutes)} a day" : "–")</b><small>@(counted == 0 ? "Nothing in the last 7 days" : $"{average} minutes, over {Words.Count(counted, "day", "days")} of the last 7")</small></dd></div>
             </dl>
             <p class="n">By the day a sleep ended. The average leaves today out.</p>
         </section>
@@ -31,8 +39,7 @@
                     <div class="sh"><h2>@(Home.Day(day.Key) is { Length: > 0 } name ? char.ToUpperInvariant(name[0]) + name[1..] : "Today")</h2><small>@Words.Count(day.Count(), "sleep", "sleeps"), @Household.Span(day.Sum(Home.Minutes))</small></div>
                     @foreach (var s in day.OrderByDescending(s => s.StartTime.ToDateTime()))
                     {
-                        <div class="li slept"><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/sleep/{s.Id}?back=sleep" : null)">@Home.Time(s.StartTime) to @(s.EndTime is null ? Home.UnderWay(s) ? "now" : "not said" : Home.Time(s.EndTime))</RowLink>
-                            <i style="width:@((Math.Min(720, Home.Minutes(s)) / 7.2).ToString("0.#", CultureInfo.InvariantCulture))%"></i></span><small class="fig">@Household.Span(Home.Minutes(s))</small></div>
+                        <div class="li slept"><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/sleep/{s.Id}?back=sleep" : null)">@Home.Time(s.StartTime) to @(s.EndTime is null ? Home.UnderWay(s) ? "now" : "not said" : Home.Time(s.EndTime))</RowLink></span><i><b style="width:@((Math.Min(720, Home.Minutes(s)) / 7.2).ToString("0.#", CultureInfo.InvariantCulture))%"></b></i><small class="fig">@Household.Span(Home.Minutes(s))</small></div>
                     }
                 </section>
             }
