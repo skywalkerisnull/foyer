@@ -1,3 +1,4 @@
+using System.Globalization;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -28,7 +29,7 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
             plants.Select(p => new PlantToSow(p.Id, p.Name, Whole(p.Start), SowingWindow.Of(p.SowFrom, p.SowTo), p.Last)),
             growing.Select(p => new PlantToPick(p.Id, p.Name, p.Bed, p.ReadyOn, p.Picked)),
             ticked.ToDictionary(t => new JobKey((JobSort)t.Kind, t.About), t => t.On), today);
-        var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing)) } };
+        var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing, j.From)) } };
 
         foreach (var done in await db.JobTicks.AsNoTracking().Include(t => t.Person).Where(t => t.DoneOn == today).OrderBy(t => t.Kind).ThenBy(t => t.About).ToListAsync(ct))
         {
@@ -73,6 +74,6 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
     /// <summary>Planted rather than sown.</summary>
     private static bool Whole(short start) => start is (short)Start.Cutting or (short)Start.Seedling;
 
-    private static Job ToContract(JobKey key, string title, string detail, bool pressing) =>
-        new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing };
+    private static Job ToContract(JobKey key, string title, string detail, bool pressing, DateOnly? from = null) =>
+        new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing, DueFrom = from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "" };
 }

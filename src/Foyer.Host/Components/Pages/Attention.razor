@@ -1,21 +1,20 @@
 @page "/attention"
-@inject PartsGateway Gateway
 @inject HomeClient Api
 <PageTitle>Needs a look</PageTitle>
-@if (parts is not null)
+@if (found is not null)
 {
-    <div class="wrap narrow"><div class="head"><h1>Needs a look</h1></div><AssistantsWaiting Asks="asks" /><AttentionList Parts="parts" Asked="asks.Count > 0" /></div>
+    <div class="wrap narrow"><div class="head"><h1>Needs a look</h1></div><AssistantsWaiting Asks="asks" /><AttentionList Found="found" Asked="asks.Count > 0" /></div>
 }
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
-    private IReadOnlyList<FromPart<List<AttentionItem>>>? parts;
+    private ListAttentionResponse? found;
 
     private IReadOnlyList<AssistantAsk> asks = [];
 
     protected override async Task OnInitializedAsync()
     {
         asks = await Api.AssistantAsksAsync(Context.RequestAborted);
-        parts = await Gateway.AttentionAsync(Context.User, Context.RequestAborted);
+        found = await Api.AttentionAsync(Context.RequestAborted);
     }
 }

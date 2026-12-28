@@ -16,7 +16,7 @@ internal sealed class HomeTools(HomeClient api)
 
     [Rpc("ListAttention")]
     [McpServerTool(Name = "needs_a_look", Title = "Needs a look", ReadOnly = true, OpenWorld = false)]
-    [Description("What's waiting for this person across the parts: something due, something to decide. Each leaves the list when it's done.")]
+    [Description("What's waiting for this person across the parts: something due, something to decide. Each leaves the list when it's done. Those under 'cleared' they took off their own list without doing them: don't bring them up unless asked.")]
     public async Task<string> Attention(CancellationToken ct) => Json.Of(await api.AttentionAsync(ct));
 }
 

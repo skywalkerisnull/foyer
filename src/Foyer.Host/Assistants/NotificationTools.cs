@@ -5,11 +5,12 @@ using ModelContextProtocol.Server;
 
 namespace Foyer.Host.Assistants;
 
-/// <summary>The caller's own notifications: what they're told about, and the phones it goes to.</summary>
+/// <summary>The caller's own notifications: what they're told about, the phones it goes to, and what they've cleared from "Needs a look".</summary>
 [McpServerToolType]
 internal sealed class NotificationTools(HomeClient api)
 {
     private const string DeviceId = "From list_my_devices.";
+    private const string Keys = "The key of each, from needs_a_look.";
 
     [Rpc("GetNotificationPreferences")]
     [McpServerTool(Name = "get_notification_settings", Title = "My notifications", ReadOnly = true, OpenWorld = false)]
@@ -68,6 +69,24 @@ internal sealed class NotificationTools(HomeClient api)
     private async Task<string> SaysRemove(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, CancellationToken ct) =>
         (await api.DevicesAsync(ct)).FirstOrDefault(d => call.TryGetValue("deviceId", out var id) && Guid.TryParse(id.ToString(), out var asked) && Guid.TryParse(d.Id, out var its) && asked == its) is { } device
             ? $"Stop notifications on {(device.Label.Length > 0 ? AsksFirstAttribute.Named(device.Label) : "a device with no name")} and remove it." : throw new ModelContextProtocol.McpException("Not found: check list_my_devices.");
+
+    [Rpc("ClearAttention")]
+    [McpServerTool(Name = "clear_needs_a_look", Title = "Clear what needs a look", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Takes things off the caller's own \"Needs a look\" and the number on their bell. It does none of them and marks nothing done, and each comes back when it's due again. Only when they ask for it to be cleared.")]
+    public async Task<string> Clear([Description(Keys)] string[] keys, CancellationToken ct)
+    {
+        await api.ClearAttentionAsync(keys, ct);
+        return "Cleared from their list. Nothing was marked done.";
+    }
+
+    [Rpc("PutBackAttention")]
+    [McpServerTool(Name = "put_back_needs_a_look", Title = "Put back what was cleared", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Puts what the caller cleared back on their \"Needs a look\".")]
+    public async Task<string> PutBack([Description(Keys)] string[] keys, CancellationToken ct)
+    {
+        await api.PutBackAttentionAsync(keys, ct);
+        return "Back on their list.";
+    }
 
     private static string Of(IEnumerable<NotificationKindSetting> kinds) => Json.Of(new NotificationPreferences { Kinds = { kinds } });
 }

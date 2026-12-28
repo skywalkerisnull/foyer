@@ -27,6 +27,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<LumenDraftEntity> LumenDrafts => Set<LumenDraftEntity>();
     public DbSet<LumenUseEntity> LumenUse => Set<LumenUseEntity>();
     public DbSet<ModelUseEntity> ModelUse => Set<ModelUseEntity>();
+    public DbSet<ClearedAttentionEntity> ClearedAttention => Set<ClearedAttentionEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -294,6 +295,16 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasIndex(d => d.Endpoint).IsUnique();
             e.HasIndex(d => d.PersonId);
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(d => d.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<ClearedAttentionEntity>(e =>
+        {
+            e.ToTable("cleared_attention");
+            e.HasKey(c => new { c.PersonId, c.Part, c.Item });
+            e.Property(c => c.PersonId).HasColumnName("person_id");
+            e.Property(c => c.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(c => c.Item).HasColumnName("item").HasMaxLength(64);
+            e.Property(c => c.At).HasColumnName("at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<NotificationChoiceEntity>(e =>
         {

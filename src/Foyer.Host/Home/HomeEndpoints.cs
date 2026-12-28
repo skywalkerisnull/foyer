@@ -184,9 +184,26 @@ internal static class HomeEndpoints
             await http.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = "/" });
         }).RequireAuthorization(anyone);
 
-        // The number on the bell. The page doesn't wait for it.
-        app.MapGet("/attention/count", async (PartsGateway gateway, HomeClient api, HttpContext http, CancellationToken ct) =>
-            (await gateway.AttentionAsync(http.User, ct)).Sum(p => p.Answer?.Count ?? 0) + (await api.AssistantAsksAsync(ct)).Count is > 0 and var n ? Results.Content($"<b>{n}<span class=\"unseen\"> waiting</span></b>", "text/html") : Results.Content("", "text/html"));
+        // The number on the bell: what the page behind it lists. The page doesn't wait for it.
+        app.MapGet("/attention/count", async (HomeClient api, CancellationToken ct) =>
+        {
+            var (look, asks) = (api.AttentionAsync(ct), api.AssistantAsksAsync(ct));
+            await Task.WhenAll(look, asks);
+            return Results.Content((await look).Items.Count + (await asks).Count is > 0 and var n ? $"<b>{n}<span class=\"unseen\"> waiting</span></b>" : "", "text/html");
+        });
+
+        // Each form says what its page showed, so "Clear all" never takes something that has come since.
+        app.MapPost("/attention/clear", async ([FromForm] string[]? key, HomeClient api, CancellationToken ct) =>
+        {
+            if (key is { Length: > 0 }) await api.ClearAttentionAsync(key, ct);
+            return Results.LocalRedirect("/attention");
+        }).RequireAuthorization(Policies.Member);
+
+        app.MapPost("/attention/put-back", async ([FromForm] string[]? key, HomeClient api, CancellationToken ct) =>
+        {
+            if (key is { Length: > 0 }) await api.PutBackAttentionAsync(key, ct);
+            return Results.LocalRedirect("/attention");
+        }).RequireAuthorization(Policies.Member);
 
         // The service worker, with this build and every part's files written in (js/sw.js). It's asked about each time.
         app.MapGet("/sw.js", async (Assets assets, ModuleSet modules, PartsStore store, TimeProvider clock, BuildId build, HttpContext http, CancellationToken ct) =>

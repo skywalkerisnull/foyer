@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228042020_ModelUse";
+    public override string LastMigrationId => "20261228053153_ClearedAttention";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -316,6 +316,31 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("StartsAt");
 
                 b.ToTable("calendar_events", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.ClearedAttentionEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Part")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<string>("Item")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("item");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.HasKey("PersonId", "Part", "Item");
+
+                b.ToTable("cleared_attention", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.ConnectionEntity", b =>
@@ -1013,6 +1038,15 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Foyer.Host.Data.CalendarEntity", null)
                     .WithMany()
                     .HasForeignKey("CalendarId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.ClearedAttentionEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
