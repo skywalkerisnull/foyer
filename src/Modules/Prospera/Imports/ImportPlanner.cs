@@ -43,6 +43,10 @@ public static class ImportPlanner
     /// <summary>How long a purchase may take to be posted, for one whose id started again to still be asked about.</summary>
     public const int PostedDays = 14;
 
+    /// <summary>What the rows add up to, with one the file has twice under one of the bank's ids counted once, as it is saved.</summary>
+    public static long Total(IReadOnlyList<ParsedRow> rows) =>
+        rows.Where(r => r.BankId is null).Sum(r => r.AmountCents) + rows.Where(r => r.BankId is not null).DistinctBy(r => (r.BankId, Key(r))).Sum(r => r.AmountCents);
+
     /// <summary>
     /// Plans the rows, in their order. A bank id decides by itself, and a row that repeats one exactly is passed over. Otherwise
     /// identical rows are counted: when the file has three and the account two, one is new. A row with an id is only counted

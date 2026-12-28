@@ -161,6 +161,10 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
                     var budget = budgets.FirstOrDefault(b => b.AccountIds.Contains(account.Id));
                     <div><dt>Budget</dt><dd>@(budget is null ? "Counted in no budget." : $"Counted in {BudgetText.Budget(budget.Name)}.") <PanelLink Class="tap tap--after" Query="false" Href="@HoldingText.Page(account.Id)">@(budget is null ? "Count it in the budget" : "What that means")</PanelLink></dd></div>
                 }
+                @if (account.Source == BalanceSource.Transactions)
+                {
+                    <div><dt>Opens with</dt><dd><Money Cents="account.OpeningBalanceCents" /> on @DayText.Short(account.OpeningDate.ToDay())@if (openingImport is not null) {<text>, the first day in <PanelLink Class="tap tap--after" Query="false" Words="true" Href="@($"/prospera/import/{openingImport.Id}")">@openingImport.FileName</PanelLink></text>}.</dd></div>
+                }
                 @if (lastImport is not null)
                 {
                     <div><dt>Last import</dt><dd><PanelLink Class="tap tap--after" Query="false" Words="true" Href="@($"/prospera/import/{lastImport.Id}")">@lastImport.FileName</PanelLink>, @DayText.Short(DateOnly.FromDateTime(Clock.Local(lastImport.CreatedAt.ToDateTimeOffset()))), @ImportWords.Count(lastImport.TransactionCount, "transaction"). <PanelLink Href="@($"/prospera/import/{lastImport.Id}/undo")" Query="false" Class="tap tap--after">Remove this import</PanelLink></dd></div>
@@ -198,6 +202,8 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
 
     private Account? account;
     private Import? lastImport;
+    /// <summary>The import whose first day is the day it opens, so most likely where its opening balance came from.</summary>
+    private Import? openingImport;
     private HouseholdNames? names;
     private IReadOnlyList<RecordedValue> values = [];
     /// <summary>The balance at the end of each day that something happened, oldest first, and today.</summary>
@@ -261,7 +267,9 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
 
     private async Task ReadTransactionsAsync(Account found)
     {
-        lastImport = (await Api.ListImportsAsync(found.Id)).FirstOrDefault(i => i.State == ImportState.Confirmed);
+        var imports = (await Api.ListImportsAsync(found.Id)).Where(i => i.State == ImportState.Confirmed).ToList();
+        lastImport = imports.FirstOrDefault();
+        openingImport = imports.LastOrDefault(i => i.FirstDate is not null && i.FirstDate.Equals(found.OpeningDate));
         var latest = await Api.ListTransactionsAsync(new() { AccountId = found.Id });
         total = latest.TotalCount;
         if (loan is not null) paidFrom = LoanFigures.PaidFromInstead(loan, latest.Transactions, names!.Accounts, today);
