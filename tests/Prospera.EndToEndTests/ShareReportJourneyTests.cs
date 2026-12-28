@@ -34,4 +34,26 @@ public class ShareReportJourneyTests(E2eFixture fixture)
         await page.GotoAsync(scene.Host.BaseUrl + "/prospera/shares");
         await Assertions.Expect(page.Locator("main")).Not.ToContainTextAsync("KESTREL MINING LTD");
     }
+
+    [Fact]
+    public async Task What_the_next_report_lacks_is_listed_and_a_new_code_waits_for_a_tick()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var page = await scene.SignInAsync(true);
+        await page.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Report());
+        await page.ClickAsync("button:text-is('Bring them in')");
+        await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("Report brought in");
+
+        // OGB is called NEW now, as far as anyone can tell.
+        var next = Uploads.Report("next.xls");
+        for (var at = next.Buffer.AsSpan().IndexOf("OGB.ASX"u8); at >= 0; at = next.Buffer.AsSpan().IndexOf("OGB.ASX"u8)) "NEW.ASX"u8.CopyTo(next.Buffer.AsSpan(at));
+        await page.ChooseFileAsync(scene.Host.BaseUrl, next);
+        await Assertions.Expect(page.Locator("section[aria-labelledby=missing]")).ToContainTextAsync("OGB");
+        var row = page.Locator("section[aria-labelledby=coming] .rows > li", new() { HasText = "NEW" });
+        await Assertions.Expect(row).ToContainTextAsync("May be OGB under a new code");
+        await Assertions.Expect(row.Locator("input[type=checkbox]")).Not.ToBeCheckedAsync();
+        await row.Locator("input[type=checkbox]").CheckAsync();
+        await page.ClickAsync("button:text-is('Bring them in')");
+        await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("Report brought in");
+    }
 }

@@ -91,6 +91,25 @@ else
             </div>
         </section>
     }
+    @if (byValue.Count > 0)
+    {
+        <Notice Tone="Notice.NoticeTone.Warn"><p>@string.Join(" and ", byValue) @(byValue.Count == 1 ? "is a shares account kept by its recorded value. If it" : "are shares accounts kept by their recorded values. If one") has these shares too, they count twice: close it, or turn on tracking what it holds and use it for this report.</p></Notice>
+    }
+    @if (plan.HeldNotInReport.Count > 0)
+    {
+        <section class="sheet" aria-labelledby="missing">
+            <div class="part">
+                <div class="part-head"><h2 id="missing">Held here, but not in the report</h2></div>
+                <p class="part-note">These stay as they are. If one was sold, enter the sale. If its code changed, change it there first, then come back to this.</p>
+                <ul class="rows">
+                    @foreach (var share in plan.HeldNotInReport)
+                    {
+                        <li><div class="row-main"><a class="row-name" href="@ShareText.Link(report.AccountId, share.SecurityId)">@share.Code <span class="soft">@share.Name</span></a><span class="row-meta">@UnitText.Units(share.UnitsE8) units</span></div></li>
+                    }
+                </ul>
+            </div>
+        </section>
+    }
     @if (LeftOut(plan) is { Count: > 0 } left)
     {
         <Notice>
@@ -129,7 +148,7 @@ else
     }
     @if (report.AccountId.Length > 0)
     {
-        var coming = plan.Shares.Where(s => s.CanComeIn).ToList();
+        var coming = plan.Shares.Where(s => s.CanComeIn || s.CanTakeFarPrice).ToList();
         var stuck = plan.Shares.Where(s => !s.CanComeIn && (s.UnknownWords.Count > 0 || s.Problem != ShareReportProblem.Unspecified)).ToList();
         var same = plan.Shares.Except(coming).Except(stuck).ToList();
         @if (coming.Count > 0)
@@ -137,6 +156,15 @@ else
             <PostForm Action="@(address + "/confirm")" Submit="Bring them in">
                 <input type="hidden" name="version" value="@report.Version" />
                 <input type="hidden" name="plan_token" value="@plan.PlanToken" />
+                @if (plan.IsOtherBrokerAccount)
+                {
+                    <Notice Tone="Notice.NoticeTone.Warn">
+                        <div>
+                            <p>This report is of another nabtrade account than the one brought into @accountName before, or of one that went into another account.</p>
+                            <label class="check"><input type="checkbox" name="is_right_account" value="true" />It is for @accountName</label>
+                        </div>
+                    </Notice>
+                }
                 <section class="sheet" aria-labelledby="coming">
                     <div class="part">
                         <div class="part-head"><h2 id="coming">What comes in</h2></div>
@@ -146,7 +174,10 @@ else
                             {
                                 <li>
                                     <PlannedShareRow Share="share" />
-                                    <label class="check"><input type="checkbox" name="codes" value="@share.Code" checked="@IsTicked(share)" />@(share.NeedsYes ? "Bring it in anyway" : "Bring it in")<span class="visually-hidden">, @share.Code</span></label>
+                                    <div>
+                                        @if (share.CanComeIn) { <label class="check"><input type="checkbox" name="@(share.NeedsYes ? "agreed_codes" : "codes")" value="@share.Code" checked="@IsTicked(share)" />@(share.NeedsYes ? "Bring it in anyway" : "Bring it in")<span class="visually-hidden">, @share.Code</span></label> }
+                                        @if (share.CanTakeFarPrice) { <label class="check"><input type="checkbox" name="price_codes" value="@share.Code" checked="@WasTicked("price_codes", share)" />The price is right<span class="visually-hidden">, @share.Code</span></label> }
+                                    </div>
                                 </li>
                             }
                         </ul>
@@ -171,6 +202,7 @@ else
     private GetShareReportResponse? found;
     private List<Account> accounts = [];
     private string accountName = "the account";
+    private List<string> byValue = [];
     private IReadOnlyList<Person> people = [];
 
     protected override async Task OnInitializedAsync()
@@ -181,6 +213,7 @@ else
             var response = await Api.GetShareReportAsync(Id.ToString());
             var all = await Api.ListAccountsAsync(true);
             accounts = [.. all.Where(a => a.Source == BalanceSource.Holdings && a.ClosedOn is null)];
+            byValue = [.. all.Where(a => a.Kind == AccountKind.Shares && a.Source == BalanceSource.Values && a.ClosedOn is null).Select(a => a.Name)];
             accountName = all.FirstOrDefault(a => a.Id == response.Report.AccountId)?.Name ?? accountName;
             people = await Api.ListPeopleAsync();
             found = response;
@@ -225,7 +258,11 @@ else
     private static string Said(MovementWord word) => !word.IsAnswered ? "" : word.Kind == HoldingEntryKind.Unspecified ? ShareReportForms.LeaveOut : ShareText.Slug(word.Kind);
 
     /// <summary>As it was sent, when that was refused for what was ticked. Anything else may have changed what is being agreed to.</summary>
-    private bool IsTicked(PlannedShare share) => State.Refused is { Errors.Count: > 0 } refused && refused.Action == address + "/confirm" ? refused.Values["codes"].Contains(share.Code) : !share.NeedsYes;
+    private bool IsTicked(PlannedShare share) => Again is null ? !share.NeedsYes : WasTicked(share.NeedsYes ? "agreed_codes" : "codes", share);
+
+    private bool WasTicked(string name, PlannedShare share) => Again?.Values[name].Contains(share.Code) == true;
+
+    private RefusedForm? Again => State.Refused is { Errors.Count: > 0 } refused && refused.Action == address + "/confirm" ? refused : null;
 
     private string Day(Google.Protobuf.WellKnownTypes.Timestamp at) => DayText.Short(DateOnly.FromDateTime(Clock.Local(at.ToDateTimeOffset())));
 

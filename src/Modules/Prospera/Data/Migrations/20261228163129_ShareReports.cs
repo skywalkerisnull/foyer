@@ -8,7 +8,7 @@ namespace Prospera.Server.Data.Migrations;
 
 /// <inheritdoc />
 [CopiesFit(true, because: "an older copy has no reports, and an entry, price or security without one is one that was typed")]
-public partial class _20261228143538_ShareReports : Migration
+public partial class _20261228163129_ShareReports : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -72,6 +72,25 @@ public partial class _20261228143538_ShareReports : Migration
                     name: "FK_share_reports_accounts_account_id",
                     column: x => x.account_id,
                     principalTable: "accounts",
+                    principalColumn: "id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "share_report_numbers",
+            columns: table => new
+            {
+                share_report_id = table.Column<Guid>(type: "uuid", nullable: false),
+                number_print = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                key_id = table.Column<int>(type: "integer", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_share_report_numbers", x => new { x.share_report_id, x.number_print });
+                table.ForeignKey(
+                    name: "FK_share_report_numbers_share_reports_share_report_id",
+                    column: x => x.share_report_id,
+                    principalTable: "share_reports",
                     principalColumn: "id",
                     onDelete: ReferentialAction.Cascade);
             });
@@ -196,6 +215,9 @@ public partial class _20261228143538_ShareReports : Migration
 
         migrationBuilder.DropTable(
             name: "movement_words");
+
+        migrationBuilder.DropTable(
+            name: "share_report_numbers");
 
         migrationBuilder.DropTable(
             name: "share_report_recognised");

@@ -12,8 +12,8 @@ using Prospera.Server.Data;
 namespace Prospera.Server.Data.Migrations;
 
 [DbContext(typeof(ProsperaDbContext))]
-[Migration("20261228143538_ShareReports")]
-partial class _20261228143538_ShareReports
+[Migration("20261228163129_ShareReports")]
+partial class _20261228163129_ShareReports
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2346,6 +2346,26 @@ partial class _20261228143538_ShareReports
                     });
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportNumberEntity", b =>
+            {
+                b.Property<Guid>("ShareReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("share_report_id");
+
+                b.Property<string>("NumberPrint")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("number_print");
+
+                b.Property<int>("KeyId")
+                    .HasColumnType("integer")
+                    .HasColumnName("key_id");
+
+                b.HasKey("ShareReportId", "NumberPrint");
+
+                b.ToTable("share_report_numbers");
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.ShareReportRecognisedEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -3299,6 +3319,15 @@ partial class _20261228143538_ShareReports
                     .WithMany()
                     .HasForeignKey("AccountId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportNumberEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.ShareReportEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ShareReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Prospera.Server.Data.ShareReportRecognisedEntity", b =>

@@ -51,6 +51,8 @@ internal sealed class ImportDraftCleaner(IServiceProvider services, TimeProvider
             UPDATE share_reports SET state = 'Discarded', content = NULL
             WHERE id IN (SELECT id FROM share_reports WHERE state = 'Draft' AND created_at <= {expiry} FOR UPDATE SKIP LOCKED)
             """, ct);
+        await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().Database.ExecuteSqlAsync(
+            $"DELETE FROM share_report_numbers n USING share_reports r WHERE r.id = n.share_report_id AND r.state = 'Discarded'", ct);
         // A file several drafts read goes once none of them is left.
         await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().Database.ExecuteSqlAsync(
             $"DELETE FROM import_files WHERE NOT EXISTS (SELECT 1 FROM imports WHERE imports.group_id = import_files.id AND imports.state = 'Draft')", ct);

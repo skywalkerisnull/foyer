@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using ExcelDataReader;
-using ExcelDataReader.Exceptions;
 using Prospera.Server.Data;
 using Prospera.Server.Imports.Parsing;
 using Prospera.Server.Infrastructure;
@@ -39,8 +38,14 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
     /// <summary>Whether all of what is held was read, so that what isn't among <see cref="Holdings"/> is held no more.</summary>
     public bool HasAllHoldings { get; init; }
 
+    /// <summary>The codes that have a row among the trades that couldn't be read, or that wasn't in Australian dollars.</summary>
+    public IReadOnlySet<string> CodesNotAllRead { get; init; } = new HashSet<string>();
+
+    /// <summary>The broker's accounts that the rows are from, in capitals.</summary>
+    public IReadOnlyCollection<string> AccountNumbers => [.. Holdings.Select(h => h.Account).Concat(Trades.Select(t => t.Account)).Where(a => a.Length > 0).Select(a => a.ToUpperInvariant()).Distinct()];
+
     /// <summary>How many of the broker's accounts the rows are from.</summary>
-    public int Accounts => Holdings.Select(h => h.Account).Concat(Trades.Select(t => t.Account)).Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+    public int Accounts => AccountNumbers.Count;
 
     /// <summary>The last day of any price or trade in it, which the units held can't be from before; null when nothing has a date.</summary>
     public DateOnly? LastDay => Holdings.Select(h => h.PricedOn).Concat(Trades.Select(t => (DateOnly?)t.Date)).Max();
@@ -59,7 +64,8 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         if (held is null && traded is null) throw new ImportFileException("This Excel file isn't nabtrade's Transactions report. For a bank account, export CSV, OFX or QIF.");
 
         var (holdings, trades, unreadable, elsewhere) = (new List<ReportHolding>(), new List<ReportTrade>(), new List<string>(), 0);
-        foreach (var row in held is null ? [] : Rows(held, HoldingsSheet, unreadable, "Code", "Quantity"))
+        var notAllRead = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in held is null ? [] : Rows(held, HoldingsSheet, unreadable, null, "Code", "Quantity"))
         {
             if (Code(row["Code"]) is not { } code) elsewhere++;
             else if (!CanBeKept(code) || Number(row["Quantity"], 8) is not { } units || !IsCount(units)) unreadable.Add($"{HoldingsSheet}, row {row.Number}");
@@ -69,14 +75,20 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
             }
         }
 
-        foreach (var row in traded is null ? [] : Rows(traded, TradesSheet, unreadable, "Code", "Date", "Movement Type", "Quantity"))
+        foreach (var row in traded is null ? [] : Rows(traded, TradesSheet, unreadable, notAllRead, "Code", "Date", "Movement Type", "Quantity"))
         {
-            if (Code(row["Code"]) is not { } code || Text(row["Exchange Currency"]) is not ("" or "AUD")) elsewhere++;
+            if (Code(row["Code"]) is not { } code) elsewhere++;
+            else if (Text(row["Exchange Currency"]) is not ("" or "AUD"))
+            {
+                elsewhere++;
+                notAllRead.Add(code);
+            }
             else if (Day(row["Date"]) is not { } date || Number(row["Quantity"], 8) is not { } units || units == 0 || !IsCount(units)
                 || Text(row["Movement Type"]) is not { Length: > 0 and <= WordMax } movement || !CanBeKept(code) || Text(row["Confirmation Number"]).Length > HoldingEntryEntity.ReferenceMax
                 || date.Year < Fields.EarliestYear || new[] { "Value", "Brokerage", "Other Fees", "Settlement Amount (AUD)" }.Any(money => Cents(row[money]) is < -Fields.MaxCents or > Fields.MaxCents))
             {
                 unreadable.Add($"{TradesSheet}, row {row.Number}");
+                notAllRead.Add(code);
             }
             else
             {
@@ -89,7 +101,7 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         elsewhere += Abroad.Sum(name => Count(sheets.GetValueOrDefault(name), "Code"));
         return new(holdings, OwnReferences(trades), elsewhere, Income.Sum(name => Count(sheets.GetValueOrDefault(name), "Date")), unreadable)
         {
-            HasAllHoldings = held is not null && !unreadable.Any(row => row.StartsWith(HoldingsSheet, StringComparison.Ordinal)),
+            HasAllHoldings = held is not null && !unreadable.Any(row => row.StartsWith(HoldingsSheet, StringComparison.Ordinal)), CodesNotAllRead = notAllRead,
         };
     }
 
@@ -107,18 +119,27 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         Holdings = [.. Holdings.Select(h => h.PricedOn > latest ? h with { PriceMicros = null, PricedOn = null } : h)],
         Trades = [.. Trades.Where(t => t.Date <= latest)],
         Unreadable = [.. Unreadable, .. Trades.Where(t => t.Date > latest).Select(t => $"{TradesSheet}, row {t.Row}")],
+        CodesNotAllRead = CodesNotAllRead.Union(Trades.Where(t => t.Date > latest).Select(t => t.Code)).ToHashSet(StringComparer.Ordinal),
     };
 
     private static Dictionary<string, List<object?[]>> Sheets(byte[] content)
     {
-        try
+        return OrDamaged(() =>
         {
             using var reader = ExcelReaderFactory.CreateBinaryReader(new MemoryStream(content, writable: false));
             return Sheets(reader);
+        });
+    }
+
+    /// <summary>What reading comes to. However the reader fails, the person is told the same.</summary>
+    internal static T OrDamaged<T>(Func<T> read)
+    {
+        try
+        {
+            return read();
         }
-        // A damaged file fails in the reader in many ways, and none of them says more to a person than this.
-        catch (Exception ex) when (ex is ExcelReaderException or IOException or ArgumentException or InvalidOperationException or IndexOutOfRangeException or FormatException
-            or OverflowException or NotSupportedException or NullReferenceException or InvalidCastException or KeyNotFoundException)
+        // A damaged file fails in the reader in more ways than can be listed, and none of them says more to a person than this.
+        catch (Exception ex) when (ex is not ImportFileException)
         {
             throw new ImportFileException("The Excel file can't be read. It may be damaged or have a password.");
         }
@@ -161,7 +182,7 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
 
     /// <summary>The rows under the headings, to the first without anything in the first column that is needed. Footnotes are below that. A row further down that has
     /// a code all the same is said to be unread.</summary>
-    private static IEnumerable<SheetRow> Rows(List<object?[]> sheet, string name, List<string> unread, params string[] needed)
+    private static IEnumerable<SheetRow> Rows(List<object?[]> sheet, string name, List<string> unread, HashSet<string>? codes, params string[] needed)
     {
         for (var top = 0; top < Math.Min(sheet.Count, HeadingsWithin); top++)
         {
@@ -176,7 +197,13 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
             var rows = sheet.Skip(top + 1).Select((cells, i) => new SheetRow(top + 2 + i, cells, columns)).ToList();
             var end = rows.FindIndex(row => Text(row[needed[0]]).Length == 0);
             if (end < 0) return rows;
-            unread.AddRange(rows.Skip(end).Where(row => Code(row[needed[0]]) is { } code && CanBeKept(code)).Select(row => $"{name}, row {row.Number}"));
+            foreach (var row in rows.Skip(end))
+            {
+                if (Code(row[needed[0]]) is not { } code || !CanBeKept(code)) continue;
+                unread.Add($"{name}, row {row.Number}");
+                codes?.Add(code);
+            }
+
             return rows.Take(end);
         }
 
@@ -188,7 +215,7 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
     {
         try
         {
-            return sheet is null ? 0 : Rows(sheet, "", [], first).Count();
+            return sheet is null ? 0 : Rows(sheet, "", [], null, first).Count();
         }
         catch (ImportFileException)
         {

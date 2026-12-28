@@ -51,6 +51,18 @@ public sealed class ShareReportRecognisedEntity
     public DateOnly? PriceDate { get; set; }
 }
 
+/// <summary>
+/// One of the broker's accounts that a report is from, as a keyed fingerprint like a bank's (<see cref="AccountNumberEntity"/>): only a report that is brought in says which
+/// shares account it belongs to. Gone once the report is dropped or taken out.
+/// </summary>
+public sealed class ShareReportNumberEntity
+{
+    public Guid ShareReportId { get; set; }
+    public required string NumberPrint { get; set; }
+    /// <summary>The key it was made with. Only those of one key can be compared.</summary>
+    public int KeyId { get; set; }
+}
+
 /// <summary>What a word under Movement Type means, as a person said. One answer for the household.</summary>
 public sealed class MovementWordEntity
 {
@@ -106,6 +118,19 @@ internal sealed class ShareReportRecognisedConfiguration : IEntityTypeConfigurat
         e.HasOne<ShareReportEntity>().WithMany().HasForeignKey(r => r.ShareReportId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne<SecurityEntity>().WithMany().HasForeignKey(r => r.SecurityId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne<HoldingEntryEntity>().WithMany().HasForeignKey(r => r.EntryId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class ShareReportNumberConfiguration : IEntityTypeConfiguration<ShareReportNumberEntity>
+{
+    public void Configure(EntityTypeBuilder<ShareReportNumberEntity> e)
+    {
+        e.ToTable("share_report_numbers");
+        e.HasKey(n => new { n.ShareReportId, n.NumberPrint });
+        e.Property(n => n.ShareReportId).HasColumnName("share_report_id");
+        e.Property(n => n.NumberPrint).HasColumnName("number_print").HasMaxLength(AccountNumberEntity.PrintLength);
+        e.Property(n => n.KeyId).HasColumnName("key_id");
+        e.HasOne<ShareReportEntity>().WithMany().HasForeignKey(n => n.ShareReportId).OnDelete(DeleteBehavior.Cascade);
     }
 }
 
