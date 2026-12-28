@@ -10,9 +10,12 @@
         @if (people.FirstOrDefault(p => p.IsMe) is { SignInUnconfirmed: true } me)
         {
             <section>
-                <h2>You said you're @me.Name</h2>
+                <h2>@(me.SaysNew ? "You said you're new here" : $"You said you're {me.Name}")</h2>
                 <p>Another adult has yet to confirm it. Until then you can do what anyone new can.</p>
+                @if (me.SaysNew) { <p class="n">If you were here already, ask them to give your sign-in to that person.</p> }
+                else {
                 <form method="post" action="/people/sign-in/move" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="id" value="@me.Id" /><input type="hidden" name="to" value="new" /><input type="hidden" name="from" value="people" /><div class="btns"><button class="btn">That's a mistake, I'm not</button></div></form>
+                }
             </section>
         }
         <section>

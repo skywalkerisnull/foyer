@@ -171,6 +171,7 @@ internal sealed class PeopleGrpcService(HomeDbContext db, LettingIn letting, Hou
             Id = p.Id.ToString(), Name = p.Name, Role = (HouseholdRole)p.Role, Colour = p.Colour, HasSignIn = p.Subject is not null, IsMe = mine,
             BirthYear = p.BirthYear ?? 0, NeverSignsIn = p.NeverSignsIn,
             SignInUnconfirmed = unconfirmed is not null, YoursToConfirm = yours, SignedInAs = yours ? unconfirmed!.LinkedBy ?? "" : "", SignedInUsername = yours ? unconfirmed!.Username ?? "" : "",
+            SaysNew = unconfirmed is not null && SignInRules.IsNew(p.CreatedAt, unconfirmed.LinkedAt),
         };
     }
 }

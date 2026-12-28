@@ -57,7 +57,7 @@ service PeopleService {
   }
 
   // The caller says who they are, once, when they have to choose. They start with what anyone new can do, less anything closed to that
-  // person, and adults are asked to confirm it. Someone new needs no confirming.
+  // person, and adults are asked to confirm it. So are they when the caller says they're someone new.
   rpc ChoosePerson(ChoosePersonRequest) returns (ChoosePersonResponse) {
     option (google.api.http) = {
       post: "/v1/people/me/sign-in:choose"
@@ -125,7 +125,7 @@ message Person {
   // Someone who won't be signing in, such as a baby: no sign-in is ever linked to them. Left out of a change, it stays as it was.
   // Can't be true of someone who has a sign-in.
   optional bool never_signs_in = 8;
-  // They said themselves that this is who they are, and no adult has confirmed it. Set by the server.
+  // They said themselves that this is who they are, or that they're nobody here yet (says_new), and no adult has confirmed it. Set by the server.
   bool sign_in_unconfirmed = 9;
   // What that sign-in calls itself, to judge by. Only for whoever may confirm it, and until it's confirmed. Set by the server.
   string signed_in_as = 10;
@@ -133,6 +133,8 @@ message Person {
   bool yours_to_confirm = 11;
   // The username it signs in with, on the same terms as signed_in_as.
   string signed_in_username = 12;
+  // While the sign-in is unconfirmed: they said they're nobody here yet, when there was somebody they could have been. Set by the server.
+  bool says_new = 14;
 }
 
 message ListPeopleRequest {}

@@ -136,6 +136,47 @@ public sealed partial class WhoTests(Services services)
         Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/beta/week", Ct)).StatusCode);
     }
 
+    /// <summary>"I'm not here yet" is no way round what an adult closed: with somebody they could have been, the adults are shown who came.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Someone_new_who_could_have_been_somebody_here_is_shown_to_the_adults(bool split)
+    {
+        await using var foyer = await StartAsync(services, split);
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        var alex = await foyer.SignInAsync("alex");
+        // Nobody they could be: nothing to look at.
+        await foyer.SignInAsync("kim");
+        Assert.DoesNotContain("new here?", await alex.GetStringAsync("/attention", Ct));
+
+        await AddAsync(alex, "Sam", 1);
+        var sam = await IdAsync(data, "Sam");
+        await SqlAsync(data, $"INSERT INTO home.person_access VALUES ('{sam}', 'alpha.menu', false, now())");
+        var browser = await foyer.SignInAsync("sam jones");
+        await PostAsync(browser, "/who", "/who", ("person", ""), ("to", "/"));
+        var made = await SqlAsync(data, "SELECT id FROM home.people WHERE subject = 'sam jones'");
+        Assert.NotEqual(sam, made);
+        await CantManageAsync(browser, data, made);
+
+        var look = await alex.GetStringAsync("/attention", Ct);
+        Assert.Contains("new here?", look);
+        Assert.Contains("&quot;sam&quot; (sam jones)", look);
+        Assert.Contains($"/people/{made}#sign-in", look);
+        Assert.DoesNotContain("new here?", await browser.GetStringAsync("/attention", Ct));
+
+        // It's Sam after all: what's closed to Sam is closed to them.
+        Assert.DoesNotContain("error=", await PostAsync(alex, "/people/" + made, "/people/sign-in/move", ("id", made), ("to", sam)));
+        Assert.Equal("sam jones", await SqlAsync(data, $"SELECT subject FROM home.people WHERE id = '{sam}'"));
+        Assert.Equal("alpha.menu:false", await SqlAsync(data, $"SELECT string_agg(what || ':' || allowed, ',') FROM home.person_access WHERE person_id = '{sam}'"));
+        Assert.DoesNotContain("new here?", await alex.GetStringAsync("/attention", Ct));
+
+        // Another really is new, and an adult says so once.
+        var pat = await foyer.SignInAsync("pat");
+        await PostAsync(pat, "/who", "/who", ("person", ""), ("to", "/"));
+        var id = await SqlAsync(data, "SELECT id FROM home.people WHERE subject = 'pat'");
+        Assert.EndsWith("/attention", await PostAsync(alex, "/attention", "/people/sign-in/confirm", ("id", id)));
+        Assert.Equal("false", await SqlAsync(data, $"SELECT unconfirmed::text FROM home.sign_ins WHERE person_id = '{id}'"));
+        Assert.DoesNotContain("new here?", await alex.GetStringAsync("/attention", Ct));
+    }
+
     [Fact]
     public async Task An_adult_says_no_and_they_are_someone_new_and_arent_asked_again()
     {
@@ -298,7 +339,8 @@ public sealed partial class WhoTests(Services services)
         Assert.NotEqual(kit, now);
         using var again = await child.PostAsync("/people/sign-in/move", new FormUrlEncodedContent([new("__RequestVerificationToken", await TokenAsync(child, "/people")), new("id", now), new("to", "new")]), Ct);
         Assert.Equal(now, await SqlAsync(data, "SELECT id FROM home.people WHERE subject = 'child-someone'"));
-        Assert.Equal("pat false", await SqlAsync(data, "SELECT p.name || ' ' || s.unconfirmed FROM home.sign_ins s JOIN home.people p ON p.id = s.person_id WHERE s.subject = 'pat'"));
+        // They're new by their own word, so the adults are asked about it.
+        Assert.Equal("pat true", await SqlAsync(data, "SELECT p.name || ' ' || s.unconfirmed FROM home.sign_ins s JOIN home.people p ON p.id = s.person_id WHERE s.subject = 'pat'"));
     }
 
     /// <summary>Foyer registered afresh gives everyone another subject. Entra's lasting id still says who they are.</summary>

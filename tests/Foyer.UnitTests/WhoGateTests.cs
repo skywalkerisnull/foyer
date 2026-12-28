@@ -67,14 +67,26 @@ public class WhoGateTests
 
     [Theory]
     // One's own, for a new person: an adult always, a child only while nobody has confirmed them.
-    [InlineData(true, false, true, false, true)]
-    [InlineData(true, false, false, true, true)]
-    [InlineData(true, false, false, false, false)]
+    [InlineData(true, false, true, false, false, true)]
+    [InlineData(true, false, false, true, false, true)]
+    [InlineData(true, false, false, false, false, false)]
+    // Someone new already has no place to give up, or they'd leave a new person behind each time.
+    [InlineData(true, false, true, true, true, false)]
+    [InlineData(true, false, false, true, true, false)]
     // Anything else is for adults who may speak for others.
-    [InlineData(true, true, true, false, false)]
-    [InlineData(false, false, true, true, false)]
-    public void Giving_up_ones_own_place_needs_nobody(bool own, bool toSomeoneHere, bool adult, bool unconfirmed, bool may) =>
-        Assert.Equal(may, SignInRules.MayGiveUp(own, toSomeoneHere, adult, unconfirmed));
+    [InlineData(true, true, true, false, false, false)]
+    [InlineData(false, false, true, true, false, false)]
+    public void Giving_up_ones_own_place_needs_nobody(bool own, bool toSomeoneHere, bool adult, bool unconfirmed, bool isNew, bool may) =>
+        Assert.Equal(may, SignInRules.MayGiveUp(own, toSomeoneHere, adult, unconfirmed, isNew));
+
+    [Fact]
+    public void Someone_who_said_theyre_new_was_added_the_moment_they_were_linked()
+    {
+        var added = DateTimeOffset.UnixEpoch.AddTicks(1234567);
+        // The database keeps fewer decimals.
+        Assert.True(SignInRules.IsNew(added, added.AddTicks(-7)));
+        Assert.False(SignInRules.IsNew(added, added.AddSeconds(1)));
+    }
 
     [Fact]
     public void A_sign_in_says_the_name_its_known_by_where_it_comes_from()

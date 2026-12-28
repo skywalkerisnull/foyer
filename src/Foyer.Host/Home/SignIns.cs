@@ -46,7 +46,10 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         await LinkAsync(person, signIn.Subject, signIn.IsAdult, ct);
         await records.WriteAsync(person, signIn, ct);
         await db.SaveChangesAsync(ct);
-        if (chosen is not null) await db.SignIns.Where(s => s.PersonId == person.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Unconfirmed, true).SetProperty(x => x.LinkedBy, Fit(signIn.FirstName, PeopleRules.NameMax)).SetProperty(x => x.Username, Fit(signIn.Username, 320)), ct);
+        // Someone new too, as they could have been one of those listed. Linked the moment they were added: that's how the two are told apart (SignInRules.IsNew).
+        var (itself, username, isNew, added) = (Fit(signIn.FirstName, PeopleRules.NameMax), Fit(signIn.Username, 320), chosen is null, person.CreatedAt);
+        await db.SignIns.Where(s => s.PersonId == person.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Unconfirmed, true).SetProperty(x => x.LinkedBy, itself).SetProperty(x => x.Username, username)
+            .SetProperty(x => x.LinkedAt, x => isNew ? added : x.LinkedAt), ct);
         await transaction.CommitAsync(ct);
         parts.Forget();
         await settings.FollowedAsync();
@@ -74,8 +77,8 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PersonDirectory.OneAtATimeAsync(db, ct);
         if (!await IsStillAsync(me, user, ct)) throw RpcErrors.Invalid("id", First);
-        var mine = await db.SignIns.AnyAsync(s => s.PersonId == me.Id && s.Unconfirmed, ct);
-        if (!SignInRules.MayGiveUp(fromId == me.Id, toId is not null, user.IsAdult(), mine))
+        var mine = await db.SignIns.AsNoTracking().FirstOrDefaultAsync(s => s.PersonId == me.Id && s.Unconfirmed, ct);
+        if (!SignInRules.MayGiveUp(fromId == me.Id, toId is not null, user.IsAdult(), mine is not null, mine is not null && SignInRules.IsNew(me.CreatedAt, mine.LinkedAt)))
         {
             if (!user.IsAdult()) throw RpcErrors.PermissionDenied("Only adults can move a sign-in.");
             if (!await MaySayAsync(null, me, user, ct)) throw RpcErrors.Invalid("id", First);
@@ -89,7 +92,9 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         var kept = await db.SignIns.AsNoTracking().FirstOrDefaultAsync(s => s.PersonId == fromId, ct);
         var adult = from.SignedInAsAdult ?? from.Role == MembershipEntity.Adult;
         var called = kept is { Unconfirmed: true, LinkedBy: { Length: > 0 } itself } ? itself : from.Name;
-        var waits = SignInRules.WaitsForAnother(fromId == me.Id, toId is not null, letting.MayEnter(user));
+        // Giving up a place nobody confirmed, they're new by their own word: they could still be somebody else here.
+        var givesUp = fromId == me.Id && toId is null && kept is { Unconfirmed: true };
+        var waits = givesUp || SignInRules.WaitsForAnother(fromId == me.Id, toId is not null, letting.MayEnter(user));
         var to = toId is null ? await directory.AddAsync(called, adult, everyone, ct)
             : everyone.FirstOrDefault(p => p.Id == toId) ?? throw RpcErrors.Invalid("to_id", "Choose somebody in the household.");
         if (to.Subject is not null) throw RpcErrors.Invalid("to_id", $"{to.Name} signs in already.");
@@ -109,7 +114,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         // Before the other has it: no two may have the same.
         await db.SaveChangesAsync(ct);
         await LinkAsync(to, subject, adult, ct);
-        db.SignIns.Add(new SignInEntity { Id = Guid.CreateVersion7(), PersonId = to.Id, Subject = subject, Issuer = kept?.Issuer, ObjectId = kept?.ObjectId, LinkedAt = clock.GetUtcNow(), Unconfirmed = waits, LinkedBy = waits ? called : me.Name, Username = waits ? Fit(PeopleRules.Read(user)?.Username, 320) : null });
+        db.SignIns.Add(new SignInEntity { Id = Guid.CreateVersion7(), PersonId = to.Id, Subject = subject, Issuer = kept?.Issuer, ObjectId = kept?.ObjectId, LinkedAt = givesUp ? to.CreatedAt : clock.GetUtcNow(), Unconfirmed = waits, LinkedBy = waits ? called : me.Name, Username = waits ? Fit(PeopleRules.Read(user)?.Username, 320) : null });
         await db.SaveChangesAsync(ct);
         foreach (var person in new[] { from, to }) await records.WriteAsync(person, null, ct);
         await db.SaveChangesAsync(ct);

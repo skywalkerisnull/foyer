@@ -44,7 +44,14 @@ public static class SignInRules
     /// Whether they may move it on nobody's say-so but their own: their own, to a new person, which is nobody's place. A child only gives up what nobody
     /// has confirmed, so they can take back a mistake and no more.
     /// </summary>
-    public static bool MayGiveUp(bool own, bool toSomeoneHere, bool adult, bool unconfirmed) => own && !toSomeoneHere && (adult || unconfirmed);
+    /// <param name="isNew">Nobody has confirmed them as someone new (<see cref="IsNew"/>), so there's no place to give up.</param>
+    public static bool MayGiveUp(bool own, bool toSomeoneHere, bool adult, bool unconfirmed, bool isNew) => own && !toSomeoneHere && !isNew && (adult || unconfirmed);
+
+    /// <summary>
+    /// Whether an unconfirmed sign-in is one that said it's nobody here, when there was somebody it could have been. Its person was added for it, in the same moment; one who was
+    /// chosen was here before. The adults look at both: "I'm not here yet" would otherwise be the way round what one of them closed.
+    /// </summary>
+    public static bool IsNew(DateTimeOffset personAdded, DateTimeOffset linked) => (linked - personAdded).Duration() < TimeSpan.FromMilliseconds(1);
 
     /// <summary>
     /// Whether an adult may say whose a sign-in is. Never their own, even when they're the only adult: they may have removed the others to be so. One who
