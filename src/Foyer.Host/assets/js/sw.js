@@ -133,28 +133,32 @@ function isOurs(response) {
   return version !== null;
 }
 
-// A file named by its content (?v=) or a font never changes, so a kept one is used without asking. When what's kept can't be read, or not soon, it comes from the network.
+// A file named by its content (?v=) or a font never changes, so a kept one is used without asking. When it's slow to read, Foyer is asked as well, and whichever has the file first gives it.
 async function asset(event) {
   const url = new URL(event.request.url), fixed = url.searchParams.has('v') || url.pathname.startsWith('/_foyer/fonts/');
   const opened = caches.open(SHELL), find = (what) => opened.then((cache) => cache.match(what)).catch(() => undefined);
-  const kept = fixed && await Promise.race([find(event.request), after(MOMENT)]);
+  const read = fixed ? find(event.request) : Promise.resolve();
+  const kept = await Promise.race([read, after(MOMENT)]);
   if (kept) return kept;
-  try {
-    const response = await fetch(event.request, { cache: fixed ? 'default' : 'no-cache' });
-    if (response.ok && isOurs(response)) {
-      // Only what the server says is that content: mid-deploy, the other build answers with its own.
-      if (!url.search || /immutable/.test(response.headers.get('Cache-Control'))) {
-        const copy = response.clone();
-        event.waitUntil(opened.then((cache) => cache.put(event.request, copy)).catch(() => {}));
-      }
-      return response;
+  let refused, lost;
+  const live = fetch(event.request, { cache: fixed ? 'default' : 'no-cache' }).then((response) => {
+    if (!response.ok || !isOurs(response)) {
+      refused = response;
+      return null;
     }
-    return (await Promise.race([find(url.pathname), after(SLOW)])) || response;
-  } catch (error) {
-    const saved = await find(url.pathname);
-    if (saved) return saved;
-    throw error;
-  }
+    // Only what the server says is that content: mid-deploy, the other build answers with its own.
+    if (!url.search || /immutable/.test(response.headers.get('Cache-Control'))) {
+      const copy = response.clone();
+      event.waitUntil(opened.then((cache) => cache.put(event.request, copy)).catch(() => {}));
+    }
+    return response;
+  }).catch((error) => { lost = error; return null; });
+  event.waitUntil(live);
+  // The first with a file; one with none leaves it to the other.
+  const soon = (reading) => Promise.race([reading, after(SLOW)]);
+  const file = await Promise.race([live.then((response) => response || soon(read)), read.then((saved) => saved || live)]) || await soon(find(url.pathname)) || refused;
+  if (file) return file;
+  throw lost;
 }
 
 // A form post with nobody to answer it: say so in Foyer's own words.

@@ -310,14 +310,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
     {
         var page = await SignInAsync();
         await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
-        await page.Context.AddCookiesAsync([new() { Name = "test-storage", Value = storage, Url = fixture.BaseUrl }]);
-        await page.EvaluateAsync("""
-            async () => {
-              const registration = await navigator.serviceWorker.ready, old = registration.active;
-              await registration.update();
-              while (registration.active === old || registration.active.state !== 'activated') await new Promise((r) => setTimeout(r, 50));
-            }
-            """);
+        await StorageGoesAsync(page, storage);
 
         foreach (var (path, title) in new[] { ("/mise/recipes", "Recipes"), ("/mise/pantry", "Pantry"), ("/mise/recipes", "Recipes") })
         {
@@ -329,6 +322,39 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         }
 
         await page.Context.CloseAsync();
+    }
+
+    /// <summary>Reading what's kept takes longer than the worker waits before it asks Foyer too, and asking gets nowhere: a signal too weak to answer, or none. The kept file still comes.</summary>
+    [Theory]
+    [InlineData("slow-silent")]
+    [InlineData("slow-offline")]
+    public async Task A_kept_file_is_used_however_slowly_its_read_when_asking_gets_nowhere(string storage)
+    {
+        var page = await SignInAsync();
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes");
+        // Kept under its whole address and no other.
+        var script = (await page.Locator("script[src*='/cook-live.js?v=']").GetAttributeAsync("src"))!;
+        await page.WaitForFunctionAsync("async (file) => !!(await caches.match(file))", script);
+        await StorageGoesAsync(page, storage);
+
+        Assert.Equal("200", await page.EvaluateAsync<string>("""
+            (file) => Promise.race([fetch(file).then((r) => String(r.status), () => 'failed'), new Promise((r) => setTimeout(r, 8000, 'never came'))])
+            """, script));
+        await page.Context.CloseAsync();
+    }
+
+    /// <summary>From here the worker has the trouble with what it saved that <see cref="AwayFromHome"/> has by this name.</summary>
+    private async Task StorageGoesAsync(IPage page, string how)
+    {
+        await page.Context.AddCookiesAsync([new() { Name = "test-storage", Value = how, Url = fixture.BaseUrl }]);
+        await page.EvaluateAsync("""
+            async () => {
+              const registration = await navigator.serviceWorker.ready, old = registration.active;
+              await registration.update();
+              while (registration.active === old || registration.active.state !== 'activated') await new Promise((r) => setTimeout(r, 50));
+            }
+            """);
     }
 
     [Fact]
