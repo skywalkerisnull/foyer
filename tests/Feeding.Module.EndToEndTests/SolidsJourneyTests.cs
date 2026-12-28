@@ -172,7 +172,21 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         await visit.LooksRightAsync(Named("solids-grid", script, width));
         var today = page.Locator($"tr[data-food='{foods.Single(f => f.Name == "Egg").Id}'] td").First;
         await today.GetByRole(AriaRole.Link).ClickAsync();
+        await Expect(page.GetByText("Log Egg, today")).ToBeVisibleAsync();
+        await Expect(Finder(page)).ToBeHiddenAsync();
+        await visit.LooksRightAsync(Named("solids-short", script, width));
+        await page.GetByText("Add more, or change the time").ClickAsync();
         await Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = "Egg", Exact = true })).ToBeCheckedAsync();
+        if (script)
+        {
+            // The phone's own way of showing a date doesn't say that it's today.
+            await Expect(page.Locator("[data-on]")).ToHaveTextAsync("Today");
+            await page.Locator("[name=date]").FillAsync(DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+            await Expect(page.Locator("[data-on]")).ToHaveTextAsync("Yesterday");
+            await page.Locator("[name=date]").FillAsync(DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        await visit.LooksRightAsync(Named("solids-short-more", script, width));
         await Button(page, "Save").ClickAsync();
         if (!script) await page.GotoAsync(app.Address + "feeding/solids");
         await Expect(page.Locator($"tr[data-food='{foods.Single(f => f.Name == "Egg").Id}'] [data-given]")).ToHaveCountAsync(1);

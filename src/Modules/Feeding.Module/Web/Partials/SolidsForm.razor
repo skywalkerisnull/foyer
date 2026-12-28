@@ -15,10 +15,33 @@
     }
     else
     {
+        @if (short_ is not null)
+        {
+            <input type="hidden" name="short" value="@short_.Id" />
+            <p class="lead">Log @short_.Name@(OnDay)</p>
+        }
         @if (why is not null)
         {
             <p class="n">@why</p>
         }
+        @if (short_ is null)
+        {
+            @Eaten
+        }
+        else
+        {
+            <details class="more" open="@Of.Errors.Keys.Any(k => k is not ("" or "notes" or "meal_of_day"))"><summary>Add more, or change the time</summary>@Eaten<When /></details>
+        }
+    }
+    @if (short_ is null)
+    {
+        <When />
+    }
+    <Field Name="notes" Label="Notes" Long="true" Placeholder="Such as texture, or how much was eaten" Max="500" />
+</ChildContent></LogShell>
+
+@code {
+    private RenderFragment Eaten => @<text>
         <FoodPicker Label="What was eaten" Foods="foods" Meals="meals" Kinds="kinds" First="first" />
         @* The next one shows once there's a name in the last (feeding.css), so it needs no script. *@
         @foreach (var (food, allergen) in Posted.NewOnes)
@@ -26,12 +49,10 @@
             <div class="new"><Field Name="@food" Label="@(food == Posted.NewOnes[0].Food ? "Something new" : "Another new one")" Max="200" Placeholder=" " />
                 <label class="pick"><input type="checkbox" name="@allergen" value="true" checked="@Of.Posted.Ticked(allergen)" />It's an allergen: egg, nuts, milk, wheat, soy, sesame, fish or shellfish</label></div>
         }
-    }
-    <When />
-    <Field Name="notes" Label="Notes" Long="true" Placeholder="Such as texture, or how much was eaten" Max="500" />
-</ChildContent></LogShell>
-
-@code {
+    </text>;
+    /// <summary>The food whose square of the tracker was pressed. What else there is to say is folded.</summary>
+    private Food? short_;
+    private string OnDay => DateOnly.TryParseExact(Of.Posted["date"], "yyyy-MM-dd", out var day) ? Home.Day(day) is { Length: > 0 } said ? $", {said}" : ", today" : "";
     private const int Lately = 12;
     private static readonly RenderFragment ThenReaction = @<button class="btn" name="then" value="reaction"><Icon Name="bell" />Save, then log a reaction</button>;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
@@ -51,6 +72,7 @@
         if (Of.Editing && !Whole) return;
         var (all, whole, sorts, plan) = (Api.FoodsAsync(Home.Zone.Id, default, deleted: Whole), Api.MealsAsync(default, deleted: Whole), Api.FoodKindsAsync(default), Api.PlanAsync(Home.Today, Home.Today, default));
         (foods, meals, kinds) = (await all, await whole, await sorts);
+        if (!Of.Editing && Of.Posted.Ids("short") is [var pressed]) short_ = foods.FirstOrDefault(f => f.Id == pressed && May(f));
         var planned = (await plan).SelectMany(m => m.Items).Where(i => !i.Given && !Whole).ToList();
         var was = Of.Posted.Before();
         var since = $"{Home.Today.AddDays(-14):yyyy-MM-dd}";

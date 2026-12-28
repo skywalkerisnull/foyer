@@ -41,7 +41,7 @@ message GetTodayResponse {
   int32 nappies = 11;
   int32 wet = 12;
   int32 dirty = 13;
-  // Sleeps that began today, each counted whole; one under way counts up to now.
+  // Sleeps that ended today, each counted whole, and one under way, up to now.
   int32 sleeps = 14;
   int32 sleep_minutes = 15;
   // The active ones.
