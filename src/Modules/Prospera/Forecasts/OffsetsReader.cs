@@ -46,11 +46,12 @@ internal sealed class OffsetsReader(ProsperaDbContext db, DateOnly today)
         var wanted = new List<Asked>();
         foreach (var one in asked)
         {
-            // What it was before may since have been closed or become something else, and its dates can still be put right.
-            if (others.GetValueOrDefault(one.OffsetId) != AccountKind.Offset && !stored.Exists(o => o.OffsetId == one.OffsetId)
+            // An open everyday or savings account becomes an offset account by being linked (see BecomingOffset). What it was before may
+            // since have been closed or become something else, and its dates can still be put right.
+            if (!others.GetValueOrDefault(one.OffsetId).HoldsCash() && !stored.Exists(o => o.OffsetId == one.OffsetId)
                 && !(one.To < today && kinds.GetValueOrDefault(one.OffsetId).HoldsCash()))
             {
-                read.Wrong(one.At("account_id"), "Choose open offset accounts.");
+                read.Wrong(one.At("account_id"), "Choose open everyday, savings or offset accounts.");
                 continue;
             }
 
@@ -111,6 +112,16 @@ internal sealed class OffsetsReader(ProsperaDbContext db, DateOnly today)
 
 internal static class OffsetPeriodsOf
 {
+    /// <summary>
+    /// The accounts among these that aren't offset accounts yet and are linked for a day that isn't over, so they become one: a bank file
+    /// doesn't say that an account is an offset. One that only was an offset stays what it is.
+    /// </summary>
+    public static IEnumerable<AccountEntity> BecomingOffset(this IEnumerable<AccountOffsetEntity> wanted, IEnumerable<AccountEntity> accounts, DateOnly today)
+    {
+        var ids = wanted.Where(o => !(o.To < today)).Select(o => o.OffsetId).ToHashSet();
+        return accounts.Where(a => ids.Contains(a.Id) && a.ClosedOn is null && a.Kind != AccountKind.Offset && a.Kind.HoldsCash());
+    }
+
     /// <summary>By account, and then by date.</summary>
     public static IEnumerable<OffsetPeriod> ToMessages(this IEnumerable<AccountOffsetEntity> offsets) => offsets.OrderBy(o => o.OffsetId).ThenBy(o => o.From is not null).ThenBy(o => o.From)
         .Select(o => new OffsetPeriod { AccountId = o.OffsetId.ToString(), From = o.From.ToProto(), To = o.To.ToProto() });

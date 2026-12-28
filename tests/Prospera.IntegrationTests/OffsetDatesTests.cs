@@ -111,12 +111,14 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
     }
 
     [Fact]
-    public async Task An_account_that_isnt_an_offset_now_can_only_have_been_one()
+    public async Task An_account_that_was_an_offset_stays_what_it_is_and_one_that_cannot_hold_cash_is_refused()
     {
-        Assert.Equal([First + "account_id"], await RefusedAsync(loan, Loan([Time(everyday)])));
-        Assert.Equal([First + "account_id"], await RefusedAsync(loan, Loan([Time(everyday, null, Day(2026, 12, 5))])));
         Assert.Equal([First + "account_id"], await RefusedAsync(loan, Loan([Time(other, null, Day(2026, 3, 1))])));
         Assert.Single((await SetAsync(loan, Loan([Time(everyday, null, Day(2026, 12, 4))]))).OffsetPeriods.Periods);
+        Assert.Equal(AccountKind.Transaction, (await home.AccountAsync(everyday.Id)).Kind);
+        // Tonight still counts, so it is one now.
+        await SetAsync(loan, Loan([Time(everyday, null, Day(2026, 12, 5))]));
+        Assert.Equal(AccountKind.Offset, (await home.AccountAsync(everyday.Id)).Kind);
     }
 
     [Fact]
@@ -391,5 +393,24 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
         using var period = await browser.SendFormAsync($"/prospera/accounts/{offset.Id}", add, ("loan", $"{loan.Id}:{version}"), ("first_day", "2026-12-01"), ("last_day", ""));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, period.StatusCode);
         Assert.Matches($"id=\"[^\"]*-first_day-err\"[^>]*>(?s:(?!</p>).)*{Periods}", await period.ReadHtmlAsync());
+    }
+
+    /// <summary>A bank file doesn't say that an account is an offset, so it may be here as an everyday or savings account.</summary>
+    [Fact]
+    public async Task An_everyday_account_linked_to_a_loan_becomes_its_offset()
+    {
+        var (bank, past, card) = (await AddAsync(AccountKind.Savings, "Shares offset", 5_000_00), await AddAsync(AccountKind.Savings, "Trip", 1_000_00), await AddAsync(AccountKind.CreditCard, "Card", 0));
+        var form = await browser.ReadPageAsync($"/prospera/accounts/{loan.Id}/terms");
+        Assert.Contains("Ticking one makes it an offset account.", form);
+        Assert.Contains($"value=\"{bank.Id}\"", form);
+        Assert.DoesNotContain("Ticking one makes it an offset account.", await browser.ReadPageAsync($"/prospera/accounts/{(await AddAsync(AccountKind.CarLoan, "Car", -1_000_00)).Id}/terms"));
+
+        var saved = await SetAsync(loan, Loan([Time(bank), Time(past, null, Day(2026, 3, 13))]));
+
+        Assert.Equal([bank.Id], saved.OffsetAccountIds);
+        Assert.Equal((AccountKind.Offset, AccountKind.Savings), ((await home.AccountAsync(bank.Id)).Kind, (await home.AccountAsync(past.Id)).Kind));
+        Assert.Contains(await home.ChangesAsync(bank.Id), c => c.Fields.Any(f => f.Field == "kind" && f.NewValue == "Offset"));
+        Assert.Equal([First + "account_id"], await RefusedAsync(other, Loan([Time(card)])));
+        Assert.Equal([First + "from"], await RefusedAsync(other, Loan([Time(bank)])));
     }
 }

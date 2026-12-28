@@ -62,7 +62,18 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
             Replace(stored, wanted);
         }
 
-        if (wanted is not null) fields = [.. fields, .. await TakeOffsetsAsync(wanted.Offsets, account, names, ct)];
+        if (wanted is not null)
+        {
+            // Locked and read with the loan.
+            foreach (var offset in wanted.Offsets.BecomingOffset(db.Accounts.Local, clock.Today()).ToList())
+            {
+                changes.Record(RecordTypes.Account, offset.Id, "changed", [new("kind", offset.Kind.ToString(), nameof(AccountKind.Offset))]);
+                offset.Kind = AccountKind.Offset;
+            }
+
+            fields = [.. fields, .. await TakeOffsetsAsync(wanted.Offsets, account, names, ct)];
+        }
+
         if (fields.Count > 0) changes.Record(RecordTypes.Account, id, wanted is null ? "terms_removed" : "terms_changed", fields);
         await db.SaveChangesAsync(ct);
         return (account, wanted is null ? null : stored);

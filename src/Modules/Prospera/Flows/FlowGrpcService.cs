@@ -40,7 +40,7 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
             .OrderBy(i => i.Schedule.Last < today).ThenByDescending(i => i.AmountNext(today).AmountCents * i.Schedule.PerYear).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Id).ToList();
         if (payId is not null && pays.All(p => p.Id != payId)) throw RpcErrors.NotFound("Income");
 
-        var pay = request.Period != FlowPeriod.PayCycle ? null : pays.Find(p => p.Id == payId) ?? pays.FirstOrDefault();
+        var pay = request.Period != FlowPeriod.PayCycle ? null : pays.Find(p => p.Id == payId) ?? pays.Find(p => p.PersonId is not null) ?? pays.FirstOrDefault();
         var cycle = pay is null ? null : FlowDates.PayCycle(date, today, await ArrivedAsync(pay, date, ct));
         var dates = cycle ?? FlowDates.Month(date, today, accounts.Where(a => a.Source == BalanceSource.Transactions).Select(a => (DateOnly?)a.OpeningDate).Min());
 
@@ -52,7 +52,7 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
             Accounts = { flow.Accounts.Select(a => ToMessage(a, dates)) },
             Movements = { flow.Movements.Select(ToMessage) },
             Loops = { flow.Loops.Select(ToMessage) },
-            Pays = { pays.Select(p => new FlowPay { ItemId = p.Id.ToString(), Name = p.Name }) },
+            Pays = { pays.Where(p => p.PersonId is not null || p.Id == payId).Select(p => new FlowPay { ItemId = p.Id.ToString(), Name = p.Name }) },
         };
         var moved = flow.Accounts.Select(a => a.Account.Id).ToHashSet();
         response.QuietAccountIds.AddRange(accounts.Where(a => a.Source == BalanceSource.Transactions && !moved.Contains(a.Id) && a.OpeningDate <= dates.To && (a.ClosedOn is null || a.ClosedOn >= dates.From))
