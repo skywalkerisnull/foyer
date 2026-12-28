@@ -1,0 +1,14 @@
+@inject Rights Rights
+@* To a food's own page, or a meal's for someone who may change it. *@
+@if (Of.Meal is not null && !Rights.Food)
+{
+    <strong class="fname">@Of.Name</strong>
+}
+else
+{
+    <a class="fname" href="/feeding/@(Of.Meal is null ? "foods" : "meals")/@Of.Id">@Of.Name</a>
+}
+
+@code {
+    [Parameter, EditorRequired] public FoodItem Of { get; set; } = null!;
+}

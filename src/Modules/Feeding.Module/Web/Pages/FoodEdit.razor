@@ -6,22 +6,34 @@
 @if (ready)
 {
     <EditRecord Kind="food" One="a food" Id="Id" At="/feeding/foods" List="/feeding/foods" Fresh="Fresh">
-        @if (food is not null)
+        @if (food is not null && item is not null)
         {
-            <section>
+            <section id="live-food" data-fresh>
                 <h2>@food.Name</h2>
-                <p>@Given</p>
-                @if (food.State is not (FoodState.Fine or FoodState.NotYet))
+                <p>@Given@(food.TimesGiven > 0 && item.InOthers(Home).Length > 0 ? $" Had in other foods since, last {Home.Day(food.LastHad)}." : "")</p>
+                <p class="n"><FoodMarks Of="item" Kinds="kinds" /></p>
+                @if (item.Often.Length > 0)
                 {
-                    <FoodStateLine Is="food.State" />
+                    <p class="n">Meant to be given @item.Often.</p>
                 }
-                @if (food.State == FoodState.Reacted)
+                @if (food.NamedReacted || food.State is not (FoodState.Fine or FoodState.NotYet))
                 {
-                    <p class="n">Ask your doctor before giving it again. <a href="/feeding/reactions">Reactions</a></p>
+                    <FoodStateLine Is="food.State" Named="food.NamedReacted" />
                 }
-                @Links("Made from", food.MadeFrom.Select(id => ((string?)$"/feeding/foods/{id}", names.GetValueOrDefault(id, ""))))
-                @Links("Found in", food.UsedIn.Select(id => ((string?)$"/feeding/foods/{id}", names.GetValueOrDefault(id, ""))))
-                @Links("In these meals", meals.Where(m => food.MealIds.Contains(m.Id)).Select(m => (Rights.Food ? $"/feeding/meals/{m.Id}" : null, m.Name)))
+                @if (food.State == FoodState.Reacted || food.NamedReacted)
+                {
+                    <p class="n">Ask your doctor before giving it@(food.NamedReacted ? "" : " again"). <a href="/feeding/reactions">Reactions</a></p>
+                }
+                <div class="btns"><LogFood Of="item" Says="Log now" /><LogLink Kind="reaction" Class="btn" Food="food.Id">Record a reaction</LogLink>
+                    @if (Rights.Food && food.State != FoodState.Reacted && !food.NamedReacted)
+                    {
+                        <a class="btn" href="/feeding/meals/new?from=@food.Id">Make a meal of it</a>
+                    }
+                </div>
+                @Links("Made from", food.MadeFrom.Select(id => $"food-{id}"))
+                @Links("Found in", food.UsedIn.Select(id => $"food-{id}"))
+                @Links("In these meals", food.MealIds.Select(id => $"meal-{id}"))
+                <GivenLately Name="@food.Name" Servings="given" />
             </section>
         }
     </EditRecord>
@@ -32,38 +44,45 @@
     [Parameter] public int? Id { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private Food? food;
+    private FoodItem? item;
     private bool ready;
-    private Dictionary<int, string> names = [];
-    private IReadOnlyList<Meal> meals = [];
+    private Dictionary<string, FoodItem> items = [];
+    private Dictionary<int, string> kinds = [];
+    private IReadOnlyList<Serving> given = [];
 
-    private string Given => food!.TimesGiven switch { 0 => "Not given yet.", 1 => $"Given once, {Day(food.LastGiven)}.", _ => $"Given {food.TimesGiven} times. First {Day(food.FirstGiven)}, last {Day(food.LastGiven)}." };
-    private string Day(string date) => Home.Day(DateOnly.ParseExact(date, "yyyy-MM-dd")) is { Length: > 0 } day ? day : "today";
+    private string Given => food!.TimesGiven switch
+    {
+        0 when food.LastHad.Length > 0 => $"Not given by itself yet. Had in other foods, last {Home.Day(food.LastHad)}.", 0 => "Not given yet.", 1 => $"Given once, {Home.Day(food.LastGiven)}.",
+        _ => $"Given {food.TimesGiven} times. First {Home.Day(food.FirstGiven)}, last {Home.Day(food.LastGiven)}.",
+    };
 
     protected override async Task OnInitializedAsync()
     {
         if (Id is { } id)
         {
-            var all = await Api.FoodsAsync(Home.Zone.Id, Context.RequestAborted);
-            (food, names) = (all.FirstOrDefault(f => f.Id == id), all.ToDictionary(f => f.Id, f => f.Name));
-            if (food is { MealIds.Count: > 0 }) meals = await Api.MealsAsync(Context.RequestAborted);
+            var ct = Context.RequestAborted;
+            var ever = await Api.FoodsAsync(Home.Zone.Id, ct, deleted: true);
+            var all = ever.Where(f => !f.Deleted).ToList();
+            food = all.FirstOrDefault(f => f.Id == id);
+            items = FoodItem.Of(all, await Api.MealsAsync(ct)).ToDictionary(i => i.Key);
+            item = items.GetValueOrDefault($"food-{id}");
+            kinds = (await Api.FoodKindsAsync(ct)).ToDictionary(k => k.Id, k => k.Name);
+            // In what's made from it, too, and what was and has been deleted since.
+            var its = new HashSet<int> { id };
+            for (var next = new Queue<int>([id]); next.TryDequeue(out var one);)
+                foreach (var made in ever.Where(f => f.MadeFrom.Contains(one) && its.Add(f.Id))) next.Enqueue(made.Id);
+            if (food is { LastHad.Length: > 0 }) given = [.. (await Api.ServingsAsync(Home.Today.AddDays(-91), Home.Today, ct)).Where(s => s.Foods.Any(f => its.Contains(f.FoodId)))];
         }
 
         ready = true;
     }
 
-    private static RenderFragment Links(string title, IEnumerable<(string? Url, string Name)> links) => @<text>@if (links.Any())
+    private RenderFragment Links(string title, IEnumerable<string> keys) => @<text>@if (keys.Select(k => items.GetValueOrDefault(k)).OfType<FoodItem>().ToList() is { Count: > 0 } all)
     {
         <p class="sub">@title</p>
-        <p class="tags">@foreach (var (url, name) in links)
+        <p class="tags">@foreach (var i in all)
         {
-            if (url is null)
-            {
-                <span>@name</span>
-            }
-            else
-            {
-                <a class="btn" href="@url">@name</a>
-            }
+            <span><FoodName Of="i" /> <small>×@i.Times</small></span>
         }</p>
     }</text>;
 }
