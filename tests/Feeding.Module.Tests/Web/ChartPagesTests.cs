@@ -79,10 +79,74 @@ public partial class ChartPagesTests(Containers containers)
         await using var _ = app;
         var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 2, PeriodHours = 24, Active = true });
         foreach (var hours in (double[])[60, 50, 45]) await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(hours) });
-        var words = Browsing.Words(await browser.PageAsync("/feeding/charts/medicines"));
-        Assert.Contains("More than allowed on 1 day", words);
-        Assert.Contains("2 allowed", words);
-        Assert.Contains("3 in 24h of 2", words);
+        foreach (var view in (string[])["", "?view=each"])
+        {
+            var words = Browsing.Words(await browser.PageAsync("/feeding/charts/medicines" + view));
+            Assert.Contains("More than allowed on 1 day", words);
+            Assert.Contains("2 allowed", words);
+            if (view.Length > 0) Assert.Contains("3 in 24h of 2", words);
+        }
+    }
+
+    [Fact]
+    public async Task Medicines_are_on_one_chart_or_have_one_each()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        Assert.Contains("No medicines given in this time.", Browsing.Words(await browser.PageAsync("/feeding/charts/medicines")));
+        var ids = new List<int>();
+        foreach (var (name, most, active) in new[] { ("Panadol", 4, true), ("Nurofen", 3, true), ("Iron", 0, true), ("Old drops", 0, false) })
+        {
+            var medicine = new Medicine { Name = name, IntervalHours = 1, Active = active };
+            if (most > 0) (medicine.MaxDoses, medicine.PeriodHours) = (most, 24);
+            ids.Add((await api.PostAsync<Medicine>("medicines", medicine)).Id);
+        }
+
+        Assert.Contains("3 medicines are active", Browsing.Words(await browser.PageAsync("/feeding/charts/medicines")));
+        // Noon the day before yesterday, whatever the time is now.
+        var (zone, today) = Today();
+        var noon = LocalTimes.StartOf(today.AddDays(-2), zone).AddHours(12);
+        foreach (var (medicine, hour) in new[] { (0, 0), (0, 4), (0, 8), (1, 2), (1, 6) })
+            await api.PostAsync<Dose>("doses", new Dose { MedicineId = ids[medicine], Time = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(noon.AddHours(hour)) });
+
+        var page = await browser.PageAsync("/feeding/charts/medicines");
+        Assert.Single(Regex.Matches(page, "class=\"area\""));
+        Assert.Contains(Slot.Matches(page), m => m.Groups[1].Value.EndsWith(": Nurofen 2 of 3, Panadol 3 of 4", StringComparison.Ordinal));
+        var words = Browsing.Words(page);
+        Assert.Matches("Active medicines 3 Busiest Panadol, 3 in 24h", words);
+        Assert.Contains("4 allowed: Panadol", words);
+        Assert.Contains("3 allowed: Nurofen", words);
+        Assert.Matches("<th scope=\"col\">Nurofen, most in 24h</th>\\s*<th scope=\"col\">Panadol, most in 24h</th>", page);
+        Assert.Matches("<td>2</td>\\s*<td>3</td>", page);
+        // One turned off takes its limit with it, and the other keeps its colour.
+        var colour = Regex.Match(page, $"id=\"show-m{ids[1]}\"[^>]*><i class=\"block\" style=\"--c1:var\\((--k-med\\d)\\)").Groups[1].Value;
+        Assert.NotEqual("", colour);
+        page = await browser.PageAsync($"/feeding/charts/medicines?off=m{ids[0]}");
+        Assert.Contains($"class=\"plot\" style=\"--c1:var({colour});\"", page);
+        Assert.Contains("Busiest Nurofen, 2 in 24h", Browsing.Words(page));
+        Assert.DoesNotContain("4 allowed", Browsing.Words(page));
+        Assert.Equal(2, Regex.Count(await browser.PageAsync("/feeding/charts/medicines?view=each"), "class=\"area\""));
+        // Over many days there are never too many bars to see.
+        foreach (var range in (string[])["90", "year"]) Assert.InRange(Slot.Count(await browser.PageAsync($"/feeding/charts/medicines?range={range}")), 12, 32);
+    }
+
+    [Fact]
+    public async Task More_medicines_than_can_be_told_apart_are_the_ones_given_most()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        for (var n = 1; n <= 6; n++)
+        {
+            var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = $"Medicine {n}", IntervalHours = 1, Active = true });
+            for (var dose = 0; dose < (n == 2 ? 1 : 2); dose++) await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(30 + dose) });
+        }
+
+        var page = await browser.PageAsync("/feeding/charts/medicines");
+        var colours = Regex.Matches(page, "id=\"show-m\\d+\"[^>]*><i class=\"block\" style=\"--c1:var\\((--k-med\\d)\\)").Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal((5, 5), (colours.Count, colours.Distinct().Count()));
+        Assert.Contains("Medicine 2 is under One each", Browsing.Words(page));
+        // Not drawn here, and still in the figures.
+        Assert.Contains("Medicine 2, most in 24h", page);
     }
 
     [Fact]
@@ -114,13 +178,52 @@ public partial class ChartPagesTests(Containers containers)
         page = await browser.PageAsync("/feeding/charts/growth?range=6");
         Assert.Equal(5, Regex.Count(page, "class=\"curve"));
         Assert.Matches("6.4 kg, 5[0-4](th|st|nd|rd) percentile", Browsing.Words(page));
+        Assert.Equal(["3rd", "25th", "50th", "75th", "97th"], Named(page));
+        Assert.Contains("3rd, 25th, 50th, 75th and 97th percentiles", Browsing.Words(page));
+        Assert.Equal(["3rd", "15th", "50th", "85th", "97th"], Named(await browser.PageAsync("/feeding/charts/growth?range=6&view=outer")));
+
+        static IEnumerable<string> Named(string page) => Regex.Matches(page, "class=\"name\"[^>]*>([^<]*)<").Select(m => m.Groups[1].Value);
+    }
+
+    [Fact]
+    public void The_quarter_lines_are_the_WHOs_own_at_every_age()
+    {
+        foreach (var what in Enum.GetValues<GrowthStandard.Of>())
+            foreach (var girl in (bool[])[true, false])
+                foreach (var age in GrowthStandard.AgesInMonths)
+                {
+                    double At(double z) => Math.Round(GrowthStandard.At(what, girl, age, z), 4);
+                    var (low, high) = ChartMaker.Quarters(At(-1.036433), At(0), At(1.036433));
+                    Assert.InRange(low / GrowthStandard.At(what, girl, age, -0.674490), 0.9998, 1.0002);
+                    Assert.InRange(high / GrowthStandard.At(what, girl, age, 0.674490), 0.9998, 1.0002);
+                }
+    }
+
+    [Fact]
+    public async Task Growths_figures_have_a_row_for_each_check_up()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        // Two of them one after the other at the clinic, and a second weight the same day.
+        foreach (var m in new[]
+        {
+            new Measurement { WeightKg = 6.4, LengthCm = 62.5, Time = Rest.At("2026-03-10T01:00Z") }, new Measurement { HeadCm = 41.2, Time = Rest.At("2026-03-10T01:05Z") },
+            new Measurement { WeightKg = 6.5, Time = Rest.At("2026-03-10T06:00Z") }, new Measurement { WeightKg = 7.1, Time = Rest.At("2026-04-10T01:00Z") },
+        }) await api.PostAsync<Measurement>("measurements", m);
+        using var figures = await browser.GetAsync("/feeding/charts/growth/figures", TestContext.Current.CancellationToken);
+        var lines = (await figures.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(4, lines.Length);
+        Assert.Contains("Weight, kg", lines[0]);
+        Assert.Contains("7.1", lines[1]);
+        Assert.Matches("17:00.*6.5", lines[2]);
+        Assert.Matches("12:00.*6.4.*62.5.*41.2", lines[3]);
     }
 
     [Theory]
     [InlineData(100, "6", 1)]
     [InlineData(300, "12", 1)]
     [InlineData(425, "24", 1)]
-    [InlineData(800, "24", 0)]
+    [InlineData(800, "all", 1)]
     public async Task Growth_opens_on_a_range_that_has_the_latest(int days, string range, int plots)
     {
         var (app, browser, api) = await OpenAsync();
@@ -129,9 +232,9 @@ public partial class ChartPagesTests(Containers containers)
         await scope.ServiceProvider.GetRequiredService<BabyProfileService>().SaveAsync(new() { DateOfBirth = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-days)), Sex = "male" });
         await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 10.1, Time = Rest.Ago(24) });
         var page = await browser.PageAsync("/feeding/charts/growth");
-        Assert.Matches($"range={range}\"[^>]*aria-current=\"page\"", page);
+        Assert.Matches($"range={range}&amp;view=quarters\"[^>]*aria-current=\"page\"", page);
         Assert.Equal(plots, Regex.Count(page, "class=\"area\""));
-        Assert.Equal(plots == 0, Browsing.Words(page).Contains("The standards here stop at 2 years", StringComparison.Ordinal));
+        Assert.Equal(range == "all", Browsing.Words(page).Contains("The standards here stop at 2 years", StringComparison.Ordinal));
         // One that's chosen is kept, and says what it leaves out.
         if (days == 425) Assert.Contains("1 later is in a longer range", Browsing.Words(await browser.PageAsync("/feeding/charts/growth?range=12")));
     }
@@ -259,6 +362,86 @@ public partial class ChartPagesTests(Containers containers)
         foreach (var kind in (string[])["c1", "c2", "c3"]) Assert.Contains($"<i class=\"{kind}\"", page);
     }
 
+    [GeneratedRegex("<polyline class=\"average\" points=\"([^\"]*)\"")]
+    private static partial Regex Line { get; }
+
+    [Fact]
+    public async Task The_average_line_counts_feeds_and_not_the_kinds_in_them()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        var (zone, today) = Today();
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            // Each day: four of breast and formula at once, two of breast alone, and two expressed.
+            for (var ago = 1; ago <= 7; ago++)
+                for (var n = 0; n < 8; n++)
+                    db.Add(new FeedingEntry { DateTime = LocalTimes.StartOf(today.AddDays(-ago), zone).AddHours(4 + 2 * n), IsBF = n < 6, IsIF = n < 4, AmountFormula = n < 4 ? "50" : null, IsEBM = n >= 6, AmountEBM = n >= 6 ? "50" : null });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        foreach (var (off, feeds) in new[] { ("", 8), ("&off=breast", 6), ("&off=ebm", 6), ("&off=formula", 8), ("&off=breast&off=ebm", 4), ("&off=ebm&off=formula", 6) })
+        {
+            var page = await browser.PageAsync("/feeding/charts/feeds?range=7" + off);
+            Assert.Contains("8 feeds a day", Browsing.Words(page));
+            // The axis goes to the last of its figures, and the line is that much of the way up.
+            var top = Regex.Matches(page, "class=\"tick\" style=\"bottom:[^\"]*\"><b>(\\d+)</b>").Select(m => int.Parse(m.Groups[1].Value)).Max();
+            var up = Line.Match(page).Groups[1].Value.Split(' ').Select(p => 100 - double.Parse(p.Split(',')[1], System.Globalization.CultureInfo.InvariantCulture));
+            Assert.All(up, u => Assert.InRange(u * top / 100, feeds - 0.05, feeds + 0.05));
+        }
+    }
+
+    [Theory]
+    [InlineData("intake", "ebm", "formula")]
+    [InlineData("feeds", "breast", "ebm", "formula")]
+    [InlineData("sleep", "night", "nap")]
+    public async Task With_everything_turned_off_theres_no_average_line(string name, params string[] parts)
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        await YesterdayAsync(app);
+        Assert.Matches(Line, await browser.PageAsync($"/feeding/charts/{name}"));
+        Assert.Matches(Line, await browser.PageAsync($"/feeding/charts/{name}?off={parts[0]}"));
+        Assert.DoesNotMatch(Line, await browser.PageAsync($"/feeding/charts/{name}?{string.Join('&', parts.Select(p => "off=" + p))}"));
+    }
+
+    [Fact]
+    public async Task Sleeps_views_have_the_names_the_familys_app_gives_them()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        var words = Browsing.Words(await browser.PageAsync("/feeding/charts/sleep"));
+        Assert.Contains("Longest stretch", words);
+        Assert.Contains("24h distribution", words);
+    }
+
+    [Fact]
+    public async Task A_last_week_with_only_today_in_it_says_so_and_todays_row_isnt_finished()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        var (zone, today) = Today();
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            db.AddRange(new FeedingEntry { DateTime = DateTime.UtcNow, IsIF = true, AmountFormula = "90" }, new FeedingEntry { DateTime = LocalTimes.StartOf(today.AddDays(-20), zone).AddHours(9), IsIF = true, AmountFormula = "100" });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        // 127 days is eighteen weeks and a day: today is all of the last.
+        var days = $"range=own&from={today.AddDays(-126):yyyy-MM-dd}&to={today:yyyy-MM-dd}";
+        var last = Slot.Matches(await browser.PageAsync($"/feeding/charts/intake?{days}"))[^1].Groups[1].Value;
+        Assert.EndsWith(", only today so far: 90 mL: 0 expressed, 90 formula", last);
+        foreach (var address in new[] { $"intake/figures?{days}", "intake/figures?range=7", "feeds/figures?view=count" })
+        {
+            using var figures = await browser.GetAsync("/feeding/charts/" + address, TestContext.Current.CancellationToken);
+            var rows = (await figures.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+            Assert.Contains($"{today:dd/MM/yyyy}, so far", rows[1]);
+            Assert.DoesNotContain(rows.Skip(2), r => r.Contains("so far", StringComparison.Ordinal));
+        }
+
+        Assert.Contains($"<td>{today:dd/MM/yyyy}, so far</td>", await browser.PageAsync("/feeding/charts/intake"));
+    }
+
     [Fact]
     public async Task Each_days_sleep_is_a_row_split_at_midnight()
     {
@@ -318,7 +501,7 @@ public partial class ChartPagesTests(Containers containers)
     [Theory]
     // Back to front, too long, past today, nonsense, and too many to draw each of.
     [InlineData("intake", "", "2026-07-10", "2026-07-01", "2026-07-01", "2026-07-10")]
-    [InlineData("intake", "", "2020-01-01", "2026-07-10", "2025-07-10", "2026-07-10")]
+    [InlineData("intake", "", "2015-01-01", "2026-07-10", "2020-07-06", "2026-07-10")]
     [InlineData("intake", "", "2026-07-18", "2027-01-01", "2026-07-18", "2026-07-20")]
     [InlineData("intake", "", "x", "2026-07-10", "2026-07-04", "2026-07-10")]
     [InlineData("feeds", "clock", "2026-01-01", "2026-07-10", "2026-04-12", "2026-07-10")]
@@ -327,6 +510,87 @@ public partial class ChartPagesTests(Containers containers)
         var at = ChartAt.Of(name, "own", view, to, new(2026, 7, 20), from, ["ebm", "<b>", "ebm"])!;
         Assert.Equal((first, last), ($"{at.First:yyyy-MM-dd}", $"{at.Last:yyyy-MM-dd}"));
         Assert.Equal(["ebm"], at.Off);
+    }
+
+    [Fact]
+    public async Task All_time_is_from_the_first_recorded_by_month()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=Australia/Sydney", "--Ecowitt:NurseryChannel=1");
+        var browser = await app.SignInAsync("sam");
+        var (zone, today) = Today();
+        var first = today.AddDays(-900);
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            var medicine = new Feeding.Models.Medications.Medicine { Name = "Panadol", IntervalHours = 4, MaxDosesPerPeriod = 4, PeriodHours = 24, IsActive = true };
+            // Years apart by more than the API gives at once, with one on each side of where it's asked for in two.
+            foreach (var ago in new[] { 900, 450, 449, 451, 3 })
+            {
+                var day = LocalTimes.StartOf(today.AddDays(-ago), zone);
+                // Back from midnight, so it's the same hours by the clock on a day the clocks change.
+                var evening = LocalTimes.StartOf(today.AddDays(1 - ago), zone);
+                db.AddRange(new FeedingEntry { DateTime = day.AddHours(1), IsBF = true, BFDurationMinutes = 20, IsIF = true, AmountFormula = "100", WetNappies = NappiesType.S }, new SleepSession { StartTime = evening.AddHours(-3), EndTime = evening.AddHours(-1) },
+                    new Feeding.Models.Medications.MedicationDose { Medicine = medicine, AdministeredAt = day.AddHours(5) }, new Feeding.Models.Measurements.TemperatureMeasurement { DateTime = day.AddHours(5), TemperatureCelsius = 37 },
+                    new Feeding.Models.Environment.EnvironmentReading { RecordedAt = day.AddHours(5), Channel = 1, SensorName = "Nursery", TemperatureCelsius = 20 }, new Feeding.Models.Solids.SolidFoodLog { Food = new() { Name = $"Food {ago}" }, LogDate = today.AddDays(-ago), LoggedAt = day });
+            }
+
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            using var scope = app.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<BabyProfileService>().SaveAsync(new() { DateOfBirth = today.AddDays(-905) });
+        }
+
+        foreach (var name in (string[])["intake", "feeds", "breastfeeding", "sleep", "nappies", "medicines", "temperature", "nursery"])
+        {
+            var page = await browser.PageAsync($"/feeding/charts/{name}?range=all");
+            Assert.Contains($"{first:dd/MM/yyyy} to {today:dd/MM/yyyy}", page);
+            Assert.DoesNotContain(">Earlier<", page);
+            Assert.Matches("range=all(&amp;view=\\w+)?\"[^>]*aria-current=\"page\"", page);
+            // Everything, once.
+            Assert.Equal(5, Regex.Count(page[page.IndexOf("<tbody>", StringComparison.Ordinal)..], "<tr>"));
+            // Days without any are gaps, and there's a bar for each month.
+            if (Slot.Count(page) is > 0 and var bars) Assert.InRange(bars / Regex.Count(page, "class=\"area\""), 29, 31);
+        }
+
+        Assert.Contains("Asleep, by hour", await browser.PageAsync("/feeding/charts/sleep?view=hours&range=all"));
+        Assert.Contains("Most often asleep from 21:00 to 23:00", Browsing.Words(await browser.PageAsync("/feeding/charts/sleep?view=hours&range=all")));
+        Assert.Contains("Food", Browsing.Words(await browser.PageAsync("/feeding/charts/solids?range=all")));
+        using var figures = await browser.GetAsync("/feeding/charts/nappies/figures?range=all", TestContext.Current.CancellationToken);
+        Assert.Equal(6, (await figures.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length);
+        // The feeds of the last three months are the most to draw each of.
+        Assert.Matches("range=90&amp;view=each\"[^>]*aria-current=\"page\"", await browser.PageAsync("/feeding/charts/intake?range=all&view=each"));
+    }
+
+    [Fact]
+    public async Task All_time_of_a_few_days_is_a_bar_a_day()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        await YesterdayAsync(app);
+        Assert.Equal(2, Slot.Count(await browser.PageAsync("/feeding/charts/intake?range=all")));
+    }
+
+    [Fact]
+    public async Task Allergens_are_counted_each_time_theyre_given()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var today = Today().Item2;
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            var allergen = await db.FoodClassifications.FirstOrDefaultAsync(c => c.Name == "Allergen", TestContext.Current.CancellationToken) ?? new() { Name = "Allergen" };
+            var (egg, pear) = (new Feeding.Models.Solids.SolidFood { Name = "Journey egg", Classifications = [allergen] }, new Feeding.Models.Solids.SolidFood { Name = "Journey pear" });
+            foreach (var food in new[] { egg, egg, egg, pear, pear }) db.Add(new Feeding.Models.Solids.SolidFoodLog { Food = food, LogDate = today, LoggedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var page = await browser.PageAsync("/feeding/charts/solids");
+        Assert.Contains(Slot.Matches(page), m => m.Groups[1].Value.EndsWith(": 2 foods, 1 allergen", StringComparison.Ordinal));
+        Assert.Contains(Slot.Matches(page), m => m.Groups[1].Value.EndsWith(": an allergen 3 times", StringComparison.Ordinal));
+        Assert.Matches("<td>2</td>\\s*<td>1</td>\\s*<td>3</td>\\s*<td>0</td>", page);
+        Assert.Matches("This week 2 foods Allergens given 3 times", Browsing.Words(page));
+        Assert.DoesNotContain("an allergen 3 times", await browser.PageAsync("/feeding/charts/solids?off=given"));
+        // Opens on a month, and there's a week.
+        Assert.Matches("range=30\"[^>]*aria-current=\"page\"", page);
+        Assert.Contains("range=7\"", page);
     }
 
     [Fact]
@@ -379,7 +643,7 @@ public partial class ChartPagesTests(Containers containers)
         Assert.Matches("Average 20.0 °C Lowest 15.0 °C Highest 23.0 °C", Browsing.Words(await browser.PageAsync("/feeding/charts/nursery?range=own&from=2026-07-01&to=2026-07-20")));
         // Drawn again every few minutes while it's about now, as a reading is no one's record.
         int Left(string page) => int.Parse(Regex.Match(page, "data-left=\"(\\d+)\"").Groups[1].Value);
-        Assert.InRange(Left(await browser.PageAsync("/feeding/charts/nursery")), 1, 300);
+        foreach (var range in (string[])["", "?range=7"]) Assert.InRange(Left(await browser.PageAsync("/feeding/charts/nursery" + range)), 1, 120);
         var today = Today().Item2;
         var chosen = Browsing.Words(await browser.PageAsync($"/feeding/charts/nursery?range=own&from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}"));
         Assert.DoesNotContain("The last 24 hours", chosen);
@@ -457,7 +721,7 @@ public partial class ChartPagesTests(Containers containers)
     [Fact]
     public void An_axis_that_neednt_start_at_nought_still_takes_in_the_lowest()
     {
-        var plot = new Plot("", "", [""]) { Dots = [new(0, 36.4), new(1, 37.2)], Limit = (38, "") }.Scaled(fromNought: false, least: 38.5);
+        var plot = new Plot("", "", [""]) { Dots = [new(0, 36.4), new(1, 37.2)], Limits = [(38, "")] }.Scaled(fromNought: false, least: 38.5);
         Assert.True(plot.From <= 36.4 && plot.From > 35 && plot.To >= 38.5 && plot.Ticks.Count() is > 2 and < 8, $"{plot.From} to {plot.To} by {plot.Step}");
     }
 }
