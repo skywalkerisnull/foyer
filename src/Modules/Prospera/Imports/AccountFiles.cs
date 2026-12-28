@@ -136,6 +136,9 @@ internal sealed class AccountFiles(AccountNow? account)
 
     private int lastRowDay;
 
+    /// <summary>What a file that had nothing new said that the account was out by, which no file after it has settled.</summary>
+    private long? outBefore;
+
     /// <summary>The last row of the files that don't wait, to ask for the balance beside it.</summary>
     public ParsedRow? LastRow { get; private set; }
 
@@ -148,7 +151,7 @@ internal sealed class AccountFiles(AccountNow? account)
         if (isOpen) return (on, closing ?? (account is null ? null : account.OpeningCents + rows.Sum(r => r.AmountCents)), closing is null ? null : 0);
         var cents = At(on, opening, balances[on], []);
         var said = those.Where(f => f.To == on).Select(f => f.ClosingCents).OfType<long>().ToList();
-        if (said.Count == 0) return (on, cents, null);
+        if (said.Count == 0) return (on, cents, outBefore);
         // Two can end on that day, one of them before the day was over.
         return said.Contains(cents) ? (on, cents, 0) : Latest([]) is { } all && said.Contains(all) ? (on, all, 0) : (on, cents, said.Select(s => s - cents).MinBy(Math.Abs));
     }
@@ -251,9 +254,8 @@ internal sealed class AccountFiles(AccountNow? account)
         var next = says;
         if (rows.Count > 0)
         {
+            var (follows, leads) = Differences(plan, file, news);
             var sum = news.Sum(r => r.AmountCents);
-            var follows = says - closing - sum;
-            var leads = closing - rows.Sum(r => r.AmountCents) - file.ImpliedOpeningCents - sum;
             if (plan.Possible > 0)
             {
                 if (!TrySettle(plan, planned, ref news, [follows, leads])) return;
@@ -273,18 +275,26 @@ internal sealed class AccountFiles(AccountNow? account)
                 }
             }
             else if (planned.Count(p => p is { State: RowState.AlreadyImported, RepeatsInFile: false }) >= rows.Count || follows == 0) next = says; // it has all of theirs, or follows them
-            else if (closing is null) next = to >= last ? says : null;
+            // The latest only when nothing of the others can be after it.
+            else if (closing is null) next = to > last || (to == last && HasAllOf(last, planned)) ? says : null;
             else if (leads == 0 || news.Count == 0) next = closing;
             else if (to < last)
             {
-                (plan.Hold, plan.OutByCents) = (ImportHold.Opening, leads);
+                (plan.Hold, plan.OutByCents) = (ImportHold.Opening, closing - rows.Sum(r => r.AmountCents) - file.ImpliedOpeningCents - sum);
                 return;
             }
             else
             {
-                StartAgainWith(plan, file, existing, follows);
+                StartAgainWith(plan, file, existing, says - closing - sum);
                 return;
             }
+        }
+
+        // On one day a file can fit before the others and after them, where an account went out and came back. They end differently, and nothing says which it was.
+        if (rows.Count > 0 && news.Sum(r => r.AmountCents) != 0 && Differences(plan, file, news) is (0, 0))
+        {
+            plan.Hold = ImportHold.Opening;
+            return;
         }
 
         if (account is not null && next is null && news.Exists(r => r.Date < account.Opened))
@@ -314,11 +324,25 @@ internal sealed class AccountFiles(AccountNow? account)
     private static ParsedFile Turned(ParsedFile file) =>
         file with { ClosingBalanceCents = -file.ClosingBalanceCents, ImpliedOpeningCents = -file.ClosingBalanceCents - file.Rows.Sum(r => r.AmountCents) };
 
+    /// <summary>
+    /// How far a file is from following the files so far, and from leading up to them. Null where its dates don't allow it: an account often comes back to a
+    /// balance that it had, above all to $0, so a balance that fits says nothing by itself.
+    /// </summary>
+    private (long? Follows, long? Leads) Differences(FilePlan plan, ParsedFile file, List<ParsedRow> news)
+    {
+        var sum = news.Sum(r => r.AmountCents);
+        return (plan.To >= last ? file.ClosingBalanceCents - closing - sum : null,
+            plan.From <= first && plan.To <= last ? closing - rows.Sum(r => r.AmountCents) - file.ImpliedOpeningCents - sum : null);
+    }
+
+    /// <summary>Whether a file has every row that the files so far have on a day.</summary>
+    private bool HasAllOf(DateOnly day, IReadOnlyList<PlannedRow> planned) => planned.Count(p => p is { State: RowState.AlreadyImported, RepeatsInFile: false } && p.Row.Date == day) >= rows.Count(r => r.Date == day);
+
     /// <summary>Whether the files so far, whose balance is known, bear out the balance of one that can't settle its own.</summary>
     private bool IsBorneOut(FilePlan plan, ParsedFile file, IReadOnlyList<PlannedRow> planned, List<ParsedRow> news)
     {
-        var sum = news.Sum(r => r.AmountCents);
-        long?[] differences = [file.ClosingBalanceCents - closing - sum, closing - rows.Sum(r => r.AmountCents) - file.ImpliedOpeningCents - sum];
+        var (follows, leads) = Differences(plan, file, news);
+        long?[] differences = [follows, leads];
         return plan.Possible == 0 ? differences.Contains(0) : differences.Any(d => Settle(d, planned) != ImportRepeats.Unspecified);
     }
 
@@ -327,6 +351,8 @@ internal sealed class AccountFiles(AccountNow? account)
     {
         var planned = Read(plan, file, existing);
         var news = planned.Where(p => p.State == RowState.New).Select(p => p.Row).ToList();
+        if (!file.Settles && !FitsKnown(plan, file, planned, news) && FitsKnown(plan, Turned(file), planned, news)) file = Turned(file);
+        plan.ClosingCents = file.ClosingBalanceCents;
         var settled = opening;
         List<long?> differences = [];
         if (news.Exists(r => r.Date < opening.Date))
@@ -361,9 +387,21 @@ internal sealed class AccountFiles(AccountNow? account)
             return;
         }
 
+        // Nothing of it goes in, so it doesn't wait, but what it says still counts. One that ends before the day was over says nothing of the day.
+        if (differences.Contains(0)) outBefore = null;
+        else if (news.Count == 0 && differences.Count > 0 && HasAllOf(plan.To!.Value, planned)) outBefore = differences[0];
         if (settled != opening) plan.NewOpening = settled;
         opening = settled;
         Take(plan, planned, news);
+    }
+
+    /// <summary>Whether a file's balance comes out on an account that has one, to say which way round a single row's is.</summary>
+    private bool FitsKnown(FilePlan plan, ParsedFile file, IReadOnlyList<PlannedRow> planned, List<ParsedRow> news)
+    {
+        if (file.ClosingBalanceCents is not { } says) return false;
+        if (news.Exists(r => r.Date < opening.Date)) return Shift(opening, file.ImpliedOpeningCents!.Value, news) == 0;
+        long?[] differences = [says - At(plan.To!.Value, opening, balances[plan.To.Value], news), says - Latest(news)];
+        return plan.Possible == 0 ? differences.Contains(0) : differences.Any(d => Settle(d, planned) != ImportRepeats.Unspecified);
     }
 
     /// <summary>Settles the possible repeats by the first balance that says something, and adds them to the new rows when they are separate; false when none does.</summary>
