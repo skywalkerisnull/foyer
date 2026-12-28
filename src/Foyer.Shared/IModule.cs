@@ -56,6 +56,7 @@ public interface IModule
 /// <param name="Notifications">What it tells people's phones about, sent through <see cref="INotifier"/>. Each is a switch on the notifications page.</param>
 /// <param name="Permissions">What can be given to a person or taken away. Few, and named for what someone would say. Each is a policy by its id.</param>
 /// <param name="Settings">What the household decides about it, features turned on or off among them. Each is a line on the settings page.</param>
+/// <param name="Switches">Its features: what the household can turn off, some of them for one child or whatever it looks after. (<paramref name="Features"/> is what it publishes.)</param>
 /// <param name="AdultsOnly">Who may open it until an adult says otherwise in Settings.</param>
 /// <param name="StartsClosed">Nobody opens it until they're let in, adults too. Someone the server's <c>Home:FirstIn</c> names lets themselves in; after that only an adult who's in lets in others.</param>
 /// <param name="NoChildren">It turns children away itself, so letting one in isn't offered.</param>
@@ -63,7 +64,8 @@ public interface IModule
 public sealed record ModuleInfo(string Id, string Name, string About, string Icon, string Colour, IReadOnlyList<Tab> Tabs,
     IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null, bool OwnStyles = false,
     IReadOnlyList<string>? PicturesFrom = null, string? SharedTo = null, string? Worker = null, IReadOnlyList<NotificationKind>? Notifications = null,
-    IReadOnlyList<Permission>? Permissions = null, IReadOnlyList<Setting>? Settings = null, bool KeepsNothing = false, bool StartsClosed = false, bool NoChildren = false);
+    IReadOnlyList<Permission>? Permissions = null, IReadOnlyList<Setting>? Settings = null, bool KeepsNothing = false, bool StartsClosed = false, bool NoChildren = false,
+    IReadOnlyList<Feature>? Switches = null);
 
 /// <summary>Something a person may do in a part. Its id is a policy, for <c>[Authorize]</c> and <c>RequireAuthorization</c>, and what <see cref="Roles.May"/> is asked.</summary>
 /// <param name="Id">The part's id and a name: "mise.plan". Kept with people's choices, so it never changes.</param>
@@ -75,9 +77,10 @@ public sealed record Permission(string Id, string Title, string Description, boo
 /// <param name="Covers">Other addresses the tab is lit for, besides its own and what's below it.</param>
 /// <param name="Badge">Where to fetch a small number for it, under <c>/{id}/_parts/</c>. The page doesn't wait for it.</param>
 /// <param name="Needs">The permission without which it isn't shown.</param>
+/// <param name="Feature">One of the part's own <see cref="ModuleInfo.Switches"/>, without which it isn't shown. Its pages say so themselves (<see cref="NeedsFeatureAttribute"/>). Never the first tab's.</param>
 /// <param name="Plus">For adding something: raised among the others, wherever it stands. The part's own script may open it over the page; without one it's a page.</param>
 /// <param name="GivesWay">Left out on a phone when there are more than five. The last tab then has to have a link to it.</param>
-public sealed record Tab(string Path, string Name, string Icon, IReadOnlyList<string>? Covers = null, string? Badge = null, string? Needs = null, bool Plus = false, bool GivesWay = false);
+public sealed record Tab(string Path, string Name, string Icon, IReadOnlyList<string>? Covers = null, string? Badge = null, string? Needs = null, bool Plus = false, bool GivesWay = false, string? Feature = null);
 
 /// <summary>A part's card on Home: a component whose root is a <c>section</c>. Only one that can open the part is shown it.</summary>
 public interface IHasCard
@@ -102,7 +105,8 @@ public interface IAttention
 /// <summary>Something a part has on a day: a meal, a bill, a job.</summary>
 /// <param name="Time">By the household's clock; null when it has none.</param>
 /// <param name="Path">Its page, starting with the part's id.</param>
-public sealed record DatedItem(DateOnly Day, TimeOnly? Time, string Title, string Detail, string Path);
+/// <param name="Feature">The feature it's part of: off, it isn't shown.</param>
+public sealed record DatedItem(DateOnly Day, TimeOnly? Time, string Title, string Detail, string Path, string? Feature = null);
 
 /// <summary>What a part adds to the calendar. Register one; it's asked only for people who can open the part. Any API method it calls goes in an <see cref="RpcAttribute"/> on it, for assistants.</summary>
 public interface IDates

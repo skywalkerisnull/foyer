@@ -3,6 +3,7 @@
 <LogShell Name="recipe">
     <Field Name="name" Label="Name" Max="200" />
     <FoodPicker Label="What's in it" Foods="foods" Kinds="kinds" First="first" />
+    <AskReacted About="food_ids" />
     @if (chosen.Count > 0)
     {
         <fieldset><legend>How much of each</legend>

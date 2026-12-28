@@ -37,6 +37,12 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
 {
     private static readonly JsonFormatter Whole = new(JsonFormatter.Settings.Default.WithFormatDefaultValues(true));
 
+    /// <summary>
+    /// The foods named in the question a tool asks first, for the tool to say yes to: it runs in the same request only once that question has had its yes. Nothing an assistant sends sets it, and
+    /// while it's empty the API refuses.
+    /// </summary>
+    public IReadOnlyList<int> Yes { get; set; } = [];
+
     public string Zone => home.Zone.Id;
     public DateOnly Today => home.Today;
     public string Now => Offset(clock.GetUtcNow());

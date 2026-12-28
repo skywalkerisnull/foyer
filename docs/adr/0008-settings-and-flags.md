@@ -10,7 +10,8 @@ files that must agree. New features also need a way to be turned off without a d
 ## Decision
 
 - **A part lists its settings** in `ModuleInfo`, as it does its notifications and permissions: an id (`mise.coles`), the configuration key it's read by, a title, a kind (on or off, a
-  choice, a number, words, a time zone) and what's usual. A flag is a setting that's on or off; there's nothing else to a feature flag.
+  choice, a number, words, a time zone) and what's usual. A flag is a setting that's on or off. A feature the household can turn off is more than
+  one: it takes its tab, pages and reminders with it, and may be chosen for each child (ADR-0012).
 - **It's read as configuration.** What's chosen is laid over the container's own configuration (`LiveSettings`), so code asks `configuration["Coles:Enabled"]` or
   `IOptionsSnapshot<T>` and needs nothing of Foyer's. `IOptions<T>` reads once and doesn't see a change.
 - **What the container was started with is what's usual.** Each container writes that down for its own parts, so the settings page and a front without the part know it too. Choosing

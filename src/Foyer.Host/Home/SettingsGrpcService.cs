@@ -31,8 +31,8 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, ModuleSet 
         return new() { Setting = ToContract(found.Part, setting, (await settings.RowsAsync(ct)).GetValueOrDefault(setting.Id)) };
     }
 
-    // Where Lumen isn't set up there's nothing to decide about it.
-    private IEnumerable<(string Part, Foyer.Setting Setting)> Installed => modules.Settings.Where(s => (s.Part == ModuleSet.Home || modules.IsInstalled(s.Part)) && (!Lumen.LumenSettings.IsOne(s.Setting) || Lumen.LumenOptions.IsSet(configuration)));
+    // Where Lumen isn't set up there's nothing to decide about it. Features have an API of their own.
+    private IEnumerable<(string Part, Foyer.Setting Setting)> Installed => modules.Settings.Where(s => !modules.Features.ContainsKey(s.Setting.Id) && (s.Part == ModuleSet.Home || modules.IsInstalled(s.Part)) && (!Lumen.LumenSettings.IsOne(s.Setting) || Lumen.LumenOptions.IsSet(configuration)));
 
     private static Contract ToContract(string part, Foyer.Setting setting, SettingRow? row)
     {

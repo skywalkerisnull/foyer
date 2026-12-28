@@ -287,7 +287,7 @@
     if (sending) { again = true; return; }
     its.requestSubmit($('[data-save]', its));
   }
-  // Left before it was sent, it's sent all the same. With one still on its way nobody knows the revision, so none is said.
+  // Left before it was sent, it's sent all the same, from the revision this page has. With one still on its way that's an old one by the time it's heard, and it's refused: better lost than over someone else's.
   function leaving() {
     const its = form();
     if (!its || !(timer || again)) return;
@@ -295,7 +295,6 @@
     [timer, again] = [0, false];
     const said = new FormData(its), save = $('[data-save]', its);
     said.set(save.name, save.value);
-    if (sending) said.set('Form.Revision', '');
     fetch(its.getAttribute('action'), { method: 'POST', body: said, keepalive: true, redirect: 'manual' }).catch(() => { });
   }
   addEventListener('pagehide', leaving);

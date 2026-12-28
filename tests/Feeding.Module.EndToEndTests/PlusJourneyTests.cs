@@ -30,7 +30,7 @@ public class PlusJourneyTests(Containers containers, Browsers browsers) : Journe
         {
             // Still on the page it was opened over.
             await Expect(page.GetByText("Nappy recorded")).ToBeVisibleAsync();
-            await Expect(page.Locator("dialog.sheet")).ToBeHiddenAsync();
+            await Expect(page.Locator("dialog.fd-sheet")).ToBeHiddenAsync();
             await Expect(page).ToHaveURLAsync(app.Address + "feeding/charts");
             Assert.True(await page.EvaluateAsync<bool>("window.same === true"));
         }
@@ -50,7 +50,7 @@ public class PlusJourneyTests(Containers containers, Browsers browsers) : Journe
         var page = visit.Page;
         // Over a page with a form of its own, whose boxes have the same names.
         await page.GotoAsync($"{app.Address}feeding/timeline/feed/{feed.Id}");
-        var (plus, sheet) = (page.Locator("nav.tabs .plus"), page.Locator("dialog.sheet"));
+        var (plus, sheet) = (page.Locator("nav.tabs .plus"), page.Locator("dialog.fd-sheet"));
         await plus.ClickAsync();
         await sheet.GetByRole(AriaRole.Link, new() { Name = "Feed" }).ClickAsync();
         await sheet.GetByText("Notes", new() { Exact = true }).ClickAsync();
