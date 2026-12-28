@@ -118,6 +118,11 @@ public class ClearTests(Containers containers)
         var second = Browsing.Words(await browser.PageAsync(twice.Headers.Location!.OriginalString));
         Assert.DoesNotContain("0 cleared out", second);
         Assert.Contains("There was nothing left to clear out", second);
+        // Who did is for those who may.
+        Assert.Empty((await api.GetAsync<GetRecordsKeptResponse>("files/kept")).Cleared);
+        await app.GiveAsync("feeding.clear");
+        // Kept by a later version, which said more: going back to this one still reads it.
+        Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("""UPDATE feeding."AppSettings" SET "Value" = chr(123) || '"later": 1, ' || substr("Value", 2) WHERE "Key" LIKE 'ClearedOut:%'""", Ct));
         var once = Assert.Single((await api.GetAsync<GetRecordsKeptResponse>("files/kept")).Cleared);
         Assert.Equal("sam", once.By, ignoreCase: true);
         Assert.True(DateTime.UtcNow - once.Time.ToDateTime() < TimeSpan.FromMinutes(1));

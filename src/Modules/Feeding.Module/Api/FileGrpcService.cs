@@ -67,7 +67,11 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         var ct = context.CancellationToken;
         await using var db = await contexts.CreateDbContextAsync(ct);
         await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-        return await Kept.ReadAsync(db, records.Now - Clearing.Kept, ct);
+        var kept = await Kept.ReadAsync(db, records.Now - Clearing.Kept, ct);
+        // Who did it is for those who may do it.
+        var person = context.GetHttpContext().User;
+        if (!person.IsAdult() || !person.May(FeedingPolicies.Clear)) kept.Cleared.Clear();
+        return kept;
     }
 
     [Authorize(Policy = FeedingPolicies.Clear)]
