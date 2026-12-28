@@ -185,7 +185,9 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.Contains("Prospera linked 2 transfers", html);
         Assert.DoesNotContain("Prospera is sure of", html);
         // It can still be undone once that page is left.
-        Assert.Contains(linked.Headers.Location.OriginalString.Split("lot=")[1], await browser.ReadPageAsync("/prospera/transfers?show=linked"));
+        var lots = await browser.ReadPageAsync("/prospera/transfers?show=linked");
+        Assert.Contains(linked.Headers.Location.OriginalString.Split("lot=")[1], lots);
+        Assert.Matches(@"When you asked for all it was sure of, \d+ \w+ \d{4}, \d+:\d\d", lots);
 
         using var undone = await browser.SendAsync(Pages.FormRequest(html, "/prospera/transfers/undo-lot"), Ct);
         Assert.Equal(HttpStatusCode.Redirect, undone.StatusCode);

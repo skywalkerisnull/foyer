@@ -268,11 +268,7 @@ else
     }
 
 
-    private string When(LinkedLot lot)
-    {
-        var at = Clock.Local(lot.LinkedAt.ToDateTimeOffset());
-        return $"{DayText.Short(DateOnly.FromDateTime(at))}, {DayText.Time(at)}";
-    }
+    private string When(LinkedLot lot) => DayText.Time(Clock.Local(lot.LinkedAt.ToDateTimeOffset()));
 
     private static string For(LinkedLot lot) => lot.Origin switch
     {
