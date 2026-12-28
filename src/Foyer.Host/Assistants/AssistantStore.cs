@@ -93,6 +93,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
 
         // The words on a locked screen say no more than who's asking.
         var kind = Notifier.Key(AssistantProof.Home, Asking);
+        if (tell) await services.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct);
         if (tell && services.GetRequiredService<SettingsReader>().Get(NotificationSettings.IsOn(kind, Asking), person))
         {
             await services.GetRequiredService<Notifier>().SendAsync(person, AssistantProof.Home, Asking,

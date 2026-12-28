@@ -66,6 +66,21 @@ public sealed class SettingsReaderTests
         Assert.Equal((20, 20), (reader.Get(Size, Alex), reader.Get(Size)));
     }
 
+    /// <summary>A version number says nothing by itself: tables made again count from 1, and a container that has seen as many would never look.</summary>
+    [Fact]
+    public void Versions_count_only_against_the_same_tables()
+    {
+        var (these, others) = (Guid.NewGuid(), Guid.NewGuid());
+        var kept = new KeptSettings([], People, 5, these);
+        Assert.Equal(5, kept.Since(these, 5));
+        Assert.Equal(5, kept.Since(these, 8));
+        Assert.Null(kept.Since(these, 4)); // a kept copy put back
+        Assert.Null(kept.Since(others, 5));
+        Assert.Null(kept.Since(others, 8));
+        Assert.Null(KeptSettings.Nothing.Since(Guid.Empty, 0));
+        Assert.Equal(6, kept.With([], People, 6).Since(these, 6));
+    }
+
     [Fact]
     public void What_follows_goes_by_what_that_is_for_them()
     {

@@ -105,15 +105,15 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
             // Of one moment, or a change between two questions would be missed for good.
             await using var connection = await data.OpenConnectionAsync(ct);
             await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-            var (version, signIns, chosen) = (0L, "", "");
+            var (version, began, signIns, chosen) = (0L, Guid.Empty, "", "");
             await using (var command = new NpgsqlCommand("""
-                SELECT version, (SELECT coalesce(md5(string_agg(id::text || subject, ',' ORDER BY id)), '') FROM home.people WHERE subject IS NOT NULL),
+                SELECT version, began, (SELECT coalesce(md5(string_agg(id::text || subject, ',' ORDER BY id)), '') FROM home.people WHERE subject IS NOT NULL),
                     (SELECT coalesce(md5(string_agg(id || '=' || value, ',' ORDER BY id)), '') FROM home.settings WHERE starts_with(id, 'home.model:') OR starts_with(id, 'home.agreed:'))
                 FROM home.settings_version
                 """, connection, transaction))
             await using (var read = await command.ExecuteReaderAsync(ct))
             {
-                if (await read.ReadAsync(ct)) (version, signIns, chosen) = (read.GetInt64(0), read.GetString(1), read.GetString(2));
+                if (await read.ReadAsync(ct)) (version, began, signIns, chosen) = (read.GetInt64(0), read.GetGuid(1), read.GetString(2), read.GetString(3));
             }
 
             var before = reader.Kept;
@@ -124,7 +124,8 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
                 choices = chosen;
             }
 
-            if (before != KeptSettings.Nothing && before.Version == version && signIns == people) return;
+            var since = before.Since(began, version);
+            if (since == version && signIns == people) return;
             var known = before.People;
             if (signIns != people)
             {
@@ -135,10 +136,8 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
                 known = all;
             }
 
-            // A version that has gone back is another database: a kept copy put back.
-            var again = before == KeptSettings.Nothing || version < before.Version;
-            var changed = await RowsAsync(connection, transaction, again ? "true" : "v.version > $1", again ? [] : [before.Version], ct);
-            reader.TakeUp(again ? new(changed, known, version) : before.With(changed, known, version));
+            var changed = await RowsAsync(connection, transaction, since is null ? "true" : "v.version > $1", since is { } seen ? [seen] : [], ct);
+            reader.TakeUp(since is null ? new(changed, known, version, began) : before.With(changed, known, version));
             people = signIns;
             live.Apply(InConfiguration());
         }
@@ -168,6 +167,8 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     /// <summary>What's kept of the home's own, for the pages that show who changed it: with what's usual, once its part has started with this version.</summary>
     public async Task<IReadOnlyDictionary<string, SettingRow>> RowsAsync(CancellationToken ct)
     {
+        // What another container has just kept, too, or a part that has just started would be said not to have.
+        await TakeUpAsync(ct);
         var said = new Dictionary<string, SettingRow>(StringComparer.Ordinal);
         await using var command = data.CreateCommand("SELECT v.setting, v.value, p.name, v.changed_at FROM home.setting_values v LEFT JOIN home.people p ON p.id = v.changed_by WHERE v.level = $1");
         command.Parameters.Add(new() { Value = (short)From.Household });
@@ -290,7 +291,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     /// <summary>The next version. Its row is held until the transaction ends, so whoever sees a version sees everything up to it.</summary>
     private static async Task<long> NextAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
     {
-        await using var command = new NpgsqlCommand("INSERT INTO home.settings_version (id, version) VALUES (1, 1) ON CONFLICT (id) DO UPDATE SET version = settings_version.version + 1 RETURNING version", connection, transaction);
+        await using var command = new NpgsqlCommand("INSERT INTO home.settings_version (id, version, began) VALUES (1, 1, gen_random_uuid()) ON CONFLICT (id) DO UPDATE SET version = settings_version.version + 1 RETURNING version", connection, transaction);
         return (long)(await command.ExecuteScalarAsync(ct))!;
     }
 

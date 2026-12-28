@@ -66,4 +66,6 @@ public sealed class SettingsVersionEntity
 {
     public short Id { get; set; } = 1;
     public long Version { get; set; }
+    /// <summary>Made with the row. Versions are only counted against others of the same: tables emptied or made again count from 1, which a container may already have seen.</summary>
+    public Guid Began { get; set; }
 }

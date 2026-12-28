@@ -277,6 +277,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasKey(v => v.Id);
             e.Property(v => v.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(v => v.Version).HasColumnName("version");
+            e.Property(v => v.Began).HasColumnName("began");
         });
         model.Entity<FeatureChoiceEntity>(e =>
         {

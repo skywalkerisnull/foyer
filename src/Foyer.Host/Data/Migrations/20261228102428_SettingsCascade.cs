@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261228101156_SettingsCascade : Migration
+public partial class _20261228102428_SettingsCascade : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -96,7 +96,8 @@ public partial class _20261228101156_SettingsCascade : Migration
             columns: table => new
             {
                 id = table.Column<short>(type: "smallint", nullable: false),
-                version = table.Column<long>(type: "bigint", nullable: false)
+                version = table.Column<long>(type: "bigint", nullable: false),
+                began = table.Column<Guid>(type: "uuid", nullable: false)
             },
             constraints: table =>
             {

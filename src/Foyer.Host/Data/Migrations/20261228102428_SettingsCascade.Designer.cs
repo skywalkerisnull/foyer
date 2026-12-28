@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20261228101156_SettingsCascade")]
-partial class _20261228101156_SettingsCascade
+[Migration("20261228102428_SettingsCascade")]
+partial class _20261228102428_SettingsCascade
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1295,6 +1295,10 @@ partial class _20261228101156_SettingsCascade
                 b.Property<short>("Id")
                     .HasColumnType("smallint")
                     .HasColumnName("id");
+
+                b.Property<Guid>("Began")
+                    .HasColumnType("uuid")
+                    .HasColumnName("began");
 
                 b.Property<long>("Version")
                     .HasColumnType("bigint")

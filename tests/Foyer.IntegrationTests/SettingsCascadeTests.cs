@@ -46,8 +46,10 @@ public sealed class SettingsCascadeTests(Services services)
         using var alex = await foyer.SignInAsync("alex");
         using var robin = await foyer.SignInAsync("child-robin");
         await foyer.StopOneAsync("alpha");
-        await AskAsync(foyer, """
+        // Counting comes to just the version the front has seen, of tables that are gone: it isn't to think there's no news.
+        await AskAsync(foyer, $"""
             TRUNCATE home.setting_values, home.setting_changes, home.settings_version;
+            INSERT INTO home.settings_version (id, version, began) VALUES (1, {Reader(foyer, "foyer").Kept.Version - 1}, gen_random_uuid());
             UPDATE home.settings SET value = '6', changed_by = (SELECT id FROM home.people WHERE subject = 'alex'), changed_at = '2026-12-01T08:00Z' WHERE id = 'alpha.seats';
             INSERT INTO home.settings (id, value, changed_by, changed_at) SELECT 'alpha.seats', '6', id, '2026-12-01T08:00Z' FROM home.people WHERE subject = 'alex' ON CONFLICT DO NOTHING;
             INSERT INTO home.feature_choices (feature, subject, on_, changed_at) VALUES ('chores.rota', '1', false, now());
@@ -128,7 +130,7 @@ public sealed class SettingsCascadeTests(Services services)
                 await Writer(foyer).WriteAsync([.. some.Select(s => new SettingChange(s.Id, From.Platform, said => said with { Locked = true }))], me, Ct);
                 await UntilAsync(() => some.All(s => far.Work(s, whom).Locked == From.Platform));
                 Assert.All(some, s => Assert.NotEqual(at, far.Work(s, whom).Of));
-                foreach (var s in some) await Assert.ThrowsAsync<SettingRefusedException>(() => Writer(foyer).WriteAsync([To(s, s.Usual)], me, Ct));
+                foreach (var s in some) await Assert.ThrowsAsync<SettingRefusedException>(() => Writer(foyer).WriteAsync([To(s, Another(s) == s.Usual ? "true" : s.Usual)], me, Ct));
                 await Writer(foyer).WriteAsync([.. some.Select(s => new SettingChange(s.Id, From.Platform, said => said with { Locked = false }))], me, Ct);
                 await UntilAsync(() => some.All(s => far.Work(s, whom).Value == Another(s)));
             }
@@ -227,7 +229,7 @@ public sealed class SettingsCascadeTests(Services services)
         using var parent = await foyer.ApiAsync("parent");
         using var child = await foyer.ApiAsync("child");
         foreach (var http in new[] { parent, child }) await http.GetAsync("/v1/people/me/access", Ct);
-        (await child.PatchAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "alpha.dinner", enabled = false } } }, Ct)).EnsureSuccessStatusCode();
+        (await child.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "alpha.dinner", enabled = false } } }, Ct)).EnsureSuccessStatusCode();
         (await child.PatchAsJsonAsync("/v1/time-zone", new { chosen = "Australia/Perth" }, Ct)).EnsureSuccessStatusCode();
         static async Task<(bool, string)> HasAsync(HttpClient http) =>
         (

@@ -15,8 +15,6 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
 {
     public override async Task<ListSettingsResponse> ListSettings(ListSettingsRequest request, ServerCallContext context)
     {
-        // What another container has just kept, too.
-        await settings.TakeUpAsync(context.CancellationToken);
         var rows = await settings.RowsAsync(context.CancellationToken);
         var installed = await InstalledAsync(context);
         return new() { Settings = { installed.Where(s => rows.GetValueOrDefault(s.Setting.Id)?.Usual is not null).Select(s => ToContract(s.Part, s.Setting, rows.GetValueOrDefault(s.Setting.Id))) } };

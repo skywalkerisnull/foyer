@@ -51,8 +51,6 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsRe
     private async Task<List<Contract>> ReadAsync(Func<(string Part, Foyer.Feature Feature), bool> which, string part, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        // What another container has just kept, too.
-        await settings.TakeUpAsync(ct);
         var (rows, choices) = (await settings.RowsAsync(ct), await settings.FeatureRowsAsync(ct));
         var user = context.GetHttpContext().User;
         var theirs = Theirs(modules, await letting.ClosedToAsync(user, ct));
