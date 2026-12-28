@@ -12,6 +12,8 @@ public enum CategorySource
     Rule,
     /// <summary>A person did, so no rule replaces it.</summary>
     Person,
+    /// <summary>The bank's own word did, by what someone said it means (<see cref="BankCategoryEntity"/>). A rule or a person replaces it.</summary>
+    Bank,
 }
 
 /// <summary>Who said which budget a transaction is for.</summary>

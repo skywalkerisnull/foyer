@@ -239,6 +239,8 @@ message Transaction {
   google.type.Date settled_on = 26;
   // The id of the account that payment came from.
   string settled_from_account_id = 27;
+  // Whether the bank's own category for it did, by what a person said that means here. A rule or a person can still replace it.
+  bool categorised_by_bank = 28;
 }
 
 // What decided which budget a purchase is for.

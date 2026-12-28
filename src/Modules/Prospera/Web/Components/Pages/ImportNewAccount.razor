@@ -30,9 +30,7 @@
         get
         {
             var file = preview!.Import.FileAccount;
-            // Money owed is most often a card's, or a loan's when it is a lot.
-            long? latest = preview.Summary.HasClosingBalanceCents ? preview.Summary.ClosingBalanceCents : null;
-            var kind = file.Kind != AccountKind.Unspecified ? file.Kind : latest switch { <= -50_000_00 => AccountKind.Mortgage, < 0 => AccountKind.CreditCard, _ => AccountKind.Transaction };
+            var kind = ImportsTogether.Guess(file.Kind, preview.Summary.HasClosingBalanceCents ? preview.Summary.ClosingBalanceCents : null);
             return new Account
             {
                 Name = file.Name.Length > 0 ? file.Name : file.Bank.Length > 0 ? $"{file.Bank} {AccountText.Name(kind).ToLowerInvariant()}" : "",

@@ -125,7 +125,7 @@ public class CsvParserTests
 
         Assert.Equal("GOOD", Assert.Single(file.Rows).Description);
         Assert.Equal([1, 6], file.Problems.Select(p => p.Line));
-        Assert.Null(file.ClosingBalanceCents);
+        Assert.False(file.Settles);
     }
 
     [Theory]
@@ -186,9 +186,31 @@ public class CsvParserTests
     {
         var file = Parse(text);
 
-        Assert.True(!file.IsWhole || (file.ClosingBalanceCents, file.ImpliedOpeningCents) == (null, null));
+        Assert.True(!file.Settles || (file.ClosingBalanceCents, file.ImpliedOpeningCents) == (null, null));
         var flipped = Parse(text, Plain with { FlipSigns = true });
-        Assert.True(!flipped.IsWhole || (flipped.ClosingBalanceCents, flipped.ImpliedOpeningCents) == (null, null));
+        Assert.True(!flipped.Settles || (flipped.ClosingBalanceCents, flipped.ImpliedOpeningCents) == (null, null));
+    }
+
+    [Theory]
+    [InlineData("02/12/2026,1.00,Interest,6.00", false, 600L, 500L)]
+    [InlineData("02/12/2026,10.00,Shop,110.00", true, -11000L, -10000L)]
+    public void One_rows_balance_can_check_an_account_but_not_set_it(string text, bool flip, long closing, long opening)
+    {
+        var file = Parse(text, Plain with { FlipSigns = flip });
+
+        Assert.Equal((closing, opening, false), (file.ClosingBalanceCents, file.ImpliedOpeningCents, file.Settles));
+    }
+
+    [Theory]
+    [InlineData("22/10/2026,10.00,Move,110.00\n22/11/2026,10.00,Move,120.00\n22/12/2026,10.00,Move,130.00", 13000L, 10000L)]
+    [InlineData("22/12/2026,10.00,Move,130.00\n22/11/2026,10.00,Move,120.00\n22/10/2026,10.00,Move,110.00", 13000L, 10000L)]
+    [InlineData("22/10/2026,-10.00,Shop,110.00\n22/11/2026,-10.00,Shop,120.00\n22/12/2026,-10.00,Shop,130.00", -13000L, -10000L)]
+    [InlineData("01/12/2026,10.00,Move,110.00\n03/12/2026,10.00,Move,120.00", null, null)]
+    public void Rows_all_of_one_amount_go_by_their_dates(string text, long? closing, long? opening)
+    {
+        var file = Parse(text, Plain);
+
+        Assert.Equal((closing, opening), (file.ClosingBalanceCents, file.ImpliedOpeningCents));
     }
 
     [Fact]

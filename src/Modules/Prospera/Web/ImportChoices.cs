@@ -110,6 +110,13 @@ public sealed class ImportSelection
         Earliest = ticked.Count == 0 ? null : ticked.Min(r => r.Row.Date.ToDay());
     }
 
+    /// <summary>
+    /// How much every balance from the account's present opening on changes by, when it opens with <paramref name="openingCents"/> before the ticked rows
+    /// instead. Not 0 when something between them and that opening is missing: 0 when all of them lead up to it, whatever their dates.
+    /// </summary>
+    public long ShiftWith(long openingCents, long presentCents) => openingCents + TickedCents == presentCents ? 0
+        : openingCents + Rows.Where(r => r is { IsTicked: true, Row.BeforeOpening: true }).Sum(r => r.Row.AmountCents) - presentCents;
+
     /// <summary>Every row, in the file's order.</summary>
     public IReadOnlyList<ImportPick> Rows { get; }
 

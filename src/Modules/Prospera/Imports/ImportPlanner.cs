@@ -43,6 +43,14 @@ public static class ImportPlanner
     /// <summary>How long a purchase may take to be posted, for one whose id started again to still be asked about.</summary>
     public const int PostedDays = 14;
 
+    /// <summary>A file's last row by date and, on that date, by the file's order, with how many have that date. Most banks put the newest first.</summary>
+    public static (ParsedRow Row, int SameDay) Last(IReadOnlyList<ParsedRow> rows)
+    {
+        var day = rows.Max(r => r.Date);
+        var those = rows.Where(r => r.Date == day).ToList();
+        return (rows[0].Date >= rows[^1].Date ? those[0] : those[^1], those.Count);
+    }
+
     /// <summary>What the rows add up to, with one the file has twice under one of the bank's ids counted once, as it is saved.</summary>
     public static long Total(IReadOnlyList<ParsedRow> rows) =>
         rows.Where(r => r.BankId is null).Sum(r => r.AmountCents) + rows.Where(r => r.BankId is not null).DistinctBy(r => (r.BankId, Key(r))).Sum(r => r.AmountCents);
