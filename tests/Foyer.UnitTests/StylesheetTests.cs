@@ -36,6 +36,67 @@ public class StylesheetTests
     [InlineData("@font-face{src:url(a)}.d:is(.e,.f) .g{margin:0}", ".d:is(.e,.f) .g")]
     public void What_reaches_a_part_is_found(string css, string reaching) => Assert.Equal(reaching, string.Join('|', Reaching(css)));
 
+    /// <summary>
+    /// Inside a scope a rule means what's under its root, and never the root itself: only <c>:scope</c> does. So one that names something of the root's own,
+    /// such as another class on the page's main, does nothing and nobody is told. Cook mode lost its layout to that.
+    /// </summary>
+    [Fact]
+    public void No_rule_in_a_scope_names_what_only_its_root_has()
+    {
+        var pages = Files("*.razor", "*.html", "*.js").Select(File.ReadAllText).SelectMany(t => Regex.Matches(t, @"<([a-z]+)\b[^>]*>").Select(m => (Tag: m.Groups[1].Value, Text: m.Value))).ToList();
+        var lost = new List<string>();
+        var scopes = 0;
+        foreach (var file in Files("*.css"))
+        {
+            foreach (var (root, rules) in Scopes(Regex.Replace(File.ReadAllText(file), @"/\*.*?\*/", "", RegexOptions.Singleline)))
+            {
+                scopes++;
+                lost.AddRange(Lost(rules, Own(root, pages)).Select(s => $"{Path.GetFileName(file)}, {root}: {s}"));
+            }
+        }
+
+        Assert.True(scopes > 10);
+        Assert.Empty(lost);
+        Assert.Contains(".cook-mode", Own(".mise", pages));
+    }
+
+    [Theory]
+    [InlineData(".cook-mode{margin:0}.a{margin:0}", ".cook-mode")]
+    [InlineData("@media print{.a,.cook-mode .b{margin:0}}", ".cook-mode .b")]
+    [InlineData(":where(:scope,*).cook-mode .b{margin:0}:scope:not(.cook-mode){margin:0}", "")]
+    [InlineData("main>.a{margin:0}.cook-mode-x{margin:0}.main{margin:0}", "main>.a")]
+    public void A_rule_that_means_the_root_is_found(string rules, string lost) => Assert.Equal(lost, string.Join('|', Lost(rules, ["main", "#main", ".cook-mode"])));
+
+    private static IEnumerable<string> Lost(string rules, IReadOnlyCollection<string> own) =>
+        Reaching(rules).Where(s => !s.Contains(":scope", StringComparison.Ordinal) && !s.Contains('&') && own.Any(o => Regex.IsMatch(s, $@"(?<![\w.#-]){Regex.Escape(o)}(?![\w-])" + (o[0] is '.' or '#' ? $@"|(?<=[\w\])]){Regex.Escape(o)}(?![\w-])" : ""))));
+
+    /// <summary>What the elements a scope starts at are called: their tag, id and classes. A part's own name is on its pages' main (<c>MainLayout</c>).</summary>
+    private static IReadOnlyCollection<string> Own(string root, IEnumerable<(string Tag, string Text)> pages)
+    {
+        if (root == ":root") return ["html", ":root"];
+        var name = Regex.Match(root, @"[.#][\w-]+$").Value;
+        var found = pages.Where(e => Of(e.Text).Contains(name)).SelectMany(e => Of(e.Text).Append(e.Tag)).Append(name);
+        return found.Concat(root[0] == '.' ? ["main", "#main"] : []).Where(o => o is not "div").ToHashSet();
+
+        static IEnumerable<string> Of(string tag) =>
+            Regex.Matches(tag, @"\b(class|id)=""([^""]*)""").SelectMany(m => Regex.Matches(m.Groups[2].Value, @"(?<=^|\s)[a-z][\w-]*(?=\s|$)").Select(w => (m.Groups[1].Value == "id" ? "#" : ".") + w.Value));
+    }
+
+    private static IEnumerable<(string Root, string Rules)> Scopes(string css)
+    {
+        foreach (Match m in Regex.Matches(css, @"@scope \((:root|[^{]*?[.#][\w-]+)\)[^{]*\{"))
+        {
+            var end = m.Index + m.Length;
+            for (var depth = 1; depth > 0; end++) depth += css[end] switch { '{' => 1, '}' => -1, _ => 0 };
+            yield return (m.Groups[1].Value, css[(m.Index + m.Length)..(end - 1)]);
+        }
+    }
+
+    private static readonly string Root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+
+    private static IEnumerable<string> Files(params string[] kinds) =>
+        kinds.SelectMany(k => Directory.EnumerateFiles(Path.Combine(Root, "src"), k, SearchOption.AllDirectories)).Where(f => !Regex.IsMatch(f, @"[/\\](obj|bin)[/\\]"));
+
     private static string Css => Regex.Replace(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Foyer.Host/assets/css/foyer.css")), @"/\*.*?\*/", "", RegexOptions.Singleline);
 
     /// <summary>The first thing a selector names, without what's in brackets.</summary>
