@@ -226,11 +226,13 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
             await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
             found.AddRange((await page.EvaluateAsync<string[]>("""
                 async other => {
+                    // Feeding's own sheet, shut until the plus is pressed, is on every page and is its to style.
+                    const all = 'html, body, #app, #app *:not(dialog.fd-sheet, dialog.fd-sheet *)';
                     const theirs = [...document.querySelectorAll('link[rel=stylesheet]')].filter(l => l.getAttribute('href').startsWith(`/${other}/`));
                     if (!theirs.length) return ['has no styles of ' + other];
                     await Promise.allSettled(document.getAnimations().map(a => { try { a.finish(); } catch { a.cancel(); } }));
-                    const look = () => [...document.querySelectorAll('html, body, #app, #app *')].map(e => { const s = getComputedStyle(e); return [...s].map(p => p + ':' + s.getPropertyValue(p)); });
-                    const names = [...document.querySelectorAll('html, body, #app, #app *')].map(e => e.tagName + '.' + e.className);
+                    const look = () => [...document.querySelectorAll(all)].map(e => { const s = getComputedStyle(e); return [...s].map(p => p + ':' + s.getPropertyValue(p)); });
+                    const names = [...document.querySelectorAll(all)].map(e => e.tagName + '.' + e.className);
                     const before = look();
                     theirs.forEach(l => l.disabled = true);
                     const after = look();
