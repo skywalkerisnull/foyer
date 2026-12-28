@@ -62,6 +62,9 @@ public partial class SeveralFilesJourneyTests(E2eFixture fixture)
 
     private static async Task AnswerAndImportAsync(IPage page)
     {
+        // The household's accounts have no last digits, so any could be it: nothing is chosen until someone says.
+        await Assertions.Expect(page.Locator("select[name^=into_]")).ToHaveValueAsync("");
+        await page.Locator("select[name^=into_]").SelectOptionAsync("new");
         await page.Locator("input[name^=name_]").FillAsync("Fruit money");
         await page.ClickAsync("button:text-is('Add the accounts and import')");
         await Assertions.Expect(page.Locator(".notice--error")).ToContainTextAsync("Say whose Fruit money is.");

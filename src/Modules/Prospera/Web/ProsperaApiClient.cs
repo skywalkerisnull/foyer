@@ -287,9 +287,19 @@ public sealed partial class ProsperaApiClient(HttpClient http)
     public Task<ImportPreview> SetImportAccountAsync(SetImportAccountRequest request, CancellationToken ct = default) =>
         SendAsync<ImportPreview>(HttpMethod.Put, $"v1/imports/{Uri.EscapeDataString(request.Id)}/account", request, ct);
 
-    /// <summary>What importing every waiting draft together would do.</summary>
-    public Task<GetImportPlanResponse> GetImportPlanAsync(CancellationToken ct = default) =>
-        SendAsync<GetImportPlanResponse>(HttpMethod.Get, "v1/imports:plan", null, ct);
+    /// <summary>What importing several drafts together would do.</summary>
+    /// <param name="ids">Which drafts; none for the caller's own.</param>
+    /// <param name="ct">Stops waiting for it.</param>
+    public Task<GetImportPlanResponse> GetImportPlanAsync(IEnumerable<string>? ids = null, CancellationToken ct = default) =>
+        SendAsync<GetImportPlanResponse>(HttpMethod.Get, $"v1/imports:plan{Query([.. (ids ?? []).Select(id => ("import_ids", id))])}", null, ct);
+
+    /// <summary>Gives the plan's drafts their accounts, adding those that are new: all of it or none.</summary>
+    public Task<PrepareImportsResponse> PrepareImportsAsync(PrepareImportsRequest request, CancellationToken ct = default) =>
+        SendAsync<PrepareImportsResponse>(HttpMethod.Post, "v1/imports:prepare", request, ct);
+
+    /// <summary>Removes the imports confirmed together: all of them or none.</summary>
+    public Task<UndoImportsResponse> UndoImportsAsync(UndoImportsRequest request, CancellationToken ct = default) =>
+        SendAsync<UndoImportsResponse>(HttpMethod.Post, "v1/imports:undoBatch", request, ct);
 
     /// <summary>Remembers what the bank's own words for categories mean.</summary>
     public Task SetBankCategoriesAsync(SetBankCategoriesRequest request, CancellationToken ct = default) =>
@@ -649,6 +659,14 @@ public sealed partial class ProsperaApiClient(HttpClient http)
 
     private static string Number(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// How long an answer may take. Large bank files take longest: giving up on one would leave nobody knowing whether it was saved.
+    /// </summary>
+    internal static TimeSpan LimitOf(string url) => url.StartsWith("v1/imports", StringComparison.Ordinal) ? Longest : TimeSpan.FromSeconds(100);
+
+    /// <summary>The most any answer may take.</summary>
+    internal static readonly TimeSpan Longest = TimeSpan.FromMinutes(10);
+
     private async Task<T> SendAsync<T>(HttpMethod method, string url, IMessage? body, CancellationToken ct) where T : IMessage, new()
     {
         using var request = new HttpRequestMessage(method, url);
@@ -658,8 +676,10 @@ public sealed partial class ProsperaApiClient(HttpClient http)
         }
 
         if (OnlyRemembered) request.Headers.Add(HouseholdMemory.OnlyRemembered, "true");
-        using var response = await http.SendAsync(request, ct);
-        var text = await response.Content.ReadAsStringAsync(ct);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(LimitOf(url));
+        using var response = await http.SendAsync(request, limit.Token);
+        var text = await response.Content.ReadAsStringAsync(limit.Token);
         switch (response.StatusCode)
         {
             case HttpStatusCode.Unauthorized: throw new ApiUnauthorizedException();

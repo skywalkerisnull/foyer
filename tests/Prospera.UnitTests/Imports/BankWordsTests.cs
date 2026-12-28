@@ -18,6 +18,15 @@ public class BankWordsTests
     public void A_word_is_matched_only_where_its_meaning_is_plain(string word, string? category) =>
         Assert.Equal(category, Categories.Where(c => c.Id == BankWords.Meaning(word, Categories)).Select(c => c.Name).SingleOrDefault());
 
+    [Fact]
+    public void Two_categories_of_one_name_are_asked_about()
+    {
+        (Guid, string)[] twice = [.. Categories, (Guid.NewGuid(), "Other"), (Guid.NewGuid(), "other"), (Guid.NewGuid(), "Eating out")];
+        Assert.Null(BankWords.Meaning("Other", twice));
+        Assert.Null(BankWords.Meaning("Restaurants & takeaway", twice));
+        Assert.Equal(Categories[0].Id, BankWords.Meaning("Groceries", twice));
+    }
+
     [Theory]
     [InlineData("Internal transfers", true)]
     [InlineData("Transfer", true)]
@@ -45,6 +54,6 @@ public class BankWordsTests
         var existing = new[] { "one", "two" }.Select(t => new ExistingRow(Guid.NewGuid(), day, -5_00, t, null, 1));
         var plan = ImportPlanner.Plan(rows, [.. existing]);
         Assert.Equal(2, plan.Count(p => p.State == RowState.PossibleDuplicate));
-        Assert.Equal(expected, ImportGrpcService.Settle(difference, plan));
+        Assert.Equal(expected, AccountFiles.Settle(difference, plan));
     }
 }

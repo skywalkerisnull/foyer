@@ -241,9 +241,12 @@ internal static class UploadLimit
     /// <summary>A browser shows no answer until it has sent the whole form. So up to this much is received, and thrown away.</summary>
     private const long MaxDiscardedBytes = 100 * 1024 * 1024;
 
+    /// <summary>Files count as well as fields. Well over how many files are taken, so that too many get their message.</summary>
+    public const int MaxParts = 1000;
+
     public static RouteHandlerBuilder WithUploadLimit(this RouteHandlerBuilder form, long maxBytes)
     {
-        form.WithMetadata(new RequestSizeLimitAttribute(maxBytes)).WithFormOptions(valueCountLimit: 16, multipartBodyLengthLimit: maxBytes);
+        form.WithMetadata(new RequestSizeLimitAttribute(maxBytes)).WithFormOptions(valueCountLimit: MaxParts, multipartBodyLengthLimit: maxBytes);
         form.Finally(endpoint =>
         {
             foreach (var check in endpoint.Metadata.OfType<IAntiforgeryMetadata>().ToList()) endpoint.Metadata.Remove(check);

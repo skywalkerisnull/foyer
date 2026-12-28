@@ -13,8 +13,8 @@
                     <label class="row-main" for="@Form.IdOf(name)"><span class="row-name">@word.Name</span><span class="row-meta">@ImportWords.Count(word.TransactionCount, "transaction")</span></label>
                     <select class="select" id="@Form.IdOf(name)" name="@name">
                         <option value="">Not said</option>
-                        <option value="@ImportsTogether.Unsorted" selected="@(ChosenFor(at, word) == ImportsTogether.Unsorted)">Leave unsorted</option>
-                        <CategoryOptions Categories="Categories" Selected="@ChosenFor(at, word)" />
+                        <option value="@ImportsTogether.Unsorted" selected="@(ChosenFor(word) == ImportsTogether.Unsorted)">Leave unsorted</option>
+                        <CategoryOptions Categories="Categories" Selected="@ChosenFor(word)" />
                     </select>
                 </li>
             }
@@ -32,7 +32,7 @@
 
     protected override void OnParametersSet() => unanswered = Words.Count(w => w.Answer != BankCategoryAnswer.Chosen);
 
-    private string ChosenFor(int at, BankCategory word) =>
-        Form.Refused is { } refused && refused.Values.TryGetValue($"category_{at}", out var typed) ? typed.ToString()
+    private string ChosenFor(BankCategory word) =>
+        Form.Refused is { } refused && ImportsTogether.ChosenFor(refused.Values, word.Name) is { } typed ? typed
         : word.Answer == BankCategoryAnswer.Chosen && word.CategoryId.Length == 0 ? ImportsTogether.Unsorted : word.CategoryId;
 }

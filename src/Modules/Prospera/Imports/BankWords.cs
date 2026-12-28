@@ -53,7 +53,11 @@ public static class BankWords
     public static Guid? Meaning(string word, IReadOnlyList<(Guid Id, string Name)> categories)
     {
         var key = Key(word);
-        Guid? Named(string name) => categories.Where(c => Key(c.Name) == name).Select(c => (Guid?)c.Id).FirstOrDefault();
-        return Named(key) ?? (Meanings.TryGetValue(key, out var meant) ? Named(Key(meant)) : null);
+        // Two of one name, in different groups: it could be either.
+        var same = Named(key);
+        if (same.Count == 0 && Meanings.TryGetValue(key, out var meant)) same = Named(Key(meant));
+        return same.Count == 1 ? same[0] : null;
+
+        List<Guid> Named(string name) => [.. categories.Where(c => Key(c.Name) == name).Select(c => c.Id)];
     }
 }

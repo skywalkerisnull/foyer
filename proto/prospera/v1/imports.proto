@@ -99,10 +99,26 @@ service ImportService {
     option (google.api.http) = {get: "/v1/imports/{id}"};
   }
 
-  // Says what importing every waiting draft together would do: the drafts of each account, one after the other, so
-  // that a transaction two files have is counted once. It changes nothing.
+  // Says what importing several drafts together would do: those of each account, one after the other, so that a
+  // transaction two files have is counted once. It changes nothing.
   rpc GetImportPlan(GetImportPlanRequest) returns (GetImportPlanResponse) {
     option (google.api.http) = {get: "/v1/imports:plan"};
+  }
+
+  // Gives each of a plan's drafts its account, adding those that are new, and marks them as one batch: all of it or none. Then confirm each.
+  rpc PrepareImports(PrepareImportsRequest) returns (PrepareImportsResponse) {
+    option (google.api.http) = {
+      post: "/v1/imports:prepare"
+      body: "*"
+    };
+  }
+
+  // Undoes every import of a batch, and deletes the accounts that were added for it and hold nothing else: all of it or none.
+  rpc UndoImports(UndoImportsRequest) returns (UndoImportsResponse) {
+    option (google.api.http) = {
+      post: "/v1/imports:undoBatch"
+      body: "*"
+    };
   }
 
   // Remembers which category each of the bank's own words means. Confirming a file then sorts, by those, what no
@@ -234,7 +250,7 @@ message Import {
   int32 linked_count = 40;
   // How many are waiting for the other side of a transfer, from the other account's file. Not given in a list of imports.
   int32 waiting_count = 41;
-  // Shared by the imports confirmed together; empty otherwise.
+  // Shared by the drafts prepared together, and by the imports they become; empty otherwise.
   string batch_id = 42;
   // Whether its account was added for it.
   bool made_account = 43;
@@ -457,6 +473,9 @@ message ImportPreview {
   ImportBalanceCheck suggested_opening_check = 21;
   // Whether to offer suggested_opening as the answer: the account has no transactions, and nobody has said what it opened with.
   bool suggested_opening_fits = 22;
+  // How much every balance from the account's present opening on would change by, with suggested_opening. Not 0 when something between
+  // the file and that opening is missing. Not set on an account without transactions.
+  optional int64 suggested_opening_shift_cents = 23;
 }
 
 // Whether a file's own balance settles what its possible duplicates are.
@@ -491,24 +510,29 @@ enum BankCategoryAnswer {
   BANK_CATEGORY_ANSWER_OFFERED = 2;
 }
 
-// Asks what importing every waiting draft would do.
-message GetImportPlanRequest {}
+// Asks what importing several drafts together would do.
+message GetImportPlanRequest {
+  // The drafts. Empty for those the caller uploaded, the earliest first, as many as can be planned at once.
+  repeated string import_ids = 1;
+}
 
-// What importing every waiting draft would do, as things stand now.
+// What importing them would do, as things stand now.
 message GetImportPlanResponse {
   // The accounts the drafts are from, in the order they were uploaded.
   repeated ImportPlanAccount accounts = 1;
   // The bank's own words found in them, the commonest first.
   repeated BankCategory bank_categories = 2;
-  // Changes when anything here would. Compare it before importing.
+  // Changes when anything here would. Send it to PrepareImports.
   string plan_token = 3;
+  // The other drafts that are waiting, which aren't part of this.
+  repeated Import others = 4;
 }
 
 // The drafts for one account, and what they come to together.
 message ImportPlanAccount {
   // The account; empty when it isn't known, which may be because it isn't here yet.
   string account_id = 1;
-  // The drafts, in the order to import them: the earliest first.
+  // The drafts, in the order to import them.
   repeated ImportPlanFile files = 2;
   // What the files say about the account.
   ImportFileAccount file_account = 3;
@@ -522,18 +546,35 @@ message ImportPlanAccount {
   int64 money_in_cents = 7;
   // What went out, in all, as a positive amount.
   int64 money_out_cents = 8;
-  // Where the account would start. For one that isn't here, or whose opening has to move back.
+  // What the account would open with, worked back from the files' latest balance. For one that isn't here, or whose opening moves.
+  // Not set for a new one whose files give no latest balance.
   OpeningBalance opening = 9;
-  // Whether that comes from the files' balances. Otherwise it is 0, for want of any.
+  // Whether what it opens with is settled. Otherwise it is a new one, and latest_balance_cents has to be given.
   bool opening_known = 10;
-  // The balance on the last date. Not set when nothing would be saved.
+  // The latest balance, on ending_on. Not set when nothing would be saved, or when it has to be asked for.
   optional int64 ending_cents = 11;
-  // The last file's own balance less that. Not set when it gives none.
+  // The files' own balance on that date less that. Not set when they give none.
   optional int64 difference_cents = 12;
   // Whether the file gives the account's full number. Without it, someone has to say which account it is.
   bool has_number = 13;
-  // Another place in accounts, from 0, that has most of the same rows, which may be the same account.
-  optional int32 mostly_in = 14;
+  // Other places in accounts, from 0, that may be the same account: the same number without its BSB, or most of the same rows.
+  repeated int32 may_be = 14;
+  // The files' last date, which can be after the last new transaction's.
+  google.type.Date ending_on = 15;
+  // An account here that has most of the rows already; empty when none has.
+  string mostly_in_account_id = 16;
+  // How many it has.
+  int32 mostly_in_count = 17;
+  // Dates between the files that none of them covers, where no balance shows whether anything is missing.
+  repeated ImportGap gaps = 18;
+}
+
+// Days that no file covers.
+message ImportGap {
+  // The first.
+  google.type.Date from = 1;
+  // The last.
+  google.type.Date to = 2;
 }
 
 // One draft of the plan.
@@ -552,6 +593,18 @@ message ImportPlanFile {
   int32 possible_duplicates = 6;
   // What the file's balance says about those.
   ImportRepeats repeats = 7;
+  // The date of its first row; not set when none can be read.
+  google.type.Date from = 8;
+  // The date of its last row.
+  google.type.Date to = 9;
+  // What would come in with the rows saved.
+  int64 money_in_cents = 10;
+  // What would go out with them, as a positive amount.
+  int64 money_out_cents = 11;
+  // What the account's opening has to be moved to with this one. Send it when confirming.
+  OpeningBalance new_opening = 12;
+  // How far out a balance would be, when it is held for that.
+  optional int64 out_by_cents = 13;
 }
 
 // Why a draft waits for someone.
@@ -566,8 +619,60 @@ enum ImportHold {
   IMPORT_HOLD_REPEATS = 3;
   // Its number doesn't match its account.
   IMPORT_HOLD_MISMATCH = 4;
-  // Some of its rows are before the account's opening, and it gives no earlier balance.
+  // It is from before the account's opening or its other files, and its balance doesn't lead up to theirs, or it has none.
   IMPORT_HOLD_OPENING = 5;
+  // Its own balance isn't what the account would have.
+  IMPORT_HOLD_BALANCE = 6;
+  // Most of its rows are in another account.
+  IMPORT_HOLD_ELSEWHERE = 7;
+  // It can't be opened any more.
+  IMPORT_HOLD_UNREADABLE = 8;
+}
+
+// Settles which account each draft is from.
+message PrepareImportsRequest {
+  // The drafts the plan was for.
+  repeated string import_ids = 1;
+  // The plan's token.
+  string plan_token = 2;
+  // An answer for each account of the plan that isn't known and has something to save.
+  repeated ImportAccountAnswer answers = 3;
+  // What the bank's words mean, as in SetBankCategories.
+  repeated BankCategoryChoice bank_categories = 4;
+}
+
+// Which account some drafts are from.
+message ImportAccountAnswer {
+  // The first of the account's drafts in the plan.
+  string import_id = 1;
+  // The answer.
+  oneof answer {
+    // One that isn't here yet.
+    NewImportAccount new_account = 2;
+    // The id of one that is.
+    string account_id = 3;
+    // The same as another of the plan's accounts, by the first of its drafts.
+    string same_as = 4;
+  }
+}
+
+// What the files don't say about a new account. Its number, bank and opening are taken from them.
+message NewImportAccount {
+  // Its name.
+  string name = 1;
+  // Its kind.
+  AccountKind kind = 2;
+  // Whose it is. It is never assumed.
+  repeated AccountOwner owners = 3;
+  // Its balance after the files' last transactions, negative when owed. Needed when the plan's opening_known is false, and not used otherwise.
+  optional int64 latest_balance_cents = 4;
+}
+
+// Each draft has its account, and nothing of its rows is saved yet.
+message PrepareImportsResponse {
+  // The accounts whose figures the plan showed, with their ids: confirm their files, in order. The rest were worked out without knowing
+  // the account, so ask for the plan again.
+  repeated ImportPlanAccount ready = 1;
 }
 
 // Says what the bank's words mean.
@@ -667,10 +772,6 @@ message ConfirmImportRequest {
   repeated int32 exclude_lines = 5;
   // The preview's plan_token, or empty.
   string plan_token = 6;
-  // A UUID shared by the imports confirmed together, so that they can be found and undone together; or empty.
-  string batch_id = 7;
-  // Whether the account was added for this import, so that undoing them all takes it away again.
-  bool made_account = 8;
 }
 
 // The import after confirming.
@@ -812,6 +913,20 @@ message UndoImportResponse {
 message ListImportsRequest {
   // Only those for this account, or empty for all.
   string account_id = 1;
+}
+
+// Removes the imports that were confirmed together.
+message UndoImportsRequest {
+  // What they share.
+  string batch_id = 1;
+  // Worked out from what was shown, by ImportBatch.Token: refused when they hold something else by now.
+  string batch_token = 2;
+}
+
+// They are removed.
+message UndoImportsResponse {
+  // The accounts that were added for them and stay, as something else is on them.
+  repeated string kept_account_ids = 1;
 }
 
 // The imports.

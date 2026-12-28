@@ -74,7 +74,6 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IClassFi
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         Assert.Contains("href=\"#accounts-add-name\">Enter a name.", html);
-        Assert.Contains("Leave out the minus", html);
         Assert.Contains("Enter a date such as 25/12/2026.", html);
         Assert.Contains("The shares add up to 110%. They must total 100%.", html);
         Assert.Contains("value=\"Wattle <b>\"", html);

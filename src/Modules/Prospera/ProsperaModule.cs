@@ -128,7 +128,12 @@ public sealed class ProsperaModule : IModule, IHasCard
 
     public void AddClient(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri(configuration.SelfAddress(), Id + "/"))
+        services.AddHttpClient<ProsperaApiClient>(c =>
+            {
+                c.BaseAddress = new Uri(configuration.SelfAddress(), Id + "/");
+                // Each request has its own limit (ProsperaApiClient.LimitOf).
+                c.Timeout = ProsperaApiClient.Longest;
+            })
             // Straight to this same process: a token never goes by way of a proxy, or on to another address.
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
             .AddHttpMessageHandler<AccessTokenHandler>();

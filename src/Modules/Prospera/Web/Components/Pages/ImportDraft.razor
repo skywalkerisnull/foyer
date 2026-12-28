@@ -375,7 +375,25 @@ else
                        Value="@(Sent?["new_opening.balance_cents"].ToString() ?? (preview!.SuggestedOpening is { } balance ? MoneyText.ForInput(balance.BalanceCents) : ""))"
                        Hint="@(preview!.SuggestedOpening is null ? "Use a minus for money owed." : "Worked out from the file. Banks can get it wrong, so check it against a statement. Use a minus for money owed.")" />
             </div>
+            @if (Shift is { } shift and not 0)
+            {
+                <Notice Tone="Notice.NoticeTone.Warn">
+                    <p><strong>This would change today’s balance by @MoneyText.Format(shift).</strong> The file doesn’t lead up to what @(account?.Name ?? "the account") opened with, so something between them is probably missing.
+                        Import the missing dates first, or leave this file until you have them.</p>
+                </Notice>
+            }
         </div>;
+
+    /// <summary>What the opening in the form does to every balance the account has already; null while there is none, or it has no transactions.</summary>
+    private long? Shift
+    {
+        get
+        {
+            if (preview!.FirstImport || selection!.BeforeOpening == 0 || account is null) return null;
+            if (Sent is { } sent && MoneyText.TryParse(sent["new_opening.balance_cents"], out var typed)) return selection.ShiftWith(typed, account.OpeningBalanceCents);
+            return preview.SuggestedOpening is { } suggested ? selection.ShiftWith(suggested.BalanceCents, account.OpeningBalanceCents) : null;
+        }
+    }
 
     private RenderFragment RowList =>
         @<div class="stack">

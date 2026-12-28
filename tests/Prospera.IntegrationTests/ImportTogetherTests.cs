@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Foyer;
 using Prospera.Contracts.V1;
 using Prospera.Server.Web;
 
@@ -76,8 +77,9 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
     /// <summary>The answers for every account the page asks about, each Alex's unless <paramref name="owner"/> says.</summary>
     private async Task<(string, string)[]> AnswersAsync(string? owner = null)
     {
-        var asked = (await api.GetImportPlanAsync(Ct)).Accounts.Where(ImportsTogether.Asks).Select(ImportsTogether.Key);
-        return [.. asked.SelectMany((key, i) => new[] { ($"into_{key}", "new"), ($"name_{key}", $"Account {i + 1}"), ($"kind_{key}", "Transaction"), ($"owners_{key}", owner ?? home.Alex.Id) })];
+        var shown = (await api.GetImportPlanAsync(ct: Ct)).Accounts;
+        var asked = shown.Where(ImportsTogether.Asks).Select(ImportsTogether.Key);
+        return [.. shown.SelectMany(a => a.Files).Select(f => ("files", f.Import.Id)), .. asked.SelectMany((key, i) => new[] { ($"into_{key}", "new"), ($"name_{key}", $"Account {i + 1}"), ($"kind_{key}", "Transaction"), ($"owners_{key}", owner ?? home.Alex.Id) })];
     }
 
     /// <summary>Imports everything on the page, and returns where it went.</summary>
@@ -112,7 +114,7 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
         };
         await DropTogetherAsync(files);
 
-        var planned = Assert.Single((await api.GetImportPlanAsync(Ct)).Accounts);
+        var planned = Assert.Single((await api.GetImportPlanAsync(ct: Ct)).Accounts);
         Assert.Equal((5, 812_40L, 91_80L, 820_60L, 0L), (planned.TransactionCount, planned.MoneyInCents, planned.MoneyOutCents, planned.EndingCents, planned.DifferenceCents));
         Assert.Equal(100_00, planned.Opening.BalanceCents);
         await ImportAsync();
@@ -136,7 +138,7 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
             _ => [("late.csv", Second), ("early.csv", First)],
         });
 
-        Assert.Equal(1, Assert.Single((await api.GetImportPlanAsync(Ct)).Accounts).TransactionCount);
+        Assert.Equal(1, Assert.Single((await api.GetImportPlanAsync(ct: Ct)).Accounts).TransactionCount);
         await ImportAsync();
 
         var account = (await api.ListAccountsAsync(true, Ct)).Single(a => a.LastFour == "2223");
@@ -166,7 +168,7 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
         Assert.Equal(HttpStatusCode.UnprocessableEntity, sent.StatusCode);
         Assert.Contains("2 files couldn't be read. holiday.csv: The file isn't a bank file Prospera can read. Use CSV, OFX or QIF. empty.csv: The file is empty. The other 2 files are ready to check.", Pages.Words(html));
         Assert.Contains($"data-drop-next href=\"{ImportsTogether.Address}\"", html);
-        Assert.Equal(2, (await api.GetImportPlanAsync(Ct)).Accounts.Count);
+        Assert.Equal(2, (await api.GetImportPlanAsync(ct: Ct)).Accounts.Count);
     }
 
     [Fact]
@@ -201,7 +203,7 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
     {
         const string plain = "Date,Amount,Description,Balance\n12/04/2026,-9.00,Newsagent,811.60\n";
         await DropTogetherAsync(("a.csv", Whole), ("plain.csv", plain));
-        var accounts = (await api.GetImportPlanAsync(Ct)).Accounts;
+        var accounts = (await api.GetImportPlanAsync(ct: Ct)).Accounts;
         var (known, unknown) = (accounts.Single(a => a.HasNumber), accounts.Single(a => !a.HasNumber));
         using (var silent = await browser.SendFormAsync(ImportsTogether.Address, Confirm, [.. (await AnswersAsync()).Where(f => f.Item1 != $"into_{ImportsTogether.Key(unknown)}")]))
         {
@@ -211,7 +213,7 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
         await SendAsync(ImportsTogether.SameAs + ImportsTogether.Key(known));
 
         Assert.Equal(5, (await home.TransactionsAsync(await OnlyAccountAsync())).Count);
-        var left = Assert.Single((await api.GetImportPlanAsync(Ct)).Accounts);
+        var left = Assert.Single((await api.GetImportPlanAsync(ct: Ct)).Accounts);
         Assert.Equal((1, 811_60L), (left.TransactionCount, left.EndingCents));
         await ImportAsync();
         Assert.Equal(811_60, (await home.AccountAsync((await OnlyAccountAsync()).Id)).BalanceCents);
@@ -244,7 +246,9 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
         await DropTogetherAsync(("a.csv", First), ("b.csv", First));
         var html = await browser.ReadPageAsync(ImportsTogether.Address);
         var answers = await AnswersAsync();
+        // Another that arrives since isn't part of it, but one that goes is.
         using (var another = await DropAsync(("late.csv", Second))) Assert.Equal(HttpStatusCode.Redirect, another.StatusCode);
+        await api.DiscardImportAsync((await api.ListImportsAsync(ct: Ct)).Single(i => i.FileName == "b.csv").Id, Ct);
 
         using var sent = await browser.SendAsync(Pages.FormRequest(html, Confirm, answers), Ct);
 
@@ -258,7 +262,7 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
         var categories = await api.ListCategoriesAsync(ct: Ct);
         string Id(string name) => categories.Single(c => c.Name == name).Id;
         await DropTogetherAsync(("a.csv", Whole), ("b.csv", Whole));
-        var words = (await api.GetImportPlanAsync(Ct)).BankCategories;
+        var words = (await api.GetImportPlanAsync(ct: Ct)).BankCategories;
         Assert.Equal(["Groceries", "Income", "Restaurants & takeaway"], words.Select(w => w.Name).Order(StringComparer.Ordinal));
         Assert.Equal((Id("Eating out"), BankCategoryAnswer.Offered, 2), words.Where(w => w.Name.StartsWith('R')).Select(w => (w.CategoryId, w.Answer, w.TransactionCount)).Single());
         Assert.Equal(BankCategoryAnswer.Unspecified, words.Single(w => w.Name == "Income").Answer);
@@ -324,5 +328,174 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
         Assert.Equal((before.OpeningBalanceCents, before.OpeningDate, before.BalanceCents), (after.OpeningBalanceCents, after.OpeningDate, after.BalanceCents));
         Assert.Equal(2, (await home.TransactionsAsync(after)).Count);
         Assert.Contains("Removed.", await browser.ReadPageAsync(done));
+    }
+
+    private Task<GetImportPlanResponse> PlanAsync() => api.GetImportPlanAsync(ct: Ct);
+
+    private static PrepareImportsRequest Prepare(GetImportPlanResponse plan, Func<ImportPlanAccount, NewImportAccount> account) => new()
+    {
+        ImportIds = { plan.Accounts.SelectMany(a => a.Files).Select(f => f.Import.Id) }, PlanToken = plan.PlanToken,
+        Answers = { plan.Accounts.Where(ImportsTogether.Asks).Select(a => new ImportAccountAnswer { ImportId = ImportsTogether.Key(a), NewAccount = account(a) }) },
+    };
+
+    private NewImportAccount Mine(string name) => new() { Name = name, Kind = AccountKind.Transaction, Owners = { new AccountOwner { PersonId = home.Alex.Id, BasisPoints = 10000 } } };
+
+    private static string Interest => File("999988887", 5, ("03 Mar 26", 1, "Interest", ""));
+
+    [Fact]
+    public async Task One_answer_that_is_refused_leaves_nothing_behind()
+    {
+        await DropTogetherAsync(("a.csv", Whole), ("other.csv", Interest));
+        var plan = await PlanAsync();
+
+        await Assert.ThrowsAsync<ApiValidationException>(() => api.PrepareImportsAsync(Prepare(plan, a => a.FileAccount.LastFour == "2223" ? Mine("First") : Mine("")), Ct));
+        var words = Prepare(plan, _ => Mine("First"));
+        words.BankCategories.Add(new BankCategoryChoice { Name = "Groceries", CategoryId = Guid.NewGuid().ToString() });
+        await Assert.ThrowsAsync<ApiValidationException>(() => api.PrepareImportsAsync(words, Ct));
+
+        Assert.Empty(await api.ListAccountsAsync(true, Ct));
+        Assert.Equal(plan.PlanToken, (await PlanAsync()).PlanToken);
+    }
+
+    [Fact]
+    public async Task Files_confirmed_after_a_break_belong_to_the_same_batch()
+    {
+        await DropTogetherAsync(("a.csv", Whole), ("other.csv", Interest));
+        // As if the connection went after the accounts were added.
+        var prepared = await api.PrepareImportsAsync(Prepare(await PlanAsync(), a => Mine(a.FileAccount.LastFour)), Ct);
+        Assert.Equal(2, prepared.Ready.Count);
+
+        var done = await ImportAsync();
+
+        Assert.Equal(2, (await api.ListAccountsAsync(true, Ct)).Count);
+        Assert.Single((await api.ListImportsAsync(ct: Ct)).Select(i => i.BatchId).Distinct());
+        using var sent = await browser.SendFormAsync(done + "/undo-all", done + "/undo-all");
+        Assert.Empty(await api.ListAccountsAsync(true, Ct));
+    }
+
+    [Fact]
+    public async Task An_account_someone_gave_a_place_in_the_budget_or_began_to_reconcile_stays()
+    {
+        await DropTogetherAsync(("a.csv", Whole), ("other.csv", Interest), ("third.csv", File("555566667", 5, ("03 Mar 26", 1, "Interest", ""))));
+        var done = await ImportAsync();
+        var accounts = await api.ListAccountsAsync(true, Ct);
+        var (budgeted, reconciled) = (accounts.Single(a => a.LastFour == "2223"), accounts.Single(a => a.LastFour == "8887"));
+        await api.SetBudgetAccountAsync(new() { AccountId = budgeted.Id, InBudget = true }, Ct);
+        await fixture.WithDatabaseAsync(async db =>
+        {
+            db.Reconciliations.Add(new() { Id = Guid.NewGuid(), AccountId = Guid.Parse(reconciled.Id), StatementDate = Today });
+            return await db.SaveChangesAsync(Ct);
+        }, host);
+
+        using var sent = await browser.SendFormAsync(done + "/undo-all", done + "/undo-all");
+
+        Assert.Equal(new HashSet<string> { budgeted.Id, reconciled.Id }, (await api.ListAccountsAsync(true, Ct)).Select(a => a.Id).ToHashSet());
+        Assert.Empty(await home.TransactionsAsync(budgeted));
+    }
+
+    [Fact]
+    public async Task Removing_them_is_refused_whole_when_something_was_done_to_one_since_the_panel_opened()
+    {
+        await DropTogetherAsync(("a.csv", Whole), ("other.csv", Interest));
+        var done = await ImportAsync();
+        var panel = await browser.ReadPageAsync(done + "/undo-all");
+        var account = (await api.ListAccountsAsync(true, Ct)).Single(a => a.LastFour == "2223");
+        var row = (await home.TransactionsAsync(account))[0];
+        await api.UpdateTransactionAsync(new() { Id = row.Id, Version = row.Version, Date = row.Date, Description = row.Description, AmountCents = row.AmountCents, Note = "Asked about" }, Ct);
+
+        using var sent = await browser.SendAsync(Pages.FormRequest(panel, done + "/undo-all"), Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, sent.StatusCode);
+        Assert.Equal(5, (await home.TransactionsAsync(account)).Count);
+        Assert.Contains("1 has a note", Pages.Words(await browser.ReadPageAsync(done + "/undo-all")));
+    }
+
+    [Fact]
+    public async Task Another_persons_files_wait_until_they_are_ticked()
+    {
+        await DropTogetherAsync(("a.csv", Whole), ("theirs.csv", Interest));
+        var theirs = (await api.ListImportsAsync(ct: Ct)).Single(i => i.FileName == "theirs.csv").Id;
+        await fixture.WithDatabaseAsync(async db =>
+        {
+            var draft = db.Imports.Single(i => i.Id == Guid.Parse(theirs));
+            draft.CreatedBy = Guid.Parse(home.Sam.Id);
+            return await db.SaveChangesAsync(Ct);
+        }, host);
+        var page = await browser.ReadPageAsync(ImportsTogether.Address);
+        Assert.Contains($"Uploaded by {home.Sam.DisplayName}.", Pages.Words(page));
+        Assert.Matches($"""value="{theirs}" />""", page); // not ticked
+
+        // Ticking it shows its figures first, and saves nothing.
+        using var changed = await browser.SendAsync(Pages.FormRequest(page, Confirm, [.. await AnswersAsync(), ("files", theirs)]), Ct);
+        Assert.Contains("these are the figures with the ones you chose", await changed.ReadHtmlAsync());
+        Assert.Empty(await api.ListAccountsAsync(true, Ct));
+
+        await ImportAsync();
+        Assert.Equal("2223", (await OnlyAccountAsync()).LastFour);
+        Assert.Equal((ImportState.Draft, ""), (await api.ListImportsAsync(ct: Ct)).Where(i => i.Id == theirs).Select(i => (i.State, i.BatchId)).Single());
+    }
+
+    [Fact]
+    public async Task Twenty_files_arrive_in_one_drop()
+    {
+        await DropTogetherAsync([.. Enumerable.Range(0, 20).Select(i => ($"{i}.csv", Whole))]);
+        Assert.Equal(20, Assert.Single((await PlanAsync()).Accounts).Files.Count);
+    }
+
+    [Fact]
+    public async Task One_that_cannot_be_opened_any_more_waits_and_the_rest_go_on()
+    {
+        await DropTogetherAsync(("a.csv", Whole), ("lost.csv", Interest));
+        await fixture.WithDatabaseAsync(async db =>
+        {
+            db.Imports.Single(i => i.FileName == "lost.csv").Content = null;
+            return await db.SaveChangesAsync(Ct);
+        }, host);
+
+        Assert.Contains("It can’t be opened any more. Drop it again.", await browser.ReadPageAsync(ImportsTogether.Address));
+        await ImportAsync();
+        await HasWinterOnceAsync();
+    }
+
+    [Fact]
+    public async Task Files_whose_balances_leave_a_gap_wait_and_later_balances_stay()
+    {
+        await DropTogetherAsync(("late.csv", Second), ("late again.csv", Second));
+        await ImportAsync();
+        await DropTogetherAsync(("gap.csv", File("111122223", 10, Winter[..1])), ("gap again.csv", File("111122223", 10, Winter[..1])));
+
+        Assert.All(Assert.Single((await PlanAsync()).Accounts).Files, f => Assert.Equal(ImportHold.Opening, f.Hold));
+        Assert.Contains("every later balance would change by", await browser.ReadPageAsync(ImportsTogether.Address));
+        Assert.Equal(820_60, (await OnlyAccountAsync()).BalanceCents);
+    }
+
+    [Fact]
+    public async Task The_latest_balance_is_asked_for_and_the_opening_worked_back_from_it()
+    {
+        string plain = string.Join('\n', Whole.Split('\n').Select(l => l.Split(',') is { Length: 10 } c && c[6] != "Balance" ? string.Join(',', c[..6].Append("").Concat(c[7..])) : l));
+        await DropTogetherAsync(("a.csv", plain), ("b.csv", plain));
+        var page = await browser.ReadPageAsync(ImportsTogether.Address);
+        Assert.Contains("Balance on 10 Apr", Pages.Words(page));
+        Assert.DoesNotContain("Opens", Pages.Words(page));
+
+        await ImportAsync(($"latest_{ImportsTogether.Key(Assert.Single((await PlanAsync()).Accounts))}", "820.60"));
+
+        await HasWinterOnceAsync();
+        Assert.Equal(100_00, (await OnlyAccountAsync()).OpeningBalanceCents);
+    }
+
+    [Fact]
+    public async Task A_transfer_the_bank_gave_a_category_is_still_linked_and_unlinking_puts_it_back()
+    {
+        var categories = await api.ListCategoriesAsync(ct: Ct);
+        var groceries = categories.Single(c => c.Name == "Groceries").Id;
+        await DropTogetherAsync(("out.csv", File("111122223", 100, ("03 Mar 26", -40, "Transfer to savings 8887", "Groceries"))), ("in.csv", File("999988887", 5, ("03 Mar 26", 40, "Transfer from everyday 2223", ""))));
+        await ImportAsync(("category_0", groceries));
+
+        var row = Assert.Single(await home.TransactionsAsync((await api.ListAccountsAsync(true, Ct)).Single(a => a.LastFour == "2223")));
+        Assert.NotEqual("", row.TransferTransactionId);
+        Assert.Equal("", row.CategoryId);
+        await api.UnlinkTransferAsync(row.Id, Ct);
+        Assert.Equal((groceries, true), ((await home.ReadAsync(row)).CategoryId, (await home.ReadAsync(row)).CategorisedByBank));
     }
 }

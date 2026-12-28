@@ -81,7 +81,7 @@ public sealed class ImportEntity
     public int KeptCount { get; set; }
     /// <summary>Whether it was confirmed by a version that records which rows it found already there.</summary>
     public bool RecordsShared { get; set; }
-    /// <summary>Shared by the imports confirmed together; null otherwise.</summary>
+    /// <summary>Shared by the drafts prepared together and the imports they become; null otherwise.</summary>
     public Guid? BatchId { get; set; }
     /// <summary>Its account was added for it, so undoing all of the batch takes that away too.</summary>
     public bool MadeAccount { get; set; }

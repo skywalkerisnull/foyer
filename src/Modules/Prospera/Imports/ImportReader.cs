@@ -44,6 +44,12 @@ internal static class ImportReader
     private static IReadOnlyList<ParsedFile> ForCsv(byte[] content, CsvMapping? mapping) =>
         [.. CsvAccount.ReadAll(content).Select(part => (mapping is null ? Nothing : CsvParser.Parse(content, mapping, part.Lines)) with { Account = part.Account })];
 
+    /// <summary>
+    /// How a draft's file is read once it is given an account: by the columns somebody chose for it, else as that account's last file was, else as guessed.
+    /// </summary>
+    public static CsvMapping? MappingFor(CsvMapping? own, bool isChosen, CsvMapping? remembered, byte[] content, DateOnly today) =>
+        isChosen ? own : ChooseMapping(content, remembered, today);
+
     /// <summary>The remembered mapping when it reads at least one row, otherwise a guess; null when there is none.</summary>
     public static CsvMapping? ChooseMapping(byte[] content, CsvMapping? remembered, DateOnly today)
     {

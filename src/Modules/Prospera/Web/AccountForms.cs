@@ -175,7 +175,7 @@ internal sealed class AccountFormReader(IFormCollection form)
     }
 
     /// <summary>
-    /// A balance in cents. For a debt what is typed is the amount owed, so it needs no minus, unless "in credit" is ticked.
+    /// A balance in cents. For a debt what is typed is the amount owed, with or without a minus, unless "in credit" is ticked.
     /// Null when it is empty or can't be read.
     /// </summary>
     public long? Balance(string name, bool debt, bool required)
@@ -189,8 +189,7 @@ internal sealed class AccountFormReader(IFormCollection form)
 
         if (!MoneyText.TryParse(text, out var cents)) errors.TryAdd(name, "Enter dollars and cents, such as 1,234.50.");
         else if (!debt) return cents;
-        else if (cents < 0) errors.TryAdd(name, "Leave out the minus: this is the amount owed. If nothing is owed, tick that it is in credit.");
-        else return form.ContainsKey(InCredit) ? cents : -cents;
+        else return form.ContainsKey(InCredit) ? Math.Abs(cents) : -Math.Abs(cents);
         return null;
     }
 
