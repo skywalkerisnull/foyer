@@ -45,6 +45,9 @@ A school, a club, Google and Apple give a calendar an address on the web (iCalen
   clock on the wall when the clocks change.
 - **This month is read whole.** Its grid can begin 36 days back, so calendars are read from 45. That keeps up to half as many appointments again, still only what's shared. The most read of one calendar went up as much. A day
   that isn't read is striped and says so: it never looks free. Every calendar from the web is read again as Foyer starts, so a version that reads more has it at once.
+- **An empty day is only free when everything was read.** With a part not answering, a calendar never read, or a copy too old to reach it, it says "Nothing on that could be read" (`unread_days`). How far a copy
+  reaches goes by when it was read. One from before Foyer last started may be an older version's, so it counts as going back 7 days until it's read again.
+- **Choosing a day fetches that day alone** (`/calendar/day`), so a slow part never empties the month. A week has its seven days already.
 - **A week shows 7 am to 9 pm**, and further when something is on or it is later than that. The rest is a press away. Nothing is left out unsaid.
 - **What a calendar's own entry opens is on the page already** (a popover): who, when and where, as shared. There's no page for one, so no new address says anything of it.
 - **Weeks start on the day the household chooses** (`home.week_starts`, Monday to begin with; `IWeeks` for any part). Mise's plan and Prospera's budgets keep weeks of their own.

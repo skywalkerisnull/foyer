@@ -66,7 +66,7 @@ public class CalendarJourneyTests(Services services, Browser browser)
         return foyer;
     }
 
-    private async Task<IPage> SignInAsync(Arrangement foyer, BrowserNewContextOptions options)
+    private async Task<IPage> SignInAsync(Arrangement foyer, BrowserNewContextOptions options, string name = "robin")
     {
         // Brisbane, as the home is: a browser elsewhere would move every time.
         options.TimezoneId = "Australia/Brisbane";
@@ -74,10 +74,110 @@ public class CalendarJourneyTests(Services services, Browser browser)
         context.SetDefaultTimeout(10_000);
         var page = await context.NewPageAsync();
         await page.GotoAsync(foyer.Address.ToString());
-        await page.Locator("input[name=username]").FillAsync("robin");
+        await page.Locator("input[name=username]").FillAsync(name);
         await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
         await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
         return page;
+    }
+
+    /// <summary>The calendar's styles have plain names. They once hid Home on a phone, a person's role on a wide screen, and made Settings unpressable.</summary>
+    [Fact]
+    public async Task Its_styles_leave_the_other_pages_alone()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var phone = await SignInAsync(foyer, new() { HasTouch = true, ViewportSize = new() { Width = 390, Height = 844 } }, "alex");
+        await Expect(phone.Locator("main .col").GetByText("Roast chicken").First).ToBeVisibleAsync();
+        Assert.Equal(0, await phone.Locator("main .col").EvaluateAllAsync<int>("all => all.filter(c => getComputedStyle(c).display === 'none').length"));
+
+        var page = await SignInAsync(foyer, new() { ViewportSize = new() { Width = 1280, Height = 900 } }, "alex");
+        await page.GotoAsync(foyer.Address + "settings");
+        var beta = page.Locator("#on-beta");
+        await Expect(beta).ToBeCheckedAsync();
+        await page.RunAndWaitForResponseAsync(() => beta.ClickAsync(), r => r.Request.Method == "POST" && r.Url.EndsWith("/settings/part", StringComparison.Ordinal));
+        await Expect(page.Locator("#on-beta")).Not.ToBeCheckedAsync();
+        await page.ReloadAsync();
+        await Expect(page.Locator("#on-beta")).Not.ToBeCheckedAsync();
+
+        await page.GotoAsync(foyer.Address + "people/new");
+        await Expect(page.Locator("main input[name='Form.Role']").First).ToBeVisibleAsync();
+        foreach (var pick in await page.Locator("main .pick").AllAsync()) await Expect(pick).ToBeVisibleAsync();
+    }
+
+    /// <summary>One slow part holds up only the day pressed, never the month, and a week's days need nothing fetched.</summary>
+    [Fact]
+    public async Task Choosing_a_day_leaves_the_rest_of_the_page_alone()
+    {
+        await using var foyer = await StartAsync();
+        var page = await SignInAsync(foyer, new() { HasTouch = true, ViewportSize = new() { Width = 390, Height = 844 } });
+        await page.GotoAsync(foyer.Address + "calendar");
+        var asked = new List<string>();
+        page.Request += (_, r) => { if (new Uri(r.Url).AbsolutePath.StartsWith("/calendar", StringComparison.Ordinal)) lock (asked) asked.Add(new Uri(r.Url).PathAndQuery); };
+        await page.EvaluateAsync("document.querySelector('.month').dataset.same = 'yes'");
+        var day = Month.AddDays(Month.AddDays(1) == Today ? 8 : 1);
+        await page.Locator($"#p-{Key(day)}").TapAsync();
+        await Expect(page.Locator("#day-on")).ToContainTextAsync("Swimming");
+        await Expect(page.Locator("td.chosen")).ToHaveCountAsync(1);
+        await Expect(page.Locator(".month[data-same=yes]")).ToHaveCountAsync(1);
+        Assert.Equal([$"/calendar/day?day={Key(day)}"], asked);
+
+        // The other views go to the day chosen.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Week", Exact = true }).TapAsync();
+        await Expect(page.Locator($"#p-{Key(day)}")).ToHaveAttributeAsync("aria-current", "true");
+        lock (asked) asked.Clear();
+        var next = await page.Locator(".strip .pick:not(.chosen)").First.GetAttributeAsync("data-day");
+        await page.Locator($"#p-{next}").TapAsync();
+        await Expect(page.Locator($".col[data-day='{next}']")).ToBeVisibleAsync();
+        await Expect(page.Locator($".col[data-day='{Key(day)}']")).ToBeHiddenAsync();
+        await Expect(page.Locator("#day-name")).ToHaveTextAsync(await page.Locator($".its-on[data-day='{next}']").GetAttributeAsync("data-name") ?? "");
+        Assert.Contains("day=" + next, page.Url);
+        Assert.Empty(asked);
+    }
+
+    /// <summary>Appointments aren't kept on a phone. Without a connection an open page stays as it is and says why a day can't be had, and one that's opened says it's offline.</summary>
+    [Fact]
+    public async Task Without_a_connection_the_calendar_says_so_and_nothing_of_it_is_kept()
+    {
+        await using var foyer = await StartAsync();
+        var page = await SignInAsync(foyer, new() { HasTouch = true, ViewportSize = new() { Width = 390, Height = 844 } });
+        await page.GotoAsync(foyer.Address + "calendar");
+        await page.UntilAsync("async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated' && !!navigator.serviceWorker.controller");
+        // Home is kept once there's a worker: then whatever would be, is.
+        await page.UntilAsync("async () => !!(await (await caches.open('foyer-pages-v1')).match('/'))");
+        var chosen = await page.Locator("#day-name").InnerTextAsync();
+        await page.Context.SetOfflineAsync(true);
+        var day = Key(Month.AddDays(Month.AddDays(1) == Today ? 8 : 1));
+        await page.Locator($"#p-{day}").TapAsync();
+        await Expect(page.Locator("#said")).ToContainTextAsync("Can't reach Foyer");
+        await Expect(page.Locator("#day-name")).ToHaveTextAsync(chosen);
+        await Expect(page.Locator($"#p-{day}")).Not.ToHaveAttributeAsync("aria-current", "true");
+        Assert.Equal(0, await page.EvaluateAsync<int>("async () => { let n = 0; for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) if (new URL(r.url).pathname.startsWith('/calendar')) n++; return n; }"));
+
+        await page.ReloadAsync();
+        await Expect(page.Locator("body")).ToContainTextAsync("offline", new() { IgnoreCase = true });
+        await Expect(page.Locator("body")).Not.ToContainTextAsync("Swimming");
+        await page.Context.SetOfflineAsync(false);
+        await page.GotoAsync(foyer.Address + "calendar");
+        await page.Locator($"#p-{day}").TapAsync();
+        await Expect(page.Locator("#day-on")).ToContainTextAsync("Swimming");
+    }
+
+    /// <summary>A page left open over midnight finds today again by itself, and not while details are open.</summary>
+    [Fact]
+    public async Task Today_moves_on_a_page_left_open()
+    {
+        await using var foyer = await StartAsync();
+        var page = await SignInAsync(foyer, new() { ViewportSize = new() { Width = 1280, Height = 900 } });
+        await page.GotoAsync(foyer.Address + "calendar");
+        // As if this page were from yesterday.
+        await page.EvaluateAsync("() => { const c = document.getElementById('cal'); c.dataset.until = Date.now() - 1000; c.dataset.old = 'yes'; c.querySelector('.today').classList.remove('today'); }");
+        await page.GetByRole(AriaRole.Button).Filter(new() { HasText = "Camping by the lake" }).First.ClickAsync();
+        await page.EvaluateAsync("document.dispatchEvent(new Event('visibilitychange'))");
+        await page.WaitForTimeoutAsync(1000);
+        await Expect(page.Locator("#cal[data-old]")).ToHaveCountAsync(1);
+        await page.Keyboard.PressAsync("Escape");
+        await page.EvaluateAsync("document.dispatchEvent(new Event('visibilitychange'))");
+        await Expect(page.Locator("#cal[data-old]")).ToHaveCountAsync(0);
+        await Expect(page.Locator($"td.today[data-day='{Key(Today)}']")).ToHaveCountAsync(1);
     }
 
     private static string Key(DateOnly day) => day.ToString("yyyy-MM-dd");
@@ -144,8 +244,18 @@ public class CalendarJourneyTests(Services services, Browser browser)
         await Expect(page.Locator(".month")).ToBeVisibleAsync();
         // Its tabs are fetched ahead, the calendar as a month among them.
         await page.WaitForTimeoutAsync(2500);
+        // A press that's let go of elsewhere fetches the page, and chooses nothing.
+        async Task<string?> KeptAsync() => (await page.Context.CookiesAsync()).FirstOrDefault(c => c.Name == "foyer.calendar")?.Value;
+        var fetched = page.WaitForResponseAsync(r => r.Url.Contains("view=week", StringComparison.Ordinal));
+        await page.GetByRole(AriaRole.Link, new() { Name = "Week", Exact = true }).HoverAsync();
+        await page.Mouse.DownAsync();
+        await (await fetched).FinishedAsync();
+        await page.Mouse.MoveAsync(640, 700);
+        await page.Mouse.UpAsync();
+        Assert.Null(await KeptAsync());
         await page.GetByRole(AriaRole.Link, new() { Name = "Week", Exact = true }).ClickAsync();
         await Expect(page.Locator(".week")).ToBeVisibleAsync();
+        Assert.Equal("week", await KeptAsync());
         await Expect(page.Locator(".now")).ToBeInViewportAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Next", Exact = true }).ClickAsync();
         await Expect(page.Locator(".now")).ToHaveCountAsync(0);
@@ -165,6 +275,7 @@ public class CalendarJourneyTests(Services services, Browser browser)
         var page = await SignInAsync(foyer, new() { ViewportSize = new() { Width = 390, Height = 844 } });
         await page.GotoAsync(foyer.Address + "calendar/calendars");
         await page.GetByRole(AriaRole.Link, new() { Name = "Change it in Settings" }).ClickAsync();
+        await Expect(page.Locator("[id='home.week_starts']")).ToBeInViewportAsync();
         await page.GetByLabel("Weeks start on", new() { Exact = true }).SelectOptionAsync("Saturday");
         await page.Locator("[id='home.week_starts-save']").ClickAsync();
         await Expect(page.Locator("[id='home.week_starts']")).ToContainTextAsync("Changed by robin on", new() { IgnoreCase = true });
@@ -210,6 +321,7 @@ public class CalendarJourneyTests(Services services, Browser browser)
         if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is not { Length: > 0 } folder) return;
         Directory.CreateDirectory(folder);
         await using var foyer = await StartAsync();
+        var sizes = new List<string>();
         foreach (var width in new[] { 390, 1280 })
         {
             foreach (var scheme in new[] { ColorScheme.Light, ColorScheme.Dark })
@@ -217,7 +329,11 @@ public class CalendarJourneyTests(Services services, Browser browser)
                 var page = await SignInAsync(foyer, new() { HasTouch = width == 390, ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = scheme });
                 foreach (var view in new[] { "month", "week", "list" })
                 {
-                    await page.GotoAsync($"{foyer.Address}calendar?view={view}");
+                    var answer = await page.GotoAsync($"{foyer.Address}calendar?view={view}");
+                    var body = await answer!.BodyAsync();
+                    using var small = new MemoryStream();
+                    await using (var zip = new System.IO.Compression.GZipStream(small, System.IO.Compression.CompressionLevel.Fastest, true)) await zip.WriteAsync(body, Ct);
+                    if (width == 390 && scheme == ColorScheme.Light) sizes.Add($"{view}: {body.Length / 1024.0:0.0} KiB, {small.Length / 1024.0:0.0} KiB compressed");
                     await page.EvaluateAsync("document.fonts.ready");
                     // The page scrolls inside Foyer, so it's given all the height it needs.
                     var tall = await page.EvaluateAsync<int>("() => { const m = document.querySelector('main'); return m.scrollHeight + innerHeight - m.clientHeight; }");
@@ -229,5 +345,7 @@ public class CalendarJourneyTests(Services services, Browser browser)
                 await page.Context.CloseAsync();
             }
         }
+
+        await File.WriteAllLinesAsync(Path.Combine(folder, "calendar-sizes.txt"), sizes, Ct);
     }
 }

@@ -5,8 +5,10 @@ namespace Foyer.Host.Calendar;
 /// <param name="Lasts">How long it really is: when the clocks change, not what the times on it say.</param>
 public sealed record Placed(int Id, DateOnly First, DateOnly Last, DateTime? Starts = null, DateTime? Ends = null, TimeSpan Lasts = default)
 {
+    /// <summary>It has no time to say: it lasts all day, or from one midnight to another.</summary>
+    public bool IsAllDay => Starts is not { } from || (Ends is { } to && to > from && from.TimeOfDay == TimeSpan.Zero && to.TimeOfDay == TimeSpan.Zero);
     /// <summary>It goes with what's on all day, over the hours of a week.</summary>
-    public bool IsWhole => Starts is null || Lasts >= TimeSpan.FromDays(1);
+    public bool IsWhole => IsAllDay || Lasts >= TimeSpan.FromDays(1);
 }
 
 /// <summary>One of them across a week: a line in its day, or a bar over several.</summary>

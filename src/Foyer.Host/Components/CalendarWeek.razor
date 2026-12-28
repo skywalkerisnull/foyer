@@ -1,10 +1,10 @@
-@* A week by the hour. A phone has a strip of its days, and draws only the one chosen. *@
+@* A week by the hour. A phone has a strip of its days and shows only the one chosen: all seven are here, so another needs nothing fetched (js/foyer.js). *@
 <section class="week">
     <nav class="strip" aria-label="Days">
         @for (var c = 0; c < 7; c++)
         {
             var day = Of.First.AddDays(c);
-            <a class="@Class("pick", day)" id="p-@CalendarLook.Key(day)" href="@Of.To(Of.First, day)" hx-get="@Of.To(Of.First, day)" hx-target="#cal" hx-select="#cal" hx-swap="outerHTML" hx-replace-url="true" aria-current="@(day == Of.Day ? "true" : null)">
+            <a class="@Class("pick", day)" id="p-@CalendarLook.Key(day)" data-day="@CalendarLook.Key(day)" href="@Of.To(Of.First, day)" aria-current="@(day == Of.Day ? "true" : null)">
                 <small aria-hidden="true">@day.ToString("ddd", CalendarLook.Words)</small>
                 <span class="day" aria-hidden="true">@day.Day</span>
                 <span class="marks" aria-hidden="true">@foreach (var one in Of.OnDay(day).Take(4)) { <i style="@one.Colours"></i> }</span>
@@ -12,12 +12,15 @@
             </a>
         }
     </nav>
-    <h2 class="its-day">@Of.Say(Of.Day)</h2>
-    <div class="its-day whole">
-        @foreach (var one in Of.OnDay(Of.Day).Where(o => o.At.IsWhole)) { <CalendarOne Of="one" At="@(one.At.Starts is null ? "" : CalendarLook.When(one, Of.Day))" /> }
-    </div>
-    @if (Far(Of.Day)) { <p class="n its-day">Appointments aren't read this far away.</p> }
-    else if (row.Counts[Of.Day.DayNumber - Of.First.DayNumber] == 0) { <p class="n its-day">Nothing on.</p> }
+    <h2 class="its-day" id="day-name" aria-live="polite">@Of.Say(Of.Day)</h2>
+    @for (var c = 0; c < 7; c++)
+    {
+        var day = Of.First.AddDays(c);
+        <div class="@Class("its-on", day)" data-day="@CalendarLook.Key(day)" data-name="@Of.Say(day)">
+            @foreach (var one in Of.OnDay(day).Where(o => o.At.IsWhole)) { <CalendarOne Of="one" At="@(one.At.IsAllDay ? "" : CalendarLook.When(one, day))" /> }
+            @if (Far(day) || row.Counts[c] == 0) { <p class="n">@Of.Nothing(day)</p> }
+        </div>
+    }
     <div class="heads">
         <span></span>
         @for (var c = 0; c < 7; c++)
@@ -32,7 +35,7 @@
             <small aria-hidden="true">All day</small>
             @foreach (var bar in row.Bars)
             {
-                <CalendarOne Of="Of.Of(bar.Id)" At="@(Of.Of(bar.Id).At.Starts is { } at && !bar.Before ? CalendarLook.Short(at) : "")" Before="bar.Before" After="bar.After" Place="@($";grid-area:{bar.Lane + 1}/{bar.Column + 2}/auto/span {bar.Span}")" />
+                <CalendarOne Of="Of.Of(bar.Id)" At="@(bar.Before ? "" : CalendarLook.Begins(Of.Of(bar.Id)))" Before="bar.Before" After="bar.After" Place="@($";grid-area:{bar.Lane + 1}/{bar.Column + 2}/auto/span {bar.Span}")" />
             }
         </div>
     }
@@ -41,7 +44,7 @@
         @for (var c = 0; c < 7; c++)
         {
             var (column, day) = (c, Of.First.AddDays(c));
-            <div class="@Class("col", day)" role="group" aria-label="@Of.Say(day)">
+            <div class="@Class("col", day)" data-day="@CalendarLook.Key(day)" role="group" aria-label="@Of.Say(day)">
                 @foreach (var b in blocks.Where(b => b.Column == column))
                 {
                     var one = Of.Of(b.Id);

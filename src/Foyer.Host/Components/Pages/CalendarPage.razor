@@ -1,18 +1,16 @@
 @page "/calendar"
 @using Google.Protobuf.WellKnownTypes
 @inject HomeClient Api
-@inject ShellData Shell
-@inject TimeProvider Clock
+@inject CalendarDesk Desk
 @inject IZones Zones
-@inject IWeeks Weeks
-@if (what is not null && look is not null)
+@if (look is not null)
 {
     <PageTitle>Calendar, @look.Period</PageTitle>
-    <div class="wrap @(look.View == CalendarViews.List ? "narrow" : null)" id="cal">
+    <div class="wrap @(look.View == CalendarViews.List ? "narrow" : null)" id="cal" data-until="@Until.ToUnixTimeMilliseconds()">
         <div class="head"><h1>@look.Period</h1></div>
         <div class="ways">
             <nav class="views" aria-label="View">
-                @foreach (var view in new[] { CalendarViews.Month, CalendarViews.Week, CalendarViews.List }) { <a href="@look.As(view)" data-keeps aria-current="@(view == look.View ? "page" : null)">@view</a> }
+                @foreach (var view in new[] { CalendarViews.Month, CalendarViews.Week, CalendarViews.List }) { <a href="@look.As(view)" data-keeps="@CalendarLook.Cookie=@CalendarLook.NameOf(view)" aria-current="@(view == look.View ? "page" : null)">@view</a> }
             </nav>
             <nav class="btns" aria-label="@Moves">
                 <a class="btn" href="@look.Previous">Previous</a>
@@ -24,10 +22,11 @@
         {
             <p class="n">Times are @(Host.Home.Zones.Place(look.Zone.Id))'s, @by. <a href="/time-zone">Your time zone</a></p>
         }
-        @foreach (var b in what.Behind)
+        @foreach (var b in behind)
         {
             <p class="note">@(b.ReadTime is null ? $"{Whose(b)} hasn't all been read yet. Look again in a few minutes." : $"{Whose(b)} couldn't be read just now. This is how it was at {Local(b.ReadTime).ToString("h:mm tt, d MMMM", CalendarLook.Words)}.")</p>
         }
+        @foreach (var part in gone) { <CalendarGone Of="part" /> }
         @if (look.View == CalendarViews.Month)
         {
             <CalendarMonth Of="look" />
@@ -51,13 +50,6 @@
         {
             <CalendarDetails Of="look" />
         }
-        @foreach (var gone in what.UnavailableParts)
-        {
-            if (areas.FirstOrDefault(a => a.Info.Id == gone) is { } part)
-            {
-                <p class="gone"><AreaTile Of="part.Info" Small="true" />@part.Info.Name isn't available just now</p>
-            }
-        }
         <a class="link" href="/calendar/calendars"><Icon Name="week" /><span class="grow"><strong>Your calendars</strong><small>What the family sees of yours, and adding one from the web</small></span><Icon Name="right" /></a>
     </div>
 }
@@ -70,40 +62,41 @@
     [SupplyParameterFromQuery] public string? Hours { get; set; }
     /// <summary>The list's first day, as it was given before there were other views.</summary>
     [SupplyParameterFromQuery] public string? From { get; set; }
-    private ListCalendarEntriesResponse? what;
     private CalendarLook? look;
-    private IReadOnlyList<Area> areas = [];
+    private IReadOnlyList<CalendarBehind> behind = [];
+    private IReadOnlyList<ModuleInfo> gone = [];
     private DateTimeOffset at;
     private string Moves => look!.View == CalendarViews.Month ? "Months" : look.View == CalendarViews.Week ? "Weeks" : "Days";
 
     protected override async Task OnInitializedAsync()
     {
         var chosen = CalendarLook.ViewOf(View);
-        // The device's own choice, kept as it's made: a year, like light or dark.
-        if (chosen is { } keep && Context.Request.Cookies[CalendarLook.Cookie] != CalendarLook.NameOf(keep))
+        // The device's own choice, kept a year. A page that js/foyer.js fetches may never be shown, so it keeps the choice itself once it's made.
+        if (chosen is { } keep && !Context.Request.Headers.ContainsKey("X-Foyer-Live") && Context.Request.Cookies[CalendarLook.Cookie] != CalendarLook.NameOf(keep))
         {
-            Context.Response.Cookies.Append(CalendarLook.Cookie, CalendarLook.NameOf(keep), new() { MaxAge = TimeSpan.FromDays(365), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
+            Context.Response.Cookies.Append(CalendarLook.Cookie, CalendarLook.NameOf(keep), new() { MaxAge = TimeSpan.FromDays(365), Secure = true, SameSite = SameSiteMode.Lax });
         }
 
         var view = chosen ?? (From is null ? CalendarLook.ViewOf(Context.Request.Cookies[CalendarLook.Cookie]) ?? CalendarViews.Month : CalendarViews.List);
-        var zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
-        at = Clock.GetUtcNow();
-        var now = TimeZoneInfo.ConvertTime(at, zone).DateTime;
-        var (today, starts) = (DateOnly.FromDateTime(now), Weeks.Starts);
-        var first = CalendarLook.FirstOf(view, CalendarLook.Read(First ?? From, today) ?? today, starts);
+        (var begun, at) = await Desk.BeginAsync(Context.User, Context.RequestAborted);
+        var (today, starts) = (begun.Today, begun.Starts);
+        var first = CalendarLook.FirstOf(view, CalendarLook.Read(First ?? From ?? Day, today) ?? today, starts);
         var (from, to) = CalendarLook.DaysOf(view, first, starts);
         // The one asked for if it's on the page, else today, else the period's first.
         var day = CalendarLook.Read(Day, today) is { } said && said >= from && said <= to ? said : today >= first && today <= to && (view != CalendarViews.Month || today.Month == first.Month) ? today : first;
-
-        areas = await Shell.AreasAsync();
-        var people = Api.PeopleAsync(Context.RequestAborted);
         // First: a calendar just connected is read here, and then it's in what's on.
         await Api.CalendarsAsync(Context.RequestAborted);
-        var found = await Api.CalendarEntriesAsync(CalendarLook.Key(from), CalendarLook.Key(to), Context.RequestAborted);
-        var colours = (await people).ToDictionary(p => p.Id, p => p.Colour);
-        look = new(view, first, day, now, starts, Hours == "all", zone,
-            [.. found.Entries.Select((e, i) => CalendarLook.Place(e, i, zone, areas.FirstOrDefault(a => a.Info.Id == e.Part)?.Info, colours.GetValueOrDefault(e.PersonId, 1)))]);
-        what = found;
+        (look, gone, behind) = await Desk.ReadAsync(begun with { View = view, First = first, Day = day, WholeDay = Hours == "all" }, from, to, Context.RequestAborted);
+    }
+
+    /// <summary>Midnight, by their clock: today is another day then.</summary>
+    private DateTimeOffset Until
+    {
+        get
+        {
+            var next = look!.Today.AddDays(1).ToDateTime(TimeOnly.MinValue);
+            return new(next, look.Zone.GetUtcOffset(next));
+        }
     }
 
     private static string Whose(CalendarBehind b) => b.CalendarName.Length > 0 ? b.CalendarName : $"{b.PersonName}'s calendar";

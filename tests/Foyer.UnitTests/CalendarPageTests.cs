@@ -129,6 +129,56 @@ public sealed class CalendarPageTests
         }
     }
 
+    /// <summary>Empty days, when a part didn't answer or a calendar's copy doesn't reach them, on the grid, in the day chosen and on a phone's week.</summary>
+    [Fact]
+    public async Task An_empty_day_isnt_free_when_something_wasnt_read()
+    {
+        var all = Enumerable.Range(0, 60).Select(new DateOnly(2026, 11, 20).AddDays).ToHashSet();
+        foreach (var view in new[] { CalendarViews.Month, CalendarViews.Week })
+        {
+            var look = Look(view, CalendarLook.FirstOf(view, Busiest, DayOfWeek.Monday), Busiest) with { On = [] };
+            Assert.Contains("Nothing on.", Plain(await DrawAsync(look)));
+            var unsure = Plain(await DrawAsync(look with { Unsure = all }));
+            Assert.Contains("Today, Wednesday 23 December, nothing on that could be read", unsure);
+            Assert.Contains("Nothing on that could be read.", unsure);
+            Assert.DoesNotMatch("(?i)nothing on(?! that could be read)", unsure);
+        }
+    }
+
+    /// <summary>Choosing a day asks for that day and no more, on a month; a week has all of its days already.</summary>
+    [Fact]
+    public async Task Choosing_a_day_reads_only_that_day()
+    {
+        var month = await DrawAsync(Look(CalendarViews.Month, December, Busiest));
+        Assert.All(Regex.Matches(month, "hx-get=\"([^\"]+)\"").Select(m => m.Groups[1].Value), a => Assert.Matches(@"^/calendar/day\?day=\d{4}-\d\d-\d\d$", a));
+        Assert.Contains("hx-get=\"/calendar/day?day=2026-12-24\"", Cell(month, "2026-12-24"));
+        // Without a script it's the page with that day.
+        Assert.Contains("href=\"/calendar?view=month&amp;first=2026-12-01&amp;day=2026-12-24\"", Cell(month, "2026-12-24"));
+        Assert.Contains("<h2 id=\"day-name\" aria-live=\"polite\">Today, Wednesday 23 December</h2>", month);
+        var week = await DrawAsync(Look(CalendarViews.Week, new(2026, 12, 21), Busiest));
+        Assert.DoesNotContain("hx-get", Regex.Match(week, "<nav class=\"strip\".*?</nav>", RegexOptions.Singleline).Value);
+        Assert.Equal(7, Regex.Count(week, "class=\"its-on"));
+        Assert.Contains("data-name=\"Thursday 24 December\"", WebUtility.HtmlDecode(week).Replace("Tomorrow, ", ""));
+    }
+
+    /// <summary>Its styles have plain names, like .now and .col, which other pages have too: a switch in Settings, a column of Home.</summary>
+    [Fact]
+    public void The_calendars_styles_reach_only_the_calendar()
+    {
+        var css = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Foyer.Host/assets/css/foyer.css"));
+        var mine = Regex.Replace(css[css.IndexOf("/* The calendar (", StringComparison.Ordinal)..], @"/\*.*?\*/", "", RegexOptions.Singleline);
+        var (depth, start, inside) = (0, 0, new List<string>());
+        for (var i = 0; i < mine.Length; i++)
+        {
+            if (mine[i] == '{' && depth++ == 0) inside.Add(mine[start..i].Trim() is ['@', 'm', ..] media ? media + mine[i..(mine.IndexOf('{', i + 1) + 1)] : mine[start..i].Trim());
+            if (mine[i] == '}' && --depth == 0) start = i + 1;
+        }
+
+        Assert.Equal(0, depth);
+        Assert.NotEmpty(inside);
+        Assert.All(inside, rule => Assert.Contains("@scope (main:not([data-own]) #cal)", rule));
+    }
+
     /// <summary>Words over each person's colour, and over the tint of it, in both themes.</summary>
     [Fact]
     public void Words_on_every_persons_colour_can_be_read()

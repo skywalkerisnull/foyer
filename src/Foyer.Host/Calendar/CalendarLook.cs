@@ -19,6 +19,9 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
     public const string Cookie = "foyer.calendar";
     public static readonly CultureInfo Words = CultureInfo.GetCultureInfo("en-AU");
 
+    /// <summary>Days that may have more on than was read: a part didn't answer, or a calendar's copy doesn't reach them.</summary>
+    public IReadOnlySet<DateOnly> Unsure { get; init; } = new HashSet<DateOnly>();
+
     public DateOnly Today => DateOnly.FromDateTime(Now);
 
     public static string Key(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -58,8 +61,8 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
     public string To(DateOnly first, DateOnly? day = null, bool? whole = null) =>
         $"/calendar?view={NameOf(View)}&first={Key(first)}{(day is { } chosen && View != CalendarViews.List ? "&day=" + Key(chosen) : "")}{((whole ?? WholeDay) && View == CalendarViews.Week ? "&hours=all" : "")}";
 
-    /// <summary>Another view of the day chosen.</summary>
-    public string As(CalendarViews view) => $"/calendar?view={NameOf(view)}&first={Key(FirstOf(view, Day, Starts))}{(view == CalendarViews.List ? "" : "&day=" + Key(Day))}";
+    /// <summary>Another view of the day chosen. js/foyer.js changes the day in these as another is chosen.</summary>
+    public string As(CalendarViews view) => $"/calendar?view={NameOf(view)}&day={Key(Day)}";
 
     public string Previous => To(View == CalendarViews.Month ? First.AddMonths(-1) : First.AddDays(-7));
     public string Next => To(View == CalendarViews.Month ? First.AddMonths(1) : First.AddDays(7));
@@ -84,9 +87,15 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
     public string Sums(DateOnly day, int count)
     {
         var read = CalendarReader.Covers(day, Today);
-        var on = count switch { 0 => read ? "nothing on" : "", 1 => "1 thing on", _ => $"{count} things on" };
+        var on = count switch { 0 => !read ? "" : Unsure.Contains(day) ? "nothing on that could be read" : "nothing on", 1 => "1 thing on", _ => $"{count} things on" };
         return string.Join(", ", new[] { Say(day), on, read ? "" : "appointments not read" }.Where(s => s.Length > 0));
     }
+
+    /// <summary>What a day with nothing on says. It's only free when everything was read.</summary>
+    public string Nothing(DateOnly day) => !CalendarReader.Covers(day, Today) ? "Appointments aren't read this far away." : Unsure.Contains(day) ? "Nothing on that could be read." : "Nothing on.";
+
+    /// <summary>A line's time on a grid: when it begins, if it has one.</summary>
+    public static string Begins(Shown one) => one.At.IsAllDay ? "" : Short(one.At.Starts!.Value);
 
     public static string Name(CalendarEntry e) => e.Title.Length > 0 ? e.Title : "Busy";
     public static string Whose(CalendarEntry e) => e.CalendarName.Length > 0 ? e.CalendarName : e.PersonName;
@@ -99,6 +108,7 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
     public static string When(Shown one, DateOnly day)
     {
         if (one.At.Starts is not { } from) return one.Entry.Part.Length > 0 ? "" : "All day";
+        if (one.At.IsAllDay) return "All day";
         if (one.At.Ends is not { } to) return Clock(from);
         return (one.At.First == day, one.At.Last == day) switch
         {
@@ -114,6 +124,6 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
     {
         var at = one.At;
         if (at.First == at.Last) return string.Join(", ", new[] { Long(at.First), When(one, at.First) }.Where(s => s.Length > 0));
-        return at.Starts is { } from && at.Ends is { } to ? $"{Long(at.First)}, {Clock(from)} to {Long(DateOnly.FromDateTime(to))}, {Clock(to)}" : $"{Long(at.First)} to {Long(at.Last)}";
+        return !at.IsAllDay && at.Starts is { } from && at.Ends is { } to ? $"{Long(at.First)}, {Clock(from)} to {Long(DateOnly.FromDateTime(to))}, {Clock(to)}" : $"{Long(at.First)} to {Long(at.Last)}";
     }
 }

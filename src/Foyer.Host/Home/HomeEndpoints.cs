@@ -5,6 +5,7 @@ using Foyer.Host.Parts;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Foyer.Host.Home;
@@ -149,6 +150,9 @@ internal static class HomeEndpoints
                 return Results.LocalRedirect("/settings?error=" + Uri.EscapeDataString("That's no longer there, so nothing was changed."));
             }
         }).RequireAuthorization(Policies.Adult);
+
+        // One day of a month, when it's chosen: only that day is asked of the parts.
+        app.MapGet("/calendar/day", (string? day) => new RazorComponentResult<Components.CalendarPiece>(new { Day = day })).RequireAuthorization(Policies.Member);
 
         app.MapPost("/calendar/sharing", async ([FromForm] string id, [FromForm] int sharing, HomeClient api, CancellationToken ct) =>
         {

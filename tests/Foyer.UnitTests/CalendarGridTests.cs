@@ -194,8 +194,10 @@ public sealed class CalendarGridTests
     public void Another_view_has_the_day_chosen_in_it(DayOfWeek starts)
     {
         var look = Look(CalendarViews.List, new(2027, 1, 1), starts);
-        Assert.Contains($"first={CalendarLook.Key(IWeeks.StartOf(new(2027, 1, 1), starts))}&day=2027-01-01", look.As(CalendarViews.Week));
-        Assert.Equal("/calendar?view=month&first=2027-01-01&day=2027-01-01", look.As(CalendarViews.Month));
+        foreach (var view in System.Enum.GetValues<CalendarViews>()) Assert.Equal($"/calendar?view={CalendarLook.NameOf(view)}&day=2027-01-01", look.As(view));
+        // The page finds where it begins by the day.
+        var (from, to) = CalendarLook.DaysOf(CalendarViews.Week, CalendarLook.FirstOf(CalendarViews.Week, look.Day, starts), starts);
+        Assert.True(from.DayOfWeek == starts && from <= look.Day && look.Day <= to);
     }
 
     [Fact]
@@ -206,6 +208,61 @@ public sealed class CalendarGridTests
         Assert.Equal("Today, Monday 28 December, 1 thing on", look.Sums(new(2026, 12, 28), 1));
         Assert.Equal("Wednesday 1 September, appointments not read", look.Sums(new(2027, 9, 1), 0));
         Assert.Equal("Wednesday 1 September, 3 things on, appointments not read", look.Sums(new(2027, 9, 1), 3));
+        Assert.Equal("Nothing on.", look.Nothing(new(2026, 12, 18)));
+        look = look with { Unsure = new HashSet<DateOnly> { new(2026, 12, 18) } };
+        Assert.Equal("Friday 18 December, nothing on that could be read", look.Sums(new(2026, 12, 18), 0));
+        Assert.Equal("Nothing on that could be read.", look.Nothing(new(2026, 12, 18)));
+        Assert.Equal("Nothing on.", look.Nothing(new(2026, 12, 19)));
+        Assert.Equal("Appointments aren't read this far away.", look.Nothing(new(2027, 9, 1)));
+    }
+
+    /// <summary>A copy has the days it was read for, not those of today; one from before Foyer started may be an older version's, which went back a week.</summary>
+    [Theory]
+    [InlineData("2026-12-28T00:00:00Z", "2026-11-14", "2027-03-29")]
+    [InlineData("2026-12-08T00:00:00Z", "2026-10-25", "2027-03-09")]
+    [InlineData("2026-12-01T00:00:00Z", "2026-11-25", "2027-03-02")]
+    public void An_old_copy_reaches_as_far_as_when_it_was_read(string read, string first, string last)
+    {
+        var (at, began, brisbane) = (DateTimeOffset.Parse(read), DateTimeOffset.Parse("2026-12-05T00:00:00Z"), TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane"));
+        bool Has(DateOnly day) => CalendarReach.Has(day, at, began, brisbane);
+        var (from, to) = (DateOnly.Parse(first), DateOnly.Parse(last));
+        for (var day = from; day <= to; day = day.AddDays(1)) Assert.True(Has(day), $"{day}");
+        Assert.False(Has(from.AddDays(-1)));
+        Assert.False(Has(to.AddDays(1)));
+    }
+
+    /// <summary>What was read a moment ago has every day that's said to be read, wherever they are.</summary>
+    [Theory, InlineData("Australia/Brisbane"), InlineData("Pacific/Kiritimati"), InlineData("Pacific/Pago_Pago"), InlineData("Europe/London")]
+    public void A_new_copy_has_every_day_thats_read(string id)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(id);
+        for (var hour = 0; hour < 24; hour++)
+        {
+            var at = new DateTimeOffset(2026, 12, 28, hour, 30, 0, TimeSpan.Zero);
+            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime);
+            for (var day = today.AddDays(-60); day < today.AddDays(120); day = day.AddDays(1)) if (CalendarReader.Covers(day, today)) Assert.True(CalendarReach.Has(day, at, at, zone), $"{at} {day}");
+        }
+    }
+
+    [Theory]
+    [InlineData("2026-12-18", "2026-12-18", "2026-12-18T00:00:00Z", "2026-12-19T00:00:00Z", "Friday 18 December, All day")]
+    [InlineData("2026-12-18", "2026-12-19", "2026-12-18T00:00:00Z", "2026-12-20T00:00:00Z", "Friday 18 December to Saturday 19 December")]
+    public void Midnight_to_midnight_is_all_day(string first, string last, string from, string to, string whole)
+    {
+        var one = CalendarLook.Place(new() { FirstDay = first, LastDay = last, StartTime = DateTimeOffset.Parse(from).ToTimestamp(), EndTime = DateTimeOffset.Parse(to).ToTimestamp(), Title = "Fair" }, 0, TimeZoneInfo.Utc, null, 2);
+        Assert.Equal(("All day", "All day", whole, ""), (CalendarLook.When(one, DateOnly.Parse(first)), CalendarLook.When(one, DateOnly.Parse(last)), CalendarLook.Whole(one), CalendarLook.Begins(one)));
+        Assert.True(one.At.IsWhole);
+        // Nothing long at midnight still has its time.
+        var brief = CalendarLook.Place(new() { FirstDay = first, LastDay = first, StartTime = DateTimeOffset.Parse(from).ToTimestamp(), EndTime = DateTimeOffset.Parse(from).ToTimestamp(), Title = "Post" }, 0, TimeZoneInfo.Utc, null, 2);
+        Assert.Equal(("12:00 am", false), (CalendarLook.When(brief, DateOnly.Parse(first)), brief.At.IsWhole));
+    }
+
+    /// <summary>The day the clocks go forward has 23 hours, and is still all day.</summary>
+    [Fact]
+    public void Midnight_to_midnight_is_all_day_when_the_clocks_go_forward()
+    {
+        var one = CalendarLook.Place(new() { FirstDay = "2026-10-04", LastDay = "2026-10-04", StartTime = DateTimeOffset.Parse("2026-10-03T14:00:00Z").ToTimestamp(), EndTime = DateTimeOffset.Parse("2026-10-04T13:00:00Z").ToTimestamp() }, 0, TimeZoneInfo.FindSystemTimeZoneById("Australia/Melbourne"), null, 2);
+        Assert.Equal(("All day", true), (CalendarLook.When(one, new(2026, 10, 4)), one.At.IsWhole));
     }
 
     [Fact]
@@ -220,19 +277,21 @@ public sealed class CalendarGridTests
 
     /// <summary>It's read each time, so changing it needs no restart. Something it can't be is Monday.</summary>
     [Fact]
-    public void Weeks_start_on_what_the_household_chose()
+    public async Task Weeks_start_on_what_the_household_chose()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
         IWeeks weeks = new HouseWeeks(configuration);
-        Assert.Equal(DayOfWeek.Monday, weeks.Starts);
+        Assert.Equal(DayOfWeek.Monday, weeks.Home);
         foreach (var (value, name) in HouseWeeks.Setting.Choices!)
         {
             configuration[HouseWeeks.Key] = value;
-            Assert.Equal(name, weeks.StartOf(Monday).DayOfWeek.ToString());
+            Assert.Equal(name, weeks.Home.ToString());
+            // A person's is the household's, until they can choose their own.
+            Assert.Equal(weeks.Home, await weeks.OfAsync(new(), TestContext.Current.CancellationToken));
         }
 
         Assert.Equal(7, HouseWeeks.Setting.Choices!.Count);
         configuration[HouseWeeks.Key] = "Someday";
-        Assert.Equal(DayOfWeek.Monday, weeks.Starts);
+        Assert.Equal(DayOfWeek.Monday, weeks.Home);
     }
 }

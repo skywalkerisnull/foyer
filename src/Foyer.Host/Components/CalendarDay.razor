@@ -18,13 +18,9 @@
         }
     </div>
 }
-@if (!Host.Calendar.CalendarReader.Covers(Day, Of.Today))
+@if (on.Count == 0 || !Host.Calendar.CalendarReader.Covers(Day, Of.Today))
 {
-    <p class="n">Appointments aren't read this far away.</p>
-}
-else if (on.Count == 0)
-{
-    <p class="n">Nothing on.</p>
+    <p class="n">@Of.Nothing(Day)</p>
 }
 
 @code {
