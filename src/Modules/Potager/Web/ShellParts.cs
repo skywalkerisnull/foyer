@@ -50,7 +50,7 @@ internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IA
     [
         .. from j in (await api.JobsAsync(ct)).Jobs
            where j.Pressing && user.May(j.Kind == JobKind.Harvest ? PotagerPolicies.Harvests : PotagerPolicies.Plan)
-           select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant", Occasion(j, clock.Today)),
+           select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant", Occasion(j, clock.Today), j.Kind == JobKind.Harvest ? Notifications.ReadyNotices.About(j.AboutId) : null),
     ];
 
     /// <summary>What's ready is worse left. What's to sow is only here in its last weeks: it's late already.</summary>

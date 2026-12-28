@@ -9,7 +9,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, MisePantry pantry) : HarvestService.HarvestServiceBase
+public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, MisePantry pantry, INotifier notifier) : HarvestService.HarvestServiceBase
 {
     public override async Task<ListHarvestsResponse> ListHarvests(ListHarvestsRequest request, ServerCallContext context)
     {
@@ -70,6 +70,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
             }
         }
 
+        if (planting is not null) await notifier.WithdrawAsync(PotagerModule.Id, Notifications.ReadyNotices.About(planting.Id.ToString()), ct: CancellationToken.None);
         // Theirs is saved. Whatever Mise says, or doesn't, it stays.
         var went = wanted ? await PutAsync(harvest.Id, owned: true, again: false, context) : Pantry.Unspecified;
         return new() { Harvest = await AgainAsync(harvest.Id, context), Pantry = went };

@@ -109,6 +109,14 @@ public class JobRulesTests
         foreach (var bad in (string[])["", "water", "water-", "dig-" + Id, "1-" + Id, Id.ToString()]) Assert.Null(JobKey.Parse(bad));
     }
 
+    /// <summary>"Ready tomorrow", cleared, leaves it on the list when it's ready.</summary>
+    [Fact]
+    public void Told_ahead_isnt_the_day_itself()
+    {
+        var day = new DateOnly(2026, 12, 28);
+        Assert.Equal(("2026-12-28", "2026-12-28 overdue", "2026-12-28 ahead"), (AttentionItem.When(day, day), AttentionItem.When(day, day.AddDays(1)), AttentionItem.When(day, day.AddDays(-1))));
+    }
+
     /// <summary>Something ready is back once in "Needs a look" the day after, whatever was cleared, and not each day.</summary>
     [Fact]
     public void Whats_ready_is_another_thing_once_its_late()

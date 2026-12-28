@@ -61,6 +61,12 @@ public static class FoyerApp
         services.AddScoped<ShellData>();
         // Every container sends its own parts' notifications; the devices, choices and key are home's.
         services.AddSingleton<VapidKeys>();
+        services.AddScoped<Notices>();
+        services.AddHostedService<NoticesTidy>();
+        string[] hear = [.. modules.Here.Where(m => m.Info.HearsBack).Select(m => m.Info.Id)];
+        services.AddSingleton(_ => new HeardBackBell(hear));
+        services.AddScoped<HeardBackQueue>();
+        if (hear.Length > 0) services.AddHostedService<HeardBackReader>();
         services.AddScoped<Notifier>();
         services.AddScoped<INotifier>(sp => sp.GetRequiredService<Notifier>());
         // Outside services: any part may ask the house something, wherever it runs.

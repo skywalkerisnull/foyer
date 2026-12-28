@@ -236,21 +236,46 @@ public sealed class Beta(params string[] features) : IModule, IHasCard
 }
 
 /// <summary>Reminders that a test sets as it goes. Only in tests that ask for it.</summary>
-public sealed class Delta(Delta.Board board) : IModule
+public sealed class Delta(Delta.Board board, string id = "delta") : IModule
 {
     /// <summary>What's waiting, for whichever container has the part.</summary>
     public sealed class Board
     {
         public IReadOnlyList<AttentionItem> Waiting { get; set; } = [];
+
+        /// <summary>What it's been told people did.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<HeardBack> Heard { get; } = new();
+
+        /// <summary>How many times it fails at that before it manages.</summary>
+        public int Fails;
+
+        /// <summary>What it waits for before it has heard.</summary>
+        public Task Held { get; set; } = Task.CompletedTask;
     }
 
-    public ModuleInfo Info { get; init; } = new("delta", "Delta", "Reminders", "mise", "#cbb7f5", [new("/delta/week", "Week", "week")], []);
-    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<IAttention>(new Reminders(board));
+    public static NotificationKind Due { get; } = new("due", "Something is due", "At its time.", ListedFor: TimeSpan.FromHours(2));
+    public static NotificationKind News { get; } = new("news", "News", "Only on your phone.", ListedFor: TimeSpan.Zero);
+
+    public ModuleInfo Info { get; init; } = new(id, id == "delta" ? "Delta" : id, "Reminders", "mise", "#cbb7f5", [new($"/{id}/week", "Week", "week")], [], Notifications: [Due, News], HearsBack: true);
+    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<IAttention>(new Reminders(board, id)).AddSingleton<IHearsBack>(new Hearing(board, id));
+
+    private sealed class Hearing(Board board, string id) : IHearsBack
+    {
+        public string Module => id;
+
+        public async Task HeardAsync(HeardBack news, CancellationToken ct)
+        {
+            if (Interlocked.Decrement(ref board.Fails) >= 0) throw new InvalidOperationException("Not now");
+            await board.Held.WaitAsync(ct);
+            board.Heard.Enqueue(news);
+        }
+    }
+
     public void Map(IEndpointRouteBuilder routes) { }
 
-    private sealed class Reminders(Board board) : IAttention
+    private sealed class Reminders(Board board, string id) : IAttention
     {
-        public string Module => "delta";
+        public string Module => id;
         // As a part that tells an assistant less than its person.
         public Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) => Task.FromResult(user.IsAssistant() ? [] : board.Waiting);
     }

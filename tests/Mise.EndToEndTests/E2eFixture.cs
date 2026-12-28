@@ -207,7 +207,7 @@ public sealed class RecordingPushTransport : Foyer.Host.Notifications.IPushTrans
 {
     public System.Collections.Concurrent.ConcurrentQueue<(string Endpoint, Foyer.Notice Payload)> Sent { get; } = new();
 
-    public Task<Foyer.Host.Notifications.PushOutcome> SendAsync(Foyer.Host.Data.PushDeviceEntity device, Foyer.Notice payload,
+    public Task<Foyer.Host.Notifications.PushOutcome> SendAsync(Foyer.Host.Data.PushDeviceEntity device, Foyer.Notice payload, string? key,
         TimeSpan timeToLive, bool urgent, CancellationToken ct)
     {
         Sent.Enqueue((device.Endpoint, payload));

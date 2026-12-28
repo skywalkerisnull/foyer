@@ -3,6 +3,7 @@ syntax = "proto3";
 package foyer.home.v1;
 
 import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
 
 option csharp_namespace = "Foyer.Contracts.Home.V1";
 
@@ -14,7 +15,8 @@ service HomeService {
     option (google.api.http) = {get: "/v1/me"};
   }
 
-  // Lists what's waiting for the caller: bills, medicines, jobs. What they have cleared is listed apart.
+  // Lists what's waiting for the caller (bills, medicines, jobs) and what they've lately been told (a timer that's done), the same thing once. What they
+  // have cleared is listed apart. An assistant gets only what's waiting.
   rpc ListAttention(ListAttentionRequest) returns (ListAttentionResponse) {
     option (google.api.http) = {get: "/v1/attention"};
   }
@@ -32,6 +34,14 @@ service HomeService {
   rpc PutBackAttention(PutBackAttentionRequest) returns (PutBackAttentionResponse) {
     option (google.api.http) = {
       post: "/v1/attention:putBack"
+      body: "*"
+    };
+  }
+
+  // Opens something the caller was told, and says where it is. It's then off their list. For something that's waiting it does nothing: that stays until it's done.
+  rpc OpenAttention(OpenAttentionRequest) returns (OpenAttentionResponse) {
+    option (google.api.http) = {
+      post: "/v1/attention:open"
       body: "*"
     };
   }
@@ -73,6 +83,8 @@ message ListAttentionResponse {
 message ClearAttentionRequest {
   // The keys of what to clear, as ListAttention gave them: 1 to 500.
   repeated string keys = 1;
+  // They're being cleared as everything there is ("Clear all"), and not one by one. Some parts take a single thing cleared as having been read.
+  bool all = 2;
 }
 
 message ClearAttentionResponse {}
@@ -83,6 +95,16 @@ message PutBackAttentionRequest {
 }
 
 message PutBackAttentionResponse {}
+
+message OpenAttentionRequest {
+  // Its key, as ListAttention gave it.
+  string key = 1;
+}
+
+message OpenAttentionResponse {
+  // Its page's address on the web. Empty when it's no longer there, or was never told but is waiting.
+  string path = 1;
+}
 
 message SearchRequest {
   // 1 to 100 characters.
@@ -108,4 +130,6 @@ message Finding {
   string action = 5;
   // Which this is, to clear it or put it back, for something that needs a look. Another when it comes round again.
   string key = 6;
+  // When the caller was told of it. Absent for something that's waiting, and for search.
+  google.protobuf.Timestamp told_at = 7;
 }

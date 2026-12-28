@@ -61,7 +61,9 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task<SearchResponse> SearchAsync(string words, CancellationToken ct = default, IEnumerable<string>? parts = null) => SendAsync<SearchResponse>(HttpMethod.Post, "v1/search", new SearchRequest { Q = words, Parts = { parts ?? [] } }, ct);
     public Task<ListAttentionResponse> AttentionAsync(CancellationToken ct = default, IEnumerable<string>? parts = null) => SendAsync<ListAttentionResponse>(HttpMethod.Get, "v1/attention" + (parts is null ? "" : "?" + string.Join('&', parts.Select(p => "parts=" + Uri.EscapeDataString(p)))), null, ct);
 
-    public Task ClearAttentionAsync(IEnumerable<string> keys, CancellationToken ct = default) => SendAsync<ClearAttentionResponse>(HttpMethod.Post, "v1/attention:clear", new ClearAttentionRequest { Keys = { keys } }, ct);
+    public Task ClearAttentionAsync(IEnumerable<string> keys, bool all = false, CancellationToken ct = default) => SendAsync<ClearAttentionResponse>(HttpMethod.Post, "v1/attention:clear", new ClearAttentionRequest { Keys = { keys }, All = all }, ct);
+    /// <summary>Where it is, or empty when it's no longer there.</summary>
+    public async Task<string> OpenAttentionAsync(string key, CancellationToken ct = default) => (await SendAsync<OpenAttentionResponse>(HttpMethod.Post, "v1/attention:open", new OpenAttentionRequest { Key = key }, ct)).Path;
     public Task PutBackAttentionAsync(IEnumerable<string> keys, CancellationToken ct = default) => SendAsync<PutBackAttentionResponse>(HttpMethod.Post, "v1/attention:putBack", new PutBackAttentionRequest { Keys = { keys } }, ct);
 
     public async Task<IReadOnlyList<Assistant>> AssistantsAsync(CancellationToken ct = default) => (await SendAsync<ListAssistantsResponse>(HttpMethod.Get, "v1/assistants", null, ct)).Assistants;

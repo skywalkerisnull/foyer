@@ -1,6 +1,11 @@
+using Foyer;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Mise.Contracts.Cooking.V1;
+using Mise.Server;
 using Mise.Server.Cooking;
 using Mise.Server.Data;
+using Mise.Server.Notifications;
 
 namespace Mise.UnitTests.Cooking;
 
@@ -192,5 +197,38 @@ public class KitchenTimersTests
 
         Assert.Equal(T.AddTicks(1234560), KitchenTimers.ToMicroseconds(at));
         Assert.Equal(TimeSpan.Zero, KitchenTimers.ToMicroseconds(at.ToOffset(TimeSpan.FromHours(10))).Offset);
+    }
+
+    [Fact]
+    public void Heard_and_cleared_its_dismissed_but_not_once_its_going_again()
+    {
+        var timer = Pasta();
+        var ended = KitchenTimers.Occasion(timer.EndsAt!.Value);
+        // Not done yet: nobody can have heard it.
+        Assert.Equal(KitchenTimerChange.Unchanged, KitchenTimers.Heard(timer, ended, T.AddMinutes(9)));
+
+        // Another minute from somebody else, as it was being cleared; then done a second time.
+        KitchenTimers.AddTime(timer, 60, T.AddMinutes(11));
+        Assert.Equal(KitchenTimerChange.Unchanged, KitchenTimers.Heard(timer, ended, T.AddMinutes(11)));
+        Assert.Equal(KitchenTimerChange.Unchanged, KitchenTimers.Heard(timer, ended, T.AddMinutes(20)));
+        Assert.Equal(KitchenTimerState.Done, KitchenTimers.StateAt(timer, T.AddMinutes(20)));
+
+        ended = KitchenTimers.Occasion(timer.EndsAt!.Value);
+        Assert.Equal(KitchenTimerChange.Changed, KitchenTimers.Heard(timer, ended, T.AddMinutes(20)));
+        Assert.Equal(KitchenTimerState.Dismissed, KitchenTimers.StateAt(timer, T.AddMinutes(20)));
+        // The news twice.
+        Assert.Equal(KitchenTimerChange.Unchanged, KitchenTimers.Heard(timer, ended, T.AddMinutes(21)));
+        Assert.True(Math.Max(KitchenTimers.About(timer.Id).Length, CookNotices.Timer(timer.Id, T).Length) <= Notice.LongestAbout);
+    }
+
+    /// <summary>What Foyer goes by to keep news for it at all.</summary>
+    [Fact]
+    public void Mise_says_it_hears_back_and_does()
+    {
+        var services = new ServiceCollection();
+        var module = new MiseModule();
+        module.AddServices(services, new ConfigurationBuilder().AddInMemoryCollection([new("ConnectionStrings:foyer", "Host=nowhere"), new("Self:Url", "http://localhost/")]).Build());
+        Assert.True(module.Info.HearsBack);
+        Assert.Equal(typeof(KitchenTimerNews), Assert.Single(services, s => s.ServiceType == typeof(IHearsBack)).ImplementationType);
     }
 }

@@ -10,7 +10,7 @@ namespace Potager.Api;
 
 /// <summary>Reads what <see cref="JobRules"/> works from, and keeps the ticks.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners) : JobService.JobServiceBase
+public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier) : JobService.JobServiceBase
 {
     public override async Task<ListJobsResponse> ListJobs(ListJobsRequest request, ServerCallContext context)
     {
@@ -48,6 +48,7 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         var key = await FindAsync(request.Id, context.CancellationToken);
         var who = await gardeners.WhoAsync(context.User(), context.CancellationToken);
         await db.Database.ExecuteSqlAsync($"INSERT INTO potager.job_ticks (kind, about, done_on, done_by) VALUES ({(short)key.Sort}, {key.About}, {clock.Today}, {who}) ON CONFLICT DO NOTHING", context.CancellationToken);
+        if (key.Sort == JobSort.Harvest) await notifier.WithdrawAsync(PotagerModule.Id, Notifications.ReadyNotices.About(key.About.ToString()), ct: CancellationToken.None);
         return new();
     }
 

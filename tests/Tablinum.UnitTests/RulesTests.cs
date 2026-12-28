@@ -142,4 +142,18 @@ public class RulesTests
     public void A_reminder_at_a_time_the_clocks_skip_comes_after() =>
         // Sydney's clocks went from 2:00 to 3:00 on 4 October 2026.
         Assert.Equal(new DateTimeOffset(2026, 10, 3, 16, 0, 0, TimeSpan.Zero), Reminders.At(new DateOnly(2026, 10, 4), new NotificationLead(0, new TimeOnly(2, 30)), TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney")));
+
+    /// <summary>"Due tomorrow", cleared, leaves the job on the list on its day. On the day the two are one.</summary>
+    [Fact]
+    public void A_job_told_ahead_isnt_the_day_itself()
+    {
+        var day = new DateOnly(2026, 12, 28);
+        Assert.Equal("2026-12-28", AttentionItem.When(day, day));
+        Assert.Equal("2026-12-28 overdue", AttentionItem.When(day, day.AddDays(1)));
+        Assert.NotEqual("2026-12-28", AttentionItem.When(day, day.AddDays(-1)));
+        var waiting = HouseAttention.For(new GetOverviewResponse { Today = "2026-12-28", Due = { new Job { Id = "one", Name = "Clean it", NextDue = "2026-12-28" } } }, false, false).Single();
+        Assert.Equal((Reminders.About("one"), AttentionItem.When(day, day)), (waiting.About, waiting.Occasion));
+        // What to buy is on the list as it is.
+        Assert.Equal(TimeSpan.Zero, Reminders.BuyFirst.Listed);
+    }
 }

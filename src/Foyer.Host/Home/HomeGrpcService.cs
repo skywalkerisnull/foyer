@@ -1,6 +1,8 @@
 using Foyer.Contracts.Home.V1;
+using Foyer.Host.Assistants;
 using Foyer.Host.Data;
 using Foyer.Host.Infrastructure;
+using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
@@ -10,7 +12,7 @@ namespace Foyer.Host.Home;
 
 /// <summary>What spans every part, as data: the web pages show the same (ADR-0002).</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class HomeGrpcService(HomeDbContext db, PartsGateway gateway, ClearedAttention cleared) : HomeService.HomeServiceBase
+internal sealed class HomeGrpcService(HomeDbContext db, PartsGateway gateway, AssistantStore assistants, ClearedAttention cleared, Notices notices) : HomeService.HomeServiceBase
 {
     public override async Task<GetMeResponse> GetMe(GetMeRequest request, ServerCallContext context)
     {
@@ -23,26 +25,42 @@ public sealed class HomeGrpcService(HomeDbContext db, PartsGateway gateway, Clea
     public override async Task<ListAttentionResponse> ListAttention(ListAttentionRequest request, ServerCallContext context)
     {
         var http = context.GetHttpContext();
+        var (me, assistant) = (await assistants.PersonAsync(http.User, context.CancellationToken), ByAssistant(http));
         // Read before the parts are asked: what's cleared meanwhile is about an answer newer than theirs, so it isn't forgotten below.
-        var said = await cleared.OfAsync(http.User, context.CancellationToken);
+        var said = await cleared.OfAsync(me, context.CancellationToken);
         var parts = await gateway.AttentionAsync(http.User, context.CancellationToken, request.Parts);
-        var (waiting, off, gone) = ClearedAttention.Sort(parts, said, cleared.Oldest);
+        // A part may tell an assistant less than its person, and what it told the person has passed that already. So an assistant gets only what's waiting.
+        var told = assistant || me is not { } person ? [] : await notices.OfAsync(person, http.User, request.Parts, context.CancellationToken);
+        var (waiting, off, gone) = ClearedAttention.Sort(parts, told, said, cleared.Oldest);
         // An assistant may be told less than its person, so what's missing from its answer may well still be there.
-        if (!http.User.IsAssistant() && !http.Request.Headers.ContainsKey(AssistantCall.Header)) await cleared.ForgetAsync(gone, context.CancellationToken);
+        if (!assistant) await cleared.ForgetAsync(gone, context.CancellationToken);
         return new ListAttentionResponse { Items = { waiting }, Cleared = { off }, UnavailableParts = { parts.Where(p => p.Answer is null).Select(p => p.Part.Id) } };
     }
 
     public override async Task<ClearAttentionResponse> ClearAttention(ClearAttentionRequest request, ServerCallContext context)
     {
-        await cleared.ClearAsync(context.GetHttpContext().User, Keys(request.Keys), context.CancellationToken);
+        var http = context.GetHttpContext();
+        await cleared.ClearAsync(http.User, Keys(request.Keys), ByAssistant(http) ? null : request.All ? Did.ClearedWithAll : Did.Cleared, context.CancellationToken);
         return new();
     }
 
     public override async Task<PutBackAttentionResponse> PutBackAttention(PutBackAttentionRequest request, ServerCallContext context)
     {
-        await cleared.PutBackAsync(context.GetHttpContext().User, Keys(request.Keys), context.CancellationToken);
+        var http = context.GetHttpContext();
+        await cleared.PutBackAsync(http.User, Keys(request.Keys), ByAssistant(http) ? null : Did.PutBack, context.CancellationToken);
         return new();
     }
+
+    public override async Task<OpenAttentionResponse> OpenAttention(OpenAttentionRequest request, ServerCallContext context)
+    {
+        var http = context.GetHttpContext();
+        var key = Keys([request.Key])[0];
+        var path = ByAssistant(http) || await assistants.PersonAsync(http.User, context.CancellationToken) is not { } me ? null : await notices.OpenAsync(me, http.User, key, context.CancellationToken);
+        return new() { Path = path ?? "" };
+    }
+
+    /// <summary>Someone's assistant, or Lumen for them.</summary>
+    private static bool ByAssistant(HttpContext http) => http.User.IsAssistant() || http.Request.Headers.ContainsKey(AssistantCall.Header);
 
     private static IReadOnlyList<AttentionKey> Keys(IReadOnlyCollection<string> sent)
     {
