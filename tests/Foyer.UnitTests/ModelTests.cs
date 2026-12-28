@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Claims;
 using System.Text;
@@ -13,6 +14,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Foyer.UnitTests;
 
@@ -63,7 +65,7 @@ public class ModelTests
         public Heard Log { get; } = new();
         public Parts Parts { get; } = new();
         public HttpContextAccessor Accessor { get; } = new() { HttpContext = Someone(Roles.Child) };
-        private readonly CountInMemory count = new();
+        public IModelCount Count { get; set; } = new CountInMemory();
         /// <summary>As they were last opened, to change while something is asked.</summary>
         public ModelChoices Opened { get; private set; } = null!;
 
@@ -81,7 +83,7 @@ public class ModelTests
             var choices = new ModelChoices(Modules, configuration);
             choices.TakeUp(new Dictionary<string, string>(Rows));
             Opened = choices;
-            var desk = new ModelDesk(new Gateway(new Clients(Gateway), configuration, TimeProvider.System), choices, Modules, Parts, count, new Zone(), TimeProvider.System, configuration, Log);
+            var desk = new ModelDesk(new Gateway(new Clients(Gateway), configuration, TimeProvider.System), choices, Modules, Parts, Count, new Zone(), TimeProvider.System, configuration, Log);
             return (choices, desk, new ModelsHere(desk, Modules, Accessor));
         }
     }
@@ -356,6 +358,62 @@ public class ModelTests
         Assert.DoesNotContain(left, s => s.Part == "beta");
         Assert.Contains(left, s => s.Part == "alpha");
         Assert.Contains(left, s => s.Part == ModuleSet.Home);
+    }
+
+    [Fact]
+    public void Nor_is_what_it_has_to_turn_off()
+    {
+        var modules = new ModuleSet([new Alpha(), new Beta { Info = new Beta().Info with { Switches = [new("beta.pump", "The pump", "X")] } }, new Foyer.Chores.ChoresPart()], new ConfigurationBuilder().Build());
+        Assert.Contains("beta.pump", FeaturesGrpcService.Theirs(modules, new HashSet<string>()).Select(f => f.Feature.Id));
+        var left = FeaturesGrpcService.Theirs(modules, new HashSet<string> { "beta" });
+        Assert.DoesNotContain(left, f => f.Part == "beta");
+        Assert.Contains(left, f => f.Part == "chores");
+    }
+
+    /// <summary>With the database away nothing can be counted, so nothing is sent, and a part's page isn't lost for it.</summary>
+    [Fact]
+    public async Task What_cant_be_counted_isnt_sent()
+    {
+        var house = new House { Count = new Away() };
+        house.Agree("beta", Ours);
+        house.Gateway.Does = (_, _) => new("Fine.");
+        Assert.Equal((null, NoAnswer.NotAnswering), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
+        Assert.Equal(NoAnswer.NotAnswering, (await house.Open().Models.StateAsync("beta.tidy", Ct)).Why);
+        Assert.Empty(house.Gateway.Asked);
+
+        // Counted, never sent, and then not to be given back: it's used up, and that's all.
+        house.Count = new Away(givingBack: true);
+        house.Gateway.Does = (_, _) => new(Down: true);
+        Assert.Equal((null, NoAnswer.NotAnswering), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
+    }
+
+    /// <summary>As the table counts, without one.</summary>
+    private sealed class CountInMemory : IModelCount
+    {
+        private readonly ConcurrentDictionary<(string Use, DateOnly Day), int> used = new();
+
+        public Task<bool> TakeAsync(string use, DateOnly day, int most, CancellationToken ct)
+        {
+            foreach (var old in used.Keys.Where(k => k.Day < day.AddDays(-1))) used.TryRemove(old, out _);
+            var taken = false;
+            used.AddOrUpdate((use, day), _ => (taken = most > 0) ? 1 : 0, (_, n) => (taken = n < most) ? n + 1 : n);
+            return Task.FromResult(taken);
+        }
+
+        public Task GiveBackAsync(string use, DateOnly day)
+        {
+            used.AddOrUpdate((use, day), 0, (_, n) => Math.Max(0, n - 1));
+            return Task.CompletedTask;
+        }
+
+        public Task<int> UsedAsync(string use, DateOnly day, CancellationToken ct) => Task.FromResult(used.GetValueOrDefault((use, day)));
+    }
+
+    private sealed class Away(bool givingBack = false) : IModelCount
+    {
+        public Task<bool> TakeAsync(string use, DateOnly day, int most, CancellationToken ct) => givingBack ? Task.FromResult(true) : throw new NpgsqlException("away");
+        public Task GiveBackAsync(string use, DateOnly day) => throw new NpgsqlException("away");
+        public Task<int> UsedAsync(string use, DateOnly day, CancellationToken ct) => throw new NpgsqlException("away");
     }
 
     [Fact]

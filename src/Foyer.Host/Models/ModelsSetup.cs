@@ -16,7 +16,7 @@ internal static partial class ModelsSetup
 
     public static void AddModelsHere(this IServiceCollection services)
     {
-        services.AddSingleton<IModelCount, CountInMemory>();
+        services.AddSingleton<IModelCount, CountInDatabase>();
         services.AddSingleton<ModelDesk>();
         services.AddSingleton<IModels, ModelsHere>();
     }

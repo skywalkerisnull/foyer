@@ -319,6 +319,36 @@ public class ModelTests(Services services)
     }
 
     [Fact]
+    public async Task A_days_count_holds_through_a_restart_and_several_at_once()
+    {
+        await using var foyer = await StartAsync();
+        using var parent = await foyer.ApiAsync("parent");
+        foyer.Gateway.Does = (_, _) => new("""{"best":"peas","count":1}""");
+        (await AgreeAsync(parent, "alpha", Near)).EnsureSuccessStatusCode();
+        (await parent.PutAsJsonAsync("/v1/settings/alpha.tidy_daily", new { value = "1" }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        Assert.StartsWith("ready, ", await parent.GetStringAsync("/alpha/v1/tidied", Ct));
+        Assert.StartsWith("EnoughToday, EnoughToday, ", await parent.GetStringAsync("/alpha/v1/tidied", Ct));
+        await foyer.StopOneAsync("foyer");
+        await foyer.StartOneAsync("foyer");
+        using var again = await foyer.ApiAsync("parent");
+        Assert.StartsWith("EnoughToday, EnoughToday, ", await again.GetStringAsync("/alpha/v1/tidied", Ct));
+        Assert.Single(foyer.Gateway.Asked);
+
+        var count = foyer.Front.Services.GetRequiredService<IModelCount>();
+        var day = new DateOnly(2026, 12, 28);
+        Assert.False(await count.TakeAsync("alpha.other", day, 0, Ct));
+        var taken = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => count.TakeAsync("alpha.other", day, 5, Ct)));
+        Assert.Equal((5, 5), (taken.Count(t => t), await count.UsedAsync("alpha.other", day, Ct)));
+        await count.GiveBackAsync("alpha.other", day);
+        Assert.True(await count.TakeAsync("alpha.other", day, 5, Ct));
+        Assert.False(await count.TakeAsync("alpha.other", day, 5, Ct));
+        // Nothing to give back is nothing, and each day and use has its own.
+        await count.GiveBackAsync("alpha.other", day.AddDays(1));
+        Assert.Equal((0, 0), (await count.UsedAsync("alpha.other", day.AddDays(1), Ct), await count.UsedAsync("alpha.third", day, Ct)));
+    }
+
+    [Fact]
     public async Task Settings_dont_wait_for_a_gateway_thats_down()
     {
         await using var foyer = await StartAsync();

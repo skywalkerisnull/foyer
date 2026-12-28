@@ -26,6 +26,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<LumenMessageEntity> LumenMessages => Set<LumenMessageEntity>();
     public DbSet<LumenDraftEntity> LumenDrafts => Set<LumenDraftEntity>();
     public DbSet<LumenUseEntity> LumenUse => Set<LumenUseEntity>();
+    public DbSet<ModelUseEntity> ModelUse => Set<ModelUseEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -196,6 +197,14 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(u => u.TokensSent).HasColumnName("tokens_sent");
             e.Property(u => u.TokensWritten).HasColumnName("tokens_written");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(u => u.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<ModelUseEntity>(e =>
+        {
+            e.ToTable("model_use");
+            e.HasKey(u => new { u.Use, u.Day });
+            e.Property(u => u.Use).HasColumnName("use").HasMaxLength(80);
+            e.Property(u => u.Day).HasColumnName("day");
+            e.Property(u => u.Asked).HasColumnName("asked");
         });
         model.Entity<AssistantGrantEntity>(e =>
         {

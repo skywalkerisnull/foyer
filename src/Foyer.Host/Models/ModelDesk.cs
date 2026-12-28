@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Text.Json.Nodes;
 using Foyer.Host.Lumen;
 using Foyer.Host.Parts;
@@ -9,37 +9,6 @@ namespace Foyer.Host.Models;
 /// <param name="Schema">For JSON.</param>
 /// <param name="Alone">Nobody is there.</param>
 internal sealed record Question(string Use, string Instructions, string Text, string Kind, string[]? Names, int Longest, string? Schema, bool Alone);
-
-/// <summary>How often each use has been asked for in a day.</summary>
-internal interface IModelCount
-{
-    /// <summary>Takes one of the day's, if there is one.</summary>
-    Task<bool> TakeAsync(string use, DateOnly day, int most, CancellationToken ct);
-    Task GiveBackAsync(string use, DateOnly day);
-    Task<int> UsedAsync(string use, DateOnly day, CancellationToken ct);
-}
-
-/// <summary>In this container's memory, so a restart begins the day again. A table takes its place once features-base is in main (ADR-0013).</summary>
-internal sealed class CountInMemory : IModelCount
-{
-    private readonly ConcurrentDictionary<(string Use, DateOnly Day), int> used = new();
-
-    public Task<bool> TakeAsync(string use, DateOnly day, int most, CancellationToken ct)
-    {
-        foreach (var old in used.Keys.Where(k => k.Day < day.AddDays(-1))) used.TryRemove(old, out _);
-        var taken = false;
-        used.AddOrUpdate((use, day), _ => (taken = most > 0) ? 1 : 0, (_, n) => (taken = n < most) ? n + 1 : n);
-        return Task.FromResult(taken);
-    }
-
-    public Task GiveBackAsync(string use, DateOnly day)
-    {
-        used.AddOrUpdate((use, day), 0, (_, n) => Math.Max(0, n - 1));
-        return Task.CompletedTask;
-    }
-
-    public Task<int> UsedAsync(string use, DateOnly day, CancellationToken ct) => Task.FromResult(used.GetValueOrDefault((use, day)));
-}
 
 /// <summary>
 /// Answers a part's question for one of its uses, in the front. Everything that could stop it comes before anything is sent: whether it's on, which model was chosen, whether an adult agreed to who
@@ -56,7 +25,32 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
     public async Task<ModelState> StateAsync(string use, bool alone, CancellationToken ct)
     {
         var (its, model, why) = await ReadyAsync(use, alone, ct);
-        return new(model?.SentTo, why ?? (await count.UsedAsync(use, Today, ct) >= ADay(its) ? NoAnswer.EnoughToday : null));
+        return new(model?.SentTo, why ?? await CountedAsync(async () => await count.UsedAsync(use, Today, ct) < ADay(its)));
+    }
+
+    /// <summary>Why the count stops it. What can't be counted isn't sent.</summary>
+    private static async Task<NoAnswer?> CountedAsync(Func<Task<bool>> isLeft)
+    {
+        try
+        {
+            return await isLeft() ? null : NoAnswer.EnoughToday;
+        }
+        catch (DbException)
+        {
+            return NoAnswer.NotAnswering;
+        }
+    }
+
+    /// <summary>With the database away it's used up. That's no reason to lose the page that asked.</summary>
+    private async Task GiveBackAsync(string use, DateOnly day)
+    {
+        try
+        {
+            await count.GiveBackAsync(use, day);
+        }
+        catch (DbException)
+        {
+        }
     }
 
     public async Task<ModelAnswer<string>> AskAsync(Question question, CancellationToken ct)
@@ -64,7 +58,7 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
         var (its, to, why) = await ReadyAsync(question.Use, question.Alone, ct);
         why ??= question.Names is null ? NoAnswer.NothingHidden : IsTooLong(question) ? NoAnswer.TooLong : null;
         var day = Today;
-        if (why is null && !await count.TakeAsync(question.Use, day, ADay(its), ct)) why = NoAnswer.EnoughToday;
+        why ??= await CountedAsync(() => count.TakeAsync(question.Use, day, ADay(its), ct));
         if (why is not null) return new(null, to?.SentTo, why);
 
         var (begun, sent, written) = (clock.GetTimestamp(), 0L, 0L);
@@ -112,7 +106,7 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
         finally
         {
             // One that was sent may have been read and paid for, whatever came back or whoever stopped it.
-            if (going is not { Went: true }) await count.GiveBackAsync(question.Use, day);
+            if (going is not { Went: true }) await GiveBackAsync(question.Use, day);
             Done(log, question.Use, to!.Alias, (long)clock.GetElapsedTime(begun).TotalMilliseconds, why?.ToString() ?? (ct.IsCancellationRequested ? "stopped" : "answered"), sent, written);
         }
 
