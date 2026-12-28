@@ -14,6 +14,7 @@ internal static class GardenText
     public static (Sun Value, string Name)[] Suns { get; } = [(Sun.Unspecified, "Not said"), (Sun.Full, "Full sun"), (Sun.Part, "Part shade"), (Sun.Shade, "Shade")];
     public static (Start Value, string Name)[] Starts { get; } = [(Start.Unspecified, "Not said"), (Start.Direct, "Seed, where it grows"), (Start.Tray, "Seed in a tray"), (Start.Seedling, "Seedling"), (Start.Cutting, "Clove, tuber, runner or cutting")];
     public static (Family Value, string Name)[] Families { get; } = [.. Enum.GetValues<Family>().Select(f => (f, f == Family.Unspecified ? "Not said" : Rotation.Name(f)))];
+    public static (Frost Value, string Name)[] Frosts { get; } = [(Frost.Unspecified, "Not said"), (Frost.Tender, "Any frost harms it"), (Frost.Light, "It takes a light one"), (Frost.Hardy, "It doesn't mind")];
     public static (Outcome Value, string Name)[] Outcomes { get; } = [(Outcome.Well, "Went well"), (Outcome.SoSo, "So-so"), (Outcome.Failed, "Didn't work")];
     public static (HarvestUnit Value, string Name)[] Units { get; } = [(HarvestUnit.Gram, "Grams"), (HarvestUnit.Kilogram, "Kilograms"), (HarvestUnit.Each, "Just a number"), (HarvestUnit.Bunch, "Bunches")];
 
@@ -38,7 +39,7 @@ internal static class GardenText
     public static string Sides(int width, int length) => (width < 100) == (length < 100) ? $"{Length(width).Split(' ')[0]} × {Length(length)}" : $"{Length(width)} × {Length(length)}";
 
     /// <summary>What the map marks, in words.</summary>
-    public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.NeedsFilling, "Needs filling", "drop"), (Mark.Ready, "Ready to pick", "check")];
+    public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.NeedsFilling, "Needs filling", "drop"), (Mark.Ready, "Ready to pick", "check"), (Mark.Frost, "Frost's likely tonight", "thermometer")];
 
     public static (Found Value, string Name)[] Founds { get; } = [(Found.Empty, "Empty"), (Found.AboutHalf, "About half"), (Found.NearlyFull, "Nearly full"), (Found.Unspecified, "Didn't look")];
     /// <summary>What a float shows: short enough for five across a phone. The words are what's read out.</summary>
@@ -83,7 +84,8 @@ internal static class GardenText
     public static string In(Planting p) => JobRules.In(p.BedName, p.AreaName);
 
     /// <summary>"August to January", "All year", or nothing.</summary>
-    public static string Window(Plant p) => SowingWindow.Of(p.SowFrom, p.SowTo) is not { } w ? "" : w.AllYear ? "All year" : w.From == w.To ? Months[w.From - 1] : $"{Months[w.From - 1]} to {Months[w.To - 1]}";
+    public static string Window(Plant p) => Window(p.SowFrom, p.SowTo);
+    public static string Window(int from, int to) => SowingWindow.Of(from, to) is not { } w ? "" : w.AllYear ? "All year" : w.From == w.To ? Months[w.From - 1] : $"{Months[w.From - 1]} to {Months[w.To - 1]}";
 
     /// <summary>"Beans ‘Blue Lake’".</summary>
     public static string Named(string plant, string variety) => variety.Length == 0 ? plant : $"{plant} ‘{variety}’";
@@ -102,4 +104,8 @@ internal static class GardenText
 
     /// <summary>Of a planting: "Ready now", "Ready from Sat 3 January".</summary>
     public static string Ready(string readyOn, bool ready, DateOnly today) => ready ? "Ready to pick" : readyOn.Length == 0 ? "" : $"Ready from {JobRules.Day(Day(readyOn)!.Value, today)}";
+
+    /// <summary>The source that's said once at the foot of a list and not on each: the one most have. Null when no two share one.</summary>
+    public static string? Usual(IEnumerable<string> sources) => sources.GroupBy(s => s).OrderByDescending(s => s.Count()).FirstOrDefault(s => s.Count() > 1)?.Key;
+    public static string From(string usual, bool all) => all ? $"From {usual}." : $"From {usual}, unless it says otherwise.";
 }

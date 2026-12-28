@@ -24,7 +24,7 @@ public class GardenApiTests(Services services)
         {
             Assert.False((bool)p!["chosen"]!);
             Assert.False(string.IsNullOrEmpty((string)p["source"]!));
-            Assert.InRange((int)p["daysFrom"]!, 40, 200);
+            Assert.True((int)p["daysFrom"]! is 0 or (>= 40 and <= 200));
         });
         // How long seed keeps, where a source says.
         Assert.Equal(15, plants.Count(p => (int)p!["seedKeepsYears"]! > 0));

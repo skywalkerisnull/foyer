@@ -24,25 +24,38 @@ internal sealed class GardenSearch(PotagerClient api) : ISearch
 }
 
 /// <summary>
-/// What's expected to be ready, on the calendar, on the first day of it. Watering and the like come round too often to be there, and stay
+/// What's expected to be ready, on the calendar, on the first day of it, and the last day to sow what's on the family's list and isn't in. Watering and the like come round too often to be there, and stay
 /// on the garden's own list.
 /// </summary>
 internal sealed class GardenDates(PotagerClient api) : IDates
 {
     public string Module => PotagerModule.Id;
 
-    [Rpc("ListPlantings")]
+    [Rpc("ListPlantings", "GetPlantingGuide")]
     public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
     [
         // Two rows of the same thing in one bed are one thing to look at.
         .. (await api.PlantingsAsync(growing: true, Iso(first), Iso(last), ct: ct)).GroupBy(p => (p.ReadyOn, p.PlantId, p.BedId)).Select(g => g.First())
             .Select(p => new DatedItem(DateOnly.ParseExact(p.ReadyOn, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, $"{p.PlantName} ready", GardenText.In(p), "/potager/plantings/" + p.Id)),
+        .. (await api.GuideAsync(ct: ct)).Advice.Where(p => p.Plant.Chosen).SelectMany(p => LastDays(p, first, last)),
     ];
+
+    /// <summary>The end of its months, each time they come round. Not of the run it's already in for.</summary>
+    internal static IEnumerable<DatedItem> LastDays(PlantNow p, DateOnly first, DateOnly last)
+    {
+        if (SowingWindow.Of(p.Plant.SowFrom, p.Plant.SowTo) is not { AllYear: false } window) yield break;
+        for (var year = first.Year; year <= last.Year; year++)
+        {
+            DateOnly day = new(year, window.To, DateTime.DaysInMonth(year, window.To));
+            if (day < first || day > last || (p.Started && Iso(day) == p.Until)) continue;
+            yield return new(day, null, $"Last day for {JobRules.Name(p.Plant.Name)}", "To sow or plant", "/potager/plants/" + p.Plant.Id);
+        }
+    }
 
     private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
 
-/// <summary>What won't wait: wicking boxes to fill, something ready to pick, or the last weeks to sow something on the family's list. Only what this person may do something about.</summary>
+/// <summary>What won't wait: a frost tonight, wicking boxes to fill, something ready to pick, or the last weeks to sow something on the family's list. Only what this person may do something about.</summary>
 internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IAttention
 {
     public string Module => PotagerModule.Id;
@@ -50,10 +63,12 @@ internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IA
     [Rpc("ListJobs")]
     public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct)
     {
-        var jobs = (await api.JobsAsync(ct)).Jobs;
+        var all = await api.JobsAsync(ct);
+        var jobs = all.Jobs;
         List<Job> fills = user.May(PotagerPolicies.Jobs) ? [.. jobs.Where(j => j.Kind == JobKind.Fill)] : [];
         return
         [
+            .. all.Frost is { } frost && user.May(PotagerPolicies.Jobs) ? (AttentionItem[])[new(frost.Title, frost.Detail, "/potager/garden", "Cover", frost.Night, FrostNotices.About)] : [],
             .. fills.Count > 0 ? (AttentionItem[])[Fill(fills, GardenClock.At(clock.Today, TimeOnly.MinValue, clock.Zone))] : [],
             .. from j in jobs
                where j.Kind == JobKind.FirstFill && user.May(PotagerPolicies.Jobs)
