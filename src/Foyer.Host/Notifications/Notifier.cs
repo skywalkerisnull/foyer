@@ -66,7 +66,9 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         var claimed = key is null
             ? await db.Database.ExecuteSqlAsync($"INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at, held) VALUES ({person.Id}, {choice}, {Short(about)}, {at}, {now}, {held}) ON CONFLICT DO NOTHING", ct)
             : await db.Database.ExecuteSqlAsync($"""
-                WITH claimed AS (INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at, held, item) VALUES ({person.Id}, {choice}, {Short(about)}, {at}, {now}, {held}, {key.Item}) ON CONFLICT DO NOTHING RETURNING person_id)
+                WITH replaced AS (UPDATE home.notifications_sent s SET held = false FROM home.notices n
+                        WHERE n.person_id = {person.Id} AND n.part = {module} AND n.tag = {Short(notice.Tag)} AND s.person_id = n.person_id AND s.item = n.item AND s.held),
+                    claimed AS (INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at, held, item) VALUES ({person.Id}, {choice}, {Short(about)}, {at}, {now}, {held}, {key.Item}) ON CONFLICT DO NOTHING RETURNING person_id)
                 INSERT INTO home.notices (id, person_id, part, kind, tag, item, about, occasion, words, at, until)
                 SELECT {Guid.CreateVersion7()}, person_id, {module}, {kind.Id}, {Short(notice.Tag)}, {key.Item}, {notice.About}::text, {notice.Occasion}::text, {notices.Close(notice)}, {now}, {now + kind.Listed} FROM claimed
                 ON CONFLICT (person_id, part, tag) DO UPDATE SET id = EXCLUDED.id, kind = EXCLUDED.kind, item = EXCLUDED.item, about = EXCLUDED.about, occasion = EXCLUDED.occasion, words = EXCLUDED.words, at = EXCLUDED.at, until = EXCLUDED.until
@@ -91,7 +93,9 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
     {
         try
         {
-            await db.Notices.Where(Told(module, about, occasion)).ExecuteDeleteAsync(ct);
+            var told = db.Notices.Where(Told(module, about, occasion));
+            await db.NotificationsSent.Where(s => s.Held && told.Any(n => n.PersonId == s.PersonId && n.Item == s.Item)).ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
+            await told.ExecuteDeleteAsync(ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {

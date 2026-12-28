@@ -121,6 +121,8 @@ internal sealed class ClearedAttention(HomeDbContext db, PersonDirectory people,
             SELECT {me}, k.part, k.item, {now} FROM unnest({parts}, {items}) AS k(part, item) ORDER BY k.part, k.item
             ON CONFLICT (person_id, part, item) DO UPDATE SET at = EXCLUDED.at
             """, ct);
+        // They've seen it, so it isn't among what they're told of after quiet hours.
+        await db.NotificationsSent.Where(s => s.Held && s.PersonId == me && s.Item != null && items.Contains(s.Item)).ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
         var told = did is { } what && await queue.AddAsync(me, what, keys, ct);
         await transaction.CommitAsync(ct);
         if (told) queue.Wake();

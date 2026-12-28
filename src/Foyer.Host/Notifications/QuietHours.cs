@@ -78,22 +78,20 @@ internal sealed class AfterQuiet(IServiceScopeFactory scopes, TimeProvider clock
         await services.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct);
         var parts = await services.GetRequiredService<PartsStore>().AllAsync(ct);
         var kinds = modules.Known.SelectMany(m => (m.Notifications ?? []).Select(k => (Part: m.Id, Kind: k))).ToDictionary(k => Notifier.Key(k.Part, k.Kind));
-        var oldest = now.AddDays(-settings.Get(HomeSettings.ClearedFor));
         foreach (var person in people)
         {
             if (QuietHours.IsNow(settings, person.Id, now, await zones.OfAsync(person.Subject!, ct))) continue;
-            // The mark is taken off first, as every notification is claimed before it's sent. So it's said once, and what's held after this is counted apart.
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            // The mark is taken off first, as every notification is claimed before it's sent. So it's said once, and what's held after this is counted apart. Whatever fails before it's sent leaves the marks.
             var all = await db.Database.SqlQuery<Held>($"""UPDATE home.notifications_sent SET held = false WHERE person_id = {person.Id} AND held RETURNING kind AS "Kind", item AS "Item" """).ToListAsync(ct);
-            // Opened, withdrawn, replaced or cleared, there's nothing left of it to see.
-            var there = (await db.Notices.AsNoTracking().Where(n => n.PersonId == person.Id && n.Until > now && !db.ClearedAttention.Any(c => c.PersonId == n.PersonId && c.Part == n.Part && c.Item == n.Item && c.At >= oldest))
-                .Select(n => n.Item).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+            var listed = await db.Notices.AsNoTracking().Where(n => n.PersonId == person.Id && n.Until > now).Select(n => n.Item).ToListAsync(ct);
             var letIn = await db.PersonAccess.AsNoTracking().Where(a => a.PersonId == person.Id).ToDictionaryAsync(a => a.What, a => a.Allowed, ct);
-            var held = all.Where(h => (h.Item is null || there.Contains(h.Item)) && kinds.TryGetValue(h.Kind, out var of)
-                && parts.GetValueOrDefault(of.Part) is { On: true } part && Notifier.MayOpen(part, person.SignedInAsAdult, letIn.TryGetValue(part.Id, out var allowed) ? allowed : null)
-                && (of.Kind.Feature is not { } needs || features.On(needs)) && settings.Get(NotificationSettings.IsOn(h.Kind, of.Kind), person.Id))
-                .ToList();
-            // One said twice is on the list once.
-            held = [.. held.Where(h => h.Item is not null).DistinctBy(h => h.Item), .. held.Where(h => h.Item is null)];
+            // What they opened or cleared, and what was withdrawn or replaced, had its mark taken off then. So one that's no longer listed only ran out of time, and is named as one that never was.
+            var held = all.Where(h => kinds.TryGetValue(h.Kind, out var of)
+                    && parts.GetValueOrDefault(of.Part) is { On: true } part && Notifier.MayOpen(part, person.SignedInAsAdult, letIn.TryGetValue(part.Id, out var allowed) ? allowed : null)
+                    && (of.Kind.Feature is not { } needs || features.On(needs)) && settings.Get(NotificationSettings.IsOn(h.Kind, of.Kind), person.Id))
+                .Select(h => h.Item is { } item && listed.Contains(item) ? h : h with { Item = null }).ToList();
+            await transaction.CommitAsync(ct);
             if (held.Count == 0) continue;
             bool AdultsOnly(Held h) => parts[kinds[h.Kind].Part] is { } part && (part.NoChildren || part.AdultsOnly && !letIn.ContainsKey(part.Id));
             // A kind that's named says what its part does, so it goes to no phone that part's kept from.

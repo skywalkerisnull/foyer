@@ -173,8 +173,15 @@ public sealed class HomeSettingsTests(Services services)
         Assert.Contains("soup", await parent.GetStringAsync("/v1/attention", Ct), StringComparison.Ordinal);
         await TellAsync(waits with { AnyHour = true }, "timer");
         Assert.Equal(["timer"], foyer.Pushes.Sent.Select(s => s.Notice.Title));
-        // Cleared while it was quiet, there's nothing left to see of it.
+        // Said again under the same tag, it's one thing.
+        foreach (var to in await notifier.ListenersAsync("alpha", waits, Ct)) await notifier.SendOnceAsync("alpha", waits, to.Subject, "pie again", DateTimeOffset.UtcNow, new("pie again", "", "/alpha/plan", "pie"), Ct);
+        // Withdrawn, opened or cleared while it was quiet, there's nothing left to see of it.
         (await parent.PostAsJsonAsync("/v1/attention:clear", new { keys = new[] { await KeyOfAsync("stew") } }, Ct)).EnsureSuccessStatusCode();
+
+        foreach (var to in await notifier.ListenersAsync("alpha", waits, Ct)) await notifier.SendOnceAsync("alpha", waits, to.Subject, "roast", DateTimeOffset.UtcNow, new("roast", "", "/alpha/plan", "roast", "meal:roast"), Ct);
+        await notifier.WithdrawAsync("alpha", "meal:roast", ct: Ct);
+        await TellAsync(waits, "salad");
+        (await parent.PostAsJsonAsync("/v1/attention:open", new { key = await KeyOfAsync("salad") }, Ct)).EnsureSuccessStatusCode();
 
         // Not before they're over, and then once.
         await OverAsync(0);
@@ -194,6 +201,15 @@ public sealed class HomeSettingsTests(Services services)
         await OverAsync(0);
         Assert.Equal("There's 1 thing to see.", foyer.Pushes.Sent.Last().Notice.Body);
         Assert.Equal(3, foyer.Pushes.Sent.Count);
+
+        // Its time ran out before anybody saw it: named, as it's nowhere to be seen.
+        await MineAsync(parent, "home.quiet", "true");
+        await TellAsync(Alpha.Dinner, "late");
+        await SqlAsync(foyer, "DELETE FROM home.notices");
+        await MineAsync(parent, "home.quiet", "false");
+        await OverAsync(0);
+        Assert.Equal($"{Alpha.Dinner.Title}.", foyer.Pushes.Sent.Last().Notice.Body);
+        Assert.Equal(4, foyer.Pushes.Sent.Count);
     }
 
     [Fact]
