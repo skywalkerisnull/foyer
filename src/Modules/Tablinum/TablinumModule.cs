@@ -22,7 +22,7 @@ public sealed class TablinumModule : IModule, IHasCard
             new("/tablinum/upkeep", "Upkeep", "tool", ["/tablinum/trades"]),
             new("/tablinum/consumables", "Consumables", "cart"),
         ],
-        [], Stylesheets: ["/tablinum/_assets/css/tablinum.css"], Scripts: ["/tablinum/_assets/js/tablinum.js"], Notifications: Reminders.All, Permissions: TablinumPermissions.All);
+        [], Stylesheets: ["/tablinum/_assets/css/tablinum.css"], Scripts: ["/tablinum/_assets/js/tablinum.js"], Notifications: Reminders.All, Permissions: TablinumPermissions.All, AboutPeople: true);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(TablinumModule).Assembly, "assets");
     public Type Card => typeof(Web.HomeCard);

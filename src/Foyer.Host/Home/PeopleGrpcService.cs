@@ -108,9 +108,20 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
     {
         var ct = context.CancellationToken;
         var response = new ListMergesResponse();
-        if (await MaySayAsync(context) is not { Others: true } || await merging.WaitingAsync(ct) is not { Count: > 0 } waiting) return response;
+        if (await MaySayAsync(context) is not { Others: true }) return response;
+        var (waiting, begun) = (await merging.WaitingAsync(ct), await merging.UnfinishedAsync(ct));
+        if (waiting.Count + begun.Count == 0) return response;
         var people = await db.People.AsNoTracking().ToDictionaryAsync(p => p.Id, ct);
         var me = people.Values.First(p => p.Subject == Me(context)).Id;
+        foreach (var half in begun)
+        {
+            if (!people.TryGetValue(half.PersonId, out var keep) || !people.TryGetValue(half.OtherId, out var other)) continue;
+            response.Merges.Add(new Merge
+            {
+                Id = half.Id.ToString(), KeepId = keep.Id.ToString(), KeepName = keep.Name, OtherId = other.Id.ToString(), OtherName = other.Name, AskedBy = half.ByName, YoursToAnswer = true, SomebodyCanAnswer = true, Unfinished = true,
+            });
+        }
+
         var merged = await MergedAsync([.. waiting.SelectMany(w => new[] { w.Asked.KeepId, w.Asked.OtherId })], ct);
         var signed = await db.SignIns.AsNoTracking().ToDictionaryAsync(s => s.PersonId, ct);
         foreach (var (asked, somebody) in waiting)

@@ -90,8 +90,9 @@ service PeopleService {
     };
   }
 
-  // Makes two entries for the same person one. The first is kept, with its name, and has what was the other's in Foyer and in every part that answers about people, and its
-  // sign-in if it has one; the other is then removed. It can't be undone. It's refused if both sign in, if nobody has confirmed whose the
+  // Makes two entries for the same person one. The first is kept, with its name, and has what was the other's in Foyer and
+  // in every part that answers about people, and its sign-in if it has one; the other is then removed. A part with people of its own that
+  // doesn't answer yet stays as it is. What the other had been allowed beyond what anyone new may isn't carried over. It can't be undone. It's refused if both sign in, if nobody has confirmed whose the
   // sign-in is, or if any part can't be reached or can't put the two together. If a part fails half way both are still there, and calling
   // it again finishes it.
   //

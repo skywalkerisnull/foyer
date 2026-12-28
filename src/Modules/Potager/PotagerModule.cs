@@ -21,7 +21,7 @@ public sealed class PotagerModule : IModule, IHasCard
             new("/potager/plants", "Plants", "book", ["/potager/seeds"]),
             new("/potager/harvests", "Harvests", "box"),
         ],
-        [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind, FillNotices.Kind], Permissions: PotagerPolicies.All);
+        [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind, FillNotices.Kind], Permissions: PotagerPolicies.All, AboutPeople: true);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(PotagerModule).Assembly, "assets");
 

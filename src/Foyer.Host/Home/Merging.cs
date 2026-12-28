@@ -39,7 +39,7 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
     {
         await using var turn = await changing.BeginAsync(ct);
         await signIns.MustSayAsync(me, user, ct);
-        if (!SignInRules.WaitsForAnother(me.Id == keepId || me.Id == otherId, true, letting.MayEnter(user))) return await MergeHereAsync(keepId, otherId, me, user, ct);
+        if (await Unfinished().AnyAsync(m => m.PersonId == keepId && m.OtherId == otherId, ct) || !SignInRules.WaitsForAnother(me.Id == keepId || me.Id == otherId, true, letting.MayEnter(user))) return await MergeHereAsync(keepId, otherId, me, user, ct);
         await CheckAsync(keepId, otherId, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.MergeRequests.Where(m => m.AskedBy == me.Id).ExecuteDeleteAsync(ct);
@@ -54,6 +54,8 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
     {
         await using var turn = await changing.BeginAsync(ct);
         await signIns.MustSayAsync(me, user, ct);
+        // Begun and failed half way: it was agreed to then.
+        if (await Unfinished().FirstOrDefaultAsync(m => m.Id == id, ct) is { } begun) return await MergeHereAsync(begun.PersonId, begun.OtherId, me, user, ct);
         var asked = await db.MergeRequests.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct) ?? throw RpcErrors.NotFound("Merge");
         if (!MergeRules.MayAnswer(asked, me.Id)) throw RpcErrors.Invalid("id", "Another adult has to say so.");
         return await MergeHereAsync(asked.KeepId, asked.OtherId, me, user, ct);
@@ -68,16 +70,24 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
         await db.MergeRequests.Where(m => m.Id == id).ExecuteDeleteAsync(ct);
     }
 
+    /// <summary>What was begun and failed half way, the first note of each. Both are still here, and some of the second's is the first's already.</summary>
+    public async Task<IReadOnlyList<MergeEntity>> UnfinishedAsync(CancellationToken ct) => [.. (await Unfinished().OrderBy(m => m.At).ToListAsync(ct)).DistinctBy(m => (m.PersonId, m.OtherId))];
+
+    // The note is saved as the first thing moves, and the second person goes with the last.
+    private IQueryable<MergeEntity> Unfinished() => db.Merges.AsNoTracking().Where(m => db.People.Any(p => p.Id == m.OtherId));
+
     /// <summary>What's waiting for an adult, with whether there's one who could say, besides whoever asked.</summary>
     public async Task<IReadOnlyList<(MergeRequestEntity Asked, bool SomebodyCan)>> WaitingAsync(CancellationToken ct)
     {
-        var asked = await db.MergeRequests.AsNoTracking().OrderBy(m => m.AskedAt).ToListAsync(ct);
+        // One that's begun isn't a question any more.
+        var begun = Unfinished();
+        var asked = await db.MergeRequests.AsNoTracking().Where(m => !begun.Any(u => u.PersonId == m.KeepId && u.OtherId == m.OtherId)).OrderBy(m => m.AskedAt).ToListAsync(ct);
         if (asked.Count == 0) return [];
         var adults = await db.People.Where(p => p.Subject != null && p.SignedInAsAdult == true && !db.SignIns.Any(s => s.PersonId == p.Id && s.Unconfirmed)).Select(p => p.Id).ToListAsync(ct);
         return [.. asked.Select(m => (m, adults.Exists(a => MergeRules.MayAnswer(m, a))))];
     }
 
-    /// <summary>If a part fails half way both are still here, and so is what was asked: doing it again finishes it.</summary>
+    /// <summary>If a part fails half way both are still here, and the adults are shown it to finish (<see cref="UnfinishedAsync"/>).</summary>
     private async Task<PersonEntity> MergeHereAsync(Guid keepId, Guid otherId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {
         var (keep, other) = await CheckAsync(keepId, otherId, ct);
@@ -94,9 +104,11 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
             if (await letting.RemovalStoppedByAsync(otherId, me.Subject, ct) is { } part) throw RpcErrors.Invalid("other_id", $"Only an adult who's in {part} can do that.");
         }
 
-        // Before anything moves: half done, some of it is already the first's.
-        await NoteAsync(keepId, other, me, user, ct);
-        if (other.Subject is not null) await signIns.MoveHereAsync(otherId, keepId, me, user, ct, same: true);
+        // Noted as the first thing moves and not before, as until then it can still be refused. From there it's seen through, though whoever asked has gone: a phone
+        // that lost its connection mustn't leave them half one.
+        if (other.Subject is not null) await signIns.MoveHereAsync(otherId, keepId, me, user, ct, same: true, () => NoteAsync(keepId, other, me, user, ct));
+        else await NoteAsync(keepId, other, me, user, ct);
+        ct = CancellationToken.None;
         foreach (var part in about.Installed)
         {
             if ((await about.MoveAsync(part, otherId, keepId, ct)).Answer is not { Is: true })
@@ -114,6 +126,7 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
             (keep, other) = (await FindAsync(keepId, ct), await FindAsync(otherId, ct));
             await SignIns.CloseToAsync(db, otherId, keepId, ct);
             await settings.FollowAsync(db, version, otherId, keepId, same: true, me.Id, ct);
+            await db.WeatherPlace.Where(p => p.SetBy == otherId).ExecuteUpdateAsync(p => p.SetProperty(x => x.SetBy, keepId), ct);
             (keep.BirthYear, keep.UpdatedAt) = (keep.BirthYear ?? other.BirthYear, clock.GetUtcNow());
             await db.SaveChangesAsync(ct);
             // Whoever became the second is part of the first now.

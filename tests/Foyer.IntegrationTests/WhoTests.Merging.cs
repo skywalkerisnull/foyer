@@ -130,6 +130,83 @@ public sealed partial class WhoTests
         Assert.Equal(HttpStatusCode.OK, (await gran.GetAsync("/alpha/plan", Ct)).StatusCode);
     }
 
+    /// <summary>A part fails half way: nobody has to remember it, and anyone who may say who's who finishes it, one of the two as well.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task One_that_failed_half_way_is_shown_until_its_finished(bool split)
+    {
+        await using var foyer = await StartAsync(services, split);
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        var alex = await foyer.SignInAsync("alex");
+        await SayAsync(alex, await IdAsync(data, "alex"), "beta", true);
+        var gran = await foyer.SignInAsync("gran");
+        await SayAsync(alex, await IdAsync(data, "gran"), "beta", true);
+        await AddAsync(alex, "Granny", 1);
+        var (keep, other) = (await IdAsync(data, "gran"), await IdAsync(data, "Granny"));
+        await PayerAsync(data, "p1", "Granny", other);
+        await SqlAsync(data, $"INSERT INTO home.weather_place (id, town, latitude_tenths, longitude_tenths, climate, suggested_climate, set_at, next_fetch_at, failures, updated_at, source, fill_in, set_by) VALUES (1, 'Nowhere', 0, 0, 0, 0, now(), now(), 0, now(), 0, false, '{other}')");
+        await SqlAsync(data, "CREATE FUNCTION beta.no() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''not now''; END'; CREATE TRIGGER no BEFORE UPDATE ON beta.payers FOR EACH ROW EXECUTE FUNCTION beta.no()");
+
+        Assert.Contains("didn't answer half way through", Said(await PostAsync(alex, "/people", "/people/merge", ("keep", keep), ("other", other))));
+        Assert.Contains("only half made one with", await alex.GetStringAsync("/", Ct));
+        Assert.Contains("waiting", await alex.GetStringAsync("/attention/count", Ct));
+        Assert.Contains("Finish it", await gran.GetStringAsync("/people/same", Ct));
+        // Asked for again by one of the two, it's finished and not a new question.
+        Assert.Contains("didn't answer half way through", Said(await PostAsync(gran, "/people", "/people/merge", ("keep", keep), ("other", other))));
+        Assert.Equal("0", await SqlAsync(data, "SELECT count(*) FROM home.merge_requests"));
+
+        await SqlAsync(data, "DROP TRIGGER no ON beta.payers");
+        var half = await SqlAsync(data, "SELECT id FROM home.merges ORDER BY at LIMIT 1");
+        Assert.Equal("/people/same", await PostAsync(gran, "/people", "/people/merge/approve", ("id", half), ("from", "people")));
+        Assert.Equal("", await IdAsync(data, "Granny"));
+        Assert.Equal(keep, await SqlAsync(data, "SELECT person_id FROM beta.payers"));
+        Assert.Equal(keep, await SqlAsync(data, "SELECT set_by FROM home.weather_place"));
+        Assert.DoesNotContain("only half", await alex.GetStringAsync("/attention", Ct));
+    }
+
+    /// <summary>A phone that loses its connection once something has moved doesn't leave two half one.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Begun_its_seen_through_though_whoever_asked_has_gone(bool split)
+    {
+        await using var foyer = await StartAsync(services, split);
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        var alex = await foyer.SignInAsync("alex");
+        await SayAsync(alex, await IdAsync(data, "alex"), "beta", true);
+        await AddAsync(alex, "Gran", 1);
+        await AddAsync(alex, "Granny", 1);
+        var (keep, other) = (await IdAsync(data, "Gran"), await IdAsync(data, "Granny"));
+        await PayerAsync(data, "p1", "Granny", other);
+        await SqlAsync(data, "CREATE FUNCTION beta.slow() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN PERFORM pg_sleep(3); RETURN NEW; END'; CREATE TRIGGER slow BEFORE UPDATE ON beta.payers FOR EACH ROW EXECUTE FUNCTION beta.slow()");
+
+        var token = await TokenAsync(alex, "/people");
+        using var gone = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var asking = alex.PostAsync("/people/merge", new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("keep", keep), new("other", other)]), gone.Token);
+        // Once it's noted, something is moving.
+        for (var i = 0; i < 100 && await SqlAsync(data, "SELECT count(*) FROM home.merges") == "0"; i++) await Task.Delay(50, Ct);
+        await gone.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => asking);
+        for (var i = 0; i < 100 && await IdAsync(data, "Granny") != ""; i++) await Task.Delay(100, Ct);
+        Assert.Equal("", await IdAsync(data, "Granny"));
+        Assert.Equal(keep, await SqlAsync(data, "SELECT person_id FROM beta.payers"));
+    }
+
+    /// <summary>Refused as the sign-in was about to move, nothing moved, so nothing is noted.</summary>
+    [Fact]
+    public async Task One_thats_refused_leaves_no_note()
+    {
+        await using var foyer = await StartAsync(services, split: false);
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        var alex = await foyer.SignInAsync("alex");
+        await SayAsync(alex, await IdAsync(data, "alex"), "beta", true);
+        await AddAsync(alex, "Baby", 1, never: true);
+        await foyer.SignInAsync("gran");
+        Assert.Contains("won't be signing in", Said(await PostAsync(alex, "/people", "/people/merge", ("keep", await IdAsync(data, "Baby")), ("other", await IdAsync(data, "gran")))));
+        Assert.Equal("0", await SqlAsync(data, "SELECT count(*) FROM home.merges"));
+        var page = await alex.GetStringAsync("/people/same", Ct);
+        Assert.DoesNotContain("only half", page);
+        Assert.Contains("and in Beta.", page);
+        Assert.Contains("Alpha stays as it is", page);
+    }
+
     /// <summary>Either way round, nothing moves until another adult has said yes to both names. "No" leaves everything as it was.</summary>
     [Theory, InlineData(true, true), InlineData(true, false), InlineData(false, false)]
     public async Task Making_oneself_one_with_somebody_waits_for_another_adult(bool keepMe, bool split)

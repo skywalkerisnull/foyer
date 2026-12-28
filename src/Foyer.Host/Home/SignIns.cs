@@ -88,7 +88,8 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
 
     /// <summary>The same, for one who has the turn (<see cref="ChangingPeople"/>).</summary>
     /// <param name="same">The two are being made one, so what the second chose is their own and holds.</param>
-    internal async Task<PersonEntity> MoveHereAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct, bool same = false)
+    /// <param name="also">Saved with it or not at all: nothing here can refuse any more when it's called.</param>
+    internal async Task<PersonEntity> MoveHereAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct, bool same = false, Func<Task>? also = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PersonDirectory.OneAtATimeAsync(db, ct);
@@ -134,6 +135,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         await db.SaveChangesAsync(ct);
         foreach (var person in new[] { from, to }) await records.WriteAsync(person, null, ct);
         await db.SaveChangesAsync(ct);
+        if (also is not null) await also();
         await transaction.CommitAsync(ct);
         parts.Forget();
         await settings.FollowedAsync();

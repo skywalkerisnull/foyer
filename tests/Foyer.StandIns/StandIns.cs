@@ -209,7 +209,7 @@ public sealed class Costs(NpgsqlDataSource data, IConfiguration configuration)
 public sealed class Beta(params string[] features) : IModule, IHasCard
 {
     public ModuleInfo Info { get; init; } = new("beta", "Beta", "Money", "prospera", "light-dark(#9fdcb9,#63c492)",
-        [new("/beta/week", "This week", "home"), new("/beta/costs", "Costs", "bank")], features.Length > 0 ? features : ["costs.v1"], AdultsOnly: true, Notifications: [Bill], KeepsNothing: true);
+        [new("/beta/week", "This week", "home"), new("/beta/costs", "Costs", "bank")], features.Length > 0 ? features : ["costs.v1"], AdultsOnly: true, Notifications: [Bill], KeepsNothing: true, AboutPeople: true);
 
     public static NotificationKind Bill { get; } = new("bill", "A bill is due", "The day before.");
 

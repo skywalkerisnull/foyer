@@ -9,6 +9,11 @@
     @if (Done is "linked" or "merged") { <p class="note" role="status">@(Done == "linked" ? "Saved." : "They're one person now.")</p> }
     @foreach (var m in waiting)
     {
+        if (m.Unfinished)
+        {
+            <UnfinishedMerge Merge="m" From="people" />
+            continue;
+        }
         <section aria-labelledby="waits-@m.Id">
             <h2 id="waits-@m.Id">@m.KeepName and @m.OtherName wait for another adult</h2>
             <p>@m.AskedBy says they're the same person. Nothing changes until another adult agrees@(m.SomebodyCanAnswer ? ", in \"Needs a look\"." : ". There isn't another adult here yet whose sign-in is confirmed, so it waits until there is.")</p>
@@ -46,7 +51,9 @@
         <h2 id="twice">Someone who's here twice</h2>
         @if (people.Count > 1)
         {
-            <p>Everything of the second becomes the first's, in every part, and the second is removed. This can't be undone.</p>
+            <p>What's the second's becomes the first's, and the second is removed. This can't be undone.</p>
+            <PartsThatStay Merging="true" />
+            <p class="n">What's closed to either is closed to the one kept. What the second had been let do beyond what anyone new can goes with them: look at what the first can do afterwards.</p>
             <p class="n">If one of them is you, nothing changes until another adult agrees.</p>
             <form method="post" action="/people/merge" hx-boost="false">
                 <AntiforgeryToken />

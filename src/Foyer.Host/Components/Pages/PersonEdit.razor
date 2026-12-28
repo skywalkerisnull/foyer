@@ -109,6 +109,7 @@
                 <h2>Remove @person.Name</h2>
                 @if (Kept is not null) { <p class="wrong" role="alert">They're still here. @(Kept.Length > 300 ? Kept[..300] : Kept)</p> }
                 <p class="n">For a mistake. If they're here twice, <a href="/people/same">make them one person</a> instead.</p>
+                <PartsThatStay Name="@person.Name" />
                 <p class="n">If they have a sign-in, they'd be asked who they are next time, and could do what anyone new can.</p>
                 <form method="post" action="/people/remove"><AntiforgeryToken /><input type="hidden" name="id" value="@person.Id" /><div class="btns"><button class="btn danger">Remove</button></div></form>
             </section>

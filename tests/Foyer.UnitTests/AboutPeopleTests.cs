@@ -122,6 +122,26 @@ public partial class AboutPeopleTests
         Assert.All(modules, m => Assert.Matches(@"AddScoped<IAboutPeople,", m.Text));
     }
 
+    /// <summary>What the pages say moves is what does.</summary>
+    [Theory]
+    [InlineData(new string[0], "")]
+    [InlineData(new[] { "Mise" }, "Mise")]
+    [InlineData(new[] { "Mise", "Prospera", "Feeding" }, "Mise, Prospera and Feeding")]
+    public void Parts_are_listed_as_someone_would_say_them(string[] parts, string said) => Assert.Equal(said, Foyer.Host.Components.PartsThatStay.List(parts));
+
+    [Fact]
+    public void A_part_says_it_answers_about_people_when_it_does()
+    {
+        var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();
+        IModule[] parts = [new Potager.PotagerModule(), new Tablinum.TablinumModule(), new Mise.Server.MiseModule(), new Prospera.Server.ProsperaModule(), new Feeding.Module.FeedingModule(), new Foyer.StandIns.Alpha(), new Foyer.StandIns.Beta()];
+        foreach (var part in parts)
+        {
+            var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+            part.AddServices(services, configuration);
+            Assert.Equal((part.Info.Id, services.Any(s => s.ServiceType == typeof(IAboutPeople))), (part.Info.Id, part.Info.AboutPeople));
+        }
+    }
+
     [GeneratedRegex("""REFERENCES\s+home\.people|principalSchema: "home",\s+principalTable: "people"|person_id\b[^;]*home\.people""")]
     private static partial Regex PointsAtPeople();
 }

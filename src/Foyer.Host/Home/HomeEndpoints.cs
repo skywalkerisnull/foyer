@@ -35,7 +35,7 @@ internal static class HomeEndpoints
         }).RequireAuthorization(Policies.Adult);
         app.MapPost("/people/merge", ([FromForm] string? keep, [FromForm] string? other, HomeClient api, CancellationToken ct) =>
             SameAsync(keep, other, async () => (await api.MergeAsync(keep!, other!, ct)).Waits ? "waits" : "merged")).RequireAuthorization(Policies.Adult);
-        app.MapPost("/people/merge/approve", ([FromForm] string id, HomeClient api, CancellationToken ct) => AnswerAsync("attention", () => api.ApproveMergeAsync(id, ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost("/people/merge/approve", ([FromForm] string id, [FromForm] string? from, HomeClient api, CancellationToken ct) => AnswerAsync(from ?? "attention", () => api.ApproveMergeAsync(id, ct))).RequireAuthorization(Policies.Adult);
         app.MapPost("/people/merge/drop", ([FromForm] string id, [FromForm] string? from, HomeClient api, CancellationToken ct) => AnswerAsync(from, () => api.DropMergeAsync(id, ct))).RequireAuthorization(Policies.Adult);
         app.MapPost("/people/link", ([FromForm] string part, [FromForm] string id, [FromForm] string? person, HomeClient api, CancellationToken ct) =>
             SameAsync(id, person, async () =>
