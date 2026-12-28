@@ -108,7 +108,7 @@ public class FeaturesJourneyTests(Services services, Browser browser)
 
         var chose = await SignInAsync(foyer, script: true, "child-robin");
         await chose.GotoAsync(foyer.Address + "settings");
-        await chose.GetByLabel("Weeks start on, for you").SelectOptionAsync("Sunday");
+        await chose.GetByLabel("Weeks start on, for you", new() { Exact = true }).SelectOptionAsync("Sunday");
         await chose.GetByRole(AriaRole.Button, new() { Name = "Save weeks start on, for you" }).ClickAsync();
         await Expect(chose.Locator("main")).ToContainTextAsync("You: Sunday.");
         foreach (var (width, scheme) in new[] { (390, ColorScheme.Light), (390, ColorScheme.Dark), (1280, ColorScheme.Light), (1280, ColorScheme.Dark) })

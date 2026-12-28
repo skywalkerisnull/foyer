@@ -13,7 +13,7 @@
         @if (Of.HasChosen)
         {
             <input type="hidden" name="seen" value="@Of.Chosen" />
-            <button class="btn" id="@(Of.Id + "-back")" formaction="/settings/reset" formnovalidate data-stay="@Input">Put back to @SettingsLook.Back(Of)<span class="unseen">: @Of.Title.ToLowerInvariant()</span></button>
+            <button class="btn" id="@(Of.Id + "-back")" formaction="/settings/reset" formnovalidate data-stay="@Input" aria-label="Put back to @SettingsLook.Back(Of): @Of.Title.ToLowerInvariant()">Put back to @SettingsLook.Back(Of)</button>
         }
         @if (Of.ChangedAt is not null) { <a class="past" href="/settings/changes?of=@Uri.EscapeDataString(Of.Id)" aria-label="Past changes to @Of.Title.ToLowerInvariant()">Past changes</a> }
     </form>

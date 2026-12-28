@@ -43,7 +43,8 @@ public class RoundJourneyTests(Containers containers, Browsers browsers) : Journ
 
         await Expect(page.Locator("dialog.fd-sheet")).ToBeHiddenAsync();
         await Expect(page).ToHaveURLAsync(app.Address + "feeding/charts/sleep");
-        if (width >= 800) await Expect(above).ToContainTextAsync("0m");
+        // The form took the minute it was opened in, which may be over.
+        if (width >= 800) await Expect(above).ToContainTextAsync(new System.Text.RegularExpressions.Regex(@"Last feed\s+[01]m"));
     }
 
     /// <summary>Formula has nothing else to keep up, so the row over it sees to itself.</summary>

@@ -92,7 +92,7 @@ public sealed partial class SettingsPageTests
         Assert.DoesNotContain("Past changes", usual);
         var chosen = await RowAsync(From("home"), SettingsView.Of(" at table ", "changed"));
         Assert.Contains("formaction=\"/settings/reset\"", chosen);
-        Assert.Contains("Put back to 4 : seats", Plain(chosen));
+        Assert.Contains("aria-label=\"Put back to 4: seats\"", chosen);
         Assert.Contains("name=\"seen\" value=\"4\"", chosen);
         // Pressing Enter in the box saves: the first button is the one for that.
         Assert.True(chosen.IndexOf("alpha.seats-save", StringComparison.Ordinal) < chosen.IndexOf("alpha.seats-back", StringComparison.Ordinal));
