@@ -71,15 +71,16 @@ public class PlanningSettingsTests(ProsperaFixture fixture) : IClassFixture<Pros
         await api.CreateRecurringItemAsync(new() { Name = "Car insurance", Kind = RecurringKind.Bill, AccountId = own.Id, CategoryId = (await home.AddCategoryAsync()).Id, AmountCents = -900_00, Frequency = Frequency.Yearly, FirstDue = Day(2027, 2, 11), MatchText = "INSURANCE" }, Ct);
         using var browser = await ProsperaFixture.PageClientAsync(host, subject);
 
-        const string bills = "/prospera/recurring?show=weeks", list = "class=\"rows due-rows\"";
+        const string bills = "/prospera/recurring?show=weeks", none = "Nothing is due";
         var page = await browser.ReadPageAsync(bills);
         Assert.Contains("5 weeks", page);
-        Assert.DoesNotContain(list, page);
+        Assert.Contains(none, page);
         await ChooseAsync(home.Client, "recurring_ahead", "56");
         page = await browser.ReadPageAsync(bills);
         Assert.Contains("8 weeks", page);
         Assert.Contains("Due in the next eight weeks", page);
-        Assert.Contains(list, page);
+        Assert.DoesNotContain(none, page);
+        Assert.Matches("due-rows\"[^>]*>\\s*<li", page);
 
         // The one it opens on is the one an address needn't say, so a link to the other says it.
         page = await browser.ReadPageAsync("/prospera/week");

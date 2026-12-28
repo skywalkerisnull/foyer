@@ -170,7 +170,7 @@ public sealed class RecordsSettingsTests(ProsperaFixture fixture) : IClassFixtur
         await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
         var done = await browser.ReadPageAsync($"/prospera/import/{draft.Id}");
         Assert.Contains("15 more are", done, StringComparison.Ordinal);
-        Assert.Contains("Shop 3", done, StringComparison.Ordinal);
+        Assert.Equal(10, Regex.Matches(done, @"Shop \d+").Select(m => m.Value).Distinct().Count());
     }
 
     [Fact, Setting("prospera.worth_range")]

@@ -10,7 +10,6 @@ public sealed record Grown(Family Family, string Plant, DateOnly From, DateOnly 
 /// <summary>The same family in the same soil again brings back its pests and diseases. It's only ever said, and never refuses.</summary>
 public static class Rotation
 {
-    public const int Years = 3;
     /// <summary>What was out again sooner than this, in days, never took.</summary>
     private const int Took = 30;
 
@@ -25,20 +24,21 @@ public static class Rotation
         Family.Unspecified => "", Family.Pumpkin => "Pumpkin and cucumber family", Family.Grass => "Grasses, like corn", Family.MorningGlory => "Morning glory family", Family.Other => "Another family", _ => family + " family",
     };
 
+    /// <param name="years">How long the home rests a bed from a family.</param>
     /// <summary>The last of its family to be out of the same place, too lately, by the time this goes in.</summary>
-    public static Grown? Before(Family family, DateOnly start, Plot? plot, IEnumerable<Grown> there) => !Matters(family) ? null
-        : there.Where(g => g.Family == family && g.To <= start && start < Clear(g) && g.To >= g.From.AddDays(Took) && (plot is not { } here || g.Plot is not { } its || here.Overlaps(its))).MaxBy(g => g.To);
+    public static Grown? Before(Family family, DateOnly start, Plot? plot, IEnumerable<Grown> there, int years) => !Matters(family) ? null
+        : there.Where(g => g.Family == family && g.To <= start && start < Clear(g, years) && g.To >= g.From.AddDays(Took) && (plot is not { } here || g.Plot is not { } its || here.Overlaps(its))).MaxBy(g => g.To);
 
     /// <summary>The last of each family that isn't clear yet, anywhere in the bed.</summary>
-    public static IEnumerable<Grown> Waiting(DateOnly today, IEnumerable<Grown> there)
+    public static IEnumerable<Grown> Waiting(DateOnly today, IEnumerable<Grown> there, int years)
     {
         Grown[] all = [.. there];
-        return all.Select(g => g.Family).Distinct().Order().Select(f => Before(f, today, null, all)).OfType<Grown>();
+        return all.Select(g => g.Family).Distinct().Order().Select(f => Before(f, today, null, all, years)).OfType<Grown>();
     }
 
-    public static DateOnly Clear(Grown was) => was.To.AddYears(Years);
+    public static DateOnly Clear(Grown was, int years) => was.To.AddYears(years);
 
-    public static string Says(Grown was) => $"{Name(was.Family)} was here until {Month(was.To)} ({JobRules.Name(was.Plant)}). Best to wait until {Month(Clear(was))}, or use another bed.";
+    public static string Says(Grown was, int years) => $"{Name(was.Family)} was here until {Month(was.To)} ({JobRules.Name(was.Plant)}). Best to wait until {Month(Clear(was, years))}, or use another bed.";
 
     public static string Month(DateOnly day) => day.ToString("MMMM yyyy", CultureInfo.GetCultureInfo("en-AU"));
 }

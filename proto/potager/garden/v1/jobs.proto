@@ -78,6 +78,20 @@ message ListJobsResponse {
   // What's pressing first.
   repeated Job jobs = 1;
   repeated Job done_today = 2;
+  // A frost that's likely tonight, with something growing it would harm. Not there otherwise, nor when the weather's hours old.
+  FrostWarning frost = 3;
+}
+
+message FrostWarning {
+  // "Frost's likely tonight (about 1°)".
+  string title = 1;
+  // "Cover the tomatoes and beans, and bring in the trays of lettuce."
+  string detail = 2;
+  // The day the night begins on.
+  string night = 3;
+  // Whom the weather is from, to be shown with it.
+  string credit = 4;
+  string credit_url = 5;
 }
 
 message MarkJobDoneRequest {
