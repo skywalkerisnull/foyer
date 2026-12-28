@@ -1,11 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Foyer.Tests;
 
 namespace Potager.IntegrationTests;
 
-public class SeedTests(Services services)
+public partial class SeedTests(Services services)
 {
     private const string Seeds = "/potager/v1/seed-packets";
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
@@ -115,6 +116,69 @@ public class SeedTests(Services services)
         Assert.Contains(saved, p => (string)p!["id"]! == kept);
         Assert.All(saved, p => Assert.Equal(("Blue Lake", Garden.Day(0), planting), ((string)p!["variety"]!, (string)p["packedOn"]!, (string)p["savedFrom"]!)));
     }
+
+    [Fact]
+    public async Task Seed_kept_isnt_lost_when_someone_else_finished_first()
+    {
+        await using var foyer = await StartAsync();
+        using var api = await foyer.ApiAsync("parent");
+        var planting = await api.PlantingAsync("Beans", await api.BedAsync(), 80, 1);
+        await api.AddAsync($"/potager/v1/plantings/{planting}:finish", new { outcome = "OUTCOME_WELL" });
+        var mine = new { outcome = "OUTCOME_FAILED", finishedOn = Garden.Day(-1), saveSeed = true };
+        await Task.WhenAll(api.AddAsync($"/potager/v1/plantings/{planting}:finish", mine), api.AddAsync($"/potager/v1/plantings/{planting}:finish", mine));
+        var kept = Assert.Single((await api.ReadAsync(Seeds)).All("packets"))!;
+        Assert.Equal((planting, Garden.Day(-1)), ((string)kept["savedFrom"]!, (string)kept["packedOn"]!));
+        Assert.Equal("OUTCOME_WELL", (string)Assert.Single((await api.ReadAsync("/potager/v1/plantings")).All("plantings"))!["outcome"]!);
+    }
+
+    [Fact]
+    public async Task The_same_packets_sent_twice_go_in_once()
+    {
+        await using var foyer = await StartAsync();
+        using var api = await foyer.ApiAsync("parent");
+        var (one, two, more) = (Guid.CreateVersion7().ToString(), Guid.CreateVersion7().ToString(), Guid.CreateVersion7().ToString());
+        object[] box = [new { id = one, plantName = "Beans", variety = "Blue Lake" }, new { id = two, plantName = "Purple okra" }];
+        await Task.WhenAll(PacketsAsync(api, box), PacketsAsync(api, box));
+        // The answer was lost, and they'd thought of another by the time they pressed again.
+        var again = await PacketsAsync(api, [.. box, new { id = more, plantName = "Basil" }]);
+        Assert.Equal((one, two, more), ((string)again[0]["id"]!, (string)again[1]["id"]!, (string)again[2]["id"]!));
+        Assert.Equal(3, (await api.ReadAsync(Seeds)).All("packets").Count);
+        Assert.Equal(["packets[0].id"], await (await api.PostAsJsonAsync(Seeds + ":add", new { packets = new[] { new { id = one, plantName = "Carrots" } } }, Ct)).RefusedAsync());
+    }
+
+    /// <summary>Sown on a phone with no connection, and the packet removed before it was sent.</summary>
+    [Fact]
+    public async Task A_sowing_outlives_its_packet()
+    {
+        await using var foyer = await StartAsync();
+        using var api = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        var packet = await PacketAsync(api, new { plantName = "Beans", variety = "Blue Lake" });
+        var bed = await api.BedAsync();
+        var page = await alex.GetStringAsync("/potager/plantings/new", Ct);
+        var value = $"packet:{(string)packet["id"]!}:{(string)packet["plantId"]!}:Blue Lake";
+        Assert.Contains($"value=\"{value}\"", page);
+        (await api.DeleteAsync($"{Seeds}/{(string)packet["id"]!}", Ct)).EnsureSuccessStatusCode();
+        var form = new Dictionary<string, string>
+        {
+            ["_handler"] = "planting", ["__RequestVerificationToken"] = TokenOf().Match(page).Groups[1].Value,
+            ["Form.Id"] = Guid.CreateVersion7().ToString(), ["Form.Plant"] = value, ["Form.Left"] = "Some", ["Form.Bed"] = bed, ["Form.Started"] = Garden.Day(-1),
+        };
+        // Twice, as when the answer is lost.
+        for (var i = 0; i < 2; i++)
+        {
+            using var answer = await alex.SendAsync(new(HttpMethod.Post, "/potager/plantings/new") { Content = new FormUrlEncodedContent(form), Headers = { { "X-Foyer-Change", Guid.NewGuid().ToString() } } }, Ct);
+            Assert.EndsWith("/potager/garden", answer.Headers.Location!.ToString());
+        }
+
+        var sown = Assert.Single((await api.ReadAsync("/potager/v1/plantings")).All("plantings"))!;
+        Assert.Equal(("Beans", "Blue Lake", "", Garden.Day(-1)), ((string)sown["plantName"]!, (string)sown["variety"]!, (string)sown["packetId"]!, (string)sown["startedOn"]!));
+        // With nothing to say what it was, it can't be.
+        Assert.Contains("packet_id", await (await api.PostAsJsonAsync("/potager/v1/plantings", new { packetId = (string)packet["id"]!, bedId = bed }, Ct)).RefusedAsync());
+    }
+
+    [GeneratedRegex("name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"")]
+    private static partial Regex TokenOf();
 
     [Fact]
     public async Task A_packet_says_how_its_sowings_went()

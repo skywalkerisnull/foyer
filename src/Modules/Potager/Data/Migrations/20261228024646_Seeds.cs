@@ -154,25 +154,25 @@ public partial class _20261228024646_Seeds : Migration
             principalColumn: "id",
             onDelete: ReferentialAction.SetNull);
 
-        // How long the starting plants' seed keeps. from here on they're the family's.
+        // How long the starting plants' seed keeps, but not of one that's been renamed, perhaps to something else. from here on they're the family's.
         migrationBuilder.Sql("""
             UPDATE potager.plants p SET seed_keeps_years = k.years FROM (VALUES
-                ('018f0000-0000-7000-8000-000000000002'::uuid, 3),
-                ('018f0000-0000-7000-8000-000000000003'::uuid, 4),
-                ('018f0000-0000-7000-8000-000000000004'::uuid, 3),
-                ('018f0000-0000-7000-8000-000000000005'::uuid, 2),
-                ('018f0000-0000-7000-8000-000000000006'::uuid, 3),
-                ('018f0000-0000-7000-8000-000000000008'::uuid, 5),
-                ('018f0000-0000-7000-8000-000000000010'::uuid, 1),
-                ('018f0000-0000-7000-8000-000000000012'::uuid, 1),
-                ('018f0000-0000-7000-8000-000000000014'::uuid, 4),
-                ('018f0000-0000-7000-8000-000000000015'::uuid, 4),
-                ('018f0000-0000-7000-8000-000000000016'::uuid, 4),
-                ('018f0000-0000-7000-8000-000000000017'::uuid, 3),
-                ('018f0000-0000-7000-8000-000000000019'::uuid, 2),
-                ('018f0000-0000-7000-8000-000000000021'::uuid, 4),
-                ('018f0000-0000-7000-8000-000000000022'::uuid, 4)) AS k (id, years)
-            WHERE p.id = k.id;
+                ('018f0000-0000-7000-8000-000000000002'::uuid, 'beans', 3),
+                ('018f0000-0000-7000-8000-000000000003'::uuid, 'beetroot', 4),
+                ('018f0000-0000-7000-8000-000000000004'::uuid, 'broccoli', 3),
+                ('018f0000-0000-7000-8000-000000000005'::uuid, 'capsicums', 2),
+                ('018f0000-0000-7000-8000-000000000006'::uuid, 'carrots', 3),
+                ('018f0000-0000-7000-8000-000000000008'::uuid, 'cucumbers', 5),
+                ('018f0000-0000-7000-8000-000000000010'::uuid, 'lettuce', 1),
+                ('018f0000-0000-7000-8000-000000000012'::uuid, 'parsley', 1),
+                ('018f0000-0000-7000-8000-000000000014'::uuid, 'pumpkins', 4),
+                ('018f0000-0000-7000-8000-000000000015'::uuid, 'radishes', 4),
+                ('018f0000-0000-7000-8000-000000000016'::uuid, 'silverbeet', 4),
+                ('018f0000-0000-7000-8000-000000000017'::uuid, 'snow peas', 3),
+                ('018f0000-0000-7000-8000-000000000019'::uuid, 'sweet corn', 2),
+                ('018f0000-0000-7000-8000-000000000021'::uuid, 'tomatoes', 4),
+                ('018f0000-0000-7000-8000-000000000022'::uuid, 'zucchini', 4)) AS k (id, name_key, years)
+            WHERE p.id = k.id AND p.name_key = k.name_key;
             """);
     }
 

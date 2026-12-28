@@ -54,7 +54,8 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     private async Task<PlantingEntity?> BeforeAsync(Guid id, Planting said, CancellationToken ct)
     {
         if (await db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).FirstOrDefaultAsync(p => p.Id == id, ct) is not { } before) return null;
-        var same = (said.PlantId.Length == 0 || (Guid.TryParse(said.PlantId, out var plant) && plant == before.PlantId)) && said.PacketId == (before.PacketId?.ToString() ?? "") && Guid.TryParse(said.BedId, out var bed) && bed == before.BedId
+        var packetGone = before.PacketId is null && Guid.TryParse(said.PacketId, out var packet) && !await db.SeedPackets.AnyAsync(p => p.Id == packet, ct);
+        var same = (said.PlantId.Length == 0 || (Guid.TryParse(said.PlantId, out var plant) && plant == before.PlantId)) && (packetGone || said.PacketId == (before.PacketId?.ToString() ?? "")) && Guid.TryParse(said.BedId, out var bed) && bed == before.BedId
             && (said.StartedOn.Length == 0 || said.StartedOn == before.StartedOn.Day()) && said.Note.Trim() == before.Note;
         if (!same) Problems.Throw("id", "That one's already saved. Save again to record this as well.");
         return before;
@@ -74,9 +75,17 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     {
         var planting = await FindAsync(request.Id, context.CancellationToken);
         // Pressed twice, or by two people: the first said it.
-        if (planting.FinishedOn is not null) return new() { Planting = ToContract(planting) };
+        if (planting.FinishedOn is not null && !request.SaveSeed) return new() { Planting = ToContract(planting) };
         var problems = new Problems();
         var on = problems.Day(request.FinishedOn, "finished_on") ?? clock.Today;
+        if (planting.FinishedOn is not null)
+        {
+            problems.Check(on <= clock.Today, "finished_on", "That day hasn't come yet.");
+            problems.Throw();
+            await KeepSeedAsync(planting, on, context);
+            return new() { Planting = ToContract(planting) };
+        }
+
         problems.Check(request.Outcome != Outcome.Unspecified && Enum.IsDefined(request.Outcome), "outcome", "Say how it went.");
         foreach (var (field, says) in PlantingRules.Check(planting.StartedOn, null, on, clock.Today)) problems.Add(field, says);
         planting.Note = problems.Text($"{planting.Note}\n{request.Note}", "note", 500);
@@ -95,6 +104,19 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         }
 
         return new() { Planting = ToContract(planting) };
+    }
+
+    /// <summary>The first to finish it said how it went, but seed someone else kept from it is still theirs to record. Sent twice, it's one packet.</summary>
+    private async Task KeepSeedAsync(PlantingEntity planting, DateOnly on, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var who = await gardeners.WhoAsync(context.User(), ct);
+        await using var held = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM potager.plantings WHERE id = {planting.Id} FOR UPDATE", ct);
+        if (await db.SeedPackets.AnyAsync(p => p.SavedFrom == planting.Id && p.PackedOn == on, ct)) return;
+        db.SeedPackets.Add(SeedGrpcService.Kept(planting.Plant, planting, on, who, clock.Now));
+        await db.SaveChangesAsync(ct);
+        await held.CommitAsync(ct);
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -121,7 +143,8 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         if (add && said.PacketId.Length > 0)
         {
             packet = Guid.TryParse(said.PacketId, out var packetId) ? await db.SeedPackets.FromSql($"SELECT * FROM potager.seed_packets WHERE id = {packetId} FOR UPDATE").FirstOrDefaultAsync(ct) : null;
-            problems.Check(packet is not null, "packet_id", Gone);
+            // Gone from the box since: what went in still did.
+            problems.Check(packet is not null || said.PlantId.Length > 0, "packet_id", Gone);
         }
 
         var asked = said.PlantId.Length == 0 && packet is not null ? packet.PlantId.ToString() : said.PlantId;

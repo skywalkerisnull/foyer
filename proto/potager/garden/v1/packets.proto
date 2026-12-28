@@ -44,7 +44,7 @@ enum Advice {
 
 // A packet of seed. What it says of spacing and days overrules its plant for what's sown from it.
 message SeedPacket {
-  // Server-assigned identifier (UUID). Empty when adding.
+  // A UUID. When adding, the caller may choose it, so the same packets sent twice go in once; empty and the server does.
   string id = 1;
   // What it is. Required, unless a plant_name is given when adding.
   string plant_id = 2;
