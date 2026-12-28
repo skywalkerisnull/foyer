@@ -170,7 +170,8 @@ public sealed partial class WhoTests(Services services)
         // They were only there for the sign-in, and held nothing.
         Assert.Equal("0", await SqlAsync(data, $"SELECT count(*) FROM home.people WHERE id = '{made}'"));
 
-        // Another really is new, and an adult says so once.
+        // Another really is new, and an adult says so once. They could have been Robin.
+        await AddAsync(alex, "Robin", 1);
         var pat = await foyer.SignInAsync("pat");
         await PostAsync(pat, "/who", "/who", ("person", ""), ("to", "/"));
         var id = await SqlAsync(data, "SELECT id FROM home.people WHERE subject = 'pat'");

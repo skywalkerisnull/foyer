@@ -31,18 +31,19 @@ public partial class BoundaryTests(Services services)
     {
         await using var foyer = await Arrangement.StartAsync(services, split);
         static List<string> Inside(IEndpointRouteBuilder app) =>
-            [.. app.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().Select(e => "/" + e.RoutePattern.RawText?.TrimStart('/')).Where(p => p.StartsWith("/_", StringComparison.Ordinal)).Distinct().Order(StringComparer.Ordinal)];
-        // All there are. Another needs a proof of its own, and a line in Pipeline.IsInside.
+            [.. app.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().Select(e => "/" + e.RoutePattern.RawText?.TrimStart('/')).Where(p => p.StartsWith("/_", StringComparison.Ordinal)).Distinct().Except(["/_framework/opaque-redirect"]).Order(StringComparer.Ordinal)];
+        // All there are, but for one Blazor adds for its script, which no page here has: that's refused too. Another needs a proof of its own, and a line in Pipeline.IsInside.
         Assert.Equal(["/_models/ask", "/_models/state"], Inside(foyer.Front));
         Assert.Equal(split ? ["/_about-people/alpha"] : ["/_models/ask", "/_models/state"], Inside(foyer.Of("alpha")));
 
         using var app = await foyer.ApiAsync("parent");
         foreach (var who in new[] { foyer.NewBrowser(), await foyer.SignInAsync("alex"), app })
         {
-            foreach (var path in new[] { "/_models/ask", "/_models/state", "/_about-people/alpha", "/_about-people/beta", "/_ABOUT-people/alpha", "/%5Fabout-people/alpha", "/_parts/card", "/_assets/alpha.css", "/_anything", "/_" })
+            foreach (var path in new[] { "/_models/ask", "/_models/state", "/_about-people/alpha", "/_about-people/beta", "/_ABOUT-people/alpha", "/%5Fabout-people/alpha", "/_framework/opaque-redirect", "/_parts/card", "/_assets/alpha.css", "/_anything", "/_" })
             {
                 Assert.Equal((path, HttpStatusCode.NotFound), (path, (await who.PostAsJsonAsync(path, new { What = 1 }, Ct)).StatusCode));
-                Assert.Equal((path, true), (path, (await who.GetAsync(path, Ct)).StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed));
+                // Only posted to, so another way of asking for the front's own doors is a page there isn't, and signing in comes first.
+                if (!path.StartsWith("/_models/", StringComparison.Ordinal)) Assert.Equal((path, HttpStatusCode.NotFound), (path, (await who.GetAsync(path, Ct)).StatusCode));
             }
         }
     }
