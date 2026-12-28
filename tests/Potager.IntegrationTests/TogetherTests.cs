@@ -307,8 +307,8 @@ public partial class TogetherTests(Services services)
         Assert.DoesNotContain("error=", await LaterAsync(to, finish));
         // Its answer was lost, so it comes again; and somebody else's said otherwise.
         Assert.DoesNotContain("error=", await LaterAsync(to, finish));
-        finish["Finish.Outcome"] = "Failed";
-        Assert.Contains("error=Someone else had finished it.", await LaterAsync(to, finish));
+        (finish["Finish.Outcome"], finish["Finish.Note"]) = ("Failed", "Possums got in");
+        Assert.EndsWith("error=Someone else had finished it. You wrote: Possums got in", await LaterAsync(to, finish));
         Assert.Equal("OUTCOME_WELL", (string)(await OnlyAsync(api))["outcome"]!);
     }
 
@@ -337,9 +337,36 @@ public partial class TogetherTests(Services services)
         // Sent at once, the phone's clock isn't asked; and one that's ahead means now.
         await TickAsync("done", DateTimeOffset.UtcNow.AddDays(-5), later: false);
         Assert.Equal(0, await DueAsync());
-        await TickAsync("undo", DateTimeOffset.UtcNow.AddDays(3), later: true);
+        using (var undo = await api.PostAsJsonAsync($"/potager/v1/jobs/water-{bed}:undo", new { }, Ct)) undo.EnsureSuccessStatusCode();
         Assert.Equal(1, await DueAsync());
+        await TickAsync("done", DateTimeOffset.UtcNow.AddDays(3), later: true);
+        Assert.Equal(0, await DueAsync());
         Assert.Equal(["done_on"], await (await api.PostAsJsonAsync($"/potager/v1/jobs/water-{bed}:done", new { doneOn = Garden.Day(1) }, Ct)).RefusedAsync());
+    }
+
+    /// <summary>A page left open or kept since yesterday undoes yesterday's tick, whenever it's pressed or sent.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Undo_takes_back_the_tick_it_was_beside(bool later)
+    {
+        await using var foyer = await StartAsync();
+        using var api = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        var bed = await api.BedAsync(also: new { name = "Big pot", waterEveryDays = 1 });
+        await api.PlantingAsync("Beans", bed, 30, 30);
+        await api.AddAsync($"/potager/v1/jobs/water-{bed}:done", new { });
+        var form = await FormAsync(alex, "/potager/jobs", "water-" + bed);
+        Assert.Equal(Garden.Day(0), form["on"]);
+        // The page is a day old: its tick was yesterday's, and somebody has ticked today's since.
+        await api.AddAsync($"/potager/v1/jobs/water-{bed}:done", new { doneOn = Garden.Day(-1) });
+        (form["on"], form["at"]) = (Garden.Day(-1), DateTimeOffset.UtcNow.AddSeconds(-5).ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        using var ask = new HttpRequestMessage(HttpMethod.Post, "/potager/jobs/undo") { Content = new FormUrlEncodedContent(form) };
+        if (later) ask.Headers.Add("X-Foyer-Change", Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.Redirect, (await alex.SendAsync(ask, Ct)).StatusCode);
+        await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
+        var left = Assert.Single(await scope.ServiceProvider.GetRequiredService<PotagerDbContext>().JobTicks.ToListAsync(Ct));
+        Assert.Equal(Garden.Day(0), left.DoneOn.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
     }
 
     [Fact]

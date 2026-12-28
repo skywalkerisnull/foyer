@@ -30,7 +30,7 @@
                 <form method="post" action="/potager/plantings/@planting.Id?finish=1" @onsubmit="FinishAsync" @formname="finish" data-home="@Clock.Zone.Id" novalidate>
                     <AntiforgeryToken />
                     <Choices T="Outcome" Legend="How it went" Name="Finish.Outcome" Names="GardenText.Outcomes" Value="@(Finish?.Outcome ?? Outcome.Unspecified)" Required="true" Error="@Error("outcome")" />
-                    <Field Id="finished" Label="When" Error="@Error("finished_on")"><input class="box" type="date" id="finished" name="Finish.On" value="@(Finish?.On ?? Today)" max="@Today" aria-describedby="finished-error" /></Field>
+                    <Field Id="finished" Label="When" Error="@Error("finished_on")"><input class="box" type="date" id="finished" name="Finish.On" value="@(Finish?.On ?? Today)" required max="@Today" aria-describedby="finished-error" /></Field>
                     <Field Id="learnt" Label="Anything to remember for next time" Error="@Error("finish_note")"><input class="box" id="learnt" name="Finish.Note" value="@Finish?.Note" maxlength="300" autocomplete="off" aria-describedby="learnt-error" /></Field>
                     <div class="btns"><button class="btn">Finish</button></div>
                 </form>
@@ -56,7 +56,7 @@
                             @foreach (var b in beds) { <option value="@b.Id" selected="@(b.Id == Form.Bed)">@b.Name</option> }
                         </select>
                     </Field>
-                    <Field Id="started" Label="When it went in" Error="@Error("started_on")"><input class="box" type="date" id="started" name="Form.Started" value="@Form.Started" max="@Today" aria-describedby="started-error" /></Field>
+                    <Field Id="started" Label="When it went in" Error="@Error("started_on")"><input class="box" type="date" id="started" name="Form.Started" value="@Form.Started" required max="@Today" aria-describedby="started-error" /></Field>
                     <Field Id="ready" Label="Expected ready" Hint="Empty it to work it out from the plant again." Error="@Error("ready_on")"><input class="box" type="date" id="ready" name="Form.Ready" value="@Form.Ready" aria-describedby="ready-hint ready-error" /></Field>
                     @if (planting.FinishedOn.Length > 0)
                     {
@@ -167,7 +167,7 @@
         }
         else already = !Later.Is(Context) || Differs();
         if (errors.Count > 0) return;
-        if (Later.Is(Context)) Nav.NavigateTo(already ? Later.Refused(Page, "Someone else had finished it.") : "/potager/garden");
+        if (Later.Is(Context)) Nav.NavigateTo(already ? Later.Refused(Page, "Someone else had finished it." + (said.Note.Length > 0 ? $" You wrote: {said.Note}" : "")) : "/potager/garden");
         if (!already) return;
         // Someone got there first. Theirs stands, and what this person wrote waits in the note for them to keep.
         Form = From(planting);

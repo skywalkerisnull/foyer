@@ -32,7 +32,7 @@
                             @foreach (var b in beds) { @Option(b.Id, b.Growing.Count == 0 ? $"{b.Name} (free)" : b.Name, Form.Bed) }
                         </select>
                     </Field>
-                    <Field Id="started" Label="When it went in" Error="@Error("started_on")"><input class="box" type="date" id="started" name="Form.Started" value="@Form.Started" max="@Today" aria-describedby="started-error" /></Field>
+                    <Field Id="started" Label="When it went in" Error="@Error("started_on")"><input class="box" type="date" id="started" name="Form.Started" value="@Form.Started" required max="@Today" aria-describedby="started-error" /></Field>
                     <Field Id="start" Label="As" Hint="Not said: the way that plant is usually started." Error="@Error("start")">
                         <select class="box" id="start" name="Form.Start" aria-describedby="start-hint start-error">
                             @foreach (var (value, name) in GardenText.Starts) { <option value="@value" selected="@(Form.Start == value)">@name</option> }
