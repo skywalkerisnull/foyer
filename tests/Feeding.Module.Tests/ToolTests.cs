@@ -468,7 +468,7 @@ public class ToolTests(Containers containers)
         // Asked about others, the question says so too.
         await AlsoForTests.ReactedAsync(api, 1, home.Egg);
         var (asked, text) = await helper.AskAsync("log_solids", new { newFoods = New("Kiwi"), foodIds = new[] { home.Egg }, child = "Jay", alsoFor = new[] { "Wren" } });
-        Assert.EndsWith(Kiwi, Question(asked), StringComparison.Ordinal);
+        Assert.EndsWith("“Kiwi” goes in the household's list of foods, for every child.", Question(asked), StringComparison.Ordinal);
         Assert.Equal(Kiwi, (string)JsonNode.Parse(text)!["note"]!);
     }
 

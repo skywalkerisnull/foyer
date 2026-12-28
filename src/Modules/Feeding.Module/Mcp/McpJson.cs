@@ -101,11 +101,17 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
     public string SayAll(string words) => everyones || whose is not null ? $"For every child: {words}" : words;
 
     /// <summary>
-    /// That these foods are every child's, though they were logged for one, for the question. The answer says so too, as its note. Nothing with one child. It's so whether each was new or there already.
+    /// That these foods go in every child's list, though they're logged for one, for the question. The answer says so too, as its note. Nothing with one child. It's as true of one that was there already.
     /// To be asked for once it's known whose it is.
     /// </summary>
-    public string? Shared(IEnumerable<string> added) =>
-        note = whose is null || added.Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList() is not { Count: > 0 } names ? null : $"{Named(names)} {(names.Count > 1 ? "are" : "is")} in the household's list of foods, for every child.";
+    public string? Shared(IEnumerable<string> added)
+    {
+        var names = added.Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (whose is null || names.Count == 0) return null;
+        const string Where = "in the household's list of foods, for every child.";
+        note = $"{Named(names)} {(names.Count > 1 ? "are" : "is")} {Where}";
+        return $"{Named(names)} {(names.Count > 1 ? "go" : "goes")} {Where}";
+    }
 
     public async Task<IReadOnlyList<Baby>> ChildrenAsync(string[]? said)
     {
