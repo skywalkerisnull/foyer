@@ -1,0 +1,11 @@
+@inject FeedingClient Api
+@* Whose page or form this is, when there's more than one child it could be. With one there's nothing to say. *@
+@if (name.Length > 0)
+{
+    <p class="lead">@name</p>
+}
+
+@code {
+    private string name = "";
+    protected override async Task OnInitializedAsync() => name = await Api.NameAsync();
+}

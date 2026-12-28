@@ -10,7 +10,9 @@
   const at = when => new Intl.DateTimeFormat('sv-SE', { timeZone: zone(), dateStyle: 'short', timeStyle: 'short' }).format(when);
   const time = when => at(when).slice(11);
 
-  const label = form => {
+  // With several children, whose comes first: the bar that lists these is over every child's pages.
+  const label = form => { const name = form.elements.baby?.dataset.name; return (name ? name + ': ' : '') + what(form); };
+  const what = form => {
     const kind = LOG.exec(form.getAttribute('action'))[1], when = value(form, 'time');
     switch (value(form, '_handler')) {
       case 'log-end': return `Awake at ${time(new Date())}`;
@@ -145,13 +147,15 @@
 
   const waiting = () => {
     const mine = foyer.waiting().filter(change => LOG.test(change.url)), today = document.getElementById('today');
+    // Only this child's, or a dose the other had would be taken for theirs. The bar has them all.
+    const theirs = today ? mine.filter(change => same(change, today)) : [];
     today?.querySelector('.waits')?.remove();
-    if (today && mine.length > 0) {
+    if (theirs.length > 0) {
       const box = document.createElement('div'), list = document.createElement('ul');
       box.className = 'waits';
       box.setAttribute('role', 'status');
       box.append(Object.assign(document.createElement('p'), { textContent: 'Kept on this phone, not sent yet' }), list);
-      for (const change of mine) list.append(Object.assign(document.createElement('li'), { textContent: change.label }));
+      for (const change of theirs) list.append(Object.assign(document.createElement('li'), { textContent: change.label }));
       today.querySelector('.head').prepend(box);
     }
 

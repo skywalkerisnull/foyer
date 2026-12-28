@@ -3,6 +3,7 @@ using Feeding.Data;
 using Feeding.Module.Tests.Api;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace Feeding.Module.Tests;
@@ -200,6 +201,11 @@ public class MoveTests(Containers containers)
         Assert.Contains(Says, await HomeAsync(), StringComparison.Ordinal);
         var baby = await api.GetAsync<Baby>("baby");
         Assert.True(baby.DetailsLost);
+        // Each start warns of it, and never says what's in it.
+        var heard = new Heard(app.Services);
+        await new FeedingModule().MigrateAsync(heard, Ct);
+        Assert.Contains("couldn't be read", Assert.Single(heard.Said), StringComparison.Ordinal);
+        Assert.DoesNotContain("Invented", heard.Said[0], StringComparison.Ordinal);
         // A name alone isn't what's missing.
         baby.Name = "Invented";
         baby = await api.PutAsync<Baby>("baby", baby);
@@ -228,5 +234,18 @@ public class MoveTests(Containers containers)
         Assert.Equal(["0"], await ReadAsync(database, "SELECT count(*) FROM information_schema.columns WHERE column_name = 'BabyId'"));
         Assert.Equal(["1"], await ReadAsync(database, """SELECT count(*) FROM "AppSettings" WHERE "Key" = 'BabyProfile'"""));
         Assert.Equal([BeforeBabies], await ReadAsync(database, """SELECT max("MigrationId") FROM "__EFMigrationsHistory" """));
+    }
+
+    /// <summary>The app's own services, but for the module's logger.</summary>
+    private sealed class Heard(IServiceProvider app) : IServiceProvider, ILogger<FeedingModule>
+    {
+        public List<string> Said { get; } = [];
+        public object? GetService(Type type) => type == typeof(ILogger<FeedingModule>) ? this : app.GetService(type);
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel level) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (level == LogLevel.Warning) Said.Add(formatter(state, exception));
+        }
     }
 }

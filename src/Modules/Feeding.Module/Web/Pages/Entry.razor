@@ -8,7 +8,7 @@
 @if (fields is not null)
 {
     <div class="wrap narrow fd">
-        <div class="head"><h1>@Title</h1></div>
+        <div class="head"><h1>@Title</h1><WhosePage /></div>
         <Clashed With="clash" />
         <section><LogForm Kind="@Kind" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@at.Url(Here)" Back="@at.Url()" /></section>
         @if (open is not null)
@@ -39,7 +39,7 @@
     {
         if (!Web.Corrections.Kinds.Contains(Kind)) throw new ApiNotFoundException();
         Rights.Need(Kind);
-        at = TimelineAt.Of(Context.Request.Query);
+        at = TimelineAt.Of(Context.Request.Query) with { Baby = await Api.OneOfSeveralAsync() };
         var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
         try
         {

@@ -7,7 +7,7 @@
 @if (all is not null && lumen is not null)
 {
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
-        <div class="head"><h1>Lumen</h1></div>
+        <div class="head"><h1>Lumen</h1><WhosePage /></div>
         @if (Deleted is { } gone)
         {
             <div class="done" role="status"><Icon Name="check" /><span>Conversation deleted</span>

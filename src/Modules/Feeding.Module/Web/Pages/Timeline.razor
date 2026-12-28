@@ -6,7 +6,7 @@
 @if (entries is not null)
 {
     <div class="wrap fd" id="timeline" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
-        <div class="head"><h1>Timeline</h1></div>
+        <div class="head"><h1>Timeline</h1><WhosePage /></div>
         @if (said is not null)
         {
             <div class="done" role="status"><Icon Name="check" /><span>@said</span>
@@ -40,6 +40,10 @@
         <details class="sift-by" open="@(at.Kinds.Count > 0 || at.Deleted || at.From is not null)">
             <summary><Icon Name="search" />Filter@(at.Kinds.Count > 0 ? $": {at.Kinds.Count} of {Marks.Kinds.Count} kinds" : "")</summary>
             <form method="get" action="/feeding/timeline">
+                @if (at.Baby is { } baby)
+                {
+                    <input type="hidden" name="@CurrentBaby.Field" value="@baby" />
+                }
                 <input type="hidden" name="view" value="@at.View" />
                 <input type="hidden" name="days" value="@at.Days" />
                 <fieldset>
@@ -95,7 +99,7 @@
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
-        at = TimelineAt.Of(Context.Request.Query);
+        at = TimelineAt.Of(Context.Request.Query) with { Baby = await Api.OneOfSeveralAsync() };
         (first, last) = at.Shown(Home.Today);
         var parts = Done?.Split('-') ?? [];
         if (parts is ["deleted", var kind, var id] && Corrections.Kinds.Contains(kind) && int.TryParse(id, out var gone)) (said, undo) = ($"{Marks.NameOf(kind)} deleted", (kind, gone));

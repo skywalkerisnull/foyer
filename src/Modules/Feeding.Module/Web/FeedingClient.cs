@@ -32,7 +32,7 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     public Task<IReadOnlyList<Baby>> BabiesAsync() => whose.AllAsync(ListAsync);
 
     /// <summary>For a form to carry. Sent without one and refused, it's the only child there is, or it stays without.</summary>
-    public async Task<int?> WhoseAsync() => await whose.IdAsync(ListAsync) ?? ((await BabiesAsync()).Where(b => !b.PutAway).Take(2).ToList() is [var one] ? one.Id : null);
+    public async Task<int?> WhoseAsync() => await whose.IdAsync(ListAsync) ?? (await BabiesAsync() is [var one] ? one.Id : null);
 
     /// <summary>For what goes child by child.</summary>
     public IDisposable Only(Baby baby) => whose.Only(baby.Id);
@@ -40,8 +40,14 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     /// <summary>The child a page is about, for its script to ask again about the same one. Null until something has been asked.</summary>
     public int? Baby => whose.Known;
 
-    /// <summary>For the end of an address, when there's more than one child to tell apart.</summary>
-    public async Task<string> AddressAsync() => await WhoseAsync() is { } baby && (await BabiesAsync()).Count(b => !b.PutAway) > 1 ? $"{CurrentBaby.Field}={baby}" : "";
+    /// <summary>The child, when there's more than one to tell apart. One who's put away counts: their records are still here, and may be what's shown.</summary>
+    public async Task<int?> OneOfSeveralAsync() => (await BabiesAsync()).Count > 1 ? await WhoseAsync() : null;
+
+    /// <summary>For the end of an address, when it has to say which.</summary>
+    public async Task<string> AddressAsync() => await OneOfSeveralAsync() is { } baby ? $"{CurrentBaby.Field}={baby}" : "";
+
+    /// <summary>What the child is called where it has to be said, or nothing.</summary>
+    public async Task<string> NameAsync() => await OneOfSeveralAsync() is { } id && await BabiesAsync() is var all && all.FirstOrDefault(b => b.Id == id) is { } baby ? Words.Name(all, baby) + (baby.PutAway ? ", put away" : "") : "";
 
     public async Task<IReadOnlyList<Baby>> BabiesWithDeletedAsync(CancellationToken ct) => (await base.SendAsync<ListBabiesResponse>(HttpMethod.Get, At + "babies?show_deleted=true", null, ct)).Babies;
     public Task<Baby> AddAsync(Baby baby, CancellationToken ct) => base.SendAsync<Baby>(HttpMethod.Post, At + "babies", baby, ct);

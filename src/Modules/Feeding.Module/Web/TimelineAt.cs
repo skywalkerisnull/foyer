@@ -7,7 +7,8 @@ namespace Feeding.Module.Web;
 /// <summary>What the timeline shows. It's all in the address, so a reload, Back or a shared link shows the same.</summary>
 /// <param name="From">The first day, where someone chose one. Otherwise it's <paramref name="Days"/> up to <paramref name="Day"/>.</param>
 /// <param name="Kinds">Only these. None is every kind.</param>
-public sealed record TimelineAt(DateOnly? From, DateOnly? Day, int Days, string View, IReadOnlyList<int> Kinds, bool Deleted)
+/// <param name="Baby">Whose, when there are several: another tab may be about another child.</param>
+public sealed record TimelineAt(DateOnly? From, DateOnly? Day, int Days, string View, IReadOnlyList<int> Kinds, bool Deleted, int? Baby)
 {
     private const int Most = 90;
     public static readonly IReadOnlyList<(string Id, string Name)> Views = [("list", "List"), ("ribbon", "Ribbon"), ("lanes", "Lanes")];
@@ -19,7 +20,8 @@ public sealed record TimelineAt(DateOnly? From, DateOnly? Day, int Days, string 
         int.TryParse(query["days"], NumberStyles.None, CultureInfo.InvariantCulture, out var days) && Stretches.Contains(days) ? days : Stretches[0],
         Views.Any(v => v.Id == query["view"]) ? query["view"].ToString() : "ribbon",
         [.. query["kind"].Select(k => int.TryParse(k, NumberStyles.None, CultureInfo.InvariantCulture, out var kind) && kind > 0 && System.Enum.IsDefined((EntryKind)kind) ? kind : 0).Where(k => k > 0).Distinct().Order()],
-        query["deleted"] == "true");
+        query["deleted"] == "true",
+        int.TryParse(query[CurrentBaby.Field], NumberStyles.None, CultureInfo.InvariantCulture, out var baby) ? baby : null);
 
     private static DateOnly? Date(string? sent) => DateOnly.TryParseExact(sent, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) && d.Year is >= 2001 and < 9998 ? d : null;
 
@@ -44,6 +46,7 @@ public sealed record TimelineAt(DateOnly? From, DateOnly? Day, int Days, string 
         query.Add($"view={View}");
         query.AddRange(Kinds.Select(k => $"kind={k}"));
         if (Deleted) query.Add("deleted=true");
+        if (Baby is { } baby) query.Add($"{CurrentBaby.Field}={baby}");
         if (done is not null) query.Add($"done={done}");
         return path + "?" + string.Join('&', query);
     }

@@ -9,7 +9,7 @@
 @if (at is not null && chart is not null)
 {
     <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
-        <div class="head"><h1>@at.Title</h1></div>
+        <div class="head"><h1>@at.Title</h1><WhosePage /></div>
         <div class="tl-bar">
             <nav class="seg tight" aria-label="How long">
                 @foreach (var (id, name) in at.Ranges)
@@ -105,6 +105,7 @@
             return;
         }
 
+        at = at with { Baby = await Api.OneOfSeveralAsync() };
         chart = await Maker.MakeAsync(at, Context.RequestAborted);
         if (at.Range.Length == 0) at = at with { Range = chart.Range ?? at.Ranges[0].Id };
     }

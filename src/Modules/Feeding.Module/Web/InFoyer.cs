@@ -68,7 +68,7 @@ internal static class EachChild
 {
     public static async Task<IReadOnlyList<(Baby Baby, string Name, string Address)>> OfAsync(FeedingClient api)
     {
-        var all = (await api.BabiesAsync()).Where(b => !b.PutAway).ToList();
-        return [.. all.Select((b, n) => all.Count == 1 ? (b, "", "") : (b, b.Name.Length > 0 ? b.Name : $"child {n + 1}", $"?{CurrentBaby.Field}={b.Id}"))];
+        var (all, shown) = (await api.BabiesAsync(), (await api.BabiesAsync()).Where(b => !b.PutAway).ToList());
+        return [.. shown.Select(b => shown.Count == 1 ? (b, "", "") : (b, Words.Name(all, b), $"?{CurrentBaby.Field}={b.Id}"))];
     }
 }

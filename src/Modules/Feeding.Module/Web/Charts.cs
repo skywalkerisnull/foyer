@@ -74,6 +74,8 @@ public sealed record ChartAt(string Name, string Range, string View, DateOnly La
         ("nursery", "Nursery", "How warm the room is"),
     ];
 
+    /// <summary>Whose, when there are several: another tab may be about another child.</summary>
+    public int? Baby { get; init; }
     public string Title => All.First(c => c.Name == Name).Title;
     public bool ByAge => Name == "growth";
     public int Days => Range switch { "30" => 30, "90" => 90, "year" => 364, _ => 7 };
@@ -100,5 +102,5 @@ public sealed record ChartAt(string Name, string Range, string View, DateOnly La
         };
     }
 
-    public string Url(DateOnly today) => $"/feeding/charts/{Name}?range={Range}{(View.Length > 0 ? $"&view={View}" : "")}{(Last < today ? $"&to={Last:yyyy-MM-dd}" : "")}";
+    public string Url(DateOnly today) => $"/feeding/charts/{Name}?range={Range}{(View.Length > 0 ? $"&view={View}" : "")}{(Last < today ? $"&to={Last:yyyy-MM-dd}" : "")}{(Baby is { } baby ? $"&{CurrentBaby.Field}={baby}" : "")}";
 }

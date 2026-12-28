@@ -126,6 +126,44 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     }
 
     [Fact]
+    public async Task What_waits_for_one_child_isnt_among_anothers_records()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        int second;
+        using (var api = await app.ApiAsync())
+        {
+            await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+            await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+            second = (await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() })).Id;
+        }
+
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        // The forms were kept while it was about the first, and Today since, about the second.
+        await page.GotoAsync(app.Address + $"feeding/today?baby={second}", new() { WaitUntil = WaitUntilState.NetworkIdle });
+        await page.GotoAsync(app.Address + "feeding/today", new() { WaitUntil = WaitUntilState.NetworkIdle });
+        await page.WaitForFunctionAsync($"async () => (await (await (await caches.open('foyer-pages-v1')).match('/feeding/today')).text()).includes('data-baby=\"{second}\"')");
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/dose");
+        Assert.Equal("1", await page.Locator("#main form [name=baby]").First.InputValueAsync());
+        await page.Locator("input[name=time]").FillAsync("00:01");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{second}");
+        // The bar over every page has it, and says whose it is. The other's records don't.
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("Wren: Panadol 00:01");
+        await Expect(page.Locator("#today [data-medicine]")).ToContainTextAsync("As of ");
+        await Expect(page.Locator("#today .waits")).ToHaveCountAsync(0);
+        await BackAsync(app, visit);
+        using var after = await app.ApiAsync();
+        Assert.Single((await after.GetAsync<ListDosesResponse>("doses?baby_id=1")).Doses);
+        Assert.Empty((await after.GetAsync<ListDosesResponse>($"doses?baby_id={second}")).Doses);
+        // Sent meanwhile, and still the child they were looking at.
+        await page.GotoAsync(app.Address + "feeding/today");
+        await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{second}");
+    }
+
+    [Fact]
     public async Task A_dose_sent_later_is_recorded_and_said_to_be_early()
     {
         await using var app = await FeedingApp.StartAsync(Containers);

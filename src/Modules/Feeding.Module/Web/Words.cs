@@ -5,6 +5,9 @@ namespace Feeding.Module.Web;
 /// <summary>Records in a few words.</summary>
 internal static class Words
 {
+    /// <summary>What a child is called: their name, or which of them they are.</summary>
+    public static string Name(IReadOnlyList<Baby> all, Baby baby) => baby.Name.Length > 0 ? baby.Name : $"Child {all.TakeWhile(b => b.Id != baby.Id).Count() + 1}";
+
     public static string Of(Feed f) => List(
         f.Breast ? f.HasBreastMinutes ? $"Breast {f.BreastMinutes} min" : "Breast" : "",
         f.Ebm ? $"Expressed {Amount(f.HasEbmMl ? f.EbmMl : null, f.EbmNote)}".TrimEnd() : "",

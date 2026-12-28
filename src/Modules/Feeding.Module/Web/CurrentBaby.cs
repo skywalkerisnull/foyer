@@ -6,7 +6,7 @@ namespace Feeding.Module.Web;
 
 /// <summary>
 /// Which child this request is about, for every call its <see cref="FeedingClient"/> makes. A page shows the one its address says (<c>?baby=</c>), or the
-/// one last looked at (a cookie), or the first. A form is for the child it carries and no other: without one nothing is sent, and the API refuses when there
+/// one last looked at (a cookie), or the first; one who's been put away only when its address says so. A form is for the child it carries and no other: without one nothing is sent, and the API refuses when there
 /// are several. So does an assistant's call, or anything else that's no page.
 /// </summary>
 public sealed class CurrentBaby(IHttpContextAccessor accessor)
@@ -39,7 +39,8 @@ public sealed class CurrentBaby(IHttpContextAccessor accessor)
         if (http.Request.HasFormContentType)
         {
             var form = Number((await http.Request.ReadFormAsync(http.RequestAborted))[Field]);
-            if (form is { } theirs) Remember(http, theirs);
+            // Not one a phone kept and sends later: that's nobody choosing, and they may have gone on to another child since.
+            if (form is { } theirs && !http.Request.Headers.ContainsKey("X-Foyer-Change")) Remember(http, theirs);
             return form;
         }
 
@@ -48,11 +49,11 @@ public sealed class CurrentBaby(IHttpContextAccessor accessor)
         if (Number(http.Request.Query[Field]) is { } asked)
         {
             // Not by a page that only keeps itself up to date.
-            if (all.Any(b => b.Id == asked) && !http.Request.Headers.ContainsKey("X-Foyer-Live")) Remember(http, asked);
+            if (all.Any(b => b.Id == asked && !b.PutAway) && !http.Request.Headers.ContainsKey("X-Foyer-Live")) Remember(http, asked);
             return asked;
         }
 
-        return Number(http.Request.Cookies[Cookie]) is { } last && all.Any(b => b.Id == last) ? last : all.FirstOrDefault(b => !b.PutAway)?.Id;
+        return Number(http.Request.Cookies[Cookie]) is { } last && all.Any(b => b.Id == last && !b.PutAway) ? last : all.FirstOrDefault(b => !b.PutAway)?.Id;
     }
 
     private static int? Number(string? said) => int.TryParse(said, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;

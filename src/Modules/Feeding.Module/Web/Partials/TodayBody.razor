@@ -7,7 +7,7 @@
 {
     <div class="wrap two fd" id="today" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <h1 class="unseen">Today</h1>
-        <div class="head">
+        <div class="head"><WhosePage />
             <div class="nows" id="live-last" data-fresh>
                 <NowTile Kind="sleep">
                     @if (today.CurrentSleep is { } asleep)

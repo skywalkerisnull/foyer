@@ -5,7 +5,7 @@
 @if (today is not null)
 {
     <section class="fd" data-now="@Home.ServerTime">
-        <div class="sh"><h2>Feeding@(whose.Length > 0 && name.Length > 0 ? $", {name}" : "")</h2><a href="/feeding/today@(whose)">Today</a></div>
+        <div class="sh"><h2>Feeding@(name.Length > 0 ? $", {name}" : "")</h2><a href="/feeding/today@(whose)">Today</a></div>
         @if (today.LastFeed is { } feed)
         {
             <p>Last feed</p>
@@ -40,6 +40,6 @@
         today = await Api.TodayAsync(Home.Zone.Id, default);
         if (await Api.AddressAsync() is not { Length: > 0 } address) return;
         // Not left to be guessed when there's more than one.
-        (whose, name) = ("?" + address, (await Api.BabiesAsync()).FirstOrDefault(b => b.Id == Api.Baby)?.Name ?? "");
+        (whose, name) = ("?" + address, await Api.NameAsync());
     }
 }

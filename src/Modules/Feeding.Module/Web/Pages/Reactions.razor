@@ -7,7 +7,7 @@
 @if (reactions is not null)
 {
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
-        <div class="head"><h1>Reactions</h1></div>
+        <div class="head"><h1>Reactions</h1><WhosePage /></div>
         <PhoneFirst />
         <section id="live-reactions" data-fresh>
             @if (reactions.Count == 0)

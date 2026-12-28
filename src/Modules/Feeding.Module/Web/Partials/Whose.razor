@@ -2,10 +2,12 @@
 @* In every form that's sent: the child it's for. Also while there's only one, so that a form kept on a phone is still theirs once there's another. *@
 @if (baby is { } id)
 {
-    <input type="hidden" name="@CurrentBaby.Field" value="@id" />
+    <input type="hidden" name="@CurrentBaby.Field" value="@id" data-name="@(name.Length > 0 ? name : null)" />
 }
 
 @code {
     private int? baby;
-    protected override async Task OnInitializedAsync() => baby = await Api.WhoseAsync();
+    /// <summary>For what's kept on a phone to say whose it is, when there are several.</summary>
+    private string name = "";
+    protected override async Task OnInitializedAsync() => (baby, name) = (await Api.WhoseAsync(), await Api.NameAsync());
 }

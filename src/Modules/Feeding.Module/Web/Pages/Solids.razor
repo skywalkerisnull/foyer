@@ -7,7 +7,7 @@
 @if (allergens is not null)
 {
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
-        <div class="head"><h1>Solids</h1></div>
+        <div class="head"><h1>Solids</h1><WhosePage /></div>
         <div class="btns">@if (Rights.Log)
         {
             <a class="btn p" href="/feeding/log/solids"><Icon Name="plus" />Log solids</a>

@@ -7,7 +7,7 @@
 @if (foods is not null)
 {
     <div class="wrap narrow fd finds" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
-        <div class="head"><h1>Foods and meals</h1></div>
+        <div class="head"><h1>Foods and meals</h1><WhosePage /></div>
         @if (said is not null)
         {
             <div class="done" role="status"><Icon Name="@(Done == "taken" ? "bell" : "check")" /><span>@said</span>

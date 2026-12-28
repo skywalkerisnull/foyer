@@ -112,6 +112,111 @@ public class ChildrenPagesTests(Containers containers)
         Assert.Contains("Vitamin D for Jay", one, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task One_put_away_is_shown_only_when_asked_for_and_then_by_name()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        await api.PostAsync<Feed>($"feeds?baby_id={second}", new Feed { Formula = true, FormulaMl = 222 });
+        var browser = await app.SignInAsync("sam");
+        // With two, each page says whose it is.
+        Assert.Contains("Jay", Browsing.Words(await browser.PageAsync($"/feeding/today?baby={second}")), StringComparison.Ordinal);
+        await ChildrenTests.PutAwayAsync(api, second);
+
+        // This browser last looked at the one who's now put away.
+        Assert.DoesNotContain("222", await browser.PageAsync("/"), StringComparison.Ordinal);
+        var today = await browser.PageAsync("/feeding/today");
+        Assert.Contains("data-baby=\"1\"", today, StringComparison.Ordinal);
+        Assert.DoesNotContain("222", today, StringComparison.Ordinal);
+        Assert.Equal("1", Baby(await browser.PageAsync("/feeding/log/feed"), "log-feed"));
+
+        // Asked for, it's them, and it says so. What's opened from there is theirs too.
+        var theirs = await browser.PageAsync($"/feeding/today?baby={second}");
+        Assert.Contains("222", theirs, StringComparison.Ordinal);
+        Assert.Contains("Jay, put away", Browsing.Words(theirs), StringComparison.Ordinal);
+        Assert.Contains($"/feeding/log/feed?baby={second}", theirs, StringComparison.Ordinal);
+        foreach (var path in (string[])["log/feed", "log/dose", "log/feed/panel", "timeline", "medicines", "charts/intake"])
+            Assert.Contains("Jay, put away", Browsing.Words(await browser.PageAsync($"/feeding/{path}?baby={second}")), StringComparison.Ordinal);
+        Assert.Contains("data-baby=\"1\"", await browser.PageAsync("/feeding/today"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task What_a_phone_sends_later_isnt_someone_choosing()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var second = await ChildrenTests.SecondAsync(api);
+        var browser = await app.SignInAsync("sam");
+        var (action, fields) = Browsing.Form(await browser.PageAsync("/feeding/log/feed?baby=1"), "log-feed", ("breast_minutes", "12"));
+        await browser.PageAsync($"/feeding/today?baby={second}");
+        using var late = await browser.SendAsync(new HttpRequestMessage(HttpMethod.Post, action) { Headers = { { "X-Foyer-Change", Rest.NewId() } }, Content = new FormUrlEncodedContent(fields) }, Ct);
+        Assert.DoesNotContain("error=", late.Headers.Location!.ToString(), StringComparison.Ordinal);
+        Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds?baby_id=1")).Feeds);
+        Assert.Equal($"{second}", Baby(await browser.PageAsync("/feeding/log/feed"), "log-feed"));
+    }
+
+    /// <summary>Another tab may have gone on to another child since.</summary>
+    [Fact]
+    public async Task Moving_about_a_chart_or_the_timeline_stays_with_the_child()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Feed>("feeds?baby_id=1", new Feed { Formula = true, FormulaMl = 111 });
+        string[] pages = ["/feeding/charts/intake", "/feeding/charts/sleep", "/feeding/timeline?view=list&days=30"];
+        var browser = await app.SignInAsync("sam");
+        foreach (var path in pages) Assert.DoesNotMatch("[?;]baby=|<form method=\"get\"[^>]*>\\s*<input type=\"hidden\" name=\"baby\"", await browser.PageAsync(path));
+        var second = await ChildrenTests.SecondAsync(api);
+        await api.PostAsync<Feed>($"feeds?baby_id={second}", new Feed { Formula = true, FormulaMl = 222 });
+        await browser.PageAsync($"/feeding/today?baby={second}");
+        List<string> links = [];
+        foreach (var path in pages)
+        {
+            var html = await browser.PageAsync(path + (path.Contains('?', StringComparison.Ordinal) ? "&" : "?") + "baby=1");
+            var main = html[html.IndexOf("<div class=\"wrap", StringComparison.Ordinal)..];
+            links.AddRange(Regex.Matches(main, "href=\"(/feeding/(?:charts|timeline|lumen)[^\"]*)\"").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)));
+            if (path.Contains("timeline", StringComparison.Ordinal)) Assert.Matches("<form method=\"get\"[^>]*>\\s*<input type=\"hidden\" name=\"baby\" value=\"1\"", main);
+        }
+
+        Assert.True(links.Count > 15, $"{links.Count}");
+        Assert.All(links, l => Assert.Contains("baby=1", l, StringComparison.Ordinal));
+        await browser.PageAsync($"/feeding/today?baby={second}");
+        var figures = await browser.PageAsync(links.Single(l => l.StartsWith("/feeding/charts/intake/figures", StringComparison.Ordinal)));
+        Assert.Contains("111", figures, StringComparison.Ordinal);
+        Assert.DoesNotContain("222", figures, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Search_and_a_late_dose_say_whose()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        var medicine = await api.PostAsync<Medicine>("medicines?baby_id=1", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        var (once, early) = (Rest.NewId(), Rest.NewId());
+        await api.PostAsync<Dose>("doses?baby_id=1", new Dose { MedicineId = medicine.Id, ClientId = once, Time = Rest.Ago(1) });
+        await api.PostAsync<Dose>("doses?baby_id=1", new Dose { MedicineId = medicine.Id, ClientId = early });
+        await api.PostAsync<Event>($"events?baby_id={second}", new Event { Title = "Panadol spat out", Category = EventCategory.Other });
+        var browser = await app.SignInAsync("sam");
+        using var answer = await browser.SubmitAsync(await browser.PageAsync("/search"), "search", ("q", "panadol"));
+        var found = await answer.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Wren: Medicine, last given", Browsing.Words(found), StringComparison.Ordinal);
+        Assert.Contains("Jay: Medicine, never given", Browsing.Words(found), StringComparison.Ordinal);
+        Assert.Contains("Jay: Event", Browsing.Words(found), StringComparison.Ordinal);
+        Assert.DoesNotContain("Wren: Event", Browsing.Words(found), StringComparison.Ordinal);
+        Assert.Contains($"/feeding/log/dose?medicine={medicine.Id}&baby={second}", WebUtility.HtmlDecode(found), StringComparison.Ordinal);
+
+        // Whichever child is being looked at when it's sent.
+        await browser.PageAsync($"/feeding/today?baby={second}");
+        Assert.Contains("Wren: Panadol at", Browsing.Words(await browser.PageAsync($"/feeding/doses/late?id={early}")), StringComparison.Ordinal);
+        // The same medicine for the other isn't early.
+        var theirs = Rest.NewId();
+        await api.PostAsync<Dose>($"doses?baby_id={second}", new Dose { MedicineId = medicine.Id, ClientId = theirs });
+        Assert.DoesNotContain("Panadol", await browser.PageAsync($"/feeding/doses/late?id={theirs}"), StringComparison.Ordinal);
+    }
+
     /// <summary>One that forgot would be refused as soon as there are two, or be another's.</summary>
     [Fact]
     public void Every_form_thats_sent_carries_the_child()

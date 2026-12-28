@@ -7,7 +7,7 @@
 @if (events is not null)
 {
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
-        <div class="head"><h1>Events</h1></div>
+        <div class="head"><h1>Events</h1><WhosePage /></div>
         @if (Rights.Log)
         {
             <div class="btns"><a class="btn p" href="/feeding/log/event"><Icon Name="plus" />Log an event</a></div>

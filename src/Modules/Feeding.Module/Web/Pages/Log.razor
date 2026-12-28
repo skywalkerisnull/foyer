@@ -8,14 +8,14 @@
 @if (posted is not null)
 {
     <div class="wrap narrow fd" data-zone="@Home.Zone.Id">
-        <div class="head"><h1>@LogForm.TitleOf(Kind)</h1></div>
+        <div class="head"><h1>@LogForm.TitleOf(Kind)</h1><WhosePage /></div>
         @if (children.Count > 0)
         {
             <p class="wrong" role="alert">That didn't say which child it was for, so nothing was saved. Choose, and enter it again.</p>
             <div class="btns">
-                @foreach (var (child, n) in children.Select((c, n) => (c, n + 1)))
+                @foreach (var child in children)
                 {
-                    <a class="btn" href="/feeding/log/@Kind?baby=@child.Id">@(child.Name.Length > 0 ? child.Name : $"Child {n}")</a>
+                    <a class="btn" href="/feeding/log/@Kind?baby=@child.Id">@Words.Name(children, child)</a>
                 }
             </div>
         }
@@ -43,7 +43,7 @@
     {
         if (!Logbook.Kinds.Contains(Kind)) throw new ApiNotFoundException();
         Rights.Need(Kind);
-        if (Unsaid) children = [.. (await Api.BabiesAsync()).Where(b => !b.PutAway)];
+        if (Unsaid) children = await Api.BabiesAsync();
         if (Context.Request.HasFormContentType && await Api.WhoseAsync() is null) Nav.NavigateTo($"/feeding/log/{Kind}?{(Later ? "error=" + Uri.EscapeDataString("It doesn't say which child it's for. Enter it again.") : "unsaid=true")}");
         posted = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : Book.Fresh(Food, Date);
     }
@@ -58,6 +58,6 @@
         // The queue takes a page for a success, whatever is written on it.
         if (outcome.Said is null && later) Nav.NavigateTo($"/feeding/log/{Kind}?error={Uri.EscapeDataString(string.Join(" ", outcome.Errors.Values))}");
         else if (outcome.Said is null) errors = outcome.Errors;
-        else Nav.NavigateTo("/feeding/today");
+        else Nav.NavigateTo("/feeding/today" + (await Api.AddressAsync() is { Length: > 0 } whose ? "?" + whose : ""));
     }
 }

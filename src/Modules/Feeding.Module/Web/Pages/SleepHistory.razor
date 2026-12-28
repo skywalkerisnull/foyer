@@ -8,7 +8,7 @@
 @if (sleeps is not null)
 {
     <div class="wrap narrow fd" id="sleep" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
-        <div class="head"><h1>Sleep</h1></div>
+        <div class="head"><h1>Sleep</h1><WhosePage /></div>
         <div class="col" id="live-sleep" data-fresh>
             <section>
                 @if (average is { } minutes)
