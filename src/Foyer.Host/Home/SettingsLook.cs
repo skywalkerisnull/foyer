@@ -16,14 +16,16 @@ public sealed record SettingsView(string? Search, bool Changed, string Page = "/
     public static SettingsView Of(string? search, string? show) => new(search?.Trim() is { Length: > 0 } said ? said[..Math.Min(said.Length, 80)] : null, show == "changed");
 
     /// <param name="saved">The id on the page of what was just changed: the address goes to it, so that a browser without JavaScript does too.</param>
-    public string Address(string? error = null, string? saved = null)
+    /// <param name="refused">The id of what a change was refused for, where the page says why beside it.</param>
+    public string Address(string? error = null, string? saved = null, string? refused = null)
     {
         var said = new List<string>();
         if (Search is { } q) said.Add("q=" + Uri.EscapeDataString(q));
         if (Changed) said.Add("show=changed");
         if (error is not null) said.Add("error=" + Uri.EscapeDataString(error));
         if (saved is not null) said.Add("saved=" + Uri.EscapeDataString(saved));
-        return (said.Count == 0 ? Page : Page + "?" + string.Join('&', said)) + (saved is null ? "" : "#" + Uri.EscapeDataString(saved));
+        if (refused is not null) said.Add("refused=" + Uri.EscapeDataString(refused));
+        return (said.Count == 0 ? Page : Page + "?" + string.Join('&', said)) + ((saved ?? refused) is { } at ? "#" + Uri.EscapeDataString(at) : "");
     }
 }
 

@@ -55,6 +55,17 @@ public sealed partial class SettingsPageTests
         Assert.Equal(says, RunningLook.Seen(Sent(row)["seen"]));
     }
 
+    /// <summary>The row is open, and says why just above the box, where the page then goes.</summary>
+    [Fact]
+    public async Task A_refused_change_is_told_of_in_its_own_row()
+    {
+        var seats = Setting.Number("odd.s", null, "Seats", "At the table.", 4, 1, 12);
+        var row = await DrawAsync<RunningRow>(new() { ["Of"] = Running(seats, "4"), ["Zone"] = Brisbane, ["Wrong"] = "Nothing was changed." });
+        Assert.Matches("<details[^>]* open", row);
+        Assert.Matches("<p class=\"note wrong\" role=\"alert\" tabindex=\"-1\" data-land[^>]*>Nothing was changed.</p>\\s*<form class=\"setting part\"", row);
+        Assert.DoesNotContain("role=\"alert\"", await RunningAsync(Running(seats, "4")));
+    }
+
     [Fact]
     public async Task What_the_home_may_choose_is_limited_without_choosing_for_it()
     {

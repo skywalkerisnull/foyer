@@ -8,7 +8,7 @@
 {
     <div class="wrap narrow">
         <div class="head"><h1>Running Foyer</h1><p class="n">What holds for everyone who uses it. What the home decides is in <a href="/settings">Settings</a>.</p></div>
-        @if (Error is { Length: > 0 }) { <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p> }
+        @if (Wrong is not null && !shown.Contains(Refused ?? "")) { <p class="note wrong" role="alert" tabindex="-1">@Wrong</p> }
         @if (Saved is { Length: > 0 } && !shown.Contains(Saved)) { <p class="note" role="status">Saved.</p> }
         <form class="find" method="get" action="/running" role="search">
             <label for="find">Find a setting</label>
@@ -38,7 +38,7 @@
         {
             <section>
                 <h2>@NameOf(group.Part)</h2>
-                @foreach (var s in group.Settings) { <RunningRow @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" Open="!all.Ignoring" /> }
+                @foreach (var s in group.Settings) { <RunningRow @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" Wrong="@(Refused == s.Id ? Wrong : null)" Open="!all.Ignoring" /> }
             </section>
         }
         @if (view.IsAll)
@@ -56,8 +56,10 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] public string? Error { get; set; }
     [SupplyParameterFromQuery] public string? Saved { get; set; }
+    [SupplyParameterFromQuery] public string? Refused { get; set; }
     [SupplyParameterFromQuery] public string? Q { get; set; }
     [SupplyParameterFromQuery] public string? Show { get; set; }
+    private string? Wrong => Error is { Length: > 0 } said ? said[..Math.Min(said.Length, 300)] : null;
     private SettingsView view = SettingsView.All;
     private ListRunningSettingsResponse? all;
     private IReadOnlyList<RunningLook.Group> groups = [];

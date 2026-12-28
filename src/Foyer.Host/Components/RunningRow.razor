@@ -1,6 +1,6 @@
 @* One setting as whoever runs Foyer sees it: what it is and why, and folded under that, what they can say of it. *@
 @using Kind = Foyer.Contracts.Home.V1.SettingKind
-<details class="running" id="@Of.Id" open="@(Saved == Of.Id || Of.Trial is not null)">
+<details class="running" id="@Of.Id" open="@(Saved == Of.Id || Wrong is not null || Of.Trial is not null)">
     <summary><span class="grow"><strong>@Of.Title</strong><small>@RunningLook.Now(Of)@(Of.HasAfterRestart ? " Another after a restart." : "")@(Of.Says is { Locked: true } ? " Nobody below may change it." : "")</small></span></summary>
     @if (Saved == Of.Id) { <p role="status">@(Of.Trial is null ? "Saved." : "In use, and not kept yet.")</p> }
     @if (Of.Trial is { } trial)
@@ -16,6 +16,7 @@
     }
     <p class="n" id="@About">@Of.Description</p>
     <ul class="steps">@foreach (var step in RunningLook.Steps(Of)) { <li>@step</li> }</ul>
+    @if (Wrong is not null) { <p class="note wrong" role="alert" tabindex="-1" data-land>@Wrong</p> }
     @if (CanSay)
     {
         <form class="setting part" method="post" action="/running/say">
@@ -71,6 +72,8 @@
     [Parameter, EditorRequired] public TimeZoneInfo Zone { get; set; } = null!;
     [Parameter] public SettingsView View { get; set; } = SettingsView.All;
     [Parameter] public string? Saved { get; set; }
+    /// <summary>Why the change just asked for was refused.</summary>
+    [Parameter] public string? Wrong { get; set; }
     /// <summary>False while Foyer runs without what's chosen on its pages. Then things can only be turned off.</summary>
     [Parameter] public bool Open { get; set; } = true;
 

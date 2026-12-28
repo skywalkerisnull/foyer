@@ -195,7 +195,8 @@
     if (!e.detail.boosted || !isPage(e)) return;
     document.dispatchEvent(new CustomEvent('foyer:page'));
     // Or where the page says to look: htmx is never told what came after an address's #.
-    const back = (stay && document.getElementById(stay)) || document.querySelector('#main [data-land]');
+    // Why it was refused comes before where they were: that could be a long way from it.
+    const back = (stay && (document.querySelector('#main .note.wrong[role=alert]') || document.getElementById(stay))) || document.querySelector('#main [data-land]');
     stay = null;
     const folded = back?.closest('details:not([open])');
     if (folded) folded.open = true;
