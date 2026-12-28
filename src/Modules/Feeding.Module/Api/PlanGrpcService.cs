@@ -99,9 +99,9 @@ internal sealed class PlanGrpcService(Records records, FoodBook book, IDbContext
         PlannedItem ToContract(FoodPlan row)
         {
             if (row.MealId is { } meal)
-                return new() { MealId = meal, Name = row.Meal!.Name, Deleted = row.Meal.IsDeleted, Given = had.Contains((row.PlanDate, meal)), Reacted = row.Meal.Components.Any(c => foods.Reacted.Contains(c.FoodId)), NamedReacted = !row.Meal.Components.Any(c => foods.Reacted.Contains(c.FoodId)) && (foods.NamedReacted(row.Meal.Name) || row.Meal.Components.Any(c => foods.NamedReacted(c.FoodId))) };
+                return new() { MealId = meal, Name = row.Meal!.Name, Deleted = row.Meal.IsDeleted, Given = had.Contains((row.PlanDate, meal)), Reacted = row.Meal.Components.Any(c => foods.Reacted.Contains(c.FoodId)), NamedReacted = !row.Meal.Components.Any(c => foods.Reacted.Contains(c.FoodId)) && (foods.NamedReacted(row.Meal.Name) || row.Meal.Components.Any(c => foods.NamedReacted(c.FoodId))), WithinReacted = row.Meal.Components.Any(c => foods.Within.Contains(c.FoodId)) };
             var food = foods.Find(row.FoodId!.Value)!;
-            return new() { FoodId = food.Id, Name = food.Name, Deleted = food.IsDeleted, Given = given.Contains((row.PlanDate, food.Id)), Reacted = foods.Reacted.Contains(food.Id), NamedReacted = foods.NamedReacted(food.Id) };
+            return new() { FoodId = food.Id, Name = food.Name, Deleted = food.IsDeleted, Given = given.Contains((row.PlanDate, food.Id)), Reacted = foods.Reacted.Contains(food.Id), NamedReacted = foods.NamedReacted(food.Id), WithinReacted = foods.Within.Contains(food.Id) };
         }
     }
 }

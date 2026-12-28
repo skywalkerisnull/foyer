@@ -78,10 +78,7 @@
         var counted = budgets.FirstOrDefault(b => b.AccountIds.Contains(found.Id));
         isIn = counted is not null;
         offered = (await offers).Any(o => o.AccountId == found.Id);
-        foreach (var budget in budgets)
-        {
-            foreach (var envelope in await Api.ListEnvelopesAsync(budget.Id, includeArchived: true, ct)) envelopes[envelope.Id] = envelope.Name;
-        }
+        foreach (var (_, envelope) in await Api.ListEnvelopesOfEachAsync(budgets, includeArchived: true, ct)) envelopes[envelope.Id] = envelope.Name;
 
         preview = await Api.PreviewBudgetAccountAsync(found.Id, !isIn, ct);
         budgetName = BudgetOf(counted?.Id ?? preview.BudgetId);

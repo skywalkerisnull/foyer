@@ -52,6 +52,7 @@ public interface IModule
 /// <param name="OwnStyles">True while its pages still bring their own look: the shell's styles for page content then stop at its edge.</param>
 /// <param name="PicturesFrom">Other sites its pages show pictures from: "productimages.example.com".</param>
 /// <param name="SharedTo">Where a page shared to the installed app goes, as <c>?title=&amp;text=&amp;url=</c>. A GET, so it saves nothing. One part can have it.</param>
+/// <param name="Shortcuts">Pages reached by holding the installed app's icon, on phones that have that. Everyone's are the same, whatever they may open.</param>
 /// <param name="Worker">A script of its rules for being used without a connection, for the service worker (js/sw.js says what's in one).</param>
 /// <param name="Notifications">What it tells people's phones about, sent through <see cref="INotifier"/>. Each is a switch on the notifications page.</param>
 /// <param name="Permissions">What can be given to a person or taken away. Few, and named for what someone would say. Each is a policy by its id.</param>
@@ -61,11 +62,17 @@ public interface IModule
 /// <param name="StartsClosed">Nobody opens it until they're let in, adults too. Someone the server's <c>Home:FirstIn</c> names lets themselves in; after that only an adult who's in lets in others.</param>
 /// <param name="NoChildren">It turns children away itself, so letting one in isn't offered.</param>
 /// <param name="KeepsNothing">True when nothing of it may be kept on a device: the Home saved for being without a connection leaves out its card and what needs a look.</param>
+/// <param name="HearsBack">True when it registers an <see cref="IHearsBack"/>.</param>
+/// <param name="Models">What it asks a language model for (<see cref="IModels"/>), besides Lumen.</param>
 public sealed record ModuleInfo(string Id, string Name, string About, string Icon, string Colour, IReadOnlyList<Tab> Tabs,
     IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null, bool OwnStyles = false,
     IReadOnlyList<string>? PicturesFrom = null, string? SharedTo = null, string? Worker = null, IReadOnlyList<NotificationKind>? Notifications = null,
     IReadOnlyList<Permission>? Permissions = null, IReadOnlyList<Setting>? Settings = null, bool KeepsNothing = false, bool StartsClosed = false, bool NoChildren = false,
-    IReadOnlyList<Feature>? Switches = null);
+    IReadOnlyList<Feature>? Switches = null, IReadOnlyList<ModelUse>? Models = null, bool HearsBack = false,
+    IReadOnlyList<Shortcut>? Shortcuts = null);
+
+/// <param name="Name">"Shopping".</param>
+public sealed record Shortcut(string Name, string Path);
 
 /// <summary>Something a person may do in a part. Its id is a policy, for <c>[Authorize]</c> and <c>RequireAuthorization</c>, and what <see cref="Roles.May"/> is asked.</summary>
 /// <param name="Id">The part's id and a name: "mise.plan". Kept with people's choices, so it never changes.</param>
@@ -114,7 +121,22 @@ public interface IHasAround
 
 /// <summary>Something waiting for a person: a bill, a medicine, a job. It leaves the list when it's done.</summary>
 /// <param name="Action">What the link says: "Look", "How".</param>
-public sealed record AttentionItem(string Title, string Detail, string Path, string Action = "Look");
+/// <param name="Occasion">
+/// Which time round this is: the day it's due, say. Someone who has cleared it isn't shown it again until this changes, or its title or path does, so give one where
+/// <paramref name="Detail"/> changes by itself from day to day, or where the same thing comes round with the same words. Nobody is shown it. Without one the detail counts instead.
+/// </param>
+/// <param name="About">
+/// What it is, as an id and never words, with an <paramref name="Occasion"/>: they then say which it is, instead of the title and path. Give the same two in a <see cref="Notice"/> about it, and it's
+/// listed once and cleared once. 120 characters at most.
+/// </param>
+public sealed record AttentionItem(string Title, string Detail, string Path, string Action = "Look", string? Occasion = null, string? About = null)
+{
+    /// <summary>
+    /// The occasion of something that's worse late: its day, another from the day after, and another before it, for a <see cref="Notice"/> that says it ahead. Cleared ahead it's still there on the day; cleared then, it's
+    /// back once when it's late, and stays away after that.
+    /// </summary>
+    public static string When(DateOnly due, DateOnly today) => due.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + (today > due ? " overdue" : today < due ? " ahead" : "");
+}
 
 /// <summary>What a part adds to "Needs a look". Register one; it's asked only for people who can open the part. Any API method it calls goes in an <see cref="RpcAttribute"/> on it, for assistants.</summary>
 public interface IAttention

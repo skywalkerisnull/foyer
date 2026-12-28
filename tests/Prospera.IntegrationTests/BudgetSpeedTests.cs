@@ -6,8 +6,8 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Eighteen months of carry-over come from sums the database makes, never from reading every transaction.</summary>
-[Collection(ProsperaCollection.Name)]
-public class BudgetSpeedTests(ProsperaFixture fixture)
+[Collection(TimedCollection.Name)]
+public class BudgetSpeedTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     // Aimed at 150 ms on a quiet machine. This leaves room for a busy one, and still fails when every row is read for each envelope.
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(1);

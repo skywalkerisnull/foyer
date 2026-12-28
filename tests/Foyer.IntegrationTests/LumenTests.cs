@@ -21,13 +21,15 @@ public class LumenTests(Services services)
         if (on)
         {
             using var parent = await foyer.ApiAsync("parent");
-            await SetAsync(parent, "alpha.lumen_looks", "true");
+            await AgreeAsync(parent, "alpha", true);
         }
 
         return foyer;
     }
 
     private static async Task SetAsync(HttpClient api, string id, string value) => (await api.PutAsJsonAsync("/v1/settings/" + id, new { value }, Ct)).EnsureSuccessStatusCode();
+
+    private static async Task AgreeAsync(HttpClient api, string part, bool agreed, string sentTo = "Nobody Pty Ltd") => (await api.PostAsJsonAsync($"/v1/model-parts/{part}:agree", new { sentTo, agreed }, Ct)).EnsureSuccessStatusCode();
 
     private static async Task<string> AskAsync(HttpClient api, string text, string part = "alpha", string talk = "")
     {
@@ -115,15 +117,16 @@ public class LumenTests(Services services)
         using (var refused = await parent.PostAsJsonAsync("/v1/lumen/questions", new { text = "Hello" }, Ct)) Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
         foreach (var page in new[] { "/", "/alpha/plan" }) Assert.DoesNotContain("Ask Lumen", await alex.GetStringAsync(page, Ct));
 
-        // Its switch says who hears. A part that hasn't made itself ready for Lumen has none.
-        var settings = (await parent.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().ToList();
-        var one = settings.Single(s => s.GetProperty("id").GetString() == "alpha.lumen_looks");
-        Assert.Equal("false", one.GetProperty("value").GetString());
-        Assert.Contains("is sent to Nobody Pty Ltd.", one.GetProperty("description").GetString());
-        Assert.DoesNotContain(settings, s => s.GetProperty("id").GetString() == "beta.lumen_looks");
-        Assert.Equal(HttpStatusCode.Forbidden, (await child.PutAsJsonAsync("/v1/settings/alpha.lumen_looks", new { value = "true" }, Ct)).StatusCode);
+        // Agreeing is to somebody by name. A part that hasn't made itself ready for Lumen has nothing to agree to.
+        var models = await parent.GetFromJsonAsync<JsonElement>("/v1/models", Ct);
+        var part = models.GetProperty("parts").EnumerateArray().Single();
+        Assert.Equal("alpha", part.GetProperty("id").GetString());
+        var to = part.GetProperty("recipients").EnumerateArray().Single();
+        Assert.Equal(("Nobody Pty Ltd", false), (to.GetProperty("sentTo").GetString(), to.GetProperty("agreed").GetBoolean()));
+        Assert.Equal("Beta", models.GetProperty("notReady")[0].GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.PostAsJsonAsync("/v1/model-parts/alpha:agree", new { sentTo = "Nobody Pty Ltd", agreed = true }, Ct)).StatusCode);
 
-        await SetAsync(parent, "alpha.lumen_looks", "true");
+        await AgreeAsync(parent, "alpha", true);
         // A part's own container hears of it a moment later.
         await Task.Delay(TimeSpan.FromSeconds(split ? 3 : 0.1), Ct);
         Assert.Contains("href=\"/lumen\"", await alex.GetStringAsync("/", Ct));
@@ -154,7 +157,7 @@ public class LumenTests(Services services)
     [Fact]
     public async Task Without_a_gateway_there_is_no_Lumen()
     {
-        await using var foyer = await Arrangement.StartAsync(services, split: false, extra: ["--Lumen:LiteLlm:BaseUrl=http://gateway.example:4000", "--Lumen:LiteLlm:DefaultModel=mock", "--Lumen:On=true", "--Lumen:Parts:alpha=true"]);
+        await using var foyer = await Arrangement.StartAsync(services, split: false, extra: ["--Lumen:LiteLlm:BaseUrl=http://gateway.example:4000", "--Lumen:LiteLlm:DefaultModel=mock", "--Lumen:On=true"]);
         using var parent = await foyer.ApiAsync("parent");
         using var alex = await foyer.SignInAsync("alex");
         // There is one, but nothing says who it sends things to.
@@ -264,9 +267,9 @@ public class LumenTests(Services services)
 
         // One whose part has been turned off for Lumen since, or that has waited a day, isn't done.
         var again = Drafts(await AnswerAsync(parent, "Say yes to the roast"))[0];
-        await SetAsync(parent, "alpha.lumen_looks", "false");
+        await AgreeAsync(parent, "alpha", false);
         Assert.Equal(HttpStatusCode.BadRequest, (await parent.PostAsJsonAsync($"/v1/lumen/drafts/{again.GetProperty("id").GetString()}:answer", new { yes = true }, Ct)).StatusCode);
-        await SetAsync(parent, "alpha.lumen_looks", "true");
+        await AgreeAsync(parent, "alpha", true);
         await using var data = NpgsqlDataSource.Create(foyer.Database);
         await using (var later = data.CreateCommand("UPDATE home.lumen_drafts SET runs_out_at = now() - interval '1 minute' WHERE state = 1")) await later.ExecuteNonQueryAsync(Ct);
         Assert.Equal("LUMEN_DRAFT_STATE_OUT_OF_DATE", (await PressAsync(parent, again)).GetProperty("state").GetString());
@@ -284,7 +287,7 @@ public class LumenTests(Services services)
         var talk = await AnswerAsync(parent, "The secret question");
         var id = talk.GetProperty("id").GetString()!;
         Assert.Equal(("LUMEN_STATE_UNFINISHED", "The model can't be reached just now."), (talk.GetProperty("state").GetString(), talk.GetProperty("problem").GetString()));
-        // Nothing was had, so nothing is counted.
+        // Nothing was sent, so nothing is counted.
         Assert.Equal(0, await UsedAsync());
 
         foreach (var (turn, problem) in new[]
@@ -302,6 +305,8 @@ public class LumenTests(Services services)
             Assert.Single(talk.GetProperty("messages").EnumerateArray());
         }
 
+        // Each of those was sent, whatever became of it, and may have been paid for.
+        Assert.Equal(7, await UsedAsync());
         next = new("Here it", Ends: "length");
         (await parent.PostAsJsonAsync("/v1/lumen/questions", new { conversationId = id, again = true }, Ct)).EnsureSuccessStatusCode();
         talk = await DoneAsync(parent, id);
@@ -329,7 +334,7 @@ public class LumenTests(Services services)
         foyer.Gateway.Does = (_, _) => new("Yes.");
         var at = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => parent.PostAsJsonAsync("/v1/lumen/questions", new { text = "Again" }, Ct)));
         Assert.Single(at, a => a.IsSuccessStatusCode);
-        Assert.Contains("You've had today's 2 answers.", await at.First(a => !a.IsSuccessStatusCode).Content.ReadAsStringAsync(Ct));
+        Assert.Contains("That's today's 2 questions.", await at.First(a => !a.IsSuccessStatusCode).Content.ReadAsStringAsync(Ct));
         // Each has their own.
         using var child = await foyer.ApiAsync("child");
         await AnswerAsync(child, "Me too");
@@ -372,8 +377,8 @@ public class LumenTests(Services services)
     {
         var foyer = await Arrangement.StartAsync(services, split, ["alpha", "gamma"], () => [new Foyer.StandIns.Alpha(), new Foyer.StandIns.Gamma { Children = children ?? (() => ["Juno"]) }], null, Arrangement.WithLumen);
         var parent = await foyer.ApiAsync("parent");
-        await SetAsync(parent, "alpha.lumen_looks", "true");
-        if (on) await SetAsync(parent, "gamma.lumen_looks", "true");
+        await AgreeAsync(parent, "alpha", true);
+        if (on) await AgreeAsync(parent, "gamma", true);
         return (foyer, parent);
     }
 
@@ -447,7 +452,7 @@ public class LumenTests(Services services)
         var unanswered = (await AnswerAsync(asks, "Does Juno like it?")).GetProperty("id").GetString()!;
 
         if (closed) (await parent.PutAsJsonAsync("/v1/parts/gamma", new { on = true, adultsOnly = true }, Ct)).EnsureSuccessStatusCode();
-        else await SetAsync(parent, "gamma.lumen_looks", "false");
+        else await AgreeAsync(parent, "gamma", false);
         await Arrangement.SettleAsync();
         var before = foyer.Gateway.Asked.Count;
         foyer.Gateway.Does = (_, found) => LooksEverywhere(found);
@@ -500,7 +505,7 @@ public class LumenTests(Services services)
         foyer.Gateway.Does = (_, found) => LooksEverywhere(found) with { Says = "Let me have a look.", Until = found == 0 ? go.Task : null };
         var id = await AskAsync(parent, "What's on?");
         while (foyer.Gateway.Asked.IsEmpty) await Task.Delay(20, Ct);
-        await SetAsync(parent, "gamma.lumen_looks", "true");
+        await AgreeAsync(parent, "gamma", true);
         go.SetResult();
         Assert.Equal("LUMEN_STATE_ANSWERED", (await DoneAsync(parent, id)).GetProperty("state").GetString());
         NothingOfGammasNames(Sent(foyer, 0));
@@ -511,7 +516,7 @@ public class LumenTests(Services services)
         go = new();
         id = await AskAsync(parent, "What's on?");
         while (foyer.Gateway.Asked.Count == before) await Task.Delay(20, Ct);
-        await SetAsync(parent, "gamma.lumen_looks", "false");
+        await AgreeAsync(parent, "gamma", false);
         go.SetResult();
         Assert.Equal("A part Lumen was looking in has been turned off or closed. Ask again.", (await DoneAsync(parent, id)).GetProperty("problem").GetString());
         Assert.Equal(before + 1, foyer.Gateway.Asked.Count);
@@ -520,9 +525,9 @@ public class LumenTests(Services services)
     /// <summary>Mise, with a recipe and a child, and Lumen on.</summary>
     private async Task<(Arrangement Foyer, HttpClient Parent, string Recipe, string Child)> WithMiseAsync(params string[] extra)
     {
-        var foyer = await Arrangement.StartAsync(services, false, ["mise"], () => [new Mise.Server.MiseModule()], null, [.. Arrangement.WithLumen, "--Push:Enabled=false", .. extra]);
+        var foyer = await Arrangement.StartAsync(services, false, ["mise"], () => [new Mise.Server.MiseModule()], Arrangement.NoRounds, [.. Arrangement.WithLumen, .. extra]);
         var parent = await foyer.ApiAsync("parent");
-        await SetAsync(parent, "mise.lumen_looks", "true");
+        await AgreeAsync(parent, "mise", true);
         async Task<string> AddAsync(string to, object what) => (await (await parent.PostAsJsonAsync("/mise/v1/" + to, what, Ct)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;
         return (foyer, parent, await AddAsync("recipes", new { title = "Satay", servings = 4, ingredients = new[] { new { name = "tofu" } }, steps = new[] { "Cook" } }), await AddAsync("people", new { name = "Robin", role = "HOUSEHOLD_ROLE_CHILD", portion = 0.5, allergies = new[] { "peanuts" } }));
     }
@@ -820,9 +825,9 @@ public class LumenTests(Services services)
     [MemberData(nameof(Both))]
     public async Task Mise_can_be_asked_and_a_meal_planned(bool split)
     {
-        await using var foyer = await Arrangement.StartAsync(services, split, ["mise"], () => [new Mise.Server.MiseModule()], null, [.. Arrangement.WithLumen, "--Push:Enabled=false"]);
+        await using var foyer = await Arrangement.StartAsync(services, split, ["mise"], () => [new Mise.Server.MiseModule()], Arrangement.NoRounds, Arrangement.WithLumen);
         using var parent = await foyer.ApiAsync("parent");
-        await SetAsync(parent, "mise.lumen_looks", "true");
+        await AgreeAsync(parent, "mise", true);
         async Task<string> AddAsync(string to, object what) => (await (await parent.PostAsJsonAsync("/mise/v1/" + to, what, Ct)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString()!;
         await AddAsync("people", new { name = "Robin", role = "HOUSEHOLD_ROLE_CHILD", portion = 0.5, allergies = new[] { "peanuts" } });
         await AddAsync("people", new { name = "Sam", role = "HOUSEHOLD_ROLE_PARENT", portion = 1 });
@@ -864,7 +869,7 @@ public class LumenTests(Services services)
         await using var foyer = await Arrangement.StartAsync(services, false, null, null, s => s.AddSingleton<ILoggerProvider>(heard), [.. Arrangement.WithLumen, "--Logging:LogLevel:Default=Trace"]);
         using var parent = await foyer.ApiAsync("parent");
         using var alex = await foyer.SignInAsync("alex");
-        await SetAsync(parent, "alpha.lumen_looks", "true");
+        await AgreeAsync(parent, "alpha", true);
         await NoteAsync(parent, "notesecret");
         foyer.Gateway.Does = (asked, found) => asked.ToJsonString().Contains("fails") ? new(Status: HttpStatusCode.InternalServerError) : found switch { 0 => new(Asks: [("read_notes", new { })]), 1 => new(Asks: [("add_note", new { text = "draftsecret" })]), _ => new("answersecret") };
         var talk = await AnswerAsync(parent, "questionsecret");

@@ -107,7 +107,7 @@
                 }
                 @foreach (var p in planned)
                 {
-                    <div class="li"><Icon Name="week" /><span class="grow"><strong>@char.ToUpperInvariant(Named(p.Date)[0])@Named(p.Date)[1..], @p.MealOfDay.ToString().ToLowerInvariant()</strong><small>@string.Join(", ", p.Items.Where(i => !i.Given).Select(i => i.Name + (i.Reacted ? " (reaction recorded)" : i.NamedReacted ? " (named like something reacted to)" : "")))</small></span></div>
+                    <div class="li"><Icon Name="week" /><span class="grow"><strong>@char.ToUpperInvariant(Named(p.Date)[0])@Named(p.Date)[1..], @p.MealOfDay.ToString().ToLowerInvariant()</strong><small>@string.Join(", ", p.Items.Where(i => !i.Given).Select(i => i.Name + (i.Reacted ? " (reaction recorded)" : i.NamedReacted ? " (named like something reacted to)" : i.WithinReacted ? " (something with it in was reacted to)" : "")))</small></span></div>
                 }
                 <h3>New lately</h3>
                 @if (introduced.Count == 0)

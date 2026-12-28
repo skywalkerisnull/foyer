@@ -36,27 +36,16 @@
     {
         var days = Servings.SelectMany(s => s.Foods.Select(f => (f.FoodId, s.Date))).ToLookup(x => x.FoodId, x => x.Date);
         var made = Foods.SelectMany(f => f.MadeFrom.Select(from => (from, f))).ToLookup(x => x.from, x => x.f);
-        var byId = Foods.ToDictionary(f => f.Id);
         var rows = Foods.Where(f => !f.Deleted).Select(f =>
         {
             var all = new HashSet<int> { f.Id };
-            var (left, reacted) = (new Queue<Food>([f]), f.NamedReacted);
+            var left = new Queue<Food>([f]);
             while (left.TryDequeue(out var one))
             {
-                reacted |= one.State == FoodState.Reacted || one.NamedReacted;
                 foreach (var next in made[one.Id].Where(n => all.Add(n.Id))) left.Enqueue(next);
             }
 
-            // Nor what's made from something that was.
-            var (seen, from) = (new HashSet<int>(), new Queue<int>(f.MadeFrom));
-            while (from.TryDequeue(out var id))
-            {
-                if (!seen.Add(id) || !byId.TryGetValue(id, out var one)) continue;
-                reacted |= one.State == FoodState.Reacted || one.NamedReacted;
-                foreach (var next in one.MadeFrom) from.Enqueue(next);
-            }
-
-            return new Row(f, [.. all.SelectMany(id => days[id])], reacted);
+            return new Row(f, [.. all.SelectMany(id => days[id])], f.State == FoodState.Reacted || f.NamedReacted || f.WithinReacted);
         }).OrderByDescending(r => r.Food.Allergen).ThenBy(r => r.Food.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         had = [.. rows.Where(IsFirst)];
         others = [.. rows.Where(r => !IsFirst(r))];
@@ -85,7 +74,7 @@
                     <small class="often">@Often(r)</small>
                     @if (r.Reacted || r.Food.State is FoodState.Overdue or FoodState.Due or FoodState.DueSoon)
                     {
-                        <FoodStateLine Is="r.Food.State" Named="r.Food.NamedReacted" Within="r.Reacted" />
+                        <FoodStateLine Is="r.Food.State" Named="r.Food.NamedReacted" Within="r.Food.WithinReacted" />
                     }
                 </th>
                 @foreach (var day in Week)

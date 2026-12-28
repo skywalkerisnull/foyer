@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Foyer.Host.Models;
 
 namespace Foyer.Host.Lumen;
 
@@ -18,29 +19,101 @@ internal sealed record Piece(string Text = "", Ending? End = null);
 internal sealed record Ending(IReadOnlyList<ToolAsk> Tools, string Thinking, bool CutShort, long Sent, long Written);
 
 /// <summary>There's no answer to be had. The message is for the person, and nothing else about it is kept: what a gateway says can repeat the question.</summary>
-internal sealed class NoAnswerException(string message) : Exception(message);
+internal sealed class NoAnswerException(string message, NoAnswer why = NoAnswer.NotAnswering) : Exception(message)
+{
+    /// <summary>The same for a part's code.</summary>
+    public NoAnswer Why { get; } = why;
+}
 
 /// <summary>
-/// The LiteLLM gateway (<see cref="LumenOptions"/>), by the chat completions API it shares with others. The one way anything Lumen reads leaves the house.
-/// Nothing said either way is ever logged.
+/// The LiteLLM gateway (<see cref="LumenOptions"/>), by the chat completions API it shares with others. The one way anything goes to a model.
+/// Nothing said either way is ever logged. Every request goes to the one model chosen for it: LiteLLM is told to try no other.
 /// </summary>
 internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configuration, TimeProvider clock)
 {
     public const string Client = "lumen-gateway";
     private const int MostBytes = 8_000_000, MostInALine = 1_000_000;
+    private static readonly TimeSpan AskAgain = TimeSpan.FromMinutes(1), Patience = TimeSpan.FromSeconds(5), Glance = TimeSpan.FromMilliseconds(700);
+    private readonly Lock held = new();
+    private (long At, IReadOnlySet<string>? Aliases)? known;
+    private IReadOnlySet<string>? last;
+    private Task<IReadOnlySet<string>?>? asking;
 
+    /// <summary>The names LiteLLM has models under, as it said within the last minute. Null when it can't be asked, which says nothing about any of them.</summary>
+    public Task<IReadOnlySet<string>?> AliasesAsync(CancellationToken ct) => Fresh().WaitAsync(ct);
+
+    /// <summary>For a page, which doesn't wait: what it last said, however long ago, and whether it's answering. Null when it has never said.</summary>
+    public async Task<(IReadOnlySet<string>? Aliases, bool Answering)> GlanceAsync()
+    {
+        var fresh = Fresh();
+        await Task.WhenAny(fresh, Task.Delay(Glance));
+        return fresh.IsCompletedSuccessfully && await fresh is { } now ? (now, true) : (last, false);
+    }
+
+    /// <summary>Whether it said it hasn't this one. Not when it couldn't be asked.</summary>
+    public async Task<bool> IsGoneAsync(string alias, CancellationToken ct) => await AliasesAsync(ct) is { } all && !all.Contains(alias);
+
+    /// <summary>Asks once for everybody who wants to know, and for nobody in particular.</summary>
+    private Task<IReadOnlySet<string>?> Fresh()
+    {
+        lock (held)
+        {
+            if (known is { } k && clock.GetElapsedTime(k.At) < AskAgain) return Task.FromResult(k.Aliases);
+            return asking is { IsCompleted: false } ? asking : asking = Task.Run(ReadAsync);
+        }
+    }
+
+    private async Task<IReadOnlySet<string>?> ReadAsync()
+    {
+        IReadOnlySet<string>? aliases = null;
+        using var limit = new CancellationTokenSource(Patience);
+        try
+        {
+            using var request = Request(HttpMethod.Get, "v1/models");
+            using var response = await clients.CreateClient(Client).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+            if (response.IsSuccessStatusCode)
+            {
+                await response.Content.LoadIntoBufferAsync(MostInALine, limit.Token);
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(limit.Token));
+                aliases = json.RootElement.GetProperty("data").EnumerateArray().Select(m => Text(m, "id")).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal);
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+        }
+
+        lock (held)
+        {
+            known = (clock.GetTimestamp(), aliases);
+            last = aliases ?? last;
+        }
+
+        return aliases;
+    }
+
+    private HttpRequestMessage Request(HttpMethod method, string path)
+    {
+        var options = LumenOptions.Of(configuration);
+        var request = new HttpRequestMessage(method, new Uri(new Uri(options.BaseUrl.TrimEnd('/') + "/"), path));
+        if (options.ApiKey.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
+        return request;
+    }
+
+    /// <param name="schema">For an answer in JSON. A model that can't be held to one may still give something else.</param>
     /// <summary>Answers as it's written. The last piece has the ending; without one it throws <see cref="NoAnswerException"/>.</summary>
-    public async IAsyncEnumerable<Piece> AskAsync(Outgoing going, JsonArray tools, bool mayUseTools, int longest, [EnumeratorCancellation] CancellationToken ct)
+    public async IAsyncEnumerable<Piece> AskAsync(Outgoing going, JsonArray tools, bool mayUseTools, int longest, JsonNode? schema, [EnumeratorCancellation] CancellationToken ct)
     {
         var options = LumenOptions.Of(configuration);
         var body = new JsonObject
         {
-            ["model"] = options.DefaultModel, ["messages"] = going.Messages(), ["max_tokens"] = longest, ["stream"] = true, ["stream_options"] = new JsonObject { ["include_usage"] = true },
+            ["model"] = going.To.Alias, ["disable_fallbacks"] = true, ["messages"] = going.Messages(), ["max_tokens"] = longest, ["stream"] = true, ["stream_options"] = new JsonObject { ["include_usage"] = true },
         };
         if (tools.Count > 0) (body["tools"], body["tool_choice"]) = (tools.DeepClone(), mayUseTools ? "auto" : "none");
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(options.BaseUrl.TrimEnd('/') + "/"), "v1/chat/completions")) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
-        if (options.ApiKey.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
+        if (schema is not null) body["response_format"] = new JsonObject { ["type"] = "json_schema", ["json_schema"] = new JsonObject { ["name"] = "answer", ["schema"] = schema.DeepClone() } };
+        using var request = Request(HttpMethod.Post, "v1/chat/completions");
+        request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
 
+        var before = going.Went;
         // Not for the whole answer, which may be long: for each silence in it.
         using var quiet = new CancellationTokenSource(Timeout.InfiniteTimeSpan, clock);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, quiet.Token);
@@ -58,6 +131,8 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
             }
             catch (Exception e) when (e is HttpRequestException or IOException)
             {
+                // Only when there was nobody to take it is it certain that nothing left.
+                if (e is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError or HttpRequestError.SecureConnectionError or HttpRequestError.ProxyTunnelError } && !before) going.Went = false;
                 throw new NoAnswerException("The model can't be reached just now.");
             }
             finally
@@ -66,6 +141,7 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
             }
         }
 
+        going.Went = true;
         using var response = await InTimeAsync(c => clients.CreateClient(Client).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, c));
         if (!response.IsSuccessStatusCode)
         {

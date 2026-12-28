@@ -6,6 +6,7 @@ using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Lumen;
+using Foyer.Host.Models;
 using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -49,14 +50,23 @@ public static class FoyerApp
         services.AddSingleton<IFeatures>(sp => sp.GetRequiredService<HouseholdFeatures>());
         services.AddSingleton<IFeatureChoices>(sp => sp.GetRequiredService<HouseholdFeatures>());
         services.AddScoped<PersonDirectory>();
+        services.AddScoped<ClearedAttention>();
         services.AddScoped<LettingIn>();
         services.AddSingleton<IZones, Zones>();
         services.AddSingleton<AssistantProof>();
         services.AddScoped<AssistantStore>();
+        services.AddSingleton<ModelChoices>();
+        services.AddSingleton<ModelProof>();
         services.AddSingleton<LumenParts>();
         services.AddScoped<ShellData>();
         // Every container sends its own parts' notifications; the devices, choices and key are home's.
         services.AddSingleton<VapidKeys>();
+        services.AddScoped<Notices>();
+        services.AddHostedService<NoticesTidy>();
+        string[] hear = [.. modules.Here.Where(m => m.Info.HearsBack).Select(m => m.Info.Id)];
+        services.AddSingleton(_ => new HeardBackBell(hear));
+        services.AddScoped<HeardBackQueue>();
+        if (hear.Length > 0) services.AddHostedService<HeardBackReader>();
         services.AddScoped<Notifier>();
         services.AddScoped<INotifier>(sp => sp.GetRequiredService<Notifier>());
         // Outside services: any part may ask the house something, wherever it runs.
@@ -101,7 +111,9 @@ public static class FoyerApp
             foreach (var module in catalogue.Except(modules.Here)) module.AddClient(services, builder.Configuration);
             services.AddAssistants(catalogue);
             services.AddLumen(catalogue);
+            services.AddModelsHere();
         }
+        else services.AddModelsFromFront(builder.Configuration, modules);
 
         instead?.Invoke(services);
 
@@ -136,6 +148,7 @@ public static class FoyerApp
         app.UseTooBig();
         // Outside the next: what the API refused wasn't done, though the answer is only a way to sign in again.
         app.UseApiFailures();
+        app.UseMiddleware<BeforeReplaced>();
         app.UseMiddleware<SentChanges>();
         app.UseAntiforgery();
 
@@ -161,6 +174,8 @@ public static class FoyerApp
             app.MapAssistantEndpoints();
             app.MapGrpcService<LumenGrpcService>();
             app.MapLumenEndpoints();
+            app.MapGrpcService<ModelsGrpcService>();
+            app.MapModelsDoor();
             app.MapHomeEndpoints();
             app.MapNotificationEndpoints();
             app.MapPartsElsewhere(modules);
@@ -175,6 +190,7 @@ public static class FoyerApp
         app.CheckFeatures();
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
         await app.ShareSessionKeysAsync(ct);
+        app.SayModelsInDoubt();
         await app.Services.GetRequiredService<HouseholdSettings>().BeginAsync(ct);
         var modules = app.Services.GetRequiredService<ModuleSet>();
         foreach (var module in modules.Here) await module.MigrateAsync(app.Services, ct);

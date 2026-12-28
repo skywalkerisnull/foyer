@@ -33,8 +33,9 @@ public class LumenJourneyTests(Services services, Browser browser)
 
         // An adult turns it on for one part, told who hears.
         await page.GotoAsync(foyer.Address + "settings");
-        await Expect(page.Locator("main")).ToContainTextAsync("What it's asked and what it looks up is sent to Nobody Pty Ltd.");
-        var row = page.Locator("form.setting, form.part").Filter(new() { HasText = "Lets Lumen look things up in Alpha" });
+        await Expect(page.Locator("main")).ToContainTextAsync("Lets Lumen look things up in Alpha");
+        var row = page.Locator("[id='agree-alpha-0']");
+        await Expect(row).ToContainTextAsync("Alpha may send to Nobody Pty Ltd");
         await row.GetByRole(AriaRole.Switch).CheckAsync();
         if (!script) await row.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(row.GetByRole(AriaRole.Switch)).ToBeCheckedAsync();

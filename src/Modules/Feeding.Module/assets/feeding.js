@@ -301,23 +301,26 @@
   });
   document.addEventListener('feeding:timed', () => { lengths(); mealtime(); });
 
-  // The guide's own amount, in a press.
+  // The guide's own amount, in a press. It's for one feed, so what's in the other bottle is taken off, and nothing's offered once that's all of it.
   const suggests = () => {
     for (const guide of document.querySelectorAll('.fd [data-suggest]')) {
-      if (guide.querySelector('.suggest')) continue;
-      const press = Object.assign(document.createElement('button'), { type: 'button', className: 'btn suggest', textContent: `Suggest ${guide.dataset.suggest} mL` });
-      guide.append(press);
+      const box = guide.closest('.field').querySelector('input'), other = box.form.elements[box.name === 'ebm_ml' ? 'formula' : 'ebm'];
+      const left = guide.dataset.suggest - (other?.checked ? Number(box.form.elements[`${other.name}_ml`].value) || 0 : 0);
+      let press = guide.querySelector('.suggest');
+      if (!press) guide.append(press = Object.assign(document.createElement('button'), { type: 'button', className: 'btn suggest' }));
+      press.dataset.ml = left;
+      press.textContent = `Suggest ${left} mL`;
+      press.hidden = left <= 0;
     }
   };
   document.addEventListener('click', event => {
     const press = event.target.closest?.('.fd .suggest');
     if (!press) return;
     const box = press.closest('.field').querySelector('input');
-    // It's for one feed: what's in the other bottle is taken off.
-    const other = box.form.elements[box.name === 'ebm_ml' ? 'formula' : 'ebm'], had = other?.checked ? Number(box.form.elements[`${other.name}_ml`].value) || 0 : 0;
-    box.value = Math.max(0, press.parentElement.dataset.suggest - had) || '';
+    box.value = press.dataset.ml;
     for (const kind of ['input', 'change']) box.dispatchEvent(new Event(kind, { bubbles: true }));
   });
+  for (const kind of ['input', 'change']) document.addEventListener(kind, event => { if (['ebm', 'formula', 'ebm_ml', 'formula_ml'].includes(event.target.name)) suggests(); });
 
   // How many kinds one feed is of. Only more than one needs saying on the button.
   const kinds = () => {

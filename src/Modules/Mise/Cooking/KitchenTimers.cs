@@ -124,6 +124,18 @@ public static class KitchenTimers
         return KitchenTimerChange.Changed;
     }
 
+    /// <summary>What it's told as when it's done (<see cref="Notice.About"/>), and which time: given more, it's done another time.</summary>
+    public static string About(Guid id) => $"timer:{id}";
+
+    public static string Occasion(DateTimeOffset end) => end.UtcDateTime.ToString("O");
+
+    /// <summary>
+    /// Someone has cleared the notice of its being done at <paramref name="occasion"/>: they've heard it, so it's dismissed. Not when it's going again,
+    /// or done another time: that they haven't heard.
+    /// </summary>
+    public static KitchenTimerChange Heard(KitchenTimerEntity t, string occasion, DateTimeOffset now) =>
+        StateAt(t, now) == KitchenTimerState.Done && Occasion(t.EndsAt!.Value) == occasion ? Dismiss(t, now) : KitchenTimerChange.Unchanged;
+
     /// <summary>Listed: running, paused, or done within <see cref="DoneListedFor"/> of its end.</summary>
     public static bool IsListed(KitchenTimerEntity t, DateTimeOffset now) => StateAt(t, now) switch
     {

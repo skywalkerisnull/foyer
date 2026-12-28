@@ -15,7 +15,8 @@ public enum AttentionAbout { Budget, Accounts, Plan, Activity, Everything }
 /// <param name="More">What makes it worth knowing.</param>
 /// <param name="Href">Where to do something about it. It may be a panel.</param>
 /// <param name="Action">What that is, in a word or two.</param>
-public sealed record AttentionItem(AttentionAbout About, bool Urgent, string Icon, string Title, string? More, string Href, string Action);
+/// <param name="Occasion">Which of them it is, for Foyer to know a new one from one somebody cleared (<see cref="Foyer.AttentionItem"/>), where the title and <paramref name="More"/> could be the same for both.</param>
+public sealed record AttentionItem(AttentionAbout About, bool Urgent, string Icon, string Title, string? More, string Href, string Action, string? Occasion = null);
 
 /// <summary>What was found that is the same for everyone. Whether something due reads as late depends on where whoever looks is, so what is due is kept as the API gave it.</summary>
 /// <param name="Before">What goes before what wasn't seen.</param>
@@ -103,7 +104,7 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         {
             foreach (var line in period.Envelopes.Where(e => e.OverCents > 0))
             {
-                found.Add(new(AttentionAbout.Budget, true, "alert", $"{line.Name} is over by {MoneyText.Format(line.OverCents)}", $"In {BudgetWords(names, period.BudgetId)}, this week.", $"/prospera/week/envelopes/{line.EnvelopeId}", "Open it"));
+                found.Add(new(AttentionAbout.Budget, true, "alert", $"{line.Name} is over by {MoneyText.Format(line.OverCents)}", $"In {BudgetWords(names, period.BudgetId)}, this week.", $"/prospera/week/envelopes/{line.EnvelopeId}", "Open it", DayText.ForInput(period.From.ToDay())));
             }
 
             foreach (var line in period.Envelopes.Where(e => e.OverCents == 0 && e.Shortfall is not null))
@@ -117,24 +118,24 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         found = [];
         if ((await payments).WaitingCount is > 0 and var waiting)
         {
-            found.Add(new(AttentionAbout.Budget, false, "people", waiting == 1 ? "1 card payment waits for you to say what it paid for" : $"{waiting} card payments wait for you to say what they paid for", null, "/prospera/settle", "Settle"));
+            found.Add(new(AttentionAbout.Budget, false, "people", waiting == 1 ? "1 card payment waits for you to say what it paid for" : $"{waiting} card payments wait for you to say what they paid for", null, "/prospera/settle", "Settle", (await payments).NewestWaitingId));
         }
 
         if ((await recurring).Count is > 0 and var likely)
         {
-            found.Add(new(AttentionAbout.Budget, false, "repeat", likely == 1 ? "1 likely bill or pay found in your transactions" : $"{likely} likely bills and pays found in your transactions", null, "/prospera/recurring/found", "Look"));
+            found.Add(new(AttentionAbout.Budget, false, "repeat", likely == 1 ? "1 likely bill or pay found in your transactions" : $"{likely} likely bills and pays found in your transactions", null, "/prospera/recurring/found", "Look", Which((await recurring).Select(l => $"{l.AccountId} {l.Key}"))));
         }
 
         if ((await unlinked).Count is > 0 and var pairs)
         {
-            found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.Unlinked(pairs), "Until they are, a budget may count them as spending.", "/prospera/transfers", "Check"));
+            found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.Unlinked(pairs), "Until they are, a budget may count them as spending.", "/prospera/transfers", "Check", Which((await unlinked).Select(p => $"{p.Outgoing.Id} {p.Incoming.Id}"))));
         }
 
-        if ((await missing).Count is > 0 and var sides) found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.Missing(sides), null, "/prospera/transfers#missing", "Check"));
+        if ((await missing).Count is > 0 and var sides) found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.Missing(sides), null, "/prospera/transfers#missing", "Check", Which((await missing).Select(m => m.TransactionId))));
 
         if ((await uncategorised).UncategorisedCount is > 0 and var without)
         {
-            found.Add(new(AttentionAbout.Activity, false, "tag", FormattableString.Invariant($"{without:N0} {(without == 1 ? "transaction has" : "transactions have")} no category"), null, "/prospera/transactions?uncategorised=true", "Choose"));
+            found.Add(new(AttentionAbout.Activity, false, "tag", FormattableString.Invariant($"{without:N0} {(without == 1 ? "transaction has" : "transactions have")} no category"), null, "/prospera/transactions?uncategorised=true", "Choose", (await uncategorised).Transactions.FirstOrDefault()?.Id));
         }
 
         found.AddRange((await imports).Where(i => i.State == ImportState.Draft)
@@ -145,7 +146,7 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
                 $"It is out by {MoneyText.Format(Math.Abs(s.DisagreesCents))}.", $"/prospera/accounts/{s.AccountId}/reconcile", "Reconcile")));
 
         found.AddRange((await worth).Accounts.Where(a => a.ValueIsOld)
-            .Select(a => new AttentionItem(AttentionAbout.Accounts, false, "history", $"{names.AccountName(a.AccountId)} has an old value", "Net worth goes by the last one recorded.", $"/prospera/accounts/{a.AccountId}", "Record")));
+            .Select(a => new AttentionItem(AttentionAbout.Accounts, false, "history", $"{names.AccountName(a.AccountId)} has an old value", "Net worth goes by the last one recorded.", $"/prospera/accounts/{a.AccountId}", "Record", a.ValueDate is { } valued ? DayText.ForInput(valued.ToDay()) : null)));
 
         return new(before, await occurrences, found, (await cleared).Events.Any(e => e.Copy == KeptCopyState.Kept));
     }
@@ -166,6 +167,9 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
                 RecurringForms.OccurrencePage(last.ItemId, last.Due.ToDay()), "Fix");
         }
     }
+
+    /// <summary>The ones counted: as many again are something new.</summary>
+    private static string Which(IEnumerable<string> ids) => string.Join('\n', ids.Order(StringComparer.Ordinal));
 
     private static string BudgetWords(HouseholdNames names, string budgetId) =>
         names.Budgets.FirstOrDefault(b => b.Id == budgetId) is { PersonId.Length: > 0 } ? $"{names.BudgetName(budgetId)}'s budget" : "the joint budget";

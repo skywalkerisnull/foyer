@@ -5,8 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Prospera.IntegrationTests;
 
 /// <summary>What the server does for pages that js/pages.js swaps in or fetches ahead, and when it compresses a page.</summary>
-[Collection(ProsperaCollection.Name)]
-public class FetchedPageTests(ProsperaFixture fixture)
+public class FetchedPageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 

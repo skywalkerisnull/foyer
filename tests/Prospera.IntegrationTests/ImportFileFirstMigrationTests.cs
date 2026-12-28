@@ -8,8 +8,7 @@ using Prospera.Server.Data;
 namespace Prospera.IntegrationTests;
 
 /// <summary>The import migrations run on a database with imports in it: a confirmed one, an open draft and a finished reconciliation.</summary>
-[Collection(ProsperaCollection.Name)]
-public class ImportFileFirstMigrationTests(ProsperaFixture fixture)
+public class ImportFileFirstMigrationTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private sealed record Kept(string FileName, Guid AccountId, string State, int SavedCount, DateOnly? PreviousOpeningDate, bool HasContent);
 

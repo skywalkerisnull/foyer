@@ -17,8 +17,7 @@ using Indexation = Prospera.Forecasting.Indexation;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Forecasts from what is stored. Each test has its own database, because a forecast is of everything in it.</summary>
-[Collection(ProsperaCollection.Name)]
-public class ForecastRunTests(ProsperaFixture fixture)
+public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     /// <summary>A Monday, so the last thirteen full weeks are 28 September to 27 December.</summary>
     private static readonly DateOnly Today = new(2026, 12, 28);

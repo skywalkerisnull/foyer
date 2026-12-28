@@ -24,7 +24,7 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Support/*.cs" LinkBase="Support" />
+    <Compile Include="../Support/*.cs;../Foyer.EndToEndTests/Waiting.cs" LinkBase="Support" />
     <Compile Include="../Prospera.IntegrationTests/Api.cs" Link="Api.cs" />
     <Compile Include="../Prospera.IntegrationTests/OpenToAdults.cs" Link="OpenToAdults.cs" />
     <Compile Include="../Prospera.IntegrationTests/AssistantDoor.cs" Link="AssistantDoor.cs" />

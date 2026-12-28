@@ -22,7 +22,7 @@ public sealed class ModuleSet
 
     // What only whoever runs the container may say.
     private static readonly string[] NotSettings = ["ConnectionStrings", "Auth", "Authentication", "Authorization", "Microsoft365", "DataProtection", "Modules", "Remote", "Self", "Push", "ForwardedHeaders", "Kestrel", "Logging", "AllowedHosts", "Urls", "Features"];
-    private static readonly string[] NorThese = [Lumen.LumenOptions.Section, Lumen.LumenOptions.SentToKey];
+    private static readonly string[] NorThese = [Lumen.LumenOptions.Section, Lumen.LumenOptions.SentToKey, Models.ModelList.Section];
 
     public bool IsFront { get; }
     public IReadOnlyList<IModule> Here { get; }
@@ -32,6 +32,15 @@ public sealed class ModuleSet
 
     /// <summary>Those Lumen can be turned on for (<see cref="ILumen"/>).</summary>
     public IReadOnlySet<string> WithLumen { get; }
+
+    /// <summary>Everything the parts use a model for, Lumen's chats among them.</summary>
+    public IReadOnlyList<ModelUse> ModelUses { get; }
+
+    /// <summary>What Lumen is asked for in a part, which is a use like any other but for who may ask it: only Lumen.</summary>
+    public ModelUse? ChatOf(string part) => ModelUses.FirstOrDefault(u => IsChat(u) && PartOf(u) == part);
+    public static bool IsChat(ModelUse use) => use.Id.EndsWith(Chat, StringComparison.Ordinal);
+    public static string PartOf(ModelUse use) => use.Id[..use.Id.IndexOf('.', StringComparison.Ordinal)];
+    internal const string Chat = ".chat";
 
     private readonly HashSet<string> wide;
 
@@ -49,7 +58,15 @@ public sealed class ModuleSet
         if (permissions.CountBy(p => p.Id).FirstOrDefault(c => c.Value > 1) is { Key: { } twice }) throw new InvalidOperationException($"Two permissions are called '{twice}'.");
 
         WithLumen = catalogue.Where(m => m is ILumen && m.Tools.Count > 0).Select(m => m.Info.Id).ToHashSet(StringComparer.Ordinal);
-        Settings = [.. Foyer.Host.Home.HomeSettings.All.Select(s => (Home, s)), .. Known.SelectMany(m => (m.Settings ?? []).Concat(WithLumen.Contains(m.Id) ? [Lumen.LumenSettings.For(m, configuration[Lumen.LumenOptions.SentToKey])] : []).Select(s => (m.Id, s)))];
+        ModelUses = [.. Known.SelectMany(m => (WithLumen.Contains(m.Id) ? [new ModelUse(m.Id + Chat, "Lumen", $"Lets Lumen look things up in {m.Name} for whoever is asking, and suggest changes for them to press. What it's asked and what it looks up is sent.")] : Array.Empty<ModelUse>()).Concat(m.Models ?? []))];
+        foreach (var (part, use) in Known.SelectMany(m => (m.Models ?? []).Select(u => (m.Id, u))))
+        {
+            if (!use.Id.StartsWith(part + ".", StringComparison.Ordinal) || use.Id.Length > 50 || use.Id.EndsWith('.') || !use.Id[(part.Length + 1)..].All(c => char.IsAsciiLetterLower(c) || c == '_')) throw new InvalidOperationException($"A use of a model can't be called '{use.Id}': it's its part's id, a dot, and small letters.");
+            if (IsChat(use)) throw new InvalidOperationException($"'{use.Id}' is Lumen's.");
+        }
+
+        if (ModelUses.CountBy(u => u.Id).FirstOrDefault(c => c.Value > 1) is { Key: { } again }) throw new InvalidOperationException($"Two uses of a model are called '{again}'.");
+        Settings = [.. Foyer.Host.Home.HomeSettings.All.Select(s => (Home, s)), .. Known.SelectMany(m => (m.Settings ?? []).Concat((m.Models ?? []).Select(Lumen.LumenSettings.ADayOf)).Select(s => (m.Id, s)))];
         foreach (var (part, s) in Settings)
         {
             if (!s.Id.StartsWith(part + ".", StringComparison.Ordinal) || s.Id.Length > 80) throw new InvalidOperationException($"A setting can't be called '{s.Id}': it starts with its part's id and a dot.");

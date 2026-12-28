@@ -170,7 +170,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         await page.GotoAsync(foyer.Address.ToString());
         await Expect(page.Locator("#main")).ToContainTextAsync("Net worth $1,");
         await Expect(page.Locator("#main")).ToContainTextAsync("no category");
-        for (var i = 0; i < 100 && !await page.EvaluateAsync<bool>("async () => !!(await (await caches.open('foyer-pages-v1')).match('/'))"); i++) await page.WaitForTimeoutAsync(100);
+        await page.UntilAsync("async () => !!(await (await caches.open('foyer-pages-v1')).match('/'))");
 
         await page.Context.ClearCookiesAsync();
         await page.Context.SetOfflineAsync(true);
