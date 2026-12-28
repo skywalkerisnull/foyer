@@ -15,10 +15,23 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     /// <summary>Asked again until it's so. Not WaitForFunction, which takes a promise itself for a yes.</summary>
     private static async Task UntilAsync(IPage page, string so)
     {
-        for (var tries = 0; !await page.EvaluateAsync<bool>(so); tries++)
+        for (var tries = 0; !await IsAsync(); tries++)
         {
             Assert.True(tries < 225, "Never so: " + so);
             await Task.Delay(200, TestContext.Current.CancellationToken);
+        }
+
+        async Task<bool> IsAsync()
+        {
+            try
+            {
+                return await page.EvaluateAsync<bool>(so);
+            }
+            catch (PlaywrightException e) when (e.Message.Contains("Execution context was destroyed", StringComparison.Ordinal))
+            {
+                // Asked as the page was going to another, which it does by itself once what was kept is sent. Asked again of that one.
+                return false;
+            }
         }
     }
 

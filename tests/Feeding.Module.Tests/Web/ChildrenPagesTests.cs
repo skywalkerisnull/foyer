@@ -572,6 +572,9 @@ public class ChildrenPagesTests(Containers containers)
         var web = Path.Combine(root, "src/Modules/Feeding.Module/Web");
         var forms = Directory.EnumerateFiles(web, "*.razor", SearchOption.AllDirectories).SelectMany(f => Regex.Matches(File.ReadAllText(f), "<form [^>]*method=\"post\".*?</form>", RegexOptions.Singleline).Select(m => (File: Path.GetFileName(f), m.Value))).ToList();
         Assert.True(forms.Count >= 15, $"{forms.Count}");
-        Assert.All(forms, f => Assert.True(f.Value.Contains("<Whose />", StringComparison.Ordinal), f.File));
+        // But for the empty one that's never sent out: it stands for one that came without saying whose, and saves nothing.
+        var nobodys = Assert.Single(forms, f => f.Value == """<form method="post" @formname="@nobodys" @onsubmit="SaveAsync"></form>""");
+        Assert.Equal("Log.razor", nobodys.File);
+        Assert.All(forms.Where(f => f != nobodys), f => Assert.True(f.Value.Contains("<Whose />", StringComparison.Ordinal), f.File));
     }
 }
