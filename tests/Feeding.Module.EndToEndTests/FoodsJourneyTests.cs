@@ -238,6 +238,16 @@ public class FoodsJourneyTests(Containers containers, Browsers browsers) : Journ
         await sheet.GetByRole(AriaRole.Button, new() { Name = "Take out Milk" }).ClickAsync();
         await Expect(Tray(page)).ToContainTextAsync("Chosen: 1");
         await Expect(sheet.GetByRole(AriaRole.Button, new() { Name = "Take out Banana" })).ToBeFocusedAsync();
+        // A new one taken out takes its tick with it: the next in its box is another food.
+        var newer = page.Locator("#log .new input[type=checkbox]").First;
+        await sheet.GetByRole(AriaRole.Searchbox).FillAsync("Peanut paste");
+        await Button(page, "Add \u201cPeanut paste\u201d").ClickAsync();
+        await newer.CheckAsync(new() { Force = true });
+        await sheet.GetByRole(AriaRole.Button, new() { Name = "Take out Peanut paste" }).ClickAsync();
+        await sheet.GetByRole(AriaRole.Searchbox).FillAsync("Rice");
+        await Button(page, "Add \u201cRice\u201d").ClickAsync();
+        await Expect(newer).Not.ToBeCheckedAsync();
+        await sheet.GetByRole(AriaRole.Button, new() { Name = "Take out Rice" }).ClickAsync();
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#said")).ToContainTextAsync("Banana recorded");
 

@@ -52,6 +52,8 @@ internal static class FoodEndpoints
         if (!LogFood.May(item)) return "reacted";
         // Pressed again on the page that came back from the first press, or by someone else just now.
         var had = (await api.ServingsAsync(home.Today.AddDays(-1), home.Today, ct)).FirstOrDefault(s => IsNew(s) && (item.Meal is null ? !s.HasMealId && s.Foods.Any(f => f.FoodId == item.Id) : s.HasMealId && s.MealId == item.Id));
+        // Theirs may say more than this press would have, so it isn't this one's to undo.
+        if (had is not null) return "already-" + had.Id;
         for (var turn = 0; had is null; turn++)
         {
             // The same press sent twice at once has the same id, and is recorded once. A page come back to later has pressed this before, so what it's answered with is old: the next id is a new one.

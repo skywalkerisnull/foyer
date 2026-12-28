@@ -86,6 +86,19 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.GetByRole(AriaRole.Button, new() { Name = "Stop giving Zyrtec" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Start again giving Zyrtec" })).ToBeVisibleAsync();
         Assert.False((await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines.Single(m => m.Name == "Zyrtec").Active);
+        // The other button comes where this one was: the second tap of two isn't meant for it.
+        await page.EvaluateAsync("""
+            () => new Promise(done => {
+              const find = name => [...document.querySelectorAll('#live-medicines button.stop')].find(b => b.textContent === name);
+              const look = new MutationObserver(() => { const again = find('Start again giving Infacol'); if (again) { look.disconnect(); again.click(); done(); } });
+              look.observe(document.getElementById('today') ?? document.body, { childList: true, subtree: true });
+              find('Stop giving Infacol').click();
+            })
+            """);
+        await page.WaitForTimeoutAsync(1500);
+        Assert.False((await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines.Single(m => m.Name == "Infacol").Active);
+        await again.ClickAsync();
+        await Expect(stop).ToBeVisibleAsync();
     }
 
     [Theory, InlineData(390, false), InlineData(1280, true)]

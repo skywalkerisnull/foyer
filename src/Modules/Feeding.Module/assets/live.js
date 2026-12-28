@@ -12,6 +12,13 @@
     const focused = document.activeElement;
     // A row left with less to say stays as tall: what's below it doesn't move up under a finger, where Give would be another medicine's.
     for (const row of old.querySelectorAll('[data-tall]')) fresh.querySelector(`[data-tall="${row.dataset.tall}"]`)?.style.setProperty('min-height', `${row.getBoundingClientRect().height}px`);
+    // One that now does the opposite, where the other was, isn't what the second tap of two was for.
+    for (const now of fresh.querySelectorAll('button[formaction][value]')) {
+      const was = old.querySelector(`button[formaction="${now.getAttribute('formaction')}"]`);
+      if (!was || was.value === now.value) continue;
+      now.setAttribute('aria-disabled', 'true');
+      setTimeout(() => now.removeAttribute('aria-disabled'), 800);
+    }
     old.replaceWith(fresh);
     document.dispatchEvent(new CustomEvent('feeding:swapped', { detail: { old, fresh, focused } }));
     if (at) [...fresh.querySelectorAll('a, button[formaction]')].find(a => (a.getAttribute('href') ?? a.getAttribute('formaction')) === at)?.focus({ preventScroll: true });
@@ -19,6 +26,8 @@
     for (const id of opened) { const d = fresh.querySelector('#' + id); if (d) d.open = true; }
     window.htmx?.process(fresh);
   };
+
+  window.addEventListener('click', event => { if (event.target.closest?.('.fd button[formaction][aria-disabled=true]')) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
 
   // Whether the day it was drawn on is over. Measured from when it came, as a phone's clock may be wrong.
   const over = page => {

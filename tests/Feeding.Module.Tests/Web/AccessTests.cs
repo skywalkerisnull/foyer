@@ -131,4 +131,15 @@ public class AccessTests(Containers containers)
         Assert.Equal(HttpStatusCode.Forbidden, kept.StatusCode);
         Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
     }
+
+    /// <summary>The way back from a deletion is for whoever may delete.</summary>
+    [Fact]
+    public async Task Undo_isnt_offered_to_someone_who_may_not()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        var browser = await app.SignInAsync("sam");
+        foreach (var page in (string[])["solids", "sleep", "today", "timeline"]) Assert.Contains("/restore", await browser.PageAsync($"/feeding/{page}?done=deleted-nappy-1"));
+        await LeaveAsync(app, browser, "feeding.food");
+        foreach (var page in (string[])["solids", "sleep", "today", "timeline"]) Assert.DoesNotContain("/restore", await browser.PageAsync($"/feeding/{page}?done=deleted-nappy-1"));
+    }
 }
