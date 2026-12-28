@@ -29,7 +29,7 @@ public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days,
         [.. query["kind"].Select(k => int.TryParse(k, NumberStyles.None, CultureInfo.InvariantCulture, out var kind) && kind > 0 && System.Enum.IsDefined((EntryKind)kind) ? kind : 0).Where(k => k > 0).Distinct().Order()],
         query["deleted"] == "true") { Back = Backs().IsMatch(query["back"].ToString()) ? query["back"].ToString() : null };
 
-    [GeneratedRegex(@"^(today|sleep|medicines|events(\.[1-9])?|observations(\.[a-z]{1,20})?)\z")]
+    [GeneratedRegex(@"^(today|sleep|solids|medicines|events(\.[1-9])?|observations(\.[a-z]{1,20})?)\z")]
     private static partial Regex Backs();
 
     private static DateOnly? Date(string? sent) => DateOnly.TryParseExact(sent, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) && d.Year is >= 2001 and < 9998 ? d : null;

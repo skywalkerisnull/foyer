@@ -16,7 +16,11 @@
     }
     @ChildContent
     <div class="btns">
-        <button class="btn p">@Save</button>
+        <button class="btn p">@Save@if (Since is not null)
+        {
+            <text>, save <Since At="Since" /></text>
+        }</button>
+        @More
         @if (Cancel)
         {
             <a class="btn" href="@Of.Back" data-close="@Of.Panel" data-panel="@Of.Panel">Cancel</a>
@@ -28,12 +32,16 @@
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     [Parameter, EditorRequired] public string Name { get; set; } = "";
     [Parameter] public string Save { get; set; } = "Save";
+    /// <summary>When what this ends began: the button says how long it was.</summary>
+    [Parameter] public Timestamp? Since { get; set; }
+    /// <summary>Another way to save. Never before the plain one, which is what Enter presses.</summary>
+    [Parameter] public RenderFragment? More { get; set; }
     [Parameter] public bool Cancel { get; set; } = true;
     [Parameter] public RenderFragment? ChildContent { get; set; }
     private Dictionary<string, object>? piece;
 
     protected override void OnParametersSet() => piece = !Of.Panel ? null : new()
     {
-        ["hx-post"] = $"/feeding/log/{Of.Kind}/panel", ["hx-target"] = "#log", ["hx-select"] = "unset", ["hx-swap"] = "innerHTML",
+        ["hx-post"] = Of.PanelAt ?? $"/feeding/log/{Of.Kind}/panel", ["hx-target"] = "#log", ["hx-select"] = "unset", ["hx-swap"] = "innerHTML",
     };
 }

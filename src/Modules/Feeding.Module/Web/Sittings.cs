@@ -13,10 +13,18 @@ public sealed class Sittings(FeedingClient api, Household home)
     public const string Kind = "sitting";
 
     public static string Address(string serving) => $"/feeding/solids/sitting/{serving}";
+    /// <summary>The page it was opened from: the solids page, unless its address says another.</summary>
+    public static TimelineAt From(Microsoft.AspNetCore.Http.IQueryCollection query) => query.ContainsKey("view") || query.ContainsKey("back") ? TimelineAt.Of(query) : TimelineAt.FromPage("solids");
+    /// <summary>What was done, for the address gone back to.</summary>
+    public static string Done(SittingSaved saved) => saved.TakenOff is { } gone ? $"less-{gone}" : "saved";
     public static IReadOnlyList<int> Foods(Sitting s) => [.. s.Servings.Where(o => !o.HasMealId).SelectMany(o => o.Foods).Select(f => f.FoodId).Distinct()];
     public static IReadOnlyList<int> Meals(Sitting s) => [.. s.Servings.Where(o => o.HasMealId).Select(o => o.MealId).Distinct()];
     /// <summary>"Lunch", or what to call one nobody said the meal of.</summary>
     public static string Meal(MealOfDay meal) => meal == MealOfDay.Unspecified ? "Solids" : meal.ToString();
+
+    /// <summary>What a food or a meal was eaten with, if anything: tapping any one of it opens it all.</summary>
+    public async Task<Sitting?> TogetherAsync(string kind, int id, CancellationToken ct) =>
+        kind is "solids" or "meal" && await api.SittingAsync($"{(kind == "meal" ? "meal" : "food")}-{id}", ct) is { Servings.Count: > 1 } all ? all : null;
 
     public Posted Of(Sitting s) => new Posted(new Dictionary<string, string>
     {
@@ -76,7 +84,7 @@ public sealed class Sittings(FeedingClient api, Household home)
         };
         // Where each has notes of its own, an empty box says nothing about them.
         if (now.HasNotes || p["notes"].Trim().Length > 0) asked.Notes = p["notes"].Trim();
-        if (p["new_food"].Trim() is { Length: > 0 } name) asked.NewFoods.Add(new NewFood { Name = name, Allergen = p.Ticked("new_allergen") });
+        asked.NewFoods.Add(p.NewFoods());
         return asked;
     }
 

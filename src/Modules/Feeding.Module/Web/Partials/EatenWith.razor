@@ -9,13 +9,14 @@
         {
             <p class="n">Eaten with @Words.And(others). This page changes only @mine.Name.</p>
         }
-        <div class="btns"><a class="btn" href="@Sittings.Address(Id)">Add or take off foods</a><LogLink Kind="reaction" Had="(mine.Foods.Select(f => f.FoodId), mine.Date, mine.Time)" Class="btn"><Icon Name="bell" />Log a reaction</LogLink></div>
+        <div class="btns"><a class="btn" href="@At.Url(Sittings.Address(Id))">Add or take off foods</a><LogLink Kind="reaction" Had="(mine.Foods.Select(f => f.FoodId), mine.Date, mine.Time)" Class="btn"><Icon Name="bell" />Log a reaction</LogLink></div>
     </section>
 }
 
 @code {
     /// <summary>As food-12 or meal-7.</summary>
     [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter, EditorRequired] public TimelineAt At { get; set; } = null!;
     private Sitting? sitting;
 
     protected override async Task OnInitializedAsync()

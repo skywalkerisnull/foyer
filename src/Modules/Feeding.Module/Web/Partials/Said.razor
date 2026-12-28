@@ -4,7 +4,7 @@
     <div class="done" role="status"><Icon Name="check" /><span>@said</span>
         @if (undo is { } gone)
         {
-            <UndoButton Kind="@gone.Kind" Id="gone.Id" At="TimelineAt.FromPage(Back)" Name="Undo" />
+            <UndoButton Kind="@gone.Kind" Id="gone.Id" At="TimelineAt.FromPage(Back)" Name="@(Done!.StartsWith("less", StringComparison.Ordinal) ? "Put it back" : "Undo")" />
         }
     </div>
 }
@@ -17,9 +17,5 @@
     private string? said;
     private (string Kind, int Id)? undo;
 
-    protected override void OnParametersSet()
-    {
-        if (Done?.Split('-') is ["deleted", var kind, var id] && Corrections.Kinds.Contains(kind) && int.TryParse(id, out var gone)) (said, undo) = ($"{Marks.NameOf(kind)} deleted", (kind, gone));
-        else said = Done switch { "saved" => "Saved", "restored" => "Restored", _ => null };
-    }
+    protected override void OnParametersSet() => (said, undo) = Corrections.Done(Done);
 }

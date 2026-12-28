@@ -147,13 +147,14 @@ public class SolidsPagesTests(Containers containers)
             var kind = serving.HasMealId ? "meal" : "solids";
             var at = $"/feeding/timeline/{kind}/{serving.Id[5..]}";
             Assert.Contains($"href=\"{at}?", await browser.PageAsync("/feeding/timeline?view=list"));
-            var page = await browser.PageAsync(at);
+            // Eaten with another, it opens the two of them unless it's asked for alone.
+            var page = await browser.PageAsync(at + "?alone=true");
             Assert.Contains("Oats", Browsing.Words(page));
             using var saved = await browser.SubmitAsync(page, "log-solids", ("meal_of_day", "3"), ("notes", "Half"));
             Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
             var now = await api.GetAsync<Serving>($"servings/{serving.Id}");
             Assert.Equal((MealOfDay.Dinner, "Half", serving.Time), (now.MealOfDay, now.Notes, now.Time));
-            using var gone = await browser.SubmitAsync(await browser.PageAsync(at), "delete");
+            using var gone = await browser.SubmitAsync(await browser.PageAsync(at + "?alone=true"), "delete");
             Assert.Equal(HttpStatusCode.NotFound, await api.StatusAsync(HttpMethod.Get, $"servings/{serving.Id}"));
             using var back = await browser.SubmitAsync(await browser.PageAsync(gone.Headers.Location!.OriginalString), "undo");
             Assert.Equal(serving.Name, (await api.GetAsync<Serving>($"servings/{serving.Id}")).Name);

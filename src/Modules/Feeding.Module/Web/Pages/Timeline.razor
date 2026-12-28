@@ -12,7 +12,7 @@
             <div class="done" role="status"><Icon Name="check" /><span>@said</span>
                 @if (undo is { } gone)
                 {
-                    <UndoButton Kind="@gone.Kind" Id="gone.Id" At="at" Name="Undo" />
+                    <UndoButton Kind="@gone.Kind" Id="gone.Id" At="at" Name="@(Done!.StartsWith("less", StringComparison.Ordinal) ? "Put it back" : "Undo")" />
                 }
             </div>
         }
@@ -97,9 +97,7 @@
         version = Live.Version;
         at = TimelineAt.Of(Context.Request.Query);
         (first, last) = at.Shown(Home.Today);
-        var parts = Done?.Split('-') ?? [];
-        if (parts is ["deleted", var kind, var id] && Corrections.Kinds.Contains(kind) && int.TryParse(id, out var gone)) (said, undo) = ($"{Marks.NameOf(kind)} deleted", (kind, gone));
-        else said = Done switch { "saved" => "Saved", "restored" => "Restored", _ => null };
+        (said, undo) = Corrections.Done(Done);
         // A day more at each end: a sleep is listed by when it ended, and shown on every day it was part of.
         var found = await Api.TimelineAsync(first.AddDays(-1), last.AddDays(1), Home.Zone.Id, at.Deleted, Context.RequestAborted);
         entries = [.. found.Where(e => at.Has(e.Kind))];

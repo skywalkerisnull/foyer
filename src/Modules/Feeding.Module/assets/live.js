@@ -104,7 +104,7 @@
   };
 
   // Something was saved from the sheet over this page: shown without waiting to be told.
-  document.addEventListener('feeding:logged', () => { owed = true; refresh(); });
+  for (const saved of ['feeding:logged', 'feeding:changed']) document.addEventListener(saved, () => { owed = true; refresh(); });
 
   listen();
   refresh();

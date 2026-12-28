@@ -52,6 +52,10 @@ public sealed class Posted(IReadOnlyDictionary<string, string> values)
     private static bool IsSet(string field) => field.EndsWith("_ids", StringComparison.Ordinal);
     private static List<int> Split(string text) => [.. text.Split(',').Select(one => int.TryParse(one, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0).Where(id => id > 0)];
 
+    /// <summary>The boxes for foods that aren't in the list, and whether each is an allergen.</summary>
+    public static readonly IReadOnlyList<(string Food, string Allergen)> NewOnes = [("new_food", "new_allergen"), .. Enumerable.Range(2, 11).Select(n => ($"new_food_{n}", $"new_allergen_{n}"))];
+    public IEnumerable<Feeding.Contracts.V1.NewFood> NewFoods() => NewOnes.Where(n => this[n.Food].Trim().Length > 0).Select(n => new Feeding.Contracts.V1.NewFood { Name = this[n.Food].Trim(), Allergen = Ticked(n.Allergen) });
+
     public bool Ticked(string field) => this[field] == "true";
 
     public int? Number(string field, Dictionary<string, string> errors)
