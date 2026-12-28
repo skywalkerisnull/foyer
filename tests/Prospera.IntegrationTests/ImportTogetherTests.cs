@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using Foyer;
 using Prospera.Contracts.V1;
 using Prospera.Server.Web;
@@ -78,8 +79,16 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
     private async Task<(string, string)[]> AnswersAsync(string? owner = null)
     {
         var shown = (await api.GetImportPlanAsync(ct: Ct)).Accounts;
-        var asked = shown.Where(ImportsTogether.Asks).Select(ImportsTogether.Key);
-        return [.. shown.SelectMany(a => a.Files).Select(f => ("files", f.Import.Id)), .. asked.SelectMany((key, i) => new[] { ($"into_{key}", "new"), ($"name_{key}", $"Account {i + 1}"), ($"kind_{key}", "Transaction"), ($"owners_{key}", owner ?? home.Alex.Id) })];
+        // The page says itself that it is a new one when there is nothing else it could be.
+        var said = Regex.Matches(await browser.ReadPageAsync(ImportsTogether.Address), "<input type=\"hidden\" name=\"(into_[^\"]*)\"").Select(m => m.Groups[1].Value).ToHashSet();
+        var answers = shown.Where(ImportsTogether.Asks).SelectMany((account, i) =>
+        {
+            var key = ImportsTogether.Key(account);
+            (string, string)[] always = [($"into_{key}", "new"), ($"name_{key}", $"Account {i + 1}"), ($"kind_{key}", "Transaction"), ($"owners_{key}", owner ?? home.Alex.Id)];
+            // Only one with a single row leaves it open here, and that one's balance is 6.00.
+            return account.OpeningKnown || !account.HasNumber || account.TransactionCount > 1 ? always : [.. always, ($"latest_{key}", "6.00")];
+        });
+        return [.. shown.SelectMany(a => a.Files).Select(f => ("files", f.Import.Id)), .. answers.Where(a => !said.Contains(a.Item1))];
     }
 
     /// <summary>Imports everything on the page, and returns where it went.</summary>
@@ -338,7 +347,7 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
         Answers = { plan.Accounts.Where(ImportsTogether.Asks).Select(a => new ImportAccountAnswer { ImportId = ImportsTogether.Key(a), NewAccount = account(a) }) },
     };
 
-    private NewImportAccount Mine(string name) => new() { Name = name, Kind = AccountKind.Transaction, Owners = { new AccountOwner { PersonId = home.Alex.Id, BasisPoints = 10000 } } };
+    private NewImportAccount Mine(string name) => new() { Name = name, LatestBalanceCents = 6_00, Kind = AccountKind.Transaction, Owners = { new AccountOwner { PersonId = home.Alex.Id, BasisPoints = 10000 } } };
 
     private static string Interest => File("999988887", 5, ("03 Mar 26", 1, "Interest", ""));
 
@@ -380,7 +389,7 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
         var done = await ImportAsync();
         var accounts = await api.ListAccountsAsync(true, Ct);
         var (budgeted, reconciled) = (accounts.Single(a => a.LastFour == "2223"), accounts.Single(a => a.LastFour == "8887"));
-        await api.SetBudgetAccountAsync(new() { AccountId = budgeted.Id, InBudget = true }, Ct);
+        await api.SetBudgetAccountAsync(new() { AccountId = budgeted.Id, InBudget = false }, Ct);
         await fixture.WithDatabaseAsync(async db =>
         {
             db.Reconciliations.Add(new() { Id = Guid.NewGuid(), AccountId = Guid.Parse(reconciled.Id), StatementDate = Today });
@@ -448,7 +457,8 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
         await DropTogetherAsync(("a.csv", Whole), ("lost.csv", Interest));
         await fixture.WithDatabaseAsync(async db =>
         {
-            db.Imports.Single(i => i.FileName == "lost.csv").Content = null;
+            var lost = db.Imports.Single(i => i.FileName == "lost.csv");
+            lost.Content = lost.Content![..^1];
             return await db.SaveChangesAsync(Ct);
         }, host);
 
@@ -462,7 +472,7 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
     {
         await DropTogetherAsync(("late.csv", Second), ("late again.csv", Second));
         await ImportAsync();
-        await DropTogetherAsync(("gap.csv", File("111122223", 10, Winter[..1])), ("gap again.csv", File("111122223", 10, Winter[..1])));
+        await DropTogetherAsync(("gap.csv", File("111122223", 10, Winter[..2])), ("gap again.csv", File("111122223", 10, Winter[..2])));
 
         Assert.All(Assert.Single((await PlanAsync()).Accounts).Files, f => Assert.Equal(ImportHold.Opening, f.Hold));
         Assert.Contains("every later balance would change by", await browser.ReadPageAsync(ImportsTogether.Address));
@@ -489,10 +499,21 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
     {
         var categories = await api.ListCategoriesAsync(ct: Ct);
         var groceries = categories.Single(c => c.Name == "Groceries").Id;
-        await DropTogetherAsync(("out.csv", File("111122223", 100, ("03 Mar 26", -40, "Transfer to savings 8887", "Groceries"))), ("in.csv", File("999988887", 5, ("03 Mar 26", 40, "Transfer from everyday 2223", ""))));
-        await ImportAsync(("category_0", groceries));
+        static (string, string)[] Both(string month, decimal amount, decimal everyday, decimal savings) =>
+        [
+            ($"out {month}.csv", File("111122223", everyday, ($"03 {month} 26", -amount, "Transfer to savings 8887", "Groceries"), ($"04 {month} 26", -1, "Tea", ""))),
+            ($"in {month}.csv", File("999988887", savings, ($"03 {month} 26", amount, "Transfer from everyday 2223", ""), ($"04 {month} 26", 2, "Interest", ""))),
+        ];
+        await DropTogetherAsync(Both("Feb", 30, 100, 5));
+        await ImportAsync();
+        async Task<Transaction> RowAsync(string account, long cents) => Assert.Single(await home.TransactionsAsync((await api.ListAccountsAsync(true, Ct)).Single(a => a.LastFour == account)), t => t.AmountCents == cents);
+        // Someone linked one like it, which is what makes the next one certain.
+        if ((await RowAsync("2223", -30_00)).TransferTransactionId.Length == 0) await api.LinkTransferAsync(new() { OutId = (await RowAsync("2223", -30_00)).Id, InId = (await RowAsync("8887", 30_00)).Id }, Ct);
+        await api.SetBankCategoriesAsync(new() { Choices = { new BankCategoryChoice { Name = "Groceries", CategoryId = groceries } } }, Ct);
+        await DropTogetherAsync(Both("Mar", 40, 69, 37));
+        await ImportAsync();
 
-        var row = Assert.Single(await home.TransactionsAsync((await api.ListAccountsAsync(true, Ct)).Single(a => a.LastFour == "2223")));
+        var row = await RowAsync("2223", -40_00);
         Assert.NotEqual("", row.TransferTransactionId);
         Assert.Equal("", row.CategoryId);
         await api.UnlinkTransferAsync(row.Id, Ct);

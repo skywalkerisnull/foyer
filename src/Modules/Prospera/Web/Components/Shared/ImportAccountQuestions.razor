@@ -69,7 +69,8 @@
         {
             var file = Account.FileAccount;
             if (file.Name.Length > 0) return file.Name;
-            return string.Join(' ', new[] { file.Bank, file.Bank.Length > 0 ? AccountText.Name(GuessedKind).ToLowerInvariant() : AccountText.Name(GuessedKind), file.LastFour }.Where(t => t.Length > 0));
+            var kind = AccountText.Name(GuessedKind) + (GuessedKind is AccountKind.Transaction or AccountKind.Savings ? " account" : "");
+            return string.Join(' ', new[] { file.Bank, file.Bank.Length > 0 ? kind.ToLowerInvariant() : kind, file.LastFour }.Where(t => t.Length > 0));
         }
     }
 }

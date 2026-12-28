@@ -332,7 +332,8 @@ public partial class ImportPageTests(ProsperaFixture fixture) : IClassFixture<Pr
         var page = await DraftAsync(browser, account, February);
         var html = await browser.ReadPageAsync(page);
         Assert.Contains("1 ticked row is before the account's opening date, 4 Feb 2026.", html);
-        Assert.DoesNotContain("balance-check", html);
+        // Checked with the opening the file leads up to, which is filled in.
+        Assert.Contains("The balance matches the file", html);
 
         using var unread = await SendRowsAsync(browser, html, fields: [("new_opening", ""), ("new_opening.balance_cents", "lots")]);
         html = await unread.ReadHtmlAsync();

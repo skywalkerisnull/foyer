@@ -33,6 +33,7 @@
             }
         </Notice>
         @if (batch.Count > 1) { <ImportedTogether Batch="batch" Current="@import.Id" Accounts="accounts" Waiting="waiting" /> }
+        else if (waiting > 0) { <p>@ImportWords.Count(waiting, "file still waits", "files still wait") to be checked. <a class="tap" href="@ImportsTogether.Address">Check @(waiting == 1 ? "it" : "them")</a></p> }
         @if (import.LinkedCount + import.WaitingCount > 0)
         {
             <Notice Icon="transfer">
