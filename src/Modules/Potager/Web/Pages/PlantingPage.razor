@@ -6,7 +6,7 @@
 @if (planting is not null && Form is not null)
 {
     <div class="wrap narrow">
-        <div class="head"><h1>@planting.PlantName</h1></div>
+        <div class="head"><h1>@GardenText.Named(planting.PlantName, planting.Variety)</h1></div>
         @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
         @if (already) { <p class="wrong" role="alert">It's already finished.@(string.IsNullOrWhiteSpace(Finish?.Note) ? "" : " What you wrote is in the note below: save to keep it.")</p> }
         <section>
@@ -14,6 +14,8 @@
             <div class="li"><span class="grow">Went in</span><strong>@GardenText.Day(planting.StartedOn, Clock.Today)</strong></div>
             @if (planting.ReadyOn.Length > 0) { <div class="li"><span class="grow">Expected ready</span><strong>@GardenText.Day(planting.ReadyOn, Clock.Today)</strong></div> }
             @if (planting.FinishedOn.Length > 0) { <div class="li"><span class="grow">Finished</span><strong>@GardenText.Day(planting.FinishedOn, Clock.Today)</strong></div> }
+            @if (planting.CameUp != CameUp.Unspecified) { <div class="li"><span class="grow">Its seed</span><strong>@GardenText.Of(GardenText.CameUps, planting.CameUp)</strong></div> }
+            @if (planting.PacketId.Length > 0) { <a class="li" href="/potager/seeds/@planting.PacketId"><span class="grow">Its packet</span><Icon Name="right" /></a> }
             @if (planting.Outcome != Outcome.Unspecified) { <div class="li"><span class="grow">How it went</span><strong>@GardenText.Of(GardenText.Outcomes, planting.Outcome)</strong></div> }
             @if (planting.Note.Length > 0) { <p>@planting.Note</p> }
             @if (planting.FinishedOn.Length == 0 && Context.User.May(PotagerPolicies.Harvests))
@@ -32,6 +34,7 @@
                     <Choices T="Outcome" Legend="How it went" Name="Finish.Outcome" Names="GardenText.Outcomes" Value="@(Finish?.Outcome ?? Outcome.Unspecified)" Required="true" Error="@Error("outcome")" />
                     <Field Id="finished" Label="When" Error="@Error("finished_on")"><input class="box" type="date" id="finished" name="Finish.On" value="@(Finish?.On ?? Today)" max="@Today" aria-describedby="finished-error" /></Field>
                     <Field Id="learnt" Label="Anything to remember for next time" Error="@Error("finish_note")"><input class="box" id="learnt" name="Finish.Note" value="@Finish?.Note" maxlength="300" autocomplete="off" aria-describedby="learnt-error" /></Field>
+                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Finish.Seed" value="true" checked="@(Finish?.Seed ?? false)" />Kept seed from it</label></div>
                     <div class="btns"><button class="btn">Finish</button></div>
                 </form>
             </section>
@@ -45,11 +48,18 @@
                     <AntiforgeryToken />
                     <input type="hidden" name="Form.Revision" value="@Form.Revision" />
                     @* What each box said to begin with, so what they didn't touch can follow someone else's change. *@
+                    <input type="hidden" name="Form.WasCameUp" value="@Form.WasCameUp" />
+                    <input type="hidden" name="Form.WasVariety" value="@Form.WasVariety" />
                     <input type="hidden" name="Form.WasBed" value="@Form.WasBed" />
                     <input type="hidden" name="Form.WasStarted" value="@Form.WasStarted" />
                     <input type="hidden" name="Form.WasReady" value="@Form.WasReady" />
                     <input type="hidden" name="Form.WasFinished" value="@Form.WasFinished" />
                     <input type="hidden" name="Form.WasNote" value="@Form.WasNote" />
+                    @if (planting.PacketId.Length > 0)
+                    {
+                        <Choices T="CameUp" Legend="How it came up" Name="Form.CameUp" Names="CameUps" Value="Form.CameUp" Error="@Error("came_up")" />
+                    }
+                    <Field Id="variety" Label="Variety" Error="@Error("variety")"><input class="box" id="variety" name="Form.Variety" value="@Form.Variety" maxlength="60" autocomplete="off" aria-describedby="variety-error" /></Field>
                     <Field Id="bed" Label="Where" Error="@Error("bed_id")">
                         <select class="box" id="bed" name="Form.Bed" aria-describedby="bed-error">
                             @if (planting.BedId.Length == 0) { <option value="">A bed that's gone</option> }
@@ -79,11 +89,15 @@
     public sealed class Input
     {
         public string? Revision { get; set; }
+        public CameUp CameUp { get; set; }
+        public string? Variety { get; set; }
         public string? Bed { get; set; }
         public string? Started { get; set; }
         public string? Ready { get; set; }
         public string? Finished { get; set; }
         public string? Note { get; set; }
+        public CameUp WasCameUp { get; set; }
+        public string? WasVariety { get; set; }
         public string? WasBed { get; set; }
         public string? WasStarted { get; set; }
         public string? WasReady { get; set; }
@@ -96,6 +110,7 @@
         public Outcome Outcome { get; set; }
         public string? On { get; set; }
         public string? Note { get; set; }
+        public bool Seed { get; set; }
     }
 
     [Parameter] public Guid Id { get; set; }
@@ -106,6 +121,8 @@
     private IReadOnlyList<Bed> beds = [];
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private bool may, already;
+    private string then = "/potager/garden";
+    private static readonly (CameUp Value, string Name)[] CameUps = [(CameUp.Unspecified, "Not said"), .. GardenText.CameUps];
 
     private string Today => Clock.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private string Page => "/potager/plantings/" + Id;
@@ -131,7 +148,7 @@
 
     private static Input From(Planting p) => new()
     {
-        Revision = p.Revision, Bed = p.BedId, Started = p.StartedOn, Ready = p.ReadyOn, Finished = p.FinishedOn, Note = p.Note,
+        Revision = p.Revision, CameUp = p.CameUp, WasCameUp = p.CameUp, Variety = p.Variety, WasVariety = p.Variety, Bed = p.BedId, Started = p.StartedOn, Ready = p.ReadyOn, Finished = p.FinishedOn, Note = p.Note,
         WasBed = p.BedId, WasStarted = p.StartedOn, WasReady = p.ReadyOn, WasFinished = p.FinishedOn, WasNote = p.Note,
     };
 
@@ -141,6 +158,8 @@
         planting = await FindAsync();
         var (typed, now) = (Form!, From(planting));
         static string? Keep(string? typed, string? was, string? now) => (typed ?? "") == (was ?? "") ? now : typed;
+        now.CameUp = typed.CameUp == typed.WasCameUp ? now.CameUp : typed.CameUp;
+        now.Variety = Keep(typed.Variety, typed.WasVariety, now.Variety);
         now.Bed = Keep(typed.Bed, typed.WasBed, now.Bed);
         now.Started = Keep(typed.Started, typed.WasStarted, now.Started);
         now.Ready = Keep(typed.Ready, typed.WasReady, now.Ready);
@@ -151,23 +170,25 @@
 
     private Task SaveAsync() => TryAsync(() => Api.SavePlantingAsync(new Planting
     {
-        Id = planting!.Id, PlantId = planting.PlantId, BedId = Form!.Bed ?? "", StartedOn = Form.Started ?? "", Start = planting.Start, ReadyOn = Form.Ready ?? "", FinishedOn = Form.Finished ?? "", Outcome = planting.Outcome, Note = Form.Note ?? "", Revision = Form.Revision ?? "",
+        Id = planting!.Id, PlantId = planting.PlantId, BedId = Form!.Bed ?? "", StartedOn = Form.Started ?? "", Start = planting.Start, ReadyOn = Form.Ready ?? "", FinishedOn = Form.Finished ?? "", Outcome = planting.Outcome, CameUp = Form.CameUp, Variety = Form.Variety ?? "", Note = Form.Note ?? "", Revision = Form.Revision ?? "",
     }, Context.RequestAborted), "note");
 
     private async Task FinishAsync()
     {
-        var said = new FinishPlantingRequest { Id = planting!.Id, FinishedOn = Finish!.On ?? "", Outcome = Finish.Outcome, Note = Finish.Note?.Trim() ?? "" };
+        var said = new FinishPlantingRequest { Id = planting!.Id, FinishedOn = Finish!.On ?? "", Outcome = Finish.Outcome, Note = Finish.Note?.Trim() ?? "", SaveSeed = Finish.Seed };
         if (planting.FinishedOn.Length == 0)
         {
             await TryAsync(async () =>
             {
                 planting = await Api.FinishAsync(said, Context.RequestAborted);
                 already = Differs();
+                // Seed kept from it has a packet to finish.
+                if (said.SaveSeed && !already && !Later.Is(Context) && (await Api.SeedsAsync(ct: Context.RequestAborted)).FirstOrDefault(p => p.SavedFrom == planting.Id && p.PackedOn == planting.FinishedOn) is { } kept) then = "/potager/seeds/" + kept.Id;
             }, "finish_note");
         }
         else already = !Later.Is(Context) || Differs();
         if (errors.Count > 0) return;
-        if (Later.Is(Context)) Nav.NavigateTo(already ? Later.Refused(Page, "Someone else had finished it.") : "/potager/garden");
+        if (Later.Is(Context)) Nav.NavigateTo(already ? Later.Refused(Page, "Someone else had finished it.") : then);
         if (!already) return;
         // Someone got there first. Theirs stands, and what this person wrote waits in the note for them to keep.
         Form = From(planting);
@@ -193,6 +214,6 @@
             return;
         }
 
-        if (!already) Nav.NavigateTo("/potager/garden");
+        if (!already) Nav.NavigateTo(then);
     }
 }

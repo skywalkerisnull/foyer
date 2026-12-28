@@ -8,9 +8,9 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock) : PlantingService.PlantingServiceBase
+public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners) : PlantingService.PlantingServiceBase
 {
-    private const string Gone = "It's been removed. Choose another.", Changed = "Someone changed this while you had it open. Look at it as it is now, then save again if yours is still right.";
+    private const string Gone = "It's been removed. Choose another.";
 
     public override async Task<ListPlantingsResponse> ListPlantings(ListPlantingsRequest request, ServerCallContext context)
     {
@@ -54,7 +54,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock) 
     private async Task<PlantingEntity?> BeforeAsync(Guid id, Planting said, CancellationToken ct)
     {
         if (await db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).FirstOrDefaultAsync(p => p.Id == id, ct) is not { } before) return null;
-        var same = Guid.TryParse(said.PlantId, out var plant) && plant == before.PlantId && Guid.TryParse(said.BedId, out var bed) && bed == before.BedId
+        var same = (said.PlantId.Length == 0 || (Guid.TryParse(said.PlantId, out var plant) && plant == before.PlantId)) && said.PacketId == (before.PacketId?.ToString() ?? "") && Guid.TryParse(said.BedId, out var bed) && bed == before.BedId
             && (said.StartedOn.Length == 0 || said.StartedOn == before.StartedOn.Day()) && said.Note.Trim() == before.Note;
         if (!same) Problems.Throw("id", "That one's already saved. Save again to record this as well.");
         return before;
@@ -64,7 +64,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock) 
     public override async Task<UpdatePlantingResponse> UpdatePlanting(UpdatePlantingRequest request, ServerCallContext context)
     {
         var planting = await FindAsync(request.Planting?.Id ?? "", context.CancellationToken);
-        if (request.Planting!.Revision is { Length: > 0 } read && read != Revision(planting)) Problems.Throw("revision", Changed);
+        if (request.Planting!.Revision is { Length: > 0 } read && read != Revisions.Of(planting.UpdatedAt)) Problems.Throw("revision", Revisions.Changed);
         await SaveAsync(planting, request.Planting, add: false, context.CancellationToken);
         return new() { Planting = ToContract(planting) };
     }
@@ -81,7 +81,8 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock) 
         foreach (var (field, says) in PlantingRules.Check(planting.StartedOn, null, on, clock.Today)) problems.Add(field, says);
         planting.Note = problems.Text($"{planting.Note}\n{request.Note}", "note", 500);
         problems.Throw();
-        (planting.FinishedOn, planting.Outcome, planting.UpdatedAt) = (on, (short)request.Outcome, Now);
+        (planting.FinishedOn, planting.Outcome, planting.UpdatedAt) = (on, (short)request.Outcome, Revisions.At(clock.Now));
+        if (request.SaveSeed) db.SeedPackets.Add(SeedGrpcService.Kept(planting.Plant, planting, on, await gardeners.WhoAsync(context.User(), context.CancellationToken), clock.Now));
         try
         {
             await db.SaveChangesAsync(context.CancellationToken);
@@ -108,16 +109,25 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock) 
     private async Task<PlantingEntity> FindAsync(string id, CancellationToken ct)
     {
         var key = Rpc.Id(id, "Planting");
-        return await db.Plantings.Include(p => p.Plant).Include(p => p.Bed).FirstOrDefaultAsync(p => p.Id == key, ct) ?? throw Rpc.NotFound("Planting");
+        return await db.Plantings.Include(p => p.Plant).Include(p => p.Bed).Include(p => p.Packet).FirstOrDefaultAsync(p => p.Id == key, ct) ?? throw Rpc.NotFound("Planting");
     }
 
     private async Task SaveAsync(PlantingEntity planting, Planting said, bool add, CancellationToken ct)
     {
         var problems = new Problems();
-        var plant = Guid.TryParse(said.PlantId, out var plantId) ? await db.Plants.FirstOrDefaultAsync(p => p.Id == plantId, ct) : null;
-        problems.Check(plant is not null, "plant_id", said.PlantId.Length == 0 ? "Choose a plant." : Gone);
-        // Held until this is saved, so it can't be removed with something growing in it.
+        // Held until this is saved, so a bed can't be removed with something growing in it, and two sowing from one packet both take from it.
         await using var held = await db.Database.BeginTransactionAsync(ct);
+        var packet = planting.Packet;
+        if (add && said.PacketId.Length > 0)
+        {
+            packet = Guid.TryParse(said.PacketId, out var packetId) ? await db.SeedPackets.FromSql($"SELECT * FROM potager.seed_packets WHERE id = {packetId} FOR UPDATE").FirstOrDefaultAsync(ct) : null;
+            problems.Check(packet is not null, "packet_id", Gone);
+        }
+
+        var asked = said.PlantId.Length == 0 && packet is not null ? packet.PlantId.ToString() : said.PlantId;
+        var plant = Guid.TryParse(asked, out var plantId) ? await db.Plants.FirstOrDefaultAsync(p => p.Id == plantId, ct) : null;
+        problems.Check(plant is not null, "plant_id", asked.Length == 0 ? "Choose a plant." : Gone);
+        problems.Check(!add || packet is null || plant is null || packet.PlantId == plant.Id, "packet_id", "That packet is of something else.");
         BedEntity? bed = null;
         if (said.BedId.Length > 0)
         {
@@ -128,20 +138,31 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock) 
         problems.Check(Enum.IsDefined(said.Start), "start", "Choose how it was started.");
         var given = problems.Day(said.StartedOn, "started_on");
         var started = given ?? (add ? clock.Today : planting.StartedOn);
-        var ready = problems.Day(said.ReadyOn, "ready_on") ?? PlantingRules.ExpectedReady(started, plant?.DaysFrom);
+        var ready = problems.Day(said.ReadyOn, "ready_on") ?? PlantingRules.ExpectedReady(started, SeedRules.DaysToHarvest(packet?.DaysFrom, plant?.DaysFrom));
         var finished = problems.Day(said.FinishedOn, "finished_on");
         problems.Check(said.BedId.Length > 0 || (finished is not null && !add), "bed_id", "Choose where it's growing.");
         problems.Check(Enum.IsDefined(said.Outcome), "outcome", "Say how it went.");
         foreach (var (field, says) in PlantingRules.Check(started, ready, finished, clock.Today)) problems.Add(field, says);
         planting.Note = problems.Text(said.Note, "note", 500);
+        planting.Variety = problems.Text(add && said.Variety.Trim().Length == 0 && packet is not null ? packet.Variety : said.Variety, "variety", 60);
+        problems.Check(Enum.IsDefined(said.CameUp), "came_up", "Say how it came up.");
+        problems.Check(Enum.IsDefined(said.PacketLeft), "packet_left", "Say how much is left.");
+        var used = add ? problems.Number(said.SeedsUsed, "seeds_used", 10_000) : null;
         problems.Throw();
 
         (planting.Plant, planting.PlantId, planting.Bed, planting.BedId) = (plant!, plant!.Id, bed, bed?.Id);
         (planting.StartedOn, planting.ReadyOn, planting.FinishedOn) = (started, ready, finished);
         planting.Start = said.Start == Start.Unspecified ? plant.Start : (short)said.Start;
         planting.Outcome = finished is null ? (short)0 : (short)said.Outcome;
-        planting.UpdatedAt = Now;
-        if (add) db.Plantings.Add(planting);
+        planting.UpdatedAt = Revisions.At(clock.Now);
+        planting.CameUp = (short)said.CameUp;
+        if (add)
+        {
+            (planting.Packet, planting.PacketId, planting.SeedsUsed) = (packet, packet?.Id, used);
+            if (packet is not null) Take(packet, used, said.PacketLeft);
+            db.Plantings.Add(planting);
+        }
+
         try
         {
             await db.SaveLinkedAsync("plant_id", Gone, ct);
@@ -150,18 +171,23 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock) 
         catch (DbUpdateConcurrencyException)
         {
             if (!await db.Plantings.AsNoTracking().AnyAsync(p => p.Id == planting.Id, ct)) throw Rpc.NotFound("Planting");
-            Problems.Throw("revision", Changed);
+            Problems.Throw("revision", Revisions.Changed);
         }
     }
 
-    /// <summary>To the microsecond, as it's stored, so what's answered now and what's read later are the same revision.</summary>
-    private DateTimeOffset Now => new(clock.Now.UtcTicks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero);
-
-    private static string Revision(PlantingEntity p) => (p.UpdatedAt.UtcTicks / TimeSpan.TicksPerMicrosecond).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>The packet after some went in: what they say is left, and what's counted less what was used. None left either way is none.</summary>
+    private void Take(SeedPacketEntity packet, int? used, SeedLeft left)
+    {
+        if (left != SeedLeft.Unspecified) packet.AmountLeft = (short)left;
+        if (packet.SeedsLeft is { } had && used is { } gone && had <= gone) packet.AmountLeft = (short)SeedLeft.None;
+        packet.SeedsLeft = packet.AmountLeft == (short)SeedLeft.None ? null : packet.SeedsLeft - (used ?? 0);
+        packet.UpdatedAt = Revisions.At(clock.Now);
+    }
 
     private Planting ToContract(PlantingEntity p) => new()
     {
         Id = p.Id.ToString(), PlantId = p.PlantId.ToString(), PlantName = p.Plant.Name, BedId = p.BedId?.ToString() ?? "", BedName = p.Bed?.Name ?? "", StartedOn = p.StartedOn.Day(), Start = (Start)p.Start,
-        ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, clock.Today), FinishedOn = p.FinishedOn.Day(), Outcome = (Outcome)p.Outcome, Note = p.Note, Revision = Revision(p),
+        ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, clock.Today), FinishedOn = p.FinishedOn.Day(), Outcome = (Outcome)p.Outcome, Note = p.Note, Revision = Revisions.Of(p.UpdatedAt),
+        PacketId = p.PacketId?.ToString() ?? "", Variety = p.Variety, CameUp = (CameUp)p.CameUp, SeedsUsed = p.SeedsUsed ?? 0,
     };
 }

@@ -75,6 +75,9 @@ public partial class ShellTests(Services services)
         await api.BedAsync("Second");
         Assert.NotEqual(first.Stamp, (await OnlyAsync()).Stamp);
 
+        await api.AddAsync("/potager/v1/seed-packets:add", new { packets = new[] { new { plantName = "Basil" } } });
+        Assert.Single((await alex.ReadAsync("/potager/offline/data")).All("saves"), s => ((string)s!["url"]!).StartsWith("/potager/seeds/", StringComparison.Ordinal));
+
         // What every page needs is there to keep, and the worker has the garden's rules.
         foreach (var file in (string[])["worker.js", "waits.js"]) Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/potager/_assets/" + file, Ct)).StatusCode);
         Assert.Contains("/potager/_assets/worker.js", await alex.GetStringAsync("/sw.js", Ct));

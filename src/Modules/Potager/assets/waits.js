@@ -88,7 +88,7 @@
     }
     // One copy is kept of each form, whatever its link chose.
     const asked = new URLSearchParams(location.search);
-    for (const [name, id, before] of [['planting', 'what', 'planting:'], ['plant', 'plant', ''], ['bed', 'bed', '']]) {
+    for (const [name, id, before] of [['planting', 'what', 'planting:'], ['packet', 'plant', 'packet:'], ['plant', 'plant', ''], ['bed', 'bed', '']]) {
       const box = document.getElementById(id), value = before + asked.get(name);
       if (box && asked.has(name) && [...box.options].some(option => option.value === value)) box.value = value;
     }

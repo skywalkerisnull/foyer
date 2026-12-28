@@ -18,7 +18,7 @@ public sealed class PotagerModule : IModule, IHasCard
         [
             new("/potager/garden", "Garden", "potager", ["/potager/beds", "/potager/plantings"]),
             new("/potager/jobs", "Jobs", "check", Badge: "/potager/_parts/jobs"),
-            new("/potager/plants", "Plants", "book"),
+            new("/potager/plants", "Plants", "book", ["/potager/seeds"]),
             new("/potager/harvests", "Harvests", "box"),
         ],
         [], Scripts: ["/potager/_assets/waits.js"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind], Permissions: PotagerPolicies.All);
@@ -27,7 +27,7 @@ public sealed class PotagerModule : IModule, IHasCard
 
     public Type Card => typeof(Web.Parts.HomeCard);
 
-    public IReadOnlyList<Type> Tools => [typeof(GardenTools)];
+    public IReadOnlyList<Type> Tools => [typeof(GardenTools), typeof(SeedTools)];
     public string ToolsGuide => GardenTools.Guide;
 
     public void AddClient(IServiceCollection services, IConfiguration configuration) => services.AddFoyerApiClient<PotagerClient>(configuration);
@@ -51,6 +51,7 @@ public sealed class PotagerModule : IModule, IHasCard
         routes.MapGrpcService<BedGrpcService>();
         routes.MapGrpcService<PlantGrpcService>();
         routes.MapGrpcService<PlantingGrpcService>();
+        routes.MapGrpcService<SeedGrpcService>();
         routes.MapGrpcService<JobGrpcService>();
         routes.MapGrpcService<HarvestGrpcService>();
         routes.MapGardenEndpoints();

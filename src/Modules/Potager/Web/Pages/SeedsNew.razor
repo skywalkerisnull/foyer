@@ -1,0 +1,113 @@
+@page "/potager/seeds/new"
+@attribute [Authorize(Policy = PotagerPolicies.Plan)]
+@inject PotagerClient Api
+@inject NavigationManager Nav
+@inject GardenClock Clock
+<PageTitle>Add packets</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Add packets</h1></div>
+        <form method="post" @onsubmit="SaveAsync" @formname="packets" class="wrap" novalidate>
+            <AntiforgeryToken />
+            <section>
+                <h2>All of these</h2>
+                <Choices T="SeedOrigin" Legend="Where they came from" Name="Form.Origin" Names="GardenText.Origins" Value="Form.Origin" Error="@Error("origin")" />
+                <Field Id="kept" Label="Kept in" Error="@Error("kept_in")"><input class="box" id="kept" name="Form.KeptIn" value="@Form.KeptIn" maxlength="60" autocomplete="off" aria-describedby="kept-error" /></Field>
+                <Field Id="packed" Label="Year packed" Hint="Leave it empty if they differ, or you don't know." Error="@Error("packed_on")"><input class="box" id="packed" name="Form.Packed" value="@Form.Packed" inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="packed-hint packed-error" /></Field>
+            </section>
+            <section>
+                <h2>The packets</h2>
+                <p class="n">Leave the lines you don't need. A plant that's new here is added to your list.</p>
+                @if (Error("packets") is { } all) { <p class="wrong" role="alert">@all</p> }
+                <datalist id="known">@foreach (var p in plants) { <option value="@p.Name"></option> }</datalist>
+                @foreach (var (i, line) in Form.Lines.Index())
+                {
+                    <fieldset>
+                        <legend>Packet @(i + 1)</legend>
+                        <Field Id="@($"plant{i}")" Label="Plant" Error="@Error(i, "plant_name")"><input class="box" id="plant@(i)" name="Form.Lines[@i].Plant" value="@line.Plant" list="known" maxlength="60" autocomplete="off" aria-describedby="plant@(i)-error" /></Field>
+                        <Field Id="@($"variety{i}")" Label="Variety" Error="@Error(i, "variety")"><input class="box" id="variety@(i)" name="Form.Lines[@i].Variety" value="@line.Variety" maxlength="60" autocomplete="off" aria-describedby="variety@(i)-error" /></Field>
+                        <Choices T="SeedLeft" Legend="Left" Name="@($"Form.Lines[{i}].Left")" Names="GardenText.SomeLeft" Value="line.Left" Error="@Error(i, "left")" />
+                    </fieldset>
+                }
+                <div class="btns"><button class="btn p">Save these</button>@if (Form.Lines.Count < Most) { <button class="btn" name="Form.More" value="true">More lines</button> }<a class="btn" href="/potager/seeds">Cancel</a></div>
+            </section>
+        </form>
+    </div>
+}
+
+@code {
+    private const int AtATime = 8, Most = 40;
+
+    public sealed class Line
+    {
+        public string? Plant { get; set; }
+        public string? Variety { get; set; }
+        public SeedLeft Left { get; set; } = SeedLeft.Plenty;
+        public bool Empty => string.IsNullOrWhiteSpace(Plant) && string.IsNullOrWhiteSpace(Variety);
+    }
+
+    public sealed class Input
+    {
+        public SeedOrigin Origin { get; set; } = SeedOrigin.Bought;
+        public string? KeptIn { get; set; }
+        public string? Packed { get; set; }
+        public bool More { get; set; }
+        public List<Line> Lines { get; set; } = [];
+    }
+
+    [SupplyParameterFromForm(FormName = "packets")] private Input? Form { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Plant> plants = [];
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private int[] sent = [];
+
+    /// <summary>Of what's said once for all of them: every packet has it, so the first says it.</summary>
+    private string? Error(string field) => errors.GetValueOrDefault(field) ?? errors.GetValueOrDefault("packets[0]." + field);
+    private string? Error(int line, string field) => Array.IndexOf(sent, line) is >= 0 and var at ? errors.GetValueOrDefault($"packets[{at}].{field}") : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        plants = await Api.PlantsAsync(Context.RequestAborted);
+        Form ??= new();
+        AddLines(Form.Lines.Count == 0 ? AtATime : 0);
+    }
+
+    private void AddLines(int more)
+    {
+        while (more-- > 0 && Form!.Lines.Count < Most) Form.Lines.Add(new());
+    }
+
+    /// <summary>The end of its year, or today in this one: a packet is never thought older than it is.</summary>
+    private string Packed() => string.IsNullOrWhiteSpace(Form!.Packed) ? "" : int.TryParse(Form.Packed, out var year) && year is > 1999 and < 2200
+        ? year == Clock.Today.Year ? Iso(Clock.Today) : Iso(new(year, 12, 31)) : "?";
+    private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    private async Task SaveAsync()
+    {
+        if (Form!.More)
+        {
+            AddLines(AtATime);
+            return;
+        }
+
+        sent = [.. Enumerable.Range(0, Form.Lines.Count).Where(i => !Form.Lines[i].Empty)];
+        if (sent.Length == 0)
+        {
+            errors = new Dictionary<string, string> { ["packets"] = "Fill in a line first." };
+            return;
+        }
+
+        try
+        {
+            await Api.AddSeedsAsync(sent.Select(i => Form.Lines[i]).Select(l => new SeedPacket { PlantName = l.Plant ?? "", Variety = l.Variety ?? "", Left = l.Left, Origin = Form.Origin, KeptIn = Form.KeptIn ?? "", PackedOn = Packed() }), Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo("/potager/seeds");
+    }
+}

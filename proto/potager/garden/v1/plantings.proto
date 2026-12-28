@@ -3,6 +3,7 @@ syntax = "proto3";
 package potager.garden.v1;
 
 import "google/api/annotations.proto";
+import "potager/garden/v1/packets.proto";
 import "potager/garden/v1/plants.proto";
 
 option csharp_namespace = "Potager.Contracts.Garden.V1";
@@ -56,10 +57,18 @@ enum Outcome {
   OUTCOME_FAILED = 3;
 }
 
+// How the seed came up.
+enum CameUp {
+  CAME_UP_UNSPECIFIED = 0;
+  CAME_UP_WELL = 1;
+  CAME_UP_PATCHY = 2;
+  CAME_UP_HARDLY = 3;
+}
+
 message Planting {
   // Identifier (UUID). On create it may be the client's own, so the same planting sent twice is recorded once; empty, the server gives one.
   string id = 1;
-  // Required.
+  // Required, unless there's a packet_id.
   string plant_id = 2;
   // Output only.
   string plant_name = 3;
@@ -84,6 +93,16 @@ message Planting {
   // Which state of it this is. Send back the one that was read: an update is refused, with a violation of this field, if
   // it's been changed since. Empty on an update means whatever is there.
   string revision = 13;
+  // The seed packet it came from; empty for seedlings and the like. Set on create, and kept after that whatever an update says.
+  string packet_id = 14;
+  // Up to 60 characters. Empty on create means its packet's.
+  string variety = 15;
+  // For something sown from seed.
+  CameUp came_up = 16;
+  // How many seeds went in, taken from a packet whose seeds are counted. Set on create, as packet_id is. Zero when it isn't said.
+  int32 seeds_used = 17;
+  // What's left in its packet afterwards. Only read on create; unspecified leaves the packet as it was.
+  SeedLeft packet_left = 18;
 }
 
 message ListPlantingsRequest {
@@ -126,6 +145,8 @@ message FinishPlantingRequest {
   Outcome outcome = 3;
   // Added to the planting's own note.
   string note = 4;
+  // Seed was kept from it: adds a packet, saved that day.
+  bool save_seed = 5;
 }
 
 message FinishPlantingResponse {

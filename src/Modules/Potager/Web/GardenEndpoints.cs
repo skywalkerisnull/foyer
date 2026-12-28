@@ -30,6 +30,11 @@ internal static class GardenEndpoints
             RemoveAsync(() => api.RemoveBedAsync(id, ct), "/potager/garden", $"/potager/beds/{WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
         routes.MapPost("/plants/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
             RemoveAsync(() => api.RemovePlantAsync(id, ct), "/potager/plants", $"/potager/plants/{WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
+        routes.MapPost("/seeds/delete", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+        {
+            await api.RemoveSeedAsync(id, ct);
+            return Results.LocalRedirect("/potager/seeds");
+        }).RequireAuthorization(PotagerPolicies.Plan);
         routes.MapPost("/plantings/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
             RemoveAsync(() => api.RemovePlantingAsync(id, ct), "/potager/garden", $"/potager/plantings/{WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
 

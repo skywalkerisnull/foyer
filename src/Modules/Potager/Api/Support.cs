@@ -14,7 +14,10 @@ internal sealed class Problems
 {
     private readonly Dictionary<string, string> found = [];
 
-    public void Add(string field, string says) => found.TryAdd(field, says);
+    /// <summary>What goes before each field, for one of many: "packets[2].".</summary>
+    public string In { get; set; } = "";
+
+    public void Add(string field, string says) => found.TryAdd(In + field, says);
 
     public void Check(bool good, string field, string says)
     {
@@ -30,9 +33,11 @@ internal sealed class Problems
     }
 
     /// <summary>A name as it's written and as it's compared.</summary>
-    public (string Name, string Key) Name(string value, string required)
+    public (string Name, string Key) Name(string value, string required) => Tidy(Text(value, "name", 60, required));
+
+    public static (string Name, string Key) Tidy(string text)
     {
-        var name = string.Join(' ', Text(value, "name", 60, required).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var name = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         return (name, name.ToLowerInvariant());
     }
 
@@ -65,6 +70,16 @@ internal sealed class Problems
         one.Add(field, says);
         one.Throw();
     }
+}
+
+/// <summary>Which state of something a change was drawn from.</summary>
+internal static class Revisions
+{
+    public const string Changed = "Someone changed this while you had it open. Look at it as it is now, then save again if yours is still right.";
+
+    /// <summary>To the microsecond, as it's stored, so what's answered now and what's read later are the same revision.</summary>
+    public static DateTimeOffset At(DateTimeOffset now) => new(now.UtcTicks / TimeSpan.TicksPerMicrosecond * TimeSpan.TicksPerMicrosecond, TimeSpan.Zero);
+    public static string Of(DateTimeOffset at) => (at.UtcTicks / TimeSpan.TicksPerMicrosecond).ToString(CultureInfo.InvariantCulture);
 }
 
 internal static class Rpc

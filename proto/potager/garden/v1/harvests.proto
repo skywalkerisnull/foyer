@@ -123,6 +123,8 @@ message ListHarvestsResponse {
 message RecordHarvestRequest {
   Harvest harvest = 1;
   bool put_in_pantry = 2;
+  // Seed was kept from it: adds a packet, saved that day. Needs "potager.plan".
+  bool save_seed = 3;
 }
 
 message RecordHarvestResponse {
@@ -130,6 +132,8 @@ message RecordHarvestResponse {
   Harvest harvest = 1;
   // How the pantry went, when it was asked for.
   Pantry pantry = 2;
+  // The packet of seed kept from it, when that was asked for.
+  string saved_packet_id = 3;
 }
 
 message PutHarvestInPantryRequest {

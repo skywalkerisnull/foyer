@@ -1,0 +1,58 @@
+@page "/potager/seeds"
+@inject PotagerClient Api
+<PageTitle>Seeds</PageTitle>
+@if (packets is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Seeds</h1>@if (may) { <a class="btn p" href="/potager/seeds/new">Add packets</a> }</div>
+        @if (packets.Count == 0)
+        {
+            <section><p>No seeds here yet. Add the packets you have, and the guide says which to sow now.</p></section>
+        }
+        @foreach (var (heading, some) in groups.Where(g => g.Item2.Length > 0))
+        {
+            <section>
+                <h2>@heading</h2>
+                @if (heading == Old) { <p class="n">Sow thickly, or try ten on a damp paper towel first.</p> }
+                @foreach (var p in some) { @Row(p) }
+            </section>
+        }
+        @if (toBuy.Count > 0)
+        {
+            <section>
+                <h2>Seeds to buy</h2>
+                <p class="n">On your list, and can go in now or within six weeks.</p>
+                @foreach (var s in toBuy) { <a class="li" href="/potager/plants/@s.PlantId"><span class="grow"><strong>@s.PlantName</strong><small>@s.Why</small></span><Icon Name="right" /></a> }
+            </section>
+        }
+        @if (used.Length > 0)
+        {
+            <section><details><summary>Used up (@used.Length)</summary>@foreach (var p in used) { @Row(p) }</details></section>
+        }
+    </div>
+}
+
+@code {
+    private const string Old = "Probably too old";
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<SeedPacket>? packets;
+    private IReadOnlyList<SeedToBuy> toBuy = [];
+    private (string, SeedPacket[])[] groups = [];
+    private SeedPacket[] used = [];
+    private bool may;
+
+    private static RenderFragment Row(SeedPacket p) =>
+        @<a class="li" href="/potager/seeds/@p.Id"><span class="grow"><strong>@GardenText.Named(p.PlantName, p.Variety)</strong><small>@GardenText.Packet(p)</small></span><Icon Name="right" /></a>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        may = Context.User.May(PotagerPolicies.Plan);
+        var buy = Api.SeedsToBuyAsync(Context.RequestAborted);
+        var all = await Api.SeedsAsync(usedUp: true, Context.RequestAborted);
+        toBuy = await buy;
+        used = [.. all.Where(p => p.Left == SeedLeft.None)];
+        var left = all.Where(p => p.Left != SeedLeft.None).ToLookup(p => p.Age == SeedAge.Old ? Old : p.Advice == Advice.Now ? "Sow now" : p.Age == SeedAge.UseThisSeason ? "Use this season" : "The rest");
+        groups = [.. new[] { "Sow now", "Use this season", "The rest", Old }.Select(g => (g, left[g].ToArray()))];
+        packets = all;
+    }
+}

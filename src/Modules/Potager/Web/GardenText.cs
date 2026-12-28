@@ -16,6 +16,11 @@ internal static class GardenText
     public static (Outcome Value, string Name)[] Outcomes { get; } = [(Outcome.Well, "Went well"), (Outcome.SoSo, "So-so"), (Outcome.Failed, "Didn't work")];
     public static (HarvestUnit Value, string Name)[] Units { get; } = [(HarvestUnit.Gram, "Grams"), (HarvestUnit.Kilogram, "Kilograms"), (HarvestUnit.Each, "Just a number"), (HarvestUnit.Bunch, "Bunches")];
 
+    public static (SeedOrigin Value, string Name)[] Origins { get; } = [(SeedOrigin.Bought, "Bought"), (SeedOrigin.Saved, "Saved from our own"), (SeedOrigin.Given, "Given to us")];
+    public static (SeedLeft Value, string Name)[] SomeLeft { get; } = [(SeedLeft.Plenty, "Plenty"), (SeedLeft.Some, "Some"), (SeedLeft.NearlyOut, "Nearly out")];
+    public static (SeedLeft Value, string Name)[] Lefts { get; } = [.. SomeLeft, (SeedLeft.None, "None")];
+    public static (CameUp Value, string Name)[] CameUps { get; } = [(CameUp.Well, "Came up well"), (CameUp.Patchy, "Came up patchy"), (CameUp.Hardly, "Hardly came up")];
+
     public static string Of<T>((T Value, string Name)[] names, T value) where T : struct => names.FirstOrDefault(n => n.Value.Equals(value)).Name ?? "";
 
     public static DateOnly? Day(string day) => DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
@@ -26,6 +31,17 @@ internal static class GardenText
 
     /// <summary>"August to January", "All year", or nothing.</summary>
     public static string Window(Plant p) => SowingWindow.Of(p.SowFrom, p.SowTo) is not { } w ? "" : w.AllYear ? "All year" : w.From == w.To ? Months[w.From - 1] : $"{Months[w.From - 1]} to {Months[w.To - 1]}";
+
+    /// <summary>"Beans ‘Blue Lake’".</summary>
+    public static string Named(string plant, string variety) => variety.Length == 0 ? plant : $"{plant} ‘{variety}’";
+
+    /// <summary>"Nearly out · packed 2024 · shed tin".</summary>
+    public static string Packet(SeedPacket p) => string.Join(" · ", ((string[])
+    [
+        p.Left == SeedLeft.None ? "None left" : Of(Lefts, p.Left),
+        p.Origin == SeedOrigin.Saved ? Day(p.PackedOn) is { } saved ? $"saved from our own, {saved.ToString("MMMM yyyy", Here)}" : "saved from our own" : Day(p.PackedOn) is { } packed ? $"packed {packed.Year}" : "",
+        p.Age == SeedAge.UseThisSeason ? "use this season" : "", p.KeptIn,
+    ]).Where(t => t.Length > 0));
 
     public static string Between(int from, int to, string unit) => from == 0 ? "" : to == 0 || to == from ? $"{from:#,0} {unit}" : $"{from:#,0} to {to:#,0} {unit}";
 

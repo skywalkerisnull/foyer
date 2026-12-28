@@ -1,0 +1,116 @@
+syntax = "proto3";
+
+package potager.garden.v1;
+
+import "google/api/annotations.proto";
+import "potager/garden/v1/packets.proto";
+import "potager/garden/v1/plantings.proto";
+
+option csharp_namespace = "Potager.Contracts.Garden.V1";
+
+// The seed box. Changing it needs "potager.plan".
+service SeedService {
+  // Lists packets by plant, then variety.
+  rpc ListSeedPackets(ListSeedPacketsRequest) returns (ListSeedPacketsResponse) {
+    option (google.api.http) = {get: "/v1/seed-packets"};
+  }
+
+  // One packet, and what was sown from it.
+  rpc GetSeedPacket(GetSeedPacketRequest) returns (GetSeedPacketResponse) {
+    option (google.api.http) = {get: "/v1/seed-packets/{id}"};
+  }
+
+  // Adds a box of them, all or none. What's wrong names its packet: "packets[2].variety".
+  rpc AddSeedPackets(AddSeedPacketsRequest) returns (AddSeedPacketsResponse) {
+    option (google.api.http) = {
+      post: "/v1/seed-packets:add"
+      body: "*"
+    };
+  }
+
+  // Replaces what's said of a packet.
+  rpc UpdateSeedPacket(UpdateSeedPacketRequest) returns (UpdateSeedPacketResponse) {
+    option (google.api.http) = {
+      put: "/v1/seed-packets/{packet.id}"
+      body: "packet"
+      response_body: "packet"
+    };
+  }
+
+  // Removes a packet added by mistake. What was sown from it keeps its variety.
+  rpc DeleteSeedPacket(DeleteSeedPacketRequest) returns (DeleteSeedPacketResponse) {
+    option (google.api.http) = {delete: "/v1/seed-packets/{id}"};
+  }
+
+  // What's on the family's list, grown from seed, can go in now or within six weeks, and has no seed here that's still good.
+  rpc ListSeedsToBuy(ListSeedsToBuyRequest) returns (ListSeedsToBuyResponse) {
+    option (google.api.http) = {get: "/v1/seeds-to-buy"};
+  }
+}
+
+// Something sown from a packet.
+message PacketSowing {
+  string planting_id = 1;
+  string started_on = 2;
+  string bed_name = 3;
+  CameUp came_up = 4;
+  Outcome outcome = 5;
+}
+
+message SeedToBuy {
+  string plant_id = 1;
+  string plant_name = 2;
+  // "None in the seed box."
+  string why = 3;
+}
+
+message ListSeedPacketsRequest {
+  // Those with none left too.
+  bool used_up = 1;
+}
+
+message ListSeedPacketsResponse {
+  repeated SeedPacket packets = 1;
+}
+
+message GetSeedPacketRequest {
+  string id = 1;
+}
+
+message GetSeedPacketResponse {
+  SeedPacket packet = 1;
+  // The newest first.
+  repeated PacketSowing sowings = 2;
+}
+
+message AddSeedPacketsRequest {
+  // 1 to 40.
+  repeated SeedPacket packets = 1;
+}
+
+message AddSeedPacketsResponse {
+  // The packets as stored, in the order they were sent.
+  repeated SeedPacket packets = 1;
+}
+
+message UpdateSeedPacketRequest {
+  // The packet, with its id.
+  SeedPacket packet = 1;
+}
+
+message UpdateSeedPacketResponse {
+  // The packet as stored.
+  SeedPacket packet = 1;
+}
+
+message DeleteSeedPacketRequest {
+  string id = 1;
+}
+
+message DeleteSeedPacketResponse {}
+
+message ListSeedsToBuyRequest {}
+
+message ListSeedsToBuyResponse {
+  repeated SeedToBuy seeds = 1;
+}

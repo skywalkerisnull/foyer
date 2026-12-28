@@ -19,13 +19,29 @@
                     <AntiforgeryToken />
                     <input type="hidden" name="Form.Id" value="@Form.Id" />
                     @if (Error("id") is { } saved) { <p class="wrong" role="alert">@saved</p> }
-                    <Field Id="plant" Label="What" Error="@Error("plant_id")">
+                    <Field Id="plant" Label="What" Error="@(Error("plant_id") ?? Error("packet_id"))">
                         <select class="box" id="plant" name="Form.Plant" required aria-describedby="plant-error">
                             <option value="">Choose a plant</option>
+                            @if (seeds.Count > 0)
+                            {
+                                <optgroup label="You have seed, and now's the time">@foreach (var p in seeds.Where(Now)) { @Option("packet:" + p.Id, Seed(p), Form.Plant) }</optgroup>
+                            }
                             <optgroup label="Good to start this month">@foreach (var p in guide.Plants) { @Option(p.Plant.Id, p.Plant.Name, Form.Plant) }</optgroup>
                             <optgroup label="At other times">@foreach (var p in others) { @Option(p.Id, p.Name, Form.Plant) }</optgroup>
+                            @if (seeds.Count > 0)
+                            {
+                                <optgroup label="The rest of the seed box">@foreach (var p in seeds.Where(p => !Now(p))) { @Option("packet:" + p.Id, Seed(p), Form.Plant) }</optgroup>
+                            }
                         </select>
                     </Field>
+                    @if (seeds.Count > 0)
+                    {
+                        <Choices T="SeedLeft" Legend="Left in the packet afterwards, if it's from one" Name="Form.Left" Names="Left" Value="Form.Left" Error="@Error("packet_left")" />
+                        @if (seeds.Any(p => p.SeedsLeft > 0))
+                        {
+                            <Field Id="used" Label="Seeds used, if they're counted" Error="@Error("seeds_used")"><input class="box" type="number" min="1" inputmode="numeric" id="used" name="Form.Used" value="@Form.Used" aria-describedby="used-error" /></Field>
+                        }
+                    }
                     <Field Id="bed" Label="Where" Error="@Error("bed_id")">
                         <select class="box" id="bed" name="Form.Bed" required aria-describedby="bed-error">
                             <option value="">Choose a bed</option>
@@ -52,6 +68,8 @@
     {
         public string? Id { get; set; }
         public string? Plant { get; set; }
+        public SeedLeft Left { get; set; }
+        public string? Used { get; set; }
         public string? Bed { get; set; }
         public string? Started { get; set; }
         public Start Start { get; set; }
@@ -61,31 +79,38 @@
 
     [SupplyParameterFromForm(FormName = "planting")] private Input? Form { get; set; }
     [SupplyParameterFromQuery(Name = "plant")] private string? Plant { get; set; }
+    [SupplyParameterFromQuery(Name = "packet")] private string? Packet { get; set; }
     [SupplyParameterFromQuery(Name = "bed")] private string? Bed { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private GetPlantingGuideResponse guide = new();
     private IReadOnlyList<Plant> others = [];
     private IReadOnlyList<Bed> beds = [];
+    private IReadOnlyList<SeedPacket> seeds = [];
+    private static readonly (SeedLeft Value, string Name)[] Left = [(SeedLeft.Unspecified, "As it was"), .. GardenText.Lefts];
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
 
     private string Today => Clock.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private string? Error(string field) => errors.GetValueOrDefault(field);
+    private static bool Now(SeedPacket p) => p.Advice == Advice.Now && p.Age != SeedAge.Old;
+    private static string Seed(SeedPacket p) => GardenText.Named(p.PlantName, p.Variety) + p.Age switch { SeedAge.Old => ", probably too old", SeedAge.UseThisSeason => ", use this season", _ => "" };
     private static RenderFragment Option(string id, string name, string? chosen) => @<option value="@id" selected="@(id == chosen)">@name</option>;
 
     protected override async Task OnInitializedAsync()
     {
-        var (g, p, b) = (Api.GuideAsync(Context.RequestAborted), Api.PlantsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
+        var (s, g, p, b) = (Api.SeedsAsync(ct: Context.RequestAborted), Api.GuideAsync(Context.RequestAborted), Api.PlantsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
+        seeds = await s;
         guide = await g;
         others = [.. (await p).Where(x => guide.Plants.All(now => now.Plant.Id != x.Id))];
         beds = [.. (await b).OrderBy(x => x.Growing.Count > 0)];
-        Form ??= new() { Id = Guid.CreateVersion7().ToString(), Plant = Plant, Bed = Bed, Started = Today };
+        Form ??= new() { Id = Guid.CreateVersion7().ToString(), Plant = Packet is null ? Plant : "packet:" + Packet, Bed = Bed, Started = Today };
     }
 
     private async Task SaveAsync()
     {
+        var packet = Form!.Plant?.StartsWith("packet:", StringComparison.Ordinal) == true ? Form.Plant[7..] : "";
         try
         {
-            await Api.PlantAsync(new Planting { Id = Form!.Id ?? "", PlantId = Form.Plant ?? "", BedId = Form.Bed ?? "", StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" }, Context.RequestAborted);
+            await Api.PlantAsync(new Planting { Id = Form.Id ?? "", PlantId = packet.Length > 0 ? "" : Form.Plant ?? "", PacketId = packet, PacketLeft = packet.Length > 0 ? Form.Left : SeedLeft.Unspecified, SeedsUsed = packet.Length > 0 ? Numbers.Read(Form.Used) : 0, BedId = Form.Bed ?? "", StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" }, Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {

@@ -21,6 +21,9 @@ public enum StartedAs { SeedWhereItGrows = 1, SeedInTray, Seedling, CloveTuberOr
 [JsonConverter(typeof(JsonStringEnumConverter<HowItWent>))]
 public enum HowItWent { Well = 1, SoSo, Failed }
 
+[JsonConverter(typeof(JsonStringEnumConverter<HowItCameUp>))]
+public enum HowItCameUp { Well = 1, Patchy, Hardly }
+
 [JsonConverter(typeof(JsonStringEnumConverter<PickedIn>))]
 public enum PickedIn { Grams = 1, Kilograms, Each, Bunches }
 
@@ -76,30 +79,31 @@ internal sealed class GardenTools(PotagerClient api)
     public async Task<string> Plants(CancellationToken ct) => Of(new ListPlantsResponse { Plants = { await api.PlantsAsync(ct) } });
 
     [Rpc("GetPlantingGuide")]
-    [McpServerTool(Name = "what_to_plant", Title = "What can go in now", ReadOnly = true, OpenWorld = false), Description("What can be sown or planted this month, which are in their last weeks, and the beds and pots that are free.")]
+    [McpServerTool(Name = "what_to_plant", Title = "What can go in now", ReadOnly = true, OpenWorld = false), Description("What can be sown or planted this month, which are in their last weeks, the seed there is for each, and the beds and pots that are free.")]
     public async Task<string> WhatToPlant(CancellationToken ct) => Of(await api.GuideAsync(ct));
 
     [Rpc("CreatePlant")]
     [McpServerTool(Name = "add_plant", Title = "Add a plant", Destructive = false, OpenWorld = false), Description("Adds a plant to choose from.")]
     public async Task<string> AddPlant([Description("As the kitchen would say it: \"Tomatoes\".")] string name, [Description("Whether it's on the family's own list, which brings up jobs.")] bool chosen = true, StartedAs? start = null,
         [Description("The first month to start it, 1 to 12, for where they live.")] int sowFrom = 0, [Description("The last month, 1 to 12.")] int sowTo = 0, int daysFrom = 0, int daysTo = 0, int spacingFromCm = 0, int spacingToCm = 0,
-        string? note = null, [Description("Where the figures came from.")] string? source = null, CancellationToken ct = default) =>
-        Of(await api.SavePlantAsync(new Plant { Name = name, Chosen = chosen, Start = (Start)(start ?? 0), SowFrom = sowFrom, SowTo = sowTo, DaysFrom = daysFrom, DaysTo = daysTo, SpacingFromCm = spacingFromCm, SpacingToCm = spacingToCm, Note = note ?? "", Source = source ?? "" }, ct));
+        [Description("How long its seed keeps.")] int seedKeepsYears = 0, string? note = null, [Description("Where the figures came from.")] string? source = null, CancellationToken ct = default) =>
+        Of(await api.SavePlantAsync(new Plant { Name = name, Chosen = chosen, Start = (Start)(start ?? 0), SowFrom = sowFrom, SowTo = sowTo, DaysFrom = daysFrom, DaysTo = daysTo, SpacingFromCm = spacingFromCm, SpacingToCm = spacingToCm, SeedKeepsYears = seedKeepsYears, Note = note ?? "", Source = source ?? "" }, ct));
 
     [Rpc("ListPlants", "UpdatePlant")]
     [McpServerTool(Name = "update_plant", Title = "Change a plant", Destructive = true, Idempotent = true, OpenWorld = false), Description("Changes a plant, or puts it on the family's list or takes it off. Only what's given changes; 0 means not known.")]
     public async Task<string> UpdatePlant([Description(FromPlants)] string plantId, string? name = null, bool? chosen = null, StartedAs? start = null, int? sowFrom = null, int? sowTo = null, int? daysFrom = null, int? daysTo = null,
-        int? spacingFromCm = null, int? spacingToCm = null, string? note = null, string? source = null, CancellationToken ct = default)
+        int? spacingFromCm = null, int? spacingToCm = null, int? seedKeepsYears = null, string? note = null, string? source = null, CancellationToken ct = default)
     {
         var plant = Find(await api.PlantsAsync(ct), p => p.Id, plantId, "list_plants").Clone();
         (plant.Name, plant.Chosen, plant.Start) = (name ?? plant.Name, chosen ?? plant.Chosen, start is { } s ? (Start)s : plant.Start);
         (plant.SowFrom, plant.SowTo, plant.DaysFrom, plant.DaysTo) = (sowFrom ?? plant.SowFrom, sowTo ?? plant.SowTo, daysFrom ?? plant.DaysFrom, daysTo ?? plant.DaysTo);
         (plant.SpacingFromCm, plant.SpacingToCm, plant.Note, plant.Source) = (spacingFromCm ?? plant.SpacingFromCm, spacingToCm ?? plant.SpacingToCm, note ?? plant.Note, source ?? plant.Source);
+        plant.SeedKeepsYears = seedKeepsYears ?? plant.SeedKeepsYears;
         return Of(await api.SavePlantAsync(plant, ct));
     }
 
     [Rpc("DeletePlant"), AsksFirst(Says = nameof(SaysDeletePlant))]
-    [McpServerTool(Name = "delete_plant", Title = "Remove a plant", Destructive = true, OpenWorld = false), Description("Removes a plant that has never been planted or picked. Otherwise use update_plant with chosen false.")]
+    [McpServerTool(Name = "delete_plant", Title = "Remove a plant", Destructive = true, OpenWorld = false), Description("Removes a plant that has never been planted or picked, with no seed of it. Otherwise use update_plant with chosen false.")]
     public async Task<string> DeletePlant([Description(FromPlants)] string plantId, CancellationToken ct)
     {
         await api.RemovePlantAsync(plantId, ct);
@@ -115,24 +119,26 @@ internal sealed class GardenTools(PotagerClient api)
         Of(new ListPlantingsResponse { Plantings = { await api.PlantingsAsync(growing, readyFrom ?? "", readyTo ?? "", ct) } });
 
     [Rpc("CreatePlanting")]
-    [McpServerTool(Name = "add_planting", Title = "Plant something", Destructive = false, OpenWorld = false), Description("Records something sown or planted. When it's ready is worked out from the plant unless given.")]
-    public async Task<string> AddPlanting([Description(FromPlants)] string plantId, [Description(FromBeds)] string bedId, [Description(Date)] string? startedOn = null, StartedAs? start = null, [Description("YYYY-MM-DD.")] string? readyOn = null, string? note = null, CancellationToken ct = default) =>
-        Of(await api.SavePlantingAsync(new Planting { PlantId = plantId, BedId = bedId, StartedOn = startedOn ?? "", Start = (Start)(start ?? 0), ReadyOn = readyOn ?? "", Note = note ?? "" }, ct));
+    [McpServerTool(Name = "add_planting", Title = "Plant something", Destructive = false, OpenWorld = false), Description("Records something sown or planted. When it's ready is worked out from the packet or plant unless given.")]
+    public async Task<string> AddPlanting([Description(FromBeds)] string bedId, [Description(FromPlants + " Leave out with a packetId.")] string? plantId = null, [Description(SeedTools.FromSeeds + " Leave out for seedlings.")] string? packetId = null,
+        [Description("What's left in the packet afterwards, when they say.")] SeedsLeft? packetLeft = null, [Description("How many seeds went in, when they're counted.")] int seedsUsed = 0, string? variety = null, [Description(Date)] string? startedOn = null, StartedAs? start = null, [Description("YYYY-MM-DD.")] string? readyOn = null, string? note = null, CancellationToken ct = default) =>
+        Of(await api.SavePlantingAsync(new Planting { PlantId = plantId ?? "", PacketId = packetId ?? "", PacketLeft = (SeedLeft)(packetLeft ?? 0), SeedsUsed = seedsUsed, Variety = variety ?? "", BedId = bedId, StartedOn = startedOn ?? "", Start = (Start)(start ?? 0), ReadyOn = readyOn ?? "", Note = note ?? "" }, ct));
 
     [Rpc("ListPlantings", "UpdatePlanting")]
     [McpServerTool(Name = "update_planting", Title = "Change a planting", Destructive = true, Idempotent = true, OpenWorld = false), Description("Corrects a planting. Only what's given changes. An empty readyOn is worked out again; an empty finishedOn puts it back in the ground.")]
-    public async Task<string> UpdatePlanting([Description(FromPlantings)] string plantingId, string? bedId = null, string? startedOn = null, string? readyOn = null, string? finishedOn = null, HowItWent? outcome = null, string? note = null, CancellationToken ct = default)
+    public async Task<string> UpdatePlanting([Description(FromPlantings)] string plantingId, string? bedId = null, string? startedOn = null, string? readyOn = null, string? finishedOn = null, HowItWent? outcome = null, HowItCameUp? cameUp = null, string? variety = null, string? note = null, CancellationToken ct = default)
     {
         var planting = Find(await api.PlantingsAsync(ct: ct), p => p.Id, plantingId, "list_plantings").Clone();
         (planting.BedId, planting.StartedOn, planting.ReadyOn) = (bedId ?? planting.BedId, startedOn ?? planting.StartedOn, readyOn ?? planting.ReadyOn);
         (planting.FinishedOn, planting.Outcome, planting.Note) = (finishedOn ?? planting.FinishedOn, outcome is { } o ? (Outcome)o : planting.Outcome, note ?? planting.Note);
+        (planting.CameUp, planting.Variety) = (cameUp is { } up ? (CameUp)up : planting.CameUp, variety ?? planting.Variety);
         return Of(await api.SavePlantingAsync(planting, ct));
     }
 
     [Rpc("FinishPlanting")]
     [McpServerTool(Name = "finish_planting", Title = "Finish with a planting", Destructive = false, OpenWorld = false), Description("Says a planting is over and how it went, which frees its bed.")]
-    public async Task<string> Finish([Description(FromPlantings)] string plantingId, HowItWent outcome, [Description(Date)] string? finishedOn = null, [Description("Added to its note.")] string? note = null, CancellationToken ct = default) =>
-        Of(await api.FinishAsync(new FinishPlantingRequest { Id = plantingId, Outcome = (Outcome)outcome, FinishedOn = finishedOn ?? "", Note = note ?? "" }, ct));
+    public async Task<string> Finish([Description(FromPlantings)] string plantingId, HowItWent outcome, [Description(Date)] string? finishedOn = null, [Description("Added to its note.")] string? note = null, [Description("They kept seed from it: adds a packet.")] bool keptSeed = false, CancellationToken ct = default) =>
+        Of(await api.FinishAsync(new FinishPlantingRequest { Id = plantingId, Outcome = (Outcome)outcome, FinishedOn = finishedOn ?? "", Note = note ?? "", SaveSeed = keptSeed }, ct));
 
     [Rpc("DeletePlanting"), AsksFirst(Says = nameof(SaysDeletePlanting))]
     [McpServerTool(Name = "delete_planting", Title = "Remove a planting", Destructive = true, OpenWorld = false), Description("Removes a planting recorded by mistake. One that's over is finished, not removed.")]
@@ -175,8 +181,8 @@ internal sealed class GardenTools(PotagerClient api)
 
     [Rpc("RecordHarvest")]
     [McpServerTool(Name = "record_harvest", Title = "Record a harvest", Destructive = false, OpenWorld = false), Description("Records something picked. Give plantingId when it's known what it came from, otherwise plantId.")]
-    public async Task<string> Record(double amount, PickedIn unit, [Description(FromPlantings)] string? plantingId = null, [Description(FromPlants)] string? plantId = null, [Description(Date)] string? pickedOn = null, string? note = null, CancellationToken ct = default) =>
-        Of((await api.RecordAsync(new Harvest { PlantingId = plantingId ?? "", PlantId = plantId ?? "", PickedOn = pickedOn ?? "", Amount = amount, Unit = (HarvestUnit)unit, Note = note ?? "" }, pantry: false, ct)).Harvest);
+    public async Task<string> Record(double amount, PickedIn unit, [Description(FromPlantings)] string? plantingId = null, [Description(FromPlants)] string? plantId = null, [Description(Date)] string? pickedOn = null, string? note = null, [Description("They kept seed from it: adds a packet.")] bool keptSeed = false, CancellationToken ct = default) =>
+        Of((await api.RecordAsync(new Harvest { PlantingId = plantingId ?? "", PlantId = plantId ?? "", PickedOn = pickedOn ?? "", Amount = amount, Unit = (HarvestUnit)unit, Note = note ?? "" }, pantry: false, keptSeed, ct)).Harvest);
 
     [Rpc("DeleteHarvest"), AsksFirst(Says = nameof(SaysDeleteHarvest))]
     [McpServerTool(Name = "delete_harvest", Title = "Remove a harvest", Destructive = true, OpenWorld = false), Description("Removes a harvest recorded by mistake.")]
@@ -198,7 +204,7 @@ internal sealed class GardenTools(PotagerClient api)
     private static T Find<T>(IEnumerable<T> all, Func<T, string> id, string asked, string from) where T : class => all.FirstOrDefault(x => id(x) == asked) ?? throw new McpException($"Not found: check the id with {from}.");
 
     /// <summary>What a held call is about, read as the API reads its id. When it isn't there, nobody is asked.</summary>
-    private static T Held<T>(IReadOnlyDictionary<string, JsonElement> call, string argument, IEnumerable<T> all, Func<T, string> id) where T : class =>
+    internal static T Held<T>(IReadOnlyDictionary<string, JsonElement> call, string argument, IEnumerable<T> all, Func<T, string> id) where T : class =>
         call.TryGetValue(argument, out var value) && value.ValueKind == JsonValueKind.String && Guid.TryParse(value.GetString(), out var asked) && all.FirstOrDefault(x => Guid.TryParse(id(x), out var its) && its == asked) is { } found
             ? found : throw new McpException($"Not found: check {argument}.");
 }

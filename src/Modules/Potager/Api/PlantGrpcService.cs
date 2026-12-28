@@ -21,11 +21,12 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock) : P
             .Select(p => new { Plant = p, Last = db.Plantings.Where(x => x.PlantId == p.Id).Max(x => (DateOnly?)x.StartedOn) }).ToListAsync(ct);
         var free = await db.Beds.AsNoTracking().Where(b => b.Kind != (short)BedKind.Tree && !db.Plantings.Any(p => p.BedId == b.Id && p.FinishedOn == null)).OrderBy(b => b.NameKey).ToListAsync(ct);
         var response = new GetPlantingGuideResponse { Month = new DateOnly(today.Year, today.Month, 1).Day(), FreeBeds = { free.Select(b => BedGrpcService.ToContract(b, [], today)) } };
-        foreach (var p in plants)
+        var seed = (await db.SeedPackets.AsNoTracking().Include(p => p.Plant).Where(p => p.AmountLeft != (short)SeedLeft.None).OrderBy(p => p.Variety).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.PlantId);
+        foreach (var p in plants.OrderByDescending(p => seed[p.Plant.Id].Any(s => SeedGrpcService.AgeOf(s, today) != Freshness.Old)))
         {
             if (SowingWindow.Of(p.Plant.SowFrom, p.Plant.SowTo) is not { } window || !window.Has(today.Month)) continue;
             var open = window.Around(today);
-            response.Plants.Add(new PlantNow { Plant = ToContract(p.Plant), Until = (open?.Last).Day(), LastWeeks = window.IsLastWeeks(today), Started = open is { } o && p.Last >= o.First });
+            response.Plants.Add(new PlantNow { Plant = ToContract(p.Plant), Until = (open?.Last).Day(), LastWeeks = window.IsLastWeeks(today), Started = open is { } o && p.Last >= o.First, Packets = { seed[p.Plant.Id].Select(s => SeedGrpcService.ToContract(s, today)) } });
         }
 
         return response;
@@ -58,7 +59,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock) : P
         }
         catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation)
         {
-            Problems.Throw("id", "It's been planted or picked, so it's part of the garden's history. Take it off your list instead.");
+            Problems.Throw("id", "It's been planted or picked, or there's seed of it, so it's part of the garden's history. Take it off your list instead.");
         }
 
         await db.JobTicks.Where(t => t.About == id).ExecuteDeleteAsync(context.CancellationToken);
@@ -82,6 +83,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock) : P
         plant.SpacingFromCm = problems.Number(said.SpacingFromCm, "spacing_from_cm", 2000);
         plant.SpacingToCm = problems.Number(said.SpacingToCm, "spacing_to_cm", 2000);
         problems.Check(plant.SpacingToCm is null || plant.SpacingToCm >= (plant.SpacingFromCm ?? short.MaxValue), "spacing_to_cm", "The second number can't be less than the first.");
+        plant.SeedKeepsYears = problems.Number(said.SeedKeepsYears, "seed_keeps_years", 50);
         plant.Note = problems.Text(said.Note, "note", 500);
         plant.Source = problems.Text(said.Source, "source", 200);
         problems.Throw();
@@ -93,6 +95,6 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock) : P
     internal static Plant ToContract(PlantEntity p) => new()
     {
         Id = p.Id.ToString(), Name = p.Name, Chosen = p.Chosen, Start = (Start)p.Start, SowFrom = p.SowFrom ?? 0, SowTo = p.SowTo ?? 0, DaysFrom = p.DaysFrom ?? 0, DaysTo = p.DaysTo ?? 0,
-        SpacingFromCm = p.SpacingFromCm ?? 0, SpacingToCm = p.SpacingToCm ?? 0, Note = p.Note, Source = p.Source,
+        SpacingFromCm = p.SpacingFromCm ?? 0, SpacingToCm = p.SpacingToCm ?? 0, Note = p.Note, Source = p.Source, SeedKeepsYears = p.SeedKeepsYears ?? 0,
     };
 }

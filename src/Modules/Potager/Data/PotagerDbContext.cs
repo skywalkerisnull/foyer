@@ -10,6 +10,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public DbSet<BedEntity> Beds => Set<BedEntity>();
     public DbSet<PlantEntity> Plants => Set<PlantEntity>();
     public DbSet<PlantingEntity> Plantings => Set<PlantingEntity>();
+    public DbSet<SeedPacketEntity> SeedPackets => Set<SeedPacketEntity>();
     public DbSet<JobTickEntity> JobTicks => Set<JobTickEntity>();
     public DbSet<HarvestEntity> Harvests => Set<HarvestEntity>();
     public DbSet<HomePerson> People => Set<HomePerson>();
@@ -52,6 +53,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             {
                 t.HasCheckConstraint("ck_plants_start", "start BETWEEN 0 AND 4");
                 t.HasCheckConstraint("ck_plants_window", "(sow_from IS NULL) = (sow_to IS NULL) AND sow_from BETWEEN 1 AND 12 AND sow_to BETWEEN 1 AND 12");
+                t.HasCheckConstraint("ck_plants_seed", "seed_keeps_years BETWEEN 1 AND 50");
             });
             e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(p => p.Name).HasColumnName("name").HasMaxLength(60);
@@ -67,12 +69,18 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.Note).HasColumnName("note").HasMaxLength(500);
             e.Property(p => p.Source).HasColumnName("source").HasMaxLength(200);
             e.Property(p => p.PantryNote).HasColumnName("pantry_note").HasMaxLength(200).HasDefaultValue("");
+            e.Property(p => p.SeedKeepsYears).HasColumnName("seed_keeps_years");
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(p => p.NameKey).IsUnique();
         });
         model.Entity<PlantingEntity>(e =>
         {
-            e.ToTable("plantings", t => t.HasCheckConstraint("ck_plantings_outcome", "outcome BETWEEN 0 AND 3"));
+            e.ToTable("plantings", t =>
+            {
+                t.HasCheckConstraint("ck_plantings_outcome", "outcome BETWEEN 0 AND 3");
+                t.HasCheckConstraint("ck_plantings_came_up", "came_up BETWEEN 0 AND 3");
+                t.HasCheckConstraint("ck_plantings_seeds", "seeds_used > 0");
+            });
             e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(p => p.PlantId).HasColumnName("plant_id");
             e.Property(p => p.BedId).HasColumnName("bed_id");
@@ -82,11 +90,46 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.FinishedOn).HasColumnName("finished_on");
             e.Property(p => p.Outcome).HasColumnName("outcome");
             e.Property(p => p.Note).HasColumnName("note").HasMaxLength(500);
+            e.Property(p => p.PacketId).HasColumnName("packet_id");
+            e.Property(p => p.Variety).HasColumnName("variety").HasMaxLength(60).HasDefaultValue("");
+            e.Property(p => p.CameUp).HasColumnName("came_up").HasDefaultValue((short)0);
+            e.Property(p => p.SeedsUsed).HasColumnName("seeds_used");
             // What a change was drawn from: two at once can't both win.
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at").IsConcurrencyToken();
             e.HasIndex(p => p.ReadyOn);
             e.HasOne(p => p.Plant).WithMany().HasForeignKey(p => p.PlantId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(p => p.Packet).WithMany().HasForeignKey(p => p.PacketId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(p => p.Bed).WithMany().HasForeignKey(p => p.BedId).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<SeedPacketEntity>(e =>
+        {
+            e.ToTable("seed_packets", t =>
+            {
+                t.HasCheckConstraint("ck_seed_packets_origin", "origin BETWEEN 1 AND 3");
+                t.HasCheckConstraint("ck_seed_packets_left", "amount_left BETWEEN 1 AND 4 AND (seeds_left IS NULL OR (seeds_left > 0 AND amount_left < 4))");
+            });
+            e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(p => p.PlantId).HasColumnName("plant_id");
+            e.Property(p => p.Variety).HasColumnName("variety").HasMaxLength(60);
+            e.Property(p => p.Origin).HasColumnName("origin");
+            e.Property(p => p.Supplier).HasColumnName("supplier").HasMaxLength(60);
+            e.Property(p => p.PackedOn).HasColumnName("packed_on");
+            e.Property(p => p.UseBy).HasColumnName("use_by");
+            e.Property(p => p.AmountLeft).HasColumnName("amount_left");
+            e.Property(p => p.SeedsLeft).HasColumnName("seeds_left");
+            e.Property(p => p.KeptIn).HasColumnName("kept_in").HasMaxLength(60);
+            e.Property(p => p.DepthMm).HasColumnName("depth_mm");
+            e.Property(p => p.SpacingCm).HasColumnName("spacing_cm");
+            e.Property(p => p.RowSpacingCm).HasColumnName("row_spacing_cm");
+            e.Property(p => p.DaysFrom).HasColumnName("days_from");
+            e.Property(p => p.DaysTo).HasColumnName("days_to");
+            e.Property(p => p.SavedFrom).HasColumnName("saved_from");
+            e.Property(p => p.Note).HasColumnName("note").HasMaxLength(500);
+            e.Property(p => p.AddedBy).HasColumnName("added_by");
+            e.Property(p => p.UpdatedAt).HasColumnName("updated_at").IsConcurrencyToken();
+            e.HasOne(p => p.Plant).WithMany().HasForeignKey(p => p.PlantId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(p => p.Source).WithMany().HasForeignKey(p => p.SavedFrom).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(p => p.Person).WithMany().HasForeignKey(p => p.AddedBy).OnDelete(DeleteBehavior.SetNull);
         });
         model.Entity<JobTickEntity>(e =>
         {

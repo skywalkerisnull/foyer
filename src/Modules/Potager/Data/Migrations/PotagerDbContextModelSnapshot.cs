@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227105346_Garden";
+    public override string LastMigrationId => "20261228024646_Seeds";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -262,6 +262,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue("")
                     .HasColumnName("pantry_note");
 
+                b.Property<short?>("SeedKeepsYears")
+                    .HasColumnType("smallint")
+                    .HasColumnName("seed_keeps_years");
+
                 b.Property<string>("Source")
                     .IsRequired()
                     .HasMaxLength(200)
@@ -299,6 +303,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("plants", "potager", t =>
                     {
+                        t.HasCheckConstraint("ck_plants_seed", "seed_keeps_years BETWEEN 1 AND 50");
+
                         t.HasCheckConstraint("ck_plants_start", "start BETWEEN 0 AND 4");
 
                         t.HasCheckConstraint("ck_plants_window", "(sow_from IS NULL) = (sow_to IS NULL) AND sow_from BETWEEN 1 AND 12 AND sow_to BETWEEN 1 AND 12");
@@ -315,6 +321,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("bed_id");
 
+                b.Property<short>("CameUp")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("came_up");
+
                 b.Property<DateOnly?>("FinishedOn")
                     .HasColumnType("date")
                     .HasColumnName("finished_on");
@@ -329,6 +341,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("outcome");
 
+                b.Property<Guid?>("PacketId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("packet_id");
+
                 b.Property<Guid>("PlantId")
                     .HasColumnType("uuid")
                     .HasColumnName("plant_id");
@@ -336,6 +352,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly?>("ReadyOn")
                     .HasColumnType("date")
                     .HasColumnName("ready_on");
+
+                b.Property<int?>("SeedsUsed")
+                    .HasColumnType("integer")
+                    .HasColumnName("seeds_used");
 
                 b.Property<short>("Start")
                     .HasColumnType("smallint")
@@ -350,9 +370,19 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("updated_at");
 
+                b.Property<string>("Variety")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasDefaultValue("")
+                    .HasColumnName("variety");
+
                 b.HasKey("Id");
 
                 b.HasIndex("BedId");
+
+                b.HasIndex("PacketId");
 
                 b.HasIndex("PlantId");
 
@@ -360,7 +390,114 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("plantings", "potager", t =>
                     {
+                        t.HasCheckConstraint("ck_plantings_came_up", "came_up BETWEEN 0 AND 3");
+
                         t.HasCheckConstraint("ck_plantings_outcome", "outcome BETWEEN 0 AND 3");
+
+                        t.HasCheckConstraint("ck_plantings_seeds", "seeds_used > 0");
+                    });
+            });
+
+        modelBuilder.Entity("Potager.Data.SeedPacketEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("AddedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("added_by");
+
+                b.Property<short>("AmountLeft")
+                    .HasColumnType("smallint")
+                    .HasColumnName("amount_left");
+
+                b.Property<short?>("DaysFrom")
+                    .HasColumnType("smallint")
+                    .HasColumnName("days_from");
+
+                b.Property<short?>("DaysTo")
+                    .HasColumnType("smallint")
+                    .HasColumnName("days_to");
+
+                b.Property<short?>("DepthMm")
+                    .HasColumnType("smallint")
+                    .HasColumnName("depth_mm");
+
+                b.Property<string>("KeptIn")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("kept_in");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("note");
+
+                b.Property<short>("Origin")
+                    .HasColumnType("smallint")
+                    .HasColumnName("origin");
+
+                b.Property<DateOnly?>("PackedOn")
+                    .HasColumnType("date")
+                    .HasColumnName("packed_on");
+
+                b.Property<Guid>("PlantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("plant_id");
+
+                b.Property<short?>("RowSpacingCm")
+                    .HasColumnType("smallint")
+                    .HasColumnName("row_spacing_cm");
+
+                b.Property<Guid?>("SavedFrom")
+                    .HasColumnType("uuid")
+                    .HasColumnName("saved_from");
+
+                b.Property<int?>("SeedsLeft")
+                    .HasColumnType("integer")
+                    .HasColumnName("seeds_left");
+
+                b.Property<short?>("SpacingCm")
+                    .HasColumnType("smallint")
+                    .HasColumnName("spacing_cm");
+
+                b.Property<string>("Supplier")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("supplier");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .IsConcurrencyToken()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<DateOnly?>("UseBy")
+                    .HasColumnType("date")
+                    .HasColumnName("use_by");
+
+                b.Property<string>("Variety")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("variety");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AddedBy");
+
+                b.HasIndex("PlantId");
+
+                b.HasIndex("SavedFrom");
+
+                b.ToTable("seed_packets", "potager", t =>
+                    {
+                        t.HasCheckConstraint("ck_seed_packets_left", "amount_left BETWEEN 1 AND 4 AND (seeds_left IS NULL OR (seeds_left > 0 AND amount_left < 4))");
+
+                        t.HasCheckConstraint("ck_seed_packets_origin", "origin BETWEEN 1 AND 3");
                     });
             });
 
@@ -406,6 +543,11 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("BedId")
                     .OnDelete(DeleteBehavior.SetNull);
 
+                b.HasOne("Potager.Data.SeedPacketEntity", "Packet")
+                    .WithMany()
+                    .HasForeignKey("PacketId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("Potager.Data.PlantEntity", "Plant")
                     .WithMany()
                     .HasForeignKey("PlantId")
@@ -414,7 +556,34 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.Navigation("Bed");
 
+                b.Navigation("Packet");
+
                 b.Navigation("Plant");
+            });
+
+        modelBuilder.Entity("Potager.Data.SeedPacketEntity", b =>
+            {
+                b.HasOne("Potager.Data.HomePerson", "Person")
+                    .WithMany()
+                    .HasForeignKey("AddedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Potager.Data.PlantEntity", "Plant")
+                    .WithMany()
+                    .HasForeignKey("PlantId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Potager.Data.PlantingEntity", "Source")
+                    .WithMany()
+                    .HasForeignKey("SavedFrom")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.Navigation("Person");
+
+                b.Navigation("Plant");
+
+                b.Navigation("Source");
             });
 #pragma warning restore 612, 618
     }

@@ -20,12 +20,16 @@ internal static class Later
     public static string Day(HttpContext http, string? at, GardenClock clock) =>
         Is(http) && DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var pressed) && pressed < clock.Now ? Api.Rpc.Day(clock.DayOf(pressed)) : "";
 
-    /// <summary>What's growing, each with a stamp that changes when its page would.</summary>
+    /// <summary>What's growing and the seed there is, each with a stamp that changes when its page would.</summary>
     public static async Task<IResult> KeepAsync(HttpContext http, PotagerClient api, GardenClock clock, BuildId build, CancellationToken ct)
     {
         var beds = await api.BedsAsync(ct);
         var everywhere = string.Join('\n', [build.Value, Api.Rpc.Day(clock.Today), clock.Zone.Id, http.Request.Cookies["foyer.theme"], .. PotagerPolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id), .. beds.Select(b => b.Id + b.Name)]);
-        var saves = (await api.PlantingsAsync(growing: true, ct: ct)).Select(p => new { url = "/potager/plantings/" + p.Id, stamp = Stamp(p.ToString()) });
+        var (all, seeds) = (await api.PlantingsAsync(ct: ct), await api.SeedsAsync(ct: ct));
+        // A packet's page has what was sown from it, and every plant to choose from.
+        var (sown, plants) = (all.ToLookup(p => p.PacketId), string.Concat(seeds.Count == 0 ? [] : (await api.PlantsAsync(ct)).Select(p => p.Id + p.Name)));
+        var saves = all.Where(p => p.FinishedOn.Length == 0).Select(p => new { url = "/potager/plantings/" + p.Id, stamp = Stamp(p.ToString()) })
+            .Concat(seeds.Select(p => new { url = "/potager/seeds/" + p.Id, stamp = Stamp(p + plants + string.Concat(sown[p.Id])) }));
         http.Response.Headers.CacheControl = "no-store";
         return Results.Json(new { saves });
 

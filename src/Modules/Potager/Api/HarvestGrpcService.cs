@@ -32,6 +32,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
     public override async Task<RecordHarvestResponse> RecordHarvest(RecordHarvestRequest request, ServerCallContext context)
     {
         var (said, user, ct) = (request.Harvest ?? new(), context.User(), context.CancellationToken);
+        if (request.SaveSeed && !user.May(PotagerPolicies.Plan)) throw new RpcException(new Status(StatusCode.PermissionDenied, "The seed box is changed by whoever looks after the garden."));
         var problems = new Problems();
         var planting = Guid.TryParse(said.PlantingId, out var plantingId) ? await db.Plantings.Include(p => p.Plant).Include(p => p.Bed).FirstOrDefaultAsync(p => p.Id == plantingId, ct) : null;
         problems.Check(said.PlantingId.Length == 0 || planting is not null, "planting_id", "It's been removed. Choose another.");
@@ -57,9 +58,11 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
             Id = id == Guid.Empty ? Guid.CreateVersion7() : id, Plant = plant!, PlantId = plant!.Id, Planting = planting, PlantingId = planting?.Id, PickedOn = on, Amount = amount, Unit = (short)said.Unit, Note = note,
             PickedBy = await gardeners.WhoAsync(user, ct), PantryWanted = wanted, RecordedAt = clock.Now,
         };
+        SeedPacketEntity? kept = null;
         if (id == Guid.Empty || await BeforeAsync(harvest, ct) is null)
         {
             db.Harvests.Add(harvest);
+            if (request.SaveSeed) db.SeedPackets.Add(kept = SeedGrpcService.Kept(plant!, planting, on, harvest.PickedBy, clock.Now));
             try
             {
                 await db.SaveLinkedAsync("plant_id", "It's been removed. Choose another.", ct);
@@ -67,12 +70,13 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
             catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
             {
                 _ = await BeforeAsync(harvest, ct) ?? throw Rpc.NotFound("Harvest");
+                kept = null;
             }
         }
 
         // Theirs is saved. Whatever Mise says, or doesn't, it stays.
         var went = wanted ? await PutAsync(harvest.Id, owned: true, again: false, context) : Pantry.Unspecified;
-        return new() { Harvest = await AgainAsync(harvest.Id, context), Pantry = went };
+        return new() { Harvest = await AgainAsync(harvest.Id, context), Pantry = went, SavedPacketId = kept?.Id.ToString() ?? "" };
     }
 
     [Authorize(Policy = PotagerPolicies.Harvests)]

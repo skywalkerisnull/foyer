@@ -26,6 +26,9 @@ public class GardenApiTests(Services services)
             Assert.False(string.IsNullOrEmpty((string)p["source"]!));
             Assert.InRange((int)p["daysFrom"]!, 40, 200);
         });
+        // How long seed keeps, where a source says.
+        Assert.Equal(15, plants.Count(p => (int)p!["seedKeepsYears"]! > 0));
+        Assert.Equal((3, 0), ((int)plants.Single(p => (string)p!["name"]! == "Beans")!["seedKeepsYears"]!, (int)plants.Single(p => (string)p!["name"]! == "Basil")!["seedKeepsYears"]!));
         var tomatoes = plants.Single(p => (string)p!["name"]! == "Tomatoes")!;
         // The factsheet says all year for the subtropics, and it wins.
         Assert.Equal((1, 12), ((int)tomatoes["sowFrom"]!, (int)tomatoes["sowTo"]!));
@@ -175,7 +178,7 @@ public class GardenApiTests(Services services)
     [Fact]
     public void Everything_the_api_does_has_a_tool()
     {
-        var rpcs = new[] { BedsReflection.Descriptor, PlantsReflection.Descriptor, PlantingsReflection.Descriptor, JobsReflection.Descriptor, HarvestsReflection.Descriptor }.SelectMany(f => f.Services).SelectMany(s => s.Methods).Select(m => m.Name).ToList();
+        var rpcs = new[] { BedsReflection.Descriptor, PlantsReflection.Descriptor, PlantingsReflection.Descriptor, JobsReflection.Descriptor, HarvestsReflection.Descriptor, SeedsReflection.Descriptor }.SelectMany(f => f.Services).SelectMany(s => s.Methods).Select(m => m.Name).ToList();
         var covered = typeof(PotagerModule).Assembly.GetTypes().SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttribute<RpcAttribute>()?.Names ?? []).ToHashSet();
         Assert.Equal(["PutHarvestInPantry"], rpcs.Except(covered));
         Assert.Empty(covered.Except(rpcs));

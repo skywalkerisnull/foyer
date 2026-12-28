@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package potager.garden.v1;
+
+option csharp_namespace = "Potager.Contracts.Garden.V1";
+
+// Where seed came from.
+enum SeedOrigin {
+  SEED_ORIGIN_UNSPECIFIED = 0;
+  SEED_ORIGIN_BOUGHT = 1;
+  // From the family's own plants.
+  SEED_ORIGIN_SAVED = 2;
+  SEED_ORIGIN_GIVEN = 3;
+}
+
+// How much is left, as anyone would say it.
+enum SeedLeft {
+  SEED_LEFT_UNSPECIFIED = 0;
+  SEED_LEFT_PLENTY = 1;
+  SEED_LEFT_SOME = 2;
+  SEED_LEFT_NEARLY_OUT = 3;
+  SEED_LEFT_NONE = 4;
+}
+
+enum SeedAge {
+  // It can't be said: there's no use-by, or no date and no known years.
+  SEED_AGE_UNSPECIFIED = 0;
+  SEED_AGE_GOOD = 1;
+  // In the last twelve months it's expected to come up well.
+  SEED_AGE_USE_THIS_SEASON = 2;
+  // Past them. Some may still come up.
+  SEED_AGE_OLD = 3;
+}
+
+// Whether to start something.
+enum Advice {
+  // Its months aren't known.
+  ADVICE_UNSPECIFIED = 0;
+  ADVICE_NOW = 1;
+  // Within six weeks.
+  ADVICE_SOON = 2;
+  ADVICE_WAIT = 3;
+}
+
+// A packet of seed. What it says of spacing and days overrules its plant for what's sown from it.
+message SeedPacket {
+  // Server-assigned identifier (UUID). Empty when adding.
+  string id = 1;
+  // What it is. Required, unless a plant_name is given when adding.
+  string plant_id = 2;
+  // When adding with no plant_id, the plant of this name is found, or made and put on the family's list. Otherwise output only.
+  string plant_name = 3;
+  // Up to 60 characters: "Blue Lake".
+  string variety = 4;
+  // Unspecified when adding means bought.
+  SeedOrigin origin = 5;
+  // Up to 60 characters.
+  string supplier = 6;
+  // When it was packed, or saved.
+  string packed_on = 7;
+  // As it's printed.
+  string use_by = 8;
+  // Unspecified when adding means plenty.
+  SeedLeft left = 9;
+  // For seed big enough to count. Zero when it hasn't been.
+  int32 seeds_left = 10;
+  // Up to 60 characters: "Shed tin".
+  string kept_in = 11;
+  int32 depth_mm = 12;
+  int32 spacing_cm = 13;
+  int32 row_spacing_cm = 14;
+  int32 days_from = 15;
+  int32 days_to = 16;
+  // Up to 500 characters.
+  string note = 17;
+  // The planting it was saved from. Output only.
+  string saved_from = 18;
+  // The last day it's expected to come up well: its use-by, or worked out from when it was packed. Output only; empty when that can't be said.
+  string good_until = 19;
+  // Output only.
+  SeedAge age = 20;
+  // Whether to sow it now, by its plant's months. Output only.
+  Advice advice = 21;
+  // When: "Until 28 February". Output only.
+  string why = 22;
+  // Which state of it this is, as a planting's is.
+  string revision = 23;
+}

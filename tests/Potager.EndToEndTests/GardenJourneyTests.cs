@@ -147,7 +147,9 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         await AddAsync("harvests", new { harvest = new { plantId = Plant("Basil"), pickedOn = Day(-3), amount = 2, unit = "HARVEST_UNIT_BUNCH", note = "For pesto" }, putInPantry = true });
         await AddAsync("harvests", new { harvest = new { plantId = Plant("Zucchini"), pickedOn = Day(0), amount = 3, unit = "HARVEST_UNIT_EACH" } });
 
-        string[] paths = ["", "potager/garden", "potager/jobs", "potager/plants", "potager/harvests", "potager/beds/new", "potager/beds/" + pot, "potager/plantings/new", "potager/plantings/" + tomatoes, "potager/plants/" + Plant("Tomatoes"), "potager/harvests/new?planting=" + tomatoes, "settings"];
+        using var added = await api.PostAsJsonAsync("/potager/v1/seed-packets:add", new { packets = new object[] { new { plantName = "Beans", variety = "Blue Lake", packedOn = Day(-400), keptIn = "Shed tin" }, new { plantName = "Sweet corn", packedOn = Day(-1200) }, new { plantName = "Basil", left = "SEED_LEFT_NONE" } } }, Ct);
+        var packet = (string)JsonNode.Parse(await added.Content.ReadAsStringAsync(Ct))!["packets"]![0]!["id"]!;
+        string[] paths = ["", "potager/garden", "potager/jobs", "potager/plants", "potager/harvests", "potager/beds/new", "potager/beds/" + pot, "potager/plantings/new", "potager/plantings/" + tomatoes, "potager/plants/" + Plant("Tomatoes"), "potager/harvests/new?planting=" + tomatoes, "potager/seeds", "potager/seeds/new", "potager/seeds/" + packet, "settings"];
         var shots = Environment.GetEnvironmentVariable("SHOTS");
         foreach (var (width, height, scheme) in new[] { (390, 844, ColorScheme.Light), (390, 844, ColorScheme.Dark), (1280, 900, ColorScheme.Light), (1280, 900, ColorScheme.Dark) })
         {
