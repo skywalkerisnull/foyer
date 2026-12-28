@@ -15,10 +15,10 @@ using Npgsql;
 namespace Foyer.StandIns;
 
 /// <summary>Meals, as small as can be: a page, a form, a file, a card, search, something needing a look, and a link to what each cost.</summary>
-public sealed class Alpha : IModule, IHasCard, ILumen
+public sealed class Alpha : IModule, IHasCard, IHasAround, ILumen
 {
     public ModuleInfo Info { get; } = new("alpha", "Alpha", "Meals", "mise", "#ffd34e",
-        [new("/alpha/plan", "Plan", "week"), new("/alpha/notes", "Notes", "list")], ["meals.v1"], Stylesheets: ["/alpha/_assets/alpha.css"], Worker: "/alpha/_assets/worker.js", Notifications: [Dinner],
+        [new("/alpha/plan", "Plan", "week", Covers: ["/alpha/soon"], Under: [new("/alpha/soon", "Coming soon"), new("/alpha/plan/menu", "Change the menu", Needs: "alpha.menu")]), new("/alpha/notes", "Notes", "list")], ["meals.v1"], Stylesheets: ["/alpha/_assets/alpha.css"], Worker: "/alpha/_assets/worker.js", Notifications: [Dinner],
         Permissions: [new("alpha.notes", "Write notes", "On the notes page.", Everyone: true), new("alpha.menu", "Change the menu", "What's for dinner.")],
         Settings:
         [
@@ -48,6 +48,8 @@ public sealed class Alpha : IModule, IHasCard, ILumen
         return new("child", ["Robin", "Zoë"]);
     }
 
+    public Type? Above => typeof(AlphaAbove);
+    public Type? Beside => typeof(AlphaBeside);
     public Type Card => typeof(AlphaCard);
     public bool Wide => true;
 
