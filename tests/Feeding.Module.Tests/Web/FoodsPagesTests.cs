@@ -48,6 +48,55 @@ public class FoodsPagesTests(Containers containers)
     private static List<string> Names(string page) => [.. Regex.Matches(page, "class=\"fname\"[^>]*>([^<]+)<").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value))];
     private static string Tile(string page, string name) => Browsing.Words(page.Split("<div class=\"fc\"").Single(t => t.Contains($">{name}</a>", StringComparison.Ordinal)).Split("</details>")[0]);
 
+    /// <summary>Deleting egg takes it out of the list, and not out of the omelette.</summary>
+    [Fact]
+    public async Task An_allergen_thats_been_deleted_is_still_in_what_was_made_from_it()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var omelette = await api.FoodAsync("Omelette", from: has.Egg.Id);
+        var wrap = await api.FoodAsync("Omelette wrap", from: omelette.Id);
+        var brunch = await api.PostAsync<Meal>("meals", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = wrap.Id }, new MealFood { FoodId = has.Pear.Id } } });
+        var fried = await api.PostAsync<Meal>("meals", new Meal { Name = "Fried", Foods = { new MealFood { FoodId = has.Egg.Id } } });
+        // The allergen itself, and then one in the middle.
+        foreach (var gone in (int[])[has.Egg.Id, omelette.Id])
+        {
+            await api.SendAsync<DeleteFoodResponse>(HttpMethod.Delete, $"foods/{gone}");
+            foreach (var page in new[] { await browser.PageAsync("/feeding/foods"), await browser.PageAsync("/feeding/foods?show=allergens") })
+                foreach (var name in (string[])["Omelette wrap", "Brunch", "Fried"]) Assert.Contains("Has Egg", Tile(page, name));
+            var words = Browsing.Words(await browser.PageAsync($"/feeding/meals/{brunch.Id}"));
+            Assert.Contains("Allergens: 1 of 2 foods. Egg.", words);
+            Assert.Contains("Allergens: 1 of 1 food. Egg.", Browsing.Words(await browser.PageAsync($"/feeding/meals/{fried.Id}")));
+            Assert.Matches("(?s)data-is=\"[^\"]*allergens[^\"]*\"(?:(?!</label>).)*Omelette wrap", await browser.PageAsync("/feeding/log/solids"));
+        }
+    }
+
+    /// <summary>Called after what was reacted to, and nobody said what it's made from.</summary>
+    [Fact]
+    public async Task Whats_only_named_after_a_reacted_food_isnt_offered()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var fingers = await api.PostAsync<Food>("foods", new Food { Name = "Egg fingers", Tier = FoodTier.Food, EveryDays = 3 });
+        var (free, plate) = (await api.FoodAsync("Egg-free pancakes"), await api.PostAsync<Meal>("meals", new Meal { Name = "Egg plate", Foods = { new MealFood { FoodId = has.Pear.Id } } }));
+        await ServeAsync(api, 24 * 10, fingers.Id);
+        await ReactAsync(api, has.Egg.Id);
+        // Also once the egg is deleted.
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var page = await browser.PageAsync("/feeding/foods");
+            Assert.DoesNotContain($"/feeding/log/solids?food={fingers.Id}\"", page);
+            Assert.DoesNotContain($"/feeding/log/solids?meal={plate.Id}\"", page);
+            Assert.Contains($"/feeding/log/solids?food={free.Id}\"", page);
+            Assert.Contains($"/feeding/log/solids?food={has.Pear.Id}\"", page);
+            // Nor said to be due, which would be asking for it.
+            Assert.DoesNotContain("Egg fingers", Names(await browser.PageAsync("/feeding/foods?show=due")));
+            Assert.DoesNotContain($"/feeding/log/solids?food={fingers.Id}&", WebUtility.HtmlDecode(await browser.PageAsync("/feeding/solids")));
+            Assert.DoesNotContain($"/feeding/log/solids?food={fingers.Id}\"", await browser.PageAsync($"/feeding/foods/{fingers.Id}"));
+            if (pass == 0) await api.SendAsync<DeleteFoodResponse>(HttpMethod.Delete, $"foods/{has.Egg.Id}");
+        }
+    }
+
     [Fact]
     public async Task Each_card_says_how_often_and_when_and_leads_to_logging_it()
     {

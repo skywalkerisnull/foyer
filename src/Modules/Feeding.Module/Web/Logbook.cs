@@ -36,7 +36,8 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         var fresh = Fresh();
         if (foods?.Where(id => id > 0).ToList() is { Count: > 0 } ids) fresh = fresh.With("food_ids", Posted.Text(ids));
         if (meal is > 0 and var whole) fresh = fresh.With("meal_ids", Posted.Text([whole]));
-        var timed = TimeOnly.TryParseExact(time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+        // Empty is that nobody wrote the time down.
+        var timed = time is "" || TimeOnly.TryParseExact(time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) || day > home.Today || (!timed && day <= home.Today.AddDays(-31))) return fresh;
         return timed ? fresh.With("date", date!).With("time", time!) : fresh.With("date", date!);
     }

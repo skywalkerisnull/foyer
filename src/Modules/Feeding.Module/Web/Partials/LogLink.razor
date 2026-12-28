@@ -14,12 +14,12 @@
     /// <summary>Chosen already, whenever it was: a food, or a meal.</summary>
     [Parameter] public int? Food { get; set; }
     [Parameter] public int? Meal { get; set; }
-    /// <summary>What was eaten, on which day, and the time, for a reaction to it.</summary>
+    /// <summary>What was eaten, on which day, and the time, for a reaction to it. A time from another day is when it was put down and not when it was eaten, so the form asks.</summary>
     [Parameter] public (IEnumerable<int> Foods, string Date, Timestamp At)? Had { get; set; }
     [Parameter] public string? Class { get; set; }
     [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? More { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     private string Asked => Medicine is { } id ? $"?medicine={id}" : Ate is { } ate ? $"?food={ate.Food}&date={ate.Date}"
-        : Had is { } had ? Logbook.Had(had.Foods, had.Date, Home.Time(had.At))
+        : Had is { } had ? Logbook.Had(had.Foods, had.Date, Home.IsOn(had.Date, had.At) ? Home.Time(had.At) : "")
         : Food is { } food ? $"?food={food}" : Meal is { } meal ? $"?meal={meal}" : "";
 }

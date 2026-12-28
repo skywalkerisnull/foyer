@@ -180,16 +180,24 @@ public class SittingPagesTests(Containers containers)
         var link = $"food={egg.Id}&date={day:yyyy-MM-dd}&";
         Assert.Contains(link, Plain(await browser.PageAsync("/feeding/solids")));
         Assert.Contains(link, Plain(await browser.PageAsync($"/feeding/timeline/solids/{eggs}?alone=true")));
-        foreach (var (address, form, id) in (ValueTuple<string, string, int>[])[($"/feeding/solids/sitting/food-{eggs}", "sitting", eggs), ($"/feeding/timeline/solids/{pears}?alone=true", "log-solids", pears)])
+        // At a time nobody wrote down, so it's asked for.
+        var asked = Regex.Match(Plain(await browser.PageAsync("/feeding/solids/sitting/food-" + eggs)), "href=\"(/feeding/log/reaction[^\"]*)\"").Groups[1].Value;
+        var form = await browser.PageAsync(asked);
+        Assert.Contains($"name=\"date\" value=\"{day:yyyy-MM-dd}\"", form);
+        Assert.Contains("name=\"time\" value=\"\"", form);
+        using var untimed = await browser.SubmitAsync(form, "log-reaction", ("severity", "1"), ("description", "Hives"));
+        Assert.Equal(HttpStatusCode.OK, untimed.StatusCode);
+        Assert.Empty((await api.GetAsync<ListReactionsResponse>("reactions")).Reactions);
+        foreach (var (address, sent, id) in (ValueTuple<string, string, int>[])[($"/feeding/solids/sitting/food-{eggs}", "sitting", eggs), ($"/feeding/timeline/solids/{pears}?alone=true", "log-solids", pears)])
         {
             Task<Serving> NowAsync() => api.GetAsync<Serving>($"servings/food-{id}");
             var was = await NowAsync();
             var page = await browser.PageAsync(address);
             Assert.Contains($"name=\"date\" value=\"{day:yyyy-MM-dd}\"", page);
-            using var noted = await browser.SubmitAsync(page, form, ("notes", "Half"));
+            using var noted = await browser.SubmitAsync(page, sent, ("notes", "Half"));
             var now = await NowAsync();
             Assert.Equal(("Half", was.Date, was.Time), (now.Notes, now.Date, now.Time));
-            using var timed = await browser.SubmitAsync(await browser.PageAsync(address), form, ("time", "12:05"));
+            using var timed = await browser.SubmitAsync(await browser.PageAsync(address), sent, ("time", "12:05"));
             now = await NowAsync();
             Assert.Equal(($"{day:yyyy-MM-dd}", $"{day:yyyy-MM-dd} 12:05"), (now.Date, $"{LocalTimes.ToLocal(now.Time.ToDateTime(), zone):yyyy-MM-dd HH:mm}"));
         }

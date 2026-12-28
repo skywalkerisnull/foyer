@@ -27,6 +27,19 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         var (less, box) = (await Press("Less: Formula, mL").BoundingBoxAsync(), await page.GetByLabel("Formula, mL", new() { Exact = true }).BoundingBoxAsync());
         Assert.True(less!.X + less.Width <= box!.X && Math.Abs(less.Y - box.Y) < 8, "The presses aren't beside the box.");
         await visit.LooksRightAsync($"quick-feed-{width}");
+        // A tap on the figure is to put another in its place: typed after it, 5 would be 1205. A second tap is to change part of it.
+        var formula = page.GetByLabel("Formula, mL", new() { Exact = true });
+        await formula.ClickAsync();
+        await page.Keyboard.TypeAsync("90");
+        await Expect(formula).ToHaveValueAsync("90");
+        await formula.ClickAsync();
+        await page.Keyboard.PressAsync("End");
+        await page.Keyboard.TypeAsync("5");
+        await Expect(formula).ToHaveValueAsync("905");
+        await page.GetByLabel("Notes").First.ClickAsync();
+        await formula.ClickAsync();
+        await page.Keyboard.TypeAsync("120");
+        await Expect(formula).ToHaveValueAsync("120");
         await Expect(page.Locator("#log legend").First).ToHaveTextAsync("What · 2 selected");
         await Button(page, "Save combo feed").ClickAsync();
         await Expect(page.Locator("#today")).ToContainTextAsync("120 mL");

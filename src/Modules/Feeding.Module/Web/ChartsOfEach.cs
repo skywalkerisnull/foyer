@@ -72,8 +72,9 @@ public sealed partial class ChartMaker
         // The first feed's gap is from one the day before.
         var feeds = await FeedsAsync(from.AddDays(-1), to, ct);
         var gaps = feeds.Zip(feeds.Skip(1), (before, f) => (f.Time, Minutes: (f.Time.ToDateTime() - before.Time.ToDateTime()).TotalMinutes)).Where(g => g.Time.ToDateTime() >= from).ToList();
-        if (gaps.Count == 0) return Chart.Nothing("Two feeds are needed to say how far apart they are.");
-        return new($"{Span(gaps.Average(g => g.Minutes))} apart on average", "A mark for each feed: how long it began after the one before.",
+        var left = LeftOut(gaps.RemoveAll(g => g.Minutes > 24 * 60));
+        if (gaps.Count == 0) return Chart.Nothing("Two feeds are needed to say how far apart they are." + left);
+        return new($"{Span(gaps.Average(g => g.Minutes))} apart on average", "A mark for each feed: how long it began after the one before." + left,
             [
                 new Plot("Since the feed before", "hours", ["Hours apart"])
                 {

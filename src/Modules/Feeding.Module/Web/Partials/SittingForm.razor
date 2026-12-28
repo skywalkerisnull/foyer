@@ -66,6 +66,6 @@
         if (Sitting is null) return;
         var ids = Sitting.Servings.SelectMany(s => s.Foods).Select(f => f.FoodId).ToHashSet();
         var foods = (await Api.FoodsAsync(Home.Zone.Id, default, deleted: true)).Where(f => ids.Contains(f.Id)).ToList();
-        (reacted, allergens) = ([.. foods.Where(f => f.State == FoodState.Reacted).Select(f => f.Name)], [.. foods.Where(f => f.Allergen).Select(f => f.Id)]);
+        (reacted, allergens) = ([.. foods.Where(f => f.State == FoodState.Reacted).Select(f => f.Name)], [.. foods.Where(f => f.Allergen || f.MadeFromAllergens.Count > 0).Select(f => f.Id)]);
     }
 }
