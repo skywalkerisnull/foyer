@@ -360,12 +360,12 @@ public sealed class CalendarTests(Services services)
         Fill(foyer.Outside);
         var alex = await ConnectAsync(foyer);
         await ShareAsync(alex, "Calendar", 3);
-        var page = await alex.GetStringAsync($"/calendar?view={view}&first={Day(0)}&day={Day(1)}", Ct);
+        var page = await alex.GetStringAsync($"/calendar?view={view}&first={Day(1)}&day={Day(1)}", Ct);
         Assert.Contains("Late show", page);
         Assert.Contains("Busy", page);
         Assert.DoesNotContain("Surprise", page);
         await ShareAsync(alex, "Calendar", 2);
-        page = await alex.GetStringAsync($"/calendar?view={view}&first={Day(0)}&day={Day(1)}", Ct);
+        page = await alex.GetStringAsync($"/calendar?view={view}&first={Day(1)}&day={Day(1)}", Ct);
         Assert.Contains("Busy", page);
         foreach (var not in new[] { "Late show", "Doctor", "Somewhere", "Camping" }) Assert.DoesNotContain(not, page);
     }
