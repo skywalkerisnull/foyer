@@ -32,11 +32,11 @@
             }
             <LogForm Kind="@Web.Sittings.Kind" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@Web.Sittings.Address(Id)" Back="@List" />
         </section>
-        @if (sitting is not null)
+        @if (sitting is not null || fields.Form == "delete")
         {
             <section>
                 <h2>Delete it</h2>
-                <p class="n">All of it goes: @Words.And([.. sitting.Servings.Select(s => s.Name)]). It can be undone.</p>
+                <p class="n">All of it goes: @Words.And([.. sitting?.Servings.Select(s => s.Name) ?? []]). It can be undone.</p>
                 <form method="post" action="@Web.Sittings.Address(Id)" @formname="delete" @onsubmit="DeleteAsync" hx-disabled-elt="find button"><AntiforgeryToken /><div class="btns"><button class="btn danger">Delete</button></div></form>
             </section>
         }

@@ -54,7 +54,10 @@
                 @foreach (var sitting in day.GroupBy(s => (s.Time, s.MealOfDay)).OrderBy(g => g.Key.Time.ToDateTime()))
                 {
                     var called = Words.List(Sittings.Meal(sitting.Key.MealOfDay), $"{Home.Local(sitting.Key.Time):yyyy-MM-dd}" == day.Key ? Home.Time(sitting.Key.Time) : "");
-                    <div class="li"><span class="grow"><strong>@called</strong>
+                    <div class="li sat"><strong class="grow">@called</strong>@if (Rights.Log)
+                        {
+                            <a class="btn" href="@Sittings.Address(sitting.First().Id)">Change<span class="unseen"> @called</span></a>
+                        }
                         <span class="tags">@foreach (var s in sitting)
                         {
                             if (!Rights.Log)
@@ -63,11 +66,8 @@
                                 continue;
                             }
 
-                            <span class="ate"><a href="/feeding/timeline/@(s.HasMealId ? "meal" : "solids")/@s.Id[5..]">@s.Name</a><LogLink Kind="reaction" Had="(s.Foods.Select(f => f.FoodId), s.Time)" Class="ib"><Icon Name="bell" /><span class="unseen">Log a reaction to @s.Name</span></LogLink></span>
-                        }</span></span>@if (Rights.Log)
-                        {
-                            <a class="btn" href="@Sittings.Address(sitting.First().Id)">Change<span class="unseen"> @called</span></a>
-                        }</div>
+                            <span class="ate"><a href="/feeding/timeline/@(s.HasMealId ? "meal" : "solids")/@s.Id[5..]">@s.Name</a><LogLink Kind="reaction" Had="(s.Foods.Select(f => f.FoodId), s.Time)" Class="ib" aria-label="@($"Log a reaction to {s.Name}")"><Icon Name="bell" /></LogLink></span>
+                        }</span></div>
                 }
             }
         </section>

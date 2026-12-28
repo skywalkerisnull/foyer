@@ -21,6 +21,7 @@ public class SittingJourneyTests(Containers containers, Browsers browsers) : Jou
         await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
         var page = visit.Page;
         await page.GotoAsync(app.Address + "feeding/solids");
+        await page.Locator("#live-week").ScrollIntoViewIfNeededAsync();
         await visit.LooksRightAsync(Named("solids-week", script, width));
 
         // It was banana, and not pear.
@@ -55,6 +56,7 @@ public class SittingJourneyTests(Containers containers, Browsers browsers) : Jou
 
         await page.GotoAsync(app.Address + "feeding/solids");
         await page.Locator("#live-week").GetByRole(AriaRole.Link, new() { Name = "Yoghurt", Exact = true }).ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("This page changes only Yoghurt");
         await visit.LooksRightAsync(Named("eaten-with", script, width));
         await page.GetByRole(AriaRole.Link, new() { Name = "Add or take off foods" }).ClickAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("It stays, whatever is changed here");

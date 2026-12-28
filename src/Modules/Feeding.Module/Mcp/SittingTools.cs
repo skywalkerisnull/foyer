@@ -34,7 +34,8 @@ internal sealed class SittingTools(FeedingClient api, Telling tell)
             FoodIds = { foods.Except(takeOffFoodIds ?? []).Union(addFoodIds ?? []) }, MealIds = { meals.Except(takeOffMealIds ?? []).Union(addMealIds ?? []) },
             NewFoods = { (newFoods ?? []).Select(f => new NewFood { Name = f.Name, Allergen = f.Allergen }) },
         };
-        if (notes is not null) wanted.Notes = notes;
+        // Said again even when they're kept, so that what's added has them too.
+        if (notes is not null || now.HasNotes) wanted.Notes = notes ?? now.Notes;
         try
         {
             return tell.Of(await api.ChangeAsync(wanted, ct));
