@@ -9,8 +9,8 @@ option csharp_namespace = "Prospera.Contracts.V1";
 
 // Clearing all of Prospera, and putting back what was cleared.
 //
-// Every method needs the "member" role, which neither a child nor an assistant has. What is cleared is kept for 7 days. Putting it back swaps: what
-// is there at that moment is kept in its place, for 7 days of its own. Who may open Prospera isn't touched, nor is anything of Foyer's or its other parts'.
+// Every method needs the "member" role, which neither a child nor an assistant has. What is cleared is kept for 7 days, or as many as the household chose. Putting it back swaps: what
+// is there at that moment is kept in its place, for as many days of its own. Who may open Prospera isn't touched, nor is anything of Foyer's or its other parts'.
 service StartAgainService {
   // Tells who has cleared Prospera or put something back, and what can still be put back. It works for a caller who hasn't chosen their person.
   rpc GetStartAgain(GetStartAgainRequest) returns (GetStartAgainResponse) {
@@ -20,8 +20,8 @@ service StartAgainService {
     };
   }
 
-  // Clears everything, all or nothing, and leaves Prospera as a new one. FAILED_PRECONDITION when the caller's sign-in is linked to nobody, when three
-  // copies are kept already, when Prospera is busy just then, or when latest_id isn't the latest any more.
+  // Clears everything, all or nothing, and leaves Prospera as a new one. FAILED_PRECONDITION when the caller's sign-in is linked to nobody, when as many
+  // copies are kept already as there may be, three unless the household chose another number, when kept_days isn't how long one is kept any more, when Prospera is busy just then, or when latest_id isn't the latest any more.
   rpc StartAgain(StartAgainRequest) returns (StartAgainResponse) {
     option (google.api.http) = {
       post: "/v1/start-again"
@@ -31,7 +31,7 @@ service StartAgainService {
   }
 
   // Puts back what was kept, all or nothing. It works for a caller who hasn't chosen their person. NOT_FOUND when that isn't kept any more;
-  // FAILED_PRECONDITION when Prospera is busy just then, when latest_id isn't the latest any more, or when what was kept doesn't fit
+  // FAILED_PRECONDITION when Prospera is busy just then, when latest_id isn't the latest any more, when kept_days isn't how long a copy is kept any more, or when what was kept doesn't fit
   // Prospera as it is since an update.
   rpc PutBack(PutBackRequest) returns (PutBackResponse) {
     option (google.api.http) = {
@@ -113,6 +113,8 @@ message StartAgainRequest {
   string latest_id = 2;
   // The status's phrase, as the person typed it. Capitals don't matter.
   string phrase = 3;
+  // How many days the person was told that what is cleared is kept; 0 when they weren't told.
+  int32 kept_days = 4;
 }
 
 // Everything is cleared.
@@ -129,6 +131,8 @@ message PutBackRequest {
   string request_id = 2;
   // The latest_id of the status it was decided on.
   string latest_id = 3;
+  // How many days the person was told that what is there now is kept; 0 when they weren't told.
+  int32 kept_days = 4;
 }
 
 // It is put back.

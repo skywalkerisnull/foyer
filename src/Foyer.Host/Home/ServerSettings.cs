@@ -19,9 +19,8 @@ internal static class ServerSettings
 
     // Foyer itself
 
-    /// <summary>In thousandths of a second.</summary>
-    public static Setting<int> PartsKept { get; } = Runs(Home, Setting.Number("home.parts_kept", "Home:PartsKept", "How long what's known of the parts is used again",
-        "Before the database is asked again which are on, and who may open them. In thousandths of a second.", 1000, 500, 5000), "milliseconds");
+    public static Setting<string> PartsKept { get; } = Runs(Home, PartSettings.Moments("home.parts_kept", "Home:PartsKept", "How long what's known of the parts is used again",
+        "Before the database is asked again which are on, and who may open them. What's taken away from someone can last that much longer.", 1000, 500, 1000, 2000, 3000, 4000, 5000));
 
     public static Setting<TimeSpan> PartsMakeDo { get; } = Runs(Home, Setting.Duration("home.parts_make_do", "Home:PartsMakeDo", "How long to go on without the database",
         "On what was last known of the parts. After that pages say that Foyer isn't available.", TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(2)));
@@ -30,9 +29,13 @@ internal static class ServerSettings
     public static Setting<TimeSpan> SettingsLook { get; } = Runs(Home, Setting.Duration("home.settings_look", "Home:SettingsLook", "How often to look for changed settings",
         "Each container looks by itself.", TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10)), takes: Takes.NextRound);
 
+    /// <summary>By when every container has heard of a change, however long each last meant to wait before it looked.</summary>
+    public static readonly TimeSpan HeardEverywhere = TimeSpan.FromSeconds(SettingsLook.Most + 3);
+
     /// <summary>No finer than usual: what's finer may quote what people wrote, and the log never does. Only the server's files can ask for that.</summary>
     public static Setting<string> LogLevel { get; } = Runs(Home, Setting.Choice("home.log_level", "Home:LogLevel", "How much is written in the log",
-        "Of Foyer's own. What the libraries under it write stays as the server's files have it.", "Information", [("Information", "Everything"), ("Warning", "Warnings and errors"), ("Error", "Only errors")]));
+        "Of Foyer's own and of the libraries under it, but for those the server's files name: they stay as they are there. Only errors also leaves out warnings worth seeing, such as that people were turned away for coming too fast.",
+        "Information", [("Information", "What it does, warnings and errors"), ("Warning", "Warnings and errors"), ("Error", "Only errors")]));
 
     // Calendars
 
@@ -73,7 +76,7 @@ internal static class ServerSettings
 
     /// <summary>No less than usual: the garden adds up a box's water from when it was last filled.</summary>
     public static Setting<int> WeatherKept { get; } = Runs(Weather, Setting.Number("home.weather_kept", "Home:WeatherKept", "How long each hour's weather is kept",
-        "The garden works out each box's water from it. Days are kept for good.", 40, 40, 400), "days", Takes.NextRound);
+        "The garden works out each box's water from it. What's older is deleted when the weather's next fetched, so making this shorter again can't be undone. Each day's own weather is kept for good.", 40, 40, 400), "days", Takes.NextRound);
 
     // Services outside Foyer
 
@@ -163,9 +166,9 @@ internal static class ServerSettings
     public static Setting<int> SentKept { get; } = Runs(Kept, Setting.Number("home.notices_sent_kept", "Home:NoticesSentKept", "How long it's remembered what was sent",
         "So that nobody is told the same thing twice.", 30, 8, 90), "days", Takes.NextRound);
     public static Setting<TimeSpan> HeardBack { get; } = Runs(Kept, Setting.Duration("home.heard_back", "Home:HeardBack", "How long a part is told again what someone did",
-        "With one of its notifications, when it can't take it. Then it's never told.", TimeSpan.FromDays(1), TimeSpan.FromHours(1), TimeSpan.FromDays(3)), takes: Takes.NextRound);
+        "With one of its notifications, when it can't take it. Then it's never told: made shorter, what has waited longer than that is dropped within minutes, and that can't be undone.", TimeSpan.FromDays(1), TimeSpan.FromHours(1), TimeSpan.FromDays(3)), takes: Takes.NextRound);
     public static Setting<int> SentChangesKept { get; } = Runs(Kept, Setting.Number("home.sent_changes_kept", "Home:SentChangesKept", "How long it's remembered what phones sent",
-        "What's done offline goes later, and is done once however often it's sent. A phone that's away for longer could do it twice.", 60, 30, 365), "days");
+        "What's done offline goes later, and is done once however often it's sent. A phone that's away for longer could do it twice.", 60, 60, 365), "days");
 
     /// <summary>No less than usual, so that nobody loses what they could see.</summary>
     public static Setting<int> ActsKept { get; } = Runs(Kept, Setting.Number("home.assistant_acts_kept", "Home:AssistantActsKept", "How long what assistants did is kept",

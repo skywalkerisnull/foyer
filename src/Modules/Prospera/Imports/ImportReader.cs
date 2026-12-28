@@ -30,19 +30,20 @@ internal static class ImportReader
         ReadAll(format, content, mapping, today)[section];
 
     /// <summary>As <see cref="Read"/>, with a file for each account the file holds, always in the same order.</summary>
-    public static IReadOnlyList<ParsedFile> ReadAll(ImportFormat format, byte[] content, CsvMapping? mapping, DateOnly today)
+    /// <param name="limits">What it may hold, for one that's being uploaded.</param>
+    public static IReadOnlyList<ParsedFile> ReadAll(ImportFormat format, byte[] content, CsvMapping? mapping, DateOnly today, ImportLimits? limits = null)
     {
         IReadOnlyList<ParsedFile> files = format switch
         {
-            ImportFormat.Ofx => OfxParser.ParseAll(content),
-            ImportFormat.Qif => QifParser.ParseAll(content),
-            _ => ForCsv(content, mapping),
+            ImportFormat.Ofx => OfxParser.ParseAll(content, limits),
+            ImportFormat.Qif => QifParser.ParseAll(content, limits),
+            _ => ForCsv(content, mapping, limits),
         };
         return [.. files.Select(f => Checked(f, today))];
     }
 
-    private static IReadOnlyList<ParsedFile> ForCsv(byte[] content, CsvMapping? mapping) =>
-        [.. CsvAccount.ReadAll(content).Select(part => (mapping is null ? Nothing : CsvParser.Parse(content, mapping, part.Lines)) with { Account = part.Account })];
+    private static IReadOnlyList<ParsedFile> ForCsv(byte[] content, CsvMapping? mapping, ImportLimits? limits) =>
+        [.. CsvAccount.ReadAll(content, limits).Select(part => (mapping is null ? Nothing : CsvParser.Parse(content, mapping, part.Lines, limits)) with { Account = part.Account })];
 
     /// <summary>
     /// How a draft's file is read once it is given an account: by the columns somebody chose for it, else as that account's last file was, else as guessed.
@@ -73,21 +74,23 @@ internal static class ImportReader
 
     /// <param name="stands">What the account opens with, and comes to on the file's last date; without it the file's balance has no say.</param>
     public static async Task<ImportReading> PlanAsync(
-        ProsperaDbContext db, Guid accountId, ParsedFile file, CancellationToken ct, IReadOnlySet<int>? insisted = null, ((DateOnly, long) Opening, long? Balance)? stands = null)
+        ProsperaDbContext db, Guid accountId, ParsedFile file, int similarDays, CancellationToken ct, IReadOnlySet<int>? insisted = null, ((DateOnly, long) Opening, long? Balance)? stands = null)
     {
-        var (existing, isFirst) = await ExistingAsync(db, accountId, file, ct);
-        var plan = ImportPlanner.Plan(file.Rows, existing, insisted);
+        var (existing, isFirst) = await ExistingAsync(db, accountId, file, similarDays, ct);
+        var plan = ImportPlanner.Plan(file.Rows, existing, similarDays, insisted);
         return new(file, stands is var (opening, balance) ? ImportPlanner.Separate(file, plan, existing, opening, balance) : plan, isFirst);
     }
 
     /// <summary>What the account has that the file's rows could be, with its last transaction, and whether it has no transactions at all.</summary>
-    public static async Task<(IReadOnlyList<ExistingRow> Rows, bool IsFirst)> ExistingAsync(ProsperaDbContext db, Guid accountId, ParsedFile file, CancellationToken ct)
+    public static async Task<(IReadOnlyList<ExistingRow> Rows, bool IsFirst)> ExistingAsync(ProsperaDbContext db, Guid accountId, ParsedFile file, int similarDays, CancellationToken ct)
     {
         var transactions = db.Transactions.Where(t => t.AccountId == accountId);
         if (file.Rows.Count == 0) return ([], !await transactions.AnyAsync(ct));
 
-        var from = file.Rows.Min(r => r.Date).AddDays(-ImportPlanner.SimilarDays);
-        var to = file.Rows.Max(r => r.Date).AddDays(ImportPlanner.SimilarDays);
+        // As far as a repeat may be asked about, and never less than what the balances are checked with.
+        var around = Math.Max(similarDays, ImportPlanner.AroundDays);
+        var from = file.Rows.Min(r => r.Date).AddDays(-around);
+        var to = file.Rows.Max(r => r.Date).AddDays(around);
         var bankIds = file.Rows.Where(r => r.BankId is not null).Select(r => r.BankId).Distinct().ToList();
         var existing = await transactions.Where(t => t.Date >= from && t.Date <= to)
             .Select(t => new ExistingRow(t.Id, t.Date, t.AmountCents, t.MatchText, t.BankId, t.Occurrence, false)).ToListAsync(ct);

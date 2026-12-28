@@ -86,7 +86,7 @@ message AccountWorth {
   // The date of the recorded value the balance is from, or the oldest price's among what it holds; not set when it comes
   // from transactions.
   google.type.Date value_date = 6;
-  // Whether that value is more than 90 days old, so its date should be shown with it.
+  // Whether that value is more than as many days old as the household chose, 90 unless it did, so its date should be shown with it.
   bool value_is_old = 7;
 }
 

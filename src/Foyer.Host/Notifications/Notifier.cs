@@ -13,7 +13,6 @@ namespace Foyer.Host.Notifications;
 /// </summary>
 internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, IPushTransport transport, Notices notices, IZones zones, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
 {
-    /// <summary>How long what was sent is remembered.</summary>
     private static readonly Counter<long> Pushes = Telemetry.Meter.CreateCounter<long>("foyer.notifications", null, "Notifications handed to a push service, by part, kind and what became of them.");
 
     /// <summary>How a kind is kept: "mise.start_by".</summary>

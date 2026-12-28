@@ -19,8 +19,6 @@ internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, Conn
     /// <summary>The one service Foyer may call: it answers with a forecast and changes nothing.</summary>
     internal const string Forecasts = "api/services/weather/get_forecasts?return_response";
 
-    /// <summary>A large house has a few thousand things, and a day of a busy sensor is long.</summary>
-
     public async Task<bool> IsConnectedAsync(CancellationToken ct = default) => await store.FindAsync(ConnectionStore.HomeAssistant, null, ct) is { State: not ConnectionEntity.NeedsAgain };
 
     public async Task<HouseState?> StateAsync(string entity, CancellationToken ct = default)

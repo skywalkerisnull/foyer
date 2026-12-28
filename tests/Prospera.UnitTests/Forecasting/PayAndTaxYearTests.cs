@@ -22,7 +22,7 @@ public class PayAndTaxYearTests
         IReadOnlyList<Flow>? flows = null, IReadOnlyList<Rental>? rentals = null, int wageGrowthBp = 0, IReadOnlyList<PlanPerson>? people = null)
     {
         var result = Forecaster.Run(new(start, end, people ?? People, accounts ?? [Everyday, Fund], pays, flows ?? [], [], rentals ?? [],
-            new(InflationBp: 0, WageGrowthBp: wageGrowthBp)));
+            new(July, InflationBp: 0, WageGrowthBp: wageGrowthBp)));
         AssertAddsUp(result);
         return result;
     }
@@ -159,7 +159,7 @@ public class PayAndTaxYearTests
         // Entered pay after tax equal to the whole of it: nothing withheld, so all the year's tax is due.
         var pay = new Pay(Salary, Ann, "Salary", Cash, 9200000, new(Frequency.Yearly, D(2026, 9, 1)), 9200000);
         var plan = new Plan(D(2026, 7, 1), D(2027, 9, 1), People, [Everyday], [pay], [Flow(FlowKind.Bill, 100, Once(D(2027, 9, 1)))], [], [],
-            new(WageGrowthBp: 0, SettlementMonth: 9, SettlementDay: 1));
+            new(July, WageGrowthBp: 0, SettlementMonth: 9, SettlementDay: 1));
 
         var result = Forecaster.Run(plan);
 

@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Options;
-using Prospera.Server.Forecasts;
 using System.Data;
 using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
@@ -9,17 +7,13 @@ using Prospera.Server.Data;
 namespace Prospera.Server.Infrastructure;
 
 /// <summary>
-/// Answers that take a while to work out, kept in the server's memory until any record or the date changes. Each is kept with the
-/// <see cref="HouseholdVersion"/> it was worked out from, and given only to who asks at that version, so nothing has to say what
-/// it depends on or clear it. Both people see everything, so they share it. An assistant sees less (ADR-0004): what is worked out for one is kept
+/// Answers that take a while to work out, kept in the server's memory until any record, the date or a setting changes. Each is kept with the
+/// <see cref="HouseholdVersion"/> and the settings in force it was worked out from, and given only to who asks at those, so nothing has to say what
+/// it depends on or clear it. What is worked out goes by the home's settings alone (<see cref="HomeChoices"/>): what a person or a screen has of their own is part of the question. Both people see everything, so they share it. An assistant sees less (ADR-0004): what is worked out for one is kept
 /// apart, by who asks and not by the question, so no caller has to remember to. It is never written anywhere.
 /// </summary>
-public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock clock, IHostApplicationLifetime lifetime, IHttpContextAccessor http, IOptions<ForecastSettings>? settings = null)
+public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock clock, IHostApplicationLifetime lifetime, IHttpContextAccessor http, HomeChoices home)
 {
-    /// <summary>What it keeps at most when no setting says otherwise. An answer that would be over it by itself is given but not kept.</summary>
-    public const int Most = 40;
-    public const long MostBytes = 16_000_000;
-
     /// <summary>About how many bytes of memory a message takes for each one it is sent as: small numbers are sent in less.</summary>
     public const long BytesEach = 4;
 
@@ -33,8 +27,6 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
     public const string Busy = "Prospera is busy with another forecast for an assistant. Wait a little, then try again.";
 
     private readonly Lock gate = new();
-    private readonly int most = settings?.Value.Remembered ?? Most;
-    private readonly long mostBytes = settings is null ? MostBytes : settings.Value.MemoryMegabytes * 1_000_000L;
 
     // A comparison over thirty years holds some 280 MB while it is worked out, and uses every processor. Several at once would be no
     // quicker, and more than the server has room for.
@@ -75,7 +67,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
         // Read here, in the request: the work goes on after it may have ended.
         var key = new Key(IsAssistant(http), question);
         if (db.Database.CurrentTransaction is not null) throw new InvalidOperationException("Ask before a transaction, not in one.");
-        var now = new Moment(await HouseholdVersion.ReadAsync(db, ct), clock.Today());
+        var now = await NowAsync(db, ct);
         Answer answer;
         lock (gate)
         {
@@ -122,7 +114,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
             {
                 var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
                 await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-                seen = new(await HouseholdVersion.ReadAsync(db, ct), clock.Today());
+                seen = await NowAsync(db, ct);
                 scope.ServiceProvider.GetRequiredService<HouseholdReading>().Begin(this, seen, question.ForAssistant);
                 finish = await read(scope.ServiceProvider, ct);
             }
@@ -138,9 +130,9 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
                 turns.Release();
             }
 
-            // Something may have been written since it was asked, or the day may have ended. This is then newer than was asked for, which
+            // Something may have been written or chosen since it was asked, or the day may have ended. This is then newer than was asked for, which
             // is a good answer, but not one of that moment.
-            (stays, size) = (seen == asked && clock.Today() == asked.Today, bytes(result));
+            (stays, size) = (seen == asked && IsStill(asked), bytes(result));
             return result;
         }
         finally
@@ -173,7 +165,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
         try
         {
             var result = await read();
-            stays = clock.Today() == seen.Today;
+            stays = IsStill(seen);
             mine.SetResult(result);
             return result;
         }
@@ -188,19 +180,26 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
         }
     }
 
+    private async Task<Moment> NowAsync(ProsperaDbContext db, CancellationToken ct) => new(await HouseholdVersion.ReadAsync(db, ct), clock.Today(), home.InForce());
+
+    /// <summary>Whether the date and the settings, which no transaction holds still, are what they were.</summary>
+    private bool IsStill(Moment moment) => clock.Today() == moment.Today && home.InForce() == moment.Choices;
+
     private void Finish(Key question, Answer answer, bool stays, long bytes)
     {
         lock (gate)
         {
             (answer.IsDone, answer.Bytes) = (true, bytes);
             if (answers.GetValueOrDefault(question) != answer) return;
+            // One that would be over it by itself is given but not kept.
+            var (most, mostBytes) = (home.Get(ProsperaSettings.ForecastsRemembered), home.Get(ProsperaSettings.ForecastMemory) * 1_000_000L);
             if (!stays || bytes > mostBytes) answers.Remove(question);
-            else MakeRoom();
+            else MakeRoom(most, mostBytes);
         }
     }
 
     /// <summary>Forgets what was asked longest ago until the rest fits. What is still being worked out stays, so that it is worked out once.</summary>
-    private void MakeRoom()
+    private void MakeRoom(int most, long mostBytes)
     {
         while (answers.Count > most || answers.Values.Sum(a => a.Bytes) > mostBytes)
         {
@@ -214,8 +213,8 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
     /// <summary>What is asked, and whether for an assistant.</summary>
     internal sealed record Key(bool ForAssistant, object Question);
 
-    /// <summary>The records and the date that an answer goes by.</summary>
-    internal sealed record Moment(string Version, DateOnly Today);
+    /// <summary>The records, the date and the settings in force that an answer goes by.</summary>
+    internal sealed record Moment(string Version, DateOnly Today, string Choices);
 
     private sealed class Answer
     {

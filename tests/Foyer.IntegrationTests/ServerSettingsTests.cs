@@ -84,13 +84,12 @@ public class ServerSettingsTests(Services services)
     }
 
     [Fact]
-    [Setting("home.parts_beat"), Setting("home.lumen_answer"), Setting("home.lumen_names_wait"), Setting("home.calendar_wait")]
+    [Setting("home.lumen_answer"), Setting("home.lumen_names_wait"), Setting("home.calendar_wait")]
     public async Task Each_wait_is_as_long_as_was_said()
     {
         var waits = new Waits();
         await using var foyer = await Arrangement.StartAsync(services, false, null, null, s => s.AddSingleton<TimeProvider>(waits),
-            [.. Arrangement.WithLumen, "--Home:PartsBeat=00:00:03", "--Lumen:Answer=00:03:01", "--Lumen:NamesWait=00:00:07", "--Home:CalendarWait=00:00:09"]);
-        Assert.Contains(TimeSpan.FromSeconds(3), waits.All);
+            [.. Arrangement.WithLumen, "--Lumen:Answer=00:03:01", "--Lumen:NamesWait=00:00:07", "--Home:CalendarWait=00:00:09"]);
         using var parent = await foyer.ApiAsync("parent");
         (await parent.PostAsJsonAsync("/v1/model-parts/alpha:agree", new { sentTo = "Nobody Pty Ltd", agreed = true }, Ct)).EnsureSuccessStatusCode();
         (await parent.PostAsJsonAsync("/v1/lumen/questions", new { text = "Anything?", part = "alpha" }, Ct)).EnsureSuccessStatusCode();
@@ -160,7 +159,7 @@ public class ServerSettingsTests(Services services)
     [Setting("home.search_longest"), Setting("home.sent_changes_kept"), Setting("home.saved_page_after")]
     public async Task What_a_page_sends_and_is_told()
     {
-        await using var foyer = await Arrangement.StartAsync(services, split: false, null, "--Home:SearchLongest=20", "--Home:SentChangesKept=30", "--Home:SavedPageAfter=00:00:09", "--Home:OfflineForm=00:00:12");
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, "--Home:SearchLongest=20", "--Home:SentChangesKept=90", "--Home:SavedPageAfter=00:00:09", "--Home:OfflineForm=00:00:12");
         using var parent = await foyer.ApiAsync("parent");
         async Task<HttpStatusCode> SearchAsync(int letters) => (await parent.PostAsJsonAsync("/v1/search", new { q = new string('a', letters) }, Ct)).StatusCode;
         Assert.Equal((HttpStatusCode.OK, HttpStatusCode.BadRequest), (await SearchAsync(20), await SearchAsync(21)));
@@ -169,7 +168,7 @@ public class ServerSettingsTests(Services services)
         Assert.Contains("Number('9000')", await alex.GetStringAsync("/sw.js", Ct), StringComparison.Ordinal);
         Assert.Contains("""{"form":12000}""", WebUtility.HtmlDecode(await alex.GetStringAsync("/", Ct)), StringComparison.Ordinal);
 
-        await SqlAsync(foyer, "INSERT INTO home.sent_changes (id, received_at) SELECT gen_random_uuid(), now() - make_interval(days => d) FROM unnest(ARRAY[29, 31]) d");
+        await SqlAsync(foyer, "INSERT INTO home.sent_changes (id, received_at) SELECT gen_random_uuid(), now() - make_interval(days => d) FROM unnest(ARRAY[80, 91]) d");
         using var change = new HttpRequestMessage(HttpMethod.Post, "/alpha/v1/notes") { Content = JsonContent.Create("Milk"), Headers = { { "X-Foyer-Change", Guid.NewGuid().ToString() } } };
         (await parent.SendAsync(change, Ct)).EnsureSuccessStatusCode();
         Assert.Equal(1L, await SqlAsync(foyer, "SELECT count(*) FROM home.sent_changes WHERE received_at < now() - interval '1 day'"));

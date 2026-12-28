@@ -66,7 +66,7 @@ internal static class PartRoutes
     internal static async Task InTimeAsync(ISettings settings, Func<CancellationToken, ValueTask> connect, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromMilliseconds(settings.Get(PartSettings.ConnectWait)));
+        limit.CancelAfter(settings.Moment(PartSettings.ConnectWait));
         try
         {
             await connect(limit.Token);

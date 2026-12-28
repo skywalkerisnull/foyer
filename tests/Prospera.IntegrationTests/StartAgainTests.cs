@@ -441,7 +441,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
     public async Task A_copy_goes_after_its_7_days_and_three_are_kept_at_most()
     {
         await LinkAsync("Alex");
-        for (var i = 0; i < KeptCopies.Most; i++)
+        for (var i = 0; i < 3; i++)
         {
             await ClearAsync();
             await LinkAsync("Alex");

@@ -297,7 +297,7 @@ public sealed partial class BudgetGrpcService
         var income = await db.Categories.Where(c => c.Kind == CategoryKind.Income).Select(c => c.Id).ToListAsync(ct);
         var bought = (await CategoryLines.Query(db, db.Transactions.Where(t => cards.Contains(t.AccountId) && t.Date >= since && t.Date < from && t.TransferId == null && t.TransferAccountId == null))
             .Where(l => l.AmountCents < 0 && (l.CategoryId == null || !income.Contains(l.CategoryId.Value))).ToListAsync(ct)).ToLookup(l => l.AccountId);
-        var paid = (await lines.CrossingsAsync(sharing, ct, from.AddDays(-PaymentSettler.LaterDays))).Where(c => c.Date < from && c.From == BudgetEntity.JointId).SelectMany(c => c.In).ToList();
+        var paid = (await lines.CrossingsAsync(sharing, ct, from.AddDays(-Transactions.TransferRules.Of(home).LaterDays))).Where(c => c.Date < from && c.From == BudgetEntity.JointId).SelectMany(c => c.In).ToList();
         var onTheWay = paid.Where(i => i.On >= from).ToLookup(i => i.AccountId, i => i.Cents);
         // What such a payment settled of the days since took none of the older ones off the card.
         var ids = paid.Select(i => i.Id).ToArray();

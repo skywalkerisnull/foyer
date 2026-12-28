@@ -167,7 +167,7 @@ public sealed partial class ImportGrpcService
     /// <summary>The drafts that wait, the earliest first, without their files.</summary>
     private async Task<List<(ImportEntity Draft, WaitingDraft Size)>> WaitingAsync(CancellationToken ct)
     {
-        var expiry = ImportDraftCleaner.Expiry(time);
+        var expiry = ImportDraftCleaner.Expiry(time, settings);
         var found = await db.Imports.AsNoTracking().Where(i => i.State == ImportState.Draft && i.CreatedAt > expiry).OrderBy(i => i.CreatedAt).ThenBy(i => i.Id)
             .Select(i => new
             {
@@ -211,7 +211,8 @@ public sealed partial class ImportGrpcService
 
         // Everything on it, whatever its date.
         long? latest = account is null ? null : account.OpeningBalanceCents + await db.Transactions.Where(t => t.AccountId == account.Id).SumAsync(t => t.AmountCents, ct);
-        var files = new AccountFiles(now);
+        var similarDays = settings.Get(ProsperaSettings.DuplicateDays);
+        var files = new AccountFiles(now, similarDays);
         var elsewhere = new Dictionary<Guid, int>();
         foreach (var draft in order.Select(id => byId[id]))
         {
@@ -219,7 +220,7 @@ public sealed partial class ImportGrpcService
             var holds = file is { Rows.Count: > 0 };
             var there = holds ? await FindElsewhereAsync(accountId, file!, ct) : null;
             if (there is { } other) elsewhere[other.AccountId] = elsewhere.GetValueOrDefault(other.AccountId) + other.Count;
-            files.Add(new(draft.Id, file, holds && account is not null ? (await ImportReader.ExistingAsync(db, account.Id, file!, ct)).Rows : [],
+            files.Add(new(draft.Id, file, holds && account is not null ? (await ImportReader.ExistingAsync(db, account.Id, file!, similarDays, ct)).Rows : [],
                 holds && account is not null ? (await balances.DetailAsync(db.Accounts.Where(a => a.Id == account.Id), file!.Rows.Max(r => r.Date), ct)).GetValueOrDefault(account.Id)?.Cents : null,
                 account is not null && !draft.MismatchAccepted && AccountMatcher.Mismatch(About(draft), new(account.Id, account.Name, account.LastFour, account.Kind, true), numbers).Length > 0,
                 account is null ? 0 : there?.Count ?? 0, canOpen, latest));

@@ -4,6 +4,7 @@
 @using Prospera.Server.Web.Components.Shares
 @inject ProsperaApiClient Api
 @inject PageState State
+@inject ISettings Settings
 @inject Prospera.Server.Infrastructure.HouseholdClock Clock
 @if (!isLoaded) { return; }
 <a class="back" href="/prospera/import"><Icon Name="left" />Import</a>
@@ -11,7 +12,7 @@
 {
     <PageHead Title="This report is no longer held" />
     <Notice Tone="Notice.NoticeTone.Warn">
-        <p>It was discarded, or uploaded more than a day ago without being brought in. Nothing from it was saved. Upload it again to bring it in.</p>
+        <p>It was discarded, or uploaded more than @ImportWords.Kept(Settings.Get(ProsperaSettings.DraftsKept)) ago without being brought in. Nothing from it was saved. Upload it again to bring it in.</p>
         <a class="btn" href="/prospera/import">Upload a file</a>
     </Notice>
 }

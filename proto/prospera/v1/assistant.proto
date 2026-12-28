@@ -11,8 +11,8 @@ option csharp_namespace = "Prospera.Contracts.V1";
 // Whether AI assistants may read the household's figures, and what they looked at.
 //
 // Every method needs the "member" role, which an assistant never has. Assistants connect at /mcp, not here, and can
-// only read. They can as long as every person of the household has agreed to it, which takes a sign-in. One person's agreement lasts 90 days, and all of
-// them end when anyone's sign-in is unlinked.
+// only read. They can as long as every person of the household has agreed to it, which takes a sign-in. One person's agreement lasts as many days as
+// the household chose when it was given, 90 unless it did, and all of them end when anyone's sign-in is unlinked.
 service AssistantService {
   // Tells whether assistants can read, and who has agreed.
   rpc GetAssistantAccess(GetAssistantAccessRequest) returns (GetAssistantAccessResponse) {
@@ -22,7 +22,7 @@ service AssistantService {
     };
   }
 
-  // Agrees for the caller, for 90 days from now. FAILED_PRECONDITION when this server isn't set up for assistants, the
+  // Agrees for the caller, for as many days from now as the household chose, 90 unless it did. ABORTED when days isn't that any more. FAILED_PRECONDITION when this server isn't set up for assistants, the
   // caller's sign-in is linked to nobody, or a person has no sign-in linked, since they couldn't agree.
   rpc AllowAssistant(AllowAssistantRequest) returns (AllowAssistantResponse) {
     option (google.api.http) = {
@@ -41,7 +41,7 @@ service AssistantService {
     };
   }
 
-  // Lists what assistants asked for in the last 90 days, newest first, a page at a time, and how often each day.
+  // Lists what assistants asked for as far back as it is kept, 90 days unless whoever runs Prospera chose others, newest first, a page at a time, and how often each day.
   rpc ListAssistantCalls(ListAssistantCallsRequest) returns (ListAssistantCallsResponse) {
     option (google.api.http) = {get: "/v1/assistant/calls"};
   }
@@ -99,7 +99,10 @@ message GetAssistantAccessResponse {
 }
 
 // Agrees for the caller.
-message AllowAssistantRequest {}
+message AllowAssistantRequest {
+  // How many days the person was told it lasts, so that nobody agrees to longer than they read; 0 for as many as it is.
+  int32 days = 1;
+}
 
 // The result.
 message AllowAssistantResponse {
@@ -140,6 +143,6 @@ message ListAssistantCallsResponse {
   repeated AssistantCall calls = 1;
   // Asks for the next page; empty on the last one.
   string next_page_token = 2;
-  // Every call of the last 90 days, counted by day, newest first, and by tool, most often first. The same on every page.
+  // Every call that is kept, counted by day, newest first, and by tool, most often first. The same on every page.
   repeated AssistantCallCount days = 3;
 }

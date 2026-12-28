@@ -11,7 +11,8 @@ internal enum AccountGrouping
 }
 
 /// <summary>
-/// The accounts page's address. Its grouping is in the address, or else the one last chosen in this browser, which a cookie keeps.
+/// The accounts page's address. Its grouping is in the address, or else the one last chosen in this browser, which a cookie keeps, or else what they or the home
+/// chose (<see cref="ProsperaSettings.AccountsBy"/>).
 /// Only choosing one changes the cookie: opening a page never does.
 /// </summary>
 /// <param name="Person">Only this person's accounts.</param>
@@ -32,11 +33,12 @@ internal sealed record AccountsAddress(string? Person, string? Show, AccountGrou
         (AccountGrouping.Goals, "Goals", "Behind, on track or reached"),
     ];
 
-    public static AccountsAddress Of(HttpRequest request)
+    public static AccountsAddress Of(HttpContext context, ISettings settings)
     {
+        var request = context.Request;
         var said = Parse(request.Query["by"]);
         return new(Text(request.Query["person"]), request.Query["show"].ToString() is "assets" or "debts" ? request.Query["show"].ToString() : null,
-            said ?? Parse(request.Cookies[CookieName]) ?? AccountGrouping.Kind, said is not null);
+            said ?? Parse(settings.Get(ProsperaSettings.AccountsBy, context))!.Value, said is not null);
     }
 
     public static string Key(AccountGrouping by) => by switch
@@ -51,11 +53,11 @@ internal sealed record AccountsAddress(string? Person, string? Show, AccountGrou
     /// <summary>Null for anything that isn't one of <see cref="Choices"/>.</summary>
     public static AccountGrouping? Parse(string? key) => Choices.Where(c => Key(c.By) == key).Select(c => (AccountGrouping?)c.By).FirstOrDefault();
 
-    /// <summary>Remembers the choice in this browser.</summary>
-    public static void Save(HttpContext context, AccountGrouping by)
+    /// <summary>Remembers the choice in this browser, unless it is what it would be without.</summary>
+    public static void Save(HttpContext context, ISettings settings, AccountGrouping by)
     {
         var options = new CookieOptions { MaxAge = TimeSpan.FromDays(365), HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = context.Request.IsHttps, IsEssential = true };
-        if (by != AccountGrouping.Kind) context.Response.Cookies.Append(CookieName, Key(by), options);
+        if (Key(by) != settings.Get(ProsperaSettings.AccountsBy, Whom.Person(context.User))) context.Response.Cookies.Append(CookieName, Key(by), options);
         else context.Response.Cookies.Delete(CookieName, options);
     }
 

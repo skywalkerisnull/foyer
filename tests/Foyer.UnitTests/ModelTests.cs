@@ -486,12 +486,18 @@ public class ModelTests
     }
 
     /// <summary>As it was written before it was a setting.</summary>
-    [Theory, InlineData(null, "00:00:25"), InlineData("00:00:40", "00:00:40")]
-    public void What_the_files_said_of_a_quiet_model_still_holds(string? now, string inForce)
+    [Theory]
+    [InlineData("25", null, "00:00:25", false)]
+    [InlineData("25", "00:00:40", "00:00:40", false)]
+    [InlineData("2", null, "00:00:05", true)]
+    [InlineData("600", null, "00:05:00", true)]
+    [InlineData("a while", null, "00:01:30", true)]
+    public void What_the_files_said_of_a_quiet_model_still_holds(string files, string? now, string inForce, bool doubt)
     {
         var configuration = new ConfigurationManager();
-        configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Lumen:LiteLlm:QuietSeconds"] = "25", ["Lumen:Quiet"] = now }.Where(s => s.Value is not null));
+        configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Lumen:LiteLlm:QuietSeconds"] = files, ["Lumen:Quiet"] = now }.Where(s => s.Value is not null));
         LumenOptions.SetUsual(configuration);
+        Assert.Equal(doubt, LumenOptions.QuietInDoubt(configuration) is not null);
         var modules = new House().Modules;
         Assert.Equal(TimeSpan.Parse(inForce, System.Globalization.CultureInfo.InvariantCulture), new SettingsReader(modules, HouseholdSettings.InFiles(modules, configuration)).Get(ServerSettings.ModelQuiet));
     }

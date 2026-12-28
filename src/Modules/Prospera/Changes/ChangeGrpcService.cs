@@ -12,12 +12,11 @@ namespace Prospera.Server.Changes;
 
 /// <summary>Reads the change record, which <see cref="ChangeRecorder"/> writes.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class ChangeGrpcService(ProsperaDbContext db) : ChangeService.ChangeServiceBase
+public sealed class ChangeGrpcService(ProsperaDbContext db, ISettings settings) : ChangeService.ChangeServiceBase
 {
-    private const int PageSize = 50;
-
     public override async Task<ListChangesResponse> ListChanges(ListChangesRequest request, ServerCallContext context)
     {
+        var pageSize = settings.Get(ProsperaSettings.ChangesPage);
         var query = db.Changes.AsNoTracking();
         if (request.RecordId.Length > 0)
         {
@@ -36,13 +35,13 @@ public sealed class ChangeGrpcService(ProsperaDbContext db) : ChangeService.Chan
         }
 
         // One more than a page, to know whether there is another.
-        var changes = await query.OrderByDescending(c => c.Id).Take(PageSize + 1)
+        var changes = await query.OrderByDescending(c => c.Id).Take(pageSize + 1)
             .Include(c => c.Fields.OrderBy(f => f.Position)).ToListAsync(context.CancellationToken);
-        var page = changes.Take(PageSize).ToList();
+        var page = changes.Take(pageSize).ToList();
         return new()
         {
             Changes = { page.Select(ToMessage) },
-            NextPageToken = changes.Count > PageSize ? page[^1].Id.ToString(CultureInfo.InvariantCulture) : "",
+            NextPageToken = changes.Count > pageSize ? page[^1].Id.ToString(CultureInfo.InvariantCulture) : "",
         };
     }
 

@@ -98,10 +98,10 @@ public class RecentPaymentsTests
     {
         DateOnly[] due = [.. Every(14, new(2026, 10, 2))];
 
-        Assert.Equal(off, RecentPayments.Unrecognised(due, due.Where(d => d != due[2]).Select(d => d.AddDays(1)), 2_600_00, [(due[2].AddDays(1), cents, cents)]));
+        Assert.Equal(off, RecentPayments.Unrecognised(due, due.Where(d => d != due[2]).Select(d => d.AddDays(1)), 2_600_00, [(due[2].AddDays(1), cents, cents)], Usual.Match));
         // Nothing came then, and one that isn't repeated isn't in the average to come off.
-        Assert.Equal(0, RecentPayments.Unrecognised(due, due.Where(d => d != due[2]), 2_600_00, []));
-        Assert.Equal(0, RecentPayments.Unrecognised(due, due.Where(d => d != due[2]), 2_600_00, [(due[2], cents, 0)]));
+        Assert.Equal(0, RecentPayments.Unrecognised(due, due.Where(d => d != due[2]), 2_600_00, [], Usual.Match));
+        Assert.Equal(0, RecentPayments.Unrecognised(due, due.Where(d => d != due[2]), 2_600_00, [(due[2], cents, 0)], Usual.Match));
     }
 
     /// <summary>$900 a week from someone else, while a pay of $3,000 a fortnight hasn't begun, or began again four weeks ago.</summary>
@@ -111,8 +111,8 @@ public class RecentPaymentsTests
         DateOnly[] due = [.. Every(14, new(2026, 10, 2))];
         var others = Every(7, new(2026, 9, 30)).Select(d => (d, 900_00L, 900_00L)).ToList();
 
-        Assert.Equal(0, RecentPayments.Unrecognised(due, [], 3_000_00, others));
-        Assert.Equal(0, RecentPayments.Unrecognised(due, due[^2..], 3_000_00, others));
+        Assert.Equal(0, RecentPayments.Unrecognised(due, [], 3_000_00, others, Usual.Match));
+        Assert.Equal(0, RecentPayments.Unrecognised(due, due[^2..], 3_000_00, others, Usual.Match));
     }
 
     /// <summary>One payment stands for one date.</summary>
@@ -121,7 +121,7 @@ public class RecentPaymentsTests
     {
         DateOnly[] due = [new(2026, 10, 2), new(2026, 10, 9)];
 
-        Assert.Equal(500_00, RecentPayments.Unrecognised(due, [], 500_00, [(new(2026, 10, 6), 500_00, 500_00)]));
+        Assert.Equal(500_00, RecentPayments.Unrecognised(due, [], 500_00, [(new(2026, 10, 6), 500_00, 500_00)], Usual.Match));
     }
 
     /// <summary>$4,000 on the first of each month, and one a year before them that says nothing of how often it comes now.</summary>
@@ -172,13 +172,13 @@ public class RecentPaymentsTests
 
         // Two equal moves on one day: as many transfers as there are, whichever is whose.
         Candidate[] moves = [.. new[] { offset, offset }.Select(a => new Candidate(Guid.NewGuid(), a, new(2026, 11, 14), -500_00)), .. new[] { joint, joint }.Select(a => new Candidate(Guid.NewGuid(), a, new(2026, 11, 14), 500_00))];
-        var pairs = TransferMatcher.Most(TransferMatcher.Suggest(moves));
+        var pairs = TransferMatcher.Most(TransferMatcher.Suggest(moves, 3));
         Assert.Equal(4, pairs.SelectMany(p => new[] { p.OutId, p.InId }).Distinct().Count());
 
         // Alex: one of seven pays came under other words. The item pays it, so it isn't other money.
         var adjusted = Paid(pays[3], 2_600_00, "Salary adjusted", alexs);
         var other = Of(false, Long, adjusted);
-        var theirs = RecentPayments.Unrecognised(pays, pays.Where(p => p != pays[3]), 2_600_00, [(adjusted.On, adjusted.Cents, other.Counted.GetValueOrDefault(adjusted.Id))]);
+        var theirs = RecentPayments.Unrecognised(pays, pays.Where(p => p != pays[3]), 2_600_00, [(adjusted.On, adjusted.Cents, other.Counted.GetValueOrDefault(adjusted.Id))], Usual.Match);
         Assert.Equal(0, Recent.Average(other.Cents - theirs, moneyOut: false));
 
         // Joint: Sam's money, the groceries, the insurance and a car.
@@ -189,7 +189,7 @@ public class RecentPaymentsTests
 
         var alexPay = 2_600_00L * 26 / 52;
         var loan = TermRepayments.Of([new(Guid.NewGuid(), joint, 750_00, 52), new(Guid.NewGuid(), joint, 300_00, 52)], joint, 1_050_00 * 52, 52);
-        var byHand = RecentPayments.NetMoved(weekly.Count * 900_00L, 0, RecentPayments.Unrecognised(weekly, weekly, 100_00, weekly.Select(d => (d, 900_00L, 900_00L))), 0);
+        var byHand = RecentPayments.NetMoved(weekly.Count * 900_00L, 0, RecentPayments.Unrecognised(weekly, weekly, 100_00, weekly.Select(d => (d, 900_00L, 900_00L)), Usual.Match), 0);
 
         Assert.Equal(1_950_00, alexPay + Recent.Average(came.Cents, moneyOut: false));
         Assert.Equal(450_00, Recent.Average(-went.Cents, moneyOut: true));

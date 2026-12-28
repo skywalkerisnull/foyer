@@ -335,10 +335,13 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         await using var transaction = await connection.BeginTransactionAsync(ct);
         // Held as every change holds it, so it can't lapse meanwhile. Nothing in force changes.
         await NextAsync(connection, transaction, ct);
-        await using (var command = new NpgsqlCommand("SELECT id, since > now() - $2::interval FROM home.setting_trials WHERE setting = $1 AND until > now()", connection, transaction))
+        await using (var command = new NpgsqlCommand("SELECT id, since > now() - CASE WHEN EXISTS (SELECT 1 FROM home.setting_changes WHERE setting = $3 AND at > now() - $4::interval) THEN $4::interval ELSE $2::interval END FROM home.setting_trials WHERE setting = $1 AND until > now()", connection, transaction))
         {
             command.Parameters.Add(new() { Value = setting.Id });
             command.Parameters.Add(new() { Value = InUseAfter });
+            // Containers that were to look less often until just now may not have looked yet.
+            command.Parameters.Add(new() { Value = ServerSettings.SettingsLook.Id });
+            command.Parameters.Add(new() { Value = ServerSettings.HeardEverywhere });
             await using var read = await command.ExecuteReaderAsync(ct);
             if (!await read.ReadAsync(ct) || read.GetGuid(0) != trial) throw new SettingRefusedException($"That change to {setting.Title} is over: it went back, or was changed again. Nothing was kept.");
             if (read.GetBoolean(1)) throw new SettingRefusedException($"{setting.Title} has only just changed. Look round first, then keep it.");

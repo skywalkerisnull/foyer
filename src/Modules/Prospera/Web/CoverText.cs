@@ -21,9 +21,10 @@ public static class CoverText
     }
 
     /// <summary>When money next comes in, and what should have by now.</summary>
-    public static string TopUp(AccountShortfall shortfall)
+    /// <param name="ahead">How many days were looked at: <see cref="ProsperaSettings.SafeWindow"/>.</param>
+    public static string TopUp(AccountShortfall shortfall, int ahead)
     {
-        var next = shortfall.NextTopUp is { } topUp ? $"Its next top-up is {MoneyText.Format(topUp.AmountCents)} on {BudgetText.Day(topUp.Due.ToDay())}." : "No top-up is planned in the next five weeks.";
+        var next = shortfall.NextTopUp is { } topUp ? $"Its next top-up is {MoneyText.Format(topUp.AmountCents)} on {BudgetText.Day(topUp.Due.ToDay())}." : $"No top-up is planned in the next {SpanText.Next(ahead)}.";
         return string.Join(' ', shortfall.Awaited.Select(d => d.EnteredOn is not null ? $"{d.Name} ({MoneyText.Format(d.AmountCents)}) is entered for {BudgetText.Day(d.EnteredOn.ToDay())}, so it isn't counted yet." : d.OtherAccountHasIt
             ? $"{d.Name} ({MoneyText.Format(d.AmountCents)}) was sent and isn't here yet, so it isn't counted."
             : $"{d.Name} ({MoneyText.Format(d.AmountCents)}), due on {BudgetText.Day(d.Due.ToDay())}, hasn't been seen, so it isn't counted.").Append(next));

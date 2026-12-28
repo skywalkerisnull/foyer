@@ -1,6 +1,8 @@
 @page "/prospera/forecast/events/choose"
 @attribute [Panel]
+@using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
+@inject HomeChoices Home
 @if (names is null) { return; } @* still loading *@
 <PanelPage Title="Filter" Back="@EventsAsk.Page">
     <form class="form" method="get" action="@EventsAsk.Page">
@@ -28,7 +30,7 @@
     protected override async Task OnInitializedAsync()
     {
         var known = await HouseholdNames.LoadAsync(Api, Context.RequestAborted);
-        asked = EventsAsk.Of(Context.Request, known);
+        asked = EventsAsk.Of(Context.Request, known, Home);
         names = known;
     }
 }

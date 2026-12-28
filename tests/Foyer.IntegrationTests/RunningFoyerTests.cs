@@ -151,6 +151,16 @@ public sealed class RunningFoyerTests(Services services)
         (await KeepAsync(await TrialAsync())).EnsureSuccessStatusCode();
         Assert.Equal(0L, await AskAsync(foyer, "SELECT count(*) FROM home.setting_trials"));
         await UntilAsync(() => InForce(foyer, "alpha.pace") == "3");
+        // Containers were to look for changes less often until just now, so what's tried may not be everywhere yet: longer than usual.
+        (await SayAsync(parent, "alpha.pace", new { value = "5" })).EnsureSuccessStatusCode();
+        await AskAsync(foyer, "UPDATE home.setting_trials SET since = now() - interval '7 seconds'");
+        (await SayAsync(parent, "home.settings_look", new { value = "3" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await KeepAsync(await TrialAsync())).StatusCode);
+        await AskAsync(foyer, "UPDATE home.setting_trials SET since = now() - interval '14 seconds'");
+        (await KeepAsync(await TrialAsync())).EnsureSuccessStatusCode();
+        (await SayAsync(parent, "alpha.pace", new { value = "3" })).EnsureSuccessStatusCode();
+        await AskAsync(foyer, "UPDATE home.setting_trials SET since = now() - interval '14 seconds'");
+        (await KeepAsync(await TrialAsync())).EnsureSuccessStatusCode();
         // Put back to what it was, there's nothing left to try.
         (await SayAsync(parent, "alpha.pace", new { value = "4" })).EnsureSuccessStatusCode();
         (await SayAsync(parent, "alpha.pace", new { value = "3" })).EnsureSuccessStatusCode();
