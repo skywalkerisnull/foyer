@@ -41,9 +41,9 @@ internal static class Tables
         [FileKind.Events] = ["When", "Kind", "What", "Notes"],
     };
 
-    public static async Task<Table> ReadAsync(FeedingContext db, FileKind kind, Span days, TimeZoneInfo zone, string? child, CancellationToken ct)
+    public static async Task<Table> ReadAsync(FeedingContext db, FileKind kind, Span days, TimeZoneInfo zone, DateTime now, string? child, CancellationToken ct)
     {
-        var happened = new Happened(db, days);
+        var happened = new Happened(db, days, now);
         IEnumerable<IReadOnlyList<object?>> rows = kind switch
         {
             FileKind.Feeds => (await FeedsAsync()).Where(FeedGrpcService.IsFeed).Select(FeedGrpcService.ToContract)

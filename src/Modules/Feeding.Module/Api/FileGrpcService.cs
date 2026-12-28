@@ -36,11 +36,11 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         if (request.Kind == FileKind.Workbook)
         {
             List<Table> sheets = [];
-            foreach (var kind in Tables.Kinds) sheets.Add(await Tables.ReadAsync(db, kind, days, zone, child, ct));
+            foreach (var kind in Tables.Kinds) sheets.Add(await Tables.ReadAsync(db, kind, days, zone, records.Now, child, ct));
             return File(Excel.ContentType, Excel.Write(sheets, days, zone, records.Now, child));
         }
 
-        var table = await Tables.ReadAsync(db, request.Kind, days, zone, child, ct);
+        var table = await Tables.ReadAsync(db, request.Kind, days, zone, records.Now, child, ct);
         return File(Csv.ContentType, Csv.Of(table.Columns, table.Rows.Select(r => r.Select(Table.Say).ToList())));
 
         static HttpBody File(string type, byte[] data) => new() { ContentType = type, Data = UnsafeByteOperations.UnsafeWrap(data) };
@@ -53,7 +53,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         var (days, _) = Span.Read(request.First, request.Last, request.TimeZone, problems);
         problems.ThrowIfAny();
         await using var db = await contexts.CreateDbContextAsync(ct);
-        var happened = new Happened(db, days);
+        var happened = new Happened(db, days, records.Now);
         var reactions = await happened.Reactions.CountAsync(ct);
         return new()
         {

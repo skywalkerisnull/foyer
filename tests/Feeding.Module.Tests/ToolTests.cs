@@ -169,6 +169,26 @@ public class ToolTests(Containers containers)
         var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(Sydney)).ToString("yyyy-MM-dd");
         await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(5) });
         Assert.Null(Assert.Single(await SleepsAsync(now, now))!["endTime"]);
+        // 92 days with the clocks put back in them are an hour more.
+        Assert.Empty(await SleepsAsync("2026-02-01", "2026-05-03"));
+
+        // Each way of asking has the same ones on the same day: under way since yesterday, over a day long, and never ended.
+        await using (var db = new Npgsql.NpgsqlConnection(app.Tables))
+        {
+            await db.OpenAsync(Ct);
+            await using var change = new Npgsql.NpgsqlCommand("""
+                UPDATE "SleepSessions" SET "StartTime" = now() - interval '23 hours' WHERE "EndTime" IS NULL;
+                INSERT INTO "SleepSessions" ("BabyId", "StartTime", "EndTime", "CreatedAt", "IsDeleted") VALUES (1, '2026-11-10T01:00Z', '2026-11-12T01:00Z', now(), false), (1, '2026-11-20T01:00Z', NULL, now(), false);
+                """, db);
+            await change.ExecuteNonQueryAsync(Ct);
+        }
+
+        foreach (var (day, many) in new[] { (now, 1), ("2026-11-10", 1), ("2026-11-12", 0), ("2026-11-20", 1), ("2026-11-21", 0), ("2026-12-11", 1), ("2026-12-10", 0) })
+        {
+            Assert.Equal((day, many), (day, (await SleepsAsync(day, day)).Count));
+            var file = await api.GetStringAsync($"/feeding/v1/files/export?kind={(int)FileKind.Sleeps}&time_zone={Sydney}&first={day}&last={day}", Ct);
+            Assert.Equal((day, many), (day, file.Trim().Split("\r\n").Length - 1));
+        }
 
         async Task<JsonArray> SleepsAsync(string from, string to) => (await helper.ReadAsync("list_entries", new { kind = "Sleep", from, to }))["entries"]!.AsArray();
     }

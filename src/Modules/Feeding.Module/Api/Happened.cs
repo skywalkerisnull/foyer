@@ -36,12 +36,19 @@ internal sealed record Span(DateOnly First, DateOnly Last, DateTime From, DateTi
 }
 
 /// <summary>What was recorded of some days, for whatever takes records out or counts them. This is the one place that says whose they are and which: once a record belongs to a child, that's asked here.</summary>
-internal sealed class Happened(FeedingContext db, Span days, bool withDeleted = false)
+internal sealed class Happened(FeedingContext db, Span days, DateTime now, bool withDeleted = false)
 {
+    private readonly DateTime recent = now - SleepGrpcService.Longest;
+
     /// <summary>Feeds and nappies, which are one record when they were one visit.</summary>
     public IQueryable<FeedingEntry> Feeds => Between<FeedingEntry>(e => e.DateTime >= days.From && e.DateTime < days.To);
-    /// <summary>On the day it was over, as on every page. One that isn't over has only its beginning.</summary>
-    public IQueryable<SleepSession> Sleeps => Between<SleepSession>(s => (s.EndTime ?? s.StartTime) >= days.From && (s.EndTime ?? s.StartTime) < days.To);
+    /// <summary>
+    /// On the day it was over, as on every page, and one under way on today. Longer than a day, one of its times is wrong, and so is one that was never ended: it's where it began.
+    /// The assistants' list goes by the same (Telling.SleepsAsync).
+    /// </summary>
+    public IQueryable<SleepSession> Sleeps => Between<SleepSession>(s =>
+        (s.EndTime == null ? s.StartTime >= recent ? now : s.StartTime : s.EndTime <= s.StartTime.AddDays(1) ? s.EndTime.Value : s.StartTime) >= days.From
+        && (s.EndTime == null ? s.StartTime >= recent ? now : s.StartTime : s.EndTime <= s.StartTime.AddDays(1) ? s.EndTime.Value : s.StartTime) < days.To);
     public IQueryable<BabyEvent> Events => Between<BabyEvent>(e => e.OccurredAt >= days.From && e.OccurredAt < days.To);
     public IQueryable<MedicationDose> Doses => Between<MedicationDose>(d => d.AdministeredAt >= days.From && d.AdministeredAt < days.To);
     public IQueryable<PumpSession> Pumping => Between<PumpSession>(p => p.StartTime >= days.From && p.StartTime < days.To);
