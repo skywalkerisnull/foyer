@@ -7,7 +7,7 @@ namespace Feeding.Module.Web;
 
 /// <summary>What the timeline shows. It's all in the address, so a reload, Back or a shared link shows the same.</summary>
 /// <param name="From">The first day, where someone chose one. Otherwise it's <paramref name="Days"/> up to <paramref name="Day"/>.</param>
-/// <param name="Kinds">Only these. None is every kind.</param>
+/// <param name="Kinds">Only these. Empty is every kind, and 0 alone is none of them.</param>
 public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days, string View, IReadOnlyList<int> Kinds, bool Deleted)
 {
     private const int Most = 90;
@@ -26,8 +26,20 @@ public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days,
         Date(query["from"]), Date(query["day"]),
         int.TryParse(query["days"], NumberStyles.None, CultureInfo.InvariantCulture, out var days) && Stretches.Contains(days) ? days : Stretches[0],
         Views.Any(v => v.Id == query["view"]) ? query["view"].ToString() : "ribbon",
-        [.. query["kind"].Select(k => int.TryParse(k, NumberStyles.None, CultureInfo.InvariantCulture, out var kind) && kind > 0 && System.Enum.IsDefined((EntryKind)kind) ? kind : 0).Where(k => k > 0).Distinct().Order()],
+        KindsOf(query["kind"]),
         query["deleted"] == "true") { Back = Backs().IsMatch(query["back"].ToString()) ? query["back"].ToString() : null };
+
+    /// <summary>The form always sends a 0, as ticks taken off aren't sent: with nothing else it's none, and not everything.</summary>
+    private static IReadOnlyList<int> KindsOf(IEnumerable<string?> sent)
+    {
+        List<int> kinds = [.. sent.Select(k => int.TryParse(k, NumberStyles.None, CultureInfo.InvariantCulture, out var kind) && System.Enum.IsDefined((EntryKind)kind) ? kind : -1).Where(k => k >= 0).Distinct().Order()];
+        if (kinds is [0]) return None;
+        kinds.Remove(0);
+        return kinds.Count == Marks.Kinds.Count ? [] : kinds;
+    }
+
+    public static readonly IReadOnlyList<int> None = [0];
+    public bool ShowsNone => Kinds is [0];
 
     [GeneratedRegex(@"^(today|sleep|medicines|events(\.[1-9])?|observations(\.[a-z]{1,20})?)\z")]
     private static partial Regex Backs();

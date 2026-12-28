@@ -88,7 +88,7 @@ public class TimelineTests(Containers containers)
         await api.PostAsync<Event>("events", new Event { Title = "First laugh", Category = EventCategory.Milestone, Time = Rest.At("2026-07-01T21:00Z") });
         var both = await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=list&kind=1&kind=2");
         Assert.Equal([$"feed-{feed.Id}", $"nappy-{nappy.Id}"], On(both, "2026-07-02"));
-        Assert.Contains("2 of 9 kinds", Browsing.Words(both));
+        Assert.Contains("2 of 9", Browsing.Words(both));
         // What's left out isn't said to be none.
         Assert.Contains("1 feed, 1 nappy", Browsing.Words(both));
         Assert.DoesNotContain("0m sleep", Browsing.Words(both));
@@ -109,6 +109,74 @@ public class TimelineTests(Containers containers)
         Assert.Equal(3, Shown(await browser.PageAsync("/feeding/timeline?from=2026-07-03&day=2026-07-01")));
         Assert.Equal(90, Shown(await browser.PageAsync("/feeding/timeline?from=2020-07-03&day=2026-07-01")));
         Assert.Equal(7, Shown(await browser.PageAsync("/feeding/timeline?days=12&from=never&kind=77")));
+    }
+
+    [Fact]
+    public async Task Every_kind_is_ticked_to_begin_with_and_none_is_none()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.At("2026-07-01T23:00Z") });
+        int Ticked(string html) => Regex.Count(html, "<input type=\"checkbox\" name=\"kind\"[^>]* checked");
+        var all = await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=list");
+        Assert.Equal(9, Ticked(all));
+        Assert.DoesNotContain("of 9", Browsing.Words(all));
+        // All nine sent is the same as not saying, and so is the form's own mark with them.
+        var said = await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=list&filter=open&kind=0" + string.Concat(Enumerable.Range(1, 9).Select(k => $"&kind={k}")));
+        Assert.Equal(9, Ticked(said));
+        Assert.DoesNotContain("of 9", Browsing.Words(said));
+        Assert.Matches("<details[^>]*sift-by[^>]* open", said);
+        // The last one unticked: the form's mark is all that's left, and it isn't taken for everything.
+        var none = await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=list&kind=0");
+        Assert.Equal(0, Ticked(none));
+        Assert.Contains("0 of 9", Browsing.Words(none));
+        Assert.Contains("No kinds are ticked", Browsing.Words(none));
+        Assert.DoesNotContain("data-entry", none);
+        Assert.DoesNotContain("Nothing recorded", Browsing.Words(none));
+        Assert.Contains("view=lanes&amp;kind=0", none);
+        // What's left out isn't said not to be there.
+        Assert.DoesNotContain("Nothing recorded", Browsing.Words(await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=list&kind=2")));
+    }
+
+    [Fact]
+    public async Task Own_dates_and_whats_deleted_are_one_press_away()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        string Link(string html, string words) => WebUtility.HtmlDecode(Regex.Matches(html, "<a[^>]*href=\"([^\"]+)\"[^>]*>.*?</a>", RegexOptions.Singleline).First(m => m.Value.Contains(words, StringComparison.Ordinal)).Groups[1].Value);
+        var page = await browser.PageAsync("/feeding/timeline?day=2026-07-31&days=30&kind=1");
+        Assert.DoesNotContain("type=\"date\"", page);
+        var own = await browser.PageAsync(Link(page, "Dates"));
+        // The same days, now to be changed.
+        Assert.Matches("name=\"from\"[^>]*value=\"2026-07-02\"", own);
+        Assert.Matches("name=\"day\"[^>]*value=\"2026-07-31\"", own);
+        Assert.Contains("1 of 9", Browsing.Words(own));
+        var deleted = Link(page, "Show what's been deleted".Replace("'", "&#x27;", StringComparison.Ordinal));
+        Assert.Contains("deleted=true", deleted);
+        Assert.Contains("kind=1", deleted);
+        var shown = await browser.PageAsync(deleted);
+        Assert.DoesNotContain("deleted=true", Link(shown, "Hide what&#x27;s been deleted"));
+        // Kept when a kind is ticked.
+        Assert.Contains("<input type=\"hidden\" name=\"deleted\" value=\"true\"", shown);
+    }
+
+    [Fact]
+    public async Task All_the_days_shown_can_be_asked_about()
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, [.. model.Settings, "--Home:TimeZone=Australia/Sydney"]);
+        var browser = await app.SignInAsync("sam");
+        foreach (var (days, range) in (ValueTuple<int, string>[])[(7, "Week"), (30, "Month"), (90, "ThreeMonths")])
+        {
+            var page = await browser.PageAsync($"/feeding/timeline?days={days}");
+            var link = Regex.Match(page, "<a[^>]*href=\"(/feeding/lumen/new[^\"]*)\"[^>]*>Summarise").Groups[1].Value;
+            Assert.Contains($"range={range}&", WebUtility.HtmlDecode(link));
+            var ask = await browser.PageAsync(WebUtility.HtmlDecode(link));
+            Assert.Equal(($"Summarise the last {days} days.", range), Browsing.Form(ask, "ask").Fields is var f ? (f["text"], f["range"]) : default);
+        }
+
+        // Of days that aren't the last ones, Lumen has no such stretch, and would be asked about others.
+        foreach (var other in (string[])["?day=2026-07-03", "?from=2026-07-01&day=2026-07-03"]) Assert.DoesNotContain(">Summarise", await browser.PageAsync("/feeding/timeline" + other));
     }
 
     [Fact]

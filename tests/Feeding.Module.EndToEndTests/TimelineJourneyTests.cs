@@ -24,6 +24,9 @@ public class LookBackJourneyTests(Containers containers, Browsers browsers) : Jo
             await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(ago + 2) });
         }
 
+        var wrong = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(4) });
+        await api.SendAsync<DeleteFeedResponse>(HttpMethod.Delete, $"feeds/{wrong.Id}");
+
         await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
         var page = visit.Page;
         // The tabs are the way there.
@@ -52,18 +55,51 @@ public class LookBackJourneyTests(Containers containers, Browsers browsers) : Jo
 
         // Two kinds of the nine, over a month.
         await page.GetByText("Filter", new() { Exact = true }).ClickAsync();
+        await Expect(page.Locator("#tl-kinds input:checked")).ToHaveCountAsync(9);
+        await page.GetByRole(AriaRole.Link, new() { Name = "None", Exact = true }).ClickAsync();
+        await Expect(page.Locator("#live-days")).ToContainTextAsync("No kinds are ticked");
+        await Expect(page.Locator("#tl-kinds input:checked")).ToHaveCountAsync(0);
         await page.GetByLabel("Feeds", new() { Exact = true }).CheckAsync();
+        // Each follows at once, and the tick just made keeps the focus. Without scripts there's a button.
+        if (script)
+        {
+            await Expect(page.Locator("#sift-says")).ToHaveTextAsync("Filter: 1 of 9");
+            await Expect(page.GetByLabel("Feeds", new() { Exact = true })).ToBeFocusedAsync();
+        }
+
         await page.GetByLabel("Medicines", new() { Exact = true }).CheckAsync();
         await visit.LooksRightAsync(Named("filter", script, width));
-        await Button(page, "Show").ClickAsync();
-        await Expect(page.GetByText("2 of 9 kinds")).ToBeVisibleAsync();
+        if (!script) await Button(page, "Show").First.ClickAsync();
+        await Expect(page.Locator("#sift-says")).ToHaveTextAsync("Filter: 2 of 9");
         await Expect(page.Locator(".mk-nappy, [data-entry^=nappy]")).ToHaveCountAsync(0);
         // Still the last seven days, tomorrow too.
         await Expect(page.Locator("nav.seg[aria-label='How many days'] [aria-current=page]")).ToHaveTextAsync("7d");
         await page.GetByRole(AriaRole.Link, new() { Name = "30 days" }).ClickAsync();
         await Expect(page.Locator("section[data-day]")).ToHaveCountAsync(30);
-        await page.GetByRole(AriaRole.Link, new() { Name = "Clear" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "All", Exact = true }).ClickAsync();
         await Expect(page.Locator("[data-entry^=nappy]").First).ToBeAttachedAsync();
+        await Expect(page.Locator("#tl-kinds input:checked")).ToHaveCountAsync(9);
+        await Expect(page.Locator("#tl-kinds")).ToBeVisibleAsync();
+
+        // Days of their own, and one that's been deleted.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Dates" }).ClickAsync();
+        var from = page.GetByLabel("From", new() { Exact = true });
+        await from.FillAsync(DateTime.Parse(await page.GetByLabel("To", new() { Exact = true }).InputValueAsync(), System.Globalization.CultureInfo.InvariantCulture).AddDays(-2).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+        if (script)
+        {
+            await from.BlurAsync();
+            await Expect(page.Locator("section[data-day]")).ToHaveCountAsync(3);
+            // Half typed, it isn't a date to go to.
+            await from.EvaluateAsync("e => { e.value = '0002-07-01'; e.dispatchEvent(new Event('change', { bubbles: true })); }");
+            await Task.Delay(600, TestContext.Current.CancellationToken);
+        }
+        else await Button(page, "Show").First.ClickAsync();
+        await Expect(page.Locator("section[data-day]")).ToHaveCountAsync(3);
+        await visit.LooksRightAsync(Named("dates", script, width));
+        await page.GetByRole(AriaRole.Link, new() { Name = "Show what's been deleted" }).ClickAsync();
+        await Expect(page.Locator($"[data-entry=feed-{wrong.Id}]").First).ToBeAttachedAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Hide what's been deleted" }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Show what's been deleted" })).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "7 days" }).ClickAsync();
         await Expect(page.Locator("section[data-day]")).ToHaveCountAsync(7);
 

@@ -5,7 +5,7 @@
     <div class="sh"><h2>@Name</h2><small>@Words.List([.. Sums()])</small></div>
     @if (mine.Count == 0)
     {
-        <p class="n">Nothing recorded.</p>
+        <p class="n">@(At.Kinds.Count > 0 ? "Nothing of these kinds." : "Nothing recorded.")</p>
     }
     else if (At.View == "list")
     {
