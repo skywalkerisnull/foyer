@@ -154,6 +154,18 @@ public class CsvParserTests
         Assert.Null(file.ImpliedOpeningCents);
     }
 
+    [Theory]
+    [InlineData("05/12/2026,-10.00,E,85.00\n04/12/2026,-5.00,D,95.00\nnonsense,20.00,C,100.00\n02/12/2026,-30.00,B,80.00\n01/12/2026,10.00,A,110.00\n01/12/2026,5.00,A,100.00", 8500L, 9500L)] // a row in the middle can't be read
+    [InlineData("03/12/2026,-5.00,E,85.00\n03/12/2026,-10.00,D,90.00\n02/12/2026,20.00,B,120.00\n02/12/2026,-20.00,C,100.00\n01/12/2026,20.00,A,120.00\n01/12/2026,-10.00,A,100.00", 8500L, 11000L)] // the days' rows are in no one order
+    [InlineData("04/12/2026,-50.00,E,100.00\n04/12/2026,50.00,D,150.00\n03/12/2026,1.00,C,100.00\nnonsense,1.00,X,99.00\n01/12/2026,3.00,B,98.00\n01/12/2026,5.00,A,95.00", 10000L, 9000L)] // paid in and out again on the last day
+    [InlineData("05/12/2026,-10.00,E,85.00\n04/12/2026,-5.00,D,95.00\n03/12/2026,20.00,C,100.00\n02/12/2026,-30.00,B,80.00\n01/12/2026,10.00,A,", 8500L, null)] // no balance on the first row
+    public void Balances_are_used_though_a_row_or_the_order_is_missing(string text, long? closing, long? opening)
+    {
+        var file = Parse(text);
+
+        Assert.Equal((closing, opening), (file.ClosingBalanceCents, file.ImpliedOpeningCents));
+    }
+
     [Fact]
     public void Dates_settle_an_order_the_balances_allow_both_ways()
     {
