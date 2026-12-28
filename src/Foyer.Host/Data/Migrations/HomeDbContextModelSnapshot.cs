@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227214432_Lumen";
+    public override string LastMigrationId => "20261228025936_Weather";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -316,6 +316,45 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("StartsAt");
 
                 b.ToTable("calendar_events", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.ClimateMonthEntity", b =>
+            {
+                b.Property<short>("Month")
+                    .HasColumnType("smallint")
+                    .HasColumnName("month");
+
+                b.Property<decimal>("FrostNights")
+                    .HasPrecision(4, 1)
+                    .HasColumnType("numeric(4,1)")
+                    .HasColumnName("frost_nights");
+
+                b.Property<decimal>("MeanEt0Mm")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("numeric(5,2)")
+                    .HasColumnName("mean_et0_mm");
+
+                b.Property<decimal>("MeanMaxC")
+                    .HasPrecision(4, 1)
+                    .HasColumnType("numeric(4,1)")
+                    .HasColumnName("mean_max_c");
+
+                b.Property<decimal>("MeanMinC")
+                    .HasPrecision(4, 1)
+                    .HasColumnType("numeric(4,1)")
+                    .HasColumnName("mean_min_c");
+
+                b.Property<decimal>("MeanRainMm")
+                    .HasPrecision(6, 1)
+                    .HasColumnType("numeric(6,1)")
+                    .HasColumnName("mean_rain_mm");
+
+                b.HasKey("Month");
+
+                b.ToTable("climate_months", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_climate_months_month", "month BETWEEN 1 AND 12");
+                    });
             });
 
         modelBuilder.Entity("Foyer.Host.Data.ConnectionEntity", b =>
@@ -917,6 +956,208 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.WeatherDayEntity", b =>
+            {
+                b.Property<DateOnly>("Day")
+                    .HasColumnType("date")
+                    .HasColumnName("day");
+
+                b.Property<decimal?>("Et0Mm")
+                    .HasPrecision(6, 2)
+                    .HasColumnType("numeric(6,2)")
+                    .HasColumnName("et0_mm");
+
+                b.Property<bool>("Forecast")
+                    .HasColumnType("boolean")
+                    .HasColumnName("forecast");
+
+                b.Property<decimal?>("GustKmh")
+                    .HasPrecision(5, 1)
+                    .HasColumnType("numeric(5,1)")
+                    .HasColumnName("gust_kmh");
+
+                b.Property<short>("Hours")
+                    .HasColumnType("smallint")
+                    .HasColumnName("hours");
+
+                b.Property<decimal?>("MaxC")
+                    .HasPrecision(4, 1)
+                    .HasColumnType("numeric(4,1)")
+                    .HasColumnName("max_c");
+
+                b.Property<decimal?>("MinC")
+                    .HasPrecision(4, 1)
+                    .HasColumnType("numeric(4,1)")
+                    .HasColumnName("min_c");
+
+                b.Property<decimal?>("RainMm")
+                    .HasPrecision(7, 2)
+                    .HasColumnType("numeric(7,2)")
+                    .HasColumnName("rain_mm");
+
+                b.HasKey("Day");
+
+                b.ToTable("weather_days", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.WeatherHourEntity", b =>
+            {
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<short?>("CloudPct")
+                    .HasColumnType("smallint")
+                    .HasColumnName("cloud_pct");
+
+                b.Property<decimal?>("DewPointC")
+                    .HasPrecision(4, 1)
+                    .HasColumnType("numeric(4,1)")
+                    .HasColumnName("dew_point_c");
+
+                b.Property<decimal?>("Et0Mm")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("numeric(5,2)")
+                    .HasColumnName("et0_mm");
+
+                b.Property<bool>("Forecast")
+                    .HasColumnType("boolean")
+                    .HasColumnName("forecast");
+
+                b.Property<decimal?>("GustKmh")
+                    .HasPrecision(5, 1)
+                    .HasColumnType("numeric(5,1)")
+                    .HasColumnName("gust_kmh");
+
+                b.Property<short?>("HumidityPct")
+                    .HasColumnType("smallint")
+                    .HasColumnName("humidity_pct");
+
+                b.Property<short?>("RainChancePct")
+                    .HasColumnType("smallint")
+                    .HasColumnName("rain_chance_pct");
+
+                b.Property<decimal?>("RainMm")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("numeric(5,2)")
+                    .HasColumnName("rain_mm");
+
+                b.Property<decimal?>("SoilC")
+                    .HasPrecision(4, 1)
+                    .HasColumnType("numeric(4,1)")
+                    .HasColumnName("soil_c");
+
+                b.Property<decimal?>("TemperatureC")
+                    .HasPrecision(4, 1)
+                    .HasColumnType("numeric(4,1)")
+                    .HasColumnName("temperature_c");
+
+                b.Property<short?>("WindFromDeg")
+                    .HasColumnType("smallint")
+                    .HasColumnName("wind_from_deg");
+
+                b.Property<decimal?>("WindKmh")
+                    .HasPrecision(5, 1)
+                    .HasColumnType("numeric(5,1)")
+                    .HasColumnName("wind_kmh");
+
+                b.HasKey("At");
+
+                b.ToTable("weather_hours", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.WeatherPlaceEntity", b =>
+            {
+                b.Property<short>("Id")
+                    .HasColumnType("smallint")
+                    .HasColumnName("id");
+
+                b.Property<short>("Climate")
+                    .HasColumnType("smallint")
+                    .HasColumnName("climate");
+
+                b.Property<DateOnly?>("ClimateFrom")
+                    .HasColumnType("date")
+                    .HasColumnName("climate_from");
+
+                b.Property<DateOnly?>("ClimateTo")
+                    .HasColumnType("date")
+                    .HasColumnName("climate_to");
+
+                b.Property<short?>("ElevationM")
+                    .HasColumnType("smallint")
+                    .HasColumnName("elevation_m");
+
+                b.Property<short>("Failures")
+                    .HasColumnType("smallint")
+                    .HasColumnName("failures");
+
+                b.Property<DateOnly?>("FirstFrost")
+                    .HasColumnType("date")
+                    .HasColumnName("first_frost");
+
+                b.Property<DateOnly?>("LastFrost")
+                    .HasColumnType("date")
+                    .HasColumnName("last_frost");
+
+                b.Property<DateTimeOffset?>("LastOkAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("last_ok_at");
+
+                b.Property<DateTimeOffset?>("LastTriedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("last_tried_at");
+
+                b.Property<short>("LatitudeTenths")
+                    .HasColumnType("smallint")
+                    .HasColumnName("latitude_tenths");
+
+                b.Property<short>("LongitudeTenths")
+                    .HasColumnType("smallint")
+                    .HasColumnName("longitude_tenths");
+
+                b.Property<DateTimeOffset>("NextFetchAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("next_fetch_at");
+
+                b.Property<DateTimeOffset>("SetAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("set_at");
+
+                b.Property<Guid?>("SetBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("set_by");
+
+                b.Property<short>("SuggestedClimate")
+                    .HasColumnType("smallint")
+                    .HasColumnName("suggested_climate");
+
+                b.Property<string>("Town")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("town");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.HasKey("Id");
+
+                b.HasIndex("SetBy");
+
+                b.ToTable("weather_place", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_weather_place_climate", "climate BETWEEN 0 AND 5 AND suggested_climate BETWEEN 0 AND 5");
+
+                        t.HasCheckConstraint("ck_weather_place_height", "elevation_m BETWEEN 0 AND 5000 AND elevation_m % 50 = 0");
+
+                        t.HasCheckConstraint("ck_weather_place_one", "id = 1");
+
+                        t.HasCheckConstraint("ck_weather_place_where", "latitude_tenths BETWEEN -900 AND 900 AND longitude_tenths BETWEEN -1800 AND 1800");
+                    });
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.AssistantActEntity", b =>
             {
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
@@ -1047,6 +1288,14 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
                     .WithMany()
                     .HasForeignKey("ChangedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.WeatherPlaceEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SetBy")
                     .OnDelete(DeleteBehavior.SetNull);
             });
 #pragma warning restore 612, 618
