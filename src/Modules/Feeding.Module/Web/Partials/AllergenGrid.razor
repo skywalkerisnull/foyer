@@ -5,9 +5,9 @@
     <div class="als">
         @foreach (var a in Of)
         {
-            <details class="al" id="allergen-@a.FoodId" name="allergen" data-state="@a.State.ToString().ToLowerInvariant()">
-                <summary><strong>@a.Name</strong><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@FoodStateLine.ShapeOf(a.State)" /></svg><span class="unseen">@FoodStateLine.Say(a.State). In 7 days: </span>×@a.TimesThisWeek</span></summary>
-                <p>@FoodStateLine.Say(a.State)@(a.State == FoodState.Reacted ? ". Ask your doctor before giving it again." : a.LastGiven.Length > 0 ? $". Last had {Day(a.LastGiven)}." : ".")</p>
+            <details class="al" id="allergen-@a.FoodId" name="allergen" data-state="@((a.NamedReacted ? FoodState.Reacted : a.State).ToString().ToLowerInvariant())">
+                <summary><strong>@a.Name</strong><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@FoodStateLine.ShapeOf(a.State, a.NamedReacted)" /></svg><span class="unseen">@FoodStateLine.Say(a.State, a.NamedReacted). In 7 days: </span>×@a.TimesThisWeek</span></summary>
+                <p>@FoodStateLine.Say(a.State, a.NamedReacted)@(a.NamedReacted ? ". Ask your doctor before giving it." : a.State == FoodState.Reacted ? ". Ask your doctor before giving it again." : a.LastGiven.Length > 0 ? $". Last had {Day(a.LastGiven)}." : ".")</p>
                 @if (a.Foods.Count(f => f.Id != a.FoodId) > 0)
                 {
                     <ul>
@@ -22,9 +22,13 @@
         }
     </div>
     <p class="key">
-        @foreach (var state in States.Where(s => Of.Any(a => a.State == s)))
+        @foreach (var state in States.Where(s => Of.Any(a => !a.NamedReacted && a.State == s)))
         {
-            <span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@FoodStateLine.ShapeOf(state)" /></svg>@FoodStateLine.Say(state) (@Of.Count(a => a.State == state))</span>
+            <span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@FoodStateLine.ShapeOf(state)" /></svg>@FoodStateLine.Say(state) (@Of.Count(a => !a.NamedReacted && a.State == state))</span>
+        }
+        @if (Of.Count(a => a.NamedReacted) is > 0 and var named)
+        {
+            <span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@FoodStateLine.ShapeOf(default, true)" /></svg>@FoodStateLine.Say(default, true) (@named)</span>
         }
         <strong>@Of.Count(a => a.LastGiven.Length > 0) of @Of.Count given</strong>
     </p>

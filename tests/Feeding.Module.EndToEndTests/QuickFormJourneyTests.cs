@@ -37,6 +37,20 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         await page.Keyboard.TypeAsync("5");
         await Expect(formula).ToHaveValueAsync("905");
         await page.GetByLabel("Notes").First.ClickAsync();
+        // To take off one figure, not all of them: an amount left empty is saved as not known.
+        await formula.ClickAsync();
+        await page.Keyboard.PressAsync("Backspace");
+        await Expect(formula).ToHaveValueAsync("90");
+        await page.Keyboard.PressAsync("Backspace");
+        await Expect(formula).ToHaveValueAsync("9");
+        await page.GetByLabel("Notes").First.ClickAsync();
+        // All of them chosen on purpose are all taken off.
+        await formula.ClickAsync();
+        await page.Keyboard.PressAsync("ControlOrMeta+a");
+        await page.Keyboard.PressAsync("Backspace");
+        await Expect(formula).ToHaveValueAsync("");
+        await formula.FillAsync("905");
+        await page.GetByLabel("Notes").First.ClickAsync();
         await formula.ClickAsync();
         await page.Keyboard.TypeAsync("120");
         await Expect(formula).ToHaveValueAsync("120");
@@ -63,14 +77,56 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         await Press("Temperature").ClickAsync();
         await Expect(page.Locator("#log [data-measure]:visible")).ToHaveCountAsync(1);
         var heat = page.GetByLabel("Temperature, °C", new() { Exact = true });
-        foreach (var (c, band) in new[] { ("35.9", "Below normal"), ("37.5", "Normal"), ("37.6", "Mild fever"), ("38.6", "High fever") })
+        // As the chart draws it: a fever is 38 or more, and nothing under that is given a name.
+        var says = page.Locator("#log form .field").Filter(new() { Has = heat }).Locator(".says");
+        foreach (var (c, said) in new[] { ("38", "Fever. Under 3 months old, see a doctor straight away."), ("35.9", ""), ("37.9", ""), ("39.5", "Fever. Under 3 months old, see a doctor straight away.") })
         {
             await heat.FillAsync(c);
-            await Expect(page.Locator("#log form")).ToContainTextAsync(band);
+            await Expect(says).ToHaveTextAsync(said);
         }
 
         await page.Locator("dialog.fd-sheet").EvaluateAsync("d => d.scrollTop = 0");
         await visit.LooksRightAsync($"quick-measure-{width}");
+    }
+
+    /// <summary>24 hours once read as 2, and 5 typed on 60 mL made 605. So every box for a figure shows all of the longest it takes, and a tap and a figure put that one in its place.</summary>
+    [Theory, InlineData(360), InlineData(390), InlineData(1280)]
+    public async Task Every_figure_shows_whole_and_is_replaced_by_the_next(int width)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Active = true });
+        var food = await api.FoodAsync("Pear");
+        await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 7.65, Time = Rest.Ago(30) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, width, false);
+        var page = visit.Page;
+        SortedSet<string> tried = [];
+        foreach (var path in new[] { "log/feed", "log/measurement", $"medicines/{medicine.Id}", "medicines/new", "formula", "baby", "foods/new", $"foods/{food.Id}", "foods" })
+        {
+            await page.GotoAsync(app.Address + "feeding/" + path);
+            await page.EvaluateAsync("() => { for (const d of document.querySelectorAll('#main details')) d.open = true; for (const t of document.querySelectorAll('#main [name=breast], #main [name=ebm], #main [name=formula]')) if (!t.checked) t.click(); }");
+            foreach (var way in path == "formula" ? ["Feeds a day", "Hours between feeds"] : new[] { "" })
+            {
+                if (way.Length > 0) await page.GetByRole(AriaRole.Radio, new() { Name = way }).CheckAsync(new() { Force = true });
+                foreach (var box in await page.Locator("#main input:is([inputmode=numeric], [inputmode=decimal], [data-step])").AllAsync())
+                {
+                    if (!await box.IsVisibleAsync()) continue;
+                    var name = await box.GetAttributeAsync("name");
+                    var most = await box.GetAttributeAsync("maxlength") is { } said ? int.Parse(said, System.Globalization.CultureInfo.InvariantCulture) : 6;
+                    var longest = await box.GetAttributeAsync("inputmode") == "decimal" ? "28.885"[..Math.Min(most, 6)] : "8888"[..Math.Min(most, 4)];
+                    await box.FillAsync(longest);
+                    await visit.LooksRightAsync($"figure-{name}-{width}");
+                    await page.EvaluateAsync("() => document.activeElement.blur()");
+                    await box.ClickAsync();
+                    await page.Keyboard.TypeAsync("7");
+                    Assert.True(await box.InputValueAsync() == "7", $"{path}, {name}: 7 on {longest} made {await box.InputValueAsync()}.");
+                    tried.Add(name!);
+                }
+            }
+        }
+
+        Assert.Superset(new HashSet<string>(["breast_minutes", "ebm_ml", "formula_ml", "weight_kg", "temperature_c", "length_cm", "head_cm", "interval_hours", "max_doses", "period_hours", "age_months", "feeds_per_day", "hours_between_feeds",
+            "adjustment_percent", "birth_weight_kg", "birth_length_cm", "every_days", "every"]), tried);
     }
 
     [Fact]
@@ -118,5 +174,12 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         await PressAsync("15 minutes later");
         Assert.InRange((Home() - await SaysAsync()).TotalMinutes, 0, 2);
         await visit.LooksRightAsync("quick-time-390");
+        // With no time there's nothing to move, and the day chosen isn't today's.
+        await page.Locator("[name=date]").FillAsync($"{Home().AddDays(-3):yyyy-MM-dd}");
+        await page.Locator("[name=time]").FillAsync("");
+        await Expect(page.Locator("main").GetByRole(AriaRole.Button, new() { Name = "5 minutes earlier", Exact = true })).ToBeDisabledAsync();
+        await page.Locator("[name=time]").FillAsync("09:30");
+        await PressAsync("5 minutes earlier");
+        Assert.Equal(Home().AddDays(-3).Date.AddHours(9).AddMinutes(25), await SaysAsync());
     }
 }

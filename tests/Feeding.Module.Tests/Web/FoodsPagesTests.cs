@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using Feeding.Contracts.V1;
 using Feeding.Data;
@@ -96,6 +97,60 @@ public class FoodsPagesTests(Containers containers)
             if (pass == 0) await api.SendAsync<DeleteFoodResponse>(HttpMethod.Delete, $"foods/{has.Egg.Id}");
         }
     }
+
+    /// <summary>An allergen called after a reacted one, and what has it in it: not due, not still to try, not planned, not had lately, and no way into a meal.</summary>
+    [Fact]
+    public async Task An_allergen_only_named_after_a_reacted_one_is_never_asked_for()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var powder = await api.PostAsync<Food>("foods", new Food { Name = "Egg powder", Tier = FoodTier.Ingredient, Allergen = true });
+        var custard = await api.FoodAsync("Egg custard");
+        // Says nothing of egg itself, nor does the meal.
+        var cake = await api.FoodAsync("Sponge", from: powder.Id);
+        var plate = await api.PostAsync<Meal>("meals", new Meal { Name = "Big breakfast", Foods = { new MealFood { FoodId = powder.Id }, new MealFood { FoodId = has.Pear.Id } } });
+        await ServeAsync(api, 24 * 10, powder.Id);
+        await ServeAsync(api, 24 * 9, cake.Id);
+        var today = LocalTimes.DayOf(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(Sydney));
+        await api.PutAsync<PlannedMeal>("plans", new PlannedMeal
+        {
+            Date = $"{today:yyyy-MM-dd}", MealOfDay = MealOfDay.Dinner,
+            Items = { new PlannedItem { FoodId = powder.Id }, new PlannedItem { FoodId = cake.Id }, new PlannedItem { MealId = plate.Id }, new PlannedItem { FoodId = has.Leek.Id } },
+        });
+        Assert.Contains("Overdue", Row(await browser.PageAsync("/feeding/solids"), powder.Id));
+        await ReactAsync(api, has.Egg.Id);
+
+        var allergen = (await api.GetFromJsonAsync<System.Text.Json.JsonElement>($"/feeding/v1/allergens?time_zone={Sydney}", Ct)).GetProperty("allergens").EnumerateArray().Single(a => a.GetProperty("name").GetString() == "Egg powder");
+        Assert.DoesNotContain("DUE", allergen.GetProperty("state").GetString());
+        Assert.Equal("", allergen.GetProperty("dueDate").GetString());
+        Assert.True(allergen.GetProperty("namedReacted").GetBoolean());
+        var row = Row(await browser.PageAsync("/feeding/solids"), powder.Id);
+        Assert.DoesNotContain("due", row, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Ask your doctor before giving it", row);
+        var tile = Browsing.Words(Regex.Match(await browser.PageAsync("/feeding/today"), $"(?s)id=\"allergen-{powder.Id}\".*?</details>").Value);
+        Assert.DoesNotContain("due", tile, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Ask your doctor before giving it", tile);
+
+        var foods = await browser.PageAsync("/feeding/foods");
+        foreach (var name in (string[])["Egg powder", "Egg custard", "Sponge", "Big breakfast"]) Assert.DoesNotContain("/feeding/log/solids", foods.Split("<div class=\"fc\"").Single(t => t.Contains($">{name}</a>", StringComparison.Ordinal)).Split("</details>")[0]);
+        var never = Names(await browser.PageAsync("/feeding/foods?show=never"));
+        Assert.DoesNotContain("Egg custard", never);
+        Assert.DoesNotContain("Big breakfast", never);
+        Assert.Contains("Greek yoghurt", Names(await browser.PageAsync("/feeding/foods")));
+        foreach (var food in (Food[])[powder, custard, cake]) Assert.DoesNotContain("/feeding/meals/new?from=", await browser.PageAsync($"/feeding/foods/{food.Id}"));
+        Assert.Contains("/feeding/meals/new?from=", await browser.PageAsync($"/feeding/foods/{has.Pear.Id}"));
+
+        var form = await browser.PageAsync("/feeding/log/solids");
+        var planned = Regex.Match(form, "(?s)Planned for today</p>(.*?)<p class=\"sub\"").Groups[1].Value;
+        var lately = Regex.Match(form, "(?s)Lately</p>(.*?)<p class=\"sub\"").Groups[1].Value;
+        Assert.Contains("Leek", planned);
+        Assert.Contains("Pear", lately);
+        foreach (var name in (string[])["Egg powder", "Sponge", "Big breakfast"]) Assert.DoesNotContain(name, planned + lately);
+        // Still there to say it was eaten.
+        Assert.Contains($"name=\"food_ids\" value=\"{powder.Id}\"", form);
+    }
+
+    private static string Row(string page, int allergen) => Browsing.Words(Regex.Match(page, $"(?s)<a class=\"over-row\" href=\"/feeding/foods/{allergen}\".*?</div>").Value);
 
     [Fact]
     public async Task Each_card_says_how_often_and_when_and_leads_to_logging_it()

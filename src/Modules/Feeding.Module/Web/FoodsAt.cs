@@ -17,7 +17,7 @@ public sealed record FoodsAt(string View, string Show, string Type, IReadOnlyLis
     /// <summary>What's been reacted to is under that, and never among what's due or still to try.</summary>
     public static readonly IReadOnlyList<(string Id, string Name, Func<FoodItem, bool> Has)> Shows =
     [
-        ("", "All", _ => true), ("allergens", "Allergens", i => i.Allergen), ("due", "Due", i => i.Due), ("never", "Not had yet", i => i.State == FoodState.NotYet),
+        ("", "All", _ => true), ("allergens", "Allergens", i => i.Allergen), ("due", "Due", i => i.Due), ("never", "Not had yet", i => i.State == FoodState.NotYet && !i.Named),
         ("had", "Had", i => i.Had.Length > 0), ("reacted", "Reaction", i => i.State == FoodState.Reacted),
     ];
     private static readonly string[] Columns = ["name", "state", "last", "times"];
