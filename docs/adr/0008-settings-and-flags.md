@@ -20,7 +20,7 @@ files that must agree. New features also need a way to be turned off without a d
   the usual again keeps nothing.
 - **Kept in `home.settings`**, looked at every two seconds by every container and at once by the one that changed it. Without the database, the last known hold.
 - **Adults only, on the settings page or `SettingsService`.** No assistant's tool can call it.
-- **Never a secret, and never what only the container's owner may say**: sign-in, addresses, database, keys. `ModuleSet` refuses to start with such a key. Secrets belong to integrations.
+- **Never a secret, and never what only the container's owner may say**: sign-in, addresses, database, keys. `ModuleSet` lets a part declare only keys under its own name, and refuses to start with any other (ADR-0019). Secrets belong to integrations.
 
 ## Consequences
 

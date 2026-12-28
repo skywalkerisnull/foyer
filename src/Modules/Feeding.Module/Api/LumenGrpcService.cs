@@ -302,7 +302,7 @@ internal sealed class LumenGrpcService(
     }
 
     /// <summary>As Foyer names someone who's new.</summary>
-    private static string Name(ServerCallContext context)
+    internal static string Name(ServerCallContext context)
     {
         var person = context.GetHttpContext().User;
         var name = (person.FindFirstValue("given_name") ?? person.FindFirstValue(ClaimTypes.GivenName) ?? person.FindFirstValue("name") ?? person.FindFirstValue("preferred_username") ?? "Someone").Trim().Split(' ')[0];

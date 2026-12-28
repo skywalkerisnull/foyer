@@ -22,6 +22,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Web/old-app.xlsx" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/Modules/Feeding.Module/move/to-its-own-schema.sql" Link="to-its-own-schema.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

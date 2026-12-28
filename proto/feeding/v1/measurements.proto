@@ -71,7 +71,7 @@ message Measurement {
   bool deleted = 10;
   // What was taken off the scales' figure for clothes: weight_kg is without them. Up to 2000, with a weight, and only when it's recorded.
   optional double clothing_grams = 11;
-  // Where a temperature was taken. Left out: under the arm, or as it was.
+  // Where a temperature was taken. Left out when recording one: under the arm, or as it was. Left out when read: nobody said.
   TemperatureSite temperature_site = 12;
   // How it was done, each only with what it's of. Left out of a change: as it was. UNSPECIFIED: nobody said, and then it's left out when read back.
   // Today's app fills in a usual answer whether or not anyone chose it, so for its records a usual answer is read as nobody having said.

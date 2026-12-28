@@ -25,6 +25,9 @@
 .fd .going{display:grid;gap:4px;justify-items:center;margin-bottom:18px;padding:14px;border-radius:18px;background:color-mix(in srgb,var(--k-feed) 14%,var(--surface));text-align:center}.fd .going .state{color:var(--k-feed);font-weight:680}.fd .going .count{font-size:34px;line-height:1.1;font-weight:740;font-variant-numeric:tabular-nums}.fd .going .btn{width:100%;margin-top:8px;justify-content:center;background:var(--k-feed);border-color:var(--k-feed);color:var(--surface)}
 .fd form .field,.fd form fieldset{margin-bottom:12px}.fd form .field label,.fd form legend{margin-bottom:4px;font-size:15px}.fd form .field .n{margin-top:4px;font-size:14px}.fd form .box{min-height:44px}.fd .more{margin:-6px 0 12px}.fd .more summary{display:flex;align-items:center;min-height:44px;font-size:15px;color:var(--soft);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .fd .moves{display:flex;gap:6px;margin-top:8px}.fd .moves .btn{flex:1;min-width:0;min-height:44px;padding:0 4px;justify-content:center;font-size:15px}
+/* How far back, in one press. */
+.fd .spans{display:flex;gap:6px;margin:0 0 12px}.fd .spans .btn{flex:1;min-width:0;min-height:44px;padding:0 4px;justify-content:center;font-size:15px}.fd .spans .btn[aria-pressed=true]{background:var(--ink);color:var(--on-ink);border-color:var(--ink);font-weight:740}.fd .spans .btn svg{width:18px;height:18px}.fd form .btns+fieldset{margin-top:20px}
+.fd .rows-wrong{margin:6px 0 10px;padding:0;list-style:none}.fd .rows-wrong+.n{margin-bottom:14px}.fd .rows-wrong li{margin:0 0 6px;overflow-wrap:anywhere}
 .fd .sift-by summary{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:640;cursor:pointer}.fd .sift-by form{padding:4px 0 8px}.fd .sift-by .when{align-items:end}
 .fd .now-row{font-weight:700;background:var(--sunken)}
 /* From the bottom on a phone, in the middle on anything wider. */

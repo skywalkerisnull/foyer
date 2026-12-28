@@ -42,6 +42,14 @@ public class PartRulesTests
     public void A_closed_part_is_for_those_let_in_and_no_other_adult(bool? said, bool open) =>
         Assert.Equal(open ? PartState.Ready : PartState.Hidden, PartRules.For(Part(adultsOnly: true) with { LetInOnly = true }, Adult, Now, said: said is { } s ? new Dictionary<string, bool> { ["beta"] = s } : null));
 
+    [Theory]
+    [InlineData(true, null, false)] // An adult too, until one of them says so.
+    [InlineData(true, true, true)]
+    [InlineData(false, null, false)]
+    [InlineData(false, true, true)]
+    public void What_starts_off_is_only_for_whoever_is_given_it(bool adult, bool? said, bool has) =>
+        Assert.Equal(has, PartRules.Has(new("beta.wipe", "Wipe it", "For good.", StartsOff: true), adult, said is { } s ? new Dictionary<string, bool> { ["beta.wipe"] = s } : null));
+
     [Fact] public void Someone_with_no_role_sees_nothing() => Assert.Equal(PartState.Hidden, PartRules.For(Part(), Nobody, Now));
 
     [Theory]

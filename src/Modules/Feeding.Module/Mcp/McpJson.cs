@@ -66,6 +66,9 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
     /// <summary>With every field, so that "not yet" is said and not left out.</summary>
     public string Day(GetTodayResponse today) => new JsonObject { ["now"] = Now, ["today"] = Tidy(JsonNode.Parse(Whole.Format(today))!) }.ToJsonString();
 
+    /// <summary>The same for figures: none is said as 0.</summary>
+    public string Figures(IMessage figures) => Tidy(JsonNode.Parse(Whole.Format(figures))!).ToJsonString();
+
     private JsonNode Node(IMessage message) => Tidy(JsonNode.Parse(JsonFormatter.Default.Format(message))!);
 
     private JsonNode Tidy(JsonNode node)
