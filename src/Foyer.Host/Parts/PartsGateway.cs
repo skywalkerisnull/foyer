@@ -27,11 +27,11 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
         return AskAsync(user, "_parts/card", async (r, c) => await r.Content.ReadAsStringAsync(c), ct);
     }
 
-    public Task<IReadOnlyList<FromPart<List<AttentionItem>>>> AttentionAsync(ClaimsPrincipal user, CancellationToken ct) =>
-        AskAsync(user, "_parts/attention", (r, c) => r.Content.ReadFromJsonAsync<List<AttentionItem>>(c), ct);
+    public Task<IReadOnlyList<FromPart<List<AttentionItem>>>> AttentionAsync(ClaimsPrincipal user, CancellationToken ct, IReadOnlyCollection<string>? only = null) =>
+        AskAsync(user, "_parts/attention", (r, c) => r.Content.ReadFromJsonAsync<List<AttentionItem>>(c), ct, only: Only(only));
 
-    public Task<IReadOnlyList<FromPart<List<SearchHit>>>> SearchAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
-        AskAsync(user, "_parts/search", (r, c) => r.Content.ReadFromJsonAsync<List<SearchHit>>(c), ct, new Words(words));
+    public Task<IReadOnlyList<FromPart<List<SearchHit>>>> SearchAsync(string words, ClaimsPrincipal user, CancellationToken ct, IReadOnlyCollection<string>? only = null) =>
+        AskAsync(user, "_parts/search", (r, c) => r.Content.ReadFromJsonAsync<List<SearchHit>>(c), ct, new Words(words), Only(only));
 
     public Task<IReadOnlyList<FromPart<List<DatedItem>>>> DatesAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
         AskAsync(user, $"_parts/dates?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", (r, c) => r.Content.ReadFromJsonAsync<List<DatedItem>>(c), ct);
@@ -41,6 +41,9 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
         AskAsync(user, "_parts/feature-subjects", (r, c) => r.Content.ReadFromJsonAsync<Subjects>(c), ct, only: p => p.Switches?.Any(f => f.ForEach) == true && (part is null || p.Id == part));
 
     internal sealed record Subjects(string Noun, IReadOnlyList<FeatureSubject> Of);
+
+    /// <summary>None named is all of them.</summary>
+    private static Func<ModuleInfo, bool>? Only(IReadOnlyCollection<string>? parts) => parts is null or { Count: 0 } ? null : p => parts.Contains(p.Id);
 
     /// <summary>Posted, so what someone looks for is in no address and no log.</summary>
     internal sealed record Words(string? Q);
@@ -80,7 +83,7 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
             else if (accessor.HttpContext is { } context && await AccessTokenHandler.TokenAsync(context) is { } token)
             {
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                if (context.User.IsAssistant()) request.Headers.TryAddWithoutValidation(AssistantCall.Header, services.GetRequiredService<AssistantProof>().Make(token, part.Id, [what.Split('?')[0]]));
+                if (context.User.IsAssistant() || context.Request.Headers.ContainsKey(AssistantCall.Header)) request.Headers.TryAddWithoutValidation(AssistantCall.Header, services.GetRequiredService<AssistantProof>().Make(token, part.Id, [what.Split('?')[0]]));
             }
 
             using var response = await http.SendAsync(request, limit.Token);

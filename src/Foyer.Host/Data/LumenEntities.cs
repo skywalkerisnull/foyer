@@ -62,3 +62,11 @@ public sealed class LumenUseEntity
     public long TokensSent { get; set; }
     public long TokensWritten { get; set; }
 }
+
+/// <summary>How often a part's use of a model was asked for in one of the household's days, by everyone together (ADR-0013). Its id is kept as it was, whatever parts there are now.</summary>
+public sealed class ModelUseEntity
+{
+    public required string Use { get; set; }
+    public DateOnly Day { get; set; }
+    public int Asked { get; set; }
+}

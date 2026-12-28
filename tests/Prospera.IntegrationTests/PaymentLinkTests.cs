@@ -8,8 +8,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>What Prospera links by itself when transactions arrive, what it leaves to a person, and undoing it.</summary>
-[Collection(ProsperaCollection.Name)]
-public class PaymentLinkTests(ProsperaFixture fixture)
+public class PaymentLinkTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static long amounts = 9_100_000;
 

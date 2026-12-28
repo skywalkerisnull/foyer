@@ -6,8 +6,7 @@ using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
 
-[Collection(ProsperaCollection.Name)]
-public class TimeZoneTests(ProsperaFixture fixture)
+public class TimeZoneTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 

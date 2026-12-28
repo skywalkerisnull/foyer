@@ -1,41 +1,92 @@
-@* What every part is waiting on this person for. *@
-@if (Asked && Parts.All(p => p.Answer is [] || (OnHome && p.Answer is null)))
+@* What every part is waiting on this person for, and what they've lately been told. They clear it on its own page: a phone has no room for that on Home. *@
+@inject ModuleSet Modules
+@inject TimeProvider Clock
+@if (OnHome)
 {
-    @* An assistant's question is above: that's what needs a look. *@
+    @if (Found.Items.Count > 0)
+    {
+        <section>
+            <div class="sh"><h2>Needs a look</h2></div>
+            @foreach (var item in Found.Items)
+            {
+                <div class="li"><AreaTile Of="Of(item.Part)" Small="true" />@Says(item)@Goes(item)</div>
+            }
+        </section>
+    }
+    else if (!Asked)
+    {
+        <section><h2>Nothing needs a look</h2></section>
+    }
 }
-else if (OnHome && Parts.All(p => p.Answer is null or []))
-{
-    <section><h2>Nothing needs a look</h2></section>
-}
-else
+else if (Found.Items.Count + Found.UnavailableParts.Count + Found.Cleared.Count > 0 || !Asked)
 {
     <section>
-        @if (OnHome)
+        @foreach (var item in Found.Items)
         {
-            <div class="sh"><h2>Needs a look</h2></div>
+            <div class="li look">
+                <AreaTile Of="Of(item.Part)" Small="true" />@Says(item)
+                <span class="do">@Goes(item)@Form("/attention/clear", [item], @<button class="clear" aria-label="@($"Clear: {item.Title}")">Clear</button>)</span>
+            </div>
         }
-        @foreach (var part in Parts)
+        @foreach (var part in Found.UnavailableParts)
         {
-            @foreach (var item in part.Answer ?? [])
-            {
-                <div class="li"><AreaTile Of="part.Part" Small="true" /><span class="grow"><strong>@item.Title</strong><small>@item.Detail</small></span><a href="@item.Path" aria-label="@item.Action: @item.Title">@item.Action</a></div>
-            }
-            @if (part.Answer is null && !OnHome)
-            {
-                <p class="gone"><AreaTile Of="part.Part" Small="true" />@part.Part.Name isn't available just now</p>
-            }
+            <p class="gone"><AreaTile Of="Of(part)" Small="true" />@Of(part).Name isn't available just now</p>
         }
-        @if (!OnHome && Parts.All(p => p.Answer is []))
+        @if (Found.Items.Count + Found.UnavailableParts.Count == 0 && !Asked)
         {
             <p class="n">Nothing needs a look.</p>
+        }
+        @if (Found.Items.Count > 1 || Found.Cleared.Count > 0)
+        {
+            <div class="btns">
+                @if (Found.Items.Count > 1)
+                {
+                    @Form("/attention/clear", Found.Items, @<button class="btn" name="all" value="true">Clear all</button>)
+                }
+                @if (Found.Cleared.Count > 0)
+                {
+                    @Form("/attention/put-back", Found.Cleared, @<button class="btn">Put back @Found.Cleared.Count cleared</button>)
+                }
+            </div>
+        }
+        @if (Found.Items.Count > 0)
+        {
+            <p class="n">Clearing takes it off your list. It doesn't mark it done.</p>
         }
     </section>
 }
 
 @code {
-    [Parameter, EditorRequired] public IReadOnlyList<FromPart<List<AttentionItem>>> Parts { get; set; } = [];
+    [Parameter, EditorRequired] public ListAttentionResponse Found { get; set; } = null!;
     /// <summary>On Home a part that isn't answering is already said by its card.</summary>
     [Parameter] public bool OnHome { get; set; }
     /// <summary>An assistant is waiting for an answer, which the page shows itself.</summary>
     [Parameter] public bool Asked { get; set; }
+
+    /// <summary>For the Home that's saved for being without a connection.</summary>
+    [Parameter] public bool Kept { get; set; }
+    /// <summary>The person's own, for when they were told.</summary>
+    [Parameter] public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Utc;
+
+    private ModuleInfo Of(string part) => Modules.Known.First(p => p.Id == part);
+
+    private RenderFragment Says(Finding item) => @<span class="grow"><strong>@item.Title</strong><small>@item.Detail@if (item.ToldAt is { } at){<text> </text><time datetime="@at.ToDateTimeOffset().ToString("O")">@When(at.ToDateTimeOffset())</time>}</small></span>;
+
+    // What they were told goes from the list once it's opened, so that's a form (HomeEndpoints). Not swapped in: it can be a page outside the shell. Kept for being offline, it's a link that still works.
+    private RenderFragment Goes(Finding item) => item.ToldAt is null || Kept
+        ? @<a href="@item.Path" aria-label="@item.Action: @item.Title">@item.Action</a>
+        : @<form method="post" action="/attention/open" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="key" value="@item.Key" /><button class="goes" aria-label="@item.Action: @item.Title">@item.Action</button></form>;
+
+    private string When(DateTimeOffset at)
+    {
+        var (told, now) = (TimeZoneInfo.ConvertTime(at, Zone), TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), Zone));
+        var time = told.ToString("h:mm tt", Au).ToLowerInvariant();
+        return told.Date == now.Date ? time : $"{told.ToString("ddd", Au)} {time}";
+    }
+
+    private static readonly System.Globalization.CultureInfo Au = System.Globalization.CultureInfo.GetCultureInfo("en-AU");
+
+    // What the page showed, and nothing since. In place, without going back to the top.
+    private static RenderFragment Form(string to, IEnumerable<Finding> about, RenderFragment button) =>
+        @<form method="post" action="@to" hx-swap="outerHTML show:none transition:true"><AntiforgeryToken />@foreach (var item in about){<input type="hidden" name="key" value="@item.Key" />}@button</form>;
 }

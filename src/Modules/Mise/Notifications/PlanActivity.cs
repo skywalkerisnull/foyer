@@ -33,8 +33,8 @@ public sealed class PlanActivityNotices(MiseDbContext db, Listeners listeners, I
 {
     public async Task<int> SendAsync(PlanActivity activity, CancellationToken ct)
     {
-        var haveOn = await listeners.OfAsync(NotificationKinds.PlanActivity, ct);
-        if (haveOn.Count == 0) return 0;
+        var listening = await listeners.OfAsync(NotificationKinds.PlanActivity, ct);
+        if (listening.Count == 0) return 0;
         var entry = await db.MealEntries.AsNoTracking().Include(m => m.Recipe).Include(m => m.Votes)
             .FirstOrDefaultAsync(m => m.Id == activity.EntryId, ct);
         if (entry is null) return 0;
@@ -53,10 +53,10 @@ public sealed class PlanActivityNotices(MiseDbContext db, Listeners listeners, I
             _ => new Notice($"{name} picked {title}", $"It's on the plan for {when}.", Url(entry), tag),
         };
         var sent = 0;
-        foreach (var person in NotificationRules.Recipients([], haveOn.Keys, actor?.Id))
+        foreach (var person in NotificationRules.Recipients([], listening.Keys, actor?.Id))
         {
             var subject = $"{activity.What}:{entry.Id}:{actor?.Id.ToString() ?? activity.ActorSubject}";
-            if (await listeners.SendOnceAsync(haveOn[person], NotificationKinds.PlanActivity, subject, activity.At, payload, ct)) sent++;
+            if (await listeners.SendOnceAsync(listening[person], NotificationKinds.PlanActivity, subject, activity.At, payload, ct)) sent++;
         }
 
         return sent;
@@ -71,13 +71,13 @@ public sealed class PlanActivityNotices(MiseDbContext db, Listeners listeners, I
 /// Sends notifications in the background: every 30 seconds whatever the <see cref="NotificationScheduler"/> finds due,
 /// and plan activity as it's posted. Each run has a scope of its own; a failure is logged and the next run tries again.
 /// </summary>
-public sealed class NotificationWorker(IServiceScopeFactory scopes, NotificationQueue queue, TimeProvider clock, IConfiguration configuration,
+public sealed class NotificationWorker(IServiceScopeFactory scopes, NotificationQueue queue, TimeProvider clock,
     ILogger<NotificationWorker> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        configuration.GetValue("Push:Enabled", true) ? Task.WhenAll(TickAsync(stoppingToken), EventsAsync(stoppingToken)) : Task.CompletedTask;
+        Task.WhenAll(TickAsync(stoppingToken), EventsAsync(stoppingToken));
 
     private async Task TickAsync(CancellationToken ct)
     {

@@ -9,7 +9,7 @@ using Tablinum.Infrastructure;
 namespace Tablinum.Things;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class ThingGrpcService(TablinumDbContext db, HomeClock clock) : ThingService.ThingServiceBase
+public sealed class ThingGrpcService(TablinumDbContext db, HomeClock clock, INotifier notifier) : ThingService.ThingServiceBase
 {
     public override async Task<ListThingsResponse> ListThings(ListThingsRequest request, ServerCallContext context) =>
         new() { Things = { (await db.Things.AsNoTracking().ToListAsync(context.CancellationToken)).OrderBy(t => t.Place.Length == 0).ThenBy(t => t.Place, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Id).Select(ToContract) } };
@@ -52,7 +52,9 @@ public sealed class ThingGrpcService(TablinumDbContext db, HomeClock clock) : Th
     public override async Task<DeleteThingResponse> DeleteThing(DeleteThingRequest request, ServerCallContext context)
     {
         var id = Checks.Known(request.Id, "Thing");
+        var jobs = await db.Jobs.Where(j => j.ThingId == id).Select(j => j.Id).ToListAsync(context.CancellationToken);
         if (await db.Things.Where(t => t.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 0) throw Checks.NotFound("Thing");
+        foreach (var job in jobs) await notifier.WithdrawAsync(TablinumModule.Id, Upkeep.Reminders.About(job.ToString()), ct: CancellationToken.None);
         return new DeleteThingResponse();
     }
 

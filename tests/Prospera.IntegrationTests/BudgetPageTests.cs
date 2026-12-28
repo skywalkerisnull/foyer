@@ -8,8 +8,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>The budget pages: the week and the month, an envelope, the transactions behind a figure, and the settings.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed partial class BudgetPageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private BudgetScene scene = null!;

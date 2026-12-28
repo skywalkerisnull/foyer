@@ -7,8 +7,7 @@ using Date = Google.Type.Date;
 
 namespace Prospera.IntegrationTests;
 
-[Collection(ProsperaCollection.Name)]
-public class RecurringApiTests(ProsperaFixture fixture)
+public class RecurringApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly DateOnly Today = new(2026, 12, 25);
 

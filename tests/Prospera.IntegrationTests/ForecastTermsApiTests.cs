@@ -8,8 +8,7 @@ using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
 
-[Collection(ProsperaCollection.Name)]
-public class ForecastTermsApiTests(ProsperaFixture fixture)
+public class ForecastTermsApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private const string AssumptionsUrl = "/prospera/v1/forecast/assumptions";
 

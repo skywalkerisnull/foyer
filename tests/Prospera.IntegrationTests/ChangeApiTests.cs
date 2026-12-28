@@ -4,8 +4,7 @@ using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
 
-[Collection(ProsperaCollection.Name)]
-public class ChangeApiTests(ProsperaFixture fixture)
+public class ChangeApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static (string, string?, string?)[] Fields(Change change) =>
         [.. change.Fields.Select(f => (f.Field, f.HasOldValue ? f.OldValue : null, f.HasNewValue ? f.NewValue : null))];
