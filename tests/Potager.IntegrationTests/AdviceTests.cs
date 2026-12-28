@@ -298,6 +298,42 @@ public sealed partial class AdviceTests(Services services)
         Assert.Equal("Sow kale", foyer.Pushes.Sent.Last().Notice.Title);
     }
 
+    /// <summary>What someone has been told is kept by their sign-in, which goes with them when they're made one with another entry: they aren't told again, and it can still be taken back.</summary>
+    [Fact]
+    public async Task What_someone_was_told_goes_with_them_when_two_are_made_one()
+    {
+        var (foyer, api) = await StartAsync(degrees: 1);
+        await using var _ = foyer;
+        using var __ = api;
+        using var kid = await foyer.ApiAsync("child");
+        await api.PlantingAsync("Tomatoes", await api.BedAsync(), 90, 10);
+        var month = Garden.Today.Month;
+        await api.AddAsync("/potager/v1/plants", new { name = "Rocket", chosen = true, start = "START_DIRECT", sowFrom = month, sowTo = month % 12 + 1 });
+        (await api.PutAsJsonAsync("/v1/settings/potager.planting_day", new { value = Garden.Today.DayOfWeek.ToString() }, Ct)).EnsureSuccessStatusCode();
+        await ListenAsync(kid, "potager.frost");
+        await PreferAsync(kid, "potager.plant", 0);
+        Assert.Equal((1, 1), (await RunAsync<FrostNotices>(foyer), await RunAsync<SowNotices>(foyer)));
+
+        async Task<List<JsonNode?>> PeopleAsync() => [.. (await api.ReadAsync("/v1/people")).All("people")];
+        var other = (string)(await PeopleAsync()).Single(p => (bool?)p!["isMe"] != true)!["id"]!;
+        var made = await api.PostAsJsonAsync("/v1/people", new { name = "Robin", role = "HOUSEHOLD_ROLE_CHILD" }, Ct);
+        made.EnsureSuccessStatusCode();
+        var keep = (string)(await PeopleAsync()).Single(p => (string?)p!["name"] == "Robin")!["id"]!;
+        (await api.PostAsJsonAsync($"/v1/people/{keep}:merge", new { otherId = other }, Ct)).EnsureSuccessStatusCode();
+        Assert.DoesNotContain(await PeopleAsync(), p => (string)p!["id"]! == other);
+
+        // Only by what the garden remembers of it.
+        await SqlAsync(foyer, "DELETE FROM home.notifications_sent");
+        Assert.Equal((0, 0), (await RunAsync<FrostNotices>(foyer), await RunAsync<SowNotices>(foyer)));
+        Assert.Equal(1, await ListedAsync(foyer, "frost"));
+        await SqlAsync(foyer, "UPDATE home.weather_hours SET temperature_c = 9");
+        Assert.Equal(0, await RunAsync<FrostNotices>(foyer));
+        Assert.Equal(0, await ListedAsync(foyer, "frost"));
+        // Theirs still, and nobody else's.
+        await SqlAsync(foyer, "UPDATE home.weather_hours SET temperature_c = 1");
+        Assert.Equal(1, await RunAsync<FrostNotices>(foyer));
+    }
+
     /// <summary>One phone that's told of it at a time just gone by the clock at home.</summary>
     private static async Task ListenAsync(HttpClient api, string kind, int daysBefore = 0)
     {
