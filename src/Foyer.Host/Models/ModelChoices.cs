@@ -54,7 +54,7 @@ internal static class ModelList
 internal sealed record Answerer(string? Alias, Model? Model);
 
 /// <summary>
-/// What adults have chosen and agreed to, as rows of <c>home.settings</c>: which model each use, part and the home goes by, and for each use who may receive what it sends.
+/// What adults have chosen and agreed to, as rows of <c>home.settings</c>: which model each use, part and the home goes by, and who each part may send things to.
 /// Every container has them, a few seconds old at most (<see cref="Home.HouseholdSettings"/>); only the front knows the models.
 /// </summary>
 internal sealed class ModelChoices(ModuleSet modules, IConfiguration configuration)
@@ -69,7 +69,7 @@ internal sealed class ModelChoices(ModuleSet modules, IConfiguration configurati
 
     /// <summary>The row of a choice: of a use, a part or the home.</summary>
     public static string RowOf(string of) => Choice + of;
-    public static string RowOf(string use, string sentTo) => $"{Agreement}{use}:{KeyOf(sentTo)}";
+    public static string RowOf(string part, string sentTo) => $"{Agreement}{part}:{KeyOf(sentTo)}";
 
     /// <summary>Who receives it, for where the words themselves are too long or nobody's business.</summary>
     public static string KeyOf(string sentTo) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sentTo)))[..12];
@@ -89,9 +89,19 @@ internal sealed class ModelChoices(ModuleSet modules, IConfiguration configurati
 
     private Answerer Of(string? alias) => new(alias, alias is null ? null : Offered.FirstOrDefault(m => m.Alias == alias));
 
-    /// <summary>Whether an adult agreed to this use sending things to just this recipient, by the same words.</summary>
-    public bool Agreed(string use, string sentTo) => kept.TryGetValue(RowOf(use, sentTo), out var to) && to == sentTo;
+    /// <summary>What's kept of a yes: who it's to, by the same words, and on the next line what the part used models for then, with a star after what runs by itself.</summary>
+    public static string Yes(string sentTo, IEnumerable<ModelUse> named) => $"{sentTo}\n{string.Join(' ', named.Select(Named))}";
+    private static string Named(ModelUse use) => use.Background ? use.Id + "*" : use.Id;
 
-    /// <summary>Everyone they've agreed to for it.</summary>
-    public IReadOnlyList<string> AgreedFor(string use) => [.. kept.Where(k => k.Key.StartsWith($"{Agreement}{use}:", StringComparison.Ordinal)).Select(k => k.Value).Order(StringComparer.Ordinal)];
+    private string[]? YesTo(string part, string sentTo) => kept.GetValueOrDefault(RowOf(part, sentTo))?.Split('\n') is [var to, var named] && to == sentTo ? named.Split(' ') : null;
+
+    /// <summary>Whether an adult agreed to its part sending things to just this recipient. That covers all of the part, but for what runs by itself and wasn't named then: nobody would be there to see it start.</summary>
+    public bool Agreed(ModelUse use, string sentTo) => YesTo(ModuleSet.PartOf(use), sentTo) is { } named && (!use.Background || named.Contains(Named(use)));
+
+    /// <summary>What the part uses models for that wasn't named when it was agreed to.</summary>
+    public IReadOnlyList<ModelUse> AddedSince(string part, string sentTo) =>
+        YesTo(part, sentTo) is { } named ? [.. modules.ModelUses.Where(u => ModuleSet.PartOf(u) == part && !named.Contains(Named(u)) && (u.Background || !named.Contains(u.Id + "*")))] : [];
+
+    /// <summary>Everyone the part may send to.</summary>
+    public IReadOnlyList<string> AgreedFor(string part) => [.. kept.Where(k => k.Key.StartsWith($"{Agreement}{part}:", StringComparison.Ordinal)).Select(k => k.Value.Split('\n')[0]).Order(StringComparer.Ordinal)];
 }

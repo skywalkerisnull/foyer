@@ -22,7 +22,13 @@ public class ModelTests(Services services)
         return foyer;
     }
 
-    private static Task<HttpResponseMessage> AgreeAsync(HttpClient api, string use, string sentTo, bool agreed = true) => api.PostAsJsonAsync($"/v1/model-uses/{use}:agree", new { sentTo, agreed }, Ct);
+    /// <summary>Told of all the part uses models for, or of just <paramref name="named"/>.</summary>
+    private static async Task<HttpResponseMessage> AgreeAsync(HttpClient api, string part, string sentTo, bool agreed = true, string[]? named = null)
+    {
+        var parts = (await api.GetFromJsonAsync<JsonElement>("/v1/models", Ct)).GetProperty("parts").EnumerateArray();
+        var uses = named ?? [.. parts.Where(p => p.GetProperty("id").GetString() == part).SelectMany(p => p.GetProperty("uses").EnumerateArray()).Select(u => u.GetProperty("id").GetString()!)];
+        return await api.PostAsJsonAsync($"/v1/model-parts/{part}:agree", new { sentTo, agreed, uses }, Ct);
+    }
     private static Task<HttpResponseMessage> ChooseAsync(HttpClient api, string of, string model) => api.PutAsJsonAsync("/v1/models/choices/" + of, new { model }, Ct);
 
     private static async Task<JsonElement> TalkAsync(HttpClient api, string text, string part = "", string id = "")
@@ -49,7 +55,7 @@ public class ModelTests(Services services)
         Assert.Equal("\"Off, Off, \"", JsonSerializer.Serialize(await parent.GetStringAsync("/alpha/v1/tidied", Ct)));
         Assert.Empty(foyer.Gateway.Asked);
 
-        (await AgreeAsync(parent, "alpha.tidy", Near)).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "alpha", Near)).EnsureSuccessStatusCode();
         Assert.Equal($"ready, Robin's peas, {Near}", await parent.GetStringAsync("/alpha/v1/tidied", Ct));
         Assert.DoesNotContain("Robin", foyer.Gateway.AllAsked);
         Assert.Equal("mock", (string)foyer.Gateway.Asked.Single()["model"]!);
@@ -58,10 +64,10 @@ public class ModelTests(Services services)
         (await ChooseAsync(parent, "alpha", "far")).EnsureSuccessStatusCode();
         Assert.Equal($"NotAgreed, NotAgreed, {Far}", await parent.GetStringAsync("/alpha/v1/tidied", Ct));
         Assert.Single(foyer.Gateway.Asked);
-        using (var stale = await AgreeAsync(parent, "alpha.tidy", Near)) Assert.Equal(HttpStatusCode.BadRequest, stale.StatusCode);
-        (await AgreeAsync(parent, "alpha.tidy", Far)).EnsureSuccessStatusCode();
+        using (var stale = await AgreeAsync(parent, "alpha", "Whoever it was before")) Assert.Equal(HttpStatusCode.BadRequest, stale.StatusCode);
+        (await AgreeAsync(parent, "alpha", Far)).EnsureSuccessStatusCode();
         Assert.StartsWith("ready, ", await parent.GetStringAsync("/alpha/v1/tidied", Ct));
-        // Going back isn't agreed to either: this yes took the other's place.
+        // Alpha may still send to the first: a yes holds until it's taken back.
         (await ChooseAsync(parent, "alpha", "")).EnsureSuccessStatusCode();
         Assert.Equal($"NotAgreed, NotAgreed, {Near}", await parent.GetStringAsync("/alpha/v1/tidied", Ct));
 
@@ -77,7 +83,7 @@ public class ModelTests(Services services)
     {
         await using var foyer = await StartAsync(split);
         using var parent = await foyer.ApiAsync("parent");
-        (await AgreeAsync(parent, "alpha.tidy", Near)).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "alpha", Near)).EnsureSuccessStatusCode();
         using var alex = await foyer.SignInAsync("alex");
         using var nobody = foyer.NewBrowser();
         using var helper = await foyer.AssistantAsync("parent");
@@ -156,7 +162,7 @@ public class ModelTests(Services services)
         await Arrangement.SettleAsync();
 
         Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/model", ("of", "gamma.chat"), ("model", "far")));
-        foreach (var (use, to) in new[] { ("gamma.chat", Far), ("gamma.sort", Near) }) Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", ("use", use), ("to", to), ("agreed", "true")));
+        foreach (var to in new[] { Far, Near }) Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", ("part", "gamma"), ("to", to), ("agreed", "true")));
 
         async Task SeesNothingAsync(string home)
         {
@@ -164,7 +170,7 @@ public class ModelTests(Services services)
             Assert.Contains("alpha.chat", listed);
             Assert.DoesNotContain("gamma", listed, StringComparison.OrdinalIgnoreCase);
             // Nor who receives it, by way of what Alpha could be looked in from there for.
-            var alpha = JsonDocument.Parse(listed).RootElement.GetProperty("parts")[0].GetProperty("uses").EnumerateArray().First(u => u.GetProperty("id").GetString() == "alpha.chat");
+            var alpha = JsonDocument.Parse(listed).RootElement.GetProperty("parts")[0];
             Assert.Equal(home, alpha.GetProperty("recipients").EnumerateArray().Single().GetProperty("sentTo").GetString());
             var page = await gran.GetStringAsync("/settings", Ct);
             foreach (var hint in new[] { "model-gamma", "Sorting lessons", "look in Gamma", "Lumen in Gamma", "looks things up in Gamma" }) Assert.DoesNotContain(hint, page);
@@ -173,25 +179,26 @@ public class ModelTests(Services services)
 
         await SeesNothingAsync(Near);
         foreach (var of in new[] { "gamma", "gamma.chat", "gamma.sort" }) Assert.Equal(HttpStatusCode.NotFound, (await ChooseAsync(outside, of, "mock")).StatusCode);
-        foreach (var use in new[] { "gamma.chat", "gamma.sort" }) foreach (var to in new[] { Near, Far }) Assert.Equal(HttpStatusCode.NotFound, (await AgreeAsync(outside, use, to)).StatusCode);
+        foreach (var to in new[] { Near, Far }) Assert.Equal(HttpStatusCode.NotFound, (await AgreeAsync(outside, "gamma", to)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await outside.PutAsJsonAsync("/v1/settings/gamma.sort_daily", new { value = "500" }, Ct)).StatusCode);
 
         var inside = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
         Assert.Contains("Sorting lessons", inside);
         Assert.DoesNotContain("Stopped, because", inside);
-        // The home's model is any adult's to change. What followed it there stops: it isn't sent to somebody else.
+        // The home's model is any adult's to change. What followed it there stops: it isn't sent to somebody the part may not send to.
+        Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", ("part", "gamma"), ("to", Far), ("agreed", "false")));
         (await ChooseAsync(outside, "home", "far")).EnsureSuccessStatusCode();
         await SeesNothingAsync(Far);
         Assert.Contains($"<li>Sorting lessons in Gamma, now {Far}</li>", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
         (await ChooseAsync(outside, "home", "")).EnsureSuccessStatusCode();
+        Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", ("part", "gamma"), ("to", Far), ("agreed", "true")));
         // What this adult can't see goes on being so: nothing says that nothing goes to them, nor from where it does.
-        (await AgreeAsync(outside, "alpha.chat", Near)).EnsureSuccessStatusCode();
-        Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", ("use", "alpha.chat"), ("to", Far), ("agreed", "true")));
-        Assert.Contains("For what's asked from Gamma: what Alpha has goes to them", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
+        (await AgreeAsync(outside, "alpha", Near)).EnsureSuccessStatusCode();
+        Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", ("part", "alpha"), ("to", Far), ("agreed", "true")));
+        Assert.Contains("Goes to them now: Lumen (asked from Gamma).", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
         var hers = WebUtility.HtmlDecode(await gran.GetStringAsync("/settings", Ct));
-        Assert.Contains("Agreed to. Nothing asked from a part you can open goes to them now.", hers);
-        Assert.DoesNotContain("Nothing here goes to them now", hers);
-        (await AgreeAsync(outside, "alpha.chat", Far, false)).EnsureSuccessStatusCode();
+        Assert.Contains("Nothing you can see here goes to them now.", hers);
+        (await AgreeAsync(outside, "alpha", Far, false)).EnsureSuccessStatusCode();
 
         // Its settings aren't there either, whatever they're called, to see or to set.
         Assert.DoesNotContain("gamma", (await outside.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetRawText(), StringComparison.OrdinalIgnoreCase);
@@ -205,16 +212,15 @@ public class ModelTests(Services services)
         Assert.Equal(HttpStatusCode.NotFound, (await SetAsync("gamma.loud")).Item1);
 
         // And stopping it is anyone's. It's answered as one there isn't would be, so it tells nobody what there is.
-        async Task<(HttpStatusCode, string)> StopAsync(string use)
+        async Task<(HttpStatusCode, string)> StopAsync(string part)
         {
-            using var answer = await AgreeAsync(outside, use, Near, false);
+            using var answer = await AgreeAsync(outside, part, Near, false);
             return (answer.StatusCode, await answer.Content.ReadAsStringAsync(Ct));
         }
 
-        Assert.Equal(HttpStatusCode.OK, (await StopAsync("gamma.nothing")).Item1);
-        foreach (var use in new[] { "gamma.sort", "gamma.chat", "nobody.chat" }) Assert.Equal(await StopAsync("gamma.nothing"), await StopAsync(use));
-        (await AgreeAsync(outside, "gamma.sort", Near, false)).EnsureSuccessStatusCode();
-        Assert.False(foyer.Front.Services.GetRequiredService<ModelChoices>().Agreed("gamma.sort", Near));
+        Assert.Equal(HttpStatusCode.OK, (await StopAsync("nothing")).Item1);
+        Assert.Equal(await StopAsync("nothing"), await StopAsync("gamma"));
+        Assert.Equal([Far], foyer.Front.Services.GetRequiredService<ModelChoices>().AgreedFor("gamma"));
     }
 
     [ModelContextProtocol.Server.McpServerToolType]
@@ -256,7 +262,7 @@ public class ModelTests(Services services)
     {
         await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "nosy"], () => [new Alpha(), new Nosy()], null, Arrangement.WithLumen);
         using var parent = await foyer.ApiAsync("parent");
-        foreach (var use in new[] { "alpha.chat", "nosy.chat", "nosy.find" }) (await AgreeAsync(parent, use, Near)).EnsureSuccessStatusCode();
+        foreach (var part in new[] { "alpha", "nosy" }) (await AgreeAsync(parent, part, Near)).EnsureSuccessStatusCode();
         // A person's own search may.
         using (var found = await parent.PostAsJsonAsync("/v1/search", new { q = "peas" }, Ct)) Assert.Contains("Hello.", await found.Content.ReadAsStringAsync(Ct));
         Assert.Single(foyer.Gateway.Asked);
@@ -278,11 +284,11 @@ public class ModelTests(Services services)
         var nosy = new Nosy();
         await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "nosy"], () => [new Alpha(), nosy], null, Arrangement.WithLumen);
         using var parent = await foyer.ApiAsync("parent");
-        (await AgreeAsync(parent, "alpha.chat", Near)).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "alpha", Near)).EnsureSuccessStatusCode();
         foyer.Gateway.Does = (_, found) => found == 0 ? new(Asks: [("search_foyer", new { words = "peas" }), ("needs_a_look", new { })]) : new("Done.");
         Assert.Equal("LUMEN_STATE_ANSWERED", (await TalkAsync(parent, "Any peas?")).GetProperty("state").GetString());
         Assert.Equal(0, nosy.Looked);
-        (await AgreeAsync(parent, "nosy.chat", Near)).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "nosy", Near)).EnsureSuccessStatusCode();
         Assert.Equal("LUMEN_STATE_ANSWERED", (await TalkAsync(parent, "Any peas?")).GetProperty("state").GetString());
         Assert.Equal(2, nosy.Looked);
         // A person's own search is of everything.
@@ -298,13 +304,13 @@ public class ModelTests(Services services)
     {
         await using var foyer = await StartAsync(split);
         using var parent = await foyer.ApiAsync("parent");
-        (await AgreeAsync(parent, "alpha.chat", Near)).EnsureSuccessStatusCode();
-        (await AgreeAsync(parent, "gamma.chat", Near)).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "alpha", Near)).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "gamma", Near)).EnsureSuccessStatusCode();
         var go = new TaskCompletionSource();
         foyer.Gateway.Does = (_, found) => found == 0 ? new("Let me look.", Asks: [("search_foyer", new { words = "chicken" })], Until: go.Task) : new("Done.");
         var talk = TalkAsync(parent, "What's on?");
         while (foyer.Gateway.Asked.IsEmpty) await Task.Delay(20, Ct);
-        (await AgreeAsync(parent, "gamma.chat", Near, false)).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "gamma", Near, false)).EnsureSuccessStatusCode();
         go.SetResult();
         var ended = await talk;
         Assert.Equal("LUMEN_STATE_UNFINISHED", ended.GetProperty("state").GetString());
@@ -331,13 +337,13 @@ public class ModelTests(Services services)
         await using var foyer = await StartAsync();
         using var parent = await foyer.ApiAsync("parent");
         (await ChooseAsync(parent, "gamma.chat", "far")).EnsureSuccessStatusCode();
-        (await AgreeAsync(parent, "alpha.chat", Near)).EnsureSuccessStatusCode();
-        (await AgreeAsync(parent, "gamma.chat", Far)).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "alpha", Near)).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "gamma", Far)).EnsureSuccessStatusCode();
         foyer.Gateway.Does = (_, found) => found switch { 0 => new(Asks: [("search_foyer", new { words = "chicken" }), ("find_tools", new { words = "lessons" }), ("read_lessons", new { })]), _ => new("Done.") };
 
         // Settings says so before anybody meets it.
         var models = await parent.GetFromJsonAsync<JsonElement>("/v1/models", Ct);
-        var alpha = models.GetProperty("parts").EnumerateArray().First(p => p.GetProperty("id").GetString() == "alpha").GetProperty("uses").EnumerateArray().First(u => u.GetProperty("id").GetString() == "alpha.chat");
+        var alpha = models.GetProperty("parts").EnumerateArray().First(p => p.GetProperty("id").GetString() == "alpha");
         Assert.Equal(("gamma", Far), (alpha.GetProperty("leftOut")[0].GetProperty("part").GetString(), alpha.GetProperty("leftOut")[0].GetProperty("sentTo")[0].GetString()));
         using var alex = await foyer.SignInAsync("alex");
         var settings = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
@@ -363,26 +369,50 @@ public class ModelTests(Services services)
         Assert.Equal("far", (string)foyer.Gateway.Asked.Last()["model"]!);
         Assert.DoesNotContain("read_notes", MockGateway.Offered(foyer.Gateway.Asked.Last()));
         Assert.DoesNotContain("What's on?", foyer.Gateway.Asked.Last()["messages"]!.ToJsonString().Replace("\\u0027", "'"));
-        (await AgreeAsync(parent, "alpha.chat", Far)).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "alpha", Far)).EnsureSuccessStatusCode();
         foyer.Gateway.Does = (_, _) => new("Fresh.");
         var after = await TalkAsync(parent, "And after that?", id: id);
         Assert.True(after.GetProperty("leftBehind").GetBoolean());
         Assert.DoesNotContain("What's on?", foyer.Gateway.Asked.Last()["messages"]!.ToJsonString().Replace("\\u0027", "'"));
     }
 
+    /// <summary>As after an update: the yes was to less than there is now.</summary>
     [Fact]
-    public async Task Moving_the_home_to_another_company_stops_what_followed_it_until_each_is_agreed()
+    public async Task Something_new_is_said_and_waits_if_it_runs_by_itself()
+    {
+        var more = new Gamma().Info with { Models = [new("gamma.sort", "Sorting lessons", "Sends the lessons."), new("gamma.nightly", "Nightly look", "Sends the day.", Background: true)] };
+        await using var foyer = await Arrangement.StartAsync(services, false, ["alpha", "gamma"], () => [new Alpha(), new Gamma { Info = more }], null, Two);
+        using var parent = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        (await AgreeAsync(parent, "gamma", Near, named: ["gamma.chat"])).EnsureSuccessStatusCode();
+        var choices = foyer.Front.Services.GetRequiredService<ModelChoices>();
+        bool May(string use) => choices.Agreed(foyer.Front.Services.GetRequiredService<Foyer.Host.Parts.ModuleSet>().ModelUses.First(u => u.Id == use), Near);
+        Assert.Equal((true, true, false), (May("gamma.chat"), May("gamma.sort"), May("gamma.nightly")));
+
+        var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("For everything Gamma uses models for: Lumen, Sorting lessons and Nightly look (by itself, with nobody asking).", page);
+        Assert.Contains("Added since this was agreed: Sorting lessons, which it covers, and Nightly look, which runs by itself and waits until you agree again.", page);
+        // The page names all of it, and pressing its button is a yes to that.
+        var again = System.Text.RegularExpressions.Regex.Match(page, "<form[^>]*id=\"again-gamma-0\".*?</form>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+        var said = System.Text.RegularExpressions.Regex.Matches(again, "name=\"(part|to|uses|agreed)\" value=\"([^\"]*)\"").Select(m => (m.Groups[1].Value, m.Groups[2].Value)).ToArray();
+        Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", said));
+        Assert.True(May("gamma.nightly"));
+        Assert.DoesNotContain("Added since", await alex.GetStringAsync("/settings", Ct));
+    }
+
+    [Fact]
+    public async Task Moving_the_home_to_another_company_stops_what_followed_it_until_each_part_may_send_there()
     {
         await using var foyer = await StartAsync();
         using var parent = await foyer.ApiAsync("parent");
-        foreach (var use in new[] { "alpha.chat", "alpha.tidy", "gamma.chat" }) (await AgreeAsync(parent, use, Near)).EnsureSuccessStatusCode();
+        foreach (var part in new[] { "alpha", "gamma" }) (await AgreeAsync(parent, part, Near)).EnsureSuccessStatusCode();
         using var alex = await foyer.SignInAsync("alex");
         Assert.DoesNotContain("Stopped, because", await alex.GetStringAsync("/settings", Ct));
         (await ChooseAsync(parent, "home", "far")).EnsureSuccessStatusCode();
         var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
         foreach (var said in new[] { "Lumen in Alpha", "Tidying notes in Alpha", "Lumen in Gamma" }) Assert.Contains($"<li>{said}, now {Far}</li>", page);
         Assert.Empty((await parent.GetFromJsonAsync<JsonElement>("/v1/lumen", Ct)).GetProperty("parts").EnumerateArray());
-        (await AgreeAsync(parent, "gamma.chat", Far)).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "gamma", Far)).EnsureSuccessStatusCode();
         Assert.Equal("gamma", (await parent.GetFromJsonAsync<JsonElement>("/v1/lumen", Ct)).GetProperty("parts").EnumerateArray().Single().GetProperty("id").GetString());
 
         // One that's gone answers nothing, and can't be chosen.

@@ -55,25 +55,25 @@ internal static class LumenSettings
     public static bool IsOne(Setting setting) => setting.Key.StartsWith("Lumen:", StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>Where Lumen may look for someone: the parts whose chat is agreed for whoever would receive it, that they can open. Asked again before everything it does.</summary>
+/// <summary>Where Lumen may look for someone: the parts that may send to whoever would receive it, that they can open. Asked again before everything it does.</summary>
 internal sealed class LumenParts(ModuleSet modules, PartsStore parts, ModelChoices choices, IConfiguration configuration)
 {
     public bool On => configuration.GetValue<bool>(LumenSettings.OnKey);
 
     /// <param name="sentTo">Who receives this conversation. Null for the parts there are whoever that is.</param>
     public async Task<IReadOnlyList<ModuleInfo>> ForAsync(ClaimsPrincipal user, string? sentTo, CancellationToken ct) =>
-        [.. (await TheirsAsync(user, ct)).Where(p => sentTo is null || choices.Agreed(modules.ChatOf(p.Id)!.Id, sentTo))];
+        [.. (await TheirsAsync(user, ct)).Where(p => sentTo is null || choices.Agreed(modules.ChatOf(p.Id)!, sentTo))];
 
     /// <summary>Those that are on for them, but only for others to receive.</summary>
     public async Task<IReadOnlyList<(ModuleInfo Part, IReadOnlyList<string> Only)>> LeftOutAsync(ClaimsPrincipal user, string sentTo, CancellationToken ct) =>
-        [.. (await TheirsAsync(user, ct)).Select(p => (p, Only: choices.AgreedFor(modules.ChatOf(p.Id)!.Id))).Where(p => !p.Only.Contains(sentTo, StringComparer.Ordinal))];
+        [.. (await TheirsAsync(user, ct)).Select(p => (p, Only: choices.AgreedFor(p.Id))).Where(p => !p.Only.Contains(sentTo, StringComparer.Ordinal))];
 
     private async Task<IReadOnlyList<ModuleInfo>> TheirsAsync(ClaimsPrincipal user, CancellationToken ct)
     {
         var theirs = new List<ModuleInfo>();
         // An assistant from outside isn't given another to ask.
         if (!On || !user.IsMember() || user.IsAssistant()) return theirs;
-        foreach (var part in modules.Known.Where(m => modules.ChatOf(m.Id) is { } chat && choices.AgreedFor(chat.Id).Count > 0))
+        foreach (var part in modules.Known.Where(m => modules.ChatOf(m.Id) is not null && choices.AgreedFor(m.Id).Count > 0))
         {
             if (await parts.StateAsync(part.Id, user, ct: ct) == PartState.Hidden) continue;
             var asks = part.Id + ".lumen";

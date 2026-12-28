@@ -1,10 +1,11 @@
 namespace Foyer;
 
 /// <summary>
-/// Something a part uses a language model for (ADR-0013), listed in <see cref="ModuleInfo.Models"/>. Each starts off, until an adult agrees to who receives what's sent. A part
+/// Something a part uses a language model for (ADR-0013), listed in <see cref="ModuleInfo.Models"/>. None is asked until an adult agrees that the part may send to whoever receives it.
+/// That one yes covers all of them. A use added later is covered too, unless it's <c>Background</c>: that waits until it's agreed to again. A part
 /// with <see cref="ILumen"/> has its chat, "{part}.chat", without listing it.
 /// </summary>
-/// <param name="Id">The part's id and a name: "mise.tidy_recipe". What's chosen and agreed is kept by it, so it never changes.</param>
+/// <param name="Id">The part's id and a name: "mise.tidy_recipe". What's chosen for it, and that it was named when somebody agreed, is kept by it, so it never changes.</param>
 /// <param name="Title">"Tidying recipes".</param>
 /// <param name="Description">What's sent, and what for. It's read by whoever agrees to it.</param>
 /// <param name="Background">Whether it may be asked with nobody there. The settings page says so.</param>
@@ -58,9 +59,9 @@ public sealed record ModelAnswer<T>(T? Value, string? SentTo, NoAnswer? Why) whe
 
 public enum NoAnswer
 {
-    /// <summary>Turned off, or never turned on: here, for its part, or everywhere.</summary>
+    /// <summary>Turned off, or never turned on, for its part or everywhere.</summary>
     Off,
-    /// <summary>It was on, and its model now belongs to somebody an adult hasn't agreed to.</summary>
+    /// <summary>Its model belongs to somebody its part may not send to, though it may to another. Or it runs by itself, and was added since that was agreed.</summary>
     NotAgreed,
     /// <summary>None has been chosen, or the one that was isn't there any more. No other is tried.</summary>
     NoModel,

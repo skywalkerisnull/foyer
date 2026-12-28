@@ -71,7 +71,8 @@ public class ModelTests
 
         public static DefaultHttpContext Someone(params string[] roles) => new() { User = new(new ClaimsIdentity(roles.Select(r => new Claim(Roles.ClaimType, r)), "test")) };
 
-        public void Agree(string use, string to) => Rows[ModelChoices.RowOf(use, to)] = to;
+        /// <summary>A yes to all the part has now, or, as before an update, to just what's named.</summary>
+        public void Agree(string part, string to, params string[] named) => Rows[ModelChoices.RowOf(part, to)] = ModelChoices.Yes(to, Modules.ModelUses.Where(u => ModuleSet.PartOf(u) == part && (named.Length == 0 || named.Contains(u.Id))));
         public void Choose(string of, string alias) => Rows[ModelChoices.RowOf(of)] = alias;
 
         public (ModelChoices Choices, ModelDesk Desk, IModels Models) Open()
@@ -119,9 +120,9 @@ public class ModelTests
     {
         var house = new House();
         Assert.Equal((null, NoAnswer.Off), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
-        house.Agree("beta.nightly", Ours);
+        house.Agree("alpha", Ours);
         Assert.Equal((null, NoAnswer.Off), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         Assert.True((await house.Open().Models.StateAsync("beta.tidy", Ct)).Ready);
         Assert.Equal(("Hello.", null), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
         Assert.Single(house.Gateway.Asked);
@@ -136,11 +137,53 @@ public class ModelTests
         Assert.Single(house.Gateway.Asked);
     }
 
+    /// <summary>A yes is a part's, and to one company: for all it uses models for, and for no other part.</summary>
+    [Fact]
+    public async Task One_yes_covers_a_part_and_no_other()
+    {
+        var house = new House();
+        house.Agree("beta", Ours);
+        var (choices, _, models) = house.Open();
+        foreach (var use in new[] { "beta.tidy", "beta.nightly" }) Assert.True((await models.StateAsync(use, Ct)).Ready, use);
+        Assert.False(choices.Agreed(house.Modules.ChatOf("alpha")!, Ours));
+        Assert.Empty(choices.AgreedFor("alpha"));
+        // Each use still has its own model, and one that goes to somebody else stops by itself.
+        house.Choose("beta.tidy", "far");
+        models = house.Open().Models;
+        Assert.Equal(new ModelState(Theirs, NoAnswer.NotAgreed), await models.StateAsync("beta.tidy", Ct));
+        Assert.True((await models.StateAsync("beta.nightly", Ct)).Ready);
+        house.Agree("beta", Theirs);
+        models = house.Open().Models;
+        foreach (var use in new[] { "beta.tidy", "beta.nightly" }) Assert.True((await models.StateAsync(use, Ct)).Ready, use);
+        Assert.Equal(new[] { Ours, Theirs }.Order(StringComparer.Ordinal), house.Opened.AgreedFor("beta"));
+    }
+
+    /// <summary>An update may bring a part something new to ask for. The yes covers it, unless nobody would be there to see it sent.</summary>
+    [Fact]
+    public async Task Something_new_that_runs_by_itself_waits_to_be_agreed_to()
+    {
+        var house = new House();
+        house.Agree("beta", Ours, "beta.tidy");
+        Assert.Equal(new ModelState(Ours, NoAnswer.NotAgreed), await house.Open().Models.StateAsync("beta.nightly", Ct));
+        Assert.Equal((null, NoAnswer.NotAgreed), Of(await house.Open().Models.AskAsync("beta.nightly", Ask(), Ct)));
+        Assert.Empty(house.Gateway.Asked);
+        Assert.Equal(["beta.nightly"], house.Opened.AddedSince("beta", Ours).Select(u => u.Id));
+        house.Agree("beta", Ours, "beta.nightly");
+        foreach (var use in new[] { "beta.tidy", "beta.nightly" }) Assert.True((await house.Open().Models.StateAsync(use, Ct)).Ready, use);
+        Assert.Equal(["beta.tidy"], house.Opened.AddedSince("beta", Ours).Select(u => u.Id));
+        house.Agree("beta", Ours);
+        Assert.Empty(house.Open().Choices.AddedSince("beta", Ours));
+        // One that was agreed to when somebody asked for it, and now runs by itself, is new.
+        house.Rows[ModelChoices.RowOf("beta", Ours)] = ModelChoices.Yes(Ours, house.Modules.ModelUses.Where(u => u.Id.StartsWith("beta.", StringComparison.Ordinal)).Select(u => u with { Background = false }));
+        Assert.Equal(NoAnswer.NotAgreed, (await house.Open().Models.StateAsync("beta.nightly", Ct)).Why);
+        Assert.Equal(["beta.nightly"], house.Opened.AddedSince("beta", Ours).Select(u => u.Id));
+    }
+
     [Fact]
     public async Task Off_for_its_part_or_everywhere_is_off()
     {
         var house = new House();
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         house.Said["Lumen:On"] = "false";
         Assert.Equal((null, NoAnswer.Off), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
         house.Said["Lumen:On"] = "true";
@@ -153,7 +196,7 @@ public class ModelTests
     public async Task One_the_gateway_no_longer_has_answers_nothing()
     {
         var house = new House();
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         house.Gateway.Aliases = ["far"];
         Assert.Equal((null, NoAnswer.NoModel), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
         Assert.Empty(house.Gateway.Asked);
@@ -166,7 +209,7 @@ public class ModelTests
     public async Task Names_go_out_as_something_else_and_none_go_without_them()
     {
         var house = new House { Gateway = { Does = (_, _) => new("beta-child-1 ate well.") } };
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         Assert.Equal((null, NoAnswer.NothingHidden), Of(await house.Open().Models.AskAsync("beta.tidy", new("Tidy", "Robin ate", null), Ct)));
         Assert.Empty(house.Gateway.Asked);
         Assert.Equal(("Robin ate well.", null), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
@@ -182,8 +225,8 @@ public class ModelTests
     public async Task With_nobody_there_only_a_use_that_says_so_is_answered()
     {
         var house = new House();
-        house.Agree("beta.tidy", Ours);
-        house.Agree("beta.nightly", Ours);
+        house.Agree("beta", Ours);
+        house.Agree("beta", Ours);
         house.Accessor.HttpContext = null;
         Assert.Equal((null, NoAnswer.NobodyAsking), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
         Assert.Equal(("Hello.", null), Of(await house.Open().Models.AskAsync("beta.nightly", Ask(), Ct)));
@@ -196,7 +239,7 @@ public class ModelTests
     public async Task No_assistant_is_given_another_to_ask()
     {
         var house = new House();
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         house.Accessor.HttpContext!.User.AddIdentity(new([new(Roles.AssistantClaim, "helper")]));
         Assert.Equal((null, NoAnswer.NotForAssistants), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
         // One of Lumen's own tools, here and in a part's container.
@@ -213,7 +256,7 @@ public class ModelTests
     public async Task There_are_only_so_many_a_day_and_one_that_was_never_sent_is_none()
     {
         var house = new House();
-        house.Agree("beta.nightly", Ours);
+        house.Agree("beta", Ours);
         house.Gateway.Does = (_, _) => new(Down: true);
         Assert.Equal((null, NoAnswer.NotAnswering), Of(await house.Open().Models.AskAsync("beta.nightly", Ask(), Ct)));
         house.Gateway.Does = (_, _) => new("Fine.");
@@ -231,7 +274,7 @@ public class ModelTests
         foreach (var turn in new[] { new Turn(Status: HttpStatusCode.InternalServerError), new Turn(Status: HttpStatusCode.TooManyRequests), new Turn("Half", Ends: "cut"), new Turn("Half", Ends: "error") })
         {
             var house = new House { Gateway = { Does = (_, _) => turn } };
-            house.Agree("beta.nightly", Ours);
+            house.Agree("beta", Ours);
             for (var i = 0; i < 2; i++) Assert.Equal((null, NoAnswer.NotAnswering), Of(await house.Open().Models.AskAsync("beta.nightly", Ask(), Ct)));
             Assert.Equal((null, NoAnswer.EnoughToday), Of(await house.Open().Models.AskAsync("beta.nightly", Ask(), Ct)));
         }
@@ -243,7 +286,7 @@ public class ModelTests
         foreach (var change in new Action<House>[] { h => h.Opened.TakeUp(new Dictionary<string, string>()), h => h.Opened.TakeUp(new Dictionary<string, string>(h.Rows) { [ModelChoices.RowOf("home")] = "far" }), h => h.Parts.On = false })
         {
             var house = new House();
-            house.Agree("beta.tidy", Ours);
+            house.Agree("beta", Ours);
             var models = house.Open().Models;
             house.Gateway.Listing = _ =>
             {
@@ -260,7 +303,7 @@ public class ModelTests
     public async Task The_homes_model_listed_again_for_somebody_else_is_nobodys()
     {
         var house = new House();
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         house.Said["Lumen:Models:1:Alias"] = "mock";
         house.Said["Lumen:Models:1:Title"] = "The usual";
         house.Said["Lumen:Models:1:SentTo"] = Ours;
@@ -340,7 +383,7 @@ public class ModelTests
     public async Task A_part_asks_for_its_own_uses_only()
     {
         var house = new House();
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         house.Accessor.HttpContext!.Request.Path = "/alpha/plan";
         await Assert.ThrowsAsync<ArgumentException>(() => house.Open().Models.AskAsync("beta.tidy", Ask(), Ct));
         house.Accessor.HttpContext.Request.Path = "/beta/week";
@@ -354,7 +397,7 @@ public class ModelTests
     public async Task What_comes_back_has_nothing_in_it_that_cant_be_seen()
     {
         var house = new House { Gateway = { Does = (_, _) => new("Pe\0as \u202Egnp.exe\u202C and\u2066 more\u2069\u0007\u001b[31m\n\tyes") } };
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         Assert.Equal(("Peas gnp.exe and more[31m\n\tyes", null), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
         house.Gateway.Does = (_, _) => new("""{"name":"Pe\u0000as \u202Egnp\u0007","course":"Main","minutes":3}""");
         Assert.Equal("Peas gnp", (await house.Open().Models.AskAsync<Dish>("beta.tidy", Ask(), Ct)).Value?.Name);
@@ -364,7 +407,7 @@ public class ModelTests
     public async Task An_answer_cut_short_is_none()
     {
         var house = new House { Gateway = { Does = (_, _) => new("Half of", Ends: "length") } };
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         Assert.Equal((null, NoAnswer.TooLong), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
         Assert.Equal((null, NoAnswer.TooLong), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(new string('a', 200_000)), Ct)));
         Assert.Single(house.Gateway.Asked);
@@ -385,7 +428,7 @@ public class ModelTests
     public async Task Json_is_asked_for_by_its_schema_and_read_as_it()
     {
         var house = new House { Gateway = { Does = (_, _) => new("""{"name":"beta-child-1's roast","course":"SideDish","minutes":20,"with":[{"name":"Peas","course":"Main","minutes":3}]}""") } };
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         var got = await house.Open().Models.AskAsync<Dish>("beta.tidy", Ask(), Ct);
         Assert.Equal(("Robin's roast", Course.SideDish, "Peas"), (got.Value!.Name, got.Value.Course, got.Value.With![0].Name));
         var asked = house.Gateway.Asked.Single();
@@ -419,7 +462,7 @@ public class ModelTests
     public async Task Json_that_isnt_what_was_asked_for_is_no_answer(string said)
     {
         var house = new House { Gateway = { Does = (_, _) => new(said) } };
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         var got = await house.Open().Models.AskAsync<Dish>("beta.tidy", Ask(), Ct);
         Assert.Equal((null, NoAnswer.Unreadable), (got.Value, got.Why));
     }
@@ -428,7 +471,7 @@ public class ModelTests
     public async Task Json_between_fences_is_still_json()
     {
         var house = new House { Gateway = { Does = (_, _) => new("```json\n{\"name\":\"Peas\",\"course\":\"Main\",\"minutes\":3,\"again\":null}\n```") } };
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         Assert.Equal("Peas", (await house.Open().Models.AskAsync<Dish>("beta.tidy", Ask(), Ct)).Value?.Name);
     }
 
@@ -437,7 +480,7 @@ public class ModelTests
     {
         const string Name = "Anna \"Annie\" Lee \\";
         var house = new House { Gateway = { Does = (_, _) => new("```json\n{\"name\":\"beta-child-1's roast\",\"course\":\"Main\",\"minutes\":3}\n```") } };
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         Assert.Equal(Name + "'s roast", (await house.Open().Models.AskAsync<Dish>("beta.tidy", Ask(hide: Name), Ct)).Value?.Name);
     }
 
@@ -458,7 +501,7 @@ public class ModelTests
     public async Task A_child_called_what_a_part_calls_something_doesnt_change_the_schema()
     {
         var house = new House { Gateway = { Does = (_, _) => new("""{"rose":"beta-child-1's","beds":{"beta-child-1":2}}""") } };
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         var got = await house.Open().Models.AskAsync<Garden>("beta.tidy", new("Rose is a child.", "Rose dug", new("child", ["Rose"])), Ct);
         Assert.Equal(("Rose's", 2), (got.Value?.Rose, got.Value?.Beds["Rose"]));
         var system = (string)house.Gateway.Asked.Single()["messages"]![0]!["content"]!;
@@ -493,16 +536,21 @@ public class ModelTests
         Assert.Equal(NoAnswer.Off, (await models.AskAsync<Dish>("beta.tidy", Ask(), Ct)).Why);
     }
 
-    /// <summary>A chat may still go to them from a part this adult isn't told of, so it's never said that nothing does.</summary>
+    /// <summary>What's agreed to is all of it, by name. A chat may still go to them from a part this adult isn't told of, so it's never said that nothing does.</summary>
     [Fact]
-    public void Who_was_agreed_to_before_is_said_only_for_what_they_can_open()
+    public void What_a_yes_covers_is_said_by_name()
     {
-        var part = new Foyer.Contracts.Home.V1.PartModels { Id = "alpha", Name = "Alpha" };
-        string Of(string use, string to, params string[] from) => Foyer.Host.Components.ModelSettings.About(part, new() { Id = use, SentTo = Ours }, new() { SentTo = to, Agreed = true, From = { from } });
-        Assert.Equal("Agreed to. Nothing asked from a part you can open goes to them now.", Of("alpha.chat", Theirs));
-        Assert.Equal("Agreed to before. Nothing here goes to them now.", Of("alpha.tidy", Theirs));
-        Assert.Equal("They receive what this sends.", Of("alpha.tidy", Ours));
-        Assert.StartsWith("For what's asked from Home:", Of("alpha.chat", Theirs, "Home"));
+        var part = new Foyer.Contracts.Home.V1.PartModels { Id = "alpha", Name = "Alpha", Uses = { new Foyer.Contracts.Home.V1.ModelUse { Id = "alpha.chat", Title = "Lumen" }, new Foyer.Contracts.Home.V1.ModelUse { Id = "alpha.tidy", Title = "Tidying" }, new Foyer.Contracts.Home.V1.ModelUse { Id = "alpha.nightly", Title = "Nightly look", Background = true } } };
+        Assert.Equal("For everything Alpha uses models for: Lumen, Tidying and Nightly look (by itself, with nobody asking).", Foyer.Host.Components.ModelSettings.Covers(part));
+
+        string Goes(string[] uses, params string[] from) => Foyer.Host.Components.ModelSettings.Goes(part, new() { SentTo = Ours, Uses = { uses }, From = { from } });
+        Assert.Equal("Goes to them now: Lumen (asked from Home and Alpha) and Tidying.", Goes(["alpha.chat", "alpha.tidy"], "Home", "Alpha"));
+        Assert.Equal("Nothing you can see here goes to them now.", Goes([]));
+
+        string New(params string[] added) => Foyer.Host.Components.ModelSettings.New(part, new() { SentTo = Ours, Agreed = true, Added = { added } });
+        Assert.Equal("Added since this was agreed: Tidying, which it covers.", New("alpha.tidy"));
+        Assert.Equal("Added since this was agreed: Nightly look, which runs by itself and waits until you agree again.", New("alpha.nightly"));
+        Assert.Equal("Added since this was agreed: Tidying, which it covers, and Nightly look, which runs by itself and waits until you agree again.", New("alpha.tidy", "alpha.nightly"));
     }
 
     public sealed record Lots(IReadOnlyList<string> Names, Dictionary<string, string> By, double Weight, float Small, IReadOnlyList<string?>? Maybe = null, IReadOnlyList<int?>? Counts = null, string[][]? Rows = null, Dictionary<string, List<Dish>>? Days = null);
@@ -521,7 +569,7 @@ public class ModelTests
     public async Task Json_holds_no_null_and_no_number_that_it_cant(string said, bool good)
     {
         var house = new House { Gateway = { Does = (_, _) => new(said) } };
-        house.Agree("beta.tidy", Ours);
+        house.Agree("beta", Ours);
         var got = await house.Open().Models.AskAsync<Lots>("beta.tidy", Ask(), Ct);
         Assert.Equal((good, good ? null : NoAnswer.Unreadable), (got.Value is not null, got.Why));
     }

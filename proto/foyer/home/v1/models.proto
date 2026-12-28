@@ -14,7 +14,7 @@ service ModelsService {
     option (google.api.http) = {get: "/v1/models"};
   }
 
-  // Chooses one for a use, a part or the home. Whatever then sends to somebody not agreed to for it stops until that's agreed: choosing agrees to nothing.
+  // Chooses one for a use, a part or the home. Whatever then sends to somebody its part may not stops until that's agreed: choosing agrees to nothing.
   rpc ChooseModel(ChooseModelRequest) returns (ChooseModelResponse) {
     option (google.api.http) = {
       put: "/v1/models/choices/{of}"
@@ -22,10 +22,10 @@ service ModelsService {
     };
   }
 
-  // Agrees to one recipient for one use, or takes that back. FAILED_PRECONDITION when it isn't somebody it would go to now: look again at who is.
+  // Agrees that a part may send to one recipient, for everything it uses a model for, or takes that back. FAILED_PRECONDITION when nothing of it would go to them now: look again at who receives it.
   rpc AgreeToRecipient(AgreeToRecipientRequest) returns (AgreeToRecipientResponse) {
     option (google.api.http) = {
-      post: "/v1/model-uses/{use}:agree"
+      post: "/v1/model-parts/{part}:agree"
       body: "*"
     };
   }
@@ -52,8 +52,12 @@ message ModelLeftOut {
 message ModelRecipient {
   string sent_to = 1;
   bool agreed = 2;
-  // For Lumen, the names of where a conversation that goes to them is begun: "Home", "Mise". Empty when nothing asked from a part you can open goes to them now.
-  repeated string from = 3;
+  // The ids of the part's uses that go to them now, as far as you can see.
+  repeated string uses = 3;
+  // For its Lumen, the names of where a conversation that goes to them is begun: "Home", "Mise". Only those you can open.
+  repeated string from = 4;
+  // The ids of uses the part has now that weren't named when this was agreed. It covers them, but for one that's asked by itself: that waits until it's agreed to again.
+  repeated string added = 5;
 }
 
 message ModelUse {
@@ -69,10 +73,6 @@ message ModelUse {
   string model = 6;
   // Who receives it then. Empty when that model isn't one there is.
   string sent_to = 7;
-  // Everyone it could go to, and everyone agreed to before.
-  repeated ModelRecipient recipients = 8;
-  // For Lumen's, the other parts a conversation begun here can't look in.
-  repeated ModelLeftOut left_out = 9;
 }
 
 message PartModels {
@@ -81,6 +81,10 @@ message PartModels {
   // Empty to go by the home's.
   string chosen = 3;
   repeated ModelUse uses = 4;
+  // Everyone it could send to, and everyone it's agreed that it may.
+  repeated ModelRecipient recipients = 5;
+  // The other parts Lumen can't look in when it's asked from here.
+  repeated ModelLeftOut left_out = 6;
 }
 
 message ListModelsRequest {}
@@ -111,11 +115,13 @@ message ChooseModelRequest {
 message ChooseModelResponse {}
 
 message AgreeToRecipientRequest {
-  string use = 1;
+  string part = 1;
   // Just as it's listed.
   string sent_to = 2;
   // False takes it back.
   bool agreed = 3;
+  // The ids of the part's uses that whoever agreed was told of. Any other that's asked by itself waits.
+  repeated string uses = 4;
 }
 
 message AgreeToRecipientResponse {}

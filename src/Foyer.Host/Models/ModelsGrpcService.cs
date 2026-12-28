@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Models;
 
-/// <summary>Choosing models and agreeing to who receives things. No tool names these methods, so no assistant can call them.
+/// <summary>Choosing models, and agreeing to who each part may send things to. No tool names these methods, so no assistant can call them.
 /// A part that opens only to those let in is chosen and agreed for by adults who are; to any other it isn't mentioned.</summary>
 [Authorize(Policy = Policies.Adult)]
 internal sealed class ModelsGrpcService(ModelChoices choices, ModuleSet modules, Gateway gateway, HouseholdSettings settings, LettingIn letting, HomeDbContext db, IConfiguration configuration) : ModelsService.ModelsServiceBase
@@ -30,13 +30,7 @@ internal sealed class ModelsGrpcService(ModelChoices choices, ModuleSet modules,
         {
             Models = { choices.Offered.Select(m => new Contracts.Home.V1.Model { Alias = m.Alias, Title = m.Title, SentTo = m.SentTo, Gone = known?.Contains(m.Alias) == false }) },
             Checked = answering, On = configuration.GetValue<bool>(LumenSettings.OnKey), Chosen = choices.ChosenFor(ModelChoices.Home) ?? "", Model = choices.ForTalk(null).Alias ?? "",
-            Parts =
-            {
-                installed.Where(p => UsesOf(p).Any()).Select(p => new PartModels
-                {
-                    Id = p.Id, Name = p.Name, Chosen = choices.ChosenFor(p.Id) ?? "", Uses = { UsesOf(p).Select(u => ToContract(u, installed)) },
-                }),
-            },
+            Parts = { installed.Where(p => UsesOf(p).Any()).Select(p => ToContract(p, installed)) },
             LeftOut = { LeftOut(null, installed) },
             NotReady = { installed.Where(p => modules.ChatOf(p.Id) is null).Select(p => p.Name) },
         };
@@ -57,59 +51,74 @@ internal sealed class ModelsGrpcService(ModelChoices choices, ModuleSet modules,
     {
         IsThere();
         var installed = await TheirsAsync(context);
-        var use = modules.ModelUses.FirstOrDefault(u => u.Id == request.Use);
-        var rows = new List<(string, string?)>();
+        var uses = modules.ModelUses.Where(u => ModuleSet.PartOf(u) == request.Part).ToList();
         if (request.Agreed)
         {
-            if (use is null || installed.All(p => p.Id != ModuleSet.PartOf(use))) throw RpcErrors.NotFound("Use");
-            if (!Now(use, installed).ContainsKey(request.SentTo)) throw RpcErrors.FailedPrecondition("Who receives that has changed since. Look at who it is now, and agree again.");
-            // Only Lumen's goes to more than one: by where a conversation was begun. Another's yes is to one, and replaces the last.
-            if (!ModuleSet.IsChat(use)) rows.AddRange(choices.AgreedFor(use.Id).Where(to => to != request.SentTo).Select(to => (ModelChoices.RowOf(use.Id, to), (string?)null)));
-            rows.Add((ModelChoices.RowOf(use.Id, request.SentTo), request.SentTo));
+            if (uses.Count == 0 || installed.FirstOrDefault(p => p.Id == request.Part) is not { } part) throw RpcErrors.NotFound("Part");
+            if (!Now(part, installed).Any(r => r.SentTo == request.SentTo)) throw RpcErrors.FailedPrecondition("Who receives that has changed since. Look at who it is now, and agree again.");
         }
-        // Stopping something is any adult's, told that it's there or not. So the answer is the same when it isn't: to say so would tell them what is.
-        else if (use is not null) rows.Add((ModelChoices.RowOf(use.Id, request.SentTo), null));
 
-        await settings.KeepAsync(rows, await ByAsync(context), context.CancellationToken);
+        // Stopping something is any adult's, told that it's there or not. So the answer is the same when it isn't: to say so would tell them what is.
+        await settings.KeepAsync(uses.Count == 0 ? [] : [(ModelChoices.RowOf(request.Part, request.SentTo), request.Agreed ? ModelChoices.Yes(request.SentTo, uses.Where(u => request.Uses.Contains(u.Id))) : null)], await ByAsync(context), context.CancellationToken);
         return new();
     }
 
     private IEnumerable<ModelUse> UsesOf(ModuleInfo part) => modules.ModelUses.Where(u => ModuleSet.PartOf(u) == part.Id);
 
-    /// <summary>Who a use's sending would go to as things are, and from where. Lumen's goes to whoever a conversation does, wherever that was begun.</summary>
-    private Dictionary<string, List<string>> Now(ModelUse use, IReadOnlyList<ModuleInfo> installed)
+    /// <summary>Who a part would send to as things are. Its Lumen goes to whoever a conversation does, wherever that was begun.</summary>
+    private List<ModelRecipient> Now(ModuleInfo part, IReadOnlyList<ModuleInfo> installed)
     {
-        var to = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        if (!ModuleSet.IsChat(use))
+        var to = new List<ModelRecipient>();
+        foreach (var use in UsesOf(part))
         {
-            if (choices.For(use).Model is { } its) to[its.SentTo] = [];
-            return to;
-        }
+            if (!ModuleSet.IsChat(use))
+            {
+                if (choices.For(use).Model is { } its) Of(its, use);
+                continue;
+            }
 
-        foreach (var (part, name) in installed.Where(p => modules.ChatOf(p.Id) is not null).OrderByDescending(p => p.Id == ModuleSet.PartOf(use)).Select(p => ((string?)p.Id, p.Name)).Append((null, "Home")))
-        {
-            if (choices.ForTalk(part).Model is not { } model) continue;
-            if (!to.TryGetValue(model.SentTo, out var from)) to[model.SentTo] = from = [];
-            from.Add(name);
+            foreach (var (from, name) in installed.Where(p => modules.ChatOf(p.Id) is not null).OrderByDescending(p => p.Id == part.Id).Select(p => ((string?)p.Id, p.Name)).Append((null, "Home")))
+            {
+                if (choices.ForTalk(from).Model is { } model) Of(model, use).From.Add(name);
+            }
         }
 
         return to;
+
+        ModelRecipient Of(Model model, ModelUse use)
+        {
+            if (to.FirstOrDefault(r => r.SentTo == model.SentTo) is not { } one) to.Add(one = new() { SentTo = model.SentTo });
+            if (!one.Uses.Contains(use.Id)) one.Uses.Add(use.Id);
+            return one;
+        }
     }
 
-    private Contracts.Home.V1.ModelUse ToContract(ModelUse use, IReadOnlyList<ModuleInfo> installed)
+    private PartModels ToContract(ModuleInfo part, IReadOnlyList<ModuleInfo> installed)
     {
-        var (now, answers, agreed) = (Now(use, installed), choices.For(use), choices.AgreedFor(use.Id));
+        var (to, agreed) = (Now(part, installed), choices.AgreedFor(part.Id));
+        to.AddRange(agreed.Where(a => to.All(r => r.SentTo != a)).Select(a => new ModelRecipient { SentTo = a }).ToList());
+        foreach (var one in to.Where(r => agreed.Contains(r.SentTo)))
+        {
+            one.Agreed = true;
+            one.Added.Add(choices.AddedSince(part.Id, one.SentTo).Select(u => u.Id));
+        }
+
         return new()
         {
-            Id = use.Id, Title = use.Title, Description = use.Description, Background = use.Background, Chosen = choices.ChosenFor(use.Id) ?? "", Model = answers.Alias ?? "", SentTo = answers.Model?.SentTo ?? "",
-            Recipients = { now.Select(n => new ModelRecipient { SentTo = n.Key, Agreed = agreed.Contains(n.Key), From = { n.Value } }), agreed.Where(a => !now.ContainsKey(a)).Select(a => new ModelRecipient { SentTo = a, Agreed = true }) },
-            LeftOut = { ModuleSet.IsChat(use) ? LeftOut(ModuleSet.PartOf(use), installed) : [] },
+            Id = part.Id, Name = part.Name, Chosen = choices.ChosenFor(part.Id) ?? "", Uses = { UsesOf(part).Select(ToContract) }, Recipients = { to },
+            LeftOut = { modules.ChatOf(part.Id) is null ? [] : LeftOut(part.Id, installed) },
         };
+    }
+
+    private Contracts.Home.V1.ModelUse ToContract(ModelUse use)
+    {
+        var answers = choices.For(use);
+        return new() { Id = use.Id, Title = use.Title, Description = use.Description, Background = use.Background, Chosen = choices.ChosenFor(use.Id) ?? "", Model = answers.Alias ?? "", SentTo = answers.Model?.SentTo ?? "" };
     }
 
     /// <summary>The parts a conversation begun here can't look in, as things are agreed.</summary>
     private IEnumerable<ModelLeftOut> LeftOut(string? part, IReadOnlyList<ModuleInfo> installed) => choices.ForTalk(part).Model is not { } to ? []
-        : installed.Where(p => p.Id != part && modules.ChatOf(p.Id) is { } chat && !choices.Agreed(chat.Id, to.SentTo)).Select(p => new ModelLeftOut { Part = p.Id, Name = p.Name, SentTo = { choices.AgreedFor(p.Id + ".chat") } });
+        : installed.Where(p => p.Id != part && modules.ChatOf(p.Id) is { } chat && !choices.Agreed(chat, to.SentTo)).Select(p => new ModelLeftOut { Part = p.Id, Name = p.Name, SentTo = { choices.AgreedFor(p.Id) } });
 
     private void IsThere()
     {

@@ -63,8 +63,8 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
 
     public Task<ListModelsResponse> ModelsAsync(CancellationToken ct = default) => SendAsync<ListModelsResponse>(HttpMethod.Get, "v1/models", null, ct);
     public Task ChooseModelAsync(string of, string model, CancellationToken ct = default) => SendAsync<ChooseModelResponse>(HttpMethod.Put, "v1/models/choices/" + Uri.EscapeDataString(of), new ChooseModelRequest { Model = model }, ct);
-    public Task AgreeToRecipientAsync(string use, string sentTo, bool agreed, CancellationToken ct = default) =>
-        SendAsync<AgreeToRecipientResponse>(HttpMethod.Post, $"v1/model-uses/{Uri.EscapeDataString(use)}:agree", new AgreeToRecipientRequest { SentTo = sentTo, Agreed = agreed }, ct);
+    public Task AgreeToRecipientAsync(string part, string sentTo, bool agreed, IEnumerable<string> uses, CancellationToken ct = default) =>
+        SendAsync<AgreeToRecipientResponse>(HttpMethod.Post, $"v1/model-parts/{Uri.EscapeDataString(part)}:agree", new AgreeToRecipientRequest { SentTo = sentTo, Agreed = agreed, Uses = { uses } }, ct);
 
     public Task<GetLumenResponse> LumenAsync(string? part = null, string? conversation = null, CancellationToken ct = default) =>
         SendAsync<GetLumenResponse>(HttpMethod.Get, $"v1/lumen?part={Uri.EscapeDataString(part ?? "")}&conversation_id={Uri.EscapeDataString(conversation ?? "")}", null, ct);

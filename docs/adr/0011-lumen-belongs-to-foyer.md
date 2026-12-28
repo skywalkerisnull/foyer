@@ -29,7 +29,7 @@ Every part already has tools for outside assistants (ADR-0005, 0006), each a cli
 - **What a draft is about is looked up again when it's pressed**, by the same calls that named it. If it would say anything else now, nothing is done and there's a new draft to say yes or no to. If it can't be looked up, it
   waits. A draft lasts a day.
 - **A tool called for its answer isn't Lumen's** (`ForItsAnswer`): a draft has nowhere to show it. "Send to Coles" gives a link and counts the packs as sent, so without the link they'd never be bought.
-- **Each part is its own switch, off to begin with.** An adult turns it on in Settings, for a recipient by name (ADR-0013). If the model comes to belong to somebody else it's off for them until an adult agrees. Off, neither
+- **Each part is its own switch, off to begin with.** An adult says in Settings that the part may send to a recipient, by name, which covers everything the part uses models for (ADR-0013). If the model comes to belong to somebody else it's off for them until an adult agrees. Off, neither
   its tools nor its guide are given to the model. Prospera's "everyone has agreed" holds here as well: it gives Foyer no tools yet, so it can't be
   turned on, and what it has in search or "Needs a look" is left out of what Lumen finds. When it gives some, its `ILumen` has to ask. One switch over all of them, "AI models", turns Lumen and every other use of a model off at once. A part's own permission for its Lumen (`{part}.lumen`), where it has one, is asked as well.
 - **Nothing it reads can carry anything out.** Tools that reach outside Foyer (`OpenWorld`, which is what a tool is unless it says otherwise) are never offered to it: a page someone gives the address of, or a

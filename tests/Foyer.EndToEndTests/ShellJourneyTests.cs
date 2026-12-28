@@ -346,7 +346,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await using (var asks = data.CreateCommand("""
             INSERT INTO home.assistant_asks SELECT gen_random_uuid(), id, 'helper', 'alpha', true, NULL, NULL, NULL, 1, now(), now() + interval '1 hour' FROM home.people WHERE subject = 'alex';
             INSERT INTO home.assistant_asks SELECT gen_random_uuid(), id, 'helper', 'alpha', true, 'shout', NULL, NULL, 1, now(), now() + interval '1 hour' FROM home.people WHERE subject = 'alex';
-            INSERT INTO home.settings (id, value) VALUES ('home.agreed:alpha.chat:514DB9BF96B7', 'Nobody Pty Ltd'), ('home.agreed:alpha.tidy:514DB9BF96B7', 'Nobody Pty Ltd'), ('home.agreed:gamma.chat:670B7558CC6B', 'Gone Ltd'),
+            INSERT INTO home.settings (id, value) VALUES ('home.agreed:alpha:514DB9BF96B7', E'Nobody Pty Ltd\nalpha.chat'), ('home.agreed:gamma:670B7558CC6B', E'Gone Ltd\ngamma.chat'),
                 ('home.model:alpha.tidy', 'far'), ('home.model:gamma.chat', 'old');
             INSERT INTO home.lumen_conversations SELECT '00000000-0000-0000-0000-000000000001', id, 'alpha', 'What did everyone say about dinner on Sunday, and has anyone answered?', now() FROM home.people WHERE subject = 'alex';
             INSERT INTO home.lumen_messages (id, conversation_id, question, text, looked_at, kept, cut_short, at) VALUES (9001, '00000000-0000-0000-0000-000000000001', true, 'What did everyone say about dinner on Sunday?', '{}', '{@to:AAAAAAAAAAAA,alpha}', false, now()),
