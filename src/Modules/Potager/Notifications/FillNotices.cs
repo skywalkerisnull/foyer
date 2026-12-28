@@ -7,7 +7,7 @@ namespace Potager.Notifications;
 
 /// <summary>
 /// Tells whoever wants to know that wicking boxes need filling, at the time they chose: once when a box is low, or will be by the next day, and once more when it's
-/// probably empty. All of a morning's boxes are said together. What's been said is remembered with the fill it follows, so filling a box starts it again.
+/// probably empty. All of a morning's boxes are said together. What's been said is remembered with the fill it follows, so filling a box starts it again and reading its float doesn't.
 /// </summary>
 public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenClock clock, Boxes boxes)
 {
@@ -17,30 +17,31 @@ public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenC
     {
         var listeners = await notifier.ListenersAsync(PotagerModule.Id, Kind, ct);
         if (listeners.Count == 0 || !await db.Beds.AnyAsync(b => b.ReservoirLitres != null, ct)) return 0;
-        var (now, today) = (clock.Now, clock.Today);
-        var all = (await boxes.NowAsync(ct)).All.Values.Where(b => b is { Last: not null, Level.FillBy: { } by } && by <= today.AddDays(NotificationLead.MaxDays)).OrderBy(b => b.Bed.NameKey, StringComparer.Ordinal).ToList();
+        var (at, today) = (clock.Now, clock.Today);
+        var now = await boxes.NowAsync(ct);
+        var all = now.All.Values.Where(b => b is { Began: not null, Level.FillBy: { } by } && by <= today.AddDays(NotificationLead.MaxDays)).OrderBy(b => b.Bed.NameKey, StringComparer.Ordinal).ToList();
         if (all.Count == 0) return 0;
-        Guid[] fills = [.. all.Select(b => b.Last!.Id)];
+        Guid[] fills = [.. all.Select(b => b.Began!.Id)];
         var told = (await db.FillNotices.AsNoTracking().Where(n => fills.Contains(n.FillId)).ToListAsync(ct)).Select(n => (n.FillId, n.Subject, n.Empty)).ToHashSet();
         var sent = 0;
         foreach (var to in listeners)
         {
             var lead = to.Lead ?? Kind.Lead!;
             var due = GardenClock.At(today, lead.Time, clock.Zone);
-            if (due > now || now - due > Kind.GoodFor) continue;
+            if (due > at || at - due > Kind.GoodFor) continue;
             var wanting = all.Where(b => b.Level!.FillBy!.Value.AddDays(-lead.DaysBefore) <= today).ToList();
-            var fresh = wanting.Where(b => !told.Contains((b.Last!.Id, to.Subject, b.Level!.Empty))).ToList();
+            var fresh = wanting.Where(b => !told.Contains((b.Began!.Id, to.Subject, b.Level!.Empty))).ToList();
             if (fresh.Count == 0) continue;
             // Every box that wants it, though only one is new: it's one trip with the hose.
             var names = wanting.Select(b => b.Bed.Name).ToList();
             var notice = new Notice($"Fill {(names.Count == 1 ? names[0] : string.Join(", ", names[..^1]) + " and " + names[^1])}",
-                string.Join(". ", wanting.Select(b => $"{b.Bed.Name}: {Reservoir.About(b.Level!.Left)}")) + (wanting.Any(b => b.Level!.Hot is not null) ? ". Hot days coming." : "."), names.Count == 1 ? $"/potager/beds/{wanting[0].Bed.Id}" : "/potager/jobs", "fill");
+                string.Join(". ", wanting.Select(b => $"{JobRules.In(b.Bed.Name, now.Areas.Of(b.Bed))}: {Reservoir.About(b.Level!.Left)}")) + (wanting.Any(b => b.Level!.Hot is not null) ? ". Hot days coming." : "."), names.Count == 1 ? $"/potager/beds/{wanting[0].Bed.Id}" : "/potager/jobs", "fill");
             if (!await notifier.SendOnceAsync(PotagerModule.Id, Kind, to.Subject, "boxes", new DateTimeOffset(today, TimeOnly.MinValue, TimeSpan.Zero), notice, ct)) continue;
             sent++;
             // One that's empty needn't be said to be low as well, if a little rain falls on it.
             foreach (var b in wanting)
                 foreach (var empty in b.Level!.Empty ? (bool[])[false, true] : [false])
-                    await db.Database.ExecuteSqlAsync($"INSERT INTO potager.fill_notices (fill_id, subject, empty) SELECT id, {to.Subject}, {empty} FROM potager.fills WHERE id = {b.Last!.Id} ON CONFLICT DO NOTHING", ct);
+                    await db.Database.ExecuteSqlAsync($"INSERT INTO potager.fill_notices (fill_id, subject, empty) SELECT id, {to.Subject}, {empty} FROM potager.fills WHERE id = {b.Began!.Id} ON CONFLICT DO NOTHING", ct);
         }
 
         return sent;

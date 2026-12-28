@@ -4,8 +4,8 @@ using Potager.Contracts.Garden.V1;
 namespace Potager.Rules;
 
 /// <summary>Something that grew in a bed and is finished.</summary>
-/// <param name="Area">Null when nobody said whereabouts.</param>
-public sealed record Grown(Family Family, string Plant, DateOnly From, DateOnly To, Plot? Area);
+/// <param name="Plot">Null when nobody said whereabouts.</param>
+public sealed record Grown(Family Family, string Plant, DateOnly From, DateOnly To, Plot? Plot);
 
 /// <summary>The same family in the same soil again brings back its pests and diseases. It's only ever said, and never refuses.</summary>
 public static class Rotation
@@ -26,8 +26,8 @@ public static class Rotation
     };
 
     /// <summary>The last of its family to be out of the same place, too lately, by the time this goes in.</summary>
-    public static Grown? Before(Family family, DateOnly start, Plot? area, IEnumerable<Grown> there) => !Matters(family) ? null
-        : there.Where(g => g.Family == family && g.To <= start && start < Clear(g) && g.To >= g.From.AddDays(Took) && (area is not { } here || g.Area is not { } its || here.Overlaps(its))).MaxBy(g => g.To);
+    public static Grown? Before(Family family, DateOnly start, Plot? plot, IEnumerable<Grown> there) => !Matters(family) ? null
+        : there.Where(g => g.Family == family && g.To <= start && start < Clear(g) && g.To >= g.From.AddDays(Took) && (plot is not { } here || g.Plot is not { } its || here.Overlaps(its))).MaxBy(g => g.To);
 
     /// <summary>The last of each family that isn't clear yet, anywhere in the bed.</summary>
     public static IEnumerable<Grown> Waiting(DateOnly today, IEnumerable<Grown> there)

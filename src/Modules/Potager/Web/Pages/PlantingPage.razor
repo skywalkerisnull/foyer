@@ -10,9 +10,9 @@
         @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
         @if (already) { <p class="wrong" role="alert">It's already finished.@(string.IsNullOrWhiteSpace(Finish?.Note) ? "" : " What you wrote is in the note below: save to keep it.")@(Finish?.Seed == true ? " The seed you kept is in the seed box." : "")</p> }
         <section>
-            <p>@string.Join(" · ", new[] { planting.BedName, GardenText.Count(planting.Count), GardenText.Of(GardenText.Starts, planting.Start) }.Where(t => t.Length > 0))</p>
+            <p>@string.Join(" · ", new[] { GardenText.In(planting), GardenText.Count(planting.Count), GardenText.Of(GardenText.Starts, planting.Start) }.Where(t => t.Length > 0))</p>
             @foreach (var warning in planting.Warnings) { <p class="marked">@warning</p> }
-            @if (planting.Area is { } area) { <div class="li"><span class="grow">Its place</span><strong>@Upper(planting.Where), @GardenText.Sides(area.WidthCm, area.LengthCm)</strong></div> }
+            @if (planting.Patch is { } patch) { <div class="li"><span class="grow">Its place</span><strong>@Upper(planting.Where), @GardenText.Sides(patch.WidthCm, patch.LengthCm)</strong></div> }
             @if (SetOut() is { Length: > 0 } set) { <div class="li"><span class="grow">Set out</span><strong>@set</strong></div> }
             <div class="li"><span class="grow">Went in</span><strong>@GardenText.Day(planting.StartedOn, Clock.Today)</strong></div>
             @if (planting.ReadyOn.Length > 0) { <div class="li"><span class="grow">Expected ready</span><strong>@GardenText.Day(planting.ReadyOn, Clock.Today)</strong></div> }
@@ -172,7 +172,7 @@
 
     private Input From(Planting p)
     {
-        var bed = beds.FirstOrDefault(b => b.Id == p.BedId) is { } its ? Places.Value(its, p.Area) : p.BedId;
+        var bed = beds.FirstOrDefault(b => b.Id == p.BedId) is { } its ? Places.Value(its, p.Patch) : p.BedId;
         var form = Said(p, bed);
         (form.Count, form.Layout, form.Apart, form.Rows) = (Numbers.Box(p.Count), p.Layout, Numbers.Box(p.SpacingCm), Numbers.Box(p.RowSpacingCm));
         form.WasSet = form.Set;
@@ -205,7 +205,7 @@
 
     private Task SaveAsync() => TryAsync(() => Api.SavePlantingAsync(new Planting
     {
-        Id = planting!.Id, PlantId = planting.PlantId, BedId = Places.BedOf(Form!.Bed), Area = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds), Layout = Form.Layout, SpacingCm = Numbers.Read(Form.Apart), RowSpacingCm = Numbers.Read(Form.Rows), Count = Numbers.Read(Form.Count), StartedOn = Form.Started ?? "", Start = planting.Start, ReadyOn = Form.Ready ?? "", FinishedOn = Form.Finished ?? "", Outcome = planting.Outcome, CameUp = Form.CameUp, Variety = Form.Variety ?? "", Note = Form.Note ?? "", Revision = Form.Revision ?? "",
+        Id = planting!.Id, PlantId = planting.PlantId, BedId = Places.BedOf(Form!.Bed), Patch = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds), Layout = Form.Layout, SpacingCm = Numbers.Read(Form.Apart), RowSpacingCm = Numbers.Read(Form.Rows), Count = Numbers.Read(Form.Count), StartedOn = Form.Started ?? "", Start = planting.Start, ReadyOn = Form.Ready ?? "", FinishedOn = Form.Finished ?? "", Outcome = planting.Outcome, CameUp = Form.CameUp, Variety = Form.Variety ?? "", Note = Form.Note ?? "", Revision = Form.Revision ?? "",
     }, Context.RequestAborted), "note");
 
     private async Task FinishAsync()

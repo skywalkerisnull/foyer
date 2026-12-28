@@ -17,19 +17,22 @@ public sealed class BedEntity
     /// <summary>Null when nobody has measured it.</summary>
     public int? WidthCm { get; set; }
     public int? LengthCm { get; set; }
-    /// <summary>Its centre on the map. Null when it isn't on it.</summary>
+    /// <summary>The area whose map it's on, and its centre there. Null when it isn't on one.</summary>
+    public Guid? AreaId { get; set; }
     public int? XCm { get; set; }
     public int? YCm { get; set; }
     public short? TurnDeg { get; set; }
     /// <summary>What it holds underneath. Null when it isn't a wicking box.</summary>
     public short? ReservoirLitres { get; set; }
+    /// <summary>Shows how full it is.</summary>
+    public bool HasFloat { get; set; }
     public decimal WaterFactor { get; set; } = (decimal)Rules.Reservoir.StartingFactor;
     public DateTimeOffset UpdatedAt { get; set; }
 
     public BedPlace Place
     {
-        get => new(Shape, WidthCm, LengthCm, XCm, YCm, TurnDeg);
-        set => (Shape, WidthCm, LengthCm, XCm, YCm, TurnDeg) = value;
+        get => new(Shape, WidthCm, LengthCm, AreaId, XCm, YCm, TurnDeg);
+        set => (Shape, WidthCm, LengthCm, AreaId, XCm, YCm, TurnDeg) = value;
     }
 }
 
@@ -41,6 +44,8 @@ public sealed class FillEntity
     public BedEntity? Bed { get; set; }
     public DateTimeOffset FilledAt { get; set; }
     public short Found { get; set; }
+    /// <summary>Its float was read and nothing was added.</summary>
+    public bool OnlyLooked { get; set; }
     public decimal FactorBefore { get; set; }
     public decimal FactorAfter { get; set; }
     /// <summary>What the estimate had left just before.</summary>
@@ -59,15 +64,19 @@ public sealed class FillNoticeEntity
 }
 
 /// <summary>What a change to the map changes about a bed.</summary>
-public sealed record BedPlace(short Shape, int? WidthCm, int? LengthCm, int? XCm, int? YCm, short? TurnDeg);
+public sealed record BedPlace(short Shape, int? WidthCm, int? LengthCm, Guid? AreaId, int? XCm, int? YCm, short? TurnDeg);
 
-/// <summary>The garden's own size: one row, and none until someone says.</summary>
-public sealed class GardenEntity
+/// <summary>A part of the garden with a map of its own. What's true of all of it (shade, a frost pocket, under cover) belongs here when it comes.</summary>
+public sealed class AreaEntity
 {
-    public short Id { get; set; } = 1;
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public string NameKey { get; set; } = "";
     public int WidthCm { get; set; }
     public int LengthCm { get; set; }
     public short NorthDeg { get; set; }
+    /// <summary>They're shown in the order they were made.</summary>
+    public DateTimeOffset AddedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
@@ -85,6 +94,7 @@ public sealed class MapMoveEntity
     public short Shape { get; set; }
     public int? WidthCm { get; set; }
     public int? LengthCm { get; set; }
+    public Guid? AreaId { get; set; }
     public int? XCm { get; set; }
     public int? YCm { get; set; }
     public short? TurnDeg { get; set; }
@@ -94,8 +104,8 @@ public sealed class MapMoveEntity
 
     public BedPlace Before
     {
-        get => new(Shape, WidthCm, LengthCm, XCm, YCm, TurnDeg);
-        set => (Shape, WidthCm, LengthCm, XCm, YCm, TurnDeg) = value;
+        get => new(Shape, WidthCm, LengthCm, AreaId, XCm, YCm, TurnDeg);
+        set => (Shape, WidthCm, LengthCm, AreaId, XCm, YCm, TurnDeg) = value;
     }
 }
 
@@ -142,10 +152,10 @@ public sealed class PlantingEntity
     public short CameUp { get; set; }
     public int? SeedsUsed { get; set; }
     /// <summary>Its place in the bed, before that's turned: all four or none.</summary>
-    public int? AreaXCm { get; set; }
-    public int? AreaYCm { get; set; }
-    public int? AreaWidthCm { get; set; }
-    public int? AreaLengthCm { get; set; }
+    public int? PlotXCm { get; set; }
+    public int? PlotYCm { get; set; }
+    public int? PlotWidthCm { get; set; }
+    public int? PlotLengthCm { get; set; }
     public short Layout { get; set; }
     public short? SpacingCm { get; set; }
     public short? RowSpacingCm { get; set; }
@@ -153,10 +163,10 @@ public sealed class PlantingEntity
     public string Note { get; set; } = "";
     public DateTimeOffset UpdatedAt { get; set; }
 
-    public Rules.Plot? Area
+    public Rules.Plot? Plot
     {
-        get => (AreaXCm, AreaYCm, AreaWidthCm, AreaLengthCm) is ({ } x, { } y, { } width, { } length) ? new(x, y, width, length) : null;
-        set => (AreaXCm, AreaYCm, AreaWidthCm, AreaLengthCm) = (value?.X, value?.Y, value?.Width, value?.Length);
+        get => (PlotXCm, PlotYCm, PlotWidthCm, PlotLengthCm) is ({ } x, { } y, { } width, { } length) ? new(x, y, width, length) : null;
+        set => (PlotXCm, PlotYCm, PlotWidthCm, PlotLengthCm) = (value?.X, value?.Y, value?.Width, value?.Length);
     }
 }
 

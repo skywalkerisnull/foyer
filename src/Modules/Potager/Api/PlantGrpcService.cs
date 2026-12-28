@@ -21,13 +21,13 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock) : P
             .Select(p => new { Plant = p, Last = db.Plantings.Where(x => x.PlantId == p.Id).Max(x => (DateOnly?)x.StartedOn) }).ToListAsync(ct);
         var asked = request.BedId.Length == 0 ? (Guid?)null : Rpc.Id(request.BedId, "Bed");
         var free = await db.Beds.AsNoTracking().Where(b => b.Kind != (short)BedKind.Tree && !db.Plantings.Any(p => p.BedId == b.Id && p.FinishedOn == null)).OrderBy(b => b.NameKey).ToListAsync(ct);
-        var response = new GetPlantingGuideResponse { Month = new DateOnly(today.Year, today.Month, 1).Day(), FreeBeds = { free.Select(b => BedGrpcService.ToContract(b, [], today)) } };
+        var areas = await AreaNames.ReadAsync(db, ct);
+        var response = new GetPlantingGuideResponse { Month = new DateOnly(today.Year, today.Month, 1).Day(), FreeBeds = { free.Select(b => BedGrpcService.ToContract(b, [], today, areas)) } };
         var growing = (await db.Plantings.AsNoTracking().Where(p => p.FinishedOn == null && p.BedId != null).ToListAsync(ct)).ToLookup(p => p.BedId!.Value);
-        var garden = await db.Garden.AsNoTracking().FirstOrDefaultAsync(ct);
         var beds = await db.Beds.AsNoTracking().Where(b => asked == null ? b.Kind != (short)BedKind.Tree : b.Id == asked).OrderBy(b => b.NameKey).ToListAsync(ct);
         if (asked is not null && beds.Count == 0) throw Rpc.NotFound("Bed");
-        response.Free.AddRange(beds.SelectMany(b => BedPlots.Free(b, growing[b.Id], garden, request is { HasXCm: true, HasYCm: true } ? (request.XCm, request.YCm) : null)));
-        var space = asked is null ? null : response.Free.FirstOrDefault()?.Area;
+        response.Free.AddRange(beds.SelectMany(b => BedPlots.Free(b, growing[b.Id], areas, request is { HasXCm: true, HasYCm: true } ? (request.XCm, request.YCm) : null)));
+        var space = asked is null ? null : response.Free.FirstOrDefault()?.Patch;
         int Fits(PlantEntity p) => space is null ? 0 : Fit.Count(space.WidthCm, space.LengthCm, beds[0].Round(), rows: false, p.SpacingFromCm, null) ?? 0;
         var seed = (await db.SeedPackets.AsNoTracking().Include(p => p.Plant).Where(p => p.AmountLeft != (short)SeedLeft.None).OrderBy(p => p.Variety).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.PlantId);
         foreach (var p in plants.OrderByDescending(p => seed[p.Plant.Id].Any(s => SeedGrpcService.AgeOf(s, today) != Freshness.Old)))

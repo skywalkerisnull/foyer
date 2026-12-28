@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228042625_Families";
+    public override string LastMigrationId => "20261228070403_Wicking";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -28,6 +28,57 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+        modelBuilder.Entity("Potager.Data.AreaEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("AddedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("added_at");
+
+                b.Property<int>("LengthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("length_cm");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.Property<string>("NameKey")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name_key");
+
+                b.Property<short>("NorthDeg")
+                    .HasColumnType("smallint")
+                    .HasColumnName("north_deg");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<int>("WidthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("width_cm");
+
+                b.HasKey("Id");
+
+                b.HasIndex("NameKey")
+                    .IsUnique();
+
+                b.ToTable("areas", "potager", t =>
+                    {
+                        t.HasCheckConstraint("ck_areas_north", "north_deg BETWEEN 0 AND 359");
+
+                        t.HasCheckConstraint("ck_areas_size", "width_cm BETWEEN 100 AND 20000 AND length_cm BETWEEN 100 AND 20000");
+                    });
+            });
+
         modelBuilder.Entity("Potager.Data.BedEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -38,9 +89,17 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("added_on");
 
+                b.Property<Guid?>("AreaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("area_id");
+
                 b.Property<short?>("FeedEveryWeeks")
                     .HasColumnType("smallint")
                     .HasColumnName("feed_every_weeks");
+
+                b.Property<bool>("HasFloat")
+                    .HasColumnType("boolean")
+                    .HasColumnName("has_float");
 
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
@@ -121,6 +180,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("AreaId");
+
                 b.HasIndex("NameKey")
                     .IsUnique();
 
@@ -128,11 +189,13 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_beds_feed", "feed_every_weeks BETWEEN 1 AND 52");
 
+                        t.HasCheckConstraint("ck_beds_float", "reservoir_litres IS NOT NULL OR NOT has_float");
+
                         t.HasCheckConstraint("ck_beds_kind", "kind BETWEEN 1 AND 4");
 
                         t.HasCheckConstraint("ck_beds_measured", "(width_cm IS NULL) = (length_cm IS NULL) AND width_cm BETWEEN 10 AND 5000 AND length_cm BETWEEN 10 AND 5000");
 
-                        t.HasCheckConstraint("ck_beds_placed", "num_nulls(x_cm, y_cm, turn_deg) IN (0, 3) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 345 AND turn_deg % 15 = 0");
+                        t.HasCheckConstraint("ck_beds_placed", "num_nulls(area_id, x_cm, y_cm, turn_deg) IN (0, 4) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 345 AND turn_deg % 15 = 0");
 
                         t.HasCheckConstraint("ck_beds_reservoir", "reservoir_litres BETWEEN 5 AND 2000 AND water_factor BETWEEN 0.5 AND 2.5");
 
@@ -181,6 +244,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("found");
 
+                b.Property<bool>("OnlyLooked")
+                    .HasColumnType("boolean")
+                    .HasColumnName("only_looked");
+
                 b.HasKey("Id");
 
                 b.HasIndex("FilledBy");
@@ -193,7 +260,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_fills_factor", "factor_before BETWEEN 0.5 AND 2.5 AND factor_after BETWEEN 0.5 AND 2.5");
 
-                        t.HasCheckConstraint("ck_fills_found", "found BETWEEN 0 AND 3");
+                        t.HasCheckConstraint("ck_fills_found", "found BETWEEN 0 AND 6 AND (found > 0 OR NOT only_looked)");
                     });
             });
 
@@ -214,40 +281,6 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("FillId", "Subject", "Empty");
 
                 b.ToTable("fill_notices", "potager");
-            });
-
-        modelBuilder.Entity("Potager.Data.GardenEntity", b =>
-            {
-                b.Property<short>("Id")
-                    .HasColumnType("smallint")
-                    .HasColumnName("id");
-
-                b.Property<int>("LengthCm")
-                    .HasColumnType("integer")
-                    .HasColumnName("length_cm");
-
-                b.Property<short>("NorthDeg")
-                    .HasColumnType("smallint")
-                    .HasColumnName("north_deg");
-
-                b.Property<DateTimeOffset>("UpdatedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("updated_at");
-
-                b.Property<int>("WidthCm")
-                    .HasColumnType("integer")
-                    .HasColumnName("width_cm");
-
-                b.HasKey("Id");
-
-                b.ToTable("garden", "potager", t =>
-                    {
-                        t.HasCheckConstraint("ck_garden_north", "north_deg BETWEEN 0 AND 359");
-
-                        t.HasCheckConstraint("ck_garden_one", "id = 1");
-
-                        t.HasCheckConstraint("ck_garden_size", "width_cm BETWEEN 100 AND 20000 AND length_cm BETWEEN 100 AND 20000");
-                    });
             });
 
         modelBuilder.Entity("Potager.Data.HarvestEntity", b =>
@@ -379,6 +412,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("added");
 
+                b.Property<Guid?>("AreaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("area_id");
+
                 b.Property<Guid>("BedId")
                     .HasColumnType("uuid")
                     .HasColumnName("bed_id");
@@ -425,6 +462,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("AreaId");
+
                 b.HasIndex("BedId");
 
                 b.HasIndex("MovedBy", "MovedAt");
@@ -449,12 +488,6 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<short?>("DaysTo")
                     .HasColumnType("smallint")
                     .HasColumnName("days_to");
-
-                b.Property<short>("Family")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("smallint")
-                    .HasDefaultValue((short)0)
-                    .HasColumnName("family");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -523,8 +556,6 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("plants", "potager", t =>
                     {
-                        t.HasCheckConstraint("ck_plants_family", "family BETWEEN 0 AND 13");
-
                         t.HasCheckConstraint("ck_plants_seed", "seed_keeps_years BETWEEN 1 AND 50");
 
                         t.HasCheckConstraint("ck_plants_start", "start BETWEEN 0 AND 4");
@@ -538,22 +569,6 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid")
                     .HasColumnName("id");
-
-                b.Property<int?>("AreaLengthCm")
-                    .HasColumnType("integer")
-                    .HasColumnName("area_length_cm");
-
-                b.Property<int?>("AreaWidthCm")
-                    .HasColumnType("integer")
-                    .HasColumnName("area_width_cm");
-
-                b.Property<int?>("AreaXCm")
-                    .HasColumnType("integer")
-                    .HasColumnName("area_x_cm");
-
-                b.Property<int?>("AreaYCm")
-                    .HasColumnType("integer")
-                    .HasColumnName("area_y_cm");
 
                 b.Property<Guid?>("BedId")
                     .HasColumnType("uuid")
@@ -596,6 +611,22 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("PlantId")
                     .HasColumnType("uuid")
                     .HasColumnName("plant_id");
+
+                b.Property<int?>("PlotLengthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("plot_length_cm");
+
+                b.Property<int?>("PlotWidthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("plot_width_cm");
+
+                b.Property<int?>("PlotXCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("plot_x_cm");
+
+                b.Property<int?>("PlotYCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("plot_y_cm");
 
                 b.Property<DateOnly?>("ReadyOn")
                     .HasColumnType("date")
@@ -646,7 +677,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("plantings", "potager", t =>
                     {
-                        t.HasCheckConstraint("ck_plantings_area", "num_nulls(area_x_cm, area_y_cm, area_width_cm, area_length_cm) IN (0, 4) AND area_x_cm >= 0 AND area_y_cm >= 0 AND area_width_cm > 0 AND area_length_cm > 0");
+                        t.HasCheckConstraint("ck_plantings_area", "num_nulls(plot_x_cm, plot_y_cm, plot_width_cm, plot_length_cm) IN (0, 4) AND plot_x_cm >= 0 AND plot_y_cm >= 0 AND plot_width_cm > 0 AND plot_length_cm > 0");
 
                         t.HasCheckConstraint("ck_plantings_came_up", "came_up BETWEEN 0 AND 3");
 
@@ -761,6 +792,14 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Potager.Data.BedEntity", b =>
+            {
+                b.HasOne("Potager.Data.AreaEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AreaId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
         modelBuilder.Entity("Potager.Data.FillEntity", b =>
             {
                 b.HasOne("Potager.Data.BedEntity", "Bed")
@@ -825,6 +864,11 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Potager.Data.MapMoveEntity", b =>
             {
+                b.HasOne("Potager.Data.AreaEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AreaId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
                 b.HasOne("Potager.Data.BedEntity", "Bed")
                     .WithMany()
                     .HasForeignKey("BedId")

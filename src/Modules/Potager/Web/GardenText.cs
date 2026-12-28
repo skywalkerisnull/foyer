@@ -41,6 +41,9 @@ internal static class GardenText
     public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.NeedsFilling, "Needs filling", "drop"), (Mark.Ready, "Ready to pick", "check")];
 
     public static (Found Value, string Name)[] Founds { get; } = [(Found.Empty, "Empty"), (Found.AboutHalf, "About half"), (Found.NearlyFull, "Nearly full"), (Found.Unspecified, "Didn't look")];
+    /// <summary>What a float shows: short enough for five across a phone. The words are what's read out.</summary>
+    public static (Found Value, string Name, string Words)[] Floats { get; } = [(Found.Empty, "Empty", "empty"), (Found.Quarter, "¼", "a quarter"), (Found.AboutHalf, "½", "half"), (Found.ThreeQuarters, "¾", "about three quarters"), (Found.Full, "Full", "full")];
+    public static string Was(Found found) => found == Found.Unspecified ? "" : Floats.FirstOrDefault(f => f.Value == found).Words ?? Of(Founds, found).ToLowerInvariant();
 
     /// <summary>"About a third left. Fill it by Thu 1 January."</summary>
     public static string Level(Water water, DateOnly today) => $"{char.ToUpper(water.About[0], Here)}{water.About[1..]}.{(Day(water.FillBy) is { } by ? $" Fill it {(by == today ? "today" : "by " + JobRules.Day(by, today))}." : "")}";
@@ -72,7 +75,12 @@ internal static class GardenText
     public static bool IsPart(FreeSpace space) => space.Where != Rules.ClearSpace.All;
 
     /// <summary>The form to plant something in a clear space.</summary>
-    public static string PlantAt(FreeSpace space) => $"/potager/plantings/new?bed={space.BedId}&x={space.Area.XCm + space.Area.WidthCm / 2}&y={space.Area.YCm + space.Area.LengthCm / 2}";
+    public static string PlantAt(FreeSpace space) => $"/potager/plantings/new?bed={space.BedId}&x={space.Patch.XCm + space.Patch.WidthCm / 2}&y={space.Patch.YCm + space.Patch.LengthCm / 2}";
+    /// <summary>The same, among beds of every area.</summary>
+    public static string Among(Bed bed) => string.Join(" · ", new[] { bed.AreaName, Bed(bed) }.Where(t => t.Length > 0));
+
+    /// <summary>"Small box 2, Patio": where a planting is. Empty when its bed has gone.</summary>
+    public static string In(Planting p) => JobRules.In(p.BedName, p.AreaName);
 
     /// <summary>"August to January", "All year", or nothing.</summary>
     public static string Window(Plant p) => SowingWindow.Of(p.SowFrom, p.SowTo) is not { } w ? "" : w.AllYear ? "All year" : w.From == w.To ? Months[w.From - 1] : $"{Months[w.From - 1]} to {Months[w.To - 1]}";

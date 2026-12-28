@@ -87,6 +87,28 @@ public sealed class RotationTests(Services services)
     }
 
     [Fact]
+    public async Task An_earlier_day_stays_in_the_area_thats_showing()
+    {
+        await using var foyer = await Garden.StartAsync(services, false);
+        using var api = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        var (yard, patio) = (await api.AreaAsync("Back yard"), await api.AreaAsync("Patio"));
+        foreach (var (name, area, plant) in ((string, string, string)[])[("Box 1", yard, "Broccoli"), ("Box 2", patio, "Beans")])
+        {
+            var bed = await api.BedAsync(name);
+            await api.AddAsync($"/potager/v1/beds/{bed}:place", new { widthCm = 100, lengthCm = 100, placement = new { areaId = area, xCm = 200, yCm = 200 } });
+            await GrewAsync(api, bed, plant, 200, 100);
+        }
+
+        Assert.Equal(["Box 1: Broccoli, Cabbage family", "Box 2: Beans, Pea family"], await InAsync(api, Garden.Day(-150)));
+        var page = await alex.GetStringAsync($"/potager/garden/{patio}?on={Garden.Day(-150)}", Ct);
+        Assert.Contains("Beans", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("Broccoli", page, StringComparison.Ordinal);
+        Assert.Contains($"href=\"/potager/garden/{patio}\">Back to today", page, StringComparison.Ordinal);
+        Assert.Contains($"/potager/garden/{yard}?on={Garden.Day(-150)}", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_removed_beds_plantings_arent_on_the_old_map()
     {
         await using var foyer = await Garden.StartAsync(services, false);

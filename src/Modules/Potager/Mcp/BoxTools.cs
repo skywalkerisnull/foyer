@@ -10,7 +10,7 @@ using Potager.Web;
 namespace Potager.Mcp;
 
 [JsonConverter(typeof(JsonStringEnumConverter<WasLeft>))]
-public enum WasLeft { Empty = 1, AboutHalf, NearlyFull }
+public enum WasLeft { Empty = 1, AboutHalf, NearlyFull, ThreeQuarters, Quarter, Full }
 
 /// <summary>Wicking boxes for assistants.</summary>
 [McpServerToolType]
@@ -25,9 +25,9 @@ internal sealed class BoxTools(PotagerClient api)
     public async Task<string> Boxes(CancellationToken ct) => Of(new ListBoxesResponse { Boxes = { await api.BoxesAsync(ct) } });
 
     [Rpc("RecordFill")]
-    [McpServerTool(Name = "fill_box", Title = "Say a box was filled", Destructive = false, OpenWorld = false), Description("Records that a wicking box was filled to the top. What was left in it before teaches the estimate: only when they say.")]
-    public async Task<string> Fill([Description(FromBoxes)] string bedId, WasLeft? wasLeft = null, [Description("RFC 3339 with its offset. Leave out for now.")] string? filledAt = null, CancellationToken ct = default) =>
-        Of(await api.FillAsync(new RecordFillRequest { BedId = bedId, Found = (Found)(wasLeft ?? 0), FilledAt = filledAt ?? "" }, ct));
+    [McpServerTool(Name = "fill_box", Title = "Say a box was filled", Destructive = false, OpenWorld = false), Description("Records that a wicking box was filled to the top, or with onlyLooked just what its float shows. What was left in it before teaches the estimate: only when they say.")]
+    public async Task<string> Fill([Description(FromBoxes)] string bedId, WasLeft? wasLeft = null, [Description("Nothing was added: wasLeft is what the float shows. Only for a box that has one.")] bool onlyLooked = false, [Description("RFC 3339 with its offset. Leave out for now.")] string? filledAt = null, CancellationToken ct = default) =>
+        Of(await api.FillAsync(new RecordFillRequest { BedId = bedId, Found = (Found)(wasLeft ?? 0), OnlyLooked = onlyLooked, FilledAt = filledAt ?? "" }, ct));
 
     [Rpc("ListFills")]
     [McpServerTool(Name = "list_fills", Title = "When a box was filled", ReadOnly = true, OpenWorld = false), Description("The times a wicking box was filled, the latest first.")]

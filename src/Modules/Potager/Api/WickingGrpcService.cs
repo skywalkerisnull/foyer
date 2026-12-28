@@ -14,7 +14,7 @@ public sealed class WickingGrpcService(PotagerDbContext db, Boxes boxes, Gardene
     public override async Task<ListBoxesResponse> ListBoxes(ListBoxesRequest request, ServerCallContext context)
     {
         var now = await boxes.NowAsync(context.CancellationToken);
-        return new() { Boxes = { now.All.Values.OrderBy(b => b.Level?.FillBy ?? DateOnly.MaxValue).ThenBy(b => b.Level?.Left ?? 1).ThenBy(b => b.Bed.NameKey, StringComparer.Ordinal).Select(b => boxes.ToContract(b, now.Weather)) } };
+        return new() { Boxes = { now.All.Values.OrderBy(b => b.Level?.FillBy ?? DateOnly.MaxValue).ThenBy(b => b.Level?.Left ?? 1).ThenBy(b => b.Bed.NameKey, StringComparer.Ordinal).Select(b => boxes.ToContract(b, now)) } };
     }
 
     [Authorize(Policy = PotagerPolicies.Jobs)]
@@ -22,15 +22,16 @@ public sealed class WickingGrpcService(PotagerDbContext db, Boxes boxes, Gardene
     {
         var (bed, ct) = (Rpc.Id(request.BedId, "Bed"), context.CancellationToken);
         var problems = new Problems();
-        problems.Check(Enum.IsDefined(request.Found), "found", "Say it was empty, about half or nearly full.");
+        problems.Check(Enum.IsDefined(request.Found), "found", "Say it was empty, a quarter, about half, three quarters, nearly full or full.");
+        problems.Check(!request.OnlyLooked || request.Found != Found.Unspecified, "found", "Say what the float shows.");
         var id = Guid.CreateVersion7();
         problems.Check(request.Id.Length == 0 || (Guid.TryParse(request.Id, out id) && id != Guid.Empty), "id", "That isn't an id.");
         DateTimeOffset at = default;
         problems.Check(request.FilledAt.Length == 0 || DateTimeOffset.TryParse(request.FilledAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out at), "filled_at", "Give a date and time.");
         problems.Throw();
-        var fill = await boxes.FillAsync(bed, request.Found, request.FilledAt.Length == 0 ? null : at, id, await gardeners.WhoAsync(context.User(), ct), ct);
+        var fill = await boxes.FillAsync(bed, request.Found, request.FilledAt.Length == 0 ? null : at, id, await gardeners.WhoAsync(context.User(), ct), ct, onlyLooked: request.OnlyLooked);
         var now = await boxes.NowAsync(ct, bed);
-        return new() { Fill = Boxes.ToContract(fill, true), Water = now.All.TryGetValue(bed, out var box) ? boxes.ToContract(box, now.Weather) : null };
+        return new() { Fill = Boxes.ToContract(fill, true), Water = now.All.TryGetValue(bed, out var box) ? boxes.ToContract(box, now) : null };
     }
 
     public override async Task<ListFillsResponse> ListFills(ListFillsRequest request, ServerCallContext context)

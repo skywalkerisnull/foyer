@@ -3,7 +3,11 @@ using System.Globalization;
 namespace Potager.Rules;
 
 /// <summary>Kept in the database: only ever added to.</summary>
-public enum FoundLeft : short { NotSaid = 0, Empty = 1, AboutHalf = 2, NearlyFull = 3 }
+public enum FoundLeft : short { NotSaid = 0, Empty = 1, AboutHalf = 2, NearlyFull = 3, ThreeQuarters = 4, Quarter = 5, Full = 6 }
+
+/// <summary>One time it was filled, or its float was read.</summary>
+/// <param name="Left">How full it was then, 0 to 1: a fill is to the top.</param>
+public sealed record Reading(DateTime At, double Left, bool Filled);
 
 /// <param name="Factor">How much more than the plain sum this one uses, learned from what's found in it.</param>
 public sealed record WickingBox(double AreaM2, int Litres, double Factor);
@@ -39,8 +43,8 @@ public static class Reservoir
 
     /// <summary>Null when there's nothing at all to go by.</summary>
     /// <param name="usualEt0">For a month, 1 to 12.</param>
-    /// <param name="filled">By the clock at home, as is <paramref name="now"/>.</param>
-    public static Level? Estimate(WickingBox box, IReadOnlyCollection<Crop> crops, IEnumerable<WaterDay> days, Func<int, double?> usualEt0, DateTime filled, DateTime now)
+    /// <param name="filled">When it held <paramref name="from"/> of all it holds, by the clock at home, as is <paramref name="now"/>.</param>
+    public static Level? Estimate(WickingBox box, IReadOnlyCollection<Crop> crops, IEnumerable<WaterDay> days, Func<int, double?> usualEt0, DateTime filled, DateTime now, double from = 1)
     {
         ArgumentNullException.ThrowIfNull(box);
         ArgumentNullException.ThrowIfNull(usualEt0);
@@ -52,17 +56,18 @@ public static class Reservoir
         var last = known.Count > 0 ? known.Max(d => d.Day) : DateOnly.MinValue;
         double? Et0(DateOnly day) => by.GetValueOrDefault(day)?.Et0Mm ?? (day > last ? mean ?? usualEt0(day.Month) : usualEt0(day.Month) ?? mean);
 
-        double full = box.Litres, left = full;
+        double full = box.Litres, left = full * from;
+        var factor = Math.Min(box.Factor * Edge(box.AreaM2), MostFactor);
         double? atNow = null;
         DateOnly? low = null, empty = null, rainFilled = null, drenched = null;
         var ends = new Dictionary<DateOnly, double>();
-        var (from, rough) = (DateOnly.FromDateTime(filled), false);
-        for (var day = from; day <= today.AddDays(Ahead); day = day.AddDays(1))
+        var (first, rough) = (DateOnly.FromDateTime(filled), false);
+        for (var day = first; day <= today.AddDays(Ahead); day = day.AddDays(1))
         {
             if (Et0(day) is not { } et0) return null;
-            var (start, then) = (day == from ? filled.TimeOfDay.TotalDays : 0, left);
+            var (start, then) = (day == first ? filled.TimeOfDay.TotalDays : 0, left);
             var rain = by.GetValueOrDefault(day)?.RainMm is >= RainThatCounts and var fell ? fell : 0;
-            double After(double end) => Math.Clamp(then - et0 * Kc(crops, day) * box.Factor * box.AreaM2 * (end - start) + rain * box.AreaM2 * (end - start), 0, full);
+            double After(double end) => Math.Clamp(then - et0 * Kc(crops, day) * factor * box.AreaM2 * (end - start) + rain * box.AreaM2 * (end - start), 0, full);
             if (day == today) atNow = After(Math.Max(start, now.TimeOfDay.TotalDays));
             left = ends[day] = After(1);
             if (day <= today)
@@ -78,21 +83,48 @@ public static class Reservoir
         }
 
         // Filled "just now" on a phone whose clock is a little ahead.
-        var share = (atNow ?? full) / full;
-        DateOnly? fillBy = share <= Low ? today : low is { } first ? Later(first.AddDays(-1), today) : null;
+        var share = (atNow ?? full * from) / full;
+        // A small one may be low the day after it's filled. It's never asked for again the day it was filled to the top, unless it's low by then.
+        var soonest = from >= 1 ? Later(first.AddDays(1), today) : today;
+        DateOnly? fillBy = share <= Low ? today : low is { } lowOn ? Later(lowOn.AddDays(-1), soonest) : null;
         // On from one very hot day it would be low the next: filled before it.
         DateOnly? hot = by.Values.Where(d => d.MaxC >= HotFrom && d.Day > today && ends.GetValueOrDefault(d.Day.AddDays(1), full) <= Low * full).Select(d => (DateOnly?)d.Day).Min();
-        if (hot is { } h && h.AddDays(-1) < fillBy) fillBy = Later(h.AddDays(-1), today);
+        if (hot is { } h && h.AddDays(-1) < fillBy) fillBy = Later(h.AddDays(-1), soonest);
         return new(share, fillBy, share <= 0 ? today : empty, rainFilled, drenched, hot is { } soon && fillBy <= soon ? hot : null, rough, by.Values.All(d => d.RainMm is null));
     }
 
-    /// <summary>What was found when it was filled puts its factor right, by half the difference.</summary>
-    /// <param name="expected">What the estimate had left just then. Null: it had none.</param>
-    public static double Learn(double factor, double? expected, FoundLeft found, TimeSpan since, bool rainFilled)
+    /// <summary>
+    /// How much more a small one uses for its size: the drier air around it reaches the middle. Nothing more from a square metre, and up to 1.4 at half of one.
+    /// </summary>
+    public static double Edge(double areaM2) => 1 + 0.4 * Math.Clamp((1 - areaM2) / 0.5, 0, 1);
+
+    /// <summary>What was found, 0 to 1. Null when nobody looked.</summary>
+    public static double? Share(FoundLeft found) => found switch
     {
-        if (found == FoundLeft.NotSaid || expected is not { } left || since < TimeSpan.FromDays(3) || rainFilled || 1 - left < 0.15) return factor;
-        var there = found switch { FoundLeft.Empty => 0, FoundLeft.AboutHalf => 0.5, _ => 0.9 };
-        var used = Math.Clamp((1 - there) / (1 - left), 0.5, 2);
+        FoundLeft.Empty => 0, FoundLeft.Quarter => 0.25, FoundLeft.AboutHalf => 0.5, FoundLeft.ThreeQuarters => 0.75, FoundLeft.NearlyFull => 0.9, FoundLeft.Full => 1, _ => null,
+    };
+
+    /// <summary>
+    /// The one to learn from: the last time it was surely full, or a float that showed more than it had before, so somebody filled it and never said. What's found is held
+    /// against what was used since then and not since the last look, or a big box looked at every day would never have used enough to tell.
+    /// </summary>
+    /// <param name="readings">The latest last.</param>
+    public static int Began(IReadOnlyList<Reading> readings)
+    {
+        ArgumentNullException.ThrowIfNull(readings);
+        var i = readings.Count - 1;
+        while (i > 0 && !(readings[i].Filled || readings[i].Left >= 1 || readings[i].Left > readings[i - 1].Left)) i--;
+        return i;
+    }
+
+    /// <summary>What was found puts its factor right, by half the difference.</summary>
+    /// <param name="expected">What the estimate had left just then, by the sum alone since <paramref name="from"/>. Null: it had none.</param>
+    /// <param name="from">How full it was at the start.</param>
+    public static double Learn(double factor, double? expected, FoundLeft found, TimeSpan since, bool rainFilled, double from = 1)
+    {
+        // A small one can be near empty in two days, and that teaches as much as a big one's week. Full: filled, or rained on.
+        if (Share(found) is not (< 1 and var there) || expected is not { } left || there >= from || since < TimeSpan.FromDays(1) || rainFilled || from - left < (since < TimeSpan.FromDays(3) ? 0.3 : 0.15)) return factor;
+        var used = Math.Clamp((from - there) / (from - left), 0.5, 2);
         // It may have run dry days ago, so empty never says it uses less.
         if (found == FoundLeft.Empty) used = Math.Max(used, 1);
         return Math.Clamp(factor * Math.Sqrt(used), LeastFactor, MostFactor);
@@ -116,14 +148,14 @@ public static class Reservoir
     public static bool IsCool(int month, double latitude) => latitude < -23.5 ? month is 6 or 7 or 8 : latitude > 23.5 && month is (12 or 1 or 2);
 
     /// <summary>What else is worth saying of it, a sentence each.</summary>
-    public static IEnumerable<string> Says(Level level, DateOnly today)
+    public static IEnumerable<string> Says(Level level, DateOnly today, bool hasFloat = false)
     {
         ArgumentNullException.ThrowIfNull(level);
         if (level.Hot is { } hot) yield return $"Hot days coming: fill it before {(hot == today.AddDays(1) ? "tomorrow" : hot.ToString("dddd", Here))}.";
         if (level.RainFilled is { } rain && level.Left > 0.5) yield return $"{Whose(rain, today)} rain probably filled it.";
         if (level.Drenched is not null) yield return "After that much rain, check the overflow is running clear.";
         if (level.RainUnknown) yield return "Rain isn't counted: your weather doesn't have any in it.";
-        yield return $"{(level.Rough ? "A rougher estimate, from the temperature alone" : "An estimate")}: it learns each time you fill it.";
+        yield return $"{(level.Rough ? "A rougher estimate, from the temperature alone" : "An estimate")}: it learns each time you {(hasFloat ? "say what the float shows" : "fill it")}.";
     }
 
     private static readonly CultureInfo Here = CultureInfo.GetCultureInfo("en-AU");

@@ -48,11 +48,11 @@ public sealed partial class PlaceTests(Services services)
         Assert.Equal(("left end", 9, 0), ((string)basil["where"]!, (int)basil["count"]!, basil.All("warnings").Count));
         Assert.Empty(beans.All("warnings"));
         var one = await api.ReadAsync("/potager/v1/beds/" + bed);
-        Assert.Equal(["0 0 100 120", "100 0 140 120"], one["bed"]!.All("growing").Select(g => Words(g!["area"])).Order(StringComparer.Ordinal));
+        Assert.Equal(["0 0 100 120", "100 0 140 120"], one["bed"]!.All("growing").Select(g => Words(g!["patch"])).Order(StringComparer.Ordinal));
         Assert.Empty(one.All("free"));
 
         // Only inside the bed, only in one that's measured, and all of it or nothing.
-        async Task RefusedAsync(string where, object area) => Assert.Equal(["area"], await (await api.PostAsJsonAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync("Basil"), bedId = where, area }, Ct)).RefusedAsync());
+        async Task RefusedAsync(string where, object patch) => Assert.Equal(["patch"], await (await api.PostAsJsonAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync("Basil"), bedId = where, patch }, Ct)).RefusedAsync());
         await RefusedAsync(bed, Part(200, 0, 50, 50));
         await RefusedAsync(bed, Part(-10, 0, 50, 50));
         await RefusedAsync(bed, Part(0, 0, 0, 50));
@@ -64,7 +64,7 @@ public sealed partial class PlaceTests(Services services)
         basil["bedId"] = other;
         using var moved = await api.PutAsJsonAsync("/potager/v1/plantings/" + basil["id"], basil, Ct);
         Assert.True(moved.IsSuccessStatusCode, await moved.Content.ReadAsStringAsync(Ct));
-        Assert.Null((await moved.Content.ReadFromJsonAsync<JsonNode>(Ct))!["area"]);
+        Assert.Null((await moved.Content.ReadFromJsonAsync<JsonNode>(Ct))!["patch"]);
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed partial class PlaceTests(Services services)
         // Its answer was lost: it's the same one.
         Assert.Equal("/potager/garden", await SendAsync(later: true));
         var kept = Assert.Single((await api.ReadAsync("/potager/v1/plantings?growing=true")).All("plantings"))!;
-        Assert.Null(kept["area"]);
+        Assert.Null(kept["patch"]);
         Assert.Equal("By the tap\nWhereabouts in the bed is left out: it didn't fit any more.", (string)kept["note"]!);
     }
 
@@ -136,11 +136,11 @@ public sealed partial class PlaceTests(Services services)
         await PlantAsync(api, bed, "Basil", Part(80, 0, 80, 120));
         var guide = await api.ReadAsync("/potager/v1/planting-guide");
         Assert.Empty(guide.All("freeBeds"));
-        Assert.Equal([("left end", "0 0 80 120"), ("right end", "160 0 80 120")], guide.All("free").Select(f => ((string)f!["where"]!, Words(f["area"]))));
+        Assert.Equal([("left end", "0 0 80 120"), ("right end", "160 0 80 120")], guide.All("free").Select(f => ((string)f!["where"]!, Words(f["patch"]))));
 
         // Asked about one spot, that comes first, with how many go there.
         guide = await api.ReadAsync($"/potager/v1/planting-guide?bed_id={bed}&x_cm=200&y_cm=50");
-        Assert.Equal("160 0 80 120", Words(guide.All("free")[0]!["area"]));
+        Assert.Equal("160 0 80 120", Words(guide.All("free")[0]!["patch"]));
         Assert.All(guide.All("plants").Where(p => p!["plant"]!["spacingFromCm"] is not null), p =>
         {
             var apart = (int)p!["plant"]!["spacingFromCm"]!;
@@ -212,14 +212,14 @@ public sealed partial class PlaceTests(Services services)
         }
 
         await SendAsync("/potager/plantings/new", "planting", ("Form.Plant", await api.PlantAsync("Basil")), ("Form.Bed", bed + ":all"), ("Form.Count", "7"));
-        Assert.Equal(("0 0 240 120", 7), (Words((await OnlyAsync())["area"]), (int)(await OnlyAsync())["count"]!));
+        Assert.Equal(("0 0 240 120", 7), (Words((await OnlyAsync())["patch"]), (int)(await OnlyAsync())["count"]!));
         // Saved again as it's shown, nothing changes. Typed numbers win over the list.
         var page = "/potager/plantings/" + (await OnlyAsync())["id"];
         await SendAsync(page, "planting");
-        Assert.Equal(("0 0 240 120", 7), (Words((await OnlyAsync())["area"]), (int)(await OnlyAsync())["count"]!));
+        Assert.Equal(("0 0 240 120", 7), (Words((await OnlyAsync())["patch"]), (int)(await OnlyAsync())["count"]!));
         await SendAsync(page, "planting", ("Form.X", "1.2"), ("Form.Y", "0"), ("Form.Wide", "0.6"), ("Form.Long", "1.2"));
-        Assert.Equal("120 0 60 120", Words((await OnlyAsync())["area"]));
+        Assert.Equal("120 0 60 120", Words((await OnlyAsync())["patch"]));
         await SendAsync(page, "planting", ("Form.Bed", bed));
-        Assert.Null((await OnlyAsync())["area"]);
+        Assert.Null((await OnlyAsync())["patch"]);
     }
 }

@@ -27,7 +27,7 @@ public class WickingJourneyTests(Services services, Browser browser)
         var api = await foyer.ApiAsync("parent");
         (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow" }, Ct)).EnsureSuccessStatusCode();
         for (var i = 0; i < 150 && ((string?)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["weatherLine"] ?? "").Length == 0; i++) await Task.Delay(100, Ct);
-        (await api.PutAsJsonAsync("/potager/v1/garden", new { widthCm = 900, lengthCm = 700 }, Ct)).EnsureSuccessStatusCode();
+        (await api.PostAsJsonAsync("/potager/v1/areas", new { name = "Garden", widthCm = 900, lengthCm = 700 }, Ct)).EnsureSuccessStatusCode();
         var box = (string)(await AddAsync(api, "beds", new { name = "Box 1", kind = "BED_KIND_RAISED", reservoirLitres = 60, widthCm = 200, lengthCm = 100, placement = new { xCm = 300, yCm = 300 } }))["id"]!;
         await AddAsync(api, $"beds/{box}:fill", new { filledAt = DateTimeOffset.UtcNow.AddDays(-30).ToString("O", System.Globalization.CultureInfo.InvariantCulture) });
         var context = await browser.Chromium.NewContextAsync(new() { JavaScriptEnabled = script, HasTouch = true, ViewportSize = new() { Width = 390, Height = 844 } });

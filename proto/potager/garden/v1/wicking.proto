@@ -16,7 +16,7 @@ service WickingService {
     option (google.api.http) = {get: "/v1/boxes"};
   }
 
-  // Says a box was filled to the top, as the caller. What was found in it teaches the estimate.
+  // Says a box was filled to the top, or only what its float shows, as the caller. What was found corrects the estimate and teaches it.
   rpc RecordFill(RecordFillRequest) returns (RecordFillResponse) {
     option (google.api.http) = {
       post: "/v1/beds/{bed_id}:fill"
@@ -24,7 +24,7 @@ service WickingService {
     };
   }
 
-  // Lists the times a box was filled, the latest first, up to 50.
+  // Lists the times a box was filled or its float was read, the latest first, up to 50.
   rpc ListFills(ListFillsRequest) returns (ListFillsResponse) {
     option (google.api.http) = {get: "/v1/beds/{bed_id}/fills"};
   }
@@ -43,12 +43,14 @@ message ListBoxesResponse {
 
 message RecordFillRequest {
   string bed_id = 1;
-  // What was left in it before. Unspecified: nobody looked.
+  // What was left in it before it was filled, or is now when it was only looked at. Unspecified: nobody looked.
   Found found = 2;
   // RFC 3339. Empty means now. Not in the future, and not before it was last filled.
   string filled_at = 3;
   // The caller's own UUID for it, so that sent twice it's recorded once. Empty: one is made.
   string id = 4;
+  // Nothing was added: found is what the float shows. Only for a box with a float.
+  bool only_looked = 5;
 }
 
 message RecordFillResponse {
@@ -85,4 +87,6 @@ message Fill {
   double factor_after = 8;
   // Whether the caller may remove it.
   bool may_delete = 9;
+  // Its float was read and nothing was added.
+  bool only_looked = 10;
 }

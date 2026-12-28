@@ -6,11 +6,19 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Potager.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261228041102_Wicking : Migration
+public partial class _20261228070403_Wicking : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.AddColumn<bool>(
+            name: "has_float",
+            schema: "potager",
+            table: "beds",
+            type: "boolean",
+            nullable: false,
+            defaultValue: false);
+
         migrationBuilder.AddColumn<short>(
             name: "reservoir_litres",
             schema: "potager",
@@ -37,6 +45,7 @@ public partial class _20261228041102_Wicking : Migration
                 bed_id = table.Column<Guid>(type: "uuid", nullable: false),
                 filled_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                 found = table.Column<short>(type: "smallint", nullable: false),
+                only_looked = table.Column<bool>(type: "boolean", nullable: false),
                 factor_before = table.Column<decimal>(type: "numeric(4,2)", precision: 4, scale: 2, nullable: false),
                 factor_after = table.Column<decimal>(type: "numeric(4,2)", precision: 4, scale: 2, nullable: false),
                 expected_left = table.Column<decimal>(type: "numeric(4,2)", precision: 4, scale: 2, nullable: true),
@@ -47,7 +56,7 @@ public partial class _20261228041102_Wicking : Migration
                 table.PrimaryKey("PK_fills", x => x.id);
                 table.CheckConstraint("ck_fills_expected", "expected_left BETWEEN 0 AND 1");
                 table.CheckConstraint("ck_fills_factor", "factor_before BETWEEN 0.5 AND 2.5 AND factor_after BETWEEN 0.5 AND 2.5");
-                table.CheckConstraint("ck_fills_found", "found BETWEEN 0 AND 3");
+                table.CheckConstraint("ck_fills_found", "found BETWEEN 0 AND 6 AND (found > 0 OR NOT only_looked)");
                 table.ForeignKey(
                     name: "FK_fills_beds_bed_id",
                     column: x => x.bed_id,
@@ -86,6 +95,12 @@ public partial class _20261228041102_Wicking : Migration
             });
 
         migrationBuilder.AddCheckConstraint(
+            name: "ck_beds_float",
+            schema: "potager",
+            table: "beds",
+            sql: "reservoir_litres IS NOT NULL OR NOT has_float");
+
+        migrationBuilder.AddCheckConstraint(
             name: "ck_beds_reservoir",
             schema: "potager",
             table: "beds",
@@ -116,7 +131,17 @@ public partial class _20261228041102_Wicking : Migration
             schema: "potager");
 
         migrationBuilder.DropCheckConstraint(
+            name: "ck_beds_float",
+            schema: "potager",
+            table: "beds");
+
+        migrationBuilder.DropCheckConstraint(
             name: "ck_beds_reservoir",
+            schema: "potager",
+            table: "beds");
+
+        migrationBuilder.DropColumn(
+            name: "has_float",
             schema: "potager",
             table: "beds");
 

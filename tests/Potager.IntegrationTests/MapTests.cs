@@ -17,7 +17,7 @@ public partial class MapTests(Services services)
         var foyer = await Garden.StartAsync(services, split: false, ["potager"]);
         var api = await foyer.ApiAsync("parent");
         await api.ReadAsync("/v1/assistants");
-        if (sized) await PutAsync(api, "garden", new { widthCm = 900, lengthCm = 600, northDeg = 90 });
+        if (sized) await api.AreaAsync(north: 90);
         return (foyer, api);
     }
 
@@ -34,6 +34,7 @@ public partial class MapTests(Services services)
         await api.AddAsync($"/potager/v1/beds/{bed}:place", new { widthCm = width, lengthCm = length, placement = new { xCm = x, yCm = y, turnDeg = turn }, revision });
 
     private static async Task<JsonNode> BedAsync(HttpClient api, string id) => (await api.ReadAsync("/potager/v1/garden")).All("beds").First(b => (string)b!["id"]! == id)!;
+    private static async Task<JsonNode> AreaAsync(HttpClient api) => (await api.ReadAsync("/potager/v1/garden")).All("areas")[0]!;
     private static (int X, int Y, int Turn, int Width, int Length)? Where(JsonNode bed) => bed["placement"] is { } at ? ((int)at["xCm"]!, (int)at["yCm"]!, (int)at["turnDeg"]!, (int)bed["widthCm"]!, (int)bed["lengthCm"]!) : null;
     private static async Task<string?> LastAsync(HttpClient api) => (string?)(await api.ReadAsync("/potager/v1/garden"))["lastMove"]?["id"];
     private static Task<JsonNode> UndoAsync(HttpClient api, string move) => api.AddAsync($"/potager/v1/garden/moves/{move}:undo", new { });
@@ -46,7 +47,7 @@ public partial class MapTests(Services services)
         using var __ = api;
         var bed = await api.BedAsync(also: new { name = "Back bed", size = "2.4 by 1.2 m" });
         await api.PlantingAsync("Tomatoes", bed, 30, 30);
-        Assert.Null((await api.ReadAsync("/potager/v1/garden"))["garden"]);
+        Assert.Empty((await api.ReadAsync("/potager/v1/garden")).All("areas"));
         Assert.Null(Where(await BedAsync(api, bed)));
         using var alex = await foyer.SignInAsync("alex");
         var page = await alex.GetStringAsync("/potager/garden", Ct);
@@ -56,7 +57,7 @@ public partial class MapTests(Services services)
         // There's no map to put it on yet.
         Assert.Equal(["placement"], await (await TryPlaceAsync(api, bed, new { widthCm = 240, lengthCm = 120, placement = new { xCm = 10, yCm = 10 } })).RefusedAsync());
 
-        await PutAsync(api, "garden", new { widthCm = 900, lengthCm = 600 });
+        await api.AreaAsync();
         Assert.Contains("Not on the map yet", await alex.GetStringAsync("/potager/garden", Ct), StringComparison.Ordinal);
         // Its own words are offered as its size, to be looked over.
         page = await alex.GetStringAsync("/potager/garden/edit?bed=" + bed, Ct);
@@ -166,7 +167,7 @@ public partial class MapTests(Services services)
         var form = Fields(page);
         form["Form.Do"] = "right";
         Assert.Equal(HttpStatusCode.Redirect, (await sam.PostAsync("/potager/garden/edit?bed=" + bed, new FormUrlEncodedContent(form), Ct)).StatusCode);
-        Assert.Equal(110, Where(await BedAsync(api, bed))!.Value.X);
+        Assert.Equal(105, Where(await BedAsync(api, bed))!.Value.X);
         // Sam's is what's there now, so mine isn't offered, and is refused if it's asked for.
         Assert.Null(await LastAsync(api));
         Assert.Equal(["id"], await (await api.PostAsJsonAsync($"/potager/v1/garden/moves/{mine}:undo", new { }, Ct)).RefusedAsync());
@@ -220,7 +221,8 @@ public partial class MapTests(Services services)
         using var __ = api;
         using var alex = await foyer.SignInAsync("alex");
         var form = Fields(await alex.GetStringAsync("/potager/garden/setup", Ct));
-        await PutAsync(api, "garden", new { widthCm = 1200, lengthCm = 800, northDeg = 30, revision = (string)(await api.ReadAsync("/potager/v1/garden"))["garden"]!["revision"]! });
+        var area = await AreaAsync(api);
+        await PutAsync(api, "areas/" + area["id"], new { name = "Garden", widthCm = 1200, lengthCm = 800, northDeg = 30, revision = (string)area["revision"]! });
         (form["Form.Wide"], form["_handler"]) = ("10", "garden");
         var page = await (await alex.PostAsync("/potager/garden/setup", new FormUrlEncodedContent(form), Ct)).Content.ReadAsStringAsync(Ct);
         Assert.Contains("Someone changed this while you had it open.", page, StringComparison.Ordinal);
@@ -229,7 +231,7 @@ public partial class MapTests(Services services)
         // Saved as it stands, it's theirs.
         now["_handler"] = "garden";
         Assert.Equal(HttpStatusCode.Redirect, (await alex.PostAsync("/potager/garden/setup", new FormUrlEncodedContent(now), Ct)).StatusCode);
-        Assert.Equal(1200, (int)(await api.ReadAsync("/potager/v1/garden"))["garden"]!["widthCm"]!);
+        Assert.Equal(1200, (int)(await AreaAsync(api))["widthCm"]!);
     }
 
     [Fact]
@@ -241,7 +243,7 @@ public partial class MapTests(Services services)
         var bed = await api.BedAsync();
         using var child = await foyer.ApiAsync("child");
         Assert.Equal(HttpStatusCode.Forbidden, (await TryPlaceAsync(child, bed, new { })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await child.PutAsJsonAsync("/potager/v1/garden", new { }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.PostAsJsonAsync("/potager/v1/areas", new { }, Ct)).StatusCode);
         await child.ReadAsync("/potager/v1/garden");
         using var robin = await foyer.SignInAsync("child-robin");
         foreach (var path in (string[])["edit", "setup"]) Assert.NotEqual(HttpStatusCode.OK, (await robin.GetAsync("/potager/garden/" + path, Ct)).StatusCode);
@@ -257,10 +259,11 @@ public partial class MapTests(Services services)
         var bed = await api.BedAsync();
         Assert.Equal(["width_cm", "placement.x_cm", "placement.turn_deg"], await (await TryPlaceAsync(api, bed, new { widthCm = 9, lengthCm = 100, placement = new { xCm = 901, yCm = 0, turnDeg = 20 } })).RefusedAsync());
         await PlaceAsync(api, bed, 800, 100);
-        var revision = (string)(await api.ReadAsync("/potager/v1/garden"))["garden"]!["revision"]!;
-        Assert.Equal(["width_cm"], await (await api.PutAsJsonAsync("/potager/v1/garden", new { widthCm = 700, lengthCm = 600, revision }, Ct)).RefusedAsync());
-        Assert.Equal(["revision"], await (await api.PutAsJsonAsync("/potager/v1/garden", new { widthCm = 1000, lengthCm = 600 }, Ct)).RefusedAsync());
-        await PutAsync(api, "garden", new { widthCm = 1000, lengthCm = 600, revision });
+        var area = await AreaAsync(api);
+        var (its, revision) = ("areas/" + area["id"], (string)area["revision"]!);
+        Assert.Equal(["width_cm"], await (await api.PutAsJsonAsync("/potager/v1/" + its, new { name = "Garden", widthCm = 700, lengthCm = 600, revision }, Ct)).RefusedAsync());
+        Assert.Equal(["revision"], await (await api.PutAsJsonAsync("/potager/v1/" + its, new { name = "Garden", widthCm = 1000, lengthCm = 600, revision = "1" }, Ct)).RefusedAsync());
+        await PutAsync(api, its, new { name = "Garden", widthCm = 1000, lengthCm = 600, revision });
         // Taken off, it keeps its size, and the garden can be any size.
         await api.AddAsync($"/potager/v1/beds/{bed}:place", new { });
         var off = await BedAsync(api, bed);

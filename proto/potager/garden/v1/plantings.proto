@@ -86,6 +86,8 @@ message Planting {
   string bed_id = 4;
   // Output only.
   string bed_name = 5;
+  // The bed's area, when there's more than one. Output only.
+  string area_name = 26;
   // When it was sown or planted. Empty on create means today.
   string started_on = 6;
   // How. Unspecified on create means the plant's own way.
@@ -117,7 +119,7 @@ message Planting {
   // Whereabouts in its bed, which has to be measured. Absent when it isn't said. A round bed is one place, so there it's always absent.
   // Moved to another bed without a new place, it has none.
   // It may lie over another planting's: see warnings.
-  Area area = 19;
+  Patch patch = 19;
   Layout layout = 20;
   // Between plants, 1 to 500. Zero on create means its packet's or its plant's.
   int32 spacing_cm = 21;

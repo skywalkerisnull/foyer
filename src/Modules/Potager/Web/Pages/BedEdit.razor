@@ -21,7 +21,7 @@
                 </div>
                 <Field Id="size" Label="Size in words" Hint="Only if it isn't measured: a 40 cm pot, three bales long." Error="@Error("size")"><input class="box" id="size" name="Form.Size" value="@Form.Size" maxlength="60" autocomplete="off" aria-describedby="size-hint size-error" /></Field>
                 <Choices T="Sun" Legend="Sun" Name="Form.Sun" Names="GardenText.Suns" Value="Form.Sun" Error="@Error("sun")" />
-                <Field Id="litres" Label="Holds water underneath (wicking), litres" Hint="Its maker's leaflet gives this. Leave it empty if it doesn't." Error="@Error("reservoir_litres")"><input class="box" type="number" min="5" max="2000" inputmode="numeric" id="litres" name="Form.Litres" value="@Form.Litres" aria-describedby="litres-hint litres-error" /></Field>
+                <Holds Name="Form" Label="Holds water underneath (wicking), litres" Hint="Its maker's leaflet will say. Leave it empty if it doesn't." Litres="@Form.Litres" About="@Planters.About(was?.WidthCm ?? 0, was?.LengthCm ?? 0, IsRound)" Guess="Form.Guess" Float="Form.Float" Round="IsRound" Error="@Error("reservoir_litres")" FloatError="@Error("has_float")" />
                 <Field Id="water" Label="Water every so many days" Hint="Leave it empty for no reminder. A wicking box is worked out instead." Error="@Error("water_every_days")"><input class="box" type="number" min="1" max="60" inputmode="numeric" id="water" name="Form.Water" value="@Form.Water" aria-describedby="water-hint water-error" /></Field>
                 <Field Id="feed" Label="Feed every so many weeks" Hint="Leave it empty for no reminder." Error="@Error("feed_every_weeks")"><input class="box" type="number" min="1" max="52" inputmode="numeric" id="feed" name="Form.Feed" value="@Form.Feed" aria-describedby="feed-hint feed-error" /></Field>
                 <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
@@ -51,6 +51,8 @@
         public string? Revision { get; set; }
         public Sun Sun { get; set; }
         public string? Litres { get; set; }
+        public bool Guess { get; set; }
+        public bool Float { get; set; }
         public string? Water { get; set; }
         public string? Feed { get; set; }
         public string? Note { get; set; }
@@ -64,6 +66,7 @@
     private string title = "Add a bed, pot or tree";
     private Bed? was;
 
+    private bool IsRound => was is { Shape: BedShape.Round };
     private string? Error(string field) => errors.GetValueOrDefault(field);
 
     protected override async Task OnInitializedAsync()
@@ -75,18 +78,19 @@
             (title, was) = (bed.Name, bed);
         }
 
-        Form ??= bed is null ? new() : new() { Name = bed.Name, Kind = bed.Kind, Size = bed.Size, Wide = bed.WidthCm == 0 ? null : Numbers.Metres(bed.WidthCm), Long = bed.LengthCm == 0 ? null : Numbers.Metres(bed.LengthCm), Revision = bed.Revision, Sun = bed.Sun, Litres = Numbers.Box(bed.ReservoirLitres), Water = Numbers.Box(bed.WaterEveryDays), Feed = Numbers.Box(bed.FeedEveryWeeks), Note = bed.Note };
+        Form ??= bed is null ? new() : new() { Name = bed.Name, Kind = bed.Kind, Size = bed.Size, Wide = bed.WidthCm == 0 ? null : Numbers.Metres(bed.WidthCm), Long = bed.LengthCm == 0 ? null : Numbers.Metres(bed.LengthCm), Revision = bed.Revision, Sun = bed.Sun, Litres = Numbers.Box(bed.ReservoirLitres), Float = bed.HasFloat, Water = Numbers.Box(bed.WaterEveryDays), Feed = Numbers.Box(bed.FeedEveryWeeks), Note = bed.Note };
     }
 
     private async Task SaveAsync()
     {
         try
         {
+            var (wide, @long) = (Numbers.Size(Form!.Wide) ?? 0, Numbers.Size(Form.Long) ?? 0);
             await Api.SaveBedAsync(new Bed
             {
-                Id = Id?.ToString() ?? "", Name = Form!.Name ?? "", Kind = Form.Kind, Size = Form.Size ?? "", Sun = Form.Sun, Note = Form.Note ?? "",
-                WidthCm = Numbers.Cm(Form.Wide) ?? 0, LengthCm = Numbers.Cm(Form.Long) ?? 0, Revision = Form.Revision ?? "",
-                ReservoirLitres = Numbers.Read(Form.Litres), WaterEveryDays = Numbers.Read(Form.Water), FeedEveryWeeks = Numbers.Read(Form.Feed),
+                Id = Id?.ToString() ?? "", Name = Form.Name ?? "", Kind = Form.Kind, Size = Form.Size ?? "", Sun = Form.Sun, Note = Form.Note ?? "",
+                WidthCm = wide, LengthCm = @long, Revision = Form.Revision ?? "",
+                ReservoirLitres = Numbers.Litres(Form.Litres, Form.Guess, wide, IsRound ? wide : @long, IsRound), HasFloat = Form.Float, WaterEveryDays = Numbers.Read(Form.Water), FeedEveryWeeks = Numbers.Read(Form.Feed),
             }, Context.RequestAborted);
         }
         catch (ApiValidationException ex)

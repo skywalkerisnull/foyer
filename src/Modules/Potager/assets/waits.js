@@ -1,10 +1,10 @@
 // What of Potager can wait to be sent when there's no connection (the shell's js/offline.js keeps, lists and sends it): jobs ticked,
-// harvests, something planted, something finished and a wicking box filled. It also puts the day and the id right on a form that was saved earlier.
+// harvests, something planted, something finished and a wicking box filled or its float read. It also puts the day and the id right on a form that was saved earlier.
 (() => {
   'use strict';
   const JOB = /^\/potager\/jobs\/(done|undo)$/, NEW = /^\/potager\/(harvests|plantings)\/new$/, FINISH = /^\/potager\/plantings\/([0-9a-f-]{36})\?finish=1$/;
-  const FILL = /^\/potager\/beds\/[0-9a-f-]{36}\/fill$/;
-  const WAITS = 'waiting to send';
+  const FILL = /^\/potager\/beds\/[0-9a-f-]{36}\/(fill|float)$/;
+  const GARDEN = /^\/potager\/garden(\/[0-9a-f-]{36})?$/, WAITS = 'waiting to send';
   const chosen = select => (select.selectedOptions[0].dataset.name ?? select.selectedOptions[0].textContent).trim();
   const amount = form => {
     const unit = form.querySelector('[name="Form.Unit"]:checked');
@@ -34,7 +34,7 @@
       same: (form, change) => form.getAttribute('action') === change.url,
       show: form => {
         // Whichever was pressed, they're all said.
-        const all = form.closest('[data-fill]'), says = Object.assign(document.createElement('p'), { role: 'status', textContent: `Filled, ${WAITS}` });
+        const all = form.closest('[data-fill]'), says = Object.assign(document.createElement('p'), { role: 'status', textContent: `${form.getAttribute('action').endsWith('float') ? 'Noted' : 'Filled'}, ${WAITS}` });
         if (all) all.replaceChildren(says); else form.replaceWith(says);
       } },
     { url: /^\/potager\/harvests\/new$/,
@@ -52,7 +52,13 @@
       same: () => false,
       show: goTo('/potager/garden'),
       added: change => {
-        if (location.pathname === '/potager/garden' && !new URLSearchParams(location.search).has('on')) document.getElementById('bed-' + foyer.field(change, 'Form.Bed').split(':')[0])?.append(line(change.label, WAITS));
+        if (!GARDEN.test(location.pathname) || new URLSearchParams(location.search).has('on')) return;
+        const its = document.getElementById('bed-' + foyer.field(change, 'Form.Bed').split(':')[0]);
+        if (its) { its.append(line(change.label, WAITS)); return; }
+        // In an area that isn't the one that's showing.
+        const list = document.createElement('section');
+        list.append(line(change.label, WAITS));
+        document.querySelector('.garden>.col')?.prepend(list);
       } },
     { url: FINISH,
       label: form => `Finished: ${form.closest('.wrap').querySelector('h1').textContent}`,
