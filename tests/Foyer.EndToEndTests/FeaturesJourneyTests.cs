@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Foyer.Chores;
 using Foyer.StandIns;
 using Foyer.Tests;
@@ -11,13 +12,13 @@ public class FeaturesJourneyTests(Services services, Browser browser)
 {
     private Task<Arrangement> StartAsync() => Arrangement.StartAsync(services, split: false, ["alpha", "chores"], () => [new Alpha(), new ChoresPart()], null);
 
-    private async Task<IPage> SignInAsync(Arrangement foyer, bool script)
+    private async Task<IPage> SignInAsync(Arrangement foyer, bool script, string who = "alex", int width = 390, ColorScheme scheme = ColorScheme.Light)
     {
-        var context = await browser.Chromium.NewContextAsync(new() { JavaScriptEnabled = script, ViewportSize = new() { Width = 390, Height = 844 } });
+        var context = await browser.Chromium.NewContextAsync(new() { JavaScriptEnabled = script, ColorScheme = scheme, ViewportSize = new() { Width = width, Height = 844 } });
         context.SetDefaultTimeout(10_000);
         var page = await context.NewPageAsync();
         await page.GotoAsync(foyer.Address.ToString());
-        await page.Locator("input[name=username]").FillAsync("alex");
+        await page.Locator("input[name=username]").FillAsync(who);
         await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
         await Expect(page.Locator("#me")).ToBeVisibleAsync();
         return page;
@@ -91,6 +92,42 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("ol.changes li").First).ToContainTextAsync("From 6 to usual, by alex");
         await Expect(page.Locator("ol.changes li")).ToHaveCountAsync(2);
         Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
+    }
+
+    /// <summary>With FOYER_SHOTS set to a folder, the Settings page is put there to look at: an adult's and a child's, some of it changed, by phone and computer, light and dark.</summary>
+    [Fact]
+    public async Task What_the_settings_page_looks_like()
+    {
+        if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is not { Length: > 0 } folder) return;
+        await using var foyer = await StartAsync();
+        using (var api = await foyer.ApiAsync("parent"))
+        {
+            foreach (var (id, value) in new[] { ("alpha.seats", "6"), ("alpha.style", "curry"), ("home.week_starts", "Saturday") }) (await api.PutAsJsonAsync("/v1/settings/" + id, new { value }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        }
+
+        var chose = await SignInAsync(foyer, script: true, "child-robin");
+        await chose.GotoAsync(foyer.Address + "settings");
+        await chose.GetByLabel("Weeks start on, for you").SelectOptionAsync("Sunday");
+        await chose.GetByRole(AriaRole.Button, new() { Name = "Save weeks start on, for you" }).ClickAsync();
+        await Expect(chose.Locator("main")).ToContainTextAsync("You: Sunday.");
+        foreach (var (width, scheme) in new[] { (390, ColorScheme.Light), (390, ColorScheme.Dark), (1280, ColorScheme.Light), (1280, ColorScheme.Dark) })
+        {
+            foreach (var (who, paths) in new[] { ("alex", new[] { "settings", "settings?show=changed", "settings?q=seats", "settings/changes" }), ("child-robin", ["settings"]) })
+            {
+                var page = await SignInAsync(foyer, script: true, who, width, scheme);
+                foreach (var path in paths)
+                {
+                    await page.GotoAsync(foyer.Address + path);
+                    await page.EvaluateAsync("document.fonts.ready");
+                    // The page scrolls inside Foyer, so it's given all the height it needs.
+                    await page.SetViewportSizeAsync(width, await page.EvaluateAsync<int>("() => { const m = document.querySelector('main'); return m.scrollHeight + innerHeight - m.clientHeight; }"));
+                    await page.ScreenshotAsync(new() { Path = $"{folder}/look-{who}-{width}{scheme}-{path.Replace('?', '-').Replace('/', '-').Replace('=', '-')}.png" });
+                    await page.SetViewportSizeAsync(width, 844);
+                }
+
+                await page.Context.CloseAsync();
+            }
+        }
     }
 
     /// <summary>Logged with no connection, and the feature turned off before it was sent: it waits, saying why, and those after it go. Turned on again, it goes too.</summary>

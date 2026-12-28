@@ -509,7 +509,7 @@ public class ShellJourneyTests(Services services, Browser browser)
                     // Those with more to say than fits are seen whole.
                     var tall = shots is not null && menu is null && (path == "settings" || path.StartsWith("lumen", StringComparison.Ordinal));
                     if (tall) await page.SetViewportSizeAsync(width, 3000);
-                    if (shots is not null && (menu is null || path == "")) await page.ScreenshotAsync(new() { Path = $"{shots}/{width}{scheme}-{path.Replace("?view=", "-").Split('?')[0].Replace('/', '_')}{menu?.TrimStart('#')}.png" });
+                    if (shots is not null && (menu is null || path == "")) await page.ScreenshotAsync(new() { Path = $"{shots}/{width}{scheme}-{path.Replace("?view=", "-").Replace("?show=", "-").Split('?')[0].Replace('/', '_')}{menu?.TrimStart('#')}.png" });
                     if (tall) await page.SetViewportSizeAsync(width, height);
                 }
             }
