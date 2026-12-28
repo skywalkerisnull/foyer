@@ -23,4 +23,8 @@
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Support/SettingAttribute.cs;../Support/Chosen.cs" LinkBase="Support" />
+    <Using Include="Foyer.Tests" />
+  </ItemGroup>
 </Project>
