@@ -7,7 +7,7 @@ public class RotationTests
 {
     private static readonly DateOnly Out = new(2026, 4, 12);
     private static Grown Was(Family family = Family.Tomato, string plant = "Tomatoes", DateOnly? from = null, DateOnly? to = null, Plot? area = null) => new(family, plant, from ?? Out.AddMonths(-5), to ?? Out, area);
-    private static string? Says(Family family, DateOnly start, Plot? area = null, params Grown[] there) => Rotation.Before(family, start, area, there) is { } before ? Rotation.Says(before) : null;
+    private static string? Says(Family family, DateOnly start, Plot? area = null, params Grown[] there) => Rotation.Before(family, start, area, there, 3) is { } before ? Rotation.Says(before, 3) : null;
 
     [Fact]
     public void The_same_family_within_three_years_is_warned()
@@ -25,6 +25,13 @@ public class RotationTests
     {
         Assert.NotNull(Says(Family.Tomato, Out.AddYears(3).AddDays(-1), null, Was()));
         Assert.Null(Says(Family.Tomato, Out.AddYears(3), null, Was()));
+    }
+
+    [Fact, Setting("potager.rotation_rest")]
+    public void A_home_may_rest_a_bed_for_four_years()
+    {
+        Assert.Null(Rotation.Before(Family.Tomato, Out.AddYears(3), null, [Was()], 3));
+        Assert.Contains("until April 2030", Rotation.Says(Rotation.Before(Family.Tomato, Out.AddYears(3), null, [Was()], 4)!, 4), StringComparison.Ordinal);
     }
 
     [Theory]

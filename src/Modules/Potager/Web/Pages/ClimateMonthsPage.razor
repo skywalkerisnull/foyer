@@ -1,0 +1,83 @@
+@page "/potager/plants/months"
+@attribute [Authorize(Policy = PotagerPolicies.Plan)]
+@inject PotagerClient Api
+@inject NavigationManager Nav
+<PageTitle>Months for where we are</PageTitle>
+@if (found is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Months for where we are</h1></div>
+        @if (found.Climate.Length == 0)
+        {
+            <section class="empty"><h2>Which climate is home in?</h2><p>The months to plant things depend on it, and it isn't known yet.</p><div class="btns"><a class="btn p" href="/weather/place">Say where home is</a></div></section>
+        }
+        else if (found.Plants.Count == 0)
+        {
+            <section><p>@if (found.Says.Length > 0) { @found.Says } else { <text>Every plant we've read months for has the right ones for @found.Climate.</text> }</p><div class="btns"><a class="btn" href="/potager/plants">Back to plants</a></div></section>
+        }
+        else
+        {
+            <form method="post" @onsubmit="UseAsync" @formname="months">
+                <AntiforgeryToken />
+                @if (Error is not null) { <p class="wrong" role="alert">@Error</p> }
+                @if (theirs.Length > 0)
+                {
+                    <section>
+                        <h2>For @found.Climate</h2>
+                        <p class="n">These still have another climate's months. Tick the ones to change.</p>
+                        @foreach (var p in theirs) { @Row(p, !Posted || Chosen.Contains(p.PlantId)) }
+                    </section>
+                }
+                @if (ours.Length > 0)
+                {
+                    <section>
+                        <h2>The ones you changed</h2>
+                        <p class="n">Yours stay as they are unless you tick them.</p>
+                        @foreach (var p in ours) { @Row(p, Chosen.Contains(p.PlantId)) }
+                    </section>
+                }
+                @if (usual is not null) { <p class="n foot">@GardenText.From(usual, found.Plants.All(p => p.Source == usual))</p> }
+                <div class="btns"><button class="btn p">Use these months</button><a class="btn" href="/potager/plants">Cancel</a></div>
+            </form>
+        }
+    </div>
+}
+
+@code {
+    [SupplyParameterFromForm(FormName = "months", Name = "plant")] private string[]? Plants { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private ListClimateMonthsResponse? found;
+    private ClimateMonths[] theirs = [], ours = [];
+    private string? usual, Error;
+
+    private bool Posted => HttpMethods.IsPost(Context.Request.Method);
+    private string[] Chosen => Plants ?? [];
+
+    private RenderFragment Row(ClimateMonths p, bool ticked) =>
+        @<label class="pick"><input type="checkbox" name="plant" value="@p.PlantId" checked="@ticked" /><span class="grow"><strong>@p.PlantName</strong><small>@GardenText.Window(p.NewFrom, p.NewTo), instead of @Lower(GardenText.Window(p.SowFrom, p.SowTo))</small>@if (p.Source != usual) { <small>From @p.Source</small> }</span></label>;
+
+    private static string Lower(string window) => window.Length == 0 ? "none" : window == "All year" ? "all year" : window;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var months = await Api.ClimateMonthsAsync(Context.RequestAborted);
+        (theirs, ours) = ([.. months.Plants.Where(p => !p.Own)], [.. months.Plants.Where(p => p.Own)]);
+        usual = GardenText.Usual(months.Plants.Select(p => p.Source));
+        found = months;
+    }
+
+    private async Task UseAsync()
+    {
+        try
+        {
+            await Api.UseMonthsAsync(Chosen, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            Error = ex.Fields.Values.FirstOrDefault() ?? "That didn't work. Try again.";
+            return;
+        }
+
+        Nav.NavigateTo("/potager/plants");
+    }
+}

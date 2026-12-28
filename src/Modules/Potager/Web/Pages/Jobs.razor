@@ -5,6 +5,10 @@
 {
     <div class="wrap narrow">
         <div class="head"><h1>Jobs</h1></div>
+        @if (jobs.Frost is { } frost)
+        {
+            <section><h2>@frost.Title</h2><p>@frost.Detail</p>@if (frost.CreditUrl.Length > 0) { <p class="n"><a href="@frost.CreditUrl" rel="noreferrer">@frost.Credit</a></p> } else if (frost.Credit.Length > 0) { <p class="n">@frost.Credit</p> }</section>
+        }
         @if (jobs.Jobs.Count == 0)
         {
             <section class="empty">
