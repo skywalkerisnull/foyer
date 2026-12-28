@@ -191,6 +191,7 @@ public sealed class RunningFoyerTests(Services services)
         {
             (await parent.PutAsJsonAsync("/v1/settings/alpha.seats", new { value = "9" }, Ct)).EnsureSuccessStatusCode();
             (await SayAsync(parent, "alpha.ovens", new { value = "4" })).EnsureSuccessStatusCode();
+            (await SayAsync(parent, "home.assistants", new { value = "true", locked = true })).EnsureSuccessStatusCode();
         }
 
         var rows = await AskAsync(before, "SELECT string_agg(v::text, ';' ORDER BY id) FROM home.setting_values v WHERE level IN (3, 4)");
@@ -206,12 +207,13 @@ public sealed class RunningFoyerTests(Services services)
         Assert.Equal(rows, await AskAsync(foyer, "SELECT string_agg(v::text, ';' ORDER BY id) FROM home.setting_values v WHERE level IN (3, 4)"));
         // Turning something off is all that can be done, for the home and for everyone, and what was stored beside it stays.
         Assert.Equal(HttpStatusCode.BadRequest, (await api.PutAsJsonAsync("/v1/settings/home.lumen", new { value = "true" }, Ct)).StatusCode);
+        // Fixed on, too: that isn't in force meanwhile.
         (await api.PutAsJsonAsync("/v1/settings/home.assistants", new { value = "false" }, Ct)).EnsureSuccessStatusCode();
         (await api.PutAsJsonAsync("/v1/settings/home.lumen", new { value = "false" }, Ct)).EnsureSuccessStatusCode();
         await UntilAsync(() => InForce(foyer, "home.assistants", "foyer") == "false");
         // Usually off already, it's said all the same, or it could be on again once what's stored counts.
         Assert.Equal("false", await AskAsync(foyer, "SELECT value FROM home.setting_values WHERE setting = 'home.lumen' AND level = 4"));
-        Assert.Equal(rows, await AskAsync(foyer, "SELECT string_agg(v::text, ';' ORDER BY id) FROM home.setting_values v WHERE level IN (3, 4) AND NOT starts_with(setting, 'home.')"));
+        Assert.Equal(rows, await AskAsync(foyer, "SELECT string_agg(v::text, ';' ORDER BY id) FROM home.setting_values v WHERE level IN (3, 4) AND NOT (level = 4 AND starts_with(setting, 'home.'))"));
     }
 
     /// <summary>The version before honours a lock and passes over what it's fixed at, so what's fixed is kept where it doesn't look: the home's choice is what it finds.</summary>
@@ -249,5 +251,11 @@ public sealed class RunningFoyerTests(Services services)
             Assert.Equal(most, InForce(foyer, "alpha.seats", "foyer"));
             Assert.False((await OneAsync(parent, "alpha.seats")).GetProperty("says").TryGetProperty("value", out _));
         }
+
+        // Loosened again, the box still has the three the old limit made of it, and that isn't chosen for anyone.
+        Assert.Equal("3", (await OneAsync(parent, "alpha.seats")).GetProperty("withoutHousehold").GetString());
+        await PostAsync(alex, "/running/say", ("id", "alpha.seats"), ("value", "3"), ("least", "1"), ("most", "8"));
+        Assert.Equal("8", InForce(foyer, "alpha.seats", "foyer"));
+        Assert.False((await OneAsync(parent, "alpha.seats")).GetProperty("says").TryGetProperty("value", out _));
     }
 }

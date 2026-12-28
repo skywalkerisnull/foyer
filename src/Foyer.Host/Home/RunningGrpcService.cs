@@ -34,11 +34,13 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
             if (SettingRules.Twice(setting, value) is { } twice) throw RpcErrors.Invalid("value", twice);
             if (setting.Read(value) is not { } kept) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
             // What it is anyway needs no saying, unless it's to be fixed at that whatever the files come to say, or on again once what's stored counts.
-            var anyway = !says.Locked && !reader.Ignoring && (kept == WithoutUs(setting) || kept == WithoutUs(setting, says));
+            // While no value is said the box shows it within the limits there were, and changing those isn't choosing it.
+            var there = reader.Kept.Says(setting.Id, From.Platform);
+            var anyway = !says.Locked && !reader.Ignoring && (kept == WithoutUs(setting) || (there?.Value is null && (kept == WithoutUs(setting, says) || kept == WithoutUs(setting, there))));
             if (!anyway && !says.Locked && !SettingRules.Holds(setting, From.Platform))
             {
                 // A form sends what its box shows, so what was fixed there and isn't to be any longer comes back with it.
-                anyway = kept == reader.Kept.Says(setting.Id, From.Platform)?.Value;
+                anyway = kept == there?.Value;
                 if (!anyway) throw RpcErrors.Invalid("value", $"{setting.Title} is the home's to choose. Tick \u201cNobody below may change it\u201d to fix it at that. Nothing was changed.");
             }
 
