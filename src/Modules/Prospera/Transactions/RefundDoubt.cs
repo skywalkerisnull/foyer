@@ -26,7 +26,7 @@ internal static partial class RefundDoubt
     /// </summary>
     /// <param name="said">Words on an account that a person says now aren't one.</param>
     public static async Task<HashSet<Guid>> MayBeRefundsAsync(
-        ProsperaDbContext db, IEnumerable<TransactionEntity> rows, CancellationToken ct, (Guid AccountId, string Words)? said = null)
+        ProsperaDbContext db, IEnumerable<TransactionEntity> rows, TransferWords words, CancellationToken ct, (Guid AccountId, string Words)? said = null)
     {
         var arrived = rows.Where(r => r.AmountCents > 0).DistinctBy(r => r.Id).ToList();
         if (arrived.Count == 0) return [];
@@ -34,7 +34,7 @@ internal static partial class RefundDoubt
         var known = (await db.Transactions.AsNoTracking()
                 .Where(t => accounts.Contains(t.AccountId) && t.AmountCents > 0 && (t.TransferId != null || t.TransferAccountId != null) && (t.LinkedBy == LinkSource.None || t.LinkedBy == LinkSource.Person))
                 .Select(t => new { t.AccountId, t.MatchText }).Distinct().ToListAsync(ct))
-            .Select(t => (t.AccountId, PaymentLinker.Words(t.MatchText))).ToHashSet();
+            .Select(t => (t.AccountId, words.Of(t.AccountId, true, t.MatchText))).ToHashSet();
         if (said is { } about) known.Add(about);
         var bought = (await db.Transactions.AsNoTracking()
                 .Where(t => accounts.Contains(t.AccountId) && t.AmountCents < 0 && t.TransferId == null && t.TransferAccountId == null)
@@ -43,7 +43,7 @@ internal static partial class RefundDoubt
             .GroupBy(w => w.Key).ToDictionary(g => g.Key, g => g.Min(w => w.First));
         return
         [
-            .. arrived.Where(r => !known.Contains((r.AccountId, PaymentLinker.Words(r.MatchText)))
+            .. arrived.Where(r => !known.Contains((r.AccountId, words.Of(r.AccountId, true, r.MatchText)))
                     && (SaysSo().IsMatch(r.MatchText) || Long(r.MatchText).Any(word => bought.TryGetValue((r.AccountId, word), out var first) && first <= r.Date)))
                 .Select(r => r.Id),
         ];

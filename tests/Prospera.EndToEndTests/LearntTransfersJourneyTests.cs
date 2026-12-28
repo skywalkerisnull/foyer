@@ -16,12 +16,15 @@ public sealed class LearntTransfersJourneyTests(E2eFixture fixture)
         await using var scene = await Scene.StartAsync(fixture);
         await scene.SamsCardAsync();
         Transaction last = null!;
-        foreach (var day in new[] { 2, 9, 16 }) last = await AddAsync(scene, scene.Joint!, new(2026, 12, day), 65_000 + day, $"Sam house {day}");
+        foreach (var day in new[] { 2, 9, 16 }) last = await AddAsync(scene, scene.Joint!, new(2026, 12, day), 65_000 + day, "Sam house");
         var page = await scene.SignInAsync(javaScript, phone);
 
         await page.GotoAsync($"{scene.Host.BaseUrl}/prospera/transactions/{last.Id}/transfer");
         await page.GetByLabel("Came from").SelectOptionAsync(new SelectOptionValue { Label = "Sam's account, not in Prospera yet" });
-        await Assertions.Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = "And the 2 others that say the same" })).ToBeCheckedAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = "And the 2 others that say the same" })).Not.ToBeCheckedAsync();
+        await page.Locator(".alike summary").Last.ClickAsync();
+        await Assertions.Expect(page.Locator(".alike .rows li").Filter(new() { Visible = true })).ToHaveCountAsync(2);
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "And the 2 others that say the same" }).CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Mark as a transfer" }).ClickAsync();
 
         await Assertions.Expect(page.GetByText("Marked as a transfer, with 2 others that say the same.")).ToBeVisibleAsync();
@@ -59,7 +62,7 @@ public sealed class LearntTransfersJourneyTests(E2eFixture fixture)
         await Assertions.Expect(page.GetByText("Prospera linked 2 transfers from what you confirmed before.")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Undo them all" }).ClickAsync();
 
-        await Assertions.Expect(page.GetByText("2 transfers undone. Prospera won't link the same ones again.")).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByText("2 transfers undone. Prospera won't link them again by itself.")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#sure")).ToHaveCountAsync(0);
     }
 

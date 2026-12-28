@@ -3,6 +3,7 @@ syntax = "proto3";
 package prospera.v1;
 
 import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
 import "google/type/date.proto";
 
 option csharp_namespace = "Prospera.Contracts.V1";
@@ -121,14 +122,14 @@ service TransactionService {
     option (google.api.http) = {get: "/v1/transfers:learnt"};
   }
 
-  // Counts the others that say the same as a transaction: in its account, the same way, with the same words, not a transfer, and sorted by nobody.
+  // Lists the others that say the same as a transaction: in its account, the same way, with the same words, not a transfer, and sorted by nobody.
   // With an account, only those that can go there.
-  rpc CountAlikeTransactions(CountAlikeTransactionsRequest) returns (CountAlikeTransactionsResponse) {
+  rpc ListAlikeTransactions(ListAlikeTransactionsRequest) returns (ListAlikeTransactionsResponse) {
     option (google.api.http) = {get: "/v1/transactions/{transaction_id}/alike"};
   }
 
-  // Links everything that ListLearntTransfers counts, and takes the categories off. A side whose other account has no records for those
-  // days is marked as a transfer that waits for its other side.
+  // Links what ListLearntTransfers counts, and takes the categories off: the pairs, or what has only one side here, which is marked as a transfer
+  // that waits for its other side.
   rpc LinkLearntTransfers(LinkLearntTransfersRequest) returns (LinkLearntTransfersResponse) {
     option (google.api.http) = {
       post: "/v1/transfers:linkLearnt"
@@ -137,8 +138,14 @@ service TransactionService {
     };
   }
 
-  // Undoes what was linked together, as UnlinkTransfer does for each, so Prospera never links those again. Leaves what is no longer linked
-  // as it was then, and what is on a closed account.
+  // Lists what Prospera linked together lately, the newest first, without what has been undone or changed since. Changes nothing.
+  rpc ListLinkedLots(ListLinkedLotsRequest) returns (ListLinkedLotsResponse) {
+    option (google.api.http) = {get: "/v1/transfers:lots"};
+  }
+
+  // Undoes what was linked together, as UnlinkTransfer does for each, so Prospera never links those again. Those a person said were like
+  // another are left as if nothing had been said of them. What was marked before its link was made waits again. Leaves what a person has changed since,
+  // and what is on a closed account.
   rpc UndoLinkedLot(UndoLinkedLotRequest) returns (UndoLinkedLotResponse) {
     option (google.api.http) = {
       post: "/v1/transfers:undoLot"
@@ -639,6 +646,33 @@ message LinkedLot {
   int32 waiting_count = 2;
   // What UndoLinkedLot takes to undo them; empty when there are none.
   string token = 3;
+  // When. Only given in a list of lots.
+  google.protobuf.Timestamp linked_at = 4;
+  // Why. Only given in a list of lots.
+  LinkedLotOrigin origin = 5;
+}
+
+// What Prospera linked transfers together for.
+enum LinkedLotOrigin {
+  // Not given.
+  LINKED_LOT_ORIGIN_UNSPECIFIED = 0;
+  // Transactions came in, from a file or by hand.
+  LINKED_LOT_ORIGIN_ARRIVED = 1;
+  // Someone asked for all it is sure of.
+  LINKED_LOT_ORIGIN_ASKED = 2;
+  // A person linked one, and it made these certain.
+  LINKED_LOT_ORIGIN_FOLLOWED = 3;
+  // A person said the same of these as of one of them.
+  LINKED_LOT_ORIGIN_ALIKE = 4;
+}
+
+// Asks for what was linked together lately.
+message ListLinkedLotsRequest {}
+
+// What was linked together.
+message ListLinkedLotsResponse {
+  // The latest ten that can still be undone, the newest first.
+  repeated LinkedLot lots = 1;
 }
 
 // Asks for the transfers that are certain from what people confirmed.
@@ -660,10 +694,12 @@ message LearntRoute {
   int32 count = 3;
   // How many of them have only one side here.
   int32 waiting_count = 4;
+  // Those with only one side here, the newest first.
+  repeated Transaction waiting = 5;
 }
 
-// Asks how many others say the same as a transaction.
-message CountAlikeTransactionsRequest {
+// Asks which others say the same as a transaction.
+message ListAlikeTransactionsRequest {
   // The transaction's id.
   string transaction_id = 1;
   // The id of the account they would go to or come from. May be left out.
@@ -671,13 +707,16 @@ message CountAlikeTransactionsRequest {
 }
 
 // The answer.
-message CountAlikeTransactionsResponse {
-  // How many there are, without the transaction itself.
-  int32 count = 1;
+message ListAlikeTransactionsResponse {
+  // The transactions, the newest first, without the one that was asked about.
+  repeated Transaction transactions = 1;
 }
 
 // Links the transfers that are certain from what people confirmed.
-message LinkLearntTransfersRequest {}
+message LinkLearntTransfersRequest {
+  // Whether to mark what has only one side here, instead of linking the pairs.
+  bool one_side = 1;
+}
 
 // The transfers were linked.
 message LinkLearntTransfersResponse {

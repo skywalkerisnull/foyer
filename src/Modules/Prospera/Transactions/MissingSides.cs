@@ -13,6 +13,7 @@ internal static class MissingSides
     /// <summary>
     /// The transactions that wait for an account with transactions of its own, once that account has records from after the few days a transfer takes, is
     /// closed, or ten days have gone by. One from before the account's opening date waits for nothing: its other side is in the opening balance.
+    /// Neither does one from before the records of an account that began as only a name, whose opening says nothing.
     /// </summary>
     public static Task<List<TransactionEntity>> FindAsync(ProsperaDbContext db, DateOnly today, CancellationToken ct)
     {
@@ -22,6 +23,7 @@ internal static class MissingSides
         return (from t in db.Transactions.AsNoTracking()
                 join a in db.Accounts on t.TransferAccountId equals a.Id
                 where a.Source == BalanceSource.Transactions && t.Date >= a.OpeningDate && !names.Contains(a.Id)
+                    && !(a.OpeningBalanceCents == 0 && t.Date < db.Transactions.Where(o => o.AccountId == a.Id).Min(o => (DateOnly?)o.Date))
                     && (t.Date < late || a.ClosedOn != null || db.Transactions.Any(o => o.AccountId == a.Id && o.Date > t.Date.AddDays(TransferMatcher.MaxDaysApart)))
                 orderby t.Date descending, t.Id
                 select t).ToListAsync(ct);

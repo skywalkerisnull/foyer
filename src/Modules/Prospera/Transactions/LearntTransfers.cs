@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Data;
@@ -11,17 +12,29 @@ internal sealed record LearntPlan(IReadOnlyList<LearntPair> Pairs, IReadOnlyList
     public bool IsEmpty => Pairs.Count + OneSided.Count == 0;
 }
 
+/// <summary>What people have said so far: where words went, and which part of a description is its words.</summary>
+internal sealed record Learnt(TransferWords Words, TransferRoutes Routes);
+
 /// <summary>Reads what is needed to say which transfers are certain from those people confirmed. Changes nothing.</summary>
 internal static class LearntTransfers
 {
-    /// <summary>Where words have gone, by what people linked, marked and undid.</summary>
-    public static async Task<TransferRoutes> RoutesAsync(ProsperaDbContext db, CancellationToken ct)
+    /// <summary>What tells a reference from a number that says where the money went.</summary>
+    public static async Task<TransferWords> WordsAsync(ProsperaDbContext db, CancellationToken ct) =>
+        new((await db.Transactions.Where(t => Regex.IsMatch(t.MatchText, "[0-9]")).GroupBy(t => new { t.AccountId, MoneyIn = t.AmountCents > 0, t.MatchText })
+                .Select(g => new { g.Key, Times = g.Count() }).ToListAsync(ct))
+            .Select(g => (g.Key.AccountId, g.Key.MoneyIn, g.Key.MatchText, g.Times)));
+
+    /// <summary>
+    /// Where words have gone, by what people linked, marked and undid. Only a side that a person chose teaches: one that came for a person's mark may have come
+    /// for something else. A transaction that is sorted as something else, split, or pays a bill, speaks against its words.
+    /// </summary>
+    public static async Task<Learnt> ReadAsync(ProsperaDbContext db, CancellationToken ct)
     {
-        var routes = new TransferRoutes();
+        var (words, routes) = (await WordsAsync(db, ct), new TransferRoutes());
         var linked = await (from t in db.Transactions
-                            where t.TransferId != null
+                            where t.TransferId != null && (t.LinkedBy == LinkSource.None || t.LinkedBy == LinkSource.Person)
                             join o in db.Transactions on t.TransferId equals o.TransferId
-                            where o.Id != t.Id && (t.LinkedBy == LinkSource.None || t.LinkedBy == LinkSource.Person || o.LinkedBy == LinkSource.None || o.LinkedBy == LinkSource.Person)
+                            where o.Id != t.Id
                             group t.Date by new { t.AccountId, MoneyIn = t.AmountCents > 0, t.MatchText, Other = o.AccountId } into g
                             select new { g.Key, Times = g.Count(), Last = g.Max() }).ToListAsync(ct);
         // What waits for its other side, or goes to an account without transactions, such as super.
@@ -29,63 +42,68 @@ internal static class LearntTransfers
                             where t.TransferAccountId != null && t.TransferId == null && (t.LinkedBy == LinkSource.None || t.LinkedBy == LinkSource.Person)
                             group t.Date by new { t.AccountId, MoneyIn = t.AmountCents > 0, t.MatchText, Other = t.TransferAccountId!.Value } into g
                             select new { g.Key, Times = g.Count(), Last = g.Max() }).ToListAsync(ct);
-        foreach (var way in linked.Concat(marked)) routes.Confirmed(way.Key.AccountId, way.Key.MoneyIn, PaymentLinker.Words(way.Key.MatchText), way.Key.Other, way.Times, way.Last);
-        if (routes.IsEmpty) return routes;
-        var undone = await db.Transactions.Where(t => t.LinkedBy == LinkSource.Undone).GroupBy(t => new { t.AccountId, MoneyIn = t.AmountCents > 0, t.MatchText })
-            .Select(g => new { g.Key, Times = g.Count() }).ToListAsync(ct);
-        foreach (var way in undone) routes.Against(way.Key.AccountId, way.Key.MoneyIn, PaymentLinker.Words(way.Key.MatchText), way.Times);
-        return routes;
+        foreach (var way in linked.Concat(marked)) routes.Confirmed(way.Key.AccountId, way.Key.MoneyIn, words.Of(way.Key.AccountId, way.Key.MoneyIn, way.Key.MatchText), way.Key.Other, way.Times, way.Last);
+        if (routes.IsEmpty) return new(words, routes);
+        var against = await db.Transactions.Where(t => t.TransferId == null && t.TransferAccountId == null
+                && (t.LinkedBy == LinkSource.Undone || t.IsSplit || (t.CategoryId != null && t.CategorisedBy != CategorySource.Bank)
+                    || db.RecurringItems.Any(i => i.AccountId == t.AccountId && i.Kind != RecurringKind.Transfer && i.MatchText != "" && t.MatchText.Contains(i.MatchText))))
+            .GroupBy(t => new { t.AccountId, MoneyIn = t.AmountCents > 0, t.MatchText }).Select(g => new { g.Key, Times = g.Count() }).ToListAsync(ct);
+        foreach (var way in against) routes.Against(way.Key.AccountId, way.Key.MoneyIn, words.Of(way.Key.AccountId, way.Key.MoneyIn, way.Key.MatchText), way.Times);
+        return new(words, routes);
     }
 
     /// <summary>What is certain among everything that isn't linked yet, however old.</summary>
-    /// <param name="only">The transactions to mark one side of, where only those can have become certain; null for every one.</param>
+    /// <param name="only">The transactions that just came: only pairs with one of them, and only their sides alone; null for everything.</param>
     /// <param name="said">Words on an account that a person says now aren't a refund's.</param>
     public static async Task<LearntPlan> PlanAsync(
-        ProsperaDbContext db, TransferRoutes routes, IReadOnlyCollection<Guid>? only, CancellationToken ct, (Guid AccountId, string Words)? said = null)
+        ProsperaDbContext db, Learnt learnt, IReadOnlyCollection<Guid>? only, CancellationToken ct, (Guid AccountId, string Words)? said = null)
     {
+        var routes = learnt.Routes;
         if (routes.IsEmpty) return LearntPlan.Nothing;
         var free = await TransferCandidates.FreeAsync(db, ct);
         var waiting = await TransferCandidates.WaitingAsync(db, ct);
         var ids = free.Select(c => c.Id).Concat(waiting.SelectMany(w => new[] { w.OutId, w.InId })).Distinct().ToArray();
-        var rows = ids.Length == 0 ? [] : await SidesAsync(db.Transactions.Where(t => ids.Contains(t.Id)), ct);
+        var rows = ids.Length == 0 ? [] : await SidesAsync(db.Transactions.Where(t => ids.Contains(t.Id)), learnt.Words, ct);
         LeaveToWaiting(rows, waiting);
         var (pairs, open) = RouteMatcher.Pair(rows, routes);
         if (pairs.Count > 0)
         {
             // Only now, because it reads every purchase. Refusing some can only leave fewer pairs.
-            await RefuseRefundsAsync(db, rows, said, ct);
+            await RefuseRefundsAsync(db, rows, learnt.Words, said, ct);
             (pairs, open) = RouteMatcher.Pair(rows, routes);
         }
 
-        return new(pairs, await OneSidedAsync(db, routes, only, [.. open, .. pairs.SelectMany(p => new[] { p.OutId, p.InId })], said, ct));
+        var alone = await OneSidedAsync(db, learnt, only, [.. open, .. pairs.SelectMany(p => new[] { p.OutId, p.InId })], said, ct);
+        return new(only is null ? pairs : [.. pairs.Where(p => only.Contains(p.OutId) || only.Contains(p.InId))], alone);
     }
 
     /// <summary>The others that say the same as one transaction: in its account, the same way, with its words, not a transfer, and refused by nothing.</summary>
-    public static async Task<IReadOnlyList<Guid>> AlikeAsync(ProsperaDbContext db, TransactionEntity one, CancellationToken ct)
+    public static async Task<IReadOnlyList<Guid>> AlikeAsync(ProsperaDbContext db, TransactionEntity one, TransferWords words, CancellationToken ct)
     {
-        var words = PaymentLinker.Words(one.MatchText);
-        if (words.Length == 0 || one.AmountCents == 0) return [];
         var moneyIn = one.AmountCents > 0;
+        var says = words.Of(one.AccountId, moneyIn, one.MatchText);
+        if (says.Length == 0 || one.AmountCents == 0) return [];
         var free = db.Transactions.AsNoTracking().Where(t => t.AccountId == one.AccountId && t.Id != one.Id && t.AmountCents != 0 && t.AmountCents > 0 == moneyIn
             && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit && t.LinkedBy != LinkSource.Undone && (t.CategoryId == null || t.CategorisedBy == CategorySource.Bank));
         // The descriptions first: an account has far fewer of them with these words than transactions.
-        var texts = (await free.Select(t => t.MatchText).Distinct().ToListAsync(ct)).Where(text => PaymentLinker.Words(text) == words).ToArray();
+        var texts = (await free.Select(t => t.MatchText).Distinct().ToListAsync(ct)).Where(text => words.Of(one.AccountId, moneyIn, text) == says).ToArray();
         if (texts.Length == 0) return [];
         var alike = await free.Where(t => texts.Contains(t.MatchText)).ToListAsync(ct);
-        var refunds = await RefundDoubt.MayBeRefundsAsync(db, alike, ct, (one.AccountId, words));
+        var refunds = await RefundDoubt.MayBeRefundsAsync(db, alike, words, ct, (one.AccountId, says));
         return [.. alike.Where(t => !refunds.Contains(t.Id)).Select(t => t.Id)];
     }
 
     /// <summary>What can be done with those once a person says where one of them went: nothing with one that has two answers, or whose other side should be there.</summary>
     public static async Task<LearntPlan> AlikePlanAsync(ProsperaDbContext db, TransactionEntity one, Guid other, CancellationToken ct)
     {
-        var alike = (await AlikeAsync(db, one, ct)).ToHashSet();
+        var learnt = await ReadAsync(db, ct);
+        var alike = (await AlikeAsync(db, one, learnt.Words, ct)).ToHashSet();
         if (alike.Count == 0) return LearntPlan.Nothing;
-        var routes = await RoutesAsync(db, ct);
-        var words = PaymentLinker.Words(one.MatchText);
-        routes.Said(new(one.Id, one.AccountId, one.Date, one.AmountCents, words), other);
-        var plan = await PlanAsync(db, routes, alike, ct, (one.AccountId, words));
-        return new([.. plan.Pairs.Where(p => alike.Contains(p.OutId) || alike.Contains(p.InId))], [.. plan.OneSided.Where(s => alike.Contains(s.Id))]);
+        var words = learnt.Words.Of(one.AccountId, one.AmountCents > 0, one.MatchText);
+        learnt.Routes.Said(new(one.Id, one.AccountId, one.Date, one.AmountCents, words), other);
+        var plan = await PlanAsync(db, learnt, alike, ct, (one.AccountId, words));
+        var reason = $"someone said so of one like it, on {PaymentLinker.Day(one.Date)}";
+        return new([.. plan.Pairs.Select(p => p with { Reason = reason })], [.. plan.OneSided.Select(s => s with { Reason = reason })]);
     }
 
     /// <summary>
@@ -105,16 +123,17 @@ internal static class LearntTransfers
         for (var i = 0; i < rows.Count; i++) if (held.Contains(rows[i].Id)) rows[i] = rows[i] with { Refused = true };
     }
 
-    private static async Task RefuseRefundsAsync(ProsperaDbContext db, List<TransferSide> rows, (Guid AccountId, string Words)? said, CancellationToken ct)
+    private static async Task RefuseRefundsAsync(ProsperaDbContext db, List<TransferSide> rows, TransferWords words, (Guid AccountId, string Words)? said, CancellationToken ct)
     {
         var arrived = rows.Where(r => r.AmountCents > 0 && r.WaitsFor is null && !r.Refused).Select(r => r.Id).ToArray();
-        var refunds = await RefundDoubt.MayBeRefundsAsync(db, await db.Transactions.AsNoTracking().Where(t => arrived.Contains(t.Id)).ToListAsync(ct), ct, said);
+        var refunds = await RefundDoubt.MayBeRefundsAsync(db, await db.Transactions.AsNoTracking().Where(t => arrived.Contains(t.Id)).ToListAsync(ct), words, ct, said);
         for (var i = 0; i < rows.Count; i++) if (refunds.Contains(rows[i].Id)) rows[i] = rows[i] with { Refused = true };
     }
 
     private static async Task<IReadOnlyList<LearntSide>> OneSidedAsync(
-        ProsperaDbContext db, TransferRoutes routes, IReadOnlyCollection<Guid>? only, HashSet<Guid> open, (Guid AccountId, string Words)? said, CancellationToken ct)
+        ProsperaDbContext db, Learnt learnt, IReadOnlyCollection<Guid>? only, HashSet<Guid> open, (Guid AccountId, string Words)? said, CancellationToken ct)
     {
+        var routes = learnt.Routes;
         var ways = routes.AlwaysTo;
         if (ways.Count == 0) return [];
         var targets = ways.SelectMany(w => w).Distinct().ToArray();
@@ -138,19 +157,19 @@ internal static class LearntTransfers
                 rows = rows.Where(t => t.Date < before || t.Date >= from);
             }
 
-            found.AddRange(RouteMatcher.OneSided(await SidesAsync(rows, ct), routes, open, recorded));
+            found.AddRange(RouteMatcher.OneSided(await SidesAsync(rows, learnt.Words, ct), routes, open, recorded));
         }
 
         if (found.Count == 0) return found;
         var marked = found.Select(f => f.Id).ToArray();
-        var refunds = await RefundDoubt.MayBeRefundsAsync(db, await db.Transactions.AsNoTracking().Where(t => marked.Contains(t.Id) && t.AmountCents > 0).ToListAsync(ct), ct, said);
+        var refunds = await RefundDoubt.MayBeRefundsAsync(db, await db.Transactions.AsNoTracking().Where(t => marked.Contains(t.Id) && t.AmountCents > 0).ToListAsync(ct), learnt.Words, ct, said);
         return [.. found.Where(f => !refunds.Contains(f.Id))];
     }
 
-    private static async Task<List<TransferSide>> SidesAsync(IQueryable<TransactionEntity> rows, CancellationToken ct) =>
+    private static async Task<List<TransferSide>> SidesAsync(IQueryable<TransactionEntity> rows, TransferWords words, CancellationToken ct) =>
     [
         .. (await rows.Select(t => new { t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText, t.TransferAccountId, t.IsSplit, t.LinkedBy, t.CategoryId, t.CategorisedBy }).ToListAsync(ct))
-            .Select(t => new TransferSide(t.Id, t.AccountId, t.Date, t.AmountCents, PaymentLinker.Words(t.MatchText),
+            .Select(t => new TransferSide(t.Id, t.AccountId, t.Date, t.AmountCents, words.Of(t.AccountId, t.AmountCents > 0, t.MatchText),
                 t.IsSplit || t.LinkedBy == LinkSource.Undone || (t.CategoryId is not null && t.CategorisedBy != CategorySource.Bank), t.TransferAccountId)),
     ];
 }

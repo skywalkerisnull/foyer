@@ -232,16 +232,20 @@ public sealed partial class ProsperaApiClient(HttpClient http)
     public async Task<IReadOnlyList<LearntRoute>> ListLearntTransfersAsync(CancellationToken ct = default) =>
         (await SendAsync<ListLearntTransfersResponse>(HttpMethod.Get, "v1/transfers:learnt", null, ct)).Routes;
 
-    public Task<LinkedLot> LinkLearntTransfersAsync(CancellationToken ct = default) =>
-        SendAsync<LinkedLot>(HttpMethod.Post, "v1/transfers:linkLearnt", new LinkLearntTransfersRequest(), ct);
+    public Task<LinkedLot> LinkLearntTransfersAsync(bool oneSide, CancellationToken ct = default) =>
+        SendAsync<LinkedLot>(HttpMethod.Post, "v1/transfers:linkLearnt", new LinkLearntTransfersRequest { OneSide = oneSide }, ct);
 
     /// <summary>Returns how many transfers were undone.</summary>
     public async Task<int> UndoLinkedLotAsync(string token, CancellationToken ct = default) =>
         (await SendAsync<UndoLinkedLotResponse>(HttpMethod.Post, "v1/transfers:undoLot", new UndoLinkedLotRequest { Token = token }, ct)).Count;
 
-    /// <summary>How many others say the same as a transaction, and could go to or come from an account when one is given.</summary>
-    public async Task<int> CountAlikeTransactionsAsync(string transactionId, string? accountId = null, CancellationToken ct = default) =>
-        (await SendAsync<CountAlikeTransactionsResponse>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(transactionId)}/alike{Query(("account_id", accountId ?? ""))}", null, ct)).Count;
+    /// <summary>The others that say the same as a transaction, and could go to or come from an account when one is given.</summary>
+    public async Task<IReadOnlyList<Transaction>> ListAlikeTransactionsAsync(string transactionId, string? accountId = null, CancellationToken ct = default) =>
+        (await SendAsync<ListAlikeTransactionsResponse>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(transactionId)}/alike{Query(("account_id", accountId ?? ""))}", null, ct)).Transactions;
+
+    /// <summary>What Prospera linked together lately and can still be undone.</summary>
+    public async Task<IReadOnlyList<LinkedLot>> ListLinkedLotsAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListLinkedLotsResponse>(HttpMethod.Get, "v1/transfers:lots", null, ct)).Lots;
 
     /// <summary>Returns the transaction, and the others that were marked with it.</summary>
     public Task<MarkTransferToAccountResponse> MarkTransferToAccountAsync(MarkTransferToAccountRequest request, CancellationToken ct = default) =>

@@ -20,7 +20,10 @@ internal static class TransferForms
             Back(context, await api.LinkUnambiguousTransfersAsync(ct)));
 
         app.MapForm("/prospera/transfers/link-sure", Page, async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
-            Back(context, lot: await api.LinkLearntTransfersAsync(ct)));
+            Back(context, lot: await api.LinkLearntTransfersAsync(oneSide: false, ct)));
+
+        app.MapForm("/prospera/transfers/mark-sure", Page, async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
+            Back(context, lot: await api.LinkLearntTransfersAsync(oneSide: true, ct)));
 
         app.MapForm("/prospera/transfers/undo-lot", Page, async (HttpContext context, [FromForm] string? token, ProsperaApiClient api, CancellationToken ct) =>
             Back(context, undone: await api.UndoLinkedLotAsync(token ?? "", ct)));

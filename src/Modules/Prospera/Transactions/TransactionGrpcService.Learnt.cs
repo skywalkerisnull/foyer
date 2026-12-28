@@ -1,4 +1,4 @@
-using System.Globalization;
+using Google.Protobuf.WellKnownTypes;
 using Microsoft.AspNetCore.Authorization;
 using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
@@ -16,7 +16,7 @@ public sealed partial class TransactionGrpcService
     public override async Task<ListLearntTransfersResponse> ListLearntTransfers(ListLearntTransfersRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var plan = await LearntTransfers.PlanAsync(db, await LearntTransfers.RoutesAsync(db, ct), null, ct);
+        var plan = await LearntTransfers.PlanAsync(db, await LearntTransfers.ReadAsync(db, ct), null, ct);
         var response = new ListLearntTransfersResponse();
         if (plan.IsEmpty) return response;
         var ids = plan.Pairs.SelectMany(p => new[] { p.OutId, p.InId }).Concat(plan.OneSided.Select(s => s.Id)).ToArray();
@@ -27,10 +27,18 @@ public sealed partial class TransactionGrpcService
         response.Routes.AddRange(ways.GroupBy(w => (w.From, w.To))
             .Select(g => new LearntRoute { FromAccountId = g.Key.From.ToString(), ToAccountId = g.Key.To.ToString(), Count = g.Count(), WaitingCount = g.Count(w => w.Waits) })
             .OrderByDescending(r => r.Count).ThenBy(r => r.FromAccountId, StringComparer.Ordinal).ThenBy(r => r.ToAccountId, StringComparer.Ordinal));
+        // What is taken by its words alone is shown, each one, before anyone says yes to it.
+        var other = plan.OneSided.ToDictionary(o => o.Id, o => o.OtherAccountId.ToString());
+        foreach (var side in await NewestAsync([.. other.Keys], ct))
+        {
+            var (from, to) = side.AmountCents < 0 ? (side.AccountId, other[Guid.Parse(side.Id)]) : (other[Guid.Parse(side.Id)], side.AccountId);
+            response.Routes.Single(r => r.FromAccountId == from && r.ToAccountId == to).Waiting.Add(side);
+        }
+
         return response;
     }
 
-    public override async Task<CountAlikeTransactionsResponse> CountAlikeTransactions(CountAlikeTransactionsRequest request, ServerCallContext context)
+    public override async Task<ListAlikeTransactionsResponse> ListAlikeTransactions(ListAlikeTransactionsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
         var read = new Fields();
@@ -38,10 +46,20 @@ public sealed partial class TransactionGrpcService
         var accountId = read.OptionalId("account_id", request.AccountId);
         read.ThrowIfInvalid();
         var one = await db.Transactions.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct) ?? throw RpcErrors.NotFound("Transaction");
-        if (accountId is not { } other) return new() { Count = (await LearntTransfers.AlikeAsync(db, one, ct)).Count };
-        var plan = await LearntTransfers.AlikePlanAsync(db, one, other, ct);
-        return new() { Count = plan.Pairs.Count + plan.OneSided.Count };
+        var words = await LearntTransfers.WordsAsync(db, ct);
+        var alike = await LearntTransfers.AlikeAsync(db, one, words, ct);
+        if (accountId is { } other && alike.Count > 0)
+        {
+            var plan = await LearntTransfers.AlikePlanAsync(db, one, other, ct);
+            var goes = plan.Pairs.SelectMany(p => new[] { p.OutId, p.InId }).Concat(plan.OneSided.Select(s => s.Id)).ToHashSet();
+            alike = [.. alike.Where(goes.Contains)];
+        }
+
+        return new() { Transactions = { await NewestAsync(alike, ct) } };
     }
+
+    private async Task<IReadOnlyList<Transaction>> NewestAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => ids.Count == 0 ? []
+        : await ToMessagesAsync(await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.Id)).OrderByDescending(t => t.Date).ThenByDescending(t => t.Id).ToListAsync(ct), ct);
 
     /// <summary>
     /// The account of a person's that isn't here yet and is only a name, made when there is none. It opens on the day of the oldest transaction there is, so that what
@@ -70,55 +88,86 @@ public sealed partial class TransactionGrpcService
     public override async Task<LinkLearntTransfersResponse> LinkLearntTransfers(LinkLearntTransfersRequest request, ServerCallContext context)
     {
         await current.RequireAsync(context.CancellationToken);
-        return new() { Lot = await linker.LinkLearntAsync(context.CancellationToken) };
+        return new() { Lot = await linker.LinkLearntAsync(request.OneSide, context.CancellationToken) };
+    }
+
+    private const int LotsListed = 10;
+
+    public override async Task<ListLinkedLotsResponse> ListLinkedLots(ListLinkedLotsRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var lots = await db.LinkLots.AsNoTracking().Where(l => db.Transactions.Any(t => t.LinkLotId == l.Id)).OrderByDescending(l => l.At).ThenByDescending(l => l.Id).Take(LotsListed).ToListAsync(ct);
+        var response = new ListLinkedLotsResponse();
+        foreach (var lot in lots)
+        {
+            var left = await LeftOfAsync(lot, tracked: false, ct);
+            if (left.Count == 0) continue;
+            response.Lots.Add(new LinkedLot
+            {
+                Count = left.Count, WaitingCount = left.Marked.Count, Token = lot.Id.ToString(), LinkedAt = Timestamp.FromDateTimeOffset(lot.At),
+                Origin = lot.Origin switch
+                {
+                    LinkLotOrigin.Arrived => LinkedLotOrigin.Arrived,
+                    LinkLotOrigin.Asked => LinkedLotOrigin.Asked,
+                    LinkLotOrigin.Followed => LinkedLotOrigin.Followed,
+                    _ => LinkedLotOrigin.Alike,
+                },
+            });
+        }
+
+        return response;
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
     public override async Task<UndoLinkedLotResponse> UndoLinkedLot(UndoLinkedLotRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var parts = request.Token.Split('-');
-        if (parts.Length != 2 || !long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var first)
-            || !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var last))
-        {
-            throw RpcErrors.Invalid("token", "This isn't something Prospera linked together.");
-        }
-
+        var id = RpcErrors.ParseId("token", request.Token);
         await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var accounts = await db.LockAccountsAsync(await db.Accounts.Select(a => a.Id).ToListAsync(ct), ct);
-        // The change record says which they were. A link has an id of its own, so one that was undone and made again isn't among them.
-        var made = await db.Changes.Where(c => c.Id >= first && c.Id <= last
-                && ((c.RecordType == RecordTypes.Transfer && c.Action == PaymentLinker.Linked) || (c.RecordType == RecordTypes.Transaction && c.Action == PaymentLinker.Marked))
-                && c.Fields.Any(f => f.Field == PaymentLinker.By && f.New == PaymentLinker.Name))
-            .Select(c => new { c.RecordType, c.RecordId }).ToListAsync(ct);
-        var transferIds = made.Where(c => c.RecordType == RecordTypes.Transfer).Select(c => (Guid?)c.RecordId).ToArray();
-        var markedIds = made.Where(c => c.RecordType == RecordTypes.Transaction).Select(c => c.RecordId).ToArray();
-        // Nothing on a closed account changes.
-        var linked = (await db.Transactions.Where(t => transferIds.Contains(t.TransferId)).ToListAsync(ct))
-            .GroupBy(t => t.TransferId).Where(p => p.All(t => accounts[t.AccountId].ClosedOn is null)).SelectMany(p => p).ToList();
-        // A mark has no id of its own: one that was undone and made again since has a later change.
-        var marked = (await db.Transactions.Where(t => markedIds.Contains(t.Id) && t.TransferId == null && t.TransferAccountId != null
-                && !db.Changes.Any(c => c.RecordId == t.Id && c.Id > last && (c.Action == PaymentLinker.Marked || c.Action == "unlinked"))).ToListAsync(ct))
-            .Where(t => accounts[t.AccountId].ClosedOn is null).ToList();
-        await TransferLinks.ClearAsync(db, changes, linked, accounts, ct, undone: true);
-        await UnmarkAsync(marked, accounts, ct);
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        return new() { Count = linked.Count / 2 + marked.Count };
-    }
-
-    /// <summary>Undoes marks on transactions whose other side isn't here. Their own accounts are locked.</summary>
-    private async Task UnmarkAsync(IReadOnlyList<TransactionEntity> rows, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
-    {
-        if (rows.Count == 0) return;
-        foreach (var row in rows)
+        var lot = await db.LinkLots.AsNoTracking().SingleOrDefaultAsync(l => l.Id == id, ct) ?? throw RpcErrors.NotFound("What was linked");
+        var left = await LeftOfAsync(lot, tracked: true, ct);
+        // Those a person said were like another may only have been said of the wrong account: they can be said again.
+        var forGood = lot.Origin != LinkLotOrigin.Alike;
+        await TransferLinks.ClearAsync(db, changes, left.Linked, accounts, ct, undone: forGood, waiting: left.WaitAgain);
+        if (left.Marked.Count > 0)
         {
-            changes.Record(RecordTypes.Transaction, row.Id, "unlinked", [new("transfer_account", accounts[row.TransferAccountId!.Value].Name, null)]);
-            (row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (null, LinkSource.Undone, "");
+            foreach (var row in left.Marked)
+            {
+                changes.Record(RecordTypes.Transaction, row.Id, "unlinked", [new("transfer_account", accounts[row.TransferAccountId!.Value].Name, null)]);
+                (row.TransferAccountId, row.LinkedBy, row.LinkedReason, row.LinkLotId) = (null, forGood ? LinkSource.Undone : LinkSource.None, "", null);
+            }
+
+            await PaymentSettler.DissolveAsync(db, changes, left.Marked, ct);
+            await ClearedCategories.RestoreAsync(db, changes, left.Marked, ct);
         }
 
-        await PaymentSettler.DissolveAsync(db, changes, rows, ct);
-        await ClearedCategories.RestoreAsync(db, changes, rows, ct);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return new() { Count = left.Count };
+    }
+
+    /// <summary>What a lot still has that nobody changed since, and is on open accounts.</summary>
+    /// <param name="Linked">Both sides of each of its links.</param>
+    /// <param name="WaitAgain">Those of them that were marked before, by a person or an earlier lot.</param>
+    /// <param name="Marked">What it marked that still waits.</param>
+    private sealed record LeftOfLot(IReadOnlyList<TransactionEntity> Linked, IReadOnlyCollection<Guid> WaitAgain, IReadOnlyList<TransactionEntity> Marked)
+    {
+        public int Count => (Linked.Count / 2) + Marked.Count;
+    }
+
+    private async Task<LeftOfLot> LeftOfAsync(LinkLotEntity lot, bool tracked, CancellationToken ct)
+    {
+        var transactions = tracked ? db.Transactions : db.Transactions.AsNoTracking();
+        var open = transactions.Where(t => db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null));
+        var made = await open.Where(t => t.LinkLotId == lot.Id && (t.TransferId != null || t.TransferAccountId != null)).ToListAsync(ct);
+        var ids = made.Where(t => t.TransferId is not null).Select(t => t.TransferId).Distinct().ToArray();
+        var sides = await open.Where(t => ids.Contains(t.TransferId)).ToListAsync(ct);
+        var others = sides.Select(s => s.LinkLotId).OfType<Guid>().Distinct().ToArray();
+        var later = await db.LinkLots.Where(l => others.Contains(l.Id) && l.Id != lot.Id && l.At > lot.At).Select(l => l.Id).ToListAsync(ct);
+        // One it only marked, and that a later lot found the other side of, is that lot's to undo.
+        var pairs = sides.GroupBy(s => s.TransferId).Where(p => p.Count() == 2 && !p.Any(s => s.LinkLotId is { } its && later.Contains(its))).ToList();
+        return new([.. pairs.SelectMany(p => p)], [.. pairs.SelectMany(p => p).Where(s => s.LinkLotId != lot.Id).Select(s => s.Id)], [.. made.Where(t => t.TransferId is null)]);
     }
 }

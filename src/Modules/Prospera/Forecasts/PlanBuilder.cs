@@ -192,6 +192,8 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                 continue;
             }
 
+            gaps.Add(new(ForecastGapKind.TransfersFromHistory, item.Name,
+                $"{outside[comes ? from : to]} has no transactions here, so this is taken as money {(comes ? "from" : "to")} outside. {(comes ? "" : "What it saves isn't in the figures. ")}Import that account's transactions to forecast it too.", comes ? to : from, item.Id));
             if (Standing(comes ? sent with { Kind = FlowKind.Income, Account = to, ToAccount = null } : sent with { Kind = FlowKind.Bill, ToAccount = null }, still, paidDown, budgets) is not { } kept) continue;
             flows.AddRange(Without(item.Schedule, skipped.GetValueOrDefault(item.Id, [])).SelectMany(s => Stepped(kept with { Schedule = s }, item, start)));
         }

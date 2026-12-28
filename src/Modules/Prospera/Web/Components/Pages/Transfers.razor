@@ -1,6 +1,7 @@
 @page "/prospera/transfers"
 @inject ProsperaApiClient Api
 @inject PageState State
+@inject Prospera.Server.Infrastructure.HouseholdClock Clock
 @using System.Globalization
 @if (names is null) { return; } @* still loading *@
 @if (asked.Show.Length > 0) { <a class="back" href="@TransfersAsked.Page"><Icon Name="left" />Transfers</a> }
@@ -25,10 +26,34 @@
 }
 @if (State.Refused is null && Undone is { } undone)
 {
-    <Notice Icon="check"><p>@(undone switch { 0 => "There was nothing left to undo.", 1 => "1 transfer undone.", _ => $"{undone:N0} transfers undone." })@(undone > 0 ? " Prospera won't link the same ones again." : "")</p></Notice>
+    <Notice Icon="check"><p>@(undone switch { 0 => "There was nothing left to undo.", 1 => "1 transfer undone.", _ => $"{undone:N0} transfers undone." })@(undone > 0 ? " Prospera won't link them again by itself." : "")</p></Notice>
 }
 @if (asked.Show is TransfersAsked.Confirmed or TransfersAsked.Linked)
 {
+    @if (lots.Count > 0)
+    {
+        <section class="sheet">
+            <section class="part" id="lots">
+                <h2>Linked together<Explain Label="What undoing these does">All of one lot goes back to how it was, categories too. What you have changed since stays.</Explain></h2>
+                <ul class="rows">
+                    @foreach (var lot in lots)
+                    {
+                        <li>
+                            <div class="row-main"><span class="row-name">@(lot.Count == 1 ? "1 transfer" : $"{lot.Count:N0} transfers")</span><span class="row-meta">@For(lot), @When(lot)</span></div>
+                            @if (State.MayChange)
+                            {
+                                <form method="post" action="@UndoLot" hx-post="@UndoLot" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                                    <AntiforgeryToken />
+                                    <input type="hidden" name="token" value="@lot.Token" />
+                                    <button class="btn" type="submit" aria-label="@($"Undo the {lot.Count:N0} from {For(lot).ToLowerInvariant()}")">Undo</button>
+                                </form>
+                            }
+                        </li>
+                    }
+                </ul>
+            </section>
+        </section>
+    }
     <section class="sheet">
         @if (linkedRows.Count == 0) { <p class="part">None yet.</p> }
         @foreach (var month in linkedRows.GroupBy(t => (DateOf(t).Year, DateOf(t).Month)))
@@ -47,7 +72,7 @@
 else
 {
     <section class="sheet">
-        @if (sure.Count > 0 && asked.Show.Length == 0)
+        @if (SureCount > 0)
         {
             <section class="part" id="sure">
                 <div class="part-head">
@@ -61,17 +86,43 @@ else
                     }
                 </div>
                 <ul class="rows">
-                    @foreach (var route in sure)
+                    @foreach (var route in sure.Where(r => r.Count > r.WaitingCount))
                     {
                         <li>
                             <div class="row-main">
                                 <span class="row-name">@names.AccountName(route.FromAccountId) to @names.AccountName(route.ToAccountId)</span>
-                                @if (route.WaitingCount > 0) { <span class="row-meta">@(route.WaitingCount == route.Count ? "Only one side is here" : $"{route.WaitingCount:N0} with only one side here")</span> }
                             </div>
-                            <span class="amount">@route.Count.ToString("N0", CultureInfo.InvariantCulture)</span>
+                            <span class="amount">@((route.Count - route.WaitingCount).ToString("N0", CultureInfo.InvariantCulture))</span>
                         </li>
                     }
                 </ul>
+            </section>
+        }
+        @if (AloneCount > 0)
+        {
+            <section class="part" id="one-side">
+                <div class="part-head">
+                    <h2>@(AloneCount == 1 ? "1 that may be a transfer" : $"{AloneCount:N0} that may be transfers")<Explain Label="Why Prospera asks about these">The same words went to that account at least three times before, and never anywhere else. The other account's file isn't here for those days, so only the words say it. Look through them first.</Explain></h2>
+                    @if (State.MayChange)
+                    {
+                        <form method="post" action="@MarkSure" hx-post="@MarkSure" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                            <AntiforgeryToken />
+                            <button class="btn" type="submit">@(AloneCount == 1 ? "It is a transfer" : $"All {AloneCount:N0} are transfers")</button>
+                        </form>
+                    }
+                </div>
+                @foreach (var route in sure.Where(r => r.WaitingCount > 0))
+                {
+                    <details open="@(route.WaitingCount <= TransfersAsked.Few)">
+                        <summary>@names.AccountName(route.FromAccountId) to @names.AccountName(route.ToAccountId): @route.WaitingCount.ToString("N0", CultureInfo.InvariantCulture)</summary>
+                        <ul class="rows">
+                            @foreach (var side in route.Waiting)
+                            {
+                                <li><div class="row-main"><a class="row-name" href="@($"/prospera/transactions/{side.Id}")">@side.Description</a><span class="row-meta">@DayText.Short(side.Date)</span></div><Money Cents="side.AmountCents" /></li>
+                            }
+                        </ul>
+                    </details>
+                }
             </section>
         }
         @if (Shows(TransfersAsked.Clear, clear.Count))
@@ -202,7 +253,25 @@ else
 
     private string LinkSure => "/prospera/transfers/link-sure" + Context.Request.QueryString;
     private string UndoLot => "/prospera/transfers/undo-lot" + Context.Request.QueryString;
-    private int SureCount => sure.Sum(r => r.Count);
+    private string MarkSure => "/prospera/transfers/mark-sure" + Context.Request.QueryString;
+    private int SureCount => sure.Sum(r => r.Count - r.WaitingCount);
+    private int AloneCount => sure.Sum(r => r.WaitingCount);
+    /// <summary>What was linked together lately and can be undone together.</summary>
+    private IReadOnlyList<LinkedLot> lots = [];
+
+    private string When(LinkedLot lot)
+    {
+        var at = Clock.Local(lot.LinkedAt.ToDateTimeOffset());
+        return $"{DayText.Short(DateOnly.FromDateTime(at))}, {DayText.Time(at)}";
+    }
+
+    private static string For(LinkedLot lot) => lot.Origin switch
+    {
+        LinkedLotOrigin.Arrived => "When new transactions came in",
+        LinkedLotOrigin.Asked => "When you asked for all it was sure of",
+        LinkedLotOrigin.Followed => "After one of you linked one like them",
+        _ => "Said to be the same as another",
+    };
 
     private string Title => asked.Show switch
     {
@@ -222,7 +291,9 @@ else
         var (loading, suggesting, listing, linking) = (HouseholdNames.LoadAsync(Api, ct), Api.ListTransferSuggestionsAsync(ct), ListAsync(TransferLinker.Person, TransfersAsked.Confirmed), ListAsync(TransferLinker.Prospera, TransfersAsked.Linked));
         var (lost, joining) = (Api.ListMissingSidesAsync(ct), Api.ListJoinedPaymentsAsync(ct));
         var learning = asked.Show.Length == 0 ? Api.ListLearntTransfersAsync(ct) : Task.FromResult<IReadOnlyList<LearntRoute>>([]);
-        await Task.WhenAll(loading, suggesting, listing, linking, lost, joining, learning);
+        var lately = asked is { Show: TransfersAsked.Linked, PageToken.Length: 0 } ? Api.ListLinkedLotsAsync(ct) : Task.FromResult<IReadOnlyList<LinkedLot>>([]);
+        await Task.WhenAll(loading, suggesting, listing, linking, lost, joining, learning, lately);
+        lots = await lately;
         sure = await learning;
         joined = await joining;
         together = joined.SelectMany(p => p.Left.Concat(p.Arrived)).Select(s => s.TransactionId).ToHashSet();

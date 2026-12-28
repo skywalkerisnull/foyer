@@ -127,7 +127,7 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
         var rows = await db.Transactions.Where(t => cards.Contains(t.AccountId) && t.Date >= from && t.Date <= to && t.SettledBy == null && t.TransferId == null && t.TransferAccountId == null)
             .OrderBy(t => t.Date).ThenBy(t => t.Id).ToListAsync(ct);
         var fitsOf = await FitsOfAsync(sharing, rows, ct);
-        var refunds = await RefundDoubt.MayBeRefundsAsync(db, rows, ct);
+        var refunds = await RefundDoubt.MayBeRefundsAsync(db, rows, await LearntTransfers.WordsAsync(db, ct), ct);
         var byCard = rows.ToLookup(r => r.AccountId);
         return payment =>
         {
