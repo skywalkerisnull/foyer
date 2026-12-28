@@ -90,6 +90,7 @@ public static class FoyerApp
         }).AddJsonTranscoding(o =>
             o.TypeRegistry = Google.Protobuf.Reflection.TypeRegistry.FromMessages(Google.Rpc.BadRequest.Descriptor));
         services.AddRazorComponents();
+        services.AddSingleton<Around>();
         services.AddCascadingAuthenticationState();
         services.AddHttpForwarder();
         services.AddOurCompression();

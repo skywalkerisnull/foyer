@@ -54,6 +54,46 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Area(page, name).ClickAsync();
     }
 
+    /// <summary>A row above on every screen, and a side in the margin of a wide one. A part with neither is as it was, and nothing moves on the way to it.</summary>
+    [Theory, InlineData(390, false), InlineData(1100, false), InlineData(1440, true), InlineData(1920, true)]
+    public async Task A_part_has_its_own_row_and_side(int width, bool sided)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: true);
+        var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = width, Height = 844 }, ColorScheme = width == 390 ? ColorScheme.Dark : ColorScheme.Light });
+        async Task PictureAsync(string name)
+        {
+            if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is { Length: > 0 } folder) await page.ScreenshotAsync(new() { Path = Path.Combine(folder, $"around-{name}-{width}.png") });
+        }
+
+        await page.GotoAsync(foyer.Address + "alpha/plan");
+        await Expect(page.Locator(".above")).ToContainTextAsync("Dinner at six");
+        await PictureAsync("with");
+        var (above, main, wrap) = ((await page.Locator(".above").BoundingBoxAsync())!, (await page.Locator("#main").BoundingBoxAsync())!, (await page.Locator("#main .wrap").BoundingBoxAsync())!);
+        Assert.True(above.Height <= 64 && above.Y + above.Height <= main.Y + 1, $"The row is {above.Height} high and ends at {above.Y + above.Height}; the page starts at {main.Y}.");
+        Assert.True((await page.Locator(".above a").BoundingBoxAsync())!.Height >= 44);
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth && document.getElementById('main').scrollWidth <= document.getElementById('main').clientWidth"), "Something runs off the side.");
+        var side = page.Locator(".beside");
+        if (sided)
+        {
+            var box = (await side.BoundingBoxAsync())!;
+            Assert.True(box.X + box.Width <= wrap.X, $"The side ends at {box.X + box.Width}, over the page that starts at {wrap.X}.");
+            await side.GetByRole(AriaRole.Link, new() { Name = "Coming soon" }).ClickAsync();
+            await page.WaitForURLAsync("**/alpha/soon");
+            await Expect(side.Locator("[aria-current=page]")).ToHaveTextAsync("Coming soon");
+        }
+        else
+        {
+            await Expect(side).ToBeHiddenAsync();
+        }
+
+        await SwitchAsync(page, "Beta");
+        await page.WaitForURLAsync("**/beta/week");
+        await Expect(page.Locator(".above, .beside")).ToHaveCountAsync(0);
+        await PictureAsync("without");
+        var other = (await page.Locator("#main .wrap").BoundingBoxAsync())!;
+        Assert.True(Math.Abs(other.X - wrap.X) < 1 && Math.Abs(other.Width - wrap.Width) < 1, $"The page is at {other.X}, {other.Width} wide, and was at {wrap.X}, {wrap.Width} wide.");
+    }
+
     /// <summary>A phone somewhere new says so by itself, once; choosing a zone holds wherever the phone is.</summary>
     [Fact]
     public async Task Foyer_goes_by_where_the_device_is_until_told_otherwise()

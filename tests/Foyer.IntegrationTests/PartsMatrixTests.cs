@@ -50,12 +50,24 @@ public class PartsMatrixTests(Services services)
         Is(betaOpen, attention.Text.Contains("Home insurance"), "the bill in needs a look");
         Is(betaOpen, (await Get("/attention/count")).Text.Contains("<b>1"), "the number on the bell");
 
+        // What Alpha puts round its pages is on them and nowhere else.
+        foreach (var path in new[] { "/", "/people", "/attention", "/beta/week", "/nothing-like-this", "/denied" })
+        {
+            var other = (await Get(path)).Text;
+            Is(false, other.Contains("Dinner at six") || other.Contains("The kitchen") || other.Contains("class=\"above\"") || other.Contains("class=\"beside\""), $"Alpha's surroundings on {path}");
+        }
+
         // Alpha's own pages, and its link to Beta.
         var plan = await Get("/alpha/plan");
         Is(true, plan.Status == (alpha switch { "on" => 200, "off" => 404, _ => 502 }), $"Alpha's page ({plan.Status})");
         if (alphaOn)
         {
             Is(true, plan.Text.Contains("This week&#x27;s dinners") || plan.Text.Contains("This week's dinners"), "Alpha's page is whole");
+            Is(true, plan.Text.Contains("Dinner at six") && plan.Text.Contains("The kitchen"), "what Alpha puts round its pages");
+            Is(true, plan.Text.Contains("href=\"/alpha/soon\""), "a page under the open tab");
+            Is(adult, plan.Text.Contains("href=\"/alpha/plan/menu\""), "a page under the tab that needs a permission");
+            var notes = (await Get("/alpha/notes")).Text;
+            Is(true, notes.Contains("The kitchen") && !notes.Contains("href=\"/alpha/soon\""), "another tab without the first one's pages");
             Is(betaOpen, plan.Text.Contains("About $38"), "what it cost");
             Is(adult && beta == "stopped", plan.Text.Contains(Gone), "a quiet line for the cost");
             Is(adult && beta != "off", plan.Text.Contains("Beta") || plan.Text.Contains("/beta/"), "any trace of Beta on Alpha's page");
@@ -100,6 +112,33 @@ public class PartsMatrixTests(Services services)
         await using var foyer = await Arrangement.StartAsync(services, split, [only]);
         await CheckAsync(await foyer.SignInAsync("alex"), true, only == "alpha" ? "on" : "off", only == "beta" ? "on" : "off", $"split {split}, {only} alone");
         await CheckAsync(await foyer.SignInAsync("child-robin"), false, only == "alpha" ? "on" : "off", only == "beta" ? "on" : "off", $"split {split}, {only} alone");
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task What_a_part_puts_round_its_pages_cant_take_them_down(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var (alex, api) = (await foyer.SignInAsync("alex"), await foyer.ApiAsync("parent"));
+        foreach (var motto in new[] { "break", "dawdle", "" })
+        {
+            (await api.PutAsJsonAsync("/v1/settings/alpha.motto", new { value = motto }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+            // A container of its own looks for changed settings every two seconds.
+            var text = "";
+            for (var i = 0; i < 30 && (text.Length == 0 || text.Contains("Dinner at six") != (motto.Length == 0)); i++)
+            {
+                if (i > 0) await Task.Delay(200, TestContext.Current.CancellationToken);
+                var took = System.Diagnostics.Stopwatch.StartNew();
+                using var plan = await alex.GetAsync("/alpha/plan", TestContext.Current.CancellationToken);
+                text = await plan.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+                Assert.Equal(HttpStatusCode.OK, plan.StatusCode);
+                Assert.True(took.Elapsed < TimeSpan.FromSeconds(8), $"'{motto}' held the page up for {took.Elapsed}.");
+                Assert.Contains("Roast chicken", text);
+                Assert.Contains("The kitchen", text);
+            }
+
+            Assert.Equal(motto.Length == 0, text.Contains("Dinner at six"));
+            Assert.Equal(motto.Length == 0, text.Contains("class=\"above\""));
+        }
     }
 
     [Fact] // Split only: in one container a part can't stop by itself.

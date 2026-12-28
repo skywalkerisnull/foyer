@@ -79,8 +79,15 @@ public sealed record Permission(string Id, string Title, string Description, boo
 /// <param name="Needs">The permission without which it isn't shown.</param>
 /// <param name="Feature">One of the part's own <see cref="ModuleInfo.Switches"/>, without which it isn't shown. Its pages say so themselves (<see cref="NeedsFeatureAttribute"/>). Never the first tab's.</param>
 /// <param name="Plus">For adding something: raised among the others, wherever it stands. The part's own script may open it over the page; without one it's a page.</param>
+/// <param name="Under">Its pages, for the side of a wide screen.</param>
 /// <param name="GivesWay">Left out on a phone when there are more than five. The last tab then has to have a link to it.</param>
-public sealed record Tab(string Path, string Name, string Icon, IReadOnlyList<string>? Covers = null, string? Badge = null, string? Needs = null, bool Plus = false, bool GivesWay = false, string? Feature = null);
+public sealed record Tab(string Path, string Name, string Icon, IReadOnlyList<string>? Covers = null, string? Badge = null, string? Needs = null, bool Plus = false, bool GivesWay = false, string? Feature = null,
+    IReadOnlyList<Under>? Under = null);
+
+/// <summary>A page under a tab, listed at the side of a wide screen while that tab is open. The tab's own page has to have a link to it: a phone shows no list.</summary>
+/// <param name="Needs">As a tab's.</param>
+/// <param name="Feature">As a tab's.</param>
+public sealed record Under(string Path, string Name, string? Needs = null, string? Feature = null);
 
 /// <summary>A part's card on Home: a component whose root is a <c>section</c>. Only one that can open the part is shown it.</summary>
 public interface IHasCard
@@ -89,6 +96,20 @@ public interface IHasCard
 
     /// <summary>In the wide column on a desktop, rather than the narrow one.</summary>
     bool Wide => false;
+}
+
+/// <summary>
+/// What a part puts round its own pages, and nobody else's: on every one of them, drawn before the page and by the part's own container. The page is
+/// drawn without one that fails or takes more than a second, so keep them quick. Links and words only, no forms. What a person may do and
+/// the features that are on are for the component to ask. It's drawn apart from the page: it has no HttpContext parameter and no NavigationManager.
+/// </summary>
+public interface IHasAround
+{
+    /// <summary>One row above the page, 44 points high on a phone.</summary>
+    Type? Above => null;
+
+    /// <summary>At the side of a wide screen, over the list of the open tab's pages. A phone doesn't show it.</summary>
+    Type? Beside => null;
 }
 
 /// <summary>Something waiting for a person: a bill, a medicine, a job. It leaves the list when it's done.</summary>

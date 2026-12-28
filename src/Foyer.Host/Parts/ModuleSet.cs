@@ -68,7 +68,7 @@ public sealed class ModuleSet
         foreach (var part in Known)
         {
             if (part.Tabs is [{ Feature: not null }, ..]) throw new InvalidOperationException($"{part.Id}'s first tab is where the switcher goes, so no feature can take it away.");
-            foreach (var asked in part.Tabs.Select(t => t.Feature).Concat((part.Notifications ?? []).Select(n => n.Feature)).OfType<string>())
+            foreach (var asked in part.Tabs.SelectMany(t => (t.Under ?? []).Select(u => u.Feature).Append(t.Feature)).Concat((part.Notifications ?? []).Select(n => n.Feature)).OfType<string>())
             {
                 if (!Features.TryGetValue(asked, out var found) || found.Part != part.Id) throw new InvalidOperationException($"{part.Id} has no feature called '{asked}'.");
             }
