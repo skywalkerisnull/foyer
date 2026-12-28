@@ -69,7 +69,7 @@ internal static class FeedingEndpoints
             return Results.LocalRedirect("/feeding/medicines?done=restored");
         });
         // Stopping one, or giving it again, without opening it. What it's to be is said, so that pressed twice is the same as once.
-        routes.MapPost("/medicines/{id:int}/given", async (int id, [FromForm] IFormCollection form, FeedingClient api, Household home, Rights rights, CancellationToken ct) =>
+        routes.MapPost("/medicines/{id:int}/given", async (int id, [FromForm] IFormCollection form, FeedingClient api, Household home, Rights rights, HttpContext http, CancellationToken ct) =>
         {
             rights.Need("medicine");
             for (var again = true; ; again = false)
@@ -79,7 +79,7 @@ internal static class FeedingEndpoints
                 try
                 {
                     await api.ChangeAsync("medicine", id, medicine, home.Zone.Id, ct);
-                    return Results.LocalRedirect($"/feeding/medicines?done={(medicine.Active ? "started" : "stopped")}");
+                    return Done(medicine.Active ? "started" : "stopped", $"{medicine.Name}: {(medicine.Active ? "being given again" : "no longer given")}");
                 }
                 catch (ApiChangedException) when (again)
                 {
@@ -88,8 +88,16 @@ internal static class FeedingEndpoints
                 catch (ApiValidationException)
                 {
                     // Today's app takes rules that aren't taken here. Its own page says which.
-                    return Results.LocalRedirect("/feeding/medicines?done=rules");
+                    return Done("rules", $"{medicine.Name} wasn't changed. Open it first: its rules need putting right");
                 }
+            }
+
+            // Pressed in the list with JavaScript, it's said at the bottom and the list sees to itself (feeding.js, live.js), so nothing moves.
+            IResult Done(string done, string said)
+            {
+                if (!http.Request.Headers.ContainsKey("HX-Request")) return Results.LocalRedirect("/feeding/medicines?done=" + done);
+                http.Response.Headers["HX-Trigger"] = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["feeding:logged"] = new { said } });
+                return Results.Text("");
             }
         });
         routes.MapPost("/foods/{kind:regex(^(food|recipe)$)}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, CancellationToken ct) =>

@@ -51,6 +51,18 @@ public class GlanceTests(Containers containers)
     }
 
     [Fact]
+    public async Task More_is_in_the_order_the_family_knows()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        var page = await browser.PageAsync("/feeding/more");
+        var main = page[page.IndexOf("id=\"live-more\"", StringComparison.Ordinal)..];
+        Assert.Equal(["Monitor", "Tracking", "Measurements", "Settings"], Regex.Matches(main, "<h2>([^<]+)</h2>").Select(m => m.Groups[1].Value));
+        Assert.Equal(["/feeding/baby", "/feeding/camera", "/feeding/lumen", "/feeding/events", "/feeding/solids", "/feeding/reactions", "/feeding/solids/plan", "/feeding/foods", "/feeding/medicines", "/feeding/vitamin-d", "/feeding/formula",
+            "/feeding/sleep", "/feeding/observations", "/feeding/charts", "/feeding/baby", "/feeding/files", "/settings"], Regex.Matches(main, "<a class=\"over-row\" href=\"([^\"]+)\"").Select(m => m.Groups[1].Value));
+    }
+
+    [Fact]
     public async Task A_medicine_says_what_was_given_and_how_many_are_left()
     {
         var (app, browser, api) = await OpenAsync();
@@ -89,6 +101,37 @@ public class GlanceTests(Containers containers)
         Assert.Contains("With a feed", words);
     }
 
+    /// <summary>Stop or Start again, whichever the list has for it. Its form is outside the list, which is redrawn.</summary>
+    private static Task<HttpResponseMessage> PressAsync(HttpClient browser, string page, int id)
+    {
+        var button = Regex.Match(page, $"<button[^>]*formaction=\"(/feeding/medicines/{id}/given)\"[^>]*>");
+        Assert.True(button.Success, $"No button for {id} in: {page}");
+        Assert.Contains(" form=\"given\"", button.Value);
+        var (_, fields) = Browsing.Form(page, "given", ("given", Regex.Match(button.Value, " value=\"(\\w+)\"").Groups[1].Value));
+        return browser.PostAsync(button.Groups[1].Value, new FormUrlEncodedContent(fields), Ct);
+    }
+
+    [Fact]
+    public async Task Stopping_one_leaves_the_list_in_its_order_and_is_said()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var first = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Aspirin", IntervalHours = 4, Active = true });
+        await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Børge's drops", IntervalHours = 4, Active = true });
+        var page = await browser.PageAsync("/feeding/medicines");
+        // As a page with JavaScript asks: the list sees to itself, and nothing is put above it.
+        var (_, fields) = Browsing.Form(page, "given", ("given", "false"));
+        using (var said = await browser.PieceAsync(HttpMethod.Post, $"/feeding/medicines/{first.Id}/given", "/feeding/medicines", fields))
+        {
+            Assert.Equal(HttpStatusCode.OK, said.StatusCode);
+            Assert.Contains("Aspirin: no longer given", Assert.Single(said.Headers.GetValues("HX-Trigger")));
+        }
+
+        page = await browser.PageAsync("/feeding/medicines");
+        Assert.Matches("Aspirin.*No longer given.*drops", Browsing.Words(page));
+        Assert.Contains("Start again", page);
+    }
+
     [Fact]
     public async Task One_is_stopped_and_started_without_opening_it()
     {
@@ -100,18 +143,18 @@ public class GlanceTests(Containers containers)
         // Pressed twice, or by two people, it's still stopped.
         for (var press = 0; press < 2; press++)
         {
-            using var stopped = await browser.SubmitAsync(page, $"given-{made.Id}");
+            using var stopped = await PressAsync(browser, page, made.Id);
             Assert.EndsWith("/feeding/medicines?done=stopped", stopped.Headers.Location!.ToString());
         }
 
         Assert.Equal((false, 4, 4, 24, "3 mL"), await NowAsync() is var m ? (m.Active, m.IntervalHours, m.MaxDoses, m.PeriodHours, m.Notes) : default);
         page = await browser.PageAsync("/feeding/medicines");
         Assert.DoesNotContain("data-medicine", page);
-        using (await browser.SubmitAsync(page, $"given-{made.Id}")) { }
+        using (await PressAsync(browser, page, made.Id)) { }
         Assert.True((await NowAsync()).Active);
         page = await browser.PageAsync("/feeding/medicines");
         await AccessTests.LeaveAsync(app, browser, "feeding.log");
-        using var refused = await browser.SubmitAsync(page, $"given-{made.Id}");
+        using var refused = await PressAsync(browser, page, made.Id);
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
         Assert.True((await NowAsync()).Active);
     }
@@ -290,8 +333,8 @@ public class GlanceTests(Containers containers)
             """);
         var all = (await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines;
         var page = await browser.PageAsync("/feeding/medicines");
-        using (var stopped = await browser.SubmitAsync(page, $"given-{all[1].Id}")) Assert.EndsWith("?done=stopped", stopped.Headers.Location!.ToString());
-        using var odd = await browser.SubmitAsync(page, $"given-{all[2].Id}");
+        using (var stopped = await PressAsync(browser, page, all[1].Id)) Assert.EndsWith("?done=stopped", stopped.Headers.Location!.ToString());
+        using var odd = await PressAsync(browser, page, all[2].Id);
         Assert.Equal(HttpStatusCode.Redirect, odd.StatusCode);
         Assert.Contains("Not changed", Browsing.Words(await browser.PageAsync(odd.Headers.Location!.ToString())));
         Assert.Equal([true, false, true], (await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines.Select(m => m.Active));

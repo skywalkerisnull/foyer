@@ -62,9 +62,19 @@
                     {
                         @Restore(m.Id, "Restore")
                     }
-                    else if (m is { Active: true, Deleted: false })
+                    else if (!m.Deleted)
                     {
-                        <LogLink Kind="dose" Medicine="m.Id" Class="btn"><Icon Name="plus" />Give<span class="unseen"> @m.Name</span></LogLink>
+                        <span class="acts">
+                            @if (m.Active)
+                            {
+                                <LogLink Kind="dose" Medicine="m.Id" Class="btn"><Icon Name="plus" />Give<span class="unseen"> @m.Name</span></LogLink>
+                            }
+                            @if (Rights.Medicines)
+                            {
+                                var to = $"/feeding/medicines/{m.Id}/given";
+                                <button class="btn" form="given" formaction="@to" name="given" value="@(m.Active ? "false" : "true")" hx-post="@(Deleted ? null : to)" hx-include="#given" hx-swap="none">@(m.Active ? "Stop" : "Start again")<span class="unseen"> giving @m.Name</span></button>
+                            }
+                        </span>
                     }
                 </div>
                 @if (!m.Deleted && Lately(m) is { Count: > 0 } lately)
@@ -88,18 +98,10 @@
                 }
             }
         </section>
-        @if (Rights.Medicines && Kept.Count > 0)
+        @if (Rights.Medicines)
         {
-            <section>
-                <details class="past which" id="which">
-                    <summary>Stop giving one, or start again</summary>
-                    @foreach (var m in Kept)
-                    {
-                        <div class="li"><span class="grow"><strong>@m.Name</strong></span>
-                            <form method="post" action="/feeding/medicines/@m.Id/given" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="_handler" value="given-@m.Id" /><input type="hidden" name="given" value="@(m.Active ? "false" : "true")" /><button class="btn">@(m.Active ? "Stop" : "Start again")<span class="unseen"> giving @m.Name</span></button></form></div>
-                    }
-                </details>
-            </section>
+            @* Of every Stop and Start again above, which name it: a form in the list would go each time the list is redrawn. Each says where it's sent. *@
+            <form id="given" method="post" action="/feeding/medicines" hx-boost="false" hidden><AntiforgeryToken /><input type="hidden" name="_handler" value="given" /></form>
         }
         <div class="btns">
             @if (Rights.Medicines)
@@ -139,7 +141,7 @@
         given = (await doses).Doses.ToLookup(d => Key(d.MedicineName), d => new Given("dose", d.Id, d.Time, d.Notes));
         vitaminD = (await asked).MedicineIds;
         if (vitaminD.Count > 0) onFeeds = [.. (await Api.SinceAsync<ListFeedsResponse>("feeds", from, ct)).Feeds.Where(f => f.VitaminD).Select(f => new Given("feed", f.Id, f.Time, "With a feed"))];
-        medicines = [.. all.OrderBy(m => m.Deleted).ThenByDescending(m => m.Active)];
+        medicines = [.. all.OrderBy(m => m.Deleted)];
     }
 
     /// <summary>By name, and with what was ticked on feeds, as when it may be given again is worked out.</summary>

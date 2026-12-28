@@ -46,6 +46,11 @@
 .fd .li{position:relative}.fd .over-row{display:block;font-size:17px;text-decoration:none}.fd .over-row::after{content:"";position:absolute;inset:0;border-radius:12px}.fd .li:hover .over-row{text-decoration:underline}
 .fd .li.was .grow>strong{text-decoration:line-through}.fd .li form{position:relative}
 .fd .tl-bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px}.fd .tl-bar .btns{margin:0}
+.fd .tl-bar .btn{min-height:44px;padding:0 12px}.fd .sifts{position:relative}.fd .sifts summary{width:fit-content}.fd #tl-more{position:absolute;right:0;top:0}.fd .sifts fieldset{margin:6px 0 0}.fd .sifts .btns{margin-top:8px}.fd .sifts .btn{min-height:44px}
+.fd .own{display:grid;grid-template-columns:1fr 1fr auto;align-items:end;gap:0 8px;margin-bottom:4px}.fd .own .field{margin:0}.fd .own .n{grid-column:1/-1;margin-top:4px;font-size:14px}
+.fd .acts{position:relative;flex:none;display:grid;gap:6px}.fd .acts .btn{padding:0 14px}
+.fd .tried{position:sticky;top:0;z-index:1;margin:0 0 8px;padding:6px 0;background:var(--surface)}.fd .tried strong{font-size:18px}.fd .tried small{display:block;color:var(--soft)}
+.fd .slides{display:flex;align-items:center;gap:12px}.fd .slides input{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--ink);touch-action:pan-y}.fd .slides output{flex:none;width:4em;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}.fd output:empty{display:none}
 .fd .seg a{display:flex;align-items:center;gap:6px;min-height:46px;padding:0 14px;border-radius:12px;border:1.5px solid var(--strong);background:var(--surface);text-decoration:none;font-weight:560}.fd .seg a[aria-current]{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}.fd .seg a[aria-current] svg{display:block}
 .fd div.done form{margin:0}.fd div.done{justify-self:start;margin:0}.fd div.done .btn{border-color:currentColor;min-height:44px;color:inherit}
 .fd .over{overflow-x:auto;overscroll-behavior-x:contain}.fd .strip{min-width:620px;padding:0 10px 4px;--name:0px}.fd .strip.lanes{--name:118px;min-width:740px}
@@ -100,7 +105,7 @@
 .fd .finds .pick{margin:0;padding:8px 0;align-items:flex-start}.fd .pick small{display:block;color:var(--soft)}.fd .pick .state,.fd .li .state{display:flex}
 /* Whether a medicine may be given, and how many of the most there have been. */
 .fd .may{display:block}.fd .may small{font-size:14.5px}.fd .may .dosed{display:block;color:var(--soft)}.fd .uses{display:block;height:7px;max-width:200px;margin:5px 0 3px;border-radius:4px;background:linear-gradient(90deg,var(--k-dose) var(--used),color-mix(in srgb,var(--k-dose) 22%,var(--surface)) 0);-webkit-mask:repeating-linear-gradient(90deg,#000 0 calc(100%/var(--of) - 3px),#0000 0 calc(100%/var(--of)));mask:repeating-linear-gradient(90deg,#000 0 calc(100%/var(--of) - 3px),#0000 0 calc(100%/var(--of)))}
-.fd .li>.btn{position:relative;flex:none}.fd .past.given{margin:0 0 8px 42px;padding:0;border:0}.fd .past.given summary{font-size:15px;font-weight:560;color:var(--soft)}.fd .past.given .li{min-height:44px;padding:0}.fd .past.which{margin:0;padding:0;border:0}
+.fd .li>.btn{position:relative;flex:none}.fd .past.given{margin:0 0 8px 42px;padding:0;border:0}.fd .past.given summary{font-size:15px;font-weight:560;color:var(--soft)}.fd .past.given .li{min-height:44px;padding:0}
 /* More: a few short lists, side by side where there's room. */
 .fd .menu{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px;align-items:start}.fd .menu .whose{grid-column:1/-1}.fd .menu .li{min-height:46px;padding:4px 0}.fd .menu .li>svg{color:var(--soft)}
 .fd .sums.three{grid-template-columns:repeat(3,1fr);gap:8px 10px}.fd .sums.three b{font-size:19px;line-height:1.2}.fd .sums.three dt,.fd .sums.three small{font-size:14px;line-height:1.3}.fd .sums.three+.n{margin-top:8px}.fd p+.sums.three{margin-top:10px}

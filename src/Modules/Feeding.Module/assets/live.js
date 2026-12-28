@@ -9,7 +9,7 @@
     // Where each strip was scrolled to, and what had the focus.
     const strips = [...old.querySelectorAll('.over')].map(s => [s.closest('[data-day]')?.dataset.day, s.scrollLeft]);
     const opened = [...old.querySelectorAll('details[open][id]')].map(d => d.id);
-    const at = old.contains(document.activeElement) && document.activeElement.getAttribute('href');
+    const at = old.contains(document.activeElement) && (document.activeElement.getAttribute('href') ?? document.activeElement.getAttribute('formaction'));
     const focused = document.activeElement;
     old.replaceWith(fresh);
     document.dispatchEvent(new CustomEvent('feeding:swapped', { detail: { old, fresh, focused } }));
@@ -17,7 +17,7 @@
       const strip = fresh.querySelector(`[data-day="${day}"] .over`);
       if (strip) { strip.dataset.at = 'kept'; strip.scrollLeft = left; }
     }
-    if (at) [...fresh.querySelectorAll('a')].find(a => a.getAttribute('href') === at)?.focus({ preventScroll: true });
+    if (at) [...fresh.querySelectorAll('a, button[formaction]')].find(a => (a.getAttribute('href') ?? a.getAttribute('formaction')) === at)?.focus({ preventScroll: true });
     for (const id of opened) { const d = fresh.querySelector('#' + id); if (d) d.open = true; }
     window.htmx?.process(fresh);
   };

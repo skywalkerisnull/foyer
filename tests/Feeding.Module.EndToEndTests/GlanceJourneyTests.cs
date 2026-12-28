@@ -43,6 +43,46 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         await Expect(page.Locator("#medicines .dosed")).ToContainTextAsync("2 of 4 in 24h");
     }
 
+    /// <summary>One press, in the row itself, and every row stays where it was.</summary>
+    [Theory, MemberData(nameof(Ways))]
+    public async Task A_medicine_is_stopped_in_one_press(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        foreach (var name in (string[])["Aspirin", "Infacol", "Nurofen", "Panadol"]) await api.PostAsync<Medicine>("medicines", new Medicine { Name = name, IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Active = true });
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/medicines");
+        if (script) await visit.ListeningAsync();
+        await visit.LooksRightAsync(Named("medicines-stop", script, width));
+        var second = page.GetByRole(AriaRole.Link, new() { Name = "Infacol", Exact = true });
+        var stop = page.GetByRole(AriaRole.Button, new() { Name = "Stop giving Infacol" });
+        await stop.ScrollIntoViewIfNeededAsync();
+        var before = await second.BoundingBoxAsync();
+        await stop.ClickAsync();
+        var again = page.GetByRole(AriaRole.Button, new() { Name = "Start again giving Infacol" });
+        await Expect(again).ToBeVisibleAsync();
+        await Expect(page.Locator("#live-count")).ToContainTextAsync("3 being given, of 4");
+        Assert.Equal(["Aspirin", "Infacol", "Nurofen", "Panadol"], await page.Locator("#live-medicines a.over-row").AllTextContentsAsync());
+        if (script)
+        {
+            await Expect(page.Locator("#said")).ToContainTextAsync("Infacol: no longer given");
+            Assert.Equal(before!.Y, (await second.BoundingBoxAsync())!.Y, 1);
+            await Expect(again).ToBeFocusedAsync();
+        }
+
+        await visit.LooksRightAsync(Named("medicines-stopped", script, width));
+        await again.ClickAsync();
+        await Expect(stop).ToBeVisibleAsync();
+        await Expect(page.Locator("#live-count")).ToContainTextAsync("4 being given, of 4");
+        if (!script) return;
+        // One added by someone else while it's open has a button that works too.
+        await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Zyrtec", IntervalHours = 24, Active = true });
+        await page.GetByRole(AriaRole.Button, new() { Name = "Stop giving Zyrtec" }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Start again giving Zyrtec" })).ToBeVisibleAsync();
+        Assert.False((await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines.Single(m => m.Name == "Zyrtec").Active);
+    }
+
     [Theory, InlineData(390, false), InlineData(1280, true)]
     public async Task The_formula_guide_follows_each_press(int width, bool dark)
     {
@@ -70,10 +110,31 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.GetByRole(AriaRole.Radio, new() { Name = "Hours between feeds" }).CheckAsync();
         await Expect(page.GetByLabel("Feeds a day", new() { Exact = true }).And(page.Locator(".box"))).ToBeHiddenAsync();
         await Press("More: Hours between feeds").ClickAsync();
-        await Press("Less: More or less than the guide, %").ClickAsync();
-        await Expect(page.Locator("#adjustment_percent")).ToHaveValueAsync("-5");
+        var slide = page.GetByRole(AriaRole.Slider, new() { Name = "More or less than the guide, %" });
+        var tried = page.Locator("#tried");
+        // The last weight typed was wrong, so it's the baby's own again.
+        await page.GetByLabel("Weight, kg", new() { Exact = true }).FillAsync("");
+        await page.GetByLabel("Age, months", new() { Exact = true }).FillAsync("");
+        await page.GetByLabel("Age, months", new() { Exact = true }).BlurAsync();
+        // Six feeds, and by the keyboard 5% less. 900 mL, then 855.
+        await Expect(tried).ToContainTextAsync("About 150 mL a feed");
+        await slide.FocusAsync();
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await Expect(slide).ToHaveValueAsync("-5");
+        await Expect(slide).ToHaveAttributeAsync("aria-valuetext", "5% less than the guide");
+        await Expect(page.Locator(".slides output")).ToHaveTextAsync("\u22125%");
+        await Expect(tried).ToContainTextAsync("About 145 mL a feed");
+        await Expect(tried).ToContainTextAsync("Not saved yet. With what's saved it's 130 mL.");
+        await Expect(guide).ToContainTextAsync("About 145 mL a feed");
+        await Expect(slide).ToBeFocusedAsync();
+        await page.GetByRole(AriaRole.Radio, new() { Name = "10 mL" }).CheckAsync();
+        await Expect(tried).ToContainTextAsync("About 140 mL a feed");
+        await Expect(tried).ToBeInViewportAsync();
         await visit.LooksRightAsync($"glance-formula-{width}");
+        // Nothing's kept until it's saved, for anyone.
+        Assert.Equal((0, 5), (await api.GetAsync<FormulaGuide>("formula-guide")).Settings is var kept ? (kept.AdjustmentPercent, kept.RoundToMl) : default);
         await Button(page, "Save").ClickAsync();
+        await Expect(tried).ToContainTextAsync("As saved");
         await Expect(guide).ToContainTextAsync("one every 4 hours");
         await Expect(guide).ToContainTextAsync("-5%");
     }
