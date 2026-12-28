@@ -73,6 +73,8 @@ public sealed class ReportPlannerTests
         Assert.Equal((0, 0L, null), (told.Unknown.Count, told.OutByE8, told.Before));
         var leftOut = Plan(Held(15), trades, answers: new() { ["scrip merger"] = HoldingEntryKind.Unspecified });
         Assert.Equal((1, 5 * Unit), (leftOut.LeftOut, leftOut.Before!.UnitsE8));
+        // Very likely the same five.
+        Assert.Contains(ShareBeforeDoubt.LeftOut, leftOut.Doubts);
     }
 
     [Fact]
@@ -128,6 +130,49 @@ public sealed class ReportPlannerTests
         var plan = Plan(Held(10), [Trade(4, "Buy", 10, 10_000)], [typed]);
         var repeat = Assert.Single(plan.Repeats);
         Assert.Equal((10_000L, 9_005L), (repeat.New.AmountCents, repeat.Here.AmountCents));
+    }
+
+    [Fact]
+    public void A_row_that_is_here_with_other_units_or_another_amount_is_said_to_differ()
+    {
+        var row = Trade(4, "Buy", 10, 10_000) with { Reference = "A2" };
+        Assert.Empty(Plan(Held(10), [row], [Bought(10, 10_000, "A2")]).Differing);
+        var differs = Plan(Held(10), [row], [Bought(10, 9_000, "A2")]);
+        Assert.Equal((10_000L, 9_000L), (Assert.Single(differs.Differing).New.AmountCents, differs.Differing[0].Here.AmountCents));
+        Assert.Equal(12 * Unit, Assert.Single(Plan(Held(12), [row], [Bought(12, 10_000, "A2")]).Differing).Here.UnitsE8);
+        Assert.Empty(differs.Entries);
+    }
+
+    [Fact]
+    public void A_buy_with_a_minus_takes_one_back_and_does_not_come_in()
+    {
+        ReportTrade[] trades = [Trade(4, "Buy", 10, 10_000), Trade(5, "Buy", 10, 10_000) with { IsMinus = true, Row = 9 }, Trade(6, "Buy", 5, 5_000)];
+        var plan = Plan(Held(5), trades);
+        Assert.Equal([9], plan.Reversed);
+        Assert.Equal((2, 10 * Unit), (plan.Entries.Count, plan.OutByE8));
+        // Nothing is made up for it.
+        Assert.Null(Plan(Held(50), trades).Before);
+    }
+
+    [Theory]
+    // Bought 100 at $10, two for one since. The price fell by half, though it rose a little after.
+    [InlineData(100, 200, 550, 500, true)]
+    // 40 were there before, 280 now: only the price tells.
+    [InlineData(100, 280, 500, null, true)]
+    // Three for two moves the price less, but nothing is left of the cost.
+    [InlineData(100, 150, 667, 666, true)]
+    // 100 were there before.
+    [InlineData(100, 200, 1_050, 1_000, false)]
+    [InlineData(100, 200, 700, null, false)]
+    // No price to go by: just as many as a split would give, and not.
+    [InlineData(100, 200, null, null, true)]
+    [InlineData(100, 170, null, null, false)]
+    public void Units_that_a_split_would_explain_are_asked_about(long bought, long now, int? priceCents, int? averageCents, bool isAsked)
+    {
+        var held = Held(now) with { PriceMicros = priceCents * Dollar / 100, PricedOn = priceCents is null ? null : AsAt, AverageMicros = averageCents * Dollar / 100 };
+        var plan = Plan(held, [Trade(4, "Buy", bought, bought * 1_000)]);
+        Assert.Equal((now - bought) * Unit, plan.Before!.UnitsE8);
+        Assert.Equal(isAsked ? [ShareBeforeDoubt.Split] : [], plan.Doubts);
     }
 
     private static HoldingEntryEntity Bought(long units, long cents, string? reference, int day = 4) =>

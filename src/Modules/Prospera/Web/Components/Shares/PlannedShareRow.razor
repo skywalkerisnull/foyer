@@ -21,15 +21,30 @@
         <span class="badge badge--warn imp-badge"><Icon Name="alert" />Not in the report: @ShareText.Name(typed.Kind), @UnitText.Units(typed.UnitsE8) units on @ImportWords.Day(typed.Date)</span>
         <span class="row-meta">It is here already, and may be one of these on another day. If it is, correct its day or delete it, then come back to this.</span>
     }
-    @if (Share.OwnedLater is { } owned) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />Units here that were already owned on @ImportWords.Day(owned) may include these</span> }
-    @if (Share.ChangesNewer) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />A newer report is here already, and this would change how many units there are now</span> }
+    @if (Share.OwnedLater is { } owned) { @Warning($"Units here that were already owned on {ImportWords.Day(owned)} may include these", "Delete that entry first, then come back to this. If a later sale needs it, take the newer report out and bring in the older one first.") }
+    @if (Share.ChangesNewer) { @Warning("A newer report is here already, and this would change how many units there are now", Share.OwnedLater is null ? "Take the newer one out first, then bring them in from the oldest on." : null) }
+    @if (Share.MayHaveBeen.Count > 0) { @Warning($"May be {ShareReportForms.AnyOf(Share.MayHaveBeen)} under a new code", "If it is, change the code there first, then come back to this, or its units count twice.") }
+    @foreach (var doubt in Share.BeforeDoubts)
+    {
+        var (what, then) = ShareReportForms.Doubt(doubt, Share);
+        @Warning(what, then)
+    }
+    @if (Share.ReversedRows.Count > 0) { @Warning($"{ShareReportForms.Rows(Share.ReversedRows)} of the transactions sheet may take back an earlier trade", $"{(Share.ReversedRows.Count == 1 ? "It doesn’t" : "They don’t")} come in. Afterwards, delete the trade that was taken back.") }
+    @foreach (var other in Share.Differing)
+    {
+        @Warning($"Different here: {ShareText.Name(other.Kind)} on {ImportWords.Day(other.Date)}", $"The report has {UnitText.Units(other.UnitsE8)} units for {MoneyText.Format(other.AmountCents)}, and here it is {UnitText.Units(other.HereUnitsE8)} for {MoneyText.Format(other.HereAmountCents)}. What is here stays.")
+    }
     @if (Share.UnknownWords.Count > 0) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />Say what @string.Join(" and ", Share.UnknownWords.Select(w => $"“{w}”")) means first</span> }
     @if (Share.Problem != ShareReportProblem.Unspecified) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />@ShareReportForms.Why(Share.Problem)</span> }
-    @if (Share.Entries.Count > 0 && Share.OutByE8 != 0) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />Not what the report holds</span> }
+    @if (Share.OutByE8 != 0 && (Share.Entries.Count > 0 || Share.UnknownWords.Count == 0)) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />Not what the report holds</span> }
 </div>
 
 @code {
     [Parameter, EditorRequired] public PlannedShare Share { get; set; } = null!;
+
+    /// <summary>What is wrong, and in one sentence what to do.</summary>
+    private static RenderFragment Warning(string what, string? then) =>
+        @<text><span class="badge badge--warn imp-badge"><Icon Name="alert" />@what</span>@if (then is not null) { <span class="row-meta">@then</span> }</text>;
 
     private IEnumerable<string> Lines
     {
@@ -40,7 +55,7 @@
             if (Share.LeftOutCount > 0) yield return $"{ImportWords.Count(Share.LeftOutCount, "movement is", "movements are")} left out, as you said.";
             if (Share.RowsWithoutAmount.Count > 0) yield return $"{ShareReportForms.Rows(Share.RowsWithoutAmount)} of the transactions sheet {(Share.RowsWithoutAmount.Count == 1 ? "doesn’t" : "don’t")} say what was paid, so {(Share.RowsWithoutAmount.Count == 1 ? "it doesn’t" : "they don’t")} come in.";
             foreach (var price in Share.Prices) yield return $"Price {UnitText.Price(price.PriceMicros)} on {ImportWords.Day(price.Date)}.";
-            if (Share.FarPrice is { } far) yield return $"The price {UnitText.Price(far.PriceMicros)} on {ImportWords.Day(far.Date)} doesn’t come in: it is more than double the last one here, or less than half of it. Enter it yourself if it is right.";
+            if (Share.FarPrice is { } far) yield return $"The price {UnitText.Price(far.PriceMicros)} on {ImportWords.Day(far.Date)} doesn’t come in: it is more than double the last one here, or less than half of it. {(Share.CanTakeFarPrice ? "Tick it if it is right" : "Enter it yourself if it is right")}, or enter the split if there was one.";
         }
     }
 

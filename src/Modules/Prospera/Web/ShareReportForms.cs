@@ -88,7 +88,13 @@ internal static class ShareReportForms
 
         app.MapForm(Draft + "/confirm", Draft, async (Guid id, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
-            await api.ConfirmShareReportAsync(new() { Id = id.ToString(), Version = version, PlanToken = form["plan_token"].ToString(), Codes = { form["codes"].OfType<string>() } }, ct);
+            // One that needs a yes has a tick of another name, so that what is agreed to is what the page asked.
+            List<string> agreed = [.. form["agreed_codes"].OfType<string>()];
+            await api.ConfirmShareReportAsync(new()
+            {
+                Id = id.ToString(), Version = version, PlanToken = form["plan_token"].ToString(), Codes = { form["codes"].OfType<string>(), agreed }, AgreedCodes = { agreed },
+                PriceCodes = { form["price_codes"].OfType<string>() }, IsRightAccount = form["is_right_account"] == "true",
+            }, ct);
             return Results.Redirect(Address(id.ToString()));
         });
 
@@ -123,6 +129,19 @@ internal static class ShareReportForms
         ShareReportProblem.NoPrice => "There would be no price for a day that units are held. Enter one for that day first.",
         _ => "What is left would come to more than can be kept.",
     };
+
+    /// <summary>What speaks against the units that are said to have been owned before the trades, and what to do about it.</summary>
+    public static (string What, string Then) Doubt(ShareBeforeDoubt doubt, PlannedShare share) => doubt switch
+    {
+        ShareBeforeDoubt.EntriesHere => ("The units already owned are worked out, and there are entries here", "Something between them and this report is missing. Enter it if you know it, then come back to this."),
+        ShareBeforeDoubt.LeftOut => ("The units already owned may be of a movement you left out", "If they are, say what its word means above."),
+        ShareBeforeDoubt.NotAllRead => ("The units already owned may be of a row that didn’t come in", "If they are, enter that row yourself, then come back to this."),
+        _ => ("The units already owned may be of a split", share.SecurityId.Length > 0
+            ? "If there was one, enter it first, or they count twice." : "If there was one, enter the first trade and the split yourself, then come back to this, or they count twice."),
+    };
+
+    /// <summary>"OLD", "OLD or GUM".</summary>
+    public static string AnyOf(IReadOnlyList<string> codes) => codes.Count == 1 ? codes[0] : $"{string.Join(", ", codes.Take(codes.Count - 1))} or {codes[^1]}";
 
     /// <summary>Whether it ends at the units the report has.</summary>
     public static string Ends(PlannedShare share)

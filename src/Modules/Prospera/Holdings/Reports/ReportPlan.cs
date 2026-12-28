@@ -9,6 +9,10 @@ namespace Prospera.Server.Holdings.Reports;
 internal sealed record KnownSecurity(
     Guid Id, string Code, IReadOnlyCollection<string> PastCodes, IReadOnlyList<HoldingEntryEntity> Entries, IReadOnlyList<SecuritySplitEntity> Splits, IReadOnlyList<SecurityPriceEntity> Prices);
 
+/// <summary>A security held in the account on the report's day that its sheet of holdings doesn't have.</summary>
+/// <param name="FromReport">Whether a report has had it, this one's trades included. What was only ever typed may be with another broker.</param>
+internal sealed record MissingHolding(KnownSecurity Security, long UnitsE8, bool FromReport);
+
 /// <summary>What a report would do to one security, held up against every account that has it.</summary>
 /// <param name="Id">The security, when it is here already.</param>
 /// <param name="Prices">The prices that would be recorded: for days without one, and not far from the last.</param>
@@ -19,13 +23,20 @@ internal sealed record PlannedSecurity(Guid? Id, SecurityPlan Plan, IReadOnlyLis
     public IReadOnlyList<Guid> RestsOn { get; init; } = [];
     /// <summary>The days of other reports' prices that this one has too.</summary>
     public IReadOnlyList<DateOnly> SamePrices { get; init; } = [];
+    /// <summary>
+    /// Codes that the units may have had: it isn't here yet, comes with units that no trade explains, and these are held here and not in the report. To bring it in
+    /// and leave them would count the units twice.
+    /// </summary>
+    public IReadOnlyList<string> MayHaveBeen { get; init; } = [];
+    /// <summary>Whether <see cref="FarPrice"/> can be recorded all the same when a person says it is right.</summary>
+    public bool CanTakeFarPrice { get; init; }
 
     public bool HasNew => Plan.Entries.Count + Prices.Count > 0;
 
     public bool CanComeIn => HasNew && Plan.Problem is null && Plan.Unknown.Count == 0;
 
     /// <summary>It can come in, but not to what the report has as far as that can be told, or not all of it, or some may be here already: only when a person says so.</summary>
-    public bool NeedsYes => CanComeIn && Plan.Entries.Count > 0 && (Plan.OutByE8 != 0 || Plan.ReportUnitsE8 is null || Plan.NoAmount.Count > 0 || Plan.Repeats.Count > 0 || Plan.OwnedLater is not null || Plan.ChangesNewer || Plan.NotInReport.Count > 0);
+    public bool NeedsYes => CanComeIn && Plan.Entries.Count > 0 && (Plan.Doubts.Count > 0 || MayHaveBeen.Count > 0 || Plan.Reversed.Count > 0 || Plan.OutByE8 != 0 || Plan.ReportUnitsE8 is null || Plan.NoAmount.Count > 0 || Plan.Repeats.Count > 0 || Plan.OwnedLater is not null || Plan.ChangesNewer || Plan.NotInReport.Count > 0);
 }
 
 /// <summary>The plan of a whole report for one account. Changes nothing, and asks for nothing: the caller has read it all.</summary>
@@ -55,15 +66,30 @@ internal static class ReportPlan
         string NameOf(string code) => codes[code]?.Code ?? code;
         var held = report.Holdings.ToLookup(h => NameOf(h.Code), StringComparer.Ordinal);
         var trades = report.Trades.ToLookup(t => NameOf(t.Code), StringComparer.Ordinal);
-        return [.. codes.Select(c => (Code: NameOf(c.Key), Known: c.Value)).DistinctBy(c => c.Code).OrderBy(c => c.Code, StringComparer.Ordinal)
+        var mixed = report.Trades.Select(t => (Kind: Movement.Of(t.Movement, answers), t.IsMinus)).Where(t => t.Kind is HoldingEntryKind.Sell or HoldingEntryKind.TransferOut).Distinct()
+            .GroupBy(t => t.Kind!.Value).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        List<PlannedSecurity> shares = [.. codes.Select(c => (Code: NameOf(c.Key), Known: c.Value)).DistinctBy(c => c.Code).OrderBy(c => c.Code, StringComparer.Ordinal)
             .Select(c => One(c.Code, c.Known, [.. held[c.Code]], [.. trades[c.Code]]))];
+
+        // Held here and not in the report: those it doesn't name, and those of which it has only trades.
+        List<(string Code, long UnitsE8, bool FromReport)> missing = [.. Missing(report, accountId, here, reportDay).Select(m => (m.Security.Code, m.UnitsE8, m.FromReport)),
+            .. shares.Where(s => s.Plan is { ReportUnitsE8: 0, UnitsE8: > 0 }).Select(s => (s.Plan.Code, s.Plan.UnitsE8, true))];
+        return [.. shares.Select(s => s with { MayHaveBeen = MayHaveBeen(s) })];
+
+        IReadOnlyList<string> MayHaveBeen(PlannedSecurity share)
+        {
+            if (missing.Count == 0 || codes.Values.FirstOrDefault(k => k?.Id == share.Id && share.Id is not null) is { } known && known.Entries.SelectMany(e => In(e, accountId)).Any()) return [];
+            var arrived = share.Plan.Entries.Where(e => e.Kind is HoldingEntryKind.AlreadyOwn or HoldingEntryKind.TransferIn).Select(e => e.UnitsE8).ToHashSet();
+            return [.. missing.Where(m => m.Code != share.Plan.Code && (arrived.Contains(m.UnitsE8) || (m.FromReport && share.Plan.Before is not null))).Select(m => m.Code).Order(StringComparer.Ordinal)];
+        }
 
         PlannedSecurity One(string code, KnownSecurity? known, IReadOnlyList<ReportHolding> rows, IReadOnlyList<ReportTrade> traded)
         {
             try
             {
                 var plan = ReportPlanner.Plan(code, Together(rows), report.HasAllHoldings, traded, answers, [.. (known?.Entries ?? []).SelectMany(e => In(e, accountId))], known?.Splits ?? [], known?.Prices ?? [], asAt, newest, firstTrade,
-                    (known?.Entries ?? []).Where(e => e.AccountId == accountId && e.ShareReportId is null && e.OtherAccountId is null).Select(e => e.Id).ToHashSet());
+                    (known?.Entries ?? []).Where(e => e.AccountId == accountId && e.ShareReportId is null && e.OtherAccountId is null).Select(e => e.Id).ToHashSet(),
+                    rows.Select(r => r.Code).Concat(traded.Select(t => t.Code)).Any(report.CodesNotAllRead.Contains), mixed);
                 foreach (var entry in plan.Entries) entry.AccountId = accountId;
                 var counted = (known?.Entries ?? []).Where(e => e.AccountId == accountId && e.ShareReportId is not null);
                 // When it ends at what the report has, all that makes that up is what the report says is held. Otherwise only the rows it has itself are its own.
@@ -78,6 +104,24 @@ internal static class ReportPlan
             {
                 return new(known?.Id, new(code, rows.Count > 0 ? rows[0].Name : traded[0].Name, [], null, [], 0, [], [], null, 0, [], BookProblem.TooLarge), [], null);
             }
+        }
+    }
+
+    /// <summary>
+    /// Every security on the ASX that the account holds on the report's day and the report doesn't name at all, by code. None when the report doesn't say all that is held.
+    /// </summary>
+    public static IReadOnlyList<MissingHolding> Missing(ReportFile report, Guid accountId, IReadOnlyCollection<KnownSecurity> here, DateOnly reportDay)
+    {
+        if (!report.HasAllHoldings) return [];
+        var asAt = report.LastDay ?? reportDay;
+        var named = report.Holdings.Select(h => h.Code).Concat(report.Trades.Select(t => t.Code)).Distinct(StringComparer.Ordinal).Select(c => Find(c, here, s => s.Code, s => s.PastCodes)?.Id).ToHashSet();
+        return [.. here.Where(s => !named.Contains(s.Id)).Select(s => new MissingHolding(s, UnitsOn(s), s.Entries.Any(e => e.AccountId == accountId && e.ShareReportId is not null)))
+            .Where(m => m.UnitsE8 > 0).OrderBy(m => m.Security.Code, StringComparer.Ordinal)];
+
+        long UnitsOn(KnownSecurity security)
+        {
+            List<HoldingEntryEntity> its = [.. security.Entries.SelectMany(e => In(e, accountId))];
+            return its.Count == 0 ? 0 : new SecurityBook(its, security.Splits, []).Lines.Values.Sum(l => l.UnitsOn(asAt));
         }
     }
 
@@ -98,7 +142,12 @@ internal static class ReportPlan
             if (problem is not null) plan = plan with { Problem = problem };
         }
 
-        return new(known?.Id, plan, wanted, far.Count == 0 ? null : far[0]);
+        var share = new PlannedSecurity(known?.Id, plan, wanted, far.Count == 0 ? null : far[0]);
+        return share with
+        {
+            CanTakeFarPrice = share.FarPrice is { } it && plan.Problem is null && plan.Unknown.Count == 0
+                && BookCheck.Of([.. entries, .. plan.Entries], splits, [.. prices, .. wanted.Append(it).Select(p => new SecurityPriceEntity { Date = p.Date, PriceMicros = p.Micros, Source = p.Source })]) is null,
+        };
     }
 
     /// <summary>

@@ -15,11 +15,13 @@ option csharp_namespace = "Prospera.Contracts.V1";
 //
 // Every method needs the "member" role, and every change needs a sign-in linked to a person. A report is held as a draft
 // until it is confirmed, discarded or a day old; then its contents are gone. Units, prices and money are whole numbers, as
-// in ShareService. The broker's account numbers are never stored outside the draft, shown or returned. No assistant can
+// in ShareService. The broker's account numbers are never shown or returned, and outside the draft only a keyed
+// print of each is kept, to tell when a report is of another one. No assistant can
 // call any of it.
 service ShareReportService {
   // Reads a report of at most 8 MB and holds it as a draft. INVALID_ARGUMENT on "content" when it can't be read. Without
-  // an account it takes the only open one whose balance comes from holdings, when there is only one.
+  // an account it takes the one that the broker's account was brought into before, or else the only open one whose balance
+  // comes from holdings. It takes none when that one has had another of the broker's accounts.
   rpc StartShareReport(StartShareReportRequest) returns (StartShareReportResponse) {
     option (google.api.http) = {
       post: "/v1/share-reports"
@@ -56,7 +58,7 @@ service ShareReportService {
 
   // Brings in the securities named, each whole, all or nothing. It is worked out again first. Confirming again answers the
   // same and brings in nothing more. ABORTED when the draft changed since the version given, or what it would do is no
-  // longer as the plan token says. INVALID_ARGUMENT on "codes" for one that can't come in.
+  // longer as the plan token says. INVALID_ARGUMENT on "codes" for one that can't come in, or needs a yes that isn't given.
   rpc ConfirmShareReport(ConfirmShareReportRequest) returns (ConfirmShareReportResponse) {
     option (google.api.http) = {
       post: "/v1/share-reports/{id}:confirm"
@@ -103,6 +105,20 @@ enum ShareReportProblem {
   SHARE_REPORT_PROBLEM_NO_PRICE = 3;
   // It comes to more than can be kept.
   SHARE_REPORT_PROBLEM_TOO_LARGE = 4;
+}
+
+// Why units that are said to have been owned already may not have been.
+enum ShareBeforeDoubt {
+  // Not given.
+  SHARE_BEFORE_DOUBT_UNSPECIFIED = 0;
+  // The account has entries of it: something between them and the report is missing.
+  SHARE_BEFORE_DOUBT_ENTRIES_HERE = 1;
+  // A movement of it is left out because of what its word means.
+  SHARE_BEFORE_DOUBT_LEFT_OUT = 2;
+  // A row of it can't be read, or isn't in Australian dollars.
+  SHARE_BEFORE_DOUBT_NOT_ALL_READ = 3;
+  // They look like those of a split that isn't here. Entering it later would count them twice.
+  SHARE_BEFORE_DOUBT_SPLIT = 4;
 }
 
 // A report.
@@ -185,6 +201,24 @@ message ShareReportPlan {
   repeated PlannedShare shares = 6;
   // Stands for all of this. Send it with ConfirmShareReport.
   string plan_token = 7;
+  // Whether the report is of another of the broker's accounts than those brought into this account before, or of one that was
+  // brought into another account. Confirming then has to say that the account is right.
+  bool is_other_broker_account = 8;
+  // What the account holds on the report's day that the report doesn't have; none when it doesn't say all that is held. It
+  // was sold, or has another code now, or is with another broker. Confirming changes nothing of it.
+  repeated HeldNotInReport held_not_in_report = 9;
+}
+
+// A security that is held here and not in the report.
+message HeldNotInReport {
+  // The security.
+  string security_id = 1;
+  // Its code.
+  string code = 2;
+  // Its name.
+  string name = 3;
+  // The units held in the account on the report's day.
+  int64 units_e8 = 4;
 }
 
 // A word under Movement Type, and what it means when somebody has said.
@@ -232,7 +266,7 @@ message PlannedShare {
   // Whether there is anything new, and nothing in its way.
   bool can_come_in = 15;
   // Whether it can come in, but not to units that the report confirms, or without some of its rows, or with something that
-  // may be here already. Naming it when confirming says that is right.
+  // may be here already. Confirming then has to name it among agreed_codes too.
   bool needs_yes = 16;
   // Trades that would come in and may be here already.
   repeated PossibleShareRepeat possible_repeats = 17;
@@ -244,6 +278,32 @@ message PlannedShare {
   // Trades typed here, in the time the report's own trades cover, that it doesn't have. Each may be one of those that would
   // come in, typed on another day. None when no entry would come in.
   repeated ShareEntryNotInReport not_in_report = 20;
+  // Trades that are here by the broker's reference, with other units or another amount. What is here stays.
+  repeated DifferingShareEntry differing = 21;
+  // The rows whose sign is the wrong way round for their word, so that each may take an earlier one back. They don't come in.
+  repeated int32 reversed_rows = 22;
+  // Why the entry from before the trades may be wrong; empty when nothing speaks against it.
+  repeated ShareBeforeDoubt before_doubts = 23;
+  // The codes that its units may have had before, when it is new here: they are held here, and the report doesn't have them.
+  repeated string may_have_been = 24;
+  // Whether far_price can be recorded when a person says it is right.
+  bool can_take_far_price = 25;
+}
+
+// A trade that is here, and what the report says of it.
+message DifferingShareEntry {
+  // What happened.
+  HoldingEntryKind kind = 1;
+  // When.
+  google.type.Date date = 2;
+  // The units in the report.
+  int64 units_e8 = 3;
+  // The amount in the report.
+  int64 amount_cents = 4;
+  // The units here.
+  int64 here_units_e8 = 5;
+  // The amount here.
+  int64 here_amount_cents = 6;
 }
 
 // A trade that somebody typed and the report doesn't have.
@@ -371,6 +431,12 @@ message ConfirmShareReportRequest {
   string plan_token = 3;
   // The codes of the securities to bring in. Any other is left out.
   repeated string codes = 4;
+  // Those of them that need a yes, and have it.
+  repeated string agreed_codes = 5;
+  // The codes whose far price is right, and is recorded. One that has something else to bring in must be among codes too.
+  repeated string price_codes = 6;
+  // That the account is right, for a report of another of the broker's accounts than before.
+  bool is_right_account = 7;
 }
 
 // The report as it is now.

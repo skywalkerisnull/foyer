@@ -35,7 +35,6 @@ public sealed partial class ShareReportGrpcService(
         Guid? asked = request.AccountId.Length == 0 ? null : RpcErrors.ParseId("account_id", request.AccountId);
         var me = await current.RequireAsync(ct);
         if (asked is { } wanted) RequireHoldings(await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == wanted, ct) ?? throw RpcErrors.NotFound("Account"));
-        else if (await db.Accounts.Where(a => a.Source == BalanceSource.Holdings && a.ClosedOn == null).Select(a => a.Id).Take(2).ToListAsync(ct) is [var only]) asked = only;
 
         var content = request.Content.ToByteArray();
         ReportFile file;
@@ -49,11 +48,16 @@ public sealed partial class ShareReportGrpcService(
         }
 
         if (file.Holdings.Count + file.Trades.Count + file.Unreadable.Count == 0) throw RpcErrors.Invalid("content", "The report has no shares on the ASX. Nothing in it can be brought in.");
+        var prints = new List<string>();
+        foreach (var number in file.AccountNumbers) prints.Add(await secrets.BrokerPrintAsync(number, ct));
+        var keyId = prints.Count == 0 ? 0 : await secrets.KeyIdAsync(ct);
+        var open = await db.Accounts.Where(a => a.Source == BalanceSource.Holdings && a.ClosedOn == null).Select(a => a.Id).ToListAsync(ct);
         var report = new ShareReportEntity
         {
-            Id = Guid.CreateVersion7(), AccountId = asked, FileName = ImportReader.FileName(request.FileName), State = ImportState.Draft, CreatedBy = me.Id, CreatedAt = time.GetUtcNow(), Content = secrets.Protect(content),
+            Id = Guid.CreateVersion7(), AccountId = asked ?? BrokerAccounts.Choose(prints, await KnownNumbersAsync(keyId, ct), open), FileName = ImportReader.FileName(request.FileName), State = ImportState.Draft, CreatedBy = me.Id, CreatedAt = time.GetUtcNow(), Content = secrets.Protect(content),
         };
         db.ShareReports.Add(report);
+        db.ShareReportNumbers.AddRange(prints.Select(p => new ShareReportNumberEntity { ShareReportId = report.Id, NumberPrint = p, KeyId = keyId }));
         await db.SaveChangesAsync(ct);
         LogRead(file.Holdings.Count, file.Trades.Count, file.Elsewhere + file.IncomeRows, file.Unreadable.Count);
         return new() { Report = ToMessage(report) };
@@ -153,10 +157,16 @@ public sealed partial class ShareReportGrpcService(
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM securities WHERE id = ANY({locked}) ORDER BY id FOR UPDATE", ct);
         var (shares, message) = await PlanAsync(report, ct);
         if (request.PlanToken != message.PlanToken || shares.Any(s => s.Id is { } known && !locked.Contains(known))) throw RpcErrors.Stale();
-        var codes = request.Codes.ToHashSet(StringComparer.Ordinal);
-        var chosen = shares.Where(s => codes.Contains(s.Plan.Code)).ToList();
-        if (codes.Count == 0) throw RpcErrors.Invalid("codes", "Tick at least one to bring in.");
-        if (chosen.Count < codes.Count || !chosen.TrueForAll(s => s.CanComeIn)) throw RpcErrors.Invalid("codes", "One of these can't be brought in. Check them again.");
+        if (ReportAnswer.Refusal(shares, request, message.IsOtherBrokerAccount) is var (field, why)) throw RpcErrors.Invalid(field, why);
+        var chosen = shares.Where(s => request.Codes.Contains(s.Plan.Code)).ToList();
+        var priced = shares.Where(s => request.PriceCodes.Contains(s.Plan.Code)).ToList();
+
+        foreach (var share in priced)
+        {
+            var far = share.FarPrice!;
+            // Only a security that is here has a price to be far from.
+            db.SecurityPrices.Add(new() { SecurityId = share.Id!.Value, Date = far.Date, PriceMicros = far.Micros, Source = far.Source, ShareReportId = id });
+        }
 
         foreach (var share in chosen)
         {
@@ -176,8 +186,9 @@ public sealed partial class ShareReportGrpcService(
 
         report.AsAt = file.LastDay;
         (report.State, report.Content) = (ImportState.Confirmed, null);
-        (report.EntryCount, report.PriceCount, report.SecurityCount) = (chosen.Sum(s => s.Plan.Entries.Count), chosen.Sum(s => s.Prices.Count), chosen.Count(s => s.Id is null));
-        changes.Record(RecordTypes.ShareReport, id, "confirmed", FieldChange.Between([], Describe(report, account, report.EntryCount, report.PriceCount)));
+        (report.EntryCount, report.PriceCount, report.SecurityCount) = (chosen.Sum(s => s.Plan.Entries.Count), chosen.Sum(s => s.Prices.Count) + priced.Count, chosen.Count(s => s.Id is null));
+        changes.Record(RecordTypes.ShareReport, id, "confirmed", FieldChange.Between([], [.. Describe(report, account, report.EntryCount, report.PriceCount), Count("agreed_count", chosen.Count(s => s.NeedsYes)), Count("agreed_price_count", priced.Count),
+            new("agreed_account", message.IsOtherBrokerAccount ? account.Name : null)]));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new() { Report = ToMessage(report) };
@@ -197,6 +208,7 @@ public sealed partial class ShareReportGrpcService(
         if (report.State == ImportState.Discarded) return new();
         if (report.State != ImportState.Draft) throw RpcErrors.Precondition("This report was already brought in.");
         (report.State, report.Content) = (ImportState.Discarded, null);
+        await db.ShareReportNumbers.Where(n => n.ShareReportId == id).ExecuteDeleteAsync(ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new();
@@ -277,6 +289,7 @@ public sealed partial class ShareReportGrpcService(
 
         await added.ExecuteUpdateAsync(s => s.SetProperty(x => x.ShareReportId, (Guid?)null), ct);
         await db.ShareReportRecognised.Where(r => r.ShareReportId == id).ExecuteDeleteAsync(ct);
+        await db.ShareReportNumbers.Where(n => n.ShareReportId == id).ExecuteDeleteAsync(ct);
 
         report.State = ImportState.Undone;
         var now = time.GetUtcNow();
@@ -339,6 +352,13 @@ public sealed partial class ShareReportGrpcService(
         }
     }
 
+    /// <summary>The broker's accounts that were brought into each account, by the prints that one key made.</summary>
+    private async Task<ILookup<Guid, string>> KnownNumbersAsync(int keyId, CancellationToken ct) => (await (
+        from n in db.ShareReportNumbers
+        join r in db.ShareReports on n.ShareReportId equals r.Id
+        where r.State == ImportState.Confirmed && n.KeyId == keyId
+        select new { Account = r.AccountId!.Value, n.NumberPrint }).ToListAsync(ct)).ToLookup(n => n.Account, n => n.NumberPrint);
+
     private async Task<List<KnownSecurity>> CodesAsync(CancellationToken ct)
     {
         var past = (await db.SecurityPastCodes.AsNoTracking().ToListAsync(ct)).ToLookup(c => c.SecurityId, c => c.Code);
@@ -356,16 +376,26 @@ public sealed partial class ShareReportGrpcService(
         var file = await ReadAsync(report, ct);
         var answers = await db.MovementWords.AsNoTracking().ToDictionaryAsync(w => w.Word, w => w.Meaning, StringComparer.OrdinalIgnoreCase, ct);
         IReadOnlyList<PlannedSecurity> shares = [];
+        IReadOnlyList<HeldNotInReport> missing = [];
+        var isOther = false;
         if (report.AccountId is { } accountId)
         {
             var here = await CodesAsync(ct);
-            var ids = Matched(file, here);
+            var held = await db.HoldingEntries.Where(e => e.AccountId == accountId || e.OtherAccountId == accountId).Select(e => e.SecurityId).Distinct().ToListAsync(ct);
+            var ids = Matched(file, here).Union(held).ToArray();
             var entries = (await db.HoldingEntries.AsNoTracking().Where(e => ids.Contains(e.SecurityId)).OrderBy(e => e.Date).ThenBy(e => e.Id).ToListAsync(ct)).ToLookup(e => e.SecurityId);
             var splits = (await db.SecuritySplits.AsNoTracking().Where(s => ids.Contains(s.SecurityId)).ToListAsync(ct)).ToLookup(s => s.SecurityId);
             var prices = (await db.SecurityPrices.AsNoTracking().Where(p => ids.Contains(p.SecurityId)).ToListAsync(ct)).ToLookup(p => p.SecurityId);
             here = [.. here.Select(s => s with { Entries = [.. entries[s.Id]], Splits = [.. splits[s.Id]], Prices = [.. prices[s.Id]] })];
             var newest = await db.ShareReports.Where(r => r.AccountId == accountId && r.State == ImportState.Confirmed).MaxAsync(r => r.AsAt, ct);
-            shares = ReportPlan.Of(file, accountId, here, answers, DateOnly.FromDateTime(clock.Local(report.CreatedAt)), newest);
+            var day = DateOnly.FromDateTime(clock.Local(report.CreatedAt));
+            shares = ReportPlan.Of(file, accountId, here, answers, day, newest);
+            var absent = ReportPlan.Missing(file, accountId, here, day);
+            var ofAbsent = absent.Select(m => m.Security.Id).ToArray();
+            var names = await db.Securities.Where(s => ofAbsent.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name, ct);
+            missing = [.. absent.Select(m => new HeldNotInReport { SecurityId = m.Security.Id.ToString(), Code = m.Security.Code, Name = names[m.Security.Id], UnitsE8 = m.UnitsE8 })];
+            var numbers = await db.ShareReportNumbers.AsNoTracking().Where(n => n.ShareReportId == report.Id).ToListAsync(ct);
+            isOther = numbers.Count > 0 && BrokerAccounts.IsOther([.. numbers.Select(n => n.NumberPrint)], await KnownNumbersAsync(numbers[0].KeyId, ct), accountId);
         }
 
         var message = new ShareReportPlan
@@ -378,7 +408,7 @@ public sealed partial class ShareReportGrpcService(
                     Word = g.Key, IsAnswered = answers.ContainsKey(g.Key), Kind = answers.GetValueOrDefault(g.Key), RowCount = g.Count(),
                 }),
             },
-            Shares = { shares.Select(ToMessage) },
+            Shares = { shares.Select(ToMessage) }, IsOtherBrokerAccount = isOther, HeldNotInReport = { missing },
         };
         message.PlanToken = Convert.ToHexStringLower(SHA256.HashData([.. report.Id.ToByteArray(), .. BitConverter.GetBytes(report.Version), .. message.ToByteArray()]));
         return (shares, message);
@@ -459,6 +489,14 @@ public sealed partial class ShareReportGrpcService(
             CanComeIn = share.CanComeIn, NeedsYes = share.NeedsYes,
             OwnedLater = plan.OwnedLater?.ToProto(), ChangesNewer = plan.ChangesNewer,
             PossibleRepeats = { plan.Repeats.Select(r => new PossibleShareRepeat { Kind = r.New.Kind, Date = r.New.Date.ToProto(), UnitsE8 = r.New.UnitsE8, AmountCents = r.New.AmountCents, HereAmountCents = r.Here.AmountCents }) },
+            Differing =
+            {
+                plan.Differing.Select(d => new DifferingShareEntry
+                {
+                    Kind = d.New.Kind, Date = d.New.Date.ToProto(), UnitsE8 = d.New.UnitsE8, AmountCents = d.New.AmountCents, HereUnitsE8 = d.Here.UnitsE8, HereAmountCents = d.Here.AmountCents,
+                }),
+            },
+            ReversedRows = { plan.Reversed }, BeforeDoubts = { plan.Doubts }, MayHaveBeen = { share.MayHaveBeen }, CanTakeFarPrice = share.CanTakeFarPrice,
             NotInReport = { plan.NotInReport.Select(e => new ShareEntryNotInReport { Kind = e.Kind, Date = e.Date.ToProto(), UnitsE8 = e.UnitsE8 }) },
             Entries =
             {

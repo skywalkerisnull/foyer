@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228143538_ShareReports";
+    public override string LastMigrationId => "20261228163129_ShareReports";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2348,6 +2348,26 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportNumberEntity", b =>
+            {
+                b.Property<Guid>("ShareReportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("share_report_id");
+
+                b.Property<string>("NumberPrint")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("number_print");
+
+                b.Property<int>("KeyId")
+                    .HasColumnType("integer")
+                    .HasColumnName("key_id");
+
+                b.HasKey("ShareReportId", "NumberPrint");
+
+                b.ToTable("share_report_numbers");
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.ShareReportRecognisedEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -3301,6 +3321,15 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("AccountId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.ShareReportNumberEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.ShareReportEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ShareReportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Prospera.Server.Data.ShareReportRecognisedEntity", b =>

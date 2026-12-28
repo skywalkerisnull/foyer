@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using Google.Protobuf;
 using Grpc.Core;
+using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using static Prospera.IntegrationTests.Household;
 
@@ -61,6 +62,7 @@ public sealed class ShareReportTests(ProsperaFixture fixture) : IClassFixture<Pr
     private static ConfirmShareReportRequest All(GetShareReportResponse found) => new()
     {
         Id = found.Report.Id, Version = found.Report.Version, PlanToken = found.Plan.PlanToken, Codes = { found.Plan.Shares.Where(s => s.CanComeIn).Select(s => s.Code) },
+        AgreedCodes = { found.Plan.Shares.Where(s => s.NeedsYes).Select(s => s.Code) },
     };
 
     private Task<ShareReport> ConfirmAsync(ConfirmShareReportRequest request) => home.PostAsync<ShareReport>($"{Root}/{request.Id}:confirm", request);
@@ -167,16 +169,16 @@ public sealed class ShareReportTests(ProsperaFixture fixture) : IClassFixture<Pr
     }
 
     /// <summary>The same report with another bank's shares in place of OGB, and so without OGB.</summary>
-    private static byte[] Later
+    private static byte[] Later => With("OGB.ASX", "NEW.ASX");
+
+    /// <summary>The same report with one text in place of another that is as long, wherever it is.</summary>
+    private static byte[] With(string from, string to)
     {
-        get
-        {
-            var content = Sample;
-            var at = content.AsSpan().IndexOf("OGB.ASX"u8);
-            Assert.True(at > 0);
-            "NEW.ASX"u8.CopyTo(content.AsSpan(at));
-            return content;
-        }
+        var (content, old, now) = (Sample, Encoding.ASCII.GetBytes(from), Encoding.ASCII.GetBytes(to));
+        Assert.Equal(old.Length, now.Length);
+        Assert.True(content.AsSpan().IndexOf(old) > 0);
+        for (var at = content.AsSpan().IndexOf(old); at >= 0; at = content.AsSpan().IndexOf(old)) now.CopyTo(content.AsSpan(at));
+        return content;
     }
 
     /// <summary>The sample, and after it one that has KSM and WBI too, and NEW in place of OGB.</summary>
@@ -186,6 +188,114 @@ public sealed class ShareReportTests(ProsperaFixture fixture) : IClassFixture<Pr
         var second = await ReadAsync(await StartAsync(Later));
         Assert.Equal(["NEW"], second.Plan.Shares.Where(s => s.CanComeIn).Select(s => s.Code));
         return (first, await ConfirmAsync(All(second)));
+    }
+
+    [Fact]
+    public async Task What_a_later_report_lacks_is_listed_and_a_new_code_for_it_needs_a_yes()
+    {
+        await AddAccountAsync();
+        await BringInAsync();
+        var bank = (await SecuritiesAsync())["OGB"];
+        var found = await ReadAsync(await StartAsync(Later));
+        var missing = Assert.Single(found.Plan.HeldNotInReport);
+        Assert.Equal((bank.Id, "OGB", 200 * Unit), (missing.SecurityId, missing.Code, missing.UnitsE8));
+        var share = found.Plan.Shares.Single(s => s.Code == "NEW");
+        Assert.Equal((true, "OGB"), (share.NeedsYes, Assert.Single(share.MayHaveBeen)));
+
+        var request = new ConfirmShareReportRequest(All(found));
+        request.AgreedCodes.Clear();
+        await home.PostRawAsync($"{Root}/{request.Id}:confirm", request).AssertRefusedAsync(StatusCode.InvalidArgument);
+        Assert.False((await SecuritiesAsync()).ContainsKey("NEW"));
+
+        // The page says so too, and once the code is changed there is nothing left to ask.
+        var html = await browser.ReadPageAsync($"/prospera/import/shares/{found.Report.Id}");
+        Assert.Contains("Held here, but not in the report", html, StringComparison.Ordinal);
+        Assert.Contains("name=\"agreed_codes\" value=\"NEW\"", html, StringComparison.Ordinal);
+        await home.PutAsync<Security>($"/prospera/v1/securities/{bank.Id}", new UpdateSecurityRequest { Id = bank.Id, Version = bank.Version, Exchange = bank.Exchange, Code = "NEW", Name = bank.Name, Kind = bank.Kind });
+        var after = await ReadAsync(found.Report);
+        Assert.Empty(after.Plan.HeldNotInReport);
+        Assert.All(after.Plan.Shares, s => Assert.Equal((0, false), (s.Entries.Count, s.NeedsYes)));
+    }
+
+    [Fact]
+    public async Task What_was_agreed_to_is_in_the_record_of_changes()
+    {
+        await AddAccountAsync();
+        await BringInTwoAsync();
+        Assert.Contains("Brought in after a closer look", Pages.Words(await browser.ReadPageAsync("/prospera/changes?what=shares")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Another_nabtrade_account_goes_into_a_shares_account_only_when_somebody_says_so()
+    {
+        var hers = await AddAccountAsync();
+        var first = await BringInAsync();
+        var others = With("NT0000001", "NT0000002");
+        // The only account there is, and it isn't taken.
+        var draft = await StartAsync(others);
+        Assert.Equal("", draft.AccountId);
+        var chosen = await home.PutAsync<ShareReport>($"{Root}/{draft.Id}/account", new SetShareReportAccountRequest { Id = draft.Id, Version = draft.Version, AccountId = hers.Id });
+        var found = await ReadAsync(chosen);
+        Assert.True(found.Plan.IsOtherBrokerAccount);
+        // OGB's price aside there is nothing new, so one is made: a trade is taken out first.
+        var sale = (await EntriesAsync()).First(e => e.Kind == HoldingEntryKind.Sell);
+        using (await home.DeleteRawAsync($"{Entries}/{sale.Id}")) { }
+        var request = All(await ReadAsync(chosen));
+        await home.PostRawAsync($"{Root}/{draft.Id}:confirm", request).AssertRefusedAsync(StatusCode.InvalidArgument);
+        Assert.Contains("name=\"is_right_account\"", await browser.ReadPageAsync($"/prospera/import/shares/{draft.Id}"), StringComparison.Ordinal);
+        await home.PostAsync<DiscardShareReportResponse>($"{Root}/{draft.Id}:discard", new DiscardShareReportRequest());
+
+        // Only prints are kept, and only of what is held or was brought in.
+        var numbers = await fixture.WithDatabaseAsync(db => db.ShareReportNumbers.AsNoTracking().ToListAsync(Ct), host);
+        var number = Assert.Single(numbers);
+        Assert.Equal((Guid.Parse(first.Id), 64), (number.ShareReportId, number.NumberPrint.Length));
+
+        // With an account of its own each finds its way.
+        var his = await AddAccountAsync("Other shares");
+        draft = await StartAsync(others);
+        Assert.Equal("", draft.AccountId);
+        draft = await home.PutAsync<ShareReport>($"{Root}/{draft.Id}/account", new SetShareReportAccountRequest { Id = draft.Id, Version = draft.Version, AccountId = his.Id });
+        found = await ReadAsync(draft);
+        Assert.False(found.Plan.IsOtherBrokerAccount);
+        await ConfirmAsync(All(found));
+        Assert.Equal(his.Id, (await StartAsync(others)).AccountId);
+        Assert.Equal(hers.Id, (await StartAsync()).AccountId);
+        // Taken out, it says nothing any more.
+        await UndoAsync(first);
+        Assert.Equal("", (await StartAsync()).AccountId);
+    }
+
+    [Fact]
+    public async Task A_price_far_from_the_last_comes_in_when_somebody_says_it_is_right()
+    {
+        var account = await AddAccountAsync();
+        var bank = (await home.PostAsync<HoldingEntry>(Entries, new CreateEntryRequest
+        {
+            AccountId = account.Id, NewSecurity = new() { Code = "OGB", Name = "Old Gum Bank", Exchange = SecurityExchange.Asx, Kind = SecurityKind.Share }, Kind = HoldingEntryKind.Buy, Date = Day(2026, 11, 2), UnitsE8 = 200 * Unit, AmountCents = 2_000_00,
+        })).SecurityId;
+        var found = await ReadAsync(await StartAsync());
+        var share = found.Plan.Shares.Single(s => s.Code == "OGB");
+        Assert.Equal((false, true, 3_005_000L), (share.CanComeIn, share.CanTakeFarPrice, share.FarPrice.PriceMicros));
+
+        var page = $"/prospera/import/shares/{found.Report.Id}";
+        using var confirmed = await browser.SendFormAsync(page, page + "/confirm", ("price_codes", "OGB"));
+        Assert.Equal(page, confirmed.Headers.Location?.OriginalString);
+        Assert.Equal(3_005_000, Assert.Single((await home.GetAsync<ListPricesResponse>($"/prospera/v1/securities/{bank}/prices")).Prices).PriceMicros);
+        var report = (await ReadAsync(found.Report)).Report;
+        Assert.Equal((0, 1), (report.EntryCount, report.PriceCount));
+    }
+
+    [Fact]
+    public async Task A_shares_account_kept_by_its_value_is_pointed_out()
+    {
+        await AddAccountAsync();
+        var draft = await StartAsync();
+        const string twice = "is a shares account kept by its recorded value";
+        Assert.DoesNotContain(twice, await browser.ReadPageAsync($"/prospera/import/shares/{draft.Id}"), StringComparison.Ordinal);
+        var request = home.NewJointAccount(AccountKind.Shares);
+        (request.Name, request.Source) = ("Old shares", BalanceSource.Values);
+        await home.AddAsync(request);
+        Assert.Contains("Old shares " + twice, await browser.ReadPageAsync($"/prospera/import/shares/{draft.Id}"), StringComparison.Ordinal);
     }
 
     [Fact]

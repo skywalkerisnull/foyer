@@ -139,6 +139,33 @@ public sealed class ReportFileTests
         Assert.True(slow.Count == 0, string.Join(", ", slow));
     }
 
+    /// <summary>A few hundred damaged files don't fail in every way there is.</summary>
+    [Fact]
+    public void However_the_reader_fails_a_person_is_told_the_same()
+    {
+        foreach (var failure in new Exception[] { new System.Security.Cryptography.CryptographicException("x"), new ArithmeticException("x"), new OutOfMemoryException("x"), new InvalidDataException("x") })
+        {
+            Assert.Equal("The Excel file can't be read. It may be damaged or have a password.", Assert.Throws<ImportFileException>(() => ReportFile.OrDamaged<int>(() => throw failure)).Message);
+        }
+
+        // What is said already stays as it is.
+        Assert.Equal("Too long.", Assert.Throws<ImportFileException>(() => ReportFile.OrDamaged<int>(() => throw new ImportFileException("Too long."))).Message);
+    }
+
+    [Fact]
+    public void A_trade_in_another_currency_leaves_its_security_not_all_read()
+    {
+        Assert.Empty(ReportFile.Read(Sample).CodesNotAllRead);
+        // Every trade in the file has the one text. A heading has it too, in brackets.
+        var content = Sample;
+        var at = content.AsSpan().IndexOf("AUD"u8);
+        while (content[at - 1] == '(') at += 3 + content.AsSpan(at + 3).IndexOf("AUD"u8);
+        "NZD"u8.CopyTo(content.AsSpan(at));
+        var report = ReportFile.Read(content);
+        Assert.Empty(report.Trades);
+        Assert.Equal(["KSM", "WBI"], report.CodesNotAllRead.Order());
+    }
+
     [Fact]
     public void At_most_fifty_sheets_are_gone_through_and_only_those_that_are_used_are_read()
     {
