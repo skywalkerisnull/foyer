@@ -1,4 +1,6 @@
 # Foyer on the server at ~/foyer: every part in one container. PostgreSQL is the shared one on the external `shared` network.
+# The first time people's sign-ins are deployed: docs/adr/0014, "Before and after it's deployed". Nobody may be in home.people twice; then try a connected assistant.
+# Before setting FOYER_TAG to an older version: docs/adr/0014, "Going back a version". Not while a sign-in waits for an adult, nor once a baby is in home.people.
 # Secrets come from .env beside this file, never from the repository.
 name: foyer
 

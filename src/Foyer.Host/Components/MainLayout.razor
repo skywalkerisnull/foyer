@@ -9,7 +9,7 @@
 {
     <a class="skip" href="#main" hx-boost="false">Skip to content</a>
     @* What js/foyer.js swaps for the next page's. *@
-    <div class="app" id="app" data-area="@here.Info.Id" data-at="@(Context.Request.Path + Context.Request.QueryString)" data-shell="@($"{Files.ShellHash}:{string.Join(',', areas.Select(a => $"{a.Info.Id}@{a.Files}"))}")" data-failed="@(Failed is null ? null : "")" data-zone="@(Context.User.IsMember() ? me.DeviceZone : null)">
+    <div class="app" id="app" data-area="@here.Info.Id" data-at="@(Context.Request.Path + Context.Request.QueryString)" data-shell="@($"{Files.ShellHash}:{string.Join(',', areas.Select(a => $"{a.Info.Id}@{a.Files}"))}")" data-failed="@(Failed is null ? null : "")" data-zone="@(Inside ? me.DeviceZone : null)">
         <header>
             @if (areas.Count == 1)
             {
@@ -35,7 +35,7 @@
                 </details>
             }
             <div class="tools">
-            @if (Context.User.IsMember())
+            @if (Inside)
             {
             @if (lumen)
             {
@@ -50,7 +50,7 @@
                 <summary class="av" style="--c:var(--p@(me.Colour))" aria-label="@me.Name: your menu">@me.Name[..1].ToUpperInvariant()</summary>
                 <div class="pop r">
                     <p class="who">@me.Name</p>
-                    @if (Context.User.IsMember())
+                    @if (Inside)
                     {
                     <a class="row" href="/people"><Icon Name="people" /><span>People</span></a>
                     <a class="row" href="/notifications"><Icon Name="bell" /><span>Notifications</span></a>
@@ -150,6 +150,8 @@
     // Home's own is ink, so what's on it is the other way round.
     private string TabColours => $"--k:{here.Info.Colour}{(here.Info.Id == ShellData.HomeArea.Id ? ";--on-tile:var(--on-ink)" : "")}";
     private bool Own => here.Info.OwnStyles && Failed is null && Context.Request.Path.StartsWithSegments("/" + here.Info.Id);
+    /// <summary>One of the household, and Foyer knows which.</summary>
+    private bool Inside => Context.User.IsMember() && !Context.Items.ContainsKey(WhoGate.Asking);
     private PathString? Failed => Context.Items[Pipeline.FailedPath] as PathString?;
 
     private bool Shown(string? needs, string? feature) => (needs is null || Context.User.May(needs)) && (feature is null || Features.On(feature));
@@ -164,7 +166,7 @@
         current = here.Info.Tabs.Where(t => t.Path == "/" ? path == "/" : path.StartsWithSegments(t.Path) || t.Covers?.Any(c => path.StartsWithSegments(c)) == true).MaxBy(t => t.Path.Length);
         try
         {
-            lumen = (await Lumen.ForAsync(Context.User, null, Context.RequestAborted)).Count > 0;
+            lumen = Inside && (await Lumen.ForAsync(Context.User, null, Context.RequestAborted)).Count > 0;
         }
         catch (PartsUnknownException) when (Failed is not null)
         {

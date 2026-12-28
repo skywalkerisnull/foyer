@@ -64,7 +64,7 @@ internal sealed record SettingTrial(Guid Id, string? Before, DateTimeOffset Unti
 /// Reads and writes <c>home.setting_values</c> (ADR-0019), and keeps <see cref="SettingsReader"/> in step with it, and this container's configuration for as long as code still reads that. Every change moves
 /// <c>home.settings_version</c> in its own transaction: that one row is what every container looks at, and what makes writers take turns.
 /// </summary>
-internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules, IConfiguration configuration, LiveSettings live, SettingsReader reader, Models.ModelChoices models, TimeProvider clock, ILogger<HouseholdSettings> log)
+internal sealed partial class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules, IConfiguration configuration, LiveSettings live, SettingsReader reader, Models.ModelChoices models, TimeProvider clock, ILogger<HouseholdSettings> log)
 {
     private const string Columns = "v.setting, v.level, v.person_id, v.subject, v.value, v.least, v.most, v.choices, v.locked, v.said_on, v.fixed_at";
     private readonly SemaphoreSlim turn = new(1, 1);

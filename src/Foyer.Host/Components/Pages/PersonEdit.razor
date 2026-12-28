@@ -81,11 +81,33 @@
                 <p class="n">People, parts and what each person can do are for adults to change, always.</p>
             </section>
         }
+        @if (person is { HasSignIn: true })
+        {
+            <section id="sign-in" aria-labelledby="sign-in-title">
+                <h2 id="sign-in-title">@(person.IsMe ? "Your sign-in" : $"{person.Name}'s sign-in")</h2>
+                @if (Refused is not null) { <p class="wrong" role="alert">That didn't save. @(Refused.Length > 300 ? Refused[..300] : Refused)</p> }
+                @if (person.SignInUnconfirmed) { <p>@(person.IsMe ? "Another adult has yet to confirm that it's you." : $"{SignInsToCheck.Called(person)} says they're {person.Name}, and nobody has confirmed it.")@if (!person.IsMe) { <text> <a href="/attention">Say whether it's them</a></text> }</p> }
+                <p class="n">If it belongs to somebody else, give it to them. What's private goes with it: calendars, connections, notifications, assistants and Lumen. They're let into closed parts again by those in them.@(person.IsMe ? " Given to somebody already here, another adult is asked to confirm it." : "")</p>
+                <form method="post" action="/people/sign-in/move" hx-boost="false">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="id" value="@person.Id" />
+                    <fieldset>
+                        <legend>It belongs to</legend>
+                        @foreach (var other in without)
+                        {
+                            <label class="pick"><input type="radio" name="to" value="@other.Id" />@other.Name</label>
+                        }
+                        <label class="pick"><input type="radio" name="to" value="new" />Someone who isn't here yet</label>
+                    </fieldset>
+                    <div class="btns"><button class="btn">Move the sign-in</button></div>
+                </form>
+            </section>
+        }
         @if (person is { IsMe: false })
         {
             <section>
                 <h2>Remove @person.Name</h2>
-                <p class="n">Their sign-in, if they have one, would make a new person next time, able to do what anyone new can.</p>
+                <p class="n">If they have a sign-in, they'd be asked who they are next time, and could do what anyone new can.</p>
                 <form method="post" action="/people/remove"><AntiforgeryToken /><input type="hidden" name="id" value="@person.Id" /><div class="btns"><button class="btn danger">Remove</button></div></form>
             </section>
         }
@@ -111,6 +133,8 @@
     [SupplyParameterFromQuery(Name = "changed")] private string? Changed { get; set; }
     private Person? person;
     private PersonAccess? access;
+    private IReadOnlyList<Person> without = [];
+    [SupplyParameterFromQuery(Name = "error")] private string? Refused { get; set; }
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private string title = "Add someone";
 
@@ -142,6 +166,7 @@
             person = await Api.PersonAsync(id.ToString(), Context.RequestAborted);
             title = person.Name;
             access = await Api.AccessAsync(person.Id, Context.RequestAborted);
+            if (person.HasSignIn) without = [.. (await Api.PeopleAsync(Context.RequestAborted)).Where(p => !p.HasSignIn && !p.NeverSignsIn)];
         }
 
         Form ??= person is null ? new Input { Role = 1, Colour = 0 } : new Input { Name = person.Name, Role = (int)person.Role, Colour = person.Colour, BirthYear = person.BirthYear == 0 ? "" : person.BirthYear.ToString(CultureInfo.InvariantCulture), NeverSignsIn = person.NeverSignsIn };

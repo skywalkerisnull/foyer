@@ -21,7 +21,10 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
 
     /// <param name="Said">By sign-in, what an adult has said of that person.</param>
     /// <param name="Zones">By sign-in, the time zone their device was last in.</param>
-    private sealed record Known(IReadOnlyDictionary<string, PartStatus> Parts, IReadOnlyDictionary<string, Dictionary<string, bool>> Said, IReadOnlyDictionary<string, string> Zones)
+    /// <param name="SignIns">The sign-ins people have.</param>
+    /// <param name="AdultWithout">There's an adult without a sign-in, who may have one.</param>
+    /// <param name="ChildWithout">The same of a child.</param>
+    private sealed record Known(IReadOnlyDictionary<string, PartStatus> Parts, IReadOnlyDictionary<string, Dictionary<string, bool>> Said, IReadOnlyDictionary<string, string> Zones, IReadOnlyList<KnownSignIn> SignIns, bool AdultWithout, bool ChildWithout)
     {
         public IReadOnlyDictionary<string, bool>? Of(ClaimsPrincipal user) => PeopleRules.Read(user) is { } signIn ? Said.GetValueOrDefault(signIn.Subject) : null;
     }
@@ -47,6 +50,13 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
 
     /// <summary>The name of the time zone a person's browser last was in, or null when it hasn't said.</summary>
     public async Task<string?> ZoneAsync(string subject, CancellationToken ct) => (await KnownAsync(ct)).Zones.GetValueOrDefault(subject);
+
+    /// <summary>Whether a sign-in is known, as of a moment ago.</summary>
+    internal async Task<SignInAnswer> WhoseAsync(SignIn signIn, CancellationToken ct)
+    {
+        var known = await KnownAsync(ct);
+        return SignInRules.Whose(signIn, known.SignIns, signIn.IsAdult ? known.AdultWithout : known.ChildWithout).Answer;
+    }
 
     /// <summary>What was kept is out of date: an adult has just changed something here.</summary>
     public void Forget() => kept = null;
@@ -97,7 +107,10 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
         await using var command = data.CreateCommand("""
             SELECT id, is_on, adults_only, features, extract(epoch FROM now() - seen_at)::float8, files, let_in_only FROM home.parts WHERE is_installed;
             SELECT p.subject, a.what, a.allowed FROM home.person_access a JOIN home.people p ON p.id = a.person_id WHERE p.subject IS NOT NULL;
-            SELECT subject, device_zone FROM home.people WHERE subject IS NOT NULL AND device_zone IS NOT NULL
+            SELECT subject, device_zone FROM home.people WHERE subject IS NOT NULL AND device_zone IS NOT NULL;
+            SELECT p.id, p.subject, s.issuer, s.object_id FROM home.people p LEFT JOIN home.sign_ins s ON s.person_id = p.id AND s.subject = p.subject WHERE p.subject IS NOT NULL;
+            SELECT coalesce(bool_or(kind = 1), false), coalesce(bool_or(kind = 2), false)
+                FROM (SELECT CASE signed_in_as_adult WHEN true THEN 1 WHEN false THEN 2 ELSE role END AS kind FROM home.people WHERE subject IS NULL AND NOT never_signs_in) without
             """);
         await using var rows = await command.ExecuteReaderAsync(ct);
         while (await rows.ReadAsync(ct))
@@ -117,7 +130,12 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
         var zones = new Dictionary<string, string>(StringComparer.Ordinal);
         await rows.NextResultAsync(ct);
         while (await rows.ReadAsync(ct)) zones[rows.GetString(0)] = rows.GetString(1);
-        return new Known(parts, said, zones);
+        var signIns = new List<KnownSignIn>();
+        await rows.NextResultAsync(ct);
+        while (await rows.ReadAsync(ct)) signIns.Add(new(rows.GetGuid(0), rows.GetString(1), rows.IsDBNull(2) ? null : rows.GetString(2), rows.IsDBNull(3) ? null : rows.GetString(3)));
+        await rows.NextResultAsync(ct);
+        await rows.ReadAsync(ct);
+        return new Known(parts, said, zones, signIns, rows.GetBoolean(0), rows.GetBoolean(1));
     }
 
     /// <summary>The front says which parts there are. Those no longer in its settings keep their row and their data.</summary>
@@ -157,14 +175,15 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
     public async Task<bool> SetAsync(string id, bool? on, bool? adultsOnly, bool? letInOnly, Guid by, CancellationToken ct)
     {
         // Closed to all but those let in, it keeps the adults who can open it now: nobody takes it from the others, and what was said of someone who
-        // has never signed in doesn't count. Opened wider, adults' yeses go: they'd outlast their being adults.
+        // has never signed in doesn't count, nor is one kept in who only says who they are (ADR-0014). Opened wider, adults' yeses go: they'd outlast their being adults.
         var changed = await RunAsync("""
             WITH was AS (SELECT id, is_on, adults_only, let_in_only FROM home.parts WHERE id = $1 AND is_installed FOR UPDATE),
             said AS (SELECT CASE WHEN is_on THEN 'on' ELSE 'off' END || CASE WHEN let_in_only THEN ', for those let in' WHEN adults_only THEN ', for adults' ELSE ', for everyone' END AS was,
                 CASE WHEN coalesce($2::boolean, is_on) THEN 'on' ELSE 'off' END || CASE WHEN coalesce($4::boolean, let_in_only) THEN ', for those let in' WHEN coalesce($3::boolean, adults_only) THEN ', for adults' ELSE ', for everyone' END AS now FROM was),
             noted AS (INSERT INTO home.setting_changes (setting, level, subject, value_before, value, locked, changed_by, at) SELECT $7, $8, '', was, now, false, $6, $5 FROM said WHERE was <> now),
             kept AS (INSERT INTO home.person_access (person_id, what, allowed, updated_at)
-                SELECT p.id, $1, true, $5 FROM home.people p, was WHERE $4::boolean AND NOT was.let_in_only AND p.subject IS NOT NULL AND p.signed_in_as_adult ON CONFLICT DO NOTHING),
+                SELECT p.id, $1, true, $5 FROM home.people p, was WHERE $4::boolean AND NOT was.let_in_only AND p.subject IS NOT NULL AND p.signed_in_as_adult
+                    AND NOT EXISTS (SELECT 1 FROM home.sign_ins s WHERE s.person_id = p.id AND s.unconfirmed) ON CONFLICT DO NOTHING),
             dropped AS (DELETE FROM home.person_access a USING home.people p, was WHERE a.person_id = p.id AND a.what = $1 AND a.allowed
                 AND (($4::boolean AND NOT was.let_in_only AND p.signed_in_as_adult IS NULL) OR (NOT $4::boolean AND was.let_in_only AND p.signed_in_as_adult)))
             UPDATE home.parts p SET is_on = coalesce($2::boolean, p.is_on), adults_only = coalesce($3::boolean, p.adults_only), let_in_only = coalesce($4::boolean, p.let_in_only) FROM was WHERE p.id = was.id

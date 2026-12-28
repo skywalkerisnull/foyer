@@ -10,12 +10,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Connections;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistantLink house, Microsoft365Link microsoft, AccessTokens tokens, HomeDbContext db) : ConnectionsService.ConnectionsServiceBase
+internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistantLink house, Microsoft365Link microsoft, AccessTokens tokens, HomeDbContext db, IAuthorizationService authorization) : ConnectionsService.ConnectionsServiceBase
 {
     public override async Task<ListConnectionsResponse> ListConnections(ListConnectionsRequest request, ServerCallContext context)
     {
         var made = await store.OfAsync(await MeAsync(context), context.CancellationToken);
-        return new() { Connections = { Offered(context).Select(id => ToContract(id, made.FirstOrDefault(c => c.Service == id))) } };
+        return new() { Connections = { (await OfferedAsync(context)).Select(id => ToContract(id, made.FirstOrDefault(c => c.Service == id))) } };
     }
 
     public override async Task<TestConnectionResponse> TestConnection(TestConnectionRequest request, ServerCallContext context)
@@ -93,16 +93,19 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
         }
     }
 
-    private IEnumerable<string> Offered(ServerCallContext context)
+    private async Task<List<string>> OfferedAsync(ServerCallContext context)
     {
-        if (microsoft.IsOffered) yield return ConnectionStore.Microsoft365;
-        if (context.GetHttpContext().User.IsAdult()) yield return ConnectionStore.HomeAssistant;
+        var offered = new List<string>();
+        if (microsoft.IsOffered) offered.Add(ConnectionStore.Microsoft365);
+        // The house's, so for whoever manages the house.
+        if ((await authorization.AuthorizeAsync(context.GetHttpContext().User, Policies.Adult)).Succeeded) offered.Add(ConnectionStore.HomeAssistant);
+        return offered;
     }
 
     /// <summary>Whose a service is: null for the household's. One that isn't theirs to touch doesn't exist.</summary>
     private async Task<Guid?> WhoseAsync(string service, ServerCallContext context)
     {
-        if (!Offered(context).Contains(service)) throw RpcErrors.NotFound("Connection");
+        if (!(await OfferedAsync(context)).Contains(service)) throw RpcErrors.NotFound("Connection");
         return service == ConnectionStore.HomeAssistant ? null : await MeAsync(context) ?? throw RpcErrors.FailedPrecondition("Sign in to Foyer once first.");
     }
 

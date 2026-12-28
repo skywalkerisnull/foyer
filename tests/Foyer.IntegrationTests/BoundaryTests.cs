@@ -194,7 +194,7 @@ public partial class BoundaryTests(Services services)
     }
 
     [Fact]
-    public async Task People_api_and_the_sign_in_that_claims_one()
+    public async Task People_api_and_the_sign_in_that_says_who_it_is()
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
         var api = await foyer.ApiAsync("parent");
@@ -210,13 +210,16 @@ public partial class BoundaryTests(Services services)
         Assert.Contains("Enter a name.", bad);
         Assert.Contains("Choose adult or child.", bad);
 
-        // Signing in takes the person with that first name; a second sign-in of the same name gets a new one.
+        // A sign-in that isn't known says who it is, whatever its name; with nobody left it could be, the next is a new person.
         var me = await foyer.SignInAsync("sam");
+        Assert.StartsWith("/who", (await me.GetAsync("/", Ct)).Headers.Location!.OriginalString);
+        await PostAsync(me, "/who", "/who", ("person", sam.GetProperty("id").GetString()!), ("to", "/"));
         Assert.Contains("aria-label=\"Sam: your menu\"", await me.GetStringAsync("/", Ct));
         var other = await foyer.SignInAsync("sam jones");
         Assert.Contains("aria-label=\"sam 2: your menu\"", await other.GetStringAsync("/", Ct));
         var list = (await Read(await api.GetAsync("/v1/people", Ct))).GetProperty("people").EnumerateArray().ToList();
-        Assert.Equal(["Sam", "sam 2"], list.Select(p => p.GetProperty("name").GetString()));
+        // "Test" is the app that added Sam.
+        Assert.Equal(["Test", "Sam", "sam 2"], list.Select(p => p.GetProperty("name").GetString()));
         Assert.All(list, p => Assert.True(p.GetProperty("hasSignIn").GetBoolean()));
 
         // On the pages: a mistake is shown on the form, a good one saved, and nobody removes themselves.
