@@ -30,7 +30,7 @@ public class FreezerFinishTests
     {
         Assert.Equal("r1", StartCookingModel.CookRecipeId(Ragu()));
         Assert.True(StartCookingModel.CanCook(Ragu()));
-        Assert.Equal("/mise/recipes/r1/prep?entry=f1&week=2026-12-19", StartCookingModel.PrepUrl(Ragu()));
+        Assert.Equal("/mise/recipes/r1/prep?entry=f1&week=2026-12-20", StartCookingModel.PrepUrl(Ragu()));
 
         Assert.Equal("", StartCookingModel.CookRecipeId(Ragu(finish: "")));
         Assert.False(StartCookingModel.CanCook(Ragu(finish: "")));

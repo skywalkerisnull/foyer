@@ -884,7 +884,8 @@ public class LumenTests(Services services)
 
         var draft = Assert.Single(Drafts(talk));
         Assert.Equal($"Date: “{day}”\nMeal: Dinner\nRecipe: “Robin's satay”", draft.GetProperty("says").GetString());
-        Assert.Equal("LUMEN_DRAFT_STATE_DONE", (await PressAsync(parent, draft)).GetProperty("state").GetString());
+        var pressed = await PressAsync(parent, draft);
+        Assert.Equal(("LUMEN_DRAFT_STATE_DONE", ""), (pressed.GetProperty("state").GetString(), pressed.TryGetProperty("problem", out var problem) ? problem.GetString() : ""));
         Assert.Contains("Robin's satay", await parent.GetStringAsync($"/mise/v1/weeks/{day}", Ct));
         // A child's Lumen can suggest it too, and it's still not theirs to do.
         using var child = await foyer.ApiAsync("child");

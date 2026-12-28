@@ -61,8 +61,8 @@ public sealed record EatersModel(
     public static async Task<EatersModel?> LoadAsync(MiseApiClient api, string id, string? weekText, DateOnly today, IReadOnlyList<string>? posted,
         int? servings, string? error, CancellationToken ct)
     {
-        var weekStart = Weeks.StartOf(Weeks.TryParse(weekText, out var w) ? w : today);
         var cache = new WeekCache(api, today, ct);
+        var weekStart = await cache.StartAsync(weekText);
         var entry = await cache.FindAsync(id, weekStart);
         if (entry is not { Status: MealEntryStatus.Planned or MealEntryStatus.Candidate } || !Weeks.TryParse(entry.Date, out var date)) return null;
 

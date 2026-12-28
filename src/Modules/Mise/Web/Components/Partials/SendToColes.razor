@@ -10,7 +10,7 @@
     }
     @if (Trolley.Lines.Count > 0)
     {
-        <form method="post" action="/mise/shopping/@WeekStart/coles" target="_blank" rel="noopener">
+        <form method="post" action="/mise/shopping/@FormWeek/coles" target="_blank" rel="noopener">
             <AntiforgeryToken />
             <Button Block="true" Icon="IconName.Cart">Send @Count(Trolley.Lines.Count, Trolley.Sent.Count > 0 ? "more product" : "product") to Coles</Button>
         </form>
@@ -28,7 +28,7 @@
     {
         <details class="send-to-coles__again">
             <summary>Didn't arrive?</summary>
-            <form method="post" action="/mise/shopping/@WeekStart/coles" target="_blank" rel="noopener" class="form-stack">
+            <form method="post" action="/mise/shopping/@FormWeek/coles" target="_blank" rel="noopener" class="form-stack">
                 <AntiforgeryToken />
                 <input type="hidden" name="again" value="true" />
                 <p class="t-small muted">Coles adds to what's in the trolley, so anything that did arrive will be doubled.</p>
@@ -51,6 +51,9 @@
 
     [Parameter, EditorRequired] public ColesTrolley Trolley { get; set; } = null!;
     [Parameter, EditorRequired] public string WeekStart { get; set; } = "";
+
+    /// <summary>Its forms go by the middle day (<see cref="Weeks.Middle"/>).</summary>
+    private string FormWeek => Weeks.TryParse(WeekStart, out var start) ? Weeks.ToText(Weeks.Middle(start)) : WeekStart;
 
     private static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
 

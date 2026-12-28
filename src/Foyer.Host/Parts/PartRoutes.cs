@@ -42,6 +42,8 @@ internal static class PartRoutes
                 var subjects = await of.GetAsync(http.User, ct);
                 return subjects.FirstOrDefault(s => !FeatureSubject.IsId(s.Id)) is null ? Results.Ok(new PartsGateway.Subjects(of.Noun, [.. subjects])) : throw new InvalidOperationException($"One of {id}'s has an id that can't be kept.");
             }).RequireAuthorization(Policies.Adult);
+            routes.MapGet("/_parts/settings", async (HttpContext http, IEnumerable<IKeepsSettings> all, CancellationToken ct) =>
+                all.FirstOrDefault(s => s.Module == id) is { } keeps ? await keeps.GetAsync(http.User, ct) : []).RequireAuthorization(Policies.Adult);
             routes.MapPost("/_parts/search", async (PartsGateway.Words asked, HttpContext http, IEnumerable<ISearch> all, CancellationToken ct) =>
             {
                 if (all.FirstOrDefault(s => s.Module == id) is not { } search || string.IsNullOrWhiteSpace(asked.Q)) return [];

@@ -27,10 +27,12 @@ internal static class OfflineEndpoints
         app.MapGet("/offline/data", async (HttpContext http, MiseApiClient api, TimeProvider clock, IConfiguration configuration, BuildId build, CancellationToken ct) =>
         {
             var today = Weeks.Today(clock, configuration);
-            var start = Weeks.StartOf(today);
+            var plans = PlanWays.For(http);
+            var start = Weeks.StartOf(today, plans.WeekStarts);
             var settings = http.RequestServices.GetRequiredService<ISettings>();
             var ways = CookWays.For(http).ToJson();
-            ways["newMeal"] = (int)PlanWays.For(http).NewMeal;
+            ways["newMeal"] = (int)plans.NewMeal;
+            ways["weekStarts"] = (int)plans.WeekStarts;
             DateOnly[] starts = [.. Enumerable.Range(0, settings.Get(MiseSettings.KeptOffline)).Select(i => start.AddDays(7 * i))];
             var weeks = new List<Week>();
             foreach (var s in starts) weeks.Add(await api.GetWeekAsync(Weeks.ToText(s), ct));
@@ -43,7 +45,7 @@ internal static class OfflineEndpoints
             var entries = weeks.SelectMany(w => w.Entries).ToList();
             var household = string.Join("|", people.Select(p => p.ToString())) + string.Join("|", profiles.Select(p => p.ToString()))
                 + Weeks.ToText(today) + SignedIn.Name(http.User) + string.Join(',', MisePolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id)) + HouseSettings.LookOf(settings, http)
-                + PlanRanges.Name(PlanRanges.For(http)) + PlanWays.For(http) + ways.ToJsonString();
+                + PlanRanges.Name(PlanRanges.For(http)) + plans + ways.ToJsonString();
             var plan = household + string.Join("|", weeks.Select(w => w.ToString()));
             var recipeStamp = recipes.ToDictionary(r => r.Id, r => Stamp(build, r.ToString(), household));
 
@@ -65,7 +67,7 @@ internal static class OfflineEndpoints
             var days = starts.SelectMany(s => Enumerable.Range(0, 7).Select(s.AddDays)).Where(d => d >= today).ToList();
             foreach (var (d, i) in days.Select((d, i) => (d, i)))
             {
-                saves.Insert(first + i, new JsonObject { ["url"] = $"/mise/plan/{Weeks.ToText(Weeks.StartOf(d))}/day/{Weeks.ToText(d)}", ["stamp"] = Stamp(build, plan) });
+                saves.Insert(first + i, new JsonObject { ["url"] = $"/mise/plan/{Weeks.ToText(Weeks.StartOf(d, plans.WeekStarts))}/day/{Weeks.ToText(d)}", ["stamp"] = Stamp(build, plan) });
             }
 
             Save("/mise/recipes", Stamp(build, household, string.Concat(recipeStamp.Values)));
@@ -91,8 +93,8 @@ internal static class OfflineEndpoints
                 ["freezer"] = Array(freezer),
                 ["recipes"] = new JsonArray([.. recipes.Select(r => new JsonObject { ["id"] = r.Id, ["title"] = r.Title, ["servings"] = r.Servings })]),
                 ["ways"] = ways,
-                // This week's the worker knows by itself. A shopping list changes with every tick, so they're asked for each time and have no stamp.
-                ["always"] = new JsonArray([.. starts.Skip(1).Select(Weeks.ToText).SelectMany(w => new[] { $"/mise/shopping/{w}", $"/mise/plan/{w}" }).Select(u => JsonValue.Create(u))]),
+                // A shopping list changes with every tick, so they're asked for each time and have no stamp.
+                ["always"] = new JsonArray([.. starts.Select(Weeks.ToText).SelectMany(w => new[] { $"/mise/shopping/{w}", $"/mise/plan/{w}" }).Select(u => JsonValue.Create(u))]),
                 ["saves"] = saves,
             };
             http.Response.Headers.CacheControl = "no-store";

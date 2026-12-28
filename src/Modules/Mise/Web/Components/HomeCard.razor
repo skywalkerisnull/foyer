@@ -43,7 +43,7 @@
     protected override async Task OnInitializedAsync()
     {
         var today = Weeks.Today(Clock, Configuration);
-        var week = Api.GetWeekAsync(Weeks.ToText(Weeks.StartOf(today)));
+        var week = Api.GetWeekAsync(Weeks.ToText(today));
         var sessions = await Api.ListCookSessionsAsync();
         // Someone new has a place in the kitchen from here on, so its notifications can find them.
         await Api.ListPeopleAsync();

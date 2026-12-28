@@ -20,13 +20,17 @@ const SHELL = 'foyer-shell-' + VERSION + PARTS.map((part) => '-' + part.files).j
 const WAITS = 'foyer-waits';
 const PAGES = 'foyer-pages-v1';
 const SLOW = Number('__SLOW__') || 5000; // as whoever runs Foyer has it
+// As long as anything waits for what's kept when Foyer may answer anyway.
+const MOMENT = 300;
+const after = (time) => new Promise((resolve) => setTimeout(resolve, time, null));
 // The Home that's saved is asked for as one to keep, which leaves out the parts that keep nothing on a device. This marks it: one without is from before that.
 const HOME = 'to-keep';
 const OFFLINE = '/_foyer/offline.html';
 
-// A part's rules: { files, data, keyOf(url), standIn(url), always(now), asData(url) }
+// A part's rules: { files, data, told(data), keyOf(url), standIn(url), always(now), asData(url) }
 //   files          what its pages need without a connection
 //   data           the address listing what to save: { saves: [{ url, stamp }], always: [url] }, the second as always(now) but for the server to say
+//   told(data)     given what its data last said, before any of the rest is asked
 //   keyOf(url)     what its page is saved as, or null when it isn't
 //   standIn(url)   the page that stands in for it otherwise
 //   always(now)    pages saved every time, with no stamp, and again whenever they're looked at
@@ -129,25 +133,32 @@ function isOurs(response) {
   return version !== null;
 }
 
-// A file named by its content (?v=) or a font never changes, so a kept one is used without asking.
+// A file named by its content (?v=) or a font never changes, so a kept one is used without asking. When it's slow to read, Foyer is asked as well, and whichever has the file first gives it.
 async function asset(event) {
-  const cache = await caches.open(SHELL), url = new URL(event.request.url);
-  const fixed = url.searchParams.has('v') || url.pathname.startsWith('/_foyer/fonts/');
-  const kept = fixed && await cache.match(event.request);
+  const url = new URL(event.request.url), fixed = url.searchParams.has('v') || url.pathname.startsWith('/_foyer/fonts/');
+  const opened = caches.open(SHELL), find = (what) => opened.then((cache) => cache.match(what)).catch(() => undefined);
+  const read = fixed ? find(event.request) : Promise.resolve();
+  const kept = await Promise.race([read, after(MOMENT)]);
   if (kept) return kept;
-  try {
-    const response = await fetch(event.request, { cache: fixed ? 'default' : 'no-cache' });
-    if (response.ok && isOurs(response)) {
-      // Only what the server says is that content: mid-deploy, the other build answers with its own.
-      if (!url.search || /immutable/.test(response.headers.get('Cache-Control'))) event.waitUntil(cache.put(event.request, response.clone()));
-      return response;
+  let refused, lost;
+  const live = fetch(event.request, { cache: fixed ? 'default' : 'no-cache' }).then((response) => {
+    if (!response.ok || !isOurs(response)) {
+      refused = response;
+      return null;
     }
-    return (await cache.match(url.pathname)) || response;
-  } catch (error) {
-    const saved = await cache.match(url.pathname);
-    if (saved) return saved;
-    throw error;
-  }
+    // Only what the server says is that content: mid-deploy, the other build answers with its own.
+    if (!url.search || /immutable/.test(response.headers.get('Cache-Control'))) {
+      const copy = response.clone();
+      event.waitUntil(opened.then((cache) => cache.put(event.request, copy)).catch(() => {}));
+    }
+    return response;
+  }).catch((error) => { lost = error; return null; });
+  event.waitUntil(live);
+  // The first with a file; one with none leaves it to the other.
+  const soon = (reading) => Promise.race([reading, after(SLOW)]);
+  const file = await Promise.race([live.then((response) => response || soon(read)), read.then((saved) => saved || live)]) || await soon(find(url.pathname)) || refused;
+  if (file) return file;
+  throw lost;
 }
 
 // A form post with nobody to answer it: say so in Foyer's own words.
@@ -171,14 +182,26 @@ const first = (ask) => { for (const part of parts) { const answer = ask(part); i
 const keyOf = (url) => (url.pathname === '/' ? '/' : first((part) => part.keyOf?.(url)));
 const always = (now) => ['/', ...parts.flatMap((part) => part.always?.(now) ?? [])];
 
+// Each part hears what its data said when it was saved: once as this worker wakes, and again when it's fetched. If it can't be read, the parts go by what's usual, and it's
+// tried again next time; nothing waits long for it.
+let told = null;
+const tell = () => Promise.race([after(MOMENT), told ??= (async () => {
+  const cache = await caches.open(PAGES);
+  await Promise.all(parts.map(async (part) => { const saved = part.told && await cache.match(part.data); if (saved) part.told(await saved.json()); }));
+})().catch(() => { told = null; })]);
+
 // One a part's data says to keep whatever happens (its "always"), as it's saved: with no stamp.
 const changing = async (key) => (await (await caches.open(PAGES)).match(key))?.headers.get('X-Stamp') === '';
 
 async function page(event, url) {
-  const key = keyOf(url), started = Date.now(), generation = signedOut;
+  const started = Date.now(), generation = signedOut;
   // Asked for by the browser while this worker woke up, where it can (navigation preload).
   const preloaded = event.preloadResponse ? event.preloadResponse.catch(() => undefined) : Promise.resolve(undefined);
-  const network = preloaded.then((response) => response || fetch(event.request)).then((response) => {
+  const asked = preloaded.then((response) => response || fetch(event.request));
+  asked.catch(() => {}); // it's answered below
+  await tell();
+  const key = keyOf(url);
+  const network = asked.then((response) => {
     // A redirect (to sign in) can't be read here: the browser follows it.
     if (response.type === 'opaqueredirect') return response;
     if (!isOurs(response)) return null;
@@ -191,13 +214,13 @@ async function page(event, url) {
   }, () => null);
 
   const instead = first((part) => part.standIn?.(url));
-  const saved = (key && await load(key)) || (instead ? await shell(instead) : null);
-  const slow = saved ? new Promise((resolve) => setTimeout(resolve, SLOW, null)) : network;
-  if (saved) event.waitUntil(network);
-  const answer = await Promise.race([network, slow]);
+  // What's saved is no reason to keep Foyer's own answer waiting, or to go without it.
+  const kept = (async () => (key && await load(key)) || (instead ? await shell(instead) : null))().catch(() => null);
+  event.waitUntil(network);
+  const answer = await Promise.race([network, kept.then((saved) => (saved ? after(SLOW) : network))]);
   // Asked for too much at once: the copy, if there's one, says so and looks again in a while.
-  if (answer?.status === 429) return (key && await load(key, ' data-busy')) || answer;
-  return answer || saved || shell(OFFLINE);
+  if (answer?.status === 429) return (key && await load(key, ' data-busy').catch(() => null)) || answer;
+  return answer || await kept || shell(OFFLINE);
 }
 
 // The Home on the screen isn't the one to keep.
@@ -256,6 +279,7 @@ function saveAll() {
 }
 
 async function saveOnce() {
+  await tell();
   const generation = signedOut, cache = await caches.open(PAGES), queue = [], keep = new Set(always(new Date()));
   const get = async (key, stamp) => {
     const started = Date.now(), response = await ask(key);
@@ -281,6 +305,7 @@ async function saveOnce() {
     }
     keep.add(part.data);
     const listed = JSON.parse(text);
+    part.told?.(listed);
     // Data from before it said (its container is a build behind): what was kept that way stays, and is asked for again.
     const root = part.data.slice(0, part.data.indexOf('/', 1) + 1);
     if (!listed.always) for (const request of await cache.keys()) {

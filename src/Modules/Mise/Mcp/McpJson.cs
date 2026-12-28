@@ -59,7 +59,7 @@ internal static class McpEnums
     };
 
     /// <summary>With none said, the one somebody's new meals start as (<see cref="MiseSettings.NewMealSlot"/>).</summary>
-    public static MealSlot Slot(this Meal? meal, Server.Web.PlanWays ways) => meal is { } said ? said.Slot() : ways.NewMeal;
+    public static MealSlot Slot(this Meal? meal, ISettings settings, HttpContext? http) => meal is { } said ? said.Slot() : Server.Web.PlanWays.NewMealOf(settings, http);
 
     public static MealSlot Slot(this Meal meal) => meal switch
     {

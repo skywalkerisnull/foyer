@@ -14,6 +14,6 @@ public static class ShoppingWeeks
     /// <paramref name="bought"/> for a week that is already shopped: then it stays on that list and isn't bought twice.
     /// Anything not bought (an option, say) always follows, so it is bought in its new week once it's chosen.
     /// </summary>
-    public static DateOnly AfterMove(DateOnly current, DateOnly newDate, bool currentIsShopped, bool bought) =>
-        bought && currentIsShopped ? current : Weeks.StartOf(newDate);
+    public static DateOnly AfterMove(DateOnly current, DateOnly newDate, bool currentIsShopped, bool bought, DayOfWeek starts) =>
+        bought && currentIsShopped ? current : Weeks.StartOf(newDate, starts);
 }

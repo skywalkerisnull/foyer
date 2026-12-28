@@ -166,6 +166,18 @@ public interface IDates
     Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct);
 }
 
+/// <summary>A setting a part keeps itself, since changing it changes what's recorded (<see cref="Takes.Converts"/>).</summary>
+/// <param name="Value">What it is now, as the setting would keep it.</param>
+/// <param name="Path">The part's own page that changes it.</param>
+public sealed record KeptByPart(string Id, string Value, string Path, DateTimeOffset? ChangedAt = null);
+
+/// <summary>What a part says of the settings it keeps itself. Register one if it has any; it's asked for the settings page alone.</summary>
+public interface IKeepsSettings
+{
+    string Module { get; }
+    Task<IReadOnlyList<KeptByPart>> GetAsync(ClaimsPrincipal user, CancellationToken ct);
+}
+
 public sealed record SearchHit(string Title, string Detail, string Path);
 
 /// <summary>What a part adds to search. Register one; it's asked only for people who can open the part. Any API method it calls goes in an <see cref="RpcAttribute"/> on it, for assistants.</summary>
