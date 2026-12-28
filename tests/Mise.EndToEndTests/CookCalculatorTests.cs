@@ -274,7 +274,7 @@ public class CookCalculatorTests(E2eFixture fixture)
             return guide;
         }
 
-        RoastProfile[] guides = [Guide(Doneness.Rare, Doneness.MediumRare, Doneness.Medium, Doneness.MediumWell, Doneness.WellDone), Guide(Doneness.Medium, Doneness.WellDone), Guide(Doneness.WellDone), Guide(Doneness.Rare, Doneness.WellDone)];
+        RoastProfile[] guides = [Guide(Doneness.Rare, Doneness.MediumRare, Doneness.Medium, Doneness.MediumWell, Doneness.WellDone), Guide(Doneness.Medium, Doneness.WellDone), Guide(Doneness.Rare, Doneness.Medium), Guide(Doneness.WellDone), Guide(Doneness.Rare, Doneness.WellDone)];
         foreach (var liked in new[] { Doneness.Rare, Doneness.MediumRare, Doneness.Medium, Doneness.MediumWell, Doneness.WellDone })
         foreach (var guide in guides)
         {

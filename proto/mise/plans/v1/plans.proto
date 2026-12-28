@@ -471,6 +471,10 @@ message MealEntry {
   // How well done the roast is wanted, with weight_grams: one its roast guide has a timing for. Unspecified
   // means what the home likes where the guide has it, else the guide's default (medium rare, else medium, else its first). Set on create or with :roast.
   mise.cooking.v1.Doneness doneness = 44;
+  // How well done its roasts are liked, for when doneness doesn't say: as the one person cooking it chose for
+  // themselves, or as the home did when nobody, or more than one, is. It's a wish: a roast guide that doesn't offer
+  // it is cooked to the next it has that's more done. Output only.
+  mise.cooking.v1.Doneness liked_doneness = 45;
 }
 
 // A planned leftovers meal made from a cooked meal.

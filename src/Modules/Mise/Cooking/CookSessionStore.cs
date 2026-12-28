@@ -124,7 +124,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
     {
         var (recipe, profile) = sources[s.RecipeId];
         var main = new CookPlanInput(recipe, profile, s.Servings + s.ExtraToFreeze, s.WeightGrams, (Doneness)s.Doneness, s.ServeTime, s.StartTime, now,
-            IngredientPicking.Load(s.Picks)) { Heats = HeatingUp.Of(settings) };
+            IngredientPicking.Load(s.Picks)) { Heats = new(s.OvenHeats ?? HeatingUp.Usual.Oven, s.AirFryerHeats ?? HeatingUp.Usual.AirFryer) };
         return CookPlanner.Together(main, [.. s.Dishes.OrderBy(d => d.Position).Select(d => main with
         {
             // A roast dish cooks with the weight it started with; one with none (or whose recipe no longer asks) as before.

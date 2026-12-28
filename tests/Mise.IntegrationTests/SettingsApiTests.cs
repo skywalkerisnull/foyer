@@ -126,6 +126,79 @@ public class SettingsApiTests(MiseFixture fixture)
         Assert.Equal(("DONENESS_MEDIUM_RARE", 20, Probe("DONENESS_MEDIUM_RARE")), await PlannedAsync(usual));
     }
 
+    /// <summary>Its plan is worked out again each time it's read: started "now", another heating time would have the meat out at another.</summary>
+    [Fact]
+    [Setting("mise.oven_heats")]
+    [Setting("mise.air_fryer_heats")]
+    public async Task A_cook_under_way_keeps_the_oven_it_started_with()
+    {
+        var usual = await fixture.ApiClientAsync("parent");
+        var guide = (string)(await ReadAsync(await usual.GetAsync("/mise/v1/roast-profiles", Ct)))["profiles"]![0]!["id"]!;
+        var recipe = await MadeAsync(usual, "recipes", new { title = $"Chicken {tag}", servings = 4, roastProfileId = guide, steps = new[] { "Roast it." } });
+        var cook = await MadeAsync(usual, "cook-sessions", new { recipeId = recipe, weightGrams = 2000 });
+
+        var changed = await ParentAsync(("Mise:OvenHeats", "5"), ("Mise:AirFryerHeats", "15"));
+        async Task<string> PlanAsync(HttpClient who, string id) => (await ReadAsync(await who.GetAsync($"/mise/v1/cook-sessions/{id}", Ct)))["plan"]!["roast"]!.ToJsonString();
+        Assert.Equal(await PlanAsync(usual, cook), await PlanAsync(changed, cook));
+        // One started there has that home's, wherever it's read.
+        var quick = await MadeAsync(changed, "cook-sessions", new { recipeId = recipe, weightGrams = 2000 });
+        Assert.NotEqual(await PlanAsync(usual, cook), await PlanAsync(usual, quick));
+
+        // And one from before it was kept is as it was then.
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<MiseDbContext>().CookSessions.Where(s => s.Id == Guid.Parse(cook))
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.OvenHeats, (int?)null).SetProperty(x => x.AirFryerHeats, (int?)null), Ct);
+        Assert.Equal(await PlanAsync(usual, cook), await PlanAsync(changed, cook));
+        foreach (var id in new[] { cook, quick }) await ReadAsync(await usual.PostAsJsonAsync($"/mise/v1/cook-sessions/{id}:finish", new { }, Ct));
+    }
+
+    /// <summary>The start sheet, the Cook tab and the reminder all work from what the plan says of it.</summary>
+    [Fact]
+    [Setting("mise.doneness")]
+    public async Task A_planned_roast_goes_by_its_one_cooks_liking_else_the_homes()
+    {
+        var home = await ParentAsync(("Mise:Doneness", "medium"));
+        var (cook, other) = (await PersonIdAsync(home), await MadeAsync(home, "people", new { name = $"Mo {tag}", role = "HOUSEHOLD_ROLE_CHILD" }));
+        var guide = (await ReadAsync(await home.GetAsync("/mise/v1/roast-profiles", Ct)))["profiles"]!.AsArray()
+            .First(p => p!["timings"]!.AsArray().Select(t => (string)t!["doneness"]!).ToList() is var d && d.Contains("DONENESS_WELL_DONE") && d.Contains("DONENESS_MEDIUM"))!;
+        var recipe = await MadeAsync(home, "recipes", new { title = $"Beef {tag}", servings = 4, roastProfileId = (string)guide["id"]!, steps = new[] { "Roast it." } });
+        var meal = await MadeAsync(home, "meal-entries", new { date = "2061-02-10", slot = "MEAL_SLOT_DINNER", recipeId = recipe });
+        async Task<(string, string)> LikedAsync(params string[] cooks)
+        {
+            var entry = await ReadAsync(await home.PostAsJsonAsync($"/mise/v1/meal-entries/{meal}:cooks", new { personIds = cooks }, Ct));
+            var plan = await ReadAsync(await home.GetAsync($"/mise/v1/recipes/{recipe}/cook-plan?mealEntryId={meal}&weightGrams=2000&serveTime=2061-02-10T08:30:00Z", Ct));
+            return ((string)entry["likedDoneness"]!, (string)plan["roast"]!["doneness"]!);
+        }
+
+        const string Setting = "/v1/people/me/settings/mise.doneness";
+        await ReadAsync(await home.PutAsJsonAsync(Setting, new { value = "well_done" }, Ct));
+        try
+        {
+            Assert.Equal(("DONENESS_MEDIUM", "DONENESS_MEDIUM"), await LikedAsync());
+            Assert.Equal(("DONENESS_WELL_DONE", "DONENESS_WELL_DONE"), await LikedAsync(cook));
+            Assert.Equal(("DONENESS_MEDIUM", "DONENESS_MEDIUM"), await LikedAsync(other));
+            Assert.Equal(("DONENESS_MEDIUM", "DONENESS_MEDIUM"), await LikedAsync(cook, other));
+        }
+        finally
+        {
+            // As the home has it again.
+            await ReadAsync(await home.PutAsJsonAsync(Setting, new { }, Ct));
+        }
+    }
+
+    private static async Task<string> PersonIdAsync(HttpClient who) =>
+        (string)(await ReadAsync(await who.GetAsync("/mise/v1/people", Ct)))["people"]!.AsArray().Single(p => (bool?)p!["isMe"] == true)!["id"]!;
+
+    [Fact]
+    [Setting("mise.recipes_page_most")]
+    public async Task The_recipes_page_has_them_all_however_few_come_in_one_answer()
+    {
+        var parent = await ParentAsync(("Mise:RecipesPageMost", "10"));
+        for (var i = 0; i < 12; i++) await MadeAsync(parent, "recipes", new { title = $"Tart {tag} {i}", servings = 4 });
+        var pages = await fixture.PageClientAsync("settings-parent", With(("Mise:RecipesPageMost", "10")));
+        Assert.Equal(12, (await pages.GetStringAsync($"/mise/recipes?q={tag}", Ct)).Split($"Tart {tag} ").Length - 1);
+    }
+
     [Fact]
     [Setting("mise.kept_offline")]
     public async Task A_phone_keeps_as_many_weeks_as_was_chosen_and_again_when_something_it_works_from_changes()

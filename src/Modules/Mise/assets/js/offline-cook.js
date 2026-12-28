@@ -168,7 +168,7 @@
         picks: query('picks_posted') ? { names: new URLSearchParams(location.search).getAll('pick') } : entry && entry.picks ? entry.picks : null,
         makes: query('makes') === 'eaters' || (query('makes') !== 'recipe' && entry) ? 'eaters' : 'recipe',
         servings: typed >= 1 && typed <= 100 ? typed : null, extra: Number(query('extra') || (entry ? entry.extraToFreeze : 0)) || 0, kg: query('kg') !== null ? query('kg') : keptGrams ? calc.kg(keptGrams) : '',
-        doneness: profile ? (profile.timings.some(function (t) { return t.doneness === wanted; }) ? wanted : calc.defaultDoneness(profile)) : 'DONENESS_UNSPECIFIED',
+        doneness: profile ? (profile.timings.some(function (t) { return t.doneness === wanted; }) ? wanted : calc.defaultDoneness(profile, entry && entry.likedDoneness)) : 'DONENESS_UNSPECIFIED',
         when: query('when') || (mealAhead ? 'at' : ('0' + local.hour).slice(-2) + ':' + ('0' + local.minute).slice(-2) < calc.ways.eatAt ? 'at' : 'now'),
         serve: query('serve') || (mealDay ? mealDay.time : calc.ways.eatAt), day: mealDay ? mealDay.date : null,
       };
@@ -186,11 +186,11 @@
 
   // A planned meal keeping a weight to cook with (MealRoasts.Stored).
   function kept(entry) { return entry.weightGrams >= 100 && entry.weightGrams <= 15000; }
-  // A roast dish's guide and doneness: its own, else the guide's default (RoastCalculator.DonenessOr).
+  // A roast dish's guide and doneness: its own, else as the meal's roasts are liked (RoastCalculator.DonenessOr).
   function dishRoast(d) {
     if (!calc.needsWeight(d.recipe)) return { profile: null, grams: 0, doneness: 'DONENESS_UNSPECIFIED' };
     var profile = profileOf(d.recipe);
-    var doneness = !profile ? 'DONENESS_UNSPECIFIED' : profile.timings.some(function (t) { return t.doneness === d.entry.doneness; }) ? d.entry.doneness : calc.defaultDoneness(profile);
+    var doneness = !profile ? 'DONENESS_UNSPECIFIED' : profile.timings.some(function (t) { return t.doneness === d.entry.doneness; }) ? d.entry.doneness : calc.defaultDoneness(profile, d.entry.likedDoneness);
     return { profile: profile, grams: d.entry.weightGrams, doneness: doneness };
   }
 

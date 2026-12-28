@@ -36,6 +36,15 @@ public static class NotificationRules
     public static IReadOnlyList<(DateTimeOffset Due, bool HeadsUp)> StartByTimes(DateTimeOffset start, int minutesAhead) => [(start.AddMinutes(-minutesAhead), true), (start, false)];
 
     /// <summary>
+    /// What "nearly time" is remembered by: the start it's about, however far ahead of it somebody is told, so changing that doesn't say it again.
+    /// As far ahead as is usual, which is how those sent already were remembered.
+    /// </summary>
+    public static DateTimeOffset NearlyKnownBy(DateTimeOffset start) => start.AddMinutes(-MiseSettings.StartByAhead.Usually());
+
+    /// <summary>"15 minutes": what's really left, however late it's said.</summary>
+    public static string MinutesTo(DateTimeOffset start, DateTimeOffset now) => Math.Max(1, (int)Math.Ceiling((start - now).TotalMinutes)) is var left && left == 1 ? "1 minute" : $"{left} minutes";
+
+    /// <summary>
     /// What a reminder set by the clock on the wall is remembered by: "5 pm on the 30th", whichever zone that's in. By the moment, changing the household's
     /// time zone would make it another reminder and send it twice.
     /// </summary>

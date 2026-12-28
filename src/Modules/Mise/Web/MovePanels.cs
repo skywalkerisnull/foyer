@@ -86,6 +86,9 @@ public sealed record DidntHappenModel(
 
     public string PostUrl => $"/mise/plan/entries/{Uri.EscapeDataString(Entry.Id)}/{(What == Move ? "move" : What == Skip ? "skip" : "leftovers")}";
 
+    /// <summary>The days leftovers may still be planned in: the fridge's, or fewer if the home chose so.</summary>
+    public int Keeps { get; init; } = LeftoversRules.FridgeDays;
+
     public NightOption? Selected => Nights.FirstOrDefault(n => n.Date == To);
 
     /// <summary>Whether the main button can be pressed: a skip needs nothing, a move or leftovers a night.</summary>
@@ -112,9 +115,10 @@ public sealed record DidntHappenModel(
         };
 
         var nights = MoveText.Nights(days, from, today, entry.Slot, entry.Id);
+        var keeps = Math.Min(LeftoversRules.FridgeDays, ways.LeftoversLatest);
         if (chosen == TurnIntoLeftovers)
         {
-            nights = nights.Where(n => n.Date.DayNumber - from.DayNumber <= Math.Min(LeftoversRules.FridgeDays, ways.LeftoversLatest)).ToList();
+            nights = nights.Where(n => n.Date.DayNumber - from.DayNumber <= keeps).ToList();
         }
         else if (chosen == Skip)
         {
@@ -165,7 +169,7 @@ public sealed record DidntHappenModel(
         }
 
         return new DidntHappenModel(weekStart, entry, chosen, selected?.Date, nights, swapWith, swapTo, swapNote, closesVote, leftovers, consequences,
-            refusal is not null, today);
+            refusal is not null, today) { Keeps = keeps };
     }
 
     /// <summary>

@@ -70,7 +70,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         DateTimeOffset? serve = request.ServeTime?.ToDateTimeOffset();
         DateTimeOffset? start = request.StartTime?.ToDateTimeOffset();
         var picks = request.Picks ?? IngredientPicking.Load(entry?.Picks);
-        var liked = RoastCalculator.Liked(settings.Get(MiseSettings.Doneness));
+        var liked = await RoastsLiked.ForAsync(db, settings, entry?.Id, context.GetHttpContext(), ct);
         var (grams, doneness) = CookPlanSource.RoastOr(request.WeightGrams, request.Doneness, entry, recipe, profile, liked);
         var input = new CookPlanInput(recipe, profile, eating + extra, grams, doneness, serve, start, now, picks) { Heats = HeatingUp.Of(settings) };
         var errors = CookPlanner.Validate(input);
@@ -98,6 +98,8 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             ServeTime = serve,
             // "Start now" stores the moment, so every read lays the plan on the same clock.
             StartTime = serve is null && start is null ? now : start,
+            OvenHeats = input.Heats.Oven,
+            AirFryerHeats = input.Heats.AirFryer,
             State = CookSessionEntity.Active,
             Version = 1,
             StartedBy = me.Id,

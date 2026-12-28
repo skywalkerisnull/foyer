@@ -113,6 +113,9 @@ public sealed record PlanModel(
 
     public IReadOnlyList<DayPlan> PastDays => ContainsToday ? [.. ShownDays.Where(d => d.Date < Today)] : [];
 
+    /// <summary>What they're called: a home that looks further back can see into last week.</summary>
+    public string PastTitle => PastDays.Count switch { 1 => "Yesterday", 2 => "Last 2 days", _ when PastDays.All(d => d.Date >= Weeks.StartOf(Today)) => "Earlier this week", var n => $"Last {n} days" };
+
     /// <summary>A day before today, on the page that holds today.</summary>
     public bool IsPast(DateOnly date) => ContainsToday && date < Today;
 

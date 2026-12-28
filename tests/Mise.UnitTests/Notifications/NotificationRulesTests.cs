@@ -47,6 +47,15 @@ public class NotificationRulesTests
     }
 
     [Fact]
+    public void Nearly_time_says_whats_really_left_and_is_the_same_news_however_far_ahead()
+    {
+        var start = At(22, 17, 10);
+        Assert.Equal(["15 minutes", "8 minutes", "1 minute"], new[] { -15.0, -7.4, -0.2 }.Select(m => NotificationRules.MinutesTo(start, start.AddMinutes(m))));
+        // As it was remembered before it could be chosen, and never the start itself.
+        Assert.Equal(NotificationRules.StartByTimes(start, 15)[0].Due, NotificationRules.NearlyKnownBy(start));
+    }
+
+    [Fact]
     public void Timers_have_minutes_of_grace_and_thawing_hours()
     {
         Assert.Equal(TimeSpan.FromMinutes(5), NotificationRules.Grace(NotificationKinds.CookTimers));

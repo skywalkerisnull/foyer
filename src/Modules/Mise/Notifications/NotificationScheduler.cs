@@ -66,11 +66,11 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
                 {
                     if (!NotificationRules.IsStartByDue(due, headsUp, first.Start, now, grace)) continue;
                     var payload = headsUp
-                        ? new Notice($"Start {meal.Title} in {ahead} minutes", $"Start by {first.Time}{(what.Length > 0 ? $": {what}" : "")}. Eat at {NotificationRules.Clock(serve, zone)}.", "/mise/cook", $"start-{meal.Id}", MealNotices.Start(meal.Id), $"{due.UtcDateTime:O}")
+                        ? new Notice($"Start {meal.Title} in {NotificationRules.MinutesTo(first.Start, now)}", $"Start by {first.Time}{(what.Length > 0 ? $": {what}" : "")}. Eat at {NotificationRules.Clock(serve, zone)}.", "/mise/cook", $"start-{meal.Id}", MealNotices.Start(meal.Id), $"{due.UtcDateTime:O}")
                         : new Notice($"Time to start {meal.Title}", $"{(what.Length > 0 ? what + ". " : "")}Eat at {NotificationRules.Clock(serve, zone)}.", "/mise/cook", $"start-{meal.Id}", MealNotices.Start(meal.Id), $"{due.UtcDateTime:O}");
                     // It stays listed until it's time.
-                    var said = headsUp ? kind with { ListedFor = TimeSpan.FromMinutes(ahead) } : kind;
-                    if (await listeners.SendOnceAsync(listening[person], said, meal.Id.ToString(), NotificationRules.ByTheClock(due, zone), payload, ct)) sent++;
+                    var said = headsUp ? kind with { ListedFor = first.Start - now } : kind;
+                    if (await listeners.SendOnceAsync(listening[person], said, meal.Id.ToString(), NotificationRules.ByTheClock(headsUp ? NotificationRules.NearlyKnownBy(first.Start) : due, zone), payload, ct)) sent++;
                 }
             }
 
@@ -91,7 +91,7 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
         if (await CookPlanSource.LoadAsync(db, MealCooking.RecipeToCook(meal)!.Value, ct) is not var (recipe, profile)) return null;
         // A roast is worked back from the weight kept on the meal; without one it waits for the start sheet.
         var grams = 0;
-        var liked = RoastCalculator.Liked(settings.Get(MiseSettings.Doneness));
+        var liked = await RoastsLiked.ForAsync(db, settings, meal.Id, null, ct);
         var doneness = profile is null ? Doneness.Unspecified : RoastCalculator.DonenessOr(profile, liked);
         if (CookPlanner.NeedsWeight(recipe))
         {

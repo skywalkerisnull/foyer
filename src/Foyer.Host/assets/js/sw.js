@@ -281,6 +281,12 @@ async function saveOnce() {
     }
     keep.add(part.data);
     const listed = JSON.parse(text);
+    // Data from before it said (its container is a build behind): what was kept that way stays, and is asked for again.
+    const root = part.data.slice(0, part.data.indexOf('/', 1) + 1);
+    if (!listed.always) for (const request of await cache.keys()) {
+      const path = new URL(request.url).pathname;
+      if (path.startsWith(root) && !keep.has(path) && await changing(path)) { keep.add(path); queue.push([path, '']); }
+    }
     for (const url of listed.always ?? []) {
       keep.add(url);
       queue.push([url, '']);

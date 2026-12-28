@@ -11,8 +11,11 @@ namespace Mise.Server.Mcp;
 
 /// <summary>The week's meals and who's home for them.</summary>
 [McpServerToolType]
-internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfiguration configuration)
+internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfiguration configuration, IHttpContextAccessor http)
 {
+    private const string Unsaid = "Leave out for the one their new meals start as (usually dinner).";
+    private MealSlot SlotOf(Meal? meal) => meal.Slot(http.HttpContext is { } context ? PlanWays.For(context) : PlanWays.Usual);
+
     private const string MealId = "The planned meal's id, from get_week.";
     private const string Day = "The day, YYYY-MM-DD.";
 
@@ -44,7 +47,7 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
     [Description("Puts one meal on a day. Give exactly one of recipeId, freezerBatchId, takeawayPlaceId, leftoversOfMealId or somethingSimple. A meal of several dishes (roast, sauce, sides) is planned main first, then each other dish with servedWithMealId. With suggest, it's a suggestion for the family to vote on. Answers with the meal, including allergy warnings to pass on.")]
     public async Task<string> Plan(
         [Description(Day)] string date,
-        Meal meal,
+        [Description(Unsaid)] Meal? meal = null,
         string? recipeId = null,
         [Description("A batch from list_freezer; its portions are taken at once.")] string? freezerBatchId = null,
         [Description("A place from list_takeaway_places.")] string? takeawayPlaceId = null,
@@ -66,7 +69,7 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
         var entry = new MealEntry
         {
             Date = date,
-            Slot = meal.Slot(),
+            Slot = SlotOf(meal),
             RecipeId = recipeId ?? "",
             FreezerBatchId = freezerBatchId ?? "",
             TakeawayPlaceId = takeawayPlaceId ?? "",
@@ -92,7 +95,7 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
     [Description("Plans one recipe or freezer batch for the same meal on several days: all of them or none. cookOnce cooks it on the first day and makes the rest leftovers; leave it out to follow the recipe.")]
     public async Task<string> PlanAcross(
         [Description("The days, YYYY-MM-DD, 1 to 14 of them.")] string[] dates,
-        Meal meal,
+        [Description(Unsaid)] Meal? meal = null,
         string? recipeId = null,
         string? freezerBatchId = null,
         bool? cookOnce = null,
@@ -114,19 +117,21 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
             Cooking = cookOnce switch { true => BatchCooking.CookOnce, false => BatchCooking.EachTime, _ => BatchCooking.Unspecified },
         };
         request.EaterIds.AddRange(eaterIds ?? []);
-        request.Days.AddRange(dates.Select(d => new MealDay { Date = d, Slot = meal.Slot() }));
+        var slot = SlotOf(meal);
+        request.Days.AddRange(dates.Select(d => new MealDay { Date = d, Slot = slot }));
         return McpJson.Of(await api.PlanMealAcrossDaysAsync(request, ct));
     }
 
     [Rpc("PlanSavedMeal")]
     [McpServerTool(Name = "plan_saved_meal", Title = "Plan a saved meal", Destructive = false, OpenWorld = false)]
     [Description("Puts a saved meal on the plan, every dish at once.")]
-    public async Task<string> PlanSaved([Description("From list_saved_meals.")] string savedMealId, [Description(Day)] string date, Meal meal,
+    public async Task<string> PlanSaved([Description("From list_saved_meals.")] string savedMealId, [Description(Day)] string date,
+        [Description(Unsaid)] Meal? meal = null,
         [Description("Leave out to work it out from who's eating.")] int servings = 0,
         [Description("Who's eating, as person ids. Leave out for everyone home.")] string[]? eaterIds = null,
         [Description("Extra portions of the main to cook and freeze.")] int extraToFreeze = 0, CancellationToken ct = default)
     {
-        var request = new PlanSavedMealRequest { SavedMealId = savedMealId, Date = date, Slot = meal.Slot(), Servings = servings, ExtraToFreeze = extraToFreeze };
+        var request = new PlanSavedMealRequest { SavedMealId = savedMealId, Date = date, Slot = SlotOf(meal), Servings = servings, ExtraToFreeze = extraToFreeze };
         request.EaterIds.AddRange(eaterIds ?? []);
         return McpJson.Of(("meals", (await api.PlanSavedMealAsync(request, ct)).Entries));
     }

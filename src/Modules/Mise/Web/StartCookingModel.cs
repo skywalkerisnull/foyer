@@ -470,10 +470,11 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         var doneness = Doneness.Unspecified;
         if (profile is not null)
         {
-            // The address wins; else the planned meal's (kept with its weight); else as roasts are liked here, where the guide has it.
+            // The address wins; else the planned meal's (kept with its weight); else as its cook or the home likes roasts; off the plan, as whoever is looking does.
             doneness = Enum.TryParse<Doneness>(q.Doneness, ignoreCase: true, out var d) && d != Doneness.Unspecified && profile.Timings.Any(t => t.Doneness == d)
                 ? d
-                : RoastCalculator.DonenessOr(profile, entry is { WeightGrams: > 0 } meal ? meal.Doneness : Doneness.Unspecified, ways.Liked);
+                : RoastCalculator.DonenessOr(profile, entry is { WeightGrams: > 0 } meal ? meal.Doneness : Doneness.Unspecified,
+                    entry is { LikedDoneness: not Doneness.Unspecified } planned ? planned.LikedDoneness : ways.Liked);
         }
 
         var local = TimeZoneInfo.ConvertTime(now, zone);

@@ -53,7 +53,7 @@
         {
             @if (Model.PastDays.Count > 0)
             {
-                <h3 class="section-title">@(Model.PastDays.Count switch { 1 => "Yesterday", 2 => "Last 2 days", _ => "Earlier this week" })</h3>
+                <h3 class="section-title">@Model.PastTitle</h3>
                 <div class="list week-tiles week-tiles--past">
                     @foreach (var day in Model.PastDays)
                     {

@@ -33,13 +33,13 @@ public static class CookPlanSource
 
     /// <summary>
     /// The weight and doneness to cook a meal's own recipe at: what's given, else what the planned meal keeps
-    /// (<c>MealEntry.weight_grams</c>). A doneness given alone still wins over the kept one.
+    /// (<c>MealEntry.weight_grams</c>). A doneness given alone still wins over the kept one, and with none of either it's as roasts are <paramref name="liked"/>.
     /// </summary>
     public static (int Grams, Doneness Doneness) RoastOr(int grams, Doneness doneness, MealEntryEntity? entry, Recipe recipe, RoastProfile? profile, Doneness liked)
     {
-        if (grams != 0 || entry is null || !CookPlanner.NeedsWeight(recipe)
-            || Plans.MealRoasts.Stored(entry.WeightGrams, entry.Doneness, profile, liked) is not { } kept) return (grams, doneness);
-        return (kept.Grams, doneness == Doneness.Unspecified ? kept.Doneness : doneness);
+        var kept = entry is null || !CookPlanner.NeedsWeight(recipe) ? null : Plans.MealRoasts.Stored(entry.WeightGrams, entry.Doneness, profile, liked);
+        if (doneness == Doneness.Unspecified && profile is not null) doneness = kept?.Doneness ?? RoastCalculator.DonenessOr(profile, liked);
+        return (grams == 0 && kept is { } roast ? roast.Grams : grams, doneness);
     }
 
     /// <summary>

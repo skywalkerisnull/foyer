@@ -56,6 +56,20 @@ public class PlanModelTests
     }
 
     [Theory]
+    [Setting("mise.plan_days_back")]
+    [InlineData("2026-12-24", 1, "Yesterday")]
+    [InlineData("2026-12-24", 2, "Last 2 days")]
+    [InlineData("2026-12-24", 4, "Earlier this week")]
+    [InlineData("2026-12-21", 5, "Last 5 days")] // three of them last week's
+    public void The_days_gone_by_are_called_what_they_are(string today, int back, string title)
+    {
+        var (on, ways) = (DateOnly.Parse(today, System.Globalization.CultureInfo.InvariantCulture), PlanWays.Usual with { DaysBack = back });
+        var days = PlanRanges.WeeksOf(PlanRange.Rolling, on, ways).SelectMany(w => PlanView.DaysOf(new Week { WeekStart = PlanModel.WeekOf(w) }));
+        var model = Build(new Week { WeekStart = PlanModel.WeekOf(on) }, on) with { Range = PlanRange.Rolling, Days = [.. days], Ways = ways };
+        Assert.Equal((back, title), (model.PastDays.Count, model.PastTitle));
+    }
+
+    [Theory]
     [InlineData(PlanRange.Week, "2026-12-24", "2026-12-22", "2026-12-25", 1)]
     [InlineData(PlanRange.Week, "2026-12-19", "2026-12-19", "2026-12-25", 1)] // Saturday: nothing of this week has gone by
     [InlineData(PlanRange.Week, "2026-12-20", "2026-12-19", "2026-12-25", 1)]

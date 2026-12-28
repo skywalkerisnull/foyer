@@ -402,10 +402,16 @@
     var t = timingFor(profile, doneness) || profile.timings[0];
     return t ? 'Probe ' + t.targetCoreC + ' °C in the centre for ' + DONENESS[t.doneness].toLowerCase() : '';
   }
-  // As RoastCalculator.DonenessOr: how roasts are liked here, where the guide has it; else its own.
-  function defaultDoneness(profile) {
-    return [ways.liked, 'DONENESS_MEDIUM_RARE', 'DONENESS_MEDIUM'].find(function (d) { return profile.timings.some(function (t) { return t.doneness === d; }); })
-      || (profile.timings[0] || {}).doneness || 'DONENESS_UNSPECIFIED';
+  // As RoastCalculator.DonenessOr: how roasts are liked (a meal's own, MealEntry.likedDoneness, else whoever is asking), or the guide's next that's more done.
+  var RAREST_FIRST = ['DONENESS_RARE', 'DONENESS_MEDIUM_RARE', 'DONENESS_MEDIUM', 'DONENESS_MEDIUM_WELL', 'DONENESS_WELL_DONE'];
+  function defaultDoneness(profile, meals) {
+    var liked = RAREST_FIRST.indexOf(meals) >= 0 ? meals : ways.liked;
+    var has = function (d) { return profile.timings.some(function (t) { return t.doneness === d; }); };
+    if (liked !== 'DONENESS_MEDIUM_RARE') {
+      var offered = RAREST_FIRST.filter(has);
+      if (offered.length > 0) return offered.find(function (d) { return RAREST_FIRST.indexOf(d) >= RAREST_FIRST.indexOf(liked); }) || offered[offered.length - 1];
+    }
+    return ['DONENESS_MEDIUM_RARE', 'DONENESS_MEDIUM'].find(has) || (profile.timings[0] || {}).doneness || 'DONENESS_UNSPECIFIED';
   }
 
   // "2.6", "2,6 kg" → 2600; null outside 100 g to 15 kg.

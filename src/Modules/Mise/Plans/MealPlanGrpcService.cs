@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Mise.Contracts.Plans.V1;
 using Mise.Server.Auth;
 using Mise.Server.Coles;
+using Mise.Server.Cooking;
 using Mise.Server.Data;
 using Mise.Server.Household;
 using Mise.Server.Infrastructure;
@@ -59,7 +60,8 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         var leftovers = await LeftoversFromAsync(entries.Where(e => e.Kind == RecipeKind).Select(e => e.Id).ToList(), context.CancellationToken);
         var eating = await servings.ResolveAsync(entries, context.CancellationToken);
         var warnings = await servings.WarningsAsync(entries, eating, context.CancellationToken);
-        return [.. entries.Select(e => ToContract(e, me, leftovers, eating[e.Id], warnings[e.Id]))];
+        var liked = await LikedAsync(entries, context.CancellationToken);
+        return [.. entries.Select(e => ToContract(e, me, leftovers, eating[e.Id], warnings[e.Id], liked(e)))];
     }
 
     public override async Task<ListMealEntriesResponse> ListMealEntries(ListMealEntriesRequest request, ServerCallContext context)
@@ -644,9 +646,10 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
 
         var list = new ShoppingList { WeekStart = Weeks.ToText(start) };
         var me = Caller(context).Subject;
+        var liked = await LikedAsync(meals, context.CancellationToken);
         list.Meals.AddRange(meals.Select(m => new ShoppingMeal
         {
-            Entry = ToContract(m, me, m.Kind == RecipeKind ? leftoversOf : null, eating[m.Id], warnings[m.Id]),
+            Entry = ToContract(m, me, m.Kind == RecipeKind ? leftoversOf : null, eating[m.Id], warnings[m.Id], liked(m)),
             ServingsToBuy = servingsToBuy.GetValueOrDefault(m.Id),
         }));
         var shopped = await db.ShoppedWeeks.AsNoTracking().FirstOrDefaultAsync(w => w.WeekStart == start, ct);
@@ -1194,10 +1197,21 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
     {
         var eating = await servings.ResolveAsync([e], ct);
         var warnings = await servings.WarningsAsync([e], eating, ct);
-        return ToContract(e, me, e.Kind == RecipeKind ? await LeftoversFromAsync([e.Id], ct) : null, eating[e.Id], warnings[e.Id]);
+        return ToContract(e, me, e.Kind == RecipeKind ? await LeftoversFromAsync([e.Id], ct) : null, eating[e.Id], warnings[e.Id], (await LikedAsync([e], ct))(e));
     }
 
-    private static MealEntry ToContract(MealEntryEntity e, string me, ILookup<Guid, LeftoversUse>? leftovers, Eating eating, IReadOnlyList<FoodWarning> warnings)
+    // A dish is cooked by its meal's cooks.
+    private static IReadOnlyList<MealEntryCookEntity> CooksOf(MealEntryEntity e) => e.WithEntryId is null ? e.Cooks : e.With?.Cooks ?? [];
+
+    /// <summary>How each meal's roasts are liked (<see cref="RoastsLiked"/>), in one look for them all.</summary>
+    private async Task<Func<MealEntryEntity, Contracts.Cooking.V1.Doneness>> LikedAsync(IReadOnlyCollection<MealEntryEntity> entries, CancellationToken ct)
+    {
+        var alone = entries.Select(CooksOf).Where(c => c.Count == 1).Select(c => c[0].PersonId).Distinct().ToList();
+        var subjects = alone.Count == 0 ? [] : await db.People.AsNoTracking().Where(p => alone.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Subject, ct);
+        return e => RoastsLiked.By(settings, CooksOf(e) is [var one] ? subjects.GetValueOrDefault(one.PersonId) : null);
+    }
+
+    private static MealEntry ToContract(MealEntryEntity e, string me, ILookup<Guid, LeftoversUse>? leftovers, Eating eating, IReadOnlyList<FoodWarning> warnings, Contracts.Cooking.V1.Doneness liked)
     {
         var entry = new MealEntry
         {
@@ -1240,6 +1254,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
             // A dish's weight is its own: it may be the roast.
             WeightGrams = e.WeightGrams ?? 0,
             Doneness = e.WeightGrams is null ? Contracts.Cooking.V1.Doneness.Unspecified : (Contracts.Cooking.V1.Doneness)(e.Doneness ?? 0),
+            LikedDoneness = liked,
             VotedByMe = e.Votes.Any(v => v.VoterSubject == me),
             CreateTime = Timestamp.FromDateTimeOffset(e.CreatedAt),
             PlaceTime = Timestamp.FromDateTimeOffset(e.PlacedAt),
@@ -1248,8 +1263,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         entry.VoterNames.AddRange(votes.Select(v => v.Person?.Name ?? v.VoterName));
         entry.VoterIds.AddRange(votes.Select(v => v.PersonId?.ToString() ?? ""));
         entry.EaterIds.AddRange(e.Eaters.Select(x => x.PersonId.ToString()));
-        // A dish is cooked by its meal's cooks.
-        entry.CookPersonIds.AddRange((e.WithEntryId is null ? e.Cooks : e.With?.Cooks ?? []).Select(x => x.PersonId.ToString()));
+        entry.CookPersonIds.AddRange(CooksOf(e).Select(x => x.PersonId.ToString()));
         entry.EatingIds.AddRange(eating.PersonIds.Select(p => p.ToString()));
         entry.Warnings.AddRange(warnings);
         if (leftovers is not null) entry.Leftovers.AddRange(leftovers[e.Id]);

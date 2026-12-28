@@ -251,8 +251,8 @@
         var servings = meal.Kind == MealKind.Freezer ? meal.ServingsNeeded : meal.Servings;
         var zone = Weeks.Zone(Configuration);
         var profile = recipe.RoastProfileId.Length > 0 ? await Api.GetRoastProfileAsync(recipe.RoastProfileId) : null;
-        // As the reminder has it (NotificationScheduler), so how roasts are liked is the home's. A roast works back from the weight kept on the meal; without one it waits for the start sheet.
-        if (CookText.RoastInput(recipe, profile, meal, RoastCalculator.Liked(Settings.Get(MiseSettings.Doneness))) is not var (grams, doneness)) return (CookText.WeighToStart(MealText.ServeClock(meal)!), false, true);
+        // A roast works back from the weight kept on the meal; without one it waits for the start sheet.
+        if (CookText.RoastInput(recipe, profile, meal, meal.LikedDoneness) is not var (grams, doneness)) return (CookText.WeighToStart(MealText.ServeClock(meal)!), false, true);
         try
         {
             var plan = await Api.GetCookPlanAsync(recipe.Id, servings + meal.ExtraToFreeze, grams, doneness, ServeTimes.At(date, at, zone), null,

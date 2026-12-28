@@ -66,14 +66,19 @@ public static class RoastCalculator
             profile.Timings.FirstOrDefault()?.Doneness ?? Doneness.Unspecified);
 
     /// <summary>
-    /// The first of <paramref name="wanted"/> (what was said for this one, then what the home or the person likes) the guide has a timing for, else its
-    /// <see cref="DefaultDoneness"/>. So nothing is ever cooked to less than its own guide offers.
+    /// As roasts are <paramref name="liked"/>, where the guide offers that; else the next it has that's more done, never less while there's one, or the
+    /// most done it has. Medium rare is what a guide is cooked to when nobody says, so for it (or nothing) it's <see cref="DefaultDoneness"/>.
     /// </summary>
-    public static Doneness DonenessOr(RoastProfile profile, params ReadOnlySpan<Doneness> wanted)
+    public static Doneness DonenessOr(RoastProfile profile, Doneness liked)
     {
-        foreach (var d in wanted) if (d != Doneness.Unspecified && profile.Timings.Any(t => t.Doneness == d)) return d;
-        return DefaultDoneness(profile);
+        if (liked is Doneness.Unspecified or Doneness.MediumRare || profile.Timings.Count == 0) return DefaultDoneness(profile);
+        var offered = profile.Timings.Select(t => t.Doneness).Order().ToList();
+        return offered.FirstOrDefault(d => d >= liked, offered[^1]);
     }
+
+    /// <summary>What was <paramref name="said"/> for this roast while its guide has it, else as roasts are <paramref name="liked"/>.</summary>
+    public static Doneness DonenessOr(RoastProfile profile, Doneness said, Doneness liked) =>
+        said != Doneness.Unspecified && profile.Timings.Any(t => t.Doneness == said) ? said : DonenessOr(profile, liked);
 
     /// <summary>How roasts are liked (<see cref="MiseSettings.Doneness"/>).</summary>
     public static Doneness Liked(string chosen) => chosen switch
