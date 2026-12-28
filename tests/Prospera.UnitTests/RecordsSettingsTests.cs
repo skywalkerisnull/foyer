@@ -38,7 +38,7 @@ public class RecordsSettingsTests
     [InlineData("prospera.changes_shown", "25")]
     [InlineData("prospera.rules_shown", "25")]
     [InlineData("prospera.import_rows_shown", "100")]
-    [InlineData("prospera.newest_first", "newest")]
+    [InlineData("prospera.transactions_order", "newest")]
     [InlineData("prospera.agreement_lasts", "90")]
     [InlineData("prospera.import_size", "5242880")]
     [InlineData("prospera.import_rows", "20000")]

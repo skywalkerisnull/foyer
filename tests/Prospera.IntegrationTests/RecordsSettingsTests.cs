@@ -105,7 +105,7 @@ public sealed class RecordsSettingsTests(ProsperaFixture fixture) : IClassFixtur
     }
 
     [Fact]
-    [Setting("prospera.transactions_shown"), Setting("prospera.newest_first"), Setting("prospera.changes_shown"), Setting("prospera.changes_page"), Setting("prospera.page_most")]
+    [Setting("prospera.transactions_shown"), Setting("prospera.transactions_order"), Setting("prospera.changes_shown"), Setting("prospera.changes_page"), Setting("prospera.page_most")]
     public async Task Lists_are_as_long_and_in_the_order_that_was_chosen()
     {
         await using var host = With(fixture.Factory, ("TransactionsShown", "10"), ("NewestFirst", "oldest"), ("ChangesShown", "10"), ("ChangesPage", "20"), ("PageMost", "300"));

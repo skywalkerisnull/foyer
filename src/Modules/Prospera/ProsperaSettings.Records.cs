@@ -62,7 +62,7 @@ internal static partial class ProsperaSettings
     public static readonly Setting<int> ImportRowsShown = Own(Setting.Number("prospera.import_rows_shown", "Prospera:ImportRowsShown", "Rows of a bank file on a page",
         "When you check a file before it's imported. Your ticks on every page count.", 100, 10, 200)) with { Measure = "rows", Group = Lists };
 
-    public static readonly Setting<string> TransactionsOrder = Screens(Setting.Choice("prospera.newest_first", "Prospera:NewestFirst", "Transactions in order", "On the Transactions page. Files you export stay newest first.",
+    public static readonly Setting<string> TransactionsOrder = Screens(Setting.Choice("prospera.transactions_order", "Prospera:TransactionsOrder", "Transactions in order", "On the Transactions page. Files you export stay newest first.",
         "newest", [("newest", "Newest first"), ("oldest", "Oldest first")])) with { Cookie = "prospera.transactions-order", Group = Lists };
 
     // Assistants
