@@ -36,14 +36,16 @@ internal static class BalanceChain
     }
 
     /// <summary>
-    /// The same for a file whose balances don't follow from the first row to the last: a row that couldn't be read is missing between
-    /// two others, or a day's rows are in no order. Each end is worked out by itself, from the balances of its own day, so a gap
-    /// further in changes neither. Null at an end that stays unsettled, and at both unless more than half of the rows follow another.
+    /// The same for a file whose rows aren't in the order its balances run in, or that has a row missing. Banks date a purchase when
+    /// it was made and run the balance when it was processed, so on a card neither the first row nor the earliest date need be where
+    /// the balances begin. That is the balance no row leads to, and they end with the one no row goes on from. With a row missing
+    /// there are more of those, and the one at the earliest or latest date counts. Null at an end that stays unsettled, and at both
+    /// unless more than half of the rows follow another.
     /// </summary>
     public static (long? Opening, long? Closing) EachEnd(IReadOnlyList<ParsedRow> rows, IReadOnlyList<long?> balances)
     {
         var known = new List<(DateOnly Date, long Before, long After)>(rows.Count);
-        var unknown = new HashSet<DateOnly>();
+        var unknown = new List<DateOnly>();
         for (var i = 0; i < rows.Count; i++)
         {
             var before = (Int128)(balances[i] ?? 0) - rows[i].AmountCents;
@@ -51,25 +53,24 @@ internal static class BalanceChain
             else unknown.Add(rows[i].Date);
         }
 
-        var following = known.Count - Left(known.Select(k => k.After), known.Select(k => k.Before)).Count;
-        if (following * 2 <= rows.Count - 1) return default;
-        var days = known.GroupBy(k => k.Date).OrderBy(d => d.Key).ToList();
-        return (unknown.Any(d => d <= days[0].Key) ? null : End(days, true), unknown.Any(d => d >= days[^1].Key) ? null : End(days.AsEnumerable().Reverse(), false));
+        var ends = Left(known.Select(k => k.After), known.Select(k => k.Before));
+        if ((known.Count - ends.Count) * 2 <= rows.Count - 1) return default;
+        var begins = Left(known.Select(k => k.Before), known.Select(k => k.After));
+        // Days counted backwards make the latest the first.
+        var opening = First(begins, [.. known.Select(k => (k.Date.DayNumber, k.Before, k.After))]);
+        var closing = First(ends, [.. known.Select(k => (-k.Date.DayNumber, k.After, k.Before))]);
+        return (opening is { } o && !unknown.Exists(d => d.DayNumber <= o.Day) ? o.Cents : null, closing is { } c && !unknown.Exists(d => -d.DayNumber <= c.Day) ? c.Cents : null);
     }
 
-    /// <summary>The balance the first of these days begins with, or the last one ends with: the one that no other row of the day leads to or on from.</summary>
-    private static long? End(IEnumerable<IGrouping<DateOnly, (DateOnly Date, long Before, long After)>> days, bool opening)
+    /// <summary>The one of these balances that is on the first day; of two on one day, the one that nothing else that day meets.</summary>
+    private static (int Day, long Cents)? First(List<long> open, List<(int Day, long Cents, long Other)> rows)
     {
-        List<HashSet<long>> flat = [];
-        foreach (var day in days)
-        {
-            var (befores, afters) = (day.Select(k => k.Before).ToList(), day.Select(k => k.After).ToList());
-            var left = opening ? Left(befores, afters) : Left(afters, befores);
-            if (left.Count > 0) return left.Count == 1 && flat.TrueForAll(f => f.Contains(left[0])) ? left[0] : null;
-            flat.Add([.. afters]); // it came back to where it began, which the day beside it says
-        }
-
-        return null;
+        if (open.Count == 0) return null;
+        var dated = open.Distinct().Select(cents => (Day: rows.Where(r => r.Cents == cents).Min(r => r.Day), Cents: cents)).ToList();
+        var day = dated.Min(d => d.Day);
+        dated.RemoveAll(d => d.Day != day);
+        if (dated.Count > 1) dated.RemoveAll(d => rows.Exists(r => r.Day == day && r.Other == d.Cents));
+        return dated.Count == 1 ? dated[0] : null;
     }
 
     /// <summary>The first amounts less the second, each as often as it is there.</summary>

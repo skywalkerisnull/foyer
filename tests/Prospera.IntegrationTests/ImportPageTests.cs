@@ -61,6 +61,34 @@ public partial class ImportPageTests(ProsperaFixture fixture) : IClassFixture<Pr
         return sent.Headers.Location!.OriginalString;
     }
 
+    [Theory]
+    [InlineData("70.00", null, 70_00, "Transaction")] // the file's own
+    [InlineData("", "1,070.00", 1070_00, "Transaction")] // it gives none, so it is asked for
+    [InlineData("-930.00", null, -930_00, "CreditCard")] // owed, so a card is guessed
+    public async Task A_new_account_from_a_file_ends_at_its_latest_balance(string latest, string? typed, long cents, string kind)
+    {
+        using var home = await CreateAsync(fixture);
+        using var browser = await BrowserAsync();
+        string At(decimal more) => latest.Length == 0 ? "" : (decimal.Parse(latest, CultureInfo.InvariantCulture) + more).ToString(CultureInfo.InvariantCulture);
+        var file = $"{Header}04/02/2026,-5.00,Coffee,{At(0)}\n04/02/2026,-5.00,Coffee,{At(5)}\n03/02/2026,-20.00,Corner store,{At(10)}\n";
+        using var sent = await UploadAsync(browser, null, Encoding.UTF8.GetBytes(file));
+        var draft = AddressOf(sent);
+        var form = await browser.ReadPageAsync($"{draft}/new-account");
+        Assert.DoesNotContain("name=\"opening_balance_cents\"", form);
+        Assert.Equal(typed is not null, form.Contains("name=\"latest_balance_cents\"", StringComparison.Ordinal));
+        Assert.Matches($"<option value=\"{kind}\"[^>]* selected", form);
+
+        var name = $"New {Guid.NewGuid():N}";
+        (string, string)[] asked = typed is null ? [] : [("latest_balance_cents", typed)];
+        using var added = await browser.SendAsync(Pages.FormRequest(form, $"{draft}/new-account", [("name", name), ("kind", kind), ("owners", home.Alex.Id), .. asked]), Ct);
+        Assert.Equal(draft, AddressOf(added));
+        using var confirmed = await SendRowsAsync(browser, await browser.ReadPageAsync(draft));
+        Assert.Equal(HttpStatusCode.Redirect, confirmed.StatusCode);
+
+        var account = (await home.GetAsync<ListAccountsResponse>("/prospera/v1/accounts")).Accounts.Single(a => a.Name == name);
+        Assert.Equal((cents, cents + 30_00, Day(2026, 2, 3)), (account.BalanceCents, account.OpeningBalanceCents, account.OpeningDate));
+    }
+
     [Fact]
     public async Task Preview_shows_every_state_and_the_balance_difference()
     {

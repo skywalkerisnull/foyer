@@ -1106,6 +1106,7 @@ public sealed class ImportGrpcService(
         if (file.Rows.Count == 0) return summary;
         summary.From = file.Rows.Min(r => r.Date).ToProto();
         summary.To = file.Rows.Max(r => r.Date).ToProto();
+        summary.TotalCents = file.Rows.Sum(r => r.AmountCents);
         if (file.ClosingBalanceCents is { } closing and >= -Fields.MaxCents and <= Fields.MaxCents) summary.ClosingBalanceCents = closing;
         if (file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents) summary.OpeningBalanceCents = opening;
         summary.FirstRows.AddRange(file.Rows.Take(FirstRows)

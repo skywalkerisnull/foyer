@@ -260,6 +260,8 @@ message ImportFileSummary {
   optional int64 opening_balance_cents = 5;
   // The first few rows.
   repeated ImportRow first_rows = 6;
+  // What the rows that could be read add up to, money in less money out.
+  int64 total_cents = 7;
 }
 
 // What confirming an import did.

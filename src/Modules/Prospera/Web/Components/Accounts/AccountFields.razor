@@ -14,7 +14,21 @@
     </Field>
     <Field Name="last_four" Label="Last four digits (optional)" Value="@Values?.LastFour" Hint="Never the full account number." inputmode="numeric" autocomplete="off" />
 </div>
-@if (SourceIsOpen)
+@if (File is not null)
+{
+    var last = ImportWords.Day(File.To);
+    @if (File.HasClosingBalanceCents)
+    {
+        <p>Balance on @last, from the file: <strong><Money Cents="File.ClosingBalanceCents" Debt="@(File.ClosingBalanceCents < 0)" /></strong></p>
+    }
+    else
+    {
+        <div class="stack stack--tight">
+            <BalanceField Name="@AccountFormReader.LatestBalance" Label="@($"Balance on {last}")" DebtLabel="@($"How much was owed on {last}?")" Hint="The file doesn’t say. It is the balance after the file’s last transaction." />
+        </div>
+    }
+}
+else if (SourceIsOpen)
 {
     <fieldset class="@($"field for-loan {(SourceError is null ? "" : "field--error")}".TrimEnd())">
         <legend>Where the balance comes from</legend>
@@ -28,7 +42,7 @@
         @if (SourceError is not null) { <p class="field-error"><Icon Name="alert" />@SourceError</p> }
     </fieldset>
 }
-@if (Account is null || SourceIsOpen || Account.Source == BalanceSource.Transactions)
+@if (File is null && (Account is null || SourceIsOpen || Account.Source == BalanceSource.Transactions))
 {
     <div class="@($"form-grid {(Account is not null && SourceIsOpen ? "for-transactions" : "")}".TrimEnd())">
         <Field Name="opening_date" Label="On this date" Type="date" Value="@DayText.ForInput(Values?.OpeningDate?.ToDay() ?? Today)" Hint="If you import or add transactions, they start from this day." />
@@ -50,14 +64,14 @@
     [Parameter] public bool HasEntries { get; set; }
     /// <summary>What to fill in a new one with, as far as a bank file says. Only kinds that take a file are then offered.</summary>
     [Parameter] public Account? Start { get; set; }
-    /// <summary>The opening balance the file implies; empty when it gives none.</summary>
-    [Parameter] public long? StartBalance { get; set; }
+    /// <summary>What that file holds, once its rows can be read: its latest balance is shown, or asked for, instead of an opening one.</summary>
+    [Parameter] public ImportFileSummary? File { get; set; }
 
     private Account? Values => Account ?? Start;
 
     private bool SourceIsOpen => !HasEntries;
 
-    private long? Opening => Account is { Source: BalanceSource.Transactions } ? Account.OpeningBalanceCents : StartBalance;
+    private long? Opening => Account is { Source: BalanceSource.Transactions } ? Account.OpeningBalanceCents : null;
 
     private IEnumerable<AccountKind> Kinds => Start is not null ? AccountText.Kinds.Where(k => k.Sources().Contains(BalanceSource.Transactions))
         : SourceIsOpen ? AccountText.Kinds : AccountText.Kinds.Where(k => Account!.Source == BalanceSource.Holdings ? k.CanHaveHoldings() : k.Sources().Contains(Account.Source));

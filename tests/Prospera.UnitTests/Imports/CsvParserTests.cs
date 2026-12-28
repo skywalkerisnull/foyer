@@ -159,6 +159,8 @@ public class CsvParserTests
     [InlineData("03/12/2026,-5.00,E,85.00\n03/12/2026,-10.00,D,90.00\n02/12/2026,20.00,B,120.00\n02/12/2026,-20.00,C,100.00\n01/12/2026,20.00,A,120.00\n01/12/2026,-10.00,A,100.00", 8500L, 11000L)] // the days' rows are in no one order
     [InlineData("04/12/2026,-50.00,E,100.00\n04/12/2026,50.00,D,150.00\n03/12/2026,1.00,C,100.00\nnonsense,1.00,X,99.00\n01/12/2026,3.00,B,98.00\n01/12/2026,5.00,A,95.00", 10000L, 9000L)] // paid in and out again on the last day
     [InlineData("05/12/2026,-10.00,E,85.00\n04/12/2026,-5.00,D,95.00\n03/12/2026,20.00,C,100.00\n02/12/2026,-30.00,B,80.00\n01/12/2026,10.00,A,", 8500L, null)] // no balance on the first row
+    // A card's rows by the day of the purchase, while the balance runs by the day it was processed: C, A, B, E, D.
+    [InlineData("05/12/2026,-7.00,E,-62.00\n04/12/2026,-8.00,D,-70.00\n03/12/2026,-20.00,C,-30.00\n02/12/2026,-15.00,B,-55.00\n01/12/2026,-10.00,A,-40.00", -7000L, -1000L)]
     public void Balances_are_used_though_a_row_or_the_order_is_missing(string text, long? closing, long? opening)
     {
         var file = Parse(text);
