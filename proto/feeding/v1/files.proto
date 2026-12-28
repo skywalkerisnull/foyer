@@ -18,7 +18,7 @@ service FileService {
 
   // Brings in what isn't there yet from a file made here or by today's app. What kind of file it is, is told from what's in it.
   // Something of the same kind at the same time is taken to be there already, deleted or not. Nothing there is changed or taken away.
-  // From EVERYTHING: feeds and nappies, measurements, sleeps and events. If any of it can't be read, none of it is brought in. At most 25 MB.
+  // From EVERYTHING: feeds and nappies, measurements, sleeps and events, and which of the medicines there are here the child has: what was said here already stays. If any of it can't be read, none of it is brought in. At most 25 MB.
   // From a table, which is any of the CSV files or an Excel workbook: every kind there's a table of. What was given is found by its name
   // among the foods, meals and medicines there are. A row that can't be right is left out and named in problems, and the rest is brought in.
   // At most 5 MB and 50,000 rows.

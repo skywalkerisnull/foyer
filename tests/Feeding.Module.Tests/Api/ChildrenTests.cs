@@ -204,8 +204,8 @@ public class ChildrenTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=UTC");
         using var api = await app.ApiAsync();
         var second = await SecondAsync(api);
-        var medicine = await api.PostAsync<Medicine>("medicines?baby_id=1", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Active = true });
-        var drops = await api.PostAsync<Medicine>("medicines?baby_id=1", new Medicine { Name = "Vitamin D", IntervalHours = 20, Active = true });
+        var medicine = await api.PostAsync<Medicine>($"medicines?baby_id=1&also_baby_ids={second}", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Active = true });
+        var drops = await api.PostAsync<Medicine>($"medicines?baby_id=1&also_baby_ids={second}", new Medicine { Name = "Vitamin D", IntervalHours = 20, Active = true });
         var egg = (await api.PostAsync<Food>("foods?baby_id=1", new Food { Name = "Egg", Tier = FoodTier.Ingredient, Allergen = true })).Id;
         await api.PostAsync<Dose>("doses?baby_id=1", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(1) });
         await api.PostAsync<Feed>("feeds?baby_id=1", new Feed { Formula = true, FormulaMl = 90, VitaminD = true });
@@ -571,12 +571,33 @@ public class ChildrenTests(Containers containers)
         var asked = await api.RefusedAsync(HttpMethod.Put, $"meals/{fritters.Id}?baby_id=1", fritters);
         Assert.Contains("Jay: A reaction to Egg is recorded", asked["foods"], StringComparison.Ordinal);
         Assert.Contains("Wren: A reaction to Peanut is recorded", asked["foods"], StringComparison.Ordinal);
-        Assert.Equal($"{egg.Id},{nut.Id}", asked["even_if_reacted"]);
-        fritters.EvenIfReacted.Add([egg.Id]);
+        // By the food alone it's nobody's yes, and one for one child is none for the other.
+        Assert.Equal($"1-{nut.Id},{second}-{egg.Id}", asked["also_if_reacted"]);
+        Assert.DoesNotContain("even_if_reacted", asked.Keys);
+        fritters.EvenIfReacted.Add([egg.Id, nut.Id]);
         Assert.Contains("foods", (await api.RefusedAsync(HttpMethod.Put, $"meals/{fritters.Id}?baby_id=1", fritters)).Keys);
-        fritters.EvenIfReacted.Add([nut.Id]);
-        Assert.Equal(3, (await api.PutAsync<Meal>($"meals/{fritters.Id}?baby_id=1", fritters)).Foods.Count);
-        Assert.Contains("Jay: The name has Egg in it.", (await api.RefusedAsync(HttpMethod.Post, "foods?baby_id=1", new Food { Name = "Scrambled egg", Tier = FoodTier.Food }))["name"], StringComparison.Ordinal);
+        fritters.AlsoIfReacted.Add([$"{second}-{egg.Id}", $"1-{egg.Id}"]);
+        Assert.Equal($"1-{nut.Id},{second}-{egg.Id}", (await api.RefusedAsync(HttpMethod.Put, $"meals/{fritters.Id}?baby_id=1", fritters))["also_if_reacted"]);
+        fritters.AlsoIfReacted.Remove($"1-{egg.Id}");
+        fritters.AlsoIfReacted.Add($"1-{nut.Id}");
+        // Read about Jay's egg. Wren has reacted to it since, and nobody has said yes to that.
+        var since = await api.PostAsync<Reaction>("reactions?time_zone=UTC&baby_id=1", new Reaction { Description = "Rash", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id }, Time = Rest.Ago(1) });
+        asked = await api.RefusedAsync(HttpMethod.Put, $"meals/{fritters.Id}?baby_id=1", fritters);
+        Assert.Contains("Wren: A reaction to Egg, Peanut is recorded", asked["foods"], StringComparison.Ordinal);
+        Assert.Equal($"1-{egg.Id},1-{nut.Id},{second}-{egg.Id}", asked["also_if_reacted"]);
+        await api.SendAsync<DeleteReactionResponse>(HttpMethod.Delete, $"reactions/{since.Id}?baby_id=1");
+        var made = await api.PutAsync<Meal>($"meals/{fritters.Id}?baby_id=1", fritters);
+        Assert.Equal((3, 0, 0), (made.Foods.Count, made.EvenIfReacted.Count, made.AlsoIfReacted.Count));
+
+        var called = new Food { Name = "Scrambled egg", Tier = FoodTier.Food, EvenIfReacted = { egg.Id } };
+        asked = await api.RefusedAsync(HttpMethod.Post, "foods?baby_id=1", called);
+        Assert.Contains("Jay: The name has Egg in it.", asked["name"], StringComparison.Ordinal);
+        Assert.Equal($"{second}-{egg.Id}", asked["also_if_reacted"]);
+        called.AlsoIfReacted.Add($"{second}-{egg.Id}");
+        Assert.Empty((await api.PostAsync<Food>("foods?baby_id=1", called)).AlsoIfReacted);
+        // Nobody is asked about one who's put away.
+        await PutAwayAsync(api, second);
+        await api.PostAsync<Food>("foods?baby_id=1", new Food { Name = "Boiled egg", Tier = FoodTier.Food });
     }
 
     /// <summary>One from before there were two says nothing of whose it is: it's for whoever was chosen, and what's another's isn't there already.</summary>

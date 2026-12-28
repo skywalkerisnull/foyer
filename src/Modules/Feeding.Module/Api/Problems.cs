@@ -11,6 +11,8 @@ internal sealed class Problems
 
     public void Add(string field, string message) => found.TryAdd(field, message);
 
+    public bool Any => found.Count > 0;
+
     public void Unless(bool fine, string field, string message)
     {
         if (!fine) Add(field, message);

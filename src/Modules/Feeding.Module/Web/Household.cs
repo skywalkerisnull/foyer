@@ -54,8 +54,9 @@ public sealed class Household(IConfiguration configuration, TimeProvider clock)
     /// <summary>Why a dose is, or would be, wrong.</summary>
     public string Against(GetDoseCheckResponse check) => string.Join(" ", new[]
     {
-        check.NearTime is { } near ? $"There's another dose at {When(near)}, and it needs {check.Medicine.IntervalHours}h between doses." : "",
-        check.Given > 0 ? $"That makes {check.Given} in {check.Medicine.PeriodHours}h, and the most is {check.Medicine.MaxDoses}." : "",
+        check.Unsaid ? "Nobody has said this child has it." : "",
+        check.NearTime is { } near ? $"There's another dose at {When(near)}, and it needs {check.Medicine.ForBaby.Limits.IntervalHours}h between doses." : "",
+        check.Given > 0 ? $"That makes {check.Given} in {check.Medicine.ForBaby.Limits.PeriodHours}h, and the most is {check.Medicine.ForBaby.Limits.MaxDoses}." : "",
     }.Where(s => s.Length > 0));
 
     /// <summary>"2h 10m". assets/feeding.js writes it the same way.</summary>

@@ -90,7 +90,9 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     public Task<Event> AddAsync(Event happened, CancellationToken ct) => SendAsync<Event>(HttpMethod.Post, At + "events", happened, ct);
     public async Task<IReadOnlyList<Event>> EventsAsync(string words, CancellationToken ct) => (await SendAsync<ListEventsResponse>(HttpMethod.Get, $"{At}events?query={Uri.EscapeDataString(words)}", null, ct)).Events;
     public async Task<IReadOnlyList<Event>> EventsAsync(CancellationToken ct) => (await SendAsync<ListEventsResponse>(HttpMethod.Get, $"{At}events?all_time=true", null, ct)).Events;
-    public Task<Medicine> AddAsync(Medicine medicine, CancellationToken ct) => SendAsync<Medicine>(HttpMethod.Post, At + "medicines", medicine, ct);
+    /// <summary><paramref name="also"/>: other children who have it too.</summary>
+    public Task<Medicine> AddAsync(Medicine medicine, CancellationToken ct, IReadOnlyList<int>? also = null) =>
+        SendAsync<Medicine>(HttpMethod.Post, At + "medicines" + (also is { Count: > 0 } ? "?" + string.Join('&', also.Select(id => $"also_baby_ids={id}")) : ""), medicine, ct);
     public async Task<IReadOnlyList<Medicine>> MedicinesWithDeletedAsync(CancellationToken ct) => (await SendAsync<ListMedicinesResponse>(HttpMethod.Get, At + "medicines?show_deleted=true", null, ct)).Medicines;
 
     /// <summary>A list of records from an instant until now: 92 days at most.</summary>
@@ -119,7 +121,13 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     /// <summary>The zone decides which day a changed time falls on.</summary>
     public Task ChangeAsync<T>(string kind, int id, T record, string zone, CancellationToken ct) where T : IMessage, new() =>
         PutAsync<T>(One(kind, id) + (kind is "solids" or "meal" or "reaction" ? $"?time_zone={Uri.EscapeDataString(zone)}" : ""), record, ct);
-    public Task SetPlanAsync(PlannedMeal planned, CancellationToken ct) => PutAsync<PlannedMeal>(At + "plans", planned, ct);
+    /// <param name="also">Other children to plan it for too.</param>
+    /// <param name="yes">What they've reacted to and it's to be planned anyway, as the refusal gave it.</param>
+    public Task SetPlanAsync(PlannedMeal planned, CancellationToken ct, IEnumerable<int>? also = null, IEnumerable<string>? yes = null)
+    {
+        var more = string.Join('&', (also ?? []).Select(id => $"also_for={id}").Concat((yes ?? []).Select(y => $"also_if_reacted={Uri.EscapeDataString(y)}")));
+        return PutAsync<PlannedMeal>(At + "plans" + (more.Length > 0 ? "?" + more : ""), planned, ct);
+    }
 
     public async Task<IReadOnlyList<Food>> FoodsAsync(string zone, CancellationToken ct, bool deleted = false) =>
         (await SendAsync<ListFoodsResponse>(HttpMethod.Get, $"{At}foods?time_zone={Uri.EscapeDataString(zone)}{(deleted ? "&show_deleted=true" : "")}", null, ct)).Foods;
@@ -130,7 +138,9 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     public async Task<IReadOnlyList<Serving>> ServingsAsync(DateOnly first, DateOnly last, CancellationToken ct) => (await SendAsync<ListServingsResponse>(HttpMethod.Get, $"{At}servings?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", null, ct)).Servings;
     public async Task<IReadOnlyList<PlannedMeal>> PlanAsync(DateOnly first, DateOnly last, CancellationToken ct) => (await SendAsync<ListPlannedMealsResponse>(HttpMethod.Get, $"{At}plans?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", null, ct)).PlannedMeals;
     public async Task<IReadOnlyList<Reaction>> ReactionsAsync(CancellationToken ct) => (await SendAsync<ListReactionsResponse>(HttpMethod.Get, At + "reactions", null, ct)).Reactions;
-    public async Task<IReadOnlyList<Serving>> AddAsync(CreateServingsRequest sitting, CancellationToken ct) => (await SendAsync<CreateServingsResponse>(HttpMethod.Post, At + "servings", sitting, ct)).Servings;
+    public async Task<IReadOnlyList<Serving>> AddAsync(CreateServingsRequest sitting, CancellationToken ct) => (await AddForAllAsync(sitting, ct)).Servings;
+    /// <summary>With what was made for each of the others it's also for.</summary>
+    public Task<CreateServingsResponse> AddForAllAsync(CreateServingsRequest sitting, CancellationToken ct) => SendAsync<CreateServingsResponse>(HttpMethod.Post, At + "servings", sitting, ct);
     /// <summary>Everything eaten along with a serving, which is named as food-12 or meal-7.</summary>
     public Task<Sitting> SittingAsync(string serving, CancellationToken ct) => SendAsync<Sitting>(HttpMethod.Get, Sat(serving), null, ct);
     public Task<Sitting> ChangeAsync(UpdateSittingRequest sitting, CancellationToken ct) => PutAsync<Sitting>(Sat(sitting.Id), sitting, ct);

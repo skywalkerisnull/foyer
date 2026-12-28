@@ -212,17 +212,24 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         {
             ClientId = p["client_id"], Time = home.Instant(p, "date", "time", errors), TimeZone = home.Zone.Id, MealOfDay = (MealOfDay)p.Choice("meal_of_day"), Notes = p["notes"].Trim(),
             FoodIds = { p.Ids("food_ids") }, MealIds = { p.Ids("meal_ids") }, NewFoods = { p.NewFoods() },
+            AlsoFor = { p.Ids(Partials.AlsoFor.Field) }, AlsoIfReacted = { Partials.AlsoFor.Yes(p) },
         };
         if (errors.Count > 0) return null;
         try
         {
             var made = await api.AddAsync(sitting, ct);
             if (p["then"] == "reaction") next = new([.. made.SelectMany(s => s.Foods).Select(f => f.FoodId).Distinct()], made[0].Date, home.Time(made[0].Time));
-            return $"{Words.And([.. made.Select(s => s.Name)])} recorded, {home.When(made[0].Time)}";
+            return $"{Words.And([.. made.Select(s => s.Name)])} recorded{(await Partials.AlsoFor.NamesAsync(api, sitting.AlsoFor) is { Length: > 0 } names ? $" for {names}" : "")}, {home.When(made[0].Time)}";
         }
         catch (ApiValidationException e) when (e.Fields.TryGetValue("new_foods", out var wrong))
         {
             errors["new_food"] = wrong;
+            return null;
+        }
+        // Said in an address later, where there's no form to tick a yes in.
+        catch (ApiValidationException e) when (p["later"] == "true" && e.Fields.TryGetValue("also_for", out var why))
+        {
+            errors["also_for"] = $"{why} Nothing was recorded for anyone. Enter it again.";
             return null;
         }
     }

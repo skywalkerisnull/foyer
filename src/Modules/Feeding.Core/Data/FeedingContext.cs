@@ -50,6 +50,7 @@ public class FeedingContext : DbContext
 
     // Medication tracking
     public DbSet<Medicine> Medicines { get; set; }
+    public DbSet<MedicineForBaby> MedicinesForBabies { get; set; }
     public DbSet<MedicationDose> MedicationDoses { get; set; }
 
     // Generic events (firsts, injuries, medical, notes)
@@ -527,6 +528,18 @@ public class FeedingContext : DbContext
                   .WithOne(d => d.Medicine)
                   .HasForeignKey(d => d.MedicineId)
                   .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MedicineForBaby>(entity =>
+        {
+            OfABaby(entity);
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Notes).HasMaxLength(500);
+            entity.Property(e => e.CreatedAt).HasColumnType("timestamp with time zone");
+            entity.Property(e => e.UpdatedAt).HasColumnType("timestamp with time zone");
+            // A deleted medicine still has them, for when it's restored. They go with it for good.
+            entity.HasOne(e => e.Medicine).WithMany(m => m.ForBabies).HasForeignKey(e => e.MedicineId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.BabyId, e.MedicineId }).IsUnique();
         });
 
         modelBuilder.Entity<MedicationDose>(entity =>

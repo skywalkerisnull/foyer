@@ -42,6 +42,7 @@ internal sealed class Clearing(FeedingContext db, DateTime before, int only = 0)
         var feedsGo = Less(feeds, await All<BaseMeasurement>().Where(m => m.FeedingEntryId != null && !measurements.Contains(m.Id)).Select(m => m.FeedingEntryId!.Value).ToListAsync(ct));
         var eatenMealsGo = Less(eatenMeals, await All<SolidFoodLog>().Where(l => l.MealLogId != null && !eaten.Contains(l.Id)).Select(l => l.MealLogId!.Value).ToListAsync(ct));
         var medicinesGo = Less(medicines, await All<MedicationDose>().Where(d => !doses.Contains(d.Id)).Select(d => d.MedicineId).Distinct().ToListAsync(ct));
+        // Which child had it, and their own limits, hold nothing back: they go with the medicine, by the foreign key, and stay as long as it does.
         var mealsGo = Less(meals, await All<MealLog>().Where(l => !eatenMealsGo.Contains(l.Id)).Select(l => l.MealId).Distinct().ToListAsync(ct),
             await All<FoodPlan>().Where(p => p.MealId != null && !plans.Contains(p.Id)).Select(p => p.MealId!.Value).Distinct().ToListAsync(ct));
         var foodsGo = Less(foods, await All<SolidFoodLog>().Where(l => !eaten.Contains(l.Id)).Select(l => l.FoodId).Distinct().ToListAsync(ct),

@@ -40,19 +40,34 @@ internal sealed class PlanGrpcService(Records records, FoodBook book, IDbContext
         {
             var meal = sent.MealOfDay.ToStored() ?? MealType.Snack;
             await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({Lock}, {date.DayNumber * 4 + (int)meal})", ct);
-            var rows = await db.FoodPlans.Where(p => p.PlanDate == date && p.MealType == meal).OrderBy(p => p.Id).ToListAsync(ct);
-            var added = wanted.Except(rows.Select(r => (Food: r.FoodId, Meal: r.MealId))).ToList();
-            var (foods, meals) = (added.Select(a => a.Food).OfType<int>().ToList(), added.Select(a => a.Meal).OfType<int>().ToList());
-            problems.Unless(await db.SolidFoods.CountAsync(f => foods.Contains(f.Id), ct) == foods.Count && await db.Meals.CountAsync(m => meals.Contains(m.Id), ct) == meals.Count, "items", "Choose from the foods and meals there are.");
-            problems.ThrowIfAny();
-            var gone = rows.Where(r => !wanted.Contains((r.FoodId, r.MealId))).ToList();
-            if (added.Count + gone.Count > 0)
+            var children = await AlsoFor.ReadAsync(db, request.AlsoFor, ct);
+            problems.Unless(children.Count == 1 || wanted.Count > 0, AlsoFor.Field, "Choose something to plan for them.");
+            var planned = new List<Change>();
+            foreach (var child in children)
             {
-                // Sent again after an answer was lost, it's as it was wanted already, and that's no clash.
-                if (sent.Version != Version(rows)) throw Problems.Changed();
-                if (added.Count > 0) await AskAsync(db, date, foods, meals, sent.EvenIfReacted, ct);
-                foreach (var row in gone) (row.IsDeleted, row.DeletedAt, row.UpdatedAt) = (true, records.Now, records.Now);
-                foreach (var (food, of) in added)
+                using var whose = WhoseRecords.Of(child.Id);
+                var rows = await db.FoodPlans.Where(p => p.PlanDate == date && p.MealType == meal).OrderBy(p => p.Id).ToListAsync(ct);
+                var (own, added) = (child == children[0], wanted.Except(rows.Select(r => (Food: r.FoodId, Meal: r.MealId))).ToList());
+                var (foods, meals) = (added.Select(a => a.Food).OfType<int>().ToList(), added.Select(a => a.Meal).OfType<int>().ToList());
+                problems.Unless(await db.SolidFoods.CountAsync(f => foods.Contains(f.Id), ct) == foods.Count && await db.Meals.CountAsync(m => meals.Contains(m.Id), ct) == meals.Count,
+                    own ? "items" : AlsoFor.Field, own ? "Choose from the foods and meals there are." : "Something in it has been deleted, so it can't be planned for anyone else.");
+                problems.Unless(own || rows.Count + added.Count <= Most, AlsoFor.Field, $"{child.Name} would have more than {Most} planned for it.");
+                // Nobody has looked at what the others had, so none of it is taken off.
+                planned.Add(new(child, added, own ? [.. rows.Where(r => !wanted.Contains((r.FoodId, r.MealId)))] : [], own ? Version(rows) : ""));
+            }
+
+            problems.ThrowIfAny();
+            var mine = planned[0];
+            // Sent again after an answer was lost, it's as it was wanted already, and that's no clash.
+            if (mine.Any && sent.Version != mine.Version) throw Problems.Changed();
+            planned.RemoveAll(c => !c.Any);
+            AlsoFor.RefusePutAway(planned.Where(c => c != mine).Select(c => c.Of));
+            await AskAsync(db, date, planned, children, sent.EvenIfReacted, request.AlsoIfReacted, ct);
+            foreach (var change in planned)
+            {
+                using var whose = WhoseRecords.Of(change.Of.Id);
+                foreach (var row in change.Gone) (row.IsDeleted, row.DeletedAt, row.UpdatedAt) = (true, records.Now, records.Now);
+                foreach (var (food, of) in change.Added)
                 {
                     db.Add(new FoodPlan { FoodId = food, MealId = of, PlanDate = date, MealType = meal, CreatedAt = records.Now });
                     // In the order they were chosen, which is the order of their ids.
@@ -60,22 +75,41 @@ internal sealed class PlanGrpcService(Records records, FoodBook book, IDbContext
                 }
 
                 await db.SaveChangesAsync(ct);
-                await held.CommitAsync(ct);
-                changed = true;
             }
+
+            if (planned.Count > 0) await held.CommitAsync(ct);
+            changed = planned.Count > 0;
         }
 
         if (changed) await changes.NotifyDataChanged();
         return new() { PlannedMeal = (await ReadAsync(date, date, ct)).SingleOrDefault(m => m.MealOfDay == sent.MealOfDay) ?? new() { Date = sent.Date, MealOfDay = sent.MealOfDay } };
     }
 
-    /// <summary>About what's new to it only: what was planned already has been asked about, or was there before the reaction, and is marked.</summary>
-    private static async Task AskAsync(FeedingContext db, DateOnly date, List<int> foods, List<int> meals, IEnumerable<int> yes, CancellationToken ct)
+    /// <summary>What becomes of one child's meal.</summary>
+    private sealed record Change(AlsoFor.Child Of, List<(int? Food, int? Meal)> Added, List<FoodPlan> Gone, string Version)
     {
-        var page = await FoodBook.OpenAsync(db, date, ct);
-        var with = (await db.Meals.AsNoTracking().Include(m => m.Components).Where(m => meals.Contains(m.Id)).OrderBy(m => m.Name).ToListAsync(ct))
-            .Select(m => (m.Name, Foods: m.Components.Select(c => c.FoodId).Where(page.Reacted.Contains).ToList())).Where(m => m.Foods.Count > 0).ToList();
-        page.Ask("items", [.. foods, .. with.SelectMany(m => m.Foods)], yes, string.Concat(with.Select(m => $"{m.Name} has {page.Named(m.Foods)} in it. ")));
+        public bool Any => Added.Count + Gone.Count > 0;
+    }
+
+    /// <summary>About what's new to it only: what was planned already has been asked about, or was there before the reaction, and is marked.</summary>
+    private static async Task AskAsync(FeedingContext db, DateOnly date, List<Change> planned, IReadOnlyList<AlsoFor.Child> children, IEnumerable<int> yes, IEnumerable<string> alsoYes, CancellationToken ct)
+    {
+        var asked = new List<AlsoFor.Asked>();
+        foreach (var change in planned.Where(c => c.Added.Count > 0))
+        {
+            using var whose = WhoseRecords.Of(change.Of.Id);
+            var (foods, meals) = (change.Added.Select(a => a.Food).OfType<int>().ToList(), change.Added.Select(a => a.Meal).OfType<int>().ToList());
+            var page = await FoodBook.OpenAsync(db, date, ct);
+            var with = (await db.Meals.AsNoTracking().Include(m => m.Components).Where(m => meals.Contains(m.Id)).OrderBy(m => m.Name).ToListAsync(ct))
+                .Select(m => (m.Name, Foods: m.Components.Select(c => c.FoodId).Where(page.Reacted.Contains).ToList())).Where(m => m.Foods.Count > 0).ToList();
+            var (text, about) = page.Question([.. foods, .. with.SelectMany(m => m.Foods)], string.Concat(with.Select(m => $"{m.Name} has {page.Named(m.Foods)} in it. ")));
+            asked.Add(new(change.Of, text, about));
+        }
+
+        // Named only beside another.
+        var mine = asked.SingleOrDefault(a => a.Of == children[0]);
+        if (mine is not null && children.Count > 1) mine = mine with { Text = $"{mine.Of.Name}: {mine.Text}" };
+        AlsoFor.Ask("items", mine, yes, asked.Where(a => a.Of != children[0]), alsoYes);
     }
 
     private static string Version(IEnumerable<FoodPlan> rows) => string.Join('-', rows.Select(r => r.Id));

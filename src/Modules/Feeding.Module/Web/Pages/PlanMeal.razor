@@ -39,6 +39,6 @@
     {
         var outcome = await Corrections.PlanAsync(day, meal, fields!, Context.RequestAborted);
         (fields, errors, clash) = (outcome.Fields, outcome.Errors, outcome.Clash);
-        if (outcome.Saved) Nav.NavigateTo(await Api.ToAsync(List + "?done=saved"));
+        if (outcome.Saved) Nav.NavigateTo(await Api.ToAsync($"{List}?done=saved{string.Concat(fields.Ids(AlsoFor.Field).Select(id => $"&also={id}"))}"));
     }
 }

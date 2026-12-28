@@ -60,6 +60,7 @@ internal sealed class FeedingSearch(FeedingClient api, Household home) : ISearch
     private async Task<IEnumerable<SearchHit>> MedicinesAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
         (await api.MedicinesAsync(ct)).Where(m => m.Name.Contains(words.Trim(), StringComparison.CurrentCultureIgnoreCase)).Select(m => m.Active
             ? new SearchHit(m.Name, m.Status.LastDoseTime is { } last ? $"Medicine, last given {home.When(last)}" : "Medicine, never given", user.May(FeedingPolicies.Log) ? $"/feeding/log/dose?medicine={m.Id}" : "/feeding/medicines")
+            : !m.ForBaby.Said ? new SearchHit(m.Name, "Medicine, nobody has said they have it", "/feeding/medicines")
             : new SearchHit(m.Name, "Medicine, no longer given", $"/feeding/timeline?view=list&kind={(int)EntryKind.Dose}"));
 }
 

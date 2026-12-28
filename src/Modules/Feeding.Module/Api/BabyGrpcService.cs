@@ -84,7 +84,8 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
             await NotTheOnlyOneAsync(db, row.Id, ct);
             using (WhoseRecords.Everyone())
             {
-                foreach (var kind in db.Model.GetEntityTypes().Where(e => e.BaseType is null && e.ClrType.IsAssignableTo(typeof(IOfABaby))))
+                // Which medicines they were said to have isn't something that happened, and is there again if they're restored.
+                foreach (var kind in db.Model.GetEntityTypes().Where(e => e.BaseType is null && e.ClrType.IsAssignableTo(typeof(IOfABaby)) && e.ClrType != typeof(Models.Medications.MedicineForBaby)))
                 {
                     if (await (Task<bool>)Has.MakeGenericMethod(kind.ClrType).Invoke(null, [db, row.Id, ct])!) throw Problems.NotNow("There are records of this child, and they'd be lost from sight. Put them away instead.");
                 }

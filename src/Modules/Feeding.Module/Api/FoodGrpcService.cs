@@ -145,7 +145,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         if (name != row.Name)
         {
             // "Scrambled eggs", made from nothing: no other check would ever know it for egg, so it's asked while there's someone to say.
-            await FoodBook.AskForEachAsync(db, DateOnly.FromDateTime(now), "name", sent.EvenIfReacted, book =>
+            await FoodBook.AskForEachAsync(db, DateOnly.FromDateTime(now), "name", sent.EvenIfReacted, sent.AlsoIfReacted, book =>
             {
                 var named = FoodRules.OnlyNamedIn(name, from, [.. book.All.Where(f => f.Id != row.Id)], book.Reacted).Select(f => f.Id).ToList();
                 return (named, $"The name has {book.Named(named)} in it. ", $" If this is made from {book.Named(named)}, say so here too.");

@@ -49,6 +49,7 @@ internal static class Everything
             await PutAsync("sleepSessions", happened.Sleeps);
             await PutAsync("events", happened.Events);
             await PutAsync("medicines", db.Set<Models.Medications.Medicine>().IgnoreQueryFilters([FeedingContext.Deleted]));
+            await PutAsync("medicinesForBabies", db.MedicinesForBabies);
             await PutAsync("medicationDoses", happened.Doses);
             await PutAsync("foods", db.Set<SolidFood>().IgnoreQueryFilters([FeedingContext.Deleted]));
             await PutAsync("foodClassifications", db.Set<FoodClassification>().IgnoreQueryFilters([FeedingContext.Deleted]));
@@ -112,7 +113,10 @@ internal static class Everything
     };
 
     /// <summary>What a file has, each with how to tell whether it's there already.</summary>
-    public sealed record Contents(IReadOnlyList<FeedingEntry> Feeds, IReadOnlyList<BaseMeasurement> Measurements, IReadOnlyList<SleepSession> Sleeps, IReadOnlyList<BabyEvent> Events, IReadOnlyList<string> LeftOut);
+    public sealed record Contents(IReadOnlyList<FeedingEntry> Feeds, IReadOnlyList<BaseMeasurement> Measurements, IReadOnlyList<SleepSession> Sleeps, IReadOnlyList<BabyEvent> Events, IReadOnlyList<Had> Medicines, IReadOnlyList<string> LeftOut);
+
+    /// <summary>What's said of a medicine for the child, which is known here by its name: its number is the other household's.</summary>
+    public sealed record Had(string Medicine, MedicineForBaby Row);
 
     /// <summary>The child the records are to be, by the number that says who they are in a file, and the others there are here.</summary>
     public sealed record Who(Guid? Child, IReadOnlyList<Guid> Others);
@@ -146,6 +150,7 @@ internal static class Everything
                 return s.EndTime <= s.StartTime || s.EndTime > now.AddMinutes(5) ? "an end that can't be right" : null;
             }).ToList();
         var events = Rows<BabyEvent>("events", e => e.OccurredAt, (e, t) => e.OccurredAt = t, e => string.IsNullOrWhiteSpace(e.Title) ? "no title" : e.Title.Length > 160 || e.Notes?.Length > 2000 ? "too many words" : null).ToList();
+        var medicines = Medicines();
         problems.ThrowIfAny();
 
         // What can't be right is left out and said, and doesn't stop the rest: this may be the family's only copy.
@@ -154,7 +159,8 @@ internal static class Everything
         if (sleeps.RemoveAll(s => s.EndTime is null) > 0) leftOut.Add("a sleep that hasn't ended");
         Without(feeds, e => Can(e.AmountEBM) && Can(e.AmountFormula) && e.BFDurationMinutes is null or (>= 0 and <= 1440), "feed with an amount that can't be right", "feeds with amounts that can't be right");
         Without(measurements, Can, "measurement that can't be right", "measurements that can't be right");
-        return new(feeds, measurements, sleeps, events, leftOut);
+        Without(medicines, m => MedicineGrpcService.Can(m.Row), "medicine with limits that can't be right", "medicines with limits that can't be right");
+        return new(feeds, measurements, sleeps, events, medicines, leftOut);
 
         // Null when it's all of one child.
         int? Theirs()
@@ -176,6 +182,23 @@ internal static class Everything
             else if (babies.Count > 1) problems.Add("file", "There's more than one child in this file, and none of them is this one.");
             problems.ThrowIfAny();
             return null;
+        }
+
+        List<Had> Medicines()
+        {
+            if (!root.TryGetProperty("medicinesForBabies", out var rows)) return [];
+            try
+            {
+                var names = root.GetProperty("medicines").Deserialize<List<Models.Medications.Medicine>>(Options)!.Where(m => !m.IsDeleted).ToDictionary(m => m.Id, m => m.Name);
+                // One who was deleted had no records, but may have been said to have a medicine.
+                var gone = root.TryGetProperty("babies", out var all) ? all.Deserialize<List<Models.Baby>>(Options)!.Where(b => b.IsDeleted).Select(b => b.Id).ToHashSet() : [];
+                return [.. rows.Deserialize<List<MedicineForBaby>>(Options)!.Where(r => (theirs is { } id ? r.BabyId == id || alone && r.BabyId == 0 : !gone.Contains(r.BabyId)) && names.ContainsKey(r.MedicineId)).Select(r => new Had(names[r.MedicineId], r))];
+            }
+            catch (Exception e) when (e is JsonException or ArgumentException or KeyNotFoundException or InvalidOperationException)
+            {
+                problems.Add("file", "Nothing can be brought in: which medicines each child has can't be read.");
+                return [];
+            }
         }
 
         void Without<T>(List<T> rows, Predicate<T> can, string one, string many)

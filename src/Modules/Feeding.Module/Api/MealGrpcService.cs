@@ -127,7 +127,7 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
         problems.Unless(ids.All(id => known.Contains(id) || row.Components.Any(c => c.FoodId == id)), "foods", "Choose from the foods there are.");
         problems.ThrowIfAny();
         var added = ids.Except(row.Components.Select(c => c.FoodId)).ToList();
-        if (added.Count > 0) await FoodBook.AskForEachAsync(db, DateOnly.FromDateTime(now), "foods", sent.EvenIfReacted, _ => (added, "", ""), ct);
+        if (added.Count > 0) await FoodBook.AskForEachAsync(db, DateOnly.FromDateTime(now), "foods", sent.EvenIfReacted, sent.AlsoIfReacted, _ => (added, "", ""), ct);
 
         (row.Name, row.Notes) = (name, notes);
         foreach (var gone in row.Components.Where(c => !ids.Contains(c.FoodId)).ToList()) row.Components.Remove(gone);

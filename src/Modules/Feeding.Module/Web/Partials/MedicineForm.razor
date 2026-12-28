@@ -1,14 +1,59 @@
+@inject FeedingClient Api
 <LogShell Name="medicine">
     <Field Name="name" Label="Name" Max="100" Hint="Doses are counted by this name. Two brands of the same drug, such as Panadol and Dymadon, aren't known to be the same: use one name for both" />
-    <Field Name="interval_hours" Label="Hours between doses, at least" Number="true" Max="3" Step="1" From="4" Least="1" Most="744" Hint="As the label says, or your doctor" />
+    <Field Name="interval_hours" Label="@(Several ? "Hours between doses, at least, usually" : "Hours between doses, at least")" Number="true" Max="3" Step="1" From="4" Least="1" Most="744" Hint="As the label says, or your doctor" />
     <div class="when even">
-        <Field Name="max_doses" Label="Doses, at most" Number="true" Max="3" Step="1" From="4" Least="1" Most="100" />
+        <Field Name="max_doses" Label="@(Several ? "Doses, at most, usually" : "Doses, at most")" Number="true" Max="3" Step="1" From="4" Least="1" Most="100" />
         <Field Name="period_hours" Label="In how many hours" Number="true" Max="3" Step="6" From="24" Least="6" Most="744" />
     </div>
-    <Field Name="notes" Label="Notes" Long="true" Max="500" Placeholder="Such as how much, and with food or not" />
-    <label class="pick"><input type="checkbox" name="active" value="true" checked="@Of.Posted.Ticked("active")" />Given now</label>
+    <Field Name="notes" Label="@(Several ? "Notes, for every child" : "Notes")" Long="true" Max="500" Placeholder="Such as how much, and with food or not" />
+    @if (!Several)
+    {
+        @Given
+    }
+    else if (IsNew)
+    {
+        @Given
+        <fieldset aria-describedby="also_baby_ids-error">
+            <legend>Who else has it?</legend>
+            @foreach (var (id, called) in others)
+            {
+                <label class="pick"><input type="checkbox" name="also_baby_ids" value="@id" checked="@Of.Posted.Ids("also_baby_ids").Contains(id)" />@called</label>
+            }
+            <p class="n">It isn't offered for a child until someone says they have it.</p>
+            <p class="wrong" id="also_baby_ids-error">@Of.Error("also_baby_ids")</p>
+        </fieldset>
+    }
+    else
+    {
+        <fieldset class="own">
+            <legend>Only for @name</legend>
+            @Given
+            <input type="hidden" name="asks_own" value="true" />
+            <p class="n">Limits a doctor gave for @name alone. Left empty, the usual ones above hold.</p>
+            <Field Name="own_interval_hours" Label="Hours between doses, at least" Number="true" Max="3" Step="1" From="4" Least="1" Most="744" />
+            <div class="when even">
+                <Field Name="own_max_doses" Label="Doses, at most" Number="true" Max="3" Step="1" From="4" Least="1" Most="100" />
+                <Field Name="own_period_hours" Label="In how many hours" Number="true" Max="3" Step="6" From="24" Least="6" Most="744" />
+            </div>
+            <Field Name="own_notes" Label="@($"Notes, only for {name}")" Long="true" Max="500" />
+        </fieldset>
+    }
 </LogShell>
 
 @code {
     [CascadingParameter] private LogForm Of { get; set; } = null!;
+    /// <summary>What this child is called, when there are several.</summary>
+    private string name = "";
+    private IReadOnlyList<(int Id, string Name)> others = [];
+    private bool Several => name.Length > 0;
+    private bool IsNew => Of.Action?.EndsWith("/new", StringComparison.Ordinal) == true;
+    private RenderFragment Given => @<label class="pick"><input type="checkbox" name="active" value="true" checked="@Of.Posted.Ticked("active")" />@(Several ? $"Given to {name} now" : "Given now")</label>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        name = await Api.NameAsync();
+        var (all, mine) = (await Api.BabiesAsync(), await Api.WhoseAsync());
+        others = [.. all.Where(b => b.Id != mine && !b.PutAway).Select(b => (b.Id, Words.Name(all, b)))];
+    }
 }

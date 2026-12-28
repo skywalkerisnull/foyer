@@ -127,18 +127,21 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         var ids = await db.MedicationDoses.Where(d => d.AdministeredAt >= from && d.AdministeredAt < to).Select(d => d.MedicineId).Distinct().ToListAsync(ct);
         // One deleted since was still given.
         var medicines = await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).AsNoTracking().Where(m => ids.Contains(m.Id)).ToListAsync(ct);
-        var earliest = from.AddHours(-medicines.Select(Period).DefaultIfEmpty(0).Max());
+        // By the child's own limits, where they have any.
+        var theirs = await MedicationService.TheirsAsync(db, ct);
+        var limits = medicines.ToDictionary(m => m.Id, m => Models.Medications.MedicineLimits.Of(m, theirs.GetValueOrDefault(m.Id)));
+        var earliest = from.AddHours(-limits.Values.Select(Period).DefaultIfEmpty(0).Max());
         var doses = (await db.MedicationDoses.Where(d => ids.Contains(d.MedicineId) && d.AdministeredAt >= earliest && d.AdministeredAt < to).Select(d => new { d.MedicineId, d.AdministeredAt }).ToListAsync(ct)).ToLookup(d => d.MedicineId, d => d.AdministeredAt);
         var answer = new ListDoseDaysResponse();
         foreach (var m in medicines.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Id))
         {
-            var given = new MedicineDoses { MedicineId = m.Id, Name = m.Name, PeriodHours = Period(m) };
-            if (m is { MaxDosesPerPeriod: { } most, PeriodHours: not null }) given.MaxDoses = most;
+            var given = new MedicineDoses { MedicineId = m.Id, Name = m.Name, PeriodHours = Period(limits[m.Id]) };
+            if (limits[m.Id] is { MaxDosesPerPeriod: { } most, PeriodHours: not null }) given.MaxDoses = most;
             var at = doses[m.Id].ToList();
             given.Days.Add(at.Where(d => d >= from).GroupBy(d => LocalTimes.DayOf(d, zone)).OrderBy(d => d.Key).Select(d => new DoseDay
             {
                 // One exactly a period ago still counts, as it does when saying whether another may be given.
-                Date = d.Key.ToString(Iso, CultureInfo.InvariantCulture), Doses = d.Count(), MostInPeriod = d.Max(end => at.Count(o => o <= end && o >= end.AddHours(-Period(m)))),
+                Date = d.Key.ToString(Iso, CultureInfo.InvariantCulture), Doses = d.Count(), MostInPeriod = d.Max(end => at.Count(o => o <= end && o >= end.AddHours(-given.PeriodHours))),
             }));
             answer.Medicines.Add(given);
         }
@@ -248,7 +251,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
     }
 
     private static DateOnly Monday(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
-    private static int Period(Models.Medications.Medicine m) => m.PeriodHours ?? 24;
+    private static int Period(Models.Medications.MedicineLimits l) => l.PeriodHours ?? 24;
 
     /// <summary>In months of the standard, which are a twelfth of a year.</summary>
     private static double Age(DateOnly born, DateOnly on) => (on.DayNumber - born.DayNumber) / 30.4375;

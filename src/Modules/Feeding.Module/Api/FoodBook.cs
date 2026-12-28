@@ -33,15 +33,9 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         public SolidFood? Find(int id) => ById.GetValueOrDefault(id);
 
         /// <summary>
-        /// Refuses with a question when any of <paramref name="these"/> has been reacted to and isn't among those said yes to. Never a ban: a doctor may have said to try it again. It names
-        /// them all each time, and gives their ids to say yes with, so a yes is to what was read and nothing else.
+        /// What there is to ask when any of <paramref name="these"/> has been reacted to, and about which: none is nothing. Never a ban: a doctor may have said to try it again. It names
+        /// them all each time, and their ids are what a yes is said with, so a yes is to what was read and nothing else.
         /// </summary>
-        public void Ask(string field, IEnumerable<int> these, IEnumerable<int> yes, string before = "", string after = "")
-        {
-            if (Question(these, before, after) is var (text, asked) && asked.Except(yes).Any()) Refuse(field, text, asked);
-        }
-
-        /// <summary>What there is to ask, and about which. None is nothing.</summary>
         public (string Text, IReadOnlyList<int> Asked) Question(IEnumerable<int> these, string before = "", string after = "")
         {
             var asked = these.Where(Reacted.Contains).Distinct().Order().ToList();
@@ -52,12 +46,10 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
             return ($"{before}A reaction to {causes} is recorded{(others.Length > 0 ? $", and it counts for {others} too" : "")}. Ask your doctor before giving {(asked.Count > 1 ? "them" : "it")} again.{after}", asked);
         }
 
-        internal static void Refuse(string field, string text, IEnumerable<int> asked)
+        internal static void Question(Problems problems, string field, string text, IEnumerable<int> asked)
         {
-            var problems = new Problems();
             problems.Add(field, text);
             problems.Add(Yes, string.Join(',', asked));
-            problems.ThrowIfAny();
         }
 
         /// <summary>What's in it that's an allergen, by name: these foods, and all they're made from. Deleting one takes it out of nothing.</summary>
@@ -178,24 +170,26 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         return new(foods, given, suspected, meals, today);
     }
 
-    /// <summary>For a change to what's the household's: a meal or a food is given to any of the children. One question for all of them, so that a yes is to each one's.</summary>
-    public static async Task AskForEachAsync(FeedingContext db, DateOnly today, string field, IReadOnlyCollection<int> yes, Func<Page, (IEnumerable<int> These, string Before, string After)> about, CancellationToken ct)
+    /// <summary>
+    /// For a change to what's the household's: a meal or a food is given to any of the children who isn't put away, so each is asked about by their own reactions, all in one question. With one child a yes
+    /// is to the foods; with several it's to each child's own (<see cref="AlsoFor.Pair"/>), as one read about somebody else's egg says nothing of this one's.
+    /// </summary>
+    public static async Task AskForEachAsync(FeedingContext db, DateOnly today, string field, IReadOnlyCollection<int> yes, IReadOnlyCollection<string> eachYes, Func<Page, (IEnumerable<int> These, string Before, string After)> about, CancellationToken ct)
     {
         var babies = await ChildNames.ReadAsync(db, ct);
-        List<string> says = [];
-        SortedSet<int> asked = [];
-        foreach (var (id, name) in babies)
+        var away = await db.Babies.Where(b => b.PutAway).Select(b => b.Id).ToListAsync(ct);
+        List<AlsoFor.Asked> asked = [];
+        foreach (var (id, name) in babies.Count > 1 ? babies.Where(b => !away.Contains(b.Id)) : babies)
         {
             using var _ = WhoseRecords.Of(id);
             var page = await OpenAsync(db, today, ct);
             var (these, before, after) = about(page);
-            var (text, their) = page.Question(these, before, after);
-            if (their.Count == 0) continue;
-            says.Add(babies.Count > 1 ? $"{name}: {text}" : text);
-            asked.UnionWith(their);
+            var (text, foods) = page.Question(these, before, after);
+            asked.Add(new(new(id, name, false), text, foods));
         }
 
-        if (asked.Except(yes).Any()) Page.Refuse(field, string.Join(' ', says), asked);
+        if (babies.Count == 1) AlsoFor.Ask(field, asked[0], yes, [], []);
+        else AlsoFor.Ask(field, null, [], asked, eachYes, field);
     }
 
     public static DateOnly Today(DateTime now, string timeZone)
