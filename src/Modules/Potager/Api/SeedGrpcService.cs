@@ -9,7 +9,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners) : SeedService.SeedServiceBase
+public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, GardenConditions conditions) : SeedService.SeedServiceBase
 {
     private const int Most = 40;
 
@@ -17,7 +17,8 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
     {
         var packets = await db.SeedPackets.AsNoTracking().Include(p => p.Plant).Where(p => request.UsedUp || p.AmountLeft != (short)SeedLeft.None)
             .OrderBy(p => p.Plant.NameKey).ThenBy(p => p.Variety).ThenBy(p => p.Id).ToListAsync(context.CancellationToken);
-        return new() { Packets = { packets.Select(p => ToContract(p, clock.Today)) } };
+        var season = await conditions.NowAsync(context.CancellationToken);
+        return new() { Packets = { packets.Select(p => ToContract(p, season)) } };
     }
 
     public override async Task<GetSeedPacketResponse> GetSeedPacket(GetSeedPacketRequest request, ServerCallContext context)
@@ -27,7 +28,7 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
         var areas = await AreaNames.ReadAsync(db, context.CancellationToken);
         return new()
         {
-            Packet = ToContract(packet, clock.Today),
+            Packet = ToContract(packet, await conditions.NowAsync(context.CancellationToken)),
             Sowings = { sown.Select(p => new PacketSowing { PlantingId = p.Id.ToString(), StartedOn = p.StartedOn.Day(), BedName = p.Bed?.Name ?? "", AreaName = areas.Of(p.Bed), CameUp = (CameUp)p.CameUp, Outcome = (Outcome)p.Outcome }) },
         };
     }
@@ -72,7 +73,8 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
             return await AddSeedPackets(request, context);
         }
 
-        return new() { Packets = { packets.Select(p => ToContract(p, clock.Today)) } };
+        var season = await conditions.NowAsync(ct);
+        return new() { Packets = { packets.Select(p => ToContract(p, season)) } };
 
         PlantEntity? Plant(SeedPacket said)
         {
@@ -114,7 +116,7 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
             Problems.Throw("revision", Revisions.Changed);
         }
 
-        return new() { Packet = ToContract(packet, clock.Today) };
+        return new() { Packet = ToContract(packet, await conditions.NowAsync(ct)) };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -128,6 +130,7 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
     public override async Task<ListSeedsToBuyResponse> ListSeedsToBuy(ListSeedsToBuyRequest request, ServerCallContext context)
     {
         var (today, ct) = (clock.Today, context.CancellationToken);
+        var season = await conditions.NowAsync(ct);
         var wanted = await db.Plants.AsNoTracking().Where(p => p.Chosen && p.Start != (short)Start.Seedling && p.Start != (short)Start.Cutting).OrderBy(p => p.NameKey).ToListAsync(ct);
         var box = (await db.SeedPackets.AsNoTracking().Include(p => p.Plant).Where(p => p.AmountLeft != (short)SeedLeft.None).ToListAsync(ct)).ToLookup(p => p.PlantId, p => AgeOf(p, today));
         return new()
@@ -135,7 +138,7 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
             Seeds =
             {
                 from p in wanted
-                let why = SeedRules.ToBuy(SowingWindow.Of(p.SowFrom, p.SowTo), [.. box[p.Id]], today)
+                let why = SeedRules.ToBuy(season.ByMonths(p)?.Advice ?? default, [.. box[p.Id]])
                 where why is not null
                 select new SeedToBuy { PlantId = p.Id.ToString(), PlantName = p.Name, Why = why },
             },
@@ -182,14 +185,14 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
 
     internal static Freshness AgeOf(SeedPacketEntity p, DateOnly today) => SeedRules.Age(SeedRules.GoodUntil(p.UseBy, p.PackedOn, p.Plant.SeedKeepsYears), today);
 
-    internal static SeedPacket ToContract(SeedPacketEntity p, DateOnly today)
+    internal static SeedPacket ToContract(SeedPacketEntity p, Conditions season)
     {
-        var (timing, says) = SeedRules.When(SowingWindow.Of(p.Plant.SowFrom, p.Plant.SowTo), today);
+        var (advised, today) = (season.For(p.Plant, p.DaysFrom), season.Today);
         return new()
         {
             Id = p.Id.ToString(), PlantId = p.PlantId.ToString(), PlantName = p.Plant.Name, Variety = p.Variety, Origin = (SeedOrigin)p.Origin, Supplier = p.Supplier, PackedOn = p.PackedOn.Day(), UseBy = p.UseBy.Day(),
             Left = (SeedLeft)p.AmountLeft, SeedsLeft = p.SeedsLeft ?? 0, KeptIn = p.KeptIn, DepthMm = p.DepthMm ?? 0, SpacingCm = p.SpacingCm ?? 0, RowSpacingCm = p.RowSpacingCm ?? 0, DaysFrom = p.DaysFrom ?? 0, DaysTo = p.DaysTo ?? 0,
-            Note = p.Note, SavedFrom = p.SavedFrom?.ToString() ?? "", GoodUntil = SeedRules.GoodUntil(p.UseBy, p.PackedOn, p.Plant.SeedKeepsYears).Day(), Age = (SeedAge)AgeOf(p, today), Advice = (Advice)timing, Why = says,
+            Note = p.Note, SavedFrom = p.SavedFrom?.ToString() ?? "", GoodUntil = SeedRules.GoodUntil(p.UseBy, p.PackedOn, p.Plant.SeedKeepsYears).Day(), Age = (SeedAge)AgeOf(p, today), Advice = advised?.Advice ?? default, Why = advised?.Why ?? "",
             Revision = Revisions.Of(p.UpdatedAt),
         };
     }

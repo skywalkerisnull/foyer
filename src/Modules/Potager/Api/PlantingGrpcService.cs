@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier) : PlantingService.PlantingServiceBase
+public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier, GardenConditions conditions) : PlantingService.PlantingServiceBase
 {
     private const string Gone = "It's been removed. Choose another.";
 
@@ -30,7 +30,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         if (from is not null) asked = asked.Where(p => p.ReadyOn >= from);
         if (to is not null) asked = asked.Where(p => p.ReadyOn <= to);
         var found = await asked.OrderByDescending(p => p.StartedOn).ThenByDescending(p => p.Id).ToListAsync(context.CancellationToken);
-        var warnings = await BedPlots.WarningsAsync(db, found, context.CancellationToken);
+        var warnings = await BedPlots.WarningsAsync(db, found, conditions.Rest, context.CancellationToken);
         var areas = await AreaNames.ReadAsync(db, context.CancellationToken);
         return new() { Plantings = { found.Select(p => ToContract(p, clock.Today, areas, warnings[p.Id])) } };
     }
@@ -60,7 +60,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         return new() { Planting = await AnswerAsync(planting, ct) };
     }
 
-    private async Task<Planting> AnswerAsync(PlantingEntity planting, CancellationToken ct) => ToContract(planting, clock.Today, await AreaNames.ReadAsync(db, ct), (await BedPlots.WarningsAsync(db, [planting], ct))[planting.Id]);
+    private async Task<Planting> AnswerAsync(PlantingEntity planting, CancellationToken ct) => ToContract(planting, clock.Today, await AreaNames.ReadAsync(db, ct), (await BedPlots.WarningsAsync(db, [planting], conditions.Rest, ct))[planting.Id]);
 
     /// <summary>The same planting, sent before: its answer was lost, or a button was pressed twice. Anything else under its id is refused rather than lost.</summary>
     private async Task<PlantingEntity?> BeforeAsync(Guid id, Planting said, CancellationToken ct)

@@ -11,12 +11,16 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public DbSet<AreaEntity> Areas => Set<AreaEntity>();
     public DbSet<MapMoveEntity> MapMoves => Set<MapMoveEntity>();
     public DbSet<PlantEntity> Plants => Set<PlantEntity>();
+    public DbSet<PlantMonthsEntity> PlantMonths => Set<PlantMonthsEntity>();
+    public DbSet<PlantFiguresEntity> PlantFigures => Set<PlantFiguresEntity>();
     public DbSet<PlantingEntity> Plantings => Set<PlantingEntity>();
     public DbSet<SeedPacketEntity> SeedPackets => Set<SeedPacketEntity>();
     public DbSet<JobTickEntity> JobTicks => Set<JobTickEntity>();
     public DbSet<HarvestEntity> Harvests => Set<HarvestEntity>();
     public DbSet<FillEntity> Fills => Set<FillEntity>();
     public DbSet<FillNoticeEntity> FillNotices => Set<FillNoticeEntity>();
+    public DbSet<SowNoticeEntity> SowNotices => Set<SowNoticeEntity>();
+    public DbSet<FrostNightEntity> FrostNights => Set<FrostNightEntity>();
     public DbSet<HomePerson> People => Set<HomePerson>();
 
     protected override void OnModelCreating(ModelBuilder model)
@@ -100,6 +104,25 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(n => n.Empty).HasColumnName("empty");
             e.HasOne<FillEntity>().WithMany().HasForeignKey(n => n.FillId).OnDelete(DeleteBehavior.Cascade);
         });
+        model.Entity<SowNoticeEntity>(e =>
+        {
+            e.ToTable("sow_notices");
+            e.HasKey(n => new { n.PlantId, n.Subject, n.FromOn, n.LastWeeks });
+            e.Property(n => n.PlantId).HasColumnName("plant_id");
+            e.Property(n => n.Subject).HasColumnName("subject");
+            e.Property(n => n.FromOn).HasColumnName("from_on");
+            e.Property(n => n.LastWeeks).HasColumnName("last_weeks");
+            e.HasOne<PlantEntity>().WithMany().HasForeignKey(n => n.PlantId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<FrostNightEntity>(e =>
+        {
+            e.ToTable("frost_nights");
+            e.HasKey(n => new { n.Night, n.Subject });
+            e.Property(n => n.Night).HasColumnName("night");
+            e.Property(n => n.Subject).HasColumnName("subject");
+            e.Property(n => n.CalledOff).HasColumnName("called_off");
+            e.Property(n => n.Again).HasColumnName("again");
+        });
         model.Entity<AreaEntity>(e =>
         {
             e.ToTable("areas", t =>
@@ -149,6 +172,9 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
                 t.HasCheckConstraint("ck_plants_window", "(sow_from IS NULL) = (sow_to IS NULL) AND sow_from BETWEEN 1 AND 12 AND sow_to BETWEEN 1 AND 12");
                 t.HasCheckConstraint("ck_plants_family", "family BETWEEN 0 AND 13");
                 t.HasCheckConstraint("ck_plants_seed", "seed_keeps_years BETWEEN 1 AND 50");
+                t.HasCheckConstraint("ck_plants_frost", "frost BETWEEN 0 AND 3");
+                t.HasCheckConstraint("ck_plants_months_for", "months_for BETWEEN 1 AND 5");
+                t.HasCheckConstraint("ck_plants_sowing", "sow_every_days BETWEEN 1 AND 365 AND min_soil_c BETWEEN 1 AND 40");
             });
             e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(p => p.Name).HasColumnName("name").HasMaxLength(60);
@@ -162,12 +188,46 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.SpacingFromCm).HasColumnName("spacing_from_cm");
             e.Property(p => p.SpacingToCm).HasColumnName("spacing_to_cm");
             e.Property(p => p.Note).HasColumnName("note").HasMaxLength(500);
-            e.Property(p => p.Source).HasColumnName("source").HasMaxLength(200);
+            e.Property(p => p.Source).HasColumnName("source").HasMaxLength(400);
             e.Property(p => p.PantryNote).HasColumnName("pantry_note").HasMaxLength(200).HasDefaultValue("");
             e.Property(p => p.SeedKeepsYears).HasColumnName("seed_keeps_years");
             e.Property(p => p.Family).HasColumnName("family").HasDefaultValue((short)0);
+            e.Property(p => p.Frost).HasColumnName("frost").HasDefaultValue((short)0);
+            e.Property(p => p.SowEveryDays).HasColumnName("sow_every_days");
+            e.Property(p => p.MinSoilC).HasColumnName("min_soil_c");
+            e.Property(p => p.Key).HasColumnName("key").HasMaxLength(40);
+            e.HasIndex(p => p.Key).IsUnique();
+            e.Property(p => p.MonthsFor).HasColumnName("months_for");
+            e.Property(p => p.OldDays).HasColumnName("old_days").HasDefaultValue(false);
+            e.Property(p => p.OldSpacing).HasColumnName("old_spacing").HasDefaultValue(false);
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(p => p.NameKey).IsUnique();
+        });
+        model.Entity<PlantMonthsEntity>(e =>
+        {
+            e.ToTable("plant_months", t =>
+            {
+                t.HasCheckConstraint("ck_plant_months_climate", "climate BETWEEN 1 AND 5");
+                t.HasCheckConstraint("ck_plant_months_window", "sow_from BETWEEN 1 AND 12 AND sow_to BETWEEN 1 AND 12");
+            });
+            e.HasKey(m => new { m.PlantKey, m.Climate });
+            e.Property(m => m.PlantKey).HasColumnName("plant_key").HasMaxLength(40);
+            e.Property(m => m.Climate).HasColumnName("climate");
+            e.Property(m => m.SowFrom).HasColumnName("sow_from");
+            e.Property(m => m.SowTo).HasColumnName("sow_to");
+            e.Property(m => m.Source).HasColumnName("source").HasMaxLength(200);
+            e.Property(m => m.Note).HasColumnName("note").HasMaxLength(200);
+        });
+        model.Entity<PlantFiguresEntity>(e =>
+        {
+            e.ToTable("plant_figures", t => t.HasCheckConstraint("ck_plant_figures", "days_from > 0 AND days_to >= days_from AND spacing_from_cm > 0 AND spacing_to_cm >= spacing_from_cm"));
+            e.HasKey(f => f.PlantKey);
+            e.Property(f => f.PlantKey).HasColumnName("plant_key").HasMaxLength(40);
+            e.Property(f => f.DaysFrom).HasColumnName("days_from");
+            e.Property(f => f.DaysTo).HasColumnName("days_to");
+            e.Property(f => f.SpacingFromCm).HasColumnName("spacing_from_cm");
+            e.Property(f => f.SpacingToCm).HasColumnName("spacing_to_cm");
+            e.Property(f => f.Source).HasColumnName("source").HasMaxLength(200);
         });
         model.Entity<PlantingEntity>(e =>
         {
