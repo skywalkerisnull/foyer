@@ -138,14 +138,16 @@ public partial class ShellTests(Services services)
     }
 
     /// <summary>Two boxes and one phone, at a time just gone by the clock at home. 4.8 mm evaporates a day and no rain falls.</summary>
-    private async Task<(Arrangement Foyer, HttpClient Api, string[] Boxes)> WithBoxesAsync(bool split, params double[] filledDaysAgo)
+    private async Task<(Arrangement Foyer, HttpClient Api, string[] Boxes)> WithBoxesAsync(bool split, params double[] filledDaysAgo) => await WithBoxesAsync(split, 0, filledDaysAgo);
+
+    private async Task<(Arrangement Foyer, HttpClient Api, string[] Boxes)> WithBoxesAsync(bool split, int daysBefore, double[] filledDaysAgo)
     {
         var foyer = await Garden.StartAsync(services, split);
         foyer.Weather.Rain = 0;
         var api = await foyer.ApiAsync("parent");
         (await api.PostAsJsonAsync("/v1/push-devices", new { endpoint = "https://web.push.apple.com/" + Guid.NewGuid().ToString("N"), p256dh = Base64Url.EncodeToString([0x04, .. RandomNumberGenerator.GetBytes(64)]), auth = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) }, Ct)).EnsureSuccessStatusCode();
         var time = DateTime.UtcNow.AddHours(10).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-        (await api.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "potager.fill", enabled = true, lead = new { daysBefore = 0, time } } } }, Ct)).EnsureSuccessStatusCode();
+        (await api.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "potager.fill", enabled = true, lead = new { daysBefore, time } } } }, Ct)).EnsureSuccessStatusCode();
         (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow" }, Ct)).EnsureSuccessStatusCode();
         for (var i = 0; i < 150 && ((string?)(await api.ReadAsync("/potager/v1/garden"))["weatherLine"] ?? "").Length == 0; i++) await Task.Delay(100, Ct);
         var boxes = new List<string>();
@@ -166,6 +168,64 @@ public partial class ShellTests(Services services)
         await command.ExecuteNonQueryAsync(Ct);
         await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<FillNotices>().RunOnceAsync(Ct);
+    }
+
+    private static async Task<long> NoticesAsync(Arrangement foyer)
+    {
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using var command = data.CreateCommand("SELECT count(*) FROM home.notices WHERE part = 'potager'");
+        return (long)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    private static async Task<(string Title, string Key)[]> ListedAsync(HttpClient api) =>
+        [.. (await api.ReadAsync("/v1/attention")).All("items").Where(i => (string)i!["part"]! == "potager").Select(i => ((string)i!["title"]!, (string)i["key"]!))];
+
+    private static async Task ClearAsync(HttpClient api) => (await api.PostAsJsonAsync("/v1/attention:clear", new { keys = (await ListedAsync(api)).Select(i => i.Key) }, Ct)).EnsureSuccessStatusCode();
+
+    /// <summary>Told and waiting are one line. Cleared, it's back once when one has run out, and a fill takes what was told off everyone's list.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Boxes_to_fill_are_listed_once_and_again_when_one_runs_out(bool split)
+    {
+        var (foyer, api, boxes) = await WithBoxesAsync(split, 4.5, 4.5, 0.5);
+        await using var _ = foyer;
+        using var __ = api;
+        // Phone or no phone.
+        Assert.Equal(1, await RemindAsync(foyer, "DELETE FROM home.push_devices"));
+        Assert.Empty(foyer.Pushes.Sent);
+        Assert.Equal(1, await NoticesAsync(foyer));
+        Assert.Equal("Fill Box 1 and Box 2", Assert.Single(await ListedAsync(api)).Title);
+        await ClearAsync(api);
+        Assert.Empty(await ListedAsync(api));
+        Assert.Equal(0, await RemindAsync(foyer, NextMorning));
+        Assert.Empty(await ListedAsync(api));
+
+        Assert.Equal(1, await RemindAsync(foyer, $"UPDATE potager.fills SET filled_at = filled_at - interval '10 days' WHERE bed_id = '{boxes[0]}'"));
+        Assert.Equal("Fill Box 1 and Box 2", Assert.Single(await ListedAsync(api)).Title);
+        await ClearAsync(api);
+        Assert.Empty(await ListedAsync(api));
+        Assert.Equal(1, await NoticesAsync(foyer));
+
+        await api.AddAsync($"/potager/v1/beds/{boxes[0]}:fill", new { });
+        Assert.Equal(0, await NoticesAsync(foyer));
+        Assert.Equal(1, await RemindAsync(foyer, NextMorning + $"; UPDATE potager.fills SET filled_at = filled_at - interval '20 days' WHERE bed_id = '{boxes[1]}'"));
+        Assert.Equal("Fill Box 2", Assert.Single(await ListedAsync(api)).Title);
+        await api.AddAsync($"/potager/v1/beds/{boxes[1]}:fill", new { });
+        Assert.Equal(0, await NoticesAsync(foyer));
+        Assert.Empty(await ListedAsync(api));
+    }
+
+    [Fact]
+    public async Task Told_ahead_and_cleared_a_box_is_still_listed_when_it_needs_filling()
+    {
+        var (foyer, api, _) = await WithBoxesAsync(split: false, 5, [1]);
+        await using var __ = foyer;
+        using var ___ = api;
+        Assert.Equal(1, await RemindAsync(foyer));
+        Assert.Equal("Fill Box 1", Assert.Single(await ListedAsync(api)).Title);
+        await ClearAsync(api);
+        Assert.Empty(await ListedAsync(api));
+        await RemindAsync(foyer, "UPDATE potager.fills SET filled_at = filled_at - interval '3.5 days'");
+        Assert.Equal("Fill Box 1", Assert.Single(await ListedAsync(api)).Title);
     }
 
     private const string NextMorning = "DELETE FROM home.notifications_sent";
@@ -199,7 +259,10 @@ public partial class ShellTests(Services services)
         using var ___ = api;
         Assert.Equal(1, await RemindAsync(foyer));
         // By its float, or by the rain, there's plenty in it. Nothing's said of that.
+        Assert.Equal(1, await NoticesAsync(foyer));
         Assert.Equal(0, await RemindAsync(foyer, better));
+        Assert.Equal(0, await NoticesAsync(foyer));
+        Assert.Empty(await ListedAsync(api));
         // Low as it was before, another morning.
         Assert.Equal(1, await RemindAsync(foyer, NextMorning + "; DELETE FROM potager.fills WHERE only_looked; UPDATE home.weather_days SET rain_mm = 0"));
     }

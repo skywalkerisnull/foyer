@@ -21,7 +21,9 @@ public readonly record struct JobKey(JobSort Sort, Guid About)
 public sealed record BedToTend(Guid Id, string Name, IReadOnlyList<string> Growing, int? WaterEveryDays, int? FeedEveryWeeks, DateOnly? Since, string Area = "");
 
 /// <param name="Level">Null when nothing can be worked out, and then there's no job.</param>
-public sealed record BoxToFill(Guid Id, string Name, Level? Level, string Area = "", bool NeverFilled = false);
+/// <param name="LowFrom">When it was first seen to need filling; null when it hasn't been until now.</param>
+/// <param name="EmptyFrom">When it was first probably empty.</param>
+public sealed record BoxToFill(Guid Id, string Name, Level? Level, string Area = "", bool NeverFilled = false, DateOnly? LowFrom = null, DateOnly? EmptyFrom = null);
 
 /// <param name="Whole">It goes in as a seedling, a clove or a cutting rather than as seed.</param>
 /// <param name="LastStarted">The latest any of it went in.</param>
@@ -29,7 +31,9 @@ public sealed record PlantToSow(Guid Id, string Name, bool Whole, SowingWindow? 
 
 public sealed record PlantToPick(Guid PlantingId, string Name, string? Bed, DateOnly? ReadyOn, DateOnly? LastPicked, string Area = "");
 
-public sealed record DueJob(JobKey Key, string Title, string Detail, bool Pressing);
+/// <param name="From">The first day of this time round. It stays while the job waits, and is another when it comes round again.</param>
+/// <param name="WorseFrom">For a box to fill, the first day it was probably empty.</param>
+public sealed record DueJob(JobKey Key, string Title, string Detail, bool Pressing, DateOnly From, DateOnly? WorseFrom = null);
 
 /// <summary>
 /// What there is to do today, worked out from the garden each time it's asked for. Nothing is stored but the ticks, so a job can't be left over
@@ -49,7 +53,7 @@ public static class JobRules
         DateOnly? Last(JobKey key) => ticked.TryGetValue(key, out var on) ? on : null;
         // Without an estimate it's watered as it was.
         var wicking = (boxes ?? []).Where(b => b.Level is not null).Select(b => b.Id).ToHashSet();
-        var jobs = (boxes ?? []).Select(b => Fill(b, today)).Append(First([.. (boxes ?? []).Where(b => b.NeverFilled)])).Concat(plantings.Select(p => Pick(p, Last(new(JobSort.Harvest, p.PlantingId)), today)))
+        var jobs = (boxes ?? []).Select(b => Fill(b, today)).Append(First([.. (boxes ?? []).Where(b => b.NeverFilled)], today)).Concat(plantings.Select(p => Pick(p, Last(new(JobSort.Harvest, p.PlantingId)), today)))
             .Concat(plants.Select(p => Sow(p, Last(new(JobSort.Sow, p.Id)), today)))
             .Concat(beds.SelectMany(b => (DueJob?[])
             [
@@ -60,13 +64,13 @@ public static class JobRules
     }
 
     /// <summary>One line, however many there are. It's about the first of them.</summary>
-    private static DueJob? First(IReadOnlyList<BoxToFill> boxes) => boxes.Count == 0 ? null
+    private static DueJob? First(IReadOnlyList<BoxToFill> boxes, DateOnly today) => boxes.Count == 0 ? null
         : new(new(JobSort.FirstFill, boxes[0].Id), boxes.Count == 1 ? $"Say when you filled {boxes[0].Name}" : "Say when you filled your wicking boxes",
-            $"{(boxes.Count == 1 ? boxes[0].Area.Length == 0 ? "" : boxes[0].Area + ". " : string.Join(", ", boxes.Select(b => b.Name)) + ". ")}Fill {(boxes.Count == 1 ? "it" : "them")} once and say so, and we'll say when {(boxes.Count == 1 ? "it needs" : "they need")} it next", false);
+            $"{(boxes.Count == 1 ? boxes[0].Area.Length == 0 ? "" : boxes[0].Area + ". " : string.Join(", ", boxes.Select(b => b.Name)) + ". ")}Fill {(boxes.Count == 1 ? "it" : "them")} once and say so, and we'll say when {(boxes.Count == 1 ? "it needs" : "they need")} it next", false, today);
 
     /// <summary>From the day before it's low, or before a hot day it wouldn't see out.</summary>
     private static DueJob? Fill(BoxToFill box, DateOnly today) => box.Level is { FillBy: { } by } level && by <= today
-        ? new(new(JobSort.Fill, box.Id), $"Fill {box.Name}", $"{(box.Area.Length == 0 ? "" : box.Area + ". ")}{Capital(Reservoir.About(level.Left))}, by our estimate{(level.Hot is null ? "" : ". Hot days coming")}", level.Empty) : null;
+        ? new(new(JobSort.Fill, box.Id), Fills + box.Name, $"{(box.Area.Length == 0 ? "" : box.Area + ". ")}{Capital(Reservoir.About(level.Left))}, by our estimate{(level.Hot is null ? "" : ". Hot days coming")}", level.Empty, box.LowFrom ?? today, box.EmptyFrom ?? (level.Empty ? today : null)) : null;
 
     /// <summary>Said, and left to them: a shower isn't always enough.</summary>
     private static DueJob? Rained(DueJob? job, (double? Yesterday, double? Today) rained) =>
@@ -81,12 +85,12 @@ public static class JobRules
         if (today < ready)
         {
             // Looked at already, or picked early.
-            return last >= ready.AddDays(-PlantingRules.Soon) ? null : new(key, $"{Name(p.Name, true)}: nearly ready", $"{where}From {Day(ready, today)}", false);
+            return last >= ready.AddDays(-PlantingRules.Soon) ? null : new(key, $"{Name(p.Name, true)}: nearly ready", $"{where}From {Day(ready, today)}", false, ready);
         }
 
         // A look before it was ready doesn't count now that it is.
         if (last >= ready && today < last.Value.AddDays(PlantingRules.PickAgainAfter)) return null;
-        return new(key, $"Pick {Name(p.Name)}", where + (last >= ready ? $"Last picked {Day(last.Value, today)}" : ready == today ? "Ready from today" : $"Ready since {Day(ready, today)}"), true);
+        return new(key, $"Pick {Name(p.Name)}", where + (last >= ready ? $"Last picked {Day(last.Value, today)}" : ready == today ? "Ready from today" : $"Ready since {Day(ready, today)}"), true, last >= ready ? last.Value.AddDays(PlantingRules.PickAgainAfter) : ready);
     }
 
     private static DueJob? Sow(PlantToSow p, DateOnly? ticked, DateOnly today)
@@ -94,7 +98,7 @@ public static class JobRules
         // What can go in all year has no time it must.
         if (p.Window is not { } window || window.Around(today) is not { } open || p.LastStarted >= open.First || ticked >= open.First) return null;
         var pressing = window.IsLastWeeks(today);
-        return new(new(JobSort.Sow, p.Id), SowTitle(p.Name, p.Whole), $"{(pressing ? "Last weeks: until" : "Until")} {Day(open.Last, today)}", pressing);
+        return new(new(JobSort.Sow, p.Id), SowTitle(p.Name, p.Whole), $"{(pressing ? "Last weeks: until" : "Until")} {Day(open.Last, today)}", pressing, open.First);
     }
 
     public static string SowTitle(string plant, bool whole) => $"{(whole ? "Plant" : "Sow")} {Name(plant)}";
@@ -106,8 +110,13 @@ public static class JobRules
         var last = ticked >= since ? ticked : null;
         if (last is { } done ? today < done.AddDays(days.Value) : today < since) return null;
         var how = every == 1 ? $"Every {unit}" : $"Every {every} {unit}s";
-        return new(new(sort, bed.Id), $"{verb} {bed.Name}", $"{(bed.Area.Length == 0 ? "" : bed.Area + ". ")}{(bed.Growing.Count == 0 ? "" : string.Join(", ", bed.Growing) + ". ")}{how}{(last is null ? "" : $", last done {Day(last.Value, today)}")}", false);
+        return new(new(sort, bed.Id), $"{verb} {bed.Name}", $"{(bed.Area.Length == 0 ? "" : bed.Area + ". ")}{(bed.Growing.Count == 0 ? "" : string.Join(", ", bed.Growing) + ". ")}{how}{(last is null ? "" : $", last done {Day(last.Value, today)}")}", false, last?.AddDays(days.Value) ?? since);
     }
+
+    public const string Fills = "Fill ";
+
+    /// <summary>"Box 1, Box 2 and Box 3".</summary>
+    public static string List(IReadOnlyList<string> names) => names.Count < 2 ? string.Concat(names) : string.Join(", ", names.SkipLast(1)) + " and " + names[^1];
 
     /// <summary>"Small box 2, Patio": a bed, and its area when there's more than one.</summary>
     public static string In(string bed, string area) => area.Length == 0 ? bed : $"{bed}, {area}";

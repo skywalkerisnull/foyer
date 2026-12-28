@@ -49,7 +49,9 @@ public partial class _20261228070403_Wicking : Migration
                 factor_before = table.Column<decimal>(type: "numeric(4,2)", precision: 4, scale: 2, nullable: false),
                 factor_after = table.Column<decimal>(type: "numeric(4,2)", precision: 4, scale: 2, nullable: false),
                 expected_left = table.Column<decimal>(type: "numeric(4,2)", precision: 4, scale: 2, nullable: true),
-                filled_by = table.Column<Guid>(type: "uuid", nullable: true)
+                filled_by = table.Column<Guid>(type: "uuid", nullable: true),
+                low_from = table.Column<DateOnly>(type: "date", nullable: true),
+                empty_from = table.Column<DateOnly>(type: "date", nullable: true)
             },
             constraints: table =>
             {

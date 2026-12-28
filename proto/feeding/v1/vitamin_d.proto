@@ -30,4 +30,9 @@ message GetVitaminDResponse {
   int32 days_given = 2;
   // Up to today, or up to yesterday while it hasn't been given today.
   int32 days_in_a_row = 3;
+  // Today, ticked with a feed, and as doses.
+  int32 feeds_today = 4;
+  int32 doses_today = 5;
+  // The active medicines that are vitamin D by name, in the household's order.
+  repeated int32 medicine_ids = 6;
 }

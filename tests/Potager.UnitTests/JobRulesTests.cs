@@ -1,3 +1,4 @@
+using Potager.Contracts.Garden.V1;
 using Potager.Rules;
 
 namespace Potager.UnitTests;
@@ -42,6 +43,30 @@ public class JobRulesTests
         Assert.Equal((new JobKey(JobSort.Fill, Id), "Fill Box 1", "About a third left, by our estimate", false), (job.Key, job.Title, job.Detail, job.Pressing));
         Assert.True(Assert.Single(With(Left(0, 0))).Pressing);
         Assert.EndsWith("Hot days coming", Assert.Single(With(Left(0.4, 0, Today.AddDays(1)))).Detail);
+    }
+
+    /// <summary>The estimate may waver by a day. What someone cleared stays cleared, but for one more to fill, or one that's run out.</summary>
+    [Fact]
+    public void Boxes_to_fill_are_one_thing_that_changes_only_when_one_joins_or_runs_out()
+    {
+        static Job Box(int n, int low, int? empty = null) => new() { Kind = JobKind.Fill, Title = $"Fill Box {n}", Detail = "Low", AboutId = $"{n}", Pressing = empty is not null, DueFrom = Today.AddDays(low).ToString("yyyy-MM-dd", null), WorseFrom = empty is { } e ? Today.AddDays(e).ToString("yyyy-MM-dd", null) : "" };
+        static AttentionItem Of(params Job[] jobs) => Potager.Web.GardenAttention.Fill(jobs);
+        var one = Of(Box(1, -2));
+        Assert.Equal(("Fill Box 1", "Low", "/potager/beds/1", "boxes"), (one.Title, one.Detail, one.Path, one.About));
+        var two = Of(Box(1, -2), Box(2, -1));
+        Assert.Equal(("Fill Box 1 and Box 2", "/potager/jobs"), (two.Title, two.Path));
+        var run = Of(Box(1, -2, 0), Box(2, -1));
+        Assert.Equal("Box 1 is probably empty, by our estimate", run.Detail);
+        Assert.Equal(3, new[] { one, two, run }.Select(i => i.Occasion).Distinct().Count());
+        // The one that was low first is filled: nothing new to say of the other.
+        Assert.Equal(two.Occasion, Of(Box(2, -1)).Occasion);
+        Assert.Equal("Fill 9 wicking boxes", Of([.. Enumerable.Range(1, 9).Select(n => Box(n, 0))]).Title);
+
+        // Its first day is kept, and is today until it has been.
+        Level level = new(0, Today, Today, null, null, null, false, false);
+        DueJob Due(DateOnly? low, DateOnly? empty) => Assert.Single(JobRules.Due([], [], [], new Dictionary<JobKey, DateOnly>(), Today, [new(Id, "Box 1", level, LowFrom: low, EmptyFrom: empty)]));
+        Assert.Equal((Today, Today), (Due(null, null).From, Due(null, null).WorseFrom));
+        Assert.Equal((Today.AddDays(-3), Today.AddDays(-1)), (Due(Today.AddDays(-3), Today.AddDays(-1)).From, Due(Today.AddDays(-3), Today.AddDays(-1)).WorseFrom));
     }
 
     [Fact]
@@ -90,6 +115,19 @@ public class JobRulesTests
         Assert.Equal(pressing, jobs.SingleOrDefault()?.Pressing == true);
     }
 
+    /// <summary>What someone cleared in Foyer comes back when the job does, and not before.</summary>
+    [Fact]
+    public void A_job_waits_from_one_day_and_from_another_when_it_comes_round_again()
+    {
+        DateOnly From(int day, PlantToPick? pick = null, BedToTend? bed = null, PlantToSow? sow = null, (JobSort Sort, int Day)? tick = null) => Assert.Single(JobRules.Due(bed is null ? [] : [bed], sow is null ? [] : [sow], pick is null ? [] : [pick],
+            tick is { } t ? new Dictionary<JobKey, DateOnly> { [new(t.Sort, Id)] = Today.AddDays(t.Day) } : [], Today.AddDays(day))).From;
+        var peas = Pick(0);
+        Assert.Equal([Today, Today, Today.AddDays(8)], [From(0, peas), From(5, peas), From(9, peas with { LastPicked = Today.AddDays(1) })]);
+        Assert.Equal([Today.AddDays(2), Today.AddDays(2), Today.AddDays(5)], [From(2, bed: Bed(), tick: (JobSort.Water, 0)), From(4, bed: Bed(), tick: (JobSort.Water, 0)), From(5, bed: Bed(), tick: (JobSort.Water, 3))]);
+        var beans = new PlantToSow(Id, "Beans", false, new(8, 1), null);
+        Assert.Equal([new(2026, 8, 1), new(2026, 8, 1), new(2027, 8, 1)], [From(0, sow: beans), From(9, sow: beans), From(300, sow: beans)]);
+    }
+
     [Fact]
     public void A_clove_is_planted_not_sown() => Assert.Equal("Plant garlic", Due(sow: new(Id, "Garlic", true, new(1, 3), null))[0].Title);
 
@@ -135,5 +173,25 @@ public class JobRulesTests
         var today = new DateOnly(2030, 1, 10);
         var due = JobRules.Due([new(Guid.NewGuid(), "Box 2", ["Basil"], 1, null, today.AddDays(-9), "Patio")], [], [new(Guid.NewGuid(), "Basil", "Box 2", today, null, "Patio"), new(Guid.NewGuid(), "Beans", "Box 3", today, null)], new Dictionary<JobKey, DateOnly>(), today);
         Assert.Equal(["Box 2, Patio. Ready from today", "Box 3. Ready from today", "Patio. Basil. Every day"], due.Select(j => j.Detail));
+    }
+
+    /// <summary>"Ready tomorrow", cleared, leaves it on the list when it's ready.</summary>
+    [Fact]
+    public void Told_ahead_isnt_the_day_itself()
+    {
+        var day = new DateOnly(2026, 12, 28);
+        Assert.Equal(("2026-12-28", "2026-12-28 overdue", "2026-12-28 ahead"), (AttentionItem.When(day, day), AttentionItem.When(day, day.AddDays(1)), AttentionItem.When(day, day.AddDays(-1))));
+    }
+
+    /// <summary>Something ready is back once in "Needs a look" the day after, whatever was cleared, and not each day.</summary>
+    [Fact]
+    public void Whats_ready_is_another_thing_once_its_late()
+    {
+        var day = new DateOnly(2026, 12, 28);
+        string Of(JobKind kind, int days) => Potager.Web.GardenAttention.Occasion(new() { Kind = kind, DueFrom = "2026-12-28" }, day.AddDays(days));
+        Assert.NotEqual(Of(JobKind.Harvest, 0), Of(JobKind.Harvest, 1));
+        Assert.Equal(Of(JobKind.Harvest, 1), Of(JobKind.Harvest, 40));
+        // Only there once it's the last weeks.
+        Assert.Equal(Of(JobKind.Sow, 60), Of(JobKind.Sow, 61));
     }
 }

@@ -35,6 +35,7 @@ public class E2eFixture : IAsyncLifetime
     /// <summary>Every push the server sent, instead of a push service.</summary>
     public RecordingPushTransport Pushes { get; } = new();
     public string BaseUrl { get; private set; } = "";
+    public string Database => postgres.GetConnectionString();
     private string issuer = "";
 
     public async ValueTask InitializeAsync()
@@ -207,7 +208,7 @@ public sealed class RecordingPushTransport : Foyer.Host.Notifications.IPushTrans
 {
     public System.Collections.Concurrent.ConcurrentQueue<(string Endpoint, Foyer.Notice Payload)> Sent { get; } = new();
 
-    public Task<Foyer.Host.Notifications.PushOutcome> SendAsync(Foyer.Host.Data.PushDeviceEntity device, Foyer.Notice payload,
+    public Task<Foyer.Host.Notifications.PushOutcome> SendAsync(Foyer.Host.Data.PushDeviceEntity device, Foyer.Notice payload, string? key,
         TimeSpan timeToLive, bool urgent, CancellationToken ct)
     {
         Sent.Enqueue((device.Endpoint, payload));

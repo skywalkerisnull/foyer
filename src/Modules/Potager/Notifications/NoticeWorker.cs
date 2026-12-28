@@ -1,11 +1,10 @@
 namespace Potager.Notifications;
 
 /// <summary>Looks every minute: people choose the time to the minute.</summary>
-internal sealed class NoticeWorker(IServiceScopeFactory scopes, TimeProvider clock, IConfiguration configuration, ILogger<NoticeWorker> log) : BackgroundService
+internal sealed class NoticeWorker(IServiceScopeFactory scopes, TimeProvider clock, ILogger<NoticeWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!configuration.GetValue("Push:Enabled", true)) return;
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
         try
         {

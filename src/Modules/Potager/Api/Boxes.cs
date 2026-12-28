@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Potager.Contracts.Garden.V1;
 using Potager.Data;
+using Potager.Notifications;
 using Potager.Rules;
 
 namespace Potager.Api;
@@ -20,7 +21,7 @@ internal sealed record BoxNow(BedEntity Bed, IReadOnlyList<FillEntity> Since, Le
 internal sealed record BoxesNow(IReadOnlyDictionary<Guid, BoxNow> All, HomeWeather? Weather, (double? Yesterday, double? Today) Rained, AreaNames Areas);
 
 /// <summary>What <see cref="Reservoir"/> works from, and the fills it learns from.</summary>
-public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weather)
+public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weather, INotifier notifier)
 {
     // The furthest any forecast goes.
     private const int Forecast = 16;
@@ -118,8 +119,12 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         var fill = new FillEntity { Id = id, BedId = bedId, FilledAt = filled, Found = (short)found, OnlyLooked = onlyLooked, FactorBefore = bed.WaterFactor, FactorAfter = learned, ExpectedLeft = expected is { } left ? (decimal)Math.Round(left, 2) : null, FilledBy = who };
         db.Fills.Add(fill);
         bed.WaterFactor = learned;
+        Guid[] earlier = [.. since.Select(f => f.Id)];
+        var told = await db.FillNotices.AnyAsync(n => earlier.Contains(n.FillId), ct);
         await db.SaveChangesAsync(ct);
         await held.CommitAsync(ct);
+        // The others that want filling are still in "Needs a look".
+        if (told && (!onlyLooked || Reservoir.Share((FoundLeft)found) >= 0.5)) await notifier.WithdrawAsync(PotagerModule.Id, FillNotices.About, ct: CancellationToken.None);
         await db.Entry(fill).Reference(f => f.Person).LoadAsync(ct);
         return fill;
     }

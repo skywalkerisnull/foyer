@@ -74,21 +74,24 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
-// A notification (Web Push): { title, body, url, tag }. One with the tag of one still showing replaces it. Every push must show
+// A notification (Web Push): { title, body, url, tag, key }. The key is which it is on the list under the bell, when it's there. One with the tag of one still showing replaces it. Every push must show
 // something (iOS stops sending otherwise), so one that can't be read still says it's from Foyer.
 const ours = (path) => typeof path === 'string' && /^\/(?![/\\])/.test(path);
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data?.json() ?? {}; } catch { /* not JSON: shown plainly */ }
-  const options = { body: typeof data.body === 'string' ? data.body : '', icon: '/_foyer/icons/icon-192.png', badge: '/_foyer/icons/icon-192.png', data: { url: ours(data.url) ? data.url : '/' } };
+  const options = { body: typeof data.body === 'string' ? data.body : '', icon: '/_foyer/icons/icon-192.png', badge: '/_foyer/icons/icon-192.png', data: { url: ours(data.url) ? data.url : '/', key: typeof data.key === 'string' ? data.key : null } };
   if (typeof data.tag === 'string' && data.tag) { options.tag = data.tag; options.renotify = true; }
   event.waitUntil(self.registration.showNotification(typeof data.title === 'string' && data.title ? data.title : 'Foyer', options));
 });
 
-// Tapped: to Foyer's open window, taken to the notification's page, else a new one.
+// Tapped: to Foyer's open window, taken to the notification's page, else a new one. Foyer is told besides, so it goes from the list; with no connection the page still opens,
+// and it stays there until its time is up.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  const key = event.notification.data?.key;
+  if (key) event.waitUntil(fetch('/attention/opened', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) }).catch(() => {}));
   event.waitUntil((async () => {
     const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((client) => new URL(client.url).origin === self.location.origin);
     if (!open) return self.clients.openWindow(url);

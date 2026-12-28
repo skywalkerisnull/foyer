@@ -6,8 +6,7 @@ using Prospera.Server.Web;
 namespace Prospera.IntegrationTests;
 
 /// <summary>What a form in a panel is answered (js/panel.js reads it), and a panel's own address.</summary>
-[Collection(ProsperaCollection.Name)]
-public class PanelFormTests(ProsperaFixture fixture)
+public class PanelFormTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

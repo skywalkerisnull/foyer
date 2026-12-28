@@ -14,12 +14,24 @@
             @foreach (var m in before) { <LumenSaid Of="m" In="@talk.Id" Pressed="@Draft" Land="@(Draft is null && m == before[^1])" /> }
             <div aria-live="polite"><LumenAnswer Id="@talk.Id" Read="talk" Pressed="@Draft" /></div>
         }
-        @if (about.Parts.Count == 0)
+        @if (talk is { LeftBehind: true })
+        {
+            <p class="note">Some of this went to somebody else's model. It isn't sent to @(about.SentTo.Length > 0 ? about.SentTo : "the next one"), so Lumen won't remember it.</p>
+        }
+        @if (about.SentTo.Length == 0)
+        {
+            <section>
+                <h2>There's no model to answer here</h2>
+                <p>None has been chosen, or the one that was isn't there any more. An adult can choose one in Settings.</p>
+                @if (Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="/settings#models">Settings</a></div> }
+            </section>
+        }
+        else if (about.Parts.Count == 0)
         {
             <section>
                 <h2>Lumen can't look anywhere for you yet</h2>
                 <p>It's off in every part until an adult turns it on, one part at a time@(Context.User.IsAdult() ? "" : ", in Settings").</p>
-                @if (Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="/settings">Settings</a></div> }
+                @if (Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="/settings#models">Settings</a></div> }
             </section>
         }
         else
@@ -52,8 +64,12 @@
                 @if (conversations.NextPageToken.Length > 0) { <div class="btns"><a class="btn" href="/lumen?page=@conversations.NextPageToken">Earlier</a></div> }
             </section>
         }
-        <p class="n">Lumen looks in @(about.Parts.Count == 0 ? "no part yet" : string.Join(", ", about.Parts.Select(p => p.Name))). What you ask, and what it looks up to answer, is sent to @about.SentTo. It can be wrong, and it changes nothing unless you press the button.
-            Nobody else in the house can read your conversations. Today: @about.AnswersToday of @about.AnswersADay answers, @((about.TokensSent + about.TokensWritten).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)) tokens.</p>
+        @foreach (var p in about.LeftOut)
+        {
+            <p class="n">From here Lumen can't look in @p.Name: its records may only go to @string.Join(" or ", p.SentTo), and this goes to @about.SentTo.@(Context.User.IsAdult() ? " Settings has both." : "")</p>
+        }
+        <p class="n">Lumen looks in @(about.Parts.Count == 0 ? "no part yet" : string.Join(", ", about.Parts.Select(p => p.Name))). What you ask, and what it looks up to answer, @(about.SentTo.Length > 0 ? $"is sent to {about.SentTo}" : "is sent to nobody"). It can be wrong, and it changes nothing unless you press the button.
+            Nobody else in the house can read your conversations. Today: @about.AnswersToday of @about.AnswersADay questions sent, @((about.TokensSent + about.TokensWritten).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)) tokens.</p>
         @if (talk is not null)
         {
             <div class="btns"><a class="btn" href="/lumen">All conversations</a></div>
@@ -92,7 +108,7 @@
         }
         else conversations = await Api.LumenConversationsAsync(Page, ct);
 
-        var now = await Api.LumenAsync(ct);
+        var now = await Api.LumenAsync(Part, Id, ct);
         // The part they came from first.
         questions = [.. now.Parts.OrderByDescending(p => p.Id == Part).SelectMany(p => p.Questions).Take(5)];
         about = now;

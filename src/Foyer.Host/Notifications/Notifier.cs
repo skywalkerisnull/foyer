@@ -1,15 +1,17 @@
 using System.Diagnostics.Metrics;
+using System.Linq.Expressions;
 using Foyer.Host.Data;
+using Foyer.Host.Home;
 using Foyer.Host.Parts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Notifications;
 
 /// <summary>
-/// Sends notifications to people's devices, from whichever container has something to say. One that's due is first claimed in
-/// <c>home.notifications_sent</c>, and only the claim that gets in sends, so a restart or a second container never repeats it.
+/// Tells people things, from whichever container has something to say: on their list (<see cref="Notices"/>), and on their devices. One that's due is first claimed in
+/// <c>home.notifications_sent</c>, and only the claim that gets in goes on, so a restart or a second container never repeats it.
 /// </summary>
-internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, IPushTransport transport, TimeProvider clock, ILogger<Notifier> log) : INotifier
+internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, IPushTransport transport, Notices notices, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
 {
     /// <summary>How long what was sent is remembered.</summary>
     public static readonly TimeSpan Kept = TimeSpan.FromDays(30);
@@ -19,39 +21,83 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
     /// <summary>How a kind is kept: "mise.start_by".</summary>
     public static string Key(string module, NotificationKind kind) => $"{module}.{kind.Id}";
 
+    /// <summary>Whether a part is open to someone, by what's known without their being here: their latest sign-in, and what an adult has said of them. Never to someone with none: they
+    /// haven't signed in, or came the last time with no role here.</summary>
+    internal static bool MayOpen(PartStatus part, bool? adult, bool? letIn) =>
+        PartRules.MayOpen(part, member: adult is not null, adult ?? false, letIn is { } said ? new Dictionary<string, bool> { [part.Id] = said } : null);
+
     public async Task<IReadOnlyList<Listener>> ListenersAsync(string module, NotificationKind kind, CancellationToken ct)
     {
         if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return [];
         var key = Key(module, kind);
         var people = await (from p in db.People.AsNoTracking()
                             let letIn = db.PersonAccess.Where(a => a.PersonId == p.Id && a.What == module).Select(a => (bool?)a.Allowed).FirstOrDefault()
-                            where p.Subject != null && letIn != false && (letIn == true || !part.LetInOnly) && db.PushDevices.Any(d => d.PersonId == p.Id && d.Enabled && (d.IsAdult || !part.NoChildren && (!part.AdultsOnly || letIn == true)))
+                            where p.Subject != null && letIn != false && (letIn == true || !part.LetInOnly)
                             join c in db.NotificationChoices.Where(c => c.Kind == key) on p.Id equals c.PersonId into said
                             from c in said.DefaultIfEmpty()
-                            select new { p.Subject, Choice = c }).ToListAsync(ct);
-        return [.. people.Where(p => p.Choice?.Enabled ?? kind.DefaultOn).Select(p => new Listener(p.Subject!, LeadOf(kind, p.Choice)))];
+                            select new { p.Subject, p.SignedInAsAdult, LetIn = letIn, Choice = c, Phone = db.PushDevices.Any(d => d.PersonId == p.Id && d.Enabled && (d.IsAdult || !part.NoChildren && (!part.AdultsOnly || letIn == true))) }).ToListAsync(ct);
+        // Whoever has it on and a phone; and for what's listed, whoever can open the part.
+        return [.. people.Where(p => p.Phone && (p.Choice?.Enabled ?? kind.DefaultOn) || kind.Listed > TimeSpan.Zero && MayOpen(part, p.SignedInAsAdult, p.LetIn)).Select(p => new Listener(p.Subject!, LeadOf(kind, p.Choice)))];
     }
 
     public async Task<bool> SendOnceAsync(string module, NotificationKind kind, string subject, string about, DateTimeOffset due, Notice notice, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(about);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(Math.Max(notice.About?.Length ?? 0, notice.Occasion?.Length ?? 0), Notice.LongestAbout, nameof(notice));
+        // The same as AttentionKey asks: otherwise it would go by its words, and could be neither withdrawn nor heard of.
+        if (notice.About is { } id && string.IsNullOrWhiteSpace(id) || (notice.About + notice.Occasion).Any(char.IsControl)) throw new ArgumentException("What a notice is about, and its occasion, are ids: not empty, and with no control characters.", nameof(notice));
         if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return false;
-        if (await db.People.AsNoTracking().Where(p => p.Subject == subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) is not { } person) return false;
-        var letIn = await db.PersonAccess.Where(a => a.PersonId == person && a.What == module).Select(a => (bool?)a.Allowed).FirstOrDefaultAsync(ct);
-        if (letIn == false || part.LetInOnly && letIn is null) return false;
+        var choice = Key(module, kind);
+        if (await db.People.AsNoTracking().Where(p => p.Subject == subject).Select(p => new
+            {
+                p.Id, p.SignedInAsAdult,
+                LetIn = db.PersonAccess.Where(a => a.PersonId == p.Id && a.What == module).Select(a => (bool?)a.Allowed).FirstOrDefault(),
+                On = db.NotificationChoices.Where(c => c.PersonId == p.Id && c.Kind == choice).Select(c => (bool?)c.Enabled).FirstOrDefault(),
+            }).FirstOrDefaultAsync(ct) is not { } person) return false;
+        if (person.LetIn == false || part.LetInOnly && person.LetIn is null) return false;
         // To the second: the same moment worked out again is the same row.
         var at = new DateTimeOffset(due.UtcTicks - due.UtcTicks % TimeSpan.TicksPerSecond, TimeSpan.Zero);
-        var key = about.Length > 120 ? about[..120] : about;
-        var claimed = await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at) VALUES ({person}, {Key(module, kind)}, {key}, {at}, {clock.GetUtcNow()}) ON CONFLICT DO NOTHING", ct);
+        var (now, listed) = (clock.GetUtcNow(), kind.Listed > TimeSpan.Zero && MayOpen(part, person.SignedInAsAdult, person.LetIn));
+        var key = listed ? Notices.KeyOf(module, notice, at) : null;
+        // Claimed and kept as one: a container that stops here has done both or neither.
+        var claimed = key is null
+            ? await db.Database.ExecuteSqlAsync($"INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at) VALUES ({person.Id}, {choice}, {Short(about)}, {at}, {now}) ON CONFLICT DO NOTHING", ct)
+            : await db.Database.ExecuteSqlAsync($"""
+                WITH claimed AS (INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at) VALUES ({person.Id}, {choice}, {Short(about)}, {at}, {now}) ON CONFLICT DO NOTHING RETURNING person_id)
+                INSERT INTO home.notices (id, person_id, part, kind, tag, item, about, occasion, words, at, until)
+                SELECT {Guid.CreateVersion7()}, person_id, {module}, {kind.Id}, {Short(notice.Tag)}, {key.Item}, {notice.About}::text, {notice.Occasion}::text, {notices.Close(notice)}, {now}, {now + kind.Listed} FROM claimed
+                ON CONFLICT (person_id, part, tag) DO UPDATE SET id = EXCLUDED.id, kind = EXCLUDED.kind, item = EXCLUDED.item, about = EXCLUDED.about, occasion = EXCLUDED.occasion, words = EXCLUDED.words, at = EXCLUDED.at, until = EXCLUDED.until
+                """, ct);
         if (claimed == 0) return false;
-        await SendAsync(person, module, kind, notice, part.NoChildren || part.AdultsOnly && letIn is null, ct);
+        // "Off" is off the phone.
+        if (person.On ?? kind.DefaultOn) await SendAsync(person.Id, module, kind, notice, key, part.NoChildren || part.AdultsOnly && person.LetIn is null, ct);
         return true;
+
+        static string Short(string id) => id.Length > Notice.LongestAbout ? id[..Notice.LongestAbout] : id;
     }
 
-    /// <summary>Sends to each of a person's devices that's turned on. One its push service says is gone is removed.</summary>
-    public async Task<(int Delivered, int Failed)> SendAsync(Guid person, string module, NotificationKind kind, Notice notice, bool adultsOnly, CancellationToken ct)
+    /// <summary>What's withdrawn: exactly that, never what only starts the same. One child's dose isn't another's.</summary>
+    internal static Expression<Func<NoticeEntity, bool>> Told(string module, string about, string? occasion) =>
+        n => n.Part == module && n.About == about && (occasion == null || n.Occasion == occasion);
+
+    public async Task WithdrawAsync(string module, string about, string? occasion = null, CancellationToken ct = default)
     {
+        try
+        {
+            await db.Notices.Where(Told(module, about, occasion)).ExecuteDeleteAsync(ct);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            // What it's about is saved already: failing here would have it done again. The notice goes when its time is up.
+            log.LogWarning(e, "Couldn't withdraw a notice of {Part}'s", module);
+        }
+    }
+
+    /// <summary>Sends to each of a person's devices that's turned on. One its push service says is gone is removed. <c>Push:Enabled=false</c> stops this and nothing else: the list goes on.</summary>
+    /// <param name="key">Which it is on their list; null when it isn't there.</param>
+    public async Task<(int Delivered, int Failed)> SendAsync(Guid person, string module, NotificationKind kind, Notice notice, AttentionKey? key, bool adultsOnly, CancellationToken ct)
+    {
+        if (!configuration.GetValue("Push:Enabled", true)) return (0, 0);
         var devices = await db.PushDevices.Where(d => d.PersonId == person && d.Enabled && (d.IsAdult || !adultsOnly)).ToListAsync(ct);
         var (delivered, failed) = (0, 0);
         foreach (var device in devices)
@@ -59,7 +105,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
             PushOutcome outcome;
             try
             {
-                outcome = await transport.SendAsync(device, notice, kind.GoodFor ?? Usual, kind.Urgent, ct);
+                outcome = await transport.SendAsync(device, notice, key?.ToString(), kind.GoodFor ?? Usual, kind.Urgent, ct);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

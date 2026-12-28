@@ -6,8 +6,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Pages whose slow figures come after them, with grey shapes in their place until then.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed class LaterPageTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class LaterPageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private const string Waiting = "aria-busy=\"true\"", Script = "prospera.script=1";
 

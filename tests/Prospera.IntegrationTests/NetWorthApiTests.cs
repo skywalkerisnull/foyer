@@ -7,8 +7,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Household figures include other tests' accounts, so these look at people and accounts of their own.</summary>
-[Collection(ProsperaCollection.Name)]
-public class NetWorthApiTests(ProsperaFixture fixture)
+public class NetWorthApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private DateOnly Today => fixture.Factory.Services.GetRequiredService<HouseholdClock>().Today();
 

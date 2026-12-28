@@ -4,8 +4,7 @@ using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
 
-[Collection(ProsperaCollection.Name)]
-public class TransactionApiTests(ProsperaFixture fixture)
+public class TransactionApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     /// <summary>One transaction of -$1.00 on 1 February 2026, from a bank file.</summary>
     private static async Task ImportedAsync(Household home, Account account, string description)

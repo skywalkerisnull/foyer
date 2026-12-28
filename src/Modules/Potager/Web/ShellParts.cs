@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Security.Claims;
 using Potager.Contracts.Garden.V1;
+using Potager.Notifications;
+using Potager.Rules;
 
 namespace Potager.Web;
 
@@ -40,18 +42,39 @@ internal sealed class GardenDates(PotagerClient api) : IDates
     private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
 
-/// <summary>What won't wait: a wicking box that's probably empty, something ready to pick, or the last weeks to sow something on the family's list. Only what this person may do something about.</summary>
-internal sealed class GardenAttention(PotagerClient api) : IAttention
+/// <summary>What won't wait: wicking boxes to fill, something ready to pick, or the last weeks to sow something on the family's list. Only what this person may do something about.</summary>
+internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IAttention
 {
     public string Module => PotagerModule.Id;
 
     [Rpc("ListJobs")]
-    public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) =>
-    [
-        .. from j in (await api.JobsAsync(ct)).Jobs
-           where j.Pressing && user.May(j.Kind switch { JobKind.Harvest => PotagerPolicies.Harvests, JobKind.Fill => PotagerPolicies.Jobs, _ => PotagerPolicies.Plan })
-           select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind switch { JobKind.Harvest => "Pick", JobKind.Fill => "Fill", _ => "Plant" }),
-    ];
+    public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        var jobs = (await api.JobsAsync(ct)).Jobs;
+        List<Job> fills = user.May(PotagerPolicies.Jobs) ? [.. jobs.Where(j => j.Kind == JobKind.Fill)] : [];
+        return
+        [
+            .. fills.Count > 0 ? (AttentionItem[])[Fill(fills)] : [],
+            .. from j in jobs
+               where j.Pressing && j.Kind != JobKind.Fill && user.May(j.Kind == JobKind.Harvest ? PotagerPolicies.Harvests : PotagerPolicies.Plan)
+               select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant", Occasion(j, clock.Today), j.Kind == JobKind.Harvest ? ReadyNotices.About(j.AboutId) : null),
+        ];
+    }
+
+    /// <summary>One line for all of them, as they're told of: it's one trip with the hose.</summary>
+    internal static AttentionItem Fill(IReadOnlyList<Job> jobs)
+    {
+        static DateOnly Day(string day) => DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        List<string> Names(IEnumerable<Job> of) => [.. of.Select(j => j.Title[JobRules.Fills.Length..])];
+        var (names, empty) = (Names(jobs), Names(jobs.Where(j => j.Pressing)));
+        return new(FillNotices.Title(names),
+            jobs.Count == 1 ? jobs[0].Detail : empty.Count > 0 ? $"{JobRules.List(empty)} {(empty.Count == 1 ? "is" : "are")} probably empty, by our estimate" : $"{JobRules.List(names)}, by our estimate",
+            jobs.Count == 1 ? Do(jobs[0]) : "/potager/jobs", "Fill", FillNotices.Occasion(jobs.Select(j => (Day(j.DueFrom), j.WorseFrom.Length == 0 ? (DateOnly?)null : Day(j.WorseFrom)))), FillNotices.About);
+    }
+
+    /// <summary>What's ready is worse left. What's to sow is only here in its last weeks: it's late already.</summary>
+    internal static string Occasion(Job job, DateOnly today) =>
+        job.Kind == JobKind.Harvest ? AttentionItem.When(DateOnly.ParseExact(job.DueFrom, "yyyy-MM-dd", CultureInfo.InvariantCulture), today) : job.DueFrom;
 
     /// <summary>Where a job is done.</summary>
     public static string Do(Job job) => job.Kind switch

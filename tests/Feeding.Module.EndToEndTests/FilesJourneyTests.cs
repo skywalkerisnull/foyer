@@ -48,6 +48,7 @@ public class FilesJourneyTests(Containers containers, Browsers browsers) : Journ
             var page = visit.Page;
             await page.GotoAsync(app.Address + "feeding/more");
             await page.GetByRole(AriaRole.Link, new() { Name = "Files" }).ClickAsync();
+            await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Files", Level = 1 })).ToBeVisibleAsync();
             await visit.LooksRightAsync(Named("files", script, width));
             await page.GetByRole(AriaRole.Radio, new() { Name = "Nappies", Exact = true }).CheckAsync();
             var table = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Download", Exact = true }).ClickAsync());
