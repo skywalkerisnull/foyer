@@ -4,31 +4,20 @@
 @inject Household Home
 @inject NavigationManager Nav
 @inject Rights Rights
+@inject Sittings Sittings
 <PageTitle>@Title</PageTitle>
 @if (fields is not null)
 {
     <div class="wrap narrow fd">
         <div class="head"><h1>@Title</h1></div>
-        <Clashed With="clash" />
-        @if (Kind is "solids" or "meal")
-        {
-            <EatenWith Id="@($"{(Kind == "meal" ? "meal" : "food")}-{Id}")" />
-        }
-        <section><LogForm Kind="@Kind" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@at.Url(Here)" Back="@at.Url()" /></section>
-        @if (open is not null)
-        {
-            <section>
-                <h2>Delete it</h2>
-                <p class="n">@open.GoesToo It can be undone.</p>
-                <form method="post" action="@at.Url(Here)" @formname="delete" @onsubmit="DeleteAsync" hx-disabled-elt="find button"><AntiforgeryToken /><div class="btns"><button class="btn danger">Delete</button></div></form>
-            </section>
-        }
+        <EntryForm Kind="@Kind" Id="Id" At="at" Fields="fields" Errors="errors" Clash="clash" Open="open" OnSave="SaveAsync" OnDelete="DeleteAsync" />
     </div>
 }
 
 @code {
     [Parameter] public string Kind { get; set; } = "";
     [Parameter] public int Id { get; set; }
+    [SupplyParameterFromQuery] private bool Alone { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private TimelineAt at = null!;
     private Open? open;
@@ -36,8 +25,7 @@
     private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
     private Clash? clash;
 
-    private string Title => $"Change {(Kind == "event" ? "an" : "a")} {Marks.NameOf(Kind).ToLowerInvariant()}";
-    private string Here => $"/feeding/timeline/{Kind}/{Id}";
+    private string Title => EntryForm.TitleOf(Kind);
 
     protected override async Task OnInitializedAsync()
     {
@@ -47,6 +35,13 @@
         var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
         try
         {
+            // Any one of several foods eaten together opens them all. Its own page is a press further, and says so in its address.
+            if (sent is null && !Alone && await Sittings.TogetherAsync(Kind, Id, Context.RequestAborted) is { } all)
+            {
+                Nav.NavigateTo((at.Day is null ? at with { Day = DateOnly.ParseExact(all.Date, "yyyy-MM-dd") } : at).Url(Sittings.Address(all.Id)));
+                return;
+            }
+
             open = await Corrections.OpenAsync(Kind, Id, Context.RequestAborted);
         }
         catch (ApiNotFoundException) when (sent is not null)

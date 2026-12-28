@@ -32,6 +32,8 @@ internal static class Words
         0 => "", 1 => all[0], <= 4 => $"{string.Join(", ", all.SkipLast(1))} and {all[^1]}", _ => $"{string.Join(", ", all.Take(2))} and {all.Count - 2} others",
     };
 
+    /// <summary>As the day goes, for the plan.</summary>
+    public static readonly IReadOnlyList<(MealOfDay Meal, string Name)> MealsInOrder = [(MealOfDay.Breakfast, "Breakfast"), (MealOfDay.Lunch, "Lunch"), (MealOfDay.Snack, "Snack"), (MealOfDay.Dinner, "Dinner")];
     public static readonly IReadOnlyList<(MealOfDay Meal, string Name)> MealsOfDay = [(MealOfDay.Breakfast, "Breakfast"), (MealOfDay.Lunch, "Lunch"), (MealOfDay.Dinner, "Dinner"), (MealOfDay.Snack, "Snack")];
 
     /// <summary>With a comma after, when there's anything to say.</summary>
@@ -51,6 +53,15 @@ internal static class Words
         var months = (today.Year - born.Year) * 12 + today.Month - born.Month - (today.Day < born.Day ? 1 : 0);
         if (months < 3) return Count(days / 7, "week", "weeks") + " old";
         return months < 24 ? Count(months, "month", "months") + " old" : List(Count(months / 12, "year", "years"), months % 12 > 0 ? Count(months % 12, "month", "months") : "") + " old";
+    }
+
+    /// <summary>The same with the days left over: "7 months, 10 days old".</summary>
+    public static string AgeToTheDay(DateOnly born, DateOnly today)
+    {
+        var (days, months) = (today.DayNumber - born.DayNumber, (today.Year - born.Year) * 12 + today.Month - born.Month - (today.Day < born.Day ? 1 : 0));
+        if (days < 14 || months >= 24) return Age(born, today);
+        var left = months < 3 ? days % 7 : today.DayNumber - born.AddMonths(months).DayNumber;
+        return left == 0 ? Age(born, today) : List(months < 3 ? Count(days / 7, "week", "weeks") : Count(months, "month", "months"), Count(left, "day", "days")) + " old";
     }
 
     private static string Amount(int? ml, string note) => ml is null ? note : $"{ml} mL";

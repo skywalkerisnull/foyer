@@ -69,7 +69,7 @@ public class BabyTests(Containers containers)
         Assert.Equal("/feeding/baby?done=saved", saved.Headers.Location!.PathAndQuery);
         var words = Browsing.Words(await browser.PageAsync("/feeding/baby?done=saved"));
         Assert.Contains("Wren", words);
-        Assert.Contains("6 weeks old", words);
+        Assert.Contains("6 weeks, 3 days old", words);
         Assert.Contains("6.1 kg", words);
         Assert.Contains("2.7 kg since birth", words);
 

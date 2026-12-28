@@ -1,0 +1,61 @@
+@* What's made from what, drawn. Each is a link to itself chosen, so it works without a script; with one, it's lit where it is (foods.js). *@
+<p class="n">@Words.Count(shown.Count(i => i.Meal is null), "food", "foods"), @Words.Count(shown.Count(i => i.Meal is not null), "meal", "meals"), @Words.Count(web.Links.Count(l => seen.Contains(l.From.Key) && seen.Contains(l.To.Key)), "link", "links")</p>
+<svg class="web" width="@web.Width" height="@web.Height" viewBox="0 0 @web.Width @web.Height" role="group" aria-label="What's made from what, drawn. The same is in lists below.">
+    <defs>
+        @foreach (var id in (string[])["tip", "tip-lit"])
+        {
+            <marker id="@id" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" /></marker>
+        }
+    </defs>
+    @foreach (var l in web.Links.OrderBy(Lit))
+    {
+        <path class="@Class(l)" d="@l.Path" marker-end="@Tip(l)" />
+    }
+    @if (web.AloneAt is { } at)
+    {
+        @((MarkupString)$"<text class=\"alone\" x=\"8\" y=\"{at}\">In nothing else</text>")
+    }
+    @foreach (var n in web.Nodes)
+    {
+        var i = n.Item;
+        <a class="@Class(i)" data-find="@i.Finds" href="@To(i)" data-panel aria-current="@(At.Open == i.Key ? "true" : null)" aria-label="@Say(i)">
+            <rect x="@n.X" y="@n.Y" width="@n.Wide" height="@FoodWeb.Tall" rx="@(i.Meal is null ? 10 : 22)" />
+            <path class="is" transform="translate(@(n.X + 11) @(n.Y + 13)) scale(.75)" d="@FoodStateLine.ShapeOf(i.State, i.Named)" />
+            @((MarkupString)$"<text x=\"{n.X + 35}\" y=\"{n.Y + 27}\">{(i.Meal is null ? "" : "<tspan class=\"kind\">Meal </tspan>")}{System.Net.WebUtility.HtmlEncode(n.Name)}</text>")
+            @if (i.Allergen)
+            {
+                <path class="alg-mark" d="M@(n.X + n.Wide - 16) @(n.Y + 17)l5 5l-5 5l-5 -5z" />
+            }
+            @if (n.Name != i.Name)
+            {
+                <title>@i.Name</title>
+            }
+        </a>
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Food> Foods { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<FoodItem> Items { get; set; } = [];
+    [Parameter, EditorRequired] public FoodsAt At { get; set; } = null!;
+    private FoodWeb web = null!;
+    private List<FoodItem> shown = [];
+    private HashSet<string> seen = [], near = [];
+    private bool chosen;
+
+    protected override void OnParametersSet()
+    {
+        web = FoodWeb.Of(Foods, Items);
+        shown = [.. Items.Where(At.Has)];
+        seen = [.. shown.Select(i => i.Key)];
+        chosen = Items.Any(i => i.Key == At.Open);
+        near = [.. web.Links.Where(Lit).SelectMany(l => (string[])[l.From.Key, l.To.Key])];
+    }
+
+    private bool Lit(FoodWeb.Link l) => l.From.Key == At.Open || l.To.Key == At.Open;
+    private string Class(FoodWeb.Link l) => "edge" + (l.To.Meal is null ? "" : " meal") + (Lit(l) ? " lit" : chosen || !seen.Contains(l.From.Key) || !seen.Contains(l.To.Key) ? " dim" : "");
+    private string Tip(FoodWeb.Link l) => Lit(l) ? "url(#tip-lit)" : "url(#tip)";
+    private string Class(FoodItem i) => $"node {i.State.ToString().ToLowerInvariant()}{(i.Meal is null ? "" : " meal")}{(seen.Contains(i.Key) ? "" : " dim")}{(near.Contains(i.Key) ? " near" : "")}";
+    private string To(FoodItem i) => (At with { Open = i.Key }).Url() + "#drawn";
+    private static string Say(FoodItem i) => $"{i.Name}: {Words.List(i.Meal is null ? "" : "meal", FoodStateLine.Say(i.State, i.Named), i.Marked.Length > 0 ? char.ToLowerInvariant(i.Marked[0]) + i.Marked[1..] : "")}";
+}

@@ -1,7 +1,7 @@
 @inject Household Home
 @* Whether it may be given, in words and a shape as well as a colour, and what that rests on. It's asked for again as one piece
    (live.js), and when it can't be, waits.js says when it was true and takes the rest away: an old count is never shown as now's. *@
-<span class="may" data-medicine="@Of.Id" data-at="@Home.ServerTime">
+<span class="may" data-medicine="@Of.Id" data-at="@Home.ServerTime" data-state="@Of.Status.State.ToString().ToLowerInvariant()">
     <small class="state">
         @if (Of.Status.State == Feeding.Contracts.V1.MedicineState.Safe)
         {
@@ -13,7 +13,8 @@
             <span>@(IsMax ? $"{Of.Status.DosesInPeriod} given in {Of.PeriodHours}h, the most is {Of.MaxDoses}. " : "")Wait until @Home.When(Of.Status.NextDoseTime)</span>
         }
     </small>
-    <small class="dosed">@Words.List(Last, IsMax || !Of.HasMaxDoses ? "" : $"{Of.Status.DosesInPeriod} of {Of.MaxDoses} in {Of.PeriodHours}h", Of.Status.NextDoseTime is { } next ? $"next in {Household.Span(Home.MinutesUntil(next))}" : "")
+    <small class="dosed">@Words.List(Last, IsMax || !Of.HasMaxDoses ? "" : $"{Of.Status.DosesInPeriod} of {Of.MaxDoses} in {Of.PeriodHours}h")@if (Of.Status.NextDoseTime is { } next)
+        {<text>, next in <time datetime="@next.ToDateTime().ToString("yyyy-MM-ddTHH:mm:ssZ")" data-until>@Household.Span(Home.MinutesUntil(next))</time></text>}
         @if (Of.HasMaxDoses)
         {
             <span class="uses" style="@Used" aria-hidden="true"></span>

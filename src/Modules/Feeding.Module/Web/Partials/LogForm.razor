@@ -1,11 +1,15 @@
 @* The form for logging something: on a page of its own, or in the sheet over any page. *@
-@if (Panel)
+@if (Panel && !Editing)
 {
     <h2 tabindex="-1">@TitleOf(Kind)</h2>
     @if (Kind == "reaction")
     {
         <PhoneFirst />
     }
+}
+@if (After)
+{
+    <p class="done" role="status"><Icon Name="check" />The meal is recorded. Now the reaction to it.</p>
 }
 @* Not fixed: a form sent and refused draws its boxes again with what was wrong. *@
 <CascadingValue Value="this">
@@ -34,6 +38,10 @@
     [Parameter] public IReadOnlyDictionary<string, string> Errors { get; set; } = Logbook.NoErrors;
     [Parameter] public int? Medicine { get; set; }
     [Parameter] public bool Panel { get; set; }
+    /// <summary>In the sheet, where it's sent when that isn't by its kind.</summary>
+    [Parameter] public string? PanelAt { get; set; }
+    /// <summary>A reaction straight after saving what it was to.</summary>
+    [Parameter] public bool After { get; set; }
     [Parameter] public EventCallback OnSave { get; set; }
     /// <summary>For changing one already recorded: where the form goes, and where Cancel does.</summary>
     [Parameter] public string? Action { get; set; }

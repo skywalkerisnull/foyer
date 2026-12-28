@@ -19,6 +19,17 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
     /// <summary>What on the timeline can be changed: a meal is logged with its foods, and is one of its own afterwards.</summary>
     public static readonly IReadOnlySet<string> Kinds = new HashSet<string>(Logbook.Kinds) { "meal" };
 
+    /// <summary>What the end of a page's address says was just done there, and what can be put back. All of what was eaten together is "gone", or has "less" in it.</summary>
+    public static (string? Said, (string Kind, int Id)? Undo) Done(string? done) => done?.Split('-') is [var how, var kind, var id] && int.TryParse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var gone)
+        ? (how, kind) switch
+        {
+            ("deleted", _) when Kinds.Contains(kind) => ($"{Marks.NameOf(kind)} deleted", (kind, gone)),
+            ("gone", "food" or "meal") => ("Solids deleted", ($"{Sittings.Kind}-{kind}", gone)),
+            ("less", "food" or "meal") => ("Saved, with less in it", ($"{Sittings.Kind}-{kind}", gone)),
+            _ => (null, null),
+        }
+        : (done switch { "saved" => "Saved", "restored" => "Restored", _ => null }, null);
+
     public Task<Open> OpenAsync(string kind, int id, CancellationToken ct) => kind switch
     {
         "feed" => ReadAsync<Feed>(kind, id, f => new(forms.Of(f), Day(f.Time), f.WithNappy ? "The nappy recorded with it goes too." : null), ct),

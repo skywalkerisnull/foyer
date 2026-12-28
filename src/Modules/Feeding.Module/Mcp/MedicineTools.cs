@@ -114,17 +114,18 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     [McpServerTool(Name = "change_formula_settings", Title = "Change the formula guide's settings", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes how the formula guide works out a feed. Only what's given changes.")]
     public async Task<string> Formula([Description("1 to 24. Leave out when saying the hours between them.")] double? feedsPerDay = null, [Description("Instead of feeds a day, 1 to 24.")] double? hoursBetweenFeeds = null, [Description("More or less than the published amount, -50 to 50.")] int? adjustmentPercent = null, [Description("1, 5 or 10.")] int? roundToMl = null,
-        [Description("Whether the amount is mentioned where a feed is logged.")] bool? suggest = null, CancellationToken ct = default)
+        [Description("Whether the amount is mentioned where a feed is logged.")] bool? suggest = null, [Description("Whether the adjustment is for expressed milk as well.")] bool? adjustExpressed = null, CancellationToken ct = default)
     {
         var settings = (await api.FormulaAsync(null, null, tell.Zone, ct)).Settings;
-        return tell.Of(await api.ChangeAsync(Fill(settings, feedsPerDay, hoursBetweenFeeds, adjustmentPercent, roundToMl, suggest), ct));
+        return tell.Of(await api.ChangeAsync(Fill(settings, feedsPerDay, hoursBetweenFeeds, adjustmentPercent, roundToMl, suggest, adjustExpressed), ct));
     }
 
-    private static FormulaSettings Fill(FormulaSettings was, double? feeds, double? hours, int? adjustment, int? round, bool? suggest)
+    private static FormulaSettings Fill(FormulaSettings was, double? feeds, double? hours, int? adjustment, int? round, bool? suggest, bool? expressed)
     {
         if (feeds is not null && hours is not null) throw new McpException("Say feeds a day or the hours between them, not both.");
         var now = was.Clone();
         (now.AdjustmentPercent, now.RoundToMl, now.Suggest) = (adjustment ?? was.AdjustmentPercent, round ?? was.RoundToMl, suggest ?? was.Suggest);
+        now.AdjustExpressed = expressed ?? was.AdjustExpressed;
         if (feeds is { } a) { now.FeedsPerDay = a; now.ClearHoursBetweenFeeds(); }
         if (hours is { } b) (now.HoursBetweenFeeds, now.FeedsPerDay) = (b, b > 0 ? 24 / b : 0);
         return now;
@@ -135,11 +136,12 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     private async Task<string?> SaysFormula(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
         var was = (await api.FormulaAsync(null, null, tell.Zone, ct)).Settings;
-        var now = Fill(was, Telling.HeldOr<double?>(call, "feedsPerDay"), Telling.HeldOr<double?>(call, "hoursBetweenFeeds"), Telling.HeldOr<int?>(call, "adjustmentPercent"), Telling.HeldOr<int?>(call, "roundToMl"), Telling.HeldOr<bool?>(call, "suggest"));
+        var now = Fill(was, Telling.HeldOr<double?>(call, "feedsPerDay"), Telling.HeldOr<double?>(call, "hoursBetweenFeeds"), Telling.HeldOr<int?>(call, "adjustmentPercent"), Telling.HeldOr<int?>(call, "roundToMl"), Telling.HeldOr<bool?>(call, "suggest"), Telling.HeldOr<bool?>(call, "adjustExpressed"));
         string[] changes =
         [
             Said("Feeds a day", Often(now), Often(was)), Said("Adjustment", $"{now.AdjustmentPercent}%", $"{was.AdjustmentPercent}%"),
             Said("To the nearest", $"{now.RoundToMl} mL", $"{was.RoundToMl} mL"), Said("Mentioned where a feed is logged", now.Suggest ? "yes" : "no", was.Suggest ? "yes" : "no"),
+            Said("The adjustment for expressed milk too", now.AdjustExpressed ? "yes" : "no", was.AdjustExpressed ? "yes" : "no"),
         ];
         return changes.All(c => c.Length == 0) ? null : $"Change how the formula guide works out a feed. {string.Join(" ", changes.Where(c => c.Length > 0))}";
 

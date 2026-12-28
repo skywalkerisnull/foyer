@@ -17,19 +17,29 @@
         {
             <tr data-name="@i.Finds">
                 <th scope="row"><FoodName Of="i" /><small><FoodMarks Of="i" Kinds="names" /></small>
-                    @if (i.Often.Length > 0)
+                    @if (Is(i) is { Length: > 0 } what)
                     {
-                        <small>@(char.ToUpperInvariant(i.Often[0]) + i.Often[1..])</small>
+                        <small>@(char.ToUpperInvariant(what[0]) + what[1..])</small>
                     }
-                    @if (i.Meal is { } meal && meal.Foods.Any(f => f.Amount.Length > 0))
+                    @if (i.Meal is { } meal)
                     {
-                        <details id="in-@i.Key"><summary>How much of each</summary><ul>@foreach (var f in meal.Foods)
+                        <details id="in-@i.Key"><summary>What's in it</summary><ul>@foreach (var f in meal.Foods)
                         {
-                            <li>@f.Name<small> @(f.Amount.Length > 0 ? f.Amount : "not said")</small></li>
+                            <li>@if (f.Deleted)
+                            {
+                                @f.Name
+                            }
+                            else
+                            {
+                                <a href="/feeding/foods/@f.FoodId">@f.Name</a>
+                            }<small> @f.Amount</small>@if (f.Allergen)
+                            {
+                                <small><b class="alg">Allergen</b></small>
+                            }</li>
                         }</ul></details>
                     }
                 </th>
-                <td><FoodStateLine Is="i.State" /></td>
+                <td><FoodStateLine Is="i.State" Named="i.Named" Within="i.Within" /></td>
                 <td>@When(i)@if (i.InOthers(Home) is { Length: > 0 } others)
                 {
                     <small>@(i.Last.Length == 0 ? char.ToUpperInvariant(others[0]) + others[1..] : others)</small>
@@ -49,5 +59,6 @@
     [Parameter, EditorRequired] public FoodsAt At { get; set; } = null!;
     private Dictionary<int, string> names = [];
     protected override void OnParametersSet() => names = Kinds.ToDictionary(k => k.Id, k => k.Name);
+    private static string Is(FoodItem i) => Words.List(i.Meal is { } meal ? $"Meal, {Words.Count(meal.Foods.Count, "food", "foods")}" : i.Tier == FoodTier.Ingredient ? "Ingredient" : "", i.Often);
     private string When(FoodItem i) => i.Last.Length == 0 ? i.Had.Length == 0 ? "Never" : "" : Home.Day(i.Last) is var day ? char.ToUpperInvariant(day[0]) + day[1..] : "";
 }

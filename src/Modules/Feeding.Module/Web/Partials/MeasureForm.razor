@@ -8,11 +8,16 @@
     }
     else
     {
-        <p class="n">Fill in what was measured.</p>
+        @if (Of.Posted["half"].Length > 0)
+        {
+            <input type="hidden" name="half" value="@Of.Posted["half"]" />
+        }
+        <p class="n" data-measures>Fill in what was measured.</p>
     }
     @foreach (var (name, label, unit, least, most, step, from) in Boxes.Where(b => !Of.Editing || Of.Posted["of"].Split(' ').Contains(b.Name)))
     {
         var was = last.GetValueOrDefault(name);
+        <div data-measure="@(Of.Editing ? null : name switch { "head_cm" => "Head", "temperature_c" => "Temp", _ => label })">
         <Field Name="@name" Label="@($"{label}, {unit}")" Unit="@unit" Least="@least" Most="@most" Step="@step" From="@(was.Figure ?? from)" Last="@was.Figure" Max="12" Hint="@(name == "weight_kg" && Of.Editing ? Worn : was.Said)" />
         @if (name == "weight_kg" && !Of.Editing)
         {
@@ -22,13 +27,14 @@
         {
             <details class="more" open="@Of.Editing"><summary>Where it was taken</summary><Choice Name="temperature_site" Label="Taken" Options="Sites" /></details>
         }
+        </div>
     }
     <When />
-    <Field Name="notes" Label="Notes" Long="true" Max="500" />
+    <Field Name="notes" Label="Notes" Long="true" Placeholder="Such as before a feed, or after a bath" Max="500" />
 </LogShell>
 
 @code {
-    private static readonly IReadOnlyList<(string Name, string Label, string Unit, string Least, string Most, string Step, string From)> Boxes =
+    internal static readonly IReadOnlyList<(string Name, string Label, string Unit, string Least, string Most, string Step, string From)> Boxes =
         [("weight_kg", "Weight", "kg", "0.3", "40", "0.05", "3.5"), ("length_cm", "Length", "cm", "20", "130", "0.5", "50"), ("head_cm", "Round the head", "cm", "15", "65", "0.1", "35"), ("temperature_c", "Temperature", "°C", "30", "45", "0.1", "36.8")];
     private static readonly IReadOnlyList<(string, string)> Clothes = [("0", "No"), ("50", "50 g"), ("100", "100 g"), ("150", "150 g"), ("200", "200 g"), ("300", "300 g")];
     private static readonly IReadOnlyList<(string, string)> Sites = [("1", "Under the arm"), ("2", "Mouth"), ("3", "Ear"), ("4", "Forehead"), ("5", "Bottom"), ("6", "No contact")];

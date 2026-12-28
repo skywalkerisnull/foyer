@@ -48,7 +48,8 @@ internal sealed class FormulaGuideGrpcService(Records records, FormulaSettingsSe
             guide.MlPerKg = guide.AgeMonths switch { < 3 => 150, < 6 => 120, _ => 100 };
             var day = (decimal)guide.WeightKg * guide.MlPerKg * (1 + guide.Settings.AdjustmentPercent / 100m);
             guide.MlPerDay = (int)decimal.Round(day, MidpointRounding.AwayFromZero);
-            guide.MlPerFeed = (int)decimal.Round(day / (decimal)guide.Settings.FeedsPerDay / guide.Settings.RoundToMl, MidpointRounding.AwayFromZero) * guide.Settings.RoundToMl;
+            guide.MlPerFeed = ForAFeed(day, guide.Settings);
+            guide.ExpressedMlPerFeed = guide.Settings.AdjustExpressed ? guide.MlPerFeed : ForAFeed((decimal)guide.WeightKg * guide.MlPerKg, guide.Settings);
         }
 
         return new() { Guide = guide };
@@ -66,11 +67,14 @@ internal sealed class FormulaGuideGrpcService(Records records, FormulaSettingsSe
         problems.ThrowIfAny();
         // What today's app has besides these stays.
         var settings = await saved.GetSettingsAsync();
+        if (sent.HasAdjustExpressed) settings.ApplyAdjustmentToEBM = sent.AdjustExpressed;
         (settings.UseCustomFeedingSchedule, settings.FeedsPerDay, settings.HoursBetweenFeeds) = sent.HasHoursBetweenFeeds ? (true, null, (decimal)sent.HoursBetweenFeeds) : (true, (decimal?)sent.FeedsPerDay, (decimal?)null);
         (settings.AdjustmentPercentage, settings.RoundToNearest, settings.ShowSuggestedPillOnFeedSheet, settings.LastUpdated) = (sent.AdjustmentPercent, sent.RoundToMl, sent.Suggest, records.Now);
         await saved.SaveSettingsAsync(settings);
         return new() { Settings = ToContract(settings) };
     }
+
+    private static int ForAFeed(decimal day, FormulaSettings s) => (int)decimal.Round(day / (decimal)s.FeedsPerDay / s.RoundToMl, MidpointRounding.AwayFromZero) * s.RoundToMl;
 
     /// <summary>Well outside what the WHO's standards have for the age, so 38 for 3.8 is caught, and a baby born early or big isn't.</summary>
     private static bool Fits(double kg, int months) => kg >= 1 + 0.3 * months && kg <= 6 + 1.2 * months;
@@ -89,7 +93,7 @@ internal sealed class FormulaGuideGrpcService(Records records, FormulaSettingsSe
         var settings = new FormulaSettings
         {
             FeedsPerDay = Math.Clamp(s.UseCustomFeedingSchedule ? (double)(s.FeedsPerDay ?? (s.HoursBetweenFeeds is > 0 and var hours ? 24 / hours : UsualFeeds)) : UsualFeeds, 1, 24),
-            AdjustmentPercent = (int)Math.Clamp(s.AdjustmentPercentage, -50, 50), RoundToMl = s.RoundToNearest is 1 or 10 ? (int)s.RoundToNearest : 5, Suggest = s.ShowSuggestedPillOnFeedSheet,
+            AdjustmentPercent = (int)Math.Clamp(s.AdjustmentPercentage, -50, 50), RoundToMl = s.RoundToNearest is 1 or 10 ? (int)s.RoundToNearest : 5, Suggest = s.ShowSuggestedPillOnFeedSheet, AdjustExpressed = s.ApplyAdjustmentToEBM,
         };
         if (s is { UseCustomFeedingSchedule: true, FeedsPerDay: null, HoursBetweenFeeds: >= 1 and <= 24 and var between }) settings.HoursBetweenFeeds = (double)between;
         return settings;
