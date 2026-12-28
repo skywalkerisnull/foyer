@@ -76,8 +76,8 @@ public partial class ShellTests(Services services)
         await api.BedAsync("Second");
         var second = await OnlyAsync();
         Assert.NotEqual(first.Stamp, second.Stamp);
-        // Nor is it the same page in another look, chosen on another phone.
-        using (var own = await foyer.ApiAsync("alex")) (await own.PutAsJsonAsync("/v1/people/me/settings/home.theme", new { value = "dark" }, Ct)).EnsureSuccessStatusCode();
+        // Nor is it the same page with its times written another way.
+        (await api.PutAsJsonAsync("/v1/settings/home.clock", new { value = "24" }, Ct)).EnsureSuccessStatusCode();
         await Arrangement.SettleAsync();
         Assert.NotEqual(second.Stamp, (await OnlyAsync()).Stamp);
 
