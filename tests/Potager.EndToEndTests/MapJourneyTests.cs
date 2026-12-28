@@ -357,6 +357,7 @@ public class MapJourneyTests(Services services, Browser browser)
         Assert.Contains((string)bed["revision"]!, await sent.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct), StringComparison.Ordinal);
         await Task.Delay(1000, Ct);
         Assert.Equal("600 500 0 300 200", await phone.WhereAsync("Box 1"));
+        await Expect(page.GetByText("Your last move wasn't saved.")).ToBeVisibleAsync();
     }
 
     [Fact]
@@ -410,7 +411,40 @@ public class MapJourneyTests(Services services, Browser browser)
     }
 
     [Fact]
-    public async Task Dragging_on_the_map_never_scrolls_the_page()
+    public async Task One_whose_size_is_known_is_moved_and_never_drawn_again()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit?add=bed");
+        await page.GetByLabel("Wide, m").FillAsync("1.67");
+        await page.GetByLabel("Long, m").FillAsync("0.87");
+        // Its outline is in the middle, where it is until it's put somewhere.
+        await phone.DragAsync(await phone.AtAsync(450, 350), await phone.AtAsync(601, 549));
+        await Expect(page.Locator("input[name='New.X']")).ToHaveValueAsync("6.00");
+        await Expect(page.Locator("input[name='New.Y']")).ToHaveValueAsync("5.50");
+        // Two fingers look closer, and leave it where it was.
+        var touch = await page.Context.NewCDPSessionAsync(page);
+        Task SendAsync(string type, params object[] points) => touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = points });
+        var (x, y) = await phone.AtAsync(450, 350);
+        await SendAsync("touchStart", new { x, y, id = 0 });
+        await SendAsync("touchMove", new { x = x + 12, y, id = 0 });
+        await SendAsync("touchStart", new { x = x + 12, y, id = 0 }, new { x = x + 60, y, id = 1 });
+        await SendAsync("touchMove", new { x = x - 10, y, id = 0 }, new { x = x + 90, y, id = 1 });
+        await SendAsync("touchEnd");
+        await Expect(page.Locator("input[name='New.X']")).ToHaveValueAsync("6.00");
+        // A tap puts it there, on another bed or not, and opens nothing.
+        var on = await phone.AtAsync(400, 380);
+        await page.Touchscreen.TapAsync((float)on.X, (float)on.Y);
+        await Expect(page.Locator("input[name='New.X']")).ToHaveValueAsync("4.00");
+        await Expect(page.GetByLabel("Wide, m")).ToHaveValueAsync("1.67");
+        await page.GetByLabel("Name").FillAsync("Back bed");
+        await Button(page, "Put it on the map").ClickAsync();
+        await phone.HasAsync("Back bed", "400 380 0 167 87");
+        Assert.Empty(phone.Problems);
+    }
+
+    [Fact]
+    public async Task Dragging_scrolls_the_page_until_the_map_is_looked_at_closer()
     {
         await using var phone = await StartAsync();
         var page = phone.Page;
@@ -418,6 +452,10 @@ public class MapJourneyTests(Services services, Browser browser)
         await phone.GoAsync("garden");
         var frame = (await page.Locator(".map .frame").BoundingBoxAsync())!;
         Assert.True(frame.Height <= 844 * 0.6 + 1, $"{frame.Height}");
+        // All of it's there to see: nothing to pan, so it's the page that goes.
+        await phone.DragAsync((195, frame.Y + frame.Height / 2.0), (195, frame.Y + frame.Height / 2.0 - 120));
+        Assert.True(await page.EvaluateAsync<int>("document.querySelector('main').scrollTop") > 0);
+        await page.EvaluateAsync("document.querySelector('main').scrollTo(0, 0)");
         await page.Locator("[data-zoom=in]").ClickAsync();
         await page.Locator("[data-zoom=in]").ClickAsync();
         var (centre, box) = ((X: frame.X + frame.Width / 2.0, Y: frame.Y + frame.Height / 2.0), await page.Locator(".map svg").First.GetAttributeAsync("viewBox"));

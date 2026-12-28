@@ -108,6 +108,17 @@ public partial class MapTests(Services services)
         await UndoAsync(api, (await LastAsync(api))!);
         Assert.Empty((await api.ReadAsync("/potager/v1/garden")).All("beds"));
 
+        // Said to be something since it was drawn, it stays; and undoing a move since doesn't bring that back round.
+        var herbs = await api.BedAsync(also: new { name = "Pot 9", kind = "BED_KIND_POT", widthCm = 40, placement = new { xCm = 200, yCm = 100 } });
+        var drawn = (await LastAsync(api))!;
+        var moved = (string)(await api.AddAsync($"/potager/v1/beds/{herbs}:place", new { placement = new { xCm = 300, yCm = 100 } }))["moveId"]!;
+        var bed = await BedAsync(api, herbs);
+        bed["note"] = "Cracked";
+        (await api.PutAsJsonAsync("/potager/v1/beds/" + herbs, bed, Ct)).EnsureSuccessStatusCode();
+        await UndoAsync(api, moved);
+        Assert.Equal(["id"], await (await api.PostAsJsonAsync($"/potager/v1/garden/moves/{drawn}:undo", new { }, Ct)).RefusedAsync());
+        Assert.Equal((200, 100, 0, 40, 40), Where(await BedAsync(api, herbs)));
+
         var pot = await api.BedAsync(also: new { name = "Pot 1", kind = "BED_KIND_POT", widthCm = 40, placement = new { xCm = 100, yCm = 100 } });
         Assert.Equal((100, 100, 0, 40, 40), Where(await BedAsync(api, pot)));
         await api.PlantingAsync("Basil", pot, 1, 30);

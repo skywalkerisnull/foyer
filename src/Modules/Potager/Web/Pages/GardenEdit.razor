@@ -27,7 +27,7 @@
                     <p class="n" id="known">Is it one of these? Its size and litres are filled in, to change if you like.</p>
                     <div class="btns known" role="group" aria-labelledby="known">@foreach (var p in Planters.Known) { <a class="btn@(p.Key == Model ? " on" : "")" href="@AreaPages.Edit(its, $"add={Add}&model={p.Key}")" aria-current="@(p.Key == Model ? "true" : null)">@p.Name</a> }</div>
                 }
-                <p class="n js">Draw it on the map with a finger, or say how big it is.</p>
+                <p class="n js">@(Numbers.Size(New!.Wide) > 0 ? "Drag it where it goes, or tap there." : "Draw it on the map with a finger, or say how big it is.")</p>
                 <form method="post" action="@AreaPages.Edit(its, "add=" + Add)" @formname="add" @onsubmit="AddAsync" data-add novalidate>
                     <AntiforgeryToken />
                     <input type="hidden" name="New.X" value="@New!.X" /><input type="hidden" name="New.Y" value="@New.Y" />
