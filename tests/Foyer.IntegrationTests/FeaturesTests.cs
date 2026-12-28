@@ -275,7 +275,8 @@ public sealed partial class FeaturesTests(Services services)
         // By its page, as a browser's sign-in opens no API and whoever has a token here isn't in.
         Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync(Page, Ct)).StatusCode);
         Assert.Equal($"/settings?saved={Rota}#{Rota}", await TickAsync(alex, Rota, false));
-        await Arrangement.SettleAsync();
+        // The part's own container asks what's new every two seconds.
+        for (var i = 0; i < 40 && (await alex.GetAsync(Page, Ct)).StatusCode != HttpStatusCode.NotFound; i++) await Task.Delay(150, Ct);
         Assert.Equal(HttpStatusCode.NotFound, (await alex.GetAsync(Page, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/chores/jobs", Ct)).StatusCode);
     }
