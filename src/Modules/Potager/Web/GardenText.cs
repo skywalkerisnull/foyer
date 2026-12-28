@@ -41,6 +41,31 @@ internal static class GardenText
     public static (SupportKind Value, string Name)[] Supports { get; } = [(SupportKind.Trellis, "Trellis"), (SupportKind.Fence, "Fence"), (SupportKind.Arch, "Arch"), (SupportKind.Stakes, "Stakes or a teepee"), (SupportKind.Wall, "Wall")];
     public static (Edge Value, string Name)[] Edges { get; } = [(Edge.North, "The north edge"), (Edge.East, "The east edge"), (Edge.South, "The south edge"), (Edge.West, "The west edge"), (Edge.Middle, "The middle")];
 
+    public static (MayClimb Value, string Name)[] Climbs { get; } = [(MayClimb.NotSaid, "Not sure"), (MayClimb.Yes, "Yes"), (MayClimb.No, "No")];
+
+    /// <summary>What goes when a bed does, besides itself: what's on it to climb, and what in other beds climbs that. Empty when there's nothing.</summary>
+    public static string Goes(IEnumerable<Support> supports, string bed)
+    {
+        List<Support> its = [.. supports.Where(s => s.BedId == bed)];
+        if (its.Count == 0) return "";
+        List<string> climbing = [.. its.SelectMany(s => s.Climbing).Select(c => $"the {JobRules.Name(c.PlantName)} in {c.BedName}").Distinct()];
+        return $"What's on it to climb goes too: {JobRules.List([.. its.Select(s => s.Name.Length > 0 ? s.Name : Of(Supports, s.Kind).ToLowerInvariant())])}.{(climbing.Count > 0 ? $" That leaves {JobRules.List(climbing)} with nothing to climb." : "")}";
+    }
+
+    /// <summary>With whether it climbs, when that's been said.</summary>
+    public static Plant Climbing(this Plant plant, bool? climbs)
+    {
+        if (climbs is { } does) plant.Climbs = does;
+        return plant;
+    }
+
+    /// <summary>With the answer to whether its plant climbs, when there's been one.</summary>
+    public static Planting Climbing(this Planting planting, bool? climbs)
+    {
+        if (climbs is { } does) planting.Climbs = does;
+        return planting;
+    }
+
     /// <summary>With what it climbs, when the page asked. Null leaves it as it is.</summary>
     public static Planting With(this Planting planting, string? support)
     {
@@ -122,3 +147,6 @@ internal static class GardenText
     public static string? Usual(IEnumerable<string> sources) => sources.GroupBy(s => s).OrderByDescending(s => s.Count()).FirstOrDefault(s => s.Count() > 1)?.Key;
     public static string From(string usual, bool all) => all ? $"From {usual}." : $"From {usual}, unless it says otherwise.";
 }
+
+/// <summary>Whether a plant needs something to climb, as a page asks it.</summary>
+public enum MayClimb { NotSaid, Yes, No }

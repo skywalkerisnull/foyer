@@ -55,7 +55,7 @@ public sealed class ShadeTests
         // As high as what climbs it, and no higher than it goes.
         Assert.Equal(90, Shade.Height(180, false, [90, 45]));
         Assert.Equal(180, Shade.Height(180, false, [250]));
-        Assert.Equal(180, Shade.Height(180, false, [90, null]));
+        Assert.Equal(180, Shade.Height(180, false, [90, 200]));
     }
 
     [Fact]
@@ -74,5 +74,17 @@ public sealed class ShadeTests
         Assert.True(Shade.Holds(new(200, 100, 200, 100), shadow, 220, 150));
         Assert.False(Shade.Holds(new(200, 100, 200, 100), shadow, 230, 150));
         Assert.False(Shade.Holds(line, default, 200, 100));
+    }
+
+    [Fact]
+    public void A_climber_shades_nothing_till_its_planted_out_then_more_as_it_grows()
+    {
+        var (planted, ready) = (new DateOnly(2026, 10, 1), new DateOnly(2026, 12, 10));
+        Assert.Equal(0, Shade.Grown(180, planted, ready, planted.AddDays(-1)));
+        Assert.Equal(0, Shade.Grown(180, planted, ready, planted));
+        Assert.Equal(90, Shade.Grown(180, planted, ready, planted.AddDays(35)));
+        Assert.Equal(180, Shade.Grown(180, planted, ready, ready.AddDays(30)));
+        // Nobody knows how long it takes.
+        Assert.Equal(180, Shade.Grown(180, planted, null, planted));
     }
 }

@@ -1,15 +1,24 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Foyer.Host.Data;
 using Foyer.Tests;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Potager.Data;
 
 namespace Potager.IntegrationTests;
 
 /// <summary>What there is to climb, where it is, what it shades, and the wind that could bring it down.</summary>
-public sealed class SupportTests(Services services)
+public sealed partial class SupportTests(Services services)
 {
     private const string Supports = "/potager/v1/supports";
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
+
+    [GeneratedRegex("name=\"__RequestVerificationToken\" value=\"([^\"]+)\"")] private static partial Regex Token();
+    [GeneratedRegex("name=\"_handler\" value=\"support\"")] private static partial Regex Handler();
 
     /// <summary>A garden 9 by 6 metres, with a bed 2.4 by 1.2 in the middle of it.</summary>
     private async Task<(Arrangement Foyer, HttpClient Api, string Area, string Bed)> StartAsync(int north = 0, double? gust = null)
@@ -105,19 +114,24 @@ public sealed class SupportTests(Services services)
         var trellis = (string)(await TrellisAsync(api, bed))["id"]!;
         using var alex = await foyer.SignInAsync("alex");
         async Task<string> NewAsync(string plant) => await alex.GetStringAsync($"/potager/plantings/new?bed={bed}&plant={await api.PlantAsync(plant)}", Ct);
-        Assert.Contains($"value=\"{trellis}\" selected", await NewAsync("Beans"), StringComparison.Ordinal);
-        Assert.DoesNotContain("What it climbs", await NewAsync("Lettuce"), StringComparison.Ordinal);
-        Assert.Contains("What it climbs", await alex.GetStringAsync("/potager/plantings/new", Ct), StringComparison.Ordinal);
+        Assert.Contains($"value=\"{trellis}\" selected", await NewAsync("Cucumbers"), StringComparison.Ordinal);
+        var page = await NewAsync("Lettuce");
+        Assert.DoesNotContain($"value=\"{trellis}\" selected", page, StringComparison.Ordinal);
+        // Which are asked about, and which aren't offered any: the page's styles go by these.
+        foreach (var (plant, climbs) in new[] { ("Cucumbers", "yes"), ("Beans", "ask"), ("Lettuce", "no") }) Assert.Matches($"value=\"{await api.PlantAsync(plant)}\"[^>]*data-climbs=\"{climbs}\"", page);
 
-        // It suits a bed with something free to climb, and only that one.
+        // It's suggested for either bed, and one with nothing free to climb says so.
         await api.AddAsync("/potager/v1/plants", new { name = "Hops", chosen = true, climbs = true, sowFrom = 1, sowTo = 12, start = "START_DIRECT" });
         var bare = await api.BedAsync("Bare");
-        string[] Suit(JsonNode guide, string its) => [.. guide.All("suits").Where(s => (string)s!["bedId"]! == its).SelectMany(s => s!.All("plantNames")).Select(n => (string)n!)];
+        string[] Suit(JsonNode guide, string its, string which = "plantNames") => [.. guide.All("suits").Where(s => (string)s!["bedId"]! == its).SelectMany(s => s!.All(which)).Select(n => (string)n!)];
         var guide = await api.ReadAsync("/potager/v1/planting-guide");
         Assert.Contains("Hops", Suit(guide, bed));
-        Assert.DoesNotContain("Hops", Suit(guide, bare));
+        Assert.DoesNotContain("Hops", Suit(guide, bed, "needSupport"));
+        Assert.Contains("Hops", Suit(guide, bare));
+        Assert.Contains("Hops", Suit(guide, bare, "needSupport"));
+        Assert.Contains("hops (needs something to climb)", await alex.GetStringAsync("/potager/plants", Ct), StringComparison.Ordinal);
         await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync("Beans"), bedId = bed, supportId = trellis });
-        Assert.DoesNotContain("Hops", Suit(await api.ReadAsync("/potager/v1/planting-guide"), bed));
+        Assert.Contains("Hops", Suit(await api.ReadAsync("/potager/v1/planting-guide"), bed, "needSupport"));
         // Its page, the bed's and the search have it.
         Assert.Contains("Beans", await alex.GetStringAsync("/potager/supports/" + trellis, Ct), StringComparison.Ordinal);
         Assert.Contains("Trellis on the north edge", await alex.GetStringAsync("/potager/beds/" + bed, Ct), StringComparison.Ordinal);
@@ -131,7 +145,7 @@ public sealed class SupportTests(Services services)
         await using var _1 = foyer;
         using var _2 = api;
         var trellis = (string)(await TrellisAsync(api, bed))["id"]!;
-        var beans = await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync("Beans"), bedId = bed, supportId = trellis });
+        var beans = await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync("Beans"), bedId = bed, supportId = trellis, climbs = true });
         var id = (string)beans["id"]!;
         Assert.Equal(("Trellis on the north edge of Back fence", false), ((string)beans["supportName"]!, (bool?)beans["needsSupport"] ?? false));
         // A change that says nothing of it leaves it, and so does a phone's page from before there were any.
@@ -172,6 +186,10 @@ public sealed class SupportTests(Services services)
         var garden = await api.ReadAsync("/potager/v1/garden");
         for (var i = 0; i < 100 && (string)garden["shade"]! != "SHADE_DAY_MIDWINTER"; i++) { await Task.Delay(100, Ct); garden = await api.ReadAsync("/potager/v1/garden"); }
         Assert.Equal(shadow.ToJsonString(), garden.All("shadows").Single()!.ToJsonString());
+        // Only just sown, they shade nothing today. An earlier day's page still offers whose shade to see.
+        Assert.Empty((await api.ReadAsync("/potager/v1/garden?shade=SHADE_DAY_TODAY")).All("shadows"));
+        using var alex = await foyer.SignInAsync("alex");
+        Assert.Contains("Shade at midday, on the map", await alex.GetStringAsync("/potager/garden?on=" + Garden.Day(-3), Ct), StringComparison.Ordinal);
         Assert.Empty((await api.ReadAsync("/potager/v1/garden?shade=SHADE_DAY_OFF")).All("shadows"));
     }
 
@@ -202,5 +220,172 @@ public sealed class SupportTests(Services services)
         Assert.Equal(note, (string)(await api.ReadAsync("/potager/v1/jobs"))["wind"]!);
         // The garden on another day has nothing of today's wind.
         Assert.Empty((await api.ReadAsync("/potager/v1/garden?on=" + Garden.Day(-3))).All("notes"));
+    }
+
+    [Fact]
+    public async Task Beans_are_asked_about_and_the_answer_is_kept()
+    {
+        var (foyer, api, _, bed) = await StartAsync();
+        await using var _1 = foyer;
+        using var _2 = api;
+        async Task<JsonNode> BeansAsync() => (await api.ReadAsync("/potager/v1/plants")).All("plants").First(p => (string)p!["name"]! == "Beans")!;
+        async Task<JsonNode> PlantAsync(bool? climbs) => await api.AddAsync("/potager/v1/plantings", climbs is { } does ? new { plantId = await api.PlantAsync("Beans"), bedId = bed, climbs = does } : new { plantId = await api.PlantAsync("Beans"), bedId = bed });
+        var before = await BeansAsync();
+        Assert.Null(before["climbs"]);
+        Assert.False((bool?)(await PlantAsync(null))["needsSupport"] ?? false);
+        Assert.Null((await BeansAsync())["climbs"]);
+        Assert.True((bool)(await PlantAsync(true))["needsSupport"]!);
+        // The first to say it is kept.
+        await PlantAsync(false);
+        var now = await BeansAsync();
+        Assert.True((bool)now["climbs"]!);
+        // A plant's page open meanwhile is out of date.
+        var one = "/potager/v1/plants/" + now["id"];
+        Assert.Equal(["revision"], await (await api.PutAsJsonAsync(one, before, Ct)).RefusedAsync());
+
+        // From a page opened before there were any, nothing is said of either, and they stay.
+        now["heightCm"] = 220;
+        now = (await (await api.PutAsJsonAsync(one, now, Ct)).Content.ReadFromJsonAsync<JsonNode>(Ct))!;
+        now.AsObject().Remove("climbs");
+        now.AsObject().Remove("heightCm");
+        (await api.PutAsJsonAsync(one, now, Ct)).EnsureSuccessStatusCode();
+        now = await BeansAsync();
+        Assert.Equal((true, 220), ((bool)now["climbs"]!, (int)now["heightCm"]!));
+    }
+
+    [Fact]
+    public async Task A_new_garden_knows_what_climbs_and_asks_of_beans()
+    {
+        var (foyer, api, _, _) = await StartAsync();
+        await using var _1 = foyer;
+        using var _2 = api;
+        var plants = (await api.ReadAsync("/potager/v1/plants")).All("plants");
+        Assert.Equal(["Cucumbers", "Snow peas", "Tomatoes"], plants.Where(p => (bool?)p!["climbs"] == true).Select(p => (string)p!["name"]!).Order());
+        Assert.Equal(["Beans"], plants.Where(p => p!["climbs"] is null).Select(p => (string)p!["name"]!));
+        Assert.Equal(180, (int)plants.First(p => (string)p!["name"]! == "Tomatoes")!["heightCm"]!);
+    }
+
+    [Fact]
+    public async Task In_a_garden_in_use_nothing_is_said_of_whats_growing_and_the_next_is_asked_about()
+    {
+        var database = await services.NewDatabaseAsync();
+        await using (var home = new HomeDbContext(new DbContextOptionsBuilder<HomeDbContext>().UseNpgsql(database, n => n.MigrationsHistoryTable("__migrations", HomeDbContext.Schema)).Options)) await home.GetService<IMigrator>().MigrateAsync(cancellationToken: Ct);
+        await using (var db = new PotagerDbContext(new DbContextOptionsBuilder<PotagerDbContext>().UseNpgsql(database, n => n.MigrationsHistoryTable("__migrations", PotagerDbContext.Schema)).Options))
+        {
+            await db.GetService<IMigrator>().MigrateAsync(db.Database.GetMigrations().Single(m => m.EndsWith("_Figures", StringComparison.Ordinal)), Ct);
+            await db.Database.ExecuteSqlRawAsync("""
+                INSERT INTO potager.beds (id, name, name_key, kind, size, sun, note, added_at, updated_at) VALUES ('0190a000-0000-7000-8000-000000000001', 'Back', 'back', 1, '', 0, '', now(), now());
+                UPDATE potager.plants SET name = 'Bush beans', name_key = 'bush beans' WHERE key = 'beans';
+                INSERT INTO potager.plantings (id, plant_id, bed_id, started_on, start, outcome, note, variety, came_up, layout, added_at, updated_at)
+                    SELECT gen_random_uuid(), id, '0190a000-0000-7000-8000-000000000001', current_date - 40, 1, 0, '', '', 0, 0, now(), now() FROM potager.plants WHERE key IN ('beans', 'cucumbers');
+                """, Ct);
+        }
+
+        await using var foyer = await Arrangement.StartOnAsync(database, services, false, ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], Arrangement.NoRounds);
+        using var api = await foyer.ApiAsync("parent");
+        var plants = (await api.ReadAsync("/potager/v1/plants")).All("plants");
+        Assert.Equal(["Bush beans", "Cucumbers", "Snow peas", "Tomatoes"], plants.Where(p => p!["climbs"] is null).Select(p => (string)p!["name"]!).Order());
+        Assert.Equal(0, (int?)plants.First(p => (string)p!["name"]! == "Tomatoes")!["heightCm"] ?? 0);
+        var next = await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync("Cucumbers"), bedId = "0190a000-0000-7000-8000-000000000001", start = "START_DIRECT", climbs = true });
+        Assert.True((bool)next["needsSupport"]!);
+        // Those there already stay quiet, though now it's known that they climb.
+        var old = (await api.ReadAsync("/potager/v1/plantings")).All("plantings").Where(p => (string)p!["id"]! != (string)next["id"]!).ToList();
+        Assert.Equal(2, old.Count);
+        Assert.All(old, p => Assert.DoesNotContain(Warnings(p!), w => w.Contains("climb", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Its_added_once_with_what_its_for_or_not_at_all()
+    {
+        var (foyer, api, _, bed) = await StartAsync();
+        await using var _1 = foyer;
+        using var _2 = api;
+        var beans = (string)(await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync("Beans"), bedId = bed, climbs = true }))["id"]!;
+        var id = Guid.CreateVersion7().ToString();
+        object Trellis(int height) => new { id, kind = "SUPPORT_KIND_TRELLIS", bedId = bed, along = "EDGE_NORTH", heightCm = height };
+        for (var i = 0; i < 2; i++) Assert.Equal(id, (string)(await api.AddAsync($"{Supports}?planting_id={beans}", Trellis(180)))["id"]!);
+        Assert.Single((await api.ReadAsync(Supports)).All("supports"));
+        Assert.Equal(id, (string)(await PlantingAsync(api, beans))["supportId"]!);
+        Assert.Equal(["id"], await (await api.PostAsJsonAsync(Supports, Trellis(200), Ct)).RefusedAsync());
+        // Gone, or up something already: nothing is added.
+        foreach (var planting in new[] { beans, Guid.NewGuid().ToString() })
+            Assert.Equal(["planting_id"], await (await api.PostAsJsonAsync($"{Supports}?planting_id={planting}", new { kind = "SUPPORT_KIND_ARCH", bedId = bed, along = "EDGE_SOUTH", heightCm = 180 }, Ct)).RefusedAsync());
+        Assert.Single((await api.ReadAsync(Supports)).All("supports"));
+
+        // A planting sent again with another support isn't the same one.
+        var other = (string)(await TrellisAsync(api, bed, "EDGE_SOUTH"))["id"]!;
+        var sent = Guid.CreateVersion7().ToString();
+        await api.AddAsync("/potager/v1/plantings", new { id = sent, plantId = await api.PlantAsync("Beans"), bedId = bed, supportId = id });
+        Assert.Equal(["id"], await (await api.PostAsJsonAsync("/potager/v1/plantings", new { id = sent, plantId = await api.PlantAsync("Beans"), bedId = bed, supportId = other }, Ct)).RefusedAsync());
+    }
+
+    [Fact]
+    public async Task The_page_says_whats_wrong_and_leaves_it_where_it_is()
+    {
+        var (foyer, api, _, bed) = await StartAsync();
+        await using var _1 = foyer;
+        using var _2 = api;
+        using var alex = await foyer.SignInAsync("alex");
+        async Task<string> PostAsync(string path, Dictionary<string, string> fields, string? page = null)
+        {
+            page ??= await alex.GetStringAsync(path, Ct);
+            Assert.Matches(Handler(), page);
+            (fields["__RequestVerificationToken"], fields["_handler"]) = (Token().Match(page).Groups[1].Value, "support");
+            using var form = new FormUrlEncodedContent(fields);
+            using var answer = await alex.PostAsync(path, form, Ct);
+            Assert.True((int)answer.StatusCode < 400, answer.StatusCode.ToString());
+            return WebUtility.HtmlDecode(await answer.Content.ReadAsStringAsync(Ct));
+        }
+
+        static string Value(string page, string name) => Regex.Match(page, $"name=\"Form\\.{name}\" value=\"([^\"]*)\"").Groups[1].Value;
+        var id = (string)(await TrellisAsync(api, bed))["id"]!;
+        var open = await alex.GetStringAsync("/potager/supports/" + id, Ct);
+        Dictionary<string, string> Higher(string high) => new() { ["Form.Revision"] = Value(open, "Revision"), ["Form.Kind"] = "Trellis", ["Form.Where"] = bed, ["Form.WasWhere"] = Value(open, "WasWhere"), ["Form.Along"] = "North", ["Form.WasAlong"] = Value(open, "WasAlong"), ["Form.High"] = high };
+        // Turned while the page was open: only the height changes, and the trellis stays along the side it's on.
+        await api.AddAsync($"/potager/v1/beds/{bed}:place", new { placement = new { xCm = 300, yCm = 300, turnDeg = 90 } });
+        await PostAsync("/potager/supports/" + id, Higher("2.10"), open);
+        var now = await OneAsync(api, id);
+        Assert.Equal(("EDGE_EAST", 210), ((string)now["along"]!, (int)now["heightCm"]!));
+        // And off the map, or made round.
+        await api.AddAsync($"/potager/v1/beds/{bed}:place", new { });
+        open = await alex.GetStringAsync("/potager/supports/" + id, Ct);
+        var off = Higher("2.20");
+        off["Form.Along"] = "Unspecified";
+        await PostAsync("/potager/supports/" + id, off, open);
+        Assert.Equal(220, (int)(await OneAsync(api, id))["heightCm"]!);
+        var pot = await api.BedAsync(also: new { name = "Pot", kind = "BED_KIND_POT", shape = "BED_SHAPE_ROUND", widthCm = 40 });
+        await PostAsync("/potager/supports/new", new() { ["Form.Id"] = Guid.CreateVersion7().ToString(), ["Form.Kind"] = "Stakes", ["Form.Where"] = pot, ["Form.Along"] = "North", ["Form.High"] = "1.5" });
+        Assert.Equal(2, (await api.ReadAsync(Supports)).All("supports").Count);
+
+        // What it was for is removed meanwhile: it says so, and sent again it's added once, by itself.
+        var gone = Guid.NewGuid().ToString();
+        var path = $"/potager/supports/new?bed={bed}&planting={gone}";
+        Dictionary<string, string> fields = new() { ["Form.Id"] = Guid.CreateVersion7().ToString(), ["Form.For"] = gone, ["Form.Kind"] = "Arch", ["Form.Where"] = bed, ["Form.Along"] = "Middle", ["Form.High"] = "2" };
+        var said = await PostAsync(path, fields);
+        Assert.Contains("has been finished or removed. Save again", said, StringComparison.Ordinal);
+        Assert.Equal(("", fields["Form.Id"]), (Value(said, "For"), Value(said, "Id")));
+        fields["Form.For"] = "";
+        await PostAsync(path, fields);
+        Assert.Equal(3, (await api.ReadAsync(Supports)).All("supports").Count);
+    }
+
+    [Fact]
+    public async Task Whats_moved_leaves_its_trellis_and_a_removed_bed_says_what_goes()
+    {
+        var (foyer, api, _, bed) = await StartAsync();
+        await using var _1 = foyer;
+        using var _2 = api;
+        var (trellis, side) = ((string)(await TrellisAsync(api, bed))["id"]!, await api.BedAsync("Side bed"));
+        var beans = await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync("Beans"), bedId = bed, supportId = trellis, climbs = true });
+        beans["bedId"] = side;
+        (await api.PutAsJsonAsync("/potager/v1/plantings/" + beans["id"], beans, Ct)).EnsureSuccessStatusCode();
+        beans = await PlantingAsync(api, (string)beans["id"]!);
+        Assert.Equal(("", true), ((string?)beans["supportId"] ?? "", (bool)beans["needsSupport"]!));
+        // Said again, it does climb the one next door.
+        beans["supportId"] = trellis;
+        (await api.PutAsJsonAsync("/potager/v1/plantings/" + beans["id"], beans, Ct)).EnsureSuccessStatusCode();
+        using var alex = await foyer.SignInAsync("alex");
+        Assert.Contains("What's on it to climb goes too: trellis. That leaves the beans in Side bed with nothing to climb.", WebUtility.HtmlDecode(await alex.GetStringAsync($"/potager/beds/{bed}/edit", Ct)), StringComparison.Ordinal);
+        Assert.DoesNotContain("goes too", WebUtility.HtmlDecode(await alex.GetStringAsync($"/potager/beds/{side}/edit", Ct)), StringComparison.Ordinal);
     }
 }

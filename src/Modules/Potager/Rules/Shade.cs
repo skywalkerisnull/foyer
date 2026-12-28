@@ -44,9 +44,13 @@ public static class Shade
         return new(reach * sin, reach * cos);
     }
 
+    /// <summary>How tall it is that day: nothing before it's in the ground, then evenly up to all of it when it's ready. A guess at the way between, and all of it when nobody knows how long it takes.</summary>
+    public static int Grown(int full, DateOnly planted, DateOnly? ready, DateOnly day) =>
+        day < planted ? 0 : ready is { } by && by > day ? (int)Math.Round(full * (double)(day.DayNumber - planted.DayNumber) / (by.DayNumber - planted.DayNumber)) : full;
+
     /// <summary>What throws a shadow, and how high: the whole of it when it's solid, else as high as what's growing up it.</summary>
-    /// <param name="climbers">How tall each grows. Null where nobody has said, and then it's as high as what it climbs.</param>
-    public static int Height(int support, bool solid, IEnumerable<int?> climbers) => solid ? support : climbers.Select(c => Math.Min(c ?? support, support)).DefaultIfEmpty(0).Max();
+    /// <param name="climbers">How tall each is.</param>
+    public static int Height(int support, bool solid, IEnumerable<int> climbers) => solid ? support : climbers.Select(c => Math.Min(c, support)).DefaultIfEmpty(0).Max();
 
     /// <summary>What throws it, side on to the sun when nobody has said how long it is.</summary>
     public static Line Wide(Line line, Shadow shadow)

@@ -179,7 +179,8 @@ public sealed class PlantEntity
     public short Frost { get; set; }
     public short? SowEveryDays { get; set; }
     public short? MinSoilC { get; set; }
-    public bool Climbs { get; set; }
+    /// <summary>Null: nobody has said.</summary>
+    public bool? Climbs { get; set; }
     public short? HeightCm { get; set; }
     /// <summary>Which of the starting plants it is, whatever it's called now; null for the family's own.</summary>
     public string? Key { get; set; }
@@ -247,6 +248,8 @@ public sealed class PlantingEntity
     /// <summary>What it climbs. Null when that's nothing, or it's been removed.</summary>
     public Guid? SupportId { get; set; }
     public SupportEntity? Support { get; set; }
+    /// <summary>In the ground before there was anything here to climb, so nothing is said of its having none.</summary>
+    public bool BeforeSupports { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
     public Rules.Plot? Plot

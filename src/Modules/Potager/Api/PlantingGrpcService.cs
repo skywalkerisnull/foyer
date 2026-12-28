@@ -67,8 +67,9 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     {
         if (await db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).Include(p => p.Support!.Bed).FirstOrDefaultAsync(p => p.Id == id, ct) is not { } before) return null;
         var packetGone = before.PacketId is null && Guid.TryParse(said.PacketId, out var packet) && !await db.SeedPackets.AnyAsync(p => p.Id == packet, ct);
+        var supportGone = before.SupportId is null && Guid.TryParse(said.SupportId, out var support) && !await db.Supports.AnyAsync(s => s.Id == support, ct);
         var same = (said.PlantId.Length == 0 || (Guid.TryParse(said.PlantId, out var plant) && plant == before.PlantId)) && (packetGone || said.PacketId == (before.PacketId?.ToString() ?? "")) && Guid.TryParse(said.BedId, out var bed) && bed == before.BedId
-            && (said.StartedOn.Length == 0 || said.StartedOn == before.StartedOn.Day()) && said.Note.Trim() == before.Note
+            && (!said.HasSupportId || said.SupportId == (before.SupportId?.ToString() ?? "") || supportGone) && (said.StartedOn.Length == 0 || said.StartedOn == before.StartedOn.Day()) && said.Note.Trim() == before.Note
             && (said.Patch is null || before.Plot is not { } plot || said.Patch.Equals(BedPlots.ToContract(plot)));
         if (!same) Problems.Throw("id", "That one's already saved. Save again to record this as well.");
         return before;
@@ -186,6 +187,8 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
             problems.Check(support is not null || said.SupportId.Length == 0, "support_id", Gone);
         }
 
+        // What it climbed in the bed it was in doesn't come with it.
+        if (!add && bed is not null && bed.Id != planting.BedId && support?.Id == planting.SupportId && support?.BedId == planting.BedId) support = null;
         var plot = Place(planting, said, bed, problems, add);
         problems.Check(Enum.IsDefined(said.Layout), "layout", "Choose a block or rows.");
         var (spacing, rows, count) = (problems.Number(said.SpacingCm, "spacing_cm", 500), problems.Number(said.RowSpacingCm, "row_spacing_cm", 500), (int?)problems.Number(said.Count, "count", Fit.Most));
@@ -203,6 +206,14 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         problems.Check(Enum.IsDefined(said.PacketLeft), "packet_left", "Say how much is left.");
         var used = add ? problems.Number(said.SeedsUsed, "seeds_used", 10_000) : null;
         problems.Throw();
+
+        if (add && said.HasClimbs && plant!.Climbs is null)
+        {
+            // The first to say it is kept, and a page of the plant open meanwhile is out of date.
+            var at = MapPlaces.After(plant.UpdatedAt, clock.Now);
+            await db.Plants.Where(p => p.Id == plant.Id && p.Climbs == null).ExecuteUpdateAsync(s => s.SetProperty(p => p.Climbs, said.Climbs).SetProperty(p => p.UpdatedAt, at), ct);
+            await db.Entry(plant).ReloadAsync(ct);
+        }
 
         (planting.Plant, planting.PlantId, planting.Bed, planting.BedId) = (plant!, plant!.Id, bed, bed?.Id);
         (planting.Support, planting.SupportId) = (support, support?.Id);

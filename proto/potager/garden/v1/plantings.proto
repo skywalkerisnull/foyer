@@ -137,6 +137,8 @@ message Planting {
   string support_name = 28;
   // It climbs, it's past being a seedling in a tray, and it has nothing to climb. Output only, while it's growing.
   bool needs_support = 29;
+  // Whether its plant needs something to climb, for one nobody has said it of: kept with the plant. Passed over where it's known. Only when it's added.
+  optional bool climbs = 30;
 }
 
 message ListPlantingsRequest {

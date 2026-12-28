@@ -41,4 +41,12 @@ public sealed class StrongWindTests
         Assert.Equal("", Says(1, 60, 24, (30, 70)));
         Assert.StartsWith("Strong wind tomorrow", Says(1, 60, 36, (30, 70)), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Past_tomorrow_its_the_day_by_name()
+    {
+        var day = TimeZoneInfo.ConvertTime(Now, Home).AddDays(2).DayOfWeek;
+        Assert.StartsWith($"Strong wind on {day} afternoon (", Says(1, 60, 72, (52, 70)), StringComparison.Ordinal);
+        Assert.StartsWith($"Strong wind early on {day} (", Says(1, 60, 72, (39, 70)), StringComparison.Ordinal);
+    }
 }

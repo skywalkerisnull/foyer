@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Potager.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261228195127_Supports : Migration
+public partial class _20261228200701_Supports : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -16,8 +16,7 @@ public partial class _20261228195127_Supports : Migration
             schema: "potager",
             table: "plants",
             type: "boolean",
-            nullable: false,
-            defaultValue: false);
+            nullable: true);
 
         migrationBuilder.AddColumn<short>(
             name: "height_cm",
@@ -25,6 +24,14 @@ public partial class _20261228195127_Supports : Migration
             table: "plants",
             type: "smallint",
             nullable: true);
+
+        migrationBuilder.AddColumn<bool>(
+            name: "before_supports",
+            schema: "potager",
+            table: "plantings",
+            type: "boolean",
+            nullable: false,
+            defaultValue: false);
 
         migrationBuilder.AddColumn<Guid>(
             name: "support_id",
@@ -104,10 +111,15 @@ public partial class _20261228195127_Supports : Migration
             principalColumn: "id",
             onDelete: ReferentialAction.SetNull);
 
-        // How tall the rest grow isn't known, and then it's as tall as what they climb.
+        // A family's own plants, and beans, which may be bush, are asked about when they're next planted.
+        // In a garden in use so are the others that climb, and nothing is said of what's already growing.
         migrationBuilder.Sql("""
-            UPDATE potager.plants SET climbs = true WHERE key IN ('beans', 'cucumbers', 'snow peas', 'tomatoes');
-            UPDATE potager.plants SET height_cm = 180 WHERE key = 'tomatoes';
+            CREATE TEMP TABLE in_use ON COMMIT DROP AS SELECT 1 WHERE EXISTS (SELECT 1 FROM potager.beds) OR EXISTS (SELECT 1 FROM potager.plantings) OR EXISTS (SELECT 1 FROM potager.harvests) OR EXISTS (SELECT 1 FROM potager.seed_packets) OR EXISTS (SELECT 1 FROM potager.plants WHERE chosen);
+            UPDATE potager.plants SET climbs = false WHERE key NOT IN ('beans', 'cucumbers', 'snow peas', 'tomatoes');
+            UPDATE potager.plants SET climbs = true WHERE key IN ('cucumbers', 'snow peas', 'tomatoes') AND NOT EXISTS (SELECT 1 FROM in_use);
+            UPDATE potager.plants SET height_cm = 180 WHERE key = 'tomatoes' AND NOT EXISTS (SELECT 1 FROM in_use);
+            UPDATE potager.plantings SET before_supports = true WHERE finished_on IS NULL;
+            DROP TABLE in_use;
             """);
     }
 
@@ -137,6 +149,11 @@ public partial class _20261228195127_Supports : Migration
             name: "height_cm",
             schema: "potager",
             table: "plants");
+
+        migrationBuilder.DropColumn(
+            name: "before_supports",
+            schema: "potager",
+            table: "plantings");
 
         migrationBuilder.DropColumn(
             name: "support_id",

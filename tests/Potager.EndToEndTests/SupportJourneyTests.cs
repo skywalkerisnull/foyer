@@ -31,6 +31,17 @@ public partial class MapJourneyTests
         await phone.DragAsync(await phone.AtAsync(700, 550), await phone.AtAsync(500, 550));
         Assert.Equal(first, Metres(await page.Locator("#x1").InputValueAsync()));
         Assert.InRange(Metres(await page.Locator("#x2").InputValueAsync()), 4.8, 5.2);
+        // Away from both ends, it moves the map and not the line. Undo goes back one drag at a time.
+        var second = await page.Locator("#x2").InputValueAsync();
+        await phone.DragAsync(await phone.AtAsync(300, 200), await phone.AtAsync(400, 300));
+        Assert.Equal((first, second), (Metres(await page.Locator("#x1").InputValueAsync()), await page.Locator("#x2").InputValueAsync()));
+        var undo = page.GetByRole(AriaRole.Button, new() { Name = "Undo" });
+        await undo.TapAsync();
+        Assert.InRange(Metres(await page.Locator("#x2").InputValueAsync()), 6.8, 7.2);
+        await undo.TapAsync();
+        await Expect(page.Locator("#x1")).ToHaveValueAsync("");
+        await Expect(undo).ToBeDisabledAsync();
+        await phone.DragAsync(await phone.AtAsync(100, 550), await phone.AtAsync(500, 550));
         await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).TapAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "To climb" })).ToBeVisibleAsync();
         var fence = Assert.Single(await SupportsAsync(phone.Api));
@@ -48,8 +59,17 @@ public partial class MapJourneyTests
         await using var phone = await StartAsync(script);
         var (api, page) = (phone.Api, phone.Page);
         var bed = (string)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]![0]!["id"]!;
-        var beans = (string)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/plants", Ct))!["plants"]!.AsArray().First(p => (string)p!["name"]! == "Beans")!["id"]!;
-        await AddAsync(api, "plantings", new { plantId = beans, bedId = bed });
+        var plants = (await api.GetFromJsonAsync<JsonNode>("/potager/v1/plants", Ct))!["plants"]!.AsArray();
+        string Plant(string name) => (string)plants.First(p => (string)p!["name"]! == name)!["id"]!;
+        // Asked of beans, and of nothing that's known to climb or not to.
+        await phone.GoAsync("plantings/new?bed=" + bed);
+        var asked = page.GetByRole(AriaRole.Group, new() { Name = "Does it need something to climb?" });
+        await page.Locator("#plant").SelectOptionAsync(Plant("Lettuce"));
+        await Expect(asked).ToBeHiddenAsync();
+        await page.Locator("#plant").SelectOptionAsync(Plant("Beans"));
+        await asked.GetByText("Yes", new() { Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Add something to climb" })).ToBeVisibleAsync();
         var planting = (string)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/plantings", Ct))!["plantings"]![0]!["id"]!;
         await phone.GoAsync("plantings/" + planting);
         await page.GetByRole(AriaRole.Link, new() { Name = "Add something to climb" }).ClickAsync();

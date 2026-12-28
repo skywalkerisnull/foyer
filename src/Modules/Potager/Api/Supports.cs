@@ -9,7 +9,8 @@ namespace Potager.Api;
 /// <param name="All">Those on a bed with it.</param>
 /// <param name="Growing">Everything in the ground, with its plant and bed.</param>
 /// <param name="Latitude">Null: nobody has said where home is, and then nothing is said of shade.</param>
-internal sealed record SupportsNow(IReadOnlyList<SupportEntity> All, IReadOnlyList<PlantingEntity> Growing, AreaNames Areas, double? Latitude)
+/// <param name="TrayWeeks">How long seedlings are in their tray.</param>
+internal sealed record SupportsNow(IReadOnlyList<SupportEntity> All, IReadOnlyList<PlantingEntity> Growing, AreaNames Areas, double? Latitude, int TrayWeeks)
 {
     /// <summary>How often through a season the sun is looked at.</summary>
     private const int Step = 7;
@@ -20,10 +21,15 @@ internal sealed record SupportsNow(IReadOnlyList<SupportEntity> All, IReadOnlyLi
 
     private static bool Solid(SupportEntity s) => s.BlocksSun || s.Kind == (short)SupportKind.Wall;
 
-    private int Height(SupportEntity s) => Shade.Height(s.HeightCm, Solid(s), On(s).Select(p => (int?)p.Plant.HeightCm));
+    /// <summary>The day it's in the ground.</summary>
+    public static DateOnly OutOn(PlantingEntity p, int trayWeeks) => p.Start == (short)Start.Tray ? p.StartedOn.AddDays(7 * trayWeeks) : p.StartedOn;
 
-    public Shadow? ShadowOf(SupportEntity support, DateOnly day) =>
-        Latitude is { } latitude && SupportText.Ends(support) is not null && Areas.All.FirstOrDefault(a => a.Id == SupportText.AreaOf(support)) is { } area && Height(support) is > 0 and var height
+    private int Height(SupportEntity s, DateOnly? on) => Shade.Height(s.HeightCm, Solid(s), On(s).Select(p => (int)(p.Plant.HeightCm ?? s.HeightCm) is var full && on is { } day ? Shade.Grown(full, OutOn(p, TrayWeeks), p.ReadyOn, day) : full));
+
+    /// <param name="day">Whose sun.</param>
+    /// <param name="grown">The day whose growth, or null for all there'll be of it.</param>
+    public Shadow? ShadowOf(SupportEntity support, DateOnly day, DateOnly? grown) =>
+        Latitude is { } latitude && SupportText.Ends(support) is not null && Areas.All.FirstOrDefault(a => a.Id == SupportText.AreaOf(support)) is { } area && Height(support, grown) is > 0 and var height
             && Shade.Of(height, latitude, day, area.NorthDeg) is { Length: >= 1 } shadow ? shadow : null;
 
     /// <summary>What to say of shade to one that's growing: what may shade it before it's ready, and what it may shade where it climbs.</summary>
@@ -45,7 +51,7 @@ internal sealed record SupportsNow(IReadOnlyList<SupportEntity> All, IReadOnlyLi
         var to = planting.ReadyOn is { } ready && ready > from ? ready : from;
         for (var day = from; day < to; day = day.AddDays(Step)) if (Holds(day)) return true;
         return Holds(to);
-        bool Holds(DateOnly day) => ShadowOf(support, day) is { } shadow && Shade.Holds(line, shadow, at.X, at.Y);
+        bool Holds(DateOnly day) => ShadowOf(support, day, day) is { } shadow && Shade.Holds(line, shadow, at.X, at.Y);
     }
 
     /// <summary>The middle of its place, on the map. Null when that isn't known.</summary>
@@ -104,14 +110,16 @@ public sealed class Supports(PotagerDbContext db, GardenClock clock, IWeather we
         var plantings = db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).Where(p => p.BedId != null);
         var all = await db.Supports.AsNoTracking().Include(s => s.Bed).OrderBy(s => s.AddedAt).ThenBy(s => s.Id).ToListAsync(ct);
         // Most gardens have none, and then nothing else is needed.
-        if (all.Count == 0) return new([], [], await AreaNames.ReadAsync(db, ct), null);
+        if (all.Count == 0) return new([], [], await AreaNames.ReadAsync(db, ct), null, TrayWeeks);
         var growing = await (on is { } day ? plantings.InOn(day) : plantings.Where(p => p.FinishedOn == null)).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct);
         home ??= await weather.GetAsync(clock.Today, clock.Today, ct);
-        return new([.. all.OrderBy(s => s.Bed?.NameKey ?? "~", StringComparer.Ordinal)], growing, await AreaNames.ReadAsync(db, ct), home?.Latitude);
+        return new([.. all.OrderBy(s => s.Bed?.NameKey ?? "~", StringComparer.Ordinal)], growing, await AreaNames.ReadAsync(db, ct), home?.Latitude, TrayWeeks);
     }
 
+    private int TrayWeeks => settings.Get(GardenSettings.TrayWeeks);
+
     /// <summary>It climbs, it isn't still a seedling in a tray, and it has nothing to climb.</summary>
-    internal bool Needs(PlantingEntity p) => p is { FinishedOn: null, SupportId: null, Plant.Climbs: true } && !(p.Start == (short)Start.Tray && p.StartedOn.AddDays(7 * settings.Get(GardenSettings.TrayWeeks)) > clock.Today);
+    internal bool Needs(PlantingEntity p) => p is { FinishedOn: null, SupportId: null, BeforeSupports: false, Plant.Climbs: true } && SupportsNow.OutOn(p, TrayWeeks) <= clock.Today;
 
     /// <summary>What was asked for, or the home's choice.</summary>
     internal ShadeDay Which(ShadeDay asked) => asked != ShadeDay.Unspecified ? asked : settings.Get(GardenSettings.ShadeDay) switch { GardenSettings.Midwinter => ShadeDay.Midwinter, GardenSettings.Off => ShadeDay.Off, _ => ShadeDay.Today };

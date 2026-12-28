@@ -60,7 +60,7 @@ enum Edge {
 }
 
 message Support {
-  // Server-assigned identifier (UUID). Empty on create.
+  // Identifier (UUID). On create, empty or the caller's own: sent twice under that, it's added once.
   string id = 1;
   // Up to 60 characters. Empty is fine.
   string name = 2;
@@ -117,6 +117,8 @@ message ListSupportsResponse {
 
 message CreateSupportRequest {
   Support support = 1;
+  // What's growing that it's for: set to climb it in the same go. Refused, with nothing added, when that's gone or has something to climb already.
+  string planting_id = 2;
 }
 
 message CreateSupportResponse {

@@ -331,16 +331,18 @@
     return best;
   }
 
-  // Something to climb, from one end to the other. A finger on one of its ends moves that; two move the map.
+  // Something to climb, from one end to the other. Once it's drawn, a finger on one of its ends moves that, and anywhere else moves the map.
   const line = () => $('form[data-line]')?.elements, ENDS = ['X1', 'Y1', 'X2', 'Y2'], ends = () => ENDS.map(name => cm(line()['Form.' + name]));
   function lining(event) {
     if (!line()) return null;
     const were = ENDS.map(name => line()['Form.' + name].value), said = line()['Form.Where'].value, now = ends(), spot = at(event);
     const known = !now.includes(null) && said === 'area:' + map.el.dataset.area, far = [0, 2].map(i => known ? Math.hypot(now[i] - spot[0], now[i + 1] - spot[1]) : Infinity), end = Math.min(...far) < 24 * map.u ? far.indexOf(Math.min(...far)) : -1;
+    if (known && end < 0) return null;
     const held = end < 0 ? null : now.slice(2 - 2 * end, 4 - 2 * end), put = ([x, y]) => [clamp(snap(x), 0, map.w), clamp(snap(y), 0, map.l)];
     const fillIn = values => { ENDS.forEach((name, i) => { line()['Form.' + name].value = values[i]; }); lined(); };
     return {
       stop() { line()['Form.Where'].value = said; fillIn(were); },
+      done() { (map.lines ??= []).push([said, were]); undoing(); },
       move(finger) {
         const to = put(at(finger)), from = held ?? put(spot);
         line()['Form.Where'].value = 'area:' + map.el.dataset.area;
@@ -348,9 +350,20 @@
       },
     };
   }
+  const undoing = () => { const undo = $('[data-unline]'); if (undo) undo.disabled = !map?.lines?.length; };
+  addEventListener('click', event => {
+    if (!event.target.closest?.('[data-unline]') || !map?.lines?.length || !line()) return;
+    const [said, were] = map.lines.pop();
+    line()['Form.Where'].value = said;
+    ENDS.forEach((name, i) => { line()['Form.' + name].value = were[i]; });
+    lined();
+    undoing();
+  });
   function lined() {
     const its = map?.line && $('[data-drawn]', map.svg), [x1, y1, x2, y2] = its ? ends() : [];
-    if (!its || [x1, y1, x2, y2].includes(null)) return;
+    if (!its) return;
+    its.style.display = [x1, y1, x2, y2].includes(null) ? 'none' : '';
+    if (its.style.display) return;
     // As Web/Parts/GardenMap.Drawn has it.
     const first = its.firstElementChild, tent = x1 === x2 && y1 === y2, d = `M${x1} ${y1}L${x2} ${y2}`;
     first.setAttribute('class', tent ? 'tent' : '');

@@ -15,9 +15,10 @@ public static class StrongWind
         var strong = weather.Hours.Where(h => h.At > now && h.At <= now.AddHours(ahead) && h.GustKmh >= gust).OrderBy(h => h.At).ToList();
         if (strong.Count == 0) return "";
         var (first, today) = (TimeZoneInfo.ConvertTime(strong[0].At.AddHours(-1), home), DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, home).DateTime));
-        var tomorrow = DateOnly.FromDateTime(first.DateTime) > today;
-        var when = (first.Hour, tomorrow) switch
+        var days = DateOnly.FromDateTime(first.DateTime).DayNumber - today.DayNumber;
+        var when = (first.Hour, days > 0) switch
         {
+            (var hour, _) when days > 1 => $"{(hour < 5 ? "early " : "")}on {first.DayOfWeek}{(hour < 5 ? "" : hour < 12 ? " morning" : hour < 17 ? " afternoon" : " evening")}",
             (< 5, _) => "overnight", (< 12, true) => "tomorrow morning", (< 12, false) => "this morning", (< 17, true) => "tomorrow afternoon", (< 17, false) => "this afternoon", (_, true) => "tomorrow evening", _ => "this evening",
         };
         return string.Create(CultureInfo.InvariantCulture, $"Strong wind {when} (gusts to {Math.Round(strong.Max(h => h.GustKmh!.Value), MidpointRounding.AwayFromZero):0} km/h): check ties and stakes.");

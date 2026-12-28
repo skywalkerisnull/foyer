@@ -119,7 +119,7 @@ message GetGardenResponse {
   repeated Support supports = 3;
   // At midday on the day asked for, of what's on the map and throws one. None when nobody has said where home is.
   repeated SupportShadow shadows = 4;
-  // What was asked for, or the home's choice.
+  // What was asked for, or the home's choice. Unspecified when nobody has said where home is.
   ShadeDay shade = 13;
   // Worth knowing of all of it: "Strong wind tomorrow afternoon (gusts to 70 km/h): check ties and stakes."
   repeated string notes = 11;

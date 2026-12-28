@@ -12,8 +12,8 @@ using Potager.Data;
 namespace Potager.Data.Migrations;
 
 [DbContext(typeof(PotagerDbContext))]
-[Migration("20261228195127_Supports")]
-partial class _20261228195127_Supports
+[Migration("20261228200701_Supports")]
+partial class _20261228200701_Supports
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -510,10 +510,8 @@ partial class _20261228195127_Supports
                     .HasColumnType("boolean")
                     .HasColumnName("chosen");
 
-                b.Property<bool>("Climbs")
-                    .ValueGeneratedOnAdd()
+                b.Property<bool?>("Climbs")
                     .HasColumnType("boolean")
-                    .HasDefaultValue(false)
                     .HasColumnName("climbs");
 
                 b.Property<short?>("DaysFrom")
@@ -742,6 +740,12 @@ partial class _20261228195127_Supports
                 b.Property<Guid?>("BedId")
                     .HasColumnType("uuid")
                     .HasColumnName("bed_id");
+
+                b.Property<bool>("BeforeSupports")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("before_supports");
 
                 b.Property<short>("CameUp")
                     .ValueGeneratedOnAdd()

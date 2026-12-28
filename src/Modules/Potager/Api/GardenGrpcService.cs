@@ -56,13 +56,13 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
 
     private static void AddSupports(GetGardenResponse response, SupportsNow now, ShadeDay shade, DateOnly day)
     {
-        response.Shade = shade;
+        response.Shade = now.Latitude is null ? ShadeDay.Unspecified : shade;
         response.Supports.AddRange(now.All.Select(s => SupportGrpcService.ToContract(s, now)));
         if (shade == ShadeDay.Off || now.Latitude is not { } latitude) return;
         var of = shade == ShadeDay.Midwinter ? Shade.Midwinter(latitude, day.Year) : day;
         static int Whole(double cm) => (int)Math.Round(cm, MidpointRounding.AwayFromZero);
         response.Shadows.AddRange(from s in now.All
-                                  let shadow = now.ShadowOf(s, of)
+                                  let shadow = now.ShadowOf(s, of, shade == ShadeDay.Midwinter ? null : day)
                                   where shadow is not null
                                   select new SupportShadow { SupportId = s.Id.ToString(), AcrossCm = Whole(shadow.Value.AcrossCm), DownCm = Whole(shadow.Value.DownCm), LengthCm = Whole(shadow.Value.Length) });
     }

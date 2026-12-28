@@ -76,7 +76,7 @@
             <section>
                 <h2>To climb</h2>
                 @foreach (var s in climbing) { <SupportRow Its="s" Shade="@(now.Shadows.FirstOrDefault(x => x.SupportId == s.Id) is { } shadow ? $"Shades {GardenText.Length(shadow.LengthCm)} at midday{(now.Shade == ShadeDay.Midwinter ? " at midwinter" : "")}" : "")" /> }
-                @if (area is not null && now.Credit.Length > 0)
+                @if (area is not null && now.Shade != ShadeDay.Unspecified)
                 {
                     <p class="n" id="shade">Shade at midday, on the map</p>
                     <div class="btns" role="group" aria-labelledby="shade">@foreach (var (which, name) in Shades) { <a class="btn @(which == now.Shade ? "p" : null)" href="@($"{Here}?{(now.On.Length > 0 ? $"on={now.On}&" : "")}shade={which.ToString().ToLowerInvariant()}")" aria-current="@(which == now.Shade ? "true" : null)">@name</a> }</div>

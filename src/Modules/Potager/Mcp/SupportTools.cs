@@ -28,8 +28,8 @@ internal sealed class SupportTools(PotagerClient api)
     [McpServerTool(Name = "add_support", Title = "Add something to climb", Destructive = false, OpenWorld = false), Description("Adds a trellis or the like: along an edge of a bed, or standing by itself between two points of an area. Never guess a size.")]
     public async Task<string> Add(MadeAs kind, [Description("10 to 600.")] int heightCm, [Description("The bed it's on, from list_beds.")] string? bedId = null, [Description("Which edge of the bed. Only the middle, for a round one or one that isn't on the map.")] Along? along = null,
         [Description("From get_garden_map, when it stands by itself and there's more than one.")] string? areaId = null, [Description(Ends)] int x1Cm = 0, int y1Cm = 0, int x2Cm = 0, int y2Cm = 0, [Description("Nothing gets through it. A wall always does.")] bool blocksSun = false,
-        string? name = null, string? note = null, CancellationToken ct = default) =>
-        Of(await api.SaveSupportAsync(new() { Kind = (SupportKind)kind, HeightCm = heightCm, BedId = bedId ?? "", Along = (Edge)(along ?? 0), AreaId = areaId ?? "", X1Cm = x1Cm, Y1Cm = y1Cm, X2Cm = x2Cm, Y2Cm = y2Cm, BlocksSun = blocksSun, Name = name ?? "", Note = note ?? "" }, ct));
+        [Description("What's growing that it's for, from list_plantings: it climbs this from now on.")] string? plantingId = null, string? name = null, string? note = null, CancellationToken ct = default) =>
+        Of(await api.AddSupportAsync(new() { Kind = (SupportKind)kind, HeightCm = heightCm, BedId = bedId ?? "", Along = (Edge)(along ?? 0), AreaId = areaId ?? "", X1Cm = x1Cm, Y1Cm = y1Cm, X2Cm = x2Cm, Y2Cm = y2Cm, BlocksSun = blocksSun, Name = name ?? "", Note = note ?? "" }, plantingId ?? "", ct));
 
     [Rpc("ListSupports", "UpdateSupport")]
     [McpServerTool(Name = "change_support", Title = "Change something to climb", Destructive = true, Idempotent = true, OpenWorld = false), Description("Changes a trellis or the like. Only what's given changes. With an empty bedId it stands by itself, and needs its ends.")]

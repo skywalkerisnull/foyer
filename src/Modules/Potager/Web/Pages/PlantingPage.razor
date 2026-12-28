@@ -169,7 +169,7 @@
     {
         if (may) (beds, free) = (await Api.BedsAsync(Context.RequestAborted), (await Api.GuideAsync(ct: Context.RequestAborted)).Free);
         var found = (await Api.PlantingsAsync(ct: Context.RequestAborted)).FirstOrDefault(p => p.Id == Id.ToString()) ?? throw new ApiNotFoundException();
-        if (may && (supports = await Api.SupportsAsync(Context.RequestAborted)).Count > 0) climbs = (await Api.PlantsAsync(Context.RequestAborted)).Any(p => p.Id == found.PlantId && p.Climbs);
+        if (may && (supports = await Api.SupportsAsync(Context.RequestAborted)).Count > 0) climbs = (await Api.PlantsAsync(Context.RequestAborted)).Any(p => p.Id == found.PlantId && p is { HasClimbs: true, Climbs: true });
         return found;
     }
 

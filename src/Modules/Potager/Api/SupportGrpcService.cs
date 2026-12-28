@@ -21,10 +21,40 @@ public sealed class SupportGrpcService(PotagerDbContext db, GardenClock clock, S
     [Authorize(Policy = PotagerPolicies.Plan)]
     public override async Task<CreateSupportResponse> CreateSupport(CreateSupportRequest request, ServerCallContext context)
     {
-        var support = new SupportEntity { Id = Guid.CreateVersion7(), AddedAt = clock.Now };
+        var (said, ct) = (request.Support ?? new(), context.CancellationToken);
+        var id = Guid.CreateVersion7();
+        if (said.Id.Length > 0)
+        {
+            if (!Guid.TryParse(said.Id, out id) || id == Guid.Empty) Problems.Throw("id", "That isn't an id.");
+            if (await BeforeAsync(id, said, ct) is { } before) return new() { Support = before };
+        }
+
+        var support = new SupportEntity { Id = id, AddedAt = clock.Now };
         db.Supports.Add(support);
-        await SaveAsync(support, request.Support ?? new(), context.CancellationToken);
-        return new() { Support = await AnswerAsync(support.Id, context.CancellationToken) };
+        try
+        {
+            await SaveAsync(support, said, ct, request.PlantingId);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        {
+            db.ChangeTracker.Clear();
+            return new() { Support = await BeforeAsync(id, said, ct) ?? throw Rpc.NotFound("Support") };
+        }
+
+        return new() { Support = await AnswerAsync(id, ct) };
+    }
+
+    /// <summary>The same one, sent before. Anything else under its id is refused rather than lost.</summary>
+    private async Task<Support?> BeforeAsync(Guid id, Support said, CancellationToken ct)
+    {
+        var now = await supports.NowAsync(ct);
+        if (now.All.FirstOrDefault(s => s.Id == id) is not { } its) return null;
+        var before = ToContract(its, now);
+        var there = said.BedId.Length > 0 ? said.BedId == before.BedId && (said.Along == Edge.Unspecified || said.Along == before.Along)
+            : before.BedId.Length == 0 && (said.AreaId.Length == 0 || said.AreaId == before.AreaId) && (said.X1Cm, said.Y1Cm, said.X2Cm, said.Y2Cm) == (before.X1Cm, before.Y1Cm, before.X2Cm, before.Y2Cm);
+        if (!there || Problems.Tidy(said.Name).Name != before.Name || said.Kind != before.Kind || said.HeightCm != before.HeightCm || (said.BlocksSun || said.Kind == SupportKind.Wall) != before.BlocksSun || said.Note.Trim() != before.Note)
+            Problems.Throw("id", "That one's already saved. Save again to add this as well.");
+        return before;
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -46,7 +76,8 @@ public sealed class SupportGrpcService(PotagerDbContext db, GardenClock clock, S
         return new();
     }
 
-    private async Task SaveAsync(SupportEntity support, Support said, CancellationToken ct)
+    /// <param name="planting">What's to climb it.</param>
+    private async Task SaveAsync(SupportEntity support, Support said, CancellationToken ct, string planting = "")
     {
         var problems = new Problems();
         // Held until this is saved: an area isn't made smaller, or a bed removed, under it.
@@ -77,6 +108,14 @@ public sealed class SupportGrpcService(PotagerDbContext db, GardenClock clock, S
                 problems.Check(MapGeometry.Inside(said.X2Cm, said.Y2Cm, area.WidthCm, area.LengthCm), "x2_cm", "Its other end has to be on the map.");
                 (support.BedId, support.Side, support.AreaId, support.X1Cm, support.Y1Cm, support.X2Cm, support.Y2Cm) = (null, null, area.Id, said.X1Cm, said.Y1Cm, said.X2Cm, said.Y2Cm);
             }
+        }
+
+        if (planting.Length > 0)
+        {
+            var climber = Guid.TryParse(planting, out var key) ? await db.Plantings.FromSql($"SELECT * FROM potager.plantings WHERE id = {key} FOR UPDATE").FirstOrDefaultAsync(ct) : null;
+            if (climber is not { FinishedOn: null }) problems.Add("planting_id", "What it's for has been finished or removed. Save again to add it by itself.");
+            else if (climber.SupportId is not null) problems.Add("planting_id", "What it's for has something to climb now. Save again to add this one by itself.");
+            else (climber.Support, climber.UpdatedAt) = (support, MapPlaces.After(climber.UpdatedAt, clock.Now));
         }
 
         problems.Throw();

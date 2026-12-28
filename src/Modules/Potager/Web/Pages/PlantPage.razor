@@ -52,7 +52,8 @@
                     <Field Id="frost" Label="What frost does to it" Error="@Error("frost")">
                         <select class="box" id="frost" name="Form.Frost" aria-describedby="frost-error">@foreach (var (value, name) in GardenText.Frosts) { <option value="@value" selected="@(Form.Frost == value)">@name</option> }</select>
                     </Field>
-                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.Climbs" value="true" checked="@Form.Climbs" />It needs something to climb</label></div>
+                    <Choices T="MayClimb" Legend="Does it need something to climb?" Name="Form.Climbs" Names="@(plant is { HasClimbs: true } ? GardenText.Climbs[1..] : GardenText.Climbs)" Value="Form.Climbs" Error="@Error("climbs")" />
+                    <input type="hidden" name="Form.HasTall" value="true" />
                     <Field Id="tall" Label="How tall it grows, in centimetres" Error="@Error("height_cm")">@Number("tall", "Form.Tall", Form.Tall, 2000)</Field>
                     <Field Id="soil" Label="The coldest soil its seed comes up in, in degrees" Error="@Error("min_soil_c")">@Number("soil", "Form.Soil", Form.Soil, 40)</Field>
                     <Field Id="again" Label="Days until the next lot, if it's sown again and again" Error="@Error("sow_every_days")">@Number("again", "Form.Again", Form.Again, 365)</Field>
@@ -88,12 +89,14 @@
         public string? Keeps { get; set; }
         public Family Family { get; set; }
         public Frost Frost { get; set; }
-        public bool Climbs { get; set; }
+        public MayClimb Climbs { get; set; }
         public string? Tall { get; set; }
         public string? Soil { get; set; }
         public string? Again { get; set; }
         public string? Note { get; set; }
         public string? Source { get; set; }
+        /// <summary>Its height was on the page. One opened before there was any says nothing of it.</summary>
+        [JsonIgnore] public bool HasTall { get; set; }
         [JsonIgnore] public string? Revision { get; set; }
         /// <summary>All of this as it was opened, so what's typed is known from what was there.</summary>
         [JsonIgnore] public string? Was { get; set; }
@@ -128,7 +131,7 @@
     private static Input From(Plant plant) => new()
     {
         Name = plant.Name, Chosen = plant.Chosen, Start = plant.Start, From = plant.SowFrom, To = plant.SowTo, Days = Numbers.Box(plant.DaysFrom), DaysTo = Numbers.Box(plant.DaysTo),
-        Space = Numbers.Box(plant.SpacingFromCm), SpaceTo = Numbers.Box(plant.SpacingToCm), Keeps = Numbers.Box(plant.SeedKeepsYears), Family = plant.Family, Frost = plant.Frost, Climbs = plant.Climbs, Tall = Numbers.Box(plant.HeightCm), Soil = Numbers.Box(plant.MinSoilC), Again = Numbers.Box(plant.SowEveryDays), Note = plant.Note, Source = plant.Source, Revision = plant.Revision,
+        Space = Numbers.Box(plant.SpacingFromCm), SpaceTo = Numbers.Box(plant.SpacingToCm), Keeps = Numbers.Box(plant.SeedKeepsYears), Family = plant.Family, Frost = plant.Frost, Climbs = !plant.HasClimbs ? MayClimb.NotSaid : plant.Climbs ? MayClimb.Yes : MayClimb.No, Tall = Numbers.Box(plant.HeightCm), Soil = Numbers.Box(plant.MinSoilC), Again = Numbers.Box(plant.SowEveryDays), Note = plant.Note, Source = plant.Source, Revision = plant.Revision,
     };
 
     /// <summary>The plant as it is now, with only what was typed here over it.</summary>
@@ -165,11 +168,13 @@
     {
         try
         {
-            await Api.SavePlantAsync(new Plant
+            var said = new Plant
             {
                 Id = Id?.ToString() ?? "", Name = Form!.Name ?? "", Chosen = Form.Chosen, Start = Form.Start, SowFrom = Form.From, SowTo = Form.To, DaysFrom = Numbers.Read(Form.Days), DaysTo = Numbers.Read(Form.DaysTo),
-                SpacingFromCm = Numbers.Read(Form.Space), SpacingToCm = Numbers.Read(Form.SpaceTo), SeedKeepsYears = Numbers.Read(Form.Keeps), Family = Form.Family, Frost = Form.Frost, Climbs = Form.Climbs, HeightCm = Numbers.Read(Form.Tall), MinSoilC = Numbers.Read(Form.Soil), SowEveryDays = Numbers.Read(Form.Again), Note = Form.Note ?? "", Source = Form.Source ?? "", Revision = Form.Revision ?? "",
-            }, Context.RequestAborted);
+                SpacingFromCm = Numbers.Read(Form.Space), SpacingToCm = Numbers.Read(Form.SpaceTo), SeedKeepsYears = Numbers.Read(Form.Keeps), Family = Form.Family, Frost = Form.Frost, MinSoilC = Numbers.Read(Form.Soil), SowEveryDays = Numbers.Read(Form.Again), Note = Form.Note ?? "", Source = Form.Source ?? "", Revision = Form.Revision ?? "",
+            }.Climbing(Form.Climbs == MayClimb.NotSaid ? null : Form.Climbs == MayClimb.Yes);
+            if (Form.HasTall) said.HeightCm = Numbers.Read(Form.Tall);
+            await Api.SavePlantAsync(said, Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {

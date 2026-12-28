@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228195127_Supports";
+    public override string LastMigrationId => "20261228200701_Supports";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -512,10 +512,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("chosen");
 
-                b.Property<bool>("Climbs")
-                    .ValueGeneratedOnAdd()
+                b.Property<bool?>("Climbs")
                     .HasColumnType("boolean")
-                    .HasDefaultValue(false)
                     .HasColumnName("climbs");
 
                 b.Property<short?>("DaysFrom")
@@ -744,6 +742,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("BedId")
                     .HasColumnType("uuid")
                     .HasColumnName("bed_id");
+
+                b.Property<bool>("BeforeSupports")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("before_supports");
 
                 b.Property<short>("CameUp")
                     .ValueGeneratedOnAdd()
