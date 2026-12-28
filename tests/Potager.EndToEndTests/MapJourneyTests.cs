@@ -351,6 +351,60 @@ public class MapJourneyTests(Services services, Browser browser)
         await phone.HasAsync("Box 1", "305 300 0 300 200");
     }
 
+    /// <summary>The bell and search swap the page in, which no page being left is told of.</summary>
+    [Theory]
+    [InlineData("/search")]
+    [InlineData("/attention")]
+    public async Task What_the_arrows_did_is_sent_before_a_link_at_the_top_is_followed(string to)
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit");
+        await page.Locator("a.b").ClickAsync();
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+        await phone.StillAsync();
+        await Button(page, "Right 5 cm").ClickAsync();
+        await page.Locator($"header a[href='{to}']").ClickAsync();
+        await page.WaitForURLAsync("**" + to);
+        await phone.HasAsync("Box 1", "305 300 0 300 200");
+        Assert.Empty(phone.Problems);
+    }
+
+    /// <summary>A phone stops what a hidden page was sending, so nothing the page itself sends then gets anywhere here.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_move_just_before_the_app_is_put_away_is_sent_or_said_to_be_lost(bool lost)
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden");
+        await phone.WorkerAsync();
+        await phone.GoAsync("garden/edit");
+        await page.Locator("a.b").ClickAsync();
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+        await phone.StillAsync();
+        await page.EvaluateAsync("window.seen = on => { Object.defineProperty(document, 'hidden', { value: !on, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }");
+        if (lost)
+        {
+            var bed = (await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]![0]!;
+            await AddAsync(phone.Api, $"beds/{bed["id"]}:place", new { placement = new { xCm = 600, yCm = 500 } });
+        }
+
+        await page.RouteAsync("**/potager/garden/edit*", route => route.Request.Method == "POST" ? route.AbortAsync() : route.ContinueAsync());
+        await Button(page, "Right 5 cm").ClickAsync();
+        await page.EvaluateAsync("window.seen(false)");
+        await Task.Delay(1000, Ct);
+        Assert.Equal(lost ? "600 500 0 300 200" : "305 300 0 300 200", await phone.WhereAsync("Box 1"));
+        await page.UnrouteAllAsync();
+        await page.EvaluateAsync("window.seen(true)");
+        if (lost) await Expect(page.GetByText("Your last move wasn't saved.")).ToBeVisibleAsync();
+        await Expect(page.GetByLabel("From the left, m")).ToHaveValueAsync(lost ? "6.00" : "3.05");
+        // And it goes on from there.
+        await Button(page, "Right 5 cm").ClickAsync();
+        await phone.HasAsync("Box 1", lost ? "605 500 0 300 200" : "310 300 0 300 200");
+    }
+
     [Fact]
     public async Task What_is_sent_on_leaving_never_goes_over_someone_elses_move()
     {

@@ -179,7 +179,7 @@
     const press = target.closest('form[data-place] button');
     if (press && STEPS[press.value]) { stop(); step(...STEPS[press.value]); return; }
     // Anything else waits for what's still being sent, so it isn't lost and Undo is of that.
-    const other = target.closest('#garden-edit a[href], nav a[href], #undo, #off, #garden-edit .more button, #garden-edit .to button');
+    const other = target.closest('#garden-edit a[href], header a[href], nav a[href], #undo, #off, #garden-edit .more button, #garden-edit .to button');
     if (other && (timer || sending)) {
       stop();
       if (timer && other.id === 'undo') { putBack(); return; }
@@ -357,21 +357,38 @@
   async function unsaved() {
     let left = null;
     try { left = JSON.parse(sessionStorage.getItem(LEFT)); } catch { /* as if there were none */ }
-    if (!left || asking || foyer.offline()) return;
+    if (asking) return;
+    if (!left || foyer.offline()) { back(); return; }
     asking = true;
+    let html = null, page = null;
     try {
       await new Promise(done => setTimeout(done, 1500));
       const answer = await fetch(left.url, { cache: 'no-store', headers: { Accept: 'text/html' } });
       if (!answer.ok) return;
-      const its = $('form[data-place]', new DOMParser().parseFromString(await answer.text(), 'text/html'));
+      html = await answer.text();
+      page = new DOMParser().parseFromString(html, 'text/html');
+      const its = $('form[data-place]', page);
       sessionStorage.removeItem(LEFT);
       if (its && placed(its) !== left.was) foyer.say("Your last move wasn't saved.");
-    } catch { /* asked again on the next page */ } finally { asking = false; }
+    } catch { /* asked again on the next page */ } finally { asking = false; back(html, page); }
+  }
+  // Put away straight after a move, a phone stops what the page was sending, and may never come back to it: the worker sends it. Nothing else goes until it's known what became of that, or it
+  // would be from an old revision; then the map is had again as it is.
+  let away = false;
+  function back(html, page) {
+    if (!away) return;
+    away = sending = false;
+    const mine = form(), theirs = page && $('form[data-place]', page), same = theirs && mine && theirs.elements['Form.Id'].value === mine.elements['Form.Id'].value;
+    if (same && !again && !timer && !down.size) { htmx.swap('#garden-edit', html, { swapStyle: 'outerHTML' }, { select: '#garden-edit' }); return; }
+    if (same) heard(theirs, mine);
+    if (again) { again = false; send(); } else go();
   }
   addEventListener('pagehide', leaving);
   addEventListener('popstate', leaving, true);
-  // A phone may never come back to it, and never say so.
-  document.addEventListener('visibilitychange', () => { if (document.hidden && timer && !sending) send(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) unsaved();
+    else if (timer && !sending && form()) { leaving(); away = sending = true; }
+  });
   // As it was when it was last heard from.
   function putBack() {
     clearTimeout(timer);
@@ -388,6 +405,13 @@
   let asked = null;
   const ours = event => asked !== null && event.detail.xhr === asked;
 
+  // What the server has now, under what's been moved since.
+  function heard(theirs, mine) {
+    mine.elements['Form.Revision'].value = theirs.elements['Form.Revision'].value;
+    for (const name of ['X', 'Y', 'Wide', 'Long']) mine.elements['Form.' + name].defaultValue = theirs.elements['Form.' + name].defaultValue;
+    mine.elements['Form.Turn'].dataset.was = theirs.elements['Form.Turn'].value;
+  }
+
   document.addEventListener('htmx:beforeRequest', event => { if (event.detail.elt?.matches?.('#garden-edit form')) [sending, asked] = [true, event.detail.xhr]; });
   // After the shell's, which says whether it's an answer at all.
   document.addEventListener('htmx:beforeSwap', event => {
@@ -400,9 +424,7 @@
     // Something has been moved since this was sent, or is about to be. It stays under the finger, and goes next, from what the server has now.
     const page = new DOMParser().parseFromString(detail.serverResponse, 'text/html'), theirs = $('form[data-place]', page), mine = form();
     if (theirs && mine && !$('[data-wrong]', page) && theirs.elements['Form.Id'].value === mine.elements['Form.Id'].value) {
-      mine.elements['Form.Revision'].value = theirs.elements['Form.Revision'].value;
-      for (const name of ['X', 'Y', 'Wide', 'Long']) mine.elements['Form.' + name].defaultValue = theirs.elements['Form.' + name].defaultValue;
-      mine.elements['Form.Turn'].dataset.was = theirs.elements['Form.Turn'].value;
+      heard(theirs, mine);
       detail.shouldSwap = false;
       resend = again;
       again = false;
@@ -417,13 +439,14 @@
     if (!event.detail.successful) putBack();
     else if (resend) { resend = false; setTimeout(send); }
   });
-  document.addEventListener('htmx:afterSettle', () => {
-    setup();
+  document.addEventListener('htmx:afterSettle', () => { setup(); go(); });
+  // What was tapped while something was still being sent.
+  function go() {
     if (!after || sending || timer || again) return;
     const then = after;
     after = null;
     setTimeout(then);
-  });
+  }
 
   // What one this size would hold, in the words the server has: Rules/Planters.About.
   function guess() {
@@ -465,7 +488,7 @@
     }
   }
   addEventListener('offline', () => setTimeout(grey));
-  document.addEventListener('foyer:back', () => setTimeout(grey));
+  document.addEventListener('foyer:back', () => { setTimeout(grey); unsaved(); });
 
   foyer.onPage(() => { setup(); grey(); unsaved(); });
 })();

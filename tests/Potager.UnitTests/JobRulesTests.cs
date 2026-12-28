@@ -49,35 +49,43 @@ public class JobRulesTests
     [Fact]
     public void Boxes_to_fill_are_one_thing_that_changes_only_when_one_joins_or_runs_out()
     {
-        static Job Box(int n, int low, int? empty = null) => new() { Kind = JobKind.Fill, Title = $"Fill Box {n}", Detail = "Low", AboutId = $"{n}", Pressing = empty is not null, DueFrom = Today.AddDays(low).ToString("yyyy-MM-dd", null), WorseFrom = empty is { } e ? $"2030-01-1{e}T02:00:00Z" : "" };
-        static AttentionItem Of(params Job[] jobs) => Potager.Web.GardenAttention.Fill(jobs);
-        var one = Of(Box(1, -2));
+        static Job Box(int n, int low, int? empty = null) => new() { Kind = JobKind.Fill, Title = $"Fill Box {n}", Detail = "Low", AboutId = $"{n}", Pressing = empty is not null, SeenFrom = $"2030-01-0{low}T02:00:00Z", WorseFrom = empty is { } e ? $"2030-01-1{e}T02:00:00Z" : "" };
+        static AttentionItem Of(params Job[] jobs) => Potager.Web.GardenAttention.Fill(jobs, new(2030, 1, 9, 0, 0, 0, TimeSpan.Zero));
+        var one = Of(Box(1, 1));
         Assert.Equal(("Fill Box 1", "Low", "/potager/beds/1", "boxes"), (one.Title, one.Detail, one.Path, one.About));
-        var two = Of(Box(1, -2), Box(2, -1));
+        var two = Of(Box(1, 1), Box(2, 2));
         Assert.Equal(("Fill Box 1 and Box 2", "/potager/jobs"), (two.Title, two.Path));
-        var run = Of(Box(1, -2, 0), Box(2, -1));
+        var run = Of(Box(1, 1, 0), Box(2, 2));
         Assert.Equal("Box 1 is probably empty, by our estimate", run.Detail);
         Assert.Equal(3, new[] { one, two, run }.Select(i => i.Occasion).Distinct().Count());
         // The one that was low first is filled: nothing new to say of the other.
-        Assert.Equal(two.Occasion, Of(Box(2, -1)).Occasion);
-        Assert.Equal("Fill 9 wicking boxes", Of([.. Enumerable.Range(1, 9).Select(n => Box(n, 0))]).Title);
+        Assert.Equal(two.Occasion, Of(Box(2, 2)).Occasion);
+        Assert.Equal("Fill 9 wicking boxes", Of([.. Enumerable.Range(1, 9).Select(n => Box(n, 1))]).Title);
+
+        // Two on one day are two things.
+        Job afternoon = Box(2, 1);
+        afternoon.SeenFrom = "2030-01-01T06:00:00Z";
+        Assert.NotEqual(Of(Box(1, 1)).Occasion, Of(Box(1, 1), afternoon).Occasion);
 
         // Its first day is kept, and is today until it has been.
         Level level = new(0, Today, Today, null, null, null, false, false);
-        DueJob Due(DateOnly? low, DateTimeOffset? empty) => Assert.Single(JobRules.Due([], [], [], new Dictionary<JobKey, DateOnly>(), Today, [new(Id, "Box 1", level, LowFrom: low, EmptyFrom: empty)]));
+        DueJob Due(DateTimeOffset? low, DateTimeOffset? empty) => Assert.Single(JobRules.Due([], [], [], new Dictionary<JobKey, DateOnly>(), Today, [new(Id, "Box 1", level, LowFrom: low, EmptyFrom: empty)]));
         Assert.Equal((Today, null), (Due(null, null).From, Due(null, null).WorseFrom));
+        var first = new DateTimeOffset(Today.AddDays(-3), new(6, 0), TimeSpan.FromHours(10));
         var ran = new DateTimeOffset(2030, 1, 9, 2, 0, 0, TimeSpan.Zero);
-        Assert.Equal((Today.AddDays(-3), ran), (Due(Today.AddDays(-3), ran).From, Due(Today.AddDays(-3), ran).WorseFrom));
+        Assert.Equal((Today.AddDays(-3), ran), (Due(first, ran).From, Due(first, ran).WorseFrom));
     }
 
     [Fact]
     public void Boxes_never_filled_are_one_line_together()
     {
-        IReadOnlyList<DueJob> With(int boxes) => JobRules.Due([], [], [], new Dictionary<JobKey, DateOnly>(), Today, [.. Enumerable.Range(1, boxes).Select(n => new BoxToFill(n == 1 ? Id : Guid.NewGuid(), $"Box {n}", null, "", true))]);
+        static Guid Later(int n) => Guid.Parse($"ffffffff-0000-0000-0000-00000000000{n}");
+        IReadOnlyList<DueJob> With(int boxes) => JobRules.Due([], [], [], new Dictionary<JobKey, DateOnly>(), Today, [.. Enumerable.Range(1, boxes).Select(n => new BoxToFill(n == 1 ? Id : Later(n), $"Box {n}", null, "", true))]);
         var one = Assert.Single(With(1));
         Assert.Equal((new JobKey(JobSort.FirstFill, Id), "Say when you filled Box 1", false), (one.Key, one.Title, one.Pressing));
+        // About the newest of them, so one more is something new.
         var nine = Assert.Single(With(9));
-        Assert.Equal((new JobKey(JobSort.FirstFill, Id), "Say when you filled your wicking boxes"), (nine.Key, nine.Title));
+        Assert.Equal((new JobKey(JobSort.FirstFill, Later(9)), "Say when you filled your wicking boxes"), (nine.Key, nine.Title));
         Assert.StartsWith("Box 1, Box 2, Box 3,", nine.Detail);
     }
 

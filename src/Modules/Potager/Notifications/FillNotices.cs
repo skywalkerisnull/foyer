@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Potager.Api;
 using Potager.Data;
@@ -17,10 +18,10 @@ public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenC
     public const string About = "boxes";
 
     /// <summary>Another when one more needs filling and when one more is probably empty, so whoever cleared it sees it again then, and not each day.</summary>
-    public static string Occasion(IEnumerable<(DateOnly From, DateTimeOffset? WorseFrom)> boxes)
+    public static string Occasion(IEnumerable<(DateTimeOffset From, DateTimeOffset? WorseFrom)> boxes)
     {
         var all = boxes.ToList();
-        return all.Max(b => b.From).Day() + (all.Max(b => b.WorseFrom) is { } empty ? $" empty {empty.ToUnixTimeMilliseconds()}" : "");
+        return all.Max(b => b.From).ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture) + (all.Max(b => b.WorseFrom) is { } empty ? $" empty {empty.ToUnixTimeMilliseconds()}" : "");
     }
 
     public static string Title(IReadOnlyList<string> names) => JobRules.Fills + (names.Count > 3 ? $"{names.Count} wicking boxes" : JobRules.List(names));
@@ -58,7 +59,8 @@ public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenC
             var wanting = all.Where(b => b.Level!.FillBy is { } by && by.AddDays(-lead.DaysBefore) <= today).ToList();
             if (wanting.All(b => told.Contains((b.Began!.Id, to.Subject, b.Level!.Empty)))) continue;
             // Every box that wants it, though only one is new: it's one trip with the hose.
-            var occasion = Occasion(wanting.Select(b => (b.Began!.LowFrom ?? today, b.Began.EmptyFrom))) + (wanting.Any(b => b.Level!.FillBy > today) ? " ahead" : "");
+            // One told ahead isn't low yet: another on another day is something new.
+            var occasion = Occasion(wanting.Select(b => (b.Began!.LowFrom ?? GardenClock.At(today, TimeOnly.MinValue, clock.Zone), b.Began.EmptyFrom))) + (wanting.Any(b => b.Level!.FillBy > today) ? " ahead" : "");
             var notice = new Notice(Title([.. wanting.Select(b => b.Bed.Name)]),
                 string.Join(". ", wanting.Select(b => $"{JobRules.In(b.Bed.Name, now.Areas.Of(b.Bed))}: {Reservoir.About(b.Level!.Left)}")) + (wanting.Any(b => b.Level!.Hot is not null) ? ". Hot days coming." : "."),
                 wanting.Count == 1 ? $"/potager/beds/{wanting[0].Bed.Id}" : "/potager/jobs", "fill", About, occasion);
@@ -84,7 +86,7 @@ public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenC
         {
             var (began, level) = (b.Began!, b.Level!);
             var well = began.LowFrom is not null && Reservoir.IsWell(level, 0, today);
-            DateOnly? low = well ? null : began.LowFrom ?? (level.FillBy <= today ? today : null);
+            DateTimeOffset? low = well ? null : began.LowFrom ?? (level.FillBy <= today ? Revisions.At(clock.Now) : null);
             var empty = well ? null : began.EmptyFrom ?? (level.Empty ? Revisions.At(clock.Now) : null);
             if ((low, empty) == (began.LowFrom, began.EmptyFrom)) continue;
             await db.Fills.Where(f => f.Id == began.Id).ExecuteUpdateAsync(s => s.SetProperty(f => f.LowFrom, low).SetProperty(f => f.EmptyFrom, empty), ct);

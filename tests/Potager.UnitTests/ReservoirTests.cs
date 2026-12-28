@@ -199,10 +199,11 @@ public sealed class ReservoirTests
     public void Well_above_low_is_forgotten_and_a_wavering_forecast_isnt_enough()
     {
         static Level Now(double left, int? by) => new(left, by is { } days ? Day0.AddDays(days) : null, null, null, null, null, false, false);
-        Assert.True(Reservoir.IsWell(Now(0.75, 1), 0, Day0));
+        Assert.True(Reservoir.IsWell(Now(0.75, 2), 0, Day0));
+        Assert.False(Reservoir.IsWell(Now(0.75, 1), 0, Day0));
         Assert.True(Reservoir.IsWell(Now(1, null), 3, Day0));
         Assert.False(Reservoir.IsWell(Now(0.75, 0), 0, Day0));
-        Assert.False(Reservoir.IsWell(Now(0.35, 1), 0, Day0));
+        Assert.False(Reservoir.IsWell(Now(0.35, 2), 0, Day0));
         // Told three days ahead, and four days off is one waver from it.
         Assert.False(Reservoir.IsWell(Now(0.75, 4), 3, Day0));
         Assert.True(Reservoir.IsWell(Now(0.75, 5), 3, Day0));

@@ -54,7 +54,10 @@ internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IA
         List<Job> fills = user.May(PotagerPolicies.Jobs) ? [.. jobs.Where(j => j.Kind == JobKind.Fill)] : [];
         return
         [
-            .. fills.Count > 0 ? (AttentionItem[])[Fill(fills)] : [],
+            .. fills.Count > 0 ? (AttentionItem[])[Fill(fills, GardenClock.At(clock.Today, TimeOnly.MinValue, clock.Zone))] : [],
+            .. from j in jobs
+               where j.Kind == JobKind.FirstFill && user.May(PotagerPolicies.Jobs)
+               select new AttentionItem(j.Title, j.Detail, "/potager/jobs", "Say", j.AboutId, "boxes-new"),
             .. from j in jobs
                where j.Pressing && j.Kind != JobKind.Fill && user.May(j.Kind == JobKind.Harvest ? PotagerPolicies.Harvests : PotagerPolicies.Plan)
                select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant", Occasion(j, clock.Today), j.Kind == JobKind.Harvest ? ReadyNotices.About(j.AboutId) : null),
@@ -62,14 +65,15 @@ internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IA
     }
 
     /// <summary>One line for all of them, as they're told of: it's one trip with the hose.</summary>
-    internal static AttentionItem Fill(IReadOnlyList<Job> jobs)
+    /// <param name="today">When today began, for one low since the last look.</param>
+    internal static AttentionItem Fill(IReadOnlyList<Job> jobs, DateTimeOffset today)
     {
-        static DateOnly Day(string day) => DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        static DateTimeOffset? At(string at) => at.Length == 0 ? null : DateTimeOffset.Parse(at, CultureInfo.InvariantCulture);
         List<string> Names(IEnumerable<Job> of) => [.. of.Select(j => j.Title[JobRules.Fills.Length..])];
         var (names, empty) = (Names(jobs), Names(jobs.Where(j => j.Pressing)));
         return new(FillNotices.Title(names),
             jobs.Count == 1 ? jobs[0].Detail : empty.Count > 0 ? $"{JobRules.List(empty)} {(empty.Count == 1 ? "is" : "are")} probably empty, by our estimate" : $"{JobRules.List(names)}, by our estimate",
-            jobs.Count == 1 ? Do(jobs[0]) : "/potager/jobs", "Fill", FillNotices.Occasion(jobs.Select(j => (Day(j.DueFrom), j.WorseFrom.Length == 0 ? (DateTimeOffset?)null : DateTimeOffset.Parse(j.WorseFrom, CultureInfo.InvariantCulture)))), FillNotices.About);
+            jobs.Count == 1 ? Do(jobs[0]) : "/potager/jobs", "Fill", FillNotices.Occasion(jobs.Select(j => (At(j.SeenFrom) ?? today, At(j.WorseFrom)))), FillNotices.About);
     }
 
     /// <summary>What's ready is worse left. What's to sow is only here in its last weeks: it's late already.</summary>

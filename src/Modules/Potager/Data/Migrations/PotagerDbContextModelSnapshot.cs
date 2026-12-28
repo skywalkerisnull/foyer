@@ -248,8 +248,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("found");
 
-                b.Property<DateOnly?>("LowFrom")
-                    .HasColumnType("date")
+                b.Property<DateTimeOffset?>("LowFrom")
+                    .HasColumnType("timestamp with time zone")
                     .HasColumnName("low_from");
 
                 b.Property<bool>("OnlyLooked")

@@ -50,7 +50,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     /// <summary>What the map marks is what Jobs says: something picked yesterday isn't marked again today.</summary>
-    private async Task<HashSet<JobKey>> DueAsync(BoxesNow wicking, CancellationToken ct) => [.. (await TodaysJobs.DueAsync(db, wicking, clock.Today, ct)).Where(j => j.Pressing || j.Key.Sort is JobSort.Water or JobSort.Fill).Select(j => j.Key)];
+    private async Task<HashSet<JobKey>> DueAsync(BoxesNow wicking, CancellationToken ct) => [.. (await TodaysJobs.DueAsync(db, wicking, clock, ct)).Where(j => j.Pressing || j.Key.Sort is JobSort.Water or JobSort.Fill).Select(j => j.Key)];
 
     private Water? Water(BoxesNow wicking, Guid bed) => wicking.All.TryGetValue(bed, out var box) ? boxes.ToContract(box, wicking) : null;
 

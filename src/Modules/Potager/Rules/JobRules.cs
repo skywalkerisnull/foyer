@@ -21,9 +21,9 @@ public readonly record struct JobKey(JobSort Sort, Guid About)
 public sealed record BedToTend(Guid Id, string Name, IReadOnlyList<string> Growing, int? WaterEveryDays, int? FeedEveryWeeks, DateOnly? Since, string Area = "");
 
 /// <param name="Level">Null when nothing can be worked out, and then there's no job.</param>
-/// <param name="LowFrom">When it was first seen to need filling; null when it hasn't been until now.</param>
+/// <param name="LowFrom">When it was first seen to need filling, by the clock at home; null when it hasn't been until now.</param>
 /// <param name="EmptyFrom">When it was first probably empty.</param>
-public sealed record BoxToFill(Guid Id, string Name, Level? Level, string Area = "", bool NeverFilled = false, DateOnly? LowFrom = null, DateTimeOffset? EmptyFrom = null);
+public sealed record BoxToFill(Guid Id, string Name, Level? Level, string Area = "", bool NeverFilled = false, DateTimeOffset? LowFrom = null, DateTimeOffset? EmptyFrom = null);
 
 /// <param name="Whole">It goes in as a seedling, a clove or a cutting rather than as seed.</param>
 /// <param name="LastStarted">The latest any of it went in.</param>
@@ -33,7 +33,8 @@ public sealed record PlantToPick(Guid PlantingId, string Name, string? Bed, Date
 
 /// <param name="From">The first day of this time round. It stays while the job waits, and is another when it comes round again.</param>
 /// <param name="WorseFrom">For a box to fill, when it was first seen to be probably empty.</param>
-public sealed record DueJob(JobKey Key, string Title, string Detail, bool Pressing, DateOnly From, DateTimeOffset? WorseFrom = null);
+/// <param name="SeenFrom">For a box to fill, the moment it was first seen to need it.</param>
+public sealed record DueJob(JobKey Key, string Title, string Detail, bool Pressing, DateOnly From, DateTimeOffset? WorseFrom = null, DateTimeOffset? SeenFrom = null);
 
 /// <summary>
 /// What there is to do today, worked out from the garden each time it's asked for. Nothing is stored but the ticks, so a job can't be left over
@@ -63,14 +64,14 @@ public static class JobRules
         return [.. jobs.OfType<DueJob>().OrderByDescending(j => j.Pressing)];
     }
 
-    /// <summary>One line, however many there are. It's about the first of them.</summary>
+    /// <summary>One line, however many there are. It's about the newest of them, so another box is something new to say.</summary>
     private static DueJob? First(IReadOnlyList<BoxToFill> boxes, DateOnly today) => boxes.Count == 0 ? null
-        : new(new(JobSort.FirstFill, boxes[0].Id), boxes.Count == 1 ? $"Say when you filled {boxes[0].Name}" : "Say when you filled your wicking boxes",
+        : new(new(JobSort.FirstFill, boxes.Max(b => b.Id)), boxes.Count == 1 ? $"Say when you filled {boxes[0].Name}" : "Say when you filled your wicking boxes",
             $"{(boxes.Count == 1 ? boxes[0].Area.Length == 0 ? "" : boxes[0].Area + ". " : string.Join(", ", boxes.Select(b => b.Name)) + ". ")}Fill {(boxes.Count == 1 ? "it" : "them")} once and say so, and we'll say when {(boxes.Count == 1 ? "it needs" : "they need")} it next", false, today);
 
     /// <summary>From the day before it's low, or before a hot day it wouldn't see out.</summary>
     private static DueJob? Fill(BoxToFill box, DateOnly today) => box.Level is { FillBy: { } by } level && by <= today
-        ? new(new(JobSort.Fill, box.Id), Fills + box.Name, $"{(box.Area.Length == 0 ? "" : box.Area + ". ")}{Capital(Reservoir.About(level.Left))}, by our estimate{(level.Hot is null ? "" : ". Hot days coming")}", level.Empty, box.LowFrom ?? today, box.EmptyFrom) : null;
+        ? new(new(JobSort.Fill, box.Id), Fills + box.Name, $"{(box.Area.Length == 0 ? "" : box.Area + ". ")}{Capital(Reservoir.About(level.Left))}, by our estimate{(level.Hot is null ? "" : ". Hot days coming")}", level.Empty, box.LowFrom is { } low ? DateOnly.FromDateTime(low.DateTime) : today, box.EmptyFrom, box.LowFrom) : null;
 
     /// <summary>Said, and left to them: a shower isn't always enough.</summary>
     private static DueJob? Rained(DueJob? job, (double? Yesterday, double? Today) rained) =>

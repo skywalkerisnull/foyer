@@ -204,6 +204,45 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.Context.CloseAsync();
     }
 
+    /// <summary>Foyer answers and Mise doesn't, or won't have them: the ticks wait, and the page isn't loaded again and again for them.</summary>
+    [Theory]
+    [InlineData("**/mise/shopping/*/check")]
+    [InlineData("**/mise/shopping/*")]
+    public async Task Ticks_mise_wont_take_wait_without_the_page_loading_again_and_again(string what)
+    {
+        var page = await SignInAsync();
+        var (_, mince, _) = await PlanTonightAsync(page);
+        await page.GotoAsync(fixture.BaseUrl + "/mise/shopping");
+        await AwayAsync(page);
+        await Item(page, mince).GetByRole(AriaRole.Checkbox).ClickAsync();
+        await Expect(Bar(page)).ToContainTextAsync("1 tick will be sent when you're back.");
+
+        // Its container is being replaced, say. A page itself still comes, so it's only the ticks that can have it loaded again.
+        var (asked, loads) = (0, 0);
+        await page.RouteAsync(what, async route =>
+        {
+            if (route.Request.IsNavigationRequest) { await route.ContinueAsync(); return; }
+            asked++;
+            await route.FulfillAsync(new() { Status = 503, Headers = new Dictionary<string, string> { ["X-Foyer"] = "test" }, Body = "" });
+        });
+        page.Load += (_, _) => loads++;
+        await HomeAsync(page);
+        await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("1 tick still to send.");
+        await page.WaitForTimeoutAsync(4000);
+        Assert.InRange(asked, 1, 3);
+        Assert.InRange(loads, 0, 1);
+        Assert.Equal(1, await page.EvaluateAsync<int>("Object.keys(JSON.parse(localStorage.getItem('mise-ticks'))).length"));
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("1 tick still to send.");
+
+        await page.UnrouteAllAsync();
+        await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
+        await Expect(page.Locator("#sync-bar")).ToBeHiddenAsync();
+        await page.ReloadAsync();
+        await Expect(Item(page, mince)).ToHaveClassAsync(new Regex("checked"));
+        await page.Context.CloseAsync();
+    }
+
     [Fact]
     public async Task Signing_out_removes_the_saved_pages()
     {

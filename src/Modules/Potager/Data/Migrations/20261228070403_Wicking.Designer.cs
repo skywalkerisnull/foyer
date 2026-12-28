@@ -246,8 +246,8 @@ partial class _20261228070403_Wicking
                     .HasColumnType("smallint")
                     .HasColumnName("found");
 
-                b.Property<DateOnly?>("LowFrom")
-                    .HasColumnType("date")
+                b.Property<DateTimeOffset?>("LowFrom")
+                    .HasColumnType("timestamp with time zone")
                     .HasColumnName("low_from");
 
                 b.Property<bool>("OnlyLooked")

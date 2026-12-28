@@ -215,6 +215,46 @@ public partial class ShellTests(Services services)
     }
 
     [Fact]
+    public async Task A_box_low_in_the_afternoon_isnt_hidden_by_what_was_cleared_that_morning()
+    {
+        var (foyer, api, boxes) = await WithBoxesAsync(split: false, 4.5, 0.5);
+        await using var _ = foyer;
+        using var __ = api;
+        Assert.Equal(1, await RemindAsync(foyer));
+        Assert.Equal("Fill Box 1", Assert.Single(await ListedAsync(api)).Title);
+        await ClearAsync(api);
+        Assert.Empty(await ListedAsync(api));
+        Assert.Equal(0, await RemindAsync(foyer, $"UPDATE potager.fills SET filled_at = filled_at - interval '4 days' WHERE bed_id = '{boxes[1]}'"));
+        Assert.Equal("Fill Box 1 and Box 2", Assert.Single(await ListedAsync(api)).Title);
+        // Nor is the next morning's notice.
+        Assert.Equal(1, await RemindAsync(foyer, NextMorning));
+        Assert.Equal("Fill Box 1 and Box 2", Assert.Single(await ListedAsync(api)).Title);
+        await ClearAsync(api);
+        Assert.Empty(await ListedAsync(api));
+    }
+
+    [Fact]
+    public async Task Boxes_never_filled_are_one_line_and_no_notice()
+    {
+        await using var foyer = await Garden.StartAsync(services, split: false);
+        using var api = await foyer.ApiAsync("parent");
+        await api.ReadAsync("/v1/assistants");
+        async Task<List<string>> KeysAsync() => [.. (await api.ReadAsync("/v1/attention")).All("items").Where(i => (string)i!["title"]! is "Say when you filled your wicking boxes" or "Say when you filled Box 1").Select(i => (string)i!["key"]!)];
+        async Task BoxAsync(int n) => await api.BedAsync(also: new { name = $"Box {n}", widthCm = 47, lengthCm = 47, reservoirLitres = 18 });
+        await BoxAsync(1);
+        await BoxAsync(2);
+        (await api.PostAsJsonAsync("/v1/attention:clear", new { keys = new[] { Assert.Single(await KeysAsync()) } }, Ct)).EnsureSuccessStatusCode();
+        Assert.Empty(await KeysAsync());
+        await BoxAsync(3);
+        Assert.Single(await KeysAsync());
+        Assert.Equal(0, await RemindAsync(foyer));
+        Assert.Equal(0, await NoticesAsync(foyer));
+        var job = Assert.Single((await api.ReadAsync("/potager/v1/jobs")).All("jobs"))!;
+        await api.AddAsync($"/potager/v1/jobs/{job["id"]}:done", new { });
+        Assert.Empty(await KeysAsync());
+    }
+
+    [Fact]
     public async Task Told_ahead_and_cleared_a_box_is_still_listed_when_it_needs_filling()
     {
         var (foyer, api, _) = await WithBoxesAsync(split: false, 5, [1]);

@@ -15,8 +15,8 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
     public override async Task<ListJobsResponse> ListJobs(ListJobsRequest request, ServerCallContext context)
     {
         var (today, ct) = (clock.Today, context.CancellationToken);
-        var due = await TodaysJobs.DueAsync(db, await boxes.NowAsync(ct), today, ct);
-        var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing, j.From, j.WorseFrom)) } };
+        var due = await TodaysJobs.DueAsync(db, await boxes.NowAsync(ct), clock, ct);
+        var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing, j.From, j.WorseFrom, j.SeenFrom)) } };
 
         var (may, who) = (context.User().May(PotagerPolicies.Jobs), await gardeners.WhoAsync(context.User(), ct));
         var since = GardenClock.At(today, TimeOnly.MinValue, clock.Zone);
@@ -103,6 +103,8 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         _ => await db.Plantings.Where(p => p.Id == key.About).Select(p => p.Plant.Name).FirstOrDefaultAsync(ct) is { } picked ? "Pick " + JobRules.Name(picked) : null,
     };
 
-    private static Job ToContract(JobKey key, string title, string detail, bool pressing, DateOnly? from = null, DateTimeOffset? worse = null) =>
-        new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing, DueFrom = from.Day(), WorseFrom = worse?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture) ?? "" };
+    private static Job ToContract(JobKey key, string title, string detail, bool pressing, DateOnly? from = null, DateTimeOffset? worse = null, DateTimeOffset? seen = null) =>
+        new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing, DueFrom = from.Day(), WorseFrom = Moment(worse), SeenFrom = Moment(seen) };
+
+    private static string Moment(DateTimeOffset? at) => at?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture) ?? "";
 }

@@ -110,12 +110,12 @@ public static class Reservoir
 
     /// <summary>
     /// Well above low and with days to go, after rain or a look at its float or a fill nobody recorded: what's been said of it is forgotten, so the next time is said again.
-    /// A day to spare for whoever is told days ahead, or a forecast that wavers would have it said twice.
+    /// A day to spare, or a forecast that wavers would have it said twice.
     /// </summary>
     public static bool IsWell(Level level, int daysBefore, DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(level);
-        return level.Left >= 0.4 && (level.FillBy is not { } by || by.AddDays(-daysBefore) > today.AddDays(Math.Min(1, daysBefore)));
+        return level.Left >= 0.4 && (level.FillBy is not { } by || by.AddDays(-daysBefore) > today.AddDays(1));
     }
 
     /// <summary>What was found, 0 to 1. Null when nobody looked.</summary>

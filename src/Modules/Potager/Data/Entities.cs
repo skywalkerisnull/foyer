@@ -52,8 +52,8 @@ public sealed class FillEntity
     public decimal? ExpectedLeft { get; set; }
     public Guid? FilledBy { get; set; }
     public HomePerson? Person { get; set; }
-    /// <summary>The day it was first seen to need filling after this, and when it was first probably empty. They stay put while the estimate wavers a little, so what someone cleared isn't back each time.</summary>
-    public DateOnly? LowFrom { get; set; }
+    /// <summary>When it was first seen to need filling after this, and when it was first probably empty. They stay put while the estimate wavers a little, so what someone cleared isn't back each time.</summary>
+    public DateTimeOffset? LowFrom { get; set; }
     public DateTimeOffset? EmptyFrom { get; set; }
 }
 
