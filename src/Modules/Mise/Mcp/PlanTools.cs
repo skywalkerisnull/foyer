@@ -21,15 +21,15 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
 
     private DateOnly Today => Weeks.Today(clock, configuration);
 
-    [Rpc("ListPeople", "GetPerson")]
+    [Rpc("ListPeople", "GetPerson", "GetWeekStart")]
     [McpServerTool(Name = "get_household", Title = "Today and who eats here", ReadOnly = true, OpenWorld = false)]
     [Description("Today's date in the household's time zone, and everyone who eats here: portion size, allergies, dislikes. isMe marks who is signed in. Call this first.")]
     public async Task<string> Household(CancellationToken ct) =>
-        McpJson.Of(("today", Weeks.ToText(Today)), ("weekStart", Weeks.ToText(Weeks.StartOf(Today))), ("people", await api.ListPeopleAsync(ct)));
+        McpJson.Of(("today", Weeks.ToText(Today)), ("weekStart", Weeks.ToText(Weeks.StartOf(Today, Enum.Parse<DayOfWeek>((await api.GetWeekStartAsync(ct)).Starts)))), ("people", await api.ListPeopleAsync(ct)));
 
     [Rpc("GetWeek", "ListAbsences")]
     [McpServerTool(Name = "get_week", Title = "The week's plan", ReadOnly = true, OpenWorld = false)]
-    [Description("A week's meals (Saturday to Friday), suggestions to vote on, who's eating each, allergy warnings, and who's out.")]
+    [Description("A week's meals, suggestions to vote on, who's eating each, allergy warnings, and who's out.")]
     public async Task<string> Week([Description("Any date in the week, YYYY-MM-DD. Leave out for this week.")] string? date = null, CancellationToken ct = default)
     {
         var week = await api.GetWeekAsync(date ?? Weeks.ToText(Today), ct);

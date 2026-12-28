@@ -26,7 +26,7 @@
     /// <summary>Today in the household's zone: its week is offered, and it is chosen.</summary>
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
 
-    private DateOnly WeekStart => Weeks.StartOf(Today);
+    private DateOnly WeekStart => Weeks.StartOf(Today, HttpContext is null ? PlanWays.Usual.WeekStarts : PlanWays.For(HttpContext).WeekStarts);
 
     private IReadOnlyList<SelectOption> Days =>
         Weeks.Days(WeekStart).Select(d => new SelectOption(Weeks.ToText(d), d.ToString("ddd d", Au))).ToList();
@@ -36,6 +36,6 @@
 
     /// <summary>The phone "Add to plan" link: the add-meal panel for this week with the recipe picked.</summary>
     public static string Href(string recipeId, string recipeTitle, DateOnly today) =>
-        $"/mise/plan/{Weeks.ToText(Weeks.StartOf(today))}/add?kind={AddMealChoices.KindName(MealKind.Recipe)}" +
+        $"/mise/plan/{Weeks.ToText(today)}/add?kind={AddMealChoices.KindName(MealKind.Recipe)}" +
         $"&pick={Uri.EscapeDataString("r:" + recipeId)}&q={Uri.EscapeDataString(recipeTitle)}";
 }

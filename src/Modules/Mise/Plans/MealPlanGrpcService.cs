@@ -18,7 +18,7 @@ namespace Mise.Server.Plans;
 /// <summary>Hand-written handlers behind the generated <c>MealPlanService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
 public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IConfiguration configuration, IOptionsSnapshot<ColesOptions> coles, PersonDirectory people, MealServings servings, MealCooking cooking, ISettings settings,
-    Notifications.NotificationQueue notices, Notifications.Listeners listeners) : MealPlanService.MealPlanServiceBase
+    Notifications.NotificationQueue notices, WeekRule weekRule, Notifications.Listeners listeners) : MealPlanService.MealPlanServiceBase
 {
     private const short Planned = (short)MealEntryStatus.Planned;
     private const short Candidate = (short)MealEntryStatus.Candidate;
@@ -31,7 +31,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
 
     public override async Task<GetWeekResponse> GetWeek(GetWeekRequest request, ServerCallContext context)
     {
-        var start = ParseWeek(request.WeekStart, "week_start");
+        var start = await ParseWeekAsync(request.WeekStart, context.CancellationToken);
         var end = start.AddDays(6);
         var week = new Week { WeekStart = Weeks.ToText(start) };
         week.Entries.AddRange(await ReadAsync(m => m.Date >= start && m.Date <= end, context));
@@ -144,7 +144,6 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
             Date = date,
             Slot = (short)entry.Slot,
             Status = status,
-            ShoppingWeek = Weeks.StartOf(date),
             Kind = (short)kind,
             Note = kind == MealKind.Note ? "" : entry.Note.Trim(),
             WithEntryId = withId,
@@ -160,6 +159,8 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         };
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var starts = await weekRule.HoldAsync(db, ct);
+        entity.ShoppingWeek = Weeks.StartOf(date, starts);
         if (withId is { } servedWith)
         {
             // Locked so the meal can't move or go while a dish is being added to it.
@@ -167,7 +168,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
             if (main.Status != Planned) throw RpcErrors.FailedPrecondition("Dishes can only be added to a planned meal.");
             if (main.FreezerCook) throw RpcErrors.FailedPrecondition("Nobody eats a meal cooked just for the freezer, so nothing goes with it.");
             if (main.WithEntryId is not null) throw RpcErrors.Invalid("with_entry_id", "That's a dish itself: add this to the meal it goes with.");
-            (entity.Date, entity.Slot, entity.ShoppingWeek) = (main.Date, main.Slot, Weeks.StartOf(main.Date));
+            (entity.Date, entity.Slot, entity.ShoppingWeek) = (main.Date, main.Slot, Weeks.StartOf(main.Date, starts));
         }
 
         FreezerBatchEntity? fromFreezer = null;
@@ -282,13 +283,15 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
 
         var now = clock.GetUtcNow();
         var subject = Caller(context).Subject;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var starts = await weekRule.HoldAsync(db, ct);
         MealEntryEntity New(BatchDay day, short kind, string title) => new()
         {
             Id = Guid.CreateVersion7(),
             Date = day.Date,
             Slot = (short)day.Slot,
             Status = Planned,
-            ShoppingWeek = Weeks.StartOf(day.Date),
+            ShoppingWeek = Weeks.StartOf(day.Date, starts),
             Kind = kind,
             Title = title,
             Note = note,
@@ -299,7 +302,6 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
             PlacedAt = now,
         };
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var entities = new List<MealEntryEntity>();
         var cooking = BatchCooking.Unspecified;
         if (isRecipe)
@@ -399,13 +401,15 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
 
         var now = clock.GetUtcNow();
         var subject = Caller(context).Subject;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var starts = await weekRule.HoldAsync(db, ct);
         var entities = dishes.Select((d, i) => new MealEntryEntity
         {
             Id = Guid.CreateVersion7(),
             Date = date,
             Slot = (short)request.Slot,
             Status = Planned,
-            ShoppingWeek = Weeks.StartOf(date),
+            ShoppingWeek = Weeks.StartOf(date, starts),
             Kind = d.RecipeId is null ? (short)MealKind.Note : RecipeKind,
             RecipeId = d.RecipeId,
             Title = d.Recipe?.Title ?? d.Title,
@@ -419,7 +423,6 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         }).ToList();
         foreach (var dish in entities.Skip(1)) dish.WithEntryId = entities[0].Id;
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
         db.MealEntries.Add(entities[0]);
         await db.SaveChangesAsync(ct);
         db.MealEntries.AddRange(entities.Skip(1));
@@ -493,6 +496,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         if (entry.Status != Candidate) throw RpcErrors.FailedPrecondition("That meal is already planned.");
 
         await using var tx = await db.Database.BeginTransactionAsync(context.CancellationToken);
+        var starts = await weekRule.HoldAsync(db, context.CancellationToken);
         if (entry.Kind == LeftoversKind)
         {
             // The meal they come from may have changed since the leftovers were suggested.
@@ -510,7 +514,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         // Chosen, it joins the end of the slot's planned meals.
         entry.PlacedAt = clock.GetUtcNow();
         // An option was never bought for: once chosen it's bought in its own week.
-        entry.ShoppingWeek = Weeks.StartOf(entry.Date);
+        entry.ShoppingWeek = Weeks.StartOf(entry.Date, starts);
         entry.Votes.Clear();
         await db.SaveChangesAsync(context.CancellationToken);
         if (entry.FreezerBatchId is { } batchId)
@@ -560,16 +564,16 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
     }
 
     public override async Task<GetShoppingListResponse> GetShoppingList(GetShoppingListRequest request, ServerCallContext context) =>
-        new() { ShoppingList = await ShoppingListAsync(ParseWeek(request.WeekStart, "week_start"), context) };
+        new() { ShoppingList = await ShoppingListAsync(await ParseWeekAsync(request.WeekStart, context.CancellationToken), context) };
 
     [Authorize(Policy = MisePolicies.Shopping)]
     public override async Task<SendToColesResponse> SendToColes(SendToColesRequest request, ServerCallContext context)
     {
-        var start = ParseWeek(request.WeekStart, "week_start");
         if (!coles.Value.Enabled) throw RpcErrors.FailedPrecondition("The Coles integration is turned off.");
         var ct = context.CancellationToken;
         // One send at a time, so two parents pressing at once don't both send the same packs.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var start = await ParseWeekAsync(request.WeekStart, ct, writes: true);
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({ColesSendLock})", ct);
         if (request.Again) await db.ColesSends.Where(s => s.WeekStart == start).ExecuteDeleteAsync(ct);
 
@@ -680,7 +684,6 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
 
     public override async Task<SetShoppingItemCheckedResponse> SetShoppingItemChecked(SetShoppingItemCheckedRequest request, ServerCallContext context)
     {
-        var start = ParseWeek(request.WeekStart, "week_start");
         // Sorted, so two people answering for the same items at once lock them in the same order.
         string[] keys = [.. request.Keys.Append(request.Key).Select(k => k.Trim()).Where(k => k.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         if (keys.Length == 0 || keys.Any(k => k.Length > 200)) throw RpcErrors.Invalid("key", "Name the item to tick off.");
@@ -690,9 +693,12 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         // can override "we have it" when the pantry is running low.
         var now = clock.GetUtcNow();
         var isChecked = request.Checked;
+        await using var tx = await db.Database.BeginTransactionAsync(context.CancellationToken);
+        var start = await ParseWeekAsync(request.WeekStart, context.CancellationToken, writes: true);
         await db.Database.ExecuteSqlAsync(
             $"INSERT INTO shopping_checks (week_start, item_key, checked, checked_at) SELECT {start}, k, {isChecked}, {now} FROM unnest({keys}) AS k ON CONFLICT (week_start, item_key) DO UPDATE SET checked = excluded.checked, checked_at = excluded.checked_at",
             context.CancellationToken);
+        await tx.CommitAsync(context.CancellationToken);
 
         return new SetShoppingItemCheckedResponse();
     }
@@ -744,6 +750,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var starts = await weekRule.HoldAsync(db, ct);
         // Locked so leftovers can't be added to it, or it be removed, while it moves.
         var locked = await LockAsync(id, ct) ?? throw RpcErrors.NotFound("Meal");
         if (locked.WithEntryId is not null) throw RpcErrors.FailedPrecondition("It moves with the meal it's part of: move that instead.");
@@ -797,7 +804,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
 
                 // A bought meal stays on the list it was bought on; otherwise it's bought for in its new week.
                 row.ShoppingWeek = ShoppingWeeks.AfterMove(row.ShoppingWeek, move.Date, shopped.Contains(row.ShoppingWeek),
-                    ShoppingWeeks.IsBought((MealKind)row.Kind, (MealEntryStatus)row.Status));
+                    ShoppingWeeks.IsBought((MealKind)row.Kind, (MealEntryStatus)row.Status), starts);
                 if (row.Date != move.Date) moved.Add(row.Id);
                 if (row.Date < move.Date) putOff.Add(row.Id);
                 row.Date = move.Date;
@@ -1074,10 +1081,12 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
     [Authorize(Policy = MisePolicies.Shopping)]
     public override async Task<SetShoppingListShoppedResponse> SetShoppingListShopped(SetShoppingListShoppedRequest request, ServerCallContext context)
     {
-        var start = ParseWeek(request.WeekStart, "week_start");
+        await using var tx = await db.Database.BeginTransactionAsync(context.CancellationToken);
+        var start = await ParseWeekAsync(request.WeekStart, context.CancellationToken, writes: true);
         if (!request.Shopped)
         {
             await db.ShoppedWeeks.Where(w => w.WeekStart == start).ExecuteDeleteAsync(context.CancellationToken);
+            await tx.CommitAsync(context.CancellationToken);
             return new SetShoppingListShoppedResponse();
         }
 
@@ -1096,6 +1105,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         await db.Database.ExecuteSqlAsync(
             $"INSERT INTO shopped_weeks (week_start, via, shopped_by, shopped_at) VALUES ({start}, {via}, {by}, {now}) ON CONFLICT (week_start) DO UPDATE SET via = excluded.via",
             context.CancellationToken);
+        await tx.CommitAsync(context.CancellationToken);
         return new SetShoppingListShoppedResponse();
     }
 
@@ -1270,8 +1280,11 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         return entry;
     }
 
-    private static DateOnly ParseWeek(string text, string field) =>
-        Weeks.TryParse(text, out var date) ? Weeks.StartOf(date) : throw RpcErrors.Invalid(field, "Give the week as a date, YYYY-MM-DD.");
+    private async Task<DateOnly> ParseWeekAsync(string text, CancellationToken ct, bool writes = false)
+    {
+        if (!Weeks.TryParse(text, out var date)) throw RpcErrors.Invalid("week_start", "Give the week as a date, YYYY-MM-DD.");
+        return Weeks.StartOf(date, writes ? await weekRule.HoldAsync(db, ct) : (await weekRule.ReadAsync(db, ct)).Starts);
+    }
 
     private static Guid ParseId(string id) => Guid.TryParse(id, out var guid) ? guid : throw RpcErrors.NotFound("Meal");
 

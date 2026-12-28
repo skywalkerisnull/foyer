@@ -47,7 +47,7 @@ public static class BulkDays
         mode is not null && (mode.StartsWith("quick:", StringComparison.Ordinal) || mode.StartsWith("week:", StringComparison.Ordinal));
 
     /// <summary>The days a quick pick ticks: consecutive dinners from <paramref name="start"/>, or the weekday lunches of the week shown.</summary>
-    /// <param name="weekShown">The Saturday of the week the picker shows.</param>
+    /// <param name="weekShown">The first day of the week the picker shows.</param>
     /// <param name="today">Lunches already past aren't ticked.</param>
     public static IReadOnlyList<BatchDay>? Quick(string? mode, DateOnly start, DateOnly weekShown, DateOnly today) => mode switch
     {
@@ -76,7 +76,7 @@ public static class BulkDays
     /// <summary>A shown week within the opened day's week and <paramref name="ahead"/> weeks after it.</summary>
     public static DateOnly Clamp(DateOnly shown, DateOnly openedWeek, int ahead)
     {
-        var week = Weeks.StartOf(shown);
+        var week = Weeks.StartOf(shown, openedWeek.DayOfWeek);
         var last = openedWeek.AddDays(7 * ahead);
         return week < openedWeek ? openedWeek : week > last ? last : week;
     }

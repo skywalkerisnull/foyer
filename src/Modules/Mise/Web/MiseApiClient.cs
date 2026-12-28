@@ -458,6 +458,15 @@ public sealed class MiseApiClient(HttpClient http)
         SendAsync<SetShoppingListShoppedResponse>(HttpMethod.Post, $"mise/v1/weeks/{Uri.EscapeDataString(weekStart)}/shopping-list:shopped",
             new SetShoppingListShoppedRequest { WeekStart = weekStart, Shopped = shopped }, ct);
 
+    public Task<GetWeekStartResponse> GetWeekStartAsync(CancellationToken ct = default) => SendAsync<GetWeekStartResponse>(HttpMethod.Get, "mise/v1/week-start", null, ct);
+
+    /// <summary>What starting weeks on that day would do.</summary>
+    public Task<PreviewWeekStartResponse> PreviewWeekStartAsync(string starts, CancellationToken ct = default) =>
+        SendAsync<PreviewWeekStartResponse>(HttpMethod.Get, $"mise/v1/week-start/{Uri.EscapeDataString(starts)}", null, ct);
+
+    public Task<ChangeWeekStartResponse> ChangeWeekStartAsync(string starts, int number, CancellationToken ct = default) =>
+        SendAsync<ChangeWeekStartResponse>(HttpMethod.Post, "mise/v1/week-start", new ChangeWeekStartRequest { Starts = starts, Number = number }, ct);
+
     /// <summary>The address that adds what's still to send to the Coles trolley, remembered as sent.</summary>
     public Task<SendToColesResponse> SendToColesAsync(string weekStart, bool again, CancellationToken ct = default) =>
         SendAsync<SendToColesResponse>(HttpMethod.Post, $"mise/v1/weeks/{Uri.EscapeDataString(weekStart)}/shopping-list:sendToColes",

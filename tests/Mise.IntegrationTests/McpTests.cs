@@ -100,7 +100,8 @@ public class McpTests(MiseFixture fixture)
         // Read by name: the attribute is internal to the server.
         var covered = typeof(Mise.Server.MiseModule).Assembly.GetTypes().SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttributes(false))
             .Where(a => a.GetType().Name == "RpcAttribute").SelectMany(a => (IReadOnlyList<string>)a.GetType().GetProperty("Names")!.GetValue(a)!).Distinct().Order().ToList();
-        Assert.Empty(rpcs.Except(covered));
+        // Changing the day weeks start on is a setting, and no assistant changes those.
+        Assert.Equal(["ChangeWeekStart", "PreviewWeekStart"], rpcs.Except(covered));
         Assert.Empty(covered.Except(rpcs));
     }
 

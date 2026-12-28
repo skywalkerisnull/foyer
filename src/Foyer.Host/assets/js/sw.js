@@ -24,9 +24,10 @@ const SLOW = 5000;
 const HOME = 'to-keep';
 const OFFLINE = '/_foyer/offline.html';
 
-// A part's rules: { files, data, keyOf(url), standIn(url), always(now), asData(url) }
+// A part's rules: { files, data, told(data), keyOf(url), standIn(url), always(now), asData(url) }
 //   files          what its pages need without a connection
 //   data           the address listing what to save: { saves: [{ url, stamp }], always: [url] }, the second as always(now) but for the server to say
+//   told(data)     given what its data last said, before any of the rest is asked
 //   keyOf(url)     what its page is saved as, or null when it isn't
 //   standIn(url)   the page that stands in for it otherwise
 //   always(now)    pages saved every time, with no stamp, and again whenever they're looked at
@@ -171,14 +172,25 @@ const first = (ask) => { for (const part of parts) { const answer = ask(part); i
 const keyOf = (url) => (url.pathname === '/' ? '/' : first((part) => part.keyOf?.(url)));
 const always = (now) => ['/', ...parts.flatMap((part) => part.always?.(now) ?? [])];
 
+// Each part hears what its data said when it was saved: once as this worker wakes, and again when it's fetched.
+let told = null;
+const tell = () => told ??= (async () => {
+  const cache = await caches.open(PAGES);
+  for (const part of parts) if (part.told) try { const saved = await cache.match(part.data); if (saved) part.told(await saved.json()); } catch { /* it goes by what's usual */ }
+})();
+
 // One a part's data says to keep whatever happens (its "always"), as it's saved: with no stamp.
 const changing = async (key) => (await (await caches.open(PAGES)).match(key))?.headers.get('X-Stamp') === '';
 
 async function page(event, url) {
-  const key = keyOf(url), started = Date.now(), generation = signedOut;
+  const started = Date.now(), generation = signedOut;
   // Asked for by the browser while this worker woke up, where it can (navigation preload).
   const preloaded = event.preloadResponse ? event.preloadResponse.catch(() => undefined) : Promise.resolve(undefined);
-  const network = preloaded.then((response) => response || fetch(event.request)).then((response) => {
+  const asked = preloaded.then((response) => response || fetch(event.request));
+  asked.catch(() => {}); // it's answered below
+  await tell();
+  const key = keyOf(url);
+  const network = asked.then((response) => {
     // A redirect (to sign in) can't be read here: the browser follows it.
     if (response.type === 'opaqueredirect') return response;
     if (!isOurs(response)) return null;
@@ -256,6 +268,7 @@ function saveAll() {
 }
 
 async function saveOnce() {
+  await tell();
   const generation = signedOut, cache = await caches.open(PAGES), queue = [], keep = new Set(always(new Date()));
   const get = async (key, stamp) => {
     const started = Date.now(), response = await ask(key);
@@ -281,6 +294,7 @@ async function saveOnce() {
     }
     keep.add(part.data);
     const listed = JSON.parse(text);
+    part.told?.(listed);
     // Data from before it said (its container is a build behind): what was kept that way stays, and is asked for again.
     const root = part.data.slice(0, part.data.indexOf('/', 1) + 1);
     if (!listed.always) for (const request of await cache.keys()) {

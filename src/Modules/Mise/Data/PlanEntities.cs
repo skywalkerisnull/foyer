@@ -40,7 +40,7 @@ public sealed class MealEntryEntity
     /// <summary>The <c>Course</c>; 0 when nobody has said.</summary>
     public short Course { get; set; }
     public short Status { get; set; }
-    /// <summary>The Saturday of the week whose shopping list buys for this meal.</summary>
+    /// <summary>The first day of the week whose shopping list buys for this meal.</summary>
     public DateOnly ShoppingWeek { get; set; }
     /// <summary>The date it was on before its last move.</summary>
     public DateOnly? MovedFrom { get; set; }
@@ -188,4 +188,26 @@ public sealed class RoastTimingEntity
     public short Doneness { get; set; }
     public decimal MinutesPerKg { get; set; }
     public int TargetCoreC { get; set; }
+}
+
+/// <summary>One change of the day weeks start on. The last is the one in force; before the first it's Saturday.</summary>
+public sealed class WeekChangeEntity
+{
+    public int Number { get; set; }
+    /// <summary>A <see cref="DayOfWeek"/>, as is <see cref="Was"/>.</summary>
+    public short Starts { get; set; }
+    public short Was { get; set; }
+    /// <summary>It undid the change before it, so the lists are as they were before both.</summary>
+    public bool PutBack { get; set; }
+    public string ChangedBy { get; set; } = "";
+    public DateTimeOffset ChangedAt { get; set; }
+}
+
+/// <summary>Which list a meal was on before the last change and which it was given, so that putting it back can.</summary>
+public sealed class WeekChangeMealEntity
+{
+    public Guid EntryId { get; set; }
+    public DateOnly Date { get; set; }
+    public DateOnly Before { get; set; }
+    public DateOnly Given { get; set; }
 }

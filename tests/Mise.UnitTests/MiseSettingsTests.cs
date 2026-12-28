@@ -42,6 +42,7 @@ public class MiseSettingsTests
     /// <summary>These are what Mise had fixed before any of them could be set: one that changes here changes it for a home that never chose.</summary>
     [Theory]
     [InlineData("mise.coles", "false")]
+    [InlineData("mise.week_starts", "Saturday")]
     [InlineData("mise.plan_range", "rolling")]
     [InlineData("mise.plan_days_back", "2")]
     [InlineData("mise.plan_days_shown", "7")]
@@ -144,7 +145,7 @@ public class MiseSettingsTests
     {
         var ways = Ways(new Chosen().With(MiseSettings.DaysBack, back).With(MiseSettings.DaysShown, shown));
         Assert.Equal((from, to), (Weeks.ToText(PlanRanges.Window(PlanRange.Rolling, Thursday, ways).From), Weeks.ToText(PlanRanges.Window(PlanRange.Rolling, Thursday, ways).To)));
-        Assert.Contains(PlanRanges.WeeksOf(PlanRange.Rolling, Thursday, ways), w => w == Weeks.StartOf(DateOnly.Parse(to, System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Contains(PlanRanges.WeeksOf(PlanRange.Rolling, Thursday, ways), w => w == Weeks.StartOf(DateOnly.Parse(to, System.Globalization.CultureInfo.InvariantCulture), DayOfWeek.Saturday));
     }
 
     [Fact]

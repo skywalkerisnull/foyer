@@ -227,7 +227,7 @@ public class RecipeComponentTests
         Assert.Equal(["Breakfast", "Lunch", "Snacks", "Dinner", "Supper"], meals.Select(o => o.TextContent.Trim()));
         Assert.Equal("3", form.QuerySelector("select[name=slot] option[selected]")!.GetAttribute("value"));
         Assert.Equal("Plan it", form.QuerySelector("button[type=submit]")!.TextContent.Trim());
-        Assert.Equal("/mise/plan/2026-12-19/add?kind=recipe&pick=r%3Abolognese&q=Spaghetti%20bolognese", AddToPlanCard.Href("bolognese", "Spaghetti bolognese", today));
+        Assert.Equal("/mise/plan/2026-12-25/add?kind=recipe&pick=r%3Abolognese&q=Spaghetti%20bolognese", AddToPlanCard.Href("bolognese", "Spaghetti bolognese", today));
     }
 
     [Fact]
