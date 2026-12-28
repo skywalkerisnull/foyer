@@ -108,6 +108,8 @@ internal static class HomeEndpoints
         static async Task<IResult> SavedAsync(IFormCollection form, string saved, Func<Task> act, string page = "/settings")
         {
             var view = SettingsView.Of(form["q"], form["show"]) with { Page = page };
+            // On a page as long as Running Foyer, whose rows are folded, it's said in the row.
+            var refused = page == RunningLook.Page ? saved : null;
             try
             {
                 await act();
@@ -115,15 +117,15 @@ internal static class HomeEndpoints
             }
             catch (ApiValidationException ex)
             {
-                return Results.LocalRedirect(view.Address(ex.Message));
+                return Results.LocalRedirect(view.Address(ex.Message, refused: refused));
             }
             catch (ApiForbiddenException)
             {
-                return Results.LocalRedirect(view.Address("You aren't allowed to change that, so nothing was changed. An adult can allow it in People."));
+                return Results.LocalRedirect(view.Address("You aren't allowed to change that, so nothing was changed. An adult can allow it in People.", refused: refused));
             }
             catch (ApiNotFoundException)
             {
-                return Results.LocalRedirect(view.Address("That's no longer there, so nothing was changed."));
+                return Results.LocalRedirect(view.Address("That's no longer there, so nothing was changed.", refused: refused));
             }
         }
 

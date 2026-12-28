@@ -255,6 +255,7 @@ public sealed partial class SettingsPageTests
         Assert.Equal("/settings", SettingsView.All.Address());
         Assert.Equal("/settings?q=a%26b%3D%2F%2F&show=changed&error=No%21", SettingsView.Of("a&b=//", "changed").Address("No!"));
         Assert.Equal("/settings?q=seats&saved=alpha.seats#alpha.seats", SettingsView.Of("seats", null).Address(saved: "alpha.seats"));
+        Assert.Equal("/running?error=No%21&refused=alpha.seats#alpha.seats", (SettingsView.All with { Page = "/running" }).Address("No!", refused: "alpha.seats"));
         Assert.Equal(80, SettingsView.Of(new('x', 300), "else").Search!.Length);
     }
 
