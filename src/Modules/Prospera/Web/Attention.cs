@@ -118,7 +118,7 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         found = [];
         if ((await payments).WaitingCount is > 0 and var waiting)
         {
-            found.Add(new(AttentionAbout.Budget, false, "people", waiting == 1 ? "1 card payment waits for you to say what it paid for" : $"{waiting} card payments wait for you to say what they paid for", null, "/prospera/settle", "Settle"));
+            found.Add(new(AttentionAbout.Budget, false, "people", waiting == 1 ? "1 card payment waits for you to say what it paid for" : $"{waiting} card payments wait for you to say what they paid for", null, "/prospera/settle", "Settle", (await payments).NewestWaitingId));
         }
 
         if ((await recurring).Count is > 0 and var likely)
