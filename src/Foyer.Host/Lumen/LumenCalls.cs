@@ -23,7 +23,7 @@ internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offer
 
     /// <summary>One it may use now, asked afresh: a part can be turned off or closed to them while an answer is written, or a draft waits.</summary>
     public async Task<(ToolFacts Facts, McpServerTool Tool)?> FindAsync(string name, CancellationToken ct) =>
-        In(await parts.ForAsync(Http.User, ct)).FirstOrDefault(t => t.ProtocolTool.Name == name) is { } tool ? (tools.Find(name)!, tool) : null;
+        In(await parts.ForAsync(Http.User, null, ct)).FirstOrDefault(t => t.ProtocolTool.Name == name) is { } tool ? (tools.Find(name)!, tool) : null;
 
     /// <returns>Whether it worked, what it said, and whether the part answered at all.</returns>
     public async Task<(bool Worked, string Text, bool Reached)> RunAsync(Guid person, ToolFacts facts, McpServerTool tool, JsonObject arguments, CancellationToken ct)
@@ -93,7 +93,7 @@ internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offer
     /// <summary>Search, or what's waiting, in the parts it may look in, now and when the answer began, and no others.</summary>
     public async Task<string> AcrossAsync(string? words, Outgoing going, CancellationToken ct)
     {
-        var open = (await parts.ForAsync(Http.User, ct)).Select(p => p.Id).Where(going.Has).ToHashSet(StringComparer.Ordinal);
+        var open = (await parts.ForAsync(Http.User, null, ct)).Select(p => p.Id).Where(going.Has).ToHashSet(StringComparer.Ordinal);
         try
         {
             var (found, missing) = words is null

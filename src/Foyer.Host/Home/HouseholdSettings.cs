@@ -33,7 +33,7 @@ internal sealed class LiveSettings : ConfigurationProvider, IConfigurationSource
 internal sealed record SettingRow(string? Value, string? Usual, string? ChangedBy, DateTimeOffset? ChangedAt);
 
 /// <summary>Reads and writes <c>home.settings</c>, and keeps this container's configuration in step with it.</summary>
-internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules, IConfiguration configuration, LiveSettings live, TimeProvider clock)
+internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules, IConfiguration configuration, LiveSettings live, Models.ModelChoices models, TimeProvider clock)
 {
     private readonly SemaphoreSlim turn = new(1, 1);
 
@@ -69,6 +69,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
             }
 
             live.Apply(chosen);
+            models.TakeUp(rows.Where(r => Models.ModelChoices.IsOne(r.Key) && r.Value.Value is not null).ToDictionary(r => r.Key, r => r.Value.Value!, StringComparer.Ordinal));
         }
         finally
         {
@@ -102,6 +103,33 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
             command.Parameters.Add(new() { Value = (object?)by ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Uuid });
             command.Parameters.Add(new() { Value = clock.GetUtcNow() });
             await command.ExecuteNonQueryAsync(ct);
+        }
+
+        await TakeUpAsync(ct);
+    }
+
+    /// <summary>Keeps or forgets rows that aren't settings: which model, and what's agreed to. All of them or none.</summary>
+    public async Task KeepAsync(IReadOnlyList<(string Id, string? Value)> rows, Guid? by, CancellationToken ct)
+    {
+        await using (var connection = await data.OpenConnectionAsync(ct))
+        await using (var transaction = await connection.BeginTransactionAsync(ct))
+        {
+            foreach (var (id, value) in rows)
+            {
+                await using var command = new NpgsqlCommand(value is null ? "DELETE FROM home.settings WHERE id = $1"
+                    : "INSERT INTO home.settings (id, value, changed_by, changed_at) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO UPDATE SET value = excluded.value, changed_by = excluded.changed_by, changed_at = excluded.changed_at", connection, transaction);
+                command.Parameters.Add(new() { Value = id });
+                if (value is not null)
+                {
+                    command.Parameters.Add(new() { Value = value });
+                    command.Parameters.Add(new() { Value = (object?)by ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Uuid });
+                    command.Parameters.Add(new() { Value = clock.GetUtcNow() });
+                }
+
+                await command.ExecuteNonQueryAsync(ct);
+            }
+
+            await transaction.CommitAsync(ct);
         }
 
         await TakeUpAsync(ct);

@@ -288,8 +288,9 @@ public class LumenTests
     [Fact]
     public void The_gateway_is_not_the_households_to_set()
     {
-        Assert.Contains(Modules.Settings, s => s.Setting.Id == "alpha.lumen_looks" && s.Setting.Usual == "false");
-        foreach (var key in new[] { "Lumen:LiteLlm:BaseUrl", "Lumen:SentTo" })
+        Assert.Equal("alpha.chat", Modules.ChatOf("alpha")?.Id);
+        Assert.Null(Modules.ChatOf("beta"));
+        foreach (var key in new[] { "Lumen:LiteLlm:BaseUrl", "Lumen:SentTo", "Lumen:Models:0:SentTo" })
         {
             var beta = new Beta();
             var greedy = new Beta { Info = beta.Info with { Settings = [new("beta.x", key, "X", "X", SettingKind.Text, "")] } };

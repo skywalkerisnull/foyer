@@ -88,6 +88,23 @@ internal static class HomeEndpoints
             }
         }).RequireAuthorization(Policies.Adult);
 
+        app.MapPost("/settings/model", ([FromForm] string of, [FromForm] string? model, HomeClient api, CancellationToken ct) => ModelsAsync(() => api.ChooseModelAsync(of, model ?? "", ct))).RequireAuthorization(Policies.Adult);
+        // What's said is who the page named, so a yes is never to somebody else.
+        app.MapPost("/settings/agree", ([FromForm] string use, [FromForm] string to, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => ModelsAsync(() => api.AgreeToRecipientAsync(use, to, form["agreed"].LastOrDefault() == "true", ct))).RequireAuthorization(Policies.Adult);
+
+        static async Task<IResult> ModelsAsync(Func<Task> act)
+        {
+            try
+            {
+                await act();
+                return Results.LocalRedirect("/settings#models");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
+            }
+        }
+
         app.MapPost("/calendar/sharing", async ([FromForm] string id, [FromForm] int sharing, [FromForm] string? first, HomeClient api, CancellationToken ct) =>
         {
             var from = DateOnly.TryParseExact(first, "yyyy-MM-dd", out var day) ? "from=" + day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "";

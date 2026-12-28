@@ -21,6 +21,9 @@ public sealed class MockGateway : HttpMessageHandler
     public ConcurrentQueue<JsonObject> Asked { get; } = new();
     public ConcurrentQueue<string?> Keys { get; } = new();
 
+    /// <summary>The models it has. Null for a gateway that doesn't say.</summary>
+    public string[]? Aliases { get; set; } = ["mock"];
+
     /// <summary>What it does with a request, given how many tools' answers it holds since the last question.</summary>
     public Func<JsonObject, int, Turn> Does { get; set; } = (_, _) => new("Hello.");
 
@@ -34,6 +37,8 @@ public sealed class MockGateway : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
+        if (request.RequestUri!.AbsoluteUri == "http://gateway.example:4000/v1/models")
+            return Aliases is null ? new(HttpStatusCode.BadGateway) : new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { data = Aliases.Select(a => new { id = a }) })) };
         if (request.RequestUri!.AbsoluteUri != "http://gateway.example:4000/v1/chat/completions") throw new InvalidOperationException("Not the gateway: " + request.RequestUri);
         var asked = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!.AsObject();
         Asked.Enqueue(asked);

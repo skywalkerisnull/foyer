@@ -11,7 +11,7 @@ option csharp_namespace = "Foyer.Contracts.Home.V1";
 // changes anything itself: what it would change is a draft for them to press. Conversations are the caller's alone. Every method answers
 // NOT_FOUND where Lumen isn't set up or is turned off. No outside assistant may call any of them.
 service LumenService {
-  // Where Lumen may look for the caller, who is sent what it finds, and what they've used today.
+  // Where Lumen may look for the caller in one conversation, or in a new one, who is sent what it finds, and what they've used today.
   rpc GetLumen(GetLumenRequest) returns (GetLumenResponse) {
     option (google.api.http) = {get: "/v1/lumen"};
   }
@@ -63,6 +63,14 @@ message LumenPart {
   repeated string questions = 3;
 }
 
+// A part that's on for Lumen and can't be looked in here: who receives this conversation isn't who was agreed to for it.
+message LumenLeftOut {
+  string id = 1;
+  string name = 2;
+  // Who may receive its records.
+  repeated string sent_to = 3;
+}
+
 message LumenConversationSummary {
   string id = 1;
   // How its first question begins.
@@ -85,6 +93,8 @@ message LumenConversation {
   string problem = 7;
   // For one that didn't finish: the names kept back may have changed since, so asking it again is refused. Offer its text to be sent as a new question.
   bool ask_afresh = 8;
+  // Some of it went to somebody other than who receives it now. That isn't sent to them, so Lumen won't remember it.
+  bool left_behind = 9;
 }
 
 enum LumenState {
@@ -138,18 +148,24 @@ enum LumenDraftState {
   LUMEN_DRAFT_STATE_UNSURE = 6;
 }
 
-message GetLumenRequest {}
+message GetLumenRequest {
+  // The part a new conversation would be begun in: its model may be another's than Home's. Empty for Home.
+  string part = 1;
+  // Instead, a conversation there is.
+  string conversation_id = 2;
+}
 
 message GetLumenResponse {
-  // None: no part the caller can open is turned on for Lumen.
+  // None: no part the caller can open is turned on for Lumen and whoever would receive this.
   repeated LumenPart parts = 1;
-  // Who receives questions and what's looked up, as whoever runs Foyer wrote it.
+  // Who receives questions and what's looked up, as whoever runs Foyer wrote it. Empty when no model has been chosen that can answer.
   string sent_to = 2;
   int32 answers_today = 3;
   int32 answers_a_day = 4;
   // Today's, as the gateway counts them: what was sent, and what was written.
   int64 tokens_sent = 5;
   int64 tokens_written = 6;
+  repeated LumenLeftOut left_out = 7;
 }
 
 message ListLumenConversationsRequest {

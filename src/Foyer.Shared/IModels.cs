@@ -1,0 +1,74 @@
+namespace Foyer;
+
+/// <summary>
+/// Something a part uses a language model for (ADR-0013), listed in <see cref="ModuleInfo.Models"/>. Each starts off, until an adult agrees to who receives what's sent. A part
+/// with <see cref="ILumen"/> has its chat, "{part}.chat", without listing it.
+/// </summary>
+/// <param name="Id">The part's id and a name: "mise.tidy_recipe". What's chosen and agreed is kept by it, so it never changes.</param>
+/// <param name="Title">"Tidying recipes".</param>
+/// <param name="Description">What's sent, and what for. It's read by whoever agrees to it.</param>
+/// <param name="Background">Whether it may be asked with nobody there. The settings page says so.</param>
+/// <param name="ADay">How many times a day, until an adult says otherwise.</param>
+public sealed record ModelUse(string Id, string Title, string Description, bool Background = false, int ADay = 20);
+
+/// <summary>
+/// Asks a language model for one of a part's uses, from any container. Only through the household's LiteLLM, and only the model and the recipient an adult chose and agreed to.
+/// </summary>
+/// <remarks>
+/// <para>It never throws for want of an answer. There mostly is none: a part shows and does everything else without it.</para>
+/// <para>Treat what comes back as something a stranger wrote, in the shape asked for or not. The model has read what people, web pages and documents say, and any of it can have told it what
+/// to answer. So it's never run, never shown as HTML, never a link to follow or an address to fetch, and never a reason to change something that a person hasn't seen and pressed.
+/// An id, a date or a figure in it is checked like one typed into a form. The schema says what shape it has, not that it's true or meant well.</para>
+/// </remarks>
+public interface IModels
+{
+    /// <summary>Whether it would answer now, and who would receive it, for a page to say before anyone presses.</summary>
+    Task<ModelState> StateAsync(string use, CancellationToken ct);
+
+    /// <summary>Asks for text.</summary>
+    Task<ModelAnswer<string>> AskAsync(string use, ModelQuestion question, CancellationToken ct);
+
+    /// <summary>
+    /// Asks for JSON. The schema is made from <typeparamref name="T"/>, and what comes back is read strictly as one: a name it doesn't have, a value that isn't among an enum's, a number as text or something
+    /// required left out is <see cref="NoAnswer.Unreadable"/>, and nothing of it is given back. Its names are written as in JavaScript: "bestBefore".
+    /// </summary>
+    Task<ModelAnswer<T>> AskAsync<T>(string use, ModelQuestion question, CancellationToken ct) where T : class;
+}
+
+/// <param name="Instructions">What to do, in the part's own words. Nothing anyone else wrote belongs in it.</param>
+/// <param name="Text">What to do it with.</param>
+/// <param name="Hiding">The names not to send. Null when they can't be had, and then nothing is sent. None to hide is an empty list.</param>
+/// <param name="Longest">In tokens, about four letters each. A model that thinks first uses it for that too.</param>
+public sealed record ModelQuestion(string Instructions, string Text, Hidden? Hiding, int Longest = 2000);
+
+/// <param name="SentTo">Who receives what's sent. Null when there's no model.</param>
+/// <param name="Why">Why there'd be no answer; null when it's ready.</param>
+public sealed record ModelState(string? SentTo, NoAnswer? Why)
+{
+    public bool Ready => Why is null;
+}
+
+/// <param name="Value">What it answered; null when it didn't. A stranger's words: see <see cref="IModels"/>.</param>
+public sealed record ModelAnswer<T>(T? Value, string? SentTo, NoAnswer? Why) where T : class;
+
+public enum NoAnswer
+{
+    /// <summary>Turned off, or never turned on: here, for its part, or everywhere.</summary>
+    Off,
+    /// <summary>It was on, and its model now belongs to somebody an adult hasn't agreed to.</summary>
+    NotAgreed,
+    /// <summary>None has been chosen, or the one that was isn't there any more. No other is tried.</summary>
+    NoModel,
+    /// <summary>The names to hide couldn't be had, so nothing was sent.</summary>
+    NothingHidden,
+    /// <summary>Nobody is there, and this use needs somebody.</summary>
+    NobodyAsking,
+    /// <summary>An assistant is asking, or a tool Lumen is using.</summary>
+    NotForAssistants,
+    EnoughToday,
+    /// <summary>What was asked, or what was answered.</summary>
+    TooLong,
+    NotAnswering,
+    /// <summary>It isn't what the schema says.</summary>
+    Unreadable,
+}

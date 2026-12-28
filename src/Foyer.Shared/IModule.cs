@@ -60,10 +60,12 @@ public interface IModule
 /// <param name="StartsClosed">Nobody opens it until they're let in, adults too. Someone the server's <c>Home:FirstIn</c> names lets themselves in; after that only an adult who's in lets in others.</param>
 /// <param name="NoChildren">It turns children away itself, so letting one in isn't offered.</param>
 /// <param name="KeepsNothing">True when nothing of it may be kept on a device: the Home saved for being without a connection leaves out its card and what needs a look.</param>
+/// <param name="Models">What it asks a language model for (<see cref="IModels"/>), besides Lumen.</param>
 public sealed record ModuleInfo(string Id, string Name, string About, string Icon, string Colour, IReadOnlyList<Tab> Tabs,
     IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null, bool OwnStyles = false,
     IReadOnlyList<string>? PicturesFrom = null, string? SharedTo = null, string? Worker = null, IReadOnlyList<NotificationKind>? Notifications = null,
-    IReadOnlyList<Permission>? Permissions = null, IReadOnlyList<Setting>? Settings = null, bool KeepsNothing = false, bool StartsClosed = false, bool NoChildren = false);
+    IReadOnlyList<Permission>? Permissions = null, IReadOnlyList<Setting>? Settings = null, bool KeepsNothing = false, bool StartsClosed = false, bool NoChildren = false,
+    IReadOnlyList<ModelUse>? Models = null);
 
 /// <summary>Something a person may do in a part. Its id is a policy, for <c>[Authorize]</c> and <c>RequireAuthorization</c>, and what <see cref="Roles.May"/> is asked.</summary>
 /// <param name="Id">The part's id and a name: "mise.plan". Kept with people's choices, so it never changes.</param>

@@ -61,7 +61,13 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task RemoveAssistantAsync(string assistant, string part, CancellationToken ct = default) =>
         SendAsync<RemoveAssistantAccessResponse>(HttpMethod.Post, $"v1/assistants/{Uri.EscapeDataString(assistant)}:remove", new RemoveAssistantAccessRequest { Part = part }, ct);
 
-    public Task<GetLumenResponse> LumenAsync(CancellationToken ct = default) => SendAsync<GetLumenResponse>(HttpMethod.Get, "v1/lumen", null, ct);
+    public Task<ListModelsResponse> ModelsAsync(CancellationToken ct = default) => SendAsync<ListModelsResponse>(HttpMethod.Get, "v1/models", null, ct);
+    public Task ChooseModelAsync(string of, string model, CancellationToken ct = default) => SendAsync<ChooseModelResponse>(HttpMethod.Put, "v1/models/choices/" + Uri.EscapeDataString(of), new ChooseModelRequest { Model = model }, ct);
+    public Task AgreeToRecipientAsync(string use, string sentTo, bool agreed, CancellationToken ct = default) =>
+        SendAsync<AgreeToRecipientResponse>(HttpMethod.Post, $"v1/model-uses/{Uri.EscapeDataString(use)}:agree", new AgreeToRecipientRequest { SentTo = sentTo, Agreed = agreed }, ct);
+
+    public Task<GetLumenResponse> LumenAsync(string? part = null, string? conversation = null, CancellationToken ct = default) =>
+        SendAsync<GetLumenResponse>(HttpMethod.Get, $"v1/lumen?part={Uri.EscapeDataString(part ?? "")}&conversation_id={Uri.EscapeDataString(conversation ?? "")}", null, ct);
     public Task<ListLumenConversationsResponse> LumenConversationsAsync(string? from, CancellationToken ct = default) =>
         SendAsync<ListLumenConversationsResponse>(HttpMethod.Get, "v1/lumen/conversations?page_token=" + Uri.EscapeDataString(from ?? ""), null, ct);
     public Task<LumenConversation> LumenConversationAsync(string id, CancellationToken ct = default) => SendAsync<LumenConversation>(HttpMethod.Get, "v1/lumen/conversations/" + Uri.EscapeDataString(id), null, ct);

@@ -55,10 +55,10 @@ public class GatewayTests
         var stream = new Endless(first, then);
         var gateway = new Gateway(new Clients(stream), new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Lumen:LiteLlm:BaseUrl"] = "http://gateway.example", ["Lumen:LiteLlm:DefaultModel"] = "mock", ["Lumen:SentTo"] = "Nobody" }).Build(), TimeProvider.System);
         var gamma = new Gamma();
-        var going = await Outgoing.OpenAsync([gamma.Info], _ => gamma, null!, TestContext.Current.CancellationToken);
+        var going = await Outgoing.OpenAsync(new("mock", "Mock", "Nobody"), [gamma.Info], _ => gamma, null!, TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<NoAnswerException>(async () =>
         {
-            await foreach (var _ in gateway.AskAsync(going, new JsonArray(), false, 100, TestContext.Current.CancellationToken)) { }
+            await foreach (var _ in gateway.AskAsync(going, new JsonArray(), false, 100, null, TestContext.Current.CancellationToken)) { }
         });
         Assert.InRange(stream.Taken, 1, most);
     }

@@ -1,0 +1,89 @@
+@* Which model answers for each thing a part uses one for, and who may receive what that sends (ADR-0013). Nothing is ticked but what an adult ticked, and each tick is for one recipient by name. *@
+@using ModelUse = Foyer.Contracts.Home.V1.ModelUse
+<section id="models">
+    <h2>AI models</h2>
+    <p class="n">Whoever runs Foyer lists the models, and who receives what's sent to each. Nothing is sent until it's turned on here for that recipient. If a model comes to belong to somebody else, what used it stops until you agree to them.</p>
+    @if (!Of.On) { <p class="note">AI models are off, under Foyer below, so nothing is sent whatever is on here.</p> }
+    @if (!Of.Checked) { <p class="note">The gateway can't be asked just now which models it has, so one that's gone wouldn't be shown as gone.</p> }
+    @if (stopped.Count > 0)
+    {
+        <div class="note" role="status">
+            <p>Stopped, because who would receive it isn't who was agreed to:</p>
+            <ul>@foreach (var (part, use) in stopped) { <li>@Called(part, use), now @use.SentTo</li> }</ul>
+            <p>Each stays off until you turn it on for them below.</p>
+        </div>
+    }
+    <form class="li part setting" id="model-home" method="post" action="/settings/model">
+        <AntiforgeryToken /><input type="hidden" name="of" value="home" />
+        <span class="grow"><strong id="model-home-title">For the home</strong><small id="model-home-about">@Answers(Of.Model) What every part goes by unless it has its own, and what answers a question asked from Home.</small></span>
+        @Pick("home", Of.Chosen, "What Foyer was set up with")
+        <button class="btn save" aria-label="Save the home's model">Save</button>
+    </form>
+    @if (Of.LeftOut.Count > 0) { <p class="n">Asked from Home, Lumen can't look in @NotIn(Of.LeftOut).</p> }
+    @foreach (var part in Of.Parts)
+    {
+        <h3 id="@("models-" + part.Id)">@part.Name</h3>
+        @if (part.Uses.Count > 1 || part.Chosen.Length > 0)
+        {
+            <form class="li part setting" id="@("model-" + part.Id)" method="post" action="/settings/model">
+                <AntiforgeryToken /><input type="hidden" name="of" value="@part.Id" />
+                <span class="grow"><strong id="@($"model-{part.Id}-title")">For all of @part.Name</strong><small id="@($"model-{part.Id}-about")">Unless something below has its own.</small></span>
+                @Pick(part.Id, part.Chosen, "The home's")
+                <button class="btn save" aria-label="@($"Save the model for all of {part.Name}")">Save</button>
+            </form>
+        }
+        @foreach (var use in part.Uses)
+        {
+            <form class="li part setting" id="@("model-" + use.Id)" method="post" action="/settings/model">
+                <AntiforgeryToken /><input type="hidden" name="of" value="@use.Id" />
+                <span class="grow"><strong id="@($"model-{use.Id}-title")">@use.Title</strong><small id="@($"model-{use.Id}-about")">@use.Description @(use.Background ? "It's sent by itself, with nobody asking. " : "")@Answers(use.Model)</small></span>
+                @Pick(use.Id, use.Chosen, part.Uses.Count > 1 || part.Chosen.Length > 0 ? $"{part.Name}'s" : "The home's")
+                <button class="btn save" aria-label="@($"Save the model for {Called(part, use)}")">Save</button>
+            </form>
+            @foreach (var (to, i) in use.Recipients.Select((r, i) => (r, i)))
+            {
+                <form class="li part now" id="@($"agree-{use.Id}-{i}")" method="post" action="/settings/agree">
+                    <AntiforgeryToken /><input type="hidden" name="use" value="@use.Id" /><input type="hidden" name="to" value="@to.SentTo" /><input type="hidden" name="agreed" value="false" />
+                    <span class="grow"><strong id="@($"agree-{use.Id}-{i}-title")">Send to @to.SentTo</strong><small id="@($"agree-{use.Id}-{i}-about")">@About(part, use, to)</small></span>
+                    <label class="onoff"><input class="sw2" type="checkbox" role="switch" name="agreed" value="true" checked="@to.Agreed" aria-labelledby="@($"model-{use.Id}-title agree-{use.Id}-{i}-title")" aria-describedby="@($"agree-{use.Id}-{i}-about")" /></label>
+                    <button class="btn save" aria-label="@($"Save whether {Called(part, use)} may send to {to.SentTo}")">Save</button>
+                </form>
+            }
+            @if (use.LeftOut.Count > 0) { <p class="n">Asked from @part.Name, Lumen can't look in @NotIn(use.LeftOut).</p> }
+        }
+    }
+    @if (Of.NotReady.Count > 0) { <p class="n">Lumen can't look in @Listed(Of.NotReady) at all yet: @(Of.NotReady.Count == 1 ? "it gives" : "they give") it nothing to look with.</p> }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public ListModelsResponse Of { get; set; } = null!;
+    private List<(PartModels Part, ModelUse Use)> stopped = [];
+
+    protected override void OnParametersSet() =>
+        stopped = [.. Of.Parts.SelectMany(p => p.Uses.Select(u => (p, u))).Where(x => x.u.SentTo.Length > 0 && x.u.Recipients.Any(r => r.Agreed) && !x.u.Recipients.Any(r => r.Agreed && r.SentTo == x.u.SentTo))];
+
+    private static string Called(PartModels part, ModelUse use) => $"{use.Title} in {part.Name}";
+
+    /// <summary>What answers now, and what's wrong with it when it can't.</summary>
+    private string Answers(string alias) => Of.Models.FirstOrDefault(m => m.Alias == alias) is { } model
+        ? model.Gone ? $"The gateway no longer has {model.Title}, so nothing answers until another is chosen." : $"{model.Title} answers."
+        : alias.Length == 0 ? "None is chosen, so nothing answers." : $"“{alias}” isn't there any more, so nothing answers until another is chosen.";
+
+    private static string About(PartModels part, ModelUse use, ModelRecipient to)
+    {
+        if (to.From.Count == 0 && to.SentTo != use.SentTo) return "Agreed to before. Nothing goes to them now.";
+        if (to.From.Count == 0) return "They receive what this sends.";
+        return $"For what's asked from {Listed(to.From)}: what {part.Name} has goes to them when it's looked up.";
+    }
+
+    private static string NotIn(IEnumerable<ModelLeftOut> parts) => string.Join("; ", parts.Select(p => p.SentTo.Count == 0 ? $"{p.Name}, where it's off" : $"{p.Name}, whose records may only go to {string.Join(" or ", p.SentTo)}"));
+
+    private static string Listed(IReadOnlyList<string> names) => names.Count < 2 ? string.Concat(names) : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}";
+
+    private RenderFragment Pick(string of, string chosen, string otherwise) =>
+        @<select id="@($"model-{of}-value")" name="model" aria-labelledby="@($"model-{of}-title")" aria-describedby="@($"model-{of}-about")">
+            <option value="" selected="@(chosen.Length == 0)">@otherwise</option>
+            @foreach (var m in Of.Models.Where(m => !m.Gone || m.Alias == chosen)) { <option value="@m.Alias" selected="@(m.Alias == chosen)">@m.Title (@m.SentTo)@(m.Gone ? ", gone" : "")</option> }
+            @if (chosen.Length > 0 && Of.Models.All(m => m.Alias != chosen)) { <option value="@chosen" selected>@chosen, gone</option> }
+        </select>;
+}

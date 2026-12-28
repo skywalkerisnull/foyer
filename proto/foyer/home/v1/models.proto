@@ -1,0 +1,121 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// Which language model answers for each thing a part uses one for, and who an adult has agreed may receive what that sends (ADR-0013). Adults
+// only, and no assistant. The models are listed by whoever runs Foyer. NOT_FOUND where there are none.
+service ModelsService {
+  // The models there are to choose from, and every part's uses with what's chosen and agreed.
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse) {
+    option (google.api.http) = {get: "/v1/models"};
+  }
+
+  // Chooses one for a use, a part or the home. Whatever then sends to somebody not agreed to for it stops until that's agreed: choosing agrees to nothing.
+  rpc ChooseModel(ChooseModelRequest) returns (ChooseModelResponse) {
+    option (google.api.http) = {
+      put: "/v1/models/choices/{of}"
+      body: "*"
+    };
+  }
+
+  // Agrees to one recipient for one use, or takes that back. FAILED_PRECONDITION when it isn't somebody it would go to now: look again at who is.
+  rpc AgreeToRecipient(AgreeToRecipientRequest) returns (AgreeToRecipientResponse) {
+    option (google.api.http) = {
+      post: "/v1/model-uses/{use}:agree"
+      body: "*"
+    };
+  }
+}
+
+message Model {
+  // Its name at the gateway.
+  string alias = 1;
+  string title = 2;
+  // Who receives what's sent to it: "Anthropic, in the United States".
+  string sent_to = 3;
+  // The gateway says it hasn't this one. Nothing is asked of it.
+  bool gone = 4;
+}
+
+// A part Lumen can't look in from here.
+message ModelLeftOut {
+  string part = 1;
+  string name = 2;
+  // Who may receive its records. None: Lumen is off there.
+  repeated string sent_to = 3;
+}
+
+message ModelRecipient {
+  string sent_to = 1;
+  bool agreed = 2;
+  // For Lumen, the names of where a conversation that goes to them is begun: "Home", "Mise". Empty when nothing goes to them now.
+  repeated string from = 3;
+}
+
+message ModelUse {
+  // The part's id and a name: "mise.chat".
+  string id = 1;
+  string title = 2;
+  string description = 3;
+  // It's asked by itself, with nobody there.
+  bool background = 4;
+  // What was chosen for just this. Empty to go by its part.
+  string chosen = 5;
+  // What answers, chosen here or not. Empty when there's none.
+  string model = 6;
+  // Who receives it then. Empty when that model isn't one there is.
+  string sent_to = 7;
+  // Everyone it could go to, and everyone agreed to before.
+  repeated ModelRecipient recipients = 8;
+  // For Lumen's, the other parts a conversation begun here can't look in.
+  repeated ModelLeftOut left_out = 9;
+}
+
+message PartModels {
+  string id = 1;
+  string name = 2;
+  // Empty to go by the home's.
+  string chosen = 3;
+  repeated ModelUse uses = 4;
+}
+
+message ListModelsRequest {}
+
+message ListModelsResponse {
+  repeated Model models = 1;
+  // Whether the gateway could be asked which it has. When not, none is known to be gone.
+  bool checked = 2;
+  // Whether any may be asked at all: the "AI models" setting.
+  bool on = 3;
+  // The home's: what was chosen, and what answers. Empty when there's none.
+  string chosen = 4;
+  string model = 5;
+  repeated PartModels parts = 6;
+  // The parts a conversation begun at Home can't look in.
+  repeated ModelLeftOut left_out = 7;
+  // The names of parts that give Lumen nothing to look with yet.
+  repeated string not_ready = 8;
+}
+
+message ChooseModelRequest {
+  // A use's id, a part's, or "home".
+  string of = 1;
+  // One of the models' aliases. Empty to go by the next above: a use by its part, a part by the home, the home by what whoever runs Foyer said.
+  string model = 2;
+}
+
+message ChooseModelResponse {}
+
+message AgreeToRecipientRequest {
+  string use = 1;
+  // Just as it's listed.
+  string sent_to = 2;
+  // False takes it back.
+  bool agreed = 3;
+}
+
+message AgreeToRecipientResponse {}

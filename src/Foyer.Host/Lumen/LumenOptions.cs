@@ -1,11 +1,12 @@
+using Foyer.Host.Models;
 using Foyer.Host.Parts;
 using System.Security.Claims;
 
 namespace Foyer.Host.Lumen;
 
 /// <summary>
-/// Where Lumen's answers come from: one LiteLLM gateway and the name of a model there (<c>Lumen:LiteLlm</c>), and who that sends things on to
-/// (<c>Lumen:SentTo</c>). Whoever runs the container says all of it. Without any one of them there's no Lumen.
+/// Where every model's answers come from: one LiteLLM gateway (<c>Lumen:LiteLlm</c>). The model there that's the home's default, and who that sends things on to (<c>Lumen:SentTo</c>),
+/// were here before there was a list (<see cref="ModelList"/>) and still work without it. Whoever runs the container says all of it. Without a gateway, or a model that says who receives things, there's no Lumen.
 /// </summary>
 internal sealed class LumenOptions
 {
@@ -20,8 +21,8 @@ internal sealed class LumenOptions
 
     public static LumenOptions Of(IConfiguration configuration) => configuration.GetSection(Section).Get<LumenOptions>() ?? new();
 
-    public static bool IsSet(IConfiguration configuration) =>
-        Of(configuration) is { DefaultModel.Length: > 0 } o && Uri.TryCreate(o.BaseUrl, UriKind.Absolute, out var at) && at.Scheme is "http" or "https" && !string.IsNullOrWhiteSpace(configuration[SentToKey]);
+    /// <summary>There's a gateway, and at least one model that says who receives what it's sent.</summary>
+    public static bool IsSet(IConfiguration configuration) => Uri.TryCreate(Of(configuration).BaseUrl, UriKind.Absolute, out var at) && at.Scheme is "http" or "https" && ModelList.Offered(configuration).Count > 0;
 
     /// <summary>
     /// The switch for all of it is on where there's a gateway and off where there isn't. The front says so in <c>home.settings</c>, as for any setting, which is
@@ -41,33 +42,43 @@ internal static class LumenSettings
 
     public static IReadOnlyList<Setting> Ours { get; } =
     [
-        Setting.Flag("home.lumen", OnKey, "Lumen", "Off, it answers nobody, whatever is on in the parts. Conversations are kept.", on: false),
+        Setting.Flag("home.lumen", OnKey, "AI models", "Off, nothing is sent to any model, whatever is on in the parts, and Lumen answers nobody. Conversations are kept.", on: false),
         Setting.Number("home.lumen_rounds", RoundsKey, "Lumen: looking things up", "How many times it may look things up for one answer.", 6, 1, 12),
         Setting.Number("home.lumen_length", LengthKey, "Lumen: longest answer", "In tokens, about four letters each. Models that think first use it for that too.", 8000, 500, 16000),
         Setting.Number("home.lumen_daily", DailyKey, "Lumen: answers a day", "For each person.", 30, 1, 500),
     ];
 
-    /// <summary>A part's own switch. Not called "{part}.lumen": Feeding has one of those, for its own.</summary>
-    public static Setting For(ModuleInfo part, string? sentTo) => Setting.Flag($"{part.Id}.lumen_looks", KeyOf(part.Id), "Lumen",
-        $"Lets Lumen look things up in {part.Name} for whoever is asking, and suggest changes for them to press. What it's asked and what it looks up is sent to {(string.IsNullOrWhiteSpace(sentTo) ? "the model's provider" : sentTo.Trim())}.", on: false);
+    /// <summary>How often one of a part's other uses may be asked for, by everyone together.</summary>
+    public static Setting ADayOf(ModelUse use) => Setting.Number(use.Id + "_daily", ADayKey(use.Id), use.Title + ": times a day", "How often it may ask a model. Then not until tomorrow.", use.ADay, 0, 500);
 
-    public static string KeyOf(string part) => "Lumen:Parts:" + part;
+    public static string ADayKey(string use) => "Lumen:UsesADay:" + use;
     public static bool IsOne(Setting setting) => setting.Key.StartsWith("Lumen:", StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>Where Lumen may look for someone: the parts turned on for it that they can open. Asked again before everything it does.</summary>
-internal sealed class LumenParts(ModuleSet modules, PartsStore parts, IConfiguration configuration)
+/// <summary>Where Lumen may look for someone: the parts whose chat is agreed for whoever would receive it, that they can open. Asked again before everything it does.</summary>
+internal sealed class LumenParts(ModuleSet modules, PartsStore parts, ModelChoices choices, IConfiguration configuration)
 {
     public bool On => configuration.GetValue<bool>(LumenSettings.OnKey);
 
-    public async Task<IReadOnlyList<ModuleInfo>> ForAsync(ClaimsPrincipal user, CancellationToken ct)
+    /// <param name="sentTo">Who receives this conversation. Null for the parts there are whoever that is.</param>
+    public async Task<IReadOnlyList<ModuleInfo>> ForAsync(ClaimsPrincipal user, string? sentTo, CancellationToken ct) =>
+        [.. (await TheirsAsync(user, ct)).Where(p => sentTo is null || choices.Agreed(modules.ChatOf(p.Id)!.Id, sentTo))];
+
+    /// <summary>Those that are on for them, but only for others to receive.</summary>
+    public async Task<IReadOnlyList<(ModuleInfo Part, IReadOnlyList<string> Only)>> LeftOutAsync(ClaimsPrincipal user, string sentTo, CancellationToken ct) =>
+        [.. (await TheirsAsync(user, ct)).Select(p => (p, Only: choices.AgreedFor(modules.ChatOf(p.Id)!.Id))).Where(p => !p.Only.Contains(sentTo, StringComparer.Ordinal))];
+
+    private async Task<IReadOnlyList<ModuleInfo>> TheirsAsync(ClaimsPrincipal user, CancellationToken ct)
     {
         var theirs = new List<ModuleInfo>();
         // An assistant from outside isn't given another to ask.
         if (!On || !user.IsMember() || user.IsAssistant()) return theirs;
-        foreach (var part in modules.Known.Where(m => modules.WithLumen.Contains(m.Id) && configuration.GetValue<bool>(LumenSettings.KeyOf(m.Id))))
+        foreach (var part in modules.Known.Where(m => modules.ChatOf(m.Id) is { } chat && choices.AgreedFor(chat.Id).Count > 0))
         {
-            if (await parts.StateAsync(part.Id, user, ct: ct) != PartState.Hidden) theirs.Add(part);
+            if (await parts.StateAsync(part.Id, user, ct: ct) == PartState.Hidden) continue;
+            var asks = part.Id + ".lumen";
+            if (part.Permissions?.Any(p => p.Id == asks) == true && !(await parts.PermissionsAsync(part.Id, user, ct)).Contains(asks)) continue;
+            theirs.Add(part);
         }
 
         return theirs;

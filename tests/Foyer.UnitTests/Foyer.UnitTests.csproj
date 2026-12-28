@@ -18,5 +18,6 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Support/MockGateway.cs" Link="MockGateway.cs" />
   </ItemGroup>
 </Project>

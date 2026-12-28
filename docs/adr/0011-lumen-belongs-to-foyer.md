@@ -1,6 +1,6 @@
 # ADR-0011: Lumen belongs to Foyer
 
-28 December 2026. The shared side is built. Feeding's has still to move in.
+28 December 2026. The shared side is built. Feeding's has still to move in. Amended by [ADR-0013](0013-which-model-answers.md): which model answers, and who an adult agrees may receive what.
 
 ## Context
 
@@ -10,7 +10,7 @@ Every part already has tools for outside assistants (ADR-0005, 0006), each a cli
 ## Decision
 
 - **One Lumen, in the front.** Foyer holds the conversations, the page, the model connection, the switches and the limits. It's called Lumen everywhere.
-- **Only through LiteLLM.** Foyer knows one gateway address, one key and a model's name (`Lumen:LiteLlm`). Which company or machine answers is LiteLLM's configuration. Foyer has no
+- **Only through LiteLLM.** Foyer knows one gateway address, one key and the models' names (`Lumen:LiteLlm`, and `Lumen:Models` for more than one). A conversation goes by the part it was begun in (ADR-0013). Which company or machine answers is LiteLLM's configuration. Foyer has no
   provider's library or key.
 - **It uses the parts' own tools**, the ones outside assistants have. A part that's ready for Lumen says so with `ILumen`: a guide with its rules (Feeding's limits on medical advice), suggested questions, and what
   to take out before anything is sent (the baby's name). All three can be left as they are, but without `ILumen` a part has no switch: turning Feeding on before it can keep the baby's name back would send it. A part that's off, missing or closed to someone takes only its own away.
@@ -29,9 +29,9 @@ Every part already has tools for outside assistants (ADR-0005, 0006), each a cli
 - **What a draft is about is looked up again when it's pressed**, by the same calls that named it. If it would say anything else now, nothing is done and there's a new draft to say yes or no to. If it can't be looked up, it
   waits. A draft lasts a day.
 - **A tool called for its answer isn't Lumen's** (`ForItsAnswer`): a draft has nowhere to show it. "Send to Coles" gives a link and counts the packs as sent, so without the link they'd never be bought.
-- **Each part is its own switch, off to begin with.** An adult turns it on in Settings, where it says who receives what's looked up (`Lumen:SentTo`, set beside the gateway). Off, neither
+- **Each part is its own switch, off to begin with.** An adult turns it on in Settings, for a recipient by name (ADR-0013). If the model comes to belong to somebody else it's off for them until an adult agrees. Off, neither
   its tools nor its guide are given to the model. Prospera's "everyone has agreed" holds here as well: it gives Foyer no tools yet, so it can't be
-  turned on, and what it has in search or "Needs a look" is left out of what Lumen finds. When it gives some, its `ILumen` has to ask. One switch over all of them turns Lumen off at once.
+  turned on, and what it has in search or "Needs a look" is left out of what Lumen finds. When it gives some, its `ILumen` has to ask. One switch over all of them, "AI models", turns Lumen and every other use of a model off at once. A part's own permission for its Lumen (`{part}.lumen`), where it has one, is asked as well.
 - **Nothing it reads can carry anything out.** Tools that reach outside Foyer (`OpenWorld`, which is what a tool is unless it says otherwise) are never offered to it: a page someone gives the address of, or a
   shop's search, which sends the words on. Its answers are shown as text and simple formatting: no pictures, and links only to Foyer's own pages. One that can't be read as formatting is shown as it was typed.
 - **Limits**, each a setting: rounds of tools and length for an answer, and answers a day for each person. The page shows what's been used, as LiteLLM counts it.
@@ -45,7 +45,7 @@ Every part already has tools for outside assistants (ADR-0005, 0006), each a cli
 - **Hiding fails closed.** If any part Lumen may look in can't say what to hide, nothing is sent and the answer says which part isn't answering, rather than going on without that part: the question itself, or something
   said earlier, may have a name in it that only that part knows to hide. All that goes to the gateway is an `Outgoing`, which can't be made without every part's hiding. Only parts in it are looked in, by tools,
   search and "Needs a look" alike, and each is checked again before every request, so one turned off or closed while an answer is written ends that answer.
-- **What was said earlier goes only under the hiding it was said under.** Each message remembers which parts Lumen could look in and a key for what each hid. If one has since been turned off, closed to them, or hides
+- **What was said earlier goes only under the hiding it was said under.** Each message remembers who it went to, which parts Lumen could look in and a key for what each hid. What went to one recipient is never sent to another. If one has since been turned off, closed to them, or hides
   other names, that message stays in the conversation for its owner and isn't sent. A question with no answer that was asked then has to be asked as something new,
   and one that failed before anything was hidden is never sent as part of a later one, nor again as it is: it's put back in the box for the person to send. A draft that took another's place isn't sent
   with what was said, as it was written later than its answer.

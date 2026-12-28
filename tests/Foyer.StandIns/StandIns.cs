@@ -26,7 +26,9 @@ public sealed class Alpha : IModule, IHasCard, ILumen
             new("alpha.style", "Alpha:Style", "Cooking", "What dinner is mostly.", SettingKind.Choice, "roast", [("roast", "Roasts"), ("curry", "Curries")]),
             Setting.Number("alpha.seats", "Alpha:Seats", "Seats", "At the table.", 4, 1, 12),
             new("alpha.motto", "Alpha:Motto", "Motto", "On the menu.", SettingKind.Text, ""),
-        ]);
+        ], Models: [new("alpha.tidy", "Tidying notes", "Sends the notes to be put in order.")]);
+
+    public sealed record Tidied(string Best, int Count);
 
     public sealed class Options
     {
@@ -73,6 +75,11 @@ public sealed class Alpha : IModule, IHasCard, ILumen
             while (await r.ReadAsync()) notes.Add(r.GetString(0));
             return notes;
         }).WithName("ListNotes");
+        routes.MapGet("/v1/tidied", async (IModels models, NpgsqlDataSource data, CancellationToken ct) =>
+        {
+            var (state, answer) = (await models.StateAsync("alpha.tidy", ct), await models.AskAsync<Tidied>("alpha.tidy", new("Say which note is best, and how many there are.", "Robin wrote: more peas", new("child", ["Robin"])), ct));
+            return $"{(state.Ready ? "ready" : state.Why)}, {answer.Value?.Best ?? answer.Why.ToString()}, {answer.SentTo}";
+        });
         routes.MapPost("/v1/menu", () => "Changed").RequireAuthorization("alpha.menu");
         routes.MapPost("/v1/notes", async ([FromBody] string text, NpgsqlDataSource data) =>
         {

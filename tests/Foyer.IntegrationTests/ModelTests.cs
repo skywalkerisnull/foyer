@@ -1,0 +1,191 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Foyer.Host.Models;
+using Foyer.StandIns;
+using Foyer.Tests;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Foyer.IntegrationTests;
+
+/// <summary>Which model answers, who an adult agreed may receive what, and the door parts' own questions go through (ADR-0013).</summary>
+public class ModelTests(Services services)
+{
+    private const string Near = "Nobody Pty Ltd", Far = "Elsewhere Inc, abroad";
+    private static readonly string[] Two = [.. Arrangement.WithLumen, "--Lumen:Models:0:Alias=far", "--Lumen:Models:0:Title=Far away", "--Lumen:Models:0:SentTo=" + Far];
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private async Task<Arrangement> StartAsync(bool split = false)
+    {
+        var foyer = await Arrangement.StartAsync(services, split, ["alpha", "gamma"], () => [new Alpha(), new Gamma()], null, Two);
+        foyer.Gateway.Aliases = ["mock", "far"];
+        return foyer;
+    }
+
+    private static Task<HttpResponseMessage> AgreeAsync(HttpClient api, string use, string sentTo, bool agreed = true) => api.PostAsJsonAsync($"/v1/model-uses/{use}:agree", new { sentTo, agreed }, Ct);
+    private static Task<HttpResponseMessage> ChooseAsync(HttpClient api, string of, string model) => api.PutAsJsonAsync("/v1/models/choices/" + of, new { model }, Ct);
+
+    private static async Task<JsonElement> TalkAsync(HttpClient api, string text, string part = "", string id = "")
+    {
+        using var asked = await api.PostAsJsonAsync("/v1/lumen/questions", new { text, part, conversationId = id }, Ct);
+        Assert.True(asked.IsSuccessStatusCode, await asked.Content.ReadAsStringAsync(Ct));
+        var talk = (await asked.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("conversationId").GetString();
+        for (var i = 0; ; i++)
+        {
+            var now = await api.GetFromJsonAsync<JsonElement>("/v1/lumen/conversations/" + talk, Ct);
+            if (now.GetProperty("state").GetString() != "LUMEN_STATE_ANSWERING" || i == 200) return now;
+            await Task.Delay(50, Ct);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_parts_code_asks_from_wherever_it_runs(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var parent = await foyer.ApiAsync("parent");
+        foyer.Gateway.Does = (_, _) => new("""{"best":"alpha-child-1's peas","count":1}""");
+        Assert.Equal("\"Off, Off, \"", JsonSerializer.Serialize(await parent.GetStringAsync("/alpha/v1/tidied", Ct)));
+        Assert.Empty(foyer.Gateway.Asked);
+
+        (await AgreeAsync(parent, "alpha.tidy", Near)).EnsureSuccessStatusCode();
+        Assert.Equal($"ready, Robin's peas, {Near}", await parent.GetStringAsync("/alpha/v1/tidied", Ct));
+        Assert.DoesNotContain("Robin", foyer.Gateway.AllAsked);
+        Assert.Equal("mock", (string)foyer.Gateway.Asked.Single()["model"]!);
+
+        // Another's model answers now, and nobody has agreed to them.
+        (await ChooseAsync(parent, "alpha", "far")).EnsureSuccessStatusCode();
+        Assert.Equal($"NotAgreed, NotAgreed, {Far}", await parent.GetStringAsync("/alpha/v1/tidied", Ct));
+        Assert.Single(foyer.Gateway.Asked);
+        using (var stale = await AgreeAsync(parent, "alpha.tidy", Near)) Assert.Equal(HttpStatusCode.BadRequest, stale.StatusCode);
+        (await AgreeAsync(parent, "alpha.tidy", Far)).EnsureSuccessStatusCode();
+        Assert.StartsWith("ready, ", await parent.GetStringAsync("/alpha/v1/tidied", Ct));
+        // Going back isn't agreed to either: this yes took the other's place.
+        (await ChooseAsync(parent, "alpha", "")).EnsureSuccessStatusCode();
+        Assert.Equal($"NotAgreed, NotAgreed, {Near}", await parent.GetStringAsync("/alpha/v1/tidied", Ct));
+
+        // An assistant's own calls are refused by the part before this, and would be here.
+        using var helper = await foyer.AssistantAsync("parent");
+        Assert.NotEqual(HttpStatusCode.OK, (await helper.GetAsync("/alpha/v1/tidied", Ct)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_door_opens_to_no_one_without_a_containers_proof(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var parent = await foyer.ApiAsync("parent");
+        (await AgreeAsync(parent, "alpha.tidy", Near)).EnsureSuccessStatusCode();
+        using var alex = await foyer.SignInAsync("alex");
+        using var nobody = foyer.NewBrowser();
+        using var helper = await foyer.AssistantAsync("parent");
+        var proofs = foyer.Of("alpha").Services.GetRequiredService<ModelProof>();
+        var body = JsonSerializer.SerializeToUtf8Bytes(new Question("alpha.tidy", "Tidy", "This", "child", [], 100, null, false), JsonSerializerOptions.Web);
+        var other = JsonSerializer.SerializeToUtf8Bytes(new Question("alpha.chat", "Tidy", "This", "child", [], 100, null, false), JsonSerializerOptions.Web);
+
+        async Task<HttpStatusCode> KnockAsync(HttpClient who, string path, string? proof, byte[]? with = null)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new ByteArrayContent(with ?? body) { Headers = { ContentType = new("application/json") } } };
+            if (proof is not null) request.Headers.TryAddWithoutValidation(ModelProof.Header, proof);
+            // As if something in front had said so.
+            foreach (var (name, value) in new[] { ("X-Forwarded-For", "127.0.0.1"), ("X-Forwarded-Host", "foyer:8080"), ("X-Original-URL", ModelsSetup.Ask), ("X-Forwarded-Prefix", "/_models") }) request.Headers.TryAddWithoutValidation(name, value);
+            using var answer = await who.SendAsync(request, Ct);
+            Assert.DoesNotContain("Hello.", await answer.Content.ReadAsStringAsync(Ct));
+            return answer.StatusCode;
+        }
+
+        foreach (var who in new[] { nobody, alex, parent, helper })
+        {
+            foreach (var path in new[] { ModelsSetup.Ask, ModelsSetup.State })
+            {
+                foreach (var forged in new[] { null, "", "true", new string('A', 400) }) Assert.Equal(HttpStatusCode.NotFound, await KnockAsync(who, path, forged));
+                Assert.NotEqual(HttpStatusCode.OK, (await who.GetAsync(path, Ct)).StatusCode);
+            }
+
+            // As a part's page, and so through the front to a part's own container.
+            foreach (var path in new[] { "/alpha/_models/ask", "/alpha/../_models/ask", "/alpha/_parts/_models/ask", "/_parts/_models/ask" }) Assert.NotEqual(HttpStatusCode.OK, await KnockAsync(who, path, null));
+            Assert.NotEqual(HttpStatusCode.OK, await KnockAsync(who, "/alpha/_models/ask", proofs.Make(ModelsSetup.Ask, body)));
+            // One that's for something else.
+            Assert.Equal(HttpStatusCode.NotFound, await KnockAsync(who, ModelsSetup.Ask, proofs.Make(ModelsSetup.Ask, body), other));
+            Assert.Equal(HttpStatusCode.NotFound, await KnockAsync(who, ModelsSetup.Ask, proofs.Make(ModelsSetup.State, body)));
+            // Not Lumen's chat, whoever says so.
+            Assert.Equal(HttpStatusCode.NotFound, await KnockAsync(who, ModelsSetup.Ask, proofs.Make(ModelsSetup.Ask, other), other));
+        }
+
+        Assert.Empty(foyer.Gateway.Asked);
+        // A real one works, once.
+        using var real = new HttpRequestMessage(HttpMethod.Post, ModelsSetup.Ask) { Content = new ByteArrayContent(body) };
+        var proof = proofs.Make(ModelsSetup.Ask, body);
+        real.Headers.Add(ModelProof.Header, proof);
+        using (var opened = await nobody.SendAsync(real, Ct)) Assert.Contains("Hello.", await opened.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(HttpStatusCode.NotFound, await KnockAsync(nobody, ModelsSetup.Ask, proof));
+        Assert.Single(foyer.Gateway.Asked);
+    }
+
+    [Fact]
+    public async Task A_conversation_goes_to_one_recipient_and_only_what_was_agreed_for_them_is_in_it()
+    {
+        await using var foyer = await StartAsync();
+        using var parent = await foyer.ApiAsync("parent");
+        (await ChooseAsync(parent, "gamma.chat", "far")).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "alpha.chat", Near)).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "gamma.chat", Far)).EnsureSuccessStatusCode();
+        foyer.Gateway.Does = (_, found) => found switch { 0 => new(Asks: [("search_foyer", new { words = "chicken" }), ("find_tools", new { words = "lessons" }), ("read_lessons", new { })]), _ => new("Done.") };
+
+        // Settings says so before anybody meets it.
+        var models = await parent.GetFromJsonAsync<JsonElement>("/v1/models", Ct);
+        var alpha = models.GetProperty("parts").EnumerateArray().First(p => p.GetProperty("id").GetString() == "alpha").GetProperty("uses").EnumerateArray().First(u => u.GetProperty("id").GetString() == "alpha.chat");
+        Assert.Equal(("gamma", Far), (alpha.GetProperty("leftOut")[0].GetProperty("part").GetString(), alpha.GetProperty("leftOut")[0].GetProperty("sentTo")[0].GetString()));
+        using var alex = await foyer.SignInAsync("alex");
+        var settings = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains($"Asked from Alpha, Lumen can't look in Gamma, whose records may only go to {Far}.", settings);
+        Assert.Contains($"Asked from Gamma, Lumen can't look in Alpha, whose records may only go to {Near}.", settings);
+
+        var talk = await TalkAsync(parent, "What's on?", "alpha");
+        Assert.Equal("LUMEN_STATE_ANSWERED", talk.GetProperty("state").GetString());
+        Assert.All(foyer.Gateway.Asked, a => Assert.Equal("mock", (string)a["model"]!));
+        Assert.All(foyer.Gateway.Asked, a => Assert.DoesNotContain("read_lessons", MockGateway.Offered(a)));
+        Assert.Contains("You can't look in Gamma here", (string)foyer.Gateway.Asked.First()["messages"]![0]!["content"]!);
+        Assert.Contains("From here Lumen can't look in Gamma", WebUtility.HtmlDecode(await alex.GetStringAsync("/lumen?from=alpha", Ct)));
+        // From the other, the other way about.
+        await TalkAsync(parent, "What's on there?", "gamma");
+        Assert.Equal("far", (string)foyer.Gateway.Asked.Last()["model"]!);
+        Assert.DoesNotContain("read_notes", MockGateway.Offered(foyer.Gateway.Asked.Last()));
+
+        // Its model changes hands: it stops, then starts again knowing nothing of before.
+        var id = talk.GetProperty("id").GetString()!;
+        (await ChooseAsync(parent, "alpha.chat", "far")).EnsureSuccessStatusCode();
+        using (var stopped = await parent.PostAsJsonAsync("/v1/lumen/questions", new { text = "And now?", conversationId = id }, Ct)) Assert.Contains("application/json", stopped.Content.Headers.ContentType!.ToString());
+        (await AgreeAsync(parent, "alpha.chat", Far)).EnsureSuccessStatusCode();
+        foyer.Gateway.Does = (_, _) => new("Fresh.");
+        var after = await TalkAsync(parent, "And after that?", id: id);
+        Assert.True(after.GetProperty("leftBehind").GetBoolean());
+        Assert.DoesNotContain("What's on?", foyer.Gateway.Asked.Last()["messages"]!.ToJsonString().Replace("\\u0027", "'"));
+    }
+
+    [Fact]
+    public async Task Moving_the_home_to_another_company_stops_what_followed_it_until_each_is_agreed()
+    {
+        await using var foyer = await StartAsync();
+        using var parent = await foyer.ApiAsync("parent");
+        foreach (var use in new[] { "alpha.chat", "alpha.tidy", "gamma.chat" }) (await AgreeAsync(parent, use, Near)).EnsureSuccessStatusCode();
+        using var alex = await foyer.SignInAsync("alex");
+        Assert.DoesNotContain("Stopped, because", await alex.GetStringAsync("/settings", Ct));
+        (await ChooseAsync(parent, "home", "far")).EnsureSuccessStatusCode();
+        var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
+        foreach (var said in new[] { "Lumen in Alpha", "Tidying notes in Alpha", "Lumen in Gamma" }) Assert.Contains($"<li>{said}, now {Far}</li>", page);
+        Assert.Empty((await parent.GetFromJsonAsync<JsonElement>("/v1/lumen", Ct)).GetProperty("parts").EnumerateArray());
+        (await AgreeAsync(parent, "gamma.chat", Far)).EnsureSuccessStatusCode();
+        Assert.Equal("gamma", (await parent.GetFromJsonAsync<JsonElement>("/v1/lumen", Ct)).GetProperty("parts").EnumerateArray().Single().GetProperty("id").GetString());
+
+        // One that's gone answers nothing, and can't be chosen.
+        foyer.Gateway.Aliases = ["mock"];
+        Assert.Equal(HttpStatusCode.NotFound, (await ChooseAsync(parent, "nothing", "mock")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await ChooseAsync(parent, "home", "never-was")).StatusCode);
+        using var child = await foyer.ApiAsync("child");
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync("/v1/models", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ChooseAsync(child, "home", "mock")).StatusCode);
+    }
+}

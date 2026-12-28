@@ -6,6 +6,7 @@ using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Lumen;
+using Foyer.Host.Models;
 using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -50,6 +51,8 @@ public static class FoyerApp
         services.AddSingleton<IZones, Zones>();
         services.AddSingleton<AssistantProof>();
         services.AddScoped<AssistantStore>();
+        services.AddSingleton<ModelChoices>();
+        services.AddSingleton<ModelProof>();
         services.AddSingleton<LumenParts>();
         services.AddScoped<ShellData>();
         // Every container sends its own parts' notifications; the devices, choices and key are home's.
@@ -96,7 +99,9 @@ public static class FoyerApp
             foreach (var module in catalogue.Except(modules.Here)) module.AddClient(services, builder.Configuration);
             services.AddAssistants(catalogue);
             services.AddLumen(catalogue);
+            services.AddModelsHere();
         }
+        else services.AddModelsFromFront(builder.Configuration, modules);
 
         instead?.Invoke(services);
 
@@ -153,6 +158,8 @@ public static class FoyerApp
             app.MapAssistantEndpoints();
             app.MapGrpcService<LumenGrpcService>();
             app.MapLumenEndpoints();
+            app.MapGrpcService<ModelsGrpcService>();
+            app.MapModelsDoor();
             app.MapHomeEndpoints();
             app.MapNotificationEndpoints();
             app.MapPartsElsewhere(modules);
