@@ -157,10 +157,10 @@ internal sealed class AccountFiles(AccountNow? account)
     private long? outBefore;
 
     /// <summary>
-    /// Whether the last file that had nothing new, or that came out, was out on its own last date. What the account comes to by now can hide that: a purchase that is missing before it is as much
-    /// as the same one after it.
+    /// The latest date on which a file with nothing new said that the account was out, until one that ends then or later comes out. What the account comes to by now can hide that: a purchase
+    /// that is missing before it is as much as the same one after it.
     /// </summary>
-    private bool isOutByDate;
+    private DateOnly? outOn;
 
     /// <summary>The last row of the files that don't wait, to ask for the balance beside it.</summary>
     public ParsedRow? LastRow { get; private set; }
@@ -232,7 +232,7 @@ internal sealed class AccountFiles(AccountNow? account)
         List<ExistingRow> here = [.. existing, .. before];
         var opens = isOpen ? (first, (closing ?? 0) - rows.Sum(r => r.AmountCents)) : opening;
         // With a file of an account that is here waiting, or one that said the account is out, something may be missing from it, and that can be as much as a row.
-        var isInDoubt = !isOpen && (isOutByDate || files.Exists(f => f != plan && f.Hold != ImportHold.Unspecified));
+        var isInDoubt = !isOpen && (outOn is not null || files.Exists(f => f != plan && f.Hold != ImportHold.Unspecified));
         var planned = ImportPlanner.Separate(file, ImportPlanner.Plan(file.Rows, here), here, opens, isInDoubt ? null : Now(plan));
         plan.NewRows = planned.Count(p => p.State == RowState.New);
         plan.AlreadyHere = planned.Count(p => p.State == RowState.AlreadyImported);
@@ -448,7 +448,12 @@ internal sealed class AccountFiles(AccountNow? account)
         }
 
         // Nothing of it goes in, so it doesn't wait, but what it says still counts. One that ends before the day was over says nothing of the day.
-        if (differences.Count > 0 && (differences[0] == 0 || (news.Count == 0 && HasAllUpTo(plan.To!.Value, planned)))) isOutByDate = differences[0] != 0;
+        if (differences.Count > 0 && !(outOn > plan.To))
+        {
+            if (differences[0] == 0) outOn = null;
+            else if (news.Count == 0 && HasAllUpTo(plan.To!.Value, planned)) outOn = plan.To;
+        }
+
         if (differences.Contains(0)) outBefore = null;
         else if (news.Count == 0 && differences.Count > 0 && HasAllUpTo(plan.To!.Value, planned)) outBefore = differences[0];
         if (settled != opening) plan.NewOpening = settled;
