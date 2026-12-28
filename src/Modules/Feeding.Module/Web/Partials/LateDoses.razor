@@ -23,7 +23,7 @@
                 try
                 {
                     var check = await Api.DoseCheckAsync(id, default);
-                    if (!check.Fine) late.Add($"{(babies.Count > 1 && baby.Name.Length > 0 ? baby.Name + ": " : "")}{check.Medicine.Name} at {Home.When(check.Time)} is recorded, but check it. {Home.Against(check)} If one dose was put in twice, delete one of them.");
+                    if (!check.Fine) late.Add($"{(babies.Count > 1 ? Words.Name(babies, baby) + ": " : "")}{check.Medicine.Name} at {Home.When(check.Time)} is recorded, but check it. {Home.Against(check)} If one dose was put in twice, delete one of them.");
                 }
                 catch (ApiNotFoundException)
                 {

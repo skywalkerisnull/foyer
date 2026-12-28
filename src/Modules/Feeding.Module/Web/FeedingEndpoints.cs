@@ -194,6 +194,7 @@ internal static class FeedingEndpoints
             // Pressed in the list with JavaScript, it's said at the bottom and the list sees to itself (feeding.js, live.js), so nothing moves.
             async Task<IResult> DoneAsync(string done, string said)
             {
+                if (await api.NameAsync() is { Length: > 0 } name) said = $"{name}: {said}";
                 if (!http.Request.Headers.ContainsKey("HX-Request")) return Results.LocalRedirect(await api.ToAsync("/feeding/medicines?done=" + done));
                 http.Response.Headers["HX-Trigger"] = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["feeding:logged"] = new { said } });
                 return Results.Text("");

@@ -461,6 +461,94 @@ public class ChildrenPagesTests(Containers containers)
         Assert.DoesNotContain("Panadol", await browser.PageAsync($"/feeding/doses/late?id={theirs}"), StringComparison.Ordinal);
     }
 
+    /// <summary>In the sheet there's no switcher to go by, nor in the few words after saving.</summary>
+    [Fact]
+    public async Task The_sheet_and_what_is_said_after_saving_name_the_child()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(1) });
+        var egg = await api.FoodAsync("Egg");
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { FoodIds = { egg.Id, (await api.FoodAsync("Pear")).Id }, TimeZone = "UTC" });
+        var browser = await app.SignInAsync("sam");
+        var sitting = Regex.Match(await browser.PageAsync("/feeding/solids"), "href=\"(/feeding/solids/sitting/[a-z0-9-]+)").Groups[1].Value;
+        string[] sheets = [$"/feeding/timeline/feed/{feed.Id}/panel?baby=1", sitting + "/panel?baby=1"];
+        async Task<string> SheetAsync(string at)
+        {
+            using var answer = await browser.PieceAsync(HttpMethod.Get, at, "/feeding/timeline");
+            return Browsing.Words(await answer.Content.ReadAsStringAsync(Ct));
+        }
+
+        async Task<string> SavedAsync(string form, params (string, string?)[] with)
+        {
+            var kind = form.Split('-')[1];
+            var (_, fields) = Browsing.Form(await browser.PageAsync($"/feeding/log/{kind}?baby=1"), form, with);
+            using var sent = await browser.PieceAsync(HttpMethod.Post, $"/feeding/log/{kind}/panel", "/feeding/today", fields);
+            return Assert.Single(sent.Headers.GetValues("HX-Trigger"));
+        }
+
+        // With one there's nobody to tell them from.
+        foreach (var sheet in sheets) Assert.DoesNotContain("Wren", await SheetAsync(sheet), StringComparison.Ordinal);
+        Assert.Contains("\"Nappy recorded, ", await SavedAsync("log-nappy", ("wet", "1")), StringComparison.Ordinal);
+        await ChildrenTests.SecondAsync(api, "Jay");
+        foreach (var sheet in sheets) Assert.Contains("Wren", await SheetAsync(sheet), StringComparison.Ordinal);
+        Assert.Contains("\"Wren: Nappy recorded, ", await SavedAsync("log-nappy", ("wet", "1")), StringComparison.Ordinal);
+        Assert.Contains("\"Wren: Panadol recorded, ", await SavedAsync("log-dose", ("medicine_id", $"{medicine.Id}")), StringComparison.Ordinal);
+
+        // Stopped from the list, by the address and in place.
+        var list = await browser.PageAsync("/feeding/medicines?baby=1");
+        var stop = Browsing.Form(list, "given", ("given", "false")).Fields;
+        using var placed = await browser.PieceAsync(HttpMethod.Post, $"/feeding/medicines/{medicine.Id}/given", "/feeding/medicines", stop);
+        Assert.Contains("\"Wren: Panadol: no longer given", Assert.Single(placed.Headers.GetValues("HX-Trigger")), StringComparison.Ordinal);
+        Assert.Contains("Wren: No longer given", Browsing.Words(await browser.PageAsync("/feeding/medicines?done=stopped&baby=1")), StringComparison.Ordinal);
+        // Deleting was for them all.
+        Assert.DoesNotContain("Wren: Medicine deleted", Browsing.Words(await browser.PageAsync("/feeding/medicines?done=deleted-medicine-1&baby=1")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task One_without_a_name_is_still_told_apart()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        var medicine = await api.PostAsync<Medicine>($"medicines?baby_id=1&also_baby_ids={second}", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        var early = Rest.NewId();
+        await api.PostAsync<Dose>("doses?baby_id=1", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(1) });
+        await api.PostAsync<Dose>("doses?baby_id=1", new Dose { MedicineId = medicine.Id, ClientId = early });
+        var browser = await app.SignInAsync("sam");
+        Assert.Contains("Child 1: Panadol at", Browsing.Words(await browser.PageAsync($"/feeding/doses/late?id={early}")), StringComparison.Ordinal);
+    }
+
+    /// <summary>Foyer's Home is about nobody in particular, and a file and a picture are looked at away from the page.</summary>
+    [Fact]
+    public async Task Home_has_every_childs_last_feed_and_a_charts_figures_say_whose()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 111, Time = Rest.Ago(1) });
+        var browser = await app.SignInAsync("sam");
+        async Task<string[]> FiguresAsync()
+        {
+            using var file = await browser.GetAsync("/feeding/charts/intake/figures?baby=1", Ct);
+            return (await file.Content.ReadAsStringAsync(Ct)).TrimStart('\uFEFF').Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        Assert.DoesNotContain("Child", (await FiguresAsync())[0], StringComparison.Ordinal);
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        await api.PostAsync<Feed>($"feeds?baby_id={second}", new Feed { Formula = true, FormulaMl = 222, Time = Rest.Ago(2) });
+        var home = await browser.PageAsync("/");
+        Assert.Contains("111 mL", Browsing.Words(home), StringComparison.Ordinal);
+        Assert.Matches("Jay last feed .* ago", Browsing.Words(home));
+        Assert.Contains($"href=\"/feeding/today?baby={second}\"", home, StringComparison.Ordinal);
+        var figures = await FiguresAsync();
+        Assert.StartsWith("Child,", figures[0], StringComparison.Ordinal);
+        Assert.All(figures.Skip(1), row => Assert.StartsWith("Wren,", row, StringComparison.Ordinal));
+        Assert.Contains("data-whose=\"Wren\"", await browser.PageAsync("/feeding/charts/intake?baby=1"), StringComparison.Ordinal);
+    }
+
     private static IReadOnlyList<(string Href, string Name, bool Here)> Switcher(string html) => [.. Regex.Matches(Regex.Match(Browsing.Inside(html), "<nav class=\"seg mini kids\".*?</nav>", RegexOptions.Singleline).Value, "<a href=\"([^\"]*)\"([^>]*)>(.*?)</a>", RegexOptions.Singleline)
         .Select(m => (WebUtility.HtmlDecode(m.Groups[1].Value), Browsing.Words(m.Groups[3].Value).Trim(), m.Groups[2].Value.Contains("aria-current=\"page\"", StringComparison.Ordinal)))];
 

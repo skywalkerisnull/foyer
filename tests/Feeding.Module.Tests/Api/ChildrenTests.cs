@@ -271,6 +271,27 @@ public class ChildrenTests(Containers containers)
     }
 
     /// <summary>A form for a child is on its way while someone else deletes them: it's refused, and not kept where nobody sees it.</summary>
+    /// <summary>The name is all there is to tell them apart by.</summary>
+    [Fact]
+    public async Task Two_children_cant_have_one_name()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var refused = await api.RefusedAsync(HttpMethod.Post, "babies", new Baby { Name = " wREN  ", ClientId = Rest.NewId() });
+        Assert.Contains("already a child called Wren", refused["name"], StringComparison.Ordinal);
+        var second = await SecondAsync(api, "Jay");
+        var jay = await api.GetAsync<Baby>($"baby?baby_id={second}");
+        jay.Name = "Wren";
+        Assert.Equal(["name"], (await api.RefusedAsync(HttpMethod.Put, $"baby?baby_id={second}", jay)).Keys);
+        // Its own name is no other's, and one that's deleted has left theirs free, but isn't brought back to share it.
+        (jay.Name, jay.Notes) = ("Jay", "Eczema");
+        await api.PutAsync<Baby>($"baby?baby_id={second}", jay);
+        await api.SendAsync<DeleteBabyResponse>(HttpMethod.Delete, $"babies/{second}");
+        await SecondAsync(api, "Jay");
+        Assert.Equal(HttpStatusCode.BadRequest, await api.StatusAsync(HttpMethod.Post, $"babies/{second}:restore"));
+    }
+
     [Fact]
     public async Task Nothing_is_recorded_of_a_child_being_deleted()
     {

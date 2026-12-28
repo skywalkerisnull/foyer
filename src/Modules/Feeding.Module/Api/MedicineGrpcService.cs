@@ -50,7 +50,7 @@ internal sealed class MedicineGrpcService(Records records, Turns turns, Medicati
             problems.Unless(also.All(b => new Used(features, b)[Switches.Medicines]), "also_baby_ids", "Medicines is turned off for one of them in Foyer's settings.");
             var row = new MedicineRow();
             var theirs = new TheirsRow { BabyId = baby, Given = sent.Active };
-            if (sent.ForBaby is { } own) ApplyOwn(theirs, own, problems);
+            if (sent.ForBaby is { } own) ApplyOwn(theirs, own, problems, await OnlyOneAsync(db, ct));
             Apply(row, sent, await TakenAsync(db, sent, ct), problems);
             // For no other child: what's fine for one may be wrong for another, so someone has to say.
             row.ForBabies = [theirs, .. also.Select(id => new TheirsRow { BabyId = id, Given = true })];
@@ -87,7 +87,7 @@ internal sealed class MedicineGrpcService(Records records, Turns turns, Medicati
         if (theirs is not null)
         {
             theirs.Given = sent.Active;
-            if (sent.ForBaby is { } own) ApplyOwn(theirs, own, problems);
+            if (sent.ForBaby is { } own) ApplyOwn(theirs, own, problems, await OnlyOneAsync(db, ct));
         }
 
         var was = MedicineNames.Key(row.Name);
@@ -187,8 +187,23 @@ internal sealed class MedicineGrpcService(Records records, Turns turns, Medicati
         row.PeriodHours = sent.HasPeriodHours ? sent.PeriodHours : null;
     }
 
-    private static void ApplyOwn(TheirsRow row, MedicineForBaby sent, Problems problems)
+    /// <summary>
+    /// Whether there's only ever been one, as for <c>one_child()</c> in the database: until there's a second, the version before may be gone back to, and it
+    /// knows only the medicine's limits. One child's own would be lost, and a longer wait be the usual one again.
+    /// </summary>
+    public static async Task<bool> OnlyOneAsync(FeedingContext db, CancellationToken ct) => await db.Babies.IgnoreQueryFilters([FeedingContext.Deleted]).CountAsync(ct) == 1;
+
+    private static void ApplyOwn(TheirsRow row, MedicineForBaby sent, Problems problems, bool onlyOne)
     {
+        if (onlyOne)
+        {
+            const string Instead = "There's one child, so change the medicine's usual limits instead.";
+            problems.Unless(!sent.HasIntervalHours, Own + "interval_hours", Instead);
+            problems.Unless(!sent.HasMaxDoses && !sent.HasPeriodHours, Own + "max_doses", Instead);
+            problems.Unless(sent.Notes.Trim().Length == 0, Own + "notes", "There's one child, so write it in the medicine's notes instead.");
+            problems.ThrowIfAny();
+        }
+
         row.IntervalHours = sent.HasIntervalHours ? sent.IntervalHours : null;
         row.MaxDosesPerPeriod = sent.HasMaxDoses ? sent.MaxDoses : null;
         row.PeriodHours = sent.HasPeriodHours ? sent.PeriodHours : null;

@@ -212,11 +212,14 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
             await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.medicines'))", ct);
             var here = (await db.Medicines.OrderBy(m => m.Id).Select(m => new { m.Id, m.Name }).ToListAsync(ct)).GroupBy(m => MedicineNames.Key(m.Name)).ToDictionary(g => g.Key, g => g.First().Id);
             var said = await db.MedicinesForBabies.Select(f => f.MedicineId).ToHashSetAsync(ct);
+            var onlyOne = await MedicineGrpcService.OnlyOneAsync(db, ct);
             var kind = new ImportedKind { Name = "Medicines given" };
             foreach (var (name, row) in had)
             {
                 if (!here.TryGetValue(MedicineNames.Key(name), out var id)) answer.LeftOut.Add($"whether {name} is given, as there's no medicine of that name here");
                 else if (!said.Add(id)) kind.AlreadyThere++;
+                // Left unsaid, so that it isn't offered by limits that aren't theirs.
+                else if (onlyOne && (row.IntervalHours is not null || row.MaxDosesPerPeriod is not null || row.Notes is not null)) answer.LeftOut.Add($"whether {name} is given, as it has limits or notes for this child alone: set those as the medicine's own first");
                 else
                 {
                     db.Add(new Models.Medications.MedicineForBaby { MedicineId = id, Given = row.Given, IntervalHours = row.IntervalHours, MaxDosesPerPeriod = row.MaxDosesPerPeriod, PeriodHours = row.PeriodHours, Notes = row.Notes, CreatedAt = records.Now });

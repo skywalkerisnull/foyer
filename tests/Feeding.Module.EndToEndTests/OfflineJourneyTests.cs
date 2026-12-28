@@ -229,18 +229,18 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
 
         await using var visit = await ReadyAsync(app);
         var page = visit.Page;
-        // The forms were kept while it was about the first, and Today since, about the second.
+        // The form is the first's, by its address, and what's looked at before and after is the second's.
         await page.GotoAsync(app.Address + $"feeding/today?baby={second}", new() { WaitUntil = WaitUntilState.NetworkIdle });
         await page.GotoAsync(app.Address + "feeding/today", new() { WaitUntil = WaitUntilState.NetworkIdle });
         await UntilAsync(page, $"async () => (await (await (await caches.open('foyer-pages-v1')).match('/feeding/today')).text()).includes('data-baby=\"{second}\"')");
         visit.Away = true;
         await app.GoAsync();
-        await page.GotoAsync(app.Address + "feeding/log/dose");
+        await page.GotoAsync(app.Address + "feeding/log/dose?baby=1");
         Assert.Equal("1", await page.Locator("#main form [name=baby]").First.InputValueAsync());
         await page.Locator("input[name=time]").FillAsync("00:01");
         await Button(page, "Save").ClickAsync();
-        await Expect(page.Locator("#today")).ToBeVisibleAsync();
-        await page.GotoAsync(app.Address + "feeding/today");
+        await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", "1");
+        await page.GotoAsync(app.Address + $"feeding/today?baby={second}");
         await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{second}");
         // The bar over every page has it, and says whose it is. The other's records don't.
         await Expect(page.Locator("#sync-bar")).ToContainTextAsync("Wren: Panadol 00:01");
@@ -371,6 +371,35 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
             await Expect(page.Locator("html[data-offline]")).ToHaveCountAsync(1);
             await Expect(page.Locator("form [name=baby]")).ToHaveCountAsync(0);
         }
+    }
+
+    /// <summary>The tabs say no child. What's kept under their address is whoever's it was when it was kept, and that isn't anyone choosing.</summary>
+    [Fact]
+    public async Task With_no_signal_a_tab_goes_to_the_child_last_looked_at_or_to_nobody()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        var second = await TwoAsync(app);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        await UntilAsync(page, $"async () => {{ const kept = await caches.open('foyer-pages-v1'); return !!(await kept.match('/feeding/today?baby={second}')) && !!(await kept.match('/feeding/today?baby=1')) && !!(await kept.match('/feeding/log/dose?baby={second}')) && (await (await kept.match('/feeding/today'))?.text() ?? '').includes('data-baby=\"1\"'); }}");
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + $"feeding/today?baby={second}");
+        await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{second}");
+        // By its address, as from Foyer's own Home, and by the tab.
+        foreach (var plain in (string[])["feeding/today", "feeding/log/dose"])
+        {
+            await page.GotoAsync(app.Address + plain);
+            await page.WaitForURLAsync(app.Address + plain + $"?baby={second}");
+            await Expect(page.Locator("nav.kids [aria-current]")).ToHaveTextAsync("Jay");
+        }
+
+        // Theirs isn't there: nobody's, and never the other's in its place.
+        await page.EvaluateAsync($"async () => (await caches.open('foyer-pages-v1')).delete('/feeding/today?baby={second}')");
+        await page.GotoAsync(app.Address + "feeding/today");
+        await page.WaitForURLAsync(app.Address + $"feeding/today?baby={second}");
+        await Expect(page.Locator("html[data-offline]")).ToHaveCountAsync(1);
+        await Expect(page.Locator("#today")).ToHaveCountAsync(0);
     }
 
     /// <summary>A meal kept for one, and then the reaction to it: never on a form that's another's.</summary>

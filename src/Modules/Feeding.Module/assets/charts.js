@@ -151,7 +151,8 @@
     to.fillStyle = name.color;
     to.font = `${name.fontWeight} ${name.fontSize} ${name.fontFamily}`;
     to.textBaseline = 'alphabetic';
-    to.fillText(heading.textContent, edge, size * 1.2);
+    // And whose, when there are several: a picture is looked at away from its page.
+    to.fillText(page.dataset.whose ? `${heading.textContent}, ${page.dataset.whose}` : heading.textContent, edge, size * 1.2, box.width - 2 * edge);
     if (when) {
       const its = getComputedStyle(when);
       to.fillStyle = its.color;

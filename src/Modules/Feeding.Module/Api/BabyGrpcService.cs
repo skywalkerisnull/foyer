@@ -41,6 +41,8 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
         {
             // Null until the first change, which has nothing to go by.
             if (row.UpdatedAt != sent.UpdateTime?.ToDateTime()) throw Problems.Changed();
+            // Only a name that's new: two who had one before this was asked can still have the rest changed.
+            if (Key(sent.Name) != Key(row.Name)) await NotAnothersAsync(db, sent.Name, id, ct);
             Apply(row, sent);
             if (sent.HasPutAway && sent.PutAway && !row.PutAway) await NotTheOnlyOneAsync(db, id, ct);
             if (sent.HasPutAway) row.PutAway = sent.PutAway;
@@ -65,6 +67,7 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
         var made = await turns.TakeAsync(OneAtATime, () => records.MakeOnceAsync(clientId, What, Any, async () =>
         {
             await using var db = await contexts.CreateDbContextAsync(ct);
+            await NotAnothersAsync(db, sent.Name, 0, ct);
             var row = new BabyRow { ClientId = clientId, CreatedAt = records.Now, SortOrder = sent.HasSortOrder ? sent.SortOrder : (await db.Babies.MaxAsync(b => (int?)b.SortOrder, ct) ?? 0) + 10 };
             Apply(row, sent);
             db.Add(row);
@@ -100,12 +103,14 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
     [Authorize(Policy = FeedingPolicies.Baby)]
     public override async Task<RestoreBabyResponse> RestoreBaby(RestoreBabyRequest request, ServerCallContext context)
     {
-        await records.ChangeAsync<BabyRow>(request.Id, What, Any, row =>
+        var ct = context.CancellationToken;
+        await turns.TakeAsync(OneAtATime, () => records.ChangeAsync<BabyRow>(request.Id, What, Any, async (db, row) =>
         {
             if (!row.IsDeleted) return false;
+            if (await CalledAsync(db, row.Name, row.Id, ct) is { } other) throw Problems.NotNow($"There's a child called {other} now. Change that name first.");
             (row.IsDeleted, row.DeletedAt) = (false, null);
             return true;
-        }, context.CancellationToken, evenDeleted: true);
+        }, ct, evenDeleted: true), ct);
         return new() { Baby = await OneAsync(request.Id, context.CancellationToken) };
     }
 
@@ -114,6 +119,19 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
     private static Task<bool> HasAsync<T>(FeedingContext db, int baby, CancellationToken ct) where T : class, IOfABaby => db.Set<T>().IgnoreQueryFilters([FeedingContext.Deleted]).AnyAsync(r => r.BabyId == baby, ct);
 
     private static bool Any(BabyRow _) => true;
+
+    private static string Key(string name) => MedicineNames.Key(name);
+
+    /// <summary>What another child is called, if it's this. The name is all that tells them apart on a form.</summary>
+    private static async Task<string?> CalledAsync(FeedingContext db, string name, int but, CancellationToken ct) =>
+        Key(name) is { Length: > 0 } key ? (await db.Babies.Where(b => b.Id != but).Select(b => b.Name).ToListAsync(ct)).FirstOrDefault(n => Key(n) == key) : null;
+
+    private static async Task NotAnothersAsync(FeedingContext db, string name, int but, CancellationToken ct)
+    {
+        var problems = new Problems();
+        if (await CalledAsync(db, name, but, ct) is { } other) problems.Add("name", $"There's already a child called {other}. Use a name that tells them apart.");
+        problems.ThrowIfAny();
+    }
 
     /// <summary>There's always one that isn't put away: it's whom a page that's asked for no child shows.</summary>
     private static async Task NotTheOnlyOneAsync(FeedingContext db, int id, CancellationToken ct)

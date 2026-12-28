@@ -3,11 +3,11 @@
 @inject Rights Rights
 @inject Uses Uses
 @* Feeding on Foyer's Home. Its root is a section, as Foyer asks. *@
-@if (today is not null && on is not null && on.Any(Switches.Feeds, Switches.Sleep))
+@if (today is not null && on is not null || others.Count > 0)
 {
     <section class="fd" data-now="@Home.ServerTime">
         <div class="sh"><h2>Feeding@(name.Length > 0 ? $", {name}" : "")</h2><a href="/feeding/today@(whose)">Today</a></div>
-        @if (!on[Switches.Feeds])
+        @if (today is null || !on![Switches.Feeds])
         {
         }
         else if (today.LastFeed is { } feed)
@@ -20,17 +20,22 @@
         {
             <p class="lead">No feeds yet</p>
         }
-        @if (today.CurrentSleep is { } asleep)
+        @if (today?.CurrentSleep is { } asleep)
         {
             <p class="state"><Icon Name="moon" /><span>Asleep <Since At="asleep.StartTime" />, since @Home.When(asleep.StartTime)</span></p>
         }
-        else if (today.AwakeSince is { } woke)
+        else if (today?.AwakeSince is { } woke)
         {
             <p class="state"><Icon Name="moon" /><span>Awake <Since At="woke" />, since @Home.When(woke)</span></p>
         }
-        @if (Rights.Log && on[Switches.Feeds])
+        @if (Rights.Log && on![Switches.Feeds])
         {
             <div class="btns"><a class="btn" href="/feeding/log/feed@(whose)"><Icon Name="plus" />Log a feed</a></div>
+        }
+        @* This card is about one of them, and nobody chose which here. *@
+        @foreach (var (id, called, fed) in others)
+        {
+            <p><a href="/feeding/today?@CurrentBaby.Field=@id">@called</a> @if (fed is not null) {<text>last feed <Since At="fed.Time" /> ago</text>} else {<text>no feeds yet</text>}</p>
         }
     </section>
 }
@@ -39,13 +44,20 @@
     private GetTodayResponse? today;
     private Used? on;
     private string whose = "", name = "";
+    private readonly List<(int Id, string Name, Feed? Fed)> others = [];
 
     protected override async Task OnInitializedAsync()
     {
         on = await Uses.OfAsync();
-        // With neither there's nothing to say here, and Foyer leaves the card out.
-        if (!on.Any(Switches.Feeds, Switches.Sleep)) return;
-        today = await Api.TodayAsync(Home.Zone.Id, default);
+        var (all, mine) = (await Api.BabiesAsync(), await Api.WhoseAsync());
+        foreach (var other in all.Where(b => b.Id != mine && !b.PutAway && Uses.Of(b)[Switches.Feeds]))
+        {
+            using var theirs = Api.Only(other);
+            others.Add((other.Id, Words.Name(all, other), await Api.LastFeedAsync(default)));
+        }
+
+        // With neither, for anyone, there's nothing to say here, and Foyer leaves the card out.
+        if (on.Any(Switches.Feeds, Switches.Sleep)) today = await Api.TodayAsync(Home.Zone.Id, default);
         if (await Api.AddressAsync() is not { Length: > 0 } address) return;
         // Not left to be guessed when there's more than one.
         (whose, name) = ("?" + address, await Api.NameAsync());

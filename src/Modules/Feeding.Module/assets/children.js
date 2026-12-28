@@ -104,9 +104,23 @@
     window.foyer?.forgetAhead?.();
   };
 
+  // With no connection the page kept for a tab is of whoever was looked at when it was kept, which is nobody choosing: on to the same one of the child last
+  // looked at. If that isn't kept either, the worker says there's no connection, rather than show another's.
+  const anothers = () => {
+    const at = new URL(location.href), last = document.cookie.match(/(?:^|; )feeding_baby=(\d+)/)?.[1], now = names()?.querySelector('[aria-current]')?.dataset.child;
+    if (document.documentElement.dataset.saved === undefined || !at.pathname.startsWith('/feeding/') || at.searchParams.has('baby') || !last || !now || last === now) return false;
+    document.documentElement.style.visibility = 'hidden';
+    at.searchParams.set('baby', last);
+    location.replace(at);
+    return true;
+  };
+
   const came = () => { build(); looked(); };
-  came();
+  if (!anothers()) came();
   document.addEventListener('foyer:page', came);
   document.addEventListener('htmx:historyRestore', came);
   window.addEventListener('pageshow', event => { if (event.persisted) came(); });
+  // Another tab, or a window beside this one, may be on another child: the one in front is the one that's looked at.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) looked(); });
+  window.addEventListener('focus', looked);
 })();

@@ -62,6 +62,8 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         var errors = new Dictionary<string, string>();
         try
         {
+            // Asked before anything is recorded: failing to find out must never look like failing to save.
+            var name = await api.NameAsync();
             var said = p.Form switch
             {
                 "log-feed" => await FeedAsync(p, errors, ct),
@@ -76,7 +78,8 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
                 "log-reaction" => await ReactionAsync(p, errors, ct),
                 _ => throw new ApiNotFoundException(),
             };
-            return new(said, errors, next, left);
+            // Those it was also for are named in it, and this child with them.
+            return new(said is null || name.Length == 0 || p.Form == "log-solids" && p.Ids(Partials.AlsoFor.Field).Any() ? said : $"{name}: {said}", errors, next, left);
         }
         catch (ApiNotFoundException) when (p.Form == "log-end")
         {

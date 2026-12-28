@@ -48,7 +48,10 @@ internal static class FileEndpoints
         {
             if (ChartAt.Of(name, range, view, to, home.Today, from) is not { } at) return Results.NotFound();
             var chart = await maker.MakeAsync(at, ct);
-            return File(http, Csv.Of(chart.Columns, chart.Rows), Csv.ContentType, name, "csv", home, await api.NameAsync());
+            var child = await api.NameAsync();
+            // Said in the file as well, whose name may be changed or lost.
+            var (columns, rows) = child.Length == 0 ? (chart.Columns, chart.Rows) : ((IReadOnlyList<string>)["Child", .. chart.Columns], [.. chart.Rows.Select(r => (IReadOnlyList<string>)[child, .. r])]);
+            return File(http, Csv.Of(columns, rows), Csv.ContentType, name, "csv", home, child);
         }).WithMetadata(new ByChartAttribute());
     }
 

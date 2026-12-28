@@ -140,6 +140,24 @@ public class SwitchingJourneyTests(Containers containers, Browsers browsers) : J
     }
 
     [Fact]
+    public async Task Of_two_tabs_the_one_thats_come_back_to_says_whose_it_is()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        var ids = await ChildrenAsync(app, "Jay");
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await Expect(Here(page)).ToHaveTextAsync("Wren");
+        var other = await page.Context.NewPageAsync();
+        await other.GotoAsync($"{app.Address}feeding/today?baby={ids[1]}");
+        await Expect(Here(other)).ToHaveTextAsync("Jay");
+        await other.CloseAsync();
+        // A page that isn't in front is told when it is again. Playwright's are all in front, so it's said here as the browser says it.
+        await page.EvaluateAsync("() => document.dispatchEvent(new Event('visibilitychange'))");
+        await page.GotoAsync(app.Address + "feeding/today");
+        await Expect(Here(page)).ToHaveTextAsync("Wren");
+    }
+
+    [Fact]
     public async Task With_one_child_theres_neither()
     {
         await using var app = await FeedingApp.StartAsync(Containers);

@@ -151,6 +151,39 @@ public class ChildsMedicinesTests(Containers containers)
         Assert.Equal(["for_baby.interval_hours", "for_baby.notes", "for_baby.period_hours"], (await api.RefusedAsync(HttpMethod.Put, $"medicines/{made.Id}", made)).Keys.Order());
     }
 
+    /// <summary>The version before knows only the medicine's own, and going back to it is safe while there's one child: a longer wait would become the usual one again.</summary>
+    [Fact]
+    public async Task While_theres_one_child_the_limits_are_the_medicines()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var made = await api.PostAsync<Medicine>("medicines", Of("Panadol"));
+        async Task<Dictionary<string, string>> RefusedAsync(Action<MedicineForBaby> set)
+        {
+            var sent = made.Clone();
+            set(sent.ForBaby);
+            return await api.RefusedAsync(HttpMethod.Put, $"medicines/{made.Id}", sent);
+        }
+
+        Assert.Contains("usual", (await RefusedAsync(o => o.IntervalHours = 8))["for_baby.interval_hours"], StringComparison.Ordinal);
+        Assert.Equal(["for_baby.max_doses"], (await RefusedAsync(o => (o.MaxDoses, o.PeriodHours) = (2, 24))).Keys);
+        Assert.Equal(["for_baby.notes"], (await RefusedAsync(o => o.Notes = "Half")).Keys);
+        var other = Of("Nurofen", 6);
+        other.ForBaby = new() { IntervalHours = 8 };
+        Assert.Equal(["for_baby.interval_hours"], (await api.RefusedAsync(HttpMethod.Post, "medicines", other)).Keys);
+        // The rest is changed as ever.
+        made.IntervalHours = 8;
+        made = await api.PutAsync<Medicine>($"medicines/{made.Id}", made);
+        Assert.Equal(8, made.ForBaby.Limits.IntervalHours);
+        // With a second there's no going back, and one who's deleted again counts.
+        var second = await ChildrenTests.SecondAsync(api);
+        made.ForBaby.IntervalHours = 10;
+        made = await api.PutAsync<Medicine>($"medicines/{made.Id}?baby_id=1", made);
+        await api.SendAsync<DeleteBabyResponse>(HttpMethod.Delete, $"babies/{second}");
+        made.ForBaby.IntervalHours = 12;
+        Assert.Equal(12, (await api.PutAsync<Medicine>($"medicines/{made.Id}", made)).ForBaby.Limits.IntervalHours);
+    }
+
     [Fact]
     public async Task Vitamin_d_and_the_chart_go_by_the_childs_own()
     {

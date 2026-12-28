@@ -49,7 +49,7 @@
     to.searchParams.set('baby', baby);
     try {
       const its = await caches.match(`${path}?baby=${baby}`), any = its ? '' : await (await caches.match(path))?.text() ?? '';
-      if (!its && any && (path === '/feeding/today' || new RegExp(`name="baby" value="${Number(baby)}"|data-baby="${Number(baby)}"`).test(any))) { location.assign(plain); return; }
+      if (!its && any && new RegExp(`name="baby" value="${Number(baby)}"|data-baby="${Number(baby)}"`).test(any)) { location.assign(plain); return; }
     } catch { /* said to be offline, by its own address */ }
     location.assign(to);
   };

@@ -3,7 +3,7 @@
 @* One entry to be changed or deleted: on a page of its own, or in the sheet over the page it was opened from. *@
 @if (Panel)
 {
-    <h2 tabindex="-1">@TitleOf(Kind)</h2>
+    <h2 tabindex="-1">@TitleOf(Kind)</h2><WhosePage Name="true" />
 }
 <Clashed With="Clash" />
 @if (Kind is "solids" or "meal" && on)
