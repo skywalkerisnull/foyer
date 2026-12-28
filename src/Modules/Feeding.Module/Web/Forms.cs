@@ -207,16 +207,27 @@ public sealed class Forms(Household home)
     public static void Fill(Baby b, Posted p, Dictionary<string, string> errors)
     {
         (b.Name, b.BirthDate, b.Sex, b.Notes) = (p["name"].Trim(), p["birth_date"].Trim(), (BabySex)p.Choice("sex"), p["notes"].Trim());
-        b.ClearBirthWeightKg();
+        var born = b.HasBirthWeightKg ? b.BirthWeightKg : (double?)null;
         b.ClearBirthLengthCm();
-        if (p.Figure("birth_weight_kg", "kg", errors) is { } weight) b.BirthWeightKg = weight;
+        // In grams, as it's told.
+        if (p.Asked("birth_weight_g"))
+        {
+            b.ClearBirthWeightKg();
+            var weight = p.Figure("birth_weight_g", "g", errors) / 1000;
+            if (weight is < 0.3 or > 8 && weight != born) errors.TryAdd("birth_weight_g", "Use 300 to 8000 g.");
+            if (weight is { } kg) b.BirthWeightKg = Math.Round(kg, 4);
+        }
+
         if (p.Figure("birth_length_cm", "cm", errors) is { } length) b.BirthLengthCm = length;
     }
+
+    /// <summary>A page from before the weight at birth was asked for in grams has a box of its own, in kilograms.</summary>
+    public static Posted InGrams(Posted p) => p.Renamed("birth_weight_kg", "birth_weight_g", text => new Posted(new Dictionary<string, string> { ["kg"] = text }).Figure("kg", "kg", []) is { } kg ? Words.Figure(Math.Round(kg * 1000, 1)) : text);
 
     public static Posted Of(Baby b) => new Posted(new Dictionary<string, string>
     {
         ["seen"] = b.UpdateTime is { } seen ? Seen(seen) : "", ["name"] = b.Name, ["birth_date"] = b.BirthDate, ["sex"] = Text((int)b.Sex), ["notes"] = b.Notes,
-        ["birth_weight_kg"] = b.HasBirthWeightKg ? Words.Figure(b.BirthWeightKg) : "", ["birth_length_cm"] = b.HasBirthLengthCm ? Words.Figure(b.BirthLengthCm) : "",
+        ["birth_weight_g"] = b.HasBirthWeightKg ? Words.Figure(b.BirthWeightKg * 1000) : "", ["birth_length_cm"] = b.HasBirthLengthCm ? Words.Figure(b.BirthLengthCm) : "",
     }).Opened();
 
     private Posted Read(Timestamp seen, Timestamp? time, Dictionary<string, string> fields)

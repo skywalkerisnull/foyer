@@ -126,7 +126,8 @@ public sealed class ProsperaFixture(ProsperaContainers containers) : IAsyncDispo
     /// <param name="today">The household's date there; the real one when left out.</param>
     /// <param name="assistants">Whether AI assistants get in, which Foyer has no way for.</param>
     /// <param name="now">The moment it is there, for what depends on where people are, in place of <paramref name="today"/>.</param>
-    public ProsperaFactory OnNewDatabase(DateOnly? today = null, bool assistants = false, SetClock? now = null) => new(containers.StartedDatabase(today, now), Issuer, today, assistants, now);
+    public ProsperaFactory OnNewDatabase(DateOnly? today = null, bool assistants = false, SetClock? now = null, (string Key, string Value)? chosen = null) =>
+        new(containers.StartedDatabase(today, now), Issuer, today, assistants, now) { Chosen = chosen };
 
     /// <summary>How to connect to a new, empty database.</summary>
     public string NewDatabase() => containers.NewDatabase();
@@ -250,6 +251,9 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
     /// <summary>Everything the server logged, as formatted text with any exception.</summary>
     public LogCapture Logs { get; } = new();
 
+    /// <summary>A setting that the household changed.</summary>
+    public (string Key, string Value)? Chosen { get; init; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -264,6 +268,7 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
             builder.UseSetting("Home:RateSignedOut", "3000");
         }
 
+        if (Chosen is var (chosen, to)) builder.UseSetting(chosen, to);
         builder.ConfigureLogging(l => l.AddProvider(Logs));
         builder.ConfigureTestServices(services =>
         {

@@ -97,6 +97,8 @@ public sealed partial class TransactionGrpcService
         var outId = read.Id("out_id", request.OutId);
         var inId = read.Id("in_id", request.InId);
         if (outId is not null && outId == inId) read.Wrong("in_id", "Choose two different transactions.");
+        var alikeId = read.OptionalId("alike_id", request.AlikeId);
+        if (alikeId is not null && alikeId != outId && alikeId != inId) read.Wrong("alike_id", "Choose one of the two transactions.");
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
 
@@ -131,8 +133,14 @@ public sealed partial class TransactionGrpcService
         await settler.SettleCertainAsync([incoming.AccountId], incoming.Date, incoming.Date, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        // What a person says of one is known of those like it.
+        var followed = alikeId is { } alike ? await linker.LinkAlikeAsync(alike, alike == outId ? incoming.AccountId : outgoing.AccountId, ct)
+            : request.OnlyThese ? new() : await linker.LinkFollowingAsync(ct);
+        Guid[] ids = [outgoing.Id, incoming.Id];
+        rows = await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync(ct);
+        if (rows.Count == 2) (outgoing, incoming) = (rows.Single(r => r.Id == outId), rows.Single(r => r.Id == inId));
         var messages = await ToMessagesAsync([outgoing, incoming], ct);
-        return new() { Outgoing = messages[0], Incoming = messages[1] };
+        return new() { Outgoing = messages[0], Incoming = messages[1], Followed = followed.Count > 0 ? followed : null };
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
@@ -165,25 +173,29 @@ public sealed partial class TransactionGrpcService
         var ct = context.CancellationToken;
         var read = new Fields();
         var id = read.Id("transaction_id", request.TransactionId);
-        var targetId = read.Id("account_id", request.AccountId);
+        var personId = read.OptionalId("person_id", request.PersonId);
+        if (personId is not null && request.AccountId.Length > 0) read.Wrong("person_id", "Choose an account or a person, not both.");
+        var targetId = personId is null ? read.Id("account_id", request.AccountId) : null;
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var accountId = await db.Transactions.Where(t => t.Id == id).Select(t => (Guid?)t.AccountId).SingleOrDefaultAsync(ct) ?? throw RpcErrors.NotFound("Transaction");
+        if (personId is { } theirsToBe) targetId = await NamedAccountAsync(theirsToBe, ct);
         // The other account is locked too, so where its balance comes from can't change meanwhile. Nothing on it changes, so it may be closed by now.
         var accounts = await db.LockAccountsAsync([accountId, targetId!.Value], ct);
         var target = accounts.GetValueOrDefault(targetId.Value) ?? throw RpcErrors.NotFound("Account");
         accounts[accountId].RequireOpen();
         var row = await db.Transactions.SingleOrDefaultAsync(t => t.Id == id, ct) ?? throw RpcErrors.NotFound("Transaction");
-        if (row.IsTransfer) throw AlreadyTransfer();
+        // Prospera may have marked it the same since the page was opened: then it is the person's from now on.
+        if (row.IsTransfer && !(row.TransferAccountId == target.Id && row.LinkedBy == LinkSource.Prospera)) throw AlreadyTransfer();
         if (row.IsSplit) throw AlreadySplit();
         if (target.Id == row.AccountId) throw RpcErrors.Precondition("A transfer is between two different accounts.");
         // Money moved after an account closed can't have gone there. On its last day it can: that is how it was emptied.
         if (target.ClosedOn is { } closed && row.Date > closed) throw RpcErrors.Invalid("account_id", "This account was closed before that day. Choose another one.");
         await ClearedCategories.ClearAsync(db, changes, [row], ct);
         changes.Record(RecordTypes.Transaction, row.Id, "marked", [new("transfer_account", null, target.Name)]);
-        (row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (target.Id, LinkSource.Person, "");
+        (row.TransferAccountId, row.LinkedBy, row.LinkedReason, row.LinkLotId) = (target.Id, LinkSource.Person, "", null);
         await PaymentSettler.DissolveAsync(db, changes, [row], ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -194,7 +206,8 @@ public sealed partial class TransactionGrpcService
             row = await db.Transactions.AsNoTracking().SingleAsync(t => t.Id == row.Id, ct);
         }
 
-        return new() { Transaction = await ToMessageAsync(row, ct) };
+        var followed = request.Alike ? await linker.LinkAlikeAsync(row.Id, target.Id, ct) : new();
+        return new() { Transaction = await ToMessageAsync(row, ct), Followed = followed.Count > 0 ? followed : null };
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
@@ -216,7 +229,7 @@ public sealed partial class TransactionGrpcService
             if (row.TransferAccountId is not { } targetId) throw RpcErrors.Precondition("This isn't a transfer.");
             var name = await db.Accounts.Where(a => a.Id == targetId).Select(a => a.Name).SingleAsync(ct);
             changes.Record(RecordTypes.Transaction, row.Id, "unlinked", [new("transfer_account", name, null)]);
-            (row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (null, LinkSource.Undone, "");
+            (row.TransferAccountId, row.LinkedBy, row.LinkedReason, row.LinkLotId) = (null, LinkSource.Undone, "", null);
             await PaymentSettler.DissolveAsync(db, changes, [row], ct);
             await ClearedCategories.RestoreAsync(db, changes, rows, ct);
         }
@@ -233,7 +246,7 @@ public sealed partial class TransactionGrpcService
         var id = Guid.CreateVersion7();
         foreach (var row in new[] { outgoing, incoming })
         {
-            (row.TransferId, row.TransferAccountId, row.LinkedBy, row.LinkedReason) = (id, null, LinkSource.Person, "");
+            (row.TransferId, row.TransferAccountId, row.LinkedBy, row.LinkedReason, row.LinkLotId) = (id, null, LinkSource.Person, "", null);
         }
         changes.Record(RecordTypes.Transfer, id, "linked", FieldChange.Between([], TransferLinks.Describe(outgoing, incoming, accounts)));
     }
@@ -251,13 +264,14 @@ internal static class TransferLinks
     /// </summary>
     /// <param name="deleted">The transactions that are about to be deleted, which get no category back.</param>
     /// <param name="undone">A person said it isn't a transfer, so Prospera never links these again.</param>
+    /// <param name="waiting">Those that were marked before their link was made. They go back to waiting for the other's account, by whoever marked them.</param>
     /// <param name="leaving">
     /// The transactions that go with an import being removed. A side that stays goes on waiting for the account the other was removed from, so it
     /// counts as it did.
     /// </param>
     public static async Task ClearAsync(
         ProsperaDbContext db, ChangeRecorder changes, IReadOnlyList<TransactionEntity> rows, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct,
-        bool undone = false, IReadOnlyCollection<Guid>? leaving = null, IReadOnlyList<TransactionEntity>? deleted = null)
+        bool undone = false, IReadOnlyCollection<Guid>? waiting = null, IReadOnlyCollection<Guid>? leaving = null, IReadOnlyList<TransactionEntity>? deleted = null)
     {
         var transferIds = rows.Where(r => r.TransferId is not null).Select(r => r.TransferId).Distinct().ToList();
         if (transferIds.Count == 0) return;
@@ -271,10 +285,10 @@ internal static class TransferLinks
             foreach (var (row, other) in new[] { (outgoing, incoming), (incoming, outgoing) })
             {
                 row.TransferId = null;
-                if (leaving is not null && !leaving.Contains(row.Id) && leaving.Contains(other.Id)) row.TransferAccountId = other.AccountId;
+                if (waiting?.Contains(row.Id) == true || (leaving is not null && !leaving.Contains(row.Id) && leaving.Contains(other.Id))) row.TransferAccountId = other.AccountId;
                 else
                 {
-                    (row.LinkedBy, row.LinkedReason) = (undone ? LinkSource.Undone : LinkSource.None, "");
+                    (row.LinkedBy, row.LinkedReason, row.LinkLotId) = (undone ? LinkSource.Undone : LinkSource.None, "", null);
                     if (leaving?.Contains(row.Id) != true && deleted?.Contains(row) != true) freed.Add(row);
                 }
             }

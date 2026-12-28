@@ -94,12 +94,11 @@
         asleep = (int)mine.Where(e => Counts(e, EntryKind.Sleep)).Sum(Minutes);
     }
 
-    /// <summary>How much of a sleep was on this day, by the time that passed: a clock put forward or back in the night isn't sleep.</summary>
+    /// <summary>A sleep counts on the day it was over, whole, as it does everywhere. By the time that passed: a clock put forward or back in the night isn't sleep. Longer than a day, one of its times is wrong.</summary>
     private double Minutes(TimelineEntry e)
     {
-        var (began, ended) = ((e.StartTime ?? e.Time).ToDateTime(), e.UnderWay ? DateTime.UtcNow : e.Time.ToDateTime());
-        var (first, last) = (LocalTimes.StartOf(Day, Home.Zone), LocalTimes.StartOf(Day.AddDays(1), Home.Zone));
-        return Math.Max(0, ((ended < last ? ended : last) - (began > first ? began : first)).TotalMinutes);
+        var slept = (e.UnderWay ? DateTime.UtcNow : e.Time.ToDateTime()) - (e.StartTime ?? e.Time).ToDateTime();
+        return DateOnly.FromDateTime(End(e)) == Day && slept.TotalHours is > 0 and <= 24 ? slept.TotalMinutes : 0;
     }
 
     private DateTime Start(TimelineEntry e) => Home.Local(e.StartTime ?? e.Time);

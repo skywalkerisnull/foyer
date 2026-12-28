@@ -17,7 +17,7 @@ internal static class Everything
 {
     private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString, Converters = { new JsonStringEnumConverter() } };
 
-    public static async Task<byte[]> WriteAsync(FeedingContext db, DateTime now, Span days, CancellationToken ct)
+    public static async Task<byte[]> WriteAsync(FeedingContext db, DateTime now, Span days, bool withCleared, CancellationToken ct)
     {
         // Things there are, such as foods and medicines, are in it whatever the days.
         var happened = new Happened(db, days, withDeleted: true);
@@ -66,7 +66,8 @@ internal static class Everything
                 json.WriteEndArray();
             }
 
-            await PutAsync("settings", db.Set<AppSetting>().IgnoreQueryFilters());
+            // Who cleared records out is for those who may.
+            await PutAsync("settings", db.Set<AppSetting>().IgnoreQueryFilters().Where(s => withCleared || !s.Key.StartsWith(Kept.Noted)));
             json.WriteEndObject();
 
             async Task PutAsync<T>(string name, IQueryable<T> rows) where T : class

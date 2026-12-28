@@ -176,6 +176,9 @@ message Account {
   google.type.Date value_date = 13;
   // Changes each time the account is saved. Send it back when changing it.
   uint32 version = 14;
+  // Whether it is only a name so far: one person's everyday account with no bank, number, opening balance or transactions. Its balance
+  // of zero then says nothing.
+  bool only_a_name = 15;
 }
 
 // A value or statement balance recorded for an account.

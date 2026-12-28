@@ -39,7 +39,7 @@
             <Notice Icon="transfer">
                 @if (import.LinkedCount > 0) { <p><strong>@ImportWords.Count(import.LinkedCount, "transfer") linked</strong> to the other account by itself.</p> }
                 @if (import.WaitingCount > 0) { <p>@ImportWords.Count(import.WaitingCount, "transfer is", "transfers are") not in the other account's records yet. Import its file and they link by themselves.</p> }
-                <a class="btn" href="/prospera/transfers?show=linked">See them</a>
+                <a class="btn" href="/prospera/transfers?show=linked">See or undo them</a>
             </Notice>
         }
         @if (import.RepeatCount > 0)
