@@ -81,7 +81,7 @@
       press.setAttribute('aria-label', `Take out ${name}`);
       press.addEventListener('click', () => {
         const at = [...row.querySelectorAll('button')].indexOf(press);
-        if (box.type === 'checkbox') box.checked = false; else box.value = '';
+        if (box.type === 'checkbox') box.checked = false; else { box.value = ''; box.closest('.new').querySelector('[type=checkbox]').checked = false; }
         for (const kind of ['input', 'change']) box.dispatchEvent(new Event(kind, { bubbles: true }));
         // The next one, so that a keyboard isn't sent back to the top.
         const left = row.querySelectorAll('button');

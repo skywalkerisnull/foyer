@@ -74,7 +74,15 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         await Press("Length").ClickAsync();
         await Expect(page.Locator("#log [data-measure]:visible")).ToHaveCountAsync(2);
         await Expect(Button(page, "Save")).ToBeInViewportAsync();
+        // What's been typed isn't put away for it.
+        await weight.FillAsync("5.3");
         await Press("Temperature").ClickAsync();
+        await Expect(page.Locator("#log .measures-say")).ToHaveTextAsync("A temperature is recorded by itself. Save or clear the rest first.");
+        await Expect(weight).ToHaveValueAsync("5.3");
+        await Expect(page.Locator("#log [data-measure]:visible")).ToHaveCountAsync(2);
+        await weight.FillAsync("");
+        await Press("Temperature").ClickAsync();
+        await Expect(page.Locator("#log .measures-say")).ToHaveTextAsync("");
         await Expect(page.Locator("#log [data-measure]:visible")).ToHaveCountAsync(1);
         var heat = page.GetByLabel("Temperature, °C", new() { Exact = true });
         // As the chart draws it: a fever is 38 or more, and nothing under that is given a name.
@@ -105,9 +113,14 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         {
             await page.GotoAsync(app.Address + "feeding/" + path);
             await page.EvaluateAsync("() => { for (const d of document.querySelectorAll('#main details')) d.open = true; for (const t of document.querySelectorAll('#main [name=breast], #main [name=ebm], #main [name=formula]')) if (!t.checked) t.click(); }");
-            foreach (var way in path == "formula" ? ["Feeds a day", "Hours between feeds"] : new[] { "" })
+            foreach (var way in path switch { "formula" => ["Feeds a day", "Hours between feeds"], "log/measurement" => ["", "Length", "Head", "Temperature"], _ => new[] { "" } })
             {
-                if (way.Length > 0) await page.GetByRole(AriaRole.Radio, new() { Name = way }).CheckAsync(new() { Force = true });
+                if (path == "log/measurement" && way.Length > 0)
+                {
+                    foreach (var typed in await page.Locator("#main [data-measure]:visible input[inputmode=decimal]").AllAsync()) await typed.FillAsync("");
+                    await page.GetByRole(AriaRole.Button, new() { Name = way, Exact = true }).ClickAsync();
+                }
+                else if (way.Length > 0) await page.GetByRole(AriaRole.Radio, new() { Name = way }).CheckAsync(new() { Force = true });
                 foreach (var box in await page.Locator("#main input:is([inputmode=numeric], [inputmode=decimal], [data-step])").AllAsync())
                 {
                     if (!await box.IsVisibleAsync()) continue;
@@ -125,8 +138,8 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
             }
         }
 
-        Assert.Superset(new HashSet<string>(["breast_minutes", "ebm_ml", "formula_ml", "weight_kg", "temperature_c", "length_cm", "head_cm", "interval_hours", "max_doses", "period_hours", "age_months", "feeds_per_day", "hours_between_feeds",
-            "adjustment_percent", "birth_weight_kg", "birth_length_cm", "every_days", "every"]), tried);
+        Assert.Empty(new HashSet<string>(["breast_minutes", "ebm_ml", "formula_ml", "weight_kg", "temperature_c", "length_cm", "head_cm", "interval_hours", "max_doses", "period_hours", "age_months", "feeds_per_day", "hours_between_feeds",
+            "birth_weight_kg", "birth_length_cm", "every_days"]).Except(tried));
     }
 
     [Fact]

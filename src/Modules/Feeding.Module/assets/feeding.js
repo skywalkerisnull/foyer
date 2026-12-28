@@ -250,8 +250,9 @@
     tick();
   });
   window.addEventListener('submit', event => {
-    const going = event.submitter?.name === 'ended' && event.submitter.closest('[data-shifts]'), box = going && event.target.elements.breast_minutes;
-    if (box && Number(going.dataset.shift ?? 0) && !box.value.trim()) box.value = Math.floor(Math.max(0, elapsed(going.querySelector('.shifts')) + Number(going.dataset.shift)) / 60);
+    // With either button, as minutes typed there would be. None is less than a minute, as on the server.
+    const going = event.target.querySelector?.('.fd [data-shifts]'), box = going && event.target.elements.breast_minutes;
+    if (box && Number(going.dataset.shift ?? 0) && !box.value.trim()) box.value = Math.max(1, Math.floor((elapsed(going.querySelector('.shifts')) + Number(going.dataset.shift)) / 60));
   }, true);
 
   // A time on the family's clock, as an instant. Twice, for the nights the clocks change.
@@ -340,6 +341,9 @@
         row.append(press);
       }
       hint.replaceWith(row);
+      const say = Object.assign(document.createElement('p'), { className: 'n measures-say' });
+      say.setAttribute('role', 'status');
+      row.after(say);
       const filled = all.map(one => one.querySelector('input')).filter(box => box.value.trim() || box.getAttribute('aria-invalid')).map(box => box.name);
       only(form, filled.length ? filled : ['weight_kg']);
     }
@@ -348,7 +352,11 @@
     const press = event.target.closest?.('.fd [data-pick]');
     if (!press) return;
     const form = press.closest('form'), name = press.dataset.pick, was = [...form.querySelectorAll('[data-pick][aria-pressed=true]')].map(one => one.dataset.pick);
+    const say = form.querySelector('.measures-say'), filled = was.filter(one => form.elements[one]?.value.trim());
+    say.textContent = '';
     if (was.includes(name)) { if (was.length > 1) only(form, was.filter(one => one !== name)); return; }
+    // Nothing typed is put away where it wouldn't be sent.
+    if (name === 'temperature_c' ? filled.length : filled.includes('temperature_c')) { say.textContent = `A temperature is recorded by itself. Save or clear ${name === 'temperature_c' ? 'the rest' : 'it'} first.`; return; }
     only(form, name === 'temperature_c' ? [name] : [...was.filter(one => one !== 'temperature_c'), name]);
   });
 

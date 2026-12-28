@@ -175,7 +175,10 @@ public class FoodsPagesTests(Containers containers)
         foreach (var name in (string[])["Egg powder", "Big breakfast"]) Assert.Contains(Says, Tile(cards, name));
         Assert.Contains(Says, Browsing.Words(await browser.PageAsync("/feeding/foods?view=list")));
         Assert.Contains(Says, Browsing.Words(await browser.PageAsync("/feeding/foods?view=from")));
-        Assert.Contains(Says, Browsing.Words(Regex.Match(await browser.PageAsync("/feeding/log/solids"), $"(?s)name=\"food_ids\" value=\"{powder.Id}\".*?</label>").Value));
+        var picker = await browser.PageAsync("/feeding/log/solids");
+        Assert.Contains(Says, Browsing.Words(Regex.Match(picker, $"(?s)name=\"food_ids\" value=\"{powder.Id}\".*?</label>").Value));
+        // In the order of when each was last given, it's with what was reacted to and not at the top.
+        Assert.Contains("data-last=\"\"", Regex.Match(picker, $"<label class=\"pick\"[^>]*><input[^>]*name=\"food_ids\" value=\"{powder.Id}\"").Value);
         var week = Browsing.Words(Regex.Match(await browser.PageAsync("/feeding/solids"), $"(?s)<tr data-food=\"{powder.Id}\".*?</tr>").Value);
         Assert.Contains(Says, week);
         Assert.DoesNotContain("Reaction recorded", week);
@@ -445,7 +448,15 @@ public class FoodsPagesTests(Containers containers)
         Assert.All(answers, a => Assert.Equal($"/feeding/foods/{has.Pear.Id}?done=logged-{had.Id}", a));
         var after = await browser.PageAsync(answers[0]);
         Assert.Contains("Pear recorded, ", Browsing.Words(after));
-        using (await browser.SubmitAsync(after, "log-now", ("what", what))) { }
+        // It may be someone else's, with their notes: it isn't said to be this press's, nor offered to be undone.
+        using (var twice = await browser.SubmitAsync(after, "log-now", ("what", what)))
+        {
+            Assert.Equal($"/feeding/foods/{has.Pear.Id}?done=already-{had.Id}", twice.Headers.Location!.OriginalString);
+            var theirs = await browser.PageAsync(twice.Headers.Location.OriginalString);
+            Assert.Contains("Pear was already recorded, ", Browsing.Words(theirs));
+            Assert.DoesNotContain("undo-log", theirs);
+        }
+
         Assert.Single(await HadAsync(api));
 
         using (var undone = await browser.SubmitAsync(after, "undo-log")) Assert.Equal($"/feeding/foods/{has.Pear.Id}?done=unlogged", undone.Headers.Location!.OriginalString);

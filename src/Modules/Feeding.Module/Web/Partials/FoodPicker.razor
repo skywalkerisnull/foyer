@@ -93,7 +93,7 @@
     }
 
     /// <summary>To put in order by. What's been reacted to comes last there, but for finding what caused a reaction.</summary>
-    private string Last(FoodItem i) => i.State != FoodState.Reacted || Of.Kind == "reaction" ? i.Last : "";
+    private string Last(FoodItem i) => !i.Reacted || Of.Kind == "reaction" ? i.Last : "";
     private static string? Said(FoodItem i) => i.Allergen ? i.Marked : null;
     /// <summary>For the eye. A screen reader is told in the box's description, and the food keeps its plain name.</summary>
     private static RenderFragment Mark(FoodItem i) => @<text>@if (Said(i) is { } said)

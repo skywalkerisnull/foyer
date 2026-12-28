@@ -5,7 +5,7 @@
 @if (said is not null)
 {
     <div class="done" role="status"><Icon Name="@(made is not null || Done == "unlogged" ? "check" : "bell")" /><span>@said</span>
-        @if (made is not null && Rights.Log)
+        @if (made is not null && !already && Rights.Log)
         {
             <form method="post" action="@FoodEndpoints.UndoAt(made.Id, At)"><AntiforgeryToken /><input type="hidden" name="_handler" value="undo-log" /><button class="btn">Undo</button></form>
         }
@@ -24,6 +24,8 @@
     [Parameter] public string? Done { get; set; }
     private string? said;
     private Serving? made;
+    /// <summary>By another press, or by someone else.</summary>
+    private bool already;
 
     protected override async Task OnInitializedAsync()
     {
@@ -32,11 +34,12 @@
             "unlogged" => "Taken off again", "gone" => "That's been deleted, so it wasn't logged.",
             "reacted" => "A reaction to it, or to something in it, has been recorded. It wasn't logged.", _ => null,
         };
-        if (Done?.Split('-') is not ["logged", ("food" or "meal") and var kind, var number] || !int.TryParse(number, out var id)) return;
+        if (Done?.Split('-') is not [("logged" or "already") and var how, ("food" or "meal") and var kind, var number] || !int.TryParse(number, out var id)) return;
         try
         {
             made = await Api.GetAsync<Serving>(kind == "food" ? "solids" : kind, id, Context.RequestAborted);
-            said = $"{made.Name} recorded, {Home.When(made.Time)}";
+            already = how == "already";
+            said = $"{made.Name} {(already ? "was already recorded" : "recorded")}, {Home.When(made.Time)}";
         }
         catch (ApiNotFoundException)
         {

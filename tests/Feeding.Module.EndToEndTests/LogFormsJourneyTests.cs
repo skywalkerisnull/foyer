@@ -64,6 +64,22 @@ public class LogFormsJourneyTests(Containers containers, Browsers browsers) : Jo
         Assert.InRange((await api.GetAsync<Feed>($"feeds/{feed.Id}")).BreastMinutes, 18, 19);
     }
 
+    /// <summary>What the clock was moved to is what's saved, whichever button saves it, and a feed isn't 0 minutes long.</summary>
+    [Theory, InlineData("5 minutes more", false, 17), InlineData("Start again from nothing", true, 1)]
+    public async Task A_moved_length_is_never_dropped(string move, bool end, int minutes)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(12.2 / 60) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await page.GetByRole(AriaRole.Link, new() { NameRegex = new("Still feeding") }).ClickAsync();
+        await Button(page, move).ClickAsync();
+        await (end ? page.Locator(".going .btn.p") : Button(page, "Save")).ClickAsync();
+        await Expect(page.Locator("#said")).ToContainTextAsync("Saved");
+        Assert.InRange((await api.GetAsync<Feed>($"feeds/{feed.Id}")).BreastMinutes, minutes, minutes + 1);
+    }
+
     /// <summary>The page's clock is where home is, and the phone is somewhere else.</summary>
     [Theory, InlineData(390, false), InlineData(1280, true)]
     public async Task A_sleep_says_how_long_as_its_set(int width, bool dark)
