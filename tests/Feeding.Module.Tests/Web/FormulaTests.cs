@@ -148,6 +148,49 @@ public class FormulaTests(Containers containers)
     }
 
     [Fact]
+    public async Task Whats_tried_is_what_would_be_saved_and_isnt_kept()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var saved = (await GuideAsync(api)).Settings;
+        const string Baby = "weight_kg=6.35&age_months=4";
+        foreach (var (schedule, by, round) in (ValueTuple<string, int, int>[])[("schedule=feeds&feeds_per_day=8", 0, 5), ("schedule=feeds&feeds_per_day=6.5", 35, 1), ("schedule=hours&hours_between_feeds=2.5&feeds_per_day=9", -10, 10), ("schedule=hours&hours_between_feeds=3.5", -50, 5), ("schedule=feeds&feeds_per_day=1", 50, 1)])
+        {
+            var page = await browser.PageAsync($"/feeding/formula?{Baby}&{schedule}&adjustment_percent={by}&round_to_ml={round}&suggest=true");
+            Assert.Equal(saved, (await GuideAsync(api)).Settings);
+            Assert.Contains("Not saved yet", Browsing.Words(page));
+            // Saved, the API works out the same.
+            using (await browser.SubmitAsync(page, "formula")) { }
+            var now = await GuideAsync(api, "?" + Baby);
+            Assert.Equal(by, now.Settings.AdjustmentPercent);
+            Assert.Contains($"About {now.MlPerFeed} mL a feed {now.MlPerDay} mL a day over", Browsing.Words(page));
+            await api.PutAsync<Feeding.Contracts.V1.FormulaSettings>("formula-guide/settings", saved);
+        }
+
+        // What's already saved isn't said not to be.
+        Assert.DoesNotContain("Not saved yet", Browsing.Words(await browser.PageAsync($"/feeding/formula?{Baby}&schedule=feeds&feeds_per_day=7&adjustment_percent=0&round_to_ml=5&suggest=true")));
+        // Nothing is worked out from what couldn't be saved.
+        var wrong = await browser.PageAsync($"/feeding/formula?{Baby}&schedule=feeds&feeds_per_day=0&adjustment_percent=0&round_to_ml=5&suggest=true");
+        Assert.Matches("id=\"feeds_per_day-error\"[^>]*>Use 1 to 24", wrong);
+        Assert.Contains("Not worked out", Browsing.Words(wrong));
+        foreach (var odd in (string[])["adjustment_percent=80&round_to_ml=5", "adjustment_percent=0&round_to_ml=0", "adjustment_percent=x&round_to_ml=5"])
+            Assert.Contains("Not worked out", Browsing.Words(await browser.PageAsync($"/feeding/formula?{Baby}&schedule=feeds&feeds_per_day=7&{odd}")));
+    }
+
+    [Fact]
+    public async Task Without_javascript_it_can_be_seen_before_its_saved()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 6, Time = Rest.Ago(24 * 20) });
+        using var seen = await browser.SubmitAsync(await browser.PageAsync("/feeding/formula"), "formula", ("adjustment_percent", "-10"), ("see", "yes"));
+        var words = Browsing.Words(await seen.Content.ReadAsStringAsync(Ct));
+        Assert.Contains("About 115 mL a feed", words);
+        Assert.Contains("Not saved yet", words);
+        Assert.Equal(0, (await GuideAsync(api)).Settings.AdjustmentPercent);
+    }
+
+    [Fact]
     public async Task Its_settings_are_todays_apps_and_keep_what_isnt_here()
     {
         var (app, browser, api) = await OpenAsync();
