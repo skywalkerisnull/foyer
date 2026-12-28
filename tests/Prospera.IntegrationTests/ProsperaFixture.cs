@@ -257,6 +257,13 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
         foreach (var (key, value) in AssistantDoor.Settings) builder.UseSetting(key, value);
+        if (assistants)
+        {
+            // Every method there is gets asked for several times over in seconds, by one assistant and by nobody Foyer knows. That is more than either may usually ask for in a minute.
+            builder.UseSetting("Home:RateAssistants", "3000");
+            builder.UseSetting("Home:RateSignedOut", "3000");
+        }
+
         builder.ConfigureLogging(l => l.AddProvider(Logs));
         builder.ConfigureTestServices(services =>
         {
