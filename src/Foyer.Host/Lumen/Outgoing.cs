@@ -108,7 +108,16 @@ internal sealed class Outgoing
             {
                 case JsonObject o:
                     var made = new JsonObject();
-                    foreach (var (key, value) in o) made[change(key)] = Walk(value);
+                    var changed = o.Select(p => (Key: change(p.Key), p.Value)).ToList();
+                    var taken = changed.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+                    foreach (var (key, value) in changed)
+                    {
+                        // A name written two ways is hidden as one. Both are kept: "mise-child-1" and "mise-child-1 (2)".
+                        var its = key;
+                        for (var n = 2; made.ContainsKey(its); n++) if (taken.Add($"{key} ({n})")) its = $"{key} ({n})";
+                        made[its] = Walk(value);
+                    }
+
                     return made;
                 case JsonArray a: return new JsonArray([.. a.Select(Walk)]);
                 default: return of?.GetValueKind() == JsonValueKind.String ? JsonValue.Create(change(of.GetValue<string>())) : of?.DeepClone();
