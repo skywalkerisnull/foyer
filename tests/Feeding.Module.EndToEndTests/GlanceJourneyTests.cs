@@ -39,7 +39,10 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         await Expect(page.Locator("#medicines [data-medicine]")).ToContainTextAsync("As of ");
         await Expect(page.Locator("#medicines .dosed")).ToHaveCountAsync(0);
         // Nor does Give look as if it may be pressed.
-        Assert.Equal(await page.Locator("#medicines .stop").EvaluateAsync<string>("e => getComputedStyle(e).backgroundColor"), await page.Locator("#medicines .give").EvaluateAsync<string>("e => getComputedStyle(e).backgroundColor"));
+        // Both at once, as the list may be redrawn between one and the other.
+        var colours = await page.EvaluateAsync<string[]>("() => ['.stop', '.give'].map(c => getComputedStyle(document.querySelector('#medicines ' + c)).backgroundColor)");
+        Assert.NotEqual("", colours[0]);
+        Assert.Equal(colours[0], colours[1]);
         await page.UnrouteAsync("**/feeding/medicines/states");
         await page.EvaluateAsync(Look);
         await Expect(page.Locator("#medicines .dosed")).ToContainTextAsync("2 of 4 in 24h");

@@ -7,10 +7,10 @@
 @if (items is not null)
 {
     <div class="wrap fd finds" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head"><h1>Foods and meals</h1>
+        <div class="head"><Up /><h1>Foods and meals</h1>
             @if (Rights.Food)
             {
-                <div class="btns"><a class="btn p" href="/feeding/foods/new"><Icon Name="plus" />Food<span class="unseen">: add one</span></a><a class="btn" href="/feeding/meals/new"><Icon Name="plus" />Meal<span class="unseen">: add one</span></a></div>
+                <div class="btns"><a class="btn p" href="/feeding/foods/new"><Icon Name="plus" />Food<span class="unseen">: add one</span></a><a class="btn" href="/feeding/foods/new?tier=2"><Icon Name="plus" />Ingredient<span class="unseen">: add one</span></a><a class="btn" href="/feeding/meals/new"><Icon Name="plus" />Meal<span class="unseen">: add one</span></a></div>
             }
         </div>
         <LogNow At="@at.Query()" Done="@Done" />

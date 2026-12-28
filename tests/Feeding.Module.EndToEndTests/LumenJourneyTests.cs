@@ -89,7 +89,8 @@ public class LumenJourneyTests(Containers containers, Browsers browsers) : Journ
         await page.GetByLabel("Ask something else").FillAsync("Second");
         await page.GetByRole(AriaRole.Button, new() { Name = "Ask", Exact = true }).ClickAsync();
         await Expect(page.Locator("#reply")).ToContainTextAsync("Begun");
-        Assert.True(await page.EvaluateAsync<int>("Math.round(document.getElementById('main').scrollTop)") > 500);
+        // It goes to the newest a moment after that's there.
+        await page.WaitForFunctionAsync("() => document.getElementById('main').scrollTop > 500");
         await page.EvaluateAsync("document.getElementById('main').scrollTop = 40");
         go.SetResult();
         await Expect(page.Locator("#reply")).ToContainTextAsync("later");

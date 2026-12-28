@@ -27,7 +27,7 @@
     window.htmx?.process(fresh);
   };
 
-  window.addEventListener('click', event => { if (event.target.closest?.('.fd button[formaction][aria-disabled=true]')) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
+  window.addEventListener('click', event => { if (event.target.closest?.('.fd button:is([formaction], [type=submit], :not([type]))[aria-disabled=true]')) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
 
   // Whether the day it was drawn on is over. Measured from when it came, as a phone's clock may be wrong.
   const over = page => {
@@ -57,12 +57,12 @@
       // As a boosted link asks, so a session that has ended is a plain refusal here and not another site's page.
       const answer = await fetch(address, { headers: { 'HX-Request': 'true', 'HX-Boosted': 'true' } });
       if (!answer.ok) return;
-      const next = new DOMParser().parseFromString(await answer.text(), 'text/html').querySelector('.fd[data-version]');
+      const whole = new DOMParser().parseFromString(await answer.text(), 'text/html'), next = whole.querySelector('.fd[data-version]');
       if (pressed) await Promise.race([pressed, new Promise(done => setTimeout(done, 5000))]);
       // They may have gone to another page meanwhile.
       if (!next || root() !== page || location.href !== address) return;
       for (const old of page.querySelectorAll('[data-fresh]')) {
-        const fresh = next.querySelector('#' + old.id);
+        const fresh = whole.querySelector('#' + old.id);
         if (fresh) swap(old, document.importNode(fresh, true));
       }
       page.dataset.version = next.dataset.version;
@@ -72,6 +72,29 @@
     } catch { /* no connection: it's looked at again when there is */ } finally {
       busy = false;
       if (latest !== asked || owed) refresh();
+    }
+  };
+
+  // The last feed, over every page (LastFeed). Where there's no room for it, it isn't asked for.
+  let looking = false, fed = false;
+  const row = () => { const last = document.getElementById('live-round'); return last?.offsetParent ? last : null; };
+  const lastFeed = async () => {
+    const old = row();
+    if (looking || !old || document.hidden || !fed && (!latest || old.dataset.at === latest)) return;
+    looking = true;
+    fed = false;
+    const asked = latest;
+    let came = false;
+    try {
+      const answer = await fetch('/feeding/last-feed', { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
+      if (!answer.ok || answer.redirected) return;
+      const fresh = new DOMParser().parseFromString(await answer.text(), 'text/html').getElementById('live-round');
+      if (!fresh) return;
+      if (old.isConnected) swap(old, document.importNode(fresh, true));
+      came = true;
+    } catch { /* no connection: it's looked at again when there is */ } finally {
+      looking = false;
+      if (came && (latest !== asked || fed)) lastFeed();
     }
   };
 
@@ -99,11 +122,11 @@
   };
 
   const listen = async () => {
-    if (!root() || !window.signalR) return;
+    if (!root() && !row() || !window.signalR) return;
     if (!hub) {
       hub = new signalR.HubConnectionBuilder().withUrl('/feeding/hubs/live').configureLogging(signalR.LogLevel.None)
         .withAutomaticReconnect({ nextRetryDelayInMilliseconds: c => Math.min(30000, 1000 * 2 ** c.previousRetryCount) }).build();
-      hub.on('changed', version => { latest = version; refresh(); states(); });
+      hub.on('changed', version => { latest = version; refresh(); lastFeed(); states(); document.dispatchEvent(new CustomEvent('feeding:heard')); });
       hub.onreconnecting(() => { delete document.documentElement.dataset.feedingLive; });
       hub.onreconnected(() => { document.documentElement.dataset.feedingLive = 'on'; });
     }
@@ -115,16 +138,18 @@
   };
 
   // Something was saved from the sheet over this page: shown without waiting to be told.
-  for (const saved of ['feeding:logged', 'feeding:changed']) document.addEventListener(saved, () => { owed = true; refresh(); });
+  for (const saved of ['feeding:logged', 'feeding:changed']) document.addEventListener(saved, () => { owed = fed = true; refresh(); lastFeed(); });
   // Its address was changed where it is, and it's to show that (foods.js).
   document.addEventListener('feeding:look', () => { owed = true; refresh(); });
 
   listen();
   refresh();
-  setInterval(() => { refresh(); states(); }, 30000);
+  setInterval(() => { refresh(); lastFeed(); states(); }, 30000);
+  // There's room for the row now, as when a phone is turned.
+  window.addEventListener('resize', () => { listen(); lastFeed(); });
   document.addEventListener('foyer:back', states);
   window.addEventListener('offline', states);
   window.addEventListener('pageshow', event => { if (event.persisted) states(); });
-  for (const came of ['htmx:afterSettle', 'htmx:historyRestore']) document.addEventListener(came, () => { listen(); refresh(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { listen(); refresh(); states(); } });
+  for (const came of ['htmx:afterSettle', 'htmx:historyRestore']) document.addEventListener(came, () => { listen(); refresh(); lastFeed(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { listen(); refresh(); lastFeed(); states(); } });
 })();

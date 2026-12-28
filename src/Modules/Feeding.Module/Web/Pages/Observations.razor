@@ -7,7 +7,7 @@
 @if (rows is not null)
 {
     <div class="wrap narrow fd" id="observations" data-now="@Home.ServerTime" data-version="@version" data-left="@Home.Left">
-        <div class="head side"><div><h1>Observations</h1><p class="n" id="live-count" data-fresh>@rows.Count in the last @Days days</p></div>
+        <div class="head side"><Up /><div><h1>Observations</h1><p class="n" id="live-count" data-fresh>@rows.Count in the last @Days days</p></div>
             <a class="btn" href="/feeding/files@(kind == "medicine" ? "?kind=Doses" : kind is "" or "notes" ? "" : "?kind=Measurements")"><Icon Name="down" />Export</a></div>
         <Said Done="@Done" Back="@Here" />
         <nav class="seg mini run" aria-label="Kind">

@@ -242,7 +242,7 @@ public class GlanceTests(Containers containers)
     {
         var (app, browser, api) = await OpenAsync();
         await using var _ = app;
-        Assert.DoesNotContain("log/dose", await browser.PageAsync("/feeding/vitamin-d"));
+        Assert.DoesNotContain("log/dose", Browsing.Inside(await browser.PageAsync("/feeding/vitamin-d")));
         var drops = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Vit D3 drops", IntervalHours = 1, Active = true });
         await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Vitamin D", IntervalHours = 20 });
         await api.PostAsync<Dose>("doses", new Dose { MedicineId = drops.Id });

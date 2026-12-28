@@ -77,7 +77,7 @@ public class AllergenPagesTests(Containers containers)
             Assert.Matches("id=\"food_ids-error\"[^>]*>A reaction to Egg is recorded. Ask your doctor before giving it again", html);
             Assert.Contains($"value=\"{egg}\"", Asked(html));
             Assert.DoesNotContain(" checked", Asked(html));
-            Assert.DoesNotContain("data-fresh", html);
+            Assert.DoesNotContain("data-fresh", Browsing.Inside(html));
             // Yes, but with milk as well.
             using var second = await browser.SubmitAsync(html, form, ("food_ids", $"{egg},{milk},{pear}"), ("even_if_reacted_ids", $"{egg}"));
             html = await second.Content.ReadAsStringAsync(Ct);

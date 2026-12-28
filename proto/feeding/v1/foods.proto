@@ -118,8 +118,8 @@ message Food {
   repeated string made_from_allergens = 20;
   // Read only. Its name, or that of something it's made from, has something in it that's been reacted to, though made_from doesn't say so: "Egg fingers". Nothing may suggest giving it.
   bool named_reacted = 21;
-  // Read only. It's in something a reaction was recorded to, at any remove, and isn't counted with that itself: the pear, after one to pear crumble. After one to egg, the milk in an
-  // omelette isn't. Nothing may suggest giving it, as nobody knows yet which it was.
+  // Read only. It's in something a reaction was recorded to, at any remove, or is made from what is, and isn't counted with that itself: the pear and the pear puree, after one to pear
+  // crumble. After one to egg, the milk in an omelette isn't. Nothing may suggest giving it, as nobody knows yet which it was.
   bool within_reacted = 22;
 }
 
@@ -143,6 +143,8 @@ message Allergen {
   repeated Food foods = 8;
   // Read only. As Food's: then it's never due.
   bool named_reacted = 9;
+  // Read only. As Food's: then it's never due either.
+  bool within_reacted = 10;
 }
 
 message ListFoodsRequest {

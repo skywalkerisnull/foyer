@@ -115,6 +115,7 @@ public class ToolTests(Containers containers)
         Assert.All(tools.Where(t => ours.Contains(t.Name)), t =>
         {
             Assert.False(string.IsNullOrWhiteSpace(t.Description), t.Name);
+            if (t.Name is "list_foods" or "get_food" or "list_allergens" or "list_baby_meals" or "get_baby_meal" or "get_solids_plan" or "plan_solids") Assert.All(["named_reacted", "within_reacted", "ever suggest"], w => Assert.Contains(w, t.Description, StringComparison.Ordinal));
             Assert.False(string.IsNullOrWhiteSpace(t.ProtocolTool.Annotations?.Title ?? t.ProtocolTool.Title), t.Name);
             Assert.True(t.ProtocolTool.Annotations?.ReadOnlyHint == true || t.ProtocolTool.Annotations?.DestructiveHint is not null, t.Name);
         });

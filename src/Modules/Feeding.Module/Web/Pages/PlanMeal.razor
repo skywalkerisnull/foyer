@@ -7,7 +7,7 @@
 @if (fields is not null)
 {
     <div class="wrap narrow fd">
-        <div class="head"><h1>@Title</h1></div>
+        <div class="head"><Up /><h1>@Title</h1></div>
         <Clashed With="clash" />
         <section><LogForm Kind="plan" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@($"{List}/{Date}/{Meal}")" Back="@List" /></section>
     </div>
