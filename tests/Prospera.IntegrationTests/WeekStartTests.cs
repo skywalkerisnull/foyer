@@ -158,7 +158,7 @@ public sealed class WeekStartTests(ProsperaFixture fixture) : IClassFixture<Pros
         foreach (var (then, number) in new[] { (DayOfWeek.Friday, 0u), (DayOfWeek.Saturday, 1u), (DayOfWeek.Thursday, 2u) })
         {
             var preview = await scene.Api.PreviewWeekStartAsync(then.ToProto(), Ct);
-            Assert.Equal((number, 2), (preview.Now.Number, preview.Budgets.Count));
+            Assert.Equal((number, 3), (preview.Now.Number, preview.Budgets.Count));
             await ChangeAsync(scene, then, number);
             Assert.Contains(preview.Budgets, b => b.Then.HasSafeCents);
             foreach (var budget in preview.Budgets)
