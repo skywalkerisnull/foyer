@@ -307,7 +307,7 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
 
         Assert.DoesNotContain(run.Accounts, a => a.Id == sams.Id);
         Assert.Equal(260_00, Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.TransfersFromHistory && g.WeeklyCents > 0).WeeklyCents);
-        Assert.Contains(run.Gaps, g => g.Name == "Sam house" && g.Detail.Contains("taken as money from outside", StringComparison.Ordinal));
+        Assert.Contains(run.Gaps, g => g.Name == "Sam house" && g.Message.Contains("taken as money from outside", StringComparison.Ordinal));
         // January has four Mondays and four Wednesdays.
         Assert.Equal(4 * (260_00 + 390_00), run.Points[2].MoneyInCents);
         Assert.DoesNotContain(run.Warnings, w => w.Kind == ForecastWarningKind.Shortfall && w.AccountId == sams.Id);
