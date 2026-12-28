@@ -9,8 +9,9 @@ PERSON=0197c9d4-0000-7000-8000-000000000001
 LAST=20261225054423_IngredientPickOne   # today's Mise's newest migration
 
 dotnet tool restore >/dev/null; dotnet build src/Modules/Mise --nologo -v q >/dev/null || bad "the build"
-script() { dotnet ef migrations script "$1" "$2" --project src/Modules/Mise --no-build; }
-script 0 "$LAST" >"$T/then.sql"; dotnet ef migrations script "$LAST" --project src/Modules/Mise --no-build >"$T/since.sql"
+# One migration's own SQL has no semicolon at its end, which EF doesn't mind and psql does.
+script() { dotnet ef migrations script "$@" --project src/Modules/Mise --no-build | sed 's/^INSERT INTO mise."__EFMigrationsHistory"/;&/'; }
+script 0 "$LAST" >"$T/then.sql"; script "$LAST" >"$T/since.sql"
 grep -q NotificationsAreFoyers "$T/since.sql" || bad "Foyer's own migrations"
 
 image="${MISE_MOVE_TEST_IMAGE:-postgres:17}"
@@ -41,10 +42,11 @@ sql -d foyer -c "ALTER SCHEMA public OWNER TO foyer" -c "CREATE EXTENSION btree_
 export MISE_MOVE_POSTGRES="$N-pg" MISE_MOVE_MISE="$N-mise" MISE_MOVE_FOYER="$N-foyer" MISE_MOVE_KEPT="$T/kept" MISE_MOVE_MEMORY="$T"
 run() { local code=0; bash deploy/mise/bring-to-foyer.sh "$@" >"$T/out" 2>&1 </dev/null || code=$?; ! grep -qiE 'quandong|bunya' "$T/out" || bad "it printed a record: $*"; return $code; }
 refused() { local why="$1"; shift; if run "$@"; then bad "it went on: $why"; fi; grep -q "$why" "$T/out" || bad "it didn't say \"$why\""; }
-all() { docker exec "$N-pg" pg_dump -U postgres --restrict-key=test "$1" 2>/dev/null || docker exec "$N-pg" pg_dump -U postgres "$1" | grep -vE '^\\(un)?restrict '; }
+# Brackets in a table's rules don't count: PostgreSQL leaves out those it doesn't need when it reads them back, (a AND b) AND c.
+all() { docker exec "$N-pg" pg_dump -U postgres "$1" | grep -vE '^\\(un)?restrict ' | sed -E '/^ +CONSTRAINT .* CHECK /s/[()]//g'; }
 titles() { sql -d foyer -c "SELECT string_agg(title, ',' ORDER BY title) FROM mise.recipes"; }
 all mise >"$T/mise.before"; all foyer >"$T/foyer.before"
-same() { all "$1" | cmp -s - "$T/$1.before"; }
+same() { all "$1" | diff "$T/$1.before" - >"$T/out" || { head -40 "$T/out" >"$T/out.short"; mv "$T/out.short" "$T/out"; return 1; }; }
 
 run check || bad "a check"
 grep -q "every table's count matched" "$T/out" && grep -qE '^ +recipes +3 +7$' "$T/out" && grep -qE '^ +vapid_keys +- +1$' "$T/out" || bad "what a check says"
