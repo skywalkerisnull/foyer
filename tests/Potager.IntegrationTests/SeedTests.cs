@@ -220,16 +220,16 @@ public partial class SeedTests(Services services)
         await using var foyer = await StartAsync();
         using var api = await foyer.ApiAsync("parent");
         // These three can go in all year.
-        await PacketsAsync(api, new { plantName = "Silverbeet", variety = "Fordhook" }, new { plantName = "Beetroot", useBy = Garden.Day(-1) });
-        var beetroot = (await api.ReadAsync("/potager/v1/plants")).All("plants").Single(p => (string)p!["name"]! == "Beetroot")!;
-        beetroot["chosen"] = true;
-        (await api.PutAsJsonAsync("/potager/v1/plants/" + (string)beetroot["id"]!, beetroot, Ct)).EnsureSuccessStatusCode();
+        await PacketsAsync(api, new { plantName = "Silverbeet", variety = "Fordhook" }, new { plantName = "Radishes", useBy = Garden.Day(-1) });
+        var radishes = (await api.ReadAsync("/potager/v1/plants")).All("plants").Single(p => (string)p!["name"]! == "Radishes")!;
+        radishes["chosen"] = true;
+        (await api.PutAsJsonAsync("/potager/v1/plants/" + (string)radishes["id"]!, radishes, Ct)).EnsureSuccessStatusCode();
         var plants = (await api.ReadAsync("/potager/v1/planting-guide")).All("plants");
-        Assert.Equal(["Silverbeet", "Beetroot"], plants.Take(2).Select(p => (string)p!["plant"]!["name"]!));
+        Assert.Equal(["Silverbeet", "Radishes"], plants.Take(2).Select(p => (string)p!["plant"]!["name"]!));
         Assert.Equal("Fordhook", (string)Assert.Single(plants[0]!.All("packets"))!["variety"]!);
         // Old seed is shown, but there's more to buy.
         Assert.Equal("SEED_AGE_OLD", (string)Assert.Single(plants[1]!.All("packets"))!["age"]!);
         var buy = Assert.Single((await api.ReadAsync("/potager/v1/seeds-to-buy")).All("seeds"))!;
-        Assert.Equal(("Beetroot", "What's here is probably too old."), ((string)buy["plantName"]!, (string)buy["why"]!));
+        Assert.Equal(("Radishes", "What's here is probably too old."), ((string)buy["plantName"]!, (string)buy["why"]!));
     }
 }
