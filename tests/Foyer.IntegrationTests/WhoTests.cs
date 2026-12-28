@@ -1,8 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.RegularExpressions;
 using Foyer.Chores;
+using Foyer.Host.Data;
 using Foyer.Host.Home;
+using Grpc.Core;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -254,13 +258,15 @@ public sealed partial class WhoTests(Services services)
         Assert.Equal("alpha.menu:false", await SqlAsync(data, $"SELECT string_agg(what || ':' || allowed, ',') FROM home.person_access WHERE person_id = '{sam}'"));
 
         await PostAsync(alex, "/attention", "/people/sign-in/confirm", ("id", sam));
-        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/settings", Ct)).StatusCode);
+        Assert.Contains("/settings/part", await browser.GetStringAsync("/settings", Ct));
     }
 
     private static async Task CantManageAsync(HttpClient who, NpgsqlDataSource data, string somebody)
     {
         var before = await SqlAsync(data, "SELECT string_agg(id || name, ',' ORDER BY id) FROM home.people");
-        foreach (var page in new[] { "/settings", "/people/new", "/people/" + somebody }) Assert.Contains("/denied", (await who.GetAsync(page, Ct)).Headers.Location?.OriginalString);
+        foreach (var page in new[] { "/people/new", "/people/" + somebody }) Assert.Contains("/denied", (await who.GetAsync(page, Ct)).Headers.Location?.OriginalString);
+        // Their own settings, and none of the home's.
+        Assert.DoesNotContain("/settings/part", await who.GetStringAsync("/settings", Ct));
         Assert.Contains("/denied", await PostAsync(who, "/people", "/people/remove", ("id", somebody)));
         Assert.Contains("/denied", await PostAsync(who, "/people", "/settings/part", ("id", "alpha"), ("on", "false")));
         Assert.Contains("/denied", await PostAsync(who, "/people", "/people/access", ("id", somebody), ("shown", "alpha"), ("was", "alpha")));
@@ -317,6 +323,51 @@ public sealed partial class WhoTests(Services services)
         Assert.Null(await directory.FindAsync(As("sam-afresh", "oid-other"), true, Ct));
         Assert.Null(await directory.FindAsync(As("sam-afresh", null, "https://elsewhere.example"), true, Ct));
         Assert.Equal("2", await SqlAsync(data, "SELECT count(*) FROM home.people"));
+    }
+
+    /// <summary>
+    /// The methods' own policy asks before their turn comes. While they waited their sign-in may have been moved to somebody by their own word, so it's asked again inside, of who they are by then.
+    /// </summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Someone_who_became_somebody_else_while_they_waited_says_nothing_of_others(bool split)
+    {
+        await using var foyer = await StartAsync(services, split);
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        var alex = await foyer.SignInAsync("alex");
+        var pat = await foyer.SignInAsync("pat");
+        await AddAsync(alex, "Sam", 1);
+        await AddAsync(alex, "Robin", 1);
+        var (was, sam) = (await PersonAsync(foyer, "pat"), Guid.Parse(await IdAsync(data, "Sam")));
+        await PostAsync(pat, "/people/" + was.Id, "/people/sign-in/move", ("id", was.Id.ToString()), ("to", sam.ToString()));
+        var now = await PersonAsync(foyer, "Sam");
+        Assert.Equal("1", await SqlAsync(data, $"SELECT count(*) FROM home.sign_ins WHERE person_id = '{sam}' AND unconfirmed"));
+
+        foreach (var me in new[] { was, now })
+        {
+            await RefusedAsync(foyer, (s, user) => s.GetRequiredService<SignIns>().ConfirmAsync(sam, me, user, Ct));
+            await RefusedAsync(foyer, (s, user) => s.GetRequiredService<SignIns>().MustSayAsync(me, user, Ct));
+        }
+
+        await RefusedAsync(foyer, async (s, user) => await s.GetRequiredService<SignIns>().MoveAsync(sam, Guid.Parse(await IdAsync(data, "Robin")), was, user, Ct));
+        Assert.Equal("pat", await SqlAsync(data, $"SELECT subject FROM home.people WHERE id = '{sam}'"));
+        Assert.Equal("1", await SqlAsync(data, $"SELECT count(*) FROM home.sign_ins WHERE person_id = '{sam}' AND unconfirmed"));
+        // Nor at the door.
+        await CantManageAsync(pat, data, await IdAsync(data, "Robin"));
+    }
+
+    private static async Task<PersonEntity> PersonAsync(Arrangement foyer, string name)
+    {
+        await using var scope = foyer.Front.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<HomeDbContext>().People.AsNoTracking().SingleAsync(p => p.Name == name, Ct);
+    }
+
+    /// <summary>Past the methods' policy, as one who was let by it a moment before.</summary>
+    private static async Task RefusedAsync(Arrangement foyer, Func<IServiceProvider, ClaimsPrincipal, Task> act)
+    {
+        await using var scope = foyer.Front.Services.CreateAsyncScope();
+        var user = new ClaimsPrincipal(new ClaimsIdentity([new("sub", "pat"), new(Roles.ClaimType, Roles.Adult)], "test"));
+        var no = await Assert.ThrowsAsync<RpcException>(() => act(scope.ServiceProvider, user));
+        Assert.Equal(StatusCode.InvalidArgument, no.StatusCode);
     }
 
     /// <summary>What's private goes with the sign-in, and the next to have that place doesn't get it.</summary>

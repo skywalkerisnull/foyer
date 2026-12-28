@@ -14,16 +14,17 @@ namespace Foyer.Host.Home;
 internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, SignIns signIns, LettingIn letting, PartsAboutPeople about, PartsStore parts, ChangingPeople changing, TimeProvider clock)
 {
     /// <summary>Every part is asked first, and any that has something of theirs, or can't say, stops it.</summary>
-    public async Task RemoveAsync(Guid id, string? asking, CancellationToken ct)
+    public async Task RemoveAsync(Guid id, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {
         await using var turn = await changing.BeginAsync(ct);
+        await signIns.MustSayAsync(me, user, ct);
         var person = await FindAsync(id, ct);
-        if (person.Subject is not null && person.Subject == asking) throw RpcErrors.Invalid("id", "You can't remove yourself.");
+        if (id == me.Id) throw RpcErrors.Invalid("id", "You can't remove yourself.");
         if (MergeRules.StopsRemoving(person.Name, await about.HoldsAsync(id, ct)) is { } why) throw RpcErrors.Invalid("id", why);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await HoldStillAsync(id, ct);
         if (MergeRules.StopsRemoving(person.Name, await about.StillHoldsAsync(id, ct)) is { } since) throw RpcErrors.Invalid("id", since);
-        if (await letting.RemovalStoppedByAsync(id, asking, ct) is { } part) throw RpcErrors.Invalid("id", $"Only an adult who's in {part} can remove {person.Name}.");
+        if (await letting.RemovalStoppedByAsync(id, me.Subject, ct) is { } part) throw RpcErrors.Invalid("id", $"Only an adult who's in {part} can remove {person.Name}.");
         await GoAsync(id, person.Name, ct);
         await transaction.CommitAsync(ct);
         parts.Forget();
@@ -37,6 +38,7 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
     public async Task<PersonEntity?> MergeAsync(Guid keepId, Guid otherId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {
         await using var turn = await changing.BeginAsync(ct);
+        await signIns.MustSayAsync(me, user, ct);
         if (!SignInRules.WaitsForAnother(me.Id == keepId || me.Id == otherId, true, letting.MayEnter(user))) return await MergeHereAsync(keepId, otherId, me, user, ct);
         await CheckAsync(keepId, otherId, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -51,15 +53,18 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
     public async Task<PersonEntity> ApproveAsync(Guid id, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {
         await using var turn = await changing.BeginAsync(ct);
+        await signIns.MustSayAsync(me, user, ct);
         var asked = await db.MergeRequests.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct) ?? throw RpcErrors.NotFound("Merge");
         if (!MergeRules.MayAnswer(asked, me.Id)) throw RpcErrors.Invalid("id", "Another adult has to say so.");
         return await MergeHereAsync(asked.KeepId, asked.OtherId, me, user, ct);
     }
 
     /// <summary>Another adult says they aren't, or whoever asked takes it back. Nothing had changed.</summary>
-    public async Task DropAsync(Guid id, CancellationToken ct)
+    public async Task DropAsync(Guid id, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {
         await using var turn = await changing.BeginAsync(ct);
+        var mine = await db.MergeRequests.AnyAsync(m => m.Id == id && m.AskedBy == me.Id, ct) && await signIns.IsStillAsync(me, user, ct);
+        if (!mine) await signIns.MustSayAsync(me, user, ct);
         await db.MergeRequests.Where(m => m.Id == id).ExecuteDeleteAsync(ct);
     }
 
@@ -177,10 +182,11 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
         return await Task.WhenAll(open.Select(p => about.UnlinkedAsync(p, ct)));
     }
 
-    public async Task LinkAsync(string part, string id, Guid person, ClaimsPrincipal user, CancellationToken ct)
+    public async Task LinkAsync(string part, string id, Guid person, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {
         if (about.Installed.FirstOrDefault(m => m.Id == part) is not { } info || await parts.StateAsync(part, user, ct: ct) == PartState.Hidden) throw RpcErrors.NotFound("Part");
         await using var turn = await changing.BeginAsync(ct);
+        await signIns.MustSayAsync(me, user, ct);
         var name = (await FindAsync(person, ct)).Name;
         var said = await about.LinkAsync(info, id, person, ct);
         if (said.Answer is null) throw RpcErrors.Invalid("person_id", $"{info.Name} didn't answer. Try again in a moment.");

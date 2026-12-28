@@ -53,7 +53,8 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
     [Authorize(Policy = Policies.Adult)]
     public override async Task<DeletePersonResponse> DeletePerson(DeletePersonRequest request, ServerCallContext context)
     {
-        await merging.RemoveAsync(IdOf(request.Id), Me(context), context.CancellationToken);
+        var me = await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
+        await merging.RemoveAsync(IdOf(request.Id), me, context.GetHttpContext().User, context.CancellationToken);
         return new DeletePersonResponse();
     }
 
@@ -139,7 +140,8 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
     public override async Task<DropMergeResponse> DropMerge(DropMergeRequest request, ServerCallContext context)
     {
         NotAnAssistant(context);
-        await merging.DropAsync(IdOf(request.Id), context.CancellationToken);
+        var me = await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
+        await merging.DropAsync(IdOf(request.Id), me, context.GetHttpContext().User, context.CancellationToken);
         return new();
     }
 
@@ -158,7 +160,8 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
     public override async Task<LinkPersonResponse> LinkPerson(LinkPersonRequest request, ServerCallContext context)
     {
         NotAnAssistant(context);
-        await merging.LinkAsync(request.Part, request.Id, Guid.TryParse(request.PersonId, out var id) ? id : throw RpcErrors.Invalid("person_id", "Choose somebody in the household."), context.GetHttpContext().User, context.CancellationToken);
+        var me = await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
+        await merging.LinkAsync(request.Part, request.Id, Guid.TryParse(request.PersonId, out var id) ? id : throw RpcErrors.Invalid("person_id", "Choose somebody in the household."), me, context.GetHttpContext().User, context.CancellationToken);
         return new();
     }
 

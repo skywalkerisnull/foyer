@@ -332,6 +332,43 @@ public sealed partial class WhoTests
         Assert.Contains("error=", await LinkAsync(alex, "p1", await IdAsync(data, "gran")));
     }
 
+    /// <summary>One whom nobody has confirmed answers for nobody: not by the methods' policy, and not once past it either.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Someone_nobody_has_confirmed_neither_merges_nor_answers(bool split)
+    {
+        await using var foyer = await StartAsync(services, split);
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        var alex = await foyer.SignInAsync("alex");
+        var gran = await foyer.SignInAsync("gran");
+        var pat = await foyer.SignInAsync("pat");
+        foreach (var name in new[] { "Granny", "Sam", "Robin", "Kit" }) await AddAsync(alex, name, 1);
+        var was = await PersonAsync(foyer, "pat");
+        await PostAsync(pat, "/people/" + was.Id, "/people/sign-in/move", ("id", was.Id.ToString()), ("to", await IdAsync(data, "Sam")));
+        await PostAsync(gran, "/people", "/people/merge", ("keep", await IdAsync(data, "gran")), ("other", await IdAsync(data, "Granny")));
+        var (asked, robin, kit) = (await SqlAsync(data, "SELECT id FROM home.merge_requests"), Guid.Parse(await IdAsync(data, "Robin")), Guid.Parse(await IdAsync(data, "Kit")));
+        Assert.NotEqual("", asked);
+
+        foreach (var me in new[] { was, await PersonAsync(foyer, "Sam") })
+        {
+            await RefusedAsync(foyer, (s, user) => s.GetRequiredService<Merging>().ApproveAsync(Guid.Parse(asked), me, user, Ct));
+            await RefusedAsync(foyer, (s, user) => s.GetRequiredService<Merging>().MergeAsync(robin, kit, me, user, Ct));
+            await RefusedAsync(foyer, (s, user) => s.GetRequiredService<Merging>().DropAsync(Guid.Parse(asked), me, user, Ct));
+            await RefusedAsync(foyer, (s, user) => s.GetRequiredService<Merging>().RemoveAsync(robin, me, user, Ct));
+            await RefusedAsync(foyer, (s, user) => s.GetRequiredService<Merging>().LinkAsync("alpha", "p1", robin, me, user, Ct));
+        }
+
+        foreach (var (to, fields) in new[] { ("/people/merge", new[] { ("keep", robin.ToString()), ("other", kit.ToString()) }), ("/people/merge/approve", [("id", asked)]), ("/people/merge/drop", [("id", asked)]) })
+        {
+            Assert.Contains("/denied", await PostAsync(pat, "/people", to, fields));
+        }
+
+        Assert.Equal("1", await SqlAsync(data, "SELECT count(*) FROM home.merge_requests"));
+        Assert.Equal("3", await SqlAsync(data, "SELECT count(*) FROM home.people WHERE name IN ('Granny', 'Robin', 'Kit')"));
+        // Whoever asked may take it back.
+        await PostAsync(gran, "/people", "/people/merge/drop", ("id", asked));
+        Assert.Equal("0", await SqlAsync(data, "SELECT count(*) FROM home.merge_requests"));
+    }
+
     /// <summary>What someone chose, and what was chosen for them as one of a part's children, is the kept one's: where both chose, the kept one's holds.</summary>
     [Theory, MemberData(nameof(Both))]
     public async Task What_two_had_chosen_is_one_persons_everywhere(bool split)

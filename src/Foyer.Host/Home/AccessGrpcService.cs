@@ -10,7 +10,7 @@ namespace Foyer.Host.Home;
 
 /// <summary>What each person may open and do (ADR-0007). PartRules decides; this shows it and keeps what adults say.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, PartsStore parts, LettingIn letting, ModuleSet modules, TimeProvider clock, ChangingPeople changing) : AccessService.AccessServiceBase
+internal sealed class AccessGrpcService(HomeDbContext db, SignIns signIns, PersonDirectory people, PartsStore parts, LettingIn letting, ModuleSet modules, TimeProvider clock, ChangingPeople changing) : AccessService.AccessServiceBase
 {
     public override async Task<GetPersonAccessResponse> GetPersonAccess(GetPersonAccessRequest request, ServerCallContext context) =>
         new() { Access = await ReadAsync(await FindAsync(request.PersonId, context), context) };
@@ -37,6 +37,7 @@ public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // While nobody says who they are: a yes given to a person without a sign-in would be the next one's to have it.
         await PersonDirectory.OneAtATimeAsync(db, ct);
+        await signIns.MustSayAsync(me, context.GetHttpContext().User, ct);
         person = await db.People.AsNoTracking().FirstOrDefaultAsync(p => p.Id == person.Id, ct) ?? throw RpcErrors.NotFound("Person");
         var stranger = await StrangerAsync(person, ct);
         await CheckLettingInAsync(person, me, adult, stranger, request.Changes, context);
