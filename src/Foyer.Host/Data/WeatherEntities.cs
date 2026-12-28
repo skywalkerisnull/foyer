@@ -17,6 +17,9 @@ public sealed class WeatherPlaceEntity
     /// <summary>The usual first and last: only the month and day mean anything.</summary>
     public DateOnly? FirstFrost { get; set; }
     public DateOnly? LastFrost { get; set; }
+    /// <summary>What an adult typed, in place of those.</summary>
+    public DateOnly? OwnFirstFrost { get; set; }
+    public DateOnly? OwnLastFrost { get; set; }
     /// <summary>The years the usual weather was worked out from.</summary>
     public DateOnly? ClimateFrom { get; set; }
     public DateOnly? ClimateTo { get; set; }
@@ -28,6 +31,29 @@ public sealed class WeatherPlaceEntity
     public DateTimeOffset? LastOkAt { get; set; }
     public short Failures { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+
+    public const short NotChosen = 0, OpenMeteo = 1, HomeAssistant = 2;
+
+    /// <summary>Where its weather comes from. Until that's chosen nothing is asked for.</summary>
+    public short Source { get; set; }
+    /// <summary>Home Assistant's own ids: its weather, and what it measures at home.</summary>
+    public string? HouseWeather { get; set; }
+    public string? RainSensor { get; set; }
+    public string? WindSensor { get; set; }
+    public string? GustSensor { get; set; }
+    public string? TemperatureSensor { get; set; }
+    public string? HumiditySensor { get; set; }
+    /// <summary>What Home Assistant doesn't have is asked of Open-Meteo.</summary>
+    public bool FillIn { get; set; }
+    /// <summary>Whom Home Assistant's weather says to credit.</summary>
+    public string? HouseCredit { get; set; }
+    /// <summary>What went wrong last, in words; empty when nothing did.</summary>
+    public string Trouble { get; set; } = "";
+
+    /// <summary>Whether anything about this place goes out of the house.</summary>
+    public bool AsksOpenMeteo => Source == OpenMeteo || (Source == HomeAssistant && FillIn);
+    public DateOnly? UsualFirstFrost => OwnFirstFrost ?? FirstFrost;
+    public DateOnly? UsualLastFrost => OwnLastFrost ?? LastFrost;
 }
 
 public sealed class WeatherHourEntity
@@ -54,6 +80,8 @@ public sealed class WeatherDayEntity
     public decimal? MaxC { get; set; }
     public decimal? RainMm { get; set; }
     public decimal? Et0Mm { get; set; }
+    /// <summary>Worked out from the day's temperatures alone.</summary>
+    public bool Et0Rough { get; set; }
     public decimal? GustKmh { get; set; }
     /// <summary>How many of its hours there were.</summary>
     public short Hours { get; set; }

@@ -1,2 +1,10 @@
-@* Open-Meteo's terms: a link wherever any of its weather is shown. *@
-<p class="n"><a href="@HomeWeather.CreditUrl" rel="noreferrer">@HomeWeather.Credit</a></p>
+@* Whoever's weather is shown is thanked wherever it is, and Open-Meteo's terms want a link. *@
+@if (!string.IsNullOrEmpty(Credit))
+{
+    <p class="n">@if (string.IsNullOrEmpty(Url)) { @Credit } else { <a href="@Url" rel="noreferrer">@Credit</a> }</p>
+}
+
+@code {
+    [Parameter] public string? Credit { get; set; }
+    [Parameter] public string? Url { get; set; }
+}

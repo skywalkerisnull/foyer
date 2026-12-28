@@ -20,9 +20,9 @@ internal static class GardenEndpoints
             await api.DoneAsync(id, Later.Day(http, at, clock), ct);
             return Results.LocalRedirect("/potager/jobs");
         }).RequireAuthorization(PotagerPolicies.Jobs);
-        routes.MapPost("/jobs/undo", async ([FromForm] string id, [FromForm] string? at, HttpContext http, GardenClock clock, PotagerClient api, CancellationToken ct) =>
+        routes.MapPost("/jobs/undo", async ([FromForm] string id, [FromForm] string? on, PotagerClient api, CancellationToken ct) =>
         {
-            await api.UndoAsync(id, Later.Day(http, at, clock), ct);
+            await api.UndoAsync(id, on ?? "", ct);
             return Results.LocalRedirect("/potager/jobs");
         }).RequireAuthorization(PotagerPolicies.Jobs);
 

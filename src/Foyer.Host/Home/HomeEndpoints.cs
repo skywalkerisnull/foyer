@@ -59,6 +59,14 @@ internal static class HomeEndpoints
             }
         }).RequireAuthorization(Policies.Adult);
 
+        // Where Home Assistant has home, rounded by the API before it's seen here. It's asked again: nothing rougher or finer can be put in its place by a form.
+        app.MapPost("/weather/place/house", async (HomeClient api, CancellationToken ct) =>
+        {
+            if ((await api.HouseWeatherAsync(ct)) is not { Place: { } home } said) return Results.LocalRedirect("/weather/place?error=" + Uri.EscapeDataString("Home Assistant couldn't say where home is."));
+            await api.SetWeatherPlaceAsync(new() { Town = home.Name, Latitude = home.Latitude, Longitude = home.Longitude, ElevationM = home.ElevationM }, ct);
+            return Results.LocalRedirect("/weather/place?saved=1");
+        }).RequireAuthorization(Policies.Adult);
+
         app.MapPost("/weather/place/stop", async (HomeClient api, CancellationToken ct) =>
         {
             await api.ClearWeatherPlaceAsync(ct);

@@ -247,8 +247,9 @@ async function saveOnce() {
   const get = async (key, stamp) => {
     const started = Date.now(), response = await ask(key);
     if (!isOurs(response)) throw new Error('not Foyer');
-    // Not there, or not theirs to open any more.
-    if (response.status === 403 || response.status === 404) keep.delete(key);
+    // Not there, or not theirs to open any more: one permission taken away sends its pages to /denied (and so does a sign-in that didn't finish).
+    const to = new URL(response.url), denied = response.redirected && to.pathname === '/denied' && !to.searchParams.has('unfinished');
+    if (denied || response.status === 403 || response.status === 404) keep.delete(key);
     return store(key, response, generation, started, stamp);
   };
 

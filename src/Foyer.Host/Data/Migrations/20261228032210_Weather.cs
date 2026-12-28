@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Foyer.Host.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261228025936_Weather : Migration
+public partial class _20261228032210_Weather : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -39,6 +39,7 @@ public partial class _20261228025936_Weather : Migration
                 max_c = table.Column<decimal>(type: "numeric(4,1)", precision: 4, scale: 1, nullable: true),
                 rain_mm = table.Column<decimal>(type: "numeric(7,2)", precision: 7, scale: 2, nullable: true),
                 et0_mm = table.Column<decimal>(type: "numeric(6,2)", precision: 6, scale: 2, nullable: true),
+                et0_rough = table.Column<bool>(type: "boolean", nullable: false),
                 gust_kmh = table.Column<decimal>(type: "numeric(5,1)", precision: 5, scale: 1, nullable: true),
                 hours = table.Column<short>(type: "smallint", nullable: false),
                 forecast = table.Column<bool>(type: "boolean", nullable: false)
@@ -86,6 +87,8 @@ public partial class _20261228025936_Weather : Migration
                 suggested_climate = table.Column<short>(type: "smallint", nullable: false),
                 first_frost = table.Column<DateOnly>(type: "date", nullable: true),
                 last_frost = table.Column<DateOnly>(type: "date", nullable: true),
+                own_first_frost = table.Column<DateOnly>(type: "date", nullable: true),
+                own_last_frost = table.Column<DateOnly>(type: "date", nullable: true),
                 climate_from = table.Column<DateOnly>(type: "date", nullable: true),
                 climate_to = table.Column<DateOnly>(type: "date", nullable: true),
                 set_by = table.Column<Guid>(type: "uuid", nullable: true),
@@ -94,7 +97,17 @@ public partial class _20261228025936_Weather : Migration
                 last_tried_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 last_ok_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 failures = table.Column<short>(type: "smallint", nullable: false),
-                updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                source = table.Column<short>(type: "smallint", nullable: false),
+                house_weather = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true),
+                rain_sensor = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true),
+                wind_sensor = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true),
+                gust_sensor = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true),
+                temperature_sensor = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true),
+                humidity_sensor = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: true),
+                fill_in = table.Column<bool>(type: "boolean", nullable: false),
+                house_credit = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
+                trouble = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: false)
             },
             constraints: table =>
             {
@@ -102,6 +115,8 @@ public partial class _20261228025936_Weather : Migration
                 table.CheckConstraint("ck_weather_place_climate", "climate BETWEEN 0 AND 5 AND suggested_climate BETWEEN 0 AND 5");
                 table.CheckConstraint("ck_weather_place_height", "elevation_m BETWEEN 0 AND 5000 AND elevation_m % 50 = 0");
                 table.CheckConstraint("ck_weather_place_one", "id = 1");
+                table.CheckConstraint("ck_weather_place_own_frost", "(own_first_frost IS NULL) = (own_last_frost IS NULL)");
+                table.CheckConstraint("ck_weather_place_source", "source BETWEEN 0 AND 2 AND (source = 2) = (house_weather IS NOT NULL) AND (source = 2 OR NOT fill_in)");
                 table.CheckConstraint("ck_weather_place_where", "latitude_tenths BETWEEN -900 AND 900 AND longitude_tenths BETWEEN -1800 AND 1800");
                 table.ForeignKey(
                     name: "FK_weather_place_people_set_by",

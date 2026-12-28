@@ -25,7 +25,8 @@
                 {
                     <fieldset>
                         <legend>Packet @(i + 1)</legend>
-                        <Field Id="@($"plant{i}")" Label="Plant" Error="@Error(i, "plant_name")"><input class="box" id="plant@(i)" name="Form.Lines[@i].Plant" value="@line.Plant" list="known" maxlength="60" autocomplete="off" aria-describedby="plant@(i)-error" /></Field>
+                        <input type="hidden" name="Form.Lines[@i].Id" value="@line.Id" />
+                        <Field Id="@($"plant{i}")" Label="Plant" Error="@(Error(i, "plant_name") ?? Error(i, "id"))"><input class="box" id="plant@(i)" name="Form.Lines[@i].Plant" value="@line.Plant" list="known" maxlength="60" autocomplete="off" aria-describedby="plant@(i)-error" /></Field>
                         <Field Id="@($"variety{i}")" Label="Variety" Error="@Error(i, "variety")"><input class="box" id="variety@(i)" name="Form.Lines[@i].Variety" value="@line.Variety" maxlength="60" autocomplete="off" aria-describedby="variety@(i)-error" /></Field>
                         <Choices T="SeedLeft" Legend="Left" Name="@($"Form.Lines[{i}].Left")" Names="GardenText.SomeLeft" Value="line.Left" Error="@Error(i, "left")" />
                     </fieldset>
@@ -41,6 +42,7 @@
 
     public sealed class Line
     {
+        public string? Id { get; set; }
         public string? Plant { get; set; }
         public string? Variety { get; set; }
         public SeedLeft Left { get; set; } = SeedLeft.Plenty;
@@ -75,8 +77,10 @@
 
     private void AddLines(int more)
     {
-        while (more-- > 0 && Form!.Lines.Count < Most) Form.Lines.Add(new());
+        while (more-- > 0 && Form!.Lines.Count < Most) Form.Lines.Add(new() { Id = NewId() });
     }
+
+    private static string NewId() => Guid.CreateVersion7().ToString();
 
     /// <summary>The end of its year, or today in this one: a packet is never thought older than it is.</summary>
     private string Packed() => string.IsNullOrWhiteSpace(Form!.Packed) ? "" : int.TryParse(Form.Packed, out var year) && year is > 1999 and < 2200
@@ -100,11 +104,13 @@
 
         try
         {
-            await Api.AddSeedsAsync(sent.Select(i => Form.Lines[i]).Select(l => new SeedPacket { PlantName = l.Plant ?? "", Variety = l.Variety ?? "", Left = l.Left, Origin = Form.Origin, KeptIn = Form.KeptIn ?? "", PackedOn = Packed() }), Context.RequestAborted);
+            await Api.AddSeedsAsync(sent.Select(i => Form.Lines[i]).Select(l => new SeedPacket { Id = l.Id ?? "", PlantName = l.Plant ?? "", Variety = l.Variety ?? "", Left = l.Left, Origin = Form.Origin, KeptIn = Form.KeptIn ?? "", PackedOn = Packed() }), Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {
             errors = ex.Fields;
+            // Sending it again is meant this time.
+            for (var i = 0; i < sent.Length; i++) if (errors.ContainsKey($"packets[{i}].id")) Form.Lines[sent[i]].Id = NewId();
             return;
         }
 

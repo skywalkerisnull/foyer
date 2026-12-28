@@ -13,7 +13,13 @@ namespace Foyer.Host.Connections;
 internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, ConnectionStore store, ILogger<HomeAssistantLink> log) : IHomeAssistant
 {
     public const string Client = "home-assistant";
-    private const string Config = "api/config";
+    private const string Config = "api/config", States = "api/states", History = "api/history/period/";
+
+    /// <summary>The one service Foyer may call: it answers with a forecast and changes nothing.</summary>
+    internal const string Forecasts = "api/services/weather/get_forecasts?return_response";
+
+    /// <summary>A large house has a few thousand things, and a day of a busy sensor is long.</summary>
+    private const int MostOfAList = 16 << 20;
 
     public async Task<bool> IsConnectedAsync(CancellationToken ct = default) => await store.FindAsync(ConnectionStore.HomeAssistant, null, ct) is { State: not ConnectionEntity.NeedsAgain };
 
@@ -39,6 +45,30 @@ internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, Conn
             return answer is not null;
         }, false, ct);
     }
+
+    // For the weather, which says why there's nothing. These throw when Home Assistant can't be used, and give null when it has no such thing.
+    public Task<JsonDocument?> ConfigAsync(CancellationToken ct) => LoudlyAsync(HttpMethod.Get, Config, null, ct);
+    public Task<JsonDocument?> StatesAsync(CancellationToken ct) => LoudlyAsync(HttpMethod.Get, States, null, ct);
+    public Task<JsonDocument?> AboutAsync(string entity, CancellationToken ct) => IsEntity(entity) ? LoudlyAsync(HttpMethod.Get, $"{States}/{entity}", null, ct) : Task.FromResult<JsonDocument?>(null);
+
+    /// <summary>Every state of a sensor since a moment, up to a day on, and the one it was in then.</summary>
+    public Task<JsonDocument?> HistoryAsync(string sensor, DateTimeOffset from, CancellationToken ct) => !IsEntity(sensor) ? Task.FromResult<JsonDocument?>(null) :
+        LoudlyAsync(HttpMethod.Get, string.Create(CultureInfo.InvariantCulture, $"{History}{from.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}?filter_entity_id={sensor}&minimal_response&no_attributes&significant_changes_only=0"), null, ct);
+
+    /// <summary>A weather entity's forecast, "hourly" or "daily". Null for one without that kind.</summary>
+    public Task<JsonDocument?> ForecastAsync(string weather, string type, CancellationToken ct) => LoudlyAsync(HttpMethod.Post, Forecasts, () => JsonContent.Create(new Dictionary<string, string> { ["entity_id"] = weather, ["type"] = type }), ct);
+
+    public static bool IsEntity(string id) => Entity().IsMatch(id);
+
+    private async Task<JsonDocument?> LoudlyAsync(HttpMethod method, string path, Func<HttpContent>? body, CancellationToken ct)
+    {
+        var connection = await store.FindAsync(ConnectionStore.HomeAssistant, null, ct) ?? throw new ConnectionException("Home Assistant isn't connected.", onlyThis: true);
+        if (connection.State == ConnectionEntity.NeedsAgain) throw new ConnectionException("Home Assistant didn't accept the token.", again: true);
+        return await store.UseAsync(connection, () => SendAsync(connection.Address!, store.SecretOf(connection), method, path, body?.Invoke(), ct));
+    }
+
+    /// <summary>Foyer reads, says what's happened in Foyer, and asks for a forecast. Nothing else is ever sent, so it never switches anything on or off (ADR-0009).</summary>
+    internal static bool MaySend(HttpMethod method, string path) => method == HttpMethod.Get || (method == HttpMethod.Post && (path == Forecasts || Told().IsMatch(path)));
 
     /// <summary>Whether it answers there with that token, and what the house is called.</summary>
     public async Task<string> TryAsync(string address, string token, CancellationToken ct)
@@ -80,7 +110,9 @@ internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, Conn
     /// <summary>Null when it has no such thing, or whoever made the token may not do that there.</summary>
     private async Task<JsonDocument?> SendAsync(string address, string token, HttpMethod method, string path, HttpContent? body, CancellationToken ct)
     {
+        if (!MaySend(method, path)) throw new ArgumentException("Foyer never asks that of Home Assistant.", nameof(path));
         using var http = clients.CreateClient(Client);
+        if (path == States || path.StartsWith(History, StringComparison.Ordinal)) http.MaxResponseContentBufferSize = MostOfAList;
         using var request = new HttpRequestMessage(method, new Uri(new Uri(address), path)) { Content = body };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         try
@@ -98,6 +130,8 @@ internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, Conn
             {
                 HttpStatusCode.Unauthorized => throw new ConnectionException("Home Assistant didn't accept the token.", again: true),
                 HttpStatusCode.NotFound => null,
+                // It's there, and that weather has no such forecast.
+                HttpStatusCode.BadRequest or HttpStatusCode.InternalServerError when path == Forecasts => null,
                 HttpStatusCode.OK or HttpStatusCode.Created => JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)),
                 _ => throw NotThere(),
             };
@@ -176,6 +210,9 @@ internal sealed partial class HomeAssistantLink(IHttpClientFactory clients, Conn
 
     [GeneratedRegex("^[a-z0-9_]{1,60}\\.[a-z0-9_]{1,180}$")]
     private static partial Regex Entity();
+
+    [GeneratedRegex("^api/events/foyer_[a-z][a-z_]{1,60}\\z")]
+    private static partial Regex Told();
 
     [GeneratedRegex("^[a-z][a-z_]{1,60}$")]
     private static partial Regex What();

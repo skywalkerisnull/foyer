@@ -12,7 +12,7 @@ internal sealed record UsualWeather(IReadOnlyList<ClimateMonthEntity> Months, Da
 /// <summary>Usual frosts, and which climate a place looks like. The lines between climates are ours, a suggestion an adult confirms.</summary>
 internal static class ClimateRules
 {
-    /// <summary>What the Bureau of Meteorology's frost maps count, as an air temperature: grass and leaves are colder.</summary>
+    /// <summary>A night colder than this is what the Bureau of Meteorology's frost maps count. It's the air's: grass and leaves are colder.</summary>
     public const decimal Frosty = 2;
 
     private const int FrostyYears = 3;
@@ -25,7 +25,7 @@ internal static class ClimateRules
         Climate.Tropical => "Tropical", Climate.Subtropical => "Subtropical", Climate.WarmTemperate => "Warm temperate", Climate.CoolTemperate => "Cool temperate", Climate.Arid => "Arid", _ => "Not known yet",
     };
 
-    public static bool IsFrosty(decimal? min) => min <= Frosty;
+    public static bool IsFrosty(decimal? min) => min < Frosty;
 
     public static UsualWeather Usual(IReadOnlyList<PastDay> days, bool south)
     {
@@ -35,7 +35,8 @@ internal static class ClimateRules
             Month = (short)m.Key, MeanMinC = Mean(m.Select(d => d.MinC), 1), MeanMaxC = Mean(m.Select(d => d.MaxC), 1), MeanEt0Mm = Mean(m.Select(d => d.Et0Mm), 2),
             MeanRainMm = Math.Round(m.Sum(d => d.RainMm ?? 0) / years, 1), FrostNights = Math.Round((decimal)m.Count(d => IsFrosty(d.MinC)) / years, 1),
         }).ToList();
-        var (first, last) = Frosts(days, south);
+        // Where a frosty night is hardly ever, there's no usual time for one.
+        var (first, last) = months.Sum(m => m.FrostNights) < 1 ? (null, null) : Frosts(days, south);
         return new(months, first, last);
     }
 

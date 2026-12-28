@@ -17,7 +17,9 @@
             {
                 <p><strong>@weather.Town</strong></p>
                 <p class="@(weather.Stale ? "wrong" : "n")">@HomeWeather.Age(fetched, Clock.GetUtcNow(), Zones.Home)</p>
-                @if (Context.User.IsAdult()) { <p class="n"><a href="/weather/place">Where home is</a></p> }
+                @if (weather.Trouble.Length > 0) { <p class="wrong">@weather.Trouble</p> }
+                <p class="n">@(weather.Source switch { WeatherSourceKind.HomeAssistant => "From your Home Assistant.", WeatherSourceKind.OpenMeteo => "From Open-Meteo.", _ => "Nobody has chosen where it comes from yet." })
+                    @if (Context.User.IsAdult()) { <a href="/weather/place">Where home is, and where the weather comes from</a> }</p>
             }
         </section>
         @if (fetched is not null && !TooOld)
@@ -29,6 +31,8 @@
                     <div class="li"><span class="grow"><strong>@Name(d.Day)</strong><small>@string.Join(" · ", Said(d))</small></span></div>
                 }
             </section>
+            @if (weather.Hours.Any(h => At(h.At) > Clock.GetUtcNow()))
+            {
             <section>
                 <h2>The next two days</h2>
                 <div class="md">
@@ -48,10 +52,11 @@
                     </table>
                 </div>
             </section>
+            }
         }
         @if (fetched is not null)
         {
-            <WeatherCredit />
+            <WeatherCredit Credit="@weather.Credit" Url="@weather.CreditUrl" />
         }
     </div>
 }

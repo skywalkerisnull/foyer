@@ -90,7 +90,8 @@
     const asked = new URLSearchParams(location.search);
     for (const [name, id, before] of [['planting', 'what', 'planting:'], ['packet', 'plant', 'packet:'], ['plant', 'plant', ''], ['bed', 'bed', '']]) {
       const box = document.getElementById(id), value = before + asked.get(name);
-      if (box && asked.has(name) && [...box.options].some(option => option.value === value)) box.value = value;
+      const its = box && asked.has(name) && [...box.options].find(option => option.value === value || option.value.startsWith(value + ':'));
+      if (its) box.value = its.value;
     }
   });
 })();

@@ -24,13 +24,13 @@
                             <option value="">Choose a plant</option>
                             @if (seeds.Count > 0)
                             {
-                                <optgroup label="You have seed, and now's the time">@foreach (var p in seeds.Where(Now)) { @Option("packet:" + p.Id, Seed(p), Form.Plant) }</optgroup>
+                                <optgroup label="You have seed, and now's the time">@foreach (var p in seeds.Where(Now)) { @Option(From(p), Seed(p), Form.Plant) }</optgroup>
                             }
                             <optgroup label="Good to start this month">@foreach (var p in guide.Plants) { @Option(p.Plant.Id, p.Plant.Name, Form.Plant) }</optgroup>
                             <optgroup label="At other times">@foreach (var p in others) { @Option(p.Id, p.Name, Form.Plant) }</optgroup>
                             @if (seeds.Count > 0)
                             {
-                                <optgroup label="The rest of the seed box">@foreach (var p in seeds.Where(p => !Now(p))) { @Option("packet:" + p.Id, Seed(p), Form.Plant) }</optgroup>
+                                <optgroup label="The rest of the seed box">@foreach (var p in seeds.Where(p => !Now(p))) { @Option(From(p), Seed(p), Form.Plant) }</optgroup>
                             }
                         </select>
                     </Field>
@@ -48,7 +48,7 @@
                             @foreach (var b in beds) { @Option(b.Id, b.Growing.Count == 0 ? $"{b.Name} (free)" : b.Name, Form.Bed) }
                         </select>
                     </Field>
-                    <Field Id="started" Label="When it went in" Error="@Error("started_on")"><input class="box" type="date" id="started" name="Form.Started" value="@Form.Started" max="@Today" aria-describedby="started-error" /></Field>
+                    <Field Id="started" Label="When it went in" Error="@Error("started_on")"><input class="box" type="date" id="started" name="Form.Started" value="@Form.Started" required max="@Today" aria-describedby="started-error" /></Field>
                     <Field Id="start" Label="As" Hint="Not said: the way that plant is usually started." Error="@Error("start")">
                         <select class="box" id="start" name="Form.Start" aria-describedby="start-hint start-error">
                             @foreach (var (value, name) in GardenText.Starts) { <option value="@value" selected="@(Form.Start == value)">@name</option> }
@@ -92,6 +92,8 @@
     private string Today => Clock.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private string? Error(string field) => errors.GetValueOrDefault(field);
     private static bool Now(SeedPacket p) => p.Advice == Advice.Now && p.Age != SeedAge.Old;
+    /// <summary>What it's of goes with it: the packet may be gone by the time a phone sends this.</summary>
+    private static string From(SeedPacket p) => $"packet:{p.Id}:{p.PlantId}:{p.Variety}";
     private static string Seed(SeedPacket p) => GardenText.Named(p.PlantName, p.Variety) + p.Age switch { SeedAge.Old => ", probably too old", SeedAge.UseThisSeason => ", use this season", _ => "" };
     private static RenderFragment Option(string id, string name, string? chosen) => @<option value="@id" selected="@(id == chosen)">@name</option>;
 
@@ -102,15 +104,15 @@
         guide = await g;
         others = [.. (await p).Where(x => guide.Plants.All(now => now.Plant.Id != x.Id))];
         beds = [.. (await b).OrderBy(x => x.Growing.Count > 0)];
-        Form ??= new() { Id = Guid.CreateVersion7().ToString(), Plant = Packet is null ? Plant : "packet:" + Packet, Bed = Bed, Started = Today };
+        Form ??= new() { Id = Guid.CreateVersion7().ToString(), Plant = seeds.FirstOrDefault(x => x.Id == Packet) is { } from ? From(from) : Plant, Bed = Bed, Started = Today };
     }
 
     private async Task SaveAsync()
     {
-        var packet = Form!.Plant?.StartsWith("packet:", StringComparison.Ordinal) == true ? Form.Plant[7..] : "";
+        var (packet, plant, variety) = (Form!.Plant ?? "").Split(':', 4) is ["packet", var id, var of, var kind] ? (id, seeds.FirstOrDefault(x => x.Id == id)?.PlantId ?? of, kind) : ("", Form.Plant ?? "", "");
         try
         {
-            await Api.PlantAsync(new Planting { Id = Form.Id ?? "", PlantId = packet.Length > 0 ? "" : Form.Plant ?? "", PacketId = packet, PacketLeft = packet.Length > 0 ? Form.Left : SeedLeft.Unspecified, SeedsUsed = packet.Length > 0 ? Numbers.Read(Form.Used) : 0, BedId = Form.Bed ?? "", StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" }, Context.RequestAborted);
+            await Api.PlantAsync(new Planting { Id = Form.Id ?? "", PlantId = plant, PacketId = packet, Variety = variety, PacketLeft = packet.Length > 0 ? Form.Left : SeedLeft.Unspecified, SeedsUsed = packet.Length > 0 ? Numbers.Read(Form.Used) : 0, BedId = Form.Bed ?? "", StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" }, Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {

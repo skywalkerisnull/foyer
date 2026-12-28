@@ -70,11 +70,11 @@ public sealed class WeatherTests
     public void The_sun_neither_rises_nor_sets_at_the_poles() => Assert.Null(Sun.On(new(2026, 12, 21), -80, 0));
 
     [Theory]
-    [InlineData(2.0, true)]
-    [InlineData(2.1, false)]
+    [InlineData(2.0, false)]
+    [InlineData(1.9, true)]
     [InlineData(-3.0, true)]
     [InlineData(null, false)]
-    public void A_frosty_night_is_two_degrees_or_less(double? min, bool frosty) => Assert.Equal(frosty, ClimateRules.IsFrosty((decimal?)min));
+    public void A_frosty_night_is_below_two_degrees_as_the_bureau_counts(double? min, bool frosty) => Assert.Equal(frosty, ClimateRules.IsFrosty((decimal?)min));
 
     private static List<PastDay> Years(int from, int to, Func<DateOnly, decimal> min, decimal rain = 2)
     {
@@ -106,6 +106,16 @@ public sealed class WeatherTests
         Assert.Equal((null, null), ClimateRules.Frosts(Years(2016, 2025, d => d.Year < 2018 && d is { Month: 7, Day: 1 } ? 0 : 10), south: true));
         Assert.NotNull(ClimateRules.Frosts(Years(2016, 2025, d => d.Year < 2019 && d is { Month: 7, Day: 1 } ? 0 : 10), south: true).First);
         Assert.Equal((null, null), ClimateRules.Frosts([], south: true));
+    }
+
+    /// <summary>"Hardly ever a frosty night" and "Usual frost: 1 July to 1 July" are never both said.</summary>
+    [Fact]
+    public void Where_its_hardly_ever_frosty_there_is_no_usual_frost()
+    {
+        var seldom = ClimateRules.Usual(Years(2016, 2025, d => d.Year < 2021 && d is { Month: 7, Day: 1 } ? 0 : 10), south: true);
+        Assert.Equal(("Hardly ever a frosty night.", null, null), (ClimateRules.Suggest(seldom.Months).Why, seldom.FirstFrost, seldom.LastFrost));
+        var yearly = ClimateRules.Usual(Years(2016, 2025, d => d is { Month: 7, Day: 1 } ? 0 : 10), south: true);
+        Assert.Equal(("About 1 frosty night a year.", new DateOnly(2000, 7, 1)), (ClimateRules.Suggest(yearly.Months).Why, yearly.FirstFrost));
     }
 
     [Theory]
@@ -153,10 +163,12 @@ public sealed class WeatherTests
         var now = new DateTimeOffset(2026, 12, 28, 2, 30, 0, TimeSpan.Zero);
         var service = new Service(Answer(now));
         var hours = await service.Ask().ForecastAsync(Place, now, TestContext.Current.CancellationToken);
-        Assert.Equal(48, hours.Count);
+        Assert.Equal(15 * 24, hours.Count);
         Assert.Equal((21.3m, (short)55, (short)180), (hours[0].TemperatureC, hours[0].HumidityPct, hours[0].WindFromDeg));
         Assert.Null(hours[1].TemperatureC);
-        Assert.Equal(3, hours.Count(h => !h.Forecast));
+        Assert.Equal((7 * 24) + 3, hours.Count(h => !h.Forecast));
+        // The seventh day from today is whole in Brisbane, where it's half past twelve, and at eight that morning, when UTC was still on yesterday.
+        Assert.True(hours[^1].At >= now.AddDays(7));
     }
 
     [Theory]
@@ -166,11 +178,30 @@ public sealed class WeatherTests
     [InlineData("short")]
     [InlineData("mad")]
     [InlineData("empty")]
+    [InlineData("old")]
+    [InlineData("early")]
+    [InlineData("gap")]
+    [InlineData("behind")]
     public async Task Half_an_answer_is_no_answer(string answer)
     {
         var now = new DateTimeOffset(2026, 12, 28, 2, 30, 0, TimeSpan.Zero);
-        var text = answer switch { "short" => Answer(now, dewPoints: 47), "mad" => Answer(now, temperature: 900), "empty" => Answer(now, temperature: null), _ => answer };
+        var text = answer switch { "short" => Answer(now, dewPoints: Hours - 1), "mad" => Answer(now, temperature: 900), "empty" => Answer(now, temperature: null), "old" => Answer(now.AddDays(-20)), "early" => Answer(now.AddDays(3)), "gap" => Answer(now, step: 2), "behind" => Answer(now, until: 7 * 24), _ => answer };
         await Assert.ThrowsAsync<NoWeatherException>(() => new Service(text).Ask().ForecastAsync(Place, now, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Past_days_are_the_ones_asked_for(bool wrong)
+    {
+        DateOnly from = new(2025, 1, 1), to = new(2025, 1, 31);
+        var days = Enumerable.Range(0, 31).Select(from.AddDays).ToList();
+        if (wrong) days[5] = days[4];
+        object All(double figure) => days.Select(_ => figure);
+        var service = new Service(JsonSerializer.Serialize(new { daily = new { time = days.Select(d => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)), temperature_2m_min = All(9), temperature_2m_max = All(20), precipitation_sum = All(1), et0_fao_evapotranspiration = All(4) } }));
+        var asked = service.Ask().PastAsync(Place, from, to, TestContext.Current.CancellationToken);
+        if (wrong) await Assert.ThrowsAsync<NoWeatherException>(() => asked);
+        else Assert.Equal(31, (await asked).Count);
     }
 
     [Fact]
@@ -181,7 +212,7 @@ public sealed class WeatherTests
         await Assert.ThrowsAsync<NoWeatherException>(() => service.Ask().PastAsync(Place, new(2016, 1, 1), new(2025, 12, 31), TestContext.Current.CancellationToken));
         Assert.Equal(
         [
-            "https://api.open-meteo.com/v1/forecast?latitude=-30.1&longitude=150.0&elevation=400&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,precipitation_probability,wind_speed_10m,wind_gusts_10m,wind_direction_10m,cloud_cover,et0_fao_evapotranspiration,soil_temperature_6cm&past_days=7&forecast_days=7&wind_speed_unit=kmh&timeformat=unixtime",
+            "https://api.open-meteo.com/v1/forecast?latitude=-30.1&longitude=150.0&elevation=400&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,precipitation_probability,wind_speed_10m,wind_gusts_10m,wind_direction_10m,cloud_cover,et0_fao_evapotranspiration,soil_temperature_6cm&past_days=7&forecast_days=8&wind_speed_unit=kmh&timeformat=unixtime",
             "https://archive-api.open-meteo.com/v1/archive?latitude=-30.1&longitude=150.0&elevation=400&start_date=2016-01-01&end_date=2025-12-31&daily=temperature_2m_min,temperature_2m_max,precipitation_sum,et0_fao_evapotranspiration&timezone=auto",
         ], service.Asked);
     }
@@ -204,16 +235,18 @@ public sealed class WeatherTests
         Assert.NotNull(handler.ConnectCallback);
     }
 
-    private static string Answer(DateTimeOffset now, double? temperature = 21.26, int dewPoints = 48)
+    private const int Hours = 15 * 24;
+
+    private static string Answer(DateTimeOffset now, double? temperature = 21.26, int dewPoints = Hours, int step = 1, int until = Hours)
     {
-        var first = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
-        var each = Enumerable.Range(0, 48).ToList();
+        var first = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).AddDays(-7);
+        var each = Enumerable.Range(0, Hours).ToList();
         object All(double figure) => each.Select(_ => figure);
         return JsonSerializer.Serialize(new
         {
             hourly = new Dictionary<string, object>
             {
-                ["time"] = each.Select(h => first.AddHours(h).ToUnixTimeSeconds()), ["temperature_2m"] = each.Select(h => h == 1 ? null : temperature), ["relative_humidity_2m"] = All(55), ["dew_point_2m"] = Enumerable.Repeat(12.0, dewPoints),
+                ["time"] = each.Select(h => first.AddHours(h * step).ToUnixTimeSeconds()), ["temperature_2m"] = each.Select(h => h == 1 || h >= until ? null : temperature), ["relative_humidity_2m"] = All(55), ["dew_point_2m"] = Enumerable.Repeat(12.0, dewPoints),
                 ["precipitation"] = All(0), ["precipitation_probability"] = All(10), ["wind_speed_10m"] = All(12), ["wind_gusts_10m"] = All(20), ["wind_direction_10m"] = All(180), ["cloud_cover"] = All(0),
                 ["et0_fao_evapotranspiration"] = All(0.1), ["soil_temperature_6cm"] = All(18),
             },

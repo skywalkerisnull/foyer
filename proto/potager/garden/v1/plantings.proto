@@ -94,6 +94,7 @@ message Planting {
   // it's been changed since. Empty on an update means whatever is there.
   string revision = 13;
   // The seed packet it came from; empty for seedlings and the like. Set on create, and kept after that whatever an update says.
+  // One that's been removed since is left out if plant_id is given too: what went in is still recorded.
   string packet_id = 14;
   // Up to 60 characters. Empty on create means its packet's.
   string variety = 15;
@@ -145,7 +146,7 @@ message FinishPlantingRequest {
   Outcome outcome = 3;
   // Added to the planting's own note.
   string note = 4;
-  // Seed was kept from it: adds a packet, saved that day.
+  // Seed was kept from it: adds a packet, saved that day, even when someone else had finished it already. Sent twice, it's one.
   bool save_seed = 5;
 }
 
