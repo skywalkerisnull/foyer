@@ -35,7 +35,7 @@ internal static class Tables
         [FileKind.Solids] = ["Day", "Logged", "Food", "Meal", "Meal of the day", "Notes"],
         [FileKind.Reactions] = ["When", "What was seen", "How bad", "Foods", "Suspected", "Notes"],
         [FileKind.Doses] = ["When", "Medicine", "Notes"],
-        [FileKind.Measurements] = ["When", "Weight kg", "Length cm", "Head cm", "Temperature °C", "Notes", "Scales", "Length measured with", "Lying or standing", "Taken", "Room °C"],
+        [FileKind.Measurements] = ["When", "Weight kg", "Length cm", "Head cm", "Temperature °C", "Notes", "Scales", "Length measured with", "Lying or standing", "Taken", "Room °C", "Clothes g"],
         [FileKind.Events] = ["When", "Kind", "What", "Notes"],
     };
 
@@ -60,7 +60,7 @@ internal static class Tables
                 .Select(d => Row(At(d.AdministeredAt), d.Name, d.Notes)),
             FileKind.Measurements => (await happened.Measurements.OrderBy(m => m.DateTime).ThenBy(m => m.Id).ToListAsync(ct)).Select(MeasurementGrpcService.ToContract)
                 .Select(m => Row(At(m.Time.ToDateTime()), m.HasWeightKg ? m.WeightKg : null, m.HasLengthCm ? m.LengthCm : null, m.HasHeadCm ? m.HeadCm : null, m.HasTemperatureC ? m.TemperatureC : null, m.Notes,
-                    Web.Words.Of(m.Scale), Web.Words.Of(m.LengthMethod), Web.Words.Of(m.LengthPosture), Web.Words.Of(m.TemperatureSite), m.HasRoomTemperatureC ? m.RoomTemperatureC : null)),
+                    Web.Words.Of(m.Scale), Web.Words.Of(m.LengthMethod), Web.Words.Of(m.LengthPosture), Web.Words.Of(m.TemperatureSite), m.HasRoomTemperatureC ? m.RoomTemperatureC : null, m.HasClothingGrams ? m.ClothingGrams : null)),
             FileKind.Events => (await happened.Events.OrderBy(e => e.OccurredAt).ToListAsync(ct)).Select(e => Row(At(e.OccurredAt), e.Category.ToString(), e.Title, e.Notes)),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a table."),
         };
