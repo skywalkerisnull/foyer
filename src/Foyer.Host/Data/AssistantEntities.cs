@@ -6,7 +6,7 @@ public sealed class AssistantGrantEntity
     public Guid PersonId { get; set; }
     /// <summary>Its client id.</summary>
     public required string Assistant { get; set; }
-    /// <summary>A part's id, or "home" for what's Foyer's own.</summary>
+    /// <summary>A part's id, or "home" or "weather" for what's Foyer's own.</summary>
     public required string Part { get; set; }
     public bool MayChange { get; set; }
     /// <summary>Null: until it's taken back.</summary>

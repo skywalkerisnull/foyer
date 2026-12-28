@@ -36,7 +36,7 @@ The garden needs the forecast for spraying, frost and its wicking boxes. The cal
 The weather service sees the home's IP address and a 10 km square, and keeps its logs 90 days. A household that wants better can run Open-Meteo itself and point `Weather:BaseUrl` at it, for the forecast and the past alike; only then may
 the client reach an address inside the house. Rain and evapotranspiration for past days are a model's, so parts that add them up must let people correct the result.
 
-Assistants read the weather with one tool, `weather`, which says the town. It goes with the access to notifications they may already have been given, now called "Notifications and weather". Finding a town and seeing, saying or clearing where home is have none: they're an adult's, in Foyer.
+Assistants read the weather with one tool, `weather`, which says the town. It has an access of its own, "Weather", since agreeing to notifications isn't agreeing to that. Finding a town and seeing, saying or clearing where home is have none: they're an adult's, in Foyer.
 
 ## Revisit
 

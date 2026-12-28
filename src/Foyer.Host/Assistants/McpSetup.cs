@@ -45,7 +45,7 @@ internal static class McpSetup
 
                     // Told only of what's been allowed; find_tools has the rest.
                     var tools = http.RequestServices.GetRequiredService<ToolSet>();
-                    var theirs = (options.ToolCollection ?? []).Where(t => tools.Find(t.ProtocolTool.Name)!.Part is var part && (part == AssistantProof.Home || open.Contains(part))).ToList();
+                    var theirs = (options.ToolCollection ?? []).Where(t => tools.Find(t.ProtocolTool.Name)!.Part is var part && (AssistantProof.IsOwn(part) || open.Contains(part))).ToList();
                     AssistantCalls.SetOpen(http, theirs);
                     var grants = await http.RequestServices.GetRequiredService<AssistantStore>().GrantsAsync(http.User, ct);
                     var offered = new McpServerPrimitiveCollection<McpServerTool>();

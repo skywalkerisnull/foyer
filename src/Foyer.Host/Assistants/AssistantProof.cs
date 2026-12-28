@@ -13,8 +13,15 @@ namespace Foyer.Host.Assistants;
 /// </summary>
 internal sealed class AssistantProof(IDataProtectionProvider keys, ModuleSet modules, TimeProvider clock)
 {
-    /// <summary>For what's Foyer's own rather than a part's.</summary>
+    /// <summary>For what's Foyer's own rather than a part's: notifications.</summary>
     public const string Home = "home";
+    /// <summary>Foyer's own too, and asked for by itself: it says which town they live in.</summary>
+    public const string Weather = "weather";
+
+    /// <summary>What an assistant is let use of Foyer's own, each by itself. One that's new is a new row: what someone has agreed to never grows.</summary>
+    public static readonly IReadOnlyList<(string Id, string Name, string About)> Own = [(Home, "Notifications", "Their notifications"), (Weather, "Weather", "The weather at home, and which town that is")];
+    public static bool IsOwn(string part) => Own.Any(o => o.Id == part);
+
     private static readonly TimeSpan Lasts = TimeSpan.FromSeconds(30);
     private readonly IDataProtector protector = keys.CreateProtector("foyer.assistant-call.v1");
 
@@ -38,7 +45,7 @@ internal sealed class AssistantProof(IDataProtectionProvider keys, ModuleSet mod
         }
 
         var part = PartGate.PartOf(context.Request.Path, modules);
-        if (said is null || said.Until < clock.GetUtcNow() || said.Token != Hash(authorization[7..].Trim()) || said.Part != (part ?? Home)) return false;
+        if (said is null || said.Until < clock.GetUtcNow() || said.Token != Hash(authorization[7..].Trim()) || (part is null ? !IsOwn(said.Part) : said.Part != part)) return false;
         // On its way through the front to a part in another container, which asks this itself.
         if (part is not null && modules.Remote.ContainsKey(part)) return true;
         return MethodOf(context) is { } method && said.Methods.Contains(method, StringComparer.Ordinal);
