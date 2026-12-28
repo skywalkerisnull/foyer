@@ -175,7 +175,7 @@ public class MoveTests(Containers containers)
         Assert.Equal(6, (await api.GetAsync<FormulaGuide>("formula-guide")).Settings.FeedsPerDay);
     }
 
-    private const string TheChild = """SELECT concat_ws('|', "Name", coalesce("BirthDate"::text, ''), "Sex", (SELECT count(*) FROM "FeedingEntries" WHERE "BabyId" = b."Id"), (SELECT count(*) FROM "AppSettings" WHERE "Key" = 'BabyProfile')) FROM "Babies" b""";
+    private const string TheChild = """SELECT concat_ws('|', "Name", coalesce("BirthDate"::text, ''), "Sex", (SELECT count(*) FROM "FeedingEntries" WHERE "BabyId" = b."Id"), (SELECT count(*) FROM "AppSettings" WHERE "Key" = 'BabyProfile.lost')) FROM "Babies" b""";
 
     [Theory, InlineData(null), InlineData(""), InlineData("  \n"), InlineData("null"), InlineData("{}")]
     public async Task With_no_profile_theres_a_child_without_details(string? profile)
@@ -190,10 +190,12 @@ public class MoveTests(Containers containers)
     public async Task A_profile_that_cant_be_read_is_kept_as_it_was_beside_a_child_without_details(string profile)
     {
         var database = await InTheOldShapeAsync(profile);
-        var before = await CountsAsync(database, "public");
+        string[] made = ["AppSettings ", "MedicinesForBabies "];
+        var before = (await CountsAsync(database, "public")).Where(c => !made.Any(m => c.StartsWith(m, StringComparison.Ordinal)));
         await using (var db = Open(database)) await db.Database.MigrateAsync(Ct);
-        Assert.Equal(before, (await CountsAsync(database, "public")).Where(c => !c.StartsWith("MedicinesForBabies ", StringComparison.Ordinal)));
-        Assert.Equal([profile], await ReadAsync(database, """SELECT "Value" FROM "AppSettings" WHERE "Key" = 'BabyProfile'"""));
+        Assert.Equal(before, (await CountsAsync(database, "public")).Where(c => !made.Any(m => c.StartsWith(m, StringComparison.Ordinal))));
+        // Where the version before looks for it as well.
+        Assert.Equal([profile, profile], await ReadAsync(database, """SELECT "Value" FROM "AppSettings" WHERE "Key" IN ('BabyProfile', 'BabyProfile.lost')"""));
         Assert.Equal(["||unspecified|2|1"], await ReadAsync(database, TheChild));
     }
 
@@ -269,10 +271,86 @@ public class MoveTests(Containers containers)
         Assert.Equal(["0"], await ReadAsync(database, """SELECT count(*) FROM "MedicinesForBabies" f JOIN "Medicines" m ON m."Id" = f."MedicineId" WHERE f."CreatedAt" > coalesce(m."UpdatedAt", m."CreatedAt")"""));
         Assert.Equal(medicines, await ReadAsync(database, Rest));
         Assert.Equal(doses, await ReadAsync(database, """SELECT concat_ws('|', "Id", "MedicineId", "IsDeleted") FROM "MedicationDoses" ORDER BY "Id" """));
-        // Going back a version needs no backup: what it read is there as it was, and what this one adds goes in and is given.
-        db.Medicines.Add(new() { Name = "Added since", IntervalHours = 4 });
-        await db.SaveChangesAsync(Ct);
-        Assert.Equal(["Given|true", "Stopped|false", "Deleted, given|true", "Deleted, stopped|false", "Added since|true"], await ReadAsync(database, """SELECT concat_ws('|', "Name", "IsActive"::text) FROM "Medicines" ORDER BY "Id" """));
+    }
+
+    /// <summary>One more in every table, as a version that knows no children writes it: like one that's there, and not saying whose. How many went in.</summary>
+    private static async Task<int> AsBeforeAsync(string database, string mark)
+    {
+        var done = 0;
+        foreach (var table in Theirs)
+        {
+            var columns = await ReadAsync(database, $"SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '{table}' AND column_name NOT IN ('Id', 'BabyId', 'ClientId') ORDER BY ordinal_position");
+            var names = string.Join(',', columns.Select(c => $"\"{c}\""));
+            var values = string.Join(',', columns.Select(c => c is "ChartKey" ? $"'{mark}'" : c is "CreatedAt" ? "'2026-08-01Z'::timestamptz" : $"\"{c}\""));
+            try
+            {
+                await ReadAsync(database, $"INSERT INTO \"{table}\" ({names}) SELECT {values} FROM \"{table}\" ORDER BY \"Id\" LIMIT 1");
+                done++;
+            }
+            catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.NotNullViolation && e.ColumnName == "BabyId")
+            {
+            }
+        }
+
+        return done;
+    }
+
+    /// <summary>Back to the version before and on to this one again, for as long as there's one child. Tried with the version itself too, on 28 December 2026.</summary>
+    [Fact]
+    public async Task The_version_before_still_runs_until_theres_a_second_child()
+    {
+        var database = await InTheOldShapeAsync("""{"Name":"Invented","Initial":"I","DateOfBirth":"2026-03-04","BirthWeightGrams":3420.5,"BirthHeightCm":51.25,"Sex":"female","Notes":"Eczema","Age":"9 months"}""");
+        await using var db = Open(database);
+        await db.Database.MigrateAsync(Ct);
+        const string Profile = """SELECT concat_ws('|', v ->> 'Name', v ->> 'Initial', v ->> 'DateOfBirth', v ->> 'BirthWeightGrams', v ->> 'BirthHeightCm', v ->> 'Sex', v ->> 'Notes', v ->> 'Age') FROM (SELECT "Value"::jsonb v FROM "AppSettings" WHERE "Key" = 'BabyProfile') s""";
+        const string Child = """SELECT concat_ws('|', "Name", "BirthDate"::text, "BirthWeightGrams", "BirthLengthCm", "Sex", "Notes", "FormulaSettings") FROM "Babies" ORDER BY "Id" """;
+        const string Formula = """SELECT "Value" FROM "AppSettings" WHERE "Key" = 'FormulaSettings'""";
+        const string Given = """SELECT concat_ws('|', m."Name", m."IsActive"::text, f."Given"::text) FROM "Medicines" m LEFT JOIN "MedicinesForBabies" f ON f."MedicineId" = m."Id" AND f."BabyId" = 1 WHERE m."Name" LIKE 'By %' ORDER BY m."Id" """;
+
+        // What the version before records is the only child's.
+        Assert.Equal(Theirs.Length, await AsBeforeAsync(database, "once"));
+        foreach (var table in Theirs) Assert.Equal(["3"], await ReadAsync(database, $"SELECT count(*) FROM \"{table}\" WHERE \"BabyId\" = 1"));
+
+        // Its settings are the child's, and the child's are its settings.
+        await ReadAsync(database, """UPDATE "AppSettings" SET "Value" = '{"Name":"Renamed","Initial":"R","DateOfBirth":"2026-03-05","BirthWeightGrams":3500,"BirthHeightCm":null,"Sex":"female","Notes":"","Age":"9 months"}', "UpdatedAt" = now() WHERE "Key" = 'BabyProfile'; UPDATE "AppSettings" SET "Value" = '{"FeedsPerDay":7}', "UpdatedAt" = now() WHERE "Key" = 'FormulaSettings'""");
+        Assert.Equal(["""Renamed|2026-03-05|3500|female||{"FeedsPerDay":7}"""], await ReadAsync(database, Child));
+        using (WhoseRecords.Of(1))
+        {
+            var child = await db.Babies.SingleAsync(Ct);
+            (child.Name, child.BirthLengthCm, child.Notes, child.FormulaSettings) = ("Wren", 50.5m, "Eczema", """{"FeedsPerDay":8}""");
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Assert.Equal(["Wren|W|2026-03-05|3500|50.5|female|Eczema|9 months"], await ReadAsync(database, Profile));
+        Assert.Equal(["""{"FeedsPerDay":8}"""], await ReadAsync(database, Formula));
+
+        // So is whether a medicine's given, whichever added or stopped it.
+        await ReadAsync(database, """INSERT INTO "Medicines" ("Name", "IntervalHours", "SortOrder", "IsActive", "CreatedAt", "IsDeleted") VALUES ('By it', 4, 0, true, now(), false), ('By it, stopped', 4, 0, false, now(), false)""");
+        using (WhoseRecords.Of(1))
+        {
+            var added = new Feeding.Models.Medications.Medicine { Name = "By this", IntervalHours = 4 };
+            db.Medicines.Add(added);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Assert.Equal(["By it|true|true", "By it, stopped|false|false", "By this|true|true"], await ReadAsync(database, Given));
+        await ReadAsync(database, """UPDATE "Medicines" SET "IsActive" = false WHERE "Name" = 'By this'""");
+        await ReadAsync(database, """UPDATE "MedicinesForBabies" SET "Given" = NOT "Given" WHERE "MedicineId" IN (SELECT "Id" FROM "Medicines" WHERE "Name" LIKE 'By it%')""");
+        Assert.Equal(["By it|false|false", "By it, stopped|true|true", "By this|false|false"], await ReadAsync(database, Given));
+
+        // From the second child on it's refused, and says why where it can: which of them it would be for, it couldn't know.
+        await ReadAsync(database, """INSERT INTO "Babies" ("Name", "Sex", "Notes", "SortOrder", "PutAway", "CreatedAt", "IsDeleted") VALUES ('Jay', 'unspecified', '', 1, false, now(), false)""");
+        var kept = await CountsAsync(database, "public");
+        var (child1, profile) = (await ReadAsync(database, Child), await ReadAsync(database, Profile));
+        Assert.Equal(0, await AsBeforeAsync(database, "twice"));
+        foreach (var change in (string[])["""UPDATE "AppSettings" SET "Value" = '{}' WHERE "Key" = 'BabyProfile'""", """UPDATE "Medicines" SET "IsActive" = true WHERE "Name" = 'By this'"""])
+            Assert.Contains("more than one child", (await Assert.ThrowsAsync<PostgresException>(() => ReadAsync(database, change))).MessageText, StringComparison.Ordinal);
+        Assert.Equal(kept, await CountsAsync(database, "public"));
+        Assert.Equal(child1, await ReadAsync(database, Child));
+        Assert.Equal(profile, await ReadAsync(database, Profile));
+        // What's said for one of several stays theirs.
+        await ReadAsync(database, """INSERT INTO "MedicinesForBabies" ("BabyId", "MedicineId", "Given", "CreatedAt") SELECT 2, "Id", true, now() FROM "Medicines" WHERE "Name" LIKE 'By %'""");
+        Assert.Equal(["By it|false|false", "By it, stopped|true|true", "By this|false|false"], await ReadAsync(database, Given));
     }
 
     /// <summary>The app's own services, but for the module's logger.</summary>

@@ -62,13 +62,11 @@ public partial class _20261228131720_AddMedicinesForBabies : Migration
             INSERT INTO "MedicinesForBabies" ("BabyId", "MedicineId", "Given", "CreatedAt")
             SELECT b."Id", m."Id", m."IsActive", coalesce(m."UpdatedAt", m."CreatedAt") FROM "Babies" b CROSS JOIN "Medicines" m ORDER BY b."Id", m."Id";
             """);
-        // The old column stays as it was, though nothing here reads it, so that a version with children and without this
-        // still runs on these tables. One from before there were children doesn't (AddBabies): going back to that means restoring the backup from before both. A later
-        // migration takes it away. The default is for medicines added from now on, which don't say. Going back to one with children loses what was said for one child
-        // since: a medicine stopped by this version shows as given again, and one child's own limits and notes aren't seen, only the usual ones.
+        // The old column stays, for the version before, and is kept in step while there's one child (KeepTheVersionBefore). The default is for
+        // medicines added by this one, which doesn't say. A later migration takes it away.
         migrationBuilder.Sql("""ALTER TABLE "Medicines" ALTER COLUMN "IsActive" SET DEFAULT true""");
     }
 
-    /// <summary>A version with children runs on this as it is. Which child has which has nowhere to go in the old shape, so it isn't taken away.</summary>
-    protected override void Down(MigrationBuilder migrationBuilder) => throw new NotSupportedException("A version with children runs on these tables as they are. For one from before, restore the backup from before AddBabies.");
+    /// <summary>The version before runs on this as it is, while there's one child. Which child has which has nowhere to go in the old shape, so it isn't taken away.</summary>
+    protected override void Down(MigrationBuilder migrationBuilder) => throw new NotSupportedException("The version before runs on these tables as they are, while there is one child: leave them.");
 }

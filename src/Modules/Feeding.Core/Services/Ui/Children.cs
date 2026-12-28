@@ -7,8 +7,8 @@ namespace Feeding.Services.Ui;
 /// <summary>Who the children are.</summary>
 public static class Children
 {
-    /// <summary>The setting that was the only child's profile. It's still under this name only when the migration couldn't read it.</summary>
-    public const string Unread = "BabyProfile";
+    /// <summary>The setting that was the only child's profile, as it was, when the migration couldn't read it.</summary>
+    public const string Unread = "BabyProfile.lost";
 
     /// <summary>The one this work is about.</summary>
     public static IQueryable<Baby> This(FeedingContext db)

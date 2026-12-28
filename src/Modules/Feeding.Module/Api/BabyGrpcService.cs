@@ -46,7 +46,7 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
             if (sent.HasPutAway) row.PutAway = sent.PutAway;
             if (sent.HasSortOrder) row.SortOrder = sent.SortOrder;
             // Typed in again. What couldn't be read is kept all the same.
-            if (row.BirthDate is not null && await LostAsync(db, ct) == id) (await db.AppSettings.SingleAsync(s => s.Key == Children.Unread, ct)).Key = Children.Unread + ".unread";
+            if (row.BirthDate is not null && await LostAsync(db, ct) == id) (await db.AppSettings.SingleAsync(s => s.Key == Children.Unread, ct)).Key = "BabyProfile.unread";
             return true;
         }, ct), ct);
         return new() { Baby = await OneAsync(id, ct) };

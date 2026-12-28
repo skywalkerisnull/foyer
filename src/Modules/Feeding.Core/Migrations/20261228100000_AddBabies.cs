@@ -49,8 +49,8 @@ public partial class _20261228100000_AddBabies : Migration
             column: "ClientId",
             unique: true);
 
-        // The profile was a setting, as JSON. One that's been read keeps its row under another name. One that can't be is left where it was, and
-        // the child is blank: Feeding says so for as long as that row is there. Nothing saved, or saved empty, is only a blank child.
+        // The profile was a setting, as JSON, and stays where it was for the version before (KeepTheVersionBefore). One that can't be read is kept
+        // again under another name, and the child is blank: Feeding says so for as long as that row is there. Nothing saved, or saved empty, is only a blank child.
         migrationBuilder.Sql("""
             DO $$
             DECLARE kept record; p jsonb; formula text;
@@ -71,7 +71,6 @@ public partial class _20261228100000_AddBabies : Migration
                         INSERT INTO "Babies" ("ClientId", "Name", "BirthDate", "Sex", "BirthWeightGrams", "BirthLengthCm", "Notes", "SortOrder", "PutAway", "FormulaSettings", "CreatedAt", "UpdatedAt", "IsDeleted")
                         VALUES (gen_random_uuid(), coalesce(p ->> 'Name', ''), (p ->> 'DateOfBirth')::date, coalesce(p ->> 'Sex', 'unspecified'), (p ->> 'BirthWeightGrams')::numeric, (p ->> 'BirthHeightCm')::numeric,
                             coalesce(p ->> 'Notes', ''), 0, false, formula, kept."CreatedAt", kept."UpdatedAt", false);
-                        UPDATE "AppSettings" SET "Key" = 'BabyProfile.moved' WHERE "Key" = 'BabyProfile';
                     END IF;
                 EXCEPTION WHEN raise_exception OR data_exception THEN
                     -- Never what's in it.
@@ -79,11 +78,12 @@ public partial class _20261228100000_AddBabies : Migration
                     p := NULL;
                 END;
                 IF p IS NULL THEN
-                    IF btrim(kept."Value", E' \t\r\n') IN ('', 'null', '{}') THEN UPDATE "AppSettings" SET "Key" = 'BabyProfile.moved' WHERE "Key" = 'BabyProfile'; END IF;
+                    IF btrim(kept."Value", E' \t\r\n') NOT IN ('', 'null', '{}') THEN
+                        INSERT INTO "AppSettings" ("Key", "Value", "CreatedAt", "UpdatedAt") VALUES ('BabyProfile.lost', kept."Value", kept."CreatedAt", kept."UpdatedAt");
+                    END IF;
                     INSERT INTO "Babies" ("ClientId", "Name", "Sex", "Notes", "SortOrder", "PutAway", "FormulaSettings", "CreatedAt", "IsDeleted")
                     VALUES (gen_random_uuid(), '', 'unspecified', '', 0, false, formula, now(), false);
                 END IF;
-                UPDATE "AppSettings" SET "Key" = 'FormulaSettings.moved' WHERE "Key" = 'FormulaSettings';
             END $$;
             """);
 
@@ -102,5 +102,5 @@ public partial class _20261228100000_AddBabies : Migration
     }
 
     /// <summary>Which child each record is of has nowhere to go in the old shape, so it isn't taken away.</summary>
-    protected override void Down(MigrationBuilder migrationBuilder) => throw new NotSupportedException("Restore the backup from before it instead.");
+    protected override void Down(MigrationBuilder migrationBuilder) => throw new NotSupportedException("The version before runs on these tables as they are, while there is one child: leave them.");
 }

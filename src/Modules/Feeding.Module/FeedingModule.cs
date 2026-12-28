@@ -139,7 +139,7 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         if (await scope.ServiceProvider.GetRequiredService<FeedingContext>().AppSettings.AnyAsync(s => s.Key == Feeding.Services.Ui.Children.Unread, ct)) Unread(services.GetRequiredService<ILogger<FeedingModule>>());
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The baby's details couldn't be read, so there's a child without a name or a date of birth. They're kept as they were in AppSettings, under BabyProfile, until someone enters them again")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The baby's details couldn't be read, so there's a child without a name or a date of birth. They're kept as they were in AppSettings, under BabyProfile.lost, until someone enters them again")]
     private static partial void Unread(ILogger logger);
 
     /// <summary>On the part's own routes, so REST and gRPC alike are behind Foyer's gate for it.</summary>
