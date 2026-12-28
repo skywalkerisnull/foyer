@@ -67,19 +67,23 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
         if (why is null && !await count.TakeAsync(question.Use, day, ADay(its), ct)) why = NoAnswer.EnoughToday;
         if (why is not null) return new(null, to?.SentTo, why);
 
-        var (begun, began, sent, written) = (clock.GetTimestamp(), false, 0L, 0L);
+        var (begun, sent, written) = (clock.GetTimestamp(), 0L, 0L);
+        Outgoing? going = null;
         try
         {
             using var limit = new CancellationTokenSource(Longest, clock);
             using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
-            var going = Outgoing.Of(to!, modules.Known.First(p => p.Id == ModuleSet.PartOf(its)), new(question.Kind, question.Names!));
+            // The gateway may have been a while saying what it has, and a yes can have been taken back since.
+            var (_, now, whyNow) = await AllowedAsync(question.Use, question.Alone, ct);
+            if (whyNow is null && now != to) whyNow = NoAnswer.NoModel;
+            if (whyNow is not null) throw new NoAnswerException("", whyNow.Value);
+            going = Outgoing.Of(to!, modules.Known.First(p => p.Id == ModuleSet.PartOf(its)), new(question.Kind, question.Names!));
             // For a model that can't be given one: LiteLLM leaves it out, and says nothing.
             going.Say("system", question.Schema is null ? question.Instructions : $"{question.Instructions}\n\nAnswer with JSON alone, to this schema: {question.Schema}");
             going.Say("user", question.Text);
             var (said, end) = (new System.Text.StringBuilder(), (Ending?)null);
             await foreach (var piece in gateway.AskAsync(going, [], false, Math.Clamp(question.Longest, 1, MostTokens), question.Schema is null ? null : JsonNode.Parse(question.Schema), either.Token))
             {
-                began = true;
                 said.Append(piece.Text);
                 end = piece.End ?? end;
             }
@@ -87,7 +91,15 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
             (sent, written) = (end!.Sent, end.Written);
             // Half an answer can say the opposite of the whole.
             why = end.CutShort ? NoAnswer.TooLong : string.IsNullOrWhiteSpace(said.ToString()) ? NoAnswer.NotAnswering : null;
-            return new(why is null ? question.Schema is null ? going.Back(said.ToString()).Trim() : Outgoing.Each(said.ToString(), going.Back, out _) : null, to!.SentTo, why);
+            string? value = null;
+            if (why is null)
+            {
+                string Said(string text) => LumenText.Clean(going.Back(LumenText.Clean(text)));
+                value = question.Schema is null ? Said(said.ToString()).Trim() : StrictJson.Each(said.ToString(), Said);
+                if (value is null) why = NoAnswer.Unreadable;
+            }
+
+            return new(value, to!.SentTo, why);
         }
         catch (NoAnswerException e)
         {
@@ -99,8 +111,8 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
         }
         finally
         {
-            // One that was stopped by whoever asked may have been read already, so it's had.
-            if (!began && !ct.IsCancellationRequested) await count.GiveBackAsync(question.Use, day);
+            // One that was sent may have been read and paid for, whatever came back or whoever stopped it.
+            if (going is not { Went: true }) await count.GiveBackAsync(question.Use, day);
             Done(log, question.Use, to!.Alias, (long)clock.GetElapsedTime(begun).TotalMilliseconds, why?.ToString() ?? (ct.IsCancellationRequested ? "stopped" : "answered"), sent, written);
         }
 
@@ -109,13 +121,19 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
 
     private async Task<(ModelUse Use, Model? To, NoAnswer? Why)> ReadyAsync(string id, bool alone, CancellationToken ct)
     {
+        var (use, model, why) = await AllowedAsync(id, alone, ct);
+        return (use, model, why ?? (await gateway.IsGoneAsync(model!.Alias, ct) ? NoAnswer.NoModel : null));
+    }
+
+    /// <summary>What the household has decided, as it is now.</summary>
+    private async Task<(ModelUse Use, Model? To, NoAnswer? Why)> AllowedAsync(string id, bool alone, CancellationToken ct)
+    {
         var use = modules.ModelUses.First(u => u.Id == id && !ModuleSet.IsChat(u));
         if (!configuration.GetValue<bool>(LumenSettings.OnKey) || !LumenOptions.IsSet(configuration) || !await parts.IsOnAsync(ModuleSet.PartOf(use), ct)) return (use, null, NoAnswer.Off);
         if (alone && !use.Background) return (use, null, NoAnswer.NobodyAsking);
         if (choices.AgreedFor(id).Count == 0) return (use, null, NoAnswer.Off);
         if (choices.For(use).Model is not { } model) return (use, null, NoAnswer.NoModel);
-        if (!choices.Agreed(id, model.SentTo)) return (use, model, NoAnswer.NotAgreed);
-        return (use, model, await gateway.IsGoneAsync(model.Alias, ct) ? NoAnswer.NoModel : null);
+        return (use, model, choices.Agreed(id, model.SentTo) ? null : NoAnswer.NotAgreed);
     }
 
     private int ADay(ModelUse use) => configuration.GetValue(LumenSettings.ADayKey(use.Id), use.ADay);

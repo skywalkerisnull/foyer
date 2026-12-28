@@ -4,7 +4,7 @@
     <h2>AI models</h2>
     <p class="n">Whoever runs Foyer lists the models, and who receives what's sent to each. Nothing is sent until it's turned on here for that recipient. If a model comes to belong to somebody else, what used it stops until you agree to them.</p>
     @if (!Of.On) { <p class="note">AI models are off, under Foyer below, so nothing is sent whatever is on here.</p> }
-    @if (!Of.Checked) { <p class="note">The gateway can't be asked just now which models it has, so one that's gone wouldn't be shown as gone.</p> }
+    @if (!Of.Checked) { <p class="note">The gateway isn't answering just now. This is what was last known: a model may have gone since.</p> }
     @if (stopped.Count > 0)
     {
         <div class="stopped" role="status">
@@ -71,7 +71,7 @@
 
     private static string About(PartModels part, ModelUse use, ModelRecipient to)
     {
-        if (to.From.Count == 0 && to.SentTo != use.SentTo) return "Agreed to before. Nothing goes to them now.";
+        if (to.From.Count == 0 && to.SentTo != use.SentTo) return "Agreed to before. Nothing here goes to them now.";
         if (to.From.Count == 0) return "They receive what this sends.";
         return $"For what's asked from {Listed(to.From)}: what {part.Name} has goes to them when it's looked up.";
     }

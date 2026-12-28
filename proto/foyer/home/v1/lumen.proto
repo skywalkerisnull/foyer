@@ -160,6 +160,7 @@ message GetLumenResponse {
   repeated LumenPart parts = 1;
   // Who receives questions and what's looked up, as whoever runs Foyer wrote it. Empty when no model has been chosen that can answer.
   string sent_to = 2;
+  // The questions that were sent, answered or not.
   int32 answers_today = 3;
   int32 answers_a_day = 4;
   // Today's, as the gateway counts them: what was sent, and what was written.

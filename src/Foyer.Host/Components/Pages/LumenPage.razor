@@ -69,7 +69,7 @@
             <p class="n">From here Lumen can't look in @p.Name: its records may only go to @string.Join(" or ", p.SentTo), and this goes to @about.SentTo.@(Context.User.IsAdult() ? " Settings has both." : "")</p>
         }
         <p class="n">Lumen looks in @(about.Parts.Count == 0 ? "no part yet" : string.Join(", ", about.Parts.Select(p => p.Name))). What you ask, and what it looks up to answer, @(about.SentTo.Length > 0 ? $"is sent to {about.SentTo}" : "is sent to nobody"). It can be wrong, and it changes nothing unless you press the button.
-            Nobody else in the house can read your conversations. Today: @about.AnswersToday of @about.AnswersADay answers, @((about.TokensSent + about.TokensWritten).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)) tokens.</p>
+            Nobody else in the house can read your conversations. Today: @about.AnswersToday of @about.AnswersADay questions sent, @((about.TokensSent + about.TokensWritten).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)) tokens.</p>
         @if (talk is not null)
         {
             <div class="btns"><a class="btn" href="/lumen">All conversations</a></div>

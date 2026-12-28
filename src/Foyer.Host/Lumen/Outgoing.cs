@@ -60,6 +60,9 @@ internal sealed class Outgoing
         return new(to, all);
     }
 
+    /// <summary>Any of it may have reached the gateway, and so been read and paid for, whatever came back.</summary>
+    public bool Went { get; set; }
+
     public bool Has(string part) => all.Any(a => a.Part.Id == part);
 
     /// <summary>

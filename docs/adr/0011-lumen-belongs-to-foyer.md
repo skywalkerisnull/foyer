@@ -34,10 +34,10 @@ Every part already has tools for outside assistants (ADR-0005, 0006), each a cli
   turned on, and what it has in search or "Needs a look" is left out of what Lumen finds. When it gives some, its `ILumen` has to ask. One switch over all of them, "AI models", turns Lumen and every other use of a model off at once. A part's own permission for its Lumen (`{part}.lumen`), where it has one, is asked as well.
 - **Nothing it reads can carry anything out.** Tools that reach outside Foyer (`OpenWorld`, which is what a tool is unless it says otherwise) are never offered to it: a page someone gives the address of, or a
   shop's search, which sends the words on. Its answers are shown as text and simple formatting: no pictures, and links only to Foyer's own pages. One that can't be read as formatting is shown as it was typed.
-- **Limits**, each a setting: rounds of tools and length for an answer, and answers a day for each person. The page shows what's been used, as LiteLLM counts it.
+- **Limits**, each a setting: rounds of tools and length for an answer, and questions sent a day for each person. The page shows what's been used, as LiteLLM counts it.
 - **An answer goes on when its page is left**, and is in memory until it's finished. One cut short by a restart is a question without an answer, which can be asked again. The person's token is
-  held in memory only while it's being written. Signing out stops every answer that person has under way, on any device. One that fails says why and can be asked again. It counts once the model has begun, or when the person
-  stops it by deleting the conversation or signing out.
+  held in memory only while it's being written. Signing out stops every answer that person has under way, on any device. One that fails says why and can be asked again. It counts once it has been sent, whatever became of it, or when
+  the person stops it by deleting the conversation or signing out.
 - **Names go out as something else and come back.** A part says which names to hide (`Hidden`), and Foyer does the hiding, the same for every part. Mise hides children's names: the model reads "mise-child-1 can't have
   peanuts" and the person reads the name. The part's id is in it, so two parts can't mean different children by one. A name is found without regard to case, accents, apostrophes, hyphens, letters that can't be seen, wide
   letters, a plural s, digits beside it, or being written as JSON, HTML or an address would. A name saved with other marks in it (J.R., Anna (Annie) Lee) is found with or without them, and always as it was saved. "Anna, Lee" isn't

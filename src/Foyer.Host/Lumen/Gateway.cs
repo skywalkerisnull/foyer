@@ -33,16 +33,40 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
 {
     public const string Client = "lumen-gateway";
     private const int MostBytes = 8_000_000, MostInALine = 1_000_000;
-    private static readonly TimeSpan AskAgain = TimeSpan.FromMinutes(1), Patience = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan AskAgain = TimeSpan.FromMinutes(1), Patience = TimeSpan.FromSeconds(5), Glance = TimeSpan.FromMilliseconds(700);
+    private readonly Lock held = new();
     private (long At, IReadOnlySet<string>? Aliases)? known;
+    private IReadOnlySet<string>? last;
+    private Task<IReadOnlySet<string>?>? asking;
 
     /// <summary>The names LiteLLM has models under, as it said within the last minute. Null when it can't be asked, which says nothing about any of them.</summary>
-    public async Task<IReadOnlySet<string>?> AliasesAsync(CancellationToken ct)
+    public Task<IReadOnlySet<string>?> AliasesAsync(CancellationToken ct) => Fresh().WaitAsync(ct);
+
+    /// <summary>For a page, which doesn't wait: what it last said, however long ago, and whether it's answering. Null when it has never said.</summary>
+    public async Task<(IReadOnlySet<string>? Aliases, bool Answering)> GlanceAsync()
     {
-        if (known is { } k && clock.GetElapsedTime(k.At) < AskAgain) return k.Aliases;
+        var fresh = Fresh();
+        await Task.WhenAny(fresh, Task.Delay(Glance));
+        return fresh.IsCompletedSuccessfully && await fresh is { } now ? (now, true) : (last, false);
+    }
+
+    /// <summary>Whether it said it hasn't this one. Not when it couldn't be asked.</summary>
+    public async Task<bool> IsGoneAsync(string alias, CancellationToken ct) => await AliasesAsync(ct) is { } all && !all.Contains(alias);
+
+    /// <summary>Asks once for everybody who wants to know, and for nobody in particular.</summary>
+    private Task<IReadOnlySet<string>?> Fresh()
+    {
+        lock (held)
+        {
+            if (known is { } k && clock.GetElapsedTime(k.At) < AskAgain) return Task.FromResult(k.Aliases);
+            return asking is { IsCompleted: false } ? asking : asking = Task.Run(ReadAsync);
+        }
+    }
+
+    private async Task<IReadOnlySet<string>?> ReadAsync()
+    {
         IReadOnlySet<string>? aliases = null;
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(Patience);
+        using var limit = new CancellationTokenSource(Patience);
         try
         {
             using var request = Request(HttpMethod.Get, "v1/models");
@@ -54,16 +78,18 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
                 aliases = json.RootElement.GetProperty("data").EnumerateArray().Select(m => Text(m, "id")).Where(id => id.Length > 0).ToHashSet(StringComparer.Ordinal);
             }
         }
-        catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or IOException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
         {
         }
 
-        known = (clock.GetTimestamp(), aliases);
+        lock (held)
+        {
+            known = (clock.GetTimestamp(), aliases);
+            last = aliases ?? last;
+        }
+
         return aliases;
     }
-
-    /// <summary>Whether it said it hasn't this one. Not when it couldn't be asked.</summary>
-    public async Task<bool> IsGoneAsync(string alias, CancellationToken ct) => await AliasesAsync(ct) is { } all && !all.Contains(alias);
 
     private HttpRequestMessage Request(HttpMethod method, string path)
     {
@@ -87,6 +113,7 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
         using var request = Request(HttpMethod.Post, "v1/chat/completions");
         request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
 
+        var before = going.Went;
         // Not for the whole answer, which may be long: for each silence in it.
         using var quiet = new CancellationTokenSource(Timeout.InfiniteTimeSpan, clock);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, quiet.Token);
@@ -104,6 +131,8 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
             }
             catch (Exception e) when (e is HttpRequestException or IOException)
             {
+                // Only when there was nobody to take it is it certain that nothing left.
+                if (e is HttpRequestException { HttpRequestError: HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError or HttpRequestError.SecureConnectionError or HttpRequestError.ProxyTunnelError } && !before) going.Went = false;
                 throw new NoAnswerException("The model can't be reached just now.");
             }
             finally
@@ -112,6 +141,7 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
             }
         }
 
+        going.Went = true;
         using var response = await InTimeAsync(c => clients.CreateClient(Client).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, c));
         if (!response.IsSuccessStatusCode)
         {

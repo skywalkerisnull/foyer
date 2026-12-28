@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Net;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -63,8 +64,10 @@ public class ModelTests
         public Parts Parts { get; } = new();
         public HttpContextAccessor Accessor { get; } = new() { HttpContext = Someone(Roles.Child) };
         private readonly CountInMemory count = new();
+        /// <summary>As they were last opened, to change while something is asked.</summary>
+        public ModelChoices Opened { get; private set; } = null!;
 
-        public ModuleSet Modules { get; } = new([new Beta { Info = new Beta().Info with { Models = [new("beta.tidy", "Tidying", "Tidies."), new("beta.nightly", "Nightly", "By itself.", Background: true, ADay: 2)] } }], new ConfigurationBuilder().Build());
+        public ModuleSet Modules { get; } = new([new Alpha(), new Beta { Info = new Beta().Info with { Models = [new("beta.tidy", "Tidying", "Tidies."), new("beta.nightly", "Nightly", "By itself.", Background: true, ADay: 2)] } }], new ConfigurationBuilder().Build());
 
         public static DefaultHttpContext Someone(params string[] roles) => new() { User = new(new ClaimsIdentity(roles.Select(r => new Claim(Roles.ClaimType, r)), "test")) };
 
@@ -76,12 +79,13 @@ public class ModelTests
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(Said).Build();
             var choices = new ModelChoices(Modules, configuration);
             choices.TakeUp(new Dictionary<string, string>(Rows));
+            Opened = choices;
             var desk = new ModelDesk(new Gateway(new Clients(Gateway), configuration, TimeProvider.System), choices, Modules, Parts, count, new Zone(), TimeProvider.System, configuration, Log);
             return (choices, desk, new ModelsHere(desk, Modules, Accessor));
         }
     }
 
-    private static ModelQuestion Ask(string text = "Robin ate", string instructions = "Tidy this.", params string[] hide) => new(instructions, text, new("child", hide.Length > 0 ? hide : ["Robin"]));
+    private static ModelQuestion Ask(string text = "Robin ate", string hide = "Robin") => new("Tidy this.", text, new("child", [hide]));
 
     [Fact]
     public void The_nearest_choice_answers_and_no_other_is_tried()
@@ -206,7 +210,7 @@ public class ModelTests
     }
 
     [Fact]
-    public async Task There_are_only_so_many_a_day_and_one_that_never_began_is_none()
+    public async Task There_are_only_so_many_a_day_and_one_that_was_never_sent_is_none()
     {
         var house = new House();
         house.Agree("beta.nightly", Ours);
@@ -218,6 +222,108 @@ public class ModelTests
         Assert.Equal(NoAnswer.EnoughToday, (await house.Open().Models.StateAsync("beta.nightly", Ct)).Why);
         house.Said["Lumen:UsesADay:beta.nightly"] = "3";
         Assert.Equal(("Fine.", null), Of(await house.Open().Models.AskAsync("beta.nightly", Ask(), Ct)));
+    }
+
+    /// <summary>It was sent, and may have been read and paid for, whatever came back.</summary>
+    [Fact]
+    public async Task One_that_was_sent_and_failed_is_one_of_the_days()
+    {
+        foreach (var turn in new[] { new Turn(Status: HttpStatusCode.InternalServerError), new Turn(Status: HttpStatusCode.TooManyRequests), new Turn("Half", Ends: "cut"), new Turn("Half", Ends: "error") })
+        {
+            var house = new House { Gateway = { Does = (_, _) => turn } };
+            house.Agree("beta.nightly", Ours);
+            for (var i = 0; i < 2; i++) Assert.Equal((null, NoAnswer.NotAnswering), Of(await house.Open().Models.AskAsync("beta.nightly", Ask(), Ct)));
+            Assert.Equal((null, NoAnswer.EnoughToday), Of(await house.Open().Models.AskAsync("beta.nightly", Ask(), Ct)));
+        }
+    }
+
+    [Fact]
+    public async Task What_changes_while_the_gateway_is_asked_counts()
+    {
+        foreach (var change in new Action<House>[] { h => h.Opened.TakeUp(new Dictionary<string, string>()), h => h.Opened.TakeUp(new Dictionary<string, string>(h.Rows) { [ModelChoices.RowOf("home")] = "far" }), h => h.Parts.On = false })
+        {
+            var house = new House();
+            house.Agree("beta.tidy", Ours);
+            var models = house.Open().Models;
+            house.Gateway.Listing = _ =>
+            {
+                change(house);
+                return Task.CompletedTask;
+            };
+            Assert.Null((await models.AskAsync("beta.tidy", Ask(), Ct)).Value);
+            Assert.Empty(house.Gateway.Asked);
+        }
+    }
+
+    /// <summary>What was agreed for the old company isn't agreed for the new one by a line left behind.</summary>
+    [Fact]
+    public async Task The_homes_model_listed_again_for_somebody_else_is_nobodys()
+    {
+        var house = new House();
+        house.Agree("beta.tidy", Ours);
+        house.Said["Lumen:Models:1:Alias"] = "mock";
+        house.Said["Lumen:Models:1:Title"] = "The usual";
+        house.Said["Lumen:Models:1:SentTo"] = Ours;
+        IConfiguration Said() => new ConfigurationBuilder().AddInMemoryCollection(house.Said).Build();
+        Assert.Equal("The usual", house.Open().Choices.Offered.Single(m => m.Alias == "mock").Title);
+        Assert.Empty(ModelList.InDoubt(Said()));
+        foreach (var other in new[] { Theirs, "Two\nlines" })
+        {
+            house.Said["Lumen:SentTo"] = other;
+            Assert.DoesNotContain(house.Open().Choices.Offered, m => m.Alias == "mock");
+            Assert.Equal(["mock"], ModelList.InDoubt(Said()));
+            Assert.Equal((null, NoAnswer.NoModel), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
+        }
+
+        Assert.Empty(house.Gateway.Asked);
+        // Not said there at all, the list says it.
+        house.Said["Lumen:SentTo"] = null;
+        Assert.Contains(house.Open().Choices.Offered, m => m.Alias == "mock");
+    }
+
+    [Fact]
+    public async Task A_page_doesnt_wait_for_a_gateway_that_says_nothing()
+    {
+        var gateway = new MockGateway { Aliases = ["mock"] };
+        var (house, clock) = (new House(), new Clock());
+        var asks = new Gateway(new Clients(gateway), new ConfigurationBuilder().AddInMemoryCollection(house.Said).Build(), clock);
+        var first = await asks.GlanceAsync();
+        Assert.Equal((true, true), (first.Answering, first.Aliases!.Contains("mock")));
+        gateway.Listing = ct => Task.Delay(Timeout.Infinite, ct);
+        clock.Now += TimeSpan.FromMinutes(5);
+        var began = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 3; i++)
+        {
+            // What it last said, and that it isn't saying it now.
+            var then = await asks.GlanceAsync();
+            Assert.Equal((false, true), (then.Answering, then.Aliases?.Contains("mock")));
+        }
+
+        Assert.InRange(began.Elapsed.TotalSeconds, 0, 3);
+    }
+
+    [Fact]
+    public async Task A_part_asks_for_its_own_uses_only()
+    {
+        var house = new House();
+        house.Agree("beta.tidy", Ours);
+        house.Accessor.HttpContext!.Request.Path = "/alpha/plan";
+        await Assert.ThrowsAsync<ArgumentException>(() => house.Open().Models.AskAsync("beta.tidy", Ask(), Ct));
+        house.Accessor.HttpContext.Request.Path = "/beta/week";
+        Assert.Equal(("Hello.", null), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
+        // Another's, from a container that hasn't it.
+        var modules = new ModuleSet([new Alpha(), new Beta()], new ConfigurationBuilder().AddInMemoryCollection([new("Modules", "beta")]).Build());
+        await Assert.ThrowsAsync<ArgumentException>(() => new ModelsHere(house.Open().Desk, modules, new HttpContextAccessor { HttpContext = House.Someone(Roles.Adult) }).AskAsync("alpha.tidy", Ask(), Ct));
+    }
+
+    [Fact]
+    public async Task What_comes_back_has_nothing_in_it_that_cant_be_seen()
+    {
+        var house = new House { Gateway = { Does = (_, _) => new("Pe\0as \u202Egnp.exe\u202C and\u2066 more\u2069\u0007\u001b[31m\n\tyes") } };
+        house.Agree("beta.tidy", Ours);
+        Assert.Equal(("Peas gnp.exe and more[31m\n\tyes", null), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
+        house.Gateway.Does = (_, _) => new("""{"name":"Pe\u0000as \u202Egnp\u0007","course":"Main","minutes":3}""");
+        Assert.Equal("Peas gnp", (await house.Open().Models.AskAsync<Dish>("beta.tidy", Ask(), Ct)).Value?.Name);
     }
 
     [Fact]
@@ -293,6 +399,36 @@ public class ModelTests
     }
 
     [Fact]
+    public async Task A_name_goes_back_into_json_as_words_whatever_is_in_it()
+    {
+        const string Name = "Anna \"Annie\" Lee \\";
+        var house = new House { Gateway = { Does = (_, _) => new("```json\n{\"name\":\"beta-child-1's roast\",\"course\":\"Main\",\"minutes\":3}\n```") } };
+        house.Agree("beta.tidy", Ours);
+        Assert.Equal(Name + "'s roast", (await house.Open().Models.AskAsync<Dish>("beta.tidy", Ask(hide: Name), Ct)).Value?.Name);
+    }
+
+    public sealed record Lots(IReadOnlyList<string> Names, Dictionary<string, string> By, double Weight, float Small, IReadOnlyList<string?>? Maybe = null, IReadOnlyList<int?>? Counts = null, string[][]? Rows = null, Dictionary<string, List<Dish>>? Days = null);
+
+    [Theory]
+    [InlineData("""{"names":["a"],"by":{"a":"b"},"weight":1.5,"small":2,"maybe":["a",null],"counts":[1,null],"rows":[["a"]],"days":{"x":[{"name":"Peas","course":"Main","minutes":3}]}}""", true)]
+    [InlineData("""{"names":["a",null],"by":{},"weight":1,"small":2}""", false)]
+    [InlineData("""{"names":[],"by":{"a":null},"weight":1,"small":2}""", false)]
+    [InlineData("""{"names":[],"by":{},"weight":1,"small":2,"rows":[null]}""", false)]
+    [InlineData("""{"names":[],"by":{},"weight":1,"small":2,"rows":[["a",null]]}""", false)]
+    [InlineData("""{"names":[],"by":{},"weight":1,"small":2,"days":{"x":[null]}}""", false)]
+    [InlineData("""{"names":[],"by":{},"weight":1e999,"small":2}""", false)]
+    [InlineData("""{"names":[],"by":{},"weight":-1e999,"small":2}""", false)]
+    [InlineData("""{"names":[],"by":{},"weight":1,"small":1e39}""", false)]
+    [InlineData("""{"names":[],"by":{},"weight":"NaN","small":2}""", false)]
+    public async Task Json_holds_no_null_and_no_number_that_it_cant(string said, bool good)
+    {
+        var house = new House { Gateway = { Does = (_, _) => new(said) } };
+        house.Agree("beta.tidy", Ours);
+        var got = await house.Open().Models.AskAsync<Lots>("beta.tidy", Ask(), Ct);
+        Assert.Equal((good, good ? null : NoAnswer.Unreadable), (got.Value is not null, got.Why));
+    }
+
+    [Fact]
     public void A_proof_is_for_one_question_once_and_not_for_long()
     {
         var (keys, clock) = (new EphemeralDataProtectionProvider(), new Clock());
@@ -324,6 +460,8 @@ public class ModelTests
     {
         public DateTimeOffset Now { get; set; } = new(2026, 12, 28, 0, 0, 0, TimeSpan.Zero);
         public override DateTimeOffset GetUtcNow() => Now;
+        public override long GetTimestamp() => Now.UtcTicks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
     }
 
     [Fact]

@@ -236,7 +236,7 @@ public sealed class Beta(params string[] features) : IModule, IHasCard
 /// <summary>Lessons: a part ready for Lumen whose hiding can be made to fail, with something of Juno's everywhere Lumen looks. Only in tests that ask for it.</summary>
 public sealed class Gamma : IModule, ILumen
 {
-    public ModuleInfo Info { get; } = new("gamma", "Gamma", "Lessons", "mise", "#cbb7f5", [new("/gamma/week", "Week", "week")], []);
+    public ModuleInfo Info { get; init; } = new("gamma", "Gamma", "Lessons", "mise", "#cbb7f5", [new("/gamma/week", "Week", "week")], []);
     /// <summary>The children, or a failure.</summary>
     public Func<string[]> Children { get; init; } = () => ["Juno"];
     public IReadOnlyList<Type> Tools => [typeof(GammaTools)];

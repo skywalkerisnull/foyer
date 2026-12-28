@@ -31,8 +31,11 @@ internal static partial class LumenText
         }
     }
 
-    /// <summary>What the database can hold: no NUL, and no half of a character.</summary>
-    public static string Clean(string text) => Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(text.Replace("\0", "", StringComparison.Ordinal)));
+    /// <summary>
+    /// Text that is what it looks like, and that the database can hold: no NUL or other control character but a tab and a new line, nothing that makes what follows read in the other
+    /// direction, and no half of a character.
+    /// </summary>
+    public static string Clean(string text) => string.Concat(text.EnumerateRunes().Where(r => r.Value is '\n' or '\r' or '\t' || !(Rune.IsControl(r) || r.Value is (>= 0x202A and <= 0x202E) or (>= 0x2066 and <= 0x2069))));
 
     /// <summary>At most so many letters, never part of a character, however many it's made of.</summary>
     public static string Cut(string text, int most)

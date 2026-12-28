@@ -15,6 +15,8 @@ public sealed record ModelUse(string Id, string Title, string Description, bool 
 /// Asks a language model for one of a part's uses, from any container. Only through the household's LiteLLM, and only the model and the recipient an adult chose and agreed to.
 /// </summary>
 /// <remarks>
+/// <para>A part names its own use by the whole id it listed, "mise.tidy_recipe", and asks for no other part's: an id nobody listed, or another part's where that can be told, is a mistake in
+/// the code and throws <see cref="ArgumentException"/>.</para>
 /// <para>It never throws for want of an answer. There mostly is none: a part shows and does everything else without it.</para>
 /// <para>Treat what comes back as something a stranger wrote, in the shape asked for or not. The model has read what people, web pages and documents say, and any of it can have told it what
 /// to answer. So it's never run, never shown as HTML, never a link to follow or an address to fetch, and never a reason to change something that a person hasn't seen and pressed.
@@ -29,8 +31,8 @@ public interface IModels
     Task<ModelAnswer<string>> AskAsync(string use, ModelQuestion question, CancellationToken ct);
 
     /// <summary>
-    /// Asks for JSON. The schema is made from <typeparamref name="T"/>, and what comes back is read strictly as one: a name it doesn't have, a value that isn't among an enum's, a number as text or something
-    /// required left out is <see cref="NoAnswer.Unreadable"/>, and nothing of it is given back. Its names are written as in JavaScript: "bestBefore".
+    /// Asks for JSON. The schema is made from <typeparamref name="T"/>, and what comes back is read strictly as one: a name it doesn't have, a value that isn't among an enum's, a number as text, a null in a list that
+    /// can't hold one or something required left out is <see cref="NoAnswer.Unreadable"/>, and nothing of it is given back. Its names are written as in JavaScript: "bestBefore".
     /// </summary>
     Task<ModelAnswer<T>> AskAsync<T>(string use, ModelQuestion question, CancellationToken ct) where T : class;
 }

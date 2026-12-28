@@ -16,14 +16,30 @@ internal static class ModelList
     public const string Section = "Lumen:Models";
     private const int Most = 200;
 
-    /// <summary>One that doesn't say who receives it isn't offered. Nor is one listed twice for two of them: nobody could tell which is so.</summary>
-    public static IReadOnlyList<Model> Offered(IConfiguration configuration)
-    {
-        var listed = configuration.GetSection(Section).GetChildren().Select(m => Of(m["Alias"], m["Title"], m["SentTo"])).ToList();
-        if (LumenOptions.Of(configuration).DefaultModel.Trim() is { Length: > 0 } usual && listed.All(m => m.Alias != usual)) listed.Insert(0, Of(usual, null, configuration[LumenOptions.SentToKey]));
-        return [.. listed.Where(m => m.Alias.Length > 0 && m.SentTo.Length > 0).GroupBy(m => m.Alias, StringComparer.Ordinal).Where(g => g.Select(m => m.SentTo).Distinct(StringComparer.Ordinal).Count() == 1).Select(g => g.First())];
+    /// <summary>One that doesn't say who receives it isn't offered. Nor is one said to be two companies': nobody could tell which is so.</summary>
+    public static IReadOnlyList<Model> Offered(IConfiguration configuration) =>
+        [.. Listed(configuration).GroupBy(m => m.Alias, StringComparer.Ordinal).Where(g => !IsTwo(g)).Select(g => g.First()).Where(m => m.SentTo.Length > 0 && !m.SentTo.Any(char.IsControl) && m.SentTo.Length <= Most)];
 
-        static Model Of(string? alias, string? title, string? sentTo) => new(Said(alias), Said(title) is { Length: > 0 } t ? t : Said(alias), Said(sentTo));
+    /// <summary>The aliases said to be two companies', for the log: they're missing from Settings, and nothing else says why.</summary>
+    public static IReadOnlyList<string> InDoubt(IConfiguration configuration) => [.. Listed(configuration).GroupBy(m => m.Alias, StringComparer.Ordinal).Where(IsTwo).Select(g => g.Key)];
+
+    private static bool IsTwo(IEnumerable<Model> same) => same.Select(m => m.SentTo).Distinct(StringComparer.Ordinal).Count() > 1;
+
+    /// <summary>The home's usual one is always among them when <c>Lumen:SentTo</c> says who receives it, whatever the list says of it: a line left behind there would pass the new company off as the old.</summary>
+    private static List<Model> Listed(IConfiguration configuration)
+    {
+        var listed = configuration.GetSection(Section).GetChildren().Select(m => Of(m["Alias"], m["Title"], m["SentTo"])).Where(m => m.SentTo.Length > 0).ToList();
+        var usual = Of(LumenOptions.Of(configuration).DefaultModel, null, configuration[LumenOptions.SentToKey]);
+        if (usual.SentTo.Length > 0)
+        {
+            // After its own entry, which has its title.
+            if (listed.Any(m => m.Alias == usual.Alias)) listed.Add(usual);
+            else listed.Insert(0, usual);
+        }
+
+        return [.. listed.Where(m => m.Alias.Length > 0)];
+
+        static Model Of(string? alias, string? title, string? sentTo) => new(Said(alias), Said(title) is { Length: > 0 } t ? t : Said(alias), sentTo?.Trim() ?? "");
         static string Said(string? text) => text?.Trim() is { Length: <= Most } said && !said.Any(char.IsControl) ? said : "";
     }
 }

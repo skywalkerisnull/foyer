@@ -74,7 +74,7 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
             else if (accessor.HttpContext is { } context && await AccessTokenHandler.TokenAsync(context) is { } token)
             {
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                if (context.User.IsAssistant()) request.Headers.TryAddWithoutValidation(AssistantCall.Header, services.GetRequiredService<AssistantProof>().Make(token, part.Id, [what.Split('?')[0]]));
+                if (context.User.IsAssistant() || context.Request.Headers.ContainsKey(AssistantCall.Header)) request.Headers.TryAddWithoutValidation(AssistantCall.Header, services.GetRequiredService<AssistantProof>().Make(token, part.Id, [what.Split('?')[0]]));
             }
 
             using var response = await http.SendAsync(request, limit.Token);

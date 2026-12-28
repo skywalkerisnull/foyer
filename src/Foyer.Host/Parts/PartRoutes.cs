@@ -42,10 +42,10 @@ internal static class PartRoutes
         }
     }
 
-    /// <summary>Asked for an assistant, which was let look here: what answers may call the methods its own <see cref="RpcAttribute"/> names, and no others.</summary>
+    /// <summary>Asked for an assistant, or by Lumen, which was let look here: what answers may call the methods its own <see cref="RpcAttribute"/> names, and no others.</summary>
     private static void LetRead(HttpContext http, string part, object by, string method)
     {
-        if (http.User.IsAssistant() && http.Request.Headers.Authorization is [{ Length: > 7 } sent])
+        if ((http.User.IsAssistant() || http.Request.Headers.ContainsKey(AssistantCall.Header)) && http.Request.Headers.Authorization is [{ Length: > 7 } sent])
         {
             http.Items[AssistantCall.Item] = http.RequestServices.GetRequiredService<Assistants.AssistantProof>().Make(sent[7..].Trim(), part, by.GetType().GetMethod(method)?.GetCustomAttribute<RpcAttribute>()?.Names ?? []);
         }

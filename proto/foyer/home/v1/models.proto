@@ -7,7 +7,7 @@ import "google/api/annotations.proto";
 option csharp_namespace = "Foyer.Contracts.Home.V1";
 
 // Which language model answers for each thing a part uses one for, and who an adult has agreed may receive what that sends (ADR-0013). Adults
-// only, and no assistant. The models are listed by whoever runs Foyer. NOT_FOUND where there are none.
+// only, and no assistant. A part that opens only to those let in is left out for an adult who isn't, except to take back what was agreed. The models are listed by whoever runs Foyer. NOT_FOUND where there are none.
 service ModelsService {
   // The models there are to choose from, and every part's uses with what's chosen and agreed.
   rpc ListModels(ListModelsRequest) returns (ListModelsResponse) {
@@ -87,7 +87,7 @@ message ListModelsRequest {}
 
 message ListModelsResponse {
   repeated Model models = 1;
-  // Whether the gateway could be asked which it has. When not, none is known to be gone.
+  // Whether the gateway is answering. When not, which have gone is what it last said.
   bool checked = 2;
   // Whether any may be asked at all: the "AI models" setting.
   bool on = 3;

@@ -287,7 +287,7 @@ public class LumenTests(Services services)
         var talk = await AnswerAsync(parent, "The secret question");
         var id = talk.GetProperty("id").GetString()!;
         Assert.Equal(("LUMEN_STATE_UNFINISHED", "The model can't be reached just now."), (talk.GetProperty("state").GetString(), talk.GetProperty("problem").GetString()));
-        // Nothing was had, so nothing is counted.
+        // Nothing was sent, so nothing is counted.
         Assert.Equal(0, await UsedAsync());
 
         foreach (var (turn, problem) in new[]
@@ -305,6 +305,8 @@ public class LumenTests(Services services)
             Assert.Single(talk.GetProperty("messages").EnumerateArray());
         }
 
+        // Each of those was sent, whatever became of it, and may have been paid for.
+        Assert.Equal(7, await UsedAsync());
         next = new("Here it", Ends: "length");
         (await parent.PostAsJsonAsync("/v1/lumen/questions", new { conversationId = id, again = true }, Ct)).EnsureSuccessStatusCode();
         talk = await DoneAsync(parent, id);
@@ -332,7 +334,7 @@ public class LumenTests(Services services)
         foyer.Gateway.Does = (_, _) => new("Yes.");
         var at = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => parent.PostAsJsonAsync("/v1/lumen/questions", new { text = "Again" }, Ct)));
         Assert.Single(at, a => a.IsSuccessStatusCode);
-        Assert.Contains("You've had today's 2 answers.", await at.First(a => !a.IsSuccessStatusCode).Content.ReadAsStringAsync(Ct));
+        Assert.Contains("That's today's 2 questions.", await at.First(a => !a.IsSuccessStatusCode).Content.ReadAsStringAsync(Ct));
         // Each has their own.
         using var child = await foyer.ApiAsync("child");
         await AnswerAsync(child, "Me too");

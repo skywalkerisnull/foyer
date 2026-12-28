@@ -11,18 +11,19 @@ using Contract = Foyer.Contracts.Home.V1.Setting;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Adult)]
-internal sealed class SettingsGrpcService(HouseholdSettings settings, ModuleSet modules, HomeDbContext db, IConfiguration configuration) : SettingsService.SettingsServiceBase
+internal sealed class SettingsGrpcService(HouseholdSettings settings, ModuleSet modules, LettingIn letting, HomeDbContext db, IConfiguration configuration) : SettingsService.SettingsServiceBase
 {
     public override async Task<ListSettingsResponse> ListSettings(ListSettingsRequest request, ServerCallContext context)
     {
         var rows = await settings.RowsAsync(context.CancellationToken);
-        return new() { Settings = { Installed.Where(s => rows.GetValueOrDefault(s.Setting.Id)?.Usual is not null).Select(s => ToContract(s.Part, s.Setting, rows.GetValueOrDefault(s.Setting.Id))) } };
+        var installed = await InstalledAsync(context);
+        return new() { Settings = { installed.Where(s => rows.GetValueOrDefault(s.Setting.Id)?.Usual is not null).Select(s => ToContract(s.Part, s.Setting, rows.GetValueOrDefault(s.Setting.Id))) } };
     }
 
     public override async Task<UpdateSettingResponse> UpdateSetting(UpdateSettingRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        if (Installed.FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting } found) throw RpcErrors.NotFound("Setting");
+        if ((await InstalledAsync(context)).FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting } found) throw RpcErrors.NotFound("Setting");
         if ((await settings.RowsAsync(ct)).GetValueOrDefault(setting.Id)?.Usual is null) throw RpcErrors.FailedPrecondition("The part it belongs to hasn't started with this version yet.");
         if (!request.HasValue) throw RpcErrors.Invalid("value", "Say what it should be.");
         if (setting.Read(request.Value) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
@@ -32,7 +33,13 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, ModuleSet 
     }
 
     // Where Lumen isn't set up there's nothing to decide about it.
-    private IEnumerable<(string Part, Foyer.Setting Setting)> Installed => modules.Settings.Where(s => (s.Part == ModuleSet.Home || modules.IsInstalled(s.Part)) && (!Lumen.LumenSettings.IsOne(s.Setting) || Lumen.LumenOptions.IsSet(configuration)));
+    private async Task<IReadOnlyList<(string Part, Foyer.Setting Setting)>> InstalledAsync(ServerCallContext context)
+    {
+        // What a part closed to them asks a model for isn't theirs to know, nor how often (ADR-0013).
+        var closed = await letting.ClosedToAsync(context.GetHttpContext().User, context.CancellationToken);
+        return [.. modules.Settings.Where(s => s.Part == ModuleSet.Home || modules.IsInstalled(s.Part))
+            .Where(s => !Lumen.LumenSettings.IsOne(s.Setting) || Lumen.LumenOptions.IsSet(configuration) && !closed.Contains(s.Part))];
+    }
 
     private static Contract ToContract(string part, Foyer.Setting setting, SettingRow? row)
     {

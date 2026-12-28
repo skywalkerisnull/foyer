@@ -40,6 +40,7 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
         var user = accessor.HttpContext!.User;
         if (choices.ForTalk(talk.Part).Model is not { } to || await gateway.IsGoneAsync(to.Alias, ct)) throw new NoAnswerException(LumenSays.NoModel, NoAnswer.NoModel);
         var going = await Outgoing.OpenAsync(to, await parts.ForAsync(user, to.SentTo, ct), Of, accessor.HttpContext!.RequestServices, ct);
+        live.Going = going;
         var open = going.Parts;
         var usable = calls.In(open);
         var here = open.FirstOrDefault(p => p.Id == talk.Part);
@@ -59,7 +60,7 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
             // What was read of a part goes again each time, so not once it has been turned off or closed to them.
             var still = await parts.ForAsync(user, to.SentTo, ct);
             if (choices.ForTalk(talk.Part).Model != to) throw new NoAnswerException("Another model has been chosen since that was asked. Ask again.", NoAnswer.NoModel);
-            if (!open.All(p => still.Any(t => t.Id == p.Id))) throw new NoAnswerException("A part Lumen was looking in has been turned off or closed. Ask again.");
+            if (!parts.On || !open.All(p => still.Any(t => t.Id == p.Id))) throw new NoAnswerException("A part Lumen was looking in has been turned off or closed. Ask again.");
             await foreach (var piece in gateway.AskAsync(going, Offer(atHand.Values), !last, longest, null, ct))
             {
                 live.Add(piece.Text, going.Back);

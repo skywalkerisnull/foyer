@@ -1,8 +1,11 @@
+using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Schema;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Foyer.Host.Lumen;
 
 namespace Foyer.Host.Models;
 
@@ -23,17 +26,67 @@ internal static class StrictJson
     {
         try
         {
-            return JsonSerializer.Deserialize<T>(Unfenced(text.Trim()), Options);
+            return JsonSerializer.Deserialize<T>(text, Options) is { } read && JsonNode.Parse(text) is { } node && Holds(node, Options.GetTypeInfo(typeof(T)), null) ? read : null;
         }
-        catch (Exception e) when (e is JsonException or NotSupportedException or ArgumentException)
+        catch (Exception e) when (e is JsonException or NotSupportedException or ArgumentException or InvalidOperationException)
         {
             return null;
         }
     }
 
+    /// <summary>Does something to every word in it, once it has been read: a name with a quote in it, put back in the text, would end the word early. Null when it isn't JSON.</summary>
+    public static string? Each(string text, Func<string, string> change)
+    {
+        var same = false;
+        var walked = Outgoing.Json(Unfenced(text.Trim())) is { } node ? Walk(node) : null;
+        return same ? null : walked?.ToJsonString();
+
+        JsonNode? Walk(JsonNode? of)
+        {
+            switch (of)
+            {
+                case JsonObject o:
+                    var made = new JsonObject();
+                    // Two that have become one: there's no telling which was meant.
+                    foreach (var (key, value) in o) same |= !made.TryAdd(change(key), Walk(value));
+                    return made;
+                case JsonArray a: return new JsonArray([.. a.Select(Walk)]);
+                default: return of?.GetValueKind() == JsonValueKind.String ? JsonValue.Create(change(of.GetValue<string>())) : of?.DeepClone();
+            }
+        }
+    }
+
+    /// <summary>
+    /// What reading it as one doesn't notice: a null in a list or a dictionary that can't hold one, and a number too big to be one, which is read as infinite.
+    /// </summary>
+    /// <param name="can">What's known of whether it, and what's in it, may be null.</param>
+    private static bool Holds(JsonNode of, JsonTypeInfo type, NullabilityInfo? can)
+    {
+        switch (of)
+        {
+            case JsonObject o when type.Kind == JsonTypeInfoKind.Object:
+                return o.All(p => p.Value is null || type.Properties.FirstOrDefault(t => t.Name == p.Key) is not { } property
+                    || Holds(p.Value, Options.GetTypeInfo(property.PropertyType), property.AttributeProvider is PropertyInfo its ? new NullabilityInfoContext().Create(its) : null));
+            case JsonObject o when type.ElementType is { } element: return o.All(p => In(p.Value, element));
+            case JsonArray a when type.ElementType is { } element: return a.All(v => In(v, element));
+            case JsonObject o: return o.All(p => p.Value is null || Holds(p.Value, type, null));
+            case JsonArray a: return a.All(v => v is null || Holds(v, type, null));
+            default: return of.GetValueKind() != JsonValueKind.Number || IsFinite(of.ToJsonString(), Nullable.GetUnderlyingType(type.Type) ?? type.Type);
+        }
+
+        bool In(JsonNode? one, Type element)
+        {
+            var its = can?.ElementType ?? can?.GenericTypeArguments.LastOrDefault();
+            return one is null ? Nullable.GetUnderlyingType(element) is not null || its?.ReadState == NullabilityState.Nullable : Holds(one, Options.GetTypeInfo(element), its);
+        }
+    }
+
+    private static bool IsFinite(string number, Type type) => double.IsFinite(double.Parse(number, CultureInfo.InvariantCulture))
+        && (type != typeof(float) || float.IsFinite(float.Parse(number, CultureInfo.InvariantCulture))) && (type != typeof(Half) || Half.IsFinite(Half.Parse(number, CultureInfo.InvariantCulture)));
+
     /// <summary>Some write it as they would in a conversation, between fences. With anything else around it, it isn't JSON.</summary>
     private static string Unfenced(string text) =>
-        text.StartsWith("```", StringComparison.Ordinal) && text.EndsWith("```", StringComparison.Ordinal) && text.IndexOf('\n', StringComparison.Ordinal) is > 0 and var line && line < text.Length - 3 && text[3..line].Trim() is "" or "json" ? text[(line + 1)..^3] : text;
+        text.StartsWith("```", StringComparison.Ordinal) && text.EndsWith("```", StringComparison.Ordinal) && text.IndexOf('\n', StringComparison.Ordinal) is > 0 and var line && line < text.Length - 3 && text[3..line].Trim() is "" or "json" ? text[(line + 1)..^3].Trim() : text;
 
     /// <summary>The values an enum has, which a converter of our own keeps the schema from knowing.</summary>
     private static JsonNode Named(JsonSchemaExporterContext context, JsonNode schema)

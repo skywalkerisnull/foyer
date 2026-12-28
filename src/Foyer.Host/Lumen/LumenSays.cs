@@ -10,11 +10,11 @@ internal static class LumenSays
 
     public const string Afresh = "The names Lumen keeps back may have changed since that was asked, so it won't go as it is. Read it over and send it from the box.";
 
-    public static string Enough(int aDay) => $"You've had today's {aDay} answers. There are more tomorrow.";
+    public static string Enough(int aDay) => $"That's today's {aDay} questions. Any that were sent and not answered count too. There are more tomorrow.";
 
     private static readonly Dictionary<string, string> Codes = new() { ["off"] = Off, ["busy"] = Busy, ["answered"] = Answered, ["part-off"] = PartOff, ["cant-check"] = CantCheck, ["afresh"] = Afresh, ["no-model"] = NoModel };
 
-    public static string CodeOf(string words) => Codes.FirstOrDefault(c => c.Value == words).Key ?? (words.StartsWith("You've had", StringComparison.Ordinal) ? "enough" : "no");
+    public static string CodeOf(string words) => Codes.FirstOrDefault(c => c.Value == words).Key ?? (words.StartsWith("That's today's", StringComparison.Ordinal) ? "enough" : "no");
 
     public static string? Of(string? code, int aDay) => code switch
     {

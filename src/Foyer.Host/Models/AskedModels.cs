@@ -33,7 +33,11 @@ internal abstract class AskedModels(ModuleSet modules, IHttpContextAccessor acce
 
     private void IsAUse(string use)
     {
-        if (modules.ModelUses.All(u => u.Id != use || ModuleSet.IsChat(u))) throw new ArgumentException($"No part lists '{use}' among its Models.", nameof(use));
+        if (modules.ModelUses.FirstOrDefault(u => u.Id == use && !ModuleSet.IsChat(u)) is not { } its) throw new ArgumentException($"No part lists '{use}' among its Models.", nameof(use));
+        var part = ModuleSet.PartOf(its);
+        if (modules.Here.All(m => m.Info.Id != part)) throw new ArgumentException($"'{use}' is for {part}, which isn't in this container.", nameof(use));
+        // Every part is trusted code, so this only catches a mistake. Where the address is nobody's, a search or something in the background, there's no telling.
+        if (accessor.HttpContext is { } http && PartGate.PartOf(http.Request.Path, modules) is { } asking && asking != part) throw new ArgumentException($"'{use}' is {part}'s, and {asking} is asking.", nameof(use));
     }
 
     /// <summary>Whether whoever is asking may have no answer, and else whether nobody is.</summary>

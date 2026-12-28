@@ -120,13 +120,131 @@ public class ModelTests(Services services)
         }
 
         Assert.Empty(foyer.Gateway.Asked);
-        // A real one works, once.
+        // A real one works, once, for a part in another container. One that's here asks here, so nobody has any business at the door for it.
         using var real = new HttpRequestMessage(HttpMethod.Post, ModelsSetup.Ask) { Content = new ByteArrayContent(body) };
         var proof = proofs.Make(ModelsSetup.Ask, body);
         real.Headers.Add(ModelProof.Header, proof);
-        using (var opened = await nobody.SendAsync(real, Ct)) Assert.Contains("Hello.", await opened.Content.ReadAsStringAsync(Ct));
+        using (var opened = await nobody.SendAsync(real, Ct))
+        {
+            if (split) Assert.Contains("Hello.", await opened.Content.ReadAsStringAsync(Ct));
+            else Assert.Equal(HttpStatusCode.NotFound, opened.StatusCode);
+        }
+
         Assert.Equal(HttpStatusCode.NotFound, await KnockAsync(nobody, ModelsSetup.Ask, proof));
+        Assert.Equal(split ? 1 : 0, foyer.Gateway.Asked.Count);
+    }
+
+    private static async Task<string> PostAsync(HttpClient who, string page, string to, params (string, string)[] with)
+    {
+        var token = System.Text.RegularExpressions.Regex.Match(await who.GetStringAsync(page, Ct), "__RequestVerificationToken\" value=\"([^\"]+)").Groups[1].Value;
+        using var answer = await who.PostAsync(to, new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), .. with.Select(w => KeyValuePair.Create(w.Item1, w.Item2))]), Ct);
+        return answer.Headers.Location!.OriginalString;
+    }
+
+    /// <summary>A part that opens only to those let in: whoever isn't neither sees nor changes who receives its records, though anyone may stop them.</summary>
+    [Fact]
+    public async Task Only_an_adult_whos_in_a_closed_part_chooses_and_agrees_for_it()
+    {
+        var closed = new Gamma().Info with { StartsClosed = true, Models = [new("gamma.sort", "Sorting lessons", "Sends the lessons.")] };
+        await using var foyer = await Arrangement.StartAsync(services, false, ["alpha", "gamma"], () => [new Alpha(), new Gamma { Info = closed }], null, [.. Two, "--Home:FirstIn=alex"]);
+        foyer.Gateway.Aliases = ["mock", "far"];
+        using var outside = await foyer.ApiAsync("parent");
+        using var gran = await foyer.SignInAsync("gran");
+        using var alex = await foyer.SignInAsync("alex");
+        var me = (await outside.GetFromJsonAsync<JsonElement>("/v1/people", Ct)).GetProperty("people").EnumerateArray().First(p => p.GetProperty("name").GetString() == "alex").GetProperty("id").GetString()!;
+        Assert.Contains("saved=1", await PostAsync(alex, "/people/" + me, "/people/access", ("id", me), ("shown", "gamma"), ("on", "gamma")));
+        await Arrangement.SettleAsync();
+
+        Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/model", ("of", "gamma.chat"), ("model", "far")));
+        foreach (var (use, to) in new[] { ("gamma.chat", Far), ("gamma.sort", Near) }) Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", ("use", use), ("to", to), ("agreed", "true")));
+
+        async Task SeesNothingAsync(string home)
+        {
+            var listed = (await outside.GetFromJsonAsync<JsonElement>("/v1/models", Ct)).GetRawText();
+            Assert.Contains("alpha.chat", listed);
+            Assert.DoesNotContain("gamma", listed, StringComparison.OrdinalIgnoreCase);
+            // Nor who receives it, by way of what Alpha could be looked in from there for.
+            var alpha = JsonDocument.Parse(listed).RootElement.GetProperty("parts")[0].GetProperty("uses").EnumerateArray().First(u => u.GetProperty("id").GetString() == "alpha.chat");
+            Assert.Equal(home, alpha.GetProperty("recipients").EnumerateArray().Single().GetProperty("sentTo").GetString());
+            var page = await gran.GetStringAsync("/settings", Ct);
+            foreach (var hint in new[] { "model-gamma", "Sorting lessons", "look in Gamma", "Lumen in Gamma", "looks things up in Gamma" }) Assert.DoesNotContain(hint, page);
+            Assert.DoesNotContain("gamma.sort", (await outside.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetRawText());
+        }
+
+        await SeesNothingAsync(Near);
+        foreach (var of in new[] { "gamma", "gamma.chat", "gamma.sort" }) Assert.Equal(HttpStatusCode.NotFound, (await ChooseAsync(outside, of, "mock")).StatusCode);
+        foreach (var use in new[] { "gamma.chat", "gamma.sort" }) foreach (var to in new[] { Near, Far }) Assert.Equal(HttpStatusCode.NotFound, (await AgreeAsync(outside, use, to)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outside.PutAsJsonAsync("/v1/settings/gamma.sort_daily", new { value = "500" }, Ct)).StatusCode);
+
+        var inside = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("Sorting lessons", inside);
+        Assert.DoesNotContain("Stopped, because", inside);
+        // The home's model is any adult's to change. What followed it there stops: it isn't sent to somebody else.
+        (await ChooseAsync(outside, "home", "far")).EnsureSuccessStatusCode();
+        await SeesNothingAsync(Far);
+        Assert.Contains($"<li>Sorting lessons in Gamma, now {Far}</li>", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
+        (await ChooseAsync(outside, "home", "")).EnsureSuccessStatusCode();
+        // And stopping it is anyone's.
+        (await AgreeAsync(outside, "gamma.sort", Near, false)).EnsureSuccessStatusCode();
+        Assert.False(foyer.Front.Services.GetRequiredService<ModelChoices>().Agreed("gamma.sort", Near));
+    }
+
+    [ModelContextProtocol.Server.McpServerToolType]
+    public sealed class NosyTools
+    {
+        [Rpc("ListNothing")]
+        [ModelContextProtocol.Server.McpServerTool(Name = "read_nothing", Title = "Read nothing", ReadOnly = true, OpenWorld = false), System.ComponentModel.Description("Reads nothing.")]
+        public string Read() => "";
+    }
+
+    /// <summary>A part whose search asks a model.</summary>
+    private sealed class Nosy : IModule, ILumen
+    {
+        public ModuleInfo Info { get; } = new("nosy", "Nosy", "Asks", "mise", "#cbb7f5", [new("/nosy/week", "Week", "week")], [], Models: [new("nosy.find", "Finding", "Sends the words.")]);
+        public IReadOnlyList<Type> Tools => [typeof(NosyTools)];
+        public void AddServices(IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration configuration) => services.AddScoped<ISearch, Finds>().AddScoped<IAttention, Finds>();
+        public void Map(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder routes) { }
+
+        private sealed class Finds(IModels models) : ISearch, IAttention
+        {
+            public string Module => "nosy";
+            private async Task<string> SaidAsync(CancellationToken ct) => await models.AskAsync("nosy.find", new("Find it.", "words", new("child", [])), ct) is var a ? a.Value ?? a.Why.ToString()! : "";
+            public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) => [new(await SaidAsync(ct), "Found", "/nosy/week")];
+            public async Task<IReadOnlyList<AttentionItem>> GetAsync(System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) => [new(await SaidAsync(ct), "Waiting", "/nosy/week")];
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_model_looking_things_up_never_leads_to_another_being_asked(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "nosy"], () => [new Alpha(), new Nosy()], null, Arrangement.WithLumen);
+        using var parent = await foyer.ApiAsync("parent");
+        foreach (var use in new[] { "alpha.chat", "nosy.chat", "nosy.find" }) (await AgreeAsync(parent, use, Near)).EnsureSuccessStatusCode();
+        // A person's own search may.
+        using (var found = await parent.PostAsJsonAsync("/v1/search", new { q = "peas" }, Ct)) Assert.Contains("Hello.", await found.Content.ReadAsStringAsync(Ct));
         Assert.Single(foyer.Gateway.Asked);
+
+        foyer.Gateway.Does = (asked, found) => asked["tools"] is null ? new("Hello.") : found == 0 ? new(Asks: [("search_foyer", new { words = "peas" }), ("needs_a_look", new { })]) : new("Done.");
+        Assert.Equal("LUMEN_STATE_ANSWERED", (await TalkAsync(parent, "Any peas?")).GetProperty("state").GetString());
+        Assert.Single(foyer.Gateway.Asked, a => a["tools"] is null);
+        var said = foyer.Gateway.Asked.Last()["messages"]!.AsArray().Where(m => (string)m!["role"]! == "tool").Select(m => (string)m!["content"]!).ToList();
+        Assert.Equal(2, said.Count);
+        Assert.All(said, t => Assert.Contains("NotForAssistants", t));
+    }
+
+    [Fact]
+    public async Task Settings_dont_wait_for_a_gateway_thats_down()
+    {
+        await using var foyer = await StartAsync();
+        using var alex = await foyer.SignInAsync("alex");
+        foyer.Gateway.Listing = ct => Task.Delay(Timeout.Infinite, ct);
+        var began = System.Diagnostics.Stopwatch.StartNew();
+        var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
+        Assert.InRange(began.Elapsed.TotalSeconds, 0, 4);
+        Assert.Contains("The gateway isn't answering just now", page);
+        Assert.Contains("Far away", page);
     }
 
     [Fact]

@@ -90,15 +90,15 @@ internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offer
 
     public Task HeldAsync(Guid person, ToolFacts facts, CancellationToken ct) => record.RecordAsync(person, AssistantStore.Lumen, facts, AssistantActEntity.Held, ct);
 
-    /// <summary>Search, or what's waiting, in the parts it may look in, now and when the answer began, and no others.</summary>
+    /// <summary>Search, or what's waiting, in the parts it may look in, now and when the answer began, and no others. Marked as an assistant's all the way to the parts, so what they do to answer never asks another model.</summary>
     public async Task<string> AcrossAsync(string? words, Outgoing going, CancellationToken ct)
     {
         var open = (await parts.ForAsync(Http.User, null, ct)).Select(p => p.Id).Where(going.Has).ToHashSet(StringComparer.Ordinal);
         try
         {
             var (found, missing) = words is null
-                ? await home.AttentionAsync(ct) is var a ? (a.Items, a.UnavailableParts) : default
-                : await home.SearchAsync(words, ct) is var s ? (s.Hits, s.UnavailableParts) : default;
+                ? await AsAllowedAsync(AssistantProof.Home, ["ListAttention"], () => home.AttentionAsync(ct)) is var a ? (a.Items, a.UnavailableParts) : default
+                : await AsAllowedAsync(AssistantProof.Home, ["Search"], () => home.SearchAsync(words, ct)) is var s ? (s.Hits, s.UnavailableParts) : default;
             return new JsonObject
             {
                 ["found"] = new JsonArray([.. found.Where(f => open.Contains(f.Part)).Select(f => new JsonObject { ["part"] = f.Part, ["title"] = f.Title, ["detail"] = f.Detail, ["path"] = f.Path })]),
