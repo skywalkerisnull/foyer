@@ -162,6 +162,19 @@ public class TransferRoutesTests
     }
 
     [Fact]
+    public void What_always_came_from_elsewhere_is_not_what_a_side_waits_for_but_stands_in_the_way()
+    {
+        var routes = Learnt((Pay, "TO SAVINGS", Savings, 3));
+        // Learnt from the side that got it: such words on Savings came from Joint.
+        routes.Confirmed(Savings, true, "FROM ROBIN", Joint, 3, Last);
+        var (waiting, robins) = (Row(Pay, 5, -100, "TO SAVINGS", waitsFor: Savings), Row(Savings, 5, 100, "FROM ROBIN"));
+        Assert.Empty(Pairs(routes, waiting, robins));
+        // It may still be the one, so another that would do isn't taken for certain either.
+        Assert.Empty(Pairs(routes, waiting, robins, Row(Savings, 6, 100, "DEPOSIT")));
+        Assert.Single(Pairs(routes, waiting, Row(Savings, 6, 100, "DEPOSIT")));
+    }
+
+    [Fact]
     public void One_side_is_enough_where_the_other_accounts_records_do_not_reach()
     {
         var routes = Learnt((Pay, "TO LOAN", Loan, 3), (Pay, "TO SAVINGS", Savings, 2));

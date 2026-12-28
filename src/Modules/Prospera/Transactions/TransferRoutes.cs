@@ -163,7 +163,7 @@ internal static class RouteMatcher
 
     /// <summary>
     /// Pairs opposite amounts in different accounts, at most three days apart. One whose words are known and never went to the other's account
-    /// isn't a pair. Of what is left, two are linked when <see cref="TransferRoutes.Certain"/> says so. Everything else either could belong to must be as good: in that same account, and with the same words, or words known to go there where
+    /// isn't a pair, or with a side that waits is one only a person makes. Of what is left, two are linked when <see cref="TransferRoutes.Certain"/> says so. Everything else either could belong to must be as good: in that same account, and with the same words, or words known to go there where
     /// this one's are too. Which of those it is then changes nothing that counts.
     /// The nearest dates come first, and each pair that is made may settle another.
     /// </summary>
@@ -215,10 +215,11 @@ internal static class RouteMatcher
                 var (paid, got) = (outgoing.Side, received[i].Side);
                 if (paid.AccountId == got.AccountId || (paid.WaitsFor ?? got.AccountId) != got.AccountId || (got.WaitsFor ?? paid.AccountId) != paid.AccountId) continue;
                 if (outgoing.IsWaiting && received[i].IsWaiting) continue; // Two marks that may be one payment are a person's to join.
-                // Whatever its words say, it may be what a waiting side waits for.
-                if (!outgoing.IsWaiting && !received[i].IsWaiting && (routes.Never(paid, got.AccountId) || routes.Never(got, paid.AccountId))) continue;
+                var elsewhere = routes.Never(paid, got.AccountId) || routes.Never(got, paid.AccountId);
+                // Whatever its words say, it may be what a waiting side waits for: it stands in the way of others, and only a person links it.
+                if (elsewhere && !outgoing.IsWaiting && !received[i].IsWaiting) continue;
                 var (goes, comes) = (routes.Goes(paid, got.AccountId), routes.Goes(got, paid.AccountId));
-                var edge = new Edge(outgoing, received[i], goes, comes, routes.Certain(paid, got));
+                var edge = new Edge(outgoing, received[i], goes, comes, !elsewhere && routes.Certain(paid, got));
                 edges.Add(edge);
                 outgoing.Edges.Add(edge);
                 received[i].Edges.Add(edge);
