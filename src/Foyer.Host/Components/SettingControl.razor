@@ -22,7 +22,8 @@
         </span>
         break;
     case Kind.Number:
-        <input class="box" id="@Input" type="number" name="value" value="@Value" min="@Least" max="@Most" required aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@About" />
+        <input class="box" id="@Input" type="number" name="value" value="@Value" min="@Least" max="@Most" required aria-label="@(Name is null || Measure.Length == 0 ? Name : $"{Name}, {Measure}")" aria-labelledby="@(Name is null && Measure.Length > 0 ? $"{Title} {Input}-unit" : TitledBy)" aria-describedby="@About" />
+        @if (Measure.Length > 0) { <span id="@(Input)-unit">@Measure</span> }
         break;
     case Kind.Duration or Kind.Size when SettingWords.Figure(Value) is { } n:
         var (each, unit) = SettingWords.Unit(Kind == Kind.Size ? Foyer.SettingKind.Size : Foyer.SettingKind.Duration, n, Least, Most);
@@ -44,6 +45,8 @@
     [Parameter, EditorRequired] public IEnumerable<SettingChoice> Choices { get; set; } = [];
     [Parameter] public int Least { get; set; }
     [Parameter] public int Most { get; set; }
+    /// <summary>What a number counts.</summary>
+    [Parameter] public string Measure { get; set; } = "";
     /// <summary>The ids of the control, its name and what's said of it.</summary>
     [Parameter, EditorRequired] public string Input { get; set; } = "";
     [Parameter, EditorRequired] public string Title { get; set; } = "";

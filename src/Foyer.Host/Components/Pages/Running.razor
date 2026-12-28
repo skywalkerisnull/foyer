@@ -16,7 +16,7 @@
         </form>
         <nav class="btns" aria-label="Which settings">
             @if (!view.IsAll) { <a class="btn" href="/running">All settings</a> }
-            <a class="btn" href="/running?show=changed" aria-current="@(view.Changed ? "true" : null)">Said here (@all.Settings.Count(RunningLook.IsChanged))</a>
+            <a class="btn" href="/running?show=changed" aria-current="@(view.Changed ? "true" : null)">Changed here (@all.Settings.Count(RunningLook.IsChanged))</a>
             <a class="btn" href="/running/changes">Past changes</a>
         </nav>
         @if (all.Settings.Where(s => s.Trial is not null).ToList() is { Count: > 0 } tried)
@@ -33,7 +33,7 @@
                 @foreach (var s in waiting) { <a class="li" href="@("/running#" + Uri.EscapeDataString(s.Id))"><span class="grow"><strong>@s.Title</strong><small>@RunningLook.Words(s, s.Value) now, @RunningLook.Words(s, s.AfterRestart) after.</small></span><Icon Name="right" /></a> }
             </section>
         }
-        @if (groups.Count == 0) { <p role="status">@(view.Search is { } q ? $"Nothing here has \u201c{q}\u201d in it." : "Nothing is said here: everything is as built in, or as the server's files or the home have it.")</p> }
+        @if (groups.Count == 0) { <p role="status">@(view.Search is { } q ? $"Nothing here has \u201c{q}\u201d in it." : "Nothing is changed here: everything is as built in, or as the server's files or the home have it.")</p> }
         @foreach (var group in groups)
         {
             <section>

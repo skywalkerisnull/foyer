@@ -361,7 +361,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     /// <param name="subject">Whose, or null for the home's.</param>
     public Task PutBackAsync(Setting setting, string? seen, Asker who, CancellationToken ct, string? subject = null) =>
         WriteAsync([new(setting.Id, subject is null ? From.Household : From.Subject, said => seen is null || said.Value is null || said.Value == seen ? said with { Value = null }
-            : throw new SettingRefusedException($"{setting.Title} was changed to {SettingWords.Of(setting.Kind, said.Value, setting.Choices)} since that page was opened, so it wasn't put back."), null, subject ?? "")], who, ct);
+            : throw new SettingRefusedException($"{setting.Title} was changed to {SettingWords.Of(setting, said.Value)} since that page was opened, so it wasn't put back."), null, subject ?? "")], who, ct);
 
     /// <summary>Everything chosen for a subject that's gone, features this version no longer has among them.</summary>
     public async Task ForgetAsync(string part, string subject, CancellationToken ct)
