@@ -41,8 +41,8 @@ public sealed record Notice(string Title, string Body, string Path, string Tag, 
     public const int LongestAbout = 120;
 }
 
-/// <summary>Someone to tell of a kind of thing: their sign-in's subject, and how long before they want it.</summary>
-public sealed record Listener(string Subject, NotificationLead? Lead);
+/// <summary>Someone to tell of a kind of thing: their sign-in's subject, how long before they want it, and who they are in <see cref="IPeople"/>.</summary>
+public sealed record Listener(string Subject, NotificationLead? Lead, Guid PersonId);
 
 /// <summary>
 /// Tells people things for a part, wherever it runs. People are named by their sign-in's subject, and only those the part is open to are ever told. Each is put on
