@@ -86,7 +86,15 @@
     protected override void OnParametersSet()
     {
         mine = [.. Entries.Where(e => DateOnly.FromDateTime(Start(e)) <= Day && DateOnly.FromDateTime(End(e)) >= Day)];
-        asleep = (int)mine.Where(e => Counts(e, EntryKind.Sleep)).Sum(e => (Clamp(End(e)) - Clamp(Start(e))).TotalMinutes);
+        asleep = (int)mine.Where(e => Counts(e, EntryKind.Sleep)).Sum(Minutes);
+    }
+
+    /// <summary>How much of a sleep was on this day, by the time that passed: a clock put forward or back in the night isn't sleep.</summary>
+    private double Minutes(TimelineEntry e)
+    {
+        var (began, ended) = ((e.StartTime ?? e.Time).ToDateTime(), e.UnderWay ? DateTime.UtcNow : e.Time.ToDateTime());
+        var (first, last) = (LocalTimes.StartOf(Day, Home.Zone), LocalTimes.StartOf(Day.AddDays(1), Home.Zone));
+        return Math.Max(0, ((ended < last ? ended : last) - (began > first ? began : first)).TotalMinutes);
     }
 
     private DateTime Start(TimelineEntry e) => Home.Local(e.StartTime ?? e.Time);
@@ -95,7 +103,7 @@
     private string TimeOf(TimelineEntry e) => e.UnderWay ? "Now" : DateOnly.FromDateTime(End(e)) == Day ? Home.Time(e.Time) : Home.Time(e.StartTime ?? e.Time);
     private string Percent(DateTime at) => ((Clamp(at) - From).TotalDays * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%";
     private string Place(TimelineEntry e) => e.Kind == EntryKind.Sleep
-        ? $"left:{Percent(Start(e))};width:{((Clamp(End(e)) - Clamp(Start(e))).TotalDays * 100).ToString("0.##", CultureInfo.InvariantCulture)}%"
+        ? $"left:{Percent(Start(e))};width:{Math.Max(0, (Clamp(End(e)) - Clamp(Start(e))).TotalDays * 100).ToString("0.##", CultureInfo.InvariantCulture)}%"
         : $"left:{Percent(Start(e))}";
 
     private RenderFragment Track(IEnumerable<TimelineEntry> entries) => @<div class="track">
