@@ -10,7 +10,8 @@ public static class StrongWind
     /// <param name="ahead">Hours.</param>
     public static string Says(HomeWeather? weather, DateTimeOffset now, TimeZoneInfo home, int gust, int ahead)
     {
-        if (weather?.FetchedAt is not { } at || now - at >= HomeWeather.Stale) return "";
+        if (weather is null) return "";
+        weather = weather.Within(HomeWeather.Stale, now);
         // An hour's gust is of the hour before it.
         var strong = weather.Hours.Where(h => h.At > now && h.At <= now.AddHours(ahead) && h.GustKmh >= gust).OrderBy(h => h.At).ToList();
         if (strong.Count == 0) return "";

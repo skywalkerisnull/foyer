@@ -33,6 +33,16 @@ public sealed class StrongWindTests
         Assert.Equal("", StrongWind.Says(null, Now, Home, 60, 24));
     }
 
+    /// <summary>A source can give its days and not its hours: new days don't make the old hours new, nor old days the new hours old.</summary>
+    [Fact]
+    public void Its_the_hours_own_age_that_counts()
+    {
+        HomeWeather Weather(int days, int hours) => new HomeWeather("Mallee Hollow", default, -30.1, 150, Now.AddHours(-days),
+            [new(Now.AddHours(4), null, null, null, null, null, null, 90, null, null, null, null, true, true)], [], [], null, null, "", "", "") { HoursAt = Now.AddHours(-hours) };
+        Assert.Equal("", StrongWind.Says(Weather(0, 7), Now, Home, 60, 24));
+        Assert.StartsWith("Strong wind this afternoon", StrongWind.Says(Weather(7, 0), Now, Home, 60, 24), StringComparison.Ordinal);
+    }
+
     [Fact, Setting("potager.wind_kmh"), Setting("potager.wind_ahead")]
     public void How_strong_and_how_far_ahead_are_the_homes()
     {
