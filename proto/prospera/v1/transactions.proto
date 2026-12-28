@@ -92,7 +92,7 @@ service TransactionService {
     option (google.api.http) = {get: "/v1/transactions/{transaction_id}/otherHalves"};
   }
 
-  // Lists pairs that look like transfers: opposite amounts in different open accounts, at most three days
+  // Lists pairs that look like transfers: opposite amounts in different open accounts, at most three days (unless the household chose otherwise)
   // apart. Newest first. Nothing is linked until it is confirmed.
   rpc ListTransferSuggestions(ListTransferSuggestionsRequest) returns (ListTransferSuggestionsResponse) {
     option (google.api.http) = {get: "/v1/transfers:suggest"};
@@ -155,7 +155,7 @@ service TransactionService {
 
   // Marks one transaction as a transfer to or from another account, and takes its category off. That account's
   // balance doesn't change. For an account with transactions of its own, the other side is waited for: it is
-  // linked when it is there, or arrives within ten days of this one's date, unless two could be it. FAILED_PRECONDITION when this is a
+  // linked when it is there, or arrives within ten days (unless the household chose otherwise) of this one's date, unless two could be it. FAILED_PRECONDITION when this is a
   // transfer already.
   rpc MarkTransferToAccount(MarkTransferToAccountRequest) returns (MarkTransferToAccountResponse) {
     option (google.api.http) = {
@@ -177,7 +177,7 @@ service TransactionService {
   }
 
   // Lists the transfers whose other side should be here by now and isn't, newest first: the other account has records from
-  // more than three days later, or is closed, or ten days have gone by. They count as transfers, whether or not they are.
+  // more days later than a transfer takes, or is closed, or it has waited as long as one does. They count as transfers, whether or not they are.
   rpc ListMissingSides(ListMissingSidesRequest) returns (ListMissingSidesResponse) {
     option (google.api.http) = {get: "/v1/transfers:missing"};
   }
@@ -897,7 +897,7 @@ message PurchaseSet {
 message GetCardPaymentRequest {
   // Its id.
   string id = 1;
-  // Whether to give purchases from 60 days before it to 3 days after, not only the 14 days up to it.
+  // Whether to give purchases from further back and from just after it, not only the days up to it that Prospera looks at.
   bool older = 2;
 }
 

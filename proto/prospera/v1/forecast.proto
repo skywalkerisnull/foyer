@@ -486,11 +486,11 @@ message SetPersonTaxResponse {
 
 // What the forecast assumes. None of it is a prediction.
 message Assumptions {
-  // How far ahead the forecast looks unless another period is chosen: 1, 5, 10 or 30 years.
+  // How far ahead the forecast looks unless another period is chosen: 1, 5, 10 or 30 years, or those the household offers instead.
   int32 years = 1;
-  // How much prices rise a year, in basis points, 0 to 5000. Bills, rent and spending rise by it each 1 July.
+  // How much prices rise a year, in basis points, 0 to 5000. Bills, rent and spending rise by it each 1 July, or on the day the household chose.
   int32 inflation_bp = 2;
-  // How much pay rises a year, in basis points, 0 to 5000, each 1 July.
+  // How much pay rises a year, in basis points, 0 to 5000, on the same day.
   int32 wage_growth_bp = 3;
   // How much property gains a year, in basis points, -5000 to 5000, unless its own terms say otherwise.
   int32 property_growth_bp = 4;
@@ -666,7 +666,7 @@ message ListTaxTablesResponse {
 
 // Asks for a forecast from today.
 message RunForecastRequest {
-  // How far ahead: 1, 5, 10 or 30 years, to the end of that month. The assumptions' own when zero.
+  // How far ahead: 30 years or one the household offers (usually 1, 5, 10 and 30), to the end of that month. The assumptions' own when zero.
   int32 years = 1;
   // What-if scenarios to add, in order. None gives the baseline.
   repeated string scenario_ids = 2;
@@ -1120,7 +1120,7 @@ message ForecastEvent {
 
 // Asks for a forecast's events. The first three fields are the forecast's own.
 message ListForecastEventsRequest {
-  // How far ahead: 1, 5, 10 or 30 years. The assumptions' own when zero.
+  // How far ahead: 30 years or one the household offers (usually 1, 5, 10 and 30). The assumptions' own when zero.
   int32 years = 1;
   // The scenarios it was run with, in order.
   repeated string scenario_ids = 2;
