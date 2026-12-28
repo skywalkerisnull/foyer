@@ -439,6 +439,7 @@ public class ChildrenTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
+        await app.GiveAsync("feeding.clear");
         var second = await SecondAsync(api);
         var day = DateTime.UtcNow.AddDays(-90);
         using (WhoseRecords.Of(second))
