@@ -1,7 +1,7 @@
 @inject Household Home
 @* A day and a time, on the family's clock. *@
 <fieldset aria-describedby="@Time-error">
-    <legend>@Label</legend>
+    <legend>@Label<small data-on></small></legend>
     <div class="when" data-zone="@Home.Zone.Id">
         <input class="box" type="date" name="@Date" value="@Of.Posted[Date]" aria-label="@Label: date" />
         <input class="box" type="time" name="@Time" value="@Of.Posted[Time]" aria-label="@Label: time" aria-invalid="@(Of.Error(Time) is null ? null : "true")" />

@@ -43,6 +43,17 @@ public sealed class Posted(IReadOnlyDictionary<string, string> values)
         return new(fields);
     }
 
+    /// <summary>From a page opened before a box was renamed and asked for something else: what was typed there, and what it was opened with, as the new one has it.</summary>
+    public Posted Renamed(string was, string now, Func<string, string> as_)
+    {
+        if (!Has(was) || Has(now)) return this;
+        var fields = new Dictionary<string, string>(values) { [now] = as_(this[was]) };
+        fields.Remove(was);
+        if (Before() is var before && before.Has(was)) fields["opened"] = System.Text.Json.JsonSerializer.Serialize(before.Renamed(was, now, as_).values);
+        return new(fields);
+    }
+
+    private readonly IReadOnlyDictionary<string, string> values = values;
     private IEnumerable<string> Fields => values.Keys;
     public bool Has(string field) => values.ContainsKey(field);
 

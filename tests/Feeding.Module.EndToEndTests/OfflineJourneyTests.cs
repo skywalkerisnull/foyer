@@ -89,6 +89,29 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         Assert.Equal([egg], (await after.GetAsync<ListReactionsResponse>("reactions")).Reactions.Single().FoodIds);
     }
 
+    /// <summary>A browser can't say what's wrong with a box that's folded away: Save would do nothing, and not say why.</summary>
+    [Fact]
+    public async Task A_mistake_in_what_is_folded_opens_it()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var egg = await api.FoodAsync("Egg");
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + $"feeding/log/solids?food={egg.Id}&date={DateTime.UtcNow:yyyy-MM-dd}");
+        var time = page.Locator("[name=time]");
+        await page.GetByText("Add more, or change the time").ClickAsync();
+        await time.FillAsync("");
+        await page.GetByText("Add more, or change the time").ClickAsync();
+        await Expect(time).ToBeHiddenAsync();
+        visit.Away = true;
+        await app.GoAsync();
+        await page.EvaluateAsync("() => foyer.wentOffline()");
+        await Button(page, "Save").ClickAsync();
+        await Expect(time).ToBeVisibleAsync();
+        Assert.NotEqual("", await time.EvaluateAsync<string>("box => box.validationMessage"));
+    }
+
     [Fact]
     public async Task Two_feeds_logged_from_the_same_saved_page_are_two_feeds_at_their_own_times()
     {

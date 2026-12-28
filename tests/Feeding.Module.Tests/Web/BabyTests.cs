@@ -61,18 +61,27 @@ public class BabyTests(Containers containers)
         var page = await browser.PageAsync("/feeding/baby");
         Assert.Contains("There's no date of birth yet", Browsing.Words(page));
 
-        using var wrong = await browser.SubmitAsync(page, "baby", ("name", "Wren"), ("birth_date", Born(-9)), ("birth_weight_kg", "lots"));
+        using var wrong = await browser.SubmitAsync(page, "baby", ("name", "Wren"), ("birth_date", Born(-9)), ("birth_weight_g", "lots"));
         var said = Browsing.Words(await wrong.Content.ReadAsStringAsync(Ct));
-        Assert.Contains("Enter a number of kg.", said);
+        Assert.Contains("Enter a number of g.", said);
 
         await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 6.1, Time = Rest.Ago(48) });
-        using var saved = await browser.SubmitAsync(page, "baby", ("name", "Wren"), ("birth_date", Born(45, "Australia/Sydney")), ("sex", "1"), ("birth_weight_kg", "3,4 kg"), ("notes", "Eczema"));
+        using var saved = await browser.SubmitAsync(page, "baby", ("name", "Wren"), ("birth_date", Born(45, "Australia/Sydney")), ("sex", "1"), ("birth_weight_g", "3400 g"), ("notes", "Eczema"));
         Assert.Equal("/feeding/baby?done=saved", saved.Headers.Location!.PathAndQuery);
         var words = Browsing.Words(await browser.PageAsync("/feeding/baby?done=saved"));
         Assert.Contains("Wren", words);
         Assert.Contains("6 weeks, 3 days old", words);
         Assert.Contains("6.1 kg", words);
         Assert.Contains("2.7 kg since birth", words);
+        Assert.Equal(3.4, (await api.GetAsync<Baby>("baby")).BirthWeightKg);
+        var details = await browser.PageAsync("/feeding/baby");
+        Assert.Equal("3400", Browsing.Form(details, "baby").Fields["birth_weight_g"]);
+        using (var heavy = await browser.SubmitAsync(details, "baby", ("birth_weight_g", "9000"))) Assert.Contains("Use 300 to 8000 g.", Browsing.Words(await heavy.Content.ReadAsStringAsync(Ct)));
+        // A page opened while it was asked in kg still says kg.
+        var before = Browsing.Form(details, "baby");
+        var fields = before.Fields.Where(f => f.Key != "birth_weight_g").Append(new("birth_weight_kg", "3.45"));
+        using (var old = await browser.PostAsync(before.Action, new FormUrlEncodedContent(fields), Ct)) Assert.Equal(HttpStatusCode.Redirect, old.StatusCode);
+        Assert.Equal(3.45, (await api.GetAsync<Baby>("baby")).BirthWeightKg);
 
         // Someone else's change to another thing meanwhile is put with this one, and shown before it's saved.
         var mine = await browser.PageAsync("/feeding/baby");
@@ -84,12 +93,29 @@ public class BabyTests(Containers containers)
         Assert.Contains("This changed while you had it open", shown);
         using (await browser.SubmitAsync(shown, "baby")) { }
         var after = await api.GetAsync<Baby>("baby");
-        Assert.Equal(("Wren Rose", "Eczema, and egg", 3.4), (after.Name, after.Notes, after.BirthWeightKg));
+        Assert.Equal(("Wren Rose", "Eczema, and egg", 3.45), (after.Name, after.Notes, after.BirthWeightKg));
+
+        // So is a weight from a page that asked for kilograms, with what it was opened with.
+        var kept = Browsing.Form(await browser.PageAsync("/feeding/baby"), "baby").Fields;
+        now = await api.GetAsync<Baby>("baby");
+        now.Notes = "Eczema only";
+        await api.PutAsync<Baby>("baby", now);
+        var opened = System.Text.Json.Nodes.JsonNode.Parse(kept["opened"])!.AsObject();
+        opened.Remove("birth_weight_g");
+        opened["birth_weight_kg"] = "3.45";
+        using var older = await browser.PostAsync("/feeding/baby", new FormUrlEncodedContent(kept.Where(f => f.Key is not ("birth_weight_g" or "opened"))
+            .Append(new("birth_weight_kg", "3.52")).Append(new("opened", opened.ToJsonString()))), Ct);
+        shown = await older.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("This changed while you had it open", shown);
+        Assert.Equal("3520", Browsing.Form(shown, "baby").Fields["birth_weight_g"]);
+        using (await browser.SubmitAsync(shown, "baby")) { }
+        after = await api.GetAsync<Baby>("baby");
+        Assert.Equal(("Eczema only", 3.52), (after.Notes, after.BirthWeightKg));
 
         // Who may only look reads them, and has no form.
         await AccessTests.LeaveAsync(app, browser, "feeding.log");
         var look = await browser.PageAsync("/feeding/baby");
-        Assert.Contains("and egg", look);
+        Assert.Contains("Eczema only", look);
         Assert.DoesNotContain("name=\"birth_date\"", look);
         using var refused = await browser.SubmitAsync(mine, "baby", ("name", "No"));
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
