@@ -51,8 +51,9 @@ public sealed class SettingsCascadeTests(Services services)
         using var robin = await foyer.SignInAsync("child-robin");
         await foyer.StopOneAsync("alpha");
         // Counting comes to just the version the front has seen, of tables that are gone: it isn't to think there's no news.
+        // The version first, as the front does when it looks: otherwise each can wait for the other.
         await AskAsync(foyer, $"""
-            TRUNCATE home.setting_values, home.setting_changes, home.settings_version;
+            TRUNCATE home.settings_version, home.setting_values, home.setting_changes;
             INSERT INTO home.settings_version (id, version, began) VALUES (1, {Reader(foyer, "foyer").Kept.Version - 1}, gen_random_uuid());
             UPDATE home.settings SET value = '6', changed_by = (SELECT id FROM home.people WHERE subject = 'alex'), changed_at = '2026-12-01T08:00Z' WHERE id = 'alpha.seats';
             INSERT INTO home.settings (id, value, changed_by, changed_at) SELECT 'alpha.seats', '6', id, '2026-12-01T08:00Z' FROM home.people WHERE subject = 'alex' ON CONFLICT DO NOTHING;
