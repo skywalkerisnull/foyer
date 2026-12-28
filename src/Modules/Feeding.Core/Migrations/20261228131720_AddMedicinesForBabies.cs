@@ -62,9 +62,12 @@ public partial class _20261228131720_AddMedicinesForBabies : Migration
             INSERT INTO "MedicinesForBabies" ("BabyId", "MedicineId", "Given", "CreatedAt")
             SELECT b."Id", m."Id", m."IsActive", coalesce(m."UpdatedAt", m."CreatedAt") FROM "Babies" b CROSS JOIN "Medicines" m ORDER BY b."Id", m."Id";
             """);
-        migrationBuilder.DropColumn(name: "IsActive", table: "Medicines");
+        // The old column stays as it was, though nothing here reads it, so that the version before this one still runs on these tables. A later
+        // migration takes it away. The default is for medicines added from now on, which don't say. Going back loses what was said for one child
+        // since: a medicine stopped by this version shows as given again, and one child's own limits and notes aren't seen, only the usual ones.
+        migrationBuilder.Sql("""ALTER TABLE "Medicines" ALTER COLUMN "IsActive" SET DEFAULT true""");
     }
 
-    /// <summary>Which child has which has nowhere to go in the old shape, so it isn't taken away.</summary>
-    protected override void Down(MigrationBuilder migrationBuilder) => throw new NotSupportedException("Restore the backup from before it instead.");
+    /// <summary>The version before runs on this as it is. Which child has which has nowhere to go in the old shape, so it isn't taken away.</summary>
+    protected override void Down(MigrationBuilder migrationBuilder) => throw new NotSupportedException("The version before runs on these tables as they are: leave them.");
 }

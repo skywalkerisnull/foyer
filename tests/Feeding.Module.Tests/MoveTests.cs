@@ -269,7 +269,10 @@ public class MoveTests(Containers containers)
         Assert.Equal(["0"], await ReadAsync(database, """SELECT count(*) FROM "MedicinesForBabies" f JOIN "Medicines" m ON m."Id" = f."MedicineId" WHERE f."CreatedAt" > coalesce(m."UpdatedAt", m."CreatedAt")"""));
         Assert.Equal(medicines, await ReadAsync(database, Rest));
         Assert.Equal(doses, await ReadAsync(database, """SELECT concat_ws('|', "Id", "MedicineId", "IsDeleted") FROM "MedicationDoses" ORDER BY "Id" """));
-        Assert.Equal(["0"], await ReadAsync(database, "SELECT count(*) FROM information_schema.columns WHERE column_name = 'IsActive'"));
+        // Going back a version needs no backup: what it read is there as it was, and what this one adds goes in and is given.
+        db.Medicines.Add(new() { Name = "Added since", IntervalHours = 4 });
+        await db.SaveChangesAsync(Ct);
+        Assert.Equal(["Given|true", "Stopped|false", "Deleted, given|true", "Deleted, stopped|false", "Added since|true"], await ReadAsync(database, """SELECT concat_ws('|', "Name", "IsActive"::text) FROM "Medicines" ORDER BY "Id" """));
     }
 
     /// <summary>The app's own services, but for the module's logger.</summary>
