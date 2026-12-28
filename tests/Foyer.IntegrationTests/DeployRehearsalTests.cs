@@ -61,6 +61,9 @@ public sealed class DeployRehearsalTests(Services services)
                 await old.LetInAsync(Alex, alex);
                 open = await old.BrowserAsync(Sam);
                 await UseEveryPartAsync(a, s, sam);
+                // Alex opens Mise, where someone of their name from another sign-in provider is still. Sam hasn't opened it yet.
+                await LeaveInMiseAsync(data);
+                Assert.Equal(("Alex 2", Alex.Subject), await OpenMiseAsync(a, data));
                 await SentAsync(a, HttpMethod.Put, "/v1/settings/mise.coles", new { value = "true" });
                 await SentAsync(a, HttpMethod.Patch, "/v1/time-zone", new { chosen = "Australia/Perth" });
                 await SentAsync(s, HttpMethod.Put, "/v1/people/me/settings/home.week_starts", new { value = "Sunday" });
@@ -76,6 +79,8 @@ public sealed class DeployRehearsalTests(Services services)
             }
 
             rows = await RowsAsync(data);
+            var leftover = await SqlAsync(data, Leftover);
+            Assert.NotEqual("", leftover);
             // From ADR-0014's step 1 on, a version keeps whose each sign-in is, by issuer and lasting id. Before that, it's filled in on the way forward.
             var kept = await SqlAsync(data, "SELECT to_regclass('home.sign_ins')::text") != "";
             await NobodyTwiceAsync(data, prospera: kept ? "0" : "not known yet");
@@ -91,6 +96,11 @@ public sealed class DeployRehearsalTests(Services services)
                 Assert.Equal("2", await SqlAsync(data, $"SELECT count(*) FROM home.sign_ins WHERE issuer = '{services.LikeEntra}' AND (person_id, object_id) IN (('{alex}', '{Alex.ObjectId}'), ('{sam}', '{Sam.ObjectId}'))"));
                 await NobodyElseAsync(now, data, alex, sam, robin);
 
+                // Sam opens Mise for the first time, and so does another Alex: each is someone new there.
+                using (var first = await now.ApiAsync(Sam)) Assert.Equal(("Sam", Sam.Subject), await OpenMiseAsync(first, data));
+                using (var first = await now.ApiAsync(AnotherAlex)) Assert.Equal(("Alex 3", AnotherAlex.Subject), await OpenMiseAsync(first, data));
+                await OnlyInMiseAsync(data, leftover);
+
                 // Something said while this version runs, for the one before to find.
                 using var a = await now.ApiAsync(Alex);
                 using var s = await now.ApiAsync(Sam);
@@ -102,6 +112,7 @@ public sealed class DeployRehearsalTests(Services services)
             }
 
             rows = await RowsAsync(data);
+            await OnlyInMiseAsync(data, leftover);
             await NobodyTwiceAsync(data, prospera: "0");
 
             // Back a version, on the database as this one left it. They add a child, and Jo signs in for the first time.
@@ -142,12 +153,39 @@ public sealed class DeployRehearsalTests(Services services)
                 using var a = await now.ApiAsync(Alex);
                 Assert.Equal("false", await ColesAsync(a));
                 Assert.Equal("8", await SqlAsync(data, "SELECT count(*) FROM home.people"));
+                using var j = await now.ApiAsync(Jo);
+                Assert.Equal(("Jo", Jo.Subject), await OpenMiseAsync(j, data));
+                await OnlyInMiseAsync(data, leftover);
             }
         }
         finally
         {
             keys.Delete(true);
         }
+    }
+
+    /// <summary>A username typed at the mock provider Mise once signed in with. Foyer has never seen it.</summary>
+    private const string TypedOnce = "alex t 1", Leftover = $"SELECT to_jsonb(p)::text FROM mise.people p WHERE subject = '{TypedOnce}'";
+
+    /// <summary>Someone in Mise's copy whom only the mock provider knew, there before anyone else and with Alex's first name. Anyone may still be linked to them by name, if nobody was.</summary>
+    private static Task<string> LeaveInMiseAsync(NpgsqlDataSource data) => SqlAsync(data, $"""
+        INSERT INTO mise.people (id, name, name_key, role, portion, allergies, dislikes, avatar_colour, subject, subject_name, claimable_by_name, created_at, updated_at)
+        VALUES (gen_random_uuid(), 'Alex', 'alex', 1, 1, ARRAY['peanuts'], ARRAY[]::text[], 1, '{TypedOnce}', '{TypedOnce}', true, now() - interval '9 days', now() - interval '9 days')
+        """);
+
+    /// <summary>What Mise calls whoever opens it, and by which subject it knows them.</summary>
+    private static async Task<(string Name, string Subject)> OpenMiseAsync(HttpClient who, NpgsqlDataSource data)
+    {
+        var me = await SentAsync(who, HttpMethod.Post, "/mise/v1/people:claim", new { });
+        return (me.GetProperty("name").GetString()!, await SqlAsync(data, $"SELECT subject FROM mise.people WHERE id = '{Id(me)}'"));
+    }
+
+    /// <summary>The one left in Mise is there as they were, nobody has become them, and Foyer knows nothing of them.</summary>
+    private static async Task OnlyInMiseAsync(NpgsqlDataSource data, string leftover)
+    {
+        Assert.Equal(leftover, await SqlAsync(data, Leftover));
+        Assert.Equal("0", await SqlAsync(data, $"SELECT (SELECT count(*) FROM home.people WHERE subject = '{TypedOnce}') + (SELECT count(*) FROM home.sign_ins WHERE subject = '{TypedOnce}')"));
+        Assert.Equal("0", await SqlAsync(data, $"SELECT count(*) FROM home.people h JOIN mise.people m ON m.id = h.id WHERE m.subject = '{TypedOnce}'"));
     }
 
     /// <summary>Alex, who's in Prospera, lets Sam in too, and something is written in each part.</summary>
@@ -232,7 +270,7 @@ public sealed class DeployRehearsalTests(Services services)
         Assert.Equal("", await SqlAsync(data, $"SELECT subject FROM home.people WHERE id = '{robin}'"));
     }
 
-    /// <summary>What <c>deploy/check-people.sh</c> would say: every count as it should be.</summary>
+    /// <summary>What <c>deploy/check-people.sh</c> would say: every count as it should be, but for the one only Mise knows.</summary>
     /// <param name="prospera">What it says of the sign-ins Prospera knows.</param>
     private static async Task NobodyTwiceAsync(NpgsqlDataSource data, string prospera)
     {
@@ -243,7 +281,8 @@ public sealed class DeployRehearsalTests(Services services)
         {
             var (says, count, should) = (reader.GetString(0), reader.GetString(1), reader.GetString(2));
             if (says.Contains("Prospera", StringComparison.Ordinal)) Assert.Equal(prospera, count);
-            if (should.Length > 0 && count != "not known yet" && should != "should be " + count) odd.Add(says);
+            if (says == "Subjects Mise knows and Foyer doesn't") Assert.Equal("1", count);
+            else if (should.Length > 0 && count != "not known yet" && should != "should be " + count) odd.Add(says);
         }
 
         Assert.Empty(odd);
