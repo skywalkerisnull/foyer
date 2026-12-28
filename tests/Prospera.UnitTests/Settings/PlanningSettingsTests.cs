@@ -139,7 +139,9 @@ public class PlanningSettingsTests
         Server.Transactions.Candidate[] sides = [new(Guid.NewGuid(), Everyday, new(2026, 12, 1), -500_00), new(Guid.NewGuid(), Savings, new(2026, 12, 6), 500_00)];
 
         Assert.Empty(TransferMatcher.Suggest(sides, Usual.Transfers.DaysApart));
-        Assert.Single(TransferMatcher.Suggest(sides, TransferRules.Of(With(ProsperaSettings.TransferApart, 5)).DaysApart));
+        // Further apart than usual, so "Confirm all" leaves it to be confirmed by itself.
+        Assert.False(Assert.Single(TransferMatcher.Suggest(sides, TransferRules.Of(With(ProsperaSettings.TransferApart, 5)).DaysApart)).Unambiguous);
+        Assert.True(Assert.Single(TransferMatcher.Suggest([sides[0], sides[1] with { Date = new(2026, 12, 4) }], 5)).Unambiguous);
         Assert.Equal(5, PaymentMatch.Of(With(ProsperaSettings.TransferApart, 5)).DaysApart);
     }
 

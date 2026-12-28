@@ -27,7 +27,10 @@ public sealed record SuggestionGroup(IReadOnlySet<Guid> Outs, IReadOnlySet<Guid>
 /// <summary>Finds pairs that look like transfers between accounts.</summary>
 public static class TransferMatcher
 {
-    /// <summary>Every pair with opposite amounts in different accounts, at most so many days apart; the newest money out first.</summary>
+    /// <summary>
+    /// Every pair with opposite amounts in different accounts, at most so many days apart; the newest money out first. One further apart than usual is never unambiguous: those are confirmed one at a
+    /// time, as each teaches where such words go.
+    /// </summary>
     /// <param name="candidates">What isn't a transfer yet.</param>
     /// <param name="daysApart">How far apart the two may be.</param>
     /// <param name="rivalDays">In how many days another that fits makes one ambiguous, when that is more.</param>
@@ -44,7 +47,7 @@ public static class TransferMatcher
         return
         [
             .. pairs.Where(p => Math.Abs(p.In.Date.DayNumber - p.Out.Date.DayNumber) <= daysApart).Select(p => new Suggestion(
-                p.Out.Id, p.In.Id, uses[p.Out.Id] == 1 && uses[p.In.Id] == 1 && !p.Out.Undone && !p.In.Undone, p.Out.Undone || p.In.Undone, p.Out.Sorted && p.In.Sorted)),
+                p.Out.Id, p.In.Id, Math.Abs(p.In.Date.DayNumber - p.Out.Date.DayNumber) <= TransferRules.Usually.DaysApart && uses[p.Out.Id] == 1 && uses[p.In.Id] == 1 && !p.Out.Undone && !p.In.Undone, p.Out.Undone || p.In.Undone, p.Out.Sorted && p.In.Sorted)),
         ];
     }
 

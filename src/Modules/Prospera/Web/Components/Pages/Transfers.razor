@@ -131,7 +131,7 @@ else
         {
             <section class="part" id="clear">
                 <div class="part-head">
-                    <h2>@(clear.Count == 1 ? "1 clear match" : $"{clear.Count} clear matches")<Explain Label="What a clear match is">Opposite amounts in two accounts, within @SpanText.Days(Home.Get(ProsperaSettings.TransferApart)) of each other. Confirming takes their categories off. Unlinking gives them back.</Explain></h2>
+                    <h2>@(clear.Count == 1 ? "1 clear match" : $"{clear.Count} clear matches")<Explain Label="What a clear match is">Opposite amounts in two accounts, within @SpanText.Days(Math.Min(Home.Get(ProsperaSettings.TransferApart), ProsperaSettings.TransferApart.Usually())) of each other. Confirming takes their categories off. Unlinking gives them back.</Explain></h2>
                     @if (clear.Count > 1)
                     {
                         @if (State.MayChange)
@@ -395,9 +395,12 @@ else
         {
             (> 0, > 0) => $"The money out also fits {Others(ins, "deposit")}, and the money in also fits {Others(outs, "payment")}.",
             (> 0, _) => $"The money out also fits {Others(ins, "deposit")}.",
-            _ => $"The money in also fits {Others(outs, "payment")}.",
+            (_, > 0) => $"The money in also fits {Others(outs, "payment")}.",
+            _ when DaysApart(pair) > ProsperaSettings.TransferApart.Usually() => $"The two are {SpanText.Days(DaysApart(pair))} apart, which is more than usual.",
+            _ => "Another that fits is a little further off.",
         };
 
+        static int DaysApart(TransferSuggestion pair) => Math.Abs(pair.Incoming.Date.ToDay().DayNumber - pair.Outgoing.Date.ToDay().DayNumber);
         static string Others(int count, string word) => count == 1 ? $"1 other {word}" : $"{count} other {word}s";
     }
 }

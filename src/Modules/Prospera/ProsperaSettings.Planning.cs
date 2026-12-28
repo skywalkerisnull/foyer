@@ -55,7 +55,7 @@ internal static partial class ProsperaSettings
         "Payments that come regularly are suggested as a bill when their amounts are this alike. Higher suggests more, such as weekly shopping.", 25, 20, 50)) with { Measure = "%", Group = Recurring };
 
     public static readonly Setting<int> TransferApart = Homes(Setting.Number("prospera.transfer_apart", Section + nameof(TransferApart), "The two sides of a transfer can be apart by",
-        "How far apart the two banks can date one transfer. More days suggest more. " + Alone, 3, 2, 6)) with { Measure = "days", Group = Transfers };
+        "How far apart the two banks can date one transfer. More days suggest more, and those further apart than usual are confirmed one at a time. " + Alone, 3, 2, 6)) with { Measure = "days", Group = Transfers };
 
     public static readonly Setting<int> TransferWaits = Homes(Setting.Number("prospera.transfer_waits", Section + nameof(TransferWaits), "Money can take this long to arrive",
         "When only one side of a transfer is here, how long Prospera looks for the other. With shared spending, fewer days than usual can also alter what budgets owed each other in past weeks. "
@@ -72,7 +72,7 @@ internal static partial class ProsperaSettings
         "How far back it looks when you ask for older purchases.", 60, 30, 120)) with { Measure = "days", Group = Transfers };
 
     public static readonly Setting<int> SettleAfter = Homes(Setting.Number("prospera.settle_after", Section + nameof(SettleAfter), "A purchase can show up after its payment by",
-        "Cards can date a purchase a few days after you paid for it.", 3, 0, 6)) with { Measure = "days", Group = Transfers };
+        "Cards can date a purchase a few days after you paid for it. With shared spending, a change can also alter what budgets owed each other in past weeks.", 3, 0, 6)) with { Measure = "days", Group = Transfers };
 
     // Thirty years is as far as the engine is asked for anything, and what its memory is measured by.
     public static readonly Setting<IReadOnlyList<int>> Horizons = Homes(Setting.Numbers("prospera.horizons", Section + nameof(Horizons), "Forecasts can look ahead",

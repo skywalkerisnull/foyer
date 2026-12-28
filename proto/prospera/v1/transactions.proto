@@ -108,7 +108,7 @@ service TransactionService {
     };
   }
 
-  // Links every suggested pair in which neither transaction could belong to another pair.
+  // Links every suggested pair in which neither transaction could belong to another pair, and that is no further apart than usual.
   rpc LinkUnambiguousTransfers(LinkUnambiguousTransfersRequest) returns (LinkUnambiguousTransfersResponse) {
     option (google.api.http) = {
       post: "/v1/transfers:linkUnambiguous"
@@ -605,7 +605,7 @@ message TransferSuggestion {
   Transaction outgoing = 1;
   // The one that put it in.
   Transaction incoming = 2;
-  // Whether neither could belong to another pair, so LinkUnambiguousTransfers links it.
+  // Whether neither could belong to another pair and they are no further apart than usual, so LinkUnambiguousTransfers links it.
   bool unambiguous = 3;
   // Whether a person undid a link of either, so Prospera leaves it to a person.
   bool undone = 4;

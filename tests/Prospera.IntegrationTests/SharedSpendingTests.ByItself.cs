@@ -117,6 +117,9 @@ public partial class SharedSpendingTests
         Assert.Equal(0, (await ImportAsync(month, month.SamCard, (new(2026, 12, 6), 300_00, "PAYMENT THANKS"))).LinkedCount);
 
         var found = Assert.Single(await month.Api.ListTransferSuggestionsAsync(Ct));
+        Assert.False(found.Unambiguous);
+        using (var browser = await BrowserAsync(month)) Assert.Contains("The two are 5 days apart, which is more than usual.", await browser.GetStringAsync("/prospera/transfers", Ct), StringComparison.Ordinal);
+        Assert.Equal(0, await month.Api.LinkUnambiguousTransfersAsync(Ct));
         await month.Api.LinkTransferAsync(new() { OutId = found.Outgoing.Id, InId = found.Incoming.Id }, Ct);
         // From then on it teaches as any that a person confirmed.
         await ImportAsync(month, month.Scene.Everyday, (new(2026, 12, 14), -310_00, "TO VISA"));
