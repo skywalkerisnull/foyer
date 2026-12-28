@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Tablinum.Contracts.Upkeep.V1;
 using Tablinum.Infrastructure;
+using Tablinum.Upkeep;
 
 namespace Tablinum.Web;
 
@@ -16,7 +17,7 @@ internal sealed class HouseAttention(TablinumClient api) : IAttention
     internal static IReadOnlyList<AttentionItem> For(GetOverviewResponse now, bool keepsThings, bool setsUpkeep)
     {
         var today = Text.Date(now.Today)!.Value;
-        var items = now.Due.Select(j => new AttentionItem(j.Name, $"{j.ThingName}. {(j.NextDue == now.Today ? $"{Text.Often(j.Schedule)}. {Text.LastDone(j.LastDone, today)}" : Text.Due(j.NextDue, today))}", $"/tablinum/upkeep/{j.Id}", "How", j.NextDue)).ToList();
+        var items = now.Due.Select(j => new AttentionItem(j.Name, $"{j.ThingName}. {(j.NextDue == now.Today ? $"{Text.Often(j.Schedule)}. {Text.LastDone(j.LastDone, today)}" : Text.Due(j.NextDue, today))}", $"/tablinum/upkeep/{j.Id}", "How", j.NextDue, Reminders.About(j.Id))).ToList();
         // The title is part of which one it is (AttentionItem.Occasion), so "tomorrow" goes in the detail.
         if (keepsThings) items.AddRange(now.WarrantiesEnding.Select(w => new AttentionItem($"{w.ThingName}: warranty ends {Text.PlainDay(w.Until)}",
             Text.Day(w.Until, today) is ("today" or "tomorrow") and var soon ? $"That's {soon}. Anything not right with it is best raised before then" : "Anything not right with it is best raised before then", $"/tablinum/things/{w.ThingId}", Occasion: w.Until)));

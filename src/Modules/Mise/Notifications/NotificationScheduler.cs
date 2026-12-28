@@ -36,8 +36,8 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
 
     private async Task<int> StartByAsync(DateTimeOffset now, DateOnly today, TimeZoneInfo zone, CancellationToken ct)
     {
-        var haveOn = await listeners.OfAsync(NotificationKinds.StartBy, ct);
-        if (haveOn.Count == 0) return 0;
+        var listening = await listeners.OfAsync(NotificationKinds.StartBy, ct);
+        if (listening.Count == 0) return 0;
         var meals = await db.MealEntries.AsNoTracking().Include(m => m.Eaters).Include(m => m.Cooks).Include(m => m.FreezerBatch)
             .Where(m => m.Date >= today && m.Date <= today.AddDays(1) && m.Status == Planned && !m.Cooked && m.WithEntryId == null
                 // A freezer meal is started by the recipe that finishes it; with none there's nothing to start.
@@ -47,6 +47,8 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
                 && !db.CookSessions.Any(s => s.MealEntryId == m.Id && s.State == CookSessionEntity.Active))
             .AsSplitQuery()
             .ToListAsync(ct);
+        // Long since on the table: whatever it took, it was to be started before then. Said first, as working one out is most of this round's work.
+        meals.RemoveAll(m => ServeTimes.At(m.Date, m.ServeTime!.Value, zone) + NotificationRules.Grace(NotificationKinds.StartBy) < now);
         if (meals.Count == 0) return 0;
         var eating = await servings.ResolveAsync(meals, ct);
         var sent = 0;
@@ -63,9 +65,9 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
                 var payload = headsUp
                     ? new Notice($"Start {title} in 15 minutes", $"Start by {first.Time}{(what.Length > 0 ? $": {what}" : "")}. Eat at {NotificationRules.Clock(serve, zone)}.", "/mise/cook", $"start-{meal.Id}")
                     : new Notice($"Time to start {title}", $"{(what.Length > 0 ? what + ". " : "")}Eat at {NotificationRules.Clock(serve, zone)}.", "/mise/cook", $"start-{meal.Id}");
-                foreach (var person in NotificationRules.Recipients([.. meal.Cooks.Select(c => c.PersonId)], haveOn.Keys))
+                foreach (var person in NotificationRules.Recipients([.. meal.Cooks.Select(c => c.PersonId)], listening.Keys))
                 {
-                    if (await listeners.SendOnceAsync(haveOn[person], NotificationKinds.StartBy, meal.Id.ToString(), NotificationRules.ByTheClock(due, zone), payload, ct)) sent++;
+                    if (await listeners.SendOnceAsync(listening[person], NotificationKinds.StartBy, meal.Id.ToString(), NotificationRules.ByTheClock(due, zone), payload, ct)) sent++;
                 }
             }
         }
@@ -104,8 +106,8 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
 
     private async Task<int> ThawAsync(DateTimeOffset now, DateOnly today, TimeZoneInfo zone, CancellationToken ct)
     {
-        var haveOn = await listeners.OfAsync(NotificationKinds.Thaw, ct);
-        if (haveOn.Count == 0) return 0;
+        var listening = await listeners.OfAsync(NotificationKinds.Thaw, ct);
+        if (listening.Count == 0) return 0;
         var meals = await db.MealEntries.AsNoTracking().Include(m => m.Cooks).Include(m => m.With).ThenInclude(w => w!.Cooks)
             .Where(m => m.Date >= today && m.Date <= today.AddDays(NotificationLead.MaxDays) && m.Status == Planned && !m.Cooked
                 && m.Kind == (short)MealKind.Freezer)
@@ -118,15 +120,15 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
             // A dish is cooked by its meal's cooks.
             var cooks = (meal.With?.Cooks ?? meal.Cooks).Select(c => c.PersonId).ToList();
             var mealStart = ServeTimes.At(meal.Date, TimeOnly.MinValue, zone);
-            foreach (var person in NotificationRules.Recipients(cooks, haveOn.Keys))
+            foreach (var person in NotificationRules.Recipients(cooks, listening.Keys))
             {
-                var due = NotificationRules.ThawAt(meal.Date, haveOn[person].Lead ?? NotificationKinds.Thaw.Lead!, zone);
+                var due = NotificationRules.ThawAt(meal.Date, listening[person].Lead ?? NotificationKinds.Thaw.Lead!, zone);
                 // Past the meal's own day it's too late to thaw it.
                 if (!NotificationRules.IsDue(due, now, NotificationRules.Grace(NotificationKinds.Thaw)) || now >= mealStart.AddDays(1)) continue;
                 var payload = new Notice($"Move the {NotificationRules.InSentence(meal.Title)} to the fridge",
                     $"It's for {NotificationRules.When(meal.Date, (MealSlot)meal.Slot, today)}, so it has time to thaw.",
                     $"/mise/plan/{Weeks.ToText(Weeks.StartOf(meal.Date))}/day/{Weeks.ToText(meal.Date)}", $"thaw-{meal.Id}");
-                if (await listeners.SendOnceAsync(haveOn[person], NotificationKinds.Thaw, meal.Id.ToString(), NotificationRules.ByTheClock(due, zone), payload, ct)) sent++;
+                if (await listeners.SendOnceAsync(listening[person], NotificationKinds.Thaw, meal.Id.ToString(), NotificationRules.ByTheClock(due, zone), payload, ct)) sent++;
             }
         }
 
@@ -135,8 +137,8 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
 
     private async Task<int> CookingAsync(DateTimeOffset now, TimeZoneInfo zone, CancellationToken ct)
     {
-        var haveOn = await listeners.OfAsync(NotificationKinds.CookTimers, ct);
-        if (haveOn.Count == 0) return 0;
+        var listening = await listeners.OfAsync(NotificationKinds.CookTimers, ct);
+        if (listening.Count == 0) return 0;
         var grace = NotificationRules.Grace(NotificationKinds.CookTimers);
         var since = now - grace;
         var sent = 0;
@@ -158,30 +160,38 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
                 continue; // gone meanwhile
             }
 
+            var told = sent;
             var url = $"/mise/cook/sessions/{session.Id}";
-            var recipients = NotificationRules.Recipients(cooksOf[session.Id], haveOn.Keys);
+            var recipients = NotificationRules.Recipients(cooksOf[session.Id], listening.Keys);
             foreach (var timer in session.Timers.Where(t => t.State == CookSessionTimerEntity.Running && t.EndsAt is { } end && end > since && end <= now))
             {
                 var label = timer.Label.Length > 0 ? timer.Label
                     : timer.StepNumber is { } n && n >= 1 && n <= plan.Steps.Count ? $"Step {n}" : "A timer";
                 var step = timer.StepNumber is { } s && s >= 1 && s <= plan.Steps.Count ? plan.Steps[s - 1].Text : "";
-                var payload = new Notice($"{label} is done", step.Length > 0 ? step : RecipeTitle(plan), url, $"timer-{timer.Id}");
+                var payload = new Notice($"{label} is done", step.Length > 0 ? step : RecipeTitle(plan), url, $"timer-{timer.Id}", CookNotices.About(session.Id), CookNotices.Timer(timer.Id, timer.EndsAt!.Value));
+                var before = sent;
                 foreach (var person in recipients)
                 {
-                    if (await listeners.SendOnceAsync(haveOn[person], NotificationKinds.CookTimers, $"timer:{timer.Id}", timer.EndsAt!.Value, payload, ct)) sent++;
+                    if (await listeners.SendOnceAsync(listening[person], NotificationKinds.CookTimers, $"timer:{timer.Id}", timer.EndsAt!.Value, payload, ct)) sent++;
                 }
+
+                // Stopped while it was being said: whoever stopped it had nothing to withdraw yet.
+                if (sent > before && !await db.CookSessionTimers.AnyAsync(t => t.Id == timer.Id && t.State == CookSessionTimerEntity.Running && t.EndsAt == timer.EndsAt, ct)) await listeners.WithdrawAsync(payload.About!, payload.Occasion);
             }
 
             var source = await CookPlanSource.LoadAsync(db, session.RecipeId, ct);
             foreach (var alert in NotificationRules.CookAlerts(plan, source?.Profile).Where(a => NotificationRules.IsDue(a.At, now, grace)))
             {
                 var payload = new Notice(alert.Title, alert.Body.Length > 0 ? $"{alert.Body}: now ({NotificationRules.Clock(alert.At, zone)})." : $"Now ({NotificationRules.Clock(alert.At, zone)}).",
-                    url, $"heat-{session.Id}");
+                    url, $"heat-{session.Id}", CookNotices.About(session.Id), CookNotices.At(alert.Key, alert.At));
                 foreach (var person in recipients)
                 {
-                    if (await listeners.SendOnceAsync(haveOn[person], NotificationKinds.CookTimers, $"{session.Id}:{alert.Key}", alert.At, payload, ct)) sent++;
+                    if (await listeners.SendOnceAsync(listening[person], NotificationKinds.CookTimers, $"{session.Id}:{alert.Key}", alert.At, payload, ct)) sent++;
                 }
             }
+
+            // The cooking finished while its timers and heat were being said.
+            if (sent > told && !await db.CookSessions.AnyAsync(s => s.Id == session.Id && s.State == CookSessionEntity.Active, ct)) await listeners.WithdrawAsync(CookNotices.About(session.Id));
         }
 
         var kitchen = await db.KitchenTimers.AsNoTracking()
@@ -193,11 +203,15 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
             IReadOnlyCollection<Guid> named = timer.CookSessionId is { } sid && cooksOf.TryGetValue(sid, out var c) ? c
                 : timer.CreatedBy is { } by ? [by] : [];
             var url = timer.CookSessionId is { } session ? $"/mise/cook/sessions/{session}" : "/mise/cook";
-            var payload = new Notice($"{(timer.Label.Length > 0 ? timer.Label : "Your timer")} is done", "Kitchen timer.", url, $"timer-{timer.Id}");
-            foreach (var person in NotificationRules.Recipients(named, haveOn.Keys))
+            var payload = new Notice($"{(timer.Label.Length > 0 ? timer.Label : "Your timer")} is done", "Kitchen timer.", url, $"timer-{timer.Id}", KitchenTimers.About(timer.Id), KitchenTimers.Occasion(timer.EndsAt!.Value));
+            var before = sent;
+            foreach (var person in NotificationRules.Recipients(named, listening.Keys))
             {
-                if (await listeners.SendOnceAsync(haveOn[person], NotificationKinds.CookTimers, $"kitchen:{timer.Id}", timer.EndsAt!.Value, payload, ct)) sent++;
+                if (await listeners.SendOnceAsync(listening[person], NotificationKinds.CookTimers, $"kitchen:{timer.Id}", timer.EndsAt!.Value, payload, ct)) sent++;
             }
+
+            // Dismissed, or given more time, while it was being said.
+            if (sent > before && !await db.KitchenTimers.AnyAsync(t => t.Id == timer.Id && t.State == KitchenTimerEntity.Running && t.EndsAt == timer.EndsAt, ct)) await listeners.WithdrawAsync(payload.About!, payload.Occasion);
         }
 
         return sent;

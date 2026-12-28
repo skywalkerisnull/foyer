@@ -40,12 +40,12 @@ public static class NotificationRules
         ServeTimes.At(mealDate.AddDays(-lead.DaysBefore), lead.Time, zone);
 
     /// <summary>
-    /// Who gets a notification: the people named for it (a meal's cooks) who have it on, or, when nobody's named,
-    /// everyone who has it on. Never the person who caused it.
+    /// Who's told: the people named for it (a meal's cooks) who listen, or, when nobody's named, everyone who does. Never the
+    /// person who caused it. Whether it's sent to someone's phone too is for Foyer, by what they have on.
     /// </summary>
-    public static IReadOnlyList<Guid> Recipients(IReadOnlyCollection<Guid> named, IEnumerable<Guid> haveItOn, Guid? actor = null)
+    public static IReadOnlyList<Guid> Recipients(IReadOnlyCollection<Guid> named, IEnumerable<Guid> listening, Guid? actor = null)
     {
-        var on = haveItOn.ToHashSet();
+        var on = listening.ToHashSet();
         var to = named.Count > 0 ? named.Where(on.Contains) : on;
         return [.. to.Where(p => p != actor).Distinct()];
     }

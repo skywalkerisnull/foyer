@@ -1,6 +1,6 @@
 # ADR-0018: One service for notifications
 
-28 December 2026. **Proposed, not built.** Extends ADR-0004.
+28 December 2026. **Accepted.** Extends ADR-0004.
 
 ## Context
 
@@ -23,7 +23,8 @@ A part has two ways to say something, and they stay different:
 - It's kept for each person it's sent to, **whether or not they have a phone signed up**. So `ListenersAsync` names everyone who can open the part, and Foyer decides about phones as it sends.
 - It goes when that person clears it or opens it, when the part withdraws it, or when its time is up. A newer one with the same tag replaces it, as on the phone.
 - `NotificationKind` gets an optional `ListedFor`. Without it a notice is listed for the kind's `GoodFor`, or an hour. A timer isn't worth delivering to a phone after 5 minutes but is worth listing for an hour.
-- `ListedFor` of zero is for what's only news or is already shown: Mise's "Plan changes", and an assistant's question. Those go to phones, as now, and aren't kept.
+- `ListedFor` of zero is for what's only news or is already shown: Mise's "Plan changes", Tablinum's "Something to buy" (it's waiting anyway) and an assistant's question. Those go to phones, as now, and aren't kept.
+- **Nothing old turns up when this starts.** A part tells of what's due only within the time that kind is worth sending, and Foyer remembers what it has sent already. So the first round lists, for people with no phone or with the kind off, only what would still be sent now.
 
 ### 3. "Off" means off the phone
 
@@ -31,14 +32,15 @@ The switch on `/notifications` is about being interrupted. A kind that's off isn
 
 ### 4. The same thing appears once
 
-- `AttentionItem` and `Notice` can both give `About` ("job:4f…") and `Occasion` ("2026-12-28"). Same part, `About` and `Occasion`: the same thing. The live one is shown, because it's current.
-- Where `About` is given, it and the occasion are what's cleared, instead of the path and title. **Clearing one therefore clears the other**, and a cleared live item doesn't uncover its notice.
+- `AttentionItem` and `Notice` can both give `About` ("job:4f…") and `Occasion` ("2026-12-28"). While a part has something waiting with an `About`, what it told people about that isn't listed beside it: the live one is current.
+- Where `About` is given, it and the occasion are what's cleared, instead of the path and title. **With the same occasion, clearing one therefore clears the other**, and a cleared live item doesn't uncover its notice.
+- **What's said ahead of its day has an occasion of its own.** Otherwise whoever cleared "Clean the filter: due tomorrow" wouldn't see the job on the day.
 - What was cleared is forgotten when neither the part's answer nor a kept notice has it any more.
 - Clearing doesn't stop a phone reminder that's still to come. Someone who tidied their list this morning still hears at 2 pm.
 
 ### 5. Withdrawing
 
-`INotifier.WithdrawAsync(module, about, occasion)` takes a notice off **everyone's** list, whoever did the job. Without an occasion it takes every one about that. Withdrawing what isn't there does nothing. A part calls it once its own change is saved, and again on its next round, for a notice that was being sent just as the job was done.
+`INotifier.WithdrawAsync(module, about, occasion)` takes a notice off **everyone's** list, whoever did the job. Without an occasion it takes every one about that. Withdrawing what isn't there does nothing. A part calls it once its own change is saved, and looks again straight after telling people, for a job that was done just then.
 
 ### 6. Telling the part
 
@@ -60,10 +62,12 @@ public enum Did { Cleared, ClearedWithAll, PutBack, Opened }
 **How it gets there: a small stored queue, `home.heard_back`, which the part's own container empties.**
 
 - The row is written in the same transaction as the press. The press never waits for a part, and never fails because of one.
-- Every container already reads and writes `home` (ADR-0004: "a part in its own container needs nothing from the front"). Each looks once a second for rows of the parts it runs and that anyone hears, so it's the same whole or split.
+- Every container already reads and writes `home` (ADR-0004: "a part in its own container needs nothing from the front"). It's the same whole or split.
+- A container that wrote a row for a part it runs wakes its own reader at once. Otherwise a reader looks every 5 seconds. A container whose parts don't hear back has no reader, and nothing is written for a part that doesn't (`ModuleInfo.HearsBack`).
 - A row is locked while it's handled and deleted afterwards. One that fails is tried again, further apart each time, for a day, then dropped. News of one thing for one person arrives in order.
 - **It can arrive twice**, if a container stops between the two. The part must do the same thing once: by `Id`, or because doing it again changes nothing.
 - It's dropped if the part has closed to that person since.
+- What an assistant or Lumen clears for someone isn't told. An assistant that may only look could otherwise stop a timer.
 
 **Why not call the part over HTTP, as `PartsGateway` does?** That call carries the person's token. A part that's down would need trying again later, and Foyer never keeps a token (ADR-0006). Calling once and giving up loses news every time a container is replaced. The alternative, a token of the front's own, would be a new way in to every part. With the queue there's no address to protect: what can write the row is what can already write to `home`.
 
@@ -80,11 +84,12 @@ public enum Did { Cleared, ClearedWithAll, PutBack, Opened }
 A notice can name a medicine or an amount.
 
 - Title, body and path are stored encrypted with the keys the containers share, as an assistant's question is. The nightly backup holds them only in that form.
+- **Without the keys** (a database restored somewhere else, or new keys) a notice can't be read. It's dropped without a word, and the rest of the bell is whole.
 - They're deleted when the notice is opened or withdrawn, or its time is up (looked for every minute). A cleared one keeps its words until then, so it can be put back. Nothing is kept longer than a day unless the kind says so, and never more than seven.
 - Only that person's own list ever has them. Each time, the part's rules are checked again: a notice from a part since closed to them isn't shown, and is deleted.
 - Never in logs or telemetry. `home.heard_back` has ids and no words, so a part never puts words in `About` or `Occasion`.
 - The Home that's saved for being offline leaves out notices from a part that keeps nothing on a device.
-- **Assistants and Lumen aren't given notices.** A part can tell an assistant less than its person (Prospera tells it nothing), and kept words have already passed that point. They go on seeing what's live.
+- **Assistants and Lumen aren't given notices.** A part can tell an assistant less than its person (Prospera tells it nothing), and kept words have already passed that point. They go on seeing what's live. So `OpenAttention` is the one method here with no tool.
 
 ### 9. The phone's own notification
 
@@ -119,7 +124,8 @@ If the time of a dose is corrected, its occasion changes and it shows again. Tha
 
 - Two new tables, `home.notices` and `home.heard_back`. `home.cleared_attention` serves both halves.
 - Everything added to `Foyer.Shared` is optional. A part's container from before this goes on sending to phones, and what it sends isn't listed.
-- Parts work out what's due even when nobody has a phone signed up. Until now they could skip that.
+- Parts work out what's due even when nobody has a phone signed up. Until now they could skip that. The dearest is Mise's round, every 30 seconds: some 20 queries, and about 10 more for each meal today or tomorrow that has
+  a serve time and two dishes, until it's been on the table. Ten such meals take under a millisecond to plan. A household where anyone has a phone on already pays it.
 - Someone who turned a kind off will start to see it in the bell. The page says why.
 - Prospera is left as it is: it sends nothing, and its live items work as now. Tablinum and Potager give `About` to theirs, or a job due would be listed twice.
 - A swipe on the phone and a clear in Foyer stay two different things.
@@ -127,7 +133,7 @@ If the time of a dose is corrected, its occasion changes and it shows again. Tha
 ## What would make us revisit it
 
 - iPhones supporting `notificationclose`.
-- More than one or two parts that hear back, or one that needs to in less than a second: then `LISTEN`/`NOTIFY`, as Feeding has, instead of looking each second.
+- More than one or two parts that hear back, or one in a container of its own that needs to in less than 5 seconds: then `LISTEN`/`NOTIFY`, as Feeding has.
 - A wish for a history of notifications. This keeps none, on purpose.
 
 ## Sources

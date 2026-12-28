@@ -27,6 +27,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<LumenDraftEntity> LumenDrafts => Set<LumenDraftEntity>();
     public DbSet<LumenUseEntity> LumenUse => Set<LumenUseEntity>();
     public DbSet<ModelUseEntity> ModelUse => Set<ModelUseEntity>();
+    public DbSet<NoticeEntity> Notices => Set<NoticeEntity>();
+    public DbSet<HeardBackEntity> HeardBack => Set<HeardBackEntity>();
     public DbSet<ClearedAttentionEntity> ClearedAttention => Set<ClearedAttentionEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
@@ -305,6 +307,44 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(c => c.Item).HasColumnName("item").HasMaxLength(64);
             e.Property(c => c.At).HasColumnName("at");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<NoticeEntity>(e =>
+        {
+            e.ToTable("notices");
+            e.HasKey(n => n.Id);
+            e.Property(n => n.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(n => n.PersonId).HasColumnName("person_id");
+            e.Property(n => n.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(n => n.Kind).HasColumnName("kind").HasMaxLength(80);
+            e.Property(n => n.Tag).HasColumnName("tag").HasMaxLength(Notice.LongestAbout);
+            e.Property(n => n.Item).HasColumnName("item").HasMaxLength(64);
+            e.Property(n => n.About).HasColumnName("about").HasMaxLength(Notice.LongestAbout);
+            e.Property(n => n.Occasion).HasColumnName("occasion").HasMaxLength(Notice.LongestAbout);
+            e.Property(n => n.Words).HasColumnName("words");
+            e.Property(n => n.At).HasColumnName("at");
+            e.Property(n => n.Until).HasColumnName("until");
+            e.HasIndex(n => new { n.PersonId, n.Part, n.Tag }).IsUnique();
+            e.HasIndex(n => new { n.Part, n.About });
+            e.HasIndex(n => n.Until);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(n => n.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<HeardBackEntity>(e =>
+        {
+            e.ToTable("heard_back");
+            e.HasKey(h => h.Id);
+            e.Property(h => h.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(h => h.Turn).HasColumnName("turn").UseIdentityAlwaysColumn();
+            e.Property(h => h.PersonId).HasColumnName("person_id");
+            e.Property(h => h.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(h => h.What).HasColumnName("what");
+            e.Property(h => h.Kind).HasColumnName("kind").HasMaxLength(80);
+            e.Property(h => h.About).HasColumnName("about").HasMaxLength(Notice.LongestAbout);
+            e.Property(h => h.Occasion).HasColumnName("occasion").HasMaxLength(Notice.LongestAbout);
+            e.Property(h => h.At).HasColumnName("at");
+            e.Property(h => h.Tries).HasColumnName("tries");
+            e.Property(h => h.NextAt).HasColumnName("next_at");
+            e.HasIndex(h => new { h.Part, h.Turn });
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(h => h.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<NotificationChoiceEntity>(e =>
         {

@@ -49,7 +49,7 @@ internal sealed class GardenAttention(PotagerClient api) : IAttention
     [
         .. from j in (await api.JobsAsync(ct)).Jobs
            where j.Pressing && user.May(j.Kind == JobKind.Harvest ? PotagerPolicies.Harvests : PotagerPolicies.Plan)
-           select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant", j.DueFrom),
+           select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant", j.DueFrom, j.Kind == JobKind.Harvest ? Notifications.ReadyNotices.About(j.AboutId) : null),
     ];
 
     /// <summary>Where a job is done.</summary>

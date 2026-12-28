@@ -240,10 +240,32 @@ public sealed class Delta(Delta.Board board) : IModule
     public sealed class Board
     {
         public IReadOnlyList<AttentionItem> Waiting { get; set; } = [];
+
+        /// <summary>What it's been told people did.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<HeardBack> Heard { get; } = new();
+
+        /// <summary>How many times it fails at that before it manages.</summary>
+        public int Fails;
     }
 
-    public ModuleInfo Info { get; init; } = new("delta", "Delta", "Reminders", "mise", "#cbb7f5", [new("/delta/week", "Week", "week")], []);
-    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<IAttention>(new Reminders(board));
+    public static NotificationKind Due { get; } = new("due", "Something is due", "At its time.", ListedFor: TimeSpan.FromHours(2));
+    public static NotificationKind News { get; } = new("news", "News", "Only on your phone.", ListedFor: TimeSpan.Zero);
+
+    public ModuleInfo Info { get; init; } = new("delta", "Delta", "Reminders", "mise", "#cbb7f5", [new("/delta/week", "Week", "week")], [], Notifications: [Due, News], HearsBack: true);
+    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<IAttention>(new Reminders(board)).AddSingleton<IHearsBack>(new Hearing(board));
+
+    private sealed class Hearing(Board board) : IHearsBack
+    {
+        public string Module => "delta";
+
+        public Task HeardAsync(HeardBack news, CancellationToken ct)
+        {
+            if (Interlocked.Decrement(ref board.Fails) >= 0) throw new InvalidOperationException("Not now");
+            board.Heard.Enqueue(news);
+            return Task.CompletedTask;
+        }
+    }
+
     public void Map(IEndpointRouteBuilder routes) { }
 
     private sealed class Reminders(Board board) : IAttention

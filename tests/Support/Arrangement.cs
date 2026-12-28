@@ -166,7 +166,7 @@ public sealed class Recorded : IPushTransport
 {
     public System.Collections.Concurrent.ConcurrentQueue<(string Endpoint, Notice Notice)> Sent { get; } = new();
 
-    public Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, TimeSpan timeToLive, bool urgent, CancellationToken ct)
+    public Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, string? key, TimeSpan timeToLive, bool urgent, CancellationToken ct)
     {
         Sent.Enqueue((device.Endpoint, notice));
         return Task.FromResult(PushOutcome.Delivered);

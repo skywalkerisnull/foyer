@@ -67,15 +67,24 @@ public class NotificationRulesTests
     }
 
     [Fact]
-    public void A_meals_cooks_get_it_when_named_and_everyone_who_has_it_on_when_not()
+    public void A_meals_cooks_get_it_when_named_and_everyone_who_listens_when_not()
     {
         Guid mum = Guid.NewGuid(), dad = Guid.NewGuid(), ella = Guid.NewGuid();
-        var haveOn = new[] { mum, ella };
+        var listening = new[] { mum, ella };
 
-        // Named: only them, and only those with it on (Dad turned it off).
-        Assert.Equal([mum], NotificationRules.Recipients([mum, dad], haveOn));
-        // Nobody named: everyone with it on.
-        Assert.Equal([mum, ella], NotificationRules.Recipients([], haveOn));
+        // Named: only them, and only those who listen (the part is closed to Dad).
+        Assert.Equal([mum], NotificationRules.Recipients([mum, dad], listening));
+        // Nobody named: everyone.
+        Assert.Equal([mum, ella], NotificationRules.Recipients([], listening));
+    }
+
+    [Fact]
+    public void Whats_only_news_isnt_listed_and_a_timer_is_for_longer_than_a_phone_wants_it()
+    {
+        Assert.Equal(TimeSpan.Zero, NotificationKinds.PlanActivity.Listed);
+        Assert.Equal(TimeSpan.FromHours(1), NotificationKinds.CookTimers.Listed);
+        Assert.Equal(NotificationRules.HeadsUp, NotificationKinds.StartBy.Listed);
+        Assert.Equal(TimeSpan.FromHours(12), NotificationKinds.Thaw.Listed);
     }
 
     [Fact]

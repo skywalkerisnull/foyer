@@ -193,9 +193,9 @@ internal static class HomeEndpoints
         });
 
         // Each form says what its page showed, so "Clear all" never takes something that has come since.
-        app.MapPost("/attention/clear", async ([FromForm] string[]? key, HomeClient api, CancellationToken ct) =>
+        app.MapPost("/attention/clear", async ([FromForm] string[]? key, [FromForm] bool? all, HomeClient api, CancellationToken ct) =>
         {
-            if (key is { Length: > 0 }) await api.ClearAttentionAsync(key, ct);
+            if (key is { Length: > 0 }) await api.ClearAttentionAsync(key, all == true, ct);
             return Results.LocalRedirect("/attention");
         }).RequireAuthorization(Policies.Member);
 
@@ -204,6 +204,20 @@ internal static class HomeEndpoints
             if (key is { Length: > 0 }) await api.PutBackAttentionAsync(key, ct);
             return Results.LocalRedirect("/attention");
         }).RequireAuthorization(Policies.Member);
+
+        // Something they were told: a post, because opening it takes it off the list, and a link would be fetched ahead of the tap.
+        app.MapPost("/attention/open", async ([FromForm] string? key, HomeClient api, CancellationToken ct) =>
+            Results.LocalRedirect(key is { Length: > 0 } && await api.OpenAttentionAsync(key, ct) is { Length: > 0 } path ? path : "/attention")).RequireAuthorization(Policies.Member);
+
+        // The same, tapped on the phone: js/sw.js opens the page itself, and says so here. JSON, which no other site can post without asking first, so it needs no token.
+        app.MapPost("/attention/opened", async (Tapped tapped, HomeClient api, CancellationToken ct) =>
+        {
+            if (tapped.Key is { Length: > 0 } key) await api.OpenAttentionAsync(key, ct);
+            return Results.NoContent();
+        }).RequireAuthorization(Policies.Member);
+
+        // What's still on their list, for js/foyer.js to put away what the phone shows of the rest.
+        app.MapGet("/attention/listed", async (HomeClient api, CancellationToken ct) => Results.Json((await api.AttentionAsync(ct)).Items.Select(i => i.Key))).RequireAuthorization(Policies.Member);
 
         // The service worker, with this build and every part's files written in (js/sw.js). It's asked about each time.
         app.MapGet("/sw.js", async (Assets assets, ModuleSet modules, PartsStore store, TimeProvider clock, BuildId build, HttpContext http, CancellationToken ct) =>
@@ -232,4 +246,6 @@ internal static class HomeEndpoints
             share_target = modules.Known.FirstOrDefault(m => m.SharedTo is not null) is { SharedTo: { } to } ? new { action = to, method = "GET", @params = new { title = "title", text = "text", url = "url" } } : null,
         }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }, contentType: "application/manifest+json")).AllowAnonymous();
     }
+
+    private sealed record Tapped(string? Key);
 }

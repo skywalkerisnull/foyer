@@ -1,10 +1,13 @@
+using System.Buffers.Text;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Assistants;
 using Foyer.Host.Data;
+using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,20 +16,57 @@ namespace Foyer.Host.Home;
 /// <summary>Which thing that needs a look, and which time round. Only a hash of it is kept: a title can name a medicine or an amount.</summary>
 public sealed partial record AttentionKey(string Part, string Item)
 {
-    /// <summary>The part, path, title and occasion, or the detail where the part gives no occasion: any change is then something new.</summary>
+    /// <summary>The part's own name for it, where it gave one, and which time round: ids, so they can be in the key, and the part can be told of it without being asked. Null otherwise.</summary>
+    public string? About { get; private init; }
+
+    public string? Occasion { get; private init; }
+
+    /// <summary>What the hash was made of is no part of which it is.</summary>
+    public bool Equals(AttentionKey? other) => other is not null && (Part, Item) == (other.Part, other.Item);
+
+    public override int GetHashCode() => (Part, Item).GetHashCode();
+
+    /// <summary>A kept notice's own.</summary>
+    internal static AttentionKey Kept(NoticeEntity notice) => new(notice.Part, notice.Item) { About = notice.About, Occasion = notice.About is null ? null : notice.Occasion ?? "" };
+
+    /// <summary>
+    /// The part and what the item is about and its occasion, where it says. Otherwise the part, path, title and occasion, or the detail where the part gives no occasion: any change
+    /// is then something new.
+    /// </summary>
     public static AttentionKey Of(string part, AttentionItem item)
     {
+        if (item.About is { Length: > 0 and <= Notice.LongestAbout } about && !(item.Occasion?.Length > Notice.LongestAbout) && !(about + item.Occasion).Any(char.IsControl))
+        {
+            var which = item.Occasion ?? "";
+            return new(part, Hash([part, "about", about, which])) { About = about, Occasion = which };
+        }
+
         var occasion = !string.IsNullOrEmpty(item.Occasion);
+        return new(part, Hash([part, item.Path, item.Title, occasion ? "occasion" : "detail", occasion ? item.Occasion : item.Detail]));
+
         // As JSON, so where one ends and the next begins can't be mistaken.
-        return new(part, Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes<string?[]>([part, item.Path, item.Title, occasion ? "occasion" : "detail", occasion ? item.Occasion : item.Detail]))));
+        static string Hash(string?[] of) => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(of)));
     }
 
     /// <summary>Null when it isn't one.</summary>
-    public static AttentionKey? Parse(string? key) => Shape().Match(key ?? "") is { Success: true } m ? new(m.Groups[1].Value, m.Groups[2].Value) : null;
+    public static AttentionKey? Parse(string? key)
+    {
+        if (Shape().Match(key ?? "") is not { Success: true } m) return null;
+        var (part, item) = (m.Groups[1].Value, m.Groups[2].Value);
+        if (!m.Groups[3].Success) return new(part, item);
+        // What it says it's about has to be what it was made of.
+        if (Text(m.Groups[3].Value) is not { } about || Text(m.Groups[4].Value) is not { } occasion) return null;
+        var made = Of(part, new("", "", "", Occasion: occasion, About: about));
+        return made.Item == item ? made : null;
 
-    public override string ToString() => $"{Part}.{Item}";
+        static string? Text(string sent) => Base64Url.IsValid(sent) ? Encoding.UTF8.GetString(Base64Url.DecodeFromChars(sent)) : null;
+    }
 
-    [GeneratedRegex(@"\A([a-z][a-z0-9-]{0,39})\.([0-9a-f]{64})\z", RegexOptions.CultureInvariant)]
+    public override string ToString() => About is null ? $"{Part}.{Item}" : $"{Part}.{Item}.{Text(About)}.{Text(Occasion ?? "")}";
+
+    private static string Text(string id) => Base64Url.EncodeToString(Encoding.UTF8.GetBytes(id));
+
+    [GeneratedRegex(@"\A([a-z][a-z0-9-]{0,39})\.([0-9a-f]{64})(?:\.([A-Za-z0-9_-]{1,640})\.([A-Za-z0-9_-]{0,640}))?\z", RegexOptions.CultureInvariant)]
     private static partial Regex Shape();
 }
 
@@ -34,7 +74,7 @@ public sealed partial record AttentionKey(string Part, string Item)
 /// What each person has taken off their own "Needs a look". It's applied to what the parts answered, here and nowhere else, so no part knows of it, and the bell,
 /// Home and the page, which all ask the API, agree.
 /// </summary>
-public sealed class ClearedAttention(HomeDbContext db, PersonDirectory people, AssistantStore assistants, TimeProvider clock)
+internal sealed class ClearedAttention(HomeDbContext db, PersonDirectory people, AssistantStore assistants, HeardBackQueue queue, TimeProvider clock)
 {
     public const int MostAtOnce = 500;
     private static readonly TimeSpan Keep = TimeSpan.FromDays(60);
@@ -42,30 +82,47 @@ public sealed class ClearedAttention(HomeDbContext db, PersonDirectory people, A
     /// <summary>What was cleared before this is forgotten, and shows again if it's still there.</summary>
     public DateTimeOffset Oldest => clock.GetUtcNow() - Keep;
 
-    /// <summary>What to show, what they've cleared of it, and what they cleared that can be forgotten: it's old, or its part answered without it. A part that didn't answer says nothing about its own.</summary>
-    internal static (IReadOnlyList<Finding> Waiting, IReadOnlyList<Finding> Cleared, IReadOnlyList<ClearedAttentionEntity> Gone) Sort(IReadOnlyList<FromPart<List<AttentionItem>>> parts, IReadOnlyList<ClearedAttentionEntity> cleared, DateTimeOffset oldest)
+    /// <summary>
+    /// What to show, what they've cleared of it, and what they cleared that can be forgotten: it's old, or its part answered without it and no notice of it is kept. A part that didn't answer says
+    /// nothing about its own. What's waiting comes first, and stands for a notice of the same thing: it's current.
+    /// </summary>
+    internal static (IReadOnlyList<Finding> Waiting, IReadOnlyList<Finding> Cleared, IReadOnlyList<ClearedAttentionEntity> Gone) Sort(IReadOnlyList<FromPart<List<AttentionItem>>> parts, IReadOnlyList<Finding> notices, IReadOnlyList<ClearedAttentionEntity> cleared, DateTimeOffset oldest)
     {
         var off = cleared.Where(c => c.At >= oldest).Select(c => new AttentionKey(c.Part, c.Item)).ToHashSet();
-        var all = parts.SelectMany(p => (p.Answer ?? []).Select(i => (Key: AttentionKey.Of(p.Part.Id, i), Item: i))).ToList();
+        var all = parts.SelectMany(p => (p.Answer ?? []).Select(i => AttentionKey.Of(p.Part.Id, i) is var key ? (Key: key, Item: new Finding { Part = key.Part, Title = i.Title, Detail = i.Detail, Path = i.Path, Action = i.Action, Key = key.ToString() }) : default)).ToList();
         var there = all.Select(a => a.Key).ToHashSet();
+        var waiting = all.Where(a => a.Key.About is not null).Select(a => (a.Key.Part, a.Key.About)).ToHashSet();
+        foreach (var notice in notices)
+        {
+            if (AttentionKey.Parse(notice.Key) is { } key && there.Add(key) && !waiting.Contains((key.Part, key.About))) all.Add((key, notice));
+        }
+
         var answered = parts.Where(p => p.Answer is not null).Select(p => p.Part.Id).ToHashSet(StringComparer.Ordinal);
-        var found = all.ToLookup(a => off.Contains(a.Key), a => new Finding { Part = a.Key.Part, Title = a.Item.Title, Detail = a.Item.Detail, Path = a.Item.Path, Action = a.Item.Action, Key = a.Key.ToString() });
+        var found = all.ToLookup(a => off.Contains(a.Key), a => a.Item);
         return ([.. found[false]], [.. found[true]], [.. cleared.Where(c => c.At < oldest || (answered.Contains(c.Part) && !there.Contains(new(c.Part, c.Item))))]);
     }
 
-    public async Task<IReadOnlyList<ClearedAttentionEntity>> OfAsync(ClaimsPrincipal user, CancellationToken ct) =>
-        await assistants.PersonAsync(user, ct) is { } me ? await db.ClearedAttention.AsNoTracking().Where(c => c.PersonId == me).ToListAsync(ct) : [];
+    public async Task<IReadOnlyList<ClearedAttentionEntity>> OfAsync(Guid? person, CancellationToken ct) =>
+        person is { } me ? await db.ClearedAttention.AsNoTracking().Where(c => c.PersonId == me).ToListAsync(ct) : [];
 
-    public async Task ClearAsync(ClaimsPrincipal user, IReadOnlyList<AttentionKey> keys, CancellationToken ct)
+    /// <param name="user">Whose list.</param>
+    /// <param name="keys">Which things.</param>
+    /// <param name="did">What they did, for the parts that want to know; null when an assistant did it, which no part is told of: it may do less than its person.</param>
+    /// <param name="ct">Stops it.</param>
+    public async Task ClearAsync(ClaimsPrincipal user, IReadOnlyList<AttentionKey> keys, Did? did, CancellationToken ct)
     {
         if (await MineAsync(user, keys, ct) is not ({ } me, var parts, var items)) return;
         var (now, oldest) = (clock.GetUtcNow(), Oldest);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // In one order, so two at once wait for each other rather than lock each other out.
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO home.cleared_attention (person_id, part, item, at)
             SELECT {me}, k.part, k.item, {now} FROM unnest({parts}, {items}) AS k(part, item) ORDER BY k.part, k.item
             ON CONFLICT (person_id, part, item) DO UPDATE SET at = EXCLUDED.at
             """, ct);
+        var told = did is { } what && await queue.AddAsync(me, what, keys, ct);
+        await transaction.CommitAsync(ct);
+        if (told) queue.Wake();
         // Everyone's: someone who no longer comes never has theirs looked through.
         await db.Database.ExecuteSqlAsync($"""
             DELETE FROM home.cleared_attention c USING (SELECT person_id, part, item FROM home.cleared_attention WHERE at < {oldest} FOR UPDATE SKIP LOCKED) old
@@ -73,14 +130,18 @@ public sealed class ClearedAttention(HomeDbContext db, PersonDirectory people, A
             """, ct);
     }
 
-    public async Task PutBackAsync(ClaimsPrincipal user, IReadOnlyList<AttentionKey> keys, CancellationToken ct)
+    public async Task PutBackAsync(ClaimsPrincipal user, IReadOnlyList<AttentionKey> keys, Did? did, CancellationToken ct)
     {
         if (await MineAsync(user, keys, ct) is not ({ } me, var parts, var items)) return;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlAsync($"""
             DELETE FROM home.cleared_attention c USING (SELECT x.part, x.item FROM home.cleared_attention x JOIN unnest({parts}, {items}) AS k(part, item) ON x.part = k.part AND x.item = k.item
                 WHERE x.person_id = {me} ORDER BY x.part, x.item FOR UPDATE OF x) gone
             WHERE c.person_id = {me} AND c.part = gone.part AND c.item = gone.item
             """, ct);
+        var told = did is { } what && await queue.AddAsync(me, what, keys, ct);
+        await transaction.CommitAsync(ct);
+        if (told) queue.Wake();
     }
 
     /// <summary>Unless it has been cleared again since it was read. The bell and the page often ask together, so one leaves to the other what it's already deleting.</summary>

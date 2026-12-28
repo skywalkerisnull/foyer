@@ -1,5 +1,6 @@
-@* What every part is waiting on this person for. They clear it on its own page: a phone has no room for that on Home. *@
+@* What every part is waiting on this person for, and what they've lately been told. They clear it on its own page: a phone has no room for that on Home. *@
 @inject ModuleSet Modules
+@inject TimeProvider Clock
 @if (OnHome)
 {
     @if (Found.Items.Count > 0)
@@ -40,7 +41,7 @@ else if (Found.Items.Count + Found.UnavailableParts.Count + Found.Cleared.Count 
             <div class="btns">
                 @if (Found.Items.Count > 1)
                 {
-                    @Form("/attention/clear", Found.Items, @<button class="btn">Clear all</button>)
+                    @Form("/attention/clear", Found.Items, @<button class="btn" name="all" value="true">Clear all</button>)
                 }
                 @if (Found.Cleared.Count > 0)
                 {
@@ -62,10 +63,28 @@ else if (Found.Items.Count + Found.UnavailableParts.Count + Found.Cleared.Count 
     /// <summary>An assistant is waiting for an answer, which the page shows itself.</summary>
     [Parameter] public bool Asked { get; set; }
 
+    /// <summary>For the Home that's saved for being without a connection.</summary>
+    [Parameter] public bool Kept { get; set; }
+    /// <summary>The person's own, for when they were told.</summary>
+    [Parameter] public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Utc;
+
     private ModuleInfo Of(string part) => Modules.Known.First(p => p.Id == part);
 
-    private static RenderFragment Says(Finding item) => @<span class="grow"><strong>@item.Title</strong><small>@item.Detail</small></span>;
-    private static RenderFragment Goes(Finding item) => @<a href="@item.Path" aria-label="@item.Action: @item.Title">@item.Action</a>;
+    private RenderFragment Says(Finding item) => @<span class="grow"><strong>@item.Title</strong><small>@item.Detail@if (item.ToldAt is { } at){<text> </text><time datetime="@at.ToDateTimeOffset().ToString("O")">@When(at.ToDateTimeOffset())</time>}</small></span>;
+
+    // What they were told goes from the list once it's opened, so that's a form (HomeEndpoints). Not swapped in: it can be a page outside the shell. Kept for being offline, it's a link that still works.
+    private RenderFragment Goes(Finding item) => item.ToldAt is null || Kept
+        ? @<a href="@item.Path" aria-label="@item.Action: @item.Title">@item.Action</a>
+        : @<form method="post" action="/attention/open" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="key" value="@item.Key" /><button class="goes" aria-label="@item.Action: @item.Title">@item.Action</button></form>;
+
+    private string When(DateTimeOffset at)
+    {
+        var (told, now) = (TimeZoneInfo.ConvertTime(at, Zone), TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), Zone));
+        var time = told.ToString("h:mm tt", Au).ToLowerInvariant();
+        return told.Date == now.Date ? time : $"{told.ToString("ddd", Au)} {time}";
+    }
+
+    private static readonly System.Globalization.CultureInfo Au = System.Globalization.CultureInfo.GetCultureInfo("en-AU");
 
     // What the page showed, and nothing since. In place, without going back to the top.
     private static RenderFragment Form(string to, IEnumerable<Finding> about, RenderFragment button) =>

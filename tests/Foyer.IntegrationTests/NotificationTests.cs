@@ -64,10 +64,11 @@ public class NotificationTests(Services services)
         Assert.Equal(0, await TellAsync(foyer, "alpha", Alpha.Dinner, "chicken", due));
         Assert.Equal(2, await TellAsync(foyer, "alpha", Alpha.Dinner, "chicken", due.AddDays(1)));
 
-        // Someone who turned it off hears nothing.
+        // Someone who turned it off hears nothing on their phone, and has it on their list.
         (await child.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "alpha.dinner", enabled = false } } }, Ct)).EnsureSuccessStatusCode();
-        Assert.Equal(1, await TellAsync(foyer, "alpha", Alpha.Dinner, "soup", due));
+        Assert.Equal(2, await TellAsync(foyer, "alpha", Alpha.Dinner, "soup", due));
         Assert.DoesNotContain(foyer.Pushes.Sent, s => s.Endpoint == childs && s.Notice.Body == "soup");
+        Assert.Contains("soup", await child.GetStringAsync("/v1/attention", Ct), StringComparison.Ordinal);
 
         // Turned off, a part says nothing and its choices leave the page. Back on, they're as they were.
         (await adult.PutAsJsonAsync("/v1/parts/alpha", new { on = false }, Ct)).EnsureSuccessStatusCode();

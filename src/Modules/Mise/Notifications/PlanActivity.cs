@@ -33,8 +33,8 @@ public sealed class PlanActivityNotices(MiseDbContext db, Listeners listeners, I
 {
     public async Task<int> SendAsync(PlanActivity activity, CancellationToken ct)
     {
-        var haveOn = await listeners.OfAsync(NotificationKinds.PlanActivity, ct);
-        if (haveOn.Count == 0) return 0;
+        var listening = await listeners.OfAsync(NotificationKinds.PlanActivity, ct);
+        if (listening.Count == 0) return 0;
         var entry = await db.MealEntries.AsNoTracking().Include(m => m.Recipe).Include(m => m.Votes)
             .FirstOrDefaultAsync(m => m.Id == activity.EntryId, ct);
         if (entry is null) return 0;
@@ -53,10 +53,10 @@ public sealed class PlanActivityNotices(MiseDbContext db, Listeners listeners, I
             _ => new Notice($"{name} picked {title}", $"It's on the plan for {when}.", Url(entry), tag),
         };
         var sent = 0;
-        foreach (var person in NotificationRules.Recipients([], haveOn.Keys, actor?.Id))
+        foreach (var person in NotificationRules.Recipients([], listening.Keys, actor?.Id))
         {
             var subject = $"{activity.What}:{entry.Id}:{actor?.Id.ToString() ?? activity.ActorSubject}";
-            if (await listeners.SendOnceAsync(haveOn[person], NotificationKinds.PlanActivity, subject, activity.At, payload, ct)) sent++;
+            if (await listeners.SendOnceAsync(listening[person], NotificationKinds.PlanActivity, subject, activity.At, payload, ct)) sent++;
         }
 
         return sent;

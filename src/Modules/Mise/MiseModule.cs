@@ -34,7 +34,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         Stylesheets: [Files + "css/mise.css"],
         Scripts: [.. ((string[])["waits", "cook-sound", "kitchen-timers", "roast-timer", "panel", "search-select", "board", "find-product"]).Select(n => $"{Files}js/{n}.js")],
         OwnStyles: true, PicturesFrom: ["productimages.coles.com.au"], SharedTo: "/mise/products/shared", Worker: Files + "worker.js", Notifications: NotificationKinds.All, Permissions: MisePolicies.All,
-        Settings: [Setting.Flag("mise.coles", ColesOptions.Section + ":" + nameof(ColesOptions.Enabled), "Coles", "Sends the shopping list to your Coles trolley, and finds products there.", on: false)]);
+        Settings: [Setting.Flag("mise.coles", ColesOptions.Section + ":" + nameof(ColesOptions.Enabled), "Coles", "Sends the shopping list to your Coles trolley, and finds products there.", on: false)], HearsBack: true);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(MiseModule).Assembly, "assets");
 
@@ -67,6 +67,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddSingleton<NotificationQueue>();
         services.AddScoped<Listeners>();
         services.AddScoped<NotificationScheduler>();
+        services.AddScoped<IHearsBack, KitchenTimerNews>();
         services.AddScoped<PlanActivityNotices>();
         services.AddHostedService<NotificationWorker>();
         services.AddSingleton<SearchToken>();

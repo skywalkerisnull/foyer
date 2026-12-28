@@ -107,4 +107,12 @@ public class JobRulesTests
         Assert.Equal(key, JobKey.Parse(key.ToString()));
         foreach (var bad in (string[])["", "water", "water-", "dig-" + Id, "1-" + Id, Id.ToString()]) Assert.Null(JobKey.Parse(bad));
     }
+
+    /// <summary>"Ready tomorrow", cleared, leaves it on the list when it's ready.</summary>
+    [Fact]
+    public void Told_ahead_isnt_the_day_itself()
+    {
+        var day = new DateOnly(2026, 12, 28);
+        Assert.Equal(("2026-12-28", "2026-12-28", "2026-12-28 ahead"), (Potager.Notifications.ReadyNotices.Occasion(day, day), Potager.Notifications.ReadyNotices.Occasion(day, day.AddDays(1)), Potager.Notifications.ReadyNotices.Occasion(day, day.AddDays(-1))));
+    }
 }

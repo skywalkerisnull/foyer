@@ -12,7 +12,8 @@ public enum PushOutcome { Delivered, Gone, Failed }
 /// <summary>Hands one encrypted push to a device's push service. Tests swap it for one that only records.</summary>
 public interface IPushTransport
 {
-    Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, TimeSpan timeToLive, bool urgent, CancellationToken ct);
+    /// <param name="key">Which it is on the person's list, so that opening it there or here is the same; null when it isn't on it.</param>
+    Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, string? key, TimeSpan timeToLive, bool urgent, CancellationToken ct);
 }
 
 /// <summary>
@@ -23,14 +24,14 @@ internal sealed class WebPushTransport(HttpClient http, VapidKeys vapid, ILogger
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public async Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, TimeSpan timeToLive, bool urgent, CancellationToken ct)
+    public async Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, string? key, TimeSpan timeToLive, bool urgent, CancellationToken ct)
     {
         var keys = await vapid.GetAsync(ct);
         var client = new PushServiceClient(http) { AutoRetryAfter = false };
         var subscription = new PushSubscription { Endpoint = device.Endpoint };
         subscription.SetKey(PushEncryptionKeyName.P256DH, device.P256dh);
         subscription.SetKey(PushEncryptionKeyName.Auth, device.Auth);
-        var message = new PushMessage(JsonSerializer.Serialize(new { notice.Title, notice.Body, Url = notice.Path, notice.Tag }, Json))
+        var message = new PushMessage(JsonSerializer.Serialize(new { notice.Title, notice.Body, Url = notice.Path, notice.Tag, Key = key }, Json))
         {
             TimeToLive = (int)Math.Clamp(timeToLive.TotalSeconds, 0, 2419200),
             Urgency = urgent ? PushMessageUrgency.High : PushMessageUrgency.Normal,

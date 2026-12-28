@@ -75,7 +75,7 @@ internal sealed class NotificationTools(HomeClient api)
     [Description("Takes things off the caller's own \"Needs a look\" and the number on their bell. It does none of them and marks nothing done, and each comes back when it's due again. Only when they ask for it to be cleared.")]
     public async Task<string> Clear([Description(Keys)] string[] keys, CancellationToken ct)
     {
-        await api.ClearAttentionAsync(keys, ct);
+        await api.ClearAttentionAsync(keys, ct: ct);
         return "Cleared from their list. Nothing was marked done.";
     }
 

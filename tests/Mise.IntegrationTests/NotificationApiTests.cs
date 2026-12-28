@@ -410,6 +410,67 @@ public class NotificationApiTests(MiseFixture fixture)
         await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/kitchen-timers/{timer["id"]}:dismiss", new { }, Ct));
     }
 
+    /// <summary>Cleared on its own, a timer that's done is dismissed. Not with the whole list, nor once somebody has given it more time; and dismissed by hand, it's off everybody's list.</summary>
+    [Fact]
+    public async Task A_timer_cleared_from_the_list_is_dismissed_and_one_cleared_with_the_rest_rings_on()
+    {
+        // No phone at all.
+        var (parent, _) = await PersonAsync("parent", "Noor");
+        async Task<(string Id, string Key)> DoneAsync()
+        {
+            var label = Unique("Rice");
+            var timer = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/kitchen-timers", new { label, durationSeconds = 1 }, Ct));
+            await Task.Delay(1200, Ct);
+            await RunAsync(DateTimeOffset.UtcNow);
+            var told = Assert.Single(await ToldAsync(), i => i!["title"]!.GetValue<string>() == $"{label} is done");
+            return (timer["id"]!.GetValue<string>(), told!["key"]!.GetValue<string>());
+        }
+
+        async Task<JsonArray> ToldAsync() => (await ReadAsync(await parent.GetAsync("/v1/attention", Ct)))["items"]?.AsArray() ?? [];
+        async Task<bool> RingsAsync(string id) => ((await ReadAsync(await parent.GetAsync("/mise/v1/kitchen-timers", Ct)))["timers"]?.AsArray() ?? []).Any(t => t!["id"]!.GetValue<string>() == id);
+        async Task ClearAsync(object body) => (await parent.PostAsJsonAsync("/v1/attention:clear", body, Ct)).EnsureSuccessStatusCode();
+
+        var (id, key) = await DoneAsync();
+        await ClearAsync(new { keys = new[] { key }, all = true });
+        await Task.Delay(3000, Ct);
+        Assert.True(await RingsAsync(id));
+        await ClearAsync(new { keys = new[] { key } });
+        for (var i = 0; i < 100 && await RingsAsync(id); i++) await Task.Delay(100, Ct);
+        Assert.False(await RingsAsync(id));
+
+        // A minute more, from another screen, after the page was drawn.
+        (id, key) = await DoneAsync();
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/kitchen-timers/{id}:addTime", new { seconds = 60 }, Ct));
+        Assert.DoesNotContain(await ToldAsync(), i => i!["key"]!.GetValue<string>() == key);
+        await ClearAsync(new { keys = new[] { key } });
+        await Task.Delay(3000, Ct);
+        Assert.True(await RingsAsync(id));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/kitchen-timers/{id}:dismiss", new { }, Ct));
+
+        (id, key) = await DoneAsync();
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/kitchen-timers/{id}:dismiss", new { }, Ct));
+        Assert.DoesNotContain(await ToldAsync(), i => i!["key"]!.GetValue<string>() == key);
+    }
+
+    /// <summary>The first round after a long stop, or after this was put in: what's long past is neither sent nor listed.</summary>
+    [Fact]
+    public async Task What_was_due_long_ago_isnt_listed()
+    {
+        var (parent, _) = await PersonAsync("parent", "Oona");
+        var date = FreshDay();
+        var (name, stew) = (Unique("Old curry "), Unique("Old stew "));
+        var batch = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name, portions = 6 }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = $"{date:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", freezerBatchId = batch["id"]!.GetValue<string>(), servings = 4 }, Ct));
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = $"{date:yyyy-MM-dd}", slot = "MEAL_SLOT_LUNCH", recipeId = await RecipeAsync(parent, stew, 60), servings = 4, serveTime = "12:30" }, Ct));
+        // 5 pm the day before was the time to thaw it, and 11:30 to start the stew.
+        await RunAsync(Local(date, 11, 50));
+        var list = await parent.GetStringAsync("/v1/attention", Ct);
+        Assert.DoesNotContain(NotificationRules.InSentence(name), list, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(stew, list, StringComparison.Ordinal);
+        await RunAsync(Local(date, 11, 35));
+        Assert.Contains(stew, await parent.GetStringAsync("/v1/attention", Ct), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_suggestion_a_vote_and_a_choice_are_told_to_the_others_and_never_to_whoever_did_it()
     {
