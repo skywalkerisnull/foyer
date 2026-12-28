@@ -212,13 +212,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     public async Task What_waits_for_one_child_isnt_among_anothers_records()
     {
         await using var app = await FeedingApp.StartAsync(Containers);
-        int second;
-        using (var api = await app.ApiAsync())
-        {
-            await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
-            await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
-            second = (await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() })).Id;
-        }
+        var second = await TwoAsync(app);
 
         await using var visit = await ReadyAsync(app);
         var page = visit.Page;
@@ -252,8 +246,11 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     {
         using var api = await app.ApiAsync();
         await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
-        await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
-        return (await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() })).Id;
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        var second = (await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() })).Id;
+        // Nobody is offered a medicine till it's said they have it.
+        await api.PutAsync<Medicine>($"medicines/{medicine.Id}?baby_id={second}", medicine);
+        return second;
     }
 
     [Fact]
