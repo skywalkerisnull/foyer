@@ -51,8 +51,9 @@ public sealed class CurrentBaby(IHttpContextAccessor accessor)
         var all = await AllAsync(list);
         if (Number(http.Request.Query[Field]) is { } asked)
         {
-            // Not by a page that only keeps itself up to date.
-            if (all.Any(b => b.Id == asked && !b.PutAway) && !http.Request.Headers.ContainsKey("X-Foyer-Live")) Remember(http, asked);
+            // Not by a page that only keeps itself up to date, nor by the worker keeping each child's pages: a script takes anything ("*/*"), and a browser going to a page asks for HTML.
+            // A page the shell swaps in is asked for by a script too, maybe ahead of any tap: children.js says so once it's there.
+            if (all.Any(b => b.Id == asked && !b.PutAway) && !http.Request.Headers.ContainsKey("X-Foyer-Live") && http.Request.Headers.Accept != "*/*") Remember(http, asked);
             return asked;
         }
 
@@ -65,7 +66,8 @@ public sealed class CurrentBaby(IHttpContextAccessor accessor)
     {
         var text = baby.ToString(CultureInfo.InvariantCulture);
         if (http.Request.Cookies[Cookie] == text || http.Response.HasStarted) return;
-        http.Response.Cookies.Append(Cookie, text, new() { HttpOnly = true, Secure = http.Request.IsHttps, SameSite = SameSiteMode.Lax, IsEssential = true, MaxAge = TimeSpan.FromDays(400), Path = "/" });
+        // Not HttpOnly: children.js writes it too.
+        http.Response.Cookies.Append(Cookie, text, new() { Secure = http.Request.IsHttps, SameSite = SameSiteMode.Lax, IsEssential = true, MaxAge = TimeSpan.FromDays(400), Path = "/" });
     }
 
     private sealed class Then(Action act) : IDisposable

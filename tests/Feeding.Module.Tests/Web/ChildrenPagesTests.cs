@@ -206,7 +206,8 @@ public class ChildrenPagesTests(Containers containers)
         foreach (var path in pages)
         {
             var html = await browser.PageAsync(path + (path.Contains('?', StringComparison.Ordinal) ? "&" : "?") + "baby=1");
-            var main = html[html.IndexOf("<div class=\"wrap", StringComparison.Ordinal)..];
+            // But for the switcher, which is the way to another.
+            var main = Regex.Replace(html[html.IndexOf("<div class=\"wrap", StringComparison.Ordinal)..], "<nav class=\"seg mini kids\".*?</nav>", "", RegexOptions.Singleline);
             links.AddRange(Regex.Matches(main, "href=\"(/feeding/(?:charts|timeline|lumen)[^\"]*)\"").Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)));
             if (path.Contains("timeline", StringComparison.Ordinal)) Assert.Matches("<form [^>]*method=\"get\"[^>]*>\\s*<input type=\"hidden\" name=\"baby\" value=\"1\"", main);
         }
@@ -274,7 +275,7 @@ public class ChildrenPagesTests(Containers containers)
         var pear = await api.FoodAsync("Pear");
         var meal = await api.PostAsync<Meal>("meals", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = pear.Id } } });
         var browser = await app.SignInAsync("sam");
-        const string Lead = "<p class=\"lead\"[^>]*>{0}</p>";
+        const string Lead = "<a [^>]*aria-current=\"page\"[^>]*>(<svg.*?</svg>)?{0}</a>";
         Assert.DoesNotMatch(string.Format(System.Globalization.CultureInfo.InvariantCulture, Lead, "Wren"), await browser.PageAsync($"/feeding/foods/{pear.Id}"));
         var second = await ChildrenTests.SecondAsync(api, "Jay");
         foreach (var path in (string[])[$"foods/{pear.Id}", $"meals/{meal.Id}"])
@@ -351,6 +352,108 @@ public class ChildrenPagesTests(Containers containers)
         var theirs = Rest.NewId();
         await api.PostAsync<Dose>($"doses?baby_id={second}", new Dose { MedicineId = medicine.Id, ClientId = theirs });
         Assert.DoesNotContain("Panadol", await browser.PageAsync($"/feeding/doses/late?id={theirs}"), StringComparison.Ordinal);
+    }
+
+    private static IReadOnlyList<(string Href, string Name, bool Here)> Switcher(string html) => [.. Regex.Matches(Regex.Match(Browsing.Inside(html), "<nav class=\"seg mini kids\".*?</nav>", RegexOptions.Singleline).Value, "<a href=\"([^\"]*)\"([^>]*)>(.*?)</a>", RegexOptions.Singleline)
+        .Select(m => (WebUtility.HtmlDecode(m.Groups[1].Value), Browsing.Words(m.Groups[3].Value).Trim(), m.Groups[2].Value.Contains("aria-current=\"page\"", StringComparison.Ordinal)))];
+
+    [Fact]
+    public async Task The_switcher_goes_to_the_same_page_and_takes_along_only_what_is_shown()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var pear = await api.FoodAsync("Pear");
+        var browser = await app.SignInAsync("sam");
+        foreach (var path in (string[])["today", "timeline", "more", "log/feed", "baby"]) Assert.Empty(Switcher(await browser.PageAsync("/feeding/" + path)));
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        var third = await ChildrenTests.SecondAsync(api, "Ash");
+        foreach (var (path, goes) in new (string, string)[]
+        {
+            ("/feeding/today?done=feed", "/feeding/today?"), ("/feeding/more", "/feeding/more?"), ("/feeding/baby", "/feeding/baby?"), ("/feeding/log", "/feeding/log?"), ("/feeding/charts", "/feeding/charts?"),
+            // Chosen for one of them, on the way or by hand.
+            ($"/feeding/log/solids?food={pear.Id}&date=2026-12-01&time=07%3A00", "/feeding/log/solids?"), ("/feeding/formula?weight_kg=7.1&age_months=6", "/feeding/formula?"),
+            ("/feeding/timeline?view=list&days=30&kind=1&kind=2&filter=open", "/feeding/timeline?view=list&days=30&kind=1&kind=2&"), ("/feeding/charts/intake?range=month&off=milk", "/feeding/charts/intake?range=month&off=milk&"),
+            ("/feeding/foods?view=list&show=had", "/feeding/foods?view=list&show=had&"), ("/feeding/events?category=1", "/feeding/events?category=1&"), ($"/feeding/foods/{pear.Id}", $"/feeding/foods/{pear.Id}?"),
+            ("/feeding/solids", "/feeding/solids?"), ("/feeding/solids/plan", "/feeding/solids/plan?"), ("/feeding/medicines", "/feeding/medicines?"), ("/feeding/sleep", "/feeding/sleep?"), ("/feeding/files", "/feeding/files?"),
+            ("/feeding/observations", "/feeding/observations?"), ("/feeding/reactions", "/feeding/reactions?"), ("/feeding/vitamin-d", "/feeding/vitamin-d?"),
+        })
+        {
+            var all = Switcher(await browser.PageAsync($"{path}{(path.Contains('?', StringComparison.Ordinal) ? '&' : '?')}baby=1"));
+            Assert.Equal([("Wren", true), ("Jay", false), ("Ash", false)], all.Select(c => (c.Name, c.Here)));
+            Assert.Equal([$"{goes}baby=1", $"{goes}baby={second}", $"{goes}baby={third}"], all.Select(c => c.Href));
+            Assert.Equal((true, "Jay"), Switcher(await browser.PageAsync(all[1].Href)).Where(c => c.Here).Select(c => (c.Here, c.Name)).Single());
+        }
+
+        // The sheet is for the child it was opened for.
+        foreach (var path in (string[])["log/panel", "log/dose/panel"])
+        {
+            var panel = await browser.PageAsync($"/feeding/{path}?baby={second}");
+            Assert.DoesNotContain("<nav class=\"seg mini kids\"", panel, StringComparison.Ordinal);
+            Assert.Contains("Jay", Browsing.Words(panel), StringComparison.Ordinal);
+        }
+
+        // One who's put away isn't offered, but is there while it's them who's shown.
+        await ChildrenTests.PutAwayAsync(api, second);
+        Assert.Equal(["Wren", "Ash"], Switcher(await browser.PageAsync("/feeding/today?baby=1")).Select(c => c.Name));
+        Assert.Equal([("Wren", false), ("Jay, put away", true), ("Ash", false)], Switcher(await browser.PageAsync($"/feeding/today?baby={second}")).Select(c => (c.Name, c.Here)));
+        await ChildrenTests.PutAwayAsync(api, third);
+        // Nobody else to go to, and still said whose it is.
+        var alone = await browser.PageAsync("/feeding/today?baby=1");
+        Assert.Empty(Switcher(alone));
+        Assert.Matches("<p class=\"lead\"[^>]*>Wren</p>", alone);
+    }
+
+    [Fact]
+    public async Task From_one_childs_record_the_switcher_goes_to_the_list_it_is_in()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var (egg, pear) = (await api.FoodAsync("Egg"), await api.FoodAsync("Pear"));
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { FoodIds = { egg.Id, pear.Id }, TimeZone = "Australia/Brisbane" });
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 111 });
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        var browser = await app.SignInAsync("sam");
+        var sitting = Regex.Match(await browser.PageAsync("/feeding/solids?baby=1"), "href=\"(/feeding/solids/sitting/[a-z0-9-]+)").Groups[1].Value;
+        foreach (var (path, list) in new[] { ($"/feeding/timeline/feed/{feed.Id}?view=list", "/feeding/timeline?day="), ($"/feeding/timeline/feed/{feed.Id}?back=today", "/feeding/today?"), (sitting + "?", "/feeding/solids?") })
+        {
+            var jay = Switcher(await browser.PageAsync($"{path}&baby=1")).Single(c => c.Name == "Jay").Href;
+            Assert.StartsWith(list, jay, StringComparison.Ordinal);
+            Assert.Matches($"[?&]baby={second}$", jay);
+            Assert.DoesNotContain("baby=1", jay, StringComparison.Ordinal);
+            Assert.Contains($"data-baby=\"{second}\"", Browsing.Inside(await browser.PageAsync(jay)), StringComparison.Ordinal);
+            // As it would be without: that one isn't theirs.
+            using var not = await browser.GetAsync($"{path}&baby={second}", Ct);
+            Assert.Equal(HttpStatusCode.NotFound, not.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task A_phone_keeps_each_childs_pages_and_that_isnt_someone_choosing()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var browser = await app.SignInAsync("sam");
+        async Task<string[]> SavesAsync() => [.. System.Text.Json.JsonDocument.Parse(await browser.PageAsync("/feeding/offline/data")).RootElement.GetProperty("saves").EnumerateArray().Select(s => s.GetProperty("url").GetString()!)];
+        Assert.Empty(await SavesAsync());
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        var saves = await SavesAsync();
+        Assert.Equal(20, saves.Length);
+        foreach (var url in saves)
+        {
+            // As the worker asks for them.
+            using var kept = await browser.SendAsync(new HttpRequestMessage(HttpMethod.Get, url) { Headers = { { "Accept", "*/*" } } }, Ct);
+            Assert.Equal(HttpStatusCode.OK, kept.StatusCode);
+            Assert.Single(Switcher(await kept.Content.ReadAsStringAsync(Ct)), c => c.Here && c.Href.EndsWith(url[url.IndexOf("baby=", StringComparison.Ordinal)..], StringComparison.Ordinal));
+        }
+
+        Assert.Contains("data-baby=\"1\"", Browsing.Inside(await browser.PageAsync("/feeding/today")), StringComparison.Ordinal);
+        // A browser going there is.
+        using var there = await browser.SendAsync(new HttpRequestMessage(HttpMethod.Get, $"/feeding/today?baby={second}") { Headers = { { "Accept", "text/html,*/*;q=0.8" } } }, Ct);
+        Assert.Contains($"data-baby=\"{second}\"", Browsing.Inside(await browser.PageAsync("/feeding/today")), StringComparison.Ordinal);
+        await ChildrenTests.PutAwayAsync(api, second);
+        Assert.DoesNotContain(await SavesAsync(), u => u.EndsWith($"baby={second}", StringComparison.Ordinal));
     }
 
     /// <summary>One that forgot would be refused as soon as there are two, or be another's.</summary>

@@ -1,11 +1,38 @@
+@using System.Text.Json
 @inject FeedingClient Api
-@* Whose page or form this is, when there's more than one child it could be. With one there's nothing to say. *@
-@if (name.Length > 0)
+@* Whose page or form this is, when there's more than one child it could be, and the way to the same page for another. With one there's nothing to say.
+   data-children is for a phone to know them by when there's no connection (waits.js). *@
+@if (Name && name.Length > 0 || shown.Count == 1)
 {
-    <p class="lead">@name</p>
+    <p class="lead" data-children="@names">@name</p>
+}
+else if (shown.Count > 1)
+{
+    <nav class="seg mini kids" aria-label="Which child" data-children="@names">
+        @foreach (var (id, called, away) in shown)
+        {
+            <a href="@SamePage.For(id, Context.Request, List)" data-child="@id" data-away="@away" aria-current="@(id == current ? "page" : null)">@if (id == current) {<Icon Name="check" />}@called</a>
+        }
+    </nav>
 }
 
 @code {
-    private string name = "";
-    protected override async Task OnInitializedAsync() => name = await Api.NameAsync();
+    /// <summary>Only the name: in a form or the sheet, which are for the child they were opened for.</summary>
+    [Parameter] public bool Name { get; set; }
+    /// <summary>For a page about one record: the list it's in, as another child hasn't got that one.</summary>
+    [Parameter] public string? List { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private int? current;
+    private string name = "", names = "";
+    private IReadOnlyList<(int Id, string Name, bool Away)> shown = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Api.OneOfSeveralAsync() is not { } id) return;
+        var all = await Api.BabiesAsync();
+        (current, name) = (id, await Api.NameAsync());
+        names = JsonSerializer.Serialize(all.ToDictionary(b => b.Id, b => Words.Name(all, b)));
+        // One who's put away is there only while it's them who's shown.
+        shown = [.. all.Where(b => !b.PutAway || b.Id == id).Select(b => (b.Id, b.Id == id ? name : Words.Name(all, b), b.PutAway))];
+    }
 }

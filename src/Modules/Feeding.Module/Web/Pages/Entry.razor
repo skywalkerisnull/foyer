@@ -9,7 +9,7 @@
 @if (fields is not null)
 {
     <div class="wrap narrow fd">
-        <div class="head"><h1>@Title</h1><WhosePage /></div>
+        <div class="head"><h1>@Title</h1><WhosePage List="@at.Url()" /></div>
         <EntryForm Kind="@Kind" Id="Id" At="at" Fields="fields" Errors="errors" Clash="clash" Open="open" OnSave="SaveAsync" OnDelete="DeleteAsync" />
     </div>
 }

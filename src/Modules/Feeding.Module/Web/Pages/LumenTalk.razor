@@ -8,7 +8,7 @@
 @if (all is not null)
 {
     <div class="wrap narrow fd" data-talk="@Id">
-        <div class="head"><Up /><h1>@all.Summary.Title</h1><WhosePage /></div>
+        <div class="head"><Up /><h1>@all.Summary.Title</h1><WhosePage List="/feeding/lumen" /></div>
         @if (Said is { } said)
         {
             <p class="wrong" role="alert">@said</p>

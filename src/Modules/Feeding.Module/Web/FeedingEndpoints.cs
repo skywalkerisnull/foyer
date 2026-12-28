@@ -23,6 +23,14 @@ internal static class FeedingEndpoints
         routes.MapGet("/last-feed", () => new RazorComponentResult<LastFeed>());
         // What was given with no connection and has now been sent (waits.js).
         routes.MapGet("/doses/late", ([FromQuery] Guid[] id) => new RazorComponentResult<LateDoses>(new { Ids = id.Take(50).ToArray() }));
+        // Which pages a phone keeps for each child, when there are several (worker.js). Each is fetched again every time, as those always kept are: how old one is counts beside a medicine.
+        routes.MapGet("/offline/data", async (FeedingClient api, Rights rights, HttpContext http) =>
+        {
+            var children = await api.BabiesAsync();
+            http.Response.Headers.CacheControl = "no-store";
+            string[] pages = rights.Log ? ["today", "log", .. Logbook.Kinds.Select(k => $"log/{k}")] : ["today"];
+            return Results.Json(new { saves = children.Count < 2 ? [] : children.Where(c => !c.PutAway).SelectMany(c => pages.Select(p => new { url = $"/feeding/{p}?{CurrentBaby.Field}={c.Id}", stamp = Guid.NewGuid().ToString("N") })).ToArray() });
+        });
         routes.MapGet("/room", (bool? tile) => new RazorComponentResult<RoomNow>(new { Tile = tile ?? false }));
         routes.MapGet("/log/panel", (Rights rights) =>
         {

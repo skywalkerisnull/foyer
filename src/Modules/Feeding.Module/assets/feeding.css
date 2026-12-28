@@ -193,3 +193,18 @@
 /* How bad a reaction was: said in words, and the worse the fuller. */
 .fd .sev{display:inline-block;margin:2px 0;padding:0 8px;border:1px solid var(--k-reaction);border-radius:999px;font-size:13px;font-weight:640;line-height:20px;color:var(--ink)}.fd .sev[data-is=Moderate]{background:color-mix(in srgb,var(--k-reaction) 22%,var(--surface))}.fd .sev[data-is=Severe]{background:var(--k-reaction);color:var(--surface)}
 .fd form legend [data-on]{margin-left:8px;font-weight:400;font-size:14px;color:var(--soft)}
+/* Which child. The strip is made by children.js, and only on a phone: the page is as wide as before in it, and scrolls up and down as the shell's own part of the screen does (foyer.css), so what's sticky still is. */
+.fd .kids a{overflow-wrap:anywhere;padding:0 12px}
+/* A count under a page's title, which on a phone only the foods page has at its side (foods.css). */
+.fd .head #live-count{position:static}
+@container app (max-width:799px){
+.wrap.fd :is(.head,.tl-bar):has(>.kids){flex-wrap:wrap}.wrap.fd :is(.head,.tl-bar)>.kids{order:9;flex:1 0 100%;margin:4px 0}#today .kids{margin-bottom:6px}
+#main:has(>.fd-strip){padding:0;overflow:hidden}
+.fd-strip{position:relative;display:flex;height:100%;overflow:auto hidden;scroll-snap-type:x mandatory;scrollbar-width:none}.fd-strip::-webkit-scrollbar{display:none}
+.fd-pane{flex:0 0 100%;height:100%;overflow:auto;padding:8px 12px 32px;overscroll-behavior-y:contain;scroll-snap-align:start;scroll-snap-stop:always}
+.fd-side{flex:0 0 min(34%,140px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px;background:var(--sunken);color:var(--ink);font-size:20px;font-weight:740;text-align:center;text-decoration:none;overflow-wrap:anywhere;scroll-snap-align:end}
+.fd-side span{max-width:100%}.fd-side.before{scroll-snap-align:start}.fd-side.before svg{transform:scaleX(-1)}
+.fd-strip.going>.fd-pane{opacity:.25}
+/* What scrolls sideways in the page doesn't go on into the strip at its end. */
+.fd-strip .fd :is(.over,.seg.run,.drawn>.over,.md table,.md pre){overscroll-behavior-x:contain}}
+@container app (min-width:800px){.fd-strip,.fd-pane{display:contents}.fd-side{display:none}}

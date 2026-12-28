@@ -1,7 +1,7 @@
 @* The form for logging something: on a page of its own, or in the sheet over any page. *@
 @if (Panel && !Editing)
 {
-    <h2 tabindex="-1">@TitleOf(Kind)</h2><WhosePage />
+    <h2 tabindex="-1">@TitleOf(Kind)</h2><WhosePage Name="true" />
     @if (Kind == "reaction")
     {
         <PhoneFirst />

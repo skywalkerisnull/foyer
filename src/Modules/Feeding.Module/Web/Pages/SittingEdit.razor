@@ -8,7 +8,7 @@
 @if (fields is not null)
 {
     <div class="wrap narrow fd" data-zone="@Home.Zone.Id" data-baby="@Api.Baby">
-        <div class="head"><h1>@SittingForm.Title</h1><WhosePage /></div>
+        <div class="head"><h1>@SittingForm.Title</h1><WhosePage List="@at.Url()" /></div>
         <SittingForm Id="@Id" At="at" Sitting="sitting" Fields="fields" Errors="errors" Clash="clash" OnSave="SaveAsync" OnDelete="DeleteAsync" />
     </div>
 }
