@@ -33,6 +33,7 @@
             return;
         }
 
+        if (most <= TimeSpan.Zero) return;
         using var limit = new CancellationTokenSource(most);
         try
         {

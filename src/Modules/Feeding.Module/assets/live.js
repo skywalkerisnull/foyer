@@ -5,7 +5,8 @@
   const root = () => document.querySelector('.fd[data-version]');
   let latest = '', busy = false, owed = false, hub;
   // The child something on a page is about: its form's, or the page's. Another tab may have gone on to another child since.
-  const whose = part => part.closest('form')?.elements.baby?.value ?? part.closest('[data-baby]')?.dataset.baby ?? '';
+  // What doesn't say is about the page's own child, not the one last looked at in another tab.
+  const whose = part => part.closest('form')?.elements.baby?.value ?? part.closest('[data-baby]')?.dataset.baby ?? document.querySelector('[data-baby]')?.dataset.baby ?? '';
   const about = (address, baby) => { const url = new URL(address, location.href); if (baby) url.searchParams.set('baby', baby); return url; };
 
   const swap = (old, fresh) => {
