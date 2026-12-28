@@ -165,20 +165,6 @@ public class PlanningSettingsTests
     }
 
     [Fact]
-    public void By_itself_it_goes_by_the_tighter_and_looks_for_rivals_in_the_wider()
-    {
-        var chosen = new Chosen().With(ProsperaSettings.TransferApart, 6).With(ProsperaSettings.TransferWaits, 7).With(ProsperaSettings.SettleBefore, 28)
-            .With(ProsperaSettings.MatchBefore, 14).With(ProsperaSettings.MatchLoanBefore, 0).With(ProsperaSettings.MatchAfter, 2).With(ProsperaSettings.MatchAmount, 20);
-        var (transfers, payments) = (TransferRules.ByItself(Usual.Of(chosen)), PaymentMatch.ByItself(Usual.Of(chosen)));
-
-        Assert.Equal((new TransferRules(3, 7, 33, 14, 60, 3), Usual.Transfers, new TransferRules(6, 10, 33, 28, 60, 3)), (transfers.Tight, transfers.Usual, transfers.Wide));
-        Assert.Equal((new PaymentMatch(4, 0, 2, 14, 5, 3), Usual.Match, new PaymentMatch(14, 7, 6, 14, 20, 6)), (payments.Tight, payments.Usual, payments.Wide));
-        // A home that chose nothing is asked once.
-        Assert.Equal(Usual.Transfers, Assert.Single(TransferRules.ByItself(Usual.Home).Each));
-        Assert.Equal(Usual.Match, Assert.Single(PaymentMatch.ByItself(Usual.Home).Each));
-    }
-
-    [Fact]
     public void Looking_nearer_hides_no_rival_of_a_suggestion()
     {
         var rules = TransferRules.Of(With(ProsperaSettings.TransferApart, 2));
@@ -192,7 +178,7 @@ public class PlanningSettingsTests
     [Fact]
     public void Every_setting_with_a_say_in_what_is_linked_by_itself_says_so()
     {
-        Setting[] with = [ProsperaSettings.MatchBefore, ProsperaSettings.MatchLoanBefore, ProsperaSettings.MatchAfter, ProsperaSettings.MatchAmount, ProsperaSettings.TransferApart, ProsperaSettings.TransferWaits, ProsperaSettings.SettleBefore];
+        Setting[] with = [ProsperaSettings.MatchBefore, ProsperaSettings.MatchLoanBefore, ProsperaSettings.MatchAfter, ProsperaSettings.MatchAmount, ProsperaSettings.TransferApart, ProsperaSettings.TransferWaits, ProsperaSettings.TransferFee, ProsperaSettings.SettleBefore];
 
         Assert.All(with, s => Assert.EndsWith(ProsperaSettings.Alone, s.Description, StringComparison.Ordinal));
     }

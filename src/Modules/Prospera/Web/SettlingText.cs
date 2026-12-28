@@ -19,7 +19,7 @@ internal static class SettlingText
         : payment.Purchases.Count == 1 ? $"Settled by Prospera: the only purchase {InUsual} of that amount."
         : $"Settled by Prospera: the only {payment.Purchases.Count} purchases {InUsual} that come to it.";
 
-    /// <summary>What Prospera settled by itself was the only one in the usual days, whatever the home chose (<see cref="Transactions.ByItself{T}"/>).</summary>
+    /// <summary>What Prospera settled by itself was the only one in the usual days, whatever the home chose (<see cref="Transactions.TransferRules.Usually"/>).</summary>
     private static string InUsual => $"in {SpanText.Days(ProsperaSettings.SettleBefore.Usually())}";
 
     /// <summary>Why Prospera asks about the one set that fits.</summary>

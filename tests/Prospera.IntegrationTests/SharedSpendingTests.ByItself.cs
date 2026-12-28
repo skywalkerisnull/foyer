@@ -7,7 +7,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>
-/// However near or far a home has Prospera look, it links and settles nothing by itself that it would usually ask about. Nobody would see that it did, and spending or a debt would be hidden.
+/// However near or far a home has Prospera look, what it links, marks and settles by itself is what it usually would. The rest is only suggested.
 /// </summary>
 public partial class SharedSpendingTests
 {
@@ -76,35 +76,6 @@ public partial class SharedSpendingTests
     }
 
     /// <summary>
-    /// $84.30 was bought on 20 November and on 8 December, and paid on 10 December: looking back 28 days, either may be what it was for. Paid again on the 21st, from where only the later one is
-    /// in reach, it's still open whose that is.
-    /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task What_an_earlier_payment_may_have_been_for_isnt_settled_by_a_later_one(bool byFile)
-    {
-        await using var month = await MonthAsync();
-        await month.TurnOnAsync();
-        await ChooseAsync(month, ("settle_before", 28));
-        await month.Home.SpendAsync(month.SamCard, Day(2026, 11, 20), -84_30, "Fuel");
-        await month.Home.SpendAsync(month.SamCard, Day(2026, 12, 8), -84_30, "Fuel");
-        await month.Scene.TransferAsync(month.Scene.Everyday, month.SamCard, Day(2026, 12, 10), 84_30);
-        Assert.Empty((await month.Api.ListCardPaymentsAsync(ct: Ct)).Settled);
-
-        if (byFile)
-        {
-            await MarkAsync(month, await month.Home.SpendAsync(month.Scene.Everyday, Day(2026, 12, 21), -84_30, "Card"), month.SamCard);
-            Assert.Equal(1, (await ImportAsync(month, month.SamCard, (new(2026, 12, 21), 84_30, "Payment"))).LinkedCount);
-        }
-        else await month.Scene.TransferAsync(month.Scene.Everyday, month.SamCard, Day(2026, 12, 21), 84_30);
-
-        var payments = await month.Api.ListCardPaymentsAsync(ct: Ct);
-        Assert.Empty(payments.Settled);
-        Assert.Equal(2, payments.WaitingCount);
-    }
-
-    /// <summary>
     /// $1,000.00 was owed and paid, and $960.00 of it arrived. Then $84.30 was owed and paid. The same was also bought on the card, by chance. Where $40.00 counts as a fee it is still owed, so the
     /// second payment no longer looks like exactly what was.
     /// </summary>
@@ -135,25 +106,46 @@ public partial class SharedSpendingTests
     private static async Task OweAsync(Month month, Google.Type.Date on, long cents) =>
         await month.Api.SetForAsync(new() { Ids = { (await month.Home.SpendAsync(month.SamEveryday, on, -cents, "For us")).Id }, ForBudgetId = BudgetScene.Joint }, Ct);
 
-    /// <summary>
-    /// $500 is due to savings on the 11th, and left on the 8th. With no days early that is no longer marked, and is asked about. What arrives on the 16th may still be that one, so it isn't given to
-    /// another that left that day, whatever the words say.
-    /// </summary>
+    /// <summary>$300 left on the 1st and arrived on the 6th, further apart than usual.</summary>
     [Fact]
-    public async Task What_would_usually_wait_for_a_payment_still_stands_in_the_way_of_another()
+    public async Task What_only_the_homes_wider_rules_find_is_suggested_and_linked_by_hand()
     {
         await using var month = await MonthAsync();
-        var savings = await month.Home.AddAsync(month.Home.NewJointAccount(AccountKind.Savings));
-        await month.Scene.ItemAsync("Save", RecurringKind.Transfer, month.Scene.Everyday, -500_00, Day(2026, 12, 11), other: savings);
-        await ChooseAsync(month, ("match_before", 0));
-        var (paid, arrived) = (await month.Home.SpendAsync(month.Scene.Everyday, Day(2026, 11, 14), -77_00, "TO SAVINGS"), await month.Home.SpendAsync(savings, Day(2026, 11, 14), 77_00, "FROM JOINT"));
-        await month.Api.LinkTransferAsync(new() { OutId = paid.Id, InId = arrived.Id }, Ct);
-        await ImportAsync(month, month.Scene.Everyday, (new(2026, 12, 8), -500_00, "SAVE"), (new(2026, 12, 16), -500_00, "TO SAVINGS"));
+        await ChooseAsync(month, ("transfer_apart", 6));
+        await ImportAsync(month, month.Scene.Everyday, (new(2026, 12, 1), -300_00, "TO VISA"));
 
-        var done = await ImportAsync(month, savings, (new(2026, 12, 16), 500_00, "FROM JOINT"));
+        Assert.Equal(0, (await ImportAsync(month, month.SamCard, (new(2026, 12, 6), 300_00, "PAYMENT THANKS"))).LinkedCount);
 
-        Assert.Equal((0, 0), (done.LinkedCount, done.WaitingCount));
-        Assert.Empty((await month.Home.GetAsync<ListLearntTransfersResponse>("/prospera/v1/transfers:learnt")).Routes);
+        var found = Assert.Single(await month.Api.ListTransferSuggestionsAsync(Ct));
+        await month.Api.LinkTransferAsync(new() { OutId = found.Outgoing.Id, InId = found.Incoming.Id }, Ct);
+        // From then on it teaches as any that a person confirmed.
+        await ImportAsync(month, month.Scene.Everyday, (new(2026, 12, 14), -310_00, "TO VISA"));
+        Assert.Equal(1, (await ImportAsync(month, month.SamCard, (new(2026, 12, 15), 310_00, "PAYMENT THANKS"))).LinkedCount);
+    }
+
+    /// <summary>
+    /// $500 goes to savings each fortnight, and its words were confirmed three times. Two left within a week, one arrived between them and one after. With card payments covering 28 days, which
+    /// has nothing to do with them, exactly the same is marked and linked.
+    /// </summary>
+    [Fact]
+    public async Task A_setting_for_card_payments_changes_no_mark()
+    {
+        var usual = await DoneAsync([]);
+
+        Assert.NotEmpty(usual);
+        Assert.Equal(usual, await DoneAsync([("settle_before", 28)]));
+
+        async Task<IReadOnlyList<string>> DoneAsync((string, int)[] chosen)
+        {
+            var from = new DateOnly(2026, 11, 11);
+            await using var month = await MonthAsync();
+            var savings = await SavingAsync(month, chosen, from.AddDays(2), 3);
+            await ImportAsync(month, savings, (from.AddDays(26), 500_00, "FROM JOINT"));
+            await ImportAsync(month, month.Scene.Everyday, (from.AddDays(22), -500_00, "SAVE"), (from.AddDays(28), -500_00, "SAVE"));
+            await ImportAsync(month, savings, (from.AddDays(34), 500_00, "FROM JOINT"));
+            await ImportAsync(month, month.Scene.Everyday, (from.AddDays(44), -500_00, "SAVE"));
+            return await DidAsync(month, ("joint", month.Scene.Everyday), ("savings", savings));
+        }
     }
 
     private static readonly (string Setting, int Tight, int Loose)[] Bounds =
@@ -161,57 +153,71 @@ public partial class SharedSpendingTests
         ("match_before", 0, 14), ("match_loan_before", 0, 14), ("match_after", 0, 6), ("match_amount", 0, 20), ("transfer_apart", 2, 6), ("transfer_waits", 7, 20), ("settle_before", 7, 28), ("transfer_fee", 66, 17),
     ];
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, Lazy<Task<HashSet<string>>>> UsuallyDone = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(int Seed, int Times), Lazy<Task<IReadOnlyList<string>>>> UsuallyDone = new();
 
-    /// <summary>An invented household, the same each time, in a home that chose nothing, in one with every setting at its tightest, and in one with each at its loosest.</summary>
+    /// <summary>An invented household, the same each time, whose words people confirmed so many times: in a home that chose nothing, in one with every setting at its tightest, and in one with each at its loosest.</summary>
     [Theory]
-    [InlineData(2)]
-    [InlineData(21)]
-    public async Task At_its_tightest_and_its_loosest_nothing_is_hidden_that_isnt_usually(int seed)
-    {
-        await SameOrLessAsync(seed, [.. Bounds.Select(b => (b.Setting, b.Tight))], [.. Bounds.Select(b => (b.Setting, b.Loose))]);
-    }
+    [InlineData(2, 1)]
+    [InlineData(21, 3)]
+    public async Task At_its_tightest_and_its_loosest_the_same_is_done_by_itself_as_usual(int seed, int times) =>
+        await SameAsync(seed, times, [.. Bounds.Select(b => (b.Setting, b.Tight))], [.. Bounds.Select(b => (b.Setting, b.Loose))]);
 
-    /// <summary>One household for each setting. PROSPERA_HOUSEHOLDS=14, say, tries that many for each, by hand after a change to what is linked or settled: about a minute for five.</summary>
-    public static TheoryData<string, int> EachAlone =>
-        [.. from bound in Bounds from seed in int.TryParse(Environment.GetEnvironmentVariable("PROSPERA_HOUSEHOLDS"), out var many) ? Enumerable.Range(11, many) : [21] select (bound.Setting, seed)];
+    /// <summary>One household for each setting. PROSPERA_HOUSEHOLDS=14, say, tries that many for each, with words confirmed once and three times, by hand after a change to what is linked or settled.</summary>
+    public static TheoryData<string, int, int> EachAlone =>
+        [.. from bound in Bounds
+            from house in int.TryParse(Environment.GetEnvironmentVariable("PROSPERA_HOUSEHOLDS"), out var many) ? Enumerable.Range(11, many).SelectMany(s => new[] { (Seed: s, Times: 1), (Seed: s, Times: 3) }) : [(Seed: 21, Times: 3)]
+            select (bound.Setting, house.Seed, house.Times)];
 
     /// <summary>One at a time: with all of them at once, one can hide what another does.</summary>
     [Theory]
     [MemberData(nameof(EachAlone))]
-    public async Task With_any_one_of_them_changed_nothing_is_hidden_that_isnt_usually(string setting, int seed)
+    public async Task With_any_one_of_them_changed_the_same_is_done_by_itself_as_usual(string setting, int seed, int times)
     {
         var (_, tight, loose) = Bounds.Single(b => b.Setting == setting);
-        await SameOrLessAsync(seed, [(setting, tight)], [(setting, loose)]);
+        await SameAsync(seed, times, [(setting, tight)], [(setting, loose)]);
     }
 
-    private async Task SameOrLessAsync(int seed, params (string Setting, int Value)[][] choices)
+    private async Task SameAsync(int seed, int times, params (string Setting, int Value)[][] choices)
     {
-        var usual = await UsuallyDone.GetOrAdd(seed, s => new(() => ByItselfAsync(s, []))).Value;
+        var usual = await UsuallyDone.GetOrAdd((seed, times), _ => new(() => ByItselfAsync(seed, times, []))).Value;
         Assert.NotEmpty(usual);
         foreach (var chosen in choices)
         {
-            var more = (await ByItselfAsync(seed, chosen)).Except(usual).Order().ToList();
-            Assert.True(more.Count == 0, $"With {string.Join(", ", chosen)}, also:\n{string.Join('\n', more)}");
+            var now = await ByItselfAsync(seed, times, chosen);
+            Assert.True(usual.SequenceEqual(now), $"With {string.Join(", ", chosen)}, also:\n{string.Join('\n', now.Except(usual))}\nand no longer:\n{string.Join('\n', usual.Except(now))}");
         }
     }
 
-    /// <summary>What Prospera did by itself in that household: which transactions it took for transfers, and what it settled.</summary>
-    private async Task<HashSet<string>> ByItselfAsync(int seed, (string Setting, int Value)[] chosen)
+    /// <summary>A month with savings that $500 goes to each fortnight, and with words that people confirmed so many times, before anything else comes.</summary>
+    private static async Task<Account> SavingAsync(Month month, (string Setting, int Value)[] chosen, DateOnly due, int times)
     {
-        await using var month = await MonthAsync();
-        var (home, joint, first) = (month.Home, month.Scene.Everyday, new DateOnly(2026, 11, 23));
+        var (home, joint) = (month.Home, month.Scene.Everyday);
         var savings = await home.AddAsync(home.NewJointAccount(AccountKind.Savings));
-        (string Name, Account Account)[] accounts = [("joint", joint), ("savings", savings), ("Sam's card", month.SamCard), ("Alex's card", month.AlexCard)];
         await month.TurnOnAsync(month.Choice(Day(2026, 11, 23)));
         await ChooseAsync(month, chosen);
-        await month.Scene.ItemAsync("Save", RecurringKind.Transfer, joint, -500_00, Day(2026, 11, 27), Frequency.Fortnightly, savings);
+        await month.Scene.ItemAsync("Save", RecurringKind.Transfer, joint, -500_00, Day(due.Year, due.Month, due.Day), Frequency.Fortnightly, savings);
         // What people say comes first, so that it's the same whatever Prospera does after it.
         foreach (var (to, sent, got) in new[] { (savings, "TO SAVINGS", "FROM JOINT"), (month.SamCard, "TO VISA", "PAYMENT THANKS") })
         {
-            var (paid, arrived) = (await home.SpendAsync(joint, Day(2026, 11, 14), -77_00, sent), await home.SpendAsync(to, Day(2026, 11, 14), 77_00, got));
+            var (paid, arrived) = (await home.SpendAsync(joint, Day(2026, 11, 9), -77_00, sent), await home.SpendAsync(to, Day(2026, 11, 9), 77_00, got));
             if ((await home.ReadAsync(paid)).TransferAccountId.Length == 0) await month.Api.LinkTransferAsync(new() { OutId = paid.Id, InId = arrived.Id }, Ct);
+            for (var i = 1; i < times; i++)
+            {
+                await MarkAsync(month, await home.SpendAsync(joint, Day(2026, 11, 9), -(77_00 + i), sent), to);
+                await MarkAsync(month, await home.SpendAsync(to, Day(2026, 11, 9), 78_00 + i, got), joint);
+            }
         }
+
+        return savings;
+    }
+
+    /// <summary>What Prospera did by itself in that household.</summary>
+    private async Task<IReadOnlyList<string>> ByItselfAsync(int seed, int times, (string Setting, int Value)[] chosen)
+    {
+        await using var month = await MonthAsync();
+        var (home, joint, first) = (month.Home, month.Scene.Everyday, new DateOnly(2026, 11, 23));
+        var savings = await SavingAsync(month, chosen, new(2026, 11, 27), times);
+        (string Name, Account Account)[] accounts = [("joint", joint), ("savings", savings), ("Sam's card", month.SamCard), ("Alex's card", month.AlexCard)];
 
         var random = new Random(seed);
         long[] sums = [60_00, 84_30, 129_95, 420_00, 500_00];
@@ -257,23 +263,7 @@ public partial class SharedSpendingTests
         var files = rows.Where(r => r.Value != "CARD").GroupBy(r => (r.Key.Account, Part: (r.Key.On.DayNumber - first.DayNumber + 5) / 13)).OrderBy(g => g.Key.Part).ThenBy(_ => random.Next()).ToList();
         foreach (var file in files) await ImportAsync(month, accounts[file.Key.Account].Account, [.. file.OrderBy(r => r.Key.On).ThenBy(r => r.Key.Cents).Select(r => (r.Key.On, r.Key.Cents, r.Value))]);
 
-        var (did, names) = (new HashSet<string>(), accounts.ToDictionary(a => a.Account.Id, a => a.Name));
-        var said = new Dictionary<string, string>();
-        foreach (var (name, account) in accounts)
-        {
-            foreach (var row in (await home.GetAsync<ListTransactionsResponse>($"/prospera/v1/transactions?account_id={account.Id}&page_size=300")).Transactions)
-            {
-                said[row.Id] = $"{name} {row.Date.Day}/{row.Date.Month} {row.AmountCents} {row.Description}";
-                if (row.LinkedBy == TransferLinker.Prospera) did.Add($"{said[row.Id]} is a transfer with {names[row.TransferAccountId]}");
-            }
-        }
-
-        foreach (var payment in (await month.Api.ListCardPaymentsAsync(ct: Ct)).Settled.Where(p => p.How == SettledHow.Prospera))
-        {
-            did.Add($"{said[payment.Id]} was for {string.Join(" and ", payment.Purchases.Select(p => said[p.TransactionId]).Order())}");
-        }
-
-        return did;
+        return await DidAsync(month, accounts);
 
         // One of a kind, so that a row is known by what it is.
         void Add(int account, DateOnly on, long cents, string text)
@@ -286,5 +276,26 @@ public partial class SharedSpendingTests
             Add(0, on, -cents, sent);
             if (random.Next(5) > 0) Add(to, on.AddDays(random.Next(random.Next(4) == 0 ? 16 : 4)), cents, got);
         }
+    }
+
+    /// <summary>What Prospera did by itself: which transactions it took for transfers and why, and what it settled.</summary>
+    private static async Task<IReadOnlyList<string>> DidAsync(Month month, params (string Name, Account Account)[] accounts)
+    {
+        var (did, said, names) = (new List<string>(), new Dictionary<string, string>(), accounts.ToDictionary(a => a.Account.Id, a => a.Name));
+        foreach (var (name, account) in accounts)
+        {
+            foreach (var row in (await month.Home.GetAsync<ListTransactionsResponse>($"/prospera/v1/transactions?account_id={account.Id}&page_size=300")).Transactions)
+            {
+                said[row.Id] = $"{name} {row.Date.Day}/{row.Date.Month} {row.AmountCents} {row.Description}";
+                if (row.LinkedBy == TransferLinker.Prospera) did.Add($"{said[row.Id]} is a transfer with {names[row.TransferAccountId]}, {(row.TransferTransactionId.Length > 0 ? "linked" : "waiting")}: {row.LinkedReason}");
+            }
+        }
+
+        foreach (var payment in (await month.Api.ListCardPaymentsAsync(ct: Ct)).Settled.Where(p => p.How == SettledHow.Prospera))
+        {
+            did.Add($"{said[payment.Id]} was for {string.Join(" and ", payment.Purchases.Select(p => said[p.TransactionId]).Order())}");
+        }
+
+        return [.. did.Order(StringComparer.Ordinal)];
     }
 }

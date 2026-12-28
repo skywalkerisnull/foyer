@@ -28,8 +28,8 @@ internal static partial class ProsperaSettings
     public static readonly Setting<int> RecurringAhead = Homes(Setting.Number("prospera.recurring_ahead", Section + nameof(RecurringAhead), "Bills and income shows",
         "How far ahead Bills and income lists what's due. You can always look at the next 7 days instead.", 35, 14, 92)) with { Measure = "days", Group = Recurring };
 
-    /// <summary>Said of each that also has a say in what Prospera links or settles by itself (<see cref="ByItself{T}"/>).</summary>
-    internal const string Alone = "Changed from the usual, Prospera asks you about more transfers and card payments until the open ones are dealt with. It never links or settles more by itself.";
+    /// <summary>Said of each whose usual value Prospera goes by when it links, marks or settles without asking (<see cref="TransferRules.Usually"/>, <see cref="PaymentMatch.Usually"/>).</summary>
+    internal const string Alone = "What Prospera links or settles by itself always goes by the usual value.";
 
     public static readonly Setting<int> MatchBefore = Homes(Setting.Number("prospera.match_before", Section + nameof(MatchBefore), "A payment can be early by",
         "How long before its date a payment still counts as paying a bill. A change also applies to past bills. "
@@ -62,7 +62,8 @@ internal static partial class ProsperaSettings
         + Alone, 10, 7, 20)) with { Measure = "days", Group = Transfers };
 
     public static readonly Setting<int> TransferFee = Homes(Setting.Number("prospera.transfer_fee", Section + nameof(TransferFee), "Treat a small shortfall as a fee",
-        "When a little less arrives than left, the difference is a fee if it's no more than 1 part in this many: 33 is about 3%. Any more is still on its way. With shared spending, a change can also alter past weeks.", 33, 17, 66)) with { Group = Transfers };
+        "When a little less arrives than left, the difference is a fee if it's no more than 1 part in this many: 33 is about 3%. Any more is still on its way. With shared spending, a change can also alter past weeks. "
+        + Alone, 33, 17, 66)) with { Group = Transfers };
 
     public static readonly Setting<int> SettleBefore = Homes(Setting.Number("prospera.settle_before", Section + nameof(SettleBefore), "A card payment covers purchases from the last",
         "How far back Prospera looks for the purchases that a payment to your card was for. Payments already settled stay as they are. " + Alone, 14, 7, 28)) with { Measure = "days", Group = Transfers };

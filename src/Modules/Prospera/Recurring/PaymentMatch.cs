@@ -13,17 +13,9 @@ public sealed record PaymentMatch(int DaysBefore, int LoanDaysBefore, int DaysAf
     public static PaymentMatch Of(HomeChoices home) => new(home.Get(ProsperaSettings.MatchBefore), home.Get(ProsperaSettings.MatchLoanBefore), home.Get(ProsperaSettings.MatchAfter),
         home.Get(ProsperaSettings.LateFor), home.Get(ProsperaSettings.MatchAmount), home.Get(ProsperaSettings.TransferApart));
 
-    /// <summary>What Prospera marks or links by itself because it pays something goes by.</summary>
-    public static Transactions.ByItself<PaymentMatch> ByItself(HomeChoices home)
-    {
-        var chosen = Of(home);
-        var usual = new PaymentMatch(ProsperaSettings.MatchBefore.Usually(), ProsperaSettings.MatchLoanBefore.Usually(), ProsperaSettings.MatchAfter.Usually(), chosen.LateDays,
-            ProsperaSettings.MatchAmount.Usually(), ProsperaSettings.TransferApart.Usually());
-        return new(Between(Math.Min), usual, Between(Math.Max));
-
-        PaymentMatch Between(Func<int, int, int> which) => new(which(chosen.DaysBefore, usual.DaysBefore), which(chosen.LoanDaysBefore, usual.LoanDaysBefore), which(chosen.DaysAfter, usual.DaysAfter),
-            chosen.LateDays, which(chosen.AmountPercent, usual.AmountPercent), which(chosen.DaysApart, usual.DaysApart));
-    }
+    /// <summary>The rules of a home that chose nothing. What Prospera marks or links by itself because it pays something goes by these, whatever the home chose.</summary>
+    public static PaymentMatch Usually { get; } = new(ProsperaSettings.MatchBefore.Usually(), ProsperaSettings.MatchLoanBefore.Usually(), ProsperaSettings.MatchAfter.Usually(),
+        ProsperaSettings.LateFor.Usually(), ProsperaSettings.MatchAmount.Usually(), ProsperaSettings.TransferApart.Usually());
 
     /// <summary>The earliest that anything may be paid.</summary>
     public int EarliestDays => Math.Max(DaysBefore, LoanDaysBefore);
