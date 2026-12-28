@@ -27,6 +27,6 @@ internal static class TodaysJobs
                 b.Kind == (short)BedKind.Tree ? b.AddedOn : inBed[b.Id].Select(p => (DateOnly?)p.StartedOn).Min(), areas.Of(b))),
             plants.Select(p => new PlantToSow(p.Id, p.Name, Whole(p.Start), SowingWindow.Of(p.SowFrom, p.SowTo), p.Last)),
             growing.Select(p => new PlantToPick(p.Id, p.Name, p.Bed?.Name, p.ReadyOn, p.Picked, areas.Of(p.Bed))),
-            ticked.ToDictionary(t => new JobKey((JobSort)t.Kind, t.About), t => t.On), today, [.. boxes.All.Values.OrderBy(b => b.Bed.NameKey, StringComparer.Ordinal).Select(b => new BoxToFill(b.Bed.Id, b.Bed.Name, b.Level, areas.Of(b.Bed)))], boxes.Rained);
+            ticked.ToDictionary(t => new JobKey((JobSort)t.Kind, t.About), t => t.On), today, [.. boxes.All.Values.OrderBy(b => b.Bed.NameKey, StringComparer.Ordinal).Select(b => new BoxToFill(b.Bed.Id, b.Bed.Name, b.Level, areas.Of(b.Bed), b.Last is null))], boxes.Rained);
     }
 }

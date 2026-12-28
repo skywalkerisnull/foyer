@@ -73,6 +73,12 @@ internal static class MapPlaces
     /// <summary>What was changed before this can still be undone: the bed is where that left it.</summary>
     public static Task CarryAsync(PotagerDbContext db, BedEntity bed, DateTimeOffset before, CancellationToken ct) =>
         db.MapMoves.Where(m => m.BedId == bed.Id && m.MadeRevision == before).ExecuteUpdateAsync(s => s.SetProperty(m => m.MadeRevision, bed.UpdatedAt), ct);
+
+    /// <summary>Something has been said of it since it was drawn, which undoing that would lose. Its moves can still be undone.</summary>
+    public static Task KeepAsync(PotagerDbContext db, BedEntity bed, CancellationToken ct) =>
+        db.MapMoves.Where(m => m.BedId == bed.Id && m.Added).ExecuteUpdateAsync(s => s.SetProperty(m => m.FromRevision, DateTimeOffset.UnixEpoch), ct);
+
+    public static bool IsKept(MapMoveEntity move) => move.Added && move.FromRevision == DateTimeOffset.UnixEpoch;
 }
 
 /// <summary>The garden's areas in their order, for what goes across them.</summary>

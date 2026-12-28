@@ -86,10 +86,12 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         Say(bed, said, problems);
         bed.Place = MapPlaces.Read(problems, "", was, said.Shape, said.WidthCm, said.LengthCm, null, []);
         problems.Throw();
+        var edited = db.ChangeTracker.HasChanges();
         bed.UpdatedAt = MapPlaces.After(before, clock.Now);
         await db.SaveNamedAsync("Bed", bed.Name, ct);
         // A new name doesn't stop the last move being undone.
         if (bed.Place == was) await MapPlaces.CarryAsync(db, bed, before, ct);
+        if (edited) await MapPlaces.KeepAsync(db, bed, ct);
         await held.CommitAsync(ct);
         var growing = await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId == bed.Id).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct);
         return new() { Bed = ToContract(bed, growing, clock.Today, await AreaNames.ReadAsync(db, ct)) };

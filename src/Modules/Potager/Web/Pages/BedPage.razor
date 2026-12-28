@@ -6,7 +6,7 @@
 {
     <div class="wrap narrow">
         <div class="head"><h1>@bed.Name</h1><p class="n">@GardenText.Among(bed)</p></div>
-        @if (bed.Water is { } water) { <WaterBar Water="water" Fills="fills" MayFill="mayFill" Kept="Kept is not null" /> }
+        @if (bed.Water is { } water) { <WaterBar Water="water" Fills="fills" MayFill="mayFill" MayPlan="@Context.User.May(PotagerPolicies.Plan)" MayPlace="@Context.User.IsAdult()" Kept="Kept is not null" /> }
         <section>
             @foreach (var mark in GardenText.Marks.Where(m => bed.Marks.Contains(m.Value))) { <p class="marked"><Icon Name="@mark.Icon" />@mark.Name</p> }
             @if (bed.Note.Length > 0) { <p>@bed.Note</p> }

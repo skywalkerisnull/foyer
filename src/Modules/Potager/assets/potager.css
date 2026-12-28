@@ -8,8 +8,8 @@
 /* Never the whole screen: there's always page above or below to scroll by. */
 .map .frame{position:relative;width:100%;max-height:60dvh;min-height:220px;overflow:auto;overscroll-behavior:contain}
 .map .frame>svg{position:absolute;inset:0;display:block}
-/* The script pans and zooms, so a drag begun here never moves the page. */
-.map.live .frame{overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.map.live .frame>svg{width:100%!important;height:100%!important}
+/* The script pans and zooms, so a drag begun here doesn't move the page, unless all of the map is showing. */
+.map.live .frame{overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.map.live.whole .frame{touch-action:pan-y;overscroll-behavior:auto}.map.live .frame>svg{width:100%!important;height:100%!important}
 .map svg text{font-family:inherit;text-anchor:middle;fill:var(--ink);text-decoration:none}
 .map .ground>rect:first-child{fill:color-mix(in srgb,var(--good) 12%,var(--surface));stroke:var(--strong);stroke-width:1.5px;vector-effect:non-scaling-stroke}
 .map pattern path{fill:none;stroke:color-mix(in srgb,var(--strong) 45%,transparent);stroke-width:1px;vector-effect:non-scaling-stroke}

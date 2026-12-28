@@ -9,6 +9,9 @@
         <p><strong>@GardenText.Level(Water, Clock.Today)</strong></p>
     }
     <p class="n">@Water.Says</p>
+    @if (MayPlan && Water.AreaM2 == 0) { <p><a href="/potager/beds/@Water.BedId/edit">Say how wide and long it is</a></p> }
+    @if (MayPlan && Water.CountedAsPlanted) { <p><a href="/potager/plantings/new?bed=@Water.BedId">Say what's in it</a></p> }
+    @if (MayPlace && Water.Known && Water.WeatherAsOf.Length == 0) { <p><a href="/weather/place">Tell Foyer roughly where home is</a> for its weather.</p> }
     @if (Water.WeatherStale) { <p class="n stale">@HomeWeather.Age(Moment(Water.WeatherAsOf), Clock.Now, Clock.Zone)</p> }
     @if (Moment(Water.LastFilledAt) is { } last) { <p class="n">Filled @When(last)@(Water.LastFilledBy.Length > 0 ? " by " + Water.LastFilledBy : "")</p> }
     @if (Moment(Water.LastLookedAt) is { } looked) { <p class="n">The float showed @GardenText.Was(Water.LastShowed) @When(looked)</p> }
@@ -56,6 +59,9 @@
 @code {
     [Parameter, EditorRequired] public Water Water { get; set; } = new();
     [Parameter] public IReadOnlyList<Fill> Fills { get; set; } = [];
+    [Parameter] public bool MayPlan { get; set; }
+    /// <summary>Say where home is, for its weather.</summary>
+    [Parameter] public bool MayPlace { get; set; }
     [Parameter] public bool MayFill { get; set; }
     [Parameter] public bool Kept { get; set; }
 

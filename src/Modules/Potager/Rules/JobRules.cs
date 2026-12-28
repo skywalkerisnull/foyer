@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Potager.Rules;
 
 /// <summary>Kept in the database: only ever added to.</summary>
-public enum JobSort : short { Water = 1, Feed = 2, Sow = 3, Harvest = 4, Fill = 5 }
+public enum JobSort : short { Water = 1, Feed = 2, Sow = 3, Harvest = 4, Fill = 5, FirstFill = 6 }
 
 /// <summary>The same job has the same key each time it comes round: "water-018f…".</summary>
 public readonly record struct JobKey(JobSort Sort, Guid About)
@@ -21,7 +21,7 @@ public readonly record struct JobKey(JobSort Sort, Guid About)
 public sealed record BedToTend(Guid Id, string Name, IReadOnlyList<string> Growing, int? WaterEveryDays, int? FeedEveryWeeks, DateOnly? Since, string Area = "");
 
 /// <param name="Level">Null when nothing can be worked out, and then there's no job.</param>
-public sealed record BoxToFill(Guid Id, string Name, Level? Level, string Area = "");
+public sealed record BoxToFill(Guid Id, string Name, Level? Level, string Area = "", bool NeverFilled = false);
 
 /// <param name="Whole">It goes in as a seedling, a clove or a cutting rather than as seed.</param>
 /// <param name="LastStarted">The latest any of it went in.</param>
@@ -47,8 +47,9 @@ public static class JobRules
     {
         ArgumentNullException.ThrowIfNull(ticked);
         DateOnly? Last(JobKey key) => ticked.TryGetValue(key, out var on) ? on : null;
-        var wicking = (boxes ?? []).Select(b => b.Id).ToHashSet();
-        var jobs = (boxes ?? []).Select(b => Fill(b, today)).Concat(plantings.Select(p => Pick(p, Last(new(JobSort.Harvest, p.PlantingId)), today)))
+        // Without an estimate it's watered as it was.
+        var wicking = (boxes ?? []).Where(b => b.Level is not null).Select(b => b.Id).ToHashSet();
+        var jobs = (boxes ?? []).Select(b => Fill(b, today)).Append(First([.. (boxes ?? []).Where(b => b.NeverFilled)])).Concat(plantings.Select(p => Pick(p, Last(new(JobSort.Harvest, p.PlantingId)), today)))
             .Concat(plants.Select(p => Sow(p, Last(new(JobSort.Sow, p.Id)), today)))
             .Concat(beds.SelectMany(b => (DueJob?[])
             [
@@ -57,6 +58,11 @@ public static class JobRules
             ]));
         return [.. jobs.OfType<DueJob>().OrderByDescending(j => j.Pressing)];
     }
+
+    /// <summary>One line, however many there are. It's about the first of them.</summary>
+    private static DueJob? First(IReadOnlyList<BoxToFill> boxes) => boxes.Count == 0 ? null
+        : new(new(JobSort.FirstFill, boxes[0].Id), boxes.Count == 1 ? $"Say when you filled {boxes[0].Name}" : "Say when you filled your wicking boxes",
+            $"{(boxes.Count == 1 ? boxes[0].Area.Length == 0 ? "" : boxes[0].Area + ". " : string.Join(", ", boxes.Select(b => b.Name)) + ". ")}Fill {(boxes.Count == 1 ? "it" : "them")} once and say so, and we'll say when {(boxes.Count == 1 ? "it needs" : "they need")} it next", false);
 
     /// <summary>From the day before it's low, or before a hot day it wouldn't see out.</summary>
     private static DueJob? Fill(BoxToFill box, DateOnly today) => box.Level is { FillBy: { } by } level && by <= today
