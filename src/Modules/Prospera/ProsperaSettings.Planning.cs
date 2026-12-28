@@ -29,7 +29,7 @@ internal static partial class ProsperaSettings
         "How far ahead Bills and income lists what's due. You can always look at the next 7 days instead.", 35, 14, 92)) with { Measure = "days", Group = Recurring };
 
     /// <summary>Said of each that also has a say in what Prospera links or settles by itself (<see cref="ByItself{T}"/>).</summary>
-    internal const string Alone = "What Prospera links or settles by itself also has to fit the usual value, so no change here makes it do more without asking.";
+    internal const string Alone = "Changed from the usual, Prospera asks you about more transfers and card payments until the open ones are dealt with. It never links or settles more by itself.";
 
     public static readonly Setting<int> MatchBefore = Homes(Setting.Number("prospera.match_before", Section + nameof(MatchBefore), "A payment can be early by",
         "How long before its date a payment still counts as paying a bill. A change also applies to past bills. "
