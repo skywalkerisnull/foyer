@@ -60,15 +60,15 @@ public class SittingPagesTests(Containers containers)
         foreach (var __ in Enumerable.Range(0, 2))
         {
             using var gone = await browser.SubmitAsync(page, "delete");
-            Assert.EndsWith("?done=deleted-" + link[(link.LastIndexOf('/') + 1)..], gone.Headers.Location!.OriginalString, StringComparison.Ordinal);
+            Assert.EndsWith("?done=gone-" + link[(link.LastIndexOf('/') + 1)..], gone.Headers.Location!.OriginalString, StringComparison.Ordinal);
         }
 
         Assert.Equal(HttpStatusCode.NotFound, await api.StatusAsync(HttpMethod.Get, $"sittings/{pears}"));
         using var late = await browser.SubmitAsync(page, "sitting", ("notes", "Late"));
         Assert.Contains("This was deleted while you had it open", await late.Content.ReadAsStringAsync(Ct));
-        using var undone = await browser.SubmitAsync(await browser.PageAsync("/feeding/solids?done=deleted-" + pears), "undo");
+        using var undone = await browser.SubmitAsync(await browser.PageAsync("/feeding/solids?done=gone-" + pears), "undo");
         Assert.Equal(["Ham", "Kiwi", "Pear", "Porridge"], await EatenAsync(api, pears));
-        Assert.DoesNotContain("value=\"undo\"", await browser.PageAsync("/feeding/solids?done=deleted-nonsense"));
+        Assert.DoesNotContain("value=\"undo\"", await browser.PageAsync("/feeding/solids?done=gone-nonsense"));
         using var missing = await browser.GetAsync("/feeding/solids/sitting/food-999", Ct);
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
@@ -130,8 +130,8 @@ public class SittingPagesTests(Containers containers)
         var solids = Plain(await browser.PageAsync("/feeding/solids"));
         Assert.Contains($"href=\"{One(pear.Id)}\"", solids);
         Assert.Contains("Log a reaction to Pear", solids);
-        Assert.Contains($"href=\"{One(pear.Id)}\"", Plain(await browser.PageAsync($"/feeding/timeline/solids/{pears[5..]}")));
-        Assert.Contains("Eaten with Porridge", Browsing.Words(await browser.PageAsync($"/feeding/timeline/solids/{pears[5..]}")));
+        Assert.Contains($"href=\"{One(pear.Id)}\"", Plain(await browser.PageAsync($"/feeding/timeline/solids/{pears[5..]}?alone=true")));
+        Assert.Contains("Eaten with Porridge", Browsing.Words(await browser.PageAsync($"/feeding/timeline/solids/{pears[5..]}?alone=true")));
         // From the sitting it may have been any of it, a meal's foods too.
         var link = Regex.Match(Plain(await browser.PageAsync("/feeding/solids/sitting/" + pears)), "href=\"(/feeding/log/reaction[^\"]*)\"").Groups[1].Value;
         Assert.EndsWith(at, link, StringComparison.Ordinal);
@@ -179,7 +179,7 @@ public class SittingPagesTests(Containers containers)
         // A reaction to it was that day too.
         var link = $"food={egg.Id}&date={day:yyyy-MM-dd}&";
         Assert.Contains(link, Plain(await browser.PageAsync("/feeding/solids")));
-        Assert.Contains(link, Plain(await browser.PageAsync($"/feeding/timeline/solids/{eggs}")));
+        Assert.Contains(link, Plain(await browser.PageAsync($"/feeding/timeline/solids/{eggs}?alone=true")));
         // At a time nobody wrote down, so it's asked for.
         var asked = Regex.Match(Plain(await browser.PageAsync("/feeding/solids/sitting/food-" + eggs)), "href=\"(/feeding/log/reaction[^\"]*)\"").Groups[1].Value;
         var form = await browser.PageAsync(asked);
@@ -188,7 +188,7 @@ public class SittingPagesTests(Containers containers)
         using var untimed = await browser.SubmitAsync(form, "log-reaction", ("severity", "1"), ("description", "Hives"));
         Assert.Equal(HttpStatusCode.OK, untimed.StatusCode);
         Assert.Empty((await api.GetAsync<ListReactionsResponse>("reactions")).Reactions);
-        foreach (var (address, sent, id) in (ValueTuple<string, string, int>[])[($"/feeding/solids/sitting/food-{eggs}", "sitting", eggs), ($"/feeding/timeline/solids/{pears}", "log-solids", pears)])
+        foreach (var (address, sent, id) in (ValueTuple<string, string, int>[])[($"/feeding/solids/sitting/food-{eggs}", "sitting", eggs), ($"/feeding/timeline/solids/{pears}?alone=true", "log-solids", pears)])
         {
             Task<Serving> NowAsync() => api.GetAsync<Serving>($"servings/food-{id}");
             var was = await NowAsync();

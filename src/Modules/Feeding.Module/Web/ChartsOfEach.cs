@@ -146,7 +146,7 @@ public sealed partial class ChartMaker
                     Cells = [.. from row in slept from hour in Enumerable.Range(0, 24) where Of(row, hour) >= 0.5 select new PlotCell(hour, row, Of(row, hour) / 60, $"{at.First.AddDays(row).ToString("ddd d MMM", CultureInfo.InvariantCulture)}, {hour:00}:00 to {(hour + 1) % 24:00}:00: asleep {Of(row, hour):0}m")],
                 },
             ], ["Day", "Asleep", .. Enumerable.Range(0, 24).Select(hour => $"{hour:00}:00")],
-            [.. Enumerable.Reverse(slept).Select(row => (IReadOnlyList<string>)[Date(at.First.AddDays(row)), Span(Enumerable.Range(0, 24).Sum(hour => minutes[row, hour])), .. Enumerable.Range(0, 24).Select(hour => $"{Of(row, hour):0}")])]);
+            [.. Enumerable.Reverse(slept).Select(row => (IReadOnlyList<string>)[Dated(at.First.AddDays(row)), Span(Enumerable.Range(0, 24).Sum(hour => minutes[row, hour])), .. Enumerable.Range(0, 24).Select(hour => $"{Of(row, hour):0}")])]);
     }
 
     private static int Row(ChartAt at, DateOnly day) => day.DayNumber - at.First.DayNumber;

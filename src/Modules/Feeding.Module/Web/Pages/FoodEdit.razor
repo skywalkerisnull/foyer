@@ -2,37 +2,14 @@
 @page "/feeding/foods/{Id:int}"
 @inject FeedingClient Api
 @inject Household Home
-@inject Rights Rights
 @if (ready)
 {
-    <EditRecord Kind="food" One="a food" Id="Id" At="/feeding/foods" List="/feeding/foods" Fresh="Fresh">
+    <EditRecord Kind="food" One="a food" Id="Id" At="/feeding/foods" List="/feeding/foods" Name="@food?.Name" Fresh="Fresh">
         @if (food is not null && item is not null)
         {
+            <LogNow At="@FoodEndpoints.On(item)" Done="@Done" />
             <section id="live-food" data-fresh>
-                <h2>@food.Name</h2>
-                <p>@Given@(food.TimesGiven > 0 && item.InOthers(Home).Length > 0 ? $" Had in other foods since, last {Home.Day(food.LastHad)}." : "")</p>
-                <p class="n"><FoodMarks Of="item" Kinds="kinds" /></p>
-                @if (item.Often.Length > 0)
-                {
-                    <p class="n">Meant to be given @item.Often.</p>
-                }
-                @if (food.NamedReacted || food.State is not (FoodState.Fine or FoodState.NotYet))
-                {
-                    <FoodStateLine Is="food.State" Named="food.NamedReacted" />
-                }
-                @if (food.State == FoodState.Reacted || food.NamedReacted)
-                {
-                    <p class="n">Ask your doctor before giving it@(food.NamedReacted ? "" : " again"). <a href="/feeding/reactions">Reactions</a></p>
-                }
-                <div class="btns"><LogFood Of="item" Says="Log now" /><LogLink Kind="reaction" Class="btn" Food="food.Id">Record a reaction</LogLink>
-                    @if (Rights.Food && food.State != FoodState.Reacted && !food.NamedReacted)
-                    {
-                        <a class="btn" href="/feeding/meals/new?from=@food.Id">Make a meal of it</a>
-                    }
-                </div>
-                @Links("Made from", food.MadeFrom.Select(id => $"food-{id}"))
-                @Links("Found in", food.UsedIn.Select(id => $"food-{id}"))
-                @Links("In these meals", food.MealIds.Select(id => $"meal-{id}"))
+                <FoodAbout Food="food" Of="item" Items="items" Kinds="kinds" Page="true" />
                 <GivenLately Name="@food.Name" Servings="given" />
             </section>
         }
@@ -42,6 +19,7 @@
 @code {
     private static readonly Dictionary<string, string> Fresh = new() { ["tier"] = "1" };
     [Parameter] public int? Id { get; set; }
+    [SupplyParameterFromQuery] private string? Done { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private Food? food;
     private FoodItem? item;
@@ -49,12 +27,6 @@
     private Dictionary<string, FoodItem> items = [];
     private Dictionary<int, string> kinds = [];
     private IReadOnlyList<Serving> given = [];
-
-    private string Given => food!.TimesGiven switch
-    {
-        0 when food.LastHad.Length > 0 => $"Not given by itself yet. Had in other foods, last {Home.Day(food.LastHad)}.", 0 => "Not given yet.", 1 => $"Given once, {Home.Day(food.LastGiven)}.",
-        _ => $"Given {food.TimesGiven} times. First {Home.Day(food.FirstGiven)}, last {Home.Day(food.LastGiven)}.",
-    };
 
     protected override async Task OnInitializedAsync()
     {
@@ -76,13 +48,4 @@
 
         ready = true;
     }
-
-    private RenderFragment Links(string title, IEnumerable<string> keys) => @<text>@if (keys.Select(k => items.GetValueOrDefault(k)).OfType<FoodItem>().ToList() is { Count: > 0 } all)
-    {
-        <p class="sub">@title</p>
-        <p class="tags">@foreach (var i in all)
-        {
-            <span><FoodName Of="i" /> <small>×@i.Times</small></span>
-        }</p>
-    }</text>;
 }

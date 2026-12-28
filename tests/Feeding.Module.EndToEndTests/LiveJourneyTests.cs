@@ -28,7 +28,7 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await one.Page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync("95");
         await Button(one.Page, "Save").ClickAsync();
         await Expect(two.Page.Locator("#today .head")).ToContainTextAsync("Formula 95 mL", Soon);
-        await Expect(two.Page.Locator("#today")).ToContainTextAsync("95 mL formula", Soon);
+        await Expect(two.Page.Locator("#today")).ToContainTextAsync("Formula 95 mL", Soon);
         await Expect(three.Page.Locator("section[data-day]").First).ToContainTextAsync("1 feed", Soon);
         // Their own page still says it was saved.
         await Task.Delay(500, TestContext.Current.CancellationToken);

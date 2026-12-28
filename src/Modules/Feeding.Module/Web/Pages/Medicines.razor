@@ -7,10 +7,14 @@
 @if (medicines is not null)
 {
     <div class="wrap narrow fd" id="medicines" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head"><h1>Medicines</h1>
+        <div class="head side"><div><h1>Medicines</h1>
             @if (Kept.Count > 0)
             {
                 <p class="n" id="live-count" data-fresh="@(!Deleted)">@Kept.Count(m => m.Active) being given, of @Kept.Count</p>
+            }</div>
+            @if (Rights.Medicines)
+            {
+                <a class="btn p" href="/feeding/medicines/new"><Icon Name="plus" />Add<span class="unseen"> a medicine</span></a>
             }
         </div>
         @if (said is not null)
@@ -34,14 +38,21 @@
             }
             @foreach (var m in medicines)
             {
-                <div class="li @(m.Deleted ? "was" : null)"><span class="tile s" style="@Marks.Colour("dose")"><Icon Name="pill" /></span>
-                    <span class="grow">
-                        @if (m.Deleted)
+                if (m.Deleted)
+                {
+                    <div class="li was"><span class="grow"><strong>@m.Name</strong><small>Deleted</small></span>
+                        @if (Rights.Medicines)
                         {
-                            <strong>@m.Name</strong><small>Deleted</small>
+                            @Restore(m.Id, "Restore")
                         }
-                        else
-                        {
+                    </div>
+                    continue;
+                }
+
+                var lately = Lately(m);
+                <div class="med">
+                    <div class="li" data-tall="@m.Id">
+                        <span class="grow">
                             <RowLink To="@(Rights.Medicines ? $"/feeding/medicines/{m.Id}" : null)">@m.Name</RowLink>
                             @if (m.Active)
                             {
@@ -49,28 +60,27 @@
                             }
                             else
                             {
-                                <small class="state"><Icon Name="off" />No longer given</small>
+                                <span class="may"><small class="state"><Icon Name="off" /><span>No longer given</span></small></span>
                             }
-                            <small>@Words.Rules(m)@(m.HasMaxDoses ? "" : ", no most set")</small>
-                            @if (m.Notes.Length > 0)
-                            {
-                                <small class="lines">@m.Notes</small>
-                            }
+                        </span>
+                        @if (m.Active)
+                        {
+                            <LogLink Kind="dose" Medicine="m.Id" Class="btn give"><Icon Name="plus" />Give<span class="unseen"> @m.Name</span></LogLink>
                         }
-                    </span>
-                    @if (m.Deleted && Rights.Medicines)
+                    </div>
+                    @if (Rights.Medicines)
                     {
-                        @Restore(m.Id, "Restore")
+                        var to = $"/feeding/medicines/{m.Id}/given";
+                        <button class="btn stop" form="given" formaction="@to" name="given" value="@(m.Active ? "false" : "true")" hx-post="@(Deleted ? null : to)" hx-include="#given" hx-swap="none">@(m.Active ? "Stop" : "Start again")<span class="unseen"> giving @m.Name</span></button>
                     }
-                    else if (m is { Active: true, Deleted: false })
-                    {
-                        <LogLink Kind="dose" Medicine="m.Id" Class="btn"><Icon Name="plus" />Give<span class="unseen"> @m.Name</span></LogLink>
-                    }
-                </div>
-                @if (!m.Deleted && Lately(m) is { Count: > 0 } lately)
-                {
                     <details class="past given" id="given-@m.Id">
-                        <summary>Given lately<small>, @lately.Count in @Days days</small></summary>
+                        <summary>Rules and doses<span class="unseen"> of @m.Name</span></summary>
+                        <p>@Words.Rules(m)@(m.HasMaxDoses ? "" : ", no most set")</p>
+                        @if (m.Notes.Length > 0)
+                        {
+                            <p class="lines">@m.Notes</p>
+                        }
+                        <p class="n">@(lately.Count > 0 ? $"Given lately, {lately.Count} in {Days} days" : $"Not given in {Days} days")</p>
                         @foreach (var g in lately.Take(Most))
                         {
                             <div class="li"><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/{g.Kind}/{g.Id}?back=medicines" : null)">@Home.When(g.Time)</RowLink>
@@ -85,27 +95,15 @@
                             <div class="btns"><a class="btn" href="/feeding/observations?kind=medicine">Every dose in 90 days</a></div>
                         }
                     </details>
-                }
+                </div>
             }
         </section>
-        @if (Rights.Medicines && Kept.Count > 0)
+        @if (Rights.Medicines)
         {
-            <section>
-                <details class="past which" id="which">
-                    <summary>Stop giving one, or start again</summary>
-                    @foreach (var m in Kept)
-                    {
-                        <div class="li"><span class="grow"><strong>@m.Name</strong></span>
-                            <form method="post" action="/feeding/medicines/@m.Id/given" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="_handler" value="given-@m.Id" /><input type="hidden" name="given" value="@(m.Active ? "false" : "true")" /><button class="btn">@(m.Active ? "Stop" : "Start again")<span class="unseen"> giving @m.Name</span></button></form></div>
-                    }
-                </details>
-            </section>
+            @* Of every Stop and Start again above, which name it: a form in the list would go each time the list is redrawn. Each says where it's sent. *@
+            <form id="given" method="post" action="/feeding/medicines" hx-boost="false" hidden><AntiforgeryToken /><input type="hidden" name="_handler" value="given" /></form>
         }
         <div class="btns">
-            @if (Rights.Medicines)
-            {
-                <a class="btn p" href="/feeding/medicines/new"><Icon Name="plus" />Add a medicine</a>
-            }
             <a class="btn" href="/feeding/medicines@(Deleted ? "" : "?deleted=true")">@(Deleted ? "Hide" : "Show") what's been deleted</a></div>
     </div>
 }
@@ -139,7 +137,7 @@
         given = (await doses).Doses.ToLookup(d => Key(d.MedicineName), d => new Given("dose", d.Id, d.Time, d.Notes));
         vitaminD = (await asked).MedicineIds;
         if (vitaminD.Count > 0) onFeeds = [.. (await Api.SinceAsync<ListFeedsResponse>("feeds", from, ct)).Feeds.Where(f => f.VitaminD).Select(f => new Given("feed", f.Id, f.Time, "With a feed"))];
-        medicines = [.. all.OrderBy(m => m.Deleted).ThenByDescending(m => m.Active)];
+        medicines = [.. all.OrderBy(m => m.Deleted)];
     }
 
     /// <summary>By name, and with what was ticked on feeds, as when it may be given again is worked out.</summary>

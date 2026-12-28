@@ -27,7 +27,7 @@ internal sealed class FeedingSearch(FeedingClient api, Household home) : ISearch
 
     private async Task<IEnumerable<SearchHit>> FoodsAsync(string words, ClaimsPrincipal user, CancellationToken ct) => words.Trim() is not { Length: > 0 } wanted ? [] :
     [
-        .. (await api.FoodsAsync(home.Zone.Id, ct)).Where(f => f.Name.Contains(wanted, StringComparison.CurrentCultureIgnoreCase)).Select(f => new SearchHit(f.Name, f.State == FoodState.Reacted ? "Food, reaction recorded" : "Food", $"/feeding/foods/{f.Id}")),
+        .. (await api.FoodsAsync(home.Zone.Id, ct)).Where(f => f.Name.Contains(wanted, StringComparison.CurrentCultureIgnoreCase)).Select(f => new SearchHit(f.Name, f.State == FoodState.Reacted ? "Food, reaction recorded" : f.NamedReacted ? "Food, named like something reacted to" : "Food", $"/feeding/foods/{f.Id}")),
         .. (await api.MealsAsync(ct)).Where(m => m.Name.Contains(wanted, StringComparison.CurrentCultureIgnoreCase)).Select(m => new SearchHit(m.Name, "Meal", user.May(FeedingPolicies.Food) ? $"/feeding/meals/{m.Id}" : "/feeding/foods")),
     ];
 

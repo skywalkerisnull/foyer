@@ -2,26 +2,27 @@
 @inject Household Home
 @if (Of.Editing)
 {
-    <LogShell Name="log-past"><When Label="Fell asleep" Date="start_date" Time="start_time" /><When Label="Woke" Date="end_date" Time="end_time" /></LogShell>
+    <LogShell Name="log-past">@Both</LogShell>
 }
 else if (ready)
 {
     @* The form that was sent is always here to answer, even if the sleep has started or ended elsewhere since. *@
     if (asleep is not null || Of.Posted.Form == "log-end")
     {
-        <LogShell Name="log-end" Save="Awake now" Cancel="false">
+        <LogShell Name="log-end" Save="Awake now" Since="asleep?.StartTime" Cancel="false">
             <input type="hidden" name="ended" value="" />
             <input type="hidden" name="start_client" value="@Of.Posted["start_client"]" />
             <input type="hidden" name="sleep_id" value="@(asleep?.Id.ToString() ?? Of.Posted["sleep_id"])" />
             @if (asleep is not null)
             {
-                <p class="lead">Asleep since @Home.When(asleep.StartTime), <Since At="asleep.StartTime" /></p>
+                <div class="going sleeps"><Icon Name="moon" /><p class="lead">Asleep since @Home.When(asleep.StartTime)</p>
+                    <p class="count"><time datetime="@asleep.StartTime.ToDateTime().ToString("yyyy-MM-ddTHH:mm:ssZ")" data-clock>@Household.Span(Home.MinutesSince(asleep.StartTime))</time></p></div>
             }
         </LogShell>
     }
     if (asleep is null || Of.Posted.Form == "log-start")
     {
-        <LogShell Name="log-start" Save="Asleep" Cancel="false"><input type="hidden" name="ended" value="" /><When Label="Fell asleep" /></LogShell>
+        <LogShell Name="log-start" Save="Asleep" Cancel="false"><input type="hidden" name="ended" value="" /><When Label="Fell asleep" Ago="true" /></LogShell>
     }
     @* The other one, for a phone with no signal once the first has been pressed there (waits.js). *@
     @if (asleep is null && Of.Posted.Form.Length == 0)
@@ -29,17 +30,17 @@ else if (ready)
         <template data-sleep="log-end">
             <LogShell Name="log-end" Save="Awake now" Cancel="false">
                 <input type="hidden" name="ended" value="" /><input type="hidden" name="start_client" value="" /><input type="hidden" name="sleep_id" value="" />
-                <p class="lead"></p>
+                <div class="going sleeps"><Icon Name="moon" /><p class="lead"></p></div>
             </LogShell>
         </template>
     }
     else if (Of.Posted.Form.Length == 0)
     {
-        <template data-sleep="log-start"><LogShell Name="log-start" Save="Asleep" Cancel="false"><input type="hidden" name="ended" value="" /><When Label="Fell asleep" /></LogShell></template>
+        <template data-sleep="log-start"><LogShell Name="log-start" Save="Asleep" Cancel="false"><input type="hidden" name="ended" value="" /><When Label="Fell asleep" Ago="true" /></LogShell></template>
     }
     <details class="past" open="@(Of.Posted.Form == "log-past")">
         <summary>Add one that's over</summary>
-        <LogShell Name="log-past" Save="Add"><When Label="Fell asleep" Date="start_date" Time="start_time" /><When Label="Woke" Date="end_date" Time="end_time" /></LogShell>
+        <LogShell Name="log-past" Save="Add">@Both</LogShell>
     </details>
 }
 
@@ -47,6 +48,8 @@ else if (ready)
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     private Sleep? asleep;
     private bool ready;
+    /// <summary>When it began and ended, and how long that makes it, as they're set (feeding.js).</summary>
+    private static readonly RenderFragment Both = @<text><When Label="Fell asleep" Date="start_date" Time="start_time" /><When Label="Woke" Date="end_date" Time="end_time" /><p class="n says" data-length role="status"></p></text>;
 
     protected override async Task OnInitializedAsync()
     {

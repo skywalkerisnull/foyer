@@ -63,13 +63,13 @@
             }
             <div class="col" id="live-now" data-fresh data-ages="@(today.CurrentSleep is not null)">
             <section>
-                <div class="sh"><h2>So far today</h2><LumenLink Label="Today" Range="LumenRange.Today" Text="Summarise today so far." /></div>
+                <div class="sh"><h2>So far today</h2><small>@Home.Today.ToString("dddd", System.Globalization.CultureInfo.InvariantCulture)</small><LumenLink Class="" Label="Today" Range="LumenRange.Today" Text="Summarise today so far." /></div>
                 <dl class="sums">
-                    <div style="@Marks.Colour("feed")"><dt>Feeds</dt><dd><b>@today.Feeds</b><small>@Words.List(today.BreastMinutes > 0 ? $"{Household.Span(today.BreastMinutes)} breast" : "", today.EbmMl > 0 ? $"{today.EbmMl} mL expressed" : "", today.FormulaMl > 0 ? $"{today.FormulaMl} mL formula" : "")</small></dd></div>
+                    <div style="@Marks.Colour("feed")"><dt>Feeds</dt><dd><b>@today.Feeds</b><small>@Words.List(today.EbmMl + today.FormulaMl > 0 ? $"{today.EbmMl + today.FormulaMl} mL" : "", today.BreastMinutes > 0 ? $"{Household.Span(today.BreastMinutes)} breast" : "")</small></dd></div>
                     <div style="@Marks.Colour("nappy")"><dt>Nappies</dt><dd><b>@today.Nappies</b><small>@Words.List(today.Wet > 0 ? $"{today.Wet} wet" : "", today.Dirty > 0 ? $"{today.Dirty} dirty" : "")</small></dd></div>
-                    <div style="@Marks.Colour("sleep")"><dt>Sleep</dt><dd><b>@Household.Span(today.SleepMinutes)</b><small>@(today.Sleeps == 1 ? "1 sleep" : $"{today.Sleeps} sleeps")</small></dd></div>
+                    <div style="@Marks.Colour("sleep")"><dt>Sleep</dt><dd><b>@Household.Span(today.SleepMinutes)</b><small>@Words.Count(today.Sleeps, "sleep", "sleeps")</small></dd></div>
                     <div style="@Marks.Colour("solids")"><dt>Meals</dt><dd><b>@sittings.Count(s => s != MealOfDay.Snack)</b><small>@Words.List(sittings.Count(s => s == MealOfDay.Snack) is > 0 and var snacks ? Words.Count(snacks, "snack", "snacks") : "", allergensToday > 0 ? Words.Count(allergensToday, "allergen", "allergens") : "")</small></dd></div>
-                    <div style="@Marks.Colour("dose")"><dt>Vitamin D</dt><dd><b data-vitamin-d>@(today.VitaminD ? "Given" : "Not yet")</b></dd></div>
+                    <div class="line" style="@Marks.Colour("dose")"><dt>Vitamin D</dt><dd><b data-vitamin-d>@(today.VitaminD ? "Given" : "Not yet")</b></dd></div>
                 </dl>
             </section>
             @if (allergens.Count > 0)
@@ -84,7 +84,7 @@
                 }
                 @foreach (var m in today.Medicines)
                 {
-                    <div class="li"><span class="tile s" style="@Marks.Colour("dose")"><Icon Name="pill" /></span><span class="grow"><strong>@m.Name</strong><MedicineState Of="m" /></span><LogLink Kind="dose" Medicine="m.Id" Class="btn"><Icon Name="plus" />Give<span class="unseen"> @m.Name</span></LogLink></div>
+                    <div class="li"><span class="tile s" style="@Marks.Colour("dose")"><Icon Name="pill" /></span><span class="grow"><strong>@m.Name</strong><MedicineState Of="m" /></span><LogLink Kind="dose" Medicine="m.Id" Class="btn give"><Icon Name="plus" />Give<span class="unseen"> @m.Name</span></LogLink></div>
                 }
             </section>
             </div>
@@ -103,7 +103,7 @@
                 }
                 @foreach (var p in planned)
                 {
-                    <div class="li"><Icon Name="week" /><span class="grow"><strong>@Named(p.Date), @p.MealOfDay.ToString().ToLowerInvariant()</strong><small>@string.Join(", ", p.Items.Where(i => !i.Given).Select(i => i.Name + (i.Reacted ? " (reaction recorded)" : "")))</small></span></div>
+                    <div class="li"><Icon Name="week" /><span class="grow"><strong>@char.ToUpperInvariant(Named(p.Date)[0])@Named(p.Date)[1..], @p.MealOfDay.ToString().ToLowerInvariant()</strong><small>@string.Join(", ", p.Items.Where(i => !i.Given).Select(i => i.Name + (i.Reacted ? " (reaction recorded)" : i.NamedReacted ? " (named like something reacted to)" : i.WithinReacted ? " (something with it in was reacted to)" : "")))</small></span></div>
                 }
                 <h3>New lately</h3>
                 @if (introduced.Count == 0)
@@ -125,7 +125,8 @@
                 @foreach (var together in latest)
                 {
                     var e = together[0];
-                    <div class="li"><span class="tile s" style="@Marks.Colour(Marks.Id(e))"><Icon Name="@Marks.IconOf(e.Kind)" /></span><span class="grow">
+                    var said = Pill(e);
+                    <div class="li"><small class="fig at">@Home.When(e.Time)</small><span class="tile s" style="@Marks.Colour(Marks.Id(e))"><Icon Name="@Marks.IconOf(e.Kind)" /></span><span class="grow">
                         @if (together.Count > 1)
                         {
                             <strong>@(Meal(e) is { Length: > 0 } meal ? meal : "Solids"): @string.Join(", ", together.Select(Eaten))</strong>
@@ -145,10 +146,14 @@
                         {
                             <strong>@e.Title</strong>
                         }
-                        @if (together.Count == 1)
+                        @if (together.Count == 1 && e.Kind != EntryKind.Feed)
                         {
                             <small>@e.Detail</small>
-                        }</span><small class="fig">@Home.When(e.Time)</small></div>
+                        }</span>
+                        @if (together.Count == 1 && said.Length > 0)
+                        {
+                            <span class="pill" style="@Marks.Colour(Marks.Id(e))">@said</span>
+                        }</div>
                 }
             </section>
         </div>
@@ -191,6 +196,14 @@
         latest = [.. (await entries).GroupBy(e => e.Kind is EntryKind.Solids or EntryKind.Meal ? $"{e.Time} {Meal(e)}" : $"{e.Kind} {e.Id}").Select(g => (IReadOnlyList<TimelineEntry>)[.. g]).Take(Most)];
         today = answer;
     }
+
+    /// <summary>What a feed was of, or which sort of nappy. An amount nobody said comes as 0, and isn't one.</summary>
+    private static string Pill(TimelineEntry e) => e.Kind switch
+    {
+        EntryKind.Feed => string.Join(", ", e.Detail.Split(" · ").Where(p => p != "0m" && !p.StartsWith("0 ", StringComparison.Ordinal))),
+        EntryKind.Nappy => string.Join(", ", new[] { "Wet", "Dirty" }.Where(k => e.Title.StartsWith(k, StringComparison.Ordinal) || e.Title.Contains("· " + k, StringComparison.Ordinal))),
+        _ => "",
+    };
 
     /// <summary>"Lunch · Egg", as the timeline has it: which meal, and what of.</summary>
     private static string Meal(TimelineEntry e) => e.Title.Split(" · ", 2) is [var meal, _] ? meal : "";

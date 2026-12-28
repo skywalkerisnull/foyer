@@ -1,0 +1,71 @@
+@inject FeedingClient Api
+@inject Household Home
+@* Everything eaten together, to be changed or deleted: on a page of its own, or in the sheet over the page it was opened from. *@
+@if (Panel)
+{
+    <h2 tabindex="-1">@Title</h2>
+}
+<Clashed With="Clash" />
+@if (Sitting is not null)
+{
+    <section>
+        <div class="sh"><h2>@Sittings.Meal(Sitting.MealOfDay), @Home.When(Sitting.Date, Sitting.Time)</h2></div>
+        @foreach (var s in Sitting.Servings.Where(s => s.HasMealId))
+        {
+            <p class="n">@s.Name had @Words.And([.. s.Foods.Select(f => f.Name + (allergens.Contains(f.FoodId) ? " (allergen)" : ""))]).</p>
+        }
+        @if (reacted.Count > 0)
+        {
+            <p class="n">A reaction is recorded that may have been to @Words.And(reacted). It stays, whatever is changed here.</p>
+        }
+        <div class="btns"><LogLink Kind="reaction" Had="(Sitting.Servings.SelectMany(s => s.Foods).Select(f => f.FoodId), Sitting.Date, Sitting.Time)" Class="btn"><Icon Name="bell" />Log a reaction</LogLink></div>
+        @if (Sitting.Servings.Count > 1)
+        {
+            <p class="tags"><span class="n">The time or notes of only one:</span>@foreach (var s in Sitting.Servings)
+            {
+                <a href="@At.Url($"/feeding/timeline/{(s.HasMealId ? "meal" : "solids")}/{s.Id[5..]}")&alone=true">@s.Name</a>
+            }</p>
+        }
+    </section>
+}
+<section>
+    @if (Sitting is { HasNotes: false })
+    {
+        <p class="n">Each has notes of its own, kept unless you write some here for all of them: @string.Join("; ", Sitting.Servings.Where(s => s.Notes.Length > 0).Select(s => $"{s.Name}, {s.Notes}")).</p>
+    }
+    <LogForm Kind="@Sittings.Kind" Posted="Fields" Errors="Errors" OnSave="OnSave" Action="@Here" Back="@At.Url()" Panel="Panel" PanelAt="@At.Url(Sittings.Address(Id) + "/panel")" />
+</section>
+@if (Sitting is not null || Fields.Form == "delete")
+{
+    <section>
+        <h2>Delete it</h2>
+        <p class="n">All of it goes: @Words.And([.. Sitting?.Servings.Select(s => s.Name) ?? []]). It can be undone.</p>
+        <form method="post" action="@Here" @formname="delete" @onsubmit="OnDelete" hx-disabled-elt="find button"><AntiforgeryToken /><div class="btns"><button class="btn danger">Delete</button></div></form>
+    </section>
+}
+
+@code {
+    public const string Title = "Change what was eaten";
+    /// <summary>Anything eaten in it, as food-12 or meal-7.</summary>
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter, EditorRequired] public TimelineAt At { get; set; } = null!;
+    /// <summary>Nothing, if it was deleted meanwhile.</summary>
+    [Parameter, EditorRequired] public Sitting? Sitting { get; set; }
+    [Parameter, EditorRequired] public Posted Fields { get; set; } = null!;
+    [Parameter] public IReadOnlyDictionary<string, string> Errors { get; set; } = Logbook.NoErrors;
+    [Parameter] public Clash? Clash { get; set; }
+    [Parameter] public bool Panel { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+    private IReadOnlyList<string> reacted = [];
+    private HashSet<int> allergens = [];
+    private string Here => At.Url(Sittings.Address(Id));
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Sitting is null) return;
+        var ids = Sitting.Servings.SelectMany(s => s.Foods).Select(f => f.FoodId).ToHashSet();
+        var foods = (await Api.FoodsAsync(Home.Zone.Id, default, deleted: true)).Where(f => ids.Contains(f.Id)).ToList();
+        (reacted, allergens) = ([.. foods.Where(f => f.State == FoodState.Reacted).Select(f => f.Name)], [.. foods.Where(f => f.Allergen || f.MadeFromAllergens.Count > 0).Select(f => f.Id)]);
+    }
+}

@@ -115,6 +115,8 @@ public sealed class Forms(Household home)
     public static FormulaSettings Settings(Posted p, Dictionary<string, string> errors)
     {
         var settings = Rest(p, errors);
+        // A page from before the switch was on it says nothing of it, which isn't no.
+        if (p["asks_expressed"].Length > 0) settings.AdjustExpressed = p.Ticked("adjust_expressed");
         if (p["schedule"] == "hours") settings.HoursBetweenFeeds = p.Figure("hours_between_feeds", "hours", errors) ?? 0;
         else settings.FeedsPerDay = p.Figure("feeds_per_day", "feeds", errors) ?? 0;
         return settings;
@@ -128,7 +130,7 @@ public sealed class Forms(Household home)
     public static Posted Of(FormulaSettings s) => new(new Dictionary<string, string>
     {
         ["schedule"] = s.HasHoursBetweenFeeds ? "hours" : "feeds", ["feeds_per_day"] = Words.Figure(Math.Round(s.FeedsPerDay, 1)),
-        ["hours_between_feeds"] = Words.Figure(s.HasHoursBetweenFeeds ? s.HoursBetweenFeeds : Math.Round(48 / s.FeedsPerDay) / 2), ["adjustment_percent"] = Text(s.AdjustmentPercent), ["round_to_ml"] = Text(s.RoundToMl), ["suggest"] = Tick(s.Suggest),
+        ["hours_between_feeds"] = Words.Figure(s.HasHoursBetweenFeeds ? s.HoursBetweenFeeds : Math.Round(48 / s.FeedsPerDay) / 2), ["asks_expressed"] = "true", ["adjust_expressed"] = s.AdjustExpressed ? "true" : "", ["adjustment_percent"] = Text(s.AdjustmentPercent), ["round_to_ml"] = Text(s.RoundToMl), ["suggest"] = Tick(s.Suggest),
     });
 
     public Posted Of(Medicine m) => Read(m.UpdateTime, null, new()

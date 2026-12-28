@@ -19,6 +19,14 @@
                 case FormulaGuideState.Ready:
                     <p class="hero small">About @guide.MlPerFeed mL a feed</p>
                     <p class="lead">@guide.MlPerDay mL a day over @Words.Figure(Math.Round(guide.Settings.FeedsPerDay, 1)) feeds@(guide.Settings.HasHoursBetweenFeeds ? $", one every {Words.Figure(guide.Settings.HoursBetweenFeeds)} hours" : "")</p>
+                    @if (Expressed.Length > 0)
+                    {
+                        <p>@Expressed</p>
+                    }
+                    @if (Unsaved)
+                    {
+                        <p class="state"><Icon Name="bell" /><span>Not saved yet. @Before</span></p>
+                    }
                     <p>@guide.MlPerKg mL for each kg a day at @(guide.AgeMonths == 0 ? "under a month, from 5 days old" : Words.Count(guide.AgeMonths, "month", "months"))@(guide.Settings.AdjustmentPercent is not 0 and var by ? $", {by:+0;-0}%" : "").</p>
                     break;
                 case FormulaGuideState.NoWeight:
@@ -51,8 +59,8 @@
         </section>
         <section>
             <h2>For another weight or age</h2>
-            @* Each press of a stepper asks again. Without JavaScript the button does. *@
-            <form method="get" action="/feeding/formula" hx-get="/feeding/formula" hx-trigger="change delay:300ms, submit" hx-target="#guide" hx-select="#guide" hx-swap="outerHTML" hx-select-oob="#by-age,#weight_kg-error,#age_months-error">
+            @* Each press of a stepper asks again, and so does each change to the settings below, which are sent along and not kept. Without JavaScript the buttons do. *@
+            <form method="get" action="/feeding/formula" hx-get="/feeding/formula" hx-trigger="change delay:300ms, submit@(Rights.Medicines ? ", change from:#settings delay:200ms" : "")" hx-target="#guide" hx-select="#guide" hx-swap="outerHTML" hx-select-oob="#by-age,#weight_kg-error,#age_months-error@(Rights.Medicines ? ",#tried,#feeds_per_day-error,#hours_between_feeds-error,#adjustment_percent-error,#round_to_ml-error" : "")" hx-include="@(Rights.Medicines ? "#settings" : null)" hx-params="@FormulaTried.Sent" hx-sync="this:replace">
                 <div class="when even">
                     <div class="field"><label for="weight_kg">Weight, kg</label><input class="box" id="weight_kg" name="weight_kg" inputmode="decimal" autocomplete="off" data-step="0.1" data-least="0.3" data-most="40" data-from="@Words.Figure(Math.Round(guide.WeightKg > 0 ? guide.WeightKg : 3.5, 1))" value="@asked["weight_kg"]" /><p class="wrong" id="weight_kg-error" role="status">@wrong.GetValueOrDefault("weight_kg")</p></div>
                     <div class="field"><label for="age_months">Age, months</label><input class="box" id="age_months" name="age_months" inputmode="numeric" autocomplete="off" data-step="1" data-least="0" data-most="60" data-from="@guide.AgeMonths" value="@asked["age_months"]" /><p class="wrong" id="age_months-error" role="status">@wrong.GetValueOrDefault("age_months")</p></div>
@@ -63,7 +71,19 @@
         </section>
         @if (Rights.Medicines)
         {
-            <section><h2>Settings</h2><LogForm Kind="formula" Posted="fields!" Errors="errors" OnSave="SaveAsync" Action="/feeding/formula" /></section>
+            <section id="settings"><h2>Settings</h2>
+                <p class="tried" id="tried" role="status">
+                    @if (Tried && errors.Count > 0)
+                    {
+                        <strong>Not worked out</strong><small>Put right what's marked below. @Before</small>
+                    }
+                    else
+                    {
+                        <strong>@(guide.State == FormulaGuideState.Ready ? $"About {guide.MlPerFeed} mL a feed" : "No amount for now")</strong><small>@(Expressed.Length > 0 ? Expressed + " " : "")@Typed@(Unsaved ? $"Not saved yet. {Before}" : Typed.Length > 0 ? "The settings are as saved." : "As saved")</small>
+                    }
+                </p>
+                <LogForm Kind="formula" Posted="fields!" Errors="errors" OnSave="SaveAsync" Action="/feeding/formula" />
+            </section>
         }
         <section id="by-age">
             <h2>By age</h2>
@@ -87,11 +107,20 @@
     private static readonly IReadOnlyList<(string Ages, int From, int To, int Each)> Ages = [("5 days to 3 months", 0, 3, 150), ("3 to 6 months", 3, 6, 120), ("6 to 12 months", 6, 12, 100)];
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] private string? Done { get; set; }
-    private FormulaGuide? guide;
+    /// <summary>With what's being tried; <see cref="saved"/> is with what's kept.</summary>
+    private FormulaGuide? guide, saved;
     private Posted asked = null!;
     private Posted? fields;
     private Dictionary<string, string> wrong = [];
     private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
+    private bool Tried => asked["schedule"].Length > 0 || fields?["see"].Length > 0;
+    private bool Unsaved => !FormulaTried.Same(guide!.Settings, saved!.Settings);
+    /// <summary>Another weight or age than the baby's own, which then isn't their amount.</summary>
+    private string Typed => (asked["weight_kg"].Length > 0 && !wrong.ContainsKey("weight_kg"), asked["age_months"].Length > 0 && !wrong.ContainsKey("age_months")) is var (weight, months) && (weight || months) && guide!.State == FormulaGuideState.Ready
+        ? $"For {(weight ? $"{Words.Figure(guide.WeightKg)} kg" : "")}{(weight && months ? " and " : "")}{(months ? Words.Count(guide.AgeMonths, "month", "months") : "")}, as typed above. " : "";
+    /// <summary>Its own amount, when the adjustment isn't for it.</summary>
+    private string Expressed => guide is { State: FormulaGuideState.Ready, Settings: { AdjustExpressed: false, AdjustmentPercent: not 0 and var by } } ? $"Expressed milk: about {guide.ExpressedMlPerFeed} mL a feed, without the {by:+0;-0}%." : "";
+    private string Before => saved!.State == FormulaGuideState.Ready ? $"With what's saved it's {saved.MlPerFeed} mL." : "";
 
     protected override async Task OnInitializedAsync()
     {
@@ -109,11 +138,28 @@
             guide = await Api.FormulaAsync(null, null, Home.Zone.Id, ct);
         }
 
-        fields = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(ct)) : Forms.Of(guide.Settings);
+        saved = guide;
+        fields = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(ct)) : Tried ? asked : Forms.Of(guide.Settings);
+        if (!Context.Request.HasFormContentType && Tried) Try();
+    }
+
+    private void Try()
+    {
+        var mistakes = new Dictionary<string, string>();
+        var settings = Forms.Settings(fields!, mistakes);
+        FormulaTried.Check(settings, mistakes);
+        if (mistakes.Count == 0) guide = saved!.With(settings);
+        errors = mistakes;
     }
 
     private async Task SaveAsync()
     {
+        if (fields!["see"].Length > 0)
+        {
+            Try();
+            return;
+        }
+
         var mistakes = new Dictionary<string, string>();
         var settings = Forms.Settings(fields!, mistakes);
         try

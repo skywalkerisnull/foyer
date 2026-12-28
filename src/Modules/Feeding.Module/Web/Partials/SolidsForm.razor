@@ -1,7 +1,13 @@
 @inject FeedingClient Api
 @inject Household Home
 @* What was eaten: any foods and meals at once. One already recorded has only when it was, and its notes, unless it's the whole sitting that's being changed. *@
-<LogShell Name="@(Whole ? Sittings.Kind : "log-solids")">
+<LogShell Name="@(Whole ? Sittings.Kind : "log-solids")" More="@(Of.Editing ? null : ThenReaction)"><ChildContent>
+    <Choice Name="meal_of_day" Label="Meal" Options="MealNames" />
+    @if (!Of.Editing)
+    {
+        @* Whether it's the one for the time, or was chosen: feeding.js shows which that is, and keeps to the time until someone chooses. *@
+        <input type="hidden" name="meal_by_time" value="@Of.Posted["meal_by_time"]" />
+    }
     @if (Of.Editing && !Whole)
     {
         <p class="lead">@Of.Posted["what"]</p>
@@ -10,19 +16,23 @@
     else
     {
         <FoodPicker Label="What was eaten" Foods="foods" Meals="meals" Kinds="kinds" First="first" />
-        <Field Name="new_food" Label="Something new" Max="200" />
-        <label class="pick"><input type="checkbox" name="new_allergen" value="true" checked="@Of.Posted.Ticked("new_allergen")" />The new one is an allergen: egg, nuts, milk, wheat, soy, sesame, fish or shellfish</label>
+        @* The next one shows once there's a name in the last (feeding.css), so it needs no script. *@
+        @foreach (var (food, allergen) in Posted.NewOnes)
+        {
+            <div class="new"><Field Name="@food" Label="@(food == Posted.NewOnes[0].Food ? "Something new" : "Another new one")" Max="200" Placeholder=" " />
+                <label class="pick"><input type="checkbox" name="@allergen" value="true" checked="@Of.Posted.Ticked(allergen)" />It's an allergen: egg, nuts, milk, wheat, soy, sesame, fish or shellfish</label></div>
+        }
     }
-    <Choice Name="meal_of_day" Label="Meal" Options="MealNames" />
     <When />
-    <Field Name="notes" Label="Notes" Long="true" Max="500" />
-</LogShell>
+    <Field Name="notes" Label="Notes" Long="true" Placeholder="Such as texture, or how much was eaten" Max="500" />
+</ChildContent></LogShell>
 
 @code {
     private const int Lately = 12;
+    private static readonly RenderFragment ThenReaction = @<button class="btn" name="then" value="reaction"><Icon Name="bell" />Save, then log a reaction</button>;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     /// <summary>What's been reacted to, or is called after it, is below and not put first.</summary>
-    private static bool May(Food f) => f.State != FoodState.Reacted && !f.NamedReacted;
+    private static bool May(Food f) => f.State != FoodState.Reacted && !f.NamedReacted && !f.WithinReacted;
     private bool Whole => Of.Kind == Sittings.Kind;
     private IReadOnlyList<Food> foods = [];
     private IReadOnlyList<Meal> meals = [];
@@ -44,7 +54,7 @@
             new("Chosen", Whole || Of.Posted.Form.Length > 0 ? [] : [.. foods.Where(f => Of.Posted.Ids("food_ids").Contains(f.Id))], []),
             new("Eaten then", [.. foods.Where(f => Whole && was.Ids("food_ids").Contains(f.Id))], [.. meals.Where(m => Whole && was.Ids("meal_ids").Contains(m.Id))]),
             // Planned before a reaction to it, it's no longer to be offered: it's below, with that said.
-            new("Planned for today", [.. foods.Where(f => May(f) && planned.Any(i => i.HasFoodId && i.FoodId == f.Id))], [.. meals.Where(m => !m.Reacted && !m.NamedReacted && planned.Any(i => i.HasMealId && i.MealId == m.Id))]),
+            new("Planned for today", [.. foods.Where(f => May(f) && planned.Any(i => i.HasFoodId && i.FoodId == f.Id))], [.. meals.Where(m => !m.Reacted && !m.NamedReacted && !m.WithinReacted && planned.Any(i => i.HasMealId && i.MealId == m.Id))]),
             new("Lately", [.. foods.Where(f => string.CompareOrdinal(f.LastGiven, since) >= 0 && May(f)).OrderByDescending(f => f.LastGiven, StringComparer.Ordinal).ThenByDescending(f => f.TimesGiven).Take(Lately)], []),
         ];
     }

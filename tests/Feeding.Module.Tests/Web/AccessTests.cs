@@ -57,7 +57,7 @@ public class AccessTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
         var browser = await app.SignInAsync("sam");
-        var egg = await api.FoodAsync("Egg", allergen: true);
+        var (egg, pear) = (await api.FoodAsync("Egg", allergen: true), await api.FoodAsync("Pear"));
         var meal = await api.PostAsync<Meal>("meals", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = egg.Id } } });
         var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Paracetamol", Active = true, IntervalHours = 4 });
         await api.PostAsync<Event>("events", new Event { Title = "First roll", Category = EventCategory.Milestone });
@@ -68,7 +68,7 @@ public class AccessTests(Containers containers)
         var reaction = await api.PostAsync<Reaction>("reactions?time_zone=Australia/Sydney", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id } });
         await LeaveAsync(app, browser);
         string[] change = ["/feeding/log/", "/feeding/timeline/feed", "/feeding/timeline/solids", "/feeding/timeline/reaction", "/feeding/timeline/dose", "/feeding/timeline/sleep", "/feeding/medicines/", "/feeding/meals/", "/feeding/foods/new", "/feeding/solids/plan/", "/feeding/solids/sitting/", "/restore\""];
-        foreach (var path in (string[])["today", "timeline", "timeline?view=list&deleted=true", "more", "medicines", "medicines?deleted=true", "foods", "foods?deleted=true", $"foods/{egg.Id}", "solids", "solids/plan", "reactions", "vitamin-d", "formula", "observations", "sleep"])
+        foreach (var path in (string[])["today", "timeline", "timeline?view=list&deleted=true", "more", "medicines", "medicines?deleted=true", "foods", "foods?deleted=true", $"foods/{egg.Id}", $"foods/{pear.Id}", $"foods?view=from&open=food-{pear.Id}", $"foods?view=from&open=meal-{meal.Id}", "solids", "solids/plan", "reactions", "vitamin-d", "formula", "observations", "sleep"])
         {
             var page = await browser.PageAsync("/feeding/" + path);
             var main = page[page.IndexOf("id=\"main\"", StringComparison.Ordinal)..];
@@ -130,5 +130,16 @@ public class AccessTests(Containers containers)
         using var kept = await browser.SubmitAsync(log, "log-feed", ("client_id", Guid.NewGuid().ToString()));
         Assert.Equal(HttpStatusCode.Forbidden, kept.StatusCode);
         Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
+    }
+
+    /// <summary>The way back from a deletion is for whoever may delete.</summary>
+    [Fact]
+    public async Task Undo_isnt_offered_to_someone_who_may_not()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        var browser = await app.SignInAsync("sam");
+        foreach (var page in (string[])["solids", "sleep", "today", "timeline"]) Assert.Contains("/restore", await browser.PageAsync($"/feeding/{page}?done=deleted-nappy-1"));
+        await LeaveAsync(app, browser, "feeding.food");
+        foreach (var page in (string[])["solids", "sleep", "today", "timeline"]) Assert.DoesNotContain("/restore", await browser.PageAsync($"/feeding/{page}?done=deleted-nappy-1"));
     }
 }

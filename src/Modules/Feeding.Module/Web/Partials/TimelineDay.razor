@@ -2,10 +2,18 @@
 @inject Household Home
 @inject Rights Rights
 <section data-day="@Day.ToString("yyyy-MM-dd")">
-    <div class="sh"><h2>@Name</h2><small>@Words.List([.. Sums()])</small></div>
+    <div class="sh"><h2>@if (At.View == "list")
+        {
+            @Name
+        }
+        else
+        {
+            @* A mark may be too small to press, or under another: they're all in the list. *@
+            <a href="@((At with { From = null, Day = Day < Home.Today ? Day : null, Days = TimelineAt.Stretches[0], View = "list" }).Url())">@Name<span class="unseen"> as a list</span></a>
+        }</h2><small>@Words.List([.. Sums()])</small></div>
     @if (mine.Count == 0)
     {
-        <p class="n">Nothing recorded.</p>
+        <p class="n">@(At.Kinds.Count > 0 ? "Nothing of these kinds." : "Nothing recorded.")</p>
     }
     else if (At.View == "list")
     {
@@ -35,31 +43,20 @@
     }
     else
     {
-        <div class="over" tabindex="0" role="group" aria-label="@Name, midnight to midnight">
-            <div class="strip @At.View">
-                @if (At.View == "ribbon")
+        <div class="strip @At.View" role="group" aria-label="@Name, midnight to midnight">
+            @if (At.View == "ribbon")
+            {
+                <div class="lane">@Track(mine)</div>
+            }
+            else
+            {
+                @foreach (var (kind, name) in Marks.Kinds.Where(k => k.Kind is (EntryKind.Sleep or EntryKind.Feed or EntryKind.Nappy) && At.Has(k.Kind) || mine.Any(e => e.Kind == k.Kind)))
                 {
-                    <div class="lane">@Track(mine)</div>
+                    <div class="lane"><span class="lane-name"><Icon Name="@Marks.IconOf(kind)" />@name</span>@Track(mine.Where(e => e.Kind == kind))</div>
                 }
-                else
-                {
-                    @foreach (var (kind, name) in Marks.Kinds.Where(k => k.Kind is (EntryKind.Sleep or EntryKind.Feed or EntryKind.Nappy) && At.Has(k.Kind) || mine.Any(e => e.Kind == k.Kind)))
-                    {
-                        <div class="lane"><span class="lane-name"><Icon Name="@Marks.IconOf(kind)" />@name</span>@Track(mine.Where(e => e.Kind == kind))</div>
-                    }
-                }
-                <div class="hours" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
-            </div>
+            }
+            <div class="hours" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
         </div>
-        @if (At.View == "ribbon")
-        {
-            <p class="key">
-                @foreach (var (kind, name) in Marks.Kinds.Where(k => mine.Any(e => e.Kind == k.Kind)))
-                {
-                    <span><i class="mk k-@(kind.ToString().ToLowerInvariant())"></i>@name</span>
-                }
-            </p>
-        }
     }
 </section>
 

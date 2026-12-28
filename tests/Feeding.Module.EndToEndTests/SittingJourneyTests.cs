@@ -43,7 +43,7 @@ public class SittingJourneyTests(Containers containers, Browsers browsers) : Jou
         await page.Locator("#live-week").GetByRole(AriaRole.Link, new() { Name = "Log a reaction to Yoghurt" }).ClickAsync();
         await Expect(Food(page, "Yoghurt")).ToBeCheckedAsync();
         await Expect(Food(page, "Pear")).Not.ToBeCheckedAsync();
-        await page.GetByLabel("What you saw").FillAsync("Hives");
+        await page.GetByLabel("What did you see?").FillAsync("Hives");
         await page.GetByRole(AriaRole.Radio, new() { Name = "Mild" }).CheckAsync();
         await visit.LooksRightAsync(Named("reaction-from-food", script, width));
         await Button(page, "Save").ClickAsync();
@@ -56,6 +56,10 @@ public class SittingJourneyTests(Containers containers, Browsers browsers) : Jou
 
         await page.GotoAsync(app.Address + "feeding/solids");
         await page.Locator("#live-week").GetByRole(AriaRole.Link, new() { Name = "Yoghurt", Exact = true }).ClickAsync();
+        // Any one of them opens them all, and its own time and notes are a press further.
+        await Expect(Food(page, "Pear")).ToBeCheckedAsync();
+        await visit.LooksRightAsync(Named("sitting-from-food", script, width));
+        await page.Locator("a[href*='alone=true']", new() { HasText = "Yoghurt" }).ClickAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("This page changes only Yoghurt");
         await visit.LooksRightAsync(Named("eaten-with", script, width));
         await page.GetByRole(AriaRole.Link, new() { Name = "Add or take off foods" }).ClickAsync();
@@ -64,5 +68,33 @@ public class SittingJourneyTests(Containers containers, Browsers browsers) : Jou
         await Expect(page.Locator("#live-week")).Not.ToContainTextAsync("Yoghurt");
         await Button(page, "Undo").ClickAsync();
         await Expect(page.Locator("#live-week")).ToContainTextAsync("Yoghurt");
+    }
+
+    /// <summary>A link in the sheet puts another form there, so what was changed is asked about first.</summary>
+    [Fact]
+    public async Task What_was_changed_in_the_sheet_isnt_lost_to_a_link_in_it()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var pear = await api.FoodAsync("Pear");
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { FoodIds = { pear.Id }, TimeZone = "Australia/Sydney", Time = Rest.Ago(0.5) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/timeline?view=list");
+        await page.Locator("#live-days").GetByRole(AriaRole.Link, new() { Name = "Pear" }).ClickAsync();
+        var (notes, link) = (page.Locator("#log [name=notes]"), page.Locator("#log").GetByRole(AriaRole.Link, new() { Name = "Log a reaction" }));
+        await notes.FillAsync("Half of it");
+        var asked = new List<string>();
+        var stay = true;
+        page.Dialog += async (_, d) => { asked.Add(d.Message); await (stay ? d.DismissAsync() : d.AcceptAsync()); };
+        await link.ClickAsync();
+        await Expect(notes).ToHaveValueAsync("Half of it");
+        Assert.Equal("Leave this without saving what you've changed?", Assert.Single(asked));
+        stay = false;
+        await link.ClickAsync();
+        await Expect(page.Locator("#log [name=description]")).ToBeVisibleAsync();
+        // Nothing changed here yet, so nothing's asked.
+        await page.Locator("dialog.fd-sheet [data-close]").First.ClickAsync();
+        Assert.Equal(2, asked.Count);
     }
 }

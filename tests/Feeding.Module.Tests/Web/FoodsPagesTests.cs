@@ -72,6 +72,92 @@ public class FoodsPagesTests(Containers containers)
         }
     }
 
+    /// <summary>It was saved and the answer never came, so it's pressed again when there's a signal.</summary>
+    [Fact]
+    public async Task Logged_in_a_press_whose_answer_was_lost_its_still_logged_once()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var (page, what) = (await browser.PageAsync($"/feeding/foods/{has.Pear.Id}"), $"food-{has.Pear.Id}");
+        using (await browser.SubmitAsync(page, "log-now", ("what", what))) { }
+        var had = Assert.Single(await HadAsync(api));
+        await using (var db = new Npgsql.NpgsqlConnection(app.Tables))
+        {
+            await db.OpenAsync(Ct);
+            await using var older = new Npgsql.NpgsqlCommand($"""UPDATE "SolidFoodLogs" SET "LoggedAt" = "LoggedAt" - interval '5 minutes' WHERE "Id" = {had.Id[5..]}""", db);
+            Assert.Equal(1, await older.ExecuteNonQueryAsync(Ct));
+        }
+
+        using var again = await browser.SubmitAsync(page, "log-now", ("what", what));
+        Assert.EndsWith($"done=already-{had.Id}", again.Headers.Location!.OriginalString);
+        Assert.Single(await HadAsync(api));
+        // The page that came is a new one, for another helping.
+        using (await browser.SubmitAsync(await browser.PageAsync(again.Headers.Location.OriginalString), "log-now", ("what", what))) { }
+        Assert.Equal(2, (await HadAsync(api)).Count);
+    }
+
+    /// <summary>A reaction to pear crumble may have been to the pear. The grid by day doesn't offer it, and nor does any other page.</summary>
+    [Fact]
+    public async Task Whats_in_a_reacted_food_isnt_offered_and_says_why()
+    {
+        const string Says = "Something with it in was reacted to";
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var crumble = await api.FoodAsync("Crumble", from: has.Pear.Id);
+        Assert.Contains($"/feeding/log/solids?food={has.Pear.Id}\"", await browser.PageAsync("/feeding/foods"));
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { FoodIds = { has.Pear.Id }, TimeZone = Sydney, Time = Rest.Ago(24 * 2) });
+        Assert.Contains("Pear", First(await browser.PageAsync("/feeding/log/solids")));
+        var tomorrow = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, Sydney).AddDays(1);
+        await api.PutAsync<PlannedMeal>("plans", new PlannedMeal { Date = $"{tomorrow:yyyy-MM-dd}", MealOfDay = MealOfDay.Dinner, Items = { new PlannedItem { FoodId = has.Pear.Id } } });
+        await ReactAsync(api, crumble.Id);
+        // Planned before then, it stays, and says so.
+        Assert.Contains($"Pear {Says}", Browsing.Words(await browser.PageAsync("/feeding/solids/plan")));
+        Assert.Contains("Pear (something with it in was reacted to)", Browsing.Words(await browser.PageAsync("/feeding/today")));
+        var page = await browser.PageAsync("/feeding/foods");
+        Assert.DoesNotContain($"/feeding/log/solids?food={has.Pear.Id}\"", page);
+        Assert.Contains(Says, Tile(page, "Pear"));
+        Assert.DoesNotContain(Says, Tile(page, "Leek"));
+        var own = await browser.PageAsync($"/feeding/foods/{has.Pear.Id}");
+        Assert.Contains(Says, Browsing.Words(own));
+        Assert.DoesNotContain($"value=\"food-{has.Pear.Id}\"", own);
+        var row = Regex.Match(await browser.PageAsync("/feeding/solids?all=true"), $"(?s)<tr data-food=\"{has.Pear.Id}\".*?</tr>").Value;
+        Assert.Contains(Says, Browsing.Words(row));
+        Assert.DoesNotContain("Named like", Browsing.Words(row));
+        // Nor is it put first where a meal is logged.
+        Assert.DoesNotContain("Pear", First(await browser.PageAsync("/feeding/log/solids")));
+    }
+
+    /// <summary>A reaction to egg counts for the omelette, and says nothing of the milk in it. An allergen that's kept up is still asked for.</summary>
+    [Fact]
+    public async Task What_else_is_in_something_made_from_a_reacted_food_is_still_offered()
+    {
+        var (app, browser, api, _) = await OpenAsync();
+        await using var __ = app;
+        var egg = await api.FoodAsync("Hen egg", allergen: true);
+        var milk = await api.PostAsync<Food>("foods", new Food { Name = "Goat milk", Tier = FoodTier.Food, Allergen = true, EveryDays = 3 });
+        var oil = await api.FoodAsync("Olive oil");
+        await api.FoodAsync("Omelette", from: [egg.Id, milk.Id, oil.Id]);
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { FoodIds = { milk.Id, oil.Id }, TimeZone = "Australia/Sydney", Time = Rest.Ago(24 * 5) });
+        await ReactAsync(api, egg.Id);
+        var (page, week) = (await browser.PageAsync("/feeding/foods"), await browser.PageAsync("/feeding/solids?all=true"));
+        foreach (var food in (Food[])[milk, oil])
+        {
+            Assert.Contains($"/feeding/log/solids?food={food.Id}\"", page);
+            Assert.DoesNotContain("reacted to", Tile(page, food.Name));
+            Assert.Contains($"value=\"food-{food.Id}\"", await browser.PageAsync($"/feeding/foods/{food.Id}"));
+            var row = Regex.Match(week, $"(?s)<tr data-food=\"{food.Id}\".*?</tr>").Value;
+            Assert.Contains($"/feeding/log/solids?food={food.Id}&", row.Replace("&amp;", "&", StringComparison.Ordinal));
+            Assert.DoesNotContain("reacted to", Browsing.Words(row));
+            Assert.Contains(food.Name, First(await browser.PageAsync("/feeding/log/solids")));
+        }
+
+        Assert.Contains("Overdue", Tile(page, "Goat milk"));
+        Assert.Contains("Reaction recorded", Tile(page, "Omelette"));
+    }
+
+    /// <summary>What's put before all the rest where a meal is logged.</summary>
+    private static string First(string html) => Browsing.Words(string.Concat(Regex.Matches(html, "(?s)<p class=\"sub\">(Planned for today|Lately)</p>.*?</div>").Select(m => m.Value)));
+
     /// <summary>Called after what was reacted to, and nobody said what it's made from.</summary>
     [Fact]
     public async Task Whats_only_named_after_a_reacted_food_isnt_offered()
@@ -148,6 +234,43 @@ public class FoodsPagesTests(Containers containers)
         foreach (var name in (string[])["Egg powder", "Sponge", "Big breakfast"]) Assert.DoesNotContain(name, planned + lately);
         // Still there to say it was eaten.
         Assert.Contains($"name=\"food_ids\" value=\"{powder.Id}\"", form);
+    }
+
+    /// <summary>Wherever one is shown it says why it isn't offered, and never that there was a reaction to it: there wasn't.</summary>
+    [Fact]
+    public async Task Whats_only_named_after_a_reacted_food_says_so_everywhere()
+    {
+        const string Says = "Named like something reacted to";
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var powder = await api.PostAsync<Food>("foods", new Food { Name = "Egg powder", Tier = FoodTier.Ingredient, Allergen = true });
+        var plate = await api.PostAsync<Meal>("meals", new Meal { Name = "Big breakfast", Foods = { new MealFood { FoodId = powder.Id } } });
+        await ServeAsync(api, 24, powder.Id);
+        var today = LocalTimes.DayOf(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(Sydney));
+        await api.PutAsync<PlannedMeal>("plans", new PlannedMeal { Date = $"{today:yyyy-MM-dd}", MealOfDay = MealOfDay.Dinner, Items = { new PlannedItem { FoodId = powder.Id }, new PlannedItem { MealId = plate.Id } } });
+        Assert.DoesNotContain(Says, Browsing.Words(await browser.PageAsync("/feeding/foods")));
+        await ReactAsync(api, has.Egg.Id);
+
+        var food = Browsing.Words(await browser.PageAsync($"/feeding/foods/{powder.Id}"));
+        Assert.Contains(Says, food);
+        Assert.Contains("Ask your doctor before giving it.", food);
+        var meal = Browsing.Words(await browser.PageAsync($"/feeding/meals/{plate.Id}"));
+        Assert.Contains(Says, meal);
+        Assert.Contains("Ask your doctor before giving it.", meal);
+        var cards = await browser.PageAsync("/feeding/foods");
+        foreach (var name in (string[])["Egg powder", "Big breakfast"]) Assert.Contains(Says, Tile(cards, name));
+        Assert.Contains(Says, Browsing.Words(await browser.PageAsync("/feeding/foods?view=list")));
+        Assert.Contains(Says, Browsing.Words(await browser.PageAsync("/feeding/foods?view=from")));
+        var picker = await browser.PageAsync("/feeding/log/solids");
+        Assert.Contains(Says, Browsing.Words(Regex.Match(picker, $"(?s)name=\"food_ids\" value=\"{powder.Id}\".*?</label>").Value));
+        // In the order of when each was last given, it's with what was reacted to and not at the top.
+        Assert.Contains("data-last=\"\"", Regex.Match(picker, $"<label class=\"pick\"[^>]*><input[^>]*name=\"food_ids\" value=\"{powder.Id}\"").Value);
+        var week = Browsing.Words(Regex.Match(await browser.PageAsync("/feeding/solids"), $"(?s)<tr data-food=\"{powder.Id}\".*?</tr>").Value);
+        Assert.Contains(Says, week);
+        Assert.DoesNotContain("Reaction recorded", week);
+        // Planned before the reaction, it's marked and not taken off.
+        Assert.Equal(2, Regex.Count(Browsing.Words(await browser.PageAsync("/feeding/solids/plan")), Says));
+        Assert.Contains("Egg powder (named like something reacted to)", Browsing.Words(await browser.PageAsync("/feeding/today")));
     }
 
     private static string Row(string page, int allergen) => Browsing.Words(Regex.Match(page, $"(?s)<a class=\"over-row\" href=\"/feeding/foods/{allergen}\".*?</div>").Value);
@@ -385,5 +508,149 @@ public class FoodsPagesTests(Containers containers)
             await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { Time = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(at), TimeZone = Sydney, FoodIds = { pear.Id } });
         var said = Browsing.Words(await browser.PageAsync($"/feeding/foods/{pear.Id}"));
         Assert.Matches("Given 2 times. First (Sat 3 Oct|03/10/2026), last (Sun 4 Oct|04/10/2026)", said);
+    }
+
+    /// <summary>What's been logged since the test began.</summary>
+    private static async Task<IReadOnlyList<Serving>> HadAsync(HttpClient api) =>
+        [.. (await api.GetAsync<ListServingsResponse>($"servings?first={DateTime.UtcNow.AddDays(-1):yyyy-MM-dd}&last={DateTime.UtcNow.AddDays(1):yyyy-MM-dd}")).Servings.Where(s => s.Time.ToDateTime() > DateTime.UtcNow.AddHours(-1))];
+
+    [Fact]
+    public async Task One_press_logs_it_for_today_and_it_can_be_undone()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        var page = await browser.PageAsync($"/feeding/foods/{has.Pear.Id}");
+        var what = $"food-{has.Pear.Id}";
+        Assert.Matches($"<button[^>]*form=\"log-now\"[^>]*value=\"{what}\"", page);
+        // Pressed several times before the answer comes, and once more on the page that came: it was had once.
+        var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
+        {
+            using var one = await browser.SubmitAsync(page, "log-now", ("what", what));
+            return one.Headers.Location!.OriginalString;
+        }));
+        var had = Assert.Single(await HadAsync(api));
+        Assert.Equal(("Pear", ""), (had.Name, had.Notes));
+        Assert.NotEqual(MealOfDay.Unspecified, had.MealOfDay);
+        // One that came just after another was saved is told so.
+        Assert.All(answers, a => Assert.Matches($"/feeding/foods/{has.Pear.Id}\\?done=(logged|already)-{had.Id}$", a));
+        Assert.Contains($"/feeding/foods/{has.Pear.Id}?done=logged-{had.Id}", answers);
+        var after = await browser.PageAsync($"/feeding/foods/{has.Pear.Id}?done=logged-{had.Id}");
+        Assert.Contains("Pear recorded, ", Browsing.Words(after));
+        // It may be someone else's, with their notes: it isn't said to be this press's, nor offered to be undone.
+        using (var twice = await browser.SubmitAsync(after, "log-now", ("what", what)))
+        {
+            Assert.Equal($"/feeding/foods/{has.Pear.Id}?done=already-{had.Id}", twice.Headers.Location!.OriginalString);
+            var theirs = await browser.PageAsync(twice.Headers.Location.OriginalString);
+            Assert.Contains("Pear was already recorded, ", Browsing.Words(theirs));
+            Assert.DoesNotContain("undo-log", theirs);
+        }
+
+        Assert.Single(await HadAsync(api));
+
+        using (var undone = await browser.SubmitAsync(after, "undo-log")) Assert.Equal($"/feeding/foods/{has.Pear.Id}?done=unlogged", undone.Headers.Location!.OriginalString);
+        Assert.Empty(await HadAsync(api));
+        // Undone already: that's what was asked for.
+        using (var again = await browser.SubmitAsync(after, "undo-log")) Assert.Equal(HttpStatusCode.Redirect, again.StatusCode);
+        Assert.Contains("Taken off again", Browsing.Words(await browser.PageAsync($"/feeding/foods/{has.Pear.Id}?done=unlogged")));
+        Assert.DoesNotContain("Pear recorded", Browsing.Words(await browser.PageAsync($"/feeding/foods/{has.Pear.Id}?done=logged-{had.Id}")));
+
+        // The first page come back to and pressed is a new one, and isn't answered with the one that was undone.
+        using (await browser.SubmitAsync(page, "log-now", ("what", what))) { }
+        Assert.NotEqual(had.Id, Assert.Single(await HadAsync(api)).Id);
+
+        // A meal, from the drawing, goes back to it as it was.
+        var drawn = await browser.PageAsync($"/feeding/foods?view=from&type=meal&open=meal-{has.Bircher.Id}");
+        using var meal = await browser.SubmitAsync(drawn, "log-now", ("what", $"meal-{has.Bircher.Id}"));
+        Assert.StartsWith($"/feeding/foods?view=from&type=meal&open=meal-{has.Bircher.Id}&done=logged-meal-", meal.Headers.Location!.OriginalString);
+        Assert.Contains(await HadAsync(api), s => s.Name == "Bircher" && s.Foods.Count == 2);
+        foreach (var nonsense in (string[])["", "food-99999", "pear", "meal-x"])
+        {
+            using var none = await browser.SubmitAsync(drawn, "log-now", ("what", nonsense));
+            Assert.EndsWith("done=gone", none.Headers.Location!.OriginalString);
+        }
+
+        Assert.Equal(2, (await HadAsync(api)).Count);
+    }
+
+    [Fact]
+    public async Task What_was_reacted_to_isnt_logged_in_one_press_nor_anything_made_from_it()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        // Open since before the reaction, so the button was there.
+        var before = await browser.PageAsync($"/feeding/foods/{has.Yoghurt.Id}");
+        await ReactAsync(api, has.Milk.Id);
+        foreach (var what in (string[])[$"food-{has.Milk.Id}", $"food-{has.Yoghurt.Id}", $"meal-{has.Bircher.Id}"])
+        {
+            using var refused = await browser.SubmitAsync(before, "log-now", ("what", what));
+            Assert.Equal($"/feeding/foods/{has.Yoghurt.Id}?done=reacted", refused.Headers.Location!.OriginalString);
+            var (kind, id) = (what[..4] == "food" ? "foods" : "meals", what[5..]);
+            foreach (var path in (string[])[$"{kind}/{id}", $"foods?view=from&open={what}"])
+            {
+                var page = await browser.PageAsync("/feeding/" + path);
+                Assert.Contains("Ask your doctor before giving it again", Browsing.Words(page));
+                Assert.DoesNotContain("form=\"log-now\"", page);
+                Assert.DoesNotContain("href=\"/feeding/log/solids", page[page.IndexOf("id=\"main\"", StringComparison.Ordinal)..]);
+            }
+        }
+
+        Assert.Empty(await HadAsync(api));
+        Assert.Contains("wasn't logged", Browsing.Words(await browser.PageAsync($"/feeding/foods/{has.Yoghurt.Id}?done=reacted")));
+    }
+
+    [Fact]
+    public async Task Whats_made_from_what_is_drawn_with_each_a_link_to_its_details()
+    {
+        var (app, browser, api, has) = await OpenAsync();
+        await using var _ = app;
+        static string Drawing(string page) => Regex.Match(page, "<svg class=\"web\".*?</svg>", RegexOptions.Singleline).Value;
+        static List<string> Nodes(string drawing, string like = "") => [.. Regex.Matches(drawing, "<a [^>]*class=\"node([^\"]*)\"[^>]*data-find=\"([^\"]*)\"").Where(m => m.Groups[1].Value.Contains(like, StringComparison.Ordinal)).Select(m => m.Groups[2].Value.Split(" ")[0]).Order()];
+        static int Links(string drawing, string like) => Regex.Matches(drawing, "<path class=\"edge([^\"]*)\"").Count(m => m.Groups[1].Value.Contains(like, StringComparison.Ordinal));
+        var all = await browser.PageAsync("/feeding/foods?view=from");
+        var drawing = Drawing(all);
+        Assert.Equal(["Bircher", "Egg", "Greek", "Leek", "Milk", "Pear"], Nodes(drawing));
+        // Milk to yoghurt, and yoghurt and pear to the meal.
+        Assert.Equal((3, 2), (Links(drawing, ""), Links(drawing, "meal")));
+        Assert.Contains("5 foods, 1 meal, 3 links", Browsing.Words(all));
+        // In words for whoever can't see the shape.
+        Assert.Matches("aria-label=\"Egg: Overdue, allergen\"", drawing);
+        Assert.Matches("aria-label=\"Bircher: meal, [^\"]*has Milk\"", drawing);
+        Assert.Empty(Nodes(drawing, "dim"));
+
+        // What a filter leaves out keeps its place, dimmed.
+        var some = Drawing(await browser.PageAsync("/feeding/foods?view=from&type=meal"));
+        Assert.Equal(["Egg", "Greek", "Leek", "Milk", "Pear"], Nodes(some, "dim"));
+        Assert.Equal(Regex.Matches(drawing, "<rect [^>]*>").Select(m => m.Value), Regex.Matches(some, "<rect [^>]*>").Select(m => m.Value));
+
+        // Pressed: its links are lit, the rest fade, and its details open.
+        var open = await browser.PageAsync($"/feeding/foods?view=from&open=food-{has.Yoghurt.Id}");
+        Assert.Equal((2, 1), (Links(Drawing(open), "lit"), Links(Drawing(open), "dim")));
+        Assert.Matches("Greek yoghurt.*Given once|Greek yoghurt.*Not given by itself", Browsing.Words(open[open.IndexOf("id=\"live-of\"", StringComparison.Ordinal)..]));
+        Assert.Contains($"href=\"/feeding/foods/{has.Yoghurt.Id}\"", open);
+        foreach (var nonsense in (string[])["food-99999", "yoghurt", "%22%3E"]) Assert.Equal(0, Links(Drawing(await browser.PageAsync("/feeding/foods?view=from&open=" + nonsense)), "lit"));
+
+        // Each made from the other, and a name longer than its box.
+        await api.FoodAsync("Slow-cooked beef & sweet potato mash", from: has.Leek.Id);
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct))
+        {
+            db.Add(new Feeding.Models.Solids.SolidFoodHierarchy { ParentId = has.Yoghurt.Id, ChildId = has.Milk.Id });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Assert.Equal(7, Nodes(Drawing(await browser.PageAsync("/feeding/foods?view=from"))).Count);
+    }
+
+    [Fact]
+    public async Task The_list_says_which_are_ingredients_and_opens_a_meal_to_whats_in_it()
+    {
+        var (app, browser, _, has) = await OpenAsync();
+        await using var _a = app;
+        var list = await browser.PageAsync("/feeding/foods?view=list");
+        string Row(string name) => list.Split("<tr").Single(r => r.Contains($">{name}</a></", StringComparison.Ordinal) || r.Contains($"class=\"fname\" href=\"/feeding/meals/{has.Bircher.Id}\"", StringComparison.Ordinal) && name == "Bircher");
+        Assert.Matches("Ingredient, every 10 days", Browsing.Words(list));
+        Assert.Matches("Meal, 2 foods", Browsing.Words(Row("Bircher")));
+        Assert.Contains($"href=\"/feeding/foods/{has.Yoghurt.Id}\"", Row("Bircher"));
+        Assert.Contains("6 of 6: 5 foods, 1 meal", Browsing.Words(list));
+        Assert.Contains("1 of 6: 0 foods, 1 meal", Browsing.Words(await browser.PageAsync("/feeding/foods?type=meal")));
     }
 }
