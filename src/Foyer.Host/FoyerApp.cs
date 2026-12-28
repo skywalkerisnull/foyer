@@ -50,6 +50,7 @@ public static class FoyerApp
         services.AddSingleton<IFeatures>(sp => sp.GetRequiredService<HouseholdFeatures>());
         services.AddSingleton<IFeatureChoices>(sp => sp.GetRequiredService<HouseholdFeatures>());
         services.AddScoped<PersonDirectory>();
+        services.AddScoped<ClearedAttention>();
         services.AddScoped<LettingIn>();
         services.AddSingleton<IZones, Zones>();
         services.AddSingleton<AssistantProof>();

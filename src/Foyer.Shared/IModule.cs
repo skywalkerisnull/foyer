@@ -94,7 +94,11 @@ public interface IHasCard
 
 /// <summary>Something waiting for a person: a bill, a medicine, a job. It leaves the list when it's done.</summary>
 /// <param name="Action">What the link says: "Look", "How".</param>
-public sealed record AttentionItem(string Title, string Detail, string Path, string Action = "Look");
+/// <param name="Occasion">
+/// Which time round this is: the day it's due, say. Someone who has cleared it isn't shown it again until this changes, or its title or path does, so give one where
+/// <paramref name="Detail"/> changes by itself from day to day, or where the same thing comes round with the same words. Nobody is shown it. Without one the detail counts instead.
+/// </param>
+public sealed record AttentionItem(string Title, string Detail, string Path, string Action = "Look", string? Occasion = null);
 
 /// <summary>What a part adds to "Needs a look". Register one; it's asked only for people who can open the part. Any API method it calls goes in an <see cref="RpcAttribute"/> on it, for assistants.</summary>
 public interface IAttention

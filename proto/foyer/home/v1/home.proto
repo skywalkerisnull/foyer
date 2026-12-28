@@ -14,9 +14,26 @@ service HomeService {
     option (google.api.http) = {get: "/v1/me"};
   }
 
-  // Lists what's waiting for the caller: bills, medicines, jobs.
+  // Lists what's waiting for the caller: bills, medicines, jobs. What they have cleared is listed apart.
   rpc ListAttention(ListAttentionRequest) returns (ListAttentionResponse) {
     option (google.api.http) = {get: "/v1/attention"};
+  }
+
+  // Takes things off the caller's own list and nobody else's. It doesn't do them or change anything in a part, and each comes back when it's
+  // something new: due again, or a different figure. Clearing what's already cleared, or no longer there, is no error.
+  rpc ClearAttention(ClearAttentionRequest) returns (ClearAttentionResponse) {
+    option (google.api.http) = {
+      post: "/v1/attention:clear"
+      body: "*"
+    };
+  }
+
+  // Puts what the caller cleared back on their list.
+  rpc PutBackAttention(PutBackAttentionRequest) returns (PutBackAttentionResponse) {
+    option (google.api.http) = {
+      post: "/v1/attention:putBack"
+      body: "*"
+    };
   }
 
   // Searches every part the caller can open. A post, so the words stay out of addresses and logs.
@@ -49,7 +66,23 @@ message ListAttentionResponse {
   repeated Finding items = 1;
   // The ids of parts that didn't answer.
   repeated string unavailable_parts = 2;
+  // What the caller has cleared that is still waiting: not done, only off their list.
+  repeated Finding cleared = 3;
 }
+
+message ClearAttentionRequest {
+  // The keys of what to clear, as ListAttention gave them: 1 to 500.
+  repeated string keys = 1;
+}
+
+message ClearAttentionResponse {}
+
+message PutBackAttentionRequest {
+  // The keys of what to put back, as ListAttention gave them: 1 to 500.
+  repeated string keys = 1;
+}
+
+message PutBackAttentionResponse {}
 
 message SearchRequest {
   // 1 to 100 characters.
@@ -73,4 +106,6 @@ message Finding {
   string path = 4;
   // What its link says, for something that needs a look: "Look", "How".
   string action = 5;
+  // Which this is, to clear it or put it back, for something that needs a look. Another when it comes round again.
+  string key = 6;
 }

@@ -56,6 +56,19 @@ public class JobRulesTests
         Assert.Equal(pressing, jobs.SingleOrDefault()?.Pressing == true);
     }
 
+    /// <summary>What someone cleared in Foyer comes back when the job does, and not before.</summary>
+    [Fact]
+    public void A_job_waits_from_one_day_and_from_another_when_it_comes_round_again()
+    {
+        DateOnly From(int day, PlantToPick? pick = null, BedToTend? bed = null, PlantToSow? sow = null, (JobSort Sort, int Day)? tick = null) => Assert.Single(JobRules.Due(bed is null ? [] : [bed], sow is null ? [] : [sow], pick is null ? [] : [pick],
+            tick is { } t ? new Dictionary<JobKey, DateOnly> { [new(t.Sort, Id)] = Today.AddDays(t.Day) } : [], Today.AddDays(day))).From;
+        var peas = Pick(0);
+        Assert.Equal([Today, Today, Today.AddDays(8)], [From(0, peas), From(5, peas), From(9, peas with { LastPicked = Today.AddDays(1) })]);
+        Assert.Equal([Today.AddDays(2), Today.AddDays(2), Today.AddDays(5)], [From(2, bed: Bed(), tick: (JobSort.Water, 0)), From(4, bed: Bed(), tick: (JobSort.Water, 0)), From(5, bed: Bed(), tick: (JobSort.Water, 3))]);
+        var beans = new PlantToSow(Id, "Beans", false, new(8, 1), null);
+        Assert.Equal([new(2026, 8, 1), new(2026, 8, 1), new(2027, 8, 1)], [From(0, sow: beans), From(9, sow: beans), From(300, sow: beans)]);
+    }
+
     [Fact]
     public void A_clove_is_planted_not_sown() => Assert.Equal("Plant garlic", Due(sow: new(Id, "Garlic", true, new(1, 3), null))[0].Title);
 

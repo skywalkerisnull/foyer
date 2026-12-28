@@ -233,6 +233,27 @@ public sealed class Beta(params string[] features) : IModule, IHasCard
     }
 }
 
+/// <summary>Reminders that a test sets as it goes. Only in tests that ask for it.</summary>
+public sealed class Delta(Delta.Board board) : IModule
+{
+    /// <summary>What's waiting, for whichever container has the part.</summary>
+    public sealed class Board
+    {
+        public IReadOnlyList<AttentionItem> Waiting { get; set; } = [];
+    }
+
+    public ModuleInfo Info { get; init; } = new("delta", "Delta", "Reminders", "mise", "#cbb7f5", [new("/delta/week", "Week", "week")], []);
+    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<IAttention>(new Reminders(board));
+    public void Map(IEndpointRouteBuilder routes) { }
+
+    private sealed class Reminders(Board board) : IAttention
+    {
+        public string Module => "delta";
+        // As a part that tells an assistant less than its person.
+        public Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) => Task.FromResult(user.IsAssistant() ? [] : board.Waiting);
+    }
+}
+
 /// <summary>Lessons: a part ready for Lumen whose hiding can be made to fail, with something of Juno's everywhere Lumen looks. Only in tests that ask for it.</summary>
 public sealed class Gamma : IModule, ILumen
 {
