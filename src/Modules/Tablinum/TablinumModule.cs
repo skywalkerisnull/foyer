@@ -35,7 +35,6 @@ public sealed class TablinumModule : IModule, IHasCard
     {
         services.AddModuleDatabase<TablinumDbContext>(Id);
         services.AddSingleton<HomeClock>();
-        services.AddScoped<Household>();
         // The largest that could be chosen, and what's said of it: fixed as Foyer starts. The service refuses one over what was chosen, more kindly.
         services.AddGrpc().AddServiceOptions<PaperGrpcService>(o => o.MaxReceiveMessageSize = TablinumSettings.PaperSize.Most + 4096);
         services.AddScoped<IAttention, HouseAttention>();

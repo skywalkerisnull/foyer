@@ -31,7 +31,7 @@ public sealed class WickingGrpcService(PotagerDbContext db, Boxes boxes, Gardene
         problems.Throw();
         var fill = await boxes.FillAsync(bed, request.Found, request.FilledAt.Length == 0 ? null : at, id, await gardeners.WhoAsync(context.User(), ct), ct, onlyLooked: request.OnlyLooked);
         var now = await boxes.NowAsync(ct, bed);
-        return new() { Fill = Boxes.ToContract(fill, true), Water = now.All.TryGetValue(bed, out var box) ? boxes.ToContract(box, now) : null };
+        return new() { Fill = Boxes.ToContract(fill, now.Everyone, true), Water = now.All.TryGetValue(bed, out var box) ? boxes.ToContract(box, now) : null };
     }
 
     public override async Task<ListFillsResponse> ListFills(ListFillsRequest request, ServerCallContext context)
@@ -39,8 +39,9 @@ public sealed class WickingGrpcService(PotagerDbContext db, Boxes boxes, Gardene
         var (bed, ct) = (Rpc.Id(request.BedId, "Bed"), context.CancellationToken);
         if (!await db.Beds.AnyAsync(b => b.Id == bed, ct)) throw Rpc.NotFound("Bed");
         var (who, may, anyones) = (await gardeners.WhoAsync(context.User(), ct), context.User().May(PotagerPolicies.Jobs), context.User().May(PotagerPolicies.Plan));
-        var fills = await db.Fills.AsNoTracking().Include(f => f.Person).Where(f => f.BedId == bed).OrderByDescending(f => f.FilledAt).ThenByDescending(f => f.Id).Take(50).ToListAsync(ct);
-        return new() { Fills = { fills.Select(f => Boxes.ToContract(f, may && Boxes.May(f, who, anyones))) } };
+        var fills = await db.Fills.AsNoTracking().Where(f => f.BedId == bed).OrderByDescending(f => f.FilledAt).ThenByDescending(f => f.Id).Take(50).ToListAsync(ct);
+        var everyone = await gardeners.EveryoneAsync(ct);
+        return new() { Fills = { fills.Select(f => Boxes.ToContract(f, everyone, may && Boxes.May(f, who, anyones))) } };
     }
 
     [Authorize(Policy = PotagerPolicies.Jobs)]

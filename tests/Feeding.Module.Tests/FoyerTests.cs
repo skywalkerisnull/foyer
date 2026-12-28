@@ -12,11 +12,28 @@ public class FoyerTests(Containers containers)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private Task<FeedingApp> StartAsync(bool split) => FeedingApp.StartAsync(containers, null, split, "--Home:TimeZone=Australia/Sydney");
 
+    /// <summary>
+    /// Until Home and "Needs a look" have Feeding. Among many tests at once its first answer can take longer than the second it's given, and then each page has to say so: one that leaves it out without
+    /// a word isn't waited for.
+    /// </summary>
+    private static async Task AnswersAsync(HttpClient browser)
+    {
+        foreach (var path in new[] { "/", "/attention" })
+        {
+            for (var i = 0; Browsing.Words(await browser.PageAsync(path)).Contains("Feeding isn't available just now", StringComparison.Ordinal); i++)
+            {
+                Assert.True(i < 100, "Feeding never answered.");
+                await Task.Delay(100, Ct);
+            }
+        }
+    }
+
     [Theory, InlineData(false), InlineData(true)]
     public async Task Home_shows_the_last_feed_and_sleep(bool split)
     {
         await using var app = await StartAsync(split);
         var browser = await app.SignInAsync("sam");
+        await AnswersAsync(browser);
         using var api = await app.ApiAsync();
         Assert.Contains("No feeds yet", Browsing.Words(await browser.PageAsync("/")));
         var feed = await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 110, Time = Rest.Ago(0.02) });
@@ -32,6 +49,7 @@ public class FoyerTests(Containers containers)
     {
         await using var app = await StartAsync(split);
         var browser = await app.SignInAsync("sam");
+        await AnswersAsync(browser);
         using var api = await app.ApiAsync();
         const string words = "Vitamin D, not given yet";
         Assert.Contains(words, Browsing.Words(await browser.PageAsync("/attention")));

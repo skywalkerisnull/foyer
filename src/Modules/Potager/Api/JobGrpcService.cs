@@ -20,19 +20,20 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
 
         if (await frosts.TonightAsync(ct) is { } frost) response.Frost = frosts.ToContract(frost);
         var (may, who) = (context.User().May(PotagerPolicies.Jobs), await gardeners.WhoAsync(context.User(), ct));
+        var everyone = await gardeners.EveryoneAsync(ct);
         var since = GardenClock.At(today, TimeOnly.MinValue, clock.Zone);
-        foreach (var fill in (await db.Fills.AsNoTracking().Include(f => f.Bed).Include(f => f.Person).Where(f => f.FilledAt >= since && !f.OnlyLooked).OrderBy(f => f.FilledAt).ToListAsync(ct)).GroupBy(f => f.BedId).Select(g => g.Last()))
+        foreach (var fill in (await db.Fills.AsNoTracking().Include(f => f.Bed).Where(f => f.FilledAt >= since && !f.OnlyLooked).OrderBy(f => f.FilledAt).ToListAsync(ct)).GroupBy(f => f.BedId).Select(g => g.Last()))
         {
             var job = ToContract(new(JobSort.Fill, fill.BedId), "Fill " + fill.Bed!.Name, "", false);
-            (job.DoneBy, job.DoneOn, job.MayUndo) = (fill.Person?.Name ?? "", Rpc.Day(today), may && Boxes.May(fill, who, context.User().May(PotagerPolicies.Plan)));
+            (job.DoneBy, job.DoneOn, job.MayUndo) = (everyone.Find(fill.FilledBy)?.Name ?? "", Rpc.Day(today), may && Boxes.May(fill, who, context.User().May(PotagerPolicies.Plan)));
             response.DoneToday.Add(job);
         }
 
-        foreach (var done in await db.JobTicks.AsNoTracking().Include(t => t.Person).Where(t => t.DoneOn == today).OrderBy(t => t.Kind).ThenBy(t => t.About).ToListAsync(ct))
+        foreach (var done in await db.JobTicks.AsNoTracking().Where(t => t.DoneOn == today).OrderBy(t => t.Kind).ThenBy(t => t.About).ToListAsync(ct))
         {
             if (await TitleAsync(new((JobSort)done.Kind, done.About), ct) is not { } title) continue;
             var job = ToContract(new((JobSort)done.Kind, done.About), title, "", false);
-            (job.DoneBy, job.DoneOn, job.MayUndo) = (done.Person?.Name ?? "", Rpc.Day(done.DoneOn), may);
+            (job.DoneBy, job.DoneOn, job.MayUndo) = (everyone.Find(done.DoneBy)?.Name ?? "", Rpc.Day(done.DoneOn), may);
             response.DoneToday.Add(job);
         }
 
