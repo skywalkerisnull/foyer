@@ -24,8 +24,9 @@
     </div>
     @if (!Account.OpeningKnown)
     {
-        <Field Name="@Named("latest")" Label="@($"Balance on {ImportWords.Day(Account.EndingOn)}")" Money="true" autocomplete="off"
-               Hint="The files don’t say. It is the balance after their last transaction. For a card or a loan, put what was owed." />
+        <p>The files don’t settle its balance, so look for it at the bank. Their last transaction is <strong>@Account.LastRow.Description</strong>, <Money Cents="Account.LastRow.AmountCents" /> on @ImportWords.Day(Account.LastRow.Date).</p>
+        <Field Name="@Named("latest")" Label="The balance the bank shows beside it" Money="true" autocomplete="off"
+               Hint="@($"{AccountText.SameDay(Account.LastDayCount, "the files")} For a card or a loan, put what was owed.")" />
         <label class="check"><input type="checkbox" name="@Named("credit")" value="true" checked="@(Form.Refused?.Values.ContainsKey(Named("credit")) == true)" />It is a card or a loan in credit, so nothing was owed</label>
     }
     <fieldset class="@(Error is null ? "field" : "field field--error")" aria-describedby="@(Error is null ? null : Form.IdOf(Named("owners")) + "-err")">

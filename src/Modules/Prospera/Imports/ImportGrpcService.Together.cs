@@ -245,6 +245,7 @@ public sealed partial class ImportGrpcService
         (plan.MoneyInCents, plan.MoneyOutCents) = (files.Files.Sum(f => f.InCents), files.Files.Sum(f => f.OutCents));
         if (files.Opening is { } opening) plan.Opening = new OpeningBalance { Date = opening.Date.ToProto(), BalanceCents = opening.Cents };
         plan.EndingOn = ending.On.ToProto();
+        if (files.LastRow is { } last) (plan.LastRow, plan.LastDayCount) = (Shown(last), files.Rows.Count(r => r.Date == last.Date));
         if (ending.Cents is { } cents) plan.EndingCents = cents;
         if (ending.OutBy is { } outBy) plan.DifferenceCents = outBy;
         return (plan, files.Rows);

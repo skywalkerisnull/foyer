@@ -575,6 +575,10 @@ message ImportPlanAccount {
   int32 mostly_in_count = 17;
   // Dates between the files that none of them covers, where no balance shows whether anything is missing.
   repeated ImportGap gaps = 18;
+  // The files' last row by date and, on that date, by its file's order; not set when nothing would be saved.
+  ImportRow last_row = 19;
+  // How many rows that would be saved have that date.
+  int32 last_day_count = 20;
 }
 
 // Days that no file covers.

@@ -1124,6 +1124,8 @@ public sealed partial class ImportGrpcService(
         return preview;
     }
 
+    private static ImportRow Shown(ParsedRow r) => new() { Line = r.Line, Date = r.Date.ToProto(), AmountCents = r.AmountCents, Description = r.Description };
+
     private static ImportFileSummary Summarise(ParsedFile file)
     {
         var summary = new ImportFileSummary { RowCount = file.Rows.Count + file.Problems.Count, ProblemCount = file.Problems.Count };
@@ -1131,17 +1133,12 @@ public sealed partial class ImportGrpcService(
         summary.From = file.Rows.Min(r => r.Date).ToProto();
         summary.To = file.Rows.Max(r => r.Date).ToProto();
         summary.TotalCents = ImportPlanner.Total(file.Rows);
-        var day = file.Rows.Max(r => r.Date);
-        var latest = file.Rows.Where(r => r.Date == day).ToList();
-        summary.LastDayCount = latest.Count;
-        // Most banks put the newest first.
-        summary.LastRow = Shown(file.Rows[0].Date >= file.Rows[^1].Date ? latest[0] : latest[^1]);
+        var (last, sameDay) = ImportPlanner.Last(file.Rows);
+        (summary.LastRow, summary.LastDayCount) = (Shown(last), sameDay);
         if (file.IsWhole && file.ClosingBalanceCents is { } closing and >= -Fields.MaxCents and <= Fields.MaxCents) summary.ClosingBalanceCents = closing;
         if (file.IsWhole && file.ImpliedOpeningCents is { } opening and >= -Fields.MaxCents and <= Fields.MaxCents) summary.OpeningBalanceCents = opening;
         summary.FirstRows.AddRange(file.Rows.Take(FirstRows).Select(Shown));
         return summary;
-
-        static ImportRow Shown(ParsedRow r) => new() { Line = r.Line, Date = r.Date.ToProto(), AmountCents = r.AmountCents, Description = r.Description };
     }
 
     /// <summary>The accounts the file could be from, with what points to each, the likeliest first.</summary>

@@ -120,7 +120,11 @@ internal sealed class AccountFiles(AccountNow? account)
         if (plan.Hold != ImportHold.Unspecified) return;
         if (isOpen) AddToNew(plan, file, next.Existing);
         else AddToKnown(plan, file, next.Existing);
+        if (plan.Hold == ImportHold.Unspecified && (LastRow is null || plan.To >= LastRow.Date)) LastRow = ImportPlanner.Last(file.Rows).Row;
     }
+
+    /// <summary>The last row of the files that don't wait, to ask for the balance beside it.</summary>
+    public ParsedRow? LastRow { get; private set; }
 
     /// <summary>What the account comes to on the files' last date, and how far their own balance is from that. The balance is null while it has to be asked for.</summary>
     public (DateOnly On, long? Cents, long? OutBy)? Ending()

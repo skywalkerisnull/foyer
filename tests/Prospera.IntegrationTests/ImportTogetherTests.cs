@@ -475,7 +475,7 @@ public sealed class ImportTogetherTests(ProsperaFixture fixture) : IClassFixture
         string plain = string.Join('\n', Whole.Split('\n').Select(l => l.Split(',') is { Length: 10 } c && c[6] != "Balance" ? string.Join(',', c[..6].Append("").Concat(c[7..])) : l));
         await DropTogetherAsync(("a.csv", plain), ("b.csv", plain));
         var page = await browser.ReadPageAsync(ImportsTogether.Address);
-        Assert.Contains("Balance on 10 Apr", Pages.Words(page));
+        Assert.Matches("Their last transaction is .+ on 10 Apr", Pages.Words(page));
         Assert.DoesNotContain("Opens", Pages.Words(page));
 
         await ImportAsync(($"latest_{ImportsTogether.Key(Assert.Single((await PlanAsync()).Accounts))}", "820.60"));
