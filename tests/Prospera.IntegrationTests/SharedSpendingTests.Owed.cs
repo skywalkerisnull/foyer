@@ -12,7 +12,7 @@ public partial class SharedSpendingTests
     private static async Task<long> OwedToAsync(Month month, string person) => (await month.Api.GetSharingAsync(Ct)).Owed.Single(o => o.BudgetId == person && o.OtherBudgetId == BudgetScene.Joint).Cents;
 
     private static async Task<Transaction> MarkedAsync(Month month, Account account, Date date, long cents, Account other) =>
-        await month.Api.MarkTransferToAccountAsync(new() { TransactionId = (await month.Home.SpendAsync(account, date, cents, "Card payment")).Id, AccountId = other.Id }, Ct);
+        (await month.Api.MarkTransferToAccountAsync(new() { TransactionId = (await month.Home.SpendAsync(account, date, cents, "Card payment")).Id, AccountId = other.Id }, Ct)).Transaction;
 
     /// <summary>
     /// The household owes Sam $80.00 and then $3,000.00 more. The joint account pays $2,000.00, which arrives as $1,500.00 and $500.00, so $1,080.00 is left.

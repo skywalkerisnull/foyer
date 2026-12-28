@@ -373,11 +373,12 @@ public class PanelTests(E2eFixture fixture)
     {
         await using var scene = await Scene.StartAsync(fixture);
         var other = await scene.AddAccountAsync("Savings", AccountKind.Savings, 100_000);
+        // Words of its own for each: linking one links the others that say the same.
         foreach (var day in new[] { 3, 10, 17 })
         {
             foreach (var (account, cents) in new[] { (scene.Everyday, -20_000L - day), (other, 20_000L + day) })
             {
-                await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Scene.Day(new(2026, 12, day)), AmountCents = cents, Description = "Move" });
+                await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Scene.Day(new(2026, 12, day)), AmountCents = cents, Description = $"Move {new[] { "one", "two", "three" }[day / 7]}" });
             }
         }
 

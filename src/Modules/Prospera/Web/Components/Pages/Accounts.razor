@@ -89,7 +89,7 @@
                                     @foreach (var goal in row.Goals) { <span class="acc-goal"><GoalStatusBadge Goal="goal" Today="today" /> <span>@goal.Goal.Name@(AccountGroups.Position(row, goal) is { Length: > 0 } position ? $": {position}" : "")</span></span> }
                                 </span>
                                 <span class="row-end">
-                                    @if (row.Cents is { } cents) { <span class="amount"><Money Cents="cents" /></span> } else { <span class="soft">No value yet</span> }
+                                    @if (row.Account.OnlyAName) { <span class="soft">No transactions yet</span> } else if (row.Cents is { } cents) { <span class="amount"><Money Cents="cents" /></span> } else { <span class="soft">No value yet</span> }
                                     @if (row.Cents is not null && row.Cents != row.Account.BalanceCents) { <span class="row-meta">Share of <Money Cents="row.Account.BalanceCents" /></span> }
                                     @if (row.Surprise.Length > 0) { <span class="badge @(row.Cents < 0 ? "badge--debt" : "")">@row.Surprise</span> }
                                     @if (row.Account.ValueDate?.ToDay() is { } valued)
