@@ -134,21 +134,22 @@ public class ChildsMedicinesTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
-        var made = await api.PostAsync<Medicine>("medicines", Of("Panadol"));
+        await ChildrenTests.SecondAsync(api);
+        var made = await api.PostAsync<Medicine>("medicines?baby_id=1", Of("Panadol"));
         made.ForBaby.IntervalHours = 8;
-        made = await api.PutAsync<Medicine>($"medicines/{made.Id}", made);
+        made = await api.PutAsync<Medicine>($"medicines/{made.Id}?baby_id=1", made);
         Assert.Equal((4, 8, 4), (made.IntervalHours, made.ForBaby.Limits.IntervalHours, made.ForBaby.Limits.MaxDoses));
         made.ForBaby = null;
         (made.IntervalHours, made.Active) = (5, false);
-        made = await api.PutAsync<Medicine>($"medicines/{made.Id}", made);
+        made = await api.PutAsync<Medicine>($"medicines/{made.Id}?baby_id=1", made);
         Assert.Equal((5, 8, false), (made.IntervalHours, made.ForBaby.Limits.IntervalHours, made.Active));
         // Emptied, the usual holds again.
         made.ForBaby = new();
-        made = await api.PutAsync<Medicine>($"medicines/{made.Id}", made);
+        made = await api.PutAsync<Medicine>($"medicines/{made.Id}?baby_id=1", made);
         Assert.Equal((false, 5), (made.ForBaby.HasIntervalHours, made.ForBaby.Limits.IntervalHours));
 
         made.ForBaby = new() { IntervalHours = 0, MaxDoses = 3, Notes = new string('x', 501) };
-        Assert.Equal(["for_baby.interval_hours", "for_baby.notes", "for_baby.period_hours"], (await api.RefusedAsync(HttpMethod.Put, $"medicines/{made.Id}", made)).Keys.Order());
+        Assert.Equal(["for_baby.interval_hours", "for_baby.notes", "for_baby.period_hours"], (await api.RefusedAsync(HttpMethod.Put, $"medicines/{made.Id}?baby_id=1", made)).Keys.Order());
     }
 
     /// <summary>The version before knows only the medicine's own, and going back to it is safe while there's one child: a longer wait would become the usual one again.</summary>
