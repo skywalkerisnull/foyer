@@ -27,10 +27,10 @@ public static class PersonClaims
         return new SignIn(subject, name ?? username ?? firstName, firstName, role);
     }
 
-    /// <summary>A name for a new person: the first name, numbered ("Sam 2") when it's taken, cut to fit.</summary>
-    public static string NewName(string firstName, IReadOnlySet<string> takenKeys)
+    /// <summary>A name for a new person: what they're called, whole ("Sam 2" in Foyer is "Sam 2" here), numbered ("Sam 2") when it's taken, cut to fit.</summary>
+    public static string NewName(string called, IReadOnlySet<string> takenKeys)
     {
-        var name = Fit(FirstWord(firstName) is { Length: > 0 } word ? word : "Someone", "");
+        var name = Fit(string.Join(' ', called.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) is { Length: > 0 } whole ? whole : "Someone", "");
         if (!takenKeys.Contains(PeopleRules.NameKey(name))) return name;
         for (var n = 2; ; n++)
         {

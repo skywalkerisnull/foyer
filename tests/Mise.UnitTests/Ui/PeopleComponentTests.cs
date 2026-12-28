@@ -181,6 +181,18 @@ public class PeopleComponentTests
     }
 
     [Fact]
+    public async Task Someone_with_a_second_entry_is_sent_to_merge_it_from_there()
+    {
+        var people = Household();
+        (people[2].SignedIn, people[2].SignInName) = (true, "Alex Smith");
+        var root = await RenderAsync<PersonEditPanel>(P(("Person", people[3]), ("People", people), ("CanManage", true)));
+        var links = root.QuerySelectorAll(".person-sign-in .second-entries a").Select(a => a.GetAttribute("href")).ToList();
+        // Not their own: nobody can merge themselves away.
+        Assert.Equal([$"/mise/people/{people[2].Id}/edit"], links);
+        Assert.Contains("eat twice", root.QuerySelector(".person-sign-in")!.TextContent);
+    }
+
+    [Fact]
     public async Task You_cannot_remove_or_merge_yourself_away()
     {
         var people = Household();
