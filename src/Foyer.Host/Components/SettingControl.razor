@@ -4,15 +4,15 @@
 {
     case Kind.Flag:
         <input type="hidden" name="value" value="false" />
-        <label class="onoff"><input class="sw2" id="@Input" type="checkbox" role="switch" name="value" value="true" checked="@(Value == "true")" aria-labelledby="@Title" aria-describedby="@About" /></label>
+        <label class="onoff"><input class="sw2" id="@Input" type="checkbox" role="switch" name="value" value="true" checked="@(Value == "true")" aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@About" /></label>
         break;
     case Kind.Choice or Kind.Weekday or Kind.TimeZone:
-        <select id="@Input" name="value" aria-labelledby="@Title" aria-describedby="@About">
+        <select id="@Input" name="value" aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@About">
             @foreach (var (value, name) in Options) { <option value="@value" selected="@(value == Value)">@name</option> }
         </select>
         break;
     case Kind.Order:
-        <span class="places" role="group" aria-labelledby="@Title" aria-describedby="@About">
+        <span class="places" role="group" aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@About">
             @foreach (var (at, i) in Value.Split(',').Select((v, i) => (v, i)))
             {
                 <select id="@(i == 0 ? Input : $"{Input}-{i + 1}")" name="order" aria-label="@($"Place {i + 1}")">
@@ -22,19 +22,19 @@
         </span>
         break;
     case Kind.Number:
-        <input class="box" id="@Input" type="number" name="value" value="@Value" min="@Least" max="@Most" required aria-labelledby="@Title" aria-describedby="@About" />
+        <input class="box" id="@Input" type="number" name="value" value="@Value" min="@Least" max="@Most" required aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@About" />
         break;
     case Kind.Duration or Kind.Size when SettingWords.Figure(Value) is { } n:
         var (each, unit) = SettingWords.Unit(Kind == Kind.Size ? Foyer.SettingKind.Size : Foyer.SettingKind.Duration, n, Least, Most);
         <input type="hidden" name="unit" value="@each" />
-        <input class="box" id="@Input" type="number" name="value" value="@(n / each)" min="@(Least / each)" max="@(Most / each)" required aria-labelledby="@Title @(Input)-unit" aria-describedby="@About" />
+        <input class="box" id="@Input" type="number" name="value" value="@(n / each)" min="@(Least / each)" max="@(Most / each)" required aria-label="@(Name is null ? null : $"{Name}, in {(Kind == Kind.Size ? unit : unit + "s")}")" aria-labelledby="@(Name is null ? $"{Title} {Input}-unit" : null)" aria-describedby="@About" />
         <span id="@(Input)-unit">@(Kind == Kind.Size ? unit : unit + "s")</span>
         break;
     case Kind.TimeOfDay:
-        <input class="box" id="@Input" type="time" name="value" value="@Value" min="@Clock(Least)" max="@Clock(Most)" required aria-labelledby="@Title" aria-describedby="@About" />
+        <input class="box" id="@Input" type="time" name="value" value="@Value" min="@Clock(Least)" max="@Clock(Most)" required aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@About" />
         break;
     default:
-        <input class="box" id="@Input" type="text" name="value" value="@Value" maxlength="@(Kind == Kind.Text ? Most : Foyer.Setting.Longest)" aria-labelledby="@Title" aria-describedby="@About" />
+        <input class="box" id="@Input" type="text" name="value" value="@Value" maxlength="@(Kind == Kind.Text ? Most : Foyer.Setting.Longest)" aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@About" />
         break;
 }
 
@@ -47,8 +47,11 @@
     /// <summary>The ids of the control, its name and what's said of it.</summary>
     [Parameter, EditorRequired] public string Input { get; set; } = "";
     [Parameter, EditorRequired] public string Title { get; set; } = "";
+    /// <summary>Said instead of the title, where nothing on the page has all of it: "Rota for Robin".</summary>
+    [Parameter] public string? Name { get; set; }
     [Parameter, EditorRequired] public string About { get; set; } = "";
 
+    private string? TitledBy => Name is null ? Title : null;
     private IEnumerable<(string Value, string Name)> Options => Kind == Kind.TimeZone ? Foyer.Setting.TimeZones.Order(StringComparer.Ordinal).Select(id => (id, id.Replace('_', ' '))) : Choices.Select(c => (c.Value, c.Name));
     private static string Clock(int minutes) => TimeOnly.MinValue.AddMinutes(minutes).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 }

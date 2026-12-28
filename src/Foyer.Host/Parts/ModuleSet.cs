@@ -17,6 +17,9 @@ public sealed class ModuleSet
     /// <summary>Every setting this image knows, Foyer's own first, with whose it is.</summary>
     public IReadOnlyList<(string Part, Setting Setting)> Settings { get; }
 
+    /// <summary>Whether anything of a part's, a feature or another setting, can be chosen for one of what it looks after.</summary>
+    public bool HasSubjects(string part) => Settings.Any(s => s.Part == part && s.Setting.Lowest == SettingLevel.Subject);
+
     /// <summary>Every part's features, by id, with whose each is.</summary>
     public IReadOnlyDictionary<string, (string Part, Feature Feature)> Features { get; }
 

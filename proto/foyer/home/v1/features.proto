@@ -8,7 +8,7 @@ import "google/protobuf/timestamp.proto";
 option csharp_namespace = "Foyer.Contracts.Home.V1";
 
 // What the household uses of each part, and for each of what a part looks after: Feeding's children. Off, a feature is hidden and
-// takes nothing new; nothing is deleted. Adults only, and no assistant. A change is in use everywhere within a few seconds.
+// takes nothing new; nothing is deleted. Each is a setting too, "true" or "false", and SettingsService has them all: this has features alone, in fewer words. Adults only, and no assistant. A change is in use everywhere within a few seconds.
 service FeaturesService {
   // Lists every feature of the parts installed. One its part hasn't yet started with isn't listed, and can't be changed. Nor is one
   // of a part that opens only to those let in, to an adult who isn't.

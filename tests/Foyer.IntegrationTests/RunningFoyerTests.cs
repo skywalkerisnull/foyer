@@ -216,6 +216,44 @@ public sealed class RunningFoyerTests(Services services)
         Assert.Equal(rows, await AskAsync(foyer, "SELECT string_agg(v::text, ';' ORDER BY id) FROM home.setting_values v WHERE level IN (3, 4) AND NOT (level = 4 AND starts_with(setting, 'home.'))"));
     }
 
+    /// <summary>Turned off for one child meanwhile, she can't be put back until Foyer is started as usual, and then it's still off for her.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Turned_off_for_a_child_while_whats_stored_is_ignored_it_stays_off(bool split)
+    {
+        const string Rota = Foyer.Chores.ChoresPart.Rota;
+        Task<Arrangement> OnAsync(string database, params string[] extra) => Arrangement.StartOnAsync(database, services, split, ["alpha", "chores"], () => [new Alpha(), new Foyer.Chores.ChoresPart()], null, [RunBy, .. extra]);
+        var part = split ? "chores" : "foyer";
+        static string For(Arrangement foyer, string part, string child)
+        {
+            var reader = foyer.Of(part).Services.GetRequiredService<SettingsReader>();
+            return reader.Work(reader.Find(Rota)!, Whom.For(child)).Value;
+        }
+
+        string database;
+        await using (var foyer = await OnAsync(await services.NewDatabaseAsync(), "--Foyer:Settings:Ignore=yes"))
+        {
+            database = foyer.Database;
+            using var parent = await foyer.ApiAsync("parent");
+            using var alex = await foyer.SignInAsync("alex");
+            Task<HttpResponseMessage> RotaAsync(string child, string value) => parent.PutAsJsonAsync("/v1/settings/" + Rota, new { value, subject = child }, Ct);
+            (await RotaAsync("1", "false")).EnsureSuccessStatusCode();
+            await UntilAsync(() => For(foyer, part, "1") == "false");
+            Assert.Equal(HttpStatusCode.BadRequest, (await RotaAsync("1", "true")).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await parent.PostAsJsonAsync($"/v1/settings/{Rota}:reset", new { subject = "1" }, Ct)).StatusCode);
+            // Only the child it's on for has a switch, and nobody has a way back.
+            var page = await alex.GetStringAsync("/settings", Ct);
+            Assert.DoesNotContain($"id=\"{Rota}-1-value\"", page);
+            Assert.Contains($"id=\"{Rota}-2-value\"", page);
+            Assert.DoesNotContain("formaction=\"/settings/reset\"", page);
+        }
+
+        await using var usual = await OnAsync(database);
+        Assert.Equal(("false", "true"), (For(usual, part, "1"), For(usual, part, "2")));
+        using var api = await usual.ApiAsync("parent");
+        (await api.PostAsJsonAsync($"/v1/settings/{Rota}:reset", new { subject = "1" }, Ct)).EnsureSuccessStatusCode();
+        await UntilAsync(() => For(usual, part, "1") == "true");
+    }
+
     /// <summary>The version before honours a lock and passes over what it's fixed at, so what's fixed is kept where it doesn't look: the home's choice is what it finds.</summary>
     [Fact]
     public async Task Whats_fixed_isnt_half_read_by_the_version_before()

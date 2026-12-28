@@ -26,15 +26,14 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsRe
         if (request.HasSubject)
         {
             if (!found.Feature.ForEach) throw RpcErrors.Invalid("subject", $"{found.Feature.Title} is on or off for everyone.");
-            if ((await gateway.SubjectsAsync(user, ct, found.Part)).FirstOrDefault()?.Answer is not { } subjects) throw RpcErrors.FailedPrecondition($"{modules.Known.First(m => m.Id == found.Part).Name} isn't running just now, or isn't open to you.");
-            if (subjects.Of.All(s => s.Id != request.Subject)) throw RpcErrors.NotFound("Subject");
+            await gateway.SubjectAsync(user, found.Part, request.Subject, ct);
         }
 
         var by = PeopleRules.Read(user) is { } signIn ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) : null;
         var who = await Asker.OfAsync(user, by, configuration, parts, ct);
         try
         {
-            if (request.HasSubject) await settings.ChooseAsync(found.Feature, request.Subject, request.HasOn ? request.On : null, who, ct);
+            if (request.HasSubject) await settings.ChooseAsync(HouseholdFeatures.SettingOf(found.Feature), request.Subject, request.HasOn ? request.On ? "true" : "false" : null, who, ct);
             else await settings.ChooseAsync(HouseholdFeatures.SettingOf(found.Feature), request.HasOn ? request.On ? "true" : "false" : null, who, ct);
         }
         catch (SettingNotTheirsException no)
@@ -53,7 +52,7 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsRe
         catch (Exception ex) when (ex is Npgsql.NpgsqlException or OperationCanceledException)
         {
             // It's saved, and in use here. Only who changed it, and whom else it could be for, can't be said.
-            return new() { Feature = ToContract(found.Part, found.Feature, new(null, reader.Work(HouseholdFeatures.SettingOf(found.Feature), Whom.Platform).Value, null, null), null, new Dictionary<(string, string), FeatureRow>()) };
+            return new() { Feature = ToContract(found.Part, found.Feature, new(null, reader.Work(HouseholdFeatures.SettingOf(found.Feature), Whom.Platform).Value, null, null), null, new Dictionary<(string, string), SubjectRow>()) };
         }
     }
 
@@ -64,7 +63,7 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsRe
     private async Task<List<Contract>> ReadAsync(Func<(string Part, Foyer.Feature Feature), bool> which, string part, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var (rows, choices) = (await settings.RowsAsync(ct), await settings.FeatureRowsAsync(ct));
+        var (rows, choices) = (await settings.RowsAsync(ct), await settings.SubjectRowsAsync(ct));
         var user = context.GetHttpContext().User;
         var theirs = Theirs(modules, await letting.ClosedToAsync(user, ct));
         var subjects = (await gateway.SubjectsAsync(user, ct, part.Length == 0 ? null : part)).ToDictionary(p => p.Part.Id, p => p.Answer);
@@ -73,7 +72,7 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsRe
                    select ToContract(f.Part, f.Feature, rows[f.Feature.Id], subjects.GetValueOrDefault(f.Part), choices)];
     }
 
-    private Contract ToContract(string part, Foyer.Feature feature, SettingRow row, PartsGateway.Subjects? subjects, IReadOnlyDictionary<(string, string), FeatureRow> choices)
+    private Contract ToContract(string part, Foyer.Feature feature, SettingRow row, PartsGateway.Subjects? subjects, IReadOnlyDictionary<(string, string), SubjectRow> choices)
     {
         var setting = HouseholdFeatures.SettingOf(feature);
         var (usual, on) = (bool.Parse(row.Usual!), reader.Get(setting));
@@ -87,8 +86,8 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsRe
         foreach (var s in subjects?.Of ?? [])
         {
             var choice = choices.GetValueOrDefault((feature.Id, s.Id));
-            var one = new Contracts.Home.V1.FeatureSubject { Id = s.Id, Name = s.Name, On = reader.Get(setting, Whom.For(s.Id)), ChangedBy = choice?.ChangedBy ?? "", ChangedAt = choice?.ChangedAt.ToTimestamp() };
-            if (choice is not null) one.Chosen = choice.On;
+            var one = new Contracts.Home.V1.FeatureSubject { Id = s.Id, Name = s.Name, On = reader.Get(setting, Whom.For(s.Id)), ChangedBy = choice?.ChangedBy ?? "", ChangedAt = choice?.ChangedAt?.ToTimestamp() };
+            if (choice is not null) one.Chosen = choice.Value == "true";
             contract.Subjects.Add(one);
         }
 

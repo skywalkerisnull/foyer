@@ -181,6 +181,56 @@ public sealed class SettingsCascadeTests(Services services)
         Assert.Contains("chores.most-value", await (await foyer.SignInAsync("gran")).GetStringAsync("/settings", Ct));
     }
 
+    /// <summary>Turned off for the home, and then fixed on in the server's files: still off, still the home's to put back. Fixed off, there's nothing to choose.</summary>
+    [Fact]
+    public async Task Fixed_on_the_homes_off_holds_and_is_put_back()
+    {
+        await using var before = await StartAsync(split: false);
+        using (var alex = await before.SignInAsync("alex")) await PostAsync(alex, "/settings/value", ("id", Rota), ("value", "false"));
+        await using var foyer = await Arrangement.StartOnAsync(before.Database, services, split: false, ["alpha", "chores"], () => [new Alpha(), new ChoresPart()], null, "--Foyer:Fixed=" + Rota);
+        using var parent = await foyer.ApiAsync("parent");
+        async Task<(string?, bool, bool)> NowAsync()
+        {
+            var s = (await parent.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == Rota);
+            return (s.GetProperty("value").GetString(), s.TryGetProperty("fixed", out var f) && f.GetBoolean(), s.TryGetProperty("yoursToChange", out var y) && y.GetBoolean());
+        }
+
+        Assert.Equal(("false", true, true), await NowAsync());
+        using var again = await foyer.SignInAsync("alex");
+        await PostAsync(again, "/settings/reset", ("id", Rota), ("seen", "false"));
+        Assert.Equal(("true", true, true), await NowAsync());
+        // From a page opened before this version, and one with nobody in it is never the home's.
+        await PostAsync(again, "/settings/feature", ("id", Rota), ("subject", ""), ("on", "false"));
+        Assert.Equal("true", (await NowAsync()).Item1);
+        await PostAsync(again, "/settings/feature", ("id", Rota), ("on", "false"));
+        Assert.Equal("false", (await NowAsync()).Item1);
+    }
+
+    /// <summary>One that isn't on or off, chosen for one child: over the home's, in every container, told in the history by name and put back to the home's.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task One_child_may_have_another_than_the_home(bool split)
+    {
+        var info = new ChoresPart().Info with { Switches = null, Tabs = [new("/chores/jobs", "Jobs", "list")], Notifications = null, Settings = [Setting.Number("chores.most", "Chores:Most", "Most jobs", "In a day.", 3, 1, 9) with { Lowest = SettingLevel.Subject }, Setting.Number("chores.breaks", "Chores:Breaks", "Breaks", "In a day.", 1, 0, 9)] };
+        await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "chores"], () => [new Alpha(), new ChoresPart { Info = info }], null);
+        using var parent = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        string For(string child) => Reader(foyer, "chores").Work(Of(foyer, "chores.most"), Whom.For(child)).Value;
+        Assert.Contains("Most jobs for Robin", await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("Saved.", await PostAsync(alex, "/settings/value", ("id", "chores.most"), ("subject", "1"), ("value", "5")));
+        (await parent.PutAsJsonAsync("/v1/settings/chores.most", new { value = "4" }, Ct)).EnsureSuccessStatusCode();
+        await UntilAsync(() => (For("1"), For("2")) == ("5", "4"));
+        async Task<HttpStatusCode> SetAsync(string id, object change) => (await parent.PutAsJsonAsync("/v1/settings/" + id, change, Ct)).StatusCode;
+        foreach (var nobody in new[] { "9", "" }) Assert.Equal(HttpStatusCode.NotFound, await SetAsync("chores.most", new { value = "5", subject = nobody }));
+        Assert.Equal(HttpStatusCode.BadRequest, await SetAsync("chores.breaks", new { value = "2", subject = "1" }));
+        Assert.Equal(HttpStatusCode.BadRequest, await SetAsync("chores.most", new { value = "10", subject = "1" }));
+        // Chosen again since the page was opened, it's left.
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PostAsJsonAsync("/v1/settings/chores.most:reset", new { chosen = "6", subject = "1" }, Ct)).StatusCode);
+        await PostAsync(alex, "/settings/reset", ("id", "chores.most"), ("subject", "1"), ("seen", "5"));
+        await UntilAsync(() => For("1") == "4");
+        var told = (await parent.GetFromJsonAsync<JsonElement>("/v1/setting-changes?id=chores.most", Ct)).GetProperty("changes").EnumerateArray().Where(c => c.GetProperty("subject").GetString() == "Robin").ToList();
+        Assert.Equal(2, told.Count);
+    }
+
     /// <summary>A permission nobody has to begin with isn't had by an adult through a setting that needs it, whatever an older version said of the setting, or its part closed and opened again.</summary>
     [Theory, InlineData(false), InlineData(true)]
     public async Task One_that_starts_off_stays_off_until_its_given(bool split)
@@ -248,7 +298,7 @@ public sealed class SettingsCascadeTests(Services services)
         Assert.Contains("name=\"seen\" value=\"curry\"", await alex.GetStringAsync("/settings", Ct));
         // Again, and there's nothing to put back.
         (await parent.PostAsJsonAsync("/v1/settings/alpha.seats:reset", new { }, Ct)).EnsureSuccessStatusCode();
-        await PostAsync(alex, "/settings/feature", ("id", Rota), ("subject", "1"), ("on", "false"));
+        await PostAsync(alex, "/settings/value", ("id", Rota), ("subject", "1"), ("value", "false"));
         (await parent.PutAsJsonAsync("/v1/parts/chores", new { on = false }, Ct)).EnsureSuccessStatusCode();
         (await parent.PutAsJsonAsync("/v1/parts/chores", new { on = true, adultsOnly = true }, Ct)).EnsureSuccessStatusCode();
         (await parent.PutAsJsonAsync("/v1/parts/chores", new { on = true }, Ct)).EnsureSuccessStatusCode();

@@ -43,10 +43,10 @@ public sealed partial class FeaturesTests(Services services)
     /// <summary>As the settings page does, its form's token and all.</summary>
     private static async Task<string> TickAsync(HttpClient browser, string feature, bool on, string? child = null)
     {
-        var fields = new List<KeyValuePair<string, string>> { new("__RequestVerificationToken", TokenField().Match(await browser.GetStringAsync("/settings", Ct)).Groups[1].Value), new("id", feature), new("on", "false") };
-        if (on) fields.Add(new("on", "true"));
+        var fields = new List<KeyValuePair<string, string>> { new("__RequestVerificationToken", TokenField().Match(await browser.GetStringAsync("/settings", Ct)).Groups[1].Value), new("id", feature), new("value", "false") };
+        if (on) fields.Add(new("value", "true"));
         if (child is not null) fields.Add(new("subject", child));
-        var answer = await browser.PostAsync("/settings/feature", new FormUrlEncodedContent(fields), Ct);
+        var answer = await browser.PostAsync("/settings/value", new FormUrlEncodedContent(fields), Ct);
         return answer.Headers.Location?.ToString() ?? answer.StatusCode.ToString();
     }
 
@@ -121,8 +121,12 @@ public sealed partial class FeaturesTests(Services services)
         Assert.Equal(HttpStatusCode.NotFound, await SetAsync(parent, Rota, new { subject = "3", on = false }));
         Assert.Equal(HttpStatusCode.NotFound, await SetAsync(parent, Rota, new { subject = "", on = false }));
         Assert.Equal(HttpStatusCode.BadRequest, await SetAsync(parent, Stars, new { subject = "1", on = false }));
-        Assert.Equal(HttpStatusCode.NotFound, (await parent.PutAsJsonAsync("/v1/settings/" + Rota, new { value = "false" }, Ct)).StatusCode);
-        Assert.DoesNotContain(Rota, await parent.GetStringAsync("/v1/settings", Ct));
+        // Each is among the settings too, and by either way it's the same one.
+        (await parent.PutAsJsonAsync("/v1/settings/" + Rota, new { value = "false", subject = "1" }, Ct)).EnsureSuccessStatusCode();
+        Assert.False(Is((await ReadAsync(parent, Rota)).GetProperty("subjects")[0], "on"));
+        var listed = (await parent.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == Rota);
+        Assert.Equal((true, "true", "child", "false"), (Is(listed, "feature"), listed.GetProperty("value").GetString(), listed.GetProperty("noun").GetString(), listed.GetProperty("subjects")[0].GetProperty("chosen").GetString()));
+        foreach (var who in new[] { child, helper }) Assert.NotEqual(HttpStatusCode.OK, (await who.PutAsJsonAsync("/v1/settings/" + Rota, new { value = "true", subject = "1" }, Ct)).StatusCode);
     }
 
     [Theory, MemberData(nameof(Both))]
@@ -256,7 +260,7 @@ public sealed partial class FeaturesTests(Services services)
         await alex.PostAsync("/people/access", new FormUrlEncodedContent([new("__RequestVerificationToken", TokenField().Match(await alex.GetStringAsync("/people/" + me, Ct)).Groups[1].Value), new("id", me), new("shown", "chores"), new("on", "chores")]), Ct);
         await Arrangement.SettleAsync();
 
-        foreach (var path in new[] { "/v1/features", "/v1/features?part=chores" }) Assert.DoesNotContain("chores", await outside.GetStringAsync(path, Ct));
+        foreach (var path in new[] { "/v1/features", "/v1/features?part=chores", "/v1/settings" }) Assert.DoesNotContain("chores", await outside.GetStringAsync(path, Ct));
         Assert.DoesNotContain("What's used in", WebUtility.HtmlDecode(await gran.GetStringAsync("/settings", Ct)));
         async Task<string> AnswerAsync(string feature, object change)
         {
