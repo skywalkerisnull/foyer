@@ -16,6 +16,7 @@ internal static class FeedingEndpoints
     public static void MapPieces(this IEndpointRouteBuilder routes)
     {
         MapUndo(routes);
+        routes.MapFoods();
         // Asked again by a page that's open, for a form too: nothing else in one is ever changed (live.js).
         routes.MapGet("/medicines/states", () => new RazorComponentResult<MedicineStates>());
         // What was given with no connection and has now been sent (waits.js).

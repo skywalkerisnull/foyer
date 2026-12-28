@@ -107,6 +107,8 @@
 
   // Something was saved from the sheet over this page: shown without waiting to be told.
   for (const saved of ['feeding:logged', 'feeding:changed']) document.addEventListener(saved, () => { owed = true; refresh(); });
+  // Its address was changed where it is, and it's to show that (foods.js).
+  document.addEventListener('feeding:look', () => { owed = true; refresh(); });
 
   listen();
   refresh();
