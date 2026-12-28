@@ -35,8 +35,8 @@ public sealed record Plot(string Name, string Unit, IReadOnlyList<string> Key)
     public IReadOnlyList<PlotPoint> Dots { get; init; } = [];
     /// <summary>Where along the bottom each word goes, 0 to 1.</summary>
     public IReadOnlyList<(double Across, string Words)> Bottom { get; init; } = [];
-    /// <summary>A figure to compare with, and what it is.</summary>
-    public (double Figure, string Words)? Limit { get; init; }
+    /// <summary>Figures to compare with, and what each is.</summary>
+    public IReadOnlyList<(double Figure, string Words)> Limits { get; init; } = [];
     /// <summary>Each kind's own colour, by its name in feeding.css, in the order of the key.</summary>
     public IReadOnlyList<string> Colours { get; init; } = ["feed"];
     /// <summary>Bars beside each other in a slot, not on top of each other.</summary>
@@ -62,7 +62,7 @@ public sealed record Plot(string Name, string Unit, IReadOnlyList<string> Key)
     public Plot Scaled(bool fromNought = true, double least = 0)
     {
         var all = Slots.Where(s => s.Values is not null).Select(s => Side ? s.Values!.Max() : s.Values!.Sum()).Concat(Lines.Concat(Measured).SelectMany(l => l.Points).Concat(Dots).Select(p => p.Figure)).ToList();
-        if (Limit is { } limit) all.Add(limit.Figure);
+        all.AddRange(Limits.Select(l => l.Figure));
         if (Band is { } band) all.AddRange([band.From, band.To]);
         var (low, high) = (fromNought ? 0 : all.DefaultIfEmpty(0).Min(), Math.Max(all.DefaultIfEmpty(0).Max(), least));
         if (high <= low) high = low + 1;
@@ -83,6 +83,8 @@ public sealed record Chart(string Headline, string About, IReadOnlyList<Plot> Pl
 {
     /// <summary>The range it was drawn over, where that depends on what there was.</summary>
     public string? Range { get; init; }
+    /// <summary>The first day of all time, where that's what was asked for.</summary>
+    public DateOnly? Since { get; init; }
     /// <summary>What can be turned on and off.</summary>
     public IReadOnlyList<ChartPart> Parts { get; init; } = [];
     /// <summary>A few figures in a row.</summary>
@@ -97,6 +99,7 @@ public sealed record Chart(string Headline, string About, IReadOnlyList<Plot> Pl
 public sealed partial record ChartAt(string Name, string Range, string View, DateOnly Last, DateOnly? From, IReadOnlyList<string> Off)
 {
     public const string Own = "own";
+    public const string Ever = "all";
     private const string Iso = "yyyy-MM-dd";
 
     public static readonly IReadOnlyList<(string Name, string Title, string About)> All =
@@ -115,33 +118,41 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
 
     public string Title => All.First(c => c.Name == Name).Title;
     public bool ByAge => Name == "growth";
-    public int Days => From is { } from ? Last.DayNumber - from.DayNumber + 1 : Range switch { "1" => 1, "30" => 30, "90" => 90, "year" => 364, _ => 7 };
+    /// <summary>The first day with anything, for all time. It isn't in the address, as only the records say.</summary>
+    public DateOnly? Since { get; init; }
+    public int Days => (From ?? (Range == Ever ? Since ?? Last : null)) is { } from ? Last.DayNumber - from.DayNumber + 1 : Range switch { "1" => 1, "30" => 30, "90" => 90, "year" => 364, _ => 7 };
     public DateOnly First => Last.AddDays(1 - Days);
-    /// <summary>A bar for each week: a day each would be too thin.</summary>
+    /// <summary>A bar for each week, or month: a day each would be too thin.</summary>
     public bool Weekly => Days > 120;
+    public bool Monthly => Days > 400;
     /// <summary>Whether every feed or hour is drawn by itself. A year of those is too many to tell apart.</summary>
     public bool Each => (Name, View) is ("intake" or "breastfeeding", "each") or ("feeds", "gaps" or "clock") or ("sleep", "grid");
-    /// <summary>The most days at once: what the API gives, or less.</summary>
-    public int Most => Each ? 90 : 366;
+    /// <summary>The most days at once: six years, or what can still be told apart.</summary>
+    public int Most => Each ? 90 : 6 * 366;
     /// <summary>The last 24 hours, which go back into yesterday. A day someone chose is that day.</summary>
     public bool Lately(DateOnly today) => Range == "1" && Last == today;
     public bool Shows(string part) => !Off.Contains(part);
 
     public IReadOnlyList<(string Id, string Name)> Ranges => Name switch
     {
-        "growth" => [("6", "6 months"), ("12", "12 months"), ("24", "2 years")],
-        "solids" => [("30", "30d"), ("90", "90d"), ("year", "1y")],
-        "nursery" => [("1", "24h"), ("7", "7d"), ("30", "30d"), ("90", "90d"), ("year", "1y")],
+        "growth" => [("6", "6 months"), ("12", "12 months"), ("24", "2 years"), (Ever, "All")],
+        "nursery" => [("1", "24h"), ("7", "7d"), ("30", "30d"), ("90", "90d"), ("year", "1y"), (Ever, "All")],
         _ when Each => [("7", "7d"), ("30", "30d"), ("90", "90d")],
-        _ => [("7", "7d"), ("30", "30d"), ("90", "90d"), ("year", "1y")],
+        _ => [("7", "7d"), ("30", "30d"), ("90", "90d"), ("year", "1y"), (Ever, "All")],
     };
+
+    /// <summary>What it opens on, as it always has.</summary>
+    private string Usual => Name is "breastfeeding" or "solids" ? "30" : Ranges[0].Id;
 
     public IReadOnlyList<(string Id, string Name)> Views => Name switch
     {
         "intake" => [("total", "By day"), ("side", "Side by side"), ("each", "Each bottle")],
         "feeds" => [("count", "Count"), ("clock", "Clock"), ("gap", "Usual gap"), ("gaps", "Each gap")],
         "breastfeeding" => [("total", "By day"), ("count", "Count"), ("each", "Each feed")],
-        "sleep" => [("total", "Total"), ("longest", "Longest"), ("grid", "Each day"), ("hours", "By hour")], _ => [],
+        "sleep" => [("total", "Total"), ("longest", "Longest"), ("grid", "Each day"), ("hours", "By hour")],
+        "medicines" => [("all", "Together"), ("each", "One each")],
+        // Which of the WHO's lines are beside the middle one.
+        "growth" => [("quarters", "25th, 75th"), ("outer", "15th, 85th")], _ => [],
     };
 
     /// <summary>What's asked for, or the usual in place of anything that isn't one of its choices. What's usual for growth is up to the baby's age, so its range is then empty until the chart is made.</summary>
@@ -157,8 +168,8 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
             return at with { Range = Own, Last = last, From = last.DayNumber - first.DayNumber < at.Most ? first : last.AddDays(1 - at.Most) };
         }
 
-        // Breastfeeding opens on a month, as it always has.
-        return at with { Range = at.Ranges.Any(r => r.Id == range) ? range! : at.ByAge ? "" : at.Each && range == "year" ? "90" : name == "breastfeeding" ? "30" : at.Ranges[0].Id };
+        at = at with { Range = at.Ranges.Any(r => r.Id == range) ? range! : at.ByAge ? "" : at.Each && range is "year" or Ever ? "90" : at.Usual };
+        return at.Range == Ever ? at with { Last = today } : at;
     }
 
     private static DateOnly? Date(string? sent) => DateOnly.TryParseExact(sent, Iso, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day.Year is >= 2001 and < 9998 ? day : null;
