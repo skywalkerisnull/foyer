@@ -195,7 +195,6 @@ public sealed partial class AllSettingsTests
         "src/Foyer.Host/Models/ModelsGrpcService.cs",
         "src/Modules/Feeding.Module/Web/Household.cs",
         "src/Modules/Mise/Plans/Weeks.cs",
-        "src/Modules/Tablinum/Infrastructure/Checks.cs",
     ];
 
     [Fact]
