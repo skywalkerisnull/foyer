@@ -98,7 +98,13 @@ public interface IHasCard
 /// Which time round this is: the day it's due, say. Someone who has cleared it isn't shown it again until this changes, or its title or path does, so give one where
 /// <paramref name="Detail"/> changes by itself from day to day, or where the same thing comes round with the same words. Nobody is shown it. Without one the detail counts instead.
 /// </param>
-public sealed record AttentionItem(string Title, string Detail, string Path, string Action = "Look", string? Occasion = null);
+public sealed record AttentionItem(string Title, string Detail, string Path, string Action = "Look", string? Occasion = null)
+{
+    /// <summary>
+    /// The occasion of something that's worse late: its day, and another from the day after. Cleared while it was due, it's back once when it's late, and stays away after that.
+    /// </summary>
+    public static string When(DateOnly due, DateOnly today) => due.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + (today > due ? " overdue" : "");
+}
 
 /// <summary>What a part adds to "Needs a look". Register one; it's asked only for people who can open the part. Any API method it calls goes in an <see cref="RpcAttribute"/> on it, for assistants.</summary>
 public interface IAttention

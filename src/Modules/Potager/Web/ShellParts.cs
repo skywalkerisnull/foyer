@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using Potager.Contracts.Garden.V1;
+using Potager.Rules;
 
 namespace Potager.Web;
 
@@ -40,7 +41,7 @@ internal sealed class GardenDates(PotagerClient api) : IDates
 }
 
 /// <summary>What won't wait: something ready to pick, or the last weeks to sow something on the family's list. Only what this person may do something about.</summary>
-internal sealed class GardenAttention(PotagerClient api) : IAttention
+internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IAttention
 {
     public string Module => PotagerModule.Id;
 
@@ -49,8 +50,12 @@ internal sealed class GardenAttention(PotagerClient api) : IAttention
     [
         .. from j in (await api.JobsAsync(ct)).Jobs
            where j.Pressing && user.May(j.Kind == JobKind.Harvest ? PotagerPolicies.Harvests : PotagerPolicies.Plan)
-           select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant", j.DueFrom),
+           select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant", Occasion(j, clock.Today)),
     ];
+
+    /// <summary>What's ready is worse left. What's to sow is only here in its last weeks: it's late already.</summary>
+    internal static string Occasion(Job job, DateOnly today) =>
+        job.Kind == JobKind.Harvest ? AttentionItem.When(DateOnly.ParseExact(job.DueFrom, "yyyy-MM-dd", CultureInfo.InvariantCulture), today) : job.DueFrom;
 
     /// <summary>Where a job is done.</summary>
     public static string Do(Job job) => job.Kind switch

@@ -1,3 +1,4 @@
+using Potager.Contracts.Garden.V1;
 using Potager.Rules;
 
 namespace Potager.UnitTests;
@@ -106,5 +107,17 @@ public class JobRulesTests
         var key = new JobKey(JobSort.Water, Id);
         Assert.Equal(key, JobKey.Parse(key.ToString()));
         foreach (var bad in (string[])["", "water", "water-", "dig-" + Id, "1-" + Id, Id.ToString()]) Assert.Null(JobKey.Parse(bad));
+    }
+
+    /// <summary>Something ready is back once in "Needs a look" the day after, whatever was cleared, and not each day.</summary>
+    [Fact]
+    public void Whats_ready_is_another_thing_once_its_late()
+    {
+        var day = new DateOnly(2026, 12, 28);
+        string Of(JobKind kind, int days) => Potager.Web.GardenAttention.Occasion(new() { Kind = kind, DueFrom = "2026-12-28" }, day.AddDays(days));
+        Assert.NotEqual(Of(JobKind.Harvest, 0), Of(JobKind.Harvest, 1));
+        Assert.Equal(Of(JobKind.Harvest, 1), Of(JobKind.Harvest, 40));
+        // Only there once it's the last weeks.
+        Assert.Equal(Of(JobKind.Sow, 60), Of(JobKind.Sow, 61));
     }
 }
