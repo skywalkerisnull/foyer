@@ -11,7 +11,7 @@ namespace Foyer.Host.Home;
 /// Removing people, making two who are the same person one, and saying who a part's own people are. Each holds the turn throughout (<see cref="ChangingPeople"/>), and
 /// the parts are asked again just before anyone goes, with the person held so that nothing new can point at them.
 /// </summary>
-internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, SignIns signIns, LettingIn letting, PartsAboutPeople about, PartsStore parts, ChangingPeople changing, TimeProvider clock)
+internal sealed partial class Merging(HomeDbContext db, HouseholdSettings settings, SignIns signIns, LettingIn letting, PartsAboutPeople about, PartsStore parts, ChangingPeople changing, TimeProvider clock, ILogger<Merging> log)
 {
     /// <summary>Every part is asked first, and any that has something of theirs, or can't say, stops it.</summary>
     public async Task RemoveAsync(Guid id, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
@@ -31,14 +31,18 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
         var (to, wasNew) = await signIns.MoveInTurnAsync(fromId, toId, me, user, ct);
         if (!wasNew || toId is null) return to;
         db.ChangeTracker.Clear();
-        if (await db.People.AnyAsync(p => p.Id == fromId && p.BirthYear != null, CancellationToken.None)) return to;
         try
         {
-            await RemoveHereAsync(fromId, me, CancellationToken.None);
+            if (!await db.People.AnyAsync(p => p.Id == fromId && p.BirthYear != null, CancellationToken.None)) await RemoveHereAsync(fromId, me, CancellationToken.None);
         }
         catch (Grpc.Core.RpcException)
         {
             // Something is theirs, or a part can't say. The sign-in has moved all the same, and an adult can remove them.
+        }
+        catch (Exception ex)
+        {
+            // The same: it has moved, so whoever asked isn't told that it failed.
+            NotRemoved(ex);
         }
 
         return to;
@@ -84,11 +88,11 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
         await signIns.MustSayAsync(me, user, ct);
         // Begun and failed half way: it was agreed to then.
         if (await Unfinished().FirstOrDefaultAsync(m => m.Id == id, ct) is { } begun) return await MergeHereAsync(begun.PersonId, begun.OtherId, me, user, ct);
-        // Pressed twice, or by two of them: it's done.
+        // Pressed twice, or by two of them: it's done. A question that was agreed to gave the note its id.
         if (await db.Merges.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct) is { } done) return await FindAsync(done.PersonId, ct);
         var asked = await db.MergeRequests.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct) ?? throw RpcErrors.NotFound("Merge");
         if (!MergeRules.MayAnswer(asked, me.Id)) throw RpcErrors.Invalid("id", "Another adult has to say so.");
-        return await MergeHereAsync(asked.KeepId, asked.OtherId, me, user, ct);
+        return await MergeHereAsync(asked.KeepId, asked.OtherId, me, user, ct, asked.Id);
     }
 
     /// <summary>Another adult says they aren't, or whoever asked takes it back. Nothing had changed.</summary>
@@ -124,7 +128,7 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
     }
 
     /// <summary>If a part fails half way both are still here, and the adults are shown it to finish (<see cref="UnfinishedAsync"/>).</summary>
-    private async Task<PersonEntity> MergeHereAsync(Guid keepId, Guid otherId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    private async Task<PersonEntity> MergeHereAsync(Guid keepId, Guid otherId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct, Guid? asked = null)
     {
         var (keep, other) = await CheckAsync(keepId, otherId, ct);
         var closed = new HashSet<string>(StringComparer.Ordinal);
@@ -142,8 +146,8 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
 
         // Noted as the first thing moves and not before, as until then it can still be refused. From there it's seen through, though whoever asked has gone: a phone
         // that lost its connection mustn't leave them half one.
-        if (other.Subject is not null) await signIns.MoveHereAsync(otherId, keepId, me, user, ct, same: true, () => NoteAsync(keepId, other, me, user, ct));
-        else await NoteAsync(keepId, other, me, user, ct);
+        if (other.Subject is not null) await signIns.MoveHereAsync(otherId, keepId, me, user, ct, same: true, () => NoteAsync(asked, keepId, other, me, user, ct));
+        else await NoteAsync(asked, keepId, other, me, user, ct);
         ct = CancellationToken.None;
         foreach (var part in about.Installed)
         {
@@ -177,11 +181,11 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
     }
 
     /// <summary>Once for each who did it: finishing what failed half way isn't another, and doesn't hide who began.</summary>
-    private async Task NoteAsync(Guid keepId, PersonEntity other, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    private async Task NoteAsync(Guid? asked, Guid keepId, PersonEntity other, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {
         var by = PeopleRules.Read(user)!;
         if (await db.Merges.AnyAsync(m => m.PersonId == keepId && m.OtherId == other.Id && m.BySubject == by.Subject, ct)) return;
-        db.Merges.Add(new() { Id = Guid.CreateVersion7(), PersonId = keepId, OtherId = other.Id, OtherName = other.Name, ByName = me.Name, BySubject = by.Subject, ByIssuer = by.Issuer, ByObjectId = by.ObjectId, At = clock.GetUtcNow() });
+        db.Merges.Add(new() { Id = asked ?? Guid.CreateVersion7(), PersonId = keepId, OtherId = other.Id, OtherName = other.Name, ByName = me.Name, BySubject = by.Subject, ByIssuer = by.Issuer, ByObjectId = by.ObjectId, At = clock.GetUtcNow() });
         await db.SaveChangesAsync(ct);
     }
 
@@ -241,4 +245,7 @@ internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, Sign
         if (said.Answer is null) throw RpcErrors.Invalid("person_id", $"{info.Name} didn't answer. Try again in a moment.");
         if (!said.Answer.Is) throw RpcErrors.Invalid("person_id", $"{info.Name} couldn't do that. {name} may be somebody else there already.");
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A sign-in was moved, but whoever had been added for it couldn't be removed")]
+    private partial void NotRemoved(Exception ex);
 }

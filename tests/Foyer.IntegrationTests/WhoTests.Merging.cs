@@ -189,6 +189,23 @@ public sealed partial class WhoTests
         Assert.Equal(made, await SqlAsync(data, "SELECT person_id FROM beta.payers"));
     }
 
+    /// <summary>The sign-in has moved by then, so whoever asked isn't told that it failed.</summary>
+    [Fact]
+    public async Task A_sign_in_moves_though_the_database_fails_to_remove_the_empty_one()
+    {
+        await using var foyer = await StartAsync(services, split: false);
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        var alex = await foyer.SignInAsync("alex");
+        await AddAsync(alex, "Sam", 1);
+        var sam = await IdAsync(data, "Sam");
+        await PostAsync(await foyer.SignInAsync("sam jones"), "/who", "/who", ("person", ""), ("to", "/"));
+        var made = await SqlAsync(data, "SELECT id FROM home.people WHERE subject = 'sam jones'");
+        await SqlAsync(data, "CREATE FUNCTION home.no() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''too long'' USING ERRCODE = ''57014''; END'; CREATE TRIGGER no BEFORE DELETE ON home.people FOR EACH ROW EXECUTE FUNCTION home.no()");
+        Assert.Equal("/people/" + sam, await PostAsync(alex, "/people/" + made, "/people/sign-in/move", ("id", made), ("to", sam)));
+        Assert.Equal("sam jones", await SqlAsync(data, $"SELECT subject FROM home.people WHERE id = '{sam}'"));
+        Assert.Equal("1", await SqlAsync(data, $"SELECT count(*) FROM home.people WHERE id = '{made}'"));
+    }
+
     /// <summary>A phone that loses its connection once something has moved doesn't leave two half one.</summary>
     [Theory, MemberData(nameof(Both))]
     public async Task Begun_its_seen_through_though_whoever_asked_has_gone(bool split)
@@ -274,7 +291,9 @@ public sealed partial class WhoTests
         Assert.DoesNotContain(question, await alex.GetStringAsync("/attention", Ct));
 
         await AskAsync();
-        Assert.Equal("/attention", await PostAsync(alex, "/attention", "/people/merge/approve", ("id", await RequestAsync())));
+        var agreed = await RequestAsync();
+        // Pressed twice, it's done.
+        for (var i = 0; i < 2; i++) Assert.Equal("/attention", await PostAsync(alex, "/people", "/people/merge/approve", ("id", agreed)));
         Assert.Equal(keep + " false", await SqlAsync(data, "SELECT person_id || ' ' || unconfirmed FROM home.sign_ins WHERE subject = 'gran'"));
         Assert.Equal("0", await SqlAsync(data, $"SELECT count(*) FROM home.people WHERE id = '{other}'"));
         Assert.Equal(keep, await SqlAsync(data, "SELECT person_id FROM beta.payers"));
