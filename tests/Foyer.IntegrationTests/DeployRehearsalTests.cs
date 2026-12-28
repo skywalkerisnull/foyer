@@ -96,7 +96,15 @@ public sealed class DeployRehearsalTests(Services services)
 
                 // Sam opens Mise for the first time, and so does another Alex: each is someone new there.
                 using (var first = await now.ApiAsync(Sam)) Assert.Equal(("Sam", Sam.Subject), await OpenMiseAsync(first, data));
-                using (var first = await now.ApiAsync(AnotherAlex)) Assert.Equal(("Alex 3", AnotherAlex.Subject), await OpenMiseAsync(first, data));
+                using (var first = await now.ApiAsync(AnotherAlex))
+                {
+                    // Numbered after what's taken in Mise, or after what Foyer calls them: that depends on the version.
+                    var (name, subject) = await OpenMiseAsync(first, data);
+                    Assert.Equal(AnotherAlex.Subject, subject);
+                    Assert.DoesNotContain(name, new[] { "Alex", "Alex 2" });
+                    Assert.Equal(Alex.Subject, await SqlAsync(data, "SELECT subject FROM mise.people WHERE name = 'Alex 2'"));
+                }
+
                 await OnlyInMiseAsync(data, leftover);
 
                 // Something said while this version runs, for the one before to find.
