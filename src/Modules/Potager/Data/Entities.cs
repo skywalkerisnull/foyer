@@ -66,6 +66,23 @@ public sealed class FillNoticeEntity
     public bool Empty { get; set; }
 }
 
+/// <summary>That someone has been told that a plant can go in.</summary>
+public sealed class SowNoticeEntity
+{
+    public Guid PlantId { get; set; }
+    public string Subject { get; set; } = "";
+    /// <summary>When this run of its months began, or when it was time for the next lot.</summary>
+    public DateOnly FromOn { get; set; }
+    /// <summary>That these are its last weeks, rather than that it can go in.</summary>
+    public bool LastWeeks { get; set; }
+}
+
+/// <summary>A night whose frost has been told of and may have to be taken back.</summary>
+public sealed class FrostNightEntity
+{
+    public DateOnly Night { get; set; }
+}
+
 /// <summary>What a change to the map changes about a bed.</summary>
 public sealed record BedPlace(short Shape, int? WidthCm, int? LengthCm, Guid? AreaId, int? XCm, int? YCm, short? TurnDeg);
 

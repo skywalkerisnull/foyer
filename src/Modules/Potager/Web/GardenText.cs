@@ -39,7 +39,7 @@ internal static class GardenText
     public static string Sides(int width, int length) => (width < 100) == (length < 100) ? $"{Length(width).Split(' ')[0]} × {Length(length)}" : $"{Length(width)} × {Length(length)}";
 
     /// <summary>What the map marks, in words.</summary>
-    public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.NeedsFilling, "Needs filling", "drop"), (Mark.Ready, "Ready to pick", "check")];
+    public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.NeedsFilling, "Needs filling", "drop"), (Mark.Ready, "Ready to pick", "check"), (Mark.Frost, "Frost's likely tonight", "thermometer")];
 
     public static (Found Value, string Name)[] Founds { get; } = [(Found.Empty, "Empty"), (Found.AboutHalf, "About half"), (Found.NearlyFull, "Nearly full"), (Found.Unspecified, "Didn't look")];
     /// <summary>What a float shows: short enough for five across a phone. The words are what's read out.</summary>

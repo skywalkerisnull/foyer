@@ -79,7 +79,7 @@ public static class PlantingAdvice
 
     private static string Night(string what, (DateOnly Day, double MinC) night, DateOnly today) => $"{what}'s likely {(night.Day == today.AddDays(1) ? "tomorrow" : "on " + night.Day.ToString("dddd", Here))} (about {Degrees(night.MinC)})";
 
-    private static string Degrees(double c) => string.Create(CultureInfo.InvariantCulture, $"{Math.Round(c, MidpointRounding.AwayFromZero) + 0.0:0}°").Replace('-', '−');
+    internal static string Degrees(double c) => string.Create(CultureInfo.InvariantCulture, $"{Math.Round(c, MidpointRounding.AwayFromZero) + 0.0:0}°").Replace('-', '−');
     private static string Date(DateOnly day) => day.ToString("d MMMM", Here);
 }
 

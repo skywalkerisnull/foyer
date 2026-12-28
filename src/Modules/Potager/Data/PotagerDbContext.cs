@@ -18,6 +18,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public DbSet<HarvestEntity> Harvests => Set<HarvestEntity>();
     public DbSet<FillEntity> Fills => Set<FillEntity>();
     public DbSet<FillNoticeEntity> FillNotices => Set<FillNoticeEntity>();
+    public DbSet<SowNoticeEntity> SowNotices => Set<SowNoticeEntity>();
+    public DbSet<FrostNightEntity> FrostNights => Set<FrostNightEntity>();
     public DbSet<HomePerson> People => Set<HomePerson>();
 
     protected override void OnModelCreating(ModelBuilder model)
@@ -100,6 +102,22 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(n => n.Subject).HasColumnName("subject");
             e.Property(n => n.Empty).HasColumnName("empty");
             e.HasOne<FillEntity>().WithMany().HasForeignKey(n => n.FillId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<SowNoticeEntity>(e =>
+        {
+            e.ToTable("sow_notices");
+            e.HasKey(n => new { n.PlantId, n.Subject, n.FromOn, n.LastWeeks });
+            e.Property(n => n.PlantId).HasColumnName("plant_id");
+            e.Property(n => n.Subject).HasColumnName("subject");
+            e.Property(n => n.FromOn).HasColumnName("from_on");
+            e.Property(n => n.LastWeeks).HasColumnName("last_weeks");
+            e.HasOne<PlantEntity>().WithMany().HasForeignKey(n => n.PlantId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<FrostNightEntity>(e =>
+        {
+            e.ToTable("frost_nights");
+            e.HasKey(n => n.Night);
+            e.Property(n => n.Night).HasColumnName("night");
         });
         model.Entity<AreaEntity>(e =>
         {

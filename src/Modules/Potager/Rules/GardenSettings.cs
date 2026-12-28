@@ -18,5 +18,11 @@ public static class GardenSettings
     public static readonly Setting<int> FrostAhead = Setting.Number("potager.frost_ahead", Section + nameof(FrostAhead), "How far ahead to look for frost, in days",
         "One forecast within this holds back planting what it would harm.", 7, 1, 14) with { Group = Group, Needs = PotagerPolicies.Plan };
 
-    public static IReadOnlyList<Setting> All { get; } = [SowSoon, RotationRest, FrostBelow, FrostAhead];
+    public static readonly Setting<int> TrayWeeks = Setting.Number("potager.tray_weeks", Section + nameof(TrayWeeks), "How long seedlings stay in trays, in weeks",
+        "Until then a frost warning says to bring them in, and after that to cover what's tender.", 6, 2, 16) with { Group = Group, Needs = PotagerPolicies.Plan };
+
+    public static readonly Setting<DayOfWeek> PlantingDay = Setting.Weekday("potager.planting_day", Section + nameof(PlantingDay), "The day to hear what can go in",
+        "Once a week, when there's something new. Each person chooses the time.", DayOfWeek.Saturday) with { Group = Group, Needs = PotagerPolicies.Plan };
+
+    public static IReadOnlyList<Setting> All { get; } = [SowSoon, RotationRest, FrostBelow, FrostAhead, TrayWeeks, PlantingDay];
 }

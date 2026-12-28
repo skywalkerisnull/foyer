@@ -162,7 +162,7 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         using var added = await api.PostAsJsonAsync("/potager/v1/seed-packets:add", new { packets = new object[] { new { plantName = "Beans", variety = "Blue Lake", packedOn = Day(-400), keptIn = "Shed tin" }, new { plantName = "Sweet corn", packedOn = Day(-1200) }, new { plantName = "Basil", left = "SEED_LEFT_NONE" } } }, Ct);
         var packet = (string)JsonNode.Parse(await added.Content.ReadAsStringAsync(Ct))!["packets"]![0]!["id"]!;
         await WeatherAsync(foyer, api);
-        string[] paths = ["", "weather", "potager/garden", "potager/jobs", "potager/plants", "potager/harvests", "potager/beds/new", $"potager/beds/{pot}/edit", "potager/beds/" + fence, "potager/beds/" + box, "potager/beds/" + small, "potager/garden/edit?add=box", "potager/garden/edit?bed=" + small, $"potager/plantings/new?bed={fence}&x=200&y=60", "potager/garden/setup", "potager/garden/edit", "potager/garden/edit?bed=" + fence, "potager/garden/edit?add=bed", "potager/plantings/new", "potager/plantings/" + tomatoes, "potager/plants/" + Plant("Tomatoes"), "potager/harvests/new?planting=" + tomatoes, "potager/seeds", "potager/seeds/new", "potager/seeds/" + packet, "settings"];
+        string[] paths = ["", "weather", "potager/garden", "potager/jobs", "potager/plants", "potager/harvests", "potager/beds/new", $"potager/beds/{pot}/edit", "potager/beds/" + fence, "potager/beds/" + box, "potager/beds/" + small, "potager/garden/edit?add=box", "potager/garden/edit?bed=" + small, $"potager/plantings/new?bed={fence}&x=200&y=60", "potager/garden/setup", "potager/garden/edit", "potager/garden/edit?bed=" + fence, "potager/garden/edit?add=bed", "potager/plantings/new", "potager/plantings/" + tomatoes, "potager/plants/" + Plant("Tomatoes"), "potager/harvests/new?planting=" + tomatoes, "potager/seeds", "potager/seeds/new", "potager/seeds/" + packet, "settings", "potager/plants/months"];
         var shots = Environment.GetEnvironmentVariable("SHOTS");
         foreach (var (width, height, scheme) in new[] { (390, 844, ColorScheme.Light), (390, 844, ColorScheme.Dark), (1280, 900, ColorScheme.Light), (1280, 900, ColorScheme.Dark) })
         {
@@ -202,7 +202,7 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         foreach (var (path, body) in new (string, object)[]
         {
             ("connections/home-assistant", new { address = "http://192.168.1.20:8123", token = Outside.HouseToken }),
-            ("weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow" }),
+            ("weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow", climate = "CLIMATE_WARM_TEMPERATE" }),
             ("weather/source", new { kind = "WEATHER_SOURCE_KIND_HOME_ASSISTANT", weather = "weather.home" }),
         })
         {

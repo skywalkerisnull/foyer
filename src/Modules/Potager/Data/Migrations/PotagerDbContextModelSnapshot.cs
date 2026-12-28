@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228173818_Advice";
+    public override string LastMigrationId => "20261228174620_SowNotices";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -289,6 +289,17 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("FillId", "Subject", "Empty");
 
                 b.ToTable("fill_notices", "potager");
+            });
+
+        modelBuilder.Entity("Potager.Data.FrostNightEntity", b =>
+            {
+                b.Property<DateOnly>("Night")
+                    .HasColumnType("date")
+                    .HasColumnName("night");
+
+                b.HasKey("Night");
+
+                b.ToTable("frost_nights", "potager");
             });
 
         modelBuilder.Entity("Potager.Data.HarvestEntity", b =>
@@ -875,6 +886,29 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Potager.Data.SowNoticeEntity", b =>
+            {
+                b.Property<Guid>("PlantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("plant_id");
+
+                b.Property<string>("Subject")
+                    .HasColumnType("text")
+                    .HasColumnName("subject");
+
+                b.Property<DateOnly>("FromOn")
+                    .HasColumnType("date")
+                    .HasColumnName("from_on");
+
+                b.Property<bool>("LastWeeks")
+                    .HasColumnType("boolean")
+                    .HasColumnName("last_weeks");
+
+                b.HasKey("PlantId", "Subject", "FromOn", "LastWeeks");
+
+                b.ToTable("sow_notices", "potager");
+            });
+
         modelBuilder.Entity("Potager.Data.BedEntity", b =>
             {
                 b.HasOne("Potager.Data.AreaEntity", null)
@@ -1017,6 +1051,15 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Plant");
 
                 b.Navigation("Source");
+            });
+
+        modelBuilder.Entity("Potager.Data.SowNoticeEntity", b =>
+            {
+                b.HasOne("Potager.Data.PlantEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PlantId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 #pragma warning restore 612, 618
     }

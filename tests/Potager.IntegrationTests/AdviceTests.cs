@@ -1,12 +1,16 @@
+using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 using Potager.Data;
+using Potager.Notifications;
 
 namespace Potager.IntegrationTests;
 
@@ -151,6 +155,113 @@ public sealed partial class AdviceTests(Services services)
         var kale = await api.PlantingAsync("Aaa kale", bed, 60, -5);
         await api.AddAsync($"/potager/v1/plantings/{kale}:finish", new { finishedOn = Garden.Day(-1), outcome = "OUTCOME_WELL" });
         Assert.DoesNotContain("Aaa kale", await SuitsAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Frost_tonight_is_told_once_and_taken_back(bool split)
+    {
+        var (foyer, api) = await StartAsync(degrees: 1, split);
+        await using var _ = foyer;
+        using var __ = api;
+        await ListenAsync(api, "potager.frost");
+        // Nothing it would harm.
+        Assert.Equal(0, await RunAsync<FrostNotices>(foyer));
+        Assert.Null((await api.ReadAsync("/potager/v1/jobs"))["frost"]);
+        var bed = await api.BedAsync();
+        var planting = await api.PlantingAsync("Tomatoes", bed, 90, 10);
+        Assert.Equal(1, await RunAsync<FrostNotices>(foyer));
+        Assert.Equal(0, await RunAsync<FrostNotices>(foyer));
+        Assert.Equal(("Frost's likely tonight (about 1°)", "Cover the tomatoes."), (foyer.Pushes.Sent.Single().Notice.Title, foyer.Pushes.Sent.Single().Notice.Body));
+        Assert.Equal("Cover the tomatoes.", (string)(await api.ReadAsync("/potager/v1/jobs"))["frost"]!["detail"]!);
+        Assert.Contains("MARK_FROST", (await api.ReadAsync("/potager/v1/beds/" + bed))["bed"]!.All("marks").Select(m => (string)m!));
+        Assert.Equal(1, await ListedAsync(foyer, "frost"));
+
+        // Out of the ground: there's nothing left to save.
+        await api.AddAsync($"/potager/v1/plantings/{planting}:finish", new { finishedOn = Garden.Day(0), outcome = "OUTCOME_WELL" });
+        Assert.Equal(0, await RunAsync<FrostNotices>(foyer));
+        Assert.Equal(0, await ListedAsync(foyer, "frost"));
+        Assert.DoesNotContain("MARK_FROST", (await api.ReadAsync("/potager/v1/beds/" + bed))["bed"]!.All("marks").Select(m => (string)m!));
+    }
+
+    [Fact]
+    public async Task A_changed_forecast_takes_the_warning_back_and_an_old_one_says_nothing()
+    {
+        var (foyer, api) = await StartAsync(degrees: 1);
+        await using var _ = foyer;
+        using var __ = api;
+        await ListenAsync(api, "potager.frost");
+        await api.PlantingAsync("Tomatoes", await api.BedAsync(), 90, 10);
+        await SqlAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours'");
+        Assert.Equal(0, await RunAsync<FrostNotices>(foyer));
+        await SqlAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now()");
+        Assert.Equal(1, await RunAsync<FrostNotices>(foyer));
+        // Too old to say either way.
+        await SqlAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours'; UPDATE home.weather_hours SET temperature_c = 9");
+        await RunAsync<FrostNotices>(foyer);
+        Assert.Equal(1, await ListedAsync(foyer, "frost"));
+        await SqlAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now()");
+        await RunAsync<FrostNotices>(foyer);
+        Assert.Equal(0, await ListedAsync(foyer, "frost"));
+    }
+
+    [Fact, Setting("potager.planting_day")]
+    public async Task What_can_go_in_is_told_on_the_homes_day_and_only_whats_new()
+    {
+        var (foyer, api) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = api;
+        await ListenAsync(api, "potager.plant");
+        var month = Garden.Today.Month;
+        async Task ToSowAsync(string name) => await api.AddAsync("/potager/v1/plants", new { name, chosen = true, start = "START_DIRECT", sowFrom = month, sowTo = month % 12 + 1 });
+        await ToSowAsync("Rocket");
+        async Task DayAsync(DayOfWeek day)
+        {
+            (await api.PutAsJsonAsync("/v1/settings/potager.planting_day", new { value = day.ToString() }, Ct)).EnsureSuccessStatusCode();
+            await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+        }
+
+        await DayAsync(Garden.Today.AddDays(1).DayOfWeek);
+        Assert.Equal(0, await RunAsync<SowNotices>(foyer));
+        await DayAsync(Garden.Today.DayOfWeek);
+        Assert.Equal(1, await RunAsync<SowNotices>(foyer));
+        Assert.Equal(0, await RunAsync<SowNotices>(foyer));
+        Assert.Equal("Sow rocket", foyer.Pushes.Sent.Single().Notice.Title);
+        // A week on, as far as Foyer remembers, only what's come up since.
+        await ToSowAsync("Kale");
+        await SqlAsync(foyer, "DELETE FROM home.notifications_sent");
+        Assert.Equal(1, await RunAsync<SowNotices>(foyer));
+        Assert.Equal("Sow kale", foyer.Pushes.Sent.Last().Notice.Title);
+    }
+
+    /// <summary>One phone that's told of it at a time just gone by the clock at home.</summary>
+    private static async Task ListenAsync(HttpClient api, string kind)
+    {
+        (await api.PostAsJsonAsync("/v1/push-devices", new { endpoint = "https://web.push.apple.com/" + Guid.NewGuid().ToString("N"), p256dh = Base64Url.EncodeToString([0x04, .. RandomNumberGenerator.GetBytes(64)]), auth = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) }, Ct)).EnsureSuccessStatusCode();
+        var time = DateTime.UtcNow.AddHours(10).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        (await api.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind, enabled = true, lead = new { daysBefore = 0, time } } } }, Ct)).EnsureSuccessStatusCode();
+    }
+
+    private static async Task<int> RunAsync<T>(Arrangement foyer) where T : notnull
+    {
+        await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
+        var notices = scope.ServiceProvider.GetRequiredService<T>();
+        return notices is FrostNotices frost ? await frost.RunOnceAsync(Ct) : await ((SowNotices)(object)notices).RunOnceAsync(Ct);
+    }
+
+    private static async Task SqlAsync(Arrangement foyer, string sql)
+    {
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using var command = data.CreateCommand(sql);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+
+    private static async Task<long> ListedAsync(Arrangement foyer, string about)
+    {
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using var command = data.CreateCommand($"SELECT count(*) FROM home.notices WHERE about = '{about}'");
+        return (long)(await command.ExecuteScalarAsync(Ct))!;
     }
 
     [Fact]

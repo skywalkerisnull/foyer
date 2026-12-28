@@ -10,7 +10,7 @@ namespace Potager.Api;
 
 /// <summary>The garden's map (docs/adr/0016).</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, GardenConditions conditions) : GardenService.GardenServiceBase
+public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, GardenConditions conditions, Frosts frosts) : GardenService.GardenServiceBase
 {
     private const string Moved = "Someone moved this while you had it open.";
 
@@ -31,8 +31,9 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
 
         var wicking = await boxes.NowAsync(ct);
         var due = await DueAsync(wicking, ct);
+        var cold = (await frosts.TonightAsync(ct))?.Frost.Beds ?? [];
         var areas = wicking.Areas;
-        var response = new GetGardenResponse { Areas = { areas.All.Select(ToContract) }, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, areas, Marks(due, b.Id, growing[b.Id]), Water(wicking, b.Id))) } };
+        var response = new GetGardenResponse { Areas = { areas.All.Select(ToContract) }, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, areas, Marks(due, cold, b.Id, growing[b.Id]), Water(wicking, b.Id))) } };
         if (wicking.Weather is { } home)
         {
             (response.WeatherLine, response.WeatherStale, response.Credit, response.CreditUrl) = (WeatherLine.Of(home, now, today), home.FetchedAt is { } at && now - at >= HomeWeather.Stale, home.Credit, home.CreditUrl);
@@ -54,11 +55,12 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
 
     private Water? Water(BoxesNow wicking, Guid bed) => wicking.All.TryGetValue(bed, out var box) ? boxes.ToContract(box, wicking) : null;
 
-    private static IEnumerable<Mark> Marks(HashSet<JobKey> due, Guid bed, IEnumerable<PlantingEntity> growing)
+    private static IEnumerable<Mark> Marks(HashSet<JobKey> due, IReadOnlyCollection<Guid> cold, Guid bed, IEnumerable<PlantingEntity> growing)
     {
         if (due.Contains(new(JobSort.Water, bed))) yield return Mark.NeedsWater;
         if (due.Contains(new(JobSort.Fill, bed))) yield return Mark.NeedsFilling;
         if (growing.Any(p => due.Contains(new(JobSort.Harvest, p.Id)))) yield return Mark.Ready;
+        if (cold.Contains(bed)) yield return Mark.Frost;
     }
 
     public override async Task<GetBedResponse> GetBed(GetBedRequest request, ServerCallContext context)
@@ -71,7 +73,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var areas = wicking.Areas;
         return new()
         {
-            Bed = BedGrpcService.ToContract(bed, growing, today, areas, Marks(await DueAsync(wicking, ct), id, growing), Water(wicking, id)),
+            Bed = BedGrpcService.ToContract(bed, growing, today, areas, Marks(await DueAsync(wicking, ct), (await frosts.TonightAsync(ct))?.Frost.Beds ?? [], id, growing), Water(wicking, id)),
             Free = { bed.Kind == (short)BedKind.Tree ? [] : BedPlots.Free(bed, growing, areas) },
             Before = { all.Where(p => p.FinishedOn is not null).OrderByDescending(p => p.FinishedOn).ThenByDescending(p => p.StartedOn).Select(p => PlantingGrpcService.ToContract(p, today, areas)) },
             Families = { !Rotation.In((BedKind)bed.Kind) ? [] : Rotation.Waiting(today, BedPlots.Grown(all), conditions.Rest).Select(g => new FamilyHere { Family = g.Family, FamilyName = Rotation.Name(g.Family), PlantName = g.Plant, LastOn = g.To.Day(), ClearOn = Rotation.Clear(g, conditions.Rest).Day() }) },

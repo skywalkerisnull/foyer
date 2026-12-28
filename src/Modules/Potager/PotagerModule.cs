@@ -21,7 +21,7 @@ public sealed class PotagerModule : IModule, IHasCard
             new("/potager/plants", "Plants", "book", ["/potager/seeds"]),
             new("/potager/harvests", "Harvests", "box"),
         ],
-        [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind, FillNotices.Kind], Permissions: PotagerPolicies.All, Settings: GardenSettings.All);
+        [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind, FillNotices.Kind, FrostNotices.Kind, SowNotices.Kind], Permissions: PotagerPolicies.All, Settings: GardenSettings.All);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(PotagerModule).Assembly, "assets");
 
@@ -39,8 +39,11 @@ public sealed class PotagerModule : IModule, IHasCard
         services.AddScoped<Gardeners>();
         services.AddScoped<Boxes>();
         services.AddScoped<GardenConditions>();
+        services.AddScoped<Frosts>();
         services.AddScoped<ReadyNotices>();
         services.AddScoped<FillNotices>();
+        services.AddScoped<FrostNotices>();
+        services.AddScoped<SowNotices>();
         services.AddHostedService<NoticeWorker>();
         services.AddOtherPartClient<MisePantry>(configuration, MisePantry.Limit);
         services.AddScoped<ISearch, GardenSearch>();
