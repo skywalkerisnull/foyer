@@ -65,11 +65,15 @@ public sealed class Arrangement : IAsyncDisposable
 
     /// <param name="also">What each server is given besides, such as a place for its log.</param>
     /// <param name="catalogue">Real parts instead of the stand-ins. Each server is given parts of its own.</param>
-    public static async Task<Arrangement> StartAsync(Services services, bool split, string[]? parts, Func<IModule[]>? catalogue, Action<IServiceCollection>? also, params string[] extra)
+    public static async Task<Arrangement> StartAsync(Services services, bool split, string[]? parts, Func<IModule[]>? catalogue, Action<IServiceCollection>? also, params string[] extra) =>
+        await StartOnAsync(await services.NewDatabaseAsync(), services, split, parts, catalogue, also, extra);
+
+    /// <summary>On a database that already has something in it, as a deploy finds one.</summary>
+    public static async Task<Arrangement> StartOnAsync(string database, Services services, bool split, string[]? parts, Func<IModule[]>? catalogue, Action<IServiceCollection>? also, params string[] extra)
     {
-        var a = new Arrangement(services, split, await services.NewDatabaseAsync(), parts ?? ["alpha", "beta"], extra) { catalogue = catalogue, also = also };
+        var a = new Arrangement(services, split, database, parts ?? ["alpha", "beta"], extra) { catalogue = catalogue, also = also };
         foreach (var name in (string[])["foyer", .. a.parts]) a.ports[name] = Ports.Free();
-        // All at once, on an empty database, as containers would.
+        // All at once, as containers would.
         await Task.WhenAll((split ? (string[])["foyer", .. a.parts] : ["foyer"]).Select(a.StartOneAsync));
         return a;
     }
