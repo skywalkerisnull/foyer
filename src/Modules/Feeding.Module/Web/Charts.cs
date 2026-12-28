@@ -123,6 +123,8 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
     public bool Each => (Name, View) is ("intake" or "breastfeeding", "each") or ("feeds", "gaps" or "clock") or ("sleep", "grid");
     /// <summary>The most days at once: what the API gives, or less.</summary>
     public int Most => Each ? 90 : 366;
+    /// <summary>The last 24 hours, which go back into yesterday. A day someone chose is that day.</summary>
+    public bool Lately(DateOnly today) => Range == "1" && Last == today;
     public bool Shows(string part) => !Off.Contains(part);
 
     public IReadOnlyList<(string Id, string Name)> Ranges => Name switch

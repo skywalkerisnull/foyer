@@ -2,7 +2,7 @@
 /* Each kind's colour, as the family knows it from the app before this. Beside an icon or a word, never alone. */
 .fd{--k-feed:light-dark(#8e2e2e,#ff8a7b);--k-nappy:light-dark(#2d5066,#7ab8ff);--k-sleep:light-dark(#5e3a6e,#b69aff);--k-solids:light-dark(#2d5c3d,#6bd7ab);--k-dose:light-dark(#8f5410,#ffb770);--k-room:light-dark(#1f6f68,#5bd1c9);--k-measurement:light-dark(#1f6f68,#5bd1c9);--k-event:light-dark(#7d5c0c,#ffcf5e);--k-reaction:light-dark(#a3326b,#ff93c7);
 /* On the charts, where several are side by side: the same hues, at steps that people who see red and green alike can still tell apart. */
---k-breast:light-dark(#a83232,#e0503f);--k-ebm:light-dark(#2f6f9f,#5b9be0);--k-formula:light-dark(#bf8016,#c99a2a);--k-night:light-dark(#6b3d8a,#9f7ff0);--k-nap:light-dark(#a47fc9,#6d53bb);--k-wet:var(--k-ebm);--k-dirty:var(--k-breast);--k-allergens:var(--k-formula);--k-foods:light-dark(#2e7d54,#2f9c86);
+--k-breast:light-dark(#a83232,#e0503f);--k-ebm:light-dark(#2f6f9f,#5b9be0);--k-formula:light-dark(#bf8016,#c99a2a);--k-night:light-dark(#6b3d8a,#9f7ff0);--k-nap:light-dark(#a47fc9,#7058be);--k-wet:var(--k-ebm);--k-dirty:var(--k-breast);--k-allergens:var(--k-formula);--k-foods:light-dark(#2e7d54,#2f9c86);
 --amber:light-dark(#8f5410,#ffb770);--red:light-dark(#8e2e2e,#ff8080)}
 .fd .tile[style*="--k-"]{background:color-mix(in srgb,var(--k) 15%,var(--surface));color:var(--k)}
 .fd .kinds{grid-template-columns:repeat(4,1fr);gap:6px}.fd .kinds a{flex-direction:column;justify-content:center;gap:3px;min-height:62px;padding:6px 1px;font-size:14px;line-height:1.2;text-align:center}.fd .kinds .tile{width:32px;height:32px;border-radius:10px}
@@ -78,7 +78,7 @@
 .fd .tick{position:absolute;left:0;right:0;border-top:1px solid var(--line)}.fd .tick b{position:absolute;white-space:nowrap;right:100%;margin-right:8px;transform:translateY(-50%);font-size:13px;font-weight:400;color:var(--soft);font-variant-numeric:tabular-nums}
 .fd .slot{position:relative;flex:1;min-width:0;display:flex;justify-content:center}.fd .slot.on{background:var(--sunken)}.fd .heap{display:flex;flex-direction:column;justify-content:flex-end;width:calc(100% - 2px);max-width:24px;height:100%}.fd .slot:nth-last-child(n+20) .heap,.fd .slot:nth-last-child(n+20)~.slot .heap{width:calc(100% - 1px)}
 .fd .heap i{display:block;flex:none;min-height:2px}.fd .heap i:first-child{border-radius:min(4px,25%) min(4px,25%) 0 0}.fd .heap i+i{border-top:2px solid var(--surface)}
-.fd .heap.side{flex-direction:row;align-items:flex-end;gap:1px}.fd .heap.side i{flex:1;border:0;border-radius:min(4px,25%) min(4px,25%) 0 0}.fd .heap .none{visibility:hidden}
+.fd .heap.side{flex-direction:row;align-items:flex-end;gap:1px}.fd .heap.side i{flex:1;border:0;border-radius:min(4px,25%) min(4px,25%) 0 0}.fd .heap .none{visibility:hidden}.fd .slot:nth-last-child(n+46) .side,.fd .slot:nth-last-child(n+46)~.slot .side{gap:0}
 .fd .average{fill:none;stroke:var(--ink);stroke-width:2;stroke-dasharray:5 4;vector-effect:non-scaling-stroke;pointer-events:none}.fd .usual{position:absolute;left:0;right:0;background:color-mix(in srgb,var(--soft) 16%,transparent);border-block:1px dashed var(--soft)}
 /* A row for each day. */
 .fd .area.rows,.fd .bottom.rows{margin-left:56px}.fd .area.rows{background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 25%)}.fd .cell{position:absolute;width:calc(100%/24);border:.5px solid var(--surface);opacity:calc(.18 + .82*var(--share))}.fd .cell.on{opacity:1;outline:2px solid var(--ink);z-index:1}

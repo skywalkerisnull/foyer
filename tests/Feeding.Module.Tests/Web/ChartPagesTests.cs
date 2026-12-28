@@ -356,6 +356,67 @@ public partial class ChartPagesTests(Containers containers)
         Assert.DoesNotContain("class=\"usual\"", await browser.PageAsync("/feeding/charts/temperature?off=usual"));
     }
 
+    [Fact]
+    public async Task The_nurserys_figures_are_of_what_was_read_and_a_chosen_day_is_the_whole_day()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=Australia/Sydney", "--Ecowitt:NurseryChannel=1");
+        var browser = await app.SignInAsync("sam");
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            // Three within the same six hours, as a month is drawn, and one in the next.
+            foreach (var (at, c) in new[] { ("2026-07-10T00:01Z", 15m), ("2026-07-10T00:06Z", 21m), ("2026-07-10T00:11Z", 21m), ("2026-07-10T04:00Z", 23m) })
+                db.Add(new Feeding.Models.Environment.EnvironmentReading { RecordedAt = Rest.At(at).ToDateTime(), Channel = 1, SensorName = "Nursery", TemperatureCelsius = c });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        Assert.Matches("Average 20.0 °C Lowest 15.0 °C Highest 23.0 °C", Browsing.Words(await browser.PageAsync("/feeding/charts/nursery?range=own&from=2026-07-01&to=2026-07-20")));
+        // Drawn again every few minutes while it's about now, as a reading is no one's record.
+        int Left(string page) => int.Parse(Regex.Match(page, "data-left=\"(\\d+)\"").Groups[1].Value);
+        Assert.InRange(Left(await browser.PageAsync("/feeding/charts/nursery")), 1, 300);
+        var today = Today().Item2;
+        var chosen = Browsing.Words(await browser.PageAsync($"/feeding/charts/nursery?range=own&from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}"));
+        Assert.DoesNotContain("The last 24 hours", chosen);
+        Assert.Contains($"{today:dd/MM/yyyy}", chosen);
+    }
+
+    [Fact]
+    public async Task Each_mark_is_at_its_own_clock_time_when_the_clocks_change()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            // 01:00 to 03:30 with 02:00 to 03:00 twice, and a feed at 03:30 on the day that has no 02:30.
+            db.AddRange(new SleepSession { StartTime = Rest.At("2026-04-04T14:00Z").ToDateTime(), EndTime = Rest.At("2026-04-04T17:30Z").ToDateTime() },
+                new FeedingEntry { DateTime = Rest.At("2026-10-03T16:30Z").ToDateTime(), IsBF = true });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var grid = await browser.PageAsync("/feeding/charts/sleep?view=grid&range=own&from=2026-04-04&to=2026-04-06");
+        Assert.Equal(["Sun 5 Apr, 01:00 to 02:00: asleep 60m", "Sun 5 Apr, 02:00 to 03:00: asleep 60m", "Sun 5 Apr, 03:00 to 04:00: asleep 30m"], Regex.Matches(grid, "class=\"cell c1\" data-say=\"([^\"]*)\"").Select(m => m.Groups[1].Value));
+        Assert.Matches("<td>05/04/2026</td>\\s*<td>3h 30m</td>", grid);
+        var dot = Assert.Single(Dot.Matches(await browser.PageAsync("/feeding/charts/feeds?view=clock&range=own&from=2026-10-03&to=2026-10-05")));
+        Assert.Equal(("14.58", "50"), (dot.Groups[3].Value, dot.Groups[4].Value));
+    }
+
+    [Fact]
+    public async Task A_day_of_ones_own_has_its_hours_and_whats_left_out_is_said()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            db.AddRange(new FeedingEntry { DateTime = Rest.At("2026-07-10T02:00Z").ToDateTime(), IsIF = true, AmountFormula = "90" }, new SleepSession { StartTime = Rest.At("2026-07-09T12:00Z").ToDateTime(), EndTime = Rest.At("2026-07-09T16:00Z").ToDateTime() },
+                new SleepSession { StartTime = Rest.At("2026-07-08T20:00Z").ToDateTime(), EndTime = Rest.At("2026-07-10T03:00Z").ToDateTime() });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        const string Day = "range=own&from=2026-07-10&to=2026-07-10";
+        var each = await browser.PageAsync($"/feeding/charts/intake?view=each&{Day}");
+        foreach (var hour in (string[])["06:00", "12:00", "18:00"]) Assert.Contains($"<b>{hour}</b>", each);
+        Assert.Contains("1 sleep is down as longer than a day", Browsing.Words(await browser.PageAsync($"/feeding/charts/sleep?view=grid&{Day}")));
+    }
+
     private static (TimeZoneInfo, DateOnly) Today()
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");

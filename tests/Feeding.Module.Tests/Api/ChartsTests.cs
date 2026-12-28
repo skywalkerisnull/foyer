@@ -238,6 +238,8 @@ public class ChartsTests(Containers containers)
         Assert.Equal(("Nursery", 15), (room.Sensor, room.MinutesEach));
         Assert.Equal([(Rest.At("2026-07-10T00:00Z"), 20.5), (Rest.At("2026-07-10T00:15Z"), 22)], room.Temperatures.Select(t => (t.Time, t.TemperatureC)));
         Assert.Equal([2, 1], room.Temperatures.Select(t => t.Readings));
+        // What was read, which the average hides.
+        Assert.Equal([(20, 21), (22, 22)], room.Temperatures.Select(t => (t.LowestC, t.HighestC)));
         Assert.Equal((60, 1), await api.GetAsync<ListRoomTemperaturesResponse>($"charts/room?first=2026-07-04&last=2026-07-10{Sydney}") is var hourly ? (hourly.MinutesEach, hourly.Temperatures.Count) : default);
     }
 

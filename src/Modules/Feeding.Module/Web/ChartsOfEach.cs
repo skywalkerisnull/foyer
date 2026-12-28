@@ -36,7 +36,7 @@ public sealed partial class ChartMaker
             [
                 new Plot("Each bottle", "mL", ["Breast", "Expressed", "Formula"])
                 {
-                    Colours = MilkColours, Bottom = Dates(at, points: true),
+                    Colours = MilkColours, Bottom = Along(at, from, to),
                     Dots = [.. given.Where(g => at.Shows(Milks[g.Kind - 1].Id)).Select(g => new PlotPoint((g.f.Time.ToDateTime() - from) / (to - from), g.Ml, $"{Moment(g.f.Time)}: {g.Ml} mL {Name(g.Kind).ToLowerInvariant()}") { Kind = g.Kind })],
                 }.Scaled(least: 100),
             ], ["When", "Kind", "mL"], [.. Enumerable.Reverse(given).Select(g => (IReadOnlyList<string>)[Moment(g.f.Time), Name(g.Kind), $"{g.Ml}"])])
@@ -54,7 +54,7 @@ public sealed partial class ChartMaker
             [
                 new Plot("Each feed", "minutes", ["Minutes"])
                 {
-                    Colours = ["breast"], Bottom = Dates(at, points: true),
+                    Colours = ["breast"], Bottom = Along(at, from, to),
                     Dots = [.. feeds.Select(f => new PlotPoint((f.Time.ToDateTime() - from) / (to - from), f.BreastMinutes, $"{Moment(f.Time)}: {f.BreastMinutes} minutes"))],
                 }.Scaled(),
             ], ["When", "Minutes"], [.. Enumerable.Reverse(feeds).Select(f => (IReadOnlyList<string>)[Moment(f.Time), $"{f.BreastMinutes}"])])
@@ -77,7 +77,7 @@ public sealed partial class ChartMaker
             [
                 new Plot("Since the feed before", "hours", ["Hours apart"])
                 {
-                    Bottom = Dates(at, points: true), Dots = [.. gaps.Select(g => new PlotPoint((g.Time.ToDateTime() - from) / (to - from), g.Minutes / 60, $"{Moment(g.Time)}: {Span(g.Minutes)} after the one before"))],
+                    Bottom = Along(at, from, to), Dots = [.. gaps.Select(g => new PlotPoint((g.Time.ToDateTime() - from) / (to - from), g.Minutes / 60, $"{Moment(g.Time)}: {Span(g.Minutes)} after the one before"))],
                 }.Scaled(),
             ], ["When", "Since the one before"], [.. Enumerable.Reverse(gaps).Select(g => (IReadOnlyList<string>)[Moment(g.Time), Span(g.Minutes)])])
         {
@@ -108,15 +108,20 @@ public sealed partial class ChartMaker
     private async Task<Chart> SleepGridAsync(ChartAt at, CancellationToken ct)
     {
         var (from, to) = Instants(at);
-        // One that began the day before can be most of the first night.
-        var sleeps = await AllAsync<ListSleepsResponse, Sleep>("sleeps", from.AddDays(-1), to, l => l.Sleeps, ct);
-        var minutes = new double[at.Days, 24];
+        // One that began the day before can be most of the first night. The rest of those days are for finding any that's too long.
+        var sleeps = await AllAsync<ListSleepsResponse, Sleep>("sleeps", from.AddDays(-7), to, l => l.Sleeps, ct);
+        var (minutes, overlong) = (new double[at.Days, 24], 0);
         foreach (var s in sleeps)
         {
             var (start, length) = (s.StartTime.ToDateTime(), s.EndTime is null ? home.MinutesSince(s.StartTime) : (s.EndTime.ToDateTime() - s.StartTime.ToDateTime()).TotalMinutes);
             // Longer than a day, one of its times is wrong, or nobody said it ended.
-            if (length > 24 * 60) continue;
             var end = start.AddMinutes(length);
+            if (length > 24 * 60)
+            {
+                if (s.EndTime is not null && end >= from && end < to) overlong++;
+                continue;
+            }
+
             for (var when = start; when < end;)
             {
                 var local = LocalTimes.ToLocal(when, home.Zone);
@@ -130,9 +135,9 @@ public sealed partial class ChartMaker
         // An hour that came twice is still one square.
         double Of(int row, int hour) => Math.Min(60, minutes[row, hour]);
         var slept = Enumerable.Range(0, at.Days).Where(row => Enumerable.Range(0, 24).Any(hour => Of(row, hour) > 0)).ToList();
-        if (slept.Count == 0) return Chart.Nothing("No sleep recorded in this time.");
+        if (slept.Count == 0) return Chart.Nothing((overlong > 0 ? "No other sleep recorded in this time." : "No sleep recorded in this time.") + Overlong(overlong));
         var over = slept.Where(row => at.First.AddDays(row) < home.Today).ToList() is { Count: > 0 } whole ? whole : slept;
-        return new(MostlyAsleep([.. Enumerable.Range(0, 24).Select(hour => over.Average(row => Of(row, hour)) / 60)]), "A row for each day, midnight to midnight, the newest at the top. The stronger the colour, the more of that hour was slept.",
+        return new(MostlyAsleep([.. Enumerable.Range(0, 24).Select(hour => over.Average(row => Of(row, hour)) / 60)]), "A row for each day, midnight to midnight, the newest at the top. The stronger the colour, the more of that hour was slept." + Overlong(overlong),
             [
                 ByDay(at, "Asleep, each day", "time of day", ["Asleep"]) with
                 {

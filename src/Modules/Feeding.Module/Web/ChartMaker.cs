@@ -91,7 +91,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
         var wide = ByDate(answer.Days.Where(d => d.Sleeps > 0));
         var days = Within(at, wide);
         var overlong = answer.Days.Where(d => Day(d.Date) >= at.First).Sum(d => d.OverlongSleeps);
-        var wrong = overlong > 0 ? $" {Words.Count(overlong, "sleep is", "sleeps are")} down as longer than a day, so {(overlong == 1 ? "isn't" : "aren't")} counted: one of the times must be wrong." : "";
+        var wrong = Overlong(overlong);
         if (days.Count == 0) return Chart.Nothing((overlong > 0 ? "No other sleep recorded in this time." : "No sleep recorded in this time.") + wrong);
         IReadOnlyList<string> columns = ["Day", "Night", "Daytime", "Total", "Longest"];
         List<IReadOnlyList<string>> rows = Rows(days, (_, d) => [Household.Span(d.NightMinutes), Household.Span(d.DayMinutes), Household.Span(d.NightMinutes + d.DayMinutes), Household.Span(d.LongestSleepMinutes)]);
@@ -116,6 +116,8 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
                 ], [.. columns, .. RunningColumn(at)], Rows(days, (day, d) => [Household.Span(d.NightMinutes), Household.Span(d.DayMinutes), Household.Span(d.NightMinutes + d.DayMinutes), Household.Span(d.LongestSleepMinutes), .. RunningCell(at, wide, day, d => d.NightMinutes + d.DayMinutes, Span)]))
             { Parts = [Bar("night", "Night"), Bar("nap", "Day"), .. RunningPart(at)] };
     }
+
+    private static string Overlong(int sleeps) => sleeps > 0 ? $" {Words.Count(sleeps, "sleep is", "sleeps are")} down as longer than a day, so {(sleeps == 1 ? "isn't" : "aren't")} counted: one of the times must be wrong." : "";
 
     /// <summary>The longest stretch of the hours most slept, or near enough to it. It can go past midnight.</summary>
     public static string MostlyAsleep(IReadOnlyList<double> byHour)
@@ -178,7 +180,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
             [
                 new Plot("Temperature", "°C", ["Temperature"])
                 {
-                    Colours = ["measurement"], Dots = points, Measured = at.Shows("line") ? [new(points)] : [], Bottom = Dates(at, points: true), Limit = at.Shows("fever") ? (38, "38 °C") : null, Band = at.Shows("usual") ? Usual : null,
+                    Colours = ["measurement"], Dots = points, Measured = at.Shows("line") ? [new(points)] : [], Bottom = Along(at, from, to), Limit = at.Shows("fever") ? (38, "38 °C") : null, Band = at.Shows("usual") ? Usual : null,
                 }.Scaled(fromNought: false, least: 38.5),
             ],
             ["When", "°C", "Taken"], [.. Enumerable.Reverse(taken).Select(m => (IReadOnlyList<string>)[Moment(m.Time), $"{m.TemperatureC:0.0}", Taken(m.TemperatureSite)])])
@@ -187,7 +189,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
             Sums = [("Readings", $"{taken.Count}"), ("Average", $"{taken.Average(m => m.TemperatureC):0.0} °C"), ("Lowest", $"{taken.Min(m => m.TemperatureC):0.0} °C")],
         };
 
-        static string Taken(TemperatureSite site) => site switch { TemperatureSite.Mouth => "Mouth", TemperatureSite.Ear => "Ear", TemperatureSite.Forehead => "Forehead", TemperatureSite.Bottom => "Bottom", TemperatureSite.NoContact => "No contact", _ => "Under the arm" };
+        static string Taken(TemperatureSite site) => site switch { TemperatureSite.Mouth => "Mouth", TemperatureSite.Ear => "Ear", TemperatureSite.Forehead => "Forehead", TemperatureSite.Bottom => "Bottom", TemperatureSite.NoContact => "No contact", TemperatureSite.UnderArm => "Under the arm", _ => "–" };
     }
 
     /// <summary>The band the family's app has always drawn behind the temperatures.</summary>
@@ -263,7 +265,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
     private async Task<Chart> NurseryAsync(ChartAt at, CancellationToken ct)
     {
         // The last 24 hours go back into yesterday. A day before today is from its midnight.
-        var lately = at.Days == 1 && at.Last == home.Today;
+        var lately = at.Lately(home.Today);
         var room = await api.ChartRoomAsync(lately ? at.First.AddDays(-1) : at.First, at.Last, home.Zone.Id, ct);
         if (room.Sensor.Length == 0) return Chart.Nothing("No sensor is chosen for the nursery.");
         var (from, to) = lately ? (home.UtcNow.AddDays(-1), home.UtcNow) : Instants(at);
@@ -280,12 +282,16 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
         }
 
         return new($"{last!.TemperatureC:0.0} °C", $"{room.Sensor}, {Moment(last.Time)}. Each point is the average of {(room.MinutesEach < 60 ? $"{room.MinutesEach} minutes" : Words.Count(room.MinutesEach / 60, "hour", "hours"))}.",
-            [new Plot("Nursery", "°C", ["Nursery"]) { Colours = ["room"], Measured = [.. lines.Select(l => new PlotLine(l))], Bottom = at.Days == 1 ? Clock(from, to) : Dates(at, points: true) }.Scaled(fromNought: false)],
-            ["When", "°C", "Readings"], [.. Enumerable.Reverse(temperatures).Select(t => (IReadOnlyList<string>)[Moment(t.Time), $"{t.TemperatureC:0.0}", $"{t.Readings}"])])
+            [new Plot("Nursery", "°C", ["Nursery"]) { Colours = ["room"], Measured = [.. lines.Select(l => new PlotLine(l))], Bottom = Along(at, from, to) }.Scaled(fromNought: false)],
+            ["When", "°C", "Lowest", "Highest", "Readings"], [.. Enumerable.Reverse(temperatures).Select(t => (IReadOnlyList<string>)[Moment(t.Time), $"{t.TemperatureC:0.0}", $"{t.LowestC:0.0}", $"{t.HighestC:0.0}", $"{t.Readings}"])])
         {
-            Sums = [("Average", $"{temperatures.Average(t => t.TemperatureC):0.0} °C"), ("Lowest", $"{temperatures.Min(t => t.TemperatureC):0.0} °C"), ("Highest", $"{temperatures.Max(t => t.TemperatureC):0.0} °C")],
+            // Of what was read, not of the averages: six hours' average hides a cold hour.
+            Sums = [("Average", $"{temperatures.Sum(t => t.TemperatureC * t.Readings) / temperatures.Sum(t => t.Readings):0.0} °C"), ("Lowest", $"{temperatures.Min(t => t.LowestC):0.0} °C"), ("Highest", $"{temperatures.Max(t => t.HighestC):0.0} °C")],
         };
     }
+
+    /// <summary>What's along the bottom of points in time: a day's hours, or dates.</summary>
+    private List<(double, string)> Along(ChartAt at, DateTime from, DateTime to) => at.Days == 1 ? Clock(from, to) : Dates(at, points: true);
 
     /// <summary>Every six hours of the clock between two instants. Some zones are half an hour from the rest.</summary>
     private List<(double, string)> Clock(DateTime from, DateTime to)

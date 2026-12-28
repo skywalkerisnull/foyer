@@ -7,7 +7,7 @@
 <PageTitle>@(at?.Title ?? "Charts")</PageTitle>
 @if (at is not null && chart is not null)
 {
-    <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-left="@Home.Left">
+    <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-left="@(at.Lately(Home.Today) ? Math.Min(Home.Left, 300) : Home.Left)">
         <div class="head"><h1>@at.Title</h1></div>
         <nav class="seg tight" aria-label="How long">
             @foreach (var (id, name) in at.Ranges)
@@ -52,7 +52,7 @@
                 {
                     <nav class="span" aria-label="When">
                         <a class="btn" href="@at.Moved(-1, Home.Today).Url(Home.Today)">Earlier</a>
-                        <p class="n">@(at.Days > 1 ? $"{Date(at.First)} to {Date(at.Last)}" : at is { Name: "nursery" } && at.Last == Home.Today ? "The last 24 hours" : Date(at.Last))</p>
+                        <p class="n">@(at.Days > 1 ? $"{Date(at.First)} to {Date(at.Last)}" : at.Lately(Home.Today) ? "The last 24 hours" : Date(at.Last))</p>
                         @if (at.Last < Home.Today)
                         {
                             <a class="btn" href="@at.Moved(1, Home.Today).Url(Home.Today)">Later</a>

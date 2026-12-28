@@ -208,10 +208,11 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         // As today's app is set: which of the house's sensors is the baby's.
         if (configuration.GetValue<int?>("Ecowitt:NurseryChannel") is not { } channel) return answer;
         await using var db = await contexts.CreateDbContextAsync(context.CancellationToken);
-        var readings = await db.EnvironmentReadings.Where(r => r.Channel == channel && r.RecordedAt >= from && r.RecordedAt < to).OrderBy(r => r.RecordedAt).Select(r => new { r.RecordedAt, r.TemperatureCelsius, r.SensorName }).ToListAsync(context.CancellationToken);
-        answer.Sensor = readings.LastOrDefault()?.SensorName ?? $"Channel {channel}";
+        var readings = await db.EnvironmentReadings.Where(r => r.Channel == channel && r.RecordedAt >= from && r.RecordedAt < to).OrderBy(r => r.RecordedAt).Select(r => new { r.RecordedAt, r.TemperatureCelsius }).ToListAsync(context.CancellationToken);
+        // Asked for by itself: a year is a hundred thousand readings, each with the name.
+        answer.Sensor = await db.EnvironmentReadings.Where(r => r.Channel == channel && r.RecordedAt >= from && r.RecordedAt < to).OrderByDescending(r => r.RecordedAt).Select(r => r.SensorName).FirstOrDefaultAsync(context.CancellationToken) ?? $"Channel {channel}";
         answer.Temperatures.Add(readings.GroupBy(r => (int)(r.RecordedAt - from).TotalMinutes / each)
-            .Select(part => new RoomTemperature { Time = from.AddMinutes(part.Key * each).ToTimestamp(), TemperatureC = (double)Math.Round(part.Average(r => r.TemperatureCelsius), 1), Readings = part.Count() }));
+            .Select(part => new RoomTemperature { Time = from.AddMinutes(part.Key * each).ToTimestamp(), TemperatureC = (double)Math.Round(part.Average(r => r.TemperatureCelsius), 1), Readings = part.Count(), LowestC = (double)part.Min(r => r.TemperatureCelsius), HighestC = (double)part.Max(r => r.TemperatureCelsius) }));
         return answer;
     }
 
