@@ -56,7 +56,7 @@ public sealed record BudgetAddress(Budget Budget, BudgetView View, DateOnly Date
     /// <summary>The query, and anything else to say in it.</summary>
     public string Query(params IEnumerable<(string Name, string Value)> more)
     {
-        IEnumerable<(string Name, string Value)> own = 
+        IEnumerable<(string Name, string Value)> own =
         [
             ("budget", BudgetOpens.Slug(Budget) == Opens.Budget ? "" : BudgetOpens.Slug(Budget)), ("view", View == Opens.View ? "" : IsMonth ? ProsperaSettings.Month : ProsperaSettings.Week),
             ("date", IsNow ? "" : DayText.ForInput(Date)),
