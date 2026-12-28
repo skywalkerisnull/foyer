@@ -543,9 +543,13 @@ public class ModelTests
         var part = new Foyer.Contracts.Home.V1.PartModels { Id = "alpha", Name = "Alpha", Uses = { new Foyer.Contracts.Home.V1.ModelUse { Id = "alpha.chat", Title = "Lumen" }, new Foyer.Contracts.Home.V1.ModelUse { Id = "alpha.tidy", Title = "Tidying" }, new Foyer.Contracts.Home.V1.ModelUse { Id = "alpha.nightly", Title = "Nightly look", Background = true } } };
         Assert.Equal("For everything Alpha uses models for: Lumen, Tidying and Nightly look (by itself, with nobody asking).", Foyer.Host.Components.ModelSettings.Covers(part));
 
-        string Goes(string[] uses, params string[] from) => Foyer.Host.Components.ModelSettings.Goes(part, new() { SentTo = Ours, Uses = { uses }, From = { from } });
+        string Goes(string[] uses, params string[] from) => Foyer.Host.Components.ModelSettings.Goes(part, new() { SentTo = Ours, Agreed = true, Uses = { uses }, From = { from }, Added = { "alpha.nightly" } });
         Assert.Equal("Goes to them now: Lumen (asked from Home and Alpha) and Tidying.", Goes(["alpha.chat", "alpha.tidy"], "Home", "Alpha"));
         Assert.Equal("Nothing you can see here goes to them now.", Goes([]));
+        // Nor does what waits, or anything while it's off.
+        Assert.Equal("Goes to them now: Tidying.", Goes(["alpha.tidy", "alpha.nightly"]));
+        Assert.Equal("Nothing you can see here goes to them now.", Goes(["alpha.nightly"]));
+        Assert.Equal("Off, so nothing goes to them. On, this would: Tidying and Nightly look.", Foyer.Host.Components.ModelSettings.Goes(part, new() { SentTo = Ours, Uses = { "alpha.tidy", "alpha.nightly" } }));
 
         string New(params string[] added) => Foyer.Host.Components.ModelSettings.New(part, new() { SentTo = Ours, Agreed = true, Added = { added } });
         Assert.Equal("Added since this was agreed: Tidying, which it covers.", New("alpha.tidy"));

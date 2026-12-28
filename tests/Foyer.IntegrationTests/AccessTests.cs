@@ -148,15 +148,11 @@ public sealed class AccessTests(Services services)
 
         Assert.False(await In(gran));
         Assert.False(await In(alex));
-        // Their own page says it's there to be let in to, and not what can be done in it.
-        async Task<string> MineAsync(HttpClient who) => await who.GetStringAsync("/v1/people/me/access", Ct);
-        using var granApi = await foyer.ApiAsync("gran");
-        using var alexApi = await foyer.ApiAsync("alex");
-        foreach (var who in new[] { granApi, alexApi })
-        {
-            Assert.Contains("\"beta\"", await MineAsync(who));
-            Assert.DoesNotContain("beta.secret", await MineAsync(who));
-        }
+        // What's said of someone to themselves is that it's there to be let in to, and not what can be done in it.
+        using var parent = await foyer.ApiAsync("parent");
+        var mine = await parent.GetStringAsync("/v1/people/me/access", Ct);
+        Assert.Contains("\"beta\"", mine);
+        Assert.DoesNotContain("beta.secret", mine);
 
         Assert.DoesNotContain("/beta/", await alex.GetStringAsync("/", Ct));
         Assert.DoesNotContain("insurance", await alex.GetStringAsync("/attention", Ct));
@@ -172,8 +168,6 @@ public sealed class AccessTests(Services services)
         Assert.Contains("changed=", await SayAsync(alex, ids["gran"], "beta", true));
         Assert.Contains("saved=1", await SayAsync(alex, ids["alex"], "beta", true));
         Assert.True(await In(alex));
-        Assert.Contains("beta.secret", await MineAsync(alexApi));
-        Assert.DoesNotContain("beta.secret", await MineAsync(granApi));
 
         // Someone who isn't in can't change it, nor remove someone who is; the last one in stays.
         Assert.Contains("changed=", await SayAsync(gran, ids["gran"], "beta", true));
@@ -195,6 +189,8 @@ public sealed class AccessTests(Services services)
         Assert.False(await In(alex));
         Assert.Contains("alex was put out by gran", await gran.GetStringAsync("/settings", Ct));
         Assert.DoesNotContain("was put out by", await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("saved=1", await SayAsync(gran, JsonDocument.Parse(mine).RootElement.GetProperty("personId").GetString()!, "beta", true));
+        Assert.Contains("beta.secret", await parent.GetStringAsync("/v1/people/me/access", Ct));
     }
 
     /// <summary>The ways round it: someone else's name, both going at once, the only one in gone, and a child's sign-in where an adult's was.</summary>

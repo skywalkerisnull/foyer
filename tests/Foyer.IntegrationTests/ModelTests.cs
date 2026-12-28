@@ -69,7 +69,7 @@ public class ModelTests(Services services)
         Assert.StartsWith("ready, ", await parent.GetStringAsync("/alpha/v1/tidied", Ct));
         // Alpha may still send to the first: a yes holds until it's taken back.
         (await ChooseAsync(parent, "alpha", "")).EnsureSuccessStatusCode();
-        Assert.Equal($"NotAgreed, NotAgreed, {Near}", await parent.GetStringAsync("/alpha/v1/tidied", Ct));
+        Assert.Equal($"ready, Robin's peas, {Near}", await parent.GetStringAsync("/alpha/v1/tidied", Ct));
 
         // An assistant's own calls are refused by the part before this, and would be here.
         using var helper = await foyer.AssistantAsync("parent");

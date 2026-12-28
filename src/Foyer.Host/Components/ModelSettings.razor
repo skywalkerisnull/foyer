@@ -84,8 +84,11 @@
     internal static string Covers(PartModels part) => $"For everything {part.Name} uses models for: {Listed([.. part.Uses.Select(u => u.Title + (u.Background ? " (by itself, with nobody asking)" : ""))])}.";
 
     /// <summary>What sends to them now. When nothing does, it's only said of what this adult can see: Lumen may be asked from a part they can't open, and that there's one isn't said.</summary>
-    internal static string Goes(PartModels part, ModelRecipient to) => to.Uses.Count == 0 ? "Nothing you can see here goes to them now."
-        : $"Goes to them now: {Listed([.. Those(part, to.Uses).Select(u => u.Title + (u.Id == part.Id + ModuleSet.Chat ? $" (asked from {Listed(to.From)})" : ""))])}.";
+    internal static string Goes(PartModels part, ModelRecipient to)
+    {
+        var uses = Those(part, to.Uses).Where(u => !u.Background || !to.Added.Contains(u.Id)).Select(u => u.Title + (u.Id == part.Id + ModuleSet.Chat ? $" (asked from {Listed(to.From)})" : "")).ToList();
+        return uses.Count == 0 ? "Nothing you can see here goes to them now." : $"{(to.Agreed ? "Goes to them now" : "Off, so nothing goes to them. On, this would")}: {Listed(uses)}.";
+    }
 
     /// <summary>What an update brought since the yes, and whether that covers it.</summary>
     internal static string New(PartModels part, ModelRecipient to)
