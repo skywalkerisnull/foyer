@@ -11,6 +11,7 @@ internal static class HomeSettings
     public static IReadOnlyList<Setting> All { get; } =
     [
         new("home.time_zone", "Home:TimeZone", "Time zone", "When a day starts here, and what time things are due.", SettingKind.TimeZone, "Australia/Brisbane"),
+        HouseWeeks.Setting,
         Setting.Flag("home.assistants", AssistantsOn, "Assistants", "Off, none can connect or do anything. What each was allowed is kept for when it's back on.", on: true),
         .. Lumen.LumenSettings.Ours,
     ];

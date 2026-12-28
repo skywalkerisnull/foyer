@@ -109,3 +109,36 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 .md{overflow-wrap:anywhere}.md>*{margin:0}.md>*+*{margin-top:10px}.md :is(h3,h4,h5,h6){font-size:17px;font-weight:700}.md :is(ul,ol){padding-left:22px}.md ul{list-style:disc}.md li+li{margin-top:4px}.md table{display:block;overflow-x:auto;border-collapse:collapse}.md :is(th,td){text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:normal;min-width:80px}.md pre{overflow-x:auto}
 .said-by>*+*{margin-top:14px}.draft{border:1.5px solid var(--strong);border-radius:16px;padding:14px 16px}.draft h3{font-size:17px;font-weight:700}.draft .says{white-space:pre-line;overflow-wrap:anywhere;margin-top:6px}.draft .came{font-weight:640;margin-top:12px}.sure summary{min-height:44px;display:inline-flex;align-items:center}
 }
+/* The calendar (docs/adr/0010). Only inside its page (#cal): these names are too plain for anywhere else. An entry's colours come with it: --k, and --on for words over it. */
+@scope (main:not([data-own]) #cal){
+.ways{display:grid;gap:12px}.ways .btns{margin:0;flex-wrap:nowrap}.ways .btn{flex:1;padding:0 12px}
+.views{display:flex;gap:4px;padding:4px;background:var(--sunken);border-radius:14px}.views a{flex:1;display:grid;place-items:center;min-height:44px;padding:0 18px;border-radius:10px;text-decoration:none;font-weight:600}.views a[aria-current]{background:var(--raised);font-weight:720}
+.month,.week{padding:8px 4px;--hatch:repeating-linear-gradient(135deg,transparent 0 6px,var(--line) 6px 8px)}
+.month table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0}.month th{padding:4px 0 8px;font-size:14px;font-weight:640;color:var(--soft)}
+.month td{padding:0;height:1px;vertical-align:top;border-top:1px solid var(--line);border-left:1px solid var(--line)}.month td:first-child{border-left-color:transparent}
+.month .dim{background-color:var(--ground)}.month .dim .day{color:var(--soft);font-weight:400}.far{background-image:var(--hatch)}
+.day{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 4px;border-radius:14px;font-weight:640;font-variant-numeric:tabular-nums}.today .day{background:var(--ink)!important;color:var(--on-ink)!important;font-weight:760!important}
+.month .chosen,.strip .chosen{box-shadow:inset 0 0 0 2px var(--ink)}
+.pick{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:54px;padding:5px 0;text-decoration:none;font-weight:400}.pick:focus-visible{outline-offset:-3px}
+.marks{display:flex;gap:2px;height:9px}.marks i{width:9px;height:9px;border-radius:50%;background:var(--k);border:1px solid var(--strong)}
+.lines{padding-bottom:4px}.num{display:inline-grid;place-items:center;min-width:44px;min-height:34px;text-decoration:none}.num:hover .day{background:var(--sunken)}.unread{float:right;padding:7px 6px 0 0;font-size:13px}
+.ln{height:26px;margin:0 2px 2px}.more{display:flex;align-items:center;min-height:26px;padding:0 8px;font-size:13px}
+.on{display:flex;align-items:center;gap:6px;width:calc(var(--span,1)*100% + (var(--span,1) - 1)*5px);height:26px;padding:0 6px 0 4px;border-radius:7px;position:relative;z-index:1;overflow:hidden;font-size:14px;line-height:1.2;font-weight:560;text-decoration:none;white-space:nowrap;color:var(--ink);background:color-mix(in srgb,var(--k) 20%,var(--surface));border-left:4px solid var(--k)}
+.on:hover{text-decoration:underline}.on.all{background:var(--k);color:var(--on)}.on.all:focus-visible{outline-offset:2px}
+.on.before{border-top-left-radius:0;border-bottom-left-radius:0;border-left:4px dotted var(--surface)}.on.after{border-top-right-radius:0;border-bottom-right-radius:0;border-right:4px dotted var(--surface)}
+.on .by{flex:none;display:grid;place-items:center;width:16px;font-size:12px;font-weight:760}.on .by svg{width:15px;height:15px}.on .what{flex:1;overflow:hidden;text-overflow:ellipsis}.on .at{font-weight:400;margin-right:5px}
+.week .hours{display:grid;height:var(--tall);margin-top:8px}.clock{position:relative}.clock small{position:absolute;right:6px;translate:0 -50%;font-size:13px;white-space:nowrap}
+.col{position:relative;border-left:1px solid var(--line);background-image:repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px 60px)}.col.far{background-image:repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px 60px),var(--hatch)}
+.clock small:first-child{translate:none}.col .on{position:absolute;flex-wrap:wrap;align-items:flex-start;align-content:flex-start;gap:0 3px;container-type:inline-size;padding:4px 3px 0;white-space:normal;overflow-wrap:anywhere;box-shadow:inset 0 0 0 1px var(--surface);color:var(--ink);background:color-mix(in srgb,var(--k) 20%,var(--surface))}
+.col .on .by{height:17px}.col .on .at{display:block;margin:0;white-space:nowrap}@container (max-width:72px){.col .on .at{display:none}.col .on .what{flex-basis:100%;font-size:12px;margin:0 -3px 0 -1px;hyphens:auto}}
+.now{position:absolute;inset:auto 0;height:0;border-top:2px solid var(--bad);z-index:2;pointer-events:none}.now::before{content:"";position:absolute;left:-1px;top:-6px;width:10px;height:10px;border-radius:50%;background:var(--bad)}
+.one{position:fixed;inset:0;margin:auto;height:fit-content;max-height:80dvh;overflow:auto;padding:20px;color:var(--ink)}.one::backdrop{background:rgb(0 0 0/.35)}.one h2{overflow-wrap:anywhere}.one dl{margin:12px 0 18px}.one dt{color:var(--soft);font-size:14px}.one dd{margin:0 0 10px;overflow-wrap:anywhere}
+@container app (max-width:799px){.lines,.heads,.across,.col:not(.chosen),.its-on:not(.chosen){display:none}
+.strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}.strip .pick{border-radius:12px;gap:2px}.its-day{margin:12px 10px 0}.its-on.chosen{display:grid;gap:4px;margin:12px 10px 0}.its-on .on{height:44px;font-size:16px}.week .hours{grid-template-columns:52px minmax(0,1fr);margin-right:6px}.month+.n+#day,.month+#day{padding-top:16px}}
+@container app (min-width:800px){.ways{display:flex;justify-content:space-between;align-items:center}.ways .btn{flex:none}
+.pick,.strip,.its-day,.its-on{display:none}.month,.week{padding:12px}.month td{height:128px}
+.heads,.across,.week .hours{display:grid;grid-template-columns:56px repeat(7,minmax(0,1fr))}.heads h2{text-align:center;font-size:15px;font-weight:640;padding:4px 0}.heads .day{font-size:18px;height:32px;min-width:32px;border-radius:16px}
+.across{gap:2px 0;padding:6px 0;border-top:1px solid var(--line)}.across>small{grid-area:1/1;align-self:center;font-size:13px}.across .on{width:auto;margin:0 2px}}
+}
+/* A finger needs more room than a mouse, on a wide screen too. */
+@media(pointer:coarse){@scope (main:not([data-own]) #cal){.ln{height:44px}.ln .on,.across .on{height:44px}.num,.more{min-height:44px}}}

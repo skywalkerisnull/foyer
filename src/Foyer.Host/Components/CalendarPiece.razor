@@ -1,0 +1,16 @@
+@inject CalendarDesk Desk
+@if (look is not null) { <CalendarChosen Of="look" Gone="gone" /> }
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public string? Day { get; set; }
+    private CalendarLook? look;
+    private IReadOnlyList<ModuleInfo> gone = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (begun, _) = await Desk.BeginAsync(Context.User, Context.RequestAborted);
+        var day = CalendarLook.Read(Day, begun.Today) ?? begun.Today;
+        (look, gone, _) = await Desk.ReadAsync(begun with { First = CalendarLook.FirstOf(CalendarViews.Month, day, begun.Starts), Day = day }, day, day, Context.RequestAborted);
+    }
+}
