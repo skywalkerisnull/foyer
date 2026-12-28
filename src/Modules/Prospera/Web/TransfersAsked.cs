@@ -1,4 +1,5 @@
 using System.Globalization;
+using Prospera.Contracts.V1;
 
 namespace Prospera.Server.Web;
 
@@ -27,14 +28,20 @@ public sealed record TransfersAsked(string Show = "", int Shown = TransfersAsked
         return show is Confirmed or Linked ? new(show, shown, confirmed.Length > 0 ? confirmed : linked) : new(show);
     }
 
-    /// <summary>Its address, with how many were just confirmed when that is to be said.</summary>
-    public string Url(int? linked = null)
+    /// <summary>Its address, with what was just done when that is to be said.</summary>
+    /// <param name="linked">How many a person confirmed.</param>
+    /// <param name="lot">What Prospera linked, by itself or when asked to.</param>
+    /// <param name="undone">How many of such were undone.</param>
+    public string Url(int? linked = null, LinkedLot? lot = null, int? undone = null)
     {
         var query = new Microsoft.AspNetCore.Http.Extensions.QueryBuilder();
         if (Show.Length > 0) query.Add("show", Show);
         if (Shown != Step) query.Add("shown", Shown.ToString(CultureInfo.InvariantCulture));
         if (PageToken.Length > 0) query.Add("page_token", PageToken);
         if (linked is { } count) query.Add("linked", count.ToString(CultureInfo.InvariantCulture));
+        if (lot is not null) query.Add("sure", lot.Count.ToString(CultureInfo.InvariantCulture));
+        if (lot is { Token.Length: > 0 }) query.Add("lot", lot.Token);
+        if (undone is { } many) query.Add("undone", many.ToString(CultureInfo.InvariantCulture));
         return Page + query.ToQueryString();
     }
 }
