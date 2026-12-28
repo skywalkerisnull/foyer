@@ -256,6 +256,7 @@ public sealed partial class ImportGrpcService
         var message = new ImportPlanFile
         {
             Import = ToMessage(draft, 0), Hold = plan.Hold, NewRows = plan.NewRows, AlreadyHere = plan.AlreadyHere, Problems = plan.Problems, PossibleDuplicates = plan.Possible,
+            CountedRepeats = { plan.Counted.Take(5).Select(Shown) },
             Repeats = plan.Repeats, From = plan.From.ToProto(), To = plan.To.ToProto(), MoneyInCents = plan.InCents, MoneyOutCents = plan.OutCents,
         };
         if (plan.NewOpening is { } opening) message.NewOpening = new OpeningBalance { Date = opening.Date.ToProto(), BalanceCents = opening.Cents };
