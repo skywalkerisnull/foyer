@@ -76,8 +76,10 @@ public class GlanceTests(Containers containers)
         Assert.Matches("Wait until (tomorrow )?\\d\\d:\\d\\d Last (yesterday )?\\d\\d:\\d\\d, 1 of 4 in 24h, next in (3h|2h 59m)", words);
         Assert.Contains("--of:4;--used:25%", page);
         Assert.Contains("1 being given, of 1", words);
-        Assert.Contains("Given lately , 2 in 14 days", words);
+        Assert.Contains("Given lately, 2 in 14 days", words);
         Assert.Contains("Half", words);
+        // How long yet is left to the page to count down, and only inside what's asked for again.
+        Assert.Matches("class=\"dosed\">[^/]*next in <time datetime=\"[^\"]+Z\" data-until>", page);
         Assert.Contains($"href=\"/feeding/log/dose?medicine={made.Id}", page);
         // What an open page asks for again has all of it, in the one piece that's changed.
         var piece = Regex.Match(await browser.PageAsync("/feeding/medicines/states"), $"<span class=\"may\" data-medicine=\"{made.Id}\".*", RegexOptions.Singleline).Value;
@@ -97,7 +99,7 @@ public class GlanceTests(Containers containers)
         await api.PostAsync<Feed>("feeds", new Feed { Breast = true, VitaminD = true, Time = Rest.Ago(26) });
         await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(3) });
         var words = Browsing.Words(await browser.PageAsync("/feeding/medicines"));
-        Assert.Contains("Given lately , 2 in 14 days", words);
+        Assert.Contains("Given lately, 2 in 14 days", words);
         Assert.Contains("With a feed", words);
     }
 
@@ -198,7 +200,7 @@ public class GlanceTests(Containers containers)
         await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(1) });
         var page = await browser.PageAsync("/feeding/sleep");
         var words = Browsing.Words(page);
-        Assert.Matches("Today 1h( 1m)? Asleep now Sleeps today 1 2 sleeps in 30 days On average 1h a day 1 day with sleep, of the last 7", words);
+        Assert.Matches("Today 1h( 1m)? Asleep now Sleeps today 1 2 sleeps in 30 days On average 1h a day 60 minutes, over 1 day of the last 7", words);
         // Opened from here, it's back here that saving and deleting lead.
         var entry = await browser.PageAsync(Regex.Match(page, $"/feeding/timeline/sleep/{nap.Id}[^\"]*").Value);
         using (var saved = await browser.SubmitAsync(entry, "log-past")) Assert.EndsWith("/feeding/sleep?done=saved", saved.Headers.Location!.ToString());
@@ -225,6 +227,7 @@ public class GlanceTests(Containers containers)
         Assert.Contains("head 41 cm", Browsing.Words(await browser.PageAsync($"/feeding/timeline?view=list")));
         var lengths = await browser.PageAsync("/feeding/observations?kind=length");
         Assert.Contains("href=\"/feeding/files?kind=Measurements\"", lengths);
+        Assert.InRange(lengths.IndexOf("/feeding/files?kind", StringComparison.Ordinal), 1, lengths.IndexOf("aria-label=\"Kind\"", StringComparison.Ordinal));
         var entry = await browser.PageAsync(Regex.Match(lengths, "/feeding/timeline/measurement/[^\"]*").Value);
         Assert.Contains("href=\"/feeding/observations?kind=length\"", entry);
         // Nowhere but the pages there are.
@@ -280,6 +283,91 @@ public class GlanceTests(Containers containers)
         Assert.Contains("Feed deleted", Browsing.Words(today));
         using (await browser.SubmitAsync(today, "undo")) { }
         Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
+    }
+
+    /// <summary>Its rules, notes and doses are folded away in each, and Add is the first thing there is to press.</summary>
+    [Fact]
+    public async Task The_medicines_are_a_short_list_with_add_at_the_top()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var made = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Notes = "3 mL", Active = true });
+        var page = await browser.PageAsync("/feeding/medicines");
+        Assert.InRange(page.IndexOf("href=\"/feeding/medicines/new\"", StringComparison.Ordinal), 1, page.IndexOf("id=\"live-medicines\"", StringComparison.Ordinal));
+        var folded = Regex.Match(page, $"<details[^>]*id=\"given-{made.Id}\".*?</details>", RegexOptions.Singleline).Value;
+        foreach (var said in (string[])["At least 4h apart, at most 4 in 24h", "3 mL", "Not given in 14 days"])
+        {
+            Assert.Contains(said, Browsing.Words(folded));
+            Assert.DoesNotContain(said, Browsing.Words(page.Replace(folded, "", StringComparison.Ordinal)));
+        }
+    }
+
+    /// <summary>As today's app has a switch on the medicine that's open.</summary>
+    [Fact]
+    public async Task One_thats_open_is_stopped_in_one_press_too()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var made = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        var at = $"/feeding/medicines/{made.Id}";
+        foreach (var (press, now, done) in ((string, bool, string)[])[("Stop giving it", false, "stopped"), ("Start giving it again", true, "started")])
+        {
+            var page = await browser.PageAsync(at);
+            Assert.Contains(press, Browsing.Words(page));
+            using var sent = await browser.PostAsync(at + "/given", new FormUrlEncodedContent(Browsing.Form(page, "given").Fields), Ct);
+            Assert.EndsWith("/feeding/medicines?done=" + done, sent.Headers.Location!.ToString());
+            Assert.Equal(now, (await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines.Single().Active);
+        }
+
+        // Nothing to stop in one not yet added.
+        Assert.DoesNotContain("Stop giving it", Browsing.Words(await browser.PageAsync("/feeding/medicines/new")));
+    }
+
+    [Fact]
+    public async Task Today_says_the_milk_in_one_figure_and_names_the_day()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 120, Time = On(0, 0) });
+        await api.PostAsync<Feed>("feeds", new Feed { Ebm = true, EbmMl = 90, Time = On(0, 0) });
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, BreastMinutes = 12, Time = On(0, 0) });
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = On(0, 0) });
+        var page = await browser.PageAsync("/feeding/today");
+        var words = Browsing.Words(page);
+        Assert.Contains("210 mL, 12m breast", words);
+        Assert.Contains($"So far today {Today:dddd}", words);
+        // What each feed was is beside it. How long the last went on isn't known, so nothing is said of it.
+        foreach (var said in (string[])["120 mL F", "90 mL EBM", "12m"]) Assert.Contains($"<span class=\"pill\" style=\"--k:var(--k-feed)\">{said}</span>", page);
+        Assert.DoesNotContain(">0m</span>", page);
+        var latest = page[page.IndexOf(">Latest</h2>", StringComparison.Ordinal)..];
+        Assert.Matches("<div class=\"li\"><small class=\"fig at\">", latest);
+    }
+
+    [Fact]
+    public async Task Vitamin_d_has_a_week_to_a_row()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var page = await browser.PageAsync("/feeding/vitamin-d");
+        var first = DateOnly.ParseExact((await api.GetAsync<GetVitaminDResponse>("vitamin-d?time_zone=Australia/Brisbane")).Days[0].Date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        // Monday first, and the first of them under its own weekday.
+        Assert.Contains("M T W T F S S", Browsing.Words(page));
+        Assert.Matches($"<ol class=\"days\">\\s*<li[^>]*style=\"grid-column-start:{((int)first.DayOfWeek + 6) % 7 + 1}\"", page);
+        // With none to give yet, there's the way to add it.
+        Assert.Contains("href=\"/feeding/medicines/new\"", page);
+    }
+
+    [Fact]
+    public async Task Sleep_under_way_is_timed_where_the_sleeps_are()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        Assert.DoesNotContain("data-clock", await browser.PageAsync("/feeding/sleep"));
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(0.6) });
+        var page = await browser.PageAsync("/feeding/sleep");
+        Assert.Matches("<time[^>]*data-clock>3[67]:\\d\\d</time>", page);
+        Assert.Matches("Now awake, end the 3[67]m sleep", Browsing.Words(page));
+        Assert.Contains("href=\"/feeding/log/sleep\"", page);
     }
 
     private static async Task RunAsync(FeedingApp app, string sql)

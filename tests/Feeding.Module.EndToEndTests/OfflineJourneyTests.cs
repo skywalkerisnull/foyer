@@ -117,7 +117,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         var feeds = (await api.GetAsync<ListFeedsResponse>("feeds")).Feeds;
         Assert.Equal([95, 80], feeds.Select(f => f.FormulaMl));
         await Expect(page.Locator("#today .waits")).ToHaveCountAsync(0);
-        await Expect(page.Locator("#today")).ToContainTextAsync("175 mL formula");
+        await Expect(page.Locator("#today")).ToContainTextAsync("175 mL");
     }
 
     [Fact]

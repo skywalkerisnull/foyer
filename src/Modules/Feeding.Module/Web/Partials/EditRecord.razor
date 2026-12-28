@@ -12,6 +12,10 @@
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@(ChildContent is null ? null : version)" data-left="@Home.Left">
         <div class="head"><h1>@Title</h1></div>
         <Clashed With="clash" />
+        @if (open is not null)
+        {
+            @Above
+        }
         @ChildContent
         @if (Rights.Change(Kind))
         {
@@ -40,6 +44,8 @@
     /// <summary>What a new one starts with.</summary>
     [Parameter] public IReadOnlyDictionary<string, string> Fresh { get; set; } = Logbook.NoErrors;
     [Parameter] public RenderFragment? ChildContent { get; set; }
+    /// <summary>What can be done to one there is without its form. Only for someone who may change it.</summary>
+    [Parameter] public RenderFragment? Above { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private Open? open;
     private Posted? fields;

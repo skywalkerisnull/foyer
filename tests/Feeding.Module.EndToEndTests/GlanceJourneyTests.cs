@@ -25,7 +25,7 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         var state = page.Locator("[data-medicine]");
         await Expect(state).ToContainTextAsync("May be given now");
         await Expect(state).ToContainTextAsync("1 of 4 in 24h");
-        await page.GetByText("Given lately").ClickAsync();
+        await page.GetByText("Rules and doses").ClickAsync();
         await visit.LooksRightAsync($"glance-medicines-{width}");
         await page.GetByRole(AriaRole.Link, new() { Name = "Give Panadol" }).ClickAsync();
         await page.Locator("#log").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
@@ -38,6 +38,8 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.EvaluateAsync(Look);
         await Expect(page.Locator("#medicines [data-medicine]")).ToContainTextAsync("As of ");
         await Expect(page.Locator("#medicines .dosed")).ToHaveCountAsync(0);
+        // Nor does Give look as if it may be pressed.
+        Assert.Equal(await page.Locator("#medicines .stop").EvaluateAsync<string>("e => getComputedStyle(e).backgroundColor"), await page.Locator("#medicines .give").EvaluateAsync<string>("e => getComputedStyle(e).backgroundColor"));
         await page.UnrouteAsync("**/feeding/medicines/states");
         await page.EvaluateAsync(Look);
         await Expect(page.Locator("#medicines .dosed")).ToContainTextAsync("2 of 4 in 24h");
@@ -55,10 +57,11 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.GotoAsync(app.Address + "feeding/medicines");
         if (script) await visit.ListeningAsync();
         await visit.LooksRightAsync(Named("medicines-stop", script, width));
-        var second = page.GetByRole(AriaRole.Link, new() { Name = "Infacol", Exact = true });
         var stop = page.GetByRole(AriaRole.Button, new() { Name = "Stop giving Infacol" });
         await stop.ScrollIntoViewIfNeededAsync();
-        var before = await second.BoundingBoxAsync();
+        // In one go: the list may be redrawn between finding a row and measuring it.
+        Task<double> TopAsync(string name) => page.EvaluateAsync<double>("name => [...document.querySelectorAll('#live-medicines a.over-row')].find(a => a.textContent === name).getBoundingClientRect().top", name);
+        var (before, below) = (await TopAsync("Infacol"), await TopAsync("Nurofen"));
         await stop.ClickAsync();
         var again = page.GetByRole(AriaRole.Button, new() { Name = "Start again giving Infacol" });
         await Expect(again).ToBeVisibleAsync();
@@ -67,7 +70,9 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         if (script)
         {
             await Expect(page.Locator("#said")).ToContainTextAsync("Infacol: no longer given");
-            Assert.Equal(before!.Y, (await second.BoundingBoxAsync())!.Y, 1);
+            // Neither it nor the ones after it move.
+            Assert.Equal(before, await TopAsync("Infacol"), 1.0);
+            Assert.Equal(below, await TopAsync("Nurofen"), 1.0);
             await Expect(again).ToBeFocusedAsync();
         }
 
@@ -167,10 +172,72 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         await visit.LooksRightAsync(Named("glance-deleted", script, width));
         await Button(page, "Undo").ClickAsync();
         await Expect(page.Locator(".slept")).ToHaveCountAsync(1);
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(0.6) });
+        await page.GotoAsync(app.Address + "feeding/sleep");
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Now awake, end the" })).ToBeVisibleAsync();
+        await visit.LooksRightAsync(Named("glance-asleep", script, width));
+        await page.GotoAsync(app.Address + "feeding/observations");
+        await visit.LooksRightAsync(Named("glance-observations", script, width));
+        await page.GotoAsync(app.Address + "feeding/medicines/" + drops.Id);
+        await visit.LooksRightAsync(Named("glance-medicine", script, width));
+        await Button(page, "Stop giving it").ClickAsync();
+        await Expect(page.Locator("#live-count")).ToContainTextAsync("0 being given, of 1");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Start again giving Vitamin D" }).ClickAsync();
+        await Expect(page.Locator("#live-count")).ToContainTextAsync("1 being given, of 1");
         await page.GotoAsync(app.Address + "feeding/vitamin-d");
         await visit.LooksRightAsync(Named("glance-vitamin-d", script, width));
         await page.Locator("#main").GetByRole(AriaRole.Link, new() { Name = "Give Vitamin D" }).ClickAsync();
         await Expect(page.Locator("#main [data-medicine]")).ToBeVisibleAsync();
+    }
+
+    /// <summary>As short as today's app has it: the day in one row of figures, and the allergens five across.</summary>
+    [Theory, MemberData(nameof(Ways))]
+    public async Task Today_is_short_with_a_day_of_records(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        foreach (var name in (string[])["Almond", "Barley", "Brazil Nut", "Cashew", "Cheese", "Cow's Milk", "Egg", "Fish", "Hazelnut", "Mustard Seeds", "Oats", "Peanuts", "Pistachio", "Shellfish", "Walnut"]) await api.FoodAsync(name, allergen: true);
+        foreach (var (name, ago) in ((string, double)[])[("Panadol", 6), ("Testofen", 1)])
+        {
+            var id = (await api.PostAsync<Medicine>("medicines", new Medicine { Name = name, IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Active = true })).Id;
+            await api.PostAsync<Dose>("doses", new Dose { MedicineId = id, Time = Rest.Ago(ago) });
+        }
+
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, BreastMinutes = 18, Time = Rest.Ago(0.01) });
+        await api.PostAsync<Feed>("feeds", new Feed { Ebm = true, EbmMl = 90, Time = Rest.Ago(0.02) });
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 120, Time = Rest.Ago(26) });
+        await api.PostAsync<Nappy>("nappies", new Nappy { Wet = NappySize.Medium, Dirty = NappySize.Small, Time = Rest.Ago(0.03) });
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(10), EndTime = Rest.Ago(0.5) });
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        var sums = await page.Locator("#live-now > section").First.BoundingBoxAsync();
+        Assert.InRange(sums!.Height, 40, 170);
+        if (width == 390) Assert.Equal(5, await page.EvaluateAsync<int>("() => { const all = [...document.querySelectorAll('.al')].map(e => Math.round(e.getBoundingClientRect().top)); return all.filter(t => t === all[0]).length; }"));
+        await visit.LooksRightAsync(Named("today-full", script, width));
+        await page.Locator("#live-day").ScrollIntoViewIfNeededAsync();
+        await visit.LooksRightAsync(Named("today-latest", script, width));
+    }
+
+    /// <summary>How long until it may be given counts down by itself, and never says it may be: the server does.</summary>
+    [Fact]
+    public async Task How_long_yet_counts_down()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var id = (await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true })).Id;
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = id, Time = Rest.Ago(1) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, true);
+        var page = visit.Page;
+        await page.Clock.InstallAsync();
+        await page.GotoAsync(app.Address + "feeding/today");
+        await visit.ListeningAsync();
+        var left = page.Locator("#today time[data-until]");
+        await Expect(left).ToHaveTextAsync(new System.Text.RegularExpressions.Regex("^(3h|2h 59m)$"));
+        await page.RouteAsync("**/feeding/medicines/states", r => r.FulfillAsync(new() { Status = 204 }));
+        await page.EvaluateAsync("() => { const t = document.querySelector('#today time[data-until]'); t.dateTime = new Date(Date.parse(t.dateTime) - 175 * 60000).toISOString(); }");
+        await page.Clock.RunForAsync(20_000);
+        await Expect(left).ToHaveTextAsync(new System.Text.RegularExpressions.Regex("^[45]m$"));
+        Assert.Contains("Wait until", await page.Locator("#today [data-medicine]").InnerTextAsync());
     }
 
     /// <summary>A sleep under way is longer each minute, though nobody records anything.</summary>

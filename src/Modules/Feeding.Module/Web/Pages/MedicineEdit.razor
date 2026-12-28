@@ -1,8 +1,22 @@
 @page "/feeding/medicines/new"
 @page "/feeding/medicines/{Id:int}"
-<EditRecord Kind="medicine" One="a medicine" Id="Id" At="/feeding/medicines" List="/feeding/medicines" Fresh="Fresh" Instead="If it's only that you've stopped giving it, untick “Given now” instead." />
+@inject FeedingClient Api
+@inject Rights Rights
+<EditRecord Kind="medicine" One="a medicine" Id="Id" At="/feeding/medicines" List="/feeding/medicines" Fresh="Fresh" Above="Switch" Instead="If it's only that you've stopped giving it, press “Stop giving it” instead." />
 
 @code {
     private static readonly Dictionary<string, string> Fresh = new() { ["active"] = "true" };
     [Parameter] public int? Id { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Medicine? medicine;
+
+    /// <summary>In one press, whatever else is on the form: that's for its rules.</summary>
+    private RenderFragment? Switch => medicine is null ? null : @<section class="switch"><p class="state"><Icon Name="@(medicine.Active ? "check" : "off")" /><strong>@(medicine.Active ? "Being given" : "No longer given")</strong></p>
+        <form method="post" action="/feeding/medicines/@medicine.Id/given" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="_handler" value="given" /><input type="hidden" name="given" value="@(medicine.Active ? "false" : "true")" /><button class="btn">@(medicine.Active ? "Stop giving it" : "Start giving it again")</button></form></section>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id is not { } id || !Rights.Medicines || !HttpMethods.IsGet(Context.Request.Method)) return;
+        medicine = (await Api.MedicinesAsync(Context.RequestAborted)).FirstOrDefault(m => m.Id == id);
+    }
 }
