@@ -171,7 +171,8 @@ public class ArrangementTests(Services services)
             });
         }
 
-        await Arrangement.SettleAsync();
+        // Where somebody is, is a setting, and every container reads those again within two seconds.
+        await Task.Delay(TimeSpan.FromSeconds(3), Ct);
 
         Assert.Contains("Due today", await alex.ReadPageAsync("/prospera/recurring"), StringComparison.Ordinal);
         Assert.Contains("Late, ", await robin.ReadPageAsync("/prospera/recurring"), StringComparison.Ordinal);

@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228093603_BankCategories";
+    public override string LastMigrationId => "20261228140105_LinkLots";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1331,6 +1331,29 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("import_recognised");
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.LinkLotEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("Origin")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("origin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("At");
+
+                b.ToTable("link_lots");
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.OwedOpeningEntity", b =>
             {
                 b.Property<DateOnly>("From")
@@ -2326,6 +2349,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("is_split");
 
+                b.Property<Guid?>("LinkLotId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("link_lot_id");
+
                 b.Property<string>("LinkedBy")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -2388,6 +2415,9 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("ImportId")
                     .HasFilter("import_id IS NOT NULL");
+
+                b.HasIndex("LinkLotId")
+                    .HasFilter("link_lot_id IS NOT NULL");
 
                 b.HasIndex("SettledBy")
                     .HasFilter("settled_by IS NOT NULL");
@@ -3106,6 +3136,11 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("ImportId")
                     .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Prospera.Server.Data.LinkLotEntity", null)
+                    .WithMany()
+                    .HasForeignKey("LinkLotId")
+                    .OnDelete(DeleteBehavior.SetNull);
 
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
                     .WithMany()

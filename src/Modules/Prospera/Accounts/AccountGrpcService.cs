@@ -22,7 +22,8 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         var accounts = await db.Accounts.AsNoTracking().Include(a => a.Shares).ThenInclude(s => s.Person)
             .Where(a => request.IncludeClosed || a.ClosedOn == null).OrderBy(a => a.Name).ThenBy(a => a.Id).ToListAsync(context.CancellationToken);
         var today = await balances.DetailAsync(db.Accounts, clock.Today(), context.CancellationToken);
-        return new() { Accounts = { accounts.Select(a => ToMessage(a, today.GetValueOrDefault(a.Id))) } };
+        var names = await db.OnlyNamesAsync(context.CancellationToken);
+        return new() { Accounts = { accounts.Select(a => ToMessage(a, today.GetValueOrDefault(a.Id), names.Contains(a.Id))) } };
     }
 
     public override async Task<GetAccountResponse> GetAccount(GetAccountRequest request, ServerCallContext context)
@@ -498,10 +499,10 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
     internal async Task<Account> ToMessageAsync(AccountEntity account, CancellationToken ct)
     {
         var today = await balances.DetailAsync(db.Accounts.Where(a => a.Id == account.Id), clock.Today(), ct);
-        return ToMessage(account, today.GetValueOrDefault(account.Id));
+        return ToMessage(account, today.GetValueOrDefault(account.Id), await db.Accounts.Where(NamedAccounts.IsOnlyAName(db)).AnyAsync(a => a.Id == account.Id, ct));
     }
 
-    private static Account ToMessage(AccountEntity account, AccountBalance? balance)
+    private static Account ToMessage(AccountEntity account, AccountBalance? balance, bool onlyAName)
     {
         var message = new Account
         {
@@ -517,6 +518,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             Owners = { InOrder(account.Shares).Select(s => new AccountOwner { PersonId = s.PersonId.ToString(), BasisPoints = s.BasisPoints }) },
             IsDebt = account.Kind.IsDebt(),
             Version = account.Version,
+            OnlyAName = onlyAName,
         };
         // An account closed today still has today's balance, zero, but a closed account shows none.
         if (balance is not null && account.ClosedOn is null)

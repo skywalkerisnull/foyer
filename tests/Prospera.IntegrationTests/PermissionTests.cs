@@ -24,8 +24,8 @@ public class PermissionTests(Services services)
         CheckLoanInterest GetAccount GetAccountTerms GetAssistantAccess GetAssumptions GetBudgetPeriod GetCardPayment GetEnvelope GetFlow GetHolding GetHoldingHistory GetImport GetImportPlan GetImportPreview
         GetMe GetMoneyInOut GetNetWorth GetNetWorthHistory GetPayDetail GetPersonTax GetReconciliation GetRentalDetail GetSafeToSpend GetScenario GetSharing GetStartAgain GetTransaction GetUnlinkedPayments
         ListAccountShortfalls ListAccounts ListAssistantCalls ListBudgetLines ListBudgets ListCardPayments ListCategories ListChanges ListEntries ListEnvelopes ListForecastEvents ListGoalProgress
-        ListGoals ListHoldings ListImports ListJoinedPayments ListMissingSides ListMoves ListOccurrences ListOtherHalves ListPeople ListPrices ListReconcileAccounts ListRecurringItems
-        ListRecurringSuggestions ListRules ListScenarios ListSecurities ListTaxTables ListTransactions ListTransferSuggestions ListTransfers ListValues PreviewBudgetAccount SuggestBudgetAccounts
+        ListGoals ListHoldings ListImports ListJoinedPayments ListLearntTransfers ListMissingSides ListMoves ListOccurrences ListOtherHalves ListPeople ListPrices ListReconcileAccounts ListRecurringItems
+        ListRecurringSuggestions ListRules ListScenarios ListSecurities ListTaxTables ListTransactions ListTransferSuggestions ListTransfers ListValues ListAlikeTransactions ListLinkedLots PreviewBudgetAccount SuggestBudgetAccounts
         SuggestEnvelopes
         RunForecast PreviewSharing CheckPrices CompareScenarios TryChanges Search
         LinkMe AllowAssistant StopAssistant
@@ -35,7 +35,7 @@ public class PermissionTests(Services services)
         PrepareImports PutBack SetBankCategories StartAgain UndoImports AddChange AddToReconciliation ApplyRules ArchiveCategory ArchiveEnvelope CategoriseTransactions ClearOccurrence ClearPayDetail ClearRentalDetail CloseAccount ConfirmImport CopyScenario
         CreateAccount CreateCategory CreateEntry CreateEnvelope CreateGoal CreateLoan CreatePerson CreateRecurringItem CreateRule CreateScenario CreateTransaction DeleteAccount DeleteCategory
         DeleteEntry DeleteGoal DeleteMove DeletePerson DeletePrice DeleteRecurringItem DeleteRule DeleteScenario DeleteSecurity DeleteSplit DeleteTransaction DeleteValue DiscardImport
-        DiscardReconciliation DismissRecurringSuggestion EndRecurringItem FinishReconciliation LinkTransfer LinkUnambiguousTransfers MarkTransferToAccount MatchOccurrence MoveChange MoveGoal
+        DiscardReconciliation DismissRecurringSuggestion EndRecurringItem FinishReconciliation LinkTransfer LinkUnambiguousTransfers LinkLearntTransfers UndoLinkedLot MarkTransferToAccount MatchOccurrence MoveChange MoveGoal
         MoveMoney MoveRule RecordPrice RecordPrices RecordSplit RecordValue RemoveChange RenamePerson ReopenAccount ResetAssumptions RestoreCategory RestoreEnvelope SetAccountTerms SetAssumptions
         SetBudgetAccount SetCsvMapping SetEnvelopeAmount SetFor SetImportAccount SetPayDetail SetPersonTax SetRentalDetail SetSharing SetUsualFor SettlePurchases SkipOccurrence SplitTransaction
         StartImport StartReconciliation TickTransactions UndoImport UndoReconciliation UndoSettling UnlinkPerson UnlinkTransfer UnsplitTransaction UpdateAccount UpdateBudget UpdateCategory

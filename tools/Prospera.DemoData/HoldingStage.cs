@@ -170,7 +170,7 @@ internal sealed class HoldingStage(Ready ready, TextWriter output)
 
         Current = "linking its transfers";
         foreach (var pair in van.Rows.Where(r => r.Transfer > 0).GroupBy(r => r.Transfer))
-            await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = stored[pair.Single(r => r.Cents < 0)], InId = stored[pair.Single(r => r.Cents > 0)] }, ct);
+            await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = stored[pair.Single(r => r.Cents < 0)], InId = stored[pair.Single(r => r.Cents > 0)], OnlyThese = true }, ct);
         done.Add("its transfers");
 
         Current = "sorting its transactions";
