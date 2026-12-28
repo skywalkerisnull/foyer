@@ -80,8 +80,8 @@ internal sealed class WhoGate(RequestDelegate next, PartsStore parts)
     private async Task<SignInAnswer> WhoseAsync(SignIn signIn, PersonDirectory directory, CancellationToken ct)
     {
         var answer = await parts.WhoseAsync(signIn, ct);
-        // That's from a moment ago, and they may just have answered.
-        return answer is SignInAnswer.Known or SignInAnswer.New ? answer : (await directory.LookAsync(signIn, ct)).Answer;
+        // That's from a moment ago: they may just have answered, or somebody they could be may just have been added.
+        return answer == SignInAnswer.Known ? answer : (await directory.LookAsync(signIn, ct)).Answer;
     }
 
     private static bool IsPage(HttpRequest request) => !AuthSetup.IsApiRequest(request) && !AuthSetup.IsHubRequest(request) && !ComeBack.IsFragment(request.Path) && !request.Headers.ContainsKey(SentChanges.Header);
