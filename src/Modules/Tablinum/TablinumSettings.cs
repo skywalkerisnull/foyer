@@ -38,7 +38,8 @@ public static class TablinumSettings
 
     public static readonly Setting<int> PapersEach = Runs(Setting.Number("tablinum.papers_each", "Tablinum:PapersEach", "Papers for each thing", "One that has more keeps them, and takes no others.", 50, 10, 200)) with { Measure = "papers" };
 
-    public static readonly Setting<int> UploadsAtOnce = Runs(Setting.Number("tablinum.uploads_at_once", "Tablinum:UploadsAtOnce", "Papers let in at once", "The rest wait their turn. Each is held in memory while it's saved, at a few times its size.", 2, 1, 8)) with { Measure = "papers" };
+    /// <summary>No more than 4: of the largest a paper may be, 8 could take 1 GB of the 1.5 GB every part shares.</summary>
+    public static readonly Setting<int> UploadsAtOnce = Runs(Setting.Number("tablinum.uploads_at_once", "Tablinum:UploadsAtOnce", "Papers let in at once", "The rest wait their turn. Each is held in memory while it's saved, at a few times its size.", 2, 1, 4)) with { Measure = "papers" };
 
     /// <summary>There's none for the most: it would only hide some from whoever asks for them.</summary>
     public static readonly Setting<int> WorkPage = Runs(Setting.Number("tablinum.work_page", "Tablinum:WorkPage", "Work done in one answer", "When whatever asks doesn't say how many.", 50, 10, 200)) with { Measure = "records" };

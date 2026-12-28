@@ -55,9 +55,13 @@ public class SettingsTests(Services services)
         var form = await alex.FormAsync($"/tablinum/upkeep/new?for={thing}", f => f.QuerySelector("[name='Form.Count']") is not null);
         Assert.Equal("6", form["Form.Count"]);
 
-        for (var i = 0; i < 12; i++) await adult.PostItAsync("work", new { thingId = thing, what = $"Wiped {i}", doneOn = House.In(0) });
+        var trade = (await adult.PostItAsync("trades", new { name = "Pip's" })).Id();
+        for (var i = 0; i < 12; i++) await adult.PostItAsync("work", new { thingId = thing, what = $"Wiped {i}", doneOn = House.In(0), tradeId = trade });
         Assert.Equal(10, (await adult.GetItAsync("work")).All("work").Length);
         Assert.Equal(12, (await adult.GetItAsync("work?limit=200")).All("work").Length);
+        // A page says how many it wants, so nothing is left off it unsaid.
+        var theirs = await alex.GetStringAsync($"/tablinum/trades/{trade}", Ct);
+        Assert.All(Enumerable.Range(0, 12), i => Assert.Contains($"Wiped {i}<", theirs));
         var found = await (await alex.SendFormAsync("/search", "/search", ("_handler", "search"), ("q", "wipe"))).Content.ReadAsStringAsync(Ct);
         Assert.Equal(2, found.Split("/tablinum/upkeep/").Length - 1);
     }

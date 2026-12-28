@@ -95,6 +95,7 @@ public class TablinumSettingsTests
         Assert.Equal("That file is bigger than 10 MB.", PaperFiles.TooBig(TablinumSettings.PaperSize.Usually()));
         Assert.Equal("That file is bigger than 20 MB.", PaperFiles.TooBig((int)TablinumSettings.PaperSize.Most!));
         // As JSON it's a third bigger, and a request over 30 MB isn't let in at all.
+        Assert.Equal(4, TablinumSettings.UploadsAtOnce.Most);
         Assert.True(TablinumSettings.PaperSize.Most * 4 / 3 + 4096 < 30_000_000);
     }
 
