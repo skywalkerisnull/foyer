@@ -140,6 +140,8 @@
 
         saved = guide;
         fields = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(ct)) : Tried ? asked : Forms.Of(guide.Settings);
+        // From a page from before the switch was on it, which says nothing of it.
+        if (fields["asks_expressed"].Length == 0) fields = fields.With("adjust_expressed", saved.Settings.AdjustExpressed ? "true" : "");
         if (!Context.Request.HasFormContentType && Tried) Try();
     }
 
