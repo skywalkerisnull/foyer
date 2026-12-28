@@ -49,11 +49,11 @@
             }
             @if (Edit)
             {
-                <g class="ghost" hidden><rect class="shape" /></g>
-                @if (Beds.FirstOrDefault(b => b.Id == Chosen) is { } chosen)
+                @if (New is not null) { <g class="ghost chosen" hidden="@(New.WidthCm == 0)"><g class="body" transform="@Turned(New)">@Shape(New)</g></g> }
+                @if ((New ?? Beds.FirstOrDefault(b => b.Id == Chosen)) is { } chosen)
                 {
-                    @* Only what's chosen has anything to hold. *@
-                    <g class="hold" transform="@Turned(chosen)" aria-hidden="true">
+                    @* Only what's chosen, or new, has anything to hold. There's no turning a round one. *@
+                    <g class="hold@(chosen.Shape == BedShape.Round ? " round" : "")" transform="@Turned(chosen)" hidden="@(chosen.WidthCm == 0)" aria-hidden="true">
                         <g class="turn" style="@Scaled(0, -chosen.LengthCm / 2.0)"><path d="M0 0V-22" /><circle class="grip" cy="-36" r="22" data-grip="turn" /><circle class="knob" cy="-36" r="13" /><path class="sign" d="M-5 -34a6 6 0 1 1 2.500 4M-6.500 -37.500l1.500 4 3.500 -2" /></g>
                         <g class="size" style="@Scaled(chosen.WidthCm / 2.0, chosen.LengthCm / 2.0)"><circle class="grip" cx="14" cy="14" r="22" data-grip="size" /><rect class="knob" x="2" y="2" width="24" height="24" rx="5" /><path class="sign" d="M8 8l12 12M8 13V8h5M20 15v5h-5" /></g>
                     </g>
@@ -76,6 +76,8 @@
     [Parameter, EditorRequired] public IReadOnlyList<Bed> Beds { get; set; } = [];
     [Parameter] public bool Edit { get; set; }
     [Parameter] public string? Chosen { get; set; }
+    /// <summary>One being added, where it would go. No width: nobody has said how big it is.</summary>
+    [Parameter] public Bed? New { get; set; }
     /// <summary>Whether bare ground offers to plant something there.</summary>
     [Parameter] public bool MayPlant { get; set; }
     [Parameter] public int Zoom { get; set; } = 1;

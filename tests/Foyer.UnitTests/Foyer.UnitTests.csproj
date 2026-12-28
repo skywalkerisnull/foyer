@@ -22,5 +22,6 @@
   <ItemGroup>
     <Compile Include="../Support/MockGateway.cs" Link="MockGateway.cs" />
     <Compile Include="../Support/SettingAttribute.cs" Link="SettingAttribute.cs" />
+    <Compile Include="../Support/Family.cs" Link="Family.cs" />
   </ItemGroup>
 </Project>

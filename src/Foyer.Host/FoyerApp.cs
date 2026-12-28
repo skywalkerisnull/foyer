@@ -56,6 +56,7 @@ public static class FoyerApp
         services.AddScoped<ClearedAttention>();
         services.AddScoped<LettingIn>();
         services.AddSingleton<IZones, Zones>();
+        services.AddSingleton<IWeeks, HouseWeeks>();
         services.AddSingleton<AssistantProof>();
         services.AddScoped<AssistantStore>();
         services.AddSingleton<ModelChoices>();
@@ -78,6 +79,8 @@ public static class FoyerApp
         services.AddScoped<IHomeAssistant>(sp => sp.GetRequiredService<HomeAssistantLink>());
         services.AddHttpClient(HomeAssistantLink.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(8), 1 << 20)).ConfigurePrimaryHttpMessageHandler(HomeAssistantLink.CreateHandler);
         services.AddSingleton<AccessTokens>();
+        services.AddSingleton<Calendar.CalendarReach>();
+        services.AddScoped<Calendar.CalendarDesk>();
         services.AddScoped<Calendar.CalendarReader>();
         if (modules.IsFront) services.AddHostedService<Calendar.CalendarWatch>();
         services.AddScoped<Calendar.WebCalendars>();

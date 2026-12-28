@@ -14,8 +14,8 @@ namespace Foyer.Host.Calendar;
 /// </summary>
 internal static partial class WebCalendarText
 {
-    /// <summary>More than this in three months isn't a family's calendar.</summary>
-    public const int MostEvents = 3000;
+    /// <summary>More than this in four and a half months isn't a family's calendar.</summary>
+    public const int MostEvents = 4200;
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(5);
 
     /// <param name="Name">What it calls itself.</param>

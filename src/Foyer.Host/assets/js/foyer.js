@@ -94,7 +94,7 @@
 
   const swappable = event => {
     const a = event.target.closest?.('a[href]');
-    if (!a?.closest('#app') || a.getAttribute('target') || a.hasAttribute('download') || a.hasAttribute('data-panel') || a.hasAttribute('hx-get')) return null;
+    if (!a?.closest('#app') || a.getAttribute('target') || a.hasAttribute('download') || a.hasAttribute('data-panel') || a.hasAttribute('data-day') || a.hasAttribute('hx-get')) return null;
     const url = new URL(to(a));
     if (url.origin !== location.origin || NOT_PAGES.test(url.pathname) || whole.some(w => w.test(url.pathname))) return null;
     return url.hash && url.pathname === location.pathname && url.search === location.search ? null : a;
@@ -154,12 +154,21 @@
     (fresh(href) ?? get(href)).page.then(got => {
       if (mine !== taps) return; // another was tapped meanwhile
       delete ahead[href];
+      // A choice this device keeps (the calendar's view), now that it's made: fetching a page ahead isn't choosing it. The tabs fetched ahead are from before it.
+      if (a.dataset.keeps) {
+        document.cookie = a.dataset.keeps + '; path=/; max-age=31536000; samesite=lax; secure';
+        foyer.forgetAhead();
+      }
       const swap = () => {
         htmx.swap('#app', got.html, { swapStyle: 'outerHTML' }, { select: '#app' });
         history.pushState({ htmx: true }, '', got.href);
         arrived();
         document.dispatchEvent(new CustomEvent('foyer:page'));
-        document.getElementById('main')?.focus({ preventScroll: true });
+        // To what the address points at, as a page that's loaded does.
+        const at = new URL(got.href, location.href).hash, there = at && document.getElementById(decodeURIComponent(at.slice(1)));
+        if (there && !there.matches('a, button, input, select, textarea, [tabindex]')) there.tabIndex = -1;
+        (there || document.getElementById('main'))?.focus({ preventScroll: true });
+        if (there) there.scrollIntoView({ block: 'center' });
       };
       if (document.startViewTransition) document.startViewTransition(swap); else swap();
       foyer.newest(got.build);
@@ -267,6 +276,53 @@
 
   // A switch in Settings saves as it's changed.
   document.addEventListener('change', e => { if (e.target.closest?.('form.now')) { stay = e.target.id; e.target.form.requestSubmit(); } });
+
+  // ---- The calendar ----
+
+  // Another day chosen: a month fetches only that day's piece, and a week has all seven already.
+  const choose = a => {
+    const cal = document.getElementById('cal'), day = a.dataset.day, address = new URL(a.href);
+    for (const el of cal.querySelectorAll('[data-day]')) {
+      if (!el.matches('a') || el.closest('.strip')) el.classList.toggle('chosen', el.dataset.day === day);
+      if (el.matches('.pick, .num')) if (el.dataset.day === day) el.setAttribute('aria-current', 'true'); else el.removeAttribute('aria-current');
+    }
+    cal.querySelector('#day-name').textContent = cal.querySelector('#day-on, .its-on.chosen').dataset.name;
+    history.replaceState(history.state, '', address.pathname + address.search);
+    for (const to of cal.querySelectorAll('.views a, #hours')) {
+      const url = new URL(to.href);
+      url.searchParams.set('day', day);
+      to.setAttribute('href', url.pathname + url.search);
+      if (to.hasAttribute('hx-get')) to.setAttribute('hx-get', url.pathname + url.search);
+    }
+  };
+  document.addEventListener('click', e => {
+    const a = e.target.closest?.('#cal a[data-day]:not([hx-get])');
+    if (!a || e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    choose(a);
+  });
+  document.addEventListener('htmx:afterRequest', e => { if (e.detail.successful && e.detail.elt.matches('#cal a[data-day]')) choose(e.detail.elt); });
+
+  // On a page that stays open, the line for now moves (a page as tall as its hours are minutes: a pixel is one), and past midnight it's read again, so today is today.
+  let turning = false;
+  const passing = async () => {
+    const cal = document.getElementById('cal');
+    if (!cal || document.hidden) return;
+    for (const line of cal.querySelectorAll('.now')) {
+      const top = Number(line.dataset.now) + Math.max(0, Math.floor((Date.now() - Number(line.dataset.at)) / 60000));
+      line.style.top = top + 'px';
+      line.hidden = top > line.parentElement.clientHeight;
+    }
+    if (turning || !cal.dataset.until || Date.now() < Number(cal.dataset.until) || foyer.offline() || cal.querySelector(':popover-open')) return;
+    turning = true;
+    try {
+      const at = location.href, { response, text } = await foyer.live(at);
+      if (response.ok && text.includes('id="cal"') && cal.isConnected && location.href === at && !cal.querySelector(':popover-open')) htmx.swap('#cal', text, { swapStyle: 'outerHTML' }, { select: '#cal' });
+    } catch { /* the next time round */ }
+    turning = false;
+  };
+  setInterval(passing, 30000);
+  document.addEventListener('visibilitychange', passing);
 
   // After the parts' scripts, which have things to add. A deferred script runs with the page already 'interactive'.
   const start = () => { arrived(); foyer.start(); };

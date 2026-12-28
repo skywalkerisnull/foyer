@@ -1,188 +1,104 @@
 @page "/calendar"
-@using System.Globalization
+@using Google.Protobuf.WellKnownTypes
 @inject HomeClient Api
-@inject ShellData Shell
-@inject TimeProvider Clock
+@inject CalendarDesk Desk
 @inject IZones Zones
-<PageTitle>Calendar</PageTitle>
-@if (what is not null && mine is not null)
+@if (look is not null)
 {
-    <div class="wrap narrow">
-        <div class="head"><h1>Calendar</h1></div>
-        <nav class="btns" aria-label="Days">
-            <a class="btn" href="@At(first.AddDays(-7))">Earlier</a>
-            @if (first != today)
+    <PageTitle>Calendar, @look.Period</PageTitle>
+    <div class="wrap @(look.View == CalendarViews.List ? "narrow" : null)" id="cal" data-until="@Until.ToUnixTimeMilliseconds()">
+        <div class="head"><h1>@look.Period</h1></div>
+        <div class="ways">
+            <nav class="views" aria-label="View">
+                @foreach (var view in new[] { CalendarViews.Month, CalendarViews.Week, CalendarViews.List }) { <a href="@look.As(view)" data-keeps="@CalendarLook.Cookie=@CalendarLook.NameOf(view)" aria-current="@(view == look.View ? "page" : null)">@view</a> }
+            </nav>
+            <nav class="btns" aria-label="@Moves">
+                <a class="btn" href="@look.Previous">Previous</a>
+                <a class="btn" href="/calendar?view=@CalendarLook.NameOf(look.View)">Today</a>
+                <a class="btn" href="@look.Next">Next</a>
+            </nav>
+        </div>
+        @if (Host.Home.Zones.Differs(look.Zone, Zones.Home, at) is { } by)
+        {
+            <p class="n">Times are @(Host.Home.Zones.Place(look.Zone.Id))'s, @by. <a href="/time-zone">Your time zone</a></p>
+        }
+        @foreach (var b in behind)
+        {
+            <p class="note">@(b.ReadTime is null ? $"{Whose(b)} hasn't all been read yet. Look again in a few minutes." : $"{Whose(b)} couldn't be read just now. This is how it was at {Local(b.ReadTime).ToString("h:mm tt, d MMMM", CalendarLook.Words)}.")</p>
+        }
+        @foreach (var part in gone) { <CalendarGone Of="part" /> }
+        @if (look.View == CalendarViews.Month)
+        {
+            <CalendarMonth Of="look" />
+        }
+        else if (look.View == CalendarViews.Week)
+        {
+            <CalendarWeek Of="look" At="at" />
+        }
+        else
+        {
+            @for (var i = 0; i < 7; i++)
             {
-                <a class="btn" href="/calendar">Today</a>
-            }
-            <a class="btn" href="@At(first.AddDays(7))">Later</a>
-        </nav>
-        @if (Differs is { } by)
-        {
-            <p class="n">Times are @(Host.Home.Zones.Place(zone.Id))'s, @by. <a href="/time-zone">Your time zone</a></p>
-        }
-        @if (Error is { Length: > 0 })
-        {
-            <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p>
-        }
-        @foreach (var b in what.Behind)
-        {
-            <p class="note">@(b.ReadTime is null ? $"{Whose(b)} hasn't all been read yet. Look again in a few minutes." : $"{Whose(b)} couldn't be read just now. This is how it was at {Local(b.ReadTime).ToString("h:mm tt, d MMMM", Words)}.")</p>
-        }
-        @for (var i = 0; i < 7; i++)
-        {
-            var day = first.AddDays(i);
-            var key = day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            var on = what.Entries.Where(e => string.CompareOrdinal(e.FirstDay, key) <= 0 && string.CompareOrdinal(e.LastDay, key) >= 0).ToList();
-            <section aria-labelledby="d-@key">
-                <h2 id="d-@key">@(day == today ? "Today, " : day == today.AddDays(1) ? "Tomorrow, " : "")@day.ToString("dddd d MMMM", Words)</h2>
-                @foreach (var e in on)
-                {
-                    var from = areas.FirstOrDefault(a => a.Info.Id == e.Part);
-                    <div class="li">
-                        @if (from is not null)
-                        {
-                            <AreaTile Of="from.Info" Small="true" />
-                        }
-                        else if (e.CalendarName.Length > 0)
-                        {
-                            <span class="av sm" style="--c:var(--p@(colours.GetValueOrDefault(e.PersonId, 1)))" aria-hidden="true">@char.ToUpperInvariant(e.CalendarName[0])</span>
-                        }
-                        else
-                        {
-                            <span class="av sm" style="--c:var(--p@(colours.GetValueOrDefault(e.PersonId, 1)))" aria-hidden="true">@(e.PersonName is { Length: > 0 } n ? n[..1].ToUpperInvariant() : "")</span>
-                        }
-                        <span class="grow"><strong>@(e.Title.Length > 0 ? e.Title : "Busy")</strong><small>@string.Join(" · ", new[] { When(e, key), e.CalendarName.Length > 0 ? e.CalendarName : e.PersonName, e.Detail }.Where(s => s.Length > 0))</small></span>
-                        @if (e.Path.StartsWith('/'))
-                        {
-                            <a href="@e.Path" aria-label="Look: @e.Title">Look</a>
-                        }
-                    </div>
-                }
-                @if (on.Count == 0)
-                {
-                    <p class="n">@(day >= today.AddDays(-Host.Calendar.CalendarReader.Back) && day < today.AddDays(Host.Calendar.CalendarReader.Ahead) ? "Nothing on." : "Appointments aren't read this far away.")</p>
-                }
-            </section>
-        }
-        @foreach (var gone in what.UnavailableParts)
-        {
-            if (areas.FirstOrDefault(a => a.Info.Id == gone) is { } part)
-            {
-                <p class="gone"><AreaTile Of="part.Info" Small="true" />@part.Info.Name isn't available just now</p>
+                var day = look.First.AddDays(i);
+                <section aria-labelledby="d-@CalendarLook.Key(day)">
+                    <h2 id="d-@CalendarLook.Key(day)">@look.Say(day)</h2>
+                    <CalendarDay Of="look" Day="day" />
+                </section>
             }
         }
-        <section aria-labelledby="yours">
-            <h2 id="yours">Your calendars</h2>
-            @if (!mine.Connected)
-            {
-                <p class="n">Connect Microsoft 365 to see your appointments here. The family sees only when you're busy, until you share more.</p>
-                <div class="btns"><a class="btn" href="/connections">Connections</a></div>
-            }
-            else if (mine.Calendars.All(c => c.FromWeb))
-            {
-                <p class="n">Your Microsoft 365 calendars haven't been read yet. Look again in a minute. <a href="/connections">Connections</a> says whether it's working.</p>
-            }
-            @if (mine.Calendars.Count > 0)
-            {
-                <p class="n">Choose what everyone in the family sees of each, you included. What you don't share, Foyer doesn't keep. Anything marked private or personal shows only as busy.@(mine.Connected ? " Calendars other people share with you aren't here: they connect their own." : "")</p>
-                @foreach (var c in mine.Calendars)
-                {
-                    <div class="cal">
-                        <form class="li part" method="post" action="/calendar/sharing">
-                            <AntiforgeryToken />
-                            <input type="hidden" name="id" value="@c.Id" />
-                            <input type="hidden" name="first" value="@Key(first)" />
-                            <span class="grow"><strong id="c-@c.Id">@c.Name</strong><small id="m-@c.Id" role="status">@Says(c)</small></span>
-                            <select id="v-@c.Id" name="sharing" aria-labelledby="c-@c.Id" data-land="@(Added == c.Id)">
-                                @foreach (var (value, name) in Choices) { <option value="@((int)value)" selected="@(value == c.Sharing)">@name</option> }
-                            </select>
-                            <button class="btn save" id="s-@c.Id" aria-label="Save @c.Name" aria-describedby="m-@c.Id">Save</button>
-                        </form>
-                        @if (c.FromWeb)
-                        {
-                            <form method="post" action="/calendar/remove"><AntiforgeryToken /><input type="hidden" name="id" value="@c.Id" /><button class="btn danger" aria-label="Remove @c.Name">Remove</button></form>
-                        }
-                    </div>
-                }
-            }
-        </section>
-        <section aria-labelledby="add">
-            <h2 id="add">Add a calendar from the web</h2>
-            <p class="n">A school, a club or Google Calendar can give you an address for a calendar, often under "subscribe". Paste it here.</p>
-            <form method="post" action="/calendar/add">
-                <AntiforgeryToken />
-                <div class="field">
-                    <label for="web-address">Its address</label>
-                    <input class="box" id="web-address" name="address" type="url" autocomplete="off" spellcheck="false" maxlength="2000" required data-land="@(Refused is { Length: > 0 })" aria-describedby="web-wrong web-about" aria-invalid="@(Refused is { Length: > 0 } ? "true" : null)" />
-                    <p class="wrong" id="web-wrong" role="alert">@(Refused is { Length: > 300 } ? Refused[..300] : Refused)</p>
-                    <p class="n" id="web-about">It starts with https:// or webcal://. Foyer keeps it secret: anyone who has it may be able to read the calendar.</p>
-                </div>
-                <div class="field"><label for="web-name">What to call it</label><input class="box" id="web-name" name="name" maxlength="60" autocomplete="off" placeholder="Its own name" /></div>
-                <div class="field">
-                    <label for="web-sharing">What the family sees</label>
-                    <select class="box" id="web-sharing" name="sharing">
-                        @foreach (var (value, name) in Choices.Where(c => c.Item1 != CalendarSharing.None)) { <option value="@((int)value)">@name</option> }
-                    </select>
-                </div>
-                <div class="btns"><button class="btn p">Add</button></div>
-            </form>
-        </section>
+        @if (look.View != CalendarViews.List)
+        {
+            <CalendarDetails Of="look" />
+        }
+        <a class="link" href="/calendar/calendars"><Icon Name="week" /><span class="grow"><strong>Your calendars</strong><small>What the family sees of yours, and adding one from the web</small></span><Icon Name="right" /></a>
     </div>
 }
 
 @code {
-    private static readonly CultureInfo Words = CultureInfo.GetCultureInfo("en-AU");
-    private static readonly (CalendarSharing, string)[] Choices = [(CalendarSharing.Full, "Everything"), (CalendarSharing.Busy, "Only when I'm busy"), (CalendarSharing.None, "Nothing")];
-
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? View { get; set; }
+    [SupplyParameterFromQuery] public string? First { get; set; }
+    [SupplyParameterFromQuery] public string? Day { get; set; }
+    [SupplyParameterFromQuery] public string? Hours { get; set; }
+    /// <summary>The list's first day, as it was given before there were other views.</summary>
     [SupplyParameterFromQuery] public string? From { get; set; }
-    [SupplyParameterFromQuery] public string? Saved { get; set; }
-    [SupplyParameterFromQuery] public string? Error { get; set; }
-    [SupplyParameterFromQuery] public string? Added { get; set; }
-    [SupplyParameterFromQuery] public string? Refused { get; set; }
-    private ListCalendarEntriesResponse? what;
-    private ListCalendarsResponse? mine;
-    private IReadOnlyList<Area> areas = [];
-    private Dictionary<string, int> colours = [];
-    private DateOnly today, first;
-    private TimeZoneInfo zone = TimeZoneInfo.Utc;
-    private string? Differs => Host.Home.Zones.Differs(zone, Zones.Home, Clock.GetUtcNow());
+    private CalendarLook? look;
+    private IReadOnlyList<CalendarBehind> behind = [];
+    private IReadOnlyList<ModuleInfo> gone = [];
+    private DateTimeOffset at;
+    private string Moves => look!.View == CalendarViews.Month ? "Months" : look.View == CalendarViews.Week ? "Weeks" : "Days";
 
     protected override async Task OnInitializedAsync()
     {
-        zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
-        today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), zone).DateTime);
-        first = DateOnly.TryParseExact(From, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var said) && Math.Abs(said.DayNumber - today.DayNumber) < 3660 ? said : today;
-        areas = await Shell.AreasAsync();
-        var people = Api.PeopleAsync(Context.RequestAborted);
+        var chosen = CalendarLook.ViewOf(View);
+        // The device's own choice, kept a year. A page that js/foyer.js fetches may never be shown, so it keeps the choice itself once it's made.
+        if (chosen is { } keep && !Context.Request.Headers.ContainsKey("X-Foyer-Live") && Context.Request.Cookies[CalendarLook.Cookie] != CalendarLook.NameOf(keep))
+        {
+            Context.Response.Cookies.Append(CalendarLook.Cookie, CalendarLook.NameOf(keep), new() { MaxAge = TimeSpan.FromDays(365), Secure = true, SameSite = SameSiteMode.Lax });
+        }
+
+        var view = chosen ?? (From is null ? CalendarLook.ViewOf(Context.Request.Cookies[CalendarLook.Cookie]) ?? CalendarViews.Month : CalendarViews.List);
+        (var begun, at) = await Desk.BeginAsync(Context.User, Context.RequestAborted);
+        var (today, starts) = (begun.Today, begun.Starts);
+        var first = CalendarLook.FirstOf(view, CalendarLook.Read(First ?? From ?? Day, today) ?? today, starts);
+        var (from, to) = CalendarLook.DaysOf(view, first, starts);
+        // The one asked for if it's on the page, else today, else the period's first.
+        var day = CalendarLook.Read(Day, today) is { } said && said >= from && said <= to ? said : today >= first && today <= to && (view != CalendarViews.Month || today.Month == first.Month) ? today : first;
         // First: a calendar just connected is read here, and then it's in what's on.
-        var own = await Api.CalendarsAsync(Context.RequestAborted);
-        what = await Api.CalendarEntriesAsync(Key(first), Key(first.AddDays(6)), Context.RequestAborted);
-        colours = (await people).ToDictionary(p => p.Id, p => p.Colour);
-        mine = own;
+        await Api.CalendarsAsync(Context.RequestAborted);
+        (look, gone, behind) = await Desk.ReadAsync(begun with { View = view, First = first, Day = day, WholeDay = Hours == "all" }, from, to, Context.RequestAborted);
+    }
+
+    /// <summary>Midnight, by their clock: today is another day then.</summary>
+    private DateTimeOffset Until
+    {
+        get
+        {
+            var next = look!.Today.AddDays(1).ToDateTime(TimeOnly.MinValue);
+            return new(next, look.Zone.GetUtcOffset(next));
+        }
     }
 
     private static string Whose(CalendarBehind b) => b.CalendarName.Length > 0 ? b.CalendarName : $"{b.PersonName}'s calendar";
-    private string Says(Contracts.Home.V1.Calendar c) => c.Problem.Length > 0 && c.Sharing != CalendarSharing.None ? c.Problem : Saved == c.Id ? "Saved." : Added == c.Id ? "Added." : c.FromWeb ? "From the web" : "";
-
-    private static string Key(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-    private string At(DateOnly day) => day == today ? "/calendar" : "/calendar?from=" + Key(day);
-    private DateTimeOffset Local(Google.Protobuf.WellKnownTypes.Timestamp at) => TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), zone);
-
-    /// <summary>As it is on this day, when it goes over several.</summary>
-    private string When(CalendarEntry e, string day)
-    {
-        if (e.StartTime is null) return e.Part.Length > 0 ? "" : "All day";
-        var starts = Local(e.StartTime).ToString("h:mm tt", Words);
-        if (e.EndTime is null) return starts;
-        var ends = Local(e.EndTime).ToString("h:mm tt", Words);
-        return (e.FirstDay == day, e.LastDay == day) switch
-        {
-            (true, true) => starts == ends ? starts : $"{starts} to {ends}",
-            (true, false) => "From " + starts,
-            (false, true) => "Until " + ends,
-            _ => "All day",
-        };
-    }
+    private DateTimeOffset Local(Timestamp when) => TimeZoneInfo.ConvertTime(when.ToDateTimeOffset(), look!.Zone);
 }
