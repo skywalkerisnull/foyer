@@ -34,6 +34,19 @@ public class TodayTests(Containers containers)
         Assert.Empty((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
     }
 
+    [Fact]
+    public async Task Latest_shows_which_kind_of_event_or_measurement_it_is()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        await api.PostAsync<Event>("events", new Event { Title = "First needle", Category = EventCategory.Medical, Time = Rest.Ago(0.2) });
+        await api.PostAsync<Measurement>("measurements", new Measurement { TemperatureC = 37.2, Time = Rest.Ago(0.3) });
+        var page = await browser.PageAsync("/feeding/today");
+        var latest = page[page.IndexOf(">Latest</h2>", StringComparison.Ordinal)..];
+        Assert.Matches("--k-solids\\)\"><svg[^>]*><use href=\"#i-syringe\".*?First needle.*?<span class=\"pill\" style=\"--k:var\\(--k-solids\\)\">Medical</span>", latest.ReplaceLineEndings(" "));
+        Assert.Matches("#i-thermometer\".*?Temperature.*?>37.2 °C</span>", WebUtility.HtmlDecode(latest).ReplaceLineEndings(" "));
+    }
+
     /// <summary>As today's app: what's new is the wheat, though it was bread that was given, and in what.</summary>
     [Fact]
     public async Task A_new_food_says_what_it_was_in()

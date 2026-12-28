@@ -208,6 +208,11 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
         WeightMeasurement => "Weight", HeightMeasurement => "Length", HeadCircumferenceMeasurement => "Head", TemperatureMeasurement => "Temperature", _ => "Weight and length",
     };
 
+    public static MeasurementKind Kind(BaseMeasurement row) => row switch
+    {
+        WeightMeasurement => MeasurementKind.Weight, HeightMeasurement => MeasurementKind.Length, HeadCircumferenceMeasurement => MeasurementKind.Head, TemperatureMeasurement => MeasurementKind.Temperature, _ => MeasurementKind.WeightAndLength,
+    };
+
     public static Measurement ToContract(BaseMeasurement row)
     {
         var m = new Measurement { Id = row.Id, Time = row.DateTime.ToTimestamp(), Notes = row.Notes ?? "", UpdateTime = Records.Version(row).ToTimestamp(), ClientId = row.ClientId?.ToString() ?? "", Deleted = row.IsDeleted };

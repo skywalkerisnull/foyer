@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package feeding.v1;
 
+import "feeding/v1/events.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -44,6 +45,22 @@ message TimelineEntry {
   bool under_way = 9;
   // Only for one that's deleted.
   google.protobuf.Timestamp delete_time = 10;
+  // Only for an event.
+  EventCategory event_category = 11;
+  // What was measured. Only for a measurement.
+  MeasurementKind measurement_kind = 12;
+  // When it was recorded, which may be long after it happened.
+  google.protobuf.Timestamp create_time = 13;
+}
+
+enum MeasurementKind {
+  MEASUREMENT_KIND_UNSPECIFIED = 0;
+  MEASUREMENT_KIND_WEIGHT = 1;
+  MEASUREMENT_KIND_LENGTH = 2;
+  MEASUREMENT_KIND_HEAD = 3;
+  MEASUREMENT_KIND_TEMPERATURE = 4;
+  // Together, and maybe the head.
+  MEASUREMENT_KIND_WEIGHT_AND_LENGTH = 5;
 }
 
 message ListTimelineRequest {

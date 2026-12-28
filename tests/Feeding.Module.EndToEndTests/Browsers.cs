@@ -77,8 +77,8 @@ public sealed class Visit : IAsyncDisposable
     {
         // Not a page whose styles are still on their way: asked of the browser, as a page with its scripts off can't be asked twice.
         await Page.WaitForLoadStateAsync(LoadState.Load);
-        // Nor one half way through changing into the next.
-        await Page.WaitForFunctionAsync("() => !window.changing && !document.getAnimations().some(a => a.playState === 'running')");
+        // Nor one half way through changing into the next. What marks a new entry goes on for eight seconds, and moves nothing.
+        await Page.WaitForFunctionAsync("() => !window.changing && !document.getAnimations().some(a => a.playState === 'running' && !['fd-gone', 'fd-fade'].includes(a.animationName))");
         if (Environment.GetEnvironmentVariable("FEEDING_SHOTS") is { Length: > 0 } folder) await Page.ScreenshotAsync(new() { Path = Path.Combine(folder, name + ".png") });
         // As a string, evaluated by the browser's tools: works with the page's own scripts off.
         var wrong = await Page.EvaluateAsync<string[]>("""
