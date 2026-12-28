@@ -691,10 +691,10 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
 
         // Idempotent, and safe if two people tick the same item at once. Unticking is stored too, so it
         // can override "we have it" when the pantry is running low.
-        var now = clock.GetUtcNow();
         var isChecked = request.Checked;
         await using var tx = await db.Database.BeginTransactionAsync(context.CancellationToken);
         var start = await ParseWeekAsync(request.WeekStart, context.CancellationToken, writes: true);
+        var now = clock.GetUtcNow(); // once the week is held: a tick is before a change of the week's first day or after it
         await db.Database.ExecuteSqlAsync(
             $"INSERT INTO shopping_checks (week_start, item_key, checked, checked_at) SELECT {start}, k, {isChecked}, {now} FROM unnest({keys}) AS k ON CONFLICT (week_start, item_key) DO UPDATE SET checked = excluded.checked, checked_at = excluded.checked_at",
             context.CancellationToken);

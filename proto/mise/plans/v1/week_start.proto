@@ -54,7 +54,7 @@ message PreviewWeekStartResponse {
   string refused = 4;
   // Whether this puts back the last change.
   bool puts_back = 5;
-  // The lists already begun, of this week and later.
+  // The lists already begun, of this week and later, or that would be.
   repeated BegunList begun = 6;
   // Planned meals from today on, not on a list that's begun, that go to the list of their date's week.
   int32 meals_moving = 7;
@@ -76,6 +76,8 @@ message ChangeWeekStartRequest {
   string starts = 1;
   // The number the preview gave. If it has been changed since, nothing is done.
   int32 number = 2;
+  // The begun lists the preview gave, by week_start. If there's another by now, nothing is done.
+  repeated string begun = 3;
 }
 
 message ChangeWeekStartResponse {

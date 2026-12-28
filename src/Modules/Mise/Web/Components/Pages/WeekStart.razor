@@ -28,6 +28,7 @@
                 <AntiforgeryToken />
                 <input type="hidden" name="starts" value="@preview.Starts" />
                 <input type="hidden" name="number" value="@preview.Number" />
+                @foreach (var list in preview.Begun) { <input type="hidden" name="begun" value="@list.WeekStart" /> }
                 <h2 class="t-h3">What will happen</h2>
                 <ul>@foreach (var line in WeekStartText.Lines(preview)) { <li>@line</li> }</ul>
                 <Button>Change to @preview.Starts</Button>

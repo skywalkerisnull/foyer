@@ -464,8 +464,8 @@ public sealed class MiseApiClient(HttpClient http)
     public Task<PreviewWeekStartResponse> PreviewWeekStartAsync(string starts, CancellationToken ct = default) =>
         SendAsync<PreviewWeekStartResponse>(HttpMethod.Get, $"mise/v1/week-start/{Uri.EscapeDataString(starts)}", null, ct);
 
-    public Task<ChangeWeekStartResponse> ChangeWeekStartAsync(string starts, int number, CancellationToken ct = default) =>
-        SendAsync<ChangeWeekStartResponse>(HttpMethod.Post, "mise/v1/week-start", new ChangeWeekStartRequest { Starts = starts, Number = number }, ct);
+    public Task<ChangeWeekStartResponse> ChangeWeekStartAsync(string starts, int number, IEnumerable<string> begun, CancellationToken ct = default) =>
+        SendAsync<ChangeWeekStartResponse>(HttpMethod.Post, "mise/v1/week-start", new ChangeWeekStartRequest { Starts = starts, Number = number, Begun = { begun } }, ct);
 
     /// <summary>The address that adds what's still to send to the Coles trolley, remembered as sent.</summary>
     public Task<SendToColesResponse> SendToColesAsync(string weekStart, bool again, CancellationToken ct = default) =>

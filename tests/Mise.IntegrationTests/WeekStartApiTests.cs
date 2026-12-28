@@ -18,6 +18,7 @@ public sealed class WeekStartCollection : ICollectionFixture<MiseFixture>
 public class WeekStartApiTests(MiseFixture fixture)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
+    private static int number;
     private static readonly string[] Tables = ["meal_entries", "shopping_checks", "shopped_weeks", "coles_sends"];
 
     /// <summary>By the household's clock, as Mise has it.</summary>
@@ -57,7 +58,8 @@ public class WeekStartApiTests(MiseFixture fixture)
     private static async Task MakeAsync(NpgsqlConnection db, DayOfWeek starts)
     {
         await RunAsync(db, "TRUNCATE meal_entries, shopping_checks, shopped_weeks, coles_sends, week_changes CASCADE");
-        if (starts != DayOfWeek.Saturday) await RunAsync(db, "INSERT INTO week_changes VALUES (1, $1, 6, true, 'made up', now() - interval '1 year')", (short)starts);
+        // Mise only heeds a number higher than the last it saw, so each home made up here has one.
+        await RunAsync(db, "INSERT INTO week_changes VALUES ($1, $2, 6, true, 'made up', now() - interval '1 year')", number += 1000, (short)starts);
         var first = Weeks.StartOf(Today, starts).AddDays(-364);
         await RunAsync(db, """
             INSERT INTO meal_entries (id, date, slot, status, kind, title, shopping_week, created_by, created_at, placed_at)
@@ -80,9 +82,13 @@ public class WeekStartApiTests(MiseFixture fixture)
         return JsonNode.Parse(text)!;
     }
 
-    private static Task<HttpResponseMessage> ChangeAsync(HttpClient http, DayOfWeek to, int number) => http.PostAsJsonAsync("/mise/v1/week-start", new { starts = to.ToString(), number }, Ct);
+    private static async Task<JsonNode> PreviewAsync(HttpClient http, DayOfWeek to) => await ReadAsync(await http.GetAsync($"/mise/v1/week-start/{to}", Ct));
 
-    private static async Task<int> NumberAsync(HttpClient http) => (await ReadAsync(await http.GetAsync("/mise/v1/week-start", Ct)))["number"]?.GetValue<int>() ?? 0;
+    private static Task<HttpResponseMessage> ChangeAsync(HttpClient http, JsonNode seen) => http.PostAsJsonAsync("/mise/v1/week-start",
+        new { starts = (string)seen["starts"]!, number = (int?)seen["number"] ?? 0, begun = (seen["begun"]?.AsArray() ?? []).Select(b => (string)b!["weekStart"]!) }, Ct);
+
+    /// <summary>Looks at what it would do, then does it.</summary>
+    private static async Task<HttpResponseMessage> ChangeAsync(HttpClient http, DayOfWeek to) => await ChangeAsync(http, await PreviewAsync(http, to));
 
     [Fact]
     public async Task Whichever_day_it_was_and_becomes_putting_it_back_leaves_every_row_as_it_was()
@@ -91,15 +97,15 @@ public class WeekStartApiTests(MiseFixture fixture)
         await using var db = await OpenAsync();
         foreach (var from in Enum.GetValues<DayOfWeek>())
         {
-            await MakeAsync(db, from);
-            var before = await AllAsync(db);
             foreach (var to in Enum.GetValues<DayOfWeek>().Where(d => d != from))
             {
-                await ReadAsync(await ChangeAsync(parent, to, await NumberAsync(parent)));
+                await MakeAsync(db, from);
+                var before = await AllAsync(db);
+                await ReadAsync(await ChangeAsync(parent, to));
                 var changed = await AllAsync(db);
                 Assert.NotEqual(before, changed);
                 Assert.Equal(before.Split('\n').Length, changed.Split('\n').Length);
-                await ReadAsync(await ChangeAsync(parent, from, await NumberAsync(parent)));
+                await ReadAsync(await ChangeAsync(parent, from));
                 Assert.Equal(before, await AllAsync(db));
             }
         }
@@ -126,7 +132,7 @@ public class WeekStartApiTests(MiseFixture fixture)
         // Half-way, it fails.
         var before = await AllAsync(db);
         await RunAsync(db, "CREATE FUNCTION no() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE 'no'; END $$; CREATE TRIGGER no BEFORE INSERT ON week_changes FOR EACH ROW EXECUTE FUNCTION no()");
-        Assert.False((await ChangeAsync(parent, DayOfWeek.Monday, 0)).IsSuccessStatusCode);
+        Assert.False((await ChangeAsync(parent, preview)).IsSuccessStatusCode);
         await RunAsync(db, "DROP TRIGGER no ON week_changes; DROP FUNCTION no()");
         Assert.Equal(before, await AllAsync(db));
 
@@ -135,13 +141,19 @@ public class WeekStartApiTests(MiseFixture fixture)
         await using (var tx = await other.BeginTransactionAsync(Ct))
         {
             await RunAsync(other, "SELECT pg_advisory_xact_lock_shared($1)", 0x4D697365_5765656B);
-            var busy = await ChangeAsync(parent, DayOfWeek.Monday, 0);
+            var busy = await ChangeAsync(parent, preview);
             Assert.Equal(HttpStatusCode.BadRequest, busy.StatusCode);
             Assert.Contains("Try again in a moment", await busy.Content.ReadAsStringAsync(Ct));
         }
 
-        await ReadAsync(await ChangeAsync(parent, DayOfWeek.Monday, 0));
-        Assert.Contains("just changed", await (await ChangeAsync(parent, DayOfWeek.Sunday, 0)).Content.ReadAsStringAsync(Ct));
+        // Another list begun since the preview would keep its meals: looked at again first.
+        await RunAsync(db, "INSERT INTO shopping_checks VALUES ($1, 'since', true, now())", list.AddDays(70));
+        Assert.Contains("A list has been begun since you looked", await (await ChangeAsync(parent, preview)).Content.ReadAsStringAsync(Ct));
+        await RunAsync(db, "DELETE FROM shopping_checks WHERE item_key = 'since'");
+        Assert.Equal(before, await AllAsync(db));
+
+        await ReadAsync(await ChangeAsync(parent, preview));
+        Assert.Contains("just changed", await (await ChangeAsync(parent, preview)).Content.ReadAsStringAsync(Ct));
         // Nothing was lost from it: a meal whose own week is now this one may have joined it.
         Assert.Empty(meals.Except(await MealsAsync(list.AddDays(2))));
         // Its day is still this week's or later, so the only other change is back.
@@ -155,6 +167,31 @@ public class WeekStartApiTests(MiseFixture fixture)
         Assert.Equal($"{list.AddDays(2):yyyy-MM-dd}", (string)added["shoppingWeek"]!);
     }
 
+    /// <summary>It was read to be moved, and somebody removes it before it is.</summary>
+    [Fact]
+    public async Task A_meal_removed_during_a_change_is_only_gone()
+    {
+        using var parent = await fixture.ApiClientAsync("parent");
+        await using var db = await OpenAsync();
+        await MakeAsync(db, DayOfWeek.Saturday);
+        var preview = await PreviewAsync(parent, DayOfWeek.Monday);
+        Task<HttpResponseMessage> change;
+        await using (var other = await OpenAsync())
+        await using (var tx = await other.BeginTransactionAsync(Ct))
+        {
+            await RunAsync(other, "DELETE FROM meal_entries WHERE title = 'Toast 370'");
+            change = ChangeAsync(parent, preview);
+            await using var waiting = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%UPDATE meal_entries%'", db);
+            for (var i = 0; i < 80 && (long)(await waiting.ExecuteScalarAsync(Ct))! == 0; i++) await Task.Delay(50, Ct);
+            Assert.False(change.IsCompleted);
+            await tx.CommitAsync(Ct);
+        }
+
+        await ReadAsync(await change);
+        await using var kept = new NpgsqlCommand("SELECT (SELECT count(*) FROM meal_entries) - (SELECT count(*) FROM week_change_meals)", db);
+        Assert.Equal(0L, await kept.ExecuteScalarAsync(Ct));
+    }
+
     [Fact]
     public async Task Its_page_says_what_will_happen_then_does_it_and_settings_shows_it()
     {
@@ -163,14 +200,15 @@ public class WeekStartApiTests(MiseFixture fixture)
         using var child = await fixture.ApiClientAsync("child");
         Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/mise/v1/week-start", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync("/mise/v1/week-start/Monday", Ct)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await ChangeAsync(child, DayOfWeek.Monday, 0)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ChangeAsync(child, new JsonObject { ["starts"] = "Monday" })).StatusCode);
 
         using var page = await fixture.PageClientAsync("robin");
         var html = await page.GetStringAsync("/mise/week?starts=Monday", Ct);
         Assert.Contains("Your week will be Monday to Sunday.", html);
         Assert.Contains("Change to Monday", html);
         var token = System.Text.RegularExpressions.Regex.Match(html, "id=\"week-change\".*?name=\"__RequestVerificationToken\" value=\"([^\"]+)\"", System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value;
-        var posted = await page.PostAsync("/mise/week", new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = token, ["starts"] = "Monday", ["number"] = "0" }), Ct);
+        var hidden = System.Text.RegularExpressions.Regex.Matches(html, "<input type=\"hidden\" name=\"(starts|number|begun)\" value=\"([^\"]+)\"").Select(m => KeyValuePair.Create(m.Groups[1].Value, m.Groups[2].Value));
+        var posted = await page.PostAsync("/mise/week", new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), .. hidden]), Ct);
         Assert.Equal("/mise/week?done=true", posted.Headers.Location?.OriginalString);
         Assert.Contains("Your weeks start on Monday now.", await page.GetStringAsync("/mise/week?done=true", Ct));
 

@@ -45,7 +45,7 @@ public class WeekChangeTests
 
         var moved = begun.ToDictionary(b => b.Key.AddDays(shift), b => b.Value);
         Assert.Equal(begun.Count, moved.Count);
-        var back = WeekChange.Work(there.Select(m => new WeekChange.Meal(m.Id, m.Date, m.Given)), moved, to, from, new(from, Change, false, there.ToDictionary(m => m.Id)));
+        var back = WeekChange.Work(there.Select(m => new WeekChange.Meal(m.Id, m.Date, m.Given)), moved, to, from, new(from, Change, there.ToDictionary(m => m.Id)));
         Assert.Equal(meals.Select(m => m.List), back.Select(m => m.Given));
     }
 
@@ -60,7 +60,7 @@ public class WeekChangeTests
 
         var monday = new DateOnly(2026, 12, 28);
         WeekChange.Meal[] now = [new(saturdays, next, monday), new(moved, new DateOnly(2027, 1, 1), monday), new(added, next, monday)];
-        var last = new WeekChange.Last(Sat, Change, false, there.ToDictionary(m => m.Id));
+        var last = new WeekChange.Last(Sat, Change, there.ToDictionary(m => m.Id));
         Assert.Equal([next, Saturday, next], WeekChange.Work(now, new Dictionary<DateOnly, WeekChange.Used>(), Mon, Sat, last).Select(m => m.Given));
         // Bought with that list, so all of it stays together.
         var used = new Dictionary<DateOnly, WeekChange.Used> { [monday] = new(Since, Since) };
@@ -71,15 +71,38 @@ public class WeekChangeTests
     public void While_a_list_begun_before_it_goes_on_the_only_change_is_back()
     {
         var monday = new DateOnly(2026, 12, 28);
-        var last = new WeekChange.Last(Sat, Change, false, new Dictionary<Guid, WeekChange.Moved>());
+        var last = new WeekChange.Last(Sat, Change, new Dictionary<Guid, WeekChange.Moved>());
         var before = new Dictionary<DateOnly, WeekChange.Used> { [monday] = new(Then, Since) };
-        Assert.Equal(monday, WeekChange.InTheWay(before, Wed, last, monday.AddDays(6)));
-        Assert.Null(WeekChange.InTheWay(before, Sat, last, monday));
-        Assert.Null(WeekChange.InTheWay(before, Wed, last, monday.AddDays(7)));
-        Assert.Null(WeekChange.InTheWay(before, Wed, null, monday));
-        // Put back, everything is as it was before either.
-        Assert.Null(WeekChange.InTheWay(before, Wed, last with { PutBack = true }, monday));
-        Assert.Null(WeekChange.InTheWay(new Dictionary<DateOnly, WeekChange.Used> { [monday] = new(Since, Since) }, Wed, last, monday));
+        Assert.Equal(monday, WeekChange.InTheWay(before, Mon, Wed, last, monday.AddDays(8)));
+        Assert.Null(WeekChange.InTheWay(before, Mon, Sat, last, monday));
+        Assert.Null(WeekChange.InTheWay(before, Mon, Wed, last, monday.AddDays(9)));
+        Assert.Null(WeekChange.InTheWay(before, Mon, Wed, null, monday));
+        Assert.Null(WeekChange.InTheWay(new Dictionary<DateOnly, WeekChange.Used> { [monday] = new(Since, Since) }, Mon, Wed, last, monday));
+    }
+
+    /// <summary>Last week's shopped list (19 to 25 December) would be 22 to 28 once weeks start on Tuesday, and then 25 to 31, with this week's meals joining it.</summary>
+    [Fact]
+    public void Two_changes_never_make_last_weeks_list_this_weeks()
+    {
+        const DayOfWeek tue = DayOfWeek.Tuesday, fri = DayOfWeek.Friday;
+        DateOnly today = new(2026, 12, 29), old = new(2026, 12, 19);
+        var shopped = new WeekChange.Used(Then.AddDays(-5), Then.AddDays(-5));
+        Assert.Null(WeekChange.InTheWay(new Dictionary<DateOnly, WeekChange.Used> { [old] = shopped }, Sat, tue, null, today));
+
+        var moved = old.AddDays(WeekChange.Shift(Sat, tue));
+        Assert.Equal(new DateOnly(2026, 12, 22), moved);
+        // On the 27th or 28th that first change would already make it this week's, so the page tells of it.
+        Assert.Equal(new DateOnly(2026, 12, 28), WeekChange.Until(old, WeekChange.Shift(Sat, tue)));
+        var begun = new Dictionary<DateOnly, WeekChange.Used> { [moved] = shopped };
+        var last = new WeekChange.Last(Sat, Change, new Dictionary<Guid, WeekChange.Moved>());
+        Assert.Equal(moved, WeekChange.InTheWay(begun, tue, fri, last, today));
+        Assert.Null(WeekChange.InTheWay(begun, tue, Sat, last, today));
+        // Put back, it's still a second change, but for the one it undid.
+        var back = new Dictionary<DateOnly, WeekChange.Used> { [old] = shopped };
+        var putBack = new WeekChange.Last(tue, Change, new Dictionary<Guid, WeekChange.Moved>());
+        Assert.Null(WeekChange.InTheWay(back, Sat, tue, putBack, old.AddDays(8)));
+        Assert.Equal(old, WeekChange.InTheWay(back, Sat, Mon, putBack, old.AddDays(8)));
+        Assert.Null(WeekChange.InTheWay(back, Sat, Mon, putBack, old.AddDays(9)));
     }
 
     [Fact]

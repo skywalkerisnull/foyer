@@ -168,10 +168,19 @@ public class E2eFixture : IAsyncLifetime
 
 /// <summary>
 /// Stands in for what's in front of Mise: a browser with the <c>test-away</c> cookie gets the proxy's bare 403, as away from
-/// home, and one with <c>test-version</c> is told that build is now running.
+/// home, and one with <c>test-version</c> is told that build is now running. With <c>test-storage</c> (<c>fails</c> or <c>hangs</c>) its worker,
+/// once in charge, can't read the pages it saved.
 /// </summary>
 internal sealed class AwayFromHome : IStartupFilter
 {
+    // It loads as ever, so it can take over; what goes wrong is what a page asks of it afterwards.
+    private const string BadStorage = """
+        const openWell = caches.open.bind(caches);
+        caches.open = (name) => (name !== 'foyer-pages-v1' || self.registration.active?.state !== 'activated' || self.registration.installing || self.registration.waiting ? openWell(name)
+          : TEST_STORAGE === 'hangs' ? new Promise(() => {}) : Promise.reject(new Error('storage')));
+
+        """;
+
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
     {
         app.Use(async (context, rest) =>
@@ -183,8 +192,10 @@ internal sealed class AwayFromHome : IStartupFilter
                 return;
             }
 
-            if (context.Request.Cookies["test-version"] is { } version)
+            var storage = context.Request.Path == "/sw.js" ? context.Request.Cookies["test-storage"] : null;
+            if (context.Request.Cookies["test-version"] is { } || storage is not null)
             {
+                var version = context.Request.Cookies["test-version"] ?? context.RequestServices.GetRequiredService<BuildId>().Value;
                 context.Response.OnStarting(() =>
                 {
                     context.Response.Headers["X-Foyer"] = version;
@@ -200,6 +211,7 @@ internal sealed class AwayFromHome : IStartupFilter
                     await rest(context);
                     context.Response.Body = body;
                     context.Response.ContentLength = null;
+                    if (storage is not null) await context.Response.WriteAsync($"const TEST_STORAGE = '{(storage == "hangs" ? "hangs" : "fails")}';\n" + BadStorage);
                     await context.Response.WriteAsync(System.Text.Encoding.UTF8.GetString(buffer.ToArray())
                         .Replace(context.RequestServices.GetRequiredService<BuildId>().Value, version, StringComparison.Ordinal));
                     return;

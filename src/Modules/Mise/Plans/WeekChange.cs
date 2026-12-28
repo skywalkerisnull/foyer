@@ -16,8 +16,7 @@ public static class WeekChange
     /// <summary>Which list a meal was on and which it was given.</summary>
     public sealed record Moved(Guid Id, DateOnly Date, DateOnly Before, DateOnly Given);
 
-    /// <param name="PutBack">It undid the one before it.</param>
-    public sealed record Last(DayOfWeek Was, DateTimeOffset At, bool PutBack, IReadOnlyDictionary<Guid, Moved> Meals);
+    public sealed record Last(DayOfWeek Was, DateTimeOffset At, IReadOnlyDictionary<Guid, Moved> Meals);
 
     /// <summary>How many days every list moves by: to the new week the middle of its own is in. The same for all of them, so no two meet, and the same the other way going back.</summary>
     public static int Shift(DayOfWeek from, DayOfWeek to) => ((int)to - (int)from + 10) % 7 - 3;
@@ -37,10 +36,13 @@ public static class WeekChange
         }
     }
 
+    /// <summary>The last day a list is this week's or a later one's, by its dates now or by those it would get.</summary>
+    public static DateOnly Until(DateOnly list, int shift) => list.AddDays(6 + Math.Max(shift, 0));
+
     /// <summary>
-    /// A list begun before the last change, of this week or later. Each change moves a list the shorter way, so another would leave it as much as a week from its meals: until
-    /// it's over, the only change is back.
+    /// A list begun before the last change that is, or would become, this week's or a later one's. Each change moves a list the shorter way, so another could leave it as much as a
+    /// week from its meals, or put an old one among this week's: until it's over, the only change is back.
     /// </summary>
-    public static DateOnly? InTheWay(IReadOnlyDictionary<DateOnly, Used> begun, DayOfWeek to, Last? last, DateOnly today) =>
-        last is null || last.PutBack || last.Was == to ? null : begun.Where(b => b.Key.AddDays(6) >= today && b.Value.First < last.At).Select(b => (DateOnly?)b.Key).Max();
+    public static DateOnly? InTheWay(IReadOnlyDictionary<DateOnly, Used> begun, DayOfWeek from, DayOfWeek to, Last? last, DateOnly today) =>
+        last is null || last.Was == to ? null : begun.Where(b => Until(b.Key, Shift(from, to)) >= today && b.Value.First < last.At).Select(b => (DateOnly?)b.Key).Max();
 }

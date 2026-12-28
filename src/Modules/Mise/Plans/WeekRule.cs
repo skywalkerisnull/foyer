@@ -11,15 +11,21 @@ public sealed class WeekRule(DayOfWeek starts = DayOfWeek.Saturday)
 {
     private const long Lock = 0x4D697365_5765656B; // "MiseWeek"
 
-    private volatile InForce last = new(starts, 0);
+    private InForce last = new(starts, 0);
 
     /// <param name="Number">Goes up by one with each change.</param>
     public sealed record InForce(DayOfWeek Starts, int Number);
 
-    public DayOfWeek Starts => last.Starts;
+    public DayOfWeek Starts => Volatile.Read(ref last).Starts;
 
-    public async Task<InForce> ReadAsync(MiseDbContext db, CancellationToken ct) =>
-        last = await db.WeekChanges.AsNoTracking().OrderByDescending(c => c.Number).Select(c => new InForce((DayOfWeek)c.Starts, c.Number)).FirstOrDefaultAsync(ct) ?? new(DayOfWeek.Saturday, 0);
+    public async Task<InForce> ReadAsync(MiseDbContext db, CancellationToken ct)
+    {
+        var read = await db.WeekChanges.AsNoTracking().OrderByDescending(c => c.Number).Select(c => new InForce((DayOfWeek)c.Starts, c.Number)).FirstOrDefaultAsync(ct) ?? new(DayOfWeek.Saturday, 0);
+        // One that read before a change may only now get here.
+        for (var seen = Volatile.Read(ref last); read.Number > seen.Number; seen = Volatile.Read(ref last))
+            if (Interlocked.CompareExchange(ref last, read, seen) == seen) break;
+        return read;
+    }
 
     /// <summary>For whatever writes a week: first in its transaction, so the day can't change until that's done.</summary>
     public async Task<DayOfWeek> HoldAsync(MiseDbContext db, CancellationToken ct)

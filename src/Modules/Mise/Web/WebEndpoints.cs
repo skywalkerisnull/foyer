@@ -641,8 +641,8 @@ internal static class WebEndpoints
         }).RequireAuthorization(MisePolicies.Kitchen);
 
         // The day weeks start on, once what it would do has been looked at (WeekStart.razor).
-        app.MapPost("/week", async ([FromForm] string? starts, [FromForm] int? number, MiseApiClient api, CancellationToken ct) =>
-            await TryAsync(() => api.ChangeWeekStartAsync(starts ?? "", number ?? -1, ct)) is { } error
+        app.MapPost("/week", async ([FromForm] string? starts, [FromForm] int? number, [FromForm] string[]? begun, MiseApiClient api, CancellationToken ct) =>
+            await TryAsync(() => api.ChangeWeekStartAsync(starts ?? "", number ?? -1, begun ?? [], ct)) is { } error
                 ? Results.Redirect($"/mise/week?starts={Uri.EscapeDataString(starts ?? "")}&error={Uri.EscapeDataString(error)}")
                 : Results.Redirect("/mise/week?done=true")).RequireAuthorization(MisePolicies.Adult, MisePolicies.Plan);
 

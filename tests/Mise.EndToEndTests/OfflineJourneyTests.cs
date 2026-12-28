@@ -302,6 +302,34 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.Context.CloseAsync();
     }
 
+    /// <summary>What's saved is only for when Foyer doesn't answer: a phone that can't read it, or never finishes reading, still opens every page.</summary>
+    [Theory]
+    [InlineData("fails")]
+    [InlineData("hangs")]
+    public async Task Pages_open_when_the_phone_cant_read_what_it_saved(string storage)
+    {
+        var page = await SignInAsync();
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
+        await page.Context.AddCookiesAsync([new() { Name = "test-storage", Value = storage, Url = fixture.BaseUrl }]);
+        await page.EvaluateAsync("""
+            async () => {
+              const registration = await navigator.serviceWorker.ready, old = registration.active;
+              await registration.update();
+              while (registration.active === old || registration.active.state !== 'activated') await new Promise((r) => setTimeout(r, 50));
+            }
+            """);
+
+        foreach (var (path, title) in new[] { ("/mise/recipes", "Recipes"), ("/mise/pantry", "Pantry"), ("/mise/recipes", "Recipes") })
+        {
+            var answer = await page.GotoAsync(fixture.BaseUrl + path, new() { Timeout = 10_000 });
+            Assert.True(answer!.FromServiceWorker);
+            await Expect(page.Locator("h1")).ToContainTextAsync(title);
+            await Expect(page.Locator("html[data-saved], html[data-offline]")).ToHaveCountAsync(0);
+        }
+
+        await page.Context.CloseAsync();
+    }
+
     [Fact]
     public async Task A_tab_is_one_request_for_its_page_and_nothing_else()
     {

@@ -172,12 +172,15 @@ const first = (ask) => { for (const part of parts) { const answer = ask(part); i
 const keyOf = (url) => (url.pathname === '/' ? '/' : first((part) => part.keyOf?.(url)));
 const always = (now) => ['/', ...parts.flatMap((part) => part.always?.(now) ?? [])];
 
-// Each part hears what its data said when it was saved: once as this worker wakes, and again when it's fetched.
+// Each part hears what its data said when it was saved: once as this worker wakes, and again when it's fetched. If it can't be read, the parts go by what's usual, and it's
+// tried again next time; nothing waits long for it.
+const MOMENT = 300;
+const after = (time) => new Promise((resolve) => setTimeout(resolve, time, null));
 let told = null;
-const tell = () => told ??= (async () => {
+const tell = () => Promise.race([after(MOMENT), told ??= (async () => {
   const cache = await caches.open(PAGES);
-  for (const part of parts) if (part.told) try { const saved = await cache.match(part.data); if (saved) part.told(await saved.json()); } catch { /* it goes by what's usual */ }
-})();
+  await Promise.all(parts.map(async (part) => { const saved = part.told && await cache.match(part.data); if (saved) part.told(await saved.json()); }));
+})().catch(() => { told = null; })]);
 
 // One a part's data says to keep whatever happens (its "always"), as it's saved: with no stamp.
 const changing = async (key) => (await (await caches.open(PAGES)).match(key))?.headers.get('X-Stamp') === '';
@@ -203,13 +206,13 @@ async function page(event, url) {
   }, () => null);
 
   const instead = first((part) => part.standIn?.(url));
-  const saved = (key && await load(key)) || (instead ? await shell(instead) : null);
-  const slow = saved ? new Promise((resolve) => setTimeout(resolve, SLOW, null)) : network;
-  if (saved) event.waitUntil(network);
-  const answer = await Promise.race([network, slow]);
+  // What's saved is no reason to keep Foyer's own answer waiting, or to go without it.
+  const kept = (async () => (key && await load(key)) || (instead ? await shell(instead) : null))().catch(() => null);
+  event.waitUntil(network);
+  const answer = await Promise.race([network, kept.then((saved) => (saved ? after(SLOW) : network))]);
   // Asked for too much at once: the copy, if there's one, says so and looks again in a while.
-  if (answer?.status === 429) return (key && await load(key, ' data-busy')) || answer;
-  return answer || saved || shell(OFFLINE);
+  if (answer?.status === 429) return (key && await load(key, ' data-busy').catch(() => null)) || answer;
+  return answer || await kept || shell(OFFLINE);
 }
 
 // The Home on the screen isn't the one to keep.

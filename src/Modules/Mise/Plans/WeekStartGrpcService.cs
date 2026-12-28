@@ -37,7 +37,7 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
         var ticks = await db.ShoppingChecks.GroupBy(c => c.WeekStart).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
         var sent = await db.ColesSends.GroupBy(s => s.WeekStart).Select(g => new { g.Key, Count = g.Sum(s => s.Quantity) }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
         var shopped = await db.ShoppedWeeks.Select(w => w.WeekStart).ToListAsync(ct);
-        response.Begun.AddRange(work.Begun.Keys.Where(w => w.AddDays(6) >= Today).Order().Select(w => new BegunList
+        response.Begun.AddRange(Showing(work, shift).Select(w => new BegunList
         {
             WeekStart = Weeks.ToText(w), Becomes = Weeks.ToText(w.AddDays(shift)), Ticks = ticks.GetValueOrDefault(w), PacksSent = sent.GetValueOrDefault(w), Shopped = shopped.Contains(w),
         }));
@@ -64,6 +64,8 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
             if (work.Refused is { } refused) throw RpcErrors.FailedPrecondition(refused);
 
             var shift = WeekChange.Shift(now.Starts, to);
+            if (Showing(work, shift).Any(w => !request.Begun.Contains(Weeks.ToText(w))))
+                throw RpcErrors.FailedPrecondition("A list has been begun since you looked. Look at what would happen now, then choose again.");
             // Away and back: a row whose date isn't a week's first day could land on one that hasn't moved yet.
             foreach (var by1 in new[] { FarAway, shift - FarAway })
             {
@@ -76,9 +78,10 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
             DateOnly[] dates = [.. work.Moved.Select(m => m.Date)], before = [.. work.Moved.Select(m => m.Before)], given = [.. work.Moved.Select(m => m.Given)];
             await db.Database.ExecuteSqlAsync($"UPDATE meal_entries m SET shopping_week = v.given FROM unnest({ids}, {given}) AS v(id, given) WHERE m.id = v.id", ct);
             await db.Database.ExecuteSqlAsync($"DELETE FROM week_change_meals", ct);
-            await db.Database.ExecuteSqlAsync($"INSERT INTO week_change_meals (entry_id, date, before, given) SELECT * FROM unnest({ids}, {dates}, {before}, {given})", ct);
+            // One removed since it was read is gone; the update above holds the others.
+            await db.Database.ExecuteSqlAsync($"INSERT INTO week_change_meals (entry_id, date, before, given) SELECT * FROM unnest({ids}, {dates}, {before}, {given}) AS v(id, date, before, given) WHERE EXISTS (SELECT FROM meal_entries m WHERE m.id = v.id)", ct);
 
-            var putBack = work.Last is { PutBack: false } last && last.Was == to;
+            var putBack = work.Last?.Was == to;
             await db.Database.ExecuteSqlAsync(
                 $"INSERT INTO week_changes (number, starts, was, put_back, changed_by, changed_at) VALUES ({now.Number + 1}, {(short)to}, {(short)now.Starts}, {putBack}, {by}, {clock.GetUtcNow()})", ct);
             await tx.CommitAsync(ct);
@@ -91,6 +94,9 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
         var changed = await rule.ReadAsync(db, ct);
         return new() { Starts = changed.Starts.ToString(), Number = changed.Number };
     }
+
+    /// <summary>The begun lists a person is told of: this week's and later ones, and an old one that would be.</summary>
+    private IEnumerable<DateOnly> Showing(Working work, int shift) => work.Begun.Keys.Where(w => WeekChange.Until(w, shift) >= Today).Order();
 
     private DateOnly Today => Weeks.Today(clock, configuration);
 
@@ -108,12 +114,12 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
         if (await db.WeekChanges.AsNoTracking().FirstOrDefaultAsync(c => c.Number == now.Number, ct) is { } change)
         {
             var kept = await db.WeekChangeMeals.Select(m => new WeekChange.Moved(m.EntryId, m.Date, m.Before, m.Given)).ToDictionaryAsync(m => m.Id, ct);
-            last = new((DayOfWeek)change.Was, change.ChangedAt, change.PutBack, kept);
+            last = new((DayOfWeek)change.Was, change.ChangedAt, kept);
         }
 
         var refused = now.Starts == to ? $"Your weeks already start on {to}."
-            : WeekChange.InTheWay(begun, to, last, Today) is { } list
-                ? $"The list for {Web.PlanView.WeekRange(list)} was begun before the last change, so for now weeks can only go back to {last!.Was}. After {list.AddDays(6).ToString("d MMMM", CultureInfo.GetCultureInfo("en-AU"))} they can start on any day."
+            : WeekChange.InTheWay(begun, now.Starts, to, last, Today) is { } list
+                ? $"The list for {Web.PlanView.WeekRange(list)} was begun before the last change, so for now weeks can only go back to {last!.Was}. After {WeekChange.Until(list, WeekChange.Shift(now.Starts, to)).ToString("d MMMM", CultureInfo.GetCultureInfo("en-AU"))} they can start on {to}."
                 : null;
         return new(now, last, meals, begun, now.Starts == to ? [] : WeekChange.Work(meals, begun, now.Starts, to, last), refused);
     }

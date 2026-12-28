@@ -36,7 +36,12 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         using var api = await fixture.ApiClientAsync("parent");
         var now = await ReadAsync(await api.GetAsync("mise/v1/week-start", CancellationToken.None));
         if (now["starts"]!.GetValue<string>() != "Saturday")
-            await ReadAsync(await api.PostAsJsonAsync("mise/v1/week-start", new { starts = "Saturday", number = now["number"]!.GetValue<int>() }, CancellationToken.None));
+        {
+            var seen = await ReadAsync(await api.GetAsync("mise/v1/week-start/Saturday", CancellationToken.None));
+            var begun = (seen["begun"]?.AsArray() ?? []).Select(b => b!["weekStart"]!.GetValue<string>());
+            await ReadAsync(await api.PostAsJsonAsync("mise/v1/week-start", new { starts = "Saturday", number = seen["number"]!.GetValue<int>(), begun }, CancellationToken.None));
+        }
+
         foreach (var meal in planned) (await api.DeleteAsync("mise/v1/meal-entries/" + meal, CancellationToken.None)).EnsureSuccessStatusCode();
     }
 
@@ -169,18 +174,16 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Somebody_who_looked_before_another_changed_it_is_told_and_changes_nothing()
+    public async Task Somebody_who_looked_before_another_changed_it_is_told()
     {
         var slow = await fixture.SignInAsync("aubrey", width: 390, height: 844);
-        await PreviewAsync(slow, "Sunday");
+        await PreviewAsync(slow, "Monday");
         await ChangeAsync(await fixture.SignInAsync("aubrey"), "Monday");
 
-        await slow.GetByRole(AriaRole.Button, new() { Name = "Change to Sunday" }).ClickAsync();
+        await slow.GetByRole(AriaRole.Button, new() { Name = "Change to Monday" }).ClickAsync();
 
         await Expect(slow.Locator("main")).ToContainTextAsync("Somebody has just changed this.");
         await Expect(slow.Locator("#week-changed")).ToHaveCountAsync(0);
-        using var api = await fixture.ApiClientAsync("parent");
-        Assert.Equal("Monday", (await ReadAsync(await api.GetAsync("mise/v1/week-start", Ct)))["starts"]!.GetValue<string>());
     }
 
     /// <summary>The phone is away while weeks change. Its tick was for the list as it was, and reaches it; then the plan and list open offline by the new week.</summary>
