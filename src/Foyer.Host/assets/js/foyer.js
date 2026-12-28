@@ -69,7 +69,7 @@
   // a tap within FRESH shows one at once; any other link is fetched from the moment a finger lands. Any change made here throws
   // them away, so a page from before it is never shown. Forms are htmx's (hx-boost on the body).
 
-  // Where a link goes. One drawn in a picture has an object for its href.
+  // Where a link goes. One drawn in a picture has an object for its href, and for its target.
   const to = a => new URL(a.getAttribute('href'), location.href).href;
   const NOT_PAGES = /^\/(signout|signin|v1|mcp|health|_foyer)(\/|-|$)|^\/[a-z]+\/(v1|hubs|_assets|_parts|offline)(\/|$)|\.[a-z0-9]+$/i;
   const FRESH = 30000, AHEAD_AFTER = 2000, whole = [];
@@ -80,7 +80,7 @@
 
   const swappable = event => {
     const a = event.target.closest?.('a[href]');
-    if (!a?.closest('#app') || a.target || a.hasAttribute('download') || a.hasAttribute('data-panel') || a.hasAttribute('hx-get')) return null;
+    if (!a?.closest('#app') || a.getAttribute('target') || a.hasAttribute('download') || a.hasAttribute('data-panel') || a.hasAttribute('hx-get')) return null;
     const url = new URL(to(a));
     if (url.origin !== location.origin || NOT_PAGES.test(url.pathname) || whole.some(w => w.test(url.pathname))) return null;
     return url.hash && url.pathname === location.pathname && url.search === location.search ? null : a;

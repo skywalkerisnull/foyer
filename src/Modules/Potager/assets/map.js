@@ -17,8 +17,11 @@
 
   function setup() {
     const el = $('[data-map]');
+    if (el && map?.el === el) return;
+    // A finger that was on the last one may never be heard to lift.
+    down.clear();
+    act = null;
     if (!el) { map = null; return; }
-    if (map?.el === el) return;
     const frame = $('.frame', el), svg = $('svg', frame), ground = $('.ground rect', svg);
     map = { el, frame, svg, edit: el.dataset.map === 'edit', key: location.pathname, w: +ground.getAttribute('width'), l: +ground.getAttribute('height') };
     el.classList.add('live');
@@ -114,7 +117,10 @@
     if (!down.delete(event.pointerId)) return;
     const was = act;
     act = down.size === 1 && map ? pan([...down.values()][0]) : null;
-    if (event.type === 'pointercancel') was?.stop?.(); else if (finger.moved) was?.done?.();
+    if (event.type === 'pointercancel' && was?.stop) was.stop();
+    else if (finger.moved && was?.done) was.done();
+    // An answer that came meanwhile wasn't drawn, so as not to take the map from under the finger.
+    else if (skipped && !down.size) soon();
     // The click comes a moment later, or not at all.
     clearTimeout(forget);
     forget = setTimeout(() => { swallow = false; }, 400);
@@ -272,6 +278,21 @@
     if (sending) { again = true; return; }
     its.requestSubmit($('[data-save]', its));
   }
+  // Left before it was sent, it's sent all the same. With one still on its way nobody knows the revision, so none is said.
+  function leaving() {
+    const its = form();
+    if (!its || !(timer || again)) return;
+    clearTimeout(timer);
+    [timer, again] = [0, false];
+    const said = new FormData(its), save = $('[data-save]', its);
+    said.set(save.name, save.value);
+    if (sending) said.set('Form.Revision', '');
+    fetch(its.getAttribute('action'), { method: 'POST', body: said, keepalive: true, redirect: 'manual' }).catch(() => { });
+  }
+  addEventListener('pagehide', leaving);
+  addEventListener('popstate', leaving, true);
+  // A phone may never come back to it, and never say so.
+  document.addEventListener('visibilitychange', () => { if (document.hidden && timer && !sending) send(); });
   // As it was when it was last heard from.
   function putBack() {
     clearTimeout(timer);
@@ -293,9 +314,9 @@
     if (!ours(event) || !detail.shouldSwap) return;
     sending = false;
     if (!detail.serverResponse.includes('id="garden-edit"')) { detail.shouldSwap = false; location.assign('/potager/garden/edit'); return; }
-    skipped = Boolean(again || timer || act?.moved);
+    skipped = Boolean(again || timer || down.size);
     if (!skipped) return;
-    // Something has been moved since this was sent. It stays under the finger, and goes next, from what the server has now.
+    // Something has been moved since this was sent, or is about to be. It stays under the finger, and goes next, from what the server has now.
     const page = new DOMParser().parseFromString(detail.serverResponse, 'text/html'), theirs = $('form[data-place]', page), mine = form();
     if (theirs && mine && !$('[data-wrong]', page) && theirs.elements['Form.Id'].value === mine.elements['Form.Id'].value) {
       mine.elements['Form.Revision'].value = theirs.elements['Form.Revision'].value;

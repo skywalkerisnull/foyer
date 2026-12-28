@@ -187,6 +187,61 @@ public class MapJourneyTests(Services services, Browser browser)
         Assert.Empty(phone.Problems);
     }
 
+    [Theory]
+    [InlineData("closed")]
+    [InlineData("back")]
+    [InlineData("reload")]
+    public async Task What_the_arrows_did_is_sent_when_the_page_is_left(string how)
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden");
+        await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true }).ClickAsync();
+        await page.Locator("a.b").ClickAsync();
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+        await Button(page, "Right 10 cm").ClickAsync();
+        // Straight away: a change waits 600 ms for the next press.
+        if (how == "closed") await page.GotoAsync("about:blank");
+        else if (how == "back") await page.EvaluateAsync("history.back()");
+        else await page.ReloadAsync();
+        await phone.HasAsync("Box 1", "310 300 0 300 200");
+    }
+
+    [Fact]
+    public async Task A_page_that_goes_under_a_finger_doesnt_hold_the_next_map()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit?bed=" + (string)(await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]![0]!["id"]!);
+        var (touch, from) = (await page.Context.NewCDPSessionAsync(page), await phone.AtAsync(300, 300));
+        await touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchStart", ["touchPoints"] = new[] { new { x = from.X, y = from.Y } } });
+        // The other page comes while it's down, and the finger's lifting is never heard.
+        await page.EvaluateAsync("addEventListener('pointerup', event => event.stopImmediatePropagation(), { capture: true, once: true }); document.querySelector('main a[href=\"/potager/garden\"]').click()");
+        await Expect(page.Locator("[data-map=view]")).ToBeVisibleAsync();
+        await touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchEnd", ["touchPoints"] = Array.Empty<object>() });
+        await page.Locator("[data-zoom=in]").ClickAsync();
+        await page.Locator("[data-zoom=in]").ClickAsync();
+        var (box, to) = ((await page.Locator(".map .frame").BoundingBoxAsync())!, await page.Locator(".map svg").First.GetAttributeAsync("viewBox"));
+        // One finger moves it; were the last one still counted, this would be a pinch.
+        await phone.DragAsync((box.X + 150, box.Y + 150), (box.X + 90, box.Y + 100));
+        var now = await page.Locator(".map svg").First.GetAttributeAsync("viewBox");
+        Assert.NotEqual(to, now);
+        Assert.Equal(to!.Split(' ')[2], now!.Split(' ')[2]);
+        await phone.HasAsync("Box 1", "300 300 0 300 200");
+    }
+
+    [Fact]
+    public async Task A_tap_on_the_map_goes_without_loading_the_page_again()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit");
+        await page.EvaluateAsync("window.still = true");
+        await page.Locator("a.b").ClickAsync();
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+        Assert.True(await page.EvaluateAsync<bool>("window.still === true"));
+    }
+
     [Fact]
     public async Task A_new_bed_is_drawn_with_a_finger()
     {

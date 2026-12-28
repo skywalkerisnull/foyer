@@ -105,9 +105,10 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var who = await gardeners.WhoAsync(context.User(), ct);
         // Held first, as every change to the map does.
         var garden = await MapPlaces.GardenAsync(db, ct);
-        // Pressed twice, the second waits here for the first and finds it done.
-        if (await db.MapMoves.FromSql($"SELECT * FROM potager.map_moves WHERE id = {id} FOR UPDATE").AsNoTracking().FirstOrDefaultAsync(ct) is not { } move || move.MovedBy != who) return new();
-        var bed = await MapPlaces.HeldAsync(db, move.BedId, "", Moved, ct);
+        // Then its bed, and only then this: whoever removes a bed takes them in that order too. Pressed twice, the second waits for the first and finds it done.
+        var mine = db.MapMoves.AsNoTracking().Where(m => m.Id == id && m.MovedBy == who);
+        if (await mine.Select(m => (Guid?)m.BedId).FirstOrDefaultAsync(ct) is not { } its || await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {its} FOR UPDATE").FirstOrDefaultAsync(ct) is not { } bed
+            || await mine.FirstOrDefaultAsync(ct) is not { } move) return new();
         await db.MapMoves.Where(m => m.Id == id).ExecuteDeleteAsync(ct);
         var why = bed.UpdatedAt != move.MadeRevision ? "It's been changed since, so that can't be undone."
             : !Fits(move.Before, garden) ? "The garden has been made smaller since, so that can't be undone."

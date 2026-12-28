@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Foyer.Tests;
+using Npgsql;
 
 namespace Potager.IntegrationTests;
 
@@ -178,6 +179,57 @@ public partial class MapTests(Services services)
         undo["id"] = theirs;
         Assert.Equal("/potager/garden/edit?bed=" + bed, (await sam.PostAsync("/potager/garden/undo", new FormUrlEncodedContent(undo), Ct)).Headers.Location?.ToString());
         Assert.Equal(100, Where(await BedAsync(api, bed))!.Value.X);
+    }
+
+    [Fact]
+    public async Task Undoing_waits_its_turn_behind_whoever_holds_the_bed()
+    {
+        var (foyer, api) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = api;
+        var bed = await api.BedAsync();
+        await PlaceAsync(api, bed, 100, 100);
+        await PlaceAsync(api, bed, 300, 300);
+        var move = (await LastAsync(api))!;
+        // Removing a bed holds it, and then what there was to undo of it.
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        await using var removing = await data.OpenConnectionAsync(Ct);
+        await using var transaction = await removing.BeginTransactionAsync(Ct);
+        async Task DoAsync(string sql)
+        {
+            await using var command = new NpgsqlCommand(sql, removing, transaction);
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        await DoAsync($"SELECT 1 FROM potager.beds WHERE id = '{bed}' FOR UPDATE");
+        var undo = UndoAsync(api, move);
+        await using var waiting = data.CreateCommand("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+        for (var i = 0; i < 100 && (long)(await waiting.ExecuteScalarAsync(Ct))! == 0; i++) await Task.Delay(50, Ct);
+        Assert.Equal(1L, await waiting.ExecuteScalarAsync(Ct));
+        await DoAsync($"DELETE FROM potager.beds WHERE id = '{bed}'");
+        await transaction.CommitAsync(Ct);
+        // There's nothing left to undo, which is no fault.
+        Assert.Null((await undo)["bed"]);
+    }
+
+    [Fact]
+    public async Task Someone_elses_size_is_shown_after_a_clash()
+    {
+        var (foyer, api) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = api;
+        using var alex = await foyer.SignInAsync("alex");
+        var form = Fields(await alex.GetStringAsync("/potager/garden/setup", Ct));
+        await PutAsync(api, "garden", new { widthCm = 1200, lengthCm = 800, northDeg = 30, revision = (string)(await api.ReadAsync("/potager/v1/garden"))["garden"]!["revision"]! });
+        (form["Form.Wide"], form["_handler"]) = ("10", "garden");
+        var page = await (await alex.PostAsync("/potager/garden/setup", new FormUrlEncodedContent(form), Ct)).Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Someone changed this while you had it open.", page, StringComparison.Ordinal);
+        var now = Fields(page);
+        Assert.Equal(("12.00", "8.00", "330"), (now["Form.Wide"], now["Form.Long"], now["Form.Degrees"]));
+        // Saved as it stands, it's theirs.
+        now["_handler"] = "garden";
+        Assert.Equal(HttpStatusCode.Redirect, (await alex.PostAsync("/potager/garden/setup", new FormUrlEncodedContent(now), Ct)).StatusCode);
+        Assert.Equal(1200, (int)(await api.ReadAsync("/potager/v1/garden"))["garden"]!["widthCm"]!);
     }
 
     [Fact]
