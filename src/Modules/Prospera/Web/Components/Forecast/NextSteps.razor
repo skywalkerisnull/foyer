@@ -75,6 +75,10 @@
 
     private static long Size(ForecastGap gap, HouseholdNames names) => Math.Max(Math.Abs(names.Account(gap.AccountId)?.BalanceCents ?? 0), Math.Abs(gap.WeeklyCents));
 
+    /// <summary>Whether the same people have two everyday accounts, which one budget then has.</summary>
+    private bool HasTwoEveryday => Names.TransactionAccounts.Where(a => a.Kind == AccountKind.Transaction)
+        .GroupBy(a => a.Owners.Count > 1 ? "" : a.Owners.FirstOrDefault()?.PersonId).Any(g => g.Count() > 1);
+
     private string Based
     {
         get
@@ -89,7 +93,9 @@
                 Gaps.Any(g => g.Kind == ForecastGapKind.OtherIncomeFromHistory) ? "Money that comes in besides recurring income goes on at its recent average." : "",
                 Gaps.Any(g => g.Kind is ForecastGapKind.OneOffSpendingLeftOut or ForecastGapKind.OneOffIncomeLeftOut) ? "Large one-off payments aren't repeated." : "",
                 transfers ? "Some transfers go on at their recent average too." : "",
-                replaced > 0 ? $"{(replaced == 1 ? "One recurring repayment is" : $"{replaced} recurring repayments are")} left out, because the loan's or card's own details already repay it." : "",
+                "Transfers stay at the same amount, recurring ones too, while spending and pay grow, so over many years an account can run short or fill up more than it would.",
+                !HasTwoEveryday ? "" : "Each budget's money is counted on one everyday account, so the line of a second one isn't a forecast of its own.",
+                replaced > 0 ? $"{(replaced == 1 ? "One recurring repayment isn't" : $"{replaced} recurring repayments aren't")} paid as well as what the loan's or card's own details repay." : "",
             }.Where(s => s.Length > 0));
         }
     }
@@ -102,6 +108,9 @@
         ForecastGapKind.OneOffSpendingLeftOut => $"One-off spending, {gap.Name}",
         ForecastGapKind.OneOffIncomeLeftOut => $"One-off money in, {gap.Name}",
         ForecastGapKind.TransfersFromHistory => $"Transfers, {gap.Name}",
+        ForecastGapKind.PaidBesidesTerms => $"Extra repayment, {gap.Name}",
+        ForecastGapKind.RepaymentLeftOut => $"Extra repayments, {gap.Name}",
+        ForecastGapKind.OutsideMoneyLeftOut => $"Money from outside, {gap.Name}",
         ForecastGapKind.NoHistory => $"Spending, {gap.Name}",
         ForecastGapKind.SpendingOutsideEnvelopes => $"Spending outside the envelopes, {gap.Name}",
         ForecastGapKind.UnsortedSpending => $"Not sorted yet, {gap.Name}",
@@ -124,7 +133,9 @@
         ForecastGapKind.RentalInterestLeftOut or ForecastGapKind.RentalInterestFromHistory => ($"/prospera/accounts/{gap.AccountId}/terms?{ForecastForms.FromForecast}", "See its details"),
         ForecastGapKind.SpendingOutsideEnvelopes or ForecastGapKind.SetAsideSpent or ForecastGapKind.EnvelopeFreed => ("/prospera/week/settings", "See the envelopes"),
         ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed or ForecastGapKind.PayWithoutPerson => ($"/prospera/recurring/{gap.ItemId}?{ForecastForms.FromForecast}{(gap.Kind is ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed ? "#pay" : "")}", gap.Kind == ForecastGapKind.PayAmountNotUsed ? "Change pay details" : gap.Kind == ForecastGapKind.NoPayDetails ? "Add pay details" : "Say whose it is"),
-        ForecastGapKind.RepaidByTerms => ($"/prospera/accounts/{gap.AccountId}#forecast", "See its terms"),
+        ForecastGapKind.RepaymentLeftOut => ("/prospera/recurring/add?kind=transfer", "Add a transfer"),
+        ForecastGapKind.OutsideMoneyLeftOut => ("/prospera/recurring/add?kind=income", "Add recurring income"),
+        ForecastGapKind.RepaidByTerms or ForecastGapKind.PaidBesidesTerms => ($"/prospera/accounts/{gap.AccountId}#forecast", "See its terms"),
         ForecastGapKind.IncomeFromHistory => ("/prospera/recurring/add?kind=income", "Add a pay"),
         ForecastGapKind.OtherIncomeFromHistory or ForecastGapKind.OneOffIncomeLeftOut => ("/prospera/recurring/add?kind=income", "Add recurring income"),
         ForecastGapKind.OneOffSpendingLeftOut => ("/prospera/recurring/add?kind=bill", "Add it as a bill"),
@@ -149,5 +160,5 @@
             <PanelLink Href="@Link(gap).Href" Query="@ComesBack(Link(gap).Href)">@Link(gap).Text</PanelLink>
         </li>;
 
-    private string Weekly(ForecastGap gap) => Math.Abs(gap.WeeklyCents) < 50 && IsLoan(gap, Names) ? "About the same owed each week" : MoneyText.Dollars(Math.Abs(gap.WeeklyCents)) + (!IsLoan(gap, Names) || gap.Kind == ForecastGapKind.TransfersFromHistory ? " a week" : gap.WeeklyCents < 0 ? " more owed each week" : " less owed each week");
+    private string Weekly(ForecastGap gap) => Math.Abs(gap.WeeklyCents) < 50 && IsLoan(gap, Names) ? "About the same owed each week" : MoneyText.Dollars(Math.Abs(gap.WeeklyCents)) + (!IsLoan(gap, Names) || gap.Kind is ForecastGapKind.TransfersFromHistory or ForecastGapKind.RepaymentLeftOut ? " a week" : gap.WeeklyCents < 0 ? " more owed each week" : " less owed each week");
 }

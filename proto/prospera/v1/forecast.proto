@@ -955,8 +955,8 @@ enum ForecastGapKind {
   FORECAST_GAP_KIND_NO_BALANCE = 3;
   // Pay details are on an item that is no longer a person's income, so it isn't taxed or paid super on.
   FORECAST_GAP_KIND_PAY_WITHOUT_PERSON = 4;
-  // A recurring transfer to a loan or card is left out, because the account's own terms repay it. A loan's terms stand for one
-  // transfer: any other is paid besides, and isn't one of these.
+  // A recurring transfer to a loan or card is left out, because the account's own terms repay it. One into a loan from another account
+  // than the terms name goes to that account instead, for the repayment.
   FORECAST_GAP_KIND_REPAID_BY_TERMS = 5;
   // A person's income has no pay details: it is taken to be after tax, and to rise with wages. No tax or super is
   // worked out for it.
@@ -1009,6 +1009,14 @@ enum ForecastGapKind {
   FORECAST_GAP_KIND_ONE_OFF_SPENDING_LEFT_OUT = 27;
   // The same for money in.
   FORECAST_GAP_KIND_ONE_OFF_INCOME_LEFT_OUT = 28;
+  // Recurring transfers into a loan come to more than its terms repay, so this part of one is paid besides them.
+  FORECAST_GAP_KIND_PAID_BESIDES_TERMS = 29;
+  // More was lately paid into a loan than its terms and recurring transfers do. What nothing recurring makes isn't in the
+  // forecast. The amount is what it came to a week.
+  FORECAST_GAP_KIND_REPAYMENT_LEFT_OUT = 30;
+  // Money came from outside into a savings or offset account that no budget has, and isn't in the forecast. The amount is what it
+  // came to a week.
+  FORECAST_GAP_KIND_OUTSIDE_MONEY_LEFT_OUT = 31;
 }
 
 // Something a forecast lacks, took for granted or left out.

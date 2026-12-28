@@ -36,11 +36,11 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
 
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var accounts = await db.Accounts.AsNoTracking().OrderBy(a => a.Name).ThenBy(a => a.Id).ToListAsync(ct);
-        var pays = (await db.RecurringItems.AsNoTracking().Include(i => i.Account).Where(i => i.Kind == RecurringKind.Income).ToListAsync(ct))
+        var pays = (await db.RecurringItems.AsNoTracking().Include(i => i.Account).Include(i => i.Category).Where(i => i.Kind == RecurringKind.Income).ToListAsync(ct))
             .OrderBy(i => i.Schedule.Last < today).ThenByDescending(i => i.AmountNext(today).AmountCents * i.Schedule.PerYear).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Id).ToList();
         if (payId is not null && pays.All(p => p.Id != payId)) throw RpcErrors.NotFound("Income");
 
-        var pay = request.Period != FlowPeriod.PayCycle ? null : pays.Find(p => p.Id == payId) ?? pays.Find(p => p.PersonId is not null) ?? pays.FirstOrDefault();
+        var pay = request.Period != FlowPeriod.PayCycle ? null : pays.Find(p => p.Id == payId) ?? pays.Find(p => p.PersonId is not null) ?? pays.Find(IsPay);
         var cycle = pay is null ? null : FlowDates.PayCycle(date, today, await ArrivedAsync(pay, date, ct));
         var dates = cycle ?? FlowDates.Month(date, today, accounts.Where(a => a.Source == BalanceSource.Transactions).Select(a => (DateOnly?)a.OpeningDate).Min());
 
@@ -52,7 +52,7 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
             Accounts = { flow.Accounts.Select(a => ToMessage(a, dates)) },
             Movements = { flow.Movements.Select(ToMessage) },
             Loops = { flow.Loops.Select(ToMessage) },
-            Pays = { pays.Where(p => p.PersonId is not null || p.Id == payId).Select(p => new FlowPay { ItemId = p.Id.ToString(), Name = p.Name }) },
+            Pays = { pays.Where(p => IsPay(p) || p.Id == payId).Select(p => new FlowPay { ItemId = p.Id.ToString(), Name = p.Name }) },
         };
         var moved = flow.Accounts.Select(a => a.Account.Id).ToHashSet();
         response.QuietAccountIds.AddRange(accounts.Where(a => a.Source == BalanceSource.Transactions && !moved.Contains(a.Id) && a.OpeningDate <= dates.To && (a.ClosedOn is null || a.ClosedOn >= dates.From))
@@ -61,6 +61,9 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
         if (request.IncludePlanned) response.Planned = await PlannedAsync(cycle is null ? null : pay, dates, today, ct);
         return response;
     }
+
+    /// <summary>Whether months can go by it: anything that comes in regularly but interest, which comes each month on its own.</summary>
+    internal static bool IsPay(RecurringItemEntity item) => item.PersonId is not null || !new[] { item.Category?.Name, item.Name, item.MatchText }.Any(t => t?.Contains("Interest", StringComparison.OrdinalIgnoreCase) == true);
 
     /// <param name="pay">The income the period goes by; null for a month.</param>
     private async Task<PlannedFlow> PlannedAsync(RecurringItemEntity? pay, FlowDates dates, DateOnly today, CancellationToken ct)

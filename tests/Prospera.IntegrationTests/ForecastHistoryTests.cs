@@ -103,7 +103,8 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
 
         var run = await RunAsync(home);
 
-        Assert.Equal(counts ? 200_01 : 1, Weekly(run, ForecastGapKind.SpendingFromHistory));
+        // Two in 184 days: $2,600.00 every 184 days is $98.91 a week.
+        Assert.Equal(counts ? 98_92 : 1, Weekly(run, ForecastGapKind.SpendingFromHistory));
         Assert.Equal(!counts, run.Gaps.Any(g => g.Kind == ForecastGapKind.OneOffSpendingLeftOut));
     }
 
@@ -116,7 +117,9 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
         await home.SpendAsync(everyday, Day(2026, 9, 28), -2_600_00, "Any Insurer 1234");
         await home.SpendAsync(everyday, Day(2026, 12, 27), -1);
 
-        Assert.Equal(200_01, Weekly(await RunAsync(home), ForecastGapKind.SpendingFromHistory));
+        var gap = Assert.Single((await RunAsync(home)).Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory);
+        Assert.Equal(200_01, gap.WeeklyCents);
+        Assert.Contains("One payment of $2,600.00 in it is far bigger than the rest", gap.Message);
     }
 
     [Fact]
@@ -136,7 +139,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
         Assert.Equal(0, run.Points.Sum(p => p.MoneyInCents));
     }
 
-    /// <summary>The terms repay it from the everyday account. The rent account's own weekly transfer goes on as well.</summary>
+    /// <summary>The terms repay $700 from the everyday account. The rent account's $300 is paid besides that, or goes towards it when nothing else does.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -165,8 +168,140 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
         Assert.Equal((hasOwn ? own! : extra).Id, left.ItemId);
         var at = run.Accounts.Select(a => a.Id).ToList();
         // January has four Thursdays from the 7th and one on 31 December before it, and five Fridays.
-        Assert.Equal((-4 * 700_00, hasOwn ? -5 * 300_00 : 0), (Change(everyday), Change(rent)));
+        Assert.Equal((hasOwn ? -4 * 700_00 : (5 * 300_00) - (4 * 700_00), -5 * 300_00), (Change(everyday), Change(rent)));
+        Assert.Equal(hasOwn ? 300_00 : 0, Weekly(run, ForecastGapKind.PaidBesidesTerms));
 
         long Change(Account account) => run.Points[2].BalancesCents[at.IndexOf(account.Id)] - run.Points[1].BalancesCents[at.IndexOf(account.Id)];
+    }
+
+    private static async Task<Account> LoanAsync(Household home, Account paidFrom, long set, params Account[] offsets)
+    {
+        var request = home.NewAccount(AccountKind.Mortgage, -300_000_00);
+        request.Source = BalanceSource.Transactions;
+        var loan = await home.AddAsync(request);
+        await home.PutAsync<Contract.AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest
+        {
+            Loan = new()
+            {
+                Rates = { new Contract.RateStep { From = Day(2026, 1, 1), RateBp = 600 } }, RepaymentType = Contract.RepaymentType.PrincipalAndInterest, TermEnds = Day(2051, 1, 1),
+                RepaymentFrequency = Frequency.Weekly, FirstRepayment = Day(2026, 12, 31), SetRepaymentCents = set, PaidFromAccountId = paidFrom.Id, ChargeDay = 1, OffsetAccountIds = { offsets.Select(o => o.Id) },
+            },
+        });
+        return loan;
+    }
+
+    private static async Task MoveAsync(Household home, Account from, Account to, Date on, long cents, string words)
+    {
+        await home.SpendAsync(from, on, -cents, words);
+        await home.SpendAsync(to, on, cents, words);
+    }
+
+    /// <summary>One day in each of the thirteen weeks, counted from its Monday.</summary>
+    private static IEnumerable<Date> Weeks(int day) => Enumerable.Range(0, 13).Select(w => new DateOnly(2026, 9, 28).AddDays((7 * w) + day)).Select(d => Day(d.Year, d.Month, d.Day));
+
+    [Fact]
+    public async Task What_is_moved_by_hand_goes_on_besides_a_recurring_transfer()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (everyday, joint) = (await home.AddAsync(opening: 100_000_00), await home.AddAsync(home.NewJointAccount(opening: 1_000_00)));
+        foreach (var on in Weeks(1)) await MoveAsync(home, everyday, joint, on, 100_00, "Weekly share");
+        foreach (var on in Weeks(3)) await MoveAsync(home, everyday, joint, on, 900_00, "By hand");
+        foreach (var account in new[] { everyday, joint }) await home.SpendAsync(account, Day(2026, 12, 27), -13_00);
+        await AddAsync(home, everyday, RecurringKind.Transfer, -100_00, "Weekly share", Day(2026, 12, 29), Frequency.Weekly, joint);
+
+        var run = await RunAsync(home);
+
+        Assert.Equal(900_00, Weekly(run, ForecastGapKind.TransfersFromHistory));
+        Assert.Contains("besides the recurring ones", Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.TransfersFromHistory).Message);
+    }
+
+    [Theory]
+    [InlineData(700_00, 0)]       // two halves of the set repayment
+    [InlineData(500_00, 200_00)]  // $200 a week above it
+    public async Task Two_transfers_that_make_up_one_repayment_are_paid_once(long set, long besides)
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await home.AddAsync(opening: 100_000_00);
+        var loan = await LoanAsync(home, everyday, set);
+        await AddAsync(home, everyday, RecurringKind.Transfer, -350_00, "Half", Day(2026, 12, 31), Frequency.Weekly, loan);
+        await AddAsync(home, everyday, RecurringKind.Transfer, -350_00, "Other half", Day(2026, 12, 31), Frequency.Weekly, loan);
+
+        var run = await RunAsync(home);
+
+        Assert.Equal(besides, Weekly(run, ForecastGapKind.PaidBesidesTerms));
+        // Four Thursdays in January at $700 in all.
+        var at = run.Accounts.Select(a => a.Id).ToList().IndexOf(everyday.Id);
+        Assert.Equal(-4 * 700_00, run.Points[2].BalancesCents[at] - run.Points[1].BalancesCents[at]);
+    }
+
+    [Fact]
+    public async Task Money_from_outside_into_savings_and_a_repayment_that_is_not_recurring_are_told()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (everyday, savings) = (await home.AddAsync(opening: 100_000_00), await home.AddAsync(AccountKind.Savings, 100_00));
+        var loan = await LoanAsync(home, everyday, 700_00);
+        foreach (var on in Weeks(3)) await MoveAsync(home, everyday, loan, on, 700_00, "Repayment");
+        await MoveAsync(home, everyday, loan, Day(2026, 11, 10), 2_600_00, "Extra");
+        await home.SpendAsync(savings, Day(2026, 11, 11), 1_300_00, "From Sam");
+        await home.SpendAsync(everyday, Day(2026, 12, 27), -13_00);
+
+        var run = await RunAsync(home);
+
+        Assert.Equal(100_00, Weekly(run, ForecastGapKind.OutsideMoneyLeftOut));
+        // $2,600 less the $700 of a repayment due just outside the weeks, which may have been made in them.
+        Assert.Equal(146_15, Weekly(run, ForecastGapKind.RepaymentLeftOut));
+    }
+
+    /// <summary>
+    /// Alex and Sam, by the week. In from outside: Alex's pay of $2,600 a fortnight, $1,300, and $650 that Sam sends from an account that isn't here: $1,950.
+    /// Out: $400 of groceries on the joint card and the yearly insurance of $2,600, $50: $450. The loan takes $1,050, in two transfers of $750 and $300.
+    /// Between: Alex sends the joint account $100 that recurs and $900 by hand, and two equal moves from the offset are $1,000, $76.93.
+    /// </summary>
+    [Fact]
+    public async Task A_whole_household_comes_to_what_its_weeks_do()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var alexs = await home.AddAsync(opening: 100_000_00);
+        var joint = await home.AddAsync(home.NewJointAccount(opening: 50_000_00));
+        var card = await home.AddAsync(home.NewJointAccount(AccountKind.CreditCard));
+        var offset = await home.AddAsync(home.NewJointAccount(AccountKind.Offset, 20_000_00));
+        var loan = await LoanAsync(home, joint, 1_050_00, offset);
+        await home.SpendAsync(joint, Day(2025, 11, 4), -2_600_00, "Any Insurer 1111");
+        await home.SpendAsync(joint, Day(2026, 11, 3), -2_600_00, "Any Insurer 2222");
+        await home.SpendAsync(joint, Day(2026, 10, 20), -20_000_00, "Any Motors");
+        for (var pay = 0; pay < 7; pay++) await home.SpendAsync(alexs, Pay(pay), 2_600_00, pay == 3 ? "Salary adjusted" : "Any Employer");
+        foreach (var on in Weeks(1)) await MoveAsync(home, alexs, joint, on, 100_00, "Weekly share");
+        foreach (var on in Weeks(3)) await MoveAsync(home, alexs, joint, on, 900_00, "By hand");
+        foreach (var on in Weeks(2)) await home.SpendAsync(joint, on, 650_00, "From Sam");
+        foreach (var on in Weeks(4))
+        {
+            await home.SpendAsync(card, on, -400_00, "Groceries");
+            await MoveAsync(home, joint, card, on, 400_00, "Card payment");
+            await MoveAsync(home, joint, loan, on, 750_00, "Loan one");
+            await MoveAsync(home, joint, loan, on, 300_00, "Loan two");
+        }
+
+        foreach (var _ in new[] { 1, 2 }) await MoveAsync(home, offset, joint, Day(2026, 11, 14), 500_00, "Top up");
+        foreach (var account in new[] { alexs, joint }) await home.SpendAsync(account, Day(2026, 12, 27), 1);
+        await AddAsync(home, alexs, RecurringKind.Income, 2_600_00, "Any Employer", Day(2027, 1, 8), Frequency.Fortnightly);
+        await AddAsync(home, alexs, RecurringKind.Transfer, -100_00, "Weekly share", Day(2026, 12, 29), Frequency.Weekly, joint);
+        await AddAsync(home, joint, RecurringKind.Transfer, -750_00, "Loan one", Day(2027, 1, 1), Frequency.Weekly, loan);
+        await AddAsync(home, joint, RecurringKind.Transfer, -300_00, "Loan two", Day(2027, 1, 1), Frequency.Weekly, loan);
+
+        var run = await RunAsync(home);
+
+        Assert.Equal((650_00, 0L), (Weekly(run, ForecastGapKind.IncomeFromHistory), Weekly(run, ForecastGapKind.OtherIncomeFromHistory)));
+        Assert.Equal(450_00, Weekly(run, ForecastGapKind.SpendingFromHistory));
+        Assert.Equal(900_00 + 76_93, Weekly(run, ForecastGapKind.TransfersFromHistory));
+        Assert.Equal(0, Weekly(run, ForecastGapKind.PaidBesidesTerms));
+        Assert.Contains("$20,000.00", Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.OneOffSpendingLeftOut).Message);
+        // January: two pays and four Mondays of Sam's.
+        Assert.Equal((2 * 2_600_00) + (4 * 650_00), run.Points[2].MoneyInCents);
+
+        static Date Pay(int number) => new DateOnly(2026, 10, 2).AddDays(14 * number) is var on ? Day(on.Year, on.Month, on.Day) : throw new InvalidOperationException();
     }
 }

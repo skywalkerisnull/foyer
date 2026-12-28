@@ -55,8 +55,12 @@ public sealed record Known(DateOnly Through, IReadOnlyList<Moved> Has, IReadOnly
     /// <summary>How much more the balance really was at the close of a day than the opening one says. Interest it lacks isn't in this.</summary>
     internal long Since(DateOnly day) => Lacks.Where(m => m.On <= day).Sum(m => m.Cents) - Has.Where(m => m.On > day).Sum(m => m.Cents);
 
-    /// <summary>Whether what is due on a day was paid before the start: all but 5% of it, as for any other payment. Twice as much is something else.</summary>
-    internal bool Settles(DateOnly due, long cents) => Early?.Any(e => e.On == due && e.Cents >= cents - Rates.Portion(cents, 5, 100) && e.Cents < 2 * cents) == true;
+    /// <summary>Whether what is due on a day was paid before the start, at once or in parts: all but 5% of it, as for any other payment. Twice as much is something else.</summary>
+    internal bool Settles(DateOnly due, long cents)
+    {
+        var early = Early?.Where(e => e.On == due).Select(e => e.Cents).ToList() ?? [];
+        return early.Append(early.Sum()).Any(e => e >= cents - Rates.Portion(cents, 5, 100) && e < 2 * cents) && early.Count > 0;
+    }
 }
 
 /// <param name="On">The day it moved, or for a repayment that is early, the day it is due.</param>
@@ -76,7 +80,7 @@ public enum Indexation { None, Inflation, Wages, Own }
 public enum FlowTax { None, Assessable, RentalIncome, RentalCost }
 
 /// <summary>Dated money. The amount is positive; the kind gives the direction. A transfer goes from the account to the other one.</summary>
-/// <param name="Debt">An account without terms that this pays off, on either side of it: it stops when nothing is owed there.</param>
+/// <param name="Debt">An account that this pays off, or that a transfer brings money for: it stops when nothing is owed there. Income and bills have it only for one without terms.</param>
 /// <param name="CaughtUp">Whether it was due or moved before the start, and is on the first day because the opening balances lack it. No scenario changes it.</param>
 public sealed record Flow(Guid Id, string Name, FlowKind Kind, Guid Account, Guid? ToAccount, long AmountCents, Schedule Schedule,
     Indexation Index = Indexation.None, int OwnRateBp = 0, FlowTax Tax = FlowTax.None, Guid? RentalId = null, Guid? ChangeId = null,

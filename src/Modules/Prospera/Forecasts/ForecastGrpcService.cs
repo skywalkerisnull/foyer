@@ -65,9 +65,20 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
         if (wanted is not null)
         {
             // Locked and read with the loan.
-            foreach (var offset in wanted.Offsets.BecomingOffset(db.Accounts.Local, clock.Today()).ToList())
+            var becoming = wanted.Offsets.BecomingOffset(db.Accounts.Local, clock.Today()).ToList();
+            var ids = becoming.Select(a => a.Id).ToList();
+            var answered = await db.BudgetAccounts.Where(a => ids.Contains(a.AccountId)).Select(a => a.AccountId).ToListAsync(ct);
+            foreach (var offset in becoming)
             {
-                changes.Record(RecordTypes.Account, offset.Id, "changed", [new("kind", offset.Kind.ToString(), nameof(AccountKind.Offset))]);
+                List<FieldChange> changed = [new("kind", offset.Kind.ToString(), nameof(AccountKind.Offset))];
+                // An offset account isn't in a budget unless someone says so, and linking it to a loan doesn't change what it is spent on.
+                if (OffsetPeriodsOf.StaysInBudget(offset, answered.Contains(offset.Id)))
+                {
+                    db.BudgetAccounts.Add(new() { AccountId = offset.Id, InBudget = true });
+                    changed.Add(new("in_budget", null, "Yes"));
+                }
+
+                changes.Record(RecordTypes.Account, offset.Id, "changed", changed);
                 offset.Kind = AccountKind.Offset;
             }
 

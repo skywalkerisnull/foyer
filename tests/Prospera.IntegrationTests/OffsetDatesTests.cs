@@ -412,5 +412,29 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
         Assert.Contains(await home.ChangesAsync(bank.Id), c => c.Fields.Any(f => f.Field == "kind" && f.NewValue == "Offset"));
         Assert.Equal([First + "account_id"], await RefusedAsync(other, Loan([Time(card)])));
         Assert.Equal([First + "from"], await RefusedAsync(other, Loan([Time(bank)])));
+        Assert.DoesNotContain(await home.ChangesAsync(bank.Id), c => c.Fields.Any(f => f.Field == "in_budget"));
+    }
+
+    /// <summary>An everyday account is in its budget unless someone says otherwise, and an offset isn't unless someone says so.</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task An_everyday_account_stays_in_its_budget_when_it_becomes_an_offset(bool? answered, bool stays)
+    {
+        var bank = await AddAsync(AccountKind.Transaction, "Pay account", 5_000_00);
+        // Saying yes to what is so already isn't kept, so this says no first.
+        foreach (var inBudget in answered is null ? [] : answered == true ? new[] { false, true } : [false])
+        {
+            await home.PutAsync<SetBudgetAccountResponse>($"/prospera/v1/budgets/accounts/{bank.Id}", new SetBudgetAccountRequest { InBudget = inBudget });
+        }
+
+        await SetAsync(loan, Loan([Time(bank)]));
+
+        Assert.Equal(AccountKind.Offset, (await home.AccountAsync(bank.Id)).Kind);
+        await using var scope = host.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+        Assert.Equal(stays, Assert.Single(await db.BudgetAccounts.Where(a => a.AccountId == Guid.Parse(bank.Id)).ToListAsync(TestContext.Current.CancellationToken)).InBudget);
+        Assert.Equal(answered is null, (await home.ChangesAsync(bank.Id)).Any(c => c.Fields.Any(f => f.Field == "in_budget") && c.Fields.Any(f => f.Field == "kind")));
     }
 }

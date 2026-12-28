@@ -29,11 +29,12 @@ public sealed class BudgetLines(ProsperaDbContext db)
     /// </summary>
     public static Guid? BudgetOf(AccountEntity account, bool? inBudget)
     {
-        // Without transactions there is no spending to see.
-        if (account.Source != BalanceSource.Transactions) return null;
-        if (!(inBudget ?? account.Kind is AccountKind.Transaction or AccountKind.CreditCard)) return null;
-        return OwnersOf(account);
+        return IsInBudget(account.Source, account.Kind, inBudget) ? OwnersOf(account) : null;
     }
+
+    /// <summary>Whether a budget spends the money of an account like this. Without transactions there is no spending to see.</summary>
+    public static bool IsInBudget(BalanceSource source, AccountKind kind, bool? inBudget) =>
+        source == BalanceSource.Transactions && (inBudget ?? kind is AccountKind.Transaction or AccountKind.CreditCard);
 
     /// <summary>The budget of an account's owners. They must be loaded.</summary>
     private static Guid OwnersOf(AccountEntity account) => account.Shares.Count == 1 ? account.Shares[0].PersonId : BudgetEntity.JointId;

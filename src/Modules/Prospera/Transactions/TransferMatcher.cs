@@ -47,6 +47,30 @@ public static class TransferMatcher
         ];
     }
 
+    /// <summary>
+    /// As many of the suggestions as can be right at once, each transaction in one at most. Of two equal amounts out and two in, which went where can't be
+    /// told, but there were two transfers; of two out and one in, one.
+    /// </summary>
+    public static IReadOnlyList<Suggestion> Most(IReadOnlyList<Suggestion> suggestions)
+    {
+        var byOut = suggestions.ToLookup(s => s.OutId);
+        var taken = new Dictionary<Guid, Suggestion>();
+        foreach (var one in suggestions.Select(s => s.OutId).Distinct()) Place(one, []);
+        return [.. taken.Values];
+
+        bool Place(Guid id, HashSet<Guid> tried)
+        {
+            foreach (var each in byOut[id])
+            {
+                if (!tried.Add(each.InId) || (taken.TryGetValue(each.InId, out var had) && !Place(had.OutId, tried))) continue;
+                taken[each.InId] = each;
+                return true;
+            }
+
+            return false;
+        }
+    }
+
     /// <summary>The suggestions that share transactions, together: every one is in one group.</summary>
     public static IReadOnlyList<SuggestionGroup> Groups(IEnumerable<Suggestion> suggestions)
     {
