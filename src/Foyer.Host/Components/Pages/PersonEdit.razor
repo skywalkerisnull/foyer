@@ -1,5 +1,6 @@
 @page "/people/new"
 @page "/people/{Id:guid}"
+@using System.Globalization
 @attribute [Authorize(Policy = Policies.Adult)]
 @inject HomeClient Api
 @inject NavigationManager Nav
@@ -25,6 +26,16 @@
                     }
                     <p class="n">Whether they count as an adult in Foyer comes from their sign-in, not from this.</p>
                 </fieldset>
+                <div class="field">
+                    <label for="born">Year they were born, if you like</label>
+                    <input class="box" id="born" name="Form.BirthYear" value="@Form.BirthYear" inputmode="numeric" maxlength="4" autocomplete="off" aria-invalid="@(Error("birth_year") is null ? null : "true")" aria-describedby="born-error" />
+                    <p class="wrong" id="born-error">@Error("birth_year")</p>
+                </div>
+                @if (person is not { HasSignIn: true })
+                {
+                    <label class="pick"><input type="checkbox" name="Form.NeverSignsIn" value="true" checked="@Form.NeverSignsIn" />They won't be signing in, like a baby</label>
+                    <p class="wrong">@Error("never_signs_in")</p>
+                }
                 <fieldset>
                     <legend>Colour</legend>
                     <div class="dots">
@@ -89,6 +100,8 @@
         public string? Name { get; set; }
         public int Role { get; set; }
         public int Colour { get; set; }
+        public string? BirthYear { get; set; }
+        public bool NeverSignsIn { get; set; }
     }
 
     [Parameter] public Guid? Id { get; set; }
@@ -131,14 +144,19 @@
             access = await Api.AccessAsync(person.Id, Context.RequestAborted);
         }
 
-        Form ??= person is null ? new Input { Role = 1, Colour = 0 } : new Input { Name = person.Name, Role = (int)person.Role, Colour = person.Colour };
+        Form ??= person is null ? new Input { Role = 1, Colour = 0 } : new Input { Name = person.Name, Role = (int)person.Role, Colour = person.Colour, BirthYear = person.BirthYear == 0 ? "" : person.BirthYear.ToString(CultureInfo.InvariantCulture), NeverSignsIn = person.NeverSignsIn };
     }
 
     private async Task SaveAsync()
     {
+        // What isn't a year is sent as one nobody was born in, so the answer says what's wrong.
+        var said = Form!.BirthYear?.Trim() ?? "";
+        var born = said.Length == 0 ? 0 : int.TryParse(said, NumberStyles.None, CultureInfo.InvariantCulture, out var year) && year > 0 ? year : -1;
+        var sent = new Person { Id = Id?.ToString() ?? "", Name = Form.Name ?? "", Role = (HouseholdRole)Form.Role, Colour = Form.Colour, BirthYear = born };
+        if (person is not { HasSignIn: true }) sent.NeverSignsIn = Form.NeverSignsIn;
         try
         {
-            await Api.SaveAsync(new Person { Id = Id?.ToString() ?? "", Name = Form!.Name ?? "", Role = (HouseholdRole)Form.Role, Colour = Form.Colour }, Context.RequestAborted);
+            await Api.SaveAsync(sent, Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {

@@ -44,13 +44,12 @@ public static class Reminders
     }
 }
 
-public sealed class ReminderRound(TablinumDbContext db, INotifier notifier, HomeClock clock, Household household, ISettings settings)
+public sealed class ReminderRound(TablinumDbContext db, INotifier notifier, HomeClock clock, ISettings settings)
 {
     public async Task<int> RunAsync(CancellationToken ct)
     {
         var now = clock.Now;
         var (zone, today) = (clock.Zone, clock.Today);
-        var people = (await household.PeopleAsync(ct)).Where(p => p.Subject is not null).ToDictionary(p => p.Subject!, p => p.Id);
         // Nobody is given longer than this.
         var last = today.AddDays(NotificationLead.MaxDays + 1);
         var sent = 0;
@@ -84,8 +83,8 @@ public sealed class ReminderRound(TablinumDbContext db, INotifier notifier, Home
 
         return sent;
 
-        // One whose job it is and who has gone isn't replaced by everybody.
-        IEnumerable<Listener> Whose(IReadOnlyList<Listener> all, Guid? person) => person is null ? all : all.Where(l => people.GetValueOrDefault(l.Subject) == person);
+        // One whose job it is and who has gone, or has it off, isn't replaced by everybody.
+        IEnumerable<Listener> Whose(IReadOnlyList<Listener> all, Guid? person) => person is null ? all : all.Where(l => l.PersonId == person);
 
         // Remembered by the day it's for, so choosing another lead doesn't say it twice.
         async Task<bool> SendAsync(NotificationKind kind, Listener to, string about, DateOnly due, Notice notice) =>

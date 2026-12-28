@@ -381,30 +381,6 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Potager.Data.HomePerson", b =>
-            {
-                b.Property<Guid>("Id")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("id");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasColumnType("text")
-                    .HasColumnName("name");
-
-                b.Property<string>("Subject")
-                    .HasColumnType("text")
-                    .HasColumnName("subject");
-
-                b.HasKey("Id");
-
-                b.ToTable("people", "home", t =>
-                    {
-                        t.ExcludeFromMigrations();
-                    });
-            });
-
         modelBuilder.Entity("Potager.Data.JobTickEntity", b =>
             {
                 b.Property<short>("Kind")
@@ -500,6 +476,21 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("MovedBy", "MovedAt");
 
                 b.ToTable("map_moves", "potager");
+            });
+
+        modelBuilder.Entity("Potager.Data.PersonRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.HasKey("Id");
+
+                b.ToTable("people", "home", t =>
+                    {
+                        t.ExcludeFromMigrations();
+                    });
             });
 
         modelBuilder.Entity("Potager.Data.PlantEntity", b =>
@@ -1095,14 +1086,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
-                b.HasOne("Potager.Data.HomePerson", "Person")
+                b.HasOne("Potager.Data.PersonRow", null)
                     .WithMany()
                     .HasForeignKey("FilledBy")
                     .OnDelete(DeleteBehavior.SetNull);
 
                 b.Navigation("Bed");
-
-                b.Navigation("Person");
             });
 
         modelBuilder.Entity("Potager.Data.FillNoticeEntity", b =>
@@ -1116,7 +1105,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Potager.Data.HarvestEntity", b =>
             {
-                b.HasOne("Potager.Data.HomePerson", "Person")
+                b.HasOne("Potager.Data.PersonRow", null)
                     .WithMany()
                     .HasForeignKey("PickedBy")
                     .OnDelete(DeleteBehavior.SetNull);
@@ -1132,8 +1121,6 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("PlantingId")
                     .OnDelete(DeleteBehavior.SetNull);
 
-                b.Navigation("Person");
-
                 b.Navigation("Plant");
 
                 b.Navigation("Planting");
@@ -1141,12 +1128,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Potager.Data.JobTickEntity", b =>
             {
-                b.HasOne("Potager.Data.HomePerson", "Person")
+                b.HasOne("Potager.Data.PersonRow", null)
                     .WithMany()
                     .HasForeignKey("DoneBy")
                     .OnDelete(DeleteBehavior.SetNull);
-
-                b.Navigation("Person");
             });
 
         modelBuilder.Entity("Potager.Data.MapMoveEntity", b =>
@@ -1162,15 +1147,13 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
-                b.HasOne("Potager.Data.HomePerson", "Person")
+                b.HasOne("Potager.Data.PersonRow", null)
                     .WithMany()
                     .HasForeignKey("MovedBy")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
                 b.Navigation("Bed");
-
-                b.Navigation("Person");
             });
 
         modelBuilder.Entity("Potager.Data.PlantingEntity", b =>
@@ -1207,7 +1190,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Potager.Data.SeedPacketEntity", b =>
             {
-                b.HasOne("Potager.Data.HomePerson", "Person")
+                b.HasOne("Potager.Data.PersonRow", null)
                     .WithMany()
                     .HasForeignKey("AddedBy")
                     .OnDelete(DeleteBehavior.SetNull);
@@ -1222,8 +1205,6 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("SavedFrom")
                     .OnDelete(DeleteBehavior.SetNull);
-
-                b.Navigation("Person");
 
                 b.Navigation("Plant");
 

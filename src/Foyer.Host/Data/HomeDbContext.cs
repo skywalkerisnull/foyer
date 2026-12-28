@@ -8,6 +8,9 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public const string Schema = "home";
 
     public DbSet<PersonEntity> People => Set<PersonEntity>();
+    public DbSet<HouseholdEntity> Households => Set<HouseholdEntity>();
+    public DbSet<MembershipEntity> Memberships => Set<MembershipEntity>();
+    public DbSet<SignInEntity> SignIns => Set<SignInEntity>();
     public DbSet<PartEntity> Parts => Set<PartEntity>();
 
     public DbSet<PersonAccessEntity> PersonAccess => Set<PersonAccessEntity>();
@@ -52,10 +55,54 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(p => p.SignedInAsAdult).HasColumnName("signed_in_as_adult");
             e.Property(p => p.TimeZone).HasColumnName("time_zone").HasMaxLength(64);
             e.Property(p => p.DeviceZone).HasColumnName("device_zone").HasMaxLength(64);
+            e.Property(p => p.BirthYear).HasColumnName("birth_year");
+            // With a default: the version before still adds people while this one starts.
+            e.Property(p => p.NeverSignsIn).HasColumnName("never_signs_in").HasDefaultValue(false);
             e.Property(p => p.CreatedAt).HasColumnName("created_at");
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(p => p.NameKey).IsUnique();
             e.HasIndex(p => p.Subject).IsUnique();
+        });
+        model.Entity<HouseholdEntity>(e =>
+        {
+            e.ToTable("households");
+            e.HasKey(h => h.Id);
+            e.Property(h => h.Id).HasColumnName("id");
+            e.Property(h => h.Name).HasColumnName("name").HasMaxLength(60);
+            e.Property(h => h.CreatedAt).HasColumnName("created_at");
+        });
+        model.Entity<MembershipEntity>(e =>
+        {
+            e.ToTable("memberships", t => t.HasCheckConstraint("ck_memberships_kind", "kind IN (1, 2, 3)"));
+            e.HasKey(m => new { m.HouseholdId, m.PersonId });
+            e.Property(m => m.HouseholdId).HasColumnName("household_id");
+            e.Property(m => m.PersonId).HasColumnName("person_id");
+            e.Property(m => m.Kind).HasColumnName("kind");
+            e.Property(m => m.EndsOn).HasColumnName("ends_on");
+            e.Property(m => m.CreatedAt).HasColumnName("created_at");
+            e.Property(m => m.UpdatedAt).HasColumnName("updated_at");
+            e.HasIndex(m => m.PersonId);
+            e.HasOne<HouseholdEntity>().WithMany().HasForeignKey(m => m.HouseholdId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(m => m.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<SignInEntity>(e =>
+        {
+            e.ToTable("sign_ins");
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Id).HasColumnName("id");
+            e.Property(s => s.PersonId).HasColumnName("person_id");
+            e.Property(s => s.Issuer).HasColumnName("issuer").HasMaxLength(300);
+            e.Property(s => s.Subject).HasColumnName("subject").HasMaxLength(200);
+            e.Property(s => s.ObjectId).HasColumnName("object_id").HasMaxLength(200);
+            e.Property(s => s.Unconfirmed).HasColumnName("unconfirmed").HasDefaultValue(false);
+            e.Property(s => s.LinkedAt).HasColumnName("linked_at");
+            e.Property(s => s.LinkedBy).HasColumnName("linked_by").HasMaxLength(40);
+            // One each, as people.subject has room for one.
+            e.HasIndex(s => s.PersonId).IsUnique();
+            // Two whose issuer isn't known yet can't have the same subject either.
+            e.HasIndex(s => new { s.Issuer, s.Subject }).IsUnique().AreNullsDistinct(false);
+            e.HasIndex(s => new { s.Issuer, s.ObjectId }).IsUnique().HasFilter("object_id IS NOT NULL");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<PersonAccessEntity>(e =>
         {
@@ -567,8 +614,50 @@ public sealed class PersonEntity
     public string? TimeZone { get; set; }
     /// <summary>Where their browser last was.</summary>
     public string? DeviceZone { get; set; }
+    /// <summary>The year alone: nobody is asked for a birthday.</summary>
+    public short? BirthYear { get; set; }
+    /// <summary>Someone who won't be signing in, such as a baby: no sign-in is ever linked to them.</summary>
+    public bool NeverSignsIn { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>A home. There's one (ADR-0014).</summary>
+public sealed class HouseholdEntity
+{
+    public Guid Id { get; set; }
+    public required string Name { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>Someone's place in a household. Written beside <see cref="PersonEntity"/>; what they may do still comes from their sign-in.</summary>
+public sealed class MembershipEntity
+{
+    public const short Adult = 1, Child = 2, Guest = 3;
+    public Guid HouseholdId { get; set; }
+    public Guid PersonId { get; set; }
+    public short Kind { get; set; }
+    /// <summary>The last day of it. Null while it lasts.</summary>
+    public DateOnly? EndsOn { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>The sign-in someone is known by. <see cref="PersonEntity.Subject"/> always says the same subject.</summary>
+public sealed class SignInEntity
+{
+    public Guid Id { get; set; }
+    public Guid PersonId { get; set; }
+    /// <summary>The provider that vouches for it. Null for one from before this was kept, until it's next used.</summary>
+    public string? Issuer { get; set; }
+    public required string Subject { get; set; }
+    /// <summary>Entra's "oid", which stays the same when Foyer is registered afresh and the subject doesn't. Null when the provider gives none.</summary>
+    public string? ObjectId { get; set; }
+    /// <summary>They said who they were themselves, and no adult has confirmed it.</summary>
+    public bool Unconfirmed { get; set; }
+    public DateTimeOffset LinkedAt { get; set; }
+    /// <summary>The adult who linked it, by name so it outlives them. Null when it linked itself.</summary>
+    public string? LinkedBy { get; set; }
 }
 
 /// <summary>What an adult has said of one person. Without a row, the part's own starting point holds.</summary>

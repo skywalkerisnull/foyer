@@ -9,7 +9,7 @@ using Npgsql;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PeopleGrpcService(HomeDbContext db, LettingIn letting, TimeProvider clock) : PeopleService.PeopleServiceBase
+public sealed class PeopleGrpcService(HomeDbContext db, LettingIn letting, HouseholdRecords records, TimeProvider clock) : PeopleService.PeopleServiceBase
 {
     public override async Task<ListPeopleResponse> ListPeople(ListPeopleRequest request, ServerCallContext context)
     {
@@ -28,6 +28,7 @@ public sealed class PeopleGrpcService(HomeDbContext db, LettingIn letting, TimeP
         Apply(entity, request.Person);
         if (entity.Colour == 0) entity.Colour = PeopleRules.NextColour(await db.People.Select(p => p.Colour).ToListAsync(context.CancellationToken));
         db.People.Add(entity);
+        await records.WriteAsync(entity, null, context.CancellationToken);
         await SaveAsync(entity.Name, context.CancellationToken);
         return new CreatePersonResponse { Person = ToContract(entity, Me(context)) };
     }
@@ -39,6 +40,7 @@ public sealed class PeopleGrpcService(HomeDbContext db, LettingIn letting, TimeP
         var colour = entity.Colour;
         Apply(entity, request.Person);
         if (entity.Colour == 0) entity.Colour = colour;
+        await records.WriteAsync(entity, null, context.CancellationToken);
         await SaveAsync(entity.Name, context.CancellationToken);
         return new UpdatePersonResponse { Person = ToContract(entity, Me(context)) };
     }
@@ -68,11 +70,17 @@ public sealed class PeopleGrpcService(HomeDbContext db, LettingIn letting, TimeP
         if (name.Length is 0 or > PeopleRules.NameMax) errors["name"] = name.Length == 0 ? "Enter a name." : $"Use {PeopleRules.NameMax} characters or fewer.";
         if (input?.Role is not (HouseholdRole.Adult or HouseholdRole.Child)) errors["role"] = "Choose adult or child.";
         if (input?.Colour is < 0 or > PeopleRules.Colours) errors["colour"] = "Choose one of the colours.";
+        // Next year too: it may have begun here and not yet by the server's clock.
+        if (input is { HasBirthYear: true } && !PeopleRules.IsBirthYear(input.BirthYear, clock.GetUtcNow().Year + 1)) errors["birth_year"] = "Enter the year they were born, like 2019.";
+        if (input is { HasNeverSignsIn: true, NeverSignsIn: true } && entity.Subject is not null) errors["never_signs_in"] = $"{entity.Name} signs in already.";
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
         entity.Name = name;
         entity.NameKey = PeopleRules.NameKey(name);
         entity.Role = (short)input!.Role;
         entity.Colour = (short)input.Colour;
+        // Said nothing about, they stay as they are.
+        if (input.HasBirthYear) entity.BirthYear = input.BirthYear == 0 ? null : (short)input.BirthYear;
+        if (input.HasNeverSignsIn) entity.NeverSignsIn = input.NeverSignsIn;
         entity.UpdatedAt = clock.GetUtcNow();
     }
 
@@ -91,5 +99,6 @@ public sealed class PeopleGrpcService(HomeDbContext db, LettingIn letting, TimeP
     private static Person ToContract(PersonEntity p, string? me) => new()
     {
         Id = p.Id.ToString(), Name = p.Name, Role = (HouseholdRole)p.Role, Colour = p.Colour, HasSignIn = p.Subject is not null, IsMe = p.Subject is not null && p.Subject == me,
+        BirthYear = p.BirthYear ?? 0, NeverSignsIn = p.NeverSignsIn,
     };
 }
