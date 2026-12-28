@@ -84,7 +84,7 @@
             var (into, outOf, loans, unsortedIn, unsortedOut) = FlowText.Totals(flow);
             if (flow.Accounts.FirstOrDefault(a => a.AccountId == flow.Followed?.AccountId) is { } own)
             {
-                <p class="flow-totals"><strong>@MoneyText.Format(own.InCents)</strong> came into @own.Name and <strong>@MoneyText.Format(own.OutCents)</strong> left it. Where that went to another of your accounts, it is followed on from there.</p>
+                <p class="flow-totals"><strong>@MoneyText.Format(own.InCents)</strong> came into @own.Name and <strong>@MoneyText.Format(own.OutCents)</strong> left it.@FlowText.WentOn(flow)</p>
             }
             else
             {
@@ -172,7 +172,7 @@
     private bool IsFollowing => Followed.Length > 0;
     private bool IsWhatHappened => !IsPlanned && !IsByCategory;
     /// <summary>Those with transactions of their own that are open, or that something moved through then.</summary>
-    private IReadOnlyList<Account> Choices => [.. names!.Accounts.Where(a => a.Source == BalanceSource.Transactions && (a.ClosedOn is null || a.Id == Followed || flow!.Accounts.Any(f => f.AccountId == a.Id)))];
+    private IReadOnlyList<Account> Choices => [.. names!.Accounts.Where(a => a.Source == BalanceSource.Transactions && (!a.OnlyAName || a.Id == Followed) && (a.ClosedOn is null || a.Id == Followed || flow!.Accounts.Any(f => f.AccountId == a.Id)))];
     private bool IsByCategory => View == FlowText.Categories;
     private string Url(string pay, Google.Type.Date? date) => FlowText.Url(pay, date, IsPlanned, IsByCategory, Followed);
     private bool IsPlanned => View == PlannedView.Name;
