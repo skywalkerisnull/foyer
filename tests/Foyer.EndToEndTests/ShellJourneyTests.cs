@@ -409,7 +409,7 @@ public class ShellJourneyTests(Services services, Browser browser)
                 await page.EvaluateAsync("document.fonts.ready");
                 foreach (var menu in new[] { null, "#switcher", "#me" })
                 {
-                    if (menu is not null) await page.Locator(menu + " summary").ClickAsync();
+                    if (menu is not null) await page.Locator(menu + " > summary").ClickAsync();
                     // Only what can be pressed, and not links inside a sentence or a heading's row.
                     var found = await page.EvaluateAsync<string[]>("""
                         () => { const out = []; const m = document.querySelector('main');
