@@ -63,6 +63,8 @@
                 m.HasTemperatureC ? "temperature" : "", m.HasWeightKg ? "weight" : "", m.HasLengthCm ? "length" : "", m.HasHeadCm ? "head" : ""))
             .Concat((await doses).Doses.Select(d => new Row("dose", EntryKind.Dose, d.Id, "Medicine", d.Time, d.MedicineName, d.Notes, "medicine")))
             .Concat((await feeds).Feeds.Where(f => f.Notes.Length > 0).Select(f => new Row("feed", EntryKind.Feed, f.Id, "Feed", f.Time, Words.Of(f), f.Notes)))
+            // Vitamin D ticked on a feed was given as much as a dose was. Among everything it would be most of the list.
+            .Concat((await feeds).Feeds.Where(f => f.VitaminD && kind == "medicine").Select(f => new Row("feed", EntryKind.Feed, f.Id, "Medicine", f.Time, "Vitamin D, with a feed", f.Notes, "medicine")))
             // One recorded with a feed has the same notes, and is there already.
             .Concat((await nappies).Nappies.Where(n => n.Notes.Length > 0 && !n.WithFeed).Select(n => new Row("nappy", EntryKind.Nappy, n.Id, "Nappy", n.Time, Words.Of(n), n.Notes)));
         rows = [.. all.Where(r => kind.Length == 0 || (kind == "notes" ? r.Notes.Length > 0 : r.Of.Contains(kind))).OrderByDescending(r => r.Time.ToDateTime())];

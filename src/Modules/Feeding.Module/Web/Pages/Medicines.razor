@@ -15,7 +15,7 @@
         </div>
         @if (said is not null)
         {
-            <div class="done" role="status"><Icon Name="@(Done == "taken" ? "bell" : "check")" /><span>@said</span>
+            <div class="done" role="status"><Icon Name="@(Done is "taken" or "rules" ? "bell" : "check")" /><span>@said</span>
                 @if (undo is { } gone)
                 {
                     @Restore(gone, "Undo")
@@ -82,7 +82,7 @@
                         }
                         @if (lately.Count > Most)
                         {
-                            <div class="btns"><a class="btn" href="/feeding/observations?kind=medicine">All of them</a></div>
+                            <div class="btns"><a class="btn" href="/feeding/observations?kind=medicine">Every dose in 90 days</a></div>
                         }
                     </details>
                 }
@@ -131,7 +131,7 @@
     {
         version = Live.Version;
         if (Done?.Split('-') is ["deleted", "medicine", var id] && int.TryParse(id, out var gone)) (said, undo) = ("Medicine deleted", gone);
-        else said = Done switch { "saved" => "Saved", "restored" => "Restored", "stopped" => "No longer given", "started" => "Being given again", "taken" => "There's another called that now, so it wasn't restored", _ => null };
+        else said = Done switch { "saved" => "Saved", "restored" => "Restored", "stopped" => "No longer given", "started" => "Being given again", "rules" => "Not changed. Open it first: its rules need putting right", "taken" => "There's another called that now, so it wasn't restored", _ => null };
         var ct = Context.RequestAborted;
         var from = LocalTimes.StartOf(Home.Today.AddDays(1 - Days), Home.Zone);
         var (doses, asked) = (Api.SinceAsync<ListDosesResponse>("doses", from, ct), Api.VitaminDAsync(Home.Zone.Id, ct));

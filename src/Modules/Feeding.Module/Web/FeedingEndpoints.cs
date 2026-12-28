@@ -85,6 +85,11 @@ internal static class FeedingEndpoints
                 {
                     // Its rules were changed just then: those stay.
                 }
+                catch (ApiValidationException)
+                {
+                    // Today's app takes rules that aren't taken here. Its own page says which.
+                    return Results.LocalRedirect("/feeding/medicines?done=rules");
+                }
             }
         });
         routes.MapPost("/foods/{kind:regex(^(food|recipe)$)}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, CancellationToken ct) =>

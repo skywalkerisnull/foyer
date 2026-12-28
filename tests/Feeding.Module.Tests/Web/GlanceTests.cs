@@ -238,4 +238,76 @@ public class GlanceTests(Containers containers)
         using (await browser.SubmitAsync(today, "undo")) { }
         Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
     }
+
+    private static async Task RunAsync(FeedingApp app, string sql)
+    {
+        await using var data = Npgsql.NpgsqlDataSource.Create(app.Tables);
+        await using var command = data.CreateCommand(sql);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+
+    [Fact]
+    public async Task More_doesnt_wait_for_a_figure_that_wont_come()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        await using var data = Npgsql.NpgsqlDataSource.Create(app.Tables);
+        await using var holding = await data.OpenConnectionAsync(Ct);
+        await using var held = await holding.BeginTransactionAsync(Ct);
+        await using (var hold = new Npgsql.NpgsqlCommand("LOCK TABLE \"Events\" IN ACCESS EXCLUSIVE MODE", holding, held)) await hold.ExecuteNonQueryAsync(Ct);
+        var asked = System.Diagnostics.Stopwatch.StartNew();
+        var words = Browsing.Words(await browser.PageAsync("/feeding/more"));
+        Assert.InRange(asked.Elapsed.TotalSeconds, 0, 10);
+        Assert.Contains("Events Firsts, falls, illnesses and appointments", words);
+        Assert.Contains("Medicines None yet", words);
+    }
+
+    [Fact]
+    public async Task Every_dose_of_vitamin_d_is_where_the_list_leads()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Vitamin D", IntervalHours = 20, Active = true });
+        for (var day = 1; day <= 11; day++) await api.PostAsync<Feed>("feeds", new Feed { Breast = true, VitaminD = true, Time = On(day, 9) });
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = On(1, 12) });
+        Assert.Contains("href=\"/feeding/observations?kind=medicine\"", await browser.PageAsync("/feeding/medicines"));
+        var words = Browsing.Words(await browser.PageAsync("/feeding/observations?kind=medicine"));
+        Assert.Contains("11 in the last 90 days", words);
+        Assert.Contains("Medicine: Vitamin D, with a feed", words);
+        // Among everything they'd be most of it.
+        Assert.Contains("0 in the last 90 days", Browsing.Words(await browser.PageAsync("/feeding/observations")));
+    }
+
+    [Fact]
+    public async Task One_from_todays_app_is_stopped_or_says_why_not()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        // Today's app lets two have the same name, and any number of hours.
+        await RunAsync(app, """
+            INSERT INTO "Medicines" ("Name", "IntervalHours", "IsActive", "SortOrder", "CreatedAt", "IsDeleted")
+            VALUES ('Panadol', 4, true, 1, now(), false), ('panadol', 6, true, 2, now(), false), ('Odd one', 1000, true, 3, now(), false);
+            """);
+        var all = (await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines;
+        var page = await browser.PageAsync("/feeding/medicines");
+        using (var stopped = await browser.SubmitAsync(page, $"given-{all[1].Id}")) Assert.EndsWith("?done=stopped", stopped.Headers.Location!.ToString());
+        using var odd = await browser.SubmitAsync(page, $"given-{all[2].Id}");
+        Assert.Equal(HttpStatusCode.Redirect, odd.StatusCode);
+        Assert.Contains("Not changed", Browsing.Words(await browser.PageAsync(odd.Headers.Location!.ToString())));
+        Assert.Equal([true, false, true], (await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines.Select(m => m.Active));
+        // Another still can't take a name that's in use.
+        all[2].Name = "Panadol";
+        all[2].IntervalHours = 4;
+        Assert.Contains("name", await api.RefusedAsync(HttpMethod.Put, $"medicines/{all[2].Id}", all[2]));
+    }
+
+    [Fact]
+    public async Task With_no_medicine_to_give_the_form_leads_to_adding_one()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        Assert.Contains("href=\"/feeding/medicines/new\"", await browser.PageAsync("/feeding/log/dose"));
+        await AccessTests.LeaveAsync(app, browser, "feeding.log");
+        Assert.DoesNotContain("href=\"/feeding/medicines/new\"", await browser.PageAsync("/feeding/log/dose"));
+    }
 }
