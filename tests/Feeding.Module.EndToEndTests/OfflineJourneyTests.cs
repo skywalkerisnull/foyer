@@ -345,6 +345,19 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await page.GotoAsync(app.Address + "feeding/log/solids?baby=1");
         await page.Locator("nav.kids").GetByRole(AriaRole.Link, new() { Name = "Jay" }).ClickAsync();
         await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{second}");
+
+        // With no signal the other's open, as theirs, and there's none for the one it's off for.
+        visit.Away = true;
+        await app.GoAsync();
+        foreach (var kind in (string[])["solids", "reaction"])
+        {
+            await page.GotoAsync(app.Address + $"feeding/log/{kind}?baby=1");
+            await Expect(page.Locator("nav.kids [aria-current]")).ToHaveTextAsync("Wren");
+            Assert.Equal("1", await page.Locator("#main form [name=baby]").First.InputValueAsync());
+            await page.GotoAsync(app.Address + $"feeding/log/{kind}?baby={second}");
+            await Expect(page.Locator("html[data-offline]")).ToHaveCountAsync(1);
+            await Expect(page.Locator("form [name=baby]")).ToHaveCountAsync(0);
+        }
     }
 
     /// <summary>A meal kept for one, and then the reaction to it: never on a form that's another's.</summary>
