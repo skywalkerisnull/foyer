@@ -163,6 +163,10 @@ message Plant {
   string months_for = 18;
   // Output only. Set when we've no source for this plant's months in the climate they're for: "We couldn't check these months…".
   string months_says = 19;
+  // It needs something to climb.
+  bool climbs = 21;
+  // How tall it grows, 1 to 2000. Zero when it isn't known.
+  int32 height_cm = 22;
 }
 
 message ListPlantsRequest {}

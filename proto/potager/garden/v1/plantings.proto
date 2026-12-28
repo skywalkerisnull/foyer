@@ -131,6 +131,12 @@ message Planting {
   repeated string warnings = 24;
   // Its place in words: "north end", "south-west corner", "middle", "all of it". Empty when it isn't said. Output only.
   string where = 25;
+  // What it climbs. Left out of an update, it stays as it is; empty is nothing.
+  optional string support_id = 27;
+  // What that's called. Output only.
+  string support_name = 28;
+  // It climbs, it's past being a seedling in a tray, and it has nothing to climb. Output only, while it's growing.
+  bool needs_support = 29;
 }
 
 message ListPlantingsRequest {

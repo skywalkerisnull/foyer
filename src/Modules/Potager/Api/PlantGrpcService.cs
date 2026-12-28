@@ -247,6 +247,8 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         plant.Frost = (short)said.Frost;
         plant.SowEveryDays = problems.Number(said.SowEveryDays, "sow_every_days", 365);
         plant.MinSoilC = problems.Number(said.MinSoilC, "min_soil_c", 40);
+        plant.Climbs = said.Climbs;
+        plant.HeightCm = problems.Number(said.HeightCm, "height_cm", 2000);
         plant.Note = problems.Text(said.Note, "note", LongestNote);
         plant.Source = problems.Text(said.Source, "source", LongestSource);
         problems.Throw();
@@ -266,7 +268,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         {
             Id = p.Id.ToString(), Name = p.Name, Chosen = p.Chosen, Start = (Start)p.Start, SowFrom = p.SowFrom ?? 0, SowTo = p.SowTo ?? 0, DaysFrom = p.DaysFrom ?? 0, DaysTo = p.DaysTo ?? 0,
             SpacingFromCm = p.SpacingFromCm ?? 0, SpacingToCm = p.SpacingToCm ?? 0, Note = p.Note, Source = p.Source, SeedKeepsYears = p.SeedKeepsYears ?? 0, Family = (Family)p.Family,
-            Frost = (Frost)p.Frost, SowEveryDays = p.SowEveryDays ?? 0, MinSoilC = p.MinSoilC ?? 0,
+            Frost = (Frost)p.Frost, SowEveryDays = p.SowEveryDays ?? 0, MinSoilC = p.MinSoilC ?? 0, Climbs = p.Climbs, HeightCm = p.HeightCm ?? 0,
             MonthsFor = window is null ? "" : PlantMonths.Name(whose), MonthsSays = PlantMonths.Unchecked(window, whose, months.Of[p.Key ?? ""]),
         };
     }

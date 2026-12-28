@@ -3,7 +3,7 @@ namespace Potager.Rules;
 /// <summary>What homes would sensibly have otherwise about when to plant (docs/adr/0019).</summary>
 public static class GardenSettings
 {
-    private const string Section = "Potager:", Group = "When to plant";
+    private const string Section = "Potager:", Group = "When to plant", Supports = "Supports and shade";
 
     public static readonly Setting<int> SowSoon = Setting.Number("potager.sow_soon", Section + nameof(SowSoon), "How far ahead is soon, in days",
         "What can be sown within this is shown as coming up, and its seeds are on the list to buy.", 42, 7, 90) with { Group = Group, Needs = PotagerPolicies.Plan };
@@ -24,5 +24,17 @@ public static class GardenSettings
     public static readonly Setting<DayOfWeek> PlantingDay = Setting.Weekday("potager.planting_day", Section + nameof(PlantingDay), "The day to hear what can go in",
         "Once a week, when there's something new. Each person chooses the time.", DayOfWeek.Saturday) with { Group = Group, Needs = PotagerPolicies.Plan };
 
-    public static IReadOnlyList<Setting> All { get; } = [SowSoon, RotationRest, FrostBelow, FrostAhead, TrayWeeks, PlantingDay];
+    public const string Off = "off", Today = "today", Midwinter = "midwinter";
+
+    public static readonly Setting<string> ShadeDay = Setting.Choice("potager.shade_day", Section + nameof(ShadeDay), "Shade on the map", "Where what's climbing throws its shadow at midday. It's longest on the shortest day.", Today,
+        [(Off, "Not shown"), (Today, "As it is today"), (Midwinter, "At midwinter")]) with { Group = Supports, Needs = PotagerPolicies.Plan };
+
+    /// <summary>Ours, and not a source's: ties and stakes differ, and so do gardens.</summary>
+    public static readonly Setting<int> WindKmh = Setting.Number("potager.wind_kmh", Section + nameof(WindKmh), "Wind is strong from, in km/h",
+        "By the forecast's gusts, when something's climbing.", 60, 30, 120) with { Group = Supports, Needs = PotagerPolicies.Plan };
+
+    public static readonly Setting<int> WindAhead = Setting.Number("potager.wind_ahead", Section + nameof(WindAhead), "How far ahead to look for wind, in hours",
+        "Long enough to tie things up in daylight.", 24, 6, 72) with { Group = Supports, Needs = PotagerPolicies.Plan };
+
+    public static IReadOnlyList<Setting> All { get; } = [SowSoon, RotationRest, FrostBelow, FrostAhead, TrayWeeks, PlantingDay, ShadeDay, WindKmh, WindAhead];
 }

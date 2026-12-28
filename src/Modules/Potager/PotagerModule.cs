@@ -40,6 +40,7 @@ public sealed class PotagerModule : IModule, IHasCard
         services.AddScoped<Boxes>();
         services.AddScoped<GardenConditions>();
         services.AddScoped<Frosts>();
+        services.AddScoped<Supports>();
         services.AddScoped<ReadyNotices>();
         services.AddScoped<FillNotices>();
         services.AddScoped<FrostNotices>();
@@ -59,6 +60,7 @@ public sealed class PotagerModule : IModule, IHasCard
         routes.MapGrpcService<PlantGrpcService>();
         routes.MapGrpcService<PlantingGrpcService>();
         routes.MapGrpcService<SeedGrpcService>();
+        routes.MapGrpcService<SupportGrpcService>();
         routes.MapGrpcService<JobGrpcService>();
         routes.MapGrpcService<WickingGrpcService>();
         routes.MapGrpcService<HarvestGrpcService>();
