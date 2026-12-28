@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using Foyer.Host.Parts;
 using Foyer.Host.Calendar;
 using Foyer.Host.Home;
 using Foyer.Contracts.Home.V1;
@@ -275,23 +277,25 @@ public sealed class CalendarGridTests
         Assert.Contains("--p2", one.Colours);
     }
 
-    /// <summary>It's read each time, so changing it needs no restart. Something it can't be is Monday.</summary>
-    [Fact]
-    public async Task Weeks_start_on_what_the_household_chose()
+    /// <summary>It's read each time, so changing it needs no restart. Someone who hasn't chosen has the household's, and something it can't be is Monday.</summary>
+    [Fact, Foyer.Tests.Setting("home.week_starts")]
+    public async Task Weeks_start_on_what_was_chosen()
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
-        IWeeks weeks = new HouseWeeks(configuration);
-        Assert.Equal(DayOfWeek.Monday, weeks.Home);
-        foreach (var (value, name) in HouseWeeks.Setting.Choices!)
+        var reader = new SettingsReader(new ModuleSet([], new ConfigurationBuilder().Build()));
+        IWeeks weeks = new HouseWeeks(reader);
+        ClaimsPrincipal robin = new(new ClaimsIdentity([new("sub", "robin")])), juno = new(new ClaimsIdentity([new("sub", "juno")]));
+        var id = Guid.CreateVersion7();
+        async Task HasAsync(string? home, string? own, DayOfWeek homes, DayOfWeek theirs)
         {
-            configuration[HouseWeeks.Key] = value;
-            Assert.Equal(name, weeks.Home.ToString());
-            // A person's is the household's, until they can choose their own.
-            Assert.Equal(weeks.Home, await weeks.OfAsync(new(), TestContext.Current.CancellationToken));
+            var rows = new List<KeptSetting> { new(HouseWeeks.Setting.Id, From.Household, null, "", new(home)), new(HouseWeeks.Setting.Id, From.Person, id, "", new(own)) };
+            reader.TakeUp(new(rows, new Dictionary<string, Guid> { ["robin"] = id }));
+            Assert.Equal((homes, theirs, homes, homes), (weeks.Home, await weeks.OfAsync(robin, TestContext.Current.CancellationToken), await weeks.OfAsync(juno, TestContext.Current.CancellationToken), await weeks.OfAsync(new(), TestContext.Current.CancellationToken)));
         }
 
-        Assert.Equal(7, HouseWeeks.Setting.Choices!.Count);
-        configuration[HouseWeeks.Key] = "Someday";
         Assert.Equal(DayOfWeek.Monday, weeks.Home);
+        Assert.Equal(System.Enum.GetNames<DayOfWeek>().Order(), HouseWeeks.Setting.Choices!.Select(c => c.Value).Order());
+        foreach (var day in System.Enum.GetValues<DayOfWeek>()) await HasAsync(day.ToString(), null, day, day);
+        await HasAsync("Saturday", "Sunday", DayOfWeek.Saturday, DayOfWeek.Sunday);
+        await HasAsync("Someday", "Someday", DayOfWeek.Monday, DayOfWeek.Monday);
     }
 }

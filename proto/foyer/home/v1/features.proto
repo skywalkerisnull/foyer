@@ -47,6 +47,8 @@ message Feature {
   // Who last changed it and when. Left out when nobody has.
   string changed_by = 11;
   google.protobuf.Timestamp changed_at = 12;
+  // Whoever runs Foyer has settled it, so it can't be changed here.
+  bool fixed = 13;
 }
 
 message FeatureSubject {

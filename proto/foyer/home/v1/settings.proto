@@ -23,6 +23,40 @@ service SettingsService {
       response_body: "setting"
     };
   }
+
+  // Takes back what the household chose, so that it's what is usual again. Nothing happens when nothing was chosen.
+  rpc ResetSetting(ResetSettingRequest) returns (ResetSettingResponse) {
+    option (google.api.http) = {
+      post: "/v1/settings/{id}:reset"
+      body: "*"
+      response_body: "setting"
+    };
+  }
+
+  // Lists what the household has changed, the newest first: settings, features, which parts are on and for whom, which model answers,
+  // and who may be sent what. Nothing of a part that's closed to the caller but that it was turned on or off, and nothing of what
+  // someone chose for themselves.
+  rpc ListSettingChanges(ListSettingChangesRequest) returns (ListSettingChangesResponse) {
+    option (google.api.http) = {get: "/v1/setting-changes"};
+  }
+}
+
+// What each person decides for themselves, where the household lets people differ. A child may change their own, a few settings apart, and no assistant may.
+// Your time zone and your notifications have services of their own.
+service YourSettingsService {
+  // Lists what the caller may choose for themselves.
+  rpc ListYourSettings(ListYourSettingsRequest) returns (ListYourSettingsResponse) {
+    option (google.api.http) = {get: "/v1/people/me/settings"};
+  }
+
+  // Chooses for the caller only. INVALID_ARGUMENT when it can't have that value.
+  rpc UpdateYourSetting(UpdateYourSettingRequest) returns (UpdateYourSettingResponse) {
+    option (google.api.http) = {
+      put: "/v1/people/me/settings/{id}"
+      body: "*"
+      response_body: "setting"
+    };
+  }
 }
 
 enum SettingKind {
@@ -37,6 +71,32 @@ enum SettingKind {
   SETTING_KIND_TEXT = 4;
   // An IANA time zone, "Australia/Brisbane".
   SETTING_KIND_TIME_ZONE = 5;
+  // A length of time in whole seconds, least and most too.
+  SETTING_KIND_DURATION = 6;
+  // "17:00". Least and most are minutes from midnight.
+  SETTING_KIND_TIME_OF_DAY = 7;
+  // One of its choices, "Monday" to "Sunday".
+  SETTING_KIND_WEEKDAY = 8;
+  // In bytes, least and most too.
+  SETTING_KIND_SIZE = 9;
+  // All of its choices in an order, with commas between.
+  SETTING_KIND_ORDER = 10;
+  // Whole numbers with commas between, each from least to most.
+  SETTING_KIND_NUMBERS = 11;
+}
+
+// Where the value in force came from.
+enum SettingSource {
+  SETTING_SOURCE_UNSPECIFIED = 0;
+  // Nobody has said: what its part has it as.
+  SETTING_SOURCE_USUAL = 1;
+  // Another setting, which this one goes by until it's set.
+  SETTING_SOURCE_FOLLOWED = 2;
+  // The server's own files.
+  SETTING_SOURCE_FILES = 3;
+  // Whoever runs Foyer, on their page.
+  SETTING_SOURCE_PLATFORM = 4;
+  SETTING_SOURCE_HOUSEHOLD = 5;
 }
 
 message Setting {
@@ -47,16 +107,34 @@ message Setting {
   string title = 3;
   string description = 4;
   SettingKind kind = 5;
-  // What it is now.
+  // What it is now: what's in use.
   string value = 6;
   // What it is when nobody has chosen. Choosing this again leaves it to the part.
   string usual_value = 7;
+  // What may be chosen now, as are least and most: whoever runs Foyer may allow less than the setting could be.
   repeated SettingChoice choices = 8;
   int32 least = 9;
   int32 most = 10;
   // Who last changed it and when. Left out when nobody has.
   string changed_by = 11;
   google.protobuf.Timestamp changed_at = 12;
+  SettingSource source = 13;
+  // What the household chose. Left out when it hasn't. It isn't always what's in use: less may be allowed now than was then.
+  optional string chosen = 14;
+  // Whoever runs Foyer has settled it, so it can't be changed here.
+  bool fixed = 15;
+  // Among the few most people change.
+  bool everyday = 16;
+  // What it's listed under in its part. Often empty.
+  string group = 17;
+  // Whether each person may have their own instead of the household's.
+  bool for_each_person = 18;
+  // For one that's read only as Foyer starts: what it will be after that, when it isn't what it is now.
+  optional string after_restart = 19;
+  // Whether the caller may change it. Not when it's fixed, nor when they aren't allowed to do what it needs.
+  bool yours_to_change = 20;
+  // What the caller would have to be allowed to do, by the name it has on a person's page. Empty when they are.
+  string needs = 21;
 }
 
 message SettingChoice {
@@ -78,4 +156,79 @@ message UpdateSettingRequest {
 
 message UpdateSettingResponse {
   Setting setting = 1;
+}
+
+message ResetSettingRequest {
+  string id = 1;
+  // What the caller was shown as chosen. Given, it's INVALID_ARGUMENT when something else has been chosen since, so nobody's newer choice is taken back unseen.
+  optional string chosen = 2;
+}
+
+message ResetSettingResponse {
+  Setting setting = 1;
+}
+
+message ListSettingChangesRequest {
+  // One setting's or feature's alone, or everything when it's empty. One that isn't the caller's to see has no changes.
+  string id = 1;
+}
+
+message ListSettingChangesResponse {
+  // The newest hundred.
+  repeated PastChange changes = 1;
+}
+
+// One change, in words ready to show.
+message PastChange {
+  // The setting's or feature's id, "home.part:mise" for a part, "home.model:mise" for a choice of model, or "home.agreed:mise:..." for
+  // what a part may send to a company.
+  string id = 1;
+  // The part's id, or "home".
+  string part = 2;
+  string title = 3;
+  // Who or what it was changed for, when that isn't the household: a child's name, or "one of them" when it can't be had just now.
+  string subject = 4;
+  // What it was and what it became. Empty for what's usual.
+  string was = 5;
+  string became = 6;
+  // Empty when it isn't known: someone who has gone.
+  string changed_by = 7;
+  google.protobuf.Timestamp at = 8;
+}
+
+message YourSetting {
+  string id = 1;
+  // The part's id, or "home".
+  string part = 2;
+  string title = 3;
+  string description = 4;
+  SettingKind kind = 5;
+  // What it is for the caller now.
+  string value = 6;
+  // What the caller chose. Left out while they follow the household.
+  optional string chosen = 7;
+  // What it is for the household, and so for anyone who hasn't chosen.
+  string household = 8;
+  // What the caller may choose, which can be less than there is.
+  repeated SettingChoice choices = 9;
+  int32 least = 10;
+  int32 most = 11;
+  // Settled for everyone. What the caller chose is kept, and not used.
+  bool locked = 12;
+}
+
+message ListYourSettingsRequest {}
+
+message ListYourSettingsResponse {
+  repeated YourSetting settings = 1;
+}
+
+message UpdateYourSettingRequest {
+  string id = 1;
+  // Left out, the caller follows the household again.
+  optional string value = 2;
+}
+
+message UpdateYourSettingResponse {
+  YourSetting setting = 1;
 }

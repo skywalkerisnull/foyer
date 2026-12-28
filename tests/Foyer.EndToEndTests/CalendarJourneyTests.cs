@@ -284,6 +284,13 @@ public class CalendarJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("[id='home.week_starts']")).ToContainTextAsync("Changed by robin on", new() { IgnoreCase = true });
         await page.GotoAsync(foyer.Address + "calendar");
         await Expect(page.Locator("thead th").First).ToContainTextAsync("Saturday");
+        // And one's own, where the calendar's other choices are.
+        await page.GotoAsync(foyer.Address + "calendar/calendars");
+        await page.GetByLabel("Weeks start on, for you").SelectOptionAsync("Sunday");
+        await page.Locator("#weeks-save").ClickAsync();
+        await Expect(page.Locator("#weeks-said")).ToHaveTextAsync("Saved.");
+        await page.GotoAsync(foyer.Address + "calendar");
+        await Expect(page.Locator("thead th").First).ToContainTextAsync("Sunday");
     }
 
     /// <summary>Nothing is off the side, and under a finger everything is 44 px, on the busiest pages there are.</summary>

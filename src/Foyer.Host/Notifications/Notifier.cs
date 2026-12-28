@@ -11,7 +11,7 @@ namespace Foyer.Host.Notifications;
 /// Tells people things, from whichever container has something to say: on their list (<see cref="Notices"/>), and on their devices. One that's due is first claimed in
 /// <c>home.notifications_sent</c>, and only the claim that gets in goes on, so a restart or a second container never repeats it.
 /// </summary>
-internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, IPushTransport transport, Notices notices, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
+internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, IPushTransport transport, Notices notices, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
 {
     /// <summary>How long what was sent is remembered.</summary>
     public static readonly TimeSpan Kept = TimeSpan.FromDays(30);
@@ -29,15 +29,14 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
     public async Task<IReadOnlyList<Listener>> ListenersAsync(string module, NotificationKind kind, CancellationToken ct)
     {
         if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return [];
+        await house.TakeUpAsync(ct);
         var key = Key(module, kind);
         var people = await (from p in db.People.AsNoTracking()
                             let letIn = db.PersonAccess.Where(a => a.PersonId == p.Id && a.What == module).Select(a => (bool?)a.Allowed).FirstOrDefault()
                             where p.Subject != null && letIn != false && (letIn == true || !part.LetInOnly)
-                            join c in db.NotificationChoices.Where(c => c.Kind == key) on p.Id equals c.PersonId into said
-                            from c in said.DefaultIfEmpty()
-                            select new { p.Subject, p.SignedInAsAdult, LetIn = letIn, Choice = c, Phone = db.PushDevices.Any(d => d.PersonId == p.Id && d.Enabled && (d.IsAdult || !part.NoChildren && (!part.AdultsOnly || letIn == true))) }).ToListAsync(ct);
+                            select new { p.Id, p.Subject, p.SignedInAsAdult, LetIn = letIn, Phone = db.PushDevices.Any(d => d.PersonId == p.Id && d.Enabled && (d.IsAdult || !part.NoChildren && (!part.AdultsOnly || letIn == true))) }).ToListAsync(ct);
         // Whoever has it on and a phone; and for what's listed, whoever can open the part.
-        return [.. people.Where(p => p.Phone && (p.Choice?.Enabled ?? kind.DefaultOn) || kind.Listed > TimeSpan.Zero && MayOpen(part, p.SignedInAsAdult, p.LetIn)).Select(p => new Listener(p.Subject!, LeadOf(kind, p.Choice)))];
+        return [.. people.Where(p => p.Phone && settings.Get(NotificationSettings.IsOn(key, kind), p.Id) || kind.Listed > TimeSpan.Zero && MayOpen(part, p.SignedInAsAdult, p.LetIn)).Select(p => new Listener(p.Subject!, LeadOf(key, kind, p.Id)))];
     }
 
     public async Task<bool> SendOnceAsync(string module, NotificationKind kind, string subject, string about, DateTimeOffset due, Notice notice, CancellationToken ct)
@@ -52,13 +51,14 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
             {
                 p.Id, p.SignedInAsAdult,
                 LetIn = db.PersonAccess.Where(a => a.PersonId == p.Id && a.What == module).Select(a => (bool?)a.Allowed).FirstOrDefault(),
-                On = db.NotificationChoices.Where(c => c.PersonId == p.Id && c.Kind == choice).Select(c => (bool?)c.Enabled).FirstOrDefault(),
             }).FirstOrDefaultAsync(ct) is not { } person) return false;
         if (person.LetIn == false || part.LetInOnly && person.LetIn is null) return false;
         // To the second: the same moment worked out again is the same row.
         var at = new DateTimeOffset(due.UtcTicks - due.UtcTicks % TimeSpan.TicksPerSecond, TimeSpan.Zero);
         var (now, listed) = (clock.GetUtcNow(), kind.Listed > TimeSpan.Zero && MayOpen(part, person.SignedInAsAdult, person.LetIn));
         var key = listed ? Notices.KeyOf(module, notice, at) : null;
+        // "Off" holds from the moment it was said, whichever container was told: what's sent can't be had back. Before it's claimed, or one that failed here would never be sent.
+        await house.TakeUpAsync(ct);
         // Claimed and kept as one: a container that stops here has done both or neither.
         var claimed = key is null
             ? await db.Database.ExecuteSqlAsync($"INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at) VALUES ({person.Id}, {choice}, {Short(about)}, {at}, {now}) ON CONFLICT DO NOTHING", ct)
@@ -70,7 +70,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
                 """, ct);
         if (claimed == 0) return false;
         // "Off" is off the phone.
-        if (person.On ?? kind.DefaultOn) await SendAsync(person.Id, module, kind, notice, key, part.NoChildren || part.AdultsOnly && person.LetIn is null, ct);
+        if (settings.Get(NotificationSettings.IsOn(choice, kind), person.Id)) await SendAsync(person.Id, module, kind, notice, key, part.NoChildren || part.AdultsOnly && person.LetIn is null, ct);
         return true;
 
         static string Short(string id) => id.Length > Notice.LongestAbout ? id[..Notice.LongestAbout] : id;
@@ -140,8 +140,8 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         return (delivered, failed);
     }
 
-    public static NotificationLead? LeadOf(NotificationKind kind, NotificationChoiceEntity? choice) =>
-        kind.Lead is { } usual ? new(choice?.LeadDays ?? usual.DaysBefore, choice?.LeadTime ?? usual.Time) : null;
+    public NotificationLead? LeadOf(string key, NotificationKind kind, Guid person) =>
+        kind.Lead is null ? null : new(settings.Get(NotificationSettings.DaysAhead(key, kind), person), settings.Get(NotificationSettings.At(key, kind), person));
 }
 
 /// <summary>Forgets, once an hour, what was sent long ago. The front's work.</summary>

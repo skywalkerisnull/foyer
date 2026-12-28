@@ -46,9 +46,22 @@ public class NotificationJourneyTests(E2eFixture fixture)
 
         await Kind(page, "Plan changes").UncheckAsync();
         await page.Locator("select[name='days:mise.thaw']").SelectOptionAsync("2");
-        await page.Locator("input[name='time:mise.thaw']").FillAsync("07:30");
-        if (!javaScript) await page.Locator("#notification-choices").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
-        else await page.Locator("input[name='time:mise.thaw']").BlurAsync();
+        var time = page.Locator("input[name='time:mise.thaw']");
+        if (!javaScript)
+        {
+            await time.FillAsync("07:30");
+            await page.Locator("#notification-choices").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        }
+        else
+        {
+            // Each change is sent by itself, so "Saved." may be the first one's.
+            await page.RunAndWaitForResponseAsync(async () =>
+            {
+                await time.FillAsync("07:30");
+                await time.BlurAsync();
+            }, r => r.Ok && Uri.UnescapeDataString(r.Request.PostData ?? "").Contains("07:30"));
+        }
+
         await Expect(page.Locator("main").GetByText("Saved.")).ToBeVisibleAsync();
 
         await page.ReloadAsync();

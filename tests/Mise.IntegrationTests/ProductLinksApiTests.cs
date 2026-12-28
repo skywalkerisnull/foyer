@@ -93,7 +93,7 @@ public class ProductLinksApiTests(MiseFixture fixture)
             Assert.Single((await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{saturday}/shopping-list", Ct)))["items"]!.AsArray())!["product"]!;
     }
 
-    [Fact]
+    [Fact, Foyer.Tests.Setting("mise.coles")]
     public async Task The_list_is_ready_for_the_coles_trolley_for_a_parent_with_the_integration_on()
     {
         var parent = await fixture.ColesEnabledApiClientAsync("parent");

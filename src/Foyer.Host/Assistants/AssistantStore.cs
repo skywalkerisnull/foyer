@@ -93,7 +93,8 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
 
         // The words on a locked screen say no more than who's asking.
         var kind = Notifier.Key(AssistantProof.Home, Asking);
-        if (tell && !await db.NotificationChoices.AnyAsync(c => c.PersonId == person && c.Kind == kind && !c.Enabled, ct))
+        if (tell) await services.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct);
+        if (tell && services.GetRequiredService<SettingsReader>().Get(NotificationSettings.IsOn(kind, Asking), person))
         {
             await services.GetRequiredService<Notifier>().SendAsync(person, AssistantProof.Home, Asking,
                 new Notice($"{NameOf(assistant)} is asking", tool is null ? $"It wants to use {PartName(part)}." : $"It's waiting for your yes in {PartName(part)}.", "/assistants", "assistant-asks"), null, false, ct);

@@ -260,7 +260,7 @@ public sealed class AccessTests(Services services)
         Assert.Equal(0, await SqlAsync($"SELECT count(*) FROM home.person_access WHERE person_id = '{ids["child-robin"]}'"));
 
         // Opened to adults again, no adult's yes is left behind.
-        Assert.EndsWith("/settings", await WhoAsync(alex, "adults"));
+        Assert.EndsWith("/settings?saved=part-beta#part-beta", await WhoAsync(alex, "adults"));
         Assert.Equal(0, await SqlAsync("SELECT count(*) FROM home.person_access WHERE allowed"));
     }
 
@@ -276,7 +276,7 @@ public sealed class AccessTests(Services services)
         Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/beta/week", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await sam.GetAsync("/beta/week", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await gran.GetAsync("/beta/week", Ct)).StatusCode);
-        Assert.EndsWith("/settings", await WhoAsync(sam, "adults"));
+        Assert.EndsWith("/settings?saved=part-beta#part-beta", await WhoAsync(sam, "adults"));
         await Arrangement.SettleAsync();
         Assert.Equal(HttpStatusCode.OK, (await gran.GetAsync("/beta/week", Ct)).StatusCode);
     }

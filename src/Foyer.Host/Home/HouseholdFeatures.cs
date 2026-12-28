@@ -8,31 +8,29 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace Foyer.Host.Home;
 
-/// <summary>What's on (ADR-0012): the household's answers and each subject's, from the same configuration as its settings.</summary>
-internal sealed class HouseholdFeatures(ModuleSet modules, IConfiguration configuration, LiveSettings live, HouseholdSettings settings) : IFeatures, IFeatureChoices
+/// <summary>What's on (ADR-0012): the household's answers and each subject's, which are settings like any other: a subject's can only narrow the household's (ADR-0019).</summary>
+internal sealed class HouseholdFeatures(ModuleSet modules, SettingsReader settings, HouseholdSettings house) : IFeatures, IFeatureChoices
 {
-    public static string KeyOf(Feature feature, string subject) => $"{feature.Key}:{subject}";
+    /// <summary>A feature as a setting.</summary>
+    public static Setting<bool> SettingOf(Feature feature) =>
+        (Setting<bool>)(Setting.Flag(feature.Id, feature.Key, feature.Title, feature.Description, feature.On) with { Lowest = feature.ForEach ? SettingLevel.Subject : SettingLevel.Household, Narrowing = true });
 
-    public bool On(string feature) => On(Find(feature));
+    public bool On(string feature) => settings.Get(SettingOf(Find(feature)));
 
     public bool On(string feature, string subject)
     {
         var found = Find(feature);
         if (!FeatureSubject.IsId(subject)) throw new ArgumentException("That isn't the id of anything a feature could be for.", nameof(subject));
-        // Only what was chosen, not something the container was given: the settings page wouldn't know of it.
-        return On(found) && !(found.ForEach && live.TryGet(KeyOf(found, subject), out var said) && said == "false");
+        return settings.Get(SettingOf(found), Whom.For(subject));
     }
 
     /// <summary>The title of the first of what an address needs that's off, or null when it can be used.</summary>
     public string? Off(EndpointMetadataCollection? address) =>
-        address?.GetOrderedMetadata<NeedsFeatureAttribute>().Select(n => Find(n.Feature)).FirstOrDefault(f => !On(f))?.Title;
+        address?.GetOrderedMetadata<NeedsFeatureAttribute>().Select(n => Find(n.Feature)).FirstOrDefault(f => !On(f.Id))?.Title;
 
     public static string Says(string title) => $"{title} is turned off in Foyer's settings.";
 
-    public Task ForgetAsync(string module, string subject, CancellationToken ct) => settings.ForgetAsync(module, subject, ct);
-
-    // Not said by its part yet, in a container of its own: what it's listed as.
-    private bool On(Feature feature) => bool.TryParse(configuration[feature.Key], out var on) ? on : feature.On;
+    public Task ForgetAsync(string module, string subject, CancellationToken ct) => house.ForgetAsync(module, subject, ct);
 
     private Feature Find(string id) => modules.Features.TryGetValue(id, out var found) ? found.Feature : throw new ArgumentException($"There's no feature called '{id}'.", nameof(id));
 }
