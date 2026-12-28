@@ -123,6 +123,7 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         await Button(page, "Save").ClickAsync();
         await Expect(wrong).ToHaveTextAsync("A reaction to Egg is recorded. Ask your doctor before giving it again.");
         await Expect(wrong).ToBeInViewportAsync();
+        await Expect(page.GetByText("Nothing is saved yet.")).ToBeInViewportAsync();
         await Expect(sure).Not.ToBeCheckedAsync();
         await visit.LooksRightAsync(Named("plan-reacted", script, width));
 
