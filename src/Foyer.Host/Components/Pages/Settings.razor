@@ -32,7 +32,7 @@
             <section>
                 <h2>Yours</h2>
                 @foreach (var s in mine) { <YourSettingRow @key="s.Id" Of="s" View="view" Saved="@Saved" /> }
-                @foreach (var p in pages) { <a class="li" href="@p.Address"><span class="grow"><strong>@p.Title</strong><small>@p.About</small></span></a> }
+                @foreach (var p in pages) { <a class="li" href="@p.Address"><span class="grow"><strong>@p.Title</strong><small>@p.About</small></span><Icon Name="right" /></a> }
             </section>
         }
         @if (!view.IsAll && shown.Count == 0) { <p role="status">@(view.Search is { } q ? $"Nothing here has \u201c{q}\u201d in it." : "Nothing has been changed: everything is as usual.")</p> }

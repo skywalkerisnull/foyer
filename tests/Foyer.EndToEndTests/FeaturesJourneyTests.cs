@@ -101,9 +101,16 @@ public class FeaturesJourneyTests(Services services, Browser browser)
     {
         if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is not { Length: > 0 } folder) return;
         await using var foyer = await StartAsync();
-        using (var api = await foyer.ApiAsync("parent"))
+        // By alex, so it says who.
+        var alex = await SignInAsync(foyer, script: true);
+        foreach (var (id, value) in new[] { ("alpha.seats", "6"), ("alpha.style", "curry"), ("home.week_starts", "Saturday") })
         {
-            foreach (var (id, value) in new[] { ("alpha.seats", "6"), ("alpha.style", "curry"), ("home.week_starts", "Saturday") }) (await api.PutAsJsonAsync("/v1/settings/" + id, new { value }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+            await alex.GotoAsync(foyer.Address + "settings");
+            var control = alex.Locator($"[id='{id}-value']");
+            if (id == "alpha.seats") await control.FillAsync(value);
+            else await control.SelectOptionAsync(value);
+            await alex.Locator($"[id='{id}-save']").ClickAsync();
+            await Expect(alex.Locator($"[id='{id}']")).ToContainTextAsync("Changed by alex on");
         }
 
         var chose = await SignInAsync(foyer, script: true, "child-robin");
