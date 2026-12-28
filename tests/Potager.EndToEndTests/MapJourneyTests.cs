@@ -94,8 +94,8 @@ public partial class MapJourneyTests(Services services, Browser browser)
             for (var i = 1; i <= 8; i++) await SendAsync("touchMove", new { x = from.X + (to.X - from.X) * i / 8, y = from.Y + (to.Y - from.Y) * i / 8 });
             await SendAsync("touchEnd");
             await touch.DetachAsync();
-            // No finger is down again sooner, and a browser takes one that is for part of the same.
-            await Task.Delay(300, Ct);
+            // A tap within about 0.7 s of a drag's end gets no click from Chromium, wherever it lands, and the next one does. A person presses again; here it's waited out.
+            await Task.Delay(1200, Ct);
         }
     }
 

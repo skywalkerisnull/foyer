@@ -17,6 +17,7 @@ public partial class MapJourneyTests
         var page = phone.Page;
         await phone.GoAsync("garden/edit");
         await page.GetByRole(AriaRole.Link, new() { Name = "Trellis or fence" }).TapAsync();
+        await Expect(page.Locator("#where")).ToBeVisibleAsync();
         await Expect(page.Locator("#along")).ToBeHiddenAsync();
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Undo" })).ToBeHiddenAsync();
         await page.Locator("#kind").SelectOptionAsync(new SelectOptionValue { Label = "Fence" });
@@ -50,7 +51,7 @@ public partial class MapJourneyTests
         await undo.TapAsync();
         await Expect(page.Locator("#x1")).ToHaveValueAsync("");
         await Expect(undo).ToBeHiddenAsync();
-        // With nothing drawn, saving says so where it's seen.
+        // With nothing drawn, saving says so where it's seen, and Undo works on the page that comes back.
         await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).TapAsync();
         await Expect(page.GetByText("There's no line yet.")).ToBeInViewportAsync();
         await Expect(undo).ToBeHiddenAsync();
