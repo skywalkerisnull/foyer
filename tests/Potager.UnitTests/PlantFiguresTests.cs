@@ -22,10 +22,12 @@ public class PlantFiguresTests
         Assert.Equal((new Span(null, null), null), PlantFigures.Instead(new(60, 90), true, new(30, null), true, new(default, new(30, null), Now)));
 
     [Theory]
-    [InlineData("Gardenate, sub-tropical Australia", "Two extensions")]
-    [InlineData("Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia", "Months: Health and Wellbeing Queensland, school veggie gardens factsheet. Other figures: Two extensions")]
-    [InlineData("Months: Two southern guides. Other figures: Gardenate, sub-tropical Australia", "Months: Two southern guides. Other figures: Two extensions")]
-    [InlineData("Grandad", "Grandad")]
-    [InlineData("", "Two extensions")]
-    public void The_months_keep_their_source_and_the_familys_words_stay(string before, string after) => Assert.Equal(after, PlantFigures.Source(before, Now, 200));
+    [InlineData("Gardenate, sub-tropical Australia", true, "Months: Gardenate, sub-tropical Australia. Other figures: Two extensions")]
+    [InlineData("Gardenate, sub-tropical Australia", false, "Two extensions")]
+    [InlineData("Gardenate, sub-tropical Australia; spacing from Nan", true, "Months: Gardenate, sub-tropical Australia. Other figures: Two extensions; spacing from Nan")]
+    [InlineData("Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia", true, "Months: Health and Wellbeing Queensland, school veggie gardens factsheet. Other figures: Two extensions")]
+    [InlineData("Months: Two southern guides. Other figures: Gardenate, sub-tropical Australia; spacing from Nan", true, "Months: Two southern guides. Other figures: Two extensions; spacing from Nan")]
+    [InlineData("Grandad", true, "Grandad; Two extensions")]
+    [InlineData("", true, "Two extensions")]
+    public void The_months_keep_their_source_and_the_familys_words_stay(string before, bool months, string after) => Assert.Equal(after, PlantFigures.Source(before, Now, months, 400));
 }

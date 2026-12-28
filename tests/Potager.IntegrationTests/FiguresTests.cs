@@ -7,6 +7,7 @@ using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 using Potager.Data;
 
 namespace Potager.IntegrationTests;
@@ -87,7 +88,8 @@ public sealed partial class FiguresTests(Services services)
         Assert.Equal((100, 0, 30, 38), (Of(used["Capsicums"], "daysFrom"), Of(used["Capsicums"], "daysTo"), Of(used["Capsicums"], "spacingFromCm"), Of(used["Capsicums"], "spacingToCm")));
         Assert.Equal((60, 6), (Of(used["Carrots"], "daysFrom"), Of(used["Carrots"], "spacingFromCm")));
         Assert.Equal((0, 45), (Of(used["Mint"], "daysFrom"), Of(used["Mint"], "spacingFromCm")));
-        Assert.DoesNotContain("Gardenate", (string)used["Beans"]["source"]!, StringComparison.Ordinal);
+        // Its months are still the ones it came with.
+        Assert.Equal("Months: Gardenate, sub-tropical Australia. Other figures: Health and Wellbeing Queensland and Virginia Cooperative Extension", (string)used["Beans"]["source"]!);
         Assert.Empty((await api.AddAsync(Use, new { plantIds = new[] { Id("Beans") } })).All("plants"));
 
         // The rest from the page, as a plain form.
@@ -95,9 +97,76 @@ public sealed partial class FiguresTests(Services services)
         Assert.Contains("/potager/plants/figures", await robin.GetStringAsync("/potager/plants", Ct), StringComparison.Ordinal);
         var page = await robin.GetStringAsync("/potager/plants/figures", Ct);
         Assert.Contains("Ready in: left empty, as we found nothing to go by, instead of 60 days", page, StringComparison.Ordinal);
+        Assert.Contains("creativecommons.org/licenses/by-nc-sa/4.0/", page, StringComparison.Ordinal);
         var fields = new Dictionary<string, string> { ["plant"] = Id("Tomatoes"), ["__RequestVerificationToken"] = WebUtility.HtmlDecode(Token().Match(page).Groups[1].Value), ["_handler"] = Handler().Match(page).Groups[1].Value };
         using var answer = await robin.PostAsync("/potager/plants/figures", new FormUrlEncodedContent(fields), Ct);
         Assert.Equal(HttpStatusCode.Redirect, answer.StatusCode);
         Assert.Equal((60, 45), (Of((await PlantsAsync(api))["Tomatoes"], "daysFrom"), Of((await PlantsAsync(api))["Tomatoes"], "spacingFromCm")));
     }
+
+    [Fact]
+    public async Task A_form_opened_before_theyre_used_doesnt_put_the_old_ones_back()
+    {
+        await using var foyer = await FromBeforeAsync("UPDATE potager.plants SET chosen = true WHERE key = 'beans'; UPDATE potager.plants SET source = 'Gardenate, sub-tropical Australia; spacing from Nan' WHERE key = 'tomatoes'");
+        using var api = await foyer.ApiAsync("parent");
+        using var robin = await foyer.SignInAsync("robin");
+        var plant = (await PlantsAsync(api))["Tomatoes"];
+        var one = "/potager/plants/" + (string)plant["id"]!;
+        var fields = Fields(await robin.GetStringAsync(one, Ct));
+        (await api.AddAsync(Use, new { plantIds = new[] { (string)plant["id"]! } })).ToString();
+        Assert.Equal(["revision"], await (await api.PutAsJsonAsync("/potager/v1/plants/" + (string)plant["id"]!, plant, Ct)).RefusedAsync());
+
+        // Shown again as it is now, with only what was typed over it.
+        fields["Form.Note"] = "By the shed";
+        using var answer = await robin.PostAsync(one, new FormUrlEncodedContent(fields), Ct);
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        var again = await answer.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Someone changed this while you had it open", again, StringComparison.Ordinal);
+        fields = Fields(again);
+        Assert.Equal(("60", "45", "By the shed"), (fields["Form.Days"], fields["Form.Space"], fields["Form.Note"]));
+        using var saved = await robin.PostAsync(one, new FormUrlEncodedContent(fields), Ct);
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        plant = (await PlantsAsync(api))["Tomatoes"];
+        Assert.Equal((60, 45, "By the shed"), (Of(plant, "daysFrom"), Of(plant, "spacingFromCm"), (string)plant["note"]!));
+        Assert.EndsWith("; spacing from Nan", (string)plant["source"]!, StringComparison.Ordinal);
+        // Without one, it's whatever's there, as before.
+        plant["revision"] = "";
+        (await api.PutAsJsonAsync("/potager/v1/plants/" + (string)plant["id"]!, plant, Ct)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Whats_being_saved_as_theyre_used_isnt_written_over()
+    {
+        await using var foyer = await FromBeforeAsync("UPDATE potager.plants SET chosen = true WHERE key = 'beans'");
+        using var api = await foyer.ApiAsync("parent");
+        var id = (string)(await PlantsAsync(api))["Tomatoes"]["id"]!;
+        await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PotagerDbContext>();
+        await using var saving = await db.Database.BeginTransactionAsync(Ct);
+        await db.Database.ExecuteSqlAsync($"UPDATE potager.plants SET days_from = 75, days_to = NULL, old_days = false WHERE id = {Guid.Parse(id)}", Ct);
+        var use = api.AddAsync(Use, new { plantIds = new[] { id } });
+        // Until it's waiting for that.
+        while (await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE NOT granted AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())").SingleAsync(Ct) == 0 && !use.IsCompleted) await Task.Delay(20, Ct);
+        await saving.CommitAsync(Ct);
+        await use;
+        var now = (await PlantsAsync(api))["Tomatoes"];
+        Assert.Equal((75, 0, 45), (Of(now, "daysFrom"), Of(now, "daysTo"), Of(now, "spacingFromCm")));
+    }
+
+    /// <summary>The plant form as a browser without JavaScript would send it.</summary>
+    private static Dictionary<string, string> Fields(string page)
+    {
+        var form = Form().Match(page).Value;
+        var fields = Box().Matches(form).Where(m => !m.Value.Contains("type=\"checkbox\"", StringComparison.Ordinal) || m.Value.Contains(" checked", StringComparison.Ordinal))
+            .ToDictionary(m => Named().Match(m.Value).Groups[1].Value, m => WebUtility.HtmlDecode(Valued().Match(m.Value).Groups[1].Value));
+        foreach (Match s in Select().Matches(form)) fields[s.Groups[1].Value] = Chosen().Match(s.Value) is { Success: true } on ? on.Groups[1].Value : "0";
+        return fields;
+    }
+
+    [GeneratedRegex("<form method=\"post\"(?! action).*?</form>", RegexOptions.Singleline)] private static partial Regex Form();
+    [GeneratedRegex("<input[^>]*name=[^>]*>")] private static partial Regex Box();
+    [GeneratedRegex("name=\"([^\"]*)\"")] private static partial Regex Named();
+    [GeneratedRegex("value=\"([^\"]*)\"")] private static partial Regex Valued();
+    [GeneratedRegex("<select[^>]*name=\"([^\"]*)\".*?</select>", RegexOptions.Singleline)] private static partial Regex Select();
+    [GeneratedRegex("value=\"([^\"]*)\"[^>]*selected")] private static partial Regex Chosen();
 }

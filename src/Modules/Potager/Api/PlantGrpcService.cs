@@ -13,7 +13,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
 {
     /// <summary>How many are said to suit a bed.</summary>
     private const int Suggested = 3;
-    private const int LongestNote = 500, LongestSource = 200;
+    private const int LongestNote = 500, LongestSource = 400;
 
     public override async Task<ListPlantsResponse> ListPlants(ListPlantsRequest request, ServerCallContext context)
     {
@@ -100,18 +100,19 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         Guid[] ids = [.. request.PlantIds.Select(id => Rpc.Id(id, "Plant")).Distinct()];
         if (ids.Length == 0) Problems.Throw("plant_ids", "Choose at least one.");
         var months = await MonthsAsync(await conditions.NowAsync(ct), ct);
-        var plants = await db.Plants.Where(p => ids.Contains(p.Id)).OrderBy(p => p.NameKey).ToListAsync(ct);
-        if (plants.Count < ids.Length) throw Rpc.NotFound("Plant");
+        await using var held = await db.Database.BeginTransactionAsync(ct);
+        var plants = await HeldAsync(ids, ct);
         // One that has them already is as asked.
         foreach (var plant in plants)
         {
             if (Changes(plant, months)?.Months is not { } to) continue;
             (plant.SowFrom, plant.SowTo, plant.MonthsFor) = ((short)to.Window.From, (short)to.Window.To, (short)to.Climate);
-            (plant.Source, plant.Note, plant.UpdatedAt) = (PlantMonths.Source(plant.Source, to, LongestSource), PlantMonths.Note(plant.Note, months.Of[plant.Key!], to, LongestNote), clock.Now);
+            (plant.Source, plant.Note, plant.UpdatedAt) = (PlantMonths.Source(plant.Source, to, LongestSource), PlantMonths.Note(plant.Note, months.Of[plant.Key!], to, LongestNote), MapPlaces.After(plant.UpdatedAt, clock.Now));
         }
 
         var changed = plants.Where(p => db.Entry(p).State == EntityState.Modified).ToList();
         await db.SaveChangesAsync(ct);
+        await held.CommitAsync(ct);
         return new() { Plants = { changed.Select(p => ToContract(p, months)) } };
     }
 
@@ -140,8 +141,8 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         Guid[] ids = [.. request.PlantIds.Select(id => Rpc.Id(id, "Plant")).Distinct()];
         if (ids.Length == 0) Problems.Throw("plant_ids", "Choose at least one.");
         var known = await FiguresAsync(ct);
-        var plants = await db.Plants.Where(p => ids.Contains(p.Id)).OrderBy(p => p.NameKey).ToListAsync(ct);
-        if (plants.Count < ids.Length) throw Rpc.NotFound("Plant");
+        await using var held = await db.Database.BeginTransactionAsync(ct);
+        var plants = await HeldAsync(ids, ct);
         List<PlantEntity> changed = [];
         foreach (var plant in plants)
         {
@@ -149,13 +150,21 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
             if (to.Days is { } days) (plant.DaysFrom, plant.DaysTo) = ((short?)days.From, (short?)days.To);
             if (to.Apart is { } apart) (plant.SpacingFromCm, plant.SpacingToCm) = ((short?)apart.From, (short?)apart.To);
             (plant.OldDays, plant.OldSpacing) = (false, false);
-            (plant.Source, plant.UpdatedAt) = (PlantFigures.Source(plant.Source, known[plant.Key!].Source, LongestSource), clock.Now);
+            (plant.Source, plant.UpdatedAt) = (PlantFigures.Source(plant.Source, known[plant.Key!].Source, plant is { MonthsFor: not null, SowFrom: not null }, LongestSource), MapPlaces.After(plant.UpdatedAt, clock.Now));
             changed.Add(plant);
         }
 
         await db.SaveChangesAsync(ct);
+        await held.CommitAsync(ct);
         var months = await MonthsAsync(await conditions.NowAsync(ct), ct);
         return new() { Plants = { changed.Select(p => ToContract(p, months)) } };
+    }
+
+    /// <summary>By name, and held until they're saved, so nothing typed meanwhile is written over.</summary>
+    private async Task<List<PlantEntity>> HeldAsync(Guid[] ids, CancellationToken ct)
+    {
+        var plants = await db.Plants.FromSql($"SELECT * FROM potager.plants WHERE id = ANY({ids}) ORDER BY id FOR UPDATE").ToListAsync(ct);
+        return plants.Count < ids.Length ? throw Rpc.NotFound("Plant") : [.. plants.OrderBy(p => p.NameKey, StringComparer.Ordinal)];
     }
 
     private async Task<Dictionary<string, FiguresOf>> FiguresAsync(CancellationToken ct) =>
@@ -200,8 +209,11 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
     public override async Task<UpdatePlantResponse> UpdatePlant(UpdatePlantRequest request, ServerCallContext context)
     {
         var id = Rpc.Id(request.Plant?.Id ?? "", "Plant");
-        var plant = await db.Plants.FirstOrDefaultAsync(p => p.Id == id, context.CancellationToken) ?? throw Rpc.NotFound("Plant");
+        await using var held = await db.Database.BeginTransactionAsync(context.CancellationToken);
+        var plant = (await HeldAsync([id], context.CancellationToken))[0];
+        if (request.Plant!.Revision is { Length: > 0 } read && read != Revisions.Of(plant.UpdatedAt)) Problems.Throw("revision", Revisions.Changed);
         await SaveAsync(plant, request.Plant, context.CancellationToken);
+        await held.CommitAsync(context.CancellationToken);
         return new() { Plant = ToContract(plant, await MonthsAsync(await conditions.NowAsync(context.CancellationToken), context.CancellationToken)) };
     }
 
@@ -255,7 +267,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         if (months != (plant.SowFrom, plant.SowTo)) plant.MonthsFor = null;
         plant.OldDays &= days == (plant.DaysFrom, plant.DaysTo);
         plant.OldSpacing &= apart == (plant.SpacingFromCm, plant.SpacingToCm);
-        plant.UpdatedAt = clock.Now;
+        plant.UpdatedAt = MapPlaces.After(plant.UpdatedAt, clock.Now);
         if (add) db.Plants.Add(plant);
         await db.SaveNamedAsync("Plant", plant.Name, ct);
     }
@@ -268,7 +280,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         {
             Id = p.Id.ToString(), Name = p.Name, Chosen = p.Chosen, Start = (Start)p.Start, SowFrom = p.SowFrom ?? 0, SowTo = p.SowTo ?? 0, DaysFrom = p.DaysFrom ?? 0, DaysTo = p.DaysTo ?? 0,
             SpacingFromCm = p.SpacingFromCm ?? 0, SpacingToCm = p.SpacingToCm ?? 0, Note = p.Note, Source = p.Source, SeedKeepsYears = p.SeedKeepsYears ?? 0, Family = (Family)p.Family,
-            Frost = (Frost)p.Frost, SowEveryDays = p.SowEveryDays ?? 0, MinSoilC = p.MinSoilC ?? 0, Climbs = p.Climbs, HeightCm = p.HeightCm ?? 0,
+            Frost = (Frost)p.Frost, SowEveryDays = p.SowEveryDays ?? 0, MinSoilC = p.MinSoilC ?? 0, Climbs = p.Climbs, HeightCm = p.HeightCm ?? 0, Revision = Revisions.Of(p.UpdatedAt),
             MonthsFor = window is null ? "" : PlantMonths.Name(whose), MonthsSays = PlantMonths.Unchecked(window, whose, months.Of[p.Key ?? ""]),
         };
     }

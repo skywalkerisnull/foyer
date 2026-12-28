@@ -26,6 +26,18 @@ public partial class _20261228185012_Figures : Migration
             nullable: false,
             defaultValue: false);
 
+        // Room for the months' source and the other figures' beside the family's own words.
+        migrationBuilder.AlterColumn<string>(
+            name: "source",
+            schema: "potager",
+            table: "plants",
+            type: "character varying(400)",
+            maxLength: 400,
+            nullable: false,
+            oldClrType: typeof(string),
+            oldType: "character varying(200)",
+            oldMaxLength: 200);
+
         migrationBuilder.CreateTable(
             name: "plant_figures",
             schema: "potager",
@@ -130,6 +142,8 @@ public partial class _20261228185012_Figures : Migration
         migrationBuilder.DropTable(
             name: "plant_figures",
             schema: "potager");
+
+        migrationBuilder.Sql("ALTER TABLE potager.plants ALTER COLUMN source TYPE character varying(200) USING left(source, 200);");
 
         migrationBuilder.DropColumn(
             name: "old_days",

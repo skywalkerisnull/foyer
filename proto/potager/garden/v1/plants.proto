@@ -149,7 +149,7 @@ message Plant {
   int32 spacing_to_cm = 10;
   // Up to 500 characters.
   string note = 11;
-  // Where its figures came from, up to 200 characters.
+  // Where its figures came from, up to 400 characters.
   string source = 12;
   // How long its seed keeps, in years. Zero when it isn't known.
   int32 seed_keeps_years = 13;
@@ -163,6 +163,9 @@ message Plant {
   string months_for = 18;
   // Output only. Set when we've no source for this plant's months in the climate they're for: "We couldn't check these months…".
   string months_says = 19;
+  // Which state of it this is, as a planting's: an update that sends an older one is refused, with a violation of this field. Empty on an update means
+  // whatever is there.
+  string revision = 20;
   // It needs something to climb.
   bool climbs = 21;
   // How tall it grows, 1 to 2000. Zero when it isn't known.
