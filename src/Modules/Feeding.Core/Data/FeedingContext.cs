@@ -97,14 +97,38 @@ public class FeedingContext : DbContext
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         Stamp();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
+        if (NewOf() is not { Count: > 0 } babies) return base.SaveChanges(acceptAllChangesOnSuccess);
+        using var held = Database.CurrentTransaction is null ? Database.BeginTransaction() : null;
+        foreach (var baby in babies)
+        {
+            if (Held(baby).ToList().Count == 0) throw new ChildGoneException();
+        }
+
+        var saved = base.SaveChanges(acceptAllChangesOnSuccess);
+        held?.Commit();
+        return saved;
     }
 
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         Stamp();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        if (NewOf() is not { Count: > 0 } babies) return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        await using var held = Database.CurrentTransaction is null ? await Database.BeginTransactionAsync(cancellationToken) : null;
+        foreach (var baby in babies)
+        {
+            if ((await Held(baby).ToListAsync(cancellationToken)).Count == 0) throw new ChildGoneException();
+        }
+
+        var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        if (held is not null) await held.CommitAsync(cancellationToken);
+        return saved;
     }
+
+    /// <summary>The children there are new records of.</summary>
+    private List<int> NewOf() => [.. ChangeTracker.Entries<IOfABaby>().Where(e => e.State == EntityState.Added).Select(e => e.Entity.BabyId).Distinct()];
+
+    /// <summary>The child, if they're not deleted, and kept so until the record is saved: deleting one waits for this, or this for it. The foreign key doesn't see to it, as the row stays.</summary>
+    private IQueryable<int> Held(int baby) => Database.SqlQuery<int>($"SELECT \"Id\" AS \"Value\" FROM \"Babies\" WHERE \"Id\" = {baby} AND NOT \"IsDeleted\" FOR KEY SHARE");
 
     /// <summary>A new record is the child's whom this work is about. One of another child is neither made, changed nor taken away, and none changes hands.</summary>
     private void Stamp()

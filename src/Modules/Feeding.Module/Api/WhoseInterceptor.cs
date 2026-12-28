@@ -27,17 +27,28 @@ internal sealed class WhoseInterceptor(IDbContextFactory<FeedingContext> context
     public override async Task<TResponse> UnaryServerHandler<TRequest, TResponse>(TRequest request, ServerCallContext context, UnaryServerMethod<TRequest, TResponse> continuation)
     {
         using var whose = request is IMessage message && message.Descriptor.FindFieldByName(Field) is { } field
-            ? WhoseRecords.Of(await OneAsync((int)field.Accessor.GetValue(message), context.CancellationToken))
+            ? WhoseRecords.Of(await OneAsync((int)field.Accessor.GetValue(message), context))
             : WhoseRecords.Nobody();
-        return await continuation(request, context);
+        try
+        {
+            return await continuation(request, context);
+        }
+        catch (ChildGoneException)
+        {
+            throw Problems.NotFound("Child");
+        }
     }
 
-    private async Task<int> OneAsync(int said, CancellationToken ct)
+    private async Task<int> OneAsync(int said, ServerCallContext context)
     {
+        var (ct, problems) = (context.CancellationToken, new Problems());
+        // A request that's all body has it there. In its address nothing reads it, and that isn't the same as nobody having said.
+        if (said == 0 && context.GetHttpContext().Request.Query.Any(q => q.Key.Replace("_", "", StringComparison.Ordinal).Equals("babyId", StringComparison.OrdinalIgnoreCase) && q.Value != "0")) problems.Add(Field, "Say which child in the body, not in the address.");
+        problems.ThrowIfAny();
         await using var db = await contexts.CreateDbContextAsync(ct);
         if (said != 0) return await db.Babies.AnyAsync(b => b.Id == said, ct) ? said : throw Problems.NotFound("Child");
-        if (await db.Babies.Where(b => !b.PutAway).Select(b => b.Id).Take(2).ToListAsync(ct) is [var only]) return only;
-        var problems = new Problems();
+        // One who's been put away is still one it could have been about.
+        if (await db.Babies.Select(b => b.Id).Take(2).ToListAsync(ct) is [var only]) return only;
         problems.Add(Field, "Say which child.");
         problems.ThrowIfAny();
         return 0;

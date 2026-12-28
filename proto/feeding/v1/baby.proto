@@ -8,7 +8,7 @@ import "google/protobuf/timestamp.proto";
 option csharp_namespace = "Feeding.Contracts.V1";
 
 // The children all of this is about. Every method about one child's records takes baby_id: left out, it's the only child there is; with
-// several (one that's put away doesn't count) it's INVALID_ARGUMENT, and one there isn't is NOT_FOUND. A record of another child is NOT_FOUND too.
+// several (one that's put away counts too) it's INVALID_ARGUMENT, and one there isn't is NOT_FOUND. A record of another child is NOT_FOUND too.
 service BabyService {
   // Empty where nothing has been said.
   rpc GetBaby(GetBabyRequest) returns (GetBabyResponse) {

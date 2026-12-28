@@ -122,11 +122,15 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         {
             if (rows.Count == 0) return;
             var there = await db.Set<T>().AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).ToListAsync(ct);
-            // Another child's too, as a number is used once in all.
-            HashSet<Guid> taken;
-            using (WhoseRecords.Everyone()) taken = [.. await db.Set<T>().IgnoreQueryFilters([FeedingContext.Deleted]).Where(r => r.ClientId != null).Select(r => r.ClientId!.Value).ToListAsync(ct)];
+            var baby = WhoseRecords.Baby;
+            HashSet<Guid> others;
+            using (WhoseRecords.Everyone()) others = [.. await db.Set<T>().IgnoreQueryFilters([FeedingContext.Deleted]).Where(r => r.ClientId != null && r.BabyId != baby).Select(r => r.ClientId!.Value).ToListAsync(ct)];
+            // The file doesn't say whose it is, but these records are here already, and they're another child's.
+            problems.Unless(!rows.Any(r => r.ClientId is { } id && others.Contains(id)), "file", Everything.AnothersFile);
+            problems.ThrowIfAny();
             // The same record by its number, though its time was corrected since. The rest by what they are: two alike in the file are two, and as many as are missing are brought in.
             var ids = there.Select(r => r.ClientId).OfType<Guid>().ToHashSet();
+            var taken = ids.ToHashSet();
             var known = rows.Select(r => r.ClientId).OfType<Guid>().Where(ids.Contains).ToHashSet();
             var left = there.Where(r => r.ClientId is not { } id || !known.Contains(id)).GroupBy(same).ToDictionary(g => g.Key, g => g.Count());
             var kind = new ImportedKind { Name = name };

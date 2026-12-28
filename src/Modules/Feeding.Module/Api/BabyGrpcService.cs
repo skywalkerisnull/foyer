@@ -57,7 +57,8 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
     {
         var (sent, ct) = (request.Baby ?? new(), context.CancellationToken);
         var problems = new Problems();
-        var clientId = problems.ClientId(sent.ClientId);
+        // Always one: a file says who they are by it.
+        var clientId = problems.ClientId(sent.ClientId) ?? Guid.NewGuid();
         problems.Unless(sent.Name.Trim().Length > 0, "name", "Enter a name.");
         problems.Unless(!sent.PutAway, "put_away", "Add them first.");
         problems.ThrowIfAny();
@@ -113,7 +114,7 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
 
     private static bool Any(BabyRow _) => true;
 
-    /// <summary>There's always one that isn't put away: it's whom a call that says no child is about.</summary>
+    /// <summary>There's always one that isn't put away: it's whom a page that's asked for no child shows.</summary>
     private static async Task NotTheOnlyOneAsync(FeedingContext db, int id, CancellationToken ct)
     {
         if (!await db.Babies.AnyAsync(b => b.Id != id && !b.PutAway, ct)) throw Problems.NotNow("There has to be one child. Add another first.");

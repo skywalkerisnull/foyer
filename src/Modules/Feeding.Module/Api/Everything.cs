@@ -16,6 +16,8 @@ internal static class Everything
 {
     private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString, Converters = { new JsonStringEnumConverter() } };
 
+    public const string AnothersFile = "This file is about another child here. Choose that child first.";
+
     public static async Task<byte[]> WriteAsync(FeedingContext db, DateTime now, CancellationToken ct)
     {
         // The household's: every child, and each record says whose it is.
@@ -156,7 +158,7 @@ internal static class Everything
             }
 
             if (babies.FirstOrDefault(b => b.ClientId is not null && b.ClientId == who.Child) is { } one) return one.Id;
-            if (babies.Any(b => b.ClientId is { } id && who.Others.Contains(id))) problems.Add("file", "This file is about another child here. Choose that child first.");
+            if (babies.Any(b => b.ClientId is { } id && who.Others.Contains(id))) problems.Add("file", AnothersFile);
             else if (babies.Count > 1) problems.Add("file", "There's more than one child in this file, and none of them is this one.");
             problems.ThrowIfAny();
             return null;
