@@ -61,8 +61,10 @@ public sealed class CurrentBaby(IHttpContextAccessor accessor)
 
     private static int? Number(string? said) => int.TryParse(said, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;
 
-    private static void Remember(HttpContext http, int baby)
+    /// <summary>By the page alone. What the shell draws round it has one of these of its own and runs beside it, and two can't write a response's headers at once.</summary>
+    private void Remember(HttpContext http, int baby)
     {
+        if (!ReferenceEquals(http.RequestServices.GetService(typeof(CurrentBaby)), this)) return;
         var text = baby.ToString(CultureInfo.InvariantCulture);
         if (http.Request.Cookies[Cookie] == text || http.Response.HasStarted) return;
         http.Response.Cookies.Append(Cookie, text, new() { HttpOnly = true, Secure = http.Request.IsHttps, SameSite = SameSiteMode.Lax, IsEssential = true, MaxAge = TimeSpan.FromDays(400), Path = "/" });

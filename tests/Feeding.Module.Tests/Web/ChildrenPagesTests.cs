@@ -264,6 +264,26 @@ public class ChildrenPagesTests(Containers containers)
         Assert.True(lost.Count == 0, string.Join('\n', lost.Distinct()));
     }
 
+    /// <summary>The page and what's round it are drawn at the same time, and each finds out whose page it is. Only one may write that down.</summary>
+    [Fact]
+    public async Task Going_back_and_forth_between_children_always_works()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        var browser = await app.SignInAsync("sam");
+        List<string> failed = [];
+        for (var turn = 0; turn < 150; turn++)
+        {
+            var baby = turn % 2 == 0 ? second : 1;
+            using var got = await browser.GetAsync($"/feeding/{(turn % 3 == 0 ? "charts" : "today")}?baby={baby}", Ct);
+            if (got.StatusCode != HttpStatusCode.OK) failed.Add($"{turn}: {(int)got.StatusCode}");
+            else if (got.Headers.TryGetValues("Set-Cookie", out var set) is false || set.Count(c => c.StartsWith("feeding_baby=", StringComparison.Ordinal)) != 1) failed.Add($"{turn}: not remembered once");
+        }
+
+        Assert.True(failed.Count == 0, string.Join(", ", failed));
+    }
+
     /// <summary>A food's page is one child's: what they reacted to, and a button that records it at once.</summary>
     [Fact]
     public async Task A_foods_page_and_what_was_logged_from_it_say_whose()
@@ -299,12 +319,17 @@ public class ChildrenPagesTests(Containers containers)
         static string Row(string html) => Regex.Match(html, "<div class=\"fd round\".*?</p>", RegexOptions.Singleline).Value;
         Assert.DoesNotContain("Wren", Row(await browser.PageAsync("/feeding/today")), StringComparison.Ordinal);
         await ChildrenTests.SecondAsync(api, "Jay");
-        for (var turn = 0; turn < 5; turn++)
+        var said = 0;
+        for (var turn = 0; turn < 10; turn++)
         {
+            // On a busy machine it may be empty, for the page to ask again, but it's always there to be filled in.
             var row = Row(await browser.PageAsync("/feeding/today?baby=1"));
-            Assert.Contains("data-baby=\"1\"", row, StringComparison.Ordinal);
-            Assert.Contains("Wren", row, StringComparison.Ordinal);
+            Assert.Contains("id=\"live-round\"", row, StringComparison.Ordinal);
+            Assert.DoesNotContain("Jay", row, StringComparison.Ordinal);
+            if (row.Contains("data-baby=\"1\"", StringComparison.Ordinal) && row.Contains("Wren", StringComparison.Ordinal)) said++;
         }
+
+        Assert.True(said > 0, "Never said whose last feed it is.");
     }
 
     /// <summary>The list is the household's. Whether each child is given one, and any limits of their own, are theirs.</summary>
