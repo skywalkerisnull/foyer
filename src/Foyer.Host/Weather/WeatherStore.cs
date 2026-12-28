@@ -141,8 +141,8 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, TimeProvider 
         var (now, zone, hours) = (clock.GetUtcNow(), zones.Home, fetched.Hours);
         // With days alone, nothing before today's midnight is touched.
         var begins = hours.Count > 0 ? hours[0].At : WeatherRules.Begins(Today, zone);
-        // What was last expected of an hour that's gone stands in for what nobody measured.
-        if (place.Source == WeatherPlaceEntity.HomeAssistant) hours = HouseRules.Merge(hours, await db.WeatherHours.AsNoTracking().Where(h => h.At >= begins && h.At <= now).ToListAsync(ct));
+        // What was last expected of an hour that's gone stands in for what nobody measured, and of those ahead when they couldn't be had this time.
+        if (place.Source == WeatherPlaceEntity.HomeAssistant) hours = HouseRules.Merge(hours, await db.WeatherHours.AsNoTracking().Where(h => h.At >= begins && (fetched.HoursFailed || h.At <= now)).ToListAsync(ct));
         var longAgo = now.AddDays(-KeepHoursFor);
         await db.WeatherHours.Where(h => h.At >= begins || h.At < longAgo).ExecuteDeleteAsync(ct);
         db.WeatherHours.AddRange(hours);
@@ -150,8 +150,9 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, TimeProvider 
         var midnight = WeatherRules.Begins(first, zone);
         var earlier = await db.WeatherHours.AsNoTracking().Where(h => h.At >= midnight && h.At < begins).ToListAsync(ct);
         var had = await db.WeatherDays.AsNoTracking().Where(d => d.Day >= first && d.Day <= Today).ToListAsync(ct);
+        var given = fetched.DaysFailed ? await db.WeatherDays.AsNoTracking().Where(d => d.Day >= Today && d.Hours >= WeatherRules.WholeDay).ToListAsync(ct) : fetched.Days;
         await db.WeatherDays.Where(d => d.Day >= first).ExecuteDeleteAsync(ct);
-        db.WeatherDays.AddRange(WeatherRules.Complete([.. WeatherRules.Days(earlier.Concat(hours), zone).Where(d => d.Day >= first)], [.. fetched.Days.Where(d => d.Day >= first)], had, place.LatitudeTenths / 10.0));
+        db.WeatherDays.AddRange(WeatherRules.Complete([.. WeatherRules.Days(earlier.Concat(hours), zone).Where(d => d.Day >= first)], [.. given.Where(d => d.Day >= first)], had, place.LatitudeTenths / 10.0));
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
         await db.WeatherPlace.ExecuteUpdateAsync(p => p.SetProperty(x => x.LastOkAt, now).SetProperty(x => x.Failures, (short)0).SetProperty(x => x.Trouble, fetched.Trouble).SetProperty(x => x.HouseCredit, fetched.Credit), ct);
