@@ -224,10 +224,13 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
                 account is null ? null : planned is null ? CardLink(account.AccountId) : PlannedList);
         }
 
-        string? Link(End from, End to, Flow each) => planned is not null ? PlannedList : each.Movements is [var only]
+        // What a card's payments were for may be from another time, so its line says it and no list of the period's transactions would.
+        string? Link(End from, End to, Flow each) => planned is not null ? PlannedList : (ExactCard(from) ?? (IsOutside(from) ? ExactCard(to) : null)) is { } card ? CardLink(card) : each.Movements is [var only]
             ? FlowText.Transactions(flow, only.From.Kind == FlowEndKind.Account ? only.From.AccountId : only.To.AccountId, only)
             : from.Kind == FlowEndKind.Account && from.AccountId != Guid.Empty ? FlowText.Transactions(flow, $"{from.AccountId}")
             : to.Kind == FlowEndKind.Account && to.AccountId != Guid.Empty ? FlowText.Transactions(flow, $"{to.AccountId}") : null;
+
+        string? ExactCard(End end) => end.Kind == FlowEndKind.Account ? flow.Followed?.Cards.FirstOrDefault(c => c.Exact && c.AccountId == $"{end.AccountId}")?.AccountId : null;
 
         string Told(End from, End to, Flow each)
         {
@@ -248,7 +251,7 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
     /// <summary>To an account's figures from the same page. They are inside its line, which a browser opens to show what a link leads to.</summary>
     public static string CardLink(string accountId) => $"#{CardId(accountId)}-sums";
 
-    private static bool IsOutside(End end) => end.Kind is FlowEndKind.Income or FlowEndKind.Spending or FlowEndKind.NotSorted;
+    private static bool IsOutside(End end) => end.Kind is FlowEndKind.Income or FlowEndKind.Spending or FlowEndKind.NotSorted or FlowEndKind.NotMatched;
 
     private static string Name(End end, bool from) => FlowText.End(new() { Kind = end.Kind, Name = end.Name }, from);
 
@@ -260,7 +263,7 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
         var renamed = new Dictionary<(End End, FlowSide Side), End>();
 
         Fold(FlowSide.Ending, e => e.Kind == FlowEndKind.Spending, MostSpending, n => new(FlowEndKind.Spending, Name: $"Other spending, {n} groups"));
-        Fold(FlowSide.Source, e => e.Kind is FlowEndKind.Income or FlowEndKind.Spending, MostSources, n => new(FlowEndKind.Income, Name: $"{n} other sources"));
+        Fold(FlowSide.Source, e => e.Kind is FlowEndKind.Income or FlowEndKind.Spending or FlowEndKind.OtherAccount, MostSources, n => new(FlowEndKind.Income, Name: $"{n} other sources"));
         Fold(FlowSide.Ending, e => e.Kind is FlowEndKind.Account or FlowEndKind.ValuedAccount, MostKept, n => new(FlowEndKind.ValuedAccount, Guid.Empty, $"{n} other accounts"));
         var others = Fold(FlowSide.Box, e => e.Kind == FlowEndKind.Account, MostBoxes, n => new(FlowEndKind.Account, Guid.Empty, $"{n} other accounts"));
         if (others > 0)

@@ -1,10 +1,12 @@
 @page "/prospera/import/{id:guid}"
 @attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@using Prospera.Server.Web.Components.Shares
 @inject ProsperaApiClient Api
 @inject PageState State
 @inject Prospera.Server.Infrastructure.HouseholdClock Clock
 @if (sentOn) { return; }
 <a class="back" href="/prospera/import"><Icon Name="left" />Import</a>
+<ReportsWaiting />
 @if (preview is null && detail is not null && import?.Result is { } result)
 {
     var removed = import.State == ImportState.Undone;

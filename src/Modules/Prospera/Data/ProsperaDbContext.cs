@@ -43,6 +43,10 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<SecuritySplitEntity> SecuritySplits => Set<SecuritySplitEntity>();
     public DbSet<SecurityPriceEntity> SecurityPrices => Set<SecurityPriceEntity>();
     public DbSet<HoldingEntryEntity> HoldingEntries => Set<HoldingEntryEntity>();
+    public DbSet<ShareReportEntity> ShareReports => Set<ShareReportEntity>();
+    public DbSet<ShareReportNumberEntity> ShareReportNumbers => Set<ShareReportNumberEntity>();
+    public DbSet<ShareReportRecognisedEntity> ShareReportRecognised => Set<ShareReportRecognisedEntity>();
+    public DbSet<MovementWordEntity> MovementWords => Set<MovementWordEntity>();
     public DbSet<ScenarioEntity> Scenarios => Set<ScenarioEntity>();
     public DbSet<ScenarioChangeEntity> ScenarioChanges => Set<ScenarioChangeEntity>();
     public DbSet<ReconciliationEntity> Reconciliations => Set<ReconciliationEntity>();
