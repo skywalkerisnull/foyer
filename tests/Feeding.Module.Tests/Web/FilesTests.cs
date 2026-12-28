@@ -44,8 +44,8 @@ public class FilesTests(Containers containers)
         await api.PostAsync<Feed>("feeds", new Feed { Time = Rest.At("2026-12-20T14:30Z"), Ebm = true, EbmMl = 120, Notes = "=1+1, \"quoted\"\nand more" });
         await api.PostAsync<Nappy>("nappies", new Nappy { Time = Rest.At("2026-12-20T15:00Z"), Wet = NappySize.Large });
         await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.At("2026-12-20T10:00Z"), EndTime = Rest.At("2026-12-20T12:30Z") });
-        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T01:00Z"), WeightKg = 7.85 });
-        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T01:00Z"), TemperatureC = 37.2 });
+        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T01:00Z"), WeightKg = 7.85, Scale = ScaleKind.DigitalBaby });
+        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T01:00Z"), TemperatureC = 37.2, RoomTemperatureC = 22 });
         await api.PostAsync<Event>("events", new Event { Time = Rest.At("2026-12-18T01:00Z"), Title = "First word", Category = EventCategory.Milestone });
         var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Paracetamol", Active = true, IntervalHours = 4 });
         await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id, Time = Rest.At("2026-12-18T02:00Z") });
@@ -70,7 +70,11 @@ public class FilesTests(Containers containers)
         Assert.Contains("\"Egg, whole\"", await FileAsync(api, FileKind.Solids));
         Assert.Contains("Hives,Mild,\"Egg, whole\"", await FileAsync(api, FileKind.Reactions));
         Assert.Contains("2026-12-18 13:00,Paracetamol", await FileAsync(api, FileKind.Doses));
-        Assert.Contains("2026-12-19 12:00,7.85,", await FileAsync(api, FileKind.Measurements));
+        var measured = await FileAsync(api, FileKind.Measurements);
+        // New columns are after the old ones: a spreadsheet may count on where those are.
+        Assert.Contains("When,Weight kg,Length cm,Head cm,Temperature °C,Notes,Scales,Length measured with,Lying or standing,Taken,Room °C\r\n", measured);
+        Assert.Contains("2026-12-19 12:00,7.85,,,,,Digital baby,,,,\r\n", measured);
+        Assert.Contains("2026-12-19 12:00,,,,37.2,,,,,Under the arm,22\r\n", measured);
         Assert.Contains("First word", await FileAsync(api, FileKind.Events));
         // The days are the household's: the feed was on the 21st there.
         Assert.DoesNotContain("120", await FileAsync(api, FileKind.Feeds, "&last=2026-12-20"));
@@ -109,6 +113,9 @@ public class FilesTests(Containers containers)
         var feed = await db.FeedingEntries.SingleAsync(e => e.IsEBM, Ct);
         Assert.Equal(("120", "=1+1, \"quoted\"\nand more", new DateTime(2026, 12, 20, 14, 30, 0, DateTimeKind.Utc)), (feed.AmountEBM, feed.ClinicalComments, feed.DateTime));
         Assert.Equal(7850m, (await db.WeightMeasurements.SingleAsync(Ct)).WeightGrams);
+        // And that someone said how it was measured, though that's what today's app says for everyone.
+        var measured = (await api.GetAsync<ListMeasurementsResponse>("measurements?from=2026-12-01T00:00:00Z&to=2027-01-01T00:00:00Z")).Measurements;
+        Assert.Equal((ScaleKind.DigitalBaby, 22), (measured.Single(m => m.HasWeightKg).Scale, measured.Single(m => m.HasTemperatureC).RoomTemperatureC));
     }
 
     [Fact]

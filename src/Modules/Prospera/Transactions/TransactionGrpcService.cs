@@ -336,6 +336,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                 Description = row.Description,
                 CategoryId = row.CategoryId?.ToString() ?? "",
                 CategorisedByRule = row.CategorisedBy == CategorySource.Rule,
+                CategorisedByBank = row.CategorisedBy == CategorySource.Bank,
                 Note = row.Note,
                 Imported = row.ImportId is not null,
                 ImportId = row.ImportId?.ToString() ?? "",

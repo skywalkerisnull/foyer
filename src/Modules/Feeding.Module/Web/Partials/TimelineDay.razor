@@ -20,8 +20,9 @@
         <LumenLink Label="Timeline" Day="Day" Text="@($"Summarise {Day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}.")" />
         @foreach (var e in mine)
         {
-            <div class="li @(e.Deleted ? "was" : null)" data-entry="@($"{Marks.Id(e)}-{e.Id}")">
-                <Icon Name="@Marks.IconOf(e.Kind)" />
+            var (tag, age) = (e.Deleted ? "" : Marks.Tag(e), Age(e));
+            <div class="li@(e.Deleted ? " was" : age is not null ? " fresh" : "")" data-entry="@($"{Marks.Id(e)}-{e.Id}")" style="@(age is null ? null : $"--age:-{age}s")">
+                <span class="tile s" style="@Marks.Colour(e)"><Icon Name="@Marks.IconOf(e)" /></span>
                 <span class="grow">
                     @if (Rights.Log && !e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
                     {
@@ -31,8 +32,15 @@
                     {
                         <strong>@e.Title</strong>
                     }
-                    <small>@(e.Deleted ? Words.Before(e.DeleteTime is { } gone ? $"Deleted {Home.When(gone)}" : "Deleted") : "")@e.Detail</small>
+                    <small>@(e.Deleted ? Words.Before(e.DeleteTime is { } gone ? $"Deleted {Home.When(gone)}" : "Deleted") : "")@(e.Deleted ? e.Detail : Marks.Detail(e))@if (age is not null)
+                    {
+                        <b class="just">Just now</b>
+                    }</small>
                 </span>
+                @if (tag.Length > 0)
+                {
+                    <span class="pill" style="@Marks.Colour(e)">@tag</span>
+                }
                 @if (Rights.Log && e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
                 {
                     <UndoButton Kind="@Marks.Id(e)" Id="e.Id" At="At" Name="Restore" />
@@ -97,6 +105,9 @@
     private DateTime Start(TimelineEntry e) => Home.Local(e.StartTime ?? e.Time);
     private DateTime End(TimelineEntry e) => e.UnderWay ? Home.Now : Home.Local(e.Time);
     private DateTime Clamp(DateTime at) => at < From ? From : at > From.AddDays(1) ? From.AddDays(1) : at;
+
+    /// <summary>For how many seconds it has been written down, while it's still to stand out. feeding.css ends it when that's eight.</summary>
+    private string? Age(TimelineEntry e) => !e.Deleted && e.CreateTime is { } made && (Home.UtcNow - made.ToDateTime()).TotalSeconds is > -5 and < 8 and var age ? Math.Max(0, age).ToString("0.#", CultureInfo.InvariantCulture) : null;
     private string TimeOf(TimelineEntry e) => e.UnderWay ? "Now" : DateOnly.FromDateTime(End(e)) == Day ? Home.Time(e.Time) : Home.Time(e.StartTime ?? e.Time);
     private string Percent(DateTime at) => ((Clamp(at) - From).TotalDays * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%";
     private string Place(TimelineEntry e) => e.Kind == EntryKind.Sleep

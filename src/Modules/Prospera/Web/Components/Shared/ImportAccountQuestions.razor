@@ -1,0 +1,76 @@
+@* What no file says about an account that isn't here yet. ImportsTogether reads it. Whose it is is never filled in. *@
+<div class="stack">
+    @if (IsNew && Open.Count == 0) { <input type="hidden" name="@Named("into")" value="@ImportsTogether.New" /> }
+    else
+    {
+        <Field Name="@Named("into")" Label="Which account is it?" Value="@(IsNew ? ImportsTogether.New : "")" Context="f"
+               Hint="@(IsNew ? null : Account.HasNumber ? "It may be one of these." : "The file doesn’t say.")">
+            <select class="select" @attributes="f.Attributes">
+                <option value="">Choose</option>
+                <option value="@ImportsTogether.New" selected="@(f.Value == ImportsTogether.New)">A new account</option>
+                @foreach (var (key, name) in Others) { <option value="@(ImportsTogether.SameAs + key)" selected="@(f.Value == ImportsTogether.SameAs + key)">The same as “@name” here</option> }
+                @foreach (var each in Open) { <option value="@each.Id" selected="@(f.Value == each.Id)">@each.Name</option> }
+            </select>
+        </Field>
+        <p class="hint">If it isn’t a new one, leave the rest. You check it once more before it is imported.</p>
+    }
+    <div class="form-grid">
+        <Field Name="@Named("name")" Label="Name" Value="@GuessedName" maxlength="100" autocomplete="off" />
+        <Field Name="@Named("kind")" Label="Kind" Value="@GuessedKind.ToString()" Context="f">
+            <select class="select" @attributes="f.Attributes">
+                @foreach (var kind in ImportsTogether.Kinds) { <option value="@kind" selected="@(f.Value == kind.ToString())">@AccountText.Name(kind)</option> }
+            </select>
+        </Field>
+    </div>
+    @if (!Account.OpeningKnown)
+    {
+        <p>The files don’t settle its balance, so look for it at the bank. Their last transaction is <strong>@Account.LastRow.Description</strong>, <Money Cents="Account.LastRow.AmountCents" /> on @ImportWords.Day(Account.LastRow.Date).</p>
+        <Field Name="@Named("latest")" Label="The balance the bank shows beside it" Money="true" autocomplete="off"
+               Hint="@($"{AccountText.SameDay(Account.LastDayCount, "the files")} For a card or a loan, put what was owed.")" />
+        <label class="check"><input type="checkbox" name="@Named("credit")" value="true" checked="@(Form.Refused?.Values.ContainsKey(Named("credit")) == true)" />It is a card or a loan in credit, so nothing was owed</label>
+    }
+    <fieldset class="@(Error is null ? "field" : "field field--error")" aria-describedby="@(Error is null ? null : Form.IdOf(Named("owners")) + "-err")">
+        <legend>Whose is it?</legend>
+        @foreach (var (order, person) in People.Index())
+        {
+            <label class="check"><input type="radio" name="@Named("owners")" value="@person.Id" id="@(order == 0 ? Form.IdOf(Named("owners")) : null)" checked="@(Typed == person.Id)" /><OwnerLabel Name="@person.DisplayName" Order="order + 1" /></label>
+        }
+        @if (People.Count == 2)
+        {
+            <label class="check"><input type="radio" name="@Named("owners")" value="@AccountFormReader.EqualShares" checked="@(Typed == AccountFormReader.EqualShares)" /><OwnerLabel Name="@($"{People[0].DisplayName} and {People[1].DisplayName}, 50/50")" Joint="true" /></label>
+        }
+        @if (Error is not null) { <p class="field-error" id="@(Form.IdOf(Named("owners")) + "-err")"><Icon Name="alert" />@Error</p> }
+    </fieldset>
+</div>
+
+@code {
+    [CascadingParameter] private PostForm Form { get; set; } = null!;
+
+    [Parameter, EditorRequired] public ImportPlanAccount Account { get; set; } = null!;
+    /// <summary>The household's accounts that can take a file.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<Account> Open { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<Person> People { get; set; } = [];
+    /// <summary>The others on the page it may be the same as.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(string Key, string Name)> Others { get; set; } = [];
+
+    /// <summary>Nothing here or on the page could be the same account. Otherwise someone says so.</summary>
+    [Parameter] public bool IsNew { get; set; }
+
+    private string? Error => Form.Refused?.Errors.GetValueOrDefault(Named("owners"));
+    private string? Typed => Form.Refused?.Values[Named("owners")].ToString();
+
+    private string Named(string field) => $"{field}_{ImportsTogether.Key(Account)}";
+
+    private AccountKind GuessedKind => ImportsTogether.Guess(Account.FileAccount.Kind, Account.HasEndingCents ? Account.EndingCents : null);
+
+    private string GuessedName
+    {
+        get
+        {
+            var file = Account.FileAccount;
+            if (file.Name.Length > 0) return file.Name;
+            var kind = AccountText.Name(GuessedKind) + (GuessedKind is AccountKind.Transaction or AccountKind.Savings ? " account" : "");
+            return string.Join(' ', new[] { file.Bank, file.Bank.Length > 0 ? kind.ToLowerInvariant() : kind, file.LastFour }.Where(t => t.Length > 0));
+        }
+    }
+}

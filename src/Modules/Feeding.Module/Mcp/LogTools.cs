@@ -174,25 +174,32 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [Rpc("CreateMeasurement")]
     [McpServerTool(Name = "log_measurement", Title = "Log a measurement", Destructive = false, OpenWorld = false)]
     [Description("Logs a weight without clothes, a length, a head measurement, or those together; or a temperature on its own. A temperature of 38 or more in a baby under 3 months needs a doctor straight away: say so.")]
-    public async Task<string> Measurement(double? weightKg = null, double? lengthCm = null, double? headCm = null, double? temperatureC = null, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default)
+    public async Task<string> Measurement(double? weightKg = null, double? lengthCm = null, double? headCm = null, double? temperatureC = null, [Description(ScaleSaid)] Scales? scale = null, [Description(MethodSaid)] MeasuredWith? lengthMethod = null, [Description(PostureSaid)] Posture? lengthPosture = null, [Description(RoomSaid)] double? roomTemperatureC = null, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default)
     {
         var measured = new Measurement { ClientId = Telling.IdOr(clientId), Time = tell.At(time), Notes = notes ?? "" };
-        Fill(measured, weightKg, lengthCm, headCm, temperatureC);
+        Fill(measured, weightKg, lengthCm, headCm, temperatureC, scale, lengthMethod, lengthPosture, roomTemperatureC);
         return tell.Of(await api.AddAsync(measured, ct));
     }
 
     [Rpc("GetMeasurement", "UpdateMeasurement")]
     [McpServerTool(Name = "change_measurement", Title = "Change a measurement", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a measurement. The same things have to be measured: log another for anything else. Only what's given changes.")]
-    public async Task<string> ChangeMeasurement([Description(Id)] int id, double? weightKg = null, double? lengthCm = null, double? headCm = null, double? temperatureC = null, [Description(Notes)] string? notes = null, [Description(NewWhen)] string? time = null, CancellationToken ct = default) =>
+    public async Task<string> ChangeMeasurement([Description(Id)] int id, double? weightKg = null, double? lengthCm = null, double? headCm = null, double? temperatureC = null, [Description(ScaleSaid)] Scales? scale = null, [Description(MethodSaid)] MeasuredWith? lengthMethod = null, [Description(PostureSaid)] Posture? lengthPosture = null, [Description(RoomSaid)] double? roomTemperatureC = null, [Description(Notes)] string? notes = null, [Description(NewWhen)] string? time = null, CancellationToken ct = default) =>
         tell.Of(await tell.ChangeAsync<Measurement>("measurement", id, m =>
         {
-            Fill(m, weightKg, lengthCm, headCm, temperatureC);
+            Fill(m, weightKg, lengthCm, headCm, temperatureC, scale, lengthMethod, lengthPosture, roomTemperatureC);
             (m.Notes, m.Time) = (notes ?? m.Notes, tell.At(time) ?? m.Time);
         }, ct));
 
-    private static void Fill(Measurement m, double? weightKg, double? lengthCm, double? headCm, double? temperatureC)
+    private const string ScaleSaid = "Which scales, with a weight. Only if they said.", MethodSaid = "What the length was measured with. Only if they said.", PostureSaid = "Whether the baby was lying or standing for the length. Only if they said.",
+        RoomSaid = "How warm the room was, 0 to 50, with a temperature. Only if they said: never the nursery's own figure unasked.";
+
+    private static void Fill(Measurement m, double? weightKg, double? lengthCm, double? headCm, double? temperatureC, Scales? scale, MeasuredWith? method, Posture? posture, double? roomC)
     {
+        if (scale is { } scales) m.Scale = (ScaleKind)(int)scales;
+        if (method is { } with) m.LengthMethod = (LengthMethod)(int)with;
+        if (posture is { } was) m.LengthPosture = (LengthPosture)(int)was;
+        if (roomC is { } room) m.RoomTemperatureC = room;
         if (weightKg is { } weight) m.WeightKg = weight;
         if (lengthCm is { } length) m.LengthCm = length;
         if (headCm is { } head) m.HeadCm = head;

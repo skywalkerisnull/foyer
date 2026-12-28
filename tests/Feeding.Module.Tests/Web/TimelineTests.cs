@@ -123,8 +123,121 @@ public class TimelineTests(Containers containers)
         // From one day to another; round the wrong way or too long is put right.
         Assert.Equal(3, Shown(await browser.PageAsync("/feeding/timeline?from=2026-07-01&day=2026-07-03")));
         Assert.Equal(3, Shown(await browser.PageAsync("/feeding/timeline?from=2026-07-03&day=2026-07-01")));
-        Assert.Equal(90, Shown(await browser.PageAsync("/feeding/timeline?from=2020-07-03&day=2026-07-01")));
-        Assert.Equal(7, Shown(await browser.PageAsync("/feeding/timeline?days=12&from=never&kind=77")));
+        Assert.Equal(90, Shown(await browser.PageAsync("/feeding/timeline?from=2020-07-03&day=2026-07-02")));
+        Assert.Equal(7, Shown(await browser.PageAsync("/feeding/timeline?day=2026-07-02&days=12&from=never&kind=77")));
+    }
+
+    /// <summary>Days with nothing among days with something say so each. With nothing at all it's said once, and what to do.</summary>
+    [Fact]
+    public async Task An_empty_view_says_what_to_try()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.At("2026-07-01T23:00Z") });
+        const string Said = "Nothing in this view. Try widening the range or clearing the type filter.";
+        foreach (var view in (string[])["list", "ribbon", "lanes"])
+        {
+            foreach (var query in (string[])["day=2026-07-02&kind=2", "day=2026-06-20", "from=2026-07-03&day=2026-07-05"])
+            {
+                var empty = Browsing.Words(await browser.PageAsync($"/feeding/timeline?{query}&view={view}"));
+                Assert.Contains(Said, empty);
+                Assert.DoesNotContain("Nothing recorded", empty);
+                Assert.DoesNotContain("0m sleep", empty);
+            }
+
+            var some = Browsing.Words(await browser.PageAsync($"/feeding/timeline?day=2026-07-02&view={view}"));
+            Assert.DoesNotContain(Said, some);
+            Assert.Contains("Nothing recorded", some);
+        }
+    }
+
+    private static string Row(string html, string entry) => Regex.Match(html, $"<div class=\"li[^>]*data-entry=\"{entry}\".*?</div>", RegexOptions.Singleline) is { Success: true } row ? row.Value : throw new Xunit.Sdk.XunitException($"{entry} isn't in: {html}");
+
+    [Fact]
+    public async Task Each_event_and_measurement_says_which_kind_it_is()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var at = Rest.At("2026-07-01T23:00Z");
+        var events = new List<Event>();
+        foreach (var kind in (EventCategory[])[EventCategory.Milestone, EventCategory.Health, EventCategory.Medical, EventCategory.Other]) events.Add(await api.PostAsync<Event>("events", new Event { Title = $"Such as {(int)kind}", Category = kind, Time = at }));
+        var measured = new List<(Measurement Of, MeasurementKind Kind, string Icon)>();
+        foreach (var (one, kind, icon) in new[]
+        {
+            (new Measurement { WeightKg = 7.85 }, MeasurementKind.Weight, "scale"), (new Measurement { LengthCm = 67 }, MeasurementKind.Length, "scale"), (new Measurement { HeadCm = 43 }, MeasurementKind.Head, "scale"),
+            (new Measurement { TemperatureC = 37.2 }, MeasurementKind.Temperature, "thermometer"), (new Measurement { WeightKg = 7.9, LengthCm = 68 }, MeasurementKind.WeightAndLength, "scale"),
+        })
+        {
+            one.Time = at;
+            measured.Add((await api.PostAsync<Measurement>("measurements", one), kind, icon));
+        }
+
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 120, Time = at });
+        var entries = (await api.GetAsync<ListTimelineResponse>("timeline?from=2026-07-02&to=2026-07-02&time_zone=Australia/Sydney")).Entries;
+        Assert.All(events, e => Assert.Equal((e.Category, MeasurementKind.Unspecified), entries.Single(x => x.Kind == EntryKind.Event && x.Id == e.Id) is var x ? (x.EventCategory, x.MeasurementKind) : default));
+        Assert.All(measured, m => Assert.Equal((EventCategory.Unspecified, m.Kind), entries.Single(x => x.Kind == EntryKind.Measurement && x.Id == m.Of.Id) is var x ? (x.EventCategory, x.MeasurementKind) : default));
+        Assert.All(entries, e => Assert.InRange(e.CreateTime.ToDateTime(), DateTime.UtcNow.AddMinutes(-2), DateTime.UtcNow.AddSeconds(5)));
+
+        // In the list: its own icon, on its own colour, and in words.
+        var list = await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=list");
+        foreach (var (e, icon, colour, name) in events.Zip(["star", "plaster", "syringe", "page"], ["event", "reaction", "solids", "sleep"]).Zip(["Milestone", "Health", "Medical", "Other"], (a, b) => (a.First, a.Second, a.Third, b)))
+        {
+            var row = Row(list, $"event-{e.Id}");
+            Assert.Contains($"href=\"#i-{icon}\"", row);
+            Assert.Contains($"<span class=\"tile s\" style=\"--k:var(--k-{colour})\">", row);
+            Assert.Contains($"<span class=\"pill\" style=\"--k:var(--k-{colour})\">{name}</span>", row);
+        }
+
+        Assert.All(measured, m => Assert.Contains($"href=\"#i-{m.Icon}\"", Row(list, $"measurement-{m.Of.Id}")));
+        Assert.Contains(">37.2 °C</span>", WebUtility.HtmlDecode(Row(list, $"measurement-{measured[3].Of.Id}")));
+        Assert.Contains("<span class=\"pill\" style=\"--k:var(--k-feed)\">120 mL F</span>", Row(list, $"feed-{feed.Id}"));
+
+        // On a strip a shape of its own, which the ribbon and the lanes explain, and words for whoever can't see it.
+        foreach (var view in (string[])["ribbon", "lanes"])
+        {
+            var html = await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=" + view);
+            var key = Browsing.Words(Assert.Single(Regex.Matches(html, "<p class=\"key\".*?</p>", RegexOptions.Singleline)).Value);
+            foreach (var (e, shape, name) in events.Zip(["milestone", "health", "medical", "other"], ["Milestone", "Health", "Medical", "Other"]))
+            {
+                Assert.Matches($"class=\"mk k-event is-{shape}[^>]*data-entry=\"event-{e.Id}\"[^>]*title=\"{e.Title}, {name}, 09:00\"", html);
+                Assert.Contains(name, key);
+            }
+
+            Assert.Matches($"class=\"mk k-measurement is-temperature[^>]*data-entry=\"measurement-{measured[3].Of.Id}\"", html);
+            Assert.Contains("Temperature", key);
+        }
+
+        // Nothing to explain in lanes that say what they are.
+        Assert.DoesNotContain("class=\"key\"", await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=lanes&kind=1"));
+    }
+
+    [Fact]
+    public async Task Whats_only_just_recorded_stands_out_in_words_too()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        // By when it was written down, which is what someone looks for: it may have happened yesterday.
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.At("2026-07-01T23:00Z") });
+        async Task AgeAsync(int seconds)
+        {
+            await using var data = Npgsql.NpgsqlDataSource.Create(app.Tables);
+            await using var command = data.CreateCommand($"UPDATE \"FeedingEntries\" SET \"CreatedAt\" = now() - interval '{seconds} seconds'");
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+        }
+
+        await AgeAsync(2);
+        var row = Row(await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=list"), $"feed-{feed.Id}");
+        // As long as is left of its eight seconds, however the page came to be drawn again.
+        Assert.Matches("class=\"li fresh\"[^>]*style=\"--age:-[2-6](\\.\\d+)?s\"", row);
+        Assert.Contains("Just now", Browsing.Words(row));
+        await AgeAsync(9);
+        row = Row(await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=list"), $"feed-{feed.Id}");
+        Assert.DoesNotContain("fresh", row);
+        Assert.DoesNotContain("Just now", Browsing.Words(row));
+        // Nor one that's deleted.
+        await AgeAsync(1);
+        await api.SendAsync<DeleteFeedResponse>(HttpMethod.Delete, $"feeds/{feed.Id}");
+        Assert.DoesNotContain("Just now", Browsing.Words(await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=list&deleted=true")));
     }
 
     [Fact]
@@ -249,7 +362,7 @@ public class TimelineTests(Containers containers)
         var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.At("2026-07-01T23:00Z") });
         using var deleted = await browser.SubmitAsync(await browser.PageAsync($"/feeding/timeline/feed/{feed.Id}?day=2026-07-02&view=list"), "delete");
         var after = await browser.PageAsync(To(deleted));
-        Assert.Empty(On(after, "2026-07-02"));
+        Assert.DoesNotContain("data-entry", after);
         Assert.Contains("Feed deleted", Browsing.Words(after));
         Assert.Equal(HttpStatusCode.NotFound, await api.StatusAsync(HttpMethod.Get, $"feeds/{feed.Id}"));
 

@@ -19,14 +19,14 @@ public static partial class CsvParser
         var problems = new List<ProblemRow>();
         var text = ImportText.Decode(content);
         var foreign = new List<string>();
-        int? currencyColumn = null;
+        int? currencyColumn = null, categoryColumn = null;
         // Lines above the names, such as the account's number, are not rows.
         var toSkip = mapping.HasHeader ? Math.Max(0, CsvAccount.HeaderIndex([.. CsvReader.Read(text).Take(20)])) + 1 : 0;
         foreach (var record in CsvReader.Read(text))
         {
             if (toSkip > 0)
             {
-                if (--toSkip == 0) currencyColumn = CsvAccount.CurrencyColumn(record, mapping);
+                if (--toSkip == 0) (currencyColumn, categoryColumn) = (CsvAccount.CurrencyColumn(record, mapping), BankWords.Column(record));
                 continue;
             }
 
@@ -47,15 +47,15 @@ public static partial class CsvParser
                 continue;
             }
 
-            rows.Add(row!);
+            rows.Add(categoryColumn is null ? row! : row! with { BankCategory = BankWords.Read(record.Cell(categoryColumn)) });
             balances.Add(MoneyText.Read(record.Cell(mapping.BalanceColumn), out var balance) is null ? balance : null);
         }
 
         if (rows.Count + problems.Count == 0) throw ImportText.NoRows();
         if (rows.Count == 0 && foreign.Count > 0) throw FileCurrency.Refused(foreign.Distinct().Count() == 1 ? foreign[0] : FileCurrency.Several);
 
-        var ends = BalanceChain.Ends(rows, balances);
-        return new ParsedFile(rows, problems, ends?.Closing, ends?.Opening) { IsWhole = problems.Count == 0 };
+        var ends = BalanceChain.Ends(rows, balances) ?? BalanceChain.OfOne(rows, balances, mapping.FlipSigns);
+        return new ParsedFile(rows, problems, ends?.Closing, ends?.Opening) { Settles = problems.Count == 0 && rows.Count > 1 };
     }
 
     /// <summary>

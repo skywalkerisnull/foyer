@@ -116,7 +116,7 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
     /// <summary>The kind it's about, for its colour and its icon.</summary>
     public static (string Kind, string Icon) MarkOf(string name) => name switch
     {
-        "sleep" => ("sleep", "moon"), "nappies" => ("nappy", "nappy"), "medicines" => ("dose", "pill"), "growth" or "temperature" => ("measurement", "scale"), "solids" => ("solids", "mise"), "nursery" => ("room", "home"), _ => ("feed", "feeding"),
+        "sleep" => ("sleep", "moon"), "nappies" => ("nappy", "nappy"), "medicines" => ("dose", "pill"), "growth" => ("measurement", "scale"), "temperature" => ("measurement", "thermometer"), "solids" => ("solids", "mise"), "nursery" => ("room", "home"), _ => ("feed", "feeding"),
     };
 
     public string Title => All.First(c => c.Name == Name).Title;

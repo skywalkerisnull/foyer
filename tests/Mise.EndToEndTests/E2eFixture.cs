@@ -29,6 +29,10 @@ public class E2eFixture : IAsyncLifetime
 
     private readonly BrowserServer browserServer = new();
 
+    /// <summary>What the test now running has signed in, and which test that is.</summary>
+    private readonly List<IBrowserContext> open = [];
+    private string? openFor;
+
     private WebApplicationFactory<Program>? factory;
     private IPlaywright? playwright;
     public IBrowser Browser { get; private set; } = null!;
@@ -109,6 +113,16 @@ public class E2eFixture : IAsyncLifetime
         string username, bool javaScript = true, int width = 1280, int height = 800, ColorScheme? colorScheme = null, bool serviceWorker = false,
         string? planRange = "week")
     {
+        // The tests here run one at a time, so what an earlier one left open is done with. Hundreds of pages left open fill a
+        // machine's memory. A class's own set-up isn't a test, and may keep its page.
+        var test = TestContext.Current.Test?.UniqueID;
+        if (test is not null && test != openFor)
+        {
+            foreach (var done in open) await done.CloseAsync();
+            open.Clear();
+            openFor = test;
+        }
+
         var context = await Browser.NewContextAsync(new()
         {
             JavaScriptEnabled = javaScript,
@@ -118,6 +132,7 @@ public class E2eFixture : IAsyncLifetime
             ViewportSize = new() { Width = width, Height = height },
             ColorScheme = colorScheme,
         });
+        if (test is not null) open.Add(context);
         // On this week, tests that plan a day of it find it whatever today is; null is a device that has never chosen.
         if (planRange is not null) await context.AddCookiesAsync([new() { Name = "mise-plan-range", Value = planRange, Url = BaseUrl }]);
         var page = await context.NewPageAsync();

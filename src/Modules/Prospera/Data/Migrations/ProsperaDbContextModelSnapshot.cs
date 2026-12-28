@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227204455_StartAgain";
+    public override string LastMigrationId => "20261228093603_BankCategories";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -471,6 +471,24 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_assumptions_one_row", "id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'");
                     });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.BankCategoryEntity", b =>
+            {
+                b.Property<string>("Name")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("name");
+
+                b.Property<Guid?>("CategoryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("category_id");
+
+                b.HasKey("Name");
+
+                b.HasIndex("CategoryId");
+
+                b.ToTable("bank_categories");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.BudgetAccountEntity", b =>
@@ -1065,6 +1083,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("already_imported_count");
 
+                b.Property<Guid?>("BatchId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("batch_id");
+
                 b.Property<byte[]>("Content")
                     .HasColumnType("bytea")
                     .HasColumnName("content");
@@ -1142,6 +1164,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("LeftOutCount")
                     .HasColumnType("integer")
                     .HasColumnName("left_out_count");
+
+                b.Property<bool>("MadeAccount")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("made_account");
 
                 b.Property<bool>("MappingChosen")
                     .HasColumnType("boolean")
@@ -2578,6 +2606,14 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("PersonId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.BankCategoryEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.CategoryEntity", null)
+                    .WithMany()
+                    .HasForeignKey("CategoryId")
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
         modelBuilder.Entity("Prospera.Server.Data.BudgetAccountEntity", b =>

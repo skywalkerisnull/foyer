@@ -17,6 +17,34 @@ internal static class Marks
         EntryKind.Feed => "feeding", EntryKind.Nappy => "nappy", EntryKind.Sleep => "moon", EntryKind.Dose => "pill", EntryKind.Solids or EntryKind.Meal => "mise", EntryKind.Measurement => "scale", EntryKind.Reaction => "bell", _ => "star",
     };
 
+    /// <summary>An event's own kind, and a temperature apart from what's weighed and measured.</summary>
+    public static string IconOf(TimelineEntry e) => e.Kind == EntryKind.Event ? Of(e.EventCategory).Icon : e.MeasurementKind == MeasurementKind.Temperature ? "thermometer" : IconOf(e.Kind);
+    public static string Colour(TimelineEntry e) => Colour(e.Kind == EntryKind.Event ? Of(e.EventCategory).Colour : Id(e));
+
+    /// <summary>A star, a plaster, a syringe or a page, and a colour for each as today's app has them.</summary>
+    public static (string Name, string Icon, string Colour) Of(EventCategory kind) => kind switch
+    {
+        EventCategory.Milestone => ("Milestone", "star", "event"), EventCategory.Health => ("Health", "plaster", "reaction"), EventCategory.Medical => ("Medical", "syringe", "solids"), _ => ("Other", "page", "sleep"),
+    };
+
+    /// <summary>Which mark it is on a day's strip (feeding.css).</summary>
+    public static string Shape(TimelineEntry e) => $"k-{Id(e)}{(e.Kind == EntryKind.Event ? $" is-{Of(e.EventCategory).Name.ToLowerInvariant()}" : e.MeasurementKind == MeasurementKind.Temperature ? " is-temperature" : "")}";
+
+    /// <summary>
+    /// In a word beside its row: what a feed was of, which sort of nappy or event, or a figure measured alone. An amount nobody said comes as 0, and isn't one.
+    /// </summary>
+    public static string Tag(TimelineEntry e) => e.Kind switch
+    {
+        EntryKind.Feed => string.Join(", ", e.Detail.Split(" · ").Where(p => p != "0m" && !p.StartsWith("0 ", StringComparison.Ordinal))),
+        EntryKind.Nappy => string.Join(", ", new[] { "Wet", "Dirty" }.Where(k => e.Title.StartsWith(k, StringComparison.Ordinal) || e.Title.Contains("· " + k, StringComparison.Ordinal))),
+        EntryKind.Event => Of(e.EventCategory).Name,
+        EntryKind.Measurement when e.MeasurementKind != MeasurementKind.WeightAndLength => e.Detail,
+        _ => "",
+    };
+
+    /// <summary>What its tag doesn't say already.</summary>
+    public static string Detail(TimelineEntry e) => e.Kind == EntryKind.Feed || e.Kind == EntryKind.Measurement && e.MeasurementKind != MeasurementKind.WeightAndLength ? "" : e.Detail;
+
     /// <summary>What can be logged, in today's app's order: the tiles on Today and behind the plus.</summary>
     public static readonly IReadOnlyList<(string Kind, string Name, string Icon)> ToLog =
         [("feed", "Feed", "feeding"), ("nappy", "Nappy", "nappy"), ("sleep", "Sleep", "moon"), ("solids", "Solids", "mise"), ("dose", "Medicine", "pill"), ("measurement", "Measure", "scale"), ("event", "Event", "star"), ("reaction", "Reaction", "bell")];
