@@ -72,7 +72,7 @@
             }),
             Say("sleep", async () =>
             {
-                var slept = (await Api.SinceAsync<ListSleepsResponse>("sleeps", LocalTimes.StartOf(today.AddDays(-1), Home.Zone), limit.Token)).Sleeps.Where(s => Home.DayOf(s) == today).ToList();
+                var slept = (await Api.SinceAsync<ListSleepsResponse>("sleeps", LocalTimes.StartOf(today.AddDays(-1), Home.Zone), limit.Token)).Sleeps.Where(s => Home.DayOf(s) == today && !Sleeps.TooLong(s)).ToList();
                 asleep = slept.Any(Home.UnderWay);
                 return slept.Count == 0 ? "None yet today" : $"{Words.Count(slept.Count, "sleep", "sleeps")} today, {Household.Span(slept.Sum(Home.Minutes))}{(asleep ? ", asleep now" : "")}";
             }),

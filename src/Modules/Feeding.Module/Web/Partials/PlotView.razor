@@ -59,14 +59,14 @@
                         <polyline class="mine" points="@Corners(line)" />
                     }
                 </svg>
-                @foreach (var line in Of.Lines.Where(l => l.Name.Length > 0 && l.Points.Count > 0))
+                @foreach (var (line, up) in Names)
                 {
-                    <span class="name" style="bottom:@Of.Up(line.Points[^1].Figure)%">@line.Name</span>
+                    <span class="name" style="left:@Plot.Percent(line.Points[^1].Across)%;bottom:@Plot.Percent(up / 100)%">@line.Name</span>
                 }
             }
-            @if (Of.Limit is { } limit)
+            @foreach (var limit in Of.Limits)
             {
-                <span class="limit" style="bottom:@Of.Up(limit.Figure)%"><b>@limit.Words</b></span>
+                <span class="@(Lower ? "limit early" : "limit")" style="bottom:@Of.Up(limit.Figure)%"><b>@limit.Words</b></span>
             }
             @foreach (var point in Of.Dots)
             {
@@ -91,5 +91,23 @@
 @code {
     [Parameter, EditorRequired] public Plot Of { get; set; } = null!;
     private string Latest => Of.Slots.LastOrDefault(s => s.Values is not null)?.Say ?? Of.Dots.LastOrDefault()?.Say ?? Of.Cells.LastOrDefault()?.Say ?? Of.Measured.LastOrDefault()?.Points[^1].Say ?? "";
+    /// <summary>Whether the bars are lower in the first half, where the words of a limit then hide less.</summary>
+    private bool Lower => Highest(Of.Slots.Take(Of.Slots.Count / 2)) < Highest(Of.Slots.Skip(Of.Slots.Count / 2));
+    private double Highest(IEnumerable<PlotSlot> slots) => slots.Select(s => s.Values is not { Count: > 0 } v ? 0 : Of.Side ? v.Max() : v.Sum()).DefaultIfEmpty(0).Max();
+
+    /// <summary>The lines with names, and how far up each name goes: beside its line, but never over the next one's.</summary>
+    private IEnumerable<(PlotLine Line, double Up)> Names
+    {
+        get
+        {
+            const double Apart = 5.8;
+            var lines = Of.Lines.Where(l => l.Name.Length > 0 && l.Points.Count > 0).OrderBy(l => l.Points[^1].Figure).ToList();
+            var up = lines.Select(l => Math.Clamp((l.Points[^1].Figure - Of.From) / (Of.To - Of.From) * 100, 0, 100)).ToList();
+            for (var n = lines.Count / 2 + 1; n < up.Count; n++) up[n] = Math.Max(up[n], up[n - 1] + Apart);
+            for (var n = lines.Count / 2 - 1; n >= 0; n--) up[n] = Math.Min(up[n], up[n + 1] - Apart);
+            return lines.Zip(up);
+        }
+    }
+
     private string Corners(PlotLine line) => string.Join(' ', line.Points.Select(p => FormattableString.Invariant($"{p.Across * 100:0.##},{(1 - (p.Figure - Of.From) / (Of.To - Of.From)) * 100:0.##}")));
 }
