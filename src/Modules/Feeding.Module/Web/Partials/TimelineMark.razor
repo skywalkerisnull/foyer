@@ -4,6 +4,11 @@
 {
     <a class="mk k-@Marks.Id(Of)" href="@At.Url($"/feeding/timeline/{Marks.Id(Of)}/{Of.Id}")" data-entry="@($"{Marks.Id(Of)}-{Of.Id}")" style="@Place" title="@Words" aria-label="@Words"></a>
 }
+else if (Rights.Log && Of.Deleted)
+{
+    @* The list is where it can be restored. *@
+    <a class="mk k-@Marks.Id(Of) was" href="@((At with { View = "list" }).Url())" data-entry="@($"{Marks.Id(Of)}-{Of.Id}")" style="@Place" title="@Words" aria-label="@Words. To the list, to restore it"></a>
+}
 else
 {
     <span class="mk k-@Marks.Id(Of) @(Of.Deleted ? "was" : null)" data-entry="@($"{Marks.Id(Of)}-{Of.Id}")" style="@Place" title="@Words" role="img" aria-label="@Words"></span>

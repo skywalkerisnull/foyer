@@ -17,8 +17,8 @@ internal sealed class Answering(Guid person, string? subject)
     private Func<string, string> back = t => t;
 
     public Guid Person { get; } = person;
-    /// <summary>The model has said something, if only to itself: this answer has been had.</summary>
-    public bool Begun { get; private set; }
+    /// <summary>What's sent for it. None until everything that has to be hidden is known.</summary>
+    public Outgoing? Going { get; set; }
     public CancellationTokenSource Stop { get; } = new();
 
     /// <summary>What it says between one look and the next is for the meantime: only the last is the answer.</summary>
@@ -31,7 +31,6 @@ internal sealed class Answering(Guid person, string? subject)
     {
         lock (held)
         {
-            Begun = true;
             text.Append(piece);
             back = names;
         }
@@ -144,8 +143,8 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextA
         }
         finally
         {
-            // A model that never answered cost nothing. One that was stopped by whoever asked is had, or stopping each in time would be a way to have any number.
-            if (!live.Begun && !live.Stop.IsCancellationRequested) await db.LumenUse.Where(u => u.PersonId == asking.Person && u.Day == asking.Day && u.Answers > 0).ExecuteUpdateAsync(u => u.SetProperty(x => x.Answers, x => x.Answers - 1), CancellationToken.None);
+            // A question that never left cost nothing. One that did counts whatever became of it, and so does one stopped by whoever asked, or stopping each in time would be a way to have any number.
+            if (live.Going is not { Went: true } && !live.Stop.IsCancellationRequested) await db.LumenUse.Where(u => u.PersonId == asking.Person && u.Day == asking.Day && u.Answers > 0).ExecuteUpdateAsync(u => u.SetProperty(x => x.Answers, x => x.Answers - 1), CancellationToken.None);
             accessor.HttpContext = null;
         }
 

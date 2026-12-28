@@ -180,6 +180,17 @@ public class ArrangementTests(Services services)
         // Foyer's own Home asks the part for the same.
         Assert.DoesNotContain("Phone hasn", await alex.GetStringAsync("/", Ct), StringComparison.Ordinal);
         Assert.Contains("Phone hasn", await robin.GetStringAsync("/", Ct), StringComparison.Ordinal);
+
+        // Cleared from Foyer's list, though Prospera remembers what it found and goes on saying so in its own.
+        var before = await robin.GetStringAsync("/attention", Ct);
+        var key = System.Text.RegularExpressions.Regex.Match(before, "name=\"key\" value=\"([^\"]+)\"[^>]*><button class=\"clear\" aria-label=\"Clear: Phone hasn").Groups[1].Value;
+        var token = System.Text.RegularExpressions.Regex.Match(before, "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+        var bell = await robin.GetStringAsync("/attention/count", Ct);
+        using (var cleared = await robin.PostAsync("/attention/clear", new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("key", key)]), Ct)) Assert.Equal(HttpStatusCode.Redirect, cleared.StatusCode);
+        Assert.NotEqual(bell, await robin.GetStringAsync("/attention/count", Ct));
+        Assert.DoesNotContain("Phone hasn", await robin.GetStringAsync("/attention", Ct), StringComparison.Ordinal);
+        Assert.DoesNotContain("Phone hasn", await robin.GetStringAsync("/", Ct), StringComparison.Ordinal);
+        Assert.Contains("Phone hasn", await robin.ReadPageAsync("/prospera/attention"), StringComparison.Ordinal);
         var week = $"/calendar?from={TodayIn("Pacific/Pago_Pago"):yyyy-MM-dd}";
         Assert.Contains("Bill · Due today", WebUtility.HtmlDecode(await alex.GetStringAsync(week, Ct)), StringComparison.Ordinal);
         Assert.Contains("Bill · Late, ", WebUtility.HtmlDecode(await robin.GetStringAsync(week, Ct)), StringComparison.Ordinal);

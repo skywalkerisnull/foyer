@@ -9,10 +9,10 @@
     plot.querySelector('.readout').textContent = mark.dataset.say;
   };
   const nearest = (plot, x, y) => {
-    const dots = !plot.querySelector('.slot'), quiet = plot.querySelector('.quiet');
+    const dots = !plot.querySelector('.slot'), even = plot.classList.contains('rows'), quiet = plot.querySelector('.quiet');
     let best, least = Infinity;
     for (const mark of marks(plot)) {
-      const r = mark.getBoundingClientRect(), far = Math.hypot(x - (r.left + r.width / 2), dots && !quiet ? (y - (r.top + r.height / 2)) / 4 : 0);
+      const r = mark.getBoundingClientRect(), far = Math.hypot(x - (r.left + r.width / 2), dots && !quiet ? (y - (r.top + r.height / 2)) / (even ? 1 : 4) : 0);
       if (far < least) [best, least] = [mark, far];
     }
     return best;
@@ -39,6 +39,21 @@
       const on = marks(plot).findIndex(m => m.classList.contains('on'));
       if (on >= 0) show(now[n], marks(now[n])[on]);
       if (focused && plot.contains(focused)) now[n].querySelector('.area')?.focus({ preventScroll: true });
+    });
+  });
+  // Turning something on or off is a new page: the place on it is kept, and the focus on what was pressed.
+  let pressed = null;
+  document.addEventListener('click', event => {
+    const chip = event.target.closest?.('.fd .chips a');
+    pressed = chip && { id: chip.id, top: document.getElementById('main').scrollTop };
+  }, true);
+  document.addEventListener('foyer:page', () => {
+    const was = pressed;
+    pressed = null;
+    // After the shell has gone to the top.
+    if (was) requestAnimationFrame(() => {
+      document.getElementById(was.id)?.focus({ preventScroll: true });
+      document.getElementById('main').scrollTop = was.top;
     });
   });
   ready();

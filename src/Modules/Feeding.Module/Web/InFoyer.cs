@@ -13,7 +13,7 @@ internal sealed class FeedingAttention(FeedingClient api, Household home) : IAtt
     [Rpc("GetToday")]
     public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) =>
         // Only for someone who can tick it.
-        !user.May(FeedingPolicies.Log) || (await api.TodayAsync(home.Zone.Id, ct)).VitaminD ? [] : [new("Vitamin D, not given yet", "Tick it when you log a feed", "/feeding/log/feed", "Log a feed")];
+        !user.May(FeedingPolicies.Log) || (await api.TodayAsync(home.Zone.Id, ct)).VitaminD ? [] : [new("Vitamin D, not given yet", "Tick it when you log a feed", "/feeding/log/feed", "Log a feed", $"{home.Today:yyyy-MM-dd}")];
 }
 
 /// <summary>Feeding's part of search. Medicines, events, foods and meals.</summary>

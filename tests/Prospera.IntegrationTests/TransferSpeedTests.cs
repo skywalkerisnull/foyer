@@ -11,8 +11,8 @@ namespace Prospera.IntegrationTests;
 /// Just after a large import PostgreSQL knows nothing about the new rows, and guesses that almost none are free to be transfers.
 /// No query may be slow because of that.
 /// </summary>
-[Collection(ProsperaCollection.Name)]
-public class TransferSpeedTests(ProsperaFixture fixture)
+[Collection(TimedCollection.Name)]
+public class TransferSpeedTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     // Each takes well under 0.1 s. A plan that compares every row with every other takes several seconds.
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(1.5);

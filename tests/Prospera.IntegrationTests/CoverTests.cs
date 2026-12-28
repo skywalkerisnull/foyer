@@ -5,8 +5,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Accounts that won't cover what is due from them, on Friday 25 December 2026.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed class CoverTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class CoverTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private BudgetScene scene = null!;

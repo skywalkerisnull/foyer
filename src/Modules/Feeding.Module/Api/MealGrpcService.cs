@@ -96,10 +96,11 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
         {
             Id = r.Meal.Id, Name = r.Meal.Name, Notes = r.Meal.Notes ?? "", Deleted = r.Meal.IsDeleted, UpdateTime = Records.Version(r.Meal).ToTimestamp(), ClientId = r.Meal.ClientId?.ToString() ?? "",
             LastGiven = r.Last?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "", TimesGiven = r.Times, Reacted = r.Components.Any(c => foods.Reacted.Contains(c.FoodId)),
+            NamedReacted = !r.Components.Any(c => foods.Reacted.Contains(c.FoodId)) && (foods.NamedReacted(r.Meal.Name) || r.Components.Any(c => foods.NamedReacted(c.FoodId))),
             Foods =
             {
                 r.Components.OrderBy(c => c.SortOrder).ThenBy(c => c.Id).Select(c => (Row: c, Food: foods.Find(c.FoodId)!))
-                    .Select(c => new MealFood { FoodId = c.Row.FoodId, Amount = c.Row.Notes ?? "", Name = c.Food.Name, Allergen = FoodRules.IsAllergen(c.Food), Deleted = c.Food.IsDeleted }),
+                    .Select(c => new MealFood { FoodId = c.Row.FoodId, Amount = c.Row.Notes ?? "", Name = c.Food.Name, Allergen = FoodRules.IsAllergen(c.Food), Deleted = c.Food.IsDeleted, Allergens = { foods.AllergensIn([c.Row.FoodId]) } }),
             },
         })];
     }

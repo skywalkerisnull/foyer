@@ -9,8 +9,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Files uploaded without saying whose they are, and what is remembered of them. Every number is invented.</summary>
-[Collection(ProsperaCollection.Name)]
-public class ImportFileFirstTests(ProsperaFixture fixture)
+public class ImportFileFirstTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private const string Rows = "Date,Amount,Description\n03/02/2026,-20.00,Invented Grocer\n04/02/2026,-5.00,Invented Coffee\n";
 

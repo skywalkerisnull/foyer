@@ -16,8 +16,7 @@ using Prospera.Server.Mcp;
 namespace Prospera.IntegrationTests;
 
 /// <summary>How little an assistant's token opens in Prospera's API (ADR-0004), and what its tools may not do. Signing one in is Foyer's.</summary>
-[Collection(ProsperaCollection.Name)]
-public class AssistantAccessTests(ProsperaFixture fixture)
+public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 

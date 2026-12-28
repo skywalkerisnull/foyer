@@ -5,8 +5,7 @@ using Prospera.Server.Auth;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Choosing who you are, and the People page's forms.</summary>
-[Collection(ProsperaCollection.Name)]
-public class PeoplePageTests(ProsperaFixture fixture)
+public class PeoplePageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     [Fact]
     public async Task Unlinked_signin_is_sent_to_choose()

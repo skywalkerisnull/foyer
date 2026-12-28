@@ -1,9 +1,9 @@
 <LogShell Name="medicine">
     <Field Name="name" Label="Name" Max="100" Hint="Doses are counted by this name. Two brands of the same drug, such as Panadol and Dymadon, aren't known to be the same: use one name for both" />
-    <Field Name="interval_hours" Label="Hours between doses, at least" Number="true" Max="3" Hint="As the label says, or your doctor" />
-    <div class="when">
-        <Field Name="max_doses" Label="Doses, at most" Number="true" Max="3" />
-        <Field Name="period_hours" Label="In how many hours" Number="true" Max="3" />
+    <Field Name="interval_hours" Label="Hours between doses, at least" Number="true" Max="3" Step="1" From="4" Least="1" Most="744" Hint="As the label says, or your doctor" />
+    <div class="when even">
+        <Field Name="max_doses" Label="Doses, at most" Number="true" Max="3" Step="1" From="4" Least="1" Most="100" />
+        <Field Name="period_hours" Label="In how many hours" Number="true" Max="3" Step="6" From="24" Least="6" Most="744" />
     </div>
     <Field Name="notes" Label="Notes" Long="true" Max="500" Hint="Such as how much, and with food or not" />
     <label class="pick"><input type="checkbox" name="active" value="true" checked="@Of.Posted.Ticked("active")" />Given now</label>

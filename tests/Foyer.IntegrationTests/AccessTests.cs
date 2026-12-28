@@ -135,7 +135,7 @@ public sealed class AccessTests(Services services)
     [Theory, MemberData(nameof(Both))]
     public async Task A_part_that_starts_closed_opens_only_to_those_let_in(bool split)
     {
-        await using var foyer = await Arrangement.StartAsync(services, split, null, () => [new StandIns.Alpha(), new StandIns.Beta { Info = new StandIns.Beta().Info with { StartsClosed = true } }], null, "--Home:FirstIn=nobody@example.org, Alex");
+        await using var foyer = await Arrangement.StartAsync(services, split, null, () => [new StandIns.Alpha(), new StandIns.Beta { Info = new StandIns.Beta().Info with { StartsClosed = true, Permissions = [new("beta.secret", "Sees what it is", "X.")] } }], null, "--Home:FirstIn=nobody@example.org, Alex");
         var gran = await foyer.SignInAsync("gran");
         var alex = await foyer.SignInAsync("alex");
         var robin = await foyer.SignInAsync("child-robin");
@@ -148,6 +148,12 @@ public sealed class AccessTests(Services services)
 
         Assert.False(await In(gran));
         Assert.False(await In(alex));
+        // What's said of someone to themselves is that it's there to be let in to, and not what can be done in it.
+        using var parent = await foyer.ApiAsync("parent");
+        var mine = await parent.GetStringAsync("/v1/people/me/access", Ct);
+        Assert.Contains("\"beta\"", mine);
+        Assert.DoesNotContain("beta.secret", mine);
+
         Assert.DoesNotContain("/beta/", await alex.GetStringAsync("/", Ct));
         Assert.DoesNotContain("insurance", await alex.GetStringAsync("/attention", Ct));
 
@@ -183,6 +189,8 @@ public sealed class AccessTests(Services services)
         Assert.False(await In(alex));
         Assert.Contains("alex was put out by gran", await gran.GetStringAsync("/settings", Ct));
         Assert.DoesNotContain("was put out by", await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("saved=1", await SayAsync(gran, JsonDocument.Parse(mine).RootElement.GetProperty("personId").GetString()!, "beta", true));
+        Assert.Contains("beta.secret", await parent.GetStringAsync("/v1/people/me/access", Ct));
     }
 
     /// <summary>The ways round it: someone else's name, both going at once, the only one in gone, and a child's sign-in where an adult's was.</summary>

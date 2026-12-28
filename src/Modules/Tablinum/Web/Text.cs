@@ -24,6 +24,9 @@ public static partial class Text
 
     public static string Day(string iso, DateOnly today) => Date(iso) is { } d ? Day(d, today) : "";
 
+    /// <summary>"4 January", however near it is, for words that have to stay the same from one day to the next.</summary>
+    public static string PlainDay(string iso) => Date(iso) is { } d ? d.ToString("d MMMM", Here) : "";
+
     /// <summary>A date in the past or far ahead that's always worth its year: a warranty, a receipt.</summary>
     public static string Full(string iso) => Date(iso) is { } d ? d.ToString("d MMMM yyyy", Here) : "";
 

@@ -69,6 +69,11 @@ message ChartDay {
   int32 unreadable_feeds = 18;
   // Said to be longer than a day, so one of the times is wrong. They're not in the other figures.
   int32 overlong_sleeps = 19;
+  // Of the timed breastfeeds. Nought without one.
+  int32 shortest_breast_minutes = 20;
+  int32 longest_breast_minutes = 21;
+  // Of more than a day since the feed before: more likely days nobody wrote down, so usual_gap_minutes leaves them out.
+  int32 long_gaps = 22;
 }
 
 message ListDaysResponse {
@@ -185,6 +190,11 @@ message RoomTemperature {
   // When the part of the day it averages began.
   google.protobuf.Timestamp time = 1;
   double temperature_c = 2;
+  // How many of the sensor's readings it averages.
+  int32 readings = 3;
+  // The coldest and the warmest of them.
+  double lowest_c = 4;
+  double highest_c = 5;
 }
 
 message ListRoomTemperaturesResponse {
