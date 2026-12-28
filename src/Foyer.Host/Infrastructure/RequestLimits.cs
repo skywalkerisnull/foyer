@@ -8,6 +8,7 @@ using Foyer.Host.Auth;
 using Foyer.Host.Home;
 using Foyer.Host.Models;
 using Foyer.Host.Parts;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.Extensions.Options;
@@ -49,16 +50,49 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
         return new() { TokenLimit = counted.Most, TokensPerPeriod = each, ReplenishmentPeriod = TimeSpan.FromSeconds(60.0 * each / counted.Most), QueueLimit = 0 };
     }
 
+    /// <summary>Whether it's the way back from signing in.</summary>
+    private bool IsWayBack(HttpContext context) => !Again(context) && context.Request.Path == signIn.Get(OpenIdConnectDefaults.AuthenticationScheme).CallbackPath;
+
+    /// <summary>
+    /// The way back from no sign-in begun in this browser, or asked for as something other than a page. It can't be finished, so it's turned away for nothing and isn't counted: any other site's page,
+    /// open in the home, could ask for as many as it likes and keep everyone there from signing in.
+    /// </summary>
+    public bool IsNoWayBack(HttpContext context)
+    {
+        if (!IsWayBack(context)) return false;
+        var begun = signIn.Get(OpenIdConnectDefaults.AuthenticationScheme).CorrelationCookie.Name;
+        return !IsPage(context.Request) || string.IsNullOrEmpty(begun) || !context.Request.Cookies.Keys.Any(k => k.StartsWith(begun, StringComparison.Ordinal));
+    }
+
     /// <summary>Before who's asking is worked out, as the way back from signing in is answered there.</summary>
-    public Counted? BeforeSignIn(HttpContext context) =>
-        Again(context) || IsOurOwn(context) || context.Request.Path != signIn.Get(OpenIdConnectDefaults.AuthenticationScheme).CallbackPath ? null : Of(SignIn, Address(context.Connection.RemoteIpAddress));
+    public Counted? BeforeSignIn(HttpContext context) => !IsWayBack(context) || IsOurOwn(context) ? null : Of(SignIn, Address(context.Connection.RemoteIpAddress));
+
+    /// <summary>
+    /// Asked for by a browser to show by itself. It says so, and no page can have it say otherwise of a picture, a script or a frame. Passed on by js/sw.js it says only that somebody went there.
+    /// One too old to say is taken at what it accepts, and what accepts nothing in particular is no browser.
+    /// </summary>
+    internal static bool IsPage(HttpRequest request)
+    {
+        var (what, how, accepts) = (request.Headers["Sec-Fetch-Dest"].ToString(), request.Headers["Sec-Fetch-Mode"].ToString(), request.Headers.Accept.ToString());
+        if (request.Headers.ContainsKey("HX-Request")) return false;
+        if (what.Length > 0) return what == "document" || (what == "empty" && how == "navigate");
+        return accepts.Length == 0 || accepts.Contains("text/html", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// A page asked for by someone signed out, where the address has none left. It still gets the way in, or whatever else asks from a home, or for pictures on another site's page, would lock everyone there out.
+    /// </summary>
+    public static bool MaySignIn(HttpContext context) => HttpMethods.IsGet(context.Request.Method) && context.User.Identity?.IsAuthenticated != true && IsPage(context.Request)
+        && !AuthSetup.IsApiRequest(context.Request) && !AuthSetup.IsHubRequest(context.Request) && !context.Request.Path.StartsWithSegments("/health");
 
     public Counted? Now(HttpContext context)
     {
         var (path, user) = (context.Request.Path, context.User);
-        // A split part's files; the front's own never come this far.
-        if (Again(context) || IsOurOwn(context) || path.Value?.Split('/', 4) is [_, _, "_assets", _]) return null;
-        if (PeopleRules.Read(user) is not { } who || !user.IsMember()) return Of(SignedOut, Address(context.Connection.RemoteIpAddress));
+        // The files of a part that runs elsewhere, passed on. The front's own never come this far: one that does isn't there.
+        if (Again(context) || IsOurOwn(context) || path.Value?.Split('/', 4) is [_, var part, "_assets", _] && modules.Remote.ContainsKey(part.ToLowerInvariant())) return null;
+        if (PeopleRules.Read(user) is not { } who) return Of(SignedOut, Address(context.Connection.RemoteIpAddress));
+        // Signed in, with no place here: as few, but by themselves. Sent to sign in again they'd only come back the same.
+        if (!user.IsMember()) return Of(SignedOut, "\n" + who.Subject);
         if (user.FindFirst(Roles.AssistantClaim)?.Value is { } assistant) return Of(Assistant, who.Subject + "\n" + assistant);
         // Asking again is what keeps these going, so one turned away would end what somebody is watching.
         if (AuthSetup.IsHubRequest(context.Request) || path.StartsWithSegments("/health") || modules.Known.SelectMany(m => m.Ongoing ?? []).Any(o => path.StartsWithSegments(o))) return null;
@@ -114,17 +148,38 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
 
 internal static class RequestLimitsPipeline
 {
+    /// <summary>On the answer to what was turned away: which kind of request it was. A form's own is "POST"; "GET" is the page after it, when what was sent has been done (js/offline.js).</summary>
+    public const string Refused = "X-Foyer-Refused";
+
     /// <summary>Goes before signing in is worked out.</summary>
-    public static void UseSignInLimit(this WebApplication app) => app.Use(app.Services.GetRequiredService<RequestLimits>(), (l, c) => l.BeforeSignIn(c));
+    public static void UseSignInLimit(this WebApplication app)
+    {
+        var limits = app.Services.GetRequiredService<RequestLimits>();
+        app.Use(async (context, next) =>
+        {
+            if (limits.IsNoWayBack(context))
+            {
+                if (RequestLimits.IsPage(context.Request)) AuthSetup.Unfinished(context);
+                else context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            }
+            else if (limits.BeforeSignIn(context) is { } counted && limits.Take(counted) is { } wait) await RefuseAsync(context, wait);
+            else await next(context);
+        });
+    }
 
     /// <summary>Goes straight after it.</summary>
-    public static void UseRequestLimits(this WebApplication app) => app.Use(app.Services.GetRequiredService<RequestLimits>(), (l, c) => l.Now(c));
-
-    private static void Use(this WebApplication app, RequestLimits limits, Func<RequestLimits, HttpContext, RequestLimits.Counted?> which) => app.Use(async (context, next) =>
+    public static void UseRequestLimits(this WebApplication app)
     {
-        if (which(limits, context) is { } counted && limits.Take(counted) is { } wait) await RefuseAsync(context, wait);
-        else await next(context);
-    });
+        var limits = app.Services.GetRequiredService<RequestLimits>();
+        app.Use(async (context, next) =>
+        {
+            if (limits.Now(context) is not { } counted || limits.Take(counted) is not { } wait) await next(context);
+            else if (!RequestLimits.MaySignIn(context)) await RefuseAsync(context, wait);
+            // Where those the provider won't let in are sent. To sign in again they'd come straight back.
+            else if (context.Request.Path == "/denied") await next(context);
+            else await context.ChallengeAsync();
+        });
+    }
 
     /// <summary>In the fewest words: drawing Foyer's own page would cost more than most of what was refused.</summary>
     private static Task RefuseAsync(HttpContext context, TimeSpan wait)
@@ -133,9 +188,14 @@ internal static class RequestLimitsPipeline
         if (context.Features.Get<IStatusCodePagesFeature>() is { } pages) pages.Enabled = false;
         context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
         context.Response.Headers.RetryAfter = Math.Ceiling(wait.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        context.Response.Headers[Refused] = context.Request.Method;
         // As the API says it of anything else: 8 is RESOURCE_EXHAUSTED.
         if (AuthSetup.IsApiRequest(context.Request)) return context.Response.WriteAsJsonAsync(new { code = 8, message = Text, details = Array.Empty<object>() }, context.RequestAborted);
+        // An installed app has no button of its own for going back or loading again.
+        var isGet = HttpMethods.IsGet(context.Request.Method);
+        var (lost, again) = (isGet ? "" : "<p>What you sent wasn't saved.</p>", isGet ? "Try again" : "Go back to the page");
         context.Response.ContentType = "text/html; charset=utf-8";
-        return context.Response.WriteAsync($"<!DOCTYPE html><html lang=\"en-AU\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{Title}</title></head><body><h1>{Title}</h1><p>{Text}</p></body></html>", context.RequestAborted);
+        return context.Response.WriteAsync($"<!DOCTYPE html><html lang=\"en-AU\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{Title}</title></head><body><h1>{Title}</h1>{lost}<p>{Text}</p>"
+            + $"<p><a href=\"{System.Text.Encodings.Web.HtmlEncoder.Default.Encode(ComeBack.To(context))}\">{again}</a></p></body></html>", context.RequestAborted);
     }
 }

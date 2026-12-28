@@ -113,9 +113,9 @@ public sealed class Arrangement : IAsyncDisposable
     public static Task SettleAsync() => Task.Delay(TimeSpan.FromSeconds(1.2));
 
     /// <summary>A browser as far as cookies go, signed in through the provider. "child-robin" is a child, "norole-x" nobody.</summary>
-    public async Task<HttpClient> SignInAsync(string username, string from = "/")
+    public async Task<HttpClient> SignInAsync(string username, string from = "/", HttpClient? on = null)
     {
-        var browser = NewBrowser();
+        var browser = on ?? NewBrowser();
         var challenge = await browser.GetAsync(from);
         var authorize = challenge.Headers.Location ?? throw new InvalidOperationException($"No sign-in: {(int)challenge.StatusCode}");
         using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
