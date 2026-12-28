@@ -2,7 +2,7 @@ using Mise.Server.Plans;
 
 namespace Mise.Server.Web;
 
-/// <summary>Which days the plan opens on: days that move along with today, or this week (Saturday to Friday).</summary>
+/// <summary>Which days the plan opens on: days that move along with today, or this week.</summary>
 public enum PlanRange
 {
     Rolling,
@@ -31,7 +31,7 @@ public static class PlanRanges
     public static (DateOnly From, DateOnly To) Window(PlanRange range, DateOnly today, PlanWays ways)
     {
         var from = today.AddDays(-ways.DaysBack);
-        var start = Weeks.StartOf(today);
+        var start = Weeks.StartOf(today, ways.WeekStarts);
         return range switch
         {
             PlanRange.Rolling => (from, from.AddDays(Math.Max(ways.DaysShown - 1, ways.DaysBack))),
@@ -40,12 +40,12 @@ public static class PlanRanges
         };
     }
 
-    /// <summary>The Saturdays of the weeks <paramref name="range"/> reaches into.</summary>
+    /// <summary>The first days of the weeks <paramref name="range"/> reaches into.</summary>
     public static IReadOnlyList<DateOnly> WeeksOf(PlanRange range, DateOnly today, PlanWays ways)
     {
         var (from, to) = Window(range, today, ways);
         var weeks = new List<DateOnly>();
-        for (var week = Weeks.StartOf(from); week <= to; week = week.AddDays(7)) weeks.Add(week);
+        for (var week = Weeks.StartOf(from, ways.WeekStarts); week <= to; week = week.AddDays(7)) weeks.Add(week);
         return weeks;
     }
 }

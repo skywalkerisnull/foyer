@@ -10,10 +10,13 @@ public class WeeksTests
     [InlineData("2026-12-25", "2026-12-19")] // Friday
     [InlineData("2026-12-26", "2026-12-26")] // next Saturday
     [InlineData("2027-01-01", "2026-12-26")] // across the year boundary
-    public void Weeks_start_on_saturday(string date, string expected)
+    [InlineData("2026-12-27", "2026-12-21", DayOfWeek.Monday)]
+    [InlineData("2026-12-28", "2026-12-28", DayOfWeek.Monday)]
+    [InlineData("2026-12-27", "2026-12-27", DayOfWeek.Sunday)]
+    public void A_week_starts_on_the_homes_day(string date, string expected, DayOfWeek starts = DayOfWeek.Saturday)
     {
         Assert.True(Weeks.TryParse(date, out var d));
-        Assert.Equal(expected, Weeks.ToText(Weeks.StartOf(d)));
+        Assert.Equal(expected, Weeks.ToText(Weeks.StartOf(d, starts)));
     }
 
     [Theory]

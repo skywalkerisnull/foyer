@@ -154,6 +154,10 @@ message Setting {
   bool only_off = 27;
   // What a number counts, as it's said after it: "days", or "a minute". Often empty.
   string measure = 28;
+  // Its part's own page that changes it, for one that changes what's recorded: UpdateSetting won't. Empty for every other.
+  string own_page = 29;
+  // The part keeps it and isn't running or isn't open to the caller, so value may not be what it is.
+  bool value_unavailable = 30;
 }
 
 message SettingSubject {

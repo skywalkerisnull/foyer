@@ -62,7 +62,7 @@
                         </div>
                         @if (canPlan)
                         {
-                            <form method="post" action="/mise/plan/@Weeks.ToText(Weeks.StartOf(today))/entries" class="inline-form">
+                            <form method="post" action="/mise/plan/@Weeks.ToText(today)/entries" class="inline-form">
                                 <AntiforgeryToken />
                                 <input type="hidden" name="date" value="@Weeks.ToText(today)" />
                                 <input type="hidden" name="slot" value="3" />
