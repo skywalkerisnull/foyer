@@ -10,6 +10,7 @@ using Prospera.Server.Flows;
 using Prospera.Server.Forecasts;
 using Prospera.Server.Goals;
 using Prospera.Server.Holdings;
+using Prospera.Server.Holdings.Reports;
 using Prospera.Server.Imports;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Loans;
@@ -106,6 +107,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         Guard<ForecastGrpcService>(grpc);
         Guard<ScenarioGrpcService>(grpc);
         Guard<ShareGrpcService>(grpc);
+        Guard<ShareReportGrpcService>(grpc, ShareReportGrpcService.MaxRequestBytes);
         Guard<GoalGrpcService>(grpc);
         Guard<ReconciliationGrpcService>(grpc);
         Guard<FlowGrpcService>(grpc);
@@ -156,6 +158,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         routes.MapGrpcService<ForecastGrpcService>();
         routes.MapGrpcService<ScenarioGrpcService>();
         routes.MapGrpcService<ShareGrpcService>();
+        routes.MapGrpcService<ShareReportGrpcService>();
         routes.MapGrpcService<GoalGrpcService>();
         routes.MapGrpcService<ReconciliationGrpcService>();
         routes.MapGrpcService<FlowGrpcService>();

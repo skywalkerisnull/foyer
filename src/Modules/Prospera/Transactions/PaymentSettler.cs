@@ -150,6 +150,10 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
         return rows.ToLookup(r => r.SettledBy!.Value, r => fitsOf(r, payers[r.SettledBy!.Value]));
     }
 
+    /// <summary>Whether a budget's payment can have been for a purchase or a part of one: nobody said it was for another, and it isn't income.</summary>
+    /// <param name="payer">The budget; null when it isn't known, which can only be for what nobody said anything of.</param>
+    internal static bool CanPayFor(Guid? payer, Guid? said, bool isIncome) => !isIncome && (said is null || said == payer);
+
     /// <summary>How much of each of these a budget can have paid for.</summary>
     private async Task<Func<TransactionEntity, Guid, SettleCandidate>> FitsOfAsync(Sharing sharing, List<TransactionEntity> rows, CancellationToken ct)
     {
@@ -160,7 +164,7 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
         {
             var said = row.ForChosenBy == ForSource.Person ? row.ForBudgetId : null;
             var whole = row.IsSplit ? [.. parts[row.Id].Select(p => (p.AmountCents, Category: (Guid?)p.CategoryId, Said: p.ForBudgetId ?? said))] : new[] { (row.AmountCents, Category: row.CategoryId, Said: said) };
-            var could = whole.Where(p => !(p.Category is { } id && income.Contains(id)) && (p.Said is null || p.Said == payer)).ToList();
+            var could = whole.Where(p => CanPayFor(payer, p.Said, p.Category is { } id && income.Contains(id))).ToList();
             // Whom it would be for without a payment's word.
             var theirs = could.Count > 0 && could.TrueForAll(p => sharing.Resolve(row.AccountId, p.Category, p.Said ?? row.ForBudgetId, row.Date).Budget == payer);
             return new SettleCandidate(row, new(row.Id, row.Date, -could.Sum(p => p.AmountCents), theirs));
