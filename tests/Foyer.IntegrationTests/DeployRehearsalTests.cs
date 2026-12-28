@@ -9,16 +9,16 @@ namespace Foyer.Tests;
 
 /// <summary>
 /// A deploy as the household would have it: the version before and this one, each as it's published and with the real parts, one after the other on
-/// one database. Forward, back a version, and forward again. Everyone in it is made up. Run by <c>scripts/rehearse-deploy.sh</c>, which builds both; no tier runs it.
+/// one database. Forward, back a version, and forward again. Robin and Pat have no sign-in and are here on the way back: from step 3 on, the ADR says not to go back while anyone is
+/// ("Going back a version"), as that version matches by first name. Nobody of theirs signs in there, so what's shown is only that no data is lost. Everyone in it is made up. Run by <c>scripts/rehearse-deploy.sh</c>, which builds both; no tier runs it.
 /// </summary>
 public sealed class DeployRehearsalTests(Services services)
 {
     // As Entra gives them: a subject that says nothing of whose it is, and the id everyone has in the directory.
-    private static readonly Someone Alex = new("Zq3x-Alx_7fKd20aVnT", "Alex Example", "6f0c1a52-0000-4000-8000-0000000000a1");
-    private static readonly Someone Sam = new("Hw81-Smm_e5Rb93cYpL", "Sam Example", "6f0c1a52-0000-4000-8000-0000000000a2");
-    private static readonly Someone Jo = new("Nt46-Joo_u2Mg58dXsQ", "Jo Example", "6f0c1a52-0000-4000-8000-0000000000a3");
-    private static readonly Someone AnotherAlex = new("Kc29-Oth_r8Wj17eBzU", "Alex Other", "6f0c1a52-0000-4000-8000-0000000000b1");
-    private static readonly Someone NamedAsTheBaby = new("Pv57-Wil_y4Lh36fCxE", "Wilhelmina Other", "6f0c1a52-0000-4000-8000-0000000000b2");
+    private static readonly (string Subject, string Name, string Username, string ObjectId) Alex = Services.InEntra[0], Sam = Services.InEntra[1], Jo = Services.InEntra[2], AnotherAlex = Services.InEntra[3], NamedAsTheBaby = Services.InEntra[4];
+
+    // The same address throughout, as a browser that stays signed in has.
+    private readonly int port = Ports.Free();
 
     /// <summary>What servers write by themselves as they start: which parts are up, and that settings are to be read again.</summary>
     private static readonly string[] TheServersOwn = ["home.parts", "home.settings_version"];
@@ -32,9 +32,13 @@ public sealed class DeployRehearsalTests(Services services)
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    [Fact(Explicit = true)]
-    public async Task Forward_back_a_version_and_forward_again()
+    /// <param name="named">How the server's files name the two from the deploy on, in Home:FirstIn and Foyer:RunBy. Before it, by username as today.</param>
+    [Theory(Explicit = true), InlineData("usernames"), InlineData("oids"), InlineData("both")]
+    public async Task Forward_back_a_version_and_forward_again(string named)
     {
+        var usernames = $"{Alex.Username},{Sam.Username}";
+        var oids = $"{Alex.ObjectId},{Sam.ObjectId}";
+        var names = named switch { "usernames" => usernames, "oids" => oids, _ => usernames + "," + oids };
         var (before, after) = (Published("FOYER_BEFORE"), Published("FOYER_AFTER"));
         var database = await ItsOwnAsync();
         await using var data = NpgsqlDataSource.Create(database);
@@ -44,21 +48,26 @@ public sealed class DeployRehearsalTests(Services services)
             string alex, sam, robin;
             Dictionary<string, string> alexs, sams;
             Dictionary<string, List<string>> rows;
+            // Signed in once, and never again: a tab left open across every switch.
+            HttpClient open;
 
             // The version before, with a household that has been using it.
-            await using (var old = await RunningAsync(before, database, keys.FullName))
+            await using (var old = await RunningAsync(before, database, keys.FullName, usernames))
             {
                 (alex, sam) = (await old.SignInAsync(Alex), await old.SignInAsync(Sam));
                 using var a = await old.ApiAsync(Alex);
                 using var s = await old.ApiAsync(Sam);
                 robin = Id(await SentAsync(a, HttpMethod.Post, "/v1/people", new { name = "Robin", role = "HOUSEHOLD_ROLE_CHILD" }));
-                await UseEveryPartAsync(a, s, alex, sam);
+                await old.LetInAsync(Alex, alex);
+                open = await old.BrowserAsync(Sam);
+                await UseEveryPartAsync(a, s, sam);
                 await SentAsync(a, HttpMethod.Put, "/v1/settings/mise.coles", new { value = "true" });
                 await SentAsync(a, HttpMethod.Patch, "/v1/time-zone", new { chosen = "Australia/Perth" });
                 await SentAsync(s, HttpMethod.Put, "/v1/people/me/settings/home.week_starts", new { value = "Sunday" });
                 await TurnOverFirstNotificationAsync(s);
                 await Arrangement.SettleAsync();
                 (alexs, sams) = (await SeenAsync(a), await SeenAsync(s));
+                Assert.Equal("true", await ColesAsync(a));
                 // Not two empty households compared.
                 foreach (var (path, has) in new[] { ("/mise/v1/recipes", "Laksa"), ("/mise/v1/pantry-items", "Rice"), ("/prospera/v1/accounts", "Everyday"), ("/feeding/v1/baby", "Wilhelmina"), ("/feeding/v1/nappies", "NAPPY_SIZE_SMALL"), ("/potager/v1/beds", "Back fence"), ("/tablinum/v1/things", "Dishwasher"), ("/tablinum/v1/work", "New filter"), ("/v1/time-zone", "Australia/Perth") })
                     Assert.Contains(has, alexs[path]);
@@ -67,17 +76,17 @@ public sealed class DeployRehearsalTests(Services services)
             }
 
             rows = await RowsAsync(data);
-            await NobodyTwiceAsync(data, []);
+            await NobodyTwiceAsync(data, prospera: "not known yet");
 
             // Forward.
-            await using (var now = await RunningAsync(after, database, keys.FullName))
+            await using (var now = await RunningAsync(after, database, keys.FullName, names))
             {
                 await SameRowsAsync(data, rows);
                 Assert.Equal("1", await SqlAsync(data, "SELECT count(*) FROM home.households"));
                 Assert.Equal("Alex:1,Robin:2,Sam:1", await PlacesAsync(data));
                 Assert.Equal("Alex,Sam", await SqlAsync(data, "SELECT string_agg(p.name, ',' ORDER BY p.name) FROM home.sign_ins s JOIN home.people p ON p.id = s.person_id AND p.subject = s.subject WHERE s.object_id IS NULL AND NOT s.unconfirmed"));
-                await StillThemselvesAsync(now, data, alex, sam, alexs, sams);
-                Assert.Equal("2", await SqlAsync(data, $"SELECT count(*) FROM home.sign_ins WHERE issuer = '{services.Issuer}' AND (person_id, object_id) IN (('{alex}', '{Alex.ObjectId}'), ('{sam}', '{Sam.ObjectId}'))"));
+                await StillThemselvesAsync(now, data, alex, sam, alexs, sams, open);
+                Assert.Equal("2", await SqlAsync(data, $"SELECT count(*) FROM home.sign_ins WHERE issuer = '{services.LikeEntra}' AND (person_id, object_id) IN (('{alex}', '{Alex.ObjectId}'), ('{sam}', '{Sam.ObjectId}'))"));
                 await NobodyElseAsync(now, data, alex, sam, robin);
 
                 // Something said while this version runs, for the one before to find.
@@ -91,15 +100,15 @@ public sealed class DeployRehearsalTests(Services services)
             }
 
             rows = await RowsAsync(data);
-            // The other Alex is somebody else, and that's for someone who knows them to say.
-            await NobodyTwiceAsync(data, ["First names more than one person has"]);
+            await NobodyTwiceAsync(data, prospera: "0");
 
             // Back a version, on the database as this one left it. They add a child, and Jo signs in for the first time.
             string jo;
-            await using (var old = await RunningAsync(before, database, keys.FullName))
+            await using (var old = await RunningAsync(before, database, keys.FullName, names))
             {
                 await SameRowsAsync(data, rows);
-                await StillThemselvesAsync(old, data, alex, sam, alexs, sams);
+                await StillThemselvesAsync(old, data, alex, sam, alexs, sams, open);
+                using (var still = await old.ApiAsync(Alex)) Assert.Equal("true", await ColesAsync(still));
                 jo = await old.SignInAsync(Jo);
                 using var a = await old.ApiAsync(Alex);
                 using var s = await old.ApiAsync(Sam);
@@ -111,23 +120,25 @@ public sealed class DeployRehearsalTests(Services services)
                 await Arrangement.SettleAsync();
                 (alexs, sams) = (await SeenAsync(a), await SeenAsync(s));
                 Assert.Contains("Asia/Tokyo", sams["/v1/time-zone"]);
+                Assert.Equal("false", await ColesAsync(a));
                 Assert.Equal("0", await SqlAsync(data, $"SELECT count(*) FROM home.sign_ins WHERE person_id = '{jo}'"));
             }
 
             rows = await RowsAsync(data);
 
             // Forward again: whoever came meanwhile is filled in, once, and what was said there is in use.
-            await using (var now = await RunningAsync(after, database, keys.FullName))
+            await using (var now = await RunningAsync(after, database, keys.FullName, names))
             {
                 await SameRowsAsync(data, rows);
                 Assert.Equal("1", await SqlAsync(data, "SELECT count(*) FROM home.households"));
                 Assert.Equal("0", await SqlAsync(data, "SELECT count(*) FROM home.people p WHERE (SELECT count(*) FROM home.memberships m WHERE m.person_id = p.id) <> 1 OR (SELECT count(*) FROM home.sign_ins s WHERE s.person_id = p.id AND s.subject = p.subject) <> (p.subject IS NOT NULL)::int"));
                 Assert.Equal("Alex:1,Alex 2:1,Jo:1,Kim:2,Pat:2,Robin:2,Sam:1,Wilhelmina:1", await PlacesAsync(data));
-                await StillThemselvesAsync(now, data, alex, sam, alexs, sams);
+                await StillThemselvesAsync(now, data, alex, sam, alexs, sams, open);
                 Assert.Equal(jo, await now.SignInAsync(Jo));
-                Assert.Equal($"{services.Issuer} {Jo.ObjectId}", await SqlAsync(data, $"SELECT issuer || ' ' || object_id FROM home.sign_ins WHERE person_id = '{jo}'"));
+                Assert.Equal($"{services.LikeEntra} {Jo.ObjectId}", await SqlAsync(data, $"SELECT issuer || ' ' || object_id FROM home.sign_ins WHERE person_id = '{jo}'"));
                 Assert.Equal("true", await SqlAsync(data, $"SELECT allowed::text FROM home.person_access WHERE person_id = '{jo}' AND what = 'prospera'"));
-                Assert.Equal("false", await SqlAsync(data, "SELECT value FROM home.setting_values WHERE setting = 'mise.coles'"));
+                using var a = await now.ApiAsync(Alex);
+                Assert.Equal("false", await ColesAsync(a));
                 Assert.Equal("8", await SqlAsync(data, "SELECT count(*) FROM home.people"));
             }
         }
@@ -137,10 +148,9 @@ public sealed class DeployRehearsalTests(Services services)
         }
     }
 
-    /// <summary>Alex, named in the server's settings, lets themselves into Prospera and Sam too, and something is written in each part.</summary>
-    private static async Task UseEveryPartAsync(HttpClient a, HttpClient s, string alex, string sam)
+    /// <summary>Alex, who's in Prospera, lets Sam in too, and something is written in each part.</summary>
+    private static async Task UseEveryPartAsync(HttpClient a, HttpClient s, string sam)
     {
-        await SentAsync(a, HttpMethod.Patch, $"/v1/people/{alex}/access", new { changes = new Dictionary<string, bool> { ["prospera"] = true } });
         await SentAsync(a, HttpMethod.Patch, $"/v1/people/{sam}/access", new { changes = new Dictionary<string, bool> { ["prospera"] = true, ["mise.freezer"] = false } });
         await Arrangement.SettleAsync();
 
@@ -173,8 +183,10 @@ public sealed class DeployRehearsalTests(Services services)
     }
 
     /// <summary>They see what they saw, and at their next sign-in are the same two people with the same things allowed.</summary>
-    private static async Task StillThemselvesAsync(Running foyer, NpgsqlDataSource data, string alex, string sam, Dictionary<string, string> alexs, Dictionary<string, string> sams)
+    private static async Task StillThemselvesAsync(Running foyer, NpgsqlDataSource data, string alex, string sam, Dictionary<string, string> alexs, Dictionary<string, string> sams, HttpClient open)
     {
+        Assert.Contains("aria-label=\"Sam: your menu\"", await open.GetStringAsync("/", Ct));
+        Assert.Contains("Everyday", await open.GetStringAsync("/prospera/accounts", Ct));
         const string Given = "SELECT string_agg(person_id || what || allowed, ';' ORDER BY person_id, what) FROM home.person_access";
         var (people, given) = (await SqlAsync(data, "SELECT count(*) FROM home.people"), await SqlAsync(data, Given));
         // Before signing in again, and after.
@@ -188,6 +200,15 @@ public sealed class DeployRehearsalTests(Services services)
                 foreach (var path in Seen) Assert.Equal(path + " " + saw[path], path + " " + sees[path]);
                 if (i == 0) Assert.Equal(id, await foyer.SignInAsync(who));
             }
+        }
+
+        // In Prospera both of them, and still named by the server's files wherever this version can read the way they're written.
+        foreach (var who in new[] { Alex, Sam })
+        {
+            using var browser = await foyer.BrowserAsync(who);
+            using var api = await foyer.ApiAsync(who);
+            Assert.Equal(HttpStatusCode.OK, (await api.GetAsync("/prospera/v1/accounts", Ct)).StatusCode);
+            Assert.Equal(foyer.KnowsBy.Contains("@", StringComparison.Ordinal) || foyer.ReadsIds, (await browser.GetAsync("/running", Ct)).StatusCode == HttpStatusCode.OK);
         }
 
         Assert.Equal(people, await SqlAsync(data, "SELECT count(*) FROM home.people"));
@@ -209,8 +230,9 @@ public sealed class DeployRehearsalTests(Services services)
         Assert.Equal("", await SqlAsync(data, $"SELECT subject FROM home.people WHERE id = '{robin}'"));
     }
 
-    /// <summary>What <c>deploy/check-people.sh</c> would say: every count as it should be, but those named.</summary>
-    private static async Task NobodyTwiceAsync(NpgsqlDataSource data, string[] but)
+    /// <summary>What <c>deploy/check-people.sh</c> would say: every count as it should be.</summary>
+    /// <param name="prospera">What it says of the sign-ins Prospera knows.</param>
+    private static async Task NobodyTwiceAsync(NpgsqlDataSource data, string prospera)
     {
         await using var command = data.CreateCommand(await File.ReadAllTextAsync(Environment.GetEnvironmentVariable("FOYER_CHECK")!, Ct));
         await using var reader = await command.ExecuteReaderAsync(Ct);
@@ -218,11 +240,11 @@ public sealed class DeployRehearsalTests(Services services)
         while (await reader.ReadAsync(Ct))
         {
             var (says, count, should) = (reader.GetString(0), reader.GetString(1), reader.GetString(2));
-            if (should.Length > 0 && count != "not here yet" && should != "should be " + count) odd.Add(says);
+            if (says.Contains("Prospera", StringComparison.Ordinal)) Assert.Equal(prospera, count);
+            if (should.Length > 0 && count != "not known yet" && should != "should be " + count) odd.Add(says);
         }
 
-        Assert.Equal(but.Length, odd.Count);
-        foreach (var expected in but) Assert.Contains(odd, o => o.StartsWith(expected, StringComparison.Ordinal));
+        Assert.Empty(odd);
     }
 
     private static async Task<Dictionary<string, string>> SeenAsync(HttpClient who)
@@ -245,6 +267,10 @@ public sealed class DeployRehearsalTests(Services services)
         Assert.True(answer.IsSuccessStatusCode, $"{method} {path}: {(int)answer.StatusCode} {said}");
         return JsonDocument.Parse(said).RootElement;
     }
+
+    /// <summary>What's in use of a setting of the house: "false" is as usual, so no row says it.</summary>
+    private static async Task<string?> ColesAsync(HttpClient who) =>
+        (await who.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "mise.coles").GetProperty("value").GetString();
 
     private static string Id(JsonElement made) => made.GetProperty("id").GetString()!;
 
@@ -297,16 +323,21 @@ public sealed class DeployRehearsalTests(Services services)
     private async Task<string> ItsOwnAsync()
     {
         var made = new NpgsqlConnectionStringBuilder(await services.NewDatabaseAsync());
+        var role = made.Database + "_owner";
         await using (var c = new NpgsqlConnection(made.ConnectionString))
         {
             await c.OpenAsync(Ct);
-            await using var give = new NpgsqlCommand($"CREATE ROLE rehearsal LOGIN PASSWORD 'rehearsal'; ALTER DATABASE {made.Database} OWNER TO rehearsal; ALTER SCHEMA public OWNER TO rehearsal", c);
+            await using var give = new NpgsqlCommand($"CREATE ROLE {role} LOGIN PASSWORD 'rehearsal'; ALTER DATABASE {made.Database} OWNER TO {role}; ALTER SCHEMA public OWNER TO {role}", c);
             await give.ExecuteNonQueryAsync(Ct);
         }
 
-        (made.Username, made.Password, made.MaxPoolSize) = ("rehearsal", "rehearsal", 40);
+        (made.Username, made.Password, made.MaxPoolSize) = (role, "rehearsal", 40);
         return made.ConnectionString;
     }
+
+    // These tests are built with the version after.
+    private static bool ReadsIds() => Foyer.Host.Parts.ServersOwn.Names(new Microsoft.Extensions.Configuration.ConfigurationManager { ["Home:FirstIn"] = Alex.ObjectId }, "Home:FirstIn",
+        new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new("oid", Alex.ObjectId), new(Roles.ClaimType, Roles.Adult)], "test")));
 
     private static string Published(string name)
     {
@@ -315,20 +346,19 @@ public sealed class DeployRehearsalTests(Services services)
         return program;
     }
 
-    private async Task<Running> RunningAsync(string program, string database, string keys)
+    private async Task<Running> RunningAsync(string program, string database, string keys, string named)
     {
-        var port = Ports.Free();
         var start = new ProcessStartInfo("dotnet") { WorkingDirectory = Path.GetDirectoryName(program), RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (var argument in (string[])
         [
             program, $"--urls=http://localhost:{port}", $"--Self:BaseUrl=http://localhost:{port}/", $"--Self:FrontUrl=http://localhost:{port}/", "--Modules=foyer,mise,prospera,potager,tablinum,feeding",
-            $"--ConnectionStrings:foyer={database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={services.Issuer}", "--Auth:RequireHttpsMetadata=false", $"--Home:FirstIn={Alex.Subject}",
+            $"--ConnectionStrings:foyer={database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={services.LikeEntra}", "--Auth:RequireHttpsMetadata=false", $"--Home:FirstIn={named}", $"--Foyer:RunBy={named}",
         ]) start.ArgumentList.Add(argument);
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         // Nothing outside this machine is asked for anything.
         foreach (var name in new[] { "http_proxy", "https_proxy", "all_proxy" }) start.Environment[name] = "http://127.0.0.1:9";
         start.Environment["no_proxy"] = "localhost,127.0.0.1";
-        var foyer = new Running(Process.Start(start)!, new Uri($"http://localhost:{port}/"), services.Issuer);
+        var foyer = new Running(Process.Start(start)!, new Uri($"http://localhost:{port}/"), services.LikeEntra) { KnowsBy = named, ReadsIds = program == Published("FOYER_AFTER") && ReadsIds() };
         try
         {
             await foyer.ReadyAsync();
@@ -340,8 +370,6 @@ public sealed class DeployRehearsalTests(Services services)
             throw;
         }
     }
-
-    private sealed record Someone(string Subject, string Name, string ObjectId);
 
     private sealed class Running : IAsyncDisposable
     {
@@ -394,25 +422,45 @@ public sealed class DeployRehearsalTests(Services services)
         }
 
         /// <summary>Through the provider and the pages, as a browser does. The person's id.</summary>
-        public async Task<string> SignInAsync(Someone who)
+        public async Task<string> SignInAsync((string Subject, string Name, string Username, string ObjectId) who)
         {
-            using var browser = new HttpClient(new Arrangement.Cookies()) { BaseAddress = address };
-            var challenge = await browser.GetAsync("/", Ct);
-            using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
-            var claims = JsonSerializer.Serialize(new { name = who.Name, preferred_username = who.Name.Replace(' ', '.').ToLowerInvariant() + "@example.com", oid = who.ObjectId, roles = new[] { "parent" } });
-            using var login = await provider.PostAsync(challenge.Headers.Location, new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = who.Subject, ["claims"] = claims }), Ct);
-            using var back = await browser.GetAsync(login.Headers.Location, Ct);
-            Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
+            using var browser = await BrowserAsync(who);
             using var api = await ApiAsync(who);
             return await MeAsync(api);
         }
 
-        public async Task<HttpClient> ApiAsync(Someone who)
+        /// <summary>What the server's files say of who's named.</summary>
+        public string KnowsBy { get; init; } = "";
+
+        /// <summary>Whether this version can: from ADR-0014's step 3.</summary>
+        public bool ReadsIds { get; init; }
+
+        /// <summary>As someone the server's files name: whoever isn't in Prospera yet may let themselves in.</summary>
+        public async Task LetInAsync((string Subject, string Name, string Username, string ObjectId) who, string id)
+        {
+            using var browser = await BrowserAsync(who);
+            var token = System.Text.RegularExpressions.Regex.Match(await browser.GetStringAsync("/people/" + id, Ct), "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
+            using var answer = await browser.PostAsync("/people/access", new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("id", id), new("shown", "prospera"), new("on", "prospera")]), Ct);
+            Assert.True(answer.Headers.Location?.OriginalString.Contains("saved=1", StringComparison.Ordinal), Uri.UnescapeDataString(answer.Headers.Location?.OriginalString ?? ""));
+        }
+
+        public async Task<HttpClient> BrowserAsync((string Subject, string Name, string Username, string ObjectId) who)
+        {
+            var browser = new HttpClient(new Arrangement.Cookies()) { BaseAddress = address };
+            var challenge = await browser.GetAsync("/", Ct);
+            using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+            using var login = await provider.PostAsync(challenge.Headers.Location, new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = who.Subject }), Ct);
+            using var back = await browser.GetAsync(login.Headers.Location, Ct);
+            Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
+            return browser;
+        }
+
+        public async Task<HttpClient> ApiAsync((string Subject, string Name, string Username, string ObjectId) who)
         {
             using var http = new HttpClient();
             using var answer = await http.PostAsync(issuer + "/token", new FormUrlEncodedContent(new Dictionary<string, string>
             {
-                ["grant_type"] = "client_credentials", ["client_id"] = who.Subject, ["client_secret"] = "unused", ["scope"] = "openid person",
+                ["grant_type"] = "client_credentials", ["client_id"] = who.Subject, ["client_secret"] = "unused", ["scope"] = "openid",
             }), Ct);
             using var json = JsonDocument.Parse(await answer.Content.ReadAsStringAsync(Ct));
             return new HttpClient { BaseAddress = address, DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Bearer", json.RootElement.GetProperty("access_token").GetString()) } };
