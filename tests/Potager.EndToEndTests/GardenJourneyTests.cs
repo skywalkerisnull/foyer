@@ -166,8 +166,8 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         var shots = Environment.GetEnvironmentVariable("SHOTS");
         foreach (var (width, height, scheme) in new[] { (390, 844, ColorScheme.Light), (390, 844, ColorScheme.Dark), (1280, 900, ColorScheme.Light), (1280, 900, ColorScheme.Dark) })
         {
-            var page = await SignInAsync(foyer, "alex", new() { ColorScheme = scheme, ViewportSize = new() { Width = width, Height = height } });
-            foreach (var path in paths)
+            var page = await SignInAsync(foyer, "alex", new() { ColorScheme = scheme, Locale = "en-AU", ViewportSize = new() { Width = width, Height = height } });
+            foreach (var (n, path) in paths.Index())
             {
                 await page.GotoAsync(new Uri(foyer.Address, "/" + path).ToString());
                 await Expect(page.Locator("h1").First).ToBeVisibleAsync();
@@ -176,9 +176,9 @@ public partial class GardenJourneyTests(Services services, Browser browser)
                 if (shots is null) continue;
                 // The page scrolls inside the shell, so a picture of all of it needs a window that tall.
                 var tall = await page.EvaluateAsync<int>("Math.max(...[...document.querySelectorAll('*')].map(e => e.scrollHeight))");
-                await page.SetViewportSizeAsync(width, Math.Clamp(tall + 160, height, 3500));
+                if (!path.Contains("garden/edit", StringComparison.Ordinal)) await page.SetViewportSizeAsync(width, Math.Clamp(tall + 160, height, 3500));
                 await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
-                await File.WriteAllBytesAsync(Path.Combine(shots, $"{Ids().Replace(path.Length == 0 ? "home" : path, "-id").Replace('/', '-').Replace('?', '-')}-{width}-{scheme}.png".ToLowerInvariant()), await page.ScreenshotAsync(new() { FullPage = true }), Ct);
+                await File.WriteAllBytesAsync(Path.Combine(shots, $"{n:00}-{Ids().Replace(path.Length == 0 ? "home" : path, "-id").Replace('/', '-').Replace('?', '-')}-{width}-{scheme}.png".ToLowerInvariant()), await page.ScreenshotAsync(new() { FullPage = true }), Ct);
                 await page.SetViewportSizeAsync(width, height);
             }
 

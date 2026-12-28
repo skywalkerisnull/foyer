@@ -71,7 +71,7 @@
   // Its name would cover another's, or, above it, lie on another bed.
   function piled(bed, u) {
     const top = b => b.over && Math.min(b.wide, b.high) >= SMALL * u ? b.y - b.high / 2 - 12 * u : b.y, y = top(bed);
-    return map.beds.some(b => b !== bed && ((bed.long * u > bed.wide && Math.abs(b.x - bed.x) < (b.long + bed.long) * u / 2 && Math.abs(top(b) - y) < 18 * u)
+    return map.beds.some(b => b !== bed && ((bed.long * u > bed.wide && Math.abs(b.x - bed.x) < (b.long + bed.long + 12) * u / 2 && Math.abs(top(b) - y) < 18 * u)
       || (y !== bed.y && Math.abs(b.x - bed.x) < (b.wide + bed.long * u) / 2 && Math.abs(b.y - y) < b.high / 2 + 8 * u)));
   }
 

@@ -12,7 +12,7 @@
             @if (area is not null && may && then is null) { <a class="btn" href="@AreaPages.Edit(its)" data-online="Changing the garden needs a connection.">Edit</a> }
             @if (now.Credit.Length > 0)
             {
-                <p class="weather">@if (now.WeatherLine.Length > 0) { <strong>@now.WeatherLine</strong> } <a class="@(now.WeatherStale ? "stale" : null)" href="/weather">@HomeWeather.Age(DateTimeOffset.TryParse(now.WeatherAsOf, CultureInfo.InvariantCulture, out var at) ? at : null, Clock.Now, Clock.Zone)</a></p>
+                <p class="weather">@if (now.WeatherLine.Length > 0) { <strong>@now.WeatherLine</strong>@(" ") } <a class="@(now.WeatherStale ? "stale" : null)" href="/weather">@HomeWeather.Age(DateTimeOffset.TryParse(now.WeatherAsOf, CultureInfo.InvariantCulture, out var at) ? at : null, Clock.Now, Clock.Zone)</a></p>
             }
             else if (then is null && Context.User.IsAdult() && now.Beds.Count > 0) { <p class="weather"><a href="/weather/place">Tell Foyer roughly where home is</a> to have the weather here.</p> }
         </div>

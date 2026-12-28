@@ -43,7 +43,7 @@
     @if (Fills.Count > 0)
     {
         <details>
-            <summary>@(Water.HasFloat ? "When it was filled or looked at" : "When it was filled")</summary>
+            <summary class="opens">@(Water.HasFloat ? "When it was filled or looked at" : "When it was filled")</summary>
             @foreach (var fill in Fills.Take(10))
             {
                 <div class="li">

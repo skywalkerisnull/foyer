@@ -23,7 +23,7 @@
                             @Shape(bed)
                             <g class="plots" transform="@Corner(bed)">@foreach (var g in Placed(bed)) { @Plot(g.Patch) }</g>
                         </g>
-                        @Label(bed, false)
+                        @Label(bed, false, marks: false)
                     </a>
                 }
                 else
@@ -61,11 +61,11 @@
             }
         </svg>
     </div>
-    <span class="north" role="img" aria-label="@GardenText.North(Area.NorthDeg)"><svg viewBox="-20 -20 40 40" aria-hidden="true"><g transform="rotate(@(-Area.NorthDeg))"><path d="M0 -17L6 -3H-6z" /><path class="tail" d="M0 -3V6" /><g transform="translate(0 13) rotate(@Area.NorthDeg)"><text y="4.500">N</text></g></g></svg></span>
+    <div class="tools"><span class="north" role="img" aria-label="@GardenText.North(Area.NorthDeg)"><svg viewBox="-20 -20 40 40" aria-hidden="true"><g transform="rotate(@(-Area.NorthDeg))"><path d="M0 -17L6 -3H-6z" /><path class="tail" d="M0 -3V6" /><g transform="translate(0 13) rotate(@Area.NorthDeg)"><text y="4.500">N</text></g></g></svg></span>
     <div class="zoom">
         <a class="ib" href="@ZoomTo(Zoom / 2)" data-zoom="out" aria-label="Smaller"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg></a>
         <a class="ib" href="@ZoomTo(Zoom * 2)" data-zoom="in" aria-label="Larger"><Icon Name="plus" /></a>
-    </div>
+    </div></div>
 </div>
 
 @code {
@@ -131,13 +131,13 @@
     private static RenderFragment Plot(Patch at) => @<rect x="@at.XCm" y="@at.YCm" width="@at.WidthCm" height="@at.LengthCm" />;
 
     /// <summary>Its name and marks: in the middle, or above it when what's in it is drawn.</summary>
-    private static RenderFragment Label(Bed bed, bool above) => @<g class="at@(above ? " over" : "")" style="@(above ? Scaled(bed.Placement.XCm, bed.Placement.YCm - Extent(bed).Length / 2) : At(bed))">
+    private static RenderFragment Label(Bed bed, bool above, bool marks = true) => @<g class="at@(above ? " over" : "")" style="@(above ? Scaled(bed.Placement.XCm, bed.Placement.YCm - Extent(bed).Length / 2) : At(bed))">
         <g transform="translate(0 @(above ? -12 : 0))">
             <g class="words" data-letters="@Short(bed.Name, 16).Length">
                 <text class="name" y="5">@Short(bed.Name, 16)</text>
                 @if (!above && Within(bed) is { Length: > 0 } within) { <g class="within"><text y="21">@within</text></g> }
             </g>
-            @if (bed.Marks.Count > 0)
+            @if (marks && bed.Marks.Count > 0)
             {
                 <g class="marks">
                     @foreach (var (mark, i) in GardenText.Marks.Where(m => bed.Marks.Contains(m.Value)).Select((m, i) => (m, i)))
