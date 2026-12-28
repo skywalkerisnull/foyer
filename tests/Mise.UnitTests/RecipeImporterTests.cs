@@ -30,7 +30,7 @@ public class RecipeImporterTests
     [Fact]
     public void Reads_a_recipe_nested_in_a_graph()
     {
-        var r = RecipeImporter.ExtractFromHtml(GraphPage);
+        var r = RecipeImporter.ExtractFromHtml(GraphPage, 4, 20);
 
         Assert.NotNull(r);
         Assert.Equal("Lamb & Rosemary Pie", r.Title);
@@ -54,7 +54,7 @@ public class RecipeImporterTests
             </script>
             """;
 
-        var r = RecipeImporter.ExtractFromHtml(page);
+        var r = RecipeImporter.ExtractFromHtml(page, 4, 20);
 
         Assert.NotNull(r);
         Assert.Equal(["white sugar", "plain flour", "salt"], r.Ingredients.Select(i => i.Name));
@@ -71,7 +71,7 @@ public class RecipeImporterTests
             </script>
             """;
 
-        var r = RecipeImporter.ExtractFromHtml(page);
+        var r = RecipeImporter.ExtractFromHtml(page, 4, 20);
 
         Assert.NotNull(r);
         Assert.Equal(2, r.Servings);
@@ -81,14 +81,14 @@ public class RecipeImporterTests
     [Fact]
     public void A_page_without_a_recipe_yields_nothing()
     {
-        Assert.Null(RecipeImporter.ExtractFromHtml("<html><script type=\"application/ld+json\">{not json</script></html>"));
-        Assert.Null(RecipeImporter.ExtractFromHtml("<html><body>Hello</body></html>"));
+        Assert.Null(RecipeImporter.ExtractFromHtml("<html><script type=\"application/ld+json\">{not json</script></html>", 4, 20));
+        Assert.Null(RecipeImporter.ExtractFromHtml("<html><body>Hello</body></html>", 4, 20));
     }
 
     [Fact]
     public void Missing_yield_defaults_to_four()
     {
-        var r = RecipeImporter.ExtractFromHtml("""<script type="application/ld+json">{"@type":"Recipe","name":"Soup"}</script>""");
+        var r = RecipeImporter.ExtractFromHtml("""<script type="application/ld+json">{"@type":"Recipe","name":"Soup"}</script>""", 4, 20);
 
         Assert.Equal(4, r!.Servings);
     }

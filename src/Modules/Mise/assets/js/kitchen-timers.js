@@ -6,8 +6,8 @@
 //   the region's data-kt-now is the server's time when it rendered, so a phone whose clock is off still agrees.
 // - Run out: at zero a timer turns timer--done and its region is re-fetched (a few tries, in case the server is a moment
 //   behind), so the server renders the "Pasta is done" alarm with Dismiss and +1 min.
-// - Ring: while a done timer shows and the page is visible, cook-sound.js chimes and buzzes, again every 10 seconds, for
-//   up to 2 minutes after it ended. The tab's title says "Pasta is done!" (or counts down the soonest timer), so a
+// - Ring: while a done timer shows and the page is visible, cook-sound.js chimes and buzzes, again every so often, for
+//   a while after it ended (how often and how long are settings). The tab's title says "Pasta is done!" (or counts down the soonest timer), so a
 //   timer in a background tab is still noticed. The number on the Cook tab follows too.
 // - Stay awake: a screen wake lock while any timer is running or ringing.
 // - Live: in cook mode, cook-live.js hears timersChanged on the hub and re-fetches #cook-live, which holds the timers.
@@ -17,8 +17,7 @@
 (function () {
   "use strict";
 
-  var sound = window.miseCook || { chime: function () {}, keepAwake: function () {} };
-  var REPEAT_MS = 10000, ALARM_FOR_MS = 120000;
+  var sound = window.miseCook || { chime: function () {}, keepAwake: function () {}, rings: function () { return false; } };
 
   function pad(n) { return (n < 10 ? "0" : "") + n; }
   function countdown(s) {
@@ -108,9 +107,7 @@
   var chimedAt = {}, zeroRefreshes = {}, baseTitle = null;
 
   function ring(id, end, now) {
-    if (document.hidden || now - end > ALARM_FOR_MS) return;
-    var last = chimedAt[id];
-    if (last && now - last < REPEAT_MS) return;
+    if (document.hidden || !sound.rings(end, chimedAt[id], now)) return;
     chimedAt[id] = now;
     sound.chime();
   }

@@ -20,10 +20,18 @@ public sealed class MiseApiClient(HttpClient http)
 {
     private static readonly JsonParser Parser = new(JsonParser.Settings.Default.WithIgnoreUnknownFields(true));
 
+    /// <summary>All of them, however many come in one answer. One changed meanwhile can come twice, and is kept once.</summary>
     public async Task<ListRecipesResponse> ListRecipesAsync(string? query, CancellationToken ct = default)
     {
         var url = "mise/v1/recipes?pageSize=200" + (string.IsNullOrWhiteSpace(query) ? "" : "&query=" + Uri.EscapeDataString(query.Trim()));
-        return await SendAsync<ListRecipesResponse>(HttpMethod.Get, url, null, ct);
+        var (all, seen) = (new ListRecipesResponse(), new HashSet<string>(StringComparer.Ordinal));
+        for (var next = ""; ;)
+        {
+            var page = await SendAsync<ListRecipesResponse>(HttpMethod.Get, url + (next.Length == 0 ? "" : "&pageToken=" + Uri.EscapeDataString(next)), null, ct);
+            all.Recipes.AddRange(page.Recipes.Where(r => seen.Add(r.Id)));
+            next = page.NextPageToken;
+            if (next.Length == 0 || page.Recipes.Count == 0) return all;
+        }
     }
 
     public async Task<Recipe?> GetRecipeAsync(string id, CancellationToken ct = default)

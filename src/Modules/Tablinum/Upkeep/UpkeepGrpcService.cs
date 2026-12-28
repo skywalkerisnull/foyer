@@ -9,12 +9,9 @@ using Tablinum.Infrastructure;
 namespace Tablinum.Upkeep;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Household household, INotifier notifier) : UpkeepService.UpkeepServiceBase
+public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Household household, INotifier notifier, ISettings settings) : UpkeepService.UpkeepServiceBase
 {
-    /// <summary>How long before a warranty ends it's worth saying.</summary>
-    public const int WarrantyDays = 30;
-    /// <summary>How long before a job there's still time to buy what it needs.</summary>
-    public const int BuyDays = 14;
+    private int Early => settings.Get(TablinumSettings.EarlyCounts);
 
     public override async Task<GetOverviewResponse> GetOverview(GetOverviewRequest request, ServerCallContext context)
     {
@@ -22,16 +19,17 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         var today = clock.Today;
         var me = await household.MeAsync(User(context), ct);
         var jobs = await JobsAsync(db.Jobs.Where(j => j.PersonId == null || (me != null && j.PersonId == me.Id)), context);
-        var soon = today.AddDays(WarrantyDays);
+        var soon = today.AddDays(settings.Get(TablinumSettings.WarrantyNotice));
         var ending = await db.Things.AsNoTracking().Where(t => t.WarrantyUntil >= today && t.WarrantyUntil <= soon).OrderBy(t => t.WarrantyUntil).ThenBy(t => t.Name).ToListAsync(ct);
         var short_ = await ShortagesAsync(db, ct);
+        var buy = today.AddDays(settings.Get(TablinumSettings.BuyNotice));
         return new GetOverviewResponse
         {
             Today = today.Iso(),
             Due = { jobs.Where(j => string.CompareOrdinal(j.NextDue, today.Iso()) <= 0) },
             Next = jobs.FirstOrDefault(j => string.CompareOrdinal(j.NextDue, today.Iso()) > 0),
             WarrantiesEnding = { ending.Select(t => new WarrantyEnding { ThingId = t.Id.ToString(), ThingName = t.Name, Until = t.WarrantyUntil.Iso() }) },
-            ToBuy = { short_.Where(s => s.Short.By <= today.AddDays(BuyDays)).OrderBy(s => s.Short.By).ThenBy(s => s.Of.Name).Select(s => new ToBuy { ConsumableId = s.Of.Id.ToString(), Name = s.Of.Name, Size = s.Of.Size, ShortBy = s.Short.ShortBy, NeededBy = s.Short.By.Iso(), NeededFor = s.Short.For }) },
+            ToBuy = { short_.Where(s => s.Short.By <= buy).OrderBy(s => s.Short.By).ThenBy(s => s.Of.Name).Select(s => new ToBuy { ConsumableId = s.Of.Id.ToString(), Name = s.Of.Name, Size = s.Of.Size, ShortBy = s.Short.ShortBy, NeededBy = s.Short.By.Iso(), NeededFor = s.Short.For }) },
             Things = await db.Things.CountAsync(ct),
             Jobs = await db.Jobs.CountAsync(ct),
         };
@@ -60,7 +58,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         if (there) job.ThingId = thing;
         else check.Wrong("thingId", "Choose a thing.");
         check.Done();
-        (job.NextDue, job.DueBy) = (due ?? UpkeepDates.First(job.Rhythm, null, clock.Today), due is null ? DueBy.Schedule : DueBy.Person);
+        (job.NextDue, job.DueBy) = (due ?? UpkeepDates.First(job.Rhythm, null, clock.Today, Early), due is null ? DueBy.Schedule : DueBy.Person);
         db.Jobs.Add(job);
         await db.SaveChangesAsync(ct);
         var answer = new CreateJobResponse { Job = await OneAsync(job.Id, context) };
@@ -80,7 +78,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         var (rhythm, was) = (job.Rhythm, job.NextDue);
         var (check, due) = await ApplyAsync(job, request.Job, ct);
         check.Done();
-        if (due is not { } said || (said == was && job.Rhythm != rhythm)) (job.NextDue, job.DueBy) = (UpkeepDates.First(job.Rhythm, job.LastDone, clock.Today), DueBy.Schedule);
+        if (due is not { } said || (said == was && job.Rhythm != rhythm)) (job.NextDue, job.DueBy) = (UpkeepDates.First(job.Rhythm, job.LastDone, clock.Today, Early), DueBy.Schedule);
         else if (said != was) (job.NextDue, job.DueBy) = (said, DueBy.Person);
         job.UpdatedAt = clock.Now;
         job.Revision++;
@@ -116,7 +114,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         var said = new Work { What = job.Name, DoneOn = request.DoneOn, PersonId = request.PersonId, TradeId = request.TradeId, Note = request.Note, CostCents = request.CostCents };
         var work = await RecordAsync(said, Guid.CreateVersion7(), job.ThingId, context, ct);
         (work.JobId, work.DueBefore, work.DueByBefore, work.DoneBefore) = (job.Id, job.NextDue, job.DueBy, job.LastDone);
-        (job.NextDue, job.LastDone, job.DueBy) = UpkeepDates.Finish(job.Rhythm, new(job.NextDue, job.LastDone, job.DueBy), work.DoneOn);
+        (job.NextDue, job.LastDone, job.DueBy) = UpkeepDates.Finish(job.Rhythm, new(job.NextDue, job.LastDone, job.DueBy), work.DoneOn, Early);
         work.DueAfter = job.NextDue;
         job.Revision++;
         job.Round++;
@@ -145,7 +143,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
     {
         var check = new Checks();
         var (thing, job, trade) = (check.Id("thingId", request.ThingId, "There's no such thing."), check.Id("jobId", request.JobId, "There's no such job."), check.Id("tradeId", request.TradeId, "There's no such trade."));
-        var limit = check.Number("limit", request.Limit, 0, 200) is 0 ? 50 : request.Limit;
+        var limit = check.Number("limit", request.Limit, 0, 200) is 0 ? settings.Get(TablinumSettings.WorkPage, Whom.Platform) : request.Limit;
         check.Done();
         var work = await db.Work.AsNoTracking().Include(w => w.Thing).Where(w => (thing == null || w.ThingId == thing) && (job == null || w.JobId == job) && (trade == null || w.TradeId == trade))
             .OrderByDescending(w => w.DoneOn).ThenByDescending(w => w.RecordedAt).Take(limit).ToListAsync(context.CancellationToken);
@@ -201,7 +199,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         if (job is not null)
         {
             var all = await db.Work.Where(w => w.JobId == job.Id).OrderBy(w => w.RecordedAt).ThenBy(w => w.Id).ToListAsync(ct);
-            var (rest, now) = UpkeepDates.Without(job.Rhythm, [.. all.Select(w => new Finished(w.Id, w.DoneOn, new(w.DueBefore!.Value, w.DoneBefore, w.DueByBefore), w.DueAfter!.Value))], id, new(job.NextDue, job.LastDone, job.DueBy));
+            var (rest, now) = UpkeepDates.Without(job.Rhythm, [.. all.Select(w => new Finished(w.Id, w.DoneOn, new(w.DueBefore!.Value, w.DoneBefore, w.DueByBefore), w.DueAfter!.Value))], id, new(job.NextDue, job.LastDone, job.DueBy), Early);
             foreach (var stays in rest)
             {
                 var record = all.Single(w => w.Id == stays.Id);

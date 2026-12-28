@@ -1,5 +1,6 @@
 @page "/tablinum/things/{Id:guid}"
 @inject TablinumClient Api
+@inject ISettings Settings
 @inject HomeClock Clock
 @inject NavigationManager Nav
 <PageTitle>@(thing?.Name)</PageTitle>
@@ -59,8 +60,8 @@
                             @if (paperErrors.GetValueOrDefault("id") is { } again) { <p class="wrong" role="alert">@again Choose the file again first.</p> }
                             <div class="field">
                                 <label for="paper-file">File</label>
-                                <input class="box" id="paper-file" type="file" name="file" data-most="@PaperFiles.MaxBytes" data-too-big="@TooBig" accept="application/pdf,image/jpeg,image/png,image/webp" aria-describedby="paper-hint paper-error" />
-                                <p class="n" id="paper-hint">A PDF or a photo, up to 10 MB.</p>
+                                <input class="box" id="paper-file" type="file" name="file" data-most="@Most" data-too-big="@TooBig" accept="application/pdf,image/jpeg,image/png,image/webp" aria-describedby="paper-hint paper-error" />
+                                <p class="n" id="paper-hint">A PDF or a photo, up to @Text.Size(Most).</p>
                                 <p class="wrong" id="paper-error">@paperErrors.GetValueOrDefault("content")</p>
                             </div>
                             <ChoiceField Label="What it is" Name="Paper.Kind" Value="@Paper.Kind.ToString(CultureInfo.InvariantCulture)" Error="@paperErrors.GetValueOrDefault("kind")" Options="PaperKinds" />
@@ -90,7 +91,8 @@
         public string? Id { get; set; }
     }
 
-    private const string TooBig = "That file is bigger than 10 MB.";
+    private int Most => Settings.Get(TablinumSettings.PaperSize, Whom.Platform);
+    private string TooBig => PaperFiles.TooBig(Most);
 
     [Parameter] public Guid Id { get; set; }
     [SupplyParameterFromQuery(Name = "done")] private string? Done { get; set; }
@@ -160,7 +162,7 @@
     {
         var file = Context.Request.Form.Files["file"];
         // Before it's sent on. What it is, the API says.
-        if (file?.Length > PaperFiles.MaxBytes)
+        if (file?.Length > Most)
         {
             paperErrors = new Dictionary<string, string> { ["content"] = TooBig };
             return;

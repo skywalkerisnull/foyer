@@ -1,6 +1,7 @@
 using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Plans.V1;
 using Mise.Contracts.Recipes.V1;
+using Mise.Server.Cooking;
 using Mise.Server.Web;
 using static Mise.UnitTests.Web.CookSamples;
 
@@ -108,7 +109,7 @@ public class CookWithTests
         var none = Assert.Single(StartCookingModel.ResolveWith(new StartCookingQuery(), [(roast, profile)]));
         Assert.True(none.AwaitingWeight);
         Assert.Null(none.WeightError);
-        Assert.Equal(StartCookingModel.DefaultDoneness(profile), none.Doneness);
+        Assert.Equal(RoastCalculator.DefaultDoneness(profile), none.Doneness);
 
         var wrong = Assert.Single(StartCookingModel.ResolveWith(new StartCookingQuery { WithKgFor = ["lamb"], WithKg = ["heavy"] }, [(roast, profile)]));
         Assert.Equal(StartCookingModel.WeightError, wrong.WeightError);

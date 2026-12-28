@@ -2,6 +2,7 @@
 @page "/mise/roasts/{Id}/edit"
 @attribute [Authorize(Policy = MisePolicies.Kitchen)]
 @inject MiseApiClient Api
+@inject ISettings Settings
 @inject NavigationManager Nav
 
 <PageTitle>@(Id is null ? "New roasting guide" : "Edit roasting guide") · Mise</PageTitle>
@@ -87,14 +88,14 @@ else
     {
         if (Id is null)
         {
-            Form ??= RoastForm.New();
+            Form ??= RoastForm.New(Settings.Get(MiseSettings.NewGuideOven));
             return;
         }
 
         var stored = await Api.GetRoastProfileAsync(Id);
         notFound = stored is null;
         storedName = stored?.Name ?? "";
-        Form ??= stored is null ? RoastForm.New() : RoastForm.From(stored);
+        Form ??= stored is null ? RoastForm.New(Settings.Get(MiseSettings.NewGuideOven)) : RoastForm.From(stored);
     }
 
     private async Task SaveAsync(EditContext editContext)

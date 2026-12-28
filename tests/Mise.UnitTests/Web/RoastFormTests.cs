@@ -35,7 +35,7 @@ public class RoastFormTests
     [Fact]
     public void A_new_guide_starts_with_a_180_degree_oven_and_the_rest_blank()
     {
-        var form = RoastForm.New();
+        var form = RoastForm.New(180);
 
         Assert.Equal(180, form.OvenC);
         Assert.Null(form.BenchMinutes);

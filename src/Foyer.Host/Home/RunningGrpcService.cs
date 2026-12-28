@@ -41,7 +41,7 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
             {
                 // A form sends what its box shows, so what was fixed there and isn't to be any longer comes back with it.
                 anyway = kept == there?.Value;
-                if (!anyway) throw RpcErrors.Invalid("value", $"{setting.Title} is the home's to choose. Tick \u201cNobody below may change it\u201d to fix it at that. Nothing was changed.");
+                if (!anyway) throw RpcErrors.Invalid("value", $"{setting.Title} is the home's to choose. Tick \u201cThe home and its people can't change this\u201d to fix it at that. Nothing was changed.");
             }
 
             says = says with { Value = anyway ? null : kept };
@@ -135,7 +135,7 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
         var (worked, next, files) = (reader.Work(setting, Whom.Home), reader.WorkNext(setting).Value, reader.Files(setting.Id));
         var contract = new Contract
         {
-            Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Group = setting.Group, Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1), Least = setting.Least, Most = setting.Most,
+            Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Group = setting.Group, Measure = setting.Measure, Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1), Least = setting.Least, Most = setting.Most,
             Choices = { (setting.Choices ?? []).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }) }, Value = worked.Value, Source = (SettingSource)((int)worked.Of + 1), BuiltIn = setting.Usual,
             FixedInFiles = files?.Locked == true, Takes = (SettingTakes)((int)setting.Takes + 1), YoursToChoose = SettingRules.Holds(setting, From.Platform), SetBelow = setting.Lowest > SettingLevel.Platform, TriedFirst = setting.Risky,
             WithoutHousehold = reader.WorkNext(setting, withoutHome: true).Value, ChangedBy = row?.ChangedBy ?? "", ChangedAt = row?.ChangedAt?.ToTimestamp(),
