@@ -202,7 +202,7 @@ message GetPlantingGuideResponse {
   repeated PlantNow advice = 4;
   // The home's climate, "warm temperate". Empty when nobody has said where home is.
   string climate = 6;
-  // What the advice goes by when it isn't all there: "No forecast: going by the usual dates." Empty when it is.
+  // What the advice goes by when it isn't all there: "No forecast: going by the usual dates." Also whose the months are, when there are none here for the home's climate. Empty when it's all there.
   string says = 7;
   // Whom the weather is from, to be shown with it.
   string credit = 8;
@@ -225,6 +225,8 @@ message ListClimateMonthsRequest {}
 message ListClimateMonthsResponse {
   string climate = 1;
   repeated ClimateMonths plants = 2;
+  // Whose months the plants have, when there are none here for the home's climate: "We have no months for the tropics yet: these are for the subtropics". Empty when there are.
+  string says = 3;
 }
 
 // One plant's months, as they are and as they'd be.

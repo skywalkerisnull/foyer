@@ -204,6 +204,38 @@ public sealed partial class AdviceTests(Services services)
         await SqlAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now()");
         await RunAsync<FrostNotices>(foyer);
         Assert.Equal(0, await ListedAsync(foyer, "frost"));
+
+        // Told again if it comes back, once. A little over the line isn't called off: forecasts waver.
+        async Task<(int Sent, long Listed)> AtAsync(double degrees)
+        {
+            await SqlAsync(foyer, FormattableString.Invariant($"UPDATE home.weather_hours SET temperature_c = {degrees}"));
+            return (await RunAsync<FrostNotices>(foyer), await ListedAsync(foyer, "frost"));
+        }
+
+        Assert.Equal((1, 1), await AtAsync(0));
+        Assert.Equal((0, 1), await AtAsync(2.1));
+        Assert.Equal((0, 1), await AtAsync(1));
+        Assert.Equal((0, 0), await AtAsync(3));
+        Assert.Equal((0, 0), await AtAsync(0));
+    }
+
+    [Fact]
+    public async Task Where_no_months_have_been_read_it_says_whose_these_are()
+    {
+        var (foyer, api) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = api;
+        (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow", climate = "CLIMATE_COOL_TEMPERATE" }, Ct)).EnsureSuccessStatusCode();
+        const string Ours = "We have no months for a cool temperate climate yet: these are for the subtropics";
+        Assert.Contains(Ours, (string)(await api.ReadAsync(Guide))["says"]!, StringComparison.Ordinal);
+        Assert.StartsWith(Ours, (string)(await api.ReadAsync(Months))["says"]!, StringComparison.Ordinal);
+        using var robin = await foyer.SignInAsync("robin");
+        var page = await robin.GetStringAsync("/potager/plants/months", Ct);
+        Assert.Contains(Ours, page, StringComparison.Ordinal);
+        Assert.DoesNotContain("has the right ones", page, StringComparison.Ordinal);
+        (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = 40.1, longitude = -100.0, town = "Prairie Hollow", climate = "CLIMATE_WARM_TEMPERATE" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Contains("south of the equator", (string)(await api.ReadAsync(Guide))["says"]!, StringComparison.Ordinal);
+        Assert.Empty((await api.ReadAsync(Months)).All("plants"));
     }
 
     [Fact, Setting("potager.planting_day")]
@@ -277,9 +309,9 @@ public sealed partial class AdviceTests(Services services)
         Assert.Equal((null, (short)0, null), (plants["passionfruit"].Key, plants["passionfruit"].Frost, plants["passionfruit"].MinSoilC));
         Assert.Equal(("beans", (short)10, (short)3, (short)1, (short)16), (plants["beans"].Key, plants["beans"].SowFrom!.Value, plants["beans"].SowTo!.Value, plants["beans"].Frost, plants["beans"].MinSoilC!.Value));
         Assert.Equal(21, plants.Values.Count(p => p.Key is not null));
-        // What a plant came with is what's kept for the subtropics, or its page couldn't say whose months they are.
-        var months = await db.PlantMonths.AsNoTracking().ToListAsync(Ct);
-        Assert.Equal((22, 22), (months.Count(m => m.Climate == 2), months.Count(m => m.Climate == 3)));
-        Assert.All(plants.Values.Where(p => p.Key is not null and not "beans"), p => Assert.Contains(months, m => m.PlantKey == p.Key && m.Climate == 2 && m.SowFrom == p.SowFrom && m.SowTo == p.SowTo && p.Note.Contains(m.Note, StringComparison.Ordinal)));
+        // Those nobody has changed are known for the subtropics', or their pages couldn't say whose months they are.
+        Assert.Equal(["beans", "passionfruit"], plants.Values.Where(p => p.MonthsFor is null).Select(p => p.NameKey).Order());
+        Assert.All(plants.Values, p => Assert.True(p.MonthsFor is null or 2));
+        Assert.Equal((22, 22), (await db.PlantMonths.CountAsync(Ct), await db.PlantMonths.CountAsync(m => m.Climate == 3, Ct)));
     }
 }

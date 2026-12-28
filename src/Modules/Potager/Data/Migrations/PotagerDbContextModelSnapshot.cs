@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228174620_SowNotices";
+    public override string LastMigrationId => "20261228175510_Advice";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -297,6 +297,14 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("night");
 
+                b.Property<bool>("Again")
+                    .HasColumnType("boolean")
+                    .HasColumnName("again");
+
+                b.Property<bool>("CalledOff")
+                    .HasColumnType("boolean")
+                    .HasColumnName("called_off");
+
                 b.HasKey("Night");
 
                 b.ToTable("frost_nights", "potager");
@@ -529,6 +537,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("min_soil_c");
 
+                b.Property<short?>("MonthsFor")
+                    .HasColumnType("smallint")
+                    .HasColumnName("months_for");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(60)
@@ -606,6 +618,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("ck_plants_family", "family BETWEEN 0 AND 13");
 
                         t.HasCheckConstraint("ck_plants_frost", "frost BETWEEN 0 AND 3");
+
+                        t.HasCheckConstraint("ck_plants_months_for", "months_for BETWEEN 1 AND 5");
 
                         t.HasCheckConstraint("ck_plants_seed", "seed_keeps_years BETWEEN 1 AND 50");
 

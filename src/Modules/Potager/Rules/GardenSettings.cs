@@ -16,7 +16,7 @@ public static class GardenSettings
         "By the forecast's coldest for the night. Have it higher if the garden is in a hollow and gets frost when the town doesn't.", PlantingAdvice.FrostBelow, 0, 6) with { Group = Group, Needs = PotagerPolicies.Plan };
 
     public static readonly Setting<int> FrostAhead = Setting.Number("potager.frost_ahead", Section + nameof(FrostAhead), "How far ahead to look for frost, in days",
-        "One forecast within this holds back planting what it would harm.", 7, 1, 14) with { Group = Group, Needs = PotagerPolicies.Plan };
+        "One forecast within this holds back planting what it would harm. The forecast goes no further.", 7, 1, 7) with { Group = Group, Needs = PotagerPolicies.Plan };
 
     public static readonly Setting<int> TrayWeeks = Setting.Number("potager.tray_weeks", Section + nameof(TrayWeeks), "How long seedlings stay in trays, in weeks",
         "Until then a frost warning says to bring them in, and after that to cover what's tender.", 6, 2, 16) with { Group = Group, Needs = PotagerPolicies.Plan };

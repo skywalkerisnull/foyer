@@ -24,7 +24,7 @@ public static class PlantingAdvice
     /// <summary>A frosty night, as the Bureau's frost maps count them, unless the home says its garden is colder or warmer than the forecast.</summary>
     public const int FrostBelow = 2;
     /// <summary>A hard frost is this much colder again: 0 degrees.</summary>
-    private const int Harder = 2;
+    public const int Harder = 2;
 
     private static readonly CultureInfo Here = CultureInfo.GetCultureInfo("en-AU");
 
@@ -86,12 +86,16 @@ public static class PlantingAdvice
 /// <summary>What's sown a little at a time comes round again.</summary>
 public static class Succession
 {
+    /// <summary>After this many turns gone by, it's no longer the next of a run.</summary>
+    private const int Missed = 3;
+
     /// <summary>How many days ago the last lot went in, and since when it's been time for the next; null when it isn't. Its months have to be open, and the last lot sown in this run of them.</summary>
     /// <param name="ticked">The last day someone said not now.</param>
     public static (int Ago, DateOnly From)? Due(SowingWindow? window, int? every, DateOnly? last, DateOnly? ticked, DateOnly today)
     {
         if (window is not { } w || !w.Has(today.Month) || every is not { } days || last is not { } sown) return null;
         if (w.Around(today) is { } open && sown < open.First) return null;
+        if (today > sown.AddDays(days * (1 + Missed))) return null;
         var from = (ticked > sown ? ticked.Value : sown).AddDays(days);
         return today >= from ? (today.DayNumber - sown.DayNumber, from) : null;
     }

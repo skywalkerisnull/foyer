@@ -18,7 +18,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
     public override async Task<ListPlantsResponse> ListPlants(ListPlantsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var (plants, months) = (await db.Plants.AsNoTracking().OrderBy(p => p.NameKey).ToListAsync(ct), await MonthsAsync((await conditions.NowAsync(ct)).Climate, ct));
+        var (plants, months) = (await db.Plants.AsNoTracking().OrderBy(p => p.NameKey).ToListAsync(ct), await MonthsAsync(await conditions.NowAsync(ct), ct));
         return new() { Plants = { plants.Select(p => ToContract(p, months)) } };
     }
 
@@ -26,7 +26,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
     {
         var (today, ct) = (clock.Today, context.CancellationToken);
         var season = await conditions.NowAsync(ct);
-        var months = await MonthsAsync(season.Climate, ct);
+        var months = await MonthsAsync(season, ct);
         var plants = await db.Plants.AsNoTracking().OrderByDescending(p => p.Chosen).ThenBy(p => p.NameKey).Select(p => new
         {
             Plant = p, Last = db.Plantings.Where(x => x.PlantId == p.Id).Max(x => (DateOnly?)x.StartedOn),
@@ -39,7 +39,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         var free = asked is null ? beds : await db.Beds.AsNoTracking().Where(b => b.Kind != (short)BedKind.Tree).OrderBy(b => b.NameKey).ToListAsync(ct);
         free = [.. free.Where(b => everything[b.Id].All(p => p.FinishedOn is not null))];
         var areas = await AreaNames.ReadAsync(db, ct);
-        var response = new GetPlantingGuideResponse { Month = new DateOnly(today.Year, today.Month, 1).Day(), FreeBeds = { free.Select(b => BedGrpcService.ToContract(b, [], today, areas)) }, Climate = PlantMonths.Name(season.Climate), Says = season.Says };
+        var response = new GetPlantingGuideResponse { Month = new DateOnly(today.Year, today.Month, 1).Day(), FreeBeds = { free.Select(b => BedGrpcService.ToContract(b, [], today, areas)) }, Climate = PlantMonths.Name(season.Climate), Says = string.Join(' ', new[] { season.Says, Whose(plants.Select(p => p.Plant), months) }.Where(t => t.Length > 0)) };
         if (season.Home is { } home) (response.Credit, response.CreditUrl) = (home.Credit, home.CreditUrl);
         response.Free.AddRange(beds.SelectMany(b => BedPlots.Free(b, everything[b.Id].Where(p => p.FinishedOn is null), areas, request is { HasXCm: true, HasYCm: true } ? (request.XCm, request.YCm) : null)));
         var space = asked is null ? null : response.Free.FirstOrDefault()?.Patch;
@@ -81,12 +81,13 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
     public override async Task<ListClimateMonthsResponse> ListClimateMonths(ListClimateMonthsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var months = await MonthsAsync((await conditions.NowAsync(ct)).Climate, ct);
-        var found = from p in await db.Plants.AsNoTracking().OrderBy(p => p.NameKey).ToListAsync(ct)
+        var months = await MonthsAsync(await conditions.NowAsync(ct), ct);
+        var plants = await db.Plants.AsNoTracking().OrderBy(p => p.NameKey).ToListAsync(ct);
+        var found = from p in plants
                     let to = Changes(p, months)
                     where to is not null
                     select new ClimateMonths { PlantId = p.Id.ToString(), PlantName = p.Name, SowFrom = p.SowFrom ?? 0, SowTo = p.SowTo ?? 0, NewFrom = to.Months.Window.From, NewTo = to.Months.Window.To, Source = to.Months.Source, Own = to.Own };
-        return new() { Climate = PlantMonths.Name(months.Home), Plants = { found } };
+        return new() { Climate = PlantMonths.Name(months.Home), Plants = { found }, Says = Whose(plants, months) };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -95,14 +96,14 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         var ct = context.CancellationToken;
         Guid[] ids = [.. request.PlantIds.Select(id => Rpc.Id(id, "Plant")).Distinct()];
         if (ids.Length == 0) Problems.Throw("plant_ids", "Choose at least one.");
-        var months = await MonthsAsync((await conditions.NowAsync(ct)).Climate, ct);
+        var months = await MonthsAsync(await conditions.NowAsync(ct), ct);
         var plants = await db.Plants.Where(p => ids.Contains(p.Id)).OrderBy(p => p.NameKey).ToListAsync(ct);
         if (plants.Count < ids.Length) throw Rpc.NotFound("Plant");
         // One that has them already is as asked.
         foreach (var plant in plants)
         {
             if (Changes(plant, months)?.Months is not { } to) continue;
-            (plant.SowFrom, plant.SowTo) = ((short)to.Window.From, (short)to.Window.To);
+            (plant.SowFrom, plant.SowTo, plant.MonthsFor) = ((short)to.Window.From, (short)to.Window.To, (short)to.Climate);
             (plant.Source, plant.Note, plant.UpdatedAt) = (PlantMonths.Source(plant.Source, to, LongestSource), PlantMonths.Note(plant.Note, months.Of[plant.Key!], to, LongestNote), clock.Now);
         }
 
@@ -116,22 +117,31 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
     /// <summary>What the home's climate would make of its months; null when they're right, or nobody has read any for there.</summary>
     private static Change? Changes(PlantEntity p, Known months)
     {
-        if (p.Key is null) return null;
+        // Nobody has read any for there.
+        if (p.Key is null || months.North) return null;
         var window = SowingWindow.Of(p.SowFrom, p.SowTo);
-        return PlantMonths.Instead(window, months.Of[p.Key], months.Home) is { } to ? new(to, PlantMonths.Of(window, months.Of[p.Key], months.Home) is null) : null;
+        return PlantMonths.Instead(window, months.Of[p.Key], months.Home) is { } to ? new(to, p.MonthsFor is null) : null;
     }
 
-    private sealed record Known(ILookup<string, MonthsFor> Of, Climate Home);
+    /// <param name="North">Of the equator: every month here is the other half of the year there.</param>
+    private sealed record Known(ILookup<string, MonthsFor> Of, Climate Home, bool North);
 
-    private async Task<Known> MonthsAsync(Climate home, CancellationToken ct) =>
-        new((await db.PlantMonths.AsNoTracking().ToListAsync(ct)).ToLookup(m => m.PlantKey, m => new MonthsFor((Climate)m.Climate, new(m.SowFrom, m.SowTo), m.Source, m.Note)), home);
+    /// <summary>Whose the months are, when they aren't for where home is and there are none to change them to.</summary>
+    private static string Whose(IEnumerable<PlantEntity> plants, Known months)
+    {
+        Climate[] theirs = [.. plants.Select(p => p.MonthsFor).OfType<short>().Select(c => (Climate)c)];
+        return months.North && theirs.Length > 0 ? "The months our plants came with are for south of the equator: put in your own." : PlantMonths.NoneYet(months.Home, months.Of.SelectMany(m => m), theirs);
+    }
+
+    private async Task<Known> MonthsAsync(Conditions now, CancellationToken ct) =>
+        new((await db.PlantMonths.AsNoTracking().ToListAsync(ct)).ToLookup(m => m.PlantKey, m => new MonthsFor((Climate)m.Climate, new(m.SowFrom, m.SowTo), m.Source, m.Note)), now.Climate, now.Home is { Latitude: > 0 });
 
     [Authorize(Policy = PotagerPolicies.Plan)]
     public override async Task<CreatePlantResponse> CreatePlant(CreatePlantRequest request, ServerCallContext context)
     {
         var plant = new PlantEntity { Id = Guid.CreateVersion7() };
         await SaveAsync(plant, request.Plant, context.CancellationToken, add: true);
-        return new() { Plant = ToContract(plant, await MonthsAsync((await conditions.NowAsync(context.CancellationToken)).Climate, context.CancellationToken)) };
+        return new() { Plant = ToContract(plant, await MonthsAsync(await conditions.NowAsync(context.CancellationToken), context.CancellationToken)) };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -140,7 +150,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         var id = Rpc.Id(request.Plant?.Id ?? "", "Plant");
         var plant = await db.Plants.FirstOrDefaultAsync(p => p.Id == id, context.CancellationToken) ?? throw Rpc.NotFound("Plant");
         await SaveAsync(plant, request.Plant, context.CancellationToken);
-        return new() { Plant = ToContract(plant, await MonthsAsync((await conditions.NowAsync(context.CancellationToken)).Climate, context.CancellationToken)) };
+        return new() { Plant = ToContract(plant, await MonthsAsync(await conditions.NowAsync(context.CancellationToken), context.CancellationToken)) };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -163,6 +173,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
     private async Task SaveAsync(PlantEntity plant, Plant? said, CancellationToken ct, bool add = false)
     {
         said ??= new();
+        var months = (plant.SowFrom, plant.SowTo);
         var problems = new Problems();
         (plant.Name, plant.NameKey) = problems.Name(said.Name, "Give it a name.");
         problems.Check(Enum.IsDefined(said.Start), "start", "Choose how it's started.");
@@ -187,6 +198,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         plant.Note = problems.Text(said.Note, "note", LongestNote);
         plant.Source = problems.Text(said.Source, "source", LongestSource);
         problems.Throw();
+        if (months != (plant.SowFrom, plant.SowTo)) plant.MonthsFor = null;
         plant.UpdatedAt = clock.Now;
         if (add) db.Plants.Add(plant);
         await db.SaveNamedAsync("Plant", plant.Name, ct);
@@ -197,6 +209,6 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         Id = p.Id.ToString(), Name = p.Name, Chosen = p.Chosen, Start = (Start)p.Start, SowFrom = p.SowFrom ?? 0, SowTo = p.SowTo ?? 0, DaysFrom = p.DaysFrom ?? 0, DaysTo = p.DaysTo ?? 0,
         SpacingFromCm = p.SpacingFromCm ?? 0, SpacingToCm = p.SpacingToCm ?? 0, Note = p.Note, Source = p.Source, SeedKeepsYears = p.SeedKeepsYears ?? 0, Family = (Family)p.Family,
         Frost = (Frost)p.Frost, SowEveryDays = p.SowEveryDays ?? 0, MinSoilC = p.MinSoilC ?? 0,
-        MonthsFor = p.Key is null ? "" : PlantMonths.Name(PlantMonths.Of(SowingWindow.Of(p.SowFrom, p.SowTo), months.Of[p.Key], months.Home)),
+        MonthsFor = p.Key is null ? "" : PlantMonths.Name(PlantMonths.Of(SowingWindow.Of(p.SowFrom, p.SowTo), (Climate?)p.MonthsFor, months.Of[p.Key], months.Home)),
     };
 }

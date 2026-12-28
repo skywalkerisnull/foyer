@@ -27,12 +27,13 @@ public static class FrostWatch
         return home.Hours.Where(h => h.At >= from && h.At <= to).Min(h => h.TemperatureC) ?? home.Days.FirstOrDefault(d => d.Day == night.AddDays(1))?.MinC;
     }
 
-    /// <summary>Null when there's nothing to save. What was sown in a tray lately is taken to be in it still, where it can be carried in.</summary>
+    /// <summary>Null when there's nothing to save. What was sown in a tray lately is taken to be in it still, where it can be carried in. Of what nobody has said how it takes frost, nothing's said.</summary>
     /// <param name="trayDays">How long seedlings stay in trays.</param>
-    public static FrostNight? At(DateOnly night, double coldest, IEnumerable<InTheCold> growing, int trayDays)
+    /// <param name="hard">Hard enough to harm what takes a light one.</param>
+    public static FrostNight? At(DateOnly night, double coldest, IEnumerable<InTheCold> growing, int trayDays, bool hard = false)
     {
         var all = growing.ToLookup(p => p.Start == Start.Tray && p.StartedOn.AddDays(trayDays) > night);
-        List<InTheCold> trays = [.. all[true].Where(p => p.Frost != Frost.Hardy)], cover = [.. all[false].Where(p => p.Frost == Frost.Tender)];
+        List<InTheCold> trays = [.. all[true].Where(p => p.Frost is Frost.Tender or Frost.Light)], cover = [.. all[false].Where(p => p.Frost == Frost.Tender || (hard && p.Frost == Frost.Light))];
         static List<string> Names(IEnumerable<InTheCold> of) => [.. of.Select(p => JobRules.Name(p.Plant)).Distinct().Order(StringComparer.Ordinal)];
         return cover.Count + trays.Count == 0 ? null : new(night, coldest, Names(cover), Names(trays), [.. cover.Concat(trays).Select(p => p.Bed).OfType<Guid>().Distinct()]);
     }

@@ -1,3 +1,4 @@
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -5,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Potager.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261228173818_Advice : Migration
+public partial class _20261228175510_Advice : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -34,11 +35,32 @@ public partial class _20261228173818_Advice : Migration
             nullable: true);
 
         migrationBuilder.AddColumn<short>(
+            name: "months_for",
+            schema: "potager",
+            table: "plants",
+            type: "smallint",
+            nullable: true);
+
+        migrationBuilder.AddColumn<short>(
             name: "sow_every_days",
             schema: "potager",
             table: "plants",
             type: "smallint",
             nullable: true);
+
+        migrationBuilder.CreateTable(
+            name: "frost_nights",
+            schema: "potager",
+            columns: table => new
+            {
+                night = table.Column<DateOnly>(type: "date", nullable: false),
+                called_off = table.Column<bool>(type: "boolean", nullable: false),
+                again = table.Column<bool>(type: "boolean", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_frost_nights", x => x.night);
+            });
 
         migrationBuilder.CreateTable(
             name: "plant_months",
@@ -59,6 +81,28 @@ public partial class _20261228173818_Advice : Migration
                 table.CheckConstraint("ck_plant_months_window", "sow_from BETWEEN 1 AND 12 AND sow_to BETWEEN 1 AND 12");
             });
 
+        migrationBuilder.CreateTable(
+            name: "sow_notices",
+            schema: "potager",
+            columns: table => new
+            {
+                plant_id = table.Column<Guid>(type: "uuid", nullable: false),
+                subject = table.Column<string>(type: "text", nullable: false),
+                from_on = table.Column<DateOnly>(type: "date", nullable: false),
+                last_weeks = table.Column<bool>(type: "boolean", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_sow_notices", x => new { x.plant_id, x.subject, x.from_on, x.last_weeks });
+                table.ForeignKey(
+                    name: "FK_sow_notices_plants_plant_id",
+                    column: x => x.plant_id,
+                    principalSchema: "potager",
+                    principalTable: "plants",
+                    principalColumn: "id",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
         migrationBuilder.CreateIndex(
             name: "IX_plants_key",
             schema: "potager",
@@ -71,6 +115,12 @@ public partial class _20261228173818_Advice : Migration
             schema: "potager",
             table: "plants",
             sql: "frost BETWEEN 0 AND 3");
+
+        migrationBuilder.AddCheckConstraint(
+            name: "ck_plants_months_for",
+            schema: "potager",
+            table: "plants",
+            sql: "months_for BETWEEN 1 AND 5");
 
         migrationBuilder.AddCheckConstraint(
             name: "ck_plants_sowing",
@@ -106,31 +156,37 @@ public partial class _20261228173818_Advice : Migration
             WHERE p.id = k.id AND p.name_key = k.name_key;
             """);
 
-        // The months they came with (2, the subtropics), and those two sources agree on where it's warm temperate (3). A plant's own months stay as they are until someone asks for these.
+        // Whose months they have: the subtropics' (2), if they're still those it came with, which are here to know it by and are advice to nobody. The rest are the family's.
+        migrationBuilder.Sql("""
+            UPDATE potager.plants p SET months_for = 2 FROM (VALUES
+                ('basil', 8, 2),
+                ('beans', 8, 3),
+                ('beetroot', 1, 12),
+                ('broccoli', 2, 3),
+                ('capsicums', 8, 1),
+                ('carrots', 2, 11),
+                ('coriander', 4, 5),
+                ('cucumbers', 8, 2),
+                ('garlic', 3, 6),
+                ('lettuce', 1, 12),
+                ('mint', 7, 11),
+                ('parsley', 3, 5),
+                ('potatoes', 5, 9),
+                ('pumpkins', 8, 2),
+                ('radishes', 1, 12),
+                ('silverbeet', 1, 12),
+                ('snow peas', 4, 7),
+                ('strawberries', 4, 8),
+                ('sweet corn', 8, 2),
+                ('sweet potatoes', 11, 12),
+                ('tomatoes', 1, 12),
+                ('zucchini', 8, 2)) AS k (key, first, last)
+            WHERE p.key = k.key AND p.sow_from = k.first AND p.sow_to = k.last;
+            """);
+
+        // The months two sources agree on where it's warm temperate (3). A plant's own stay as they are until someone asks for these.
         migrationBuilder.Sql("""
             INSERT INTO potager.plant_months (plant_key, climate, sow_from, sow_to, source, note) VALUES
-                ('basil', 2, 8, 2, 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', ''),
-                ('beans', 2, 8, 3, 'Gardenate, sub-tropical Australia', 'Seedlings can go in until April.'),
-                ('beetroot', 2, 1, 12, 'Gardenate, sub-tropical Australia', ''),
-                ('broccoli', 2, 2, 3, 'Gardenate, sub-tropical Australia', 'Seedlings can go in until May.'),
-                ('capsicums', 2, 8, 1, 'Gardenate, sub-tropical Australia', 'Seedlings can go in until February.'),
-                ('carrots', 2, 2, 11, 'Gardenate, sub-tropical Australia', ''),
-                ('coriander', 2, 4, 5, 'Gardenate, sub-tropical Australia', 'It can be sown again in August.'),
-                ('cucumbers', 2, 8, 2, 'Gardenate, sub-tropical Australia', 'Seedlings can go in until March.'),
-                ('garlic', 2, 3, 6, 'Gardenate, sub-tropical Australia', ''),
-                ('lettuce', 2, 1, 12, 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', ''),
-                ('mint', 2, 7, 11, 'Gardenate, sub-tropical Australia', 'Seedlings can go in until December.'),
-                ('parsley', 2, 3, 5, 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', ''),
-                ('potatoes', 2, 5, 9, 'Gardenate, sub-tropical Australia', ''),
-                ('pumpkins', 2, 8, 2, 'Gardenate, sub-tropical Australia', 'Seedlings can go in until March.'),
-                ('radishes', 2, 1, 12, 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', ''),
-                ('silverbeet', 2, 1, 12, 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', ''),
-                ('snow peas', 2, 4, 7, 'Gardenate, sub-tropical Australia', 'Seedlings can go in until August.'),
-                ('strawberries', 2, 4, 8, 'Gardenate, sub-tropical Australia', ''),
-                ('sweet corn', 2, 8, 2, 'Gardenate, sub-tropical Australia', 'Seedlings can go in until March.'),
-                ('sweet potatoes', 2, 11, 12, 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', ''),
-                ('tomatoes', 2, 1, 12, 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', ''),
-                ('zucchini', 2, 8, 2, 'Gardenate, sub-tropical Australia', 'Seedlings can go in until March.'),
                 ('basil', 3, 9, 12, 'The Seed Collection and Green Adelaide, warm temperate Australia', ''),
                 ('beans', 3, 9, 1, 'The Seed Collection and Green Adelaide, warm temperate Australia', ''),
                 ('beetroot', 3, 7, 3, 'The Seed Collection and Green Adelaide, warm temperate Australia', ''),
@@ -160,7 +216,15 @@ public partial class _20261228173818_Advice : Migration
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.DropTable(
+            name: "frost_nights",
+            schema: "potager");
+
+        migrationBuilder.DropTable(
             name: "plant_months",
+            schema: "potager");
+
+        migrationBuilder.DropTable(
+            name: "sow_notices",
             schema: "potager");
 
         migrationBuilder.DropIndex(
@@ -170,6 +234,11 @@ public partial class _20261228173818_Advice : Migration
 
         migrationBuilder.DropCheckConstraint(
             name: "ck_plants_frost",
+            schema: "potager",
+            table: "plants");
+
+        migrationBuilder.DropCheckConstraint(
+            name: "ck_plants_months_for",
             schema: "potager",
             table: "plants");
 
@@ -190,6 +259,11 @@ public partial class _20261228173818_Advice : Migration
 
         migrationBuilder.DropColumn(
             name: "min_soil_c",
+            schema: "potager",
+            table: "plants");
+
+        migrationBuilder.DropColumn(
+            name: "months_for",
             schema: "potager",
             table: "plants");
 

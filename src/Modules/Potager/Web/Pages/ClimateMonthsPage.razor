@@ -13,7 +13,7 @@
         }
         else if (found.Plants.Count == 0)
         {
-            <section><p>Every plant we've read months for has the right ones for @found.Climate.</p><div class="btns"><a class="btn" href="/potager/plants">Back to plants</a></div></section>
+            <section><p>@if (found.Says.Length > 0) { @found.Says } else { <text>Every plant we've read months for has the right ones for @found.Climate.</text> }</p><div class="btns"><a class="btn" href="/potager/plants">Back to plants</a></div></section>
         }
         else
         {

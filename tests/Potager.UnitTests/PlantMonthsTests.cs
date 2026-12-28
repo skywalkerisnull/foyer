@@ -9,10 +9,9 @@ public class PlantMonthsTests
     [Fact]
     public void Months_are_a_climates_until_the_family_changes_them()
     {
-        Assert.Equal(Climate.Subtropical, PlantMonths.Of(new(8, 3), [North, South], Climate.WarmTemperate));
-        Assert.Null(PlantMonths.Of(new(8, 2), [North, South], Climate.WarmTemperate));
-        Assert.Null(PlantMonths.Of(null, [North, South], Climate.WarmTemperate));
-        Assert.Equal(Climate.WarmTemperate, PlantMonths.Of(new(8, 3), [North, South with { Window = new(8, 3) }], Climate.WarmTemperate));
+        Assert.Equal(Climate.Subtropical, PlantMonths.Of(new(8, 3), Climate.Subtropical, [South], Climate.WarmTemperate));
+        Assert.Null(PlantMonths.Of(new(9, 1), null, [South], Climate.WarmTemperate));
+        Assert.Equal(Climate.WarmTemperate, PlantMonths.Of(new(9, 1), Climate.Subtropical, [South], Climate.WarmTemperate));
     }
 
     [Fact]
@@ -22,6 +21,17 @@ public class PlantMonthsTests
         Assert.Null(PlantMonths.Instead(new(9, 1), [North, South], Climate.WarmTemperate));
         Assert.Null(PlantMonths.Instead(new(8, 3), [North, South], Climate.CoolTemperate));
         Assert.Null(PlantMonths.Instead(new(8, 3), [North, South], Climate.Unknown));
+    }
+
+    [Fact]
+    public void Where_none_have_been_read_it_says_so_and_whose_these_are()
+    {
+        Assert.Equal("We have no months for a cool temperate climate yet: these are for the subtropics, so go by what does well near you.", PlantMonths.NoneYet(Climate.CoolTemperate, [South], [Climate.Subtropical, Climate.Subtropical]));
+        Assert.Contains("these are for the subtropics and a warm temperate climate,", PlantMonths.NoneYet(Climate.Tropical, [South], [Climate.WarmTemperate, Climate.Subtropical]), StringComparison.Ordinal);
+        Assert.Equal("", PlantMonths.NoneYet(Climate.WarmTemperate, [South], [Climate.Subtropical]));
+        Assert.Equal("", PlantMonths.NoneYet(Climate.Subtropical, [South], [Climate.Subtropical]));
+        Assert.Equal("", PlantMonths.NoneYet(Climate.Arid, [South], []));
+        Assert.Equal("", PlantMonths.NoneYet(Climate.Unknown, [South], [Climate.Subtropical]));
     }
 
     [Fact]
@@ -38,6 +48,7 @@ public class PlantMonthsTests
     public void What_the_note_said_of_other_months_goes_and_the_familys_words_stay()
     {
         Assert.Equal("Climbing ones. By the shed. It can be sown in March too.", PlantMonths.Note("Climbing ones. Seedlings can go in until April. By the shed.", [North, South], South, 500));
+        Assert.Equal("By the shed.", PlantMonths.Note("Seedlings can go in until May. By the shed. It can be sown again in August.", [], South with { Note = "" }, 500));
         Assert.Equal("", PlantMonths.Note("Seedlings can go in until April.", [North, South], South with { Note = "" }, 500));
     }
 }

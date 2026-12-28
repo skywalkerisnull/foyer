@@ -81,6 +81,10 @@ public sealed class SowNoticeEntity
 public sealed class FrostNightEntity
 {
     public DateOnly Night { get; set; }
+    /// <summary>It's been taken back.</summary>
+    public bool CalledOff { get; set; }
+    /// <summary>It came back into the forecast, and has been told of a second time. There's no third.</summary>
+    public bool Again { get; set; }
 }
 
 /// <summary>What a change to the map changes about a bed.</summary>
@@ -154,6 +158,8 @@ public sealed class PlantEntity
     public short? MinSoilC { get; set; }
     /// <summary>Which of the starting plants it is, whatever it's called now; null for the family's own.</summary>
     public string? Key { get; set; }
+    /// <summary>The climate its months are for; null once the family has changed them.</summary>
+    public short? MonthsFor { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
 

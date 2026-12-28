@@ -45,6 +45,14 @@ public class FrostWatchTests
     }
 
     [Fact]
+    public void A_hard_one_harms_what_takes_a_light_one_and_nothings_said_of_what_nobody_knows()
+    {
+        InTheCold[] growing = [In("Peas", Frost.Light), In("Mystery", Frost.Unspecified, Start.Tray, 10)];
+        Assert.Null(FrostWatch.At(Night, 1, growing, 42));
+        Assert.Equal("Cover the peas.", FrostWatch.Detail(FrostWatch.At(Night, -1, growing, 42, hard: true)!));
+    }
+
+    [Fact]
     public void Theres_no_news_in_a_garden_with_only_hardy_things_in() => Assert.Null(FrostWatch.At(Night, -5, [In("Broccoli", Frost.Hardy), In("Peas", Frost.Light), In("Strawberries", Frost.Unspecified)], 42));
 
     [Fact, Setting("potager.tray_weeks")]

@@ -109,6 +109,9 @@ public class PlantingAdviceTests
         Assert.Equal("Sow again: the last lot went in 10 days ago", Succession.Says(10));
         Assert.Null(Succession.Due(year, null, D("2026-12-01"), null, D("2026-12-11")));
         Assert.Null(Succession.Due(year, 10, null, null, D("2026-12-11")));
+        // Three turns gone by: it isn't one of a run any more.
+        Assert.Equal(40, Succession.Due(year, 10, D("2026-12-01"), null, D("2027-01-10"))?.Ago);
+        Assert.Null(Succession.Due(year, 10, D("2026-12-01"), D("2027-01-05"), D("2027-01-15")));
     }
 
     [Fact]

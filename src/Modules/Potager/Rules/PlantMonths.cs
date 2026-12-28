@@ -10,9 +10,9 @@ public static partial class PlantMonths
 {
     private const string Rest = "Other figures: ";
 
-    /// <summary>The climate a plant's months are for, the home's own first when they're the same in several. Null when they're the family's.</summary>
-    public static Climate? Of(SowingWindow? window, IEnumerable<MonthsFor> known, Climate home) =>
-        window is not { } w ? null : known.Where(m => m.Window == w).OrderByDescending(m => m.Climate == home).ThenBy(m => m.Climate).Select(m => (Climate?)m.Climate).FirstOrDefault();
+    /// <summary>The climate a plant's months are for: the home's when they're the same there. Null when they're the family's.</summary>
+    /// <param name="its">Whose it was given.</param>
+    public static Climate? Of(SowingWindow? window, Climate? its, IEnumerable<MonthsFor> known, Climate home) => its is not null && known.Any(m => m.Climate == home && m.Window == window) ? home : its;
 
     /// <summary>What the months would be here, when they're others.</summary>
     public static MonthsFor? Instead(SowingWindow? window, IEnumerable<MonthsFor> known, Climate home) => known.FirstOrDefault(m => m.Climate == home && m.Window != window);
@@ -31,14 +31,24 @@ public static partial class PlantMonths
         return both.Length <= most ? both : both[..(most - 1)] + "…";
     }
 
+    /// <summary>What to say when nobody has read any months for where home is. Empty when there are some, or the plants' own are for there.</summary>
+    /// <param name="theirs">The climates the plants' months are for.</param>
+    public static string NoneYet(Climate home, IEnumerable<MonthsFor> known, IEnumerable<Climate> theirs)
+    {
+        List<string> whose = [.. theirs.Where(c => c != home).Distinct().Order().Select(c => Name(c))];
+        return home == Climate.Unknown || whose.Count == 0 || known.Any(m => m.Climate == home) ? "" : $"We have no months for {Name(home)} yet: these are for {JobRules.List(whose)}, so go by what does well near you.";
+    }
+
     /// <summary>The family's own words stay; what was said of another climate's months goes.</summary>
     public static string Note(string before, IEnumerable<MonthsFor> known, MonthsFor now, int most)
     {
-        var left = known.Where(m => m.Note.Length > 0 && m != now).Aggregate(before, (text, m) => text.Replace(m.Note, "", StringComparison.Ordinal));
+        var left = known.Where(m => m.Note.Length > 0 && m != now).Aggregate(Came().Replace(before, ""), (text, m) => text.Replace(m.Note, "", StringComparison.Ordinal));
         if (now.Note.Length > 0 && !left.Contains(now.Note, StringComparison.Ordinal)) left = $"{left} {now.Note}";
         left = Spaces().Replace(left, " ").Trim();
         return left.Length <= most ? left : before;
     }
 
+    /// <summary>What the starting plants' notes say of the months they came with.</summary>
+    [GeneratedRegex("(Seedlings can go in until|It can be sown again in) [A-Z][a-z]+\\.")] private static partial Regex Came();
     [GeneratedRegex(" {2,}")] private static partial Regex Spaces();
 }

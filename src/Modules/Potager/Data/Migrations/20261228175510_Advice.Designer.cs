@@ -12,8 +12,8 @@ using Potager.Data;
 namespace Potager.Data.Migrations;
 
 [DbContext(typeof(PotagerDbContext))]
-[Migration("20261228173818_Advice")]
-partial class _20261228173818_Advice
+[Migration("20261228175510_Advice")]
+partial class _20261228175510_Advice
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -289,6 +289,25 @@ partial class _20261228173818_Advice
                 b.ToTable("fill_notices", "potager");
             });
 
+        modelBuilder.Entity("Potager.Data.FrostNightEntity", b =>
+            {
+                b.Property<DateOnly>("Night")
+                    .HasColumnType("date")
+                    .HasColumnName("night");
+
+                b.Property<bool>("Again")
+                    .HasColumnType("boolean")
+                    .HasColumnName("again");
+
+                b.Property<bool>("CalledOff")
+                    .HasColumnType("boolean")
+                    .HasColumnName("called_off");
+
+                b.HasKey("Night");
+
+                b.ToTable("frost_nights", "potager");
+            });
+
         modelBuilder.Entity("Potager.Data.HarvestEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -516,6 +535,10 @@ partial class _20261228173818_Advice
                     .HasColumnType("smallint")
                     .HasColumnName("min_soil_c");
 
+                b.Property<short?>("MonthsFor")
+                    .HasColumnType("smallint")
+                    .HasColumnName("months_for");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(60)
@@ -593,6 +616,8 @@ partial class _20261228173818_Advice
                         t.HasCheckConstraint("ck_plants_family", "family BETWEEN 0 AND 13");
 
                         t.HasCheckConstraint("ck_plants_frost", "frost BETWEEN 0 AND 3");
+
+                        t.HasCheckConstraint("ck_plants_months_for", "months_for BETWEEN 1 AND 5");
 
                         t.HasCheckConstraint("ck_plants_seed", "seed_keeps_years BETWEEN 1 AND 50");
 
@@ -873,6 +898,29 @@ partial class _20261228173818_Advice
                     });
             });
 
+        modelBuilder.Entity("Potager.Data.SowNoticeEntity", b =>
+            {
+                b.Property<Guid>("PlantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("plant_id");
+
+                b.Property<string>("Subject")
+                    .HasColumnType("text")
+                    .HasColumnName("subject");
+
+                b.Property<DateOnly>("FromOn")
+                    .HasColumnType("date")
+                    .HasColumnName("from_on");
+
+                b.Property<bool>("LastWeeks")
+                    .HasColumnType("boolean")
+                    .HasColumnName("last_weeks");
+
+                b.HasKey("PlantId", "Subject", "FromOn", "LastWeeks");
+
+                b.ToTable("sow_notices", "potager");
+            });
+
         modelBuilder.Entity("Potager.Data.BedEntity", b =>
             {
                 b.HasOne("Potager.Data.AreaEntity", null)
@@ -1015,6 +1063,15 @@ partial class _20261228173818_Advice
                 b.Navigation("Plant");
 
                 b.Navigation("Source");
+            });
+
+        modelBuilder.Entity("Potager.Data.SowNoticeEntity", b =>
+            {
+                b.HasOne("Potager.Data.PlantEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PlantId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 #pragma warning restore 612, 618
     }

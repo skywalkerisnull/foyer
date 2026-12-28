@@ -118,6 +118,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.ToTable("frost_nights");
             e.HasKey(n => n.Night);
             e.Property(n => n.Night).HasColumnName("night");
+            e.Property(n => n.CalledOff).HasColumnName("called_off");
+            e.Property(n => n.Again).HasColumnName("again");
         });
         model.Entity<AreaEntity>(e =>
         {
@@ -169,6 +171,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
                 t.HasCheckConstraint("ck_plants_family", "family BETWEEN 0 AND 13");
                 t.HasCheckConstraint("ck_plants_seed", "seed_keeps_years BETWEEN 1 AND 50");
                 t.HasCheckConstraint("ck_plants_frost", "frost BETWEEN 0 AND 3");
+                t.HasCheckConstraint("ck_plants_months_for", "months_for BETWEEN 1 AND 5");
                 t.HasCheckConstraint("ck_plants_sowing", "sow_every_days BETWEEN 1 AND 365 AND min_soil_c BETWEEN 1 AND 40");
             });
             e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
@@ -192,6 +195,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.MinSoilC).HasColumnName("min_soil_c");
             e.Property(p => p.Key).HasColumnName("key").HasMaxLength(40);
             e.HasIndex(p => p.Key).IsUnique();
+            e.Property(p => p.MonthsFor).HasColumnName("months_for");
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(p => p.NameKey).IsUnique();
         });

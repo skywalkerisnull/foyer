@@ -16,6 +16,7 @@
                     <div class="li"><span class="grow">@label</span><strong>@text</strong></div>
                 }
                 @if (plant.MonthsFor.Length > 0) { <p class="n">These months are for @plant.MonthsFor.@if (toChange) { @(" ")<a href="/potager/plants/months">Use the ones for where we are</a> }</p> }
+                @if (may && plant.Frost == Frost.Unspecified) { <p class="n">Fill in “What frost does to it” below, and it's counted when there's frost about.</p> }
                 @if (plant.Note.Length > 0) { <p>@plant.Note</p> }
                 @if (plant.Source.Length > 0) { <p class="n">Figures from: @plant.Source</p> }
                 @if (may) { <div class="btns"><a class="btn p" href="/potager/plantings/new?plant=@plant.Id">Plant some</a></div> }
