@@ -51,6 +51,8 @@
     map.y = keep(map.y, h, map.l);
     map.svg.setAttribute('viewBox', [map.x - w * u / 2, map.y - h * u / 2, w * u, h * u].map(round).join(' '));
     map.svg.style.setProperty('--u', u);
+    // All of it's showing, so there's nothing to pan and a finger scrolls the page. While changing, the page stays still.
+    map.el.classList.toggle('whole', !map.edit && !map.near);
     // A name that would lie over its neighbours waits until it's looked at closer.
     for (const bed of map.svg.querySelectorAll('a.b')) {
       const words = $('.words', bed);
@@ -119,6 +121,8 @@
     act = down.size === 1 && map ? pan([...down.values()][0]) : null;
     if (event.type === 'pointercancel' && was?.stop) was.stop();
     else if (finger.moved && was?.done) was.done();
+    // What's under it isn't opened: the new one goes there.
+    else if (event.type === 'pointerup' && !finger.moved && was?.tap) { was.tap(); swallow = true; }
     // An answer that came meanwhile wasn't drawn, so as not to take the map from under the finger.
     else if (skipped && !down.size) soon();
     // The click comes a moment later, or not at all.
@@ -244,8 +248,17 @@
 
   // A new one's outline, drawn with a finger.
   function drawing(its, event) {
-    const isRound = () => its.elements['New.Shape'].value === 'Round', [x0, y0] = at(event).map(snap);
-    return { move(finger) {
+    const boxes = its.elements, isRound = () => boxes['New.Shape'].value === 'Round', [px, py] = at(event), [x0, y0] = [px, py].map(snap);
+    const names = ['X', 'Y', 'Wide', 'Long'].filter(name => boxes['New.' + name]), were = names.map(name => boxes['New.' + name].value);
+    // A second finger makes it a pinch, and then nothing was drawn or moved.
+    const stop = () => { names.forEach((name, i) => { boxes['New.' + name].value = were[i]; }); drawNew(); };
+    // Its size is known already, typed or from the list: it's moved and never drawn again.
+    if (side(boxes['New.Wide']) > 0 && (isRound() || side(boxes['New.Long']) > 0)) {
+      const x = cm(boxes['New.X']) ?? map.x, y = cm(boxes['New.Y']) ?? map.y;
+      const put = (x, y) => { const to = inside({ x: snap(x), y: snap(y) }); [boxes['New.X'].value, boxes['New.Y'].value] = [metres(to.x), metres(to.y)]; drawNew(); };
+      return { move(finger) { const [nx, ny] = at(finger); put(x + nx - px, y + ny - py); }, tap() { put(px, py); }, stop };
+    }
+    return { stop, move(finger) {
       const [x1, y1] = at(finger).map(snap);
       let w = clamp(Math.abs(x1 - x0), LEAST, 5000), l = clamp(Math.abs(y1 - y0), LEAST, 5000);
       if (isRound()) w = l = Math.max(w, l);
@@ -283,7 +296,7 @@
     if (sending) { again = true; return; }
     its.requestSubmit($('[data-save]', its));
   }
-  // Left before it was sent, it's sent all the same, from the revision this page has. With one still on its way that's an old one by the time it's heard, and it's refused: better lost than over someone else's.
+  // Left before it was sent, it's sent all the same, from the revision this page has. With one still on its way that's an old one by the time it's heard, and it's refused: better lost than over someone else's, and said (unsaved).
   function leaving() {
     const its = form();
     if (!its || !(timer || again)) return;
@@ -291,7 +304,25 @@
     [timer, again] = [0, false];
     const said = new FormData(its), save = $('[data-save]', its);
     said.set(save.name, save.value);
+    try { sessionStorage.setItem(LEFT, JSON.stringify({ url: its.getAttribute('action'), was: placed(its) })); } catch { /* it just isn't said */ }
     fetch(its.getAttribute('action'), { method: 'POST', body: said, keepalive: true, redirect: 'manual' }).catch(() => { });
+  }
+  // On the next page, whether what was sent on leaving is there. The page that sent it may never have heard.
+  const LEFT = 'potager.left', placed = its => ['X', 'Y', 'Wide', 'Long', 'Turn'].map(name => +its.elements['Form.' + name]?.value).join(' ');
+  let asking = false;
+  async function unsaved() {
+    let left = null;
+    try { left = JSON.parse(sessionStorage.getItem(LEFT)); } catch { /* as if there were none */ }
+    if (!left || asking || foyer.offline()) return;
+    asking = true;
+    try {
+      await new Promise(done => setTimeout(done, 1500));
+      const answer = await fetch(left.url, { cache: 'no-store', headers: { Accept: 'text/html' } });
+      if (!answer.ok) return;
+      const its = $('form[data-place]', new DOMParser().parseFromString(await answer.text(), 'text/html'));
+      sessionStorage.removeItem(LEFT);
+      if (its && placed(its) !== left.was) foyer.say("Your last move wasn't saved.");
+    } catch { /* asked again on the next page */ } finally { asking = false; }
   }
   addEventListener('pagehide', leaving);
   addEventListener('popstate', leaving, true);
@@ -381,5 +412,5 @@
   addEventListener('offline', () => setTimeout(grey));
   document.addEventListener('foyer:back', () => setTimeout(grey));
 
-  foyer.onPage(() => { setup(); grey(); });
+  foyer.onPage(() => { setup(); grey(); unsaved(); });
 })();
