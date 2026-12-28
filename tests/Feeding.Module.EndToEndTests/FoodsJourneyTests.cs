@@ -149,21 +149,23 @@ public class FoodsJourneyTests(Containers containers, Browsers browsers) : Journ
         await using var app = await FeedingApp.StartAsync(Containers);
         await StockAsync(app);
         using var api = await app.ApiAsync();
-        var apple = (await api.GetAsync<ListFoodsResponse>("foods")).Foods.Single(f => f.Name == "Apple");
-        foreach (var script in (bool[])[true, false])
+        var foods = (await api.GetAsync<ListFoodsResponse>("foods")).Foods;
+        // A food each: the second would be answered with what the first had just logged.
+        foreach (var (script, name) in (ValueTuple<bool, string>[])[(true, "Apple"), (false, "Banana")])
         {
+            var id = foods.Single(f => f.Name == name).Id;
             await using var visit = await Visit.StartAsync(Browsers, app, script, 390, false);
             var page = visit.Page;
-            await page.GotoAsync($"{app.Address}feeding/foods/{apple.Id}");
+            await page.GotoAsync($"{app.Address}feeding/foods/{id}");
             await visit.LooksRightAsync(Named("food-now", script, 390));
             // What it is and what to do with it come first, and the form to change it after.
             foreach (var first in (ILocator[])[page.Locator("#live-food .state"), Link(page, "Edit"), Link(page, "Make a meal of it"), Button(page, "Log now")]) await Expect(first).ToBeInViewportAsync(new() { Ratio = 1 });
             await Link(page, "Edit").ClickAsync();
             await Expect(page.GetByLabel("Name", new() { Exact = true })).ToBeInViewportAsync();
             await Button(page, "Log now").DblClickAsync();
-            await Expect(page.Locator(".done")).ToContainTextAsync("Apple recorded");
+            await Expect(page.Locator(".done")).ToContainTextAsync(name + " recorded");
             await visit.LooksRightAsync(Named("food-logged", script, 390));
-            Assert.Equal(1, (await api.GetAsync<Food>($"foods/{apple.Id}")).TimesGiven);
+            Assert.Equal(1, (await api.GetAsync<Food>($"foods/{id}")).TimesGiven);
         }
     }
 
