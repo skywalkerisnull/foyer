@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
@@ -21,6 +22,51 @@ internal static class StrictJson
     private static readonly JsonSchemaExporterOptions Schemas = new() { TreatNullObliviousAsNonNullable = true, TransformSchemaNode = Named };
 
     public static string SchemaOf<T>() => Options.GetJsonSchemaAsNode(typeof(T), Schemas).ToJsonString();
+
+    /// <summary>
+    /// Refuses a type that an answer couldn't be held to, whatever came back: one that isn't an object, a list or a dictionary, one with something in it that could be anything, and one where there's
+    /// no telling whether a null may be there. C# doesn't keep that for a type argument: a <c>Box&lt;string&gt;</c> is the same type as a <c>Box&lt;string?&gt;</c>.
+    /// </summary>
+    public static void CheckCanAsk<T>()
+    {
+        if (Faults.GetOrAdd(typeof(T), FaultOf) is { } fault) throw new ArgumentException($"{typeof(T).Name} can't be asked for: {fault}");
+    }
+
+    private static readonly ConcurrentDictionary<Type, string?> Faults = new();
+
+    private static string? FaultOf(Type root)
+    {
+        var seen = new HashSet<Type>();
+        return Options.GetTypeInfo(root).Kind == JsonTypeInfoKind.None ? "it isn't an object. For text, ask without a type." : In(root, null, root.Name);
+
+        string? In(Type type, NullabilityInfo? can, string at)
+        {
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            var info = Options.GetTypeInfo(type);
+            if (info.ElementType is { } element)
+            {
+                var its = can?.ElementType ?? can?.GenericTypeArguments.LastOrDefault();
+                if (!element.IsValueType && (its is null || its.Type != element || its.ReadState == NullabilityState.Unknown)) return $"there's no telling whether what's in {at} may be null. Make it a property of a record.";
+                return In(element, its?.Type == element ? its : null, at);
+            }
+
+            if (info.Kind != JsonTypeInfoKind.Object)
+            {
+                return typeof(JsonNode).IsAssignableFrom(type) || !type.IsEnum && Options.GetJsonSchemaAsNode(type, Schemas).GetValueKind() == JsonValueKind.True ? $"{at} could be anything." : null;
+            }
+
+            if (type.IsGenericType && type.GetGenericArguments().Any(a => !a.IsValueType)) return $"there's no telling whether what's in {at} may be null. Use a record that isn't generic.";
+            if (!seen.Add(type)) return null;
+            foreach (var property in info.Properties)
+            {
+                var its = property.AttributeProvider is PropertyInfo of ? new NullabilityInfoContext().Create(of) : null;
+                if (!property.PropertyType.IsValueType && its?.ReadState is null or NullabilityState.Unknown) return $"there's no telling whether {at}.{property.Name} may be null.";
+                if (In(property.PropertyType, its, $"{at}.{property.Name}") is { } fault) return fault;
+            }
+
+            return null;
+        }
+    }
 
     public static T? Read<T>(string text) where T : class
     {
@@ -48,7 +94,12 @@ internal static class StrictJson
                 case JsonObject o:
                     var made = new JsonObject();
                     // Two that have become one: there's no telling which was meant.
-                    foreach (var (key, value) in o) same |= !made.TryAdd(change(key), Walk(value));
+                    foreach (var (key, value) in o)
+                    {
+                        if (!made.TryAdd(change(key), Walk(value))) same = true;
+                    }
+
+
                     return made;
                 case JsonArray a: return new JsonArray([.. a.Select(Walk)]);
                 default: return of?.GetValueKind() == JsonValueKind.String ? JsonValue.Create(change(of.GetValue<string>())) : of?.DeepClone();

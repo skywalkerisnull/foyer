@@ -145,7 +145,7 @@ public class ModelTests(Services services)
     [Fact]
     public async Task Only_an_adult_whos_in_a_closed_part_chooses_and_agrees_for_it()
     {
-        var closed = new Gamma().Info with { StartsClosed = true, Models = [new("gamma.sort", "Sorting lessons", "Sends the lessons.")] };
+        var closed = new Gamma().Info with { StartsClosed = true, Settings = [Setting.Flag("gamma.loud", "Gamma:Own:Loud", "Loud", "Its own.", on: false)], Models = [new("gamma.sort", "Sorting lessons", "Sends the lessons.")] };
         await using var foyer = await Arrangement.StartAsync(services, false, ["alpha", "gamma"], () => [new Alpha(), new Gamma { Info = closed }], null, [.. Two, "--Home:FirstIn=alex"]);
         foyer.Gateway.Aliases = ["mock", "far"];
         using var outside = await foyer.ApiAsync("parent");
@@ -184,7 +184,35 @@ public class ModelTests(Services services)
         await SeesNothingAsync(Far);
         Assert.Contains($"<li>Sorting lessons in Gamma, now {Far}</li>", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
         (await ChooseAsync(outside, "home", "")).EnsureSuccessStatusCode();
-        // And stopping it is anyone's.
+        // What this adult can't see goes on being so: nothing says that nothing goes to them, nor from where it does.
+        (await AgreeAsync(outside, "alpha.chat", Near)).EnsureSuccessStatusCode();
+        Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", ("use", "alpha.chat"), ("to", Far), ("agreed", "true")));
+        Assert.Contains("For what's asked from Gamma: what Alpha has goes to them", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
+        var hers = WebUtility.HtmlDecode(await gran.GetStringAsync("/settings", Ct));
+        Assert.Contains("Agreed to. Nothing asked from a part you can open goes to them now.", hers);
+        Assert.DoesNotContain("Nothing here goes to them now", hers);
+        (await AgreeAsync(outside, "alpha.chat", Far, false)).EnsureSuccessStatusCode();
+
+        // Its settings aren't there either, whatever they're called, to see or to set.
+        Assert.DoesNotContain("gamma", (await outside.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetRawText(), StringComparison.OrdinalIgnoreCase);
+        async Task<(HttpStatusCode, string)> SetAsync(string id)
+        {
+            using var answer = await outside.PutAsJsonAsync("/v1/settings/" + id, new { value = "true" }, Ct);
+            return (answer.StatusCode, await answer.Content.ReadAsStringAsync(Ct));
+        }
+
+        Assert.Equal(await SetAsync("gamma.nothing"), await SetAsync("gamma.loud"));
+        Assert.Equal(HttpStatusCode.NotFound, (await SetAsync("gamma.loud")).Item1);
+
+        // And stopping it is anyone's. It's answered as one there isn't would be, so it tells nobody what there is.
+        async Task<(HttpStatusCode, string)> StopAsync(string use)
+        {
+            using var answer = await AgreeAsync(outside, use, Near, false);
+            return (answer.StatusCode, await answer.Content.ReadAsStringAsync(Ct));
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await StopAsync("gamma.nothing")).Item1);
+        foreach (var use in new[] { "gamma.sort", "gamma.chat", "nobody.chat" }) Assert.Equal(await StopAsync("gamma.nothing"), await StopAsync(use));
         (await AgreeAsync(outside, "gamma.sort", Near, false)).EnsureSuccessStatusCode();
         Assert.False(foyer.Front.Services.GetRequiredService<ModelChoices>().Agreed("gamma.sort", Near));
     }
@@ -200,15 +228,22 @@ public class ModelTests(Services services)
     /// <summary>A part whose search asks a model.</summary>
     private sealed class Nosy : IModule, ILumen
     {
+        public int Looked;
         public ModuleInfo Info { get; } = new("nosy", "Nosy", "Asks", "mise", "#cbb7f5", [new("/nosy/week", "Week", "week")], [], Models: [new("nosy.find", "Finding", "Sends the words.")]);
         public IReadOnlyList<Type> Tools => [typeof(NosyTools)];
-        public void AddServices(IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration configuration) => services.AddScoped<ISearch, Finds>().AddScoped<IAttention, Finds>();
+        public void AddServices(IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration configuration) => services.AddSingleton(this).AddScoped<ISearch, Finds>().AddScoped<IAttention, Finds>();
         public void Map(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder routes) { }
 
-        private sealed class Finds(IModels models) : ISearch, IAttention
+        private sealed class Finds(IModels models, Nosy nosy) : ISearch, IAttention
         {
             public string Module => "nosy";
-            private async Task<string> SaidAsync(CancellationToken ct) => await models.AskAsync("nosy.find", new("Find it.", "words", new("child", [])), ct) is var a ? a.Value ?? a.Why.ToString()! : "";
+            private async Task<string> SaidAsync(CancellationToken ct)
+            {
+                Interlocked.Increment(ref nosy.Looked);
+                return await models.AskAsync("nosy.find", new("Find it.", "words", new("child", [])), ct) is var a ? a.Value ?? a.Why.ToString()! : "";
+            }
+
+
             public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) => [new(await SaidAsync(ct), "Found", "/nosy/week")];
             public async Task<IReadOnlyList<AttentionItem>> GetAsync(System.Security.Claims.ClaimsPrincipal user, CancellationToken ct) => [new(await SaidAsync(ct), "Waiting", "/nosy/week")];
         }
@@ -232,6 +267,49 @@ public class ModelTests(Services services)
         var said = foyer.Gateway.Asked.Last()["messages"]!.AsArray().Where(m => (string)m!["role"]! == "tool").Select(m => (string)m!["content"]!).ToList();
         Assert.Equal(2, said.Count);
         Assert.All(said, t => Assert.Contains("NotForAssistants", t));
+    }
+
+    /// <summary>It isn't only left out of the answer: what's looked for goes to no part that isn't in the conversation.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Only_the_parts_in_a_conversation_are_asked_when_it_looks_everywhere(bool split)
+    {
+        var nosy = new Nosy();
+        await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "nosy"], () => [new Alpha(), nosy], null, Arrangement.WithLumen);
+        using var parent = await foyer.ApiAsync("parent");
+        (await AgreeAsync(parent, "alpha.chat", Near)).EnsureSuccessStatusCode();
+        foyer.Gateway.Does = (_, found) => found == 0 ? new(Asks: [("search_foyer", new { words = "peas" }), ("needs_a_look", new { })]) : new("Done.");
+        Assert.Equal("LUMEN_STATE_ANSWERED", (await TalkAsync(parent, "Any peas?")).GetProperty("state").GetString());
+        Assert.Equal(0, nosy.Looked);
+        (await AgreeAsync(parent, "nosy.chat", Near)).EnsureSuccessStatusCode();
+        Assert.Equal("LUMEN_STATE_ANSWERED", (await TalkAsync(parent, "Any peas?")).GetProperty("state").GetString());
+        Assert.Equal(2, nosy.Looked);
+        // A person's own search is of everything.
+        (await parent.PostAsJsonAsync("/v1/search", new { q = "peas" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(3, nosy.Looked);
+    }
+
+    /// <summary>What was read in the first round would go again with the second.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_agreement_taken_back_between_two_rounds_ends_the_answer(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var parent = await foyer.ApiAsync("parent");
+        (await AgreeAsync(parent, "alpha.chat", Near)).EnsureSuccessStatusCode();
+        (await AgreeAsync(parent, "gamma.chat", Near)).EnsureSuccessStatusCode();
+        var go = new TaskCompletionSource();
+        foyer.Gateway.Does = (_, found) => found == 0 ? new("Let me look.", Asks: [("search_foyer", new { words = "chicken" })], Until: go.Task) : new("Done.");
+        var talk = TalkAsync(parent, "What's on?");
+        while (foyer.Gateway.Asked.IsEmpty) await Task.Delay(20, Ct);
+        (await AgreeAsync(parent, "gamma.chat", Near, false)).EnsureSuccessStatusCode();
+        go.SetResult();
+        var ended = await talk;
+        Assert.Equal("LUMEN_STATE_UNFINISHED", ended.GetProperty("state").GetString());
+        Assert.Equal("A part Lumen was looking in has been turned off or closed. Ask again.", ended.GetProperty("problem").GetString());
+        Assert.Single(foyer.Gateway.Asked);
     }
 
     [Fact]

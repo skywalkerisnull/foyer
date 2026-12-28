@@ -57,17 +57,18 @@ internal sealed class ModelsGrpcService(ModelChoices choices, ModuleSet modules,
     {
         IsThere();
         var installed = await TheirsAsync(context);
-        // Stopping something is any adult's, whether or not they're told it's there.
-        if (modules.ModelUses.FirstOrDefault(u => u.Id == request.Use && modules.IsInstalled(ModuleSet.PartOf(u))) is not { } use || request.Agreed && installed.All(p => p.Id != ModuleSet.PartOf(use))) throw RpcErrors.NotFound("Use");
+        var use = modules.ModelUses.FirstOrDefault(u => u.Id == request.Use);
         var rows = new List<(string, string?)>();
         if (request.Agreed)
         {
+            if (use is null || installed.All(p => p.Id != ModuleSet.PartOf(use))) throw RpcErrors.NotFound("Use");
             if (!Now(use, installed).ContainsKey(request.SentTo)) throw RpcErrors.FailedPrecondition("Who receives that has changed since. Look at who it is now, and agree again.");
             // Only Lumen's goes to more than one: by where a conversation was begun. Another's yes is to one, and replaces the last.
             if (!ModuleSet.IsChat(use)) rows.AddRange(choices.AgreedFor(use.Id).Where(to => to != request.SentTo).Select(to => (ModelChoices.RowOf(use.Id, to), (string?)null)));
             rows.Add((ModelChoices.RowOf(use.Id, request.SentTo), request.SentTo));
         }
-        else rows.Add((ModelChoices.RowOf(use.Id, request.SentTo), null));
+        // Stopping something is any adult's, told that it's there or not. So the answer is the same when it isn't: to say so would tell them what is.
+        else if (use is not null) rows.Add((ModelChoices.RowOf(use.Id, request.SentTo), null));
 
         await settings.KeepAsync(rows, await ByAsync(context), context.CancellationToken);
         return new();

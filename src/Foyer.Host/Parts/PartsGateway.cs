@@ -27,11 +27,11 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
         return AskAsync(user, "_parts/card", async (r, c) => await r.Content.ReadAsStringAsync(c), ct);
     }
 
-    public Task<IReadOnlyList<FromPart<List<AttentionItem>>>> AttentionAsync(ClaimsPrincipal user, CancellationToken ct) =>
-        AskAsync(user, "_parts/attention", (r, c) => r.Content.ReadFromJsonAsync<List<AttentionItem>>(c), ct);
+    public Task<IReadOnlyList<FromPart<List<AttentionItem>>>> AttentionAsync(ClaimsPrincipal user, CancellationToken ct, IReadOnlyCollection<string>? only = null) =>
+        AskAsync(user, "_parts/attention", (r, c) => r.Content.ReadFromJsonAsync<List<AttentionItem>>(c), ct, only: only);
 
-    public Task<IReadOnlyList<FromPart<List<SearchHit>>>> SearchAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
-        AskAsync(user, "_parts/search", (r, c) => r.Content.ReadFromJsonAsync<List<SearchHit>>(c), ct, new Words(words));
+    public Task<IReadOnlyList<FromPart<List<SearchHit>>>> SearchAsync(string words, ClaimsPrincipal user, CancellationToken ct, IReadOnlyCollection<string>? only = null) =>
+        AskAsync(user, "_parts/search", (r, c) => r.Content.ReadFromJsonAsync<List<SearchHit>>(c), ct, new Words(words), only);
 
     public Task<IReadOnlyList<FromPart<List<DatedItem>>>> DatesAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
         AskAsync(user, $"_parts/dates?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", (r, c) => r.Content.ReadFromJsonAsync<List<DatedItem>>(c), ct);
@@ -39,12 +39,12 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
     /// <summary>Posted, so what someone looks for is in no address and no log.</summary>
     internal sealed record Words(string? Q);
 
-    private async Task<IReadOnlyList<FromPart<T>>> AskAsync<T>(ClaimsPrincipal user, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct, Words? words = null) where T : class
+    private async Task<IReadOnlyList<FromPart<T>>> AskAsync<T>(ClaimsPrincipal user, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct, Words? words = null, IReadOnlyCollection<string>? only = null) where T : class
     {
         var asked = new List<Task<FromPart<T>>>();
         // For an assistant, only the parts it has been let look in.
         var grants = user.IsAssistant() ? await services.GetRequiredService<AssistantStore>().GrantsAsync(user, ct) : null;
-        foreach (var part in modules.Known.Where(p => modules.IsInstalled(p.Id) && grants?.ContainsKey(p.Id) != false))
+        foreach (var part in modules.Known.Where(p => modules.IsInstalled(p.Id) && grants?.ContainsKey(p.Id) != false && (only is null or { Count: 0 } || only.Contains(p.Id))))
         {
             switch (await parts.StateAsync(part.Id, user, ct: ct))
             {

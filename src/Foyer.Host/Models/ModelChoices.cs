@@ -21,14 +21,15 @@ internal static class ModelList
         [.. Listed(configuration).GroupBy(m => m.Alias, StringComparer.Ordinal).Where(g => !IsTwo(g)).Select(g => g.First()).Where(m => m.SentTo.Length > 0 && !m.SentTo.Any(char.IsControl) && m.SentTo.Length <= Most)];
 
     /// <summary>The aliases said to be two companies', for the log: they're missing from Settings, and nothing else says why.</summary>
-    public static IReadOnlyList<string> InDoubt(IConfiguration configuration) => [.. Listed(configuration).GroupBy(m => m.Alias, StringComparer.Ordinal).Where(IsTwo).Select(g => g.Key)];
+    public static IReadOnlyList<(string Alias, string Where)> InDoubt(IConfiguration configuration) => [.. Listed(configuration).GroupBy(m => m.Alias, StringComparer.Ordinal).Where(IsTwo)
+        .Select(g => (g.Key, IsTwo(Lines(configuration).Where(m => m.Alias == g.Key)) ? Section : $"{Section} and {LumenOptions.SentToKey}"))];
 
     private static bool IsTwo(IEnumerable<Model> same) => same.Select(m => m.SentTo).Distinct(StringComparer.Ordinal).Count() > 1;
 
     /// <summary>The home's usual one is always among them when <c>Lumen:SentTo</c> says who receives it, whatever the list says of it: a line left behind there would pass the new company off as the old.</summary>
     private static List<Model> Listed(IConfiguration configuration)
     {
-        var listed = configuration.GetSection(Section).GetChildren().Select(m => Of(m["Alias"], m["Title"], m["SentTo"])).Where(m => m.SentTo.Length > 0).ToList();
+        var listed = Lines(configuration);
         var usual = Of(LumenOptions.Of(configuration).DefaultModel, null, configuration[LumenOptions.SentToKey]);
         if (usual.SentTo.Length > 0)
         {
@@ -38,8 +39,13 @@ internal static class ModelList
         }
 
         return [.. listed.Where(m => m.Alias.Length > 0)];
+    }
 
-        static Model Of(string? alias, string? title, string? sentTo) => new(Said(alias), Said(title) is { Length: > 0 } t ? t : Said(alias), sentTo?.Trim() ?? "");
+    private static List<Model> Lines(IConfiguration configuration) => [.. configuration.GetSection(Section).GetChildren().Select(m => Of(m["Alias"], m["Title"], m["SentTo"])).Where(m => m.SentTo.Length > 0)];
+
+    private static Model Of(string? alias, string? title, string? sentTo)
+    {
+        return new(Said(alias), Said(title) is { Length: > 0 } t ? t : Said(alias), sentTo?.Trim() ?? "");
         static string Said(string? text) => text?.Trim() is { Length: <= Most } said && !said.Any(char.IsControl) ? said : "";
     }
 }

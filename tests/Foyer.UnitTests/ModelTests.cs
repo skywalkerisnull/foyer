@@ -271,7 +271,7 @@ public class ModelTests
         {
             house.Said["Lumen:SentTo"] = other;
             Assert.DoesNotContain(house.Open().Choices.Offered, m => m.Alias == "mock");
-            Assert.Equal(["mock"], ModelList.InDoubt(Said()));
+            Assert.Equal([("mock", "Lumen:Models and Lumen:SentTo")], ModelList.InDoubt(Said()));
             Assert.Equal((null, NoAnswer.NoModel), Of(await house.Open().Models.AskAsync("beta.tidy", Ask(), Ct)));
         }
 
@@ -279,6 +279,40 @@ public class ModelTests
         // Not said there at all, the list says it.
         house.Said["Lumen:SentTo"] = null;
         Assert.Contains(house.Open().Choices.Offered, m => m.Alias == "mock");
+        // Two lines of the list that disagree are the list's to put right.
+        house.Said["Lumen:Models:2:Alias"] = "far";
+        house.Said["Lumen:Models:2:SentTo"] = Ours;
+        Assert.Equal([("far", "Lumen:Models")], ModelList.InDoubt(Said()));
+        house.Said["Lumen:Models:3:Alias"] = "mock";
+        house.Said["Lumen:Models:3:SentTo"] = Theirs;
+        house.Said["Lumen:SentTo"] = Ours;
+        Assert.Contains(("mock", "Lumen:Models"), ModelList.InDoubt(Said()));
+    }
+
+    /// <summary>Until it moves to Foyer's, which has a switch over all of it and asks who may receive things.</summary>
+    [Fact]
+    public async Task Feedings_own_Lumen_doesnt_start_whatever_is_set()
+    {
+        var all = new[] { "Enabled", "Patterns", "Foods", "Events", "Catalog", "Plan" }.Select(f => KeyValuePair.Create("Feeding:Lumen:" + f, (string?)"true")).Append(new("Lumen:LiteLlm:BaseUrl", "http://gateway.example:4000"));
+        var its = new Feeding.Module.LumenSettings(new ConfigurationBuilder().AddInMemoryCollection(all).Build());
+        Assert.False(its.On);
+        Assert.StartsWith("Lumen is turned off", its.Off);
+        Assert.False(its.Events || its.Food);
+        Feeding.Services.FeatureFlags.IChatbotCapabilities may = its;
+        foreach (var may1 in new[] { may.IsEnabledAsync(), may.CanChatAsync(), may.CanProactiveFlagsAsync(), may.CanSuggestAsync(), may.CanCreateCatalogAsync(), may.CanCreateEventsAsync(), may.CanCreatePlanAsync() }) Assert.False(await may1);
+        Assert.DoesNotContain(new Feeding.Module.FeedingModule().Info.Settings ?? [], s => s.Id.Contains("lumen", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Nothing_a_closed_part_has_to_set_is_shown_to_whoever_isnt_in()
+    {
+        var modules = new ModuleSet([new Alpha(), new Beta { Info = new Beta().Info with { Settings = [Setting.Flag("beta.own", "Beta:Lumen:Own", "Its own", "X", true)] } }], new ConfigurationBuilder().Build());
+        var none = new ConfigurationBuilder().Build();
+        Assert.Contains("beta.own", SettingsGrpcService.Theirs(modules, new HashSet<string>(), none).Select(s => s.Setting.Id));
+        var left = SettingsGrpcService.Theirs(modules, new HashSet<string> { "beta" }, none);
+        Assert.DoesNotContain(left, s => s.Part == "beta");
+        Assert.Contains(left, s => s.Part == "alpha");
+        Assert.Contains(left, s => s.Part == ModuleSet.Home);
     }
 
     [Fact]
@@ -405,6 +439,70 @@ public class ModelTests
         var house = new House { Gateway = { Does = (_, _) => new("```json\n{\"name\":\"beta-child-1's roast\",\"course\":\"Main\",\"minutes\":3}\n```") } };
         house.Agree("beta.tidy", Ours);
         Assert.Equal(Name + "'s roast", (await house.Open().Models.AskAsync<Dish>("beta.tidy", Ask(hide: Name), Ct)).Value?.Name);
+    }
+
+    /// <summary>Two names that become one when they're put back or cleaned: whichever was kept, the other would be lost without a word.</summary>
+    [Theory]
+    [InlineData("""{"a":"1","a\u0007":"2"}""")]
+    [InlineData("""{"in":{"a":"1","a\u0007":"2"}}""")]
+    [InlineData("""{"in":{"deep":{"a":"1","a\u0007":"2"}},"b":"3"}""")]
+    [InlineData("""{"in":[{"b":"1"},{"a":"1","a\u0007":"2"}]}""")]
+    [InlineData("""[[{"in":{"a":"1","a\u0007":"2"}}],"b"]""")]
+    [InlineData("""{"in":{"Robin":"1","beta-child-1":"2"}}""")]
+    public void Two_names_that_become_one_are_no_answer(string said) =>
+        Assert.Null(StrictJson.Each(said, t => LumenText.Clean(t).Replace("beta-child-1", "Robin", StringComparison.Ordinal)));
+
+    public sealed record Garden(string Rose, Dictionary<string, int> Beds);
+
+    [Fact]
+    public async Task A_child_called_what_a_part_calls_something_doesnt_change_the_schema()
+    {
+        var house = new House { Gateway = { Does = (_, _) => new("""{"rose":"beta-child-1's","beds":{"beta-child-1":2}}""") } };
+        house.Agree("beta.tidy", Ours);
+        var got = await house.Open().Models.AskAsync<Garden>("beta.tidy", new("Rose is a child.", "Rose dug", new("child", ["Rose"])), Ct);
+        Assert.Equal(("Rose's", 2), (got.Value?.Rose, got.Value?.Beds["Rose"]));
+        var system = (string)house.Gateway.Asked.Single()["messages"]![0]!["content"]!;
+        Assert.StartsWith("beta-child-1 is a child.", system);
+        Assert.Contains("\"rose\":", system);
+    }
+
+    public sealed record Box<T>(T Inside);
+    public sealed record Holds(Box<string?> Box);
+    public sealed class Names : List<string>;
+    public sealed record Named(Names Names);
+    public sealed record Anything(object What);
+    public sealed record AnyJson(JsonElement What);
+
+    /// <summary>Said when it's written, whether or not there's a model: it's the code that's wrong.</summary>
+    [Fact]
+    public async Task What_cant_be_checked_cant_be_asked_for()
+    {
+        var models = new House().Open().Models;
+        async Task RefusedAsync<T>() where T : class => Assert.Contains(typeof(T).Name.Split('`')[0], (await Assert.ThrowsAsync<ArgumentException>(() => models.AskAsync<T>("beta.tidy", Ask(), Ct))).Message);
+        await RefusedAsync<string>();
+        await RefusedAsync<List<string>>();
+        await RefusedAsync<string[]>();
+        await RefusedAsync<Dictionary<string, string>>();
+        await RefusedAsync<Box<string>>();
+        await RefusedAsync<Holds>();
+        await RefusedAsync<Named>();
+        await RefusedAsync<Anything>();
+        await RefusedAsync<AnyJson>();
+        await RefusedAsync<object>();
+        Assert.Equal(NoAnswer.Off, (await models.AskAsync<Lots>("beta.tidy", Ask(), Ct)).Why);
+        Assert.Equal(NoAnswer.Off, (await models.AskAsync<Dish>("beta.tidy", Ask(), Ct)).Why);
+    }
+
+    /// <summary>A chat may still go to them from a part this adult isn't told of, so it's never said that nothing does.</summary>
+    [Fact]
+    public void Who_was_agreed_to_before_is_said_only_for_what_they_can_open()
+    {
+        var part = new Foyer.Contracts.Home.V1.PartModels { Id = "alpha", Name = "Alpha" };
+        string Of(string use, string to, params string[] from) => Foyer.Host.Components.ModelSettings.About(part, new() { Id = use, SentTo = Ours }, new() { SentTo = to, Agreed = true, From = { from } });
+        Assert.Equal("Agreed to. Nothing asked from a part you can open goes to them now.", Of("alpha.chat", Theirs));
+        Assert.Equal("Agreed to before. Nothing here goes to them now.", Of("alpha.tidy", Theirs));
+        Assert.Equal("They receive what this sends.", Of("alpha.tidy", Ours));
+        Assert.StartsWith("For what's asked from Home:", Of("alpha.chat", Theirs, "Home"));
     }
 
     public sealed record Lots(IReadOnlyList<string> Names, Dictionary<string, string> By, double Weight, float Small, IReadOnlyList<string?>? Maybe = null, IReadOnlyList<int?>? Counts = null, string[][]? Rows = null, Dictionary<string, List<Dish>>? Days = null);

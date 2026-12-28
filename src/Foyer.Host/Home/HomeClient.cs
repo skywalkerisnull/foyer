@@ -49,8 +49,8 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task ShareCalendarAsync(string id, CalendarSharing sharing, CancellationToken ct = default) =>
         SendAsync<Contracts.Home.V1.Calendar>(HttpMethod.Patch, "v1/calendars/" + Uri.EscapeDataString(id), new UpdateCalendarRequest { Sharing = sharing }, ct);
 
-    public Task<SearchResponse> SearchAsync(string words, CancellationToken ct = default) => SendAsync<SearchResponse>(HttpMethod.Post, "v1/search", new SearchRequest { Q = words }, ct);
-    public Task<ListAttentionResponse> AttentionAsync(CancellationToken ct = default) => SendAsync<ListAttentionResponse>(HttpMethod.Get, "v1/attention", null, ct);
+    public Task<SearchResponse> SearchAsync(string words, CancellationToken ct = default, IEnumerable<string>? parts = null) => SendAsync<SearchResponse>(HttpMethod.Post, "v1/search", new SearchRequest { Q = words, Parts = { parts ?? [] } }, ct);
+    public Task<ListAttentionResponse> AttentionAsync(CancellationToken ct = default, IEnumerable<string>? parts = null) => SendAsync<ListAttentionResponse>(HttpMethod.Get, "v1/attention" + (parts is null ? "" : "?" + string.Join('&', parts.Select(p => "parts=" + Uri.EscapeDataString(p)))), null, ct);
 
     public async Task<IReadOnlyList<Assistant>> AssistantsAsync(CancellationToken ct = default) => (await SendAsync<ListAssistantsResponse>(HttpMethod.Get, "v1/assistants", null, ct)).Assistants;
     public async Task<IReadOnlyList<AssistantAsk>> AssistantAsksAsync(CancellationToken ct = default) => (await SendAsync<ListAssistantAsksResponse>(HttpMethod.Get, "v1/assistant-asks", null, ct)).Asks;

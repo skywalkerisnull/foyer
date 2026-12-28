@@ -74,7 +74,8 @@ internal sealed class Outgoing
     public string Out(string text) => hiding.Out(text);
     public string Back(string text) => hiding.Back(text);
 
-    public void Say(string role, string text) => messages.Add(new JsonObject { ["role"] = role, ["content"] = Out(text) });
+    /// <param name="code">Made from our own code, and goes after it as it is: a child called Rose is no reason to call a property something else.</param>
+    public void Say(string role, string text, string code = "") => messages.Add(new JsonObject { ["role"] = role, ["content"] = Out(text) + code });
 
     /// <summary>What the model asked for, back to it with the answers. Its own words, which had no names in them; <paramref name="text"/> has had them put back.</summary>
     public void Asked(string text, Ending end)

@@ -69,9 +69,10 @@
         ? model.Gone ? $"Nothing answers: the gateway no longer has “{model.Title}”. Choose another." : $"Answered by: {model.Title}."
         : alias.Length == 0 ? "Nothing answers: no model is chosen." : $"Nothing answers: “{alias}” isn't there any more. Choose another.";
 
-    private static string About(PartModels part, ModelUse use, ModelRecipient to)
+    internal static string About(PartModels part, ModelUse use, ModelRecipient to)
     {
-        if (to.From.Count == 0 && to.SentTo != use.SentTo) return "Agreed to before. Nothing here goes to them now.";
+        // Of a chat it can only be said for what they may open: it may be from a part they can't that it goes, and that there's one isn't said.
+        if (to.From.Count == 0 && to.SentTo != use.SentTo) return use.Id == part.Id + ModuleSet.Chat ? "Agreed to. Nothing asked from a part you can open goes to them now." : "Agreed to before. Nothing here goes to them now.";
         if (to.From.Count == 0) return "They receive what this sends.";
         return $"For what's asked from {Listed(to.From)}: what {part.Name} has goes to them when it's looked up.";
     }

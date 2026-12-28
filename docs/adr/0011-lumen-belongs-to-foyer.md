@@ -55,7 +55,7 @@ Every part already has tools for outside assistants (ADR-0005, 0006), each a cli
 ## Moving Feeding's in
 
 Feeding's tools that others don't have (trends, forecasts, room readings) become ordinary tools of its API. Its conversations come across to their owner where that can be told, and are otherwise kept
-and shown to nobody until an adult says whose they are. Its own chat then goes, and its links open the shared one. Until that's done Feeding's stays as it is.
+and shown to nobody until an adult says whose they are. Its own chat then goes, and its links open the shared one. Until that's done Feeding's own is kept off, and what was said there can still be read ([ADR-0013](0013-which-model-answers.md)).
 
 ## What follows
 

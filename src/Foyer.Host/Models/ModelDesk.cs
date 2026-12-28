@@ -79,7 +79,7 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
             if (whyNow is not null) throw new NoAnswerException("", whyNow.Value);
             going = Outgoing.Of(to!, modules.Known.First(p => p.Id == ModuleSet.PartOf(its)), new(question.Kind, question.Names!));
             // For a model that can't be given one: LiteLLM leaves it out, and says nothing.
-            going.Say("system", question.Schema is null ? question.Instructions : $"{question.Instructions}\n\nAnswer with JSON alone, to this schema: {question.Schema}");
+            going.Say("system", question.Instructions, question.Schema is null ? "" : $"\n\nAnswer with JSON alone, to this schema: {question.Schema}");
             going.Say("user", question.Text);
             var (said, end) = (new System.Text.StringBuilder(), (Ending?)null);
             await foreach (var piece in gateway.AskAsync(going, [], false, Math.Clamp(question.Longest, 1, MostTokens), question.Schema is null ? null : JsonNode.Parse(question.Schema), either.Token))

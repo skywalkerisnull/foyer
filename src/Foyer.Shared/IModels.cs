@@ -33,6 +33,9 @@ public interface IModels
     /// <summary>
     /// Asks for JSON. The schema is made from <typeparamref name="T"/>, and what comes back is read strictly as one: a name it doesn't have, a value that isn't among an enum's, a number as text, a null in a list that
     /// can't hold one or something required left out is <see cref="NoAnswer.Unreadable"/>, and nothing of it is given back. Its names are written as in JavaScript: "bestBefore".
+    /// <para><typeparamref name="T"/> is a record of the part's own. One an answer couldn't be held to throws <see cref="ArgumentException"/> the first time it's asked for, model or not: text (use the other
+    /// <c>AskAsync</c>), something that could be anything (<c>object</c>, <c>JsonElement</c>), and a type whose nulls can't be checked, as C# doesn't keep them: a <c>List&lt;string&gt;</c> by itself, or a generic
+    /// record of something that can be null. A list in a record is fine.</para>
     /// </summary>
     Task<ModelAnswer<T>> AskAsync<T>(string use, ModelQuestion question, CancellationToken ct) where T : class;
 }

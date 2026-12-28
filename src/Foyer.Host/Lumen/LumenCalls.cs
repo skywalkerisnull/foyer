@@ -94,11 +94,13 @@ internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offer
     public async Task<string> AcrossAsync(string? words, Outgoing going, CancellationToken ct)
     {
         var open = (await parts.ForAsync(Http.User, null, ct)).Select(p => p.Id).Where(going.Has).ToHashSet(StringComparer.Ordinal);
+        // None named would be every part.
+        if (open.Count == 0) return """{"found":[],"notAnswering":[]}""";
         try
         {
             var (found, missing) = words is null
-                ? await AsAllowedAsync(AssistantProof.Home, ["ListAttention"], () => home.AttentionAsync(ct)) is var a ? (a.Items, a.UnavailableParts) : default
-                : await AsAllowedAsync(AssistantProof.Home, ["Search"], () => home.SearchAsync(words, ct)) is var s ? (s.Hits, s.UnavailableParts) : default;
+                ? await AsAllowedAsync(AssistantProof.Home, ["ListAttention"], () => home.AttentionAsync(ct, open)) is var a ? (a.Items, a.UnavailableParts) : default
+                : await AsAllowedAsync(AssistantProof.Home, ["Search"], () => home.SearchAsync(words, ct, open)) is var s ? (s.Hits, s.UnavailableParts) : default;
             return new JsonObject
             {
                 ["found"] = new JsonArray([.. found.Where(f => open.Contains(f.Part)).Select(f => new JsonObject { ["part"] = f.Part, ["title"] = f.Title, ["detail"] = f.Detail, ["path"] = f.Path })]),

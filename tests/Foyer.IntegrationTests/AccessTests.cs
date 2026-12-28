@@ -135,7 +135,7 @@ public sealed class AccessTests(Services services)
     [Theory, MemberData(nameof(Both))]
     public async Task A_part_that_starts_closed_opens_only_to_those_let_in(bool split)
     {
-        await using var foyer = await Arrangement.StartAsync(services, split, null, () => [new StandIns.Alpha(), new StandIns.Beta { Info = new StandIns.Beta().Info with { StartsClosed = true } }], null, "--Home:FirstIn=nobody@example.org, Alex");
+        await using var foyer = await Arrangement.StartAsync(services, split, null, () => [new StandIns.Alpha(), new StandIns.Beta { Info = new StandIns.Beta().Info with { StartsClosed = true, Permissions = [new("beta.secret", "Sees what it is", "X.")] } }], null, "--Home:FirstIn=nobody@example.org, Alex");
         var gran = await foyer.SignInAsync("gran");
         var alex = await foyer.SignInAsync("alex");
         var robin = await foyer.SignInAsync("child-robin");
@@ -148,6 +148,16 @@ public sealed class AccessTests(Services services)
 
         Assert.False(await In(gran));
         Assert.False(await In(alex));
+        // Their own page says it's there to be let in to, and not what can be done in it.
+        async Task<string> MineAsync(HttpClient who) => await who.GetStringAsync("/v1/people/me/access", Ct);
+        using var granApi = await foyer.ApiAsync("gran");
+        using var alexApi = await foyer.ApiAsync("alex");
+        foreach (var who in new[] { granApi, alexApi })
+        {
+            Assert.Contains("\"beta\"", await MineAsync(who));
+            Assert.DoesNotContain("beta.secret", await MineAsync(who));
+        }
+
         Assert.DoesNotContain("/beta/", await alex.GetStringAsync("/", Ct));
         Assert.DoesNotContain("insurance", await alex.GetStringAsync("/attention", Ct));
 
@@ -162,6 +172,8 @@ public sealed class AccessTests(Services services)
         Assert.Contains("changed=", await SayAsync(alex, ids["gran"], "beta", true));
         Assert.Contains("saved=1", await SayAsync(alex, ids["alex"], "beta", true));
         Assert.True(await In(alex));
+        Assert.Contains("beta.secret", await MineAsync(alexApi));
+        Assert.DoesNotContain("beta.secret", await MineAsync(granApi));
 
         // Someone who isn't in can't change it, nor remove someone who is; the last one in stays.
         Assert.Contains("changed=", await SayAsync(gran, ids["gran"], "beta", true));

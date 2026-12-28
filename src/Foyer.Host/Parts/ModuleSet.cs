@@ -37,7 +37,7 @@ public sealed class ModuleSet
     public ModelUse? ChatOf(string part) => ModelUses.FirstOrDefault(u => IsChat(u) && PartOf(u) == part);
     public static bool IsChat(ModelUse use) => use.Id.EndsWith(Chat, StringComparison.Ordinal);
     public static string PartOf(ModelUse use) => use.Id[..use.Id.IndexOf('.', StringComparison.Ordinal)];
-    private const string Chat = ".chat";
+    internal const string Chat = ".chat";
 
     private readonly HashSet<string> wide;
 

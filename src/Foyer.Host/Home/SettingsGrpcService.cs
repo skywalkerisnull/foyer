@@ -35,11 +35,14 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, ModuleSet 
     // Where Lumen isn't set up there's nothing to decide about it.
     private async Task<IReadOnlyList<(string Part, Foyer.Setting Setting)>> InstalledAsync(ServerCallContext context)
     {
-        // What a part closed to them asks a model for isn't theirs to know, nor how often (ADR-0013).
         var closed = await letting.ClosedToAsync(context.GetHttpContext().User, context.CancellationToken);
-        return [.. modules.Settings.Where(s => s.Part == ModuleSet.Home || modules.IsInstalled(s.Part))
-            .Where(s => !Lumen.LumenSettings.IsOne(s.Setting) || Lumen.LumenOptions.IsSet(configuration) && !closed.Contains(s.Part))];
+        return Theirs(modules, closed, configuration);
     }
+
+    /// <summary>What there is to set, as far as this adult is concerned. Of a part closed to them, nothing: it could be what the part asks a model for, or how often (ADR-0013).</summary>
+    internal static IReadOnlyList<(string Part, Foyer.Setting Setting)> Theirs(ModuleSet modules, IReadOnlySet<string> closed, IConfiguration configuration) =>
+        [.. modules.Settings.Where(s => s.Part == ModuleSet.Home || modules.IsInstalled(s.Part))
+            .Where(s => !closed.Contains(s.Part) && (!Lumen.LumenSettings.IsOne(s.Setting) || Lumen.LumenOptions.IsSet(configuration)))];
 
     private static Contract ToContract(string part, Foyer.Setting setting, SettingRow? row)
     {

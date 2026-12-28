@@ -20,6 +20,7 @@ internal abstract class AskedModels(ModuleSet modules, IHttpContextAccessor acce
 
     public async Task<ModelAnswer<T>> AskAsync<T>(string use, ModelQuestion question, CancellationToken ct) where T : class
     {
+        StrictJson.CheckCanAsk<T>();
         var said = await AskAsync(use, question, StrictJson.SchemaOf<T>(), ct);
         return said.Value is not { } text ? new(null, said.SentTo, said.Why) : StrictJson.Read<T>(text) is { } value ? new(value, said.SentTo, null) : new(null, said.SentTo, NoAnswer.Unreadable);
     }

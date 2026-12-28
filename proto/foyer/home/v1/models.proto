@@ -52,7 +52,7 @@ message ModelLeftOut {
 message ModelRecipient {
   string sent_to = 1;
   bool agreed = 2;
-  // For Lumen, the names of where a conversation that goes to them is begun: "Home", "Mise". Empty when nothing goes to them now.
+  // For Lumen, the names of where a conversation that goes to them is begun: "Home", "Mise". Empty when nothing asked from a part you can open goes to them now.
   repeated string from = 3;
 }
 

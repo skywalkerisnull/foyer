@@ -58,9 +58,9 @@ internal static partial class ModelsSetup
     public static void SayModelsInDoubt(this WebApplication app)
     {
         if (!app.Services.GetRequiredService<ModuleSet>().IsFront) return;
-        foreach (var alias in ModelList.InDoubt(app.Configuration)) InDoubt(app.Logger, alias, ModelList.Section, LumenOptions.SentToKey);
+        foreach (var (alias, where) in ModelList.InDoubt(app.Configuration)) InDoubt(app.Logger, alias, where);
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The model {Alias} isn't offered: {List} and {Default} say it sends to different recipients. Say one, and adults are asked to agree to it")]
-    private static partial void InDoubt(ILogger log, string alias, string list, string @default);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The model {Alias} isn't offered: {Where} names more than one recipient for it. Name one, and adults are asked to agree to it")]
+    private static partial void InDoubt(ILogger log, string alias, string where);
 }

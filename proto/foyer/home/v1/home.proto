@@ -40,7 +40,10 @@ message GetMeResponse {
   bool is_adult = 4;
 }
 
-message ListAttentionRequest {}
+message ListAttentionRequest {
+  // The ids of the only parts to ask. Empty for every part.
+  repeated string parts = 1;
+}
 
 message ListAttentionResponse {
   repeated Finding items = 1;
@@ -51,6 +54,8 @@ message ListAttentionResponse {
 message SearchRequest {
   // 1 to 100 characters.
   string q = 1;
+  // The ids of the only parts to look in. Empty for every part.
+  repeated string parts = 2;
 }
 
 message SearchResponse {
