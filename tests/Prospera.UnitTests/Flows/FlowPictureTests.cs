@@ -199,6 +199,39 @@ public sealed partial class FlowPictureTests
         Assert.Empty(FlowText.OnTheWay(flow, accounts["Joint everyday"].AccountId, "Joint everyday"));
     }
 
+    /// <summary>$100.00 went to savings, which spent $1,000.00 that was mostly its own.</summary>
+    [Fact]
+    public void More_that_left_an_account_on_the_way_than_came_in_is_said()
+    {
+        Followed(("Savings", 100_00, 1_000_00));
+        Assert.Equal(["$900.00 more left it than came in, so not all that left it was from Joint everyday."], FlowText.OnTheWay(flow, accounts["Savings"].AccountId, "Joint everyday"));
+        flow.Accounts[1].OutCents = 100_00;
+        Assert.Empty(FlowText.OnTheWay(flow, accounts["Savings"].AccountId, "Joint everyday"));
+    }
+
+    [Fact]
+    public void An_account_that_as_much_came_back_from_is_said_not_to_be_followed()
+    {
+        Followed(("Savings", 100_00, 0));
+        Assert.Equal(" Where that went to another of your accounts, it is followed on from there.", FlowText.WentOn(flow));
+        Add("Holiday", AccountKind.Savings);
+        flow.Followed.Movements.Add(new FlowMovement { From = accounts["Joint everyday"], To = accounts["Holiday"], AmountCents = 50_00, OneWayCents = 0, Count = 1, FirstDate = Day(28), LastDate = Day(28) });
+        Assert.Equal(" Where that went to another of your accounts, it is followed on from there, but not into Holiday, because as much came back.", FlowText.WentOn(flow));
+        flow.Followed.AccountIds.RemoveAt(1);
+        flow.Followed.Movements.RemoveAt(0);
+        Assert.Equal(" It isn't followed into Holiday, because as much came back.", FlowText.WentOn(flow));
+    }
+
+    /// <summary>The joint account, followed to one other.</summary>
+    private void Followed((string Name, long In, long Out) to)
+    {
+        Add("Joint everyday", AccountKind.Transaction);
+        Add(to.Name, AccountKind.Savings);
+        (flow.Accounts[1].InCents, flow.Accounts[1].OutCents) = (to.In, to.Out);
+        Move("Joint everyday", to.Name, to.In);
+        flow.Followed = new() { AccountId = accounts["Joint everyday"].AccountId, AccountIds = { accounts["Joint everyday"].AccountId, accounts[to.Name].AccountId }, Movements = { flow.Movements } };
+    }
+
     private void Add(string name, AccountKind kind)
     {
         accounts[name] = new() { Kind = FlowEndKind.Account, AccountId = Guid.NewGuid().ToString(), Name = name };

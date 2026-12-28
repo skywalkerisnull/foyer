@@ -4,7 +4,12 @@ namespace Prospera.Server.Flows;
 
 /// <summary>A payment from an account to a card in the period, with what somebody (or Prospera, when only one set fitted) said it was for.</summary>
 /// <param name="Purchases">The lines of what it was for, on whatever day they were bought; a refund is above zero. Empty when nobody has said.</param>
-internal sealed record CardPaid(Guid CardId, Guid FromId, long Cents, IReadOnlyList<FlowLine> Purchases);
+internal sealed record CardPaid(Guid CardId, Guid FromId, DateOnly On, long Cents, IReadOnlyList<FlowLine> Purchases)
+{
+    public long KnownCents => -Purchases.Sum(l => l.Cents);
+    /// <summary>Whether what it was for is known. It can't have been for more than it was: then something about them changed since.</summary>
+    public bool IsMatched => KnownCents > 0 && KnownCents <= Cents;
+}
 
 /// <summary>What is known of the payments that reached a card on the way.</summary>
 /// <param name="PaidCents">What the accounts followed paid to it.</param>
@@ -46,12 +51,14 @@ internal sealed record AccountPath(IReadOnlySet<Guid> AccountIds, IReadOnlyList<
             if (leaves is { } card && exact.ContainsKey(card)) continue;
             if (leaves is not null) movements.Add(movement);
             // Each account that paid this one, and only what it paid.
+            // What a purchase gave back came from nowhere else.
+            else if (movement.From.Kind == FlowEndKind.Spending && arrives is { } refunded && !exact.ContainsKey(refunded)) movements.Add(movement);
             else if (arrives == account) movements.Add(movement.From.Kind == FlowEndKind.Account ? movement with { From = movement.From with { Kind = FlowEndKind.OtherAccount } } : movement);
         }
 
         foreach (var on in reached.Where(id => id != account && !exact.ContainsKey(id)))
         {
-            var others = flow.Movements.Where(m => Here(m.To) == on && Here(m.From) is null).ToList();
+            var others = flow.Movements.Where(m => Here(m.To) == on && Here(m.From) is null && m.From.Kind != FlowEndKind.Spending).ToList();
             if (others.Count == 0) continue;
             var to = others[0].To;
             movements.Add(new(new(FlowEndKind.OtherMoney, on, to.Name), to, others.Sum(m => m.Cents), others.Sum(m => m.Count), others.Min(m => m.First), others.Max(m => m.Last), null, others.Sum(m => m.OneWayCents)));
@@ -61,9 +68,9 @@ internal sealed record AccountPath(IReadOnlySet<Guid> AccountIds, IReadOnlyList<
         {
             movements.AddRange(card.For);
             if (card.PaidCents == card.MatchedCents) continue;
-            var paid = Payments(card.CardId);
-            var end = paid[0].To;
-            movements.Add(new(end, new(FlowEndKind.NotMatched, card.CardId, end.Name), card.PaidCents - card.MatchedCents, paid.Sum(m => m.Count), paid.Min(m => m.First), paid.Max(m => m.Last), null, card.PaidCents - card.MatchedCents));
+            var end = Payments(card.CardId)[0].To;
+            var over = payments.Where(p => p.CardId == card.CardId && reached.Contains(p.FromId) && p.KnownCents < p.Cents).ToList();
+            movements.Add(new(end, new(FlowEndKind.NotMatched, card.CardId, end.Name), card.PaidCents - card.MatchedCents, over.Count, over.Min(p => p.On), over.Max(p => p.On), null, card.PaidCents - card.MatchedCents));
         }
 
         return new(reached, [.. movements.OrderByDescending(m => m.Cents).ThenBy(m => m.From.Name, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.To.Name, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.To.Kind)], cards);
@@ -76,12 +83,11 @@ internal sealed record AccountPath(IReadOnlySet<Guid> AccountIds, IReadOnlyList<
         {
             var paid = Payments(card.Id);
             var theirs = payments.Where(p => p.CardId == card.Id && reached.Contains(p.FromId)).ToList();
-            var matched = theirs.Where(p => p.Purchases.Count > 0).ToList();
+            var matched = theirs.Where(p => p.IsMatched).ToList();
             var lines = matched.SelectMany(p => p.Purchases).ToList();
-            var known = -lines.Sum(l => l.Cents);
             // What went back to the account that paid, or on from the card to another account, isn't in what a payment was for.
             var isWhole = matched.Count > 0 && matched.Count == theirs.Count && theirs.Sum(p => p.Cents) == paid.Sum(m => m.Cents) && paid.All(m => m.Cents == m.OneWayCents) && !leads[card.Id].Any();
-            return new(card.Id, paid.Sum(m => m.Cents), known, isWhole, ForOf(card, lines), -lines.Where(l => l.Date < from).Sum(l => l.Cents));
+            return new(card.Id, paid.Sum(m => m.Cents), matched.Sum(p => p.KnownCents), isWhole, ForOf(card, lines), -lines.Where(l => l.Date < from).Sum(l => l.Cents));
         }
     }
 

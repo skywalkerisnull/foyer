@@ -66,19 +66,19 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
         return response;
     }
 
-    /// <summary>The payments from an account to a card with both sides in the period, each with the lines of the purchases it settled.</summary>
+    /// <summary>The payments from an account to a card with both sides in the period, each with the lines of the purchases it settled, as far as it can have paid for them.</summary>
     private async Task<IReadOnlyList<CardPaid>> PaidToCardsAsync(DateOnly from, DateOnly to, CancellationToken ct)
     {
         var payments = await (from t in db.Transactions.AsNoTracking()
                               join card in db.Accounts on t.AccountId equals card.Id
                               join p in db.Transactions on t.TransferId equals p.TransferId
                               where t.TransferId != null && p.Id != t.Id && t.AmountCents > 0 && card.Kind == AccountKind.CreditCard && t.Date >= @from && t.Date <= to && p.Date >= @from && p.Date <= to
-                              select new { t.Id, t.AccountId, FromId = p.AccountId, t.AmountCents }).ToListAsync(ct);
+                              select new { t.Id, t.AccountId, FromId = p.AccountId, t.AmountCents, t.Date }).ToListAsync(ct);
         var ids = payments.Select(p => p.Id).ToArray();
         var bought = await CategoryLines.Query(db, db.Transactions.AsNoTracking().Where(t => t.SettledBy != null && ids.Contains(t.SettledBy.Value))).ToListAsync(ct);
         var categories = bought.Count == 0 ? [] : await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, ct);
-        var byPayment = bought.ToLookup(l => l.SettledBy!.Value, l => new FlowLine(l.AccountId, l.Date, l.AmountCents, l.CategoryId is { } id ? categories[id] : null));
-        return [.. payments.Select(p => new CardPaid(p.AccountId, p.FromId, p.AmountCents, [.. byPayment[p.Id]]))];
+        var byPayment = bought.Where(l => PaymentSettler.CanPayFor(l.SettledFor, l.SaidForId, l.CategoryId is { } id && categories[id].Kind == CategoryKind.Income)).ToLookup(l => l.SettledBy!.Value, l => new FlowLine(l.AccountId, l.Date, l.AmountCents, l.CategoryId is { } id ? categories[id] : null));
+        return [.. payments.Select(p => new CardPaid(p.AccountId, p.FromId, p.Date, p.AmountCents, [.. byPayment[p.Id]]))];
     }
 
     /// <summary>Whether months can go by it: anything that comes in regularly but interest, which comes each month on its own.</summary>

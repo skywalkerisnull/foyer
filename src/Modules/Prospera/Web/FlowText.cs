@@ -62,6 +62,15 @@ internal static class FlowText
         return around;
     }
 
+    /// <summary>What to say of where the money of the account followed went on to: nothing when it paid no other account.</summary>
+    public static string WentOn(GetFlowResponse flow)
+    {
+        if (flow.Followed is not { } followed) return "";
+        var back = followed.Movements.Where(m => m.From.Kind == FlowEndKind.Account && m.From.AccountId == followed.AccountId && m.To.Kind == FlowEndKind.Account && !followed.AccountIds.Contains(m.To.AccountId)).Select(m => m.To.Name).ToList();
+        var (on, names) = (followed.AccountIds.Count > 1 ? " Where that went to another of your accounts, it is followed on from there" : "", AccountText.List(back));
+        return back.Count == 0 ? (on.Length > 0 ? on + "." : "") : on.Length > 0 ? $"{on}, but not into {names}, because as much came back." : $" It isn't followed into {names}, because as much came back.";
+    }
+
     /// <summary>What to know about an account on the way from the one followed: which of what left it can be said to be from there.</summary>
     public static IEnumerable<string> OnTheWay(GetFlowResponse flow, string accountId, string followedName)
     {
@@ -85,6 +94,8 @@ internal static class FlowText
 
         if (followed.Movements.FirstOrDefault(m => m.From.Kind == FlowEndKind.OtherMoney && m.From.AccountId == accountId) is { } other)
             yield return $"{MoneyText.Format(other.AmountCents)} came into it from elsewhere too, so not all that left it was from {followedName}.";
+        else if (flow.Accounts.FirstOrDefault(a => a.AccountId == accountId) is { Kind: not AccountKind.CreditCard } own && own.OutCents > own.InCents)
+            yield return $"{MoneyText.Format(own.OutCents - own.InCents)} more left it than came in, so not all that left it was from {followedName}.";
 
         static string Named(GetFlowResponse flow) => flow.Period == FlowPeriod.Month ? Period(flow) : "this time";
     }
