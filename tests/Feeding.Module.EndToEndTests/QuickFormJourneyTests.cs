@@ -37,6 +37,20 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         await page.Keyboard.TypeAsync("5");
         await Expect(formula).ToHaveValueAsync("905");
         await page.GetByLabel("Notes").First.ClickAsync();
+        // To take off one figure, not all of them: an amount left empty is saved as not known.
+        await formula.ClickAsync();
+        await page.Keyboard.PressAsync("Backspace");
+        await Expect(formula).ToHaveValueAsync("90");
+        await page.Keyboard.PressAsync("Backspace");
+        await Expect(formula).ToHaveValueAsync("9");
+        await page.GetByLabel("Notes").First.ClickAsync();
+        // All of them chosen on purpose are all taken off.
+        await formula.ClickAsync();
+        await page.Keyboard.PressAsync("ControlOrMeta+a");
+        await page.Keyboard.PressAsync("Backspace");
+        await Expect(formula).ToHaveValueAsync("");
+        await formula.FillAsync("905");
+        await page.GetByLabel("Notes").First.ClickAsync();
         await formula.ClickAsync();
         await page.Keyboard.TypeAsync("120");
         await Expect(formula).ToHaveValueAsync("120");
@@ -55,10 +69,12 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         await weight.FillAsync("");
         await Expect(page.Locator("#log form")).Not.ToContainTextAsync("than last time");
         var heat = page.GetByLabel("Temperature, °C", new() { Exact = true });
-        foreach (var (c, band) in new[] { ("35.9", "Below normal"), ("37.5", "Normal"), ("37.6", "Mild fever"), ("38.6", "High fever") })
+        // As the chart draws it: a fever is 38 or more, and nothing under that is given a name.
+        var says = page.Locator("#log form .field").Filter(new() { Has = heat }).Locator(".says");
+        foreach (var (c, said) in new[] { ("38", "Fever. Under 3 months old, see a doctor straight away."), ("35.9", ""), ("37.9", ""), ("39.5", "Fever. Under 3 months old, see a doctor straight away.") })
         {
             await heat.FillAsync(c);
-            await Expect(page.Locator("#log form")).ToContainTextAsync(band);
+            await Expect(says).ToHaveTextAsync(said);
         }
 
         await page.Locator("dialog.fd-sheet").EvaluateAsync("d => d.scrollTop = 0");
@@ -150,5 +166,12 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         await PressAsync("15 minutes later");
         Assert.InRange((Home() - await SaysAsync()).TotalMinutes, 0, 2);
         await visit.LooksRightAsync("quick-time-390");
+        // With no time there's nothing to move, and the day chosen isn't today's.
+        await page.Locator("[name=date]").FillAsync($"{Home().AddDays(-3):yyyy-MM-dd}");
+        await page.Locator("[name=time]").FillAsync("");
+        await Expect(page.Locator("main").GetByRole(AriaRole.Button, new() { Name = "5 minutes earlier", Exact = true })).ToBeDisabledAsync();
+        await page.Locator("[name=time]").FillAsync("09:30");
+        await PressAsync("5 minutes earlier");
+        Assert.Equal(Home().AddDays(-3).Date.AddHours(9).AddMinutes(25), await SaysAsync());
     }
 }
