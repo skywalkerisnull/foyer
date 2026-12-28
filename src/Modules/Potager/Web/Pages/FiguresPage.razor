@@ -2,11 +2,11 @@
 @attribute [Authorize(Policy = PotagerPolicies.Plan)]
 @inject PotagerClient Api
 @inject NavigationManager Nav
-<PageTitle>Figures looked up again</PageTitle>
+<PageTitle>Better growing figures</PageTitle>
 @if (found is not null)
 {
     <div class="wrap narrow">
-        <div class="head"><h1>Figures looked up again</h1></div>
+        <div class="head"><h1>Better growing figures</h1></div>
         @if (found.Count == 0)
         {
             <section><p>Every plant has the latest figures, or the family's own.</p><div class="btns"><a class="btn" href="/potager/plants">Back to plants</a></div></section>
@@ -17,14 +17,15 @@
                 <AntiforgeryToken />
                 @if (Error is not null) { <p class="wrong" role="alert">@Error</p> }
                 <section>
-                    <p class="n">We couldn't stand behind the first ones, so we found others. Untick any to leave as they are. What you changed yourself stays, and so do the dates of what's growing.</p>
+                    <p class="n">We couldn't check the ones your plants came with, so we found others. Untick any to leave as they are. What you changed yourself stays, and so do the dates of what's growing.</p>
                     @foreach (var f in found)
                     {
                         <label class="pick"><input type="checkbox" name="plant" value="@f.Plant.Id" checked="@(!Posted || Chosen.Contains(f.Plant.Id))" /><span class="grow"><strong>@f.Plant.Name</strong>
                             @if (f.Days) { <small>@Says("Ready in", f.NewDaysFrom, f.NewDaysTo, f.Plant.DaysFrom, f.Plant.DaysTo, "days")</small> }
                             @if (f.Spacing) { <small>@Says("Apart", f.NewSpacingFromCm, f.NewSpacingToCm, f.Plant.SpacingFromCm, f.Plant.SpacingToCm, "cm")</small> }
-                            <small>From @f.Source</small></span></label>
+                            @if (f.Source != usual) { <small>From @f.Source</small> }</span></label>
                     }
+                    @if (usual is not null) { <p class="n foot">@GardenText.From(usual, found.All(f => f.Source == usual))</p> }
                 </section>
                 <div class="btns"><button class="btn p">Use these figures</button><a class="btn" href="/potager/plants">Cancel</a></div>
             </form>
@@ -38,7 +39,7 @@
     [SupplyParameterFromForm(FormName = "figures", Name = "plant")] private string[]? Plants { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyList<Figures>? found;
-    private string? Error;
+    private string? usual, Error;
 
     private bool Posted => HttpMethods.IsPost(Context.Request.Method);
     private string[] Chosen => Plants ?? [];
@@ -46,7 +47,12 @@
     private static string Says(string what, int from, int to, int was, int wasTo, string unit) =>
         $"{what}: {(from == 0 ? "left empty, as we found nothing to go by" : GardenText.Between(from, to, unit))}, instead of {GardenText.Between(was, wasTo, unit)}";
 
-    protected override async Task OnInitializedAsync() => found = await Api.FiguresAsync(Context.RequestAborted);
+    protected override async Task OnInitializedAsync()
+    {
+        var figures = await Api.FiguresAsync(Context.RequestAborted);
+        usual = GardenText.Usual(figures.Select(f => f.Source));
+        found = figures;
+    }
 
     private async Task UseAsync()
     {

@@ -32,7 +32,7 @@ public static class PlantFigures
         // Where a plant came with both, only its months were the factsheet's.
         var (came, its) = was.Contains($"{Factsheet}, and {First}", StringComparison.Ordinal) ? ($"{Factsheet}, and {First}", Factsheet) : (First, First);
         var known = was.Contains(came, StringComparison.Ordinal);
-        if (known && whose.Length == 0 && months) whose = $"Months: {its}. ";
+        if (known && whose.Length == 0 && months) whose = $"{PlantMonths.Whose}{its}. ";
         var rest = known ? was.Replace(came, now, StringComparison.Ordinal) : was.Length == 0 ? now : $"{was}; {now}";
         var both = whose.Length == 0 ? rest : whose + PlantMonths.Rest + rest;
         return both.Length <= most ? both : both[..(most - 1)] + "…";

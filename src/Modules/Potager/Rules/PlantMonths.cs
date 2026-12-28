@@ -8,7 +8,7 @@ public sealed record MonthsFor(Climate Climate, SowingWindow Window, string Sour
 /// <summary>Whose months a plant has, and what giving it another climate's does to the words that came with them.</summary>
 public static partial class PlantMonths
 {
-    internal const string Rest = "Other figures: ";
+    internal const string Rest = "Other figures: ", Whose = "Months: ";
 
     /// <summary>The climate a plant's months are for: the home's when they're the same there. Null when they're the family's.</summary>
     /// <param name="its">Whose it was given.</param>
@@ -27,8 +27,15 @@ public static partial class PlantMonths
     public static string Source(string before, MonthsFor now, int most)
     {
         var rest = before.IndexOf(Rest, StringComparison.Ordinal) is >= 0 and var at ? before[(at + Rest.Length)..] : before;
-        var both = rest.Length == 0 ? $"Months: {now.Source}" : $"Months: {now.Source}. {Rest}{rest}";
+        var both = rest.Length == 0 ? $"{Whose}{now.Source}" : $"{Whose}{now.Source}. {Rest}{rest}";
         return both.Length <= most ? both : both[..(most - 1)] + "…";
+    }
+
+    /// <summary>A plant's source, in a sentence: "Months from A. Other figures from B."</summary>
+    public static string Says(string source)
+    {
+        var said = source.StartsWith(Whose, StringComparison.Ordinal) ? "Months from " + source[Whose.Length..].Replace(Rest, "Other figures from ", StringComparison.Ordinal) : "Figures from " + source;
+        return said[^1] is '.' or '…' ? said : said + ".";
     }
 
     /// <summary>What to say when nobody has read any months for where home is. Empty when there are some, or the plants' own are for there.</summary>
