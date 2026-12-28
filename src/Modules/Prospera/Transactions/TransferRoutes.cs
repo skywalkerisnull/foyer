@@ -215,7 +215,8 @@ internal static class RouteMatcher
                 var (paid, got) = (outgoing.Side, received[i].Side);
                 if (paid.AccountId == got.AccountId || (paid.WaitsFor ?? got.AccountId) != got.AccountId || (got.WaitsFor ?? paid.AccountId) != paid.AccountId) continue;
                 if (outgoing.IsWaiting && received[i].IsWaiting) continue; // Two marks that may be one payment are a person's to join.
-                if (routes.Never(paid, got.AccountId) || routes.Never(got, paid.AccountId)) continue;
+                // Whatever its words say, it may be what a waiting side waits for.
+                if (!outgoing.IsWaiting && !received[i].IsWaiting && (routes.Never(paid, got.AccountId) || routes.Never(got, paid.AccountId))) continue;
                 var (goes, comes) = (routes.Goes(paid, got.AccountId), routes.Goes(got, paid.AccountId));
                 var edge = new Edge(outgoing, received[i], goes, comes, routes.Certain(paid, got));
                 edges.Add(edge);

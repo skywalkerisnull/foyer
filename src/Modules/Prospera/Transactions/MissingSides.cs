@@ -23,7 +23,9 @@ internal static class MissingSides
         return (from t in db.Transactions.AsNoTracking()
                 join a in db.Accounts on t.TransferAccountId equals a.Id
                 where a.Source == BalanceSource.Transactions && t.Date >= a.OpeningDate && !names.Contains(a.Id)
-                    && !(a.OpeningBalanceCents == 0 && t.Date < db.Transactions.Where(o => o.AccountId == a.Id).Min(o => (DateOnly?)o.Date))
+                    // It began with what was marked first, on the day of that.
+                    && !(a.OpeningBalanceCents == 0 && db.Transactions.Any(m => m.TransferAccountId == a.Id && m.Date == a.OpeningDate)
+                        && db.Transactions.Any(o => o.AccountId == a.Id) && !db.Transactions.Any(o => o.AccountId == a.Id && o.Date <= t.Date))
                     && (t.Date < late || a.ClosedOn != null || db.Transactions.Any(o => o.AccountId == a.Id && o.Date > t.Date.AddDays(TransferMatcher.MaxDaysApart)))
                 orderby t.Date descending, t.Id
                 select t).ToListAsync(ct);

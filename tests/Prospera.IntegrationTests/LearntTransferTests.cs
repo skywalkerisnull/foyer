@@ -304,8 +304,9 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
         var sams = Assert.Single((await home.GetAsync<ListAccountsResponse>("/prospera/v1/accounts")).Accounts, a => a.OnlyAName);
         await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
-            Name = "Sam house", Kind = RecurringKind.Transfer, AccountId = sams.Id, OtherAccountId = joint.Id, AmountCents = 390_00, Frequency = Frequency.Weekly, FirstDue = Day(2026, 12, 30), MatchText = "Sam house",
+            Name = "Sam house", Kind = RecurringKind.Transfer, AccountId = sams.Id, OtherAccountId = joint.Id, AmountCents = -390_00, Frequency = Frequency.Weekly, FirstDue = Day(2026, 9, 30), MatchText = "Sam house",
         });
+        for (var day = new DateOnly(2026, 9, 30); day < today; day = day.AddDays(7)) Assert.Equal(sams.Id, (await home.SpendAsync(joint, Day(day.Year, day.Month, day.Day), 390_00, "Sam house")).TransferAccountId);
 
         var run = await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
 
@@ -410,7 +411,7 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
 
         await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
-            Name = "Rent", Kind = RecurringKind.Bill, AccountId = from.Id, AmountCents = 500_00, Frequency = Frequency.Monthly, FirstDue = Day(2026, 5, 10), MatchText = "Transfer to 3333",
+            Name = "Rent", Kind = RecurringKind.Bill, AccountId = from.Id, AmountCents = -500_00, CategoryId = (await home.AddCategoryAsync()).Id, Frequency = Frequency.Monthly, FirstDue = Day(2026, 5, 10), MatchText = "Transfer to 3333",
         });
         await home.SpendAsync(from, Day(2026, 5, 10), -500_00, "Transfer to 3333");
         Assert.Empty((await home.SpendAsync(from, Day(2026, 5, 20), -NewAmount(), "Transfer to 3333")).TransferAccountId);
@@ -497,7 +498,8 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
         await using var factory = fixture.OnNewDatabase();
         using var home = await CreateAsync(fixture, factory);
         var (from, to) = (await home.AddAsync(), await home.AddAsync());
-        await PairAsync(home, from, to, 1, 5, 7);
+        await home.SpendAsync(from, Day(2026, 1, 5), -7, sent + " 90001");
+        await home.SpendAsync(to, Day(2026, 1, 5), 7, "Deposit 90001");
         await home.PostAsync<LinkUnambiguousTransfersResponse>("/prospera/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
         await home.GetAsync<ListLearntTransfersResponse>("/prospera/v1/transfers:learnt");
         await using var scope = factory.Services.CreateAsyncScope();

@@ -406,7 +406,7 @@ internal sealed class CatchUpStage(Ready ready, TextWriter output)
         foreach (var (row, transaction) in stored.Where(s => !s.Key.LeaveAlone && s.Value.TransferAccountId.Length == 0))
         {
             if (row.TransferTo is { } account) await api.PostAsync<Transaction>($"/prospera/v1/transactions/{transaction.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = account.Id }, ct);
-            else if (row is { OtherHalf: { } other, Cents: < 0 }) await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = transaction.Id, InId = stored[other].Id }, ct);
+            else if (row is { OtherHalf: { } other, Cents: < 0 }) await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = transaction.Id, InId = stored[other].Id, OnlyThese = true }, ct);
         }
     }
 

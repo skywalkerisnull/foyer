@@ -224,7 +224,7 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
             }
             else if (entry.TransferTo is null && entry.Cents < 0)
             {
-                await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = transaction.Id, InId = stored[entry.OtherHalf!].Id }, ct);
+                await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = transaction.Id, InId = stored[entry.OtherHalf!].Id, OnlyThese = true }, ct);
             }
             else
             {
