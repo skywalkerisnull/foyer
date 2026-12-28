@@ -18,7 +18,8 @@ internal static class Uploads
         await page.GotoAsync(baseUrl + "/prospera/import");
         await page.Locator("input[name=content]").SetInputFilesAsync(file);
         if (!javaScript) await page.ClickAsync("button:text-is('Upload')");
-        await page.WaitForURLAsync("**/import/*-*");
+        // A bank file's page, or a report of shares'.
+        await page.WaitForURLAsync(new System.Text.RegularExpressions.Regex("/import/(shares/)?[0-9a-f-]{36}"));
     }
 
     /// <summary>Answers "which account is this file from?".</summary>
