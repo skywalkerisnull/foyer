@@ -10,7 +10,7 @@
 // A change waits in this device's storage, in order, with an id, so sending it twice does it once (SentChanges.cs). The bar
 // lists what's waiting, with Undo. One that's refused is dropped and the bar says why, but for one refused with keep= beside the
 // error= in its address, for something that may yet change (a feature turned off, ADR-0012): it stays, saying why, and is tried
-// again from the next page.
+// again from the next page, until it goes or is removed.
 (() => {
   'use strict';
   const OUTBOX = 'foyer.outbox', PROBLEMS = 'foyer.problems';
@@ -104,8 +104,11 @@
     for (const change of changes) {
       const li = document.createElement('li');
       li.append(change.label + ' ');
-      if (change.why) li.append(change.why + ' Kept here until it can be sent. ');
-      if (change.undo) li.append(button('Undo', () => { setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id)); location.reload(); }, 'Undo ' + change.label));
+      const drop = () => { setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id)); location.reload(); };
+      if (change.why) {
+        li.append(change.why + ' Kept here until it can be sent. ');
+        li.append(button('Remove', () => { if (confirm(`“${change.label}” hasn't been sent. If you remove it, it's lost. Remove it anyway?`)) drop(); }, 'Remove ' + change.label));
+      } else if (change.undo) li.append(button('Undo', drop, 'Undo ' + change.label));
       ul.append(li);
     }
     details.append(Object.assign(document.createElement('summary'), { textContent: `${changes.length === 1 ? '1 change' : changes.length + ' changes'} to send` }), ul);

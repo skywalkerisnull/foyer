@@ -83,7 +83,7 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         await page.ReloadAsync();
         var bar = page.Locator("#sync-bar");
         await Expect(bar).ToContainTextAsync("1 change to send");
-        await Expect(bar.Locator("li")).ToHaveTextAsync("Robin: bath Rota is turned off in Foyer's settings. Kept here until it can be sent. Undo");
+        await Expect(bar.Locator("li")).ToHaveTextAsync("Robin: bath Rota is turned off in Foyer's settings. Kept here until it can be sent. Remove");
         await Expect(bar.Locator("li")).ToBeVisibleAsync();
         // It isn't asked again and again, nor the page loaded over and over for it.
         await page.EvaluateAsync("() => { window.same = true; window.dispatchEvent(new Event('online')); }");
@@ -99,5 +99,50 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         using var parent = await foyer.ApiAsync("parent");
         Assert.Contains("Robin: bath", await parent.GetStringAsync("/chores/v1/turns", TestContext.Current.CancellationToken));
         Assert.Contains("Eggs", await parent.GetStringAsync("/alpha/v1/notes", TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>Kept for a feature that may never be on again, it can be let go of, though it was one with no Undo. Asked first, as it's lost.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Something_kept_with_why_can_be_removed_once_theyre_sure(bool undo)
+    {
+        await using var foyer = await StartAsync();
+        var page = await SignInAsync(foyer, script: true);
+        var errors = new List<string>();
+        page.PageError += (_, error) => errors.Add(error);
+        await page.GotoAsync(foyer.Address + "settings");
+        await Switch(page, "Rota").ClickAsync();
+        await Expect(Switch(page, "Rota")).Not.ToBeCheckedAsync();
+        await page.EvaluateAsync("""
+            undo => {
+              const user = document.querySelector('meta[name=foyer-user]').content;
+              localStorage.setItem('foyer.outbox', JSON.stringify([{ id: crypto.randomUUID(), url: '/chores/rota/add', fields: [['text', 'Robin: bath']], label: 'Robin: bath', user, undo }]));
+            }
+            """, undo);
+        await page.ReloadAsync();
+        var remove = page.Locator("#sync-bar").GetByRole(AriaRole.Button, new() { Name = "Remove Robin: bath", Exact = true });
+        await Expect(remove).ToBeVisibleAsync();
+        await Expect(page.Locator("#sync-bar li button")).ToHaveCountAsync(1);
+        var box = await remove.BoundingBoxAsync();
+        Assert.True(box is { Width: >= 44, Height: >= 44 }, $"{box?.Width} by {box?.Height}");
+
+        var (asked, yes) = ("", false);
+        page.Dialog += async (_, dialog) =>
+        {
+            asked = dialog.Message;
+            await (yes ? dialog.AcceptAsync() : dialog.DismissAsync());
+        };
+        await remove.ClickAsync();
+        Assert.Contains("lost", asked);
+        Assert.Contains("Robin: bath", asked);
+        await Expect(remove).ToBeVisibleAsync();
+        Assert.Contains("Robin: bath", await page.EvaluateAsync<string>("() => localStorage.getItem('foyer.outbox')"));
+
+        yes = true;
+        await remove.ClickAsync();
+        await Expect(page.Locator("#sync-bar")).ToBeHiddenAsync();
+        Assert.Equal("[]", await page.EvaluateAsync<string>("() => localStorage.getItem('foyer.outbox')"));
+        Assert.Empty(errors);
     }
 }
