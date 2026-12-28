@@ -205,6 +205,9 @@ public class FormulaTests(Containers containers)
         Assert.Equal((true, 110, 110), await GuideAsync(api, Baby) is var both ? (both.Settings.AdjustExpressed, both.MlPerFeed, both.ExpressedMlPerFeed) : default);
         var page = await browser.PageAsync("/feeding/formula");
         Assert.Equal("true", Browsing.Form(page, "formula").Fields["adjust_expressed"]);
+        // Seen first and then saved, from a page from before the switch was here, it stays as it was.
+        using (var seen = await browser.SubmitAsync(page, "formula", ("asks_expressed", null), ("adjust_expressed", null), ("see", "yes")))
+            Assert.Equal("true", Browsing.Form(await seen.Content.ReadAsStringAsync(Ct), "formula").Fields.GetValueOrDefault("adjust_expressed"));
         using (await browser.SubmitAsync(page, "formula", ("adjust_expressed", null))) { }
         Assert.Equal((false, 110, 120), await GuideAsync(api, Baby) is var one ? (one.Settings.AdjustExpressed, one.MlPerFeed, one.ExpressedMlPerFeed) : default);
         // Left out, by a tool or a page from before it was here, it stays.
