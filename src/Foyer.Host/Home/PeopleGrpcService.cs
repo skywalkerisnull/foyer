@@ -245,6 +245,7 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
             BirthYear = p.BirthYear ?? 0, NeverSignsIn = p.NeverSignsIn,
             SignInUnconfirmed = unconfirmed is not null, YoursToConfirm = yours, SignedInAs = yours ? unconfirmed!.LinkedBy ?? "" : "", SignedInUsername = yours ? unconfirmed!.Username ?? "" : "",
             Merged = { yours ? merged.Select(m => Note(m, p.Name, unconfirmed)) : [] },
+            SaysNew = unconfirmed is not null && SignInRules.IsNew(p.CreatedAt, unconfirmed.LinkedAt),
         };
     }
 }

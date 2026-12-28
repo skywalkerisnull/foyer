@@ -1,5 +1,5 @@
-@* A person's sign-in (parents, edit only): who it is and Unlink, or how they get one (by first name, or moved here
-   from another person with Link); then Merge into another person and Remove. Neither of those last two is offered
+@* A person's sign-in (parents, edit only): who it is and Unlink, or how they get one (moved here from another
+   person with Link, never by name); then Merge into another person and Remove. Neither of those last two is offered
    for your own person: the API refuses it ("You can't remove yourself."). Unlink and Link come back to this panel;
    Merge and Remove go back to the list. *@
 <section class="person-sign-in form-stack" aria-labelledby="p-sign-in">
@@ -11,18 +11,11 @@
             <AntiforgeryToken />
             <Button Variant="ButtonVariant.Secondary" Block="true">Unlink sign-in</Button>
         </form>
-        <p class="t-small muted">They stay in the household. Signing in again won't link them by name: move a sign-in here instead.</p>
+        <p class="t-small muted">They stay in the household. Signing in again makes them a new person: move that sign-in here.</p>
     }
     else
     {
-        @if (Person.ClaimableByName)
-        {
-            <p>Not linked yet. Whoever signs in first with the first name <b>@First</b> is linked automatically.</p>
-        }
-        else
-        {
-            <p>Not linked. Signing in as @First won't link them by name now: move a sign-in here instead.</p>
-        }
+        <p>Not linked. Signing in as @First won't link them by name: once they've opened Mise, move their sign-in here.</p>
         @if (SignedInOthers.Count > 0)
         {
             <form method="post" action="@Action("link")" hx-post="@Action("link")" hx-target="#panel-host" hx-swap="innerHTML" class="form-stack">

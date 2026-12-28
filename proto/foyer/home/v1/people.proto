@@ -59,7 +59,7 @@ service PeopleService {
   }
 
   // The caller says who they are, once, when they have to choose. They start with what anyone new can do, less anything closed to that
-  // person, and adults are asked to confirm it. Someone new needs no confirming.
+  // person, and adults are asked to confirm it. So are they when the caller says they're someone new.
   rpc ChoosePerson(ChoosePersonRequest) returns (ChoosePersonResponse) {
     option (google.api.http) = {
       post: "/v1/people/me/sign-in:choose"
@@ -90,7 +90,7 @@ service PeopleService {
     };
   }
 
-  // Makes two entries for the same person one. The first is kept, with its name, and has what was the other's in every part, and its
+  // Makes two entries for the same person one. The first is kept, with its name, and has what was the other's in Foyer and in every part that answers about people, and its
   // sign-in if it has one; the other is then removed. It can't be undone. It's refused if both sign in, if nobody has confirmed whose the
   // sign-in is, or if any part can't be reached or can't put the two together. If a part fails half way both are still there, and calling
   // it again finishes it.
@@ -103,12 +103,12 @@ service PeopleService {
     };
   }
 
-  // Lists the merges waiting for another adult. Empty for anyone who isn't an adult, or whom nobody has confirmed.
+  // Lists the merges waiting for another adult, and those that failed half way, to be finished. Empty for anyone who isn't an adult, or whom nobody has confirmed.
   rpc ListMerges(ListMergesRequest) returns (ListMergesResponse) {
     option (google.api.http) = {get: "/v1/merges"};
   }
 
-  // Says the two are the same person, and makes them one. It's for an adult who isn't either of them.
+  // Says the two are the same person, and makes them one. It's for an adult who isn't either of them, but for one that's only to be finished.
   rpc ApproveMerge(ApproveMergeRequest) returns (ApproveMergeResponse) {
     option (google.api.http) = {
       post: "/v1/merges/{id}:approve"
@@ -172,7 +172,7 @@ message Person {
   // Someone who won't be signing in, such as a baby: no sign-in is ever linked to them. Left out of a change, it stays as it was.
   // Can't be true of someone who has a sign-in.
   optional bool never_signs_in = 8;
-  // They said themselves that this is who they are, and no adult has confirmed it. Set by the server.
+  // They said themselves that this is who they are, or that they're nobody here yet (says_new), and no adult has confirmed it. Set by the server.
   bool sign_in_unconfirmed = 9;
   // What that sign-in calls itself, to judge by. Only for whoever may confirm it, and until it's confirmed. Set by the server.
   string signed_in_as = 10;
@@ -182,6 +182,8 @@ message Person {
   string signed_in_username = 12;
   // Who has been made the same person as this one: whoever is confirmed as them has their histories too. On the same terms as signed_in_as.
   repeated MergeNote merged = 13;
+  // While the sign-in is unconfirmed: they said they're nobody here yet, when there was somebody they could have been. Set by the server.
+  bool says_new = 14;
 }
 
 // That someone was made the same person as another.
@@ -309,6 +311,9 @@ message Merge {
   bool somebody_can_answer = 8;
   // Who had been made the same person as either of them before.
   repeated MergeNote merged = 9;
+  // It was agreed to and begun, and failed half way: some of what was the second's is the first's already. Approving it finishes it, for any
+  // adult who may say who's who, one of the two as well. asked_by is then whoever began it.
+  bool unfinished = 10;
 }
 
 message ApproveMergeRequest {

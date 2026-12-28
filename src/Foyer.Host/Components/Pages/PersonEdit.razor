@@ -86,7 +86,7 @@
             <section id="sign-in" aria-labelledby="sign-in-title">
                 <h2 id="sign-in-title">@(person.IsMe ? "Your sign-in" : $"{person.Name}'s sign-in")</h2>
                 @if (Refused is not null) { <p class="wrong" role="alert">That didn't save. @(Refused.Length > 300 ? Refused[..300] : Refused)</p> }
-                @if (person.SignInUnconfirmed) { <p>@(person.IsMe ? "Another adult has yet to confirm that it's you." : $"{SignInsToCheck.Called(person)} says they're {person.Name}, and nobody has confirmed it.")@if (!person.IsMe) { <text> <a href="/attention">Say whether it's them</a></text> }</p> }
+                @if (person.SignInUnconfirmed) { <p>@(person.IsMe ? "Another adult has yet to confirm that it's you." : $"{SignInsToCheck.Says(person)}, and nobody has confirmed it.")@if (!person.IsMe) { <text> <a href="/attention">Say whether it's them</a></text> }</p> }
                 <p class="n">If it belongs to somebody else, give it to them. What's private goes with it: calendars, connections, notifications, assistants and Lumen. They're let into closed parts again by those in them.@(person.IsMe ? " Given to somebody already here, another adult is asked to confirm it." : "")</p>
                 <form method="post" action="/people/sign-in/move" hx-boost="false">
                     <AntiforgeryToken />

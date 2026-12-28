@@ -1049,7 +1049,6 @@ internal static class WebEndpoints
         to.SignedIn = from.SignedIn;
         to.SignInName = from.SignInName;
         to.IsMe = from.IsMe;
-        to.ClaimableByName = from.ClaimableByName;
     }
 
     private static async Task<IResult> PeopleListAsync(HttpContext http, MiseApiClient api, string? error, CancellationToken ct)

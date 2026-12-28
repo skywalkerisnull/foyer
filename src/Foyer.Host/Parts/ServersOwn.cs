@@ -30,11 +30,13 @@ internal static class ServersOwn
     public static IReadOnlyList<string> Named(IConfiguration configuration, string key) =>
         (configuration[key] ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
-    /// <summary>Whether this adult is one of them. An assistant never is, whoever it asks for.</summary>
+    /// <summary>
+    /// Whether this adult is one of them, by the name they sign in with, or by an id: "oid" is the one Entra gives someone for good, where a name can be changed or handed to somebody else. An assistant never is, whoever it asks for.
+    /// </summary>
     public static bool Names(IConfiguration configuration, string key, ClaimsPrincipal user)
     {
         var named = Named(configuration, key);
-        return user.IsAdult() && !user.IsAssistant() && user.Claims.Any(c => c.Type is "preferred_username" or "sub" && named.Contains(c.Value, StringComparer.OrdinalIgnoreCase));
+        return user.IsAdult() && !user.IsAssistant() && user.Claims.Any(c => c.Type is "preferred_username" or "sub" or "oid" && named.Contains(c.Value, StringComparer.OrdinalIgnoreCase));
     }
 
     private static bool IsUnder(string key, string section) => (key + ":").StartsWith(section + ":", StringComparison.OrdinalIgnoreCase);

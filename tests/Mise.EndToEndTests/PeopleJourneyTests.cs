@@ -123,7 +123,7 @@ public class PeopleJourneyTests(E2eFixture fixture)
     }
 
     [Fact]
-    public async Task Signing_in_claims_the_person_with_that_first_name()
+    public async Task Signing_in_makes_a_new_person_and_an_adult_says_who_it_is()
     {
         var name = "Zed" + Tag();
         await AddAsync(name, "Parent", "1");
@@ -137,6 +137,11 @@ public class PeopleJourneyTests(E2eFixture fixture)
         await Row(page, name).ClickAsync();
         await page.WaitForURLAsync(url => url.EndsWith("/edit", StringComparison.Ordinal));
         var signIn = Panel(page).Locator(".person-sign-in");
+        await Expect(signIn).ToContainTextAsync("Not linked");
+        await signIn.Locator("#p-link-from").SelectOptionAsync(new SelectOptionValue { Label = $"{name} 2 (signed in as {name} Smith)" });
+        await signIn.GetByRole(AriaRole.Button, new() { Name = "Link", Exact = true }).ClickAsync();
+        await page.WaitForURLAsync(url => url.EndsWith("/edit", StringComparison.Ordinal));
+        signIn = Panel(page).Locator(".person-sign-in");
         await Expect(signIn).ToContainTextAsync($"Signed in as {name} Smith");
 
         await signIn.GetByRole(AriaRole.Button, new() { Name = "Unlink sign-in" }).ClickAsync();

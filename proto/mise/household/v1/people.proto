@@ -11,8 +11,8 @@ option csharp_namespace = "Mise.Contracts.Household.V1";
 
 // The people in the household: who eats here, how much, and what they can't or won't eat.
 // Anyone in the household can read them; only parents add, change, remove, unlink, link or
-// merge people. A sign-in is linked to a person automatically (ClaimMyPerson), by first name
-// or by creating one, so most people never need setting up by hand.
+// merge people. A sign-in is made a person automatically (ClaimMyPerson), never
+// one already here by name: a parent moves it to them (LinkPerson).
 //
 // Anyone may mark themselves out for a meal (an absence); parents may mark anyone out.
 //
@@ -54,9 +54,8 @@ service PeopleService {
     option (google.api.http) = {delete: "/v1/people/{id}"};
   }
 
-  // Returns the person linked to the caller's sign-in, linking one first if there is none: the
-  // oldest unlinked person whose first name matches the sign-in's, else a new person made from
-  // the sign-in. Idempotent: the same sign-in always gets the same person. Any member may call it;
+  // Returns the person linked to the caller's sign-in, making a new person from the
+  // sign-in first if there is none. Idempotent: the same sign-in always gets the same person. Any member may call it;
   // the web calls it when someone signs in.
   rpc ClaimMyPerson(ClaimMyPersonRequest) returns (ClaimMyPersonResponse) {
     option (google.api.http) = {
@@ -66,7 +65,7 @@ service PeopleService {
     };
   }
 
-  // Takes the sign-in off a person. That person is no longer claimed by name, so the same
+  // Takes the sign-in off a person. The same
   // sign-in gets a new person next time unless a parent links it back.
   rpc UnlinkPerson(UnlinkPersonRequest) returns (UnlinkPersonResponse) {
     option (google.api.http) = {
@@ -77,7 +76,7 @@ service PeopleService {
   }
 
   // Moves the sign-in from another person onto this one, which must have none. The other person
-  // is left without a sign-in and is not claimed by name.
+  // is left without a sign-in.
   rpc LinkPerson(LinkPersonRequest) returns (LinkPersonResponse) {
     option (google.api.http) = {
       post: "/v1/people/{id}:link"
@@ -168,8 +167,7 @@ message Person {
   bool is_me = 11;
   // When the person was added. Output only.
   google.protobuf.Timestamp create_time = 12;
-  // Whether, while they have no sign-in, the first sign-in with their first name is linked to them. False once a
-  // parent unlinks them or moves their sign-in to someone else. Output only.
+  // Always false: nobody is linked by their name any more. Output only.
   bool claimable_by_name = 13;
 }
 
