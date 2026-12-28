@@ -157,7 +157,7 @@ internal sealed class GardenTools(PotagerClient api)
     [McpServerTool(Name = "tick_garden_job", Title = "Tick off a job", Destructive = false, Idempotent = true, OpenWorld = false), Description("Ticks off a job the person says they've done. For something picked, record_harvest says how much too.")]
     public async Task<string> Tick([Description("From list_garden_jobs.")] string jobId, CancellationToken ct)
     {
-        await api.DoneAsync(jobId, ct);
+        await api.DoneAsync(jobId, ct: ct);
         return "Done.";
     }
 
@@ -165,7 +165,7 @@ internal sealed class GardenTools(PotagerClient api)
     [McpServerTool(Name = "untick_garden_job", Title = "Take back a tick", Destructive = false, Idempotent = true, OpenWorld = false), Description("Takes back a job ticked off today.")]
     public async Task<string> Untick([Description("From list_garden_jobs.")] string jobId, CancellationToken ct)
     {
-        await api.UndoAsync(jobId, ct);
+        await api.UndoAsync(jobId, ct: ct);
         return "It's to do again.";
     }
 

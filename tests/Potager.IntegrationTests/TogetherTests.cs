@@ -252,6 +252,97 @@ public partial class TogetherTests(Services services)
     }
 
     [Fact]
+    public async Task The_same_planting_sent_twice_is_one()
+    {
+        await using var foyer = await StartAsync();
+        using var api = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        var bed = await api.BedAsync();
+        var form = await FormAsync(alex, "/potager/plantings/new", "planting");
+        (form["Form.Plant"], form["Form.Bed"]) = (await api.PlantAsync("Basil"), bed);
+        var both = await Task.WhenAll(SendAsync(alex, "/potager/plantings/new", form), SendAsync(alex, "/potager/plantings/new", form));
+        Assert.All(both, b => Assert.Equal(HttpStatusCode.Redirect, b.Status));
+        await OnlyAsync(api);
+
+        form["Form.Note"] = "Another lot";
+        var (status, page) = await SendAsync(alex, "/potager/plantings/new", form);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("That one's already saved", page);
+        form["Form.Id"] = Id().Match(page).Groups[1].Value;
+        Assert.Equal(HttpStatusCode.Redirect, (await SendAsync(alex, "/potager/plantings/new", form)).Status);
+        Assert.Equal(2, (await api.ReadAsync("/potager/v1/plantings")).All("plantings").Count);
+        Assert.Equal(["id"], await (await api.PostAsJsonAsync("/potager/v1/plantings", new { id = "mine", plantId = form["Form.Plant"], bedId = bed }, Ct)).RefusedAsync());
+    }
+
+    /// <summary>Foyer's queue takes any page for a success, so why not is in the address.</summary>
+    [Fact]
+    public async Task What_a_phone_sends_later_is_done_or_says_why_not()
+    {
+        await using var foyer = await StartAsync();
+        using var api = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        var bed = await api.BedAsync();
+        var id = await api.PlantingAsync("Beans", bed, 30, 30);
+        async Task<string> LaterAsync(string path, Dictionary<string, string> form)
+        {
+            using var answer = await alex.SendAsync(new(HttpMethod.Post, path) { Content = new FormUrlEncodedContent(form), Headers = { { "X-Foyer-Change", Guid.NewGuid().ToString() } } }, Ct);
+            Assert.Equal(HttpStatusCode.Redirect, answer.StatusCode);
+            return Uri.UnescapeDataString(answer.Headers.Location!.ToString());
+        }
+
+        var harvest = await FormAsync(alex, "/potager/harvests/new", "harvest");
+        (harvest["Form.What"], harvest["Form.Amount"], harvest["Form.Unit"]) = ("planting:" + id, "none", "Gram");
+        Assert.EndsWith("/potager/harvests/new?error=Say how much: more than nothing.", await LaterAsync("/potager/harvests/new", harvest));
+        harvest["Form.Amount"] = "5";
+        Assert.DoesNotContain("error=", await LaterAsync("/potager/harvests/new", harvest));
+
+        var planting = await FormAsync(alex, "/potager/plantings/new", "planting");
+        Assert.Contains("error=Choose a plant.", await LaterAsync("/potager/plantings/new", planting));
+
+        var finish = await FormAsync(alex, "/potager/plantings/" + id, "finish");
+        var to = $"/potager/plantings/{id}?finish=1";
+        finish["Finish.Outcome"] = "Unspecified";
+        Assert.Contains("error=Say how it went.", await LaterAsync(to, finish));
+        finish["Finish.Outcome"] = "Well";
+        Assert.DoesNotContain("error=", await LaterAsync(to, finish));
+        // Its answer was lost, so it comes again; and somebody else's said otherwise.
+        Assert.DoesNotContain("error=", await LaterAsync(to, finish));
+        finish["Finish.Outcome"] = "Failed";
+        Assert.Contains("error=Someone else had finished it.", await LaterAsync(to, finish));
+        Assert.Equal("OUTCOME_WELL", (string)(await OnlyAsync(api))["outcome"]!);
+    }
+
+    [Fact]
+    public async Task A_job_ticked_offline_belongs_to_the_day_it_was_pressed()
+    {
+        await using var foyer = await StartAsync();
+        using var api = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        var bed = await api.BedAsync(also: new { name = "Big pot", waterEveryDays = 1 });
+        await api.PlantingAsync("Beans", bed, 30, 30);
+        var form = await FormAsync(alex, "/potager/jobs", "water-" + bed);
+        async Task TickAsync(string what, DateTimeOffset pressed, bool later)
+        {
+            form["at"] = pressed.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+            using var ask = new HttpRequestMessage(HttpMethod.Post, "/potager/jobs/" + what) { Content = new FormUrlEncodedContent(form) };
+            if (later) ask.Headers.Add("X-Foyer-Change", Guid.NewGuid().ToString());
+            Assert.Equal(HttpStatusCode.Redirect, (await alex.SendAsync(ask, Ct)).StatusCode);
+        }
+
+        async Task<int> DueAsync() => (await api.ReadAsync("/potager/v1/jobs")).All("jobs").Count;
+        // Yesterday's watering isn't today's.
+        await TickAsync("done", DateTimeOffset.UtcNow.AddDays(-1), later: true);
+        Assert.Equal(1, await DueAsync());
+        Assert.Contains("yesterday", (string)(await api.ReadAsync("/potager/v1/jobs"))["jobs"]![0]!["detail"]!);
+        // Sent at once, the phone's clock isn't asked; and one that's ahead means now.
+        await TickAsync("done", DateTimeOffset.UtcNow.AddDays(-5), later: false);
+        Assert.Equal(0, await DueAsync());
+        await TickAsync("undo", DateTimeOffset.UtcNow.AddDays(3), later: true);
+        Assert.Equal(1, await DueAsync());
+        Assert.Equal(["done_on"], await (await api.PostAsJsonAsync($"/potager/v1/jobs/water-{bed}:done", new { doneOn = Garden.Day(1) }, Ct)).RefusedAsync());
+    }
+
+    [Fact]
     public async Task Any_day_in_the_address_shows_a_season()
     {
         await using var foyer = await StartAsync();

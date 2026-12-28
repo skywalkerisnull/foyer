@@ -27,9 +27,9 @@
             <section>
                 <h2>Finished with it?</h2>
                 <p class="n">Say how it went, and its place is free again.</p>
-                <form method="post" @onsubmit="FinishAsync" @formname="finish" novalidate>
+                <form method="post" action="/potager/plantings/@planting.Id?finish=1" @onsubmit="FinishAsync" @formname="finish" data-home="@Clock.Zone.Id" novalidate>
                     <AntiforgeryToken />
-                    <Choices T="Outcome" Legend="How it went" Name="Finish.Outcome" Names="GardenText.Outcomes" Value="@(Finish?.Outcome ?? Outcome.Unspecified)" Error="@Error("outcome")" />
+                    <Choices T="Outcome" Legend="How it went" Name="Finish.Outcome" Names="GardenText.Outcomes" Value="@(Finish?.Outcome ?? Outcome.Unspecified)" Required="true" Error="@Error("outcome")" />
                     <Field Id="finished" Label="When" Error="@Error("finished_on")"><input class="box" type="date" id="finished" name="Finish.On" value="@(Finish?.On ?? Today)" max="@Today" aria-describedby="finished-error" /></Field>
                     <Field Id="learnt" Label="Anything to remember for next time" Error="@Error("finish_note")"><input class="box" id="learnt" name="Finish.Note" value="@Finish?.Note" maxlength="300" autocomplete="off" aria-describedby="learnt-error" /></Field>
                     <div class="btns"><button class="btn">Finish</button></div>
@@ -108,6 +108,7 @@
     private bool may, already;
 
     private string Today => Clock.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private string Page => "/potager/plantings/" + Id;
     private string? Error(string field) => errors.GetValueOrDefault(field);
 
     protected override async Task OnInitializedAsync()
@@ -161,14 +162,18 @@
             await TryAsync(async () =>
             {
                 planting = await Api.FinishAsync(said, Context.RequestAborted);
-                already = planting.Outcome != said.Outcome || !planting.Note.EndsWith(said.Note, StringComparison.Ordinal);
+                already = Differs();
             }, "finish_note");
         }
-        else already = true;
+        else already = !Later.Is(Context) || Differs();
+        if (errors.Count > 0) return;
+        if (Later.Is(Context)) Nav.NavigateTo(already ? Later.Refused(Page, "Someone else had finished it.") : "/potager/garden");
         if (!already) return;
         // Someone got there first. Theirs stands, and what this person wrote waits in the note for them to keep.
         Form = From(planting);
         Form.Note = $"{planting.Note}\n{said.Note}".Trim();
+
+        bool Differs() => planting!.Outcome != said.Outcome || !planting.Note.EndsWith(said.Note, StringComparison.Ordinal);
     }
 
     private async Task TryAsync(Func<Task> change, string note)
@@ -179,6 +184,7 @@
         }
         catch (ApiValidationException ex)
         {
+            if (Later.Is(Context)) Nav.NavigateTo(Later.Refused(Page, ex));
             // Both forms have a note; what's wrong goes beside the one that was sent.
             errors = ex.Fields.ToDictionary(e => e.Key == "note" ? note : e.Key, e => e.Value);
             if (errors.ContainsKey("revision")) await AsItIsNowAsync();

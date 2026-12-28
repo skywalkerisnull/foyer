@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Mvc;
 using Potager.Contracts.Garden.V1;
+using Potager.Rules;
 
 namespace Potager.Web;
 
@@ -12,14 +13,16 @@ internal static class GardenEndpoints
         routes.MapGet("/_parts/jobs", async (PotagerClient api, CancellationToken ct) =>
             Results.Content((await api.JobsAsync(ct)).Jobs.Count is > 0 and var n ? $"<b>{n}<span class=\"unseen\"> to do</span></b>" : "", "text/html"));
 
-        routes.MapPost("/jobs/done", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+        routes.MapGet("/offline/data", Later.KeepAsync).RequireAuthorization(Policies.Member);
+
+        routes.MapPost("/jobs/done", async ([FromForm] string id, [FromForm] string? at, HttpContext http, GardenClock clock, PotagerClient api, CancellationToken ct) =>
         {
-            await api.DoneAsync(id, ct);
+            await api.DoneAsync(id, Later.Day(http, at, clock), ct);
             return Results.LocalRedirect("/potager/jobs");
         }).RequireAuthorization(PotagerPolicies.Jobs);
-        routes.MapPost("/jobs/undo", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+        routes.MapPost("/jobs/undo", async ([FromForm] string id, [FromForm] string? at, HttpContext http, GardenClock clock, PotagerClient api, CancellationToken ct) =>
         {
-            await api.UndoAsync(id, ct);
+            await api.UndoAsync(id, Later.Day(http, at, clock), ct);
             return Results.LocalRedirect("/potager/jobs");
         }).RequireAuthorization(PotagerPolicies.Jobs);
 

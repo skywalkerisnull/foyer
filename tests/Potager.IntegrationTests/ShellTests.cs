@@ -54,6 +54,35 @@ public partial class ShellTests(Services services)
     }
 
     [Theory, MemberData(nameof(Both))]
+    public async Task The_offline_list_names_what_to_keep(bool split)
+    {
+        await using var foyer = await Garden.StartAsync(services, split);
+        using var api = await foyer.ApiAsync("parent");
+        var bed = await api.BedAsync();
+        var (growing, done) = (await api.PlantingAsync("Beans", bed, 30, 30), await api.PlantingAsync("Basil", bed, 30, 30));
+        await api.AddAsync($"/potager/v1/plantings/{done}:finish", new { outcome = "OUTCOME_WELL" });
+        using var alex = await foyer.SignInAsync("alex");
+        async Task<(string Url, string Stamp)> OnlyAsync()
+        {
+            var one = Assert.Single((await alex.ReadAsync("/potager/offline/data")).All("saves"))!;
+            return ((string)one["url"]!, (string)one["stamp"]!);
+        }
+
+        var first = await OnlyAsync();
+        Assert.Equal("/potager/plantings/" + growing, first.Url);
+        Assert.Equal(first, await OnlyAsync());
+        // Its page offers every bed, so another bed changes it.
+        await api.BedAsync("Second");
+        Assert.NotEqual(first.Stamp, (await OnlyAsync()).Stamp);
+
+        // What every page needs is there to keep, and the worker has the garden's rules.
+        foreach (var file in (string[])["worker.js", "waits.js"]) Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/potager/_assets/" + file, Ct)).StatusCode);
+        Assert.Contains("/potager/_assets/worker.js", await alex.GetStringAsync("/sw.js", Ct));
+        using var nobody = foyer.NewBrowser();
+        Assert.NotEqual(HttpStatusCode.OK, (await nobody.GetAsync("/potager/offline/data", Ct)).StatusCode);
+    }
+
+    [Theory, MemberData(nameof(Both))]
     public async Task What_will_be_ready_is_on_the_calendar(bool split)
     {
         await using var foyer = await Garden.StartAsync(services, split);

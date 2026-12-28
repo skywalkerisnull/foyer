@@ -44,18 +44,27 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
     [Authorize(Policy = PotagerPolicies.Jobs)]
     public override async Task<MarkJobDoneResponse> MarkJobDone(MarkJobDoneRequest request, ServerCallContext context)
     {
-        var key = await FindAsync(request.Id, context.CancellationToken);
+        var (key, on) = (await FindAsync(request.Id, context.CancellationToken), On(request.DoneOn));
         var who = await gardeners.WhoAsync(context.User(), context.CancellationToken);
-        await db.Database.ExecuteSqlAsync($"INSERT INTO potager.job_ticks (kind, about, done_on, done_by) VALUES ({(short)key.Sort}, {key.About}, {clock.Today}, {who}) ON CONFLICT DO NOTHING", context.CancellationToken);
+        await db.Database.ExecuteSqlAsync($"INSERT INTO potager.job_ticks (kind, about, done_on, done_by) VALUES ({(short)key.Sort}, {key.About}, {on}, {who}) ON CONFLICT DO NOTHING", context.CancellationToken);
         return new();
     }
 
     [Authorize(Policy = PotagerPolicies.Jobs)]
     public override async Task<UndoJobResponse> UndoJob(UndoJobRequest request, ServerCallContext context)
     {
-        var (key, today) = (await FindAsync(request.Id, context.CancellationToken), clock.Today);
-        await db.JobTicks.Where(t => t.Kind == (short)key.Sort && t.About == key.About && t.DoneOn == today).ExecuteDeleteAsync(context.CancellationToken);
+        var (key, on) = (await FindAsync(request.Id, context.CancellationToken), On(request.DoneOn));
+        await db.JobTicks.Where(t => t.Kind == (short)key.Sort && t.About == key.About && t.DoneOn == on).ExecuteDeleteAsync(context.CancellationToken);
         return new();
+    }
+
+    private DateOnly On(string said)
+    {
+        var problems = new Problems();
+        var on = problems.Day(said, "done_on") ?? clock.Today;
+        problems.Check(on <= clock.Today, "done_on", "That day hasn't come yet.");
+        problems.Throw();
+        return on;
     }
 
     private async Task<JobKey> FindAsync(string id, CancellationToken ct) =>

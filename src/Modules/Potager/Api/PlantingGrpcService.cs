@@ -28,10 +28,36 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock) 
     [Authorize(Policy = PotagerPolicies.Plan)]
     public override async Task<CreatePlantingResponse> CreatePlanting(CreatePlantingRequest request, ServerCallContext context)
     {
-        var said = request.Planting ?? new();
-        var planting = new PlantingEntity { Id = Guid.CreateVersion7() };
-        await SaveAsync(planting, said, add: true, context.CancellationToken);
+        var (said, ct) = (request.Planting ?? new(), context.CancellationToken);
+        var id = Guid.CreateVersion7();
+        if (said.Id.Length > 0)
+        {
+            if (!Guid.TryParse(said.Id, out id) || id == Guid.Empty) Problems.Throw("id", "That isn't an id.");
+            if (await BeforeAsync(id, said, ct) is { } before) return new() { Planting = ToContract(before) };
+        }
+
+        var planting = new PlantingEntity { Id = id };
+        try
+        {
+            await SaveAsync(planting, said, add: true, ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        {
+            db.ChangeTracker.Clear();
+            planting = await BeforeAsync(id, said, ct) ?? throw Rpc.NotFound("Planting");
+        }
+
         return new() { Planting = ToContract(planting) };
+    }
+
+    /// <summary>The same planting, sent before: its answer was lost, or a button was pressed twice. Anything else under its id is refused rather than lost.</summary>
+    private async Task<PlantingEntity?> BeforeAsync(Guid id, Planting said, CancellationToken ct)
+    {
+        if (await db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).FirstOrDefaultAsync(p => p.Id == id, ct) is not { } before) return null;
+        var same = Guid.TryParse(said.PlantId, out var plant) && plant == before.PlantId && Guid.TryParse(said.BedId, out var bed) && bed == before.BedId
+            && (said.StartedOn.Length == 0 || said.StartedOn == before.StartedOn.Day()) && said.Note.Trim() == before.Note;
+        if (!same) Problems.Throw("id", "That one's already saved. Save again to record this as well.");
+        return before;
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]

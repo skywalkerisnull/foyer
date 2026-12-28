@@ -22,7 +22,7 @@ service JobService {
     };
   }
 
-  // Takes back a tick made today.
+  // Takes back a tick: today's, unless another day is given.
   rpc UndoJob(UndoJobRequest) returns (UndoJobResponse) {
     option (google.api.http) = {
       post: "/v1/jobs/{id}:undo"
@@ -67,12 +67,16 @@ message ListJobsResponse {
 
 message MarkJobDoneRequest {
   string id = 1;
+  // The day it was done, for one ticked without a connection and sent later. Empty means today.
+  string done_on = 2;
 }
 
 message MarkJobDoneResponse {}
 
 message UndoJobRequest {
   string id = 1;
+  // The day of the tick to take back. Empty means today.
+  string done_on = 2;
 }
 
 message UndoJobResponse {}

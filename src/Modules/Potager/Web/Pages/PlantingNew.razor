@@ -15,17 +15,19 @@
         else
         {
             <section>
-                <form method="post" @onsubmit="SaveAsync" @formname="planting" novalidate>
+                <form method="post" action="/potager/plantings/new" @onsubmit="SaveAsync" @formname="planting" data-home="@Clock.Zone.Id" novalidate>
                     <AntiforgeryToken />
+                    <input type="hidden" name="Form.Id" value="@Form.Id" />
+                    @if (Error("id") is { } saved) { <p class="wrong" role="alert">@saved</p> }
                     <Field Id="plant" Label="What" Error="@Error("plant_id")">
-                        <select class="box" id="plant" name="Form.Plant" aria-describedby="plant-error">
+                        <select class="box" id="plant" name="Form.Plant" required aria-describedby="plant-error">
                             <option value="">Choose a plant</option>
                             <optgroup label="Good to start this month">@foreach (var p in guide.Plants) { @Option(p.Plant.Id, p.Plant.Name, Form.Plant) }</optgroup>
                             <optgroup label="At other times">@foreach (var p in others) { @Option(p.Id, p.Name, Form.Plant) }</optgroup>
                         </select>
                     </Field>
                     <Field Id="bed" Label="Where" Error="@Error("bed_id")">
-                        <select class="box" id="bed" name="Form.Bed" aria-describedby="bed-error">
+                        <select class="box" id="bed" name="Form.Bed" required aria-describedby="bed-error">
                             <option value="">Choose a bed</option>
                             @foreach (var b in beds) { @Option(b.Id, b.Growing.Count == 0 ? $"{b.Name} (free)" : b.Name, Form.Bed) }
                         </select>
@@ -48,6 +50,7 @@
 @code {
     public sealed class Input
     {
+        public string? Id { get; set; }
         public string? Plant { get; set; }
         public string? Bed { get; set; }
         public string? Started { get; set; }
@@ -75,18 +78,21 @@
         guide = await g;
         others = [.. (await p).Where(x => guide.Plants.All(now => now.Plant.Id != x.Id))];
         beds = [.. (await b).OrderBy(x => x.Growing.Count > 0)];
-        Form ??= new() { Plant = Plant, Bed = Bed, Started = Today };
+        Form ??= new() { Id = Guid.CreateVersion7().ToString(), Plant = Plant, Bed = Bed, Started = Today };
     }
 
     private async Task SaveAsync()
     {
         try
         {
-            await Api.SavePlantingAsync(new Planting { PlantId = Form!.Plant ?? "", BedId = Form.Bed ?? "", StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" }, Context.RequestAborted);
+            await Api.PlantAsync(new Planting { Id = Form!.Id ?? "", PlantId = Form.Plant ?? "", BedId = Form.Bed ?? "", StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" }, Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {
+            if (Later.Is(Context)) Nav.NavigateTo(Later.Refused("/potager/plantings/new", ex));
             errors = ex.Fields;
+            // Sending it again is meant this time.
+            if (errors.ContainsKey("id")) Form!.Id = Guid.CreateVersion7().ToString();
             return;
         }
 

@@ -14,7 +14,8 @@ service PlantingService {
     option (google.api.http) = {get: "/v1/plantings"};
   }
 
-  // Records something sown or planted. Without a ready_on, it's worked out from the plant's days to harvest.
+  // Records something sown or planted. Without a ready_on, it's worked out from the plant's days to harvest. One whose id is
+  // already here is answered as it is; anything different under that id is refused.
   rpc CreatePlanting(CreatePlantingRequest) returns (CreatePlantingResponse) {
     option (google.api.http) = {
       post: "/v1/plantings"
@@ -56,7 +57,7 @@ enum Outcome {
 }
 
 message Planting {
-  // Server-assigned identifier (UUID). Empty on create.
+  // Identifier (UUID). On create it may be the client's own, so the same planting sent twice is recorded once; empty, the server gives one.
   string id = 1;
   // Required.
   string plant_id = 2;

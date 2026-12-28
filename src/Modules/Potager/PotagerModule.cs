@@ -1,3 +1,4 @@
+using Microsoft.Extensions.FileProviders;
 using Potager.Api;
 using Potager.Data;
 using Potager.Links;
@@ -20,7 +21,9 @@ public sealed class PotagerModule : IModule, IHasCard
             new("/potager/plants", "Plants", "book"),
             new("/potager/harvests", "Harvests", "box"),
         ],
-        [], Notifications: [ReadyNotices.Kind], Permissions: PotagerPolicies.All);
+        [], Scripts: ["/potager/_assets/waits.js"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind], Permissions: PotagerPolicies.All);
+
+    public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(PotagerModule).Assembly, "assets");
 
     public Type Card => typeof(Web.Parts.HomeCard);
 

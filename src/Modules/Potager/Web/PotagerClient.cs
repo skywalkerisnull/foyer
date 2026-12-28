@@ -23,12 +23,14 @@ public sealed class PotagerClient(HttpClient http) : ApiClient(http)
         (await SendAsync<ListPlantingsResponse>(HttpMethod.Get, $"{V1}plantings?growing={(growing ? "true" : "false")}&ready_from={Id(readyFrom)}&ready_to={Id(readyTo)}", null, ct)).Plantings;
     public Task<Planting> SavePlantingAsync(Planting planting, CancellationToken ct = default) => planting.Id.Length == 0
         ? SendAsync<Planting>(HttpMethod.Post, V1 + "plantings", planting, ct) : SendAsync<Planting>(HttpMethod.Put, V1 + "plantings/" + Id(planting.Id), planting, ct);
+    /// <summary>Records one under an id of the caller's own, so sent twice it's there once.</summary>
+    public Task<Planting> PlantAsync(Planting planting, CancellationToken ct = default) => SendAsync<Planting>(HttpMethod.Post, V1 + "plantings", planting, ct);
     public Task<Planting> FinishAsync(FinishPlantingRequest finish, CancellationToken ct = default) => SendAsync<Planting>(HttpMethod.Post, $"{V1}plantings/{Id(finish.Id)}:finish", finish, ct);
     public Task RemovePlantingAsync(string id, CancellationToken ct = default) => SendAsync<DeletePlantingResponse>(HttpMethod.Delete, V1 + "plantings/" + Id(id), null, ct);
 
     public Task<ListJobsResponse> JobsAsync(CancellationToken ct = default) => SendAsync<ListJobsResponse>(HttpMethod.Get, V1 + "jobs", null, ct);
-    public Task DoneAsync(string id, CancellationToken ct = default) => SendAsync<MarkJobDoneResponse>(HttpMethod.Post, $"{V1}jobs/{Id(id)}:done", new MarkJobDoneRequest(), ct);
-    public Task UndoAsync(string id, CancellationToken ct = default) => SendAsync<UndoJobResponse>(HttpMethod.Post, $"{V1}jobs/{Id(id)}:undo", new UndoJobRequest(), ct);
+    public Task DoneAsync(string id, string on = "", CancellationToken ct = default) => SendAsync<MarkJobDoneResponse>(HttpMethod.Post, $"{V1}jobs/{Id(id)}:done", new MarkJobDoneRequest { DoneOn = on }, ct);
+    public Task UndoAsync(string id, string on = "", CancellationToken ct = default) => SendAsync<UndoJobResponse>(HttpMethod.Post, $"{V1}jobs/{Id(id)}:undo", new UndoJobRequest { DoneOn = on }, ct);
 
     public Task<ListHarvestsResponse> HarvestsAsync(string on = "", CancellationToken ct = default) => SendAsync<ListHarvestsResponse>(HttpMethod.Get, $"{V1}harvests?on={Id(on)}", null, ct);
     public Task<RecordHarvestResponse> RecordAsync(Harvest harvest, bool pantry, CancellationToken ct = default) =>

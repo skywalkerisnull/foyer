@@ -1,0 +1,174 @@
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Foyer.EndToEndTests;
+using Foyer.Tests;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace Potager.EndToEndTests;
+
+/// <summary>Down the garden, where there's no reception.</summary>
+public class OfflineGardenTests(Services services, Browser browser)
+{
+    private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
+
+    private static string Day(int fromToday) => DateTime.UtcNow.AddHours(10).AddDays(fromToday).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private static ILocator Button(IPage page, string name) => page.GetByRole(AriaRole.Button, new() { Name = name });
+
+    private static async Task<JsonNode> ReadAsync(HttpClient api, string path) => (await api.GetFromJsonAsync<JsonNode>("/potager/v1/" + path, Ct))!;
+
+    private static async Task<string> AddAsync(HttpClient api, string path, object body)
+    {
+        using var answer = await api.PostAsJsonAsync("/potager/v1/" + path, body, Ct);
+        var said = await answer.Content.ReadAsStringAsync(Ct);
+        Assert.True(answer.IsSuccessStatusCode, said);
+        return (string?)JsonNode.Parse(said)!["id"] ?? "";
+    }
+
+    /// <summary>A bed to water with tomatoes in it, someone signed in on a phone, and the garden kept on it.</summary>
+    private async Task<(Arrangement Foyer, HttpClient Api, IPage Page, string Planting)> StartAsync(string who = "alex")
+    {
+        var foyer = await Arrangement.StartAsync(services, false, ["mise", "potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, "--Push:Enabled=false");
+        var api = await foyer.ApiAsync("parent");
+        var tomatoes = (string)(await ReadAsync(api, "plants"))["plants"]!.AsArray().First(p => (string)p!["name"]! == "Tomatoes")!["id"]!;
+        var bed = await AddAsync(api, "beds", new { name = "Back fence", waterEveryDays = 1 });
+        var planting = await AddAsync(api, "plantings", new { plantId = tomatoes, bedId = bed, startedOn = Day(-95), readyOn = Day(-1) });
+
+        var context = await browser.Chromium.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 } });
+        context.SetDefaultTimeout(10_000);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(foyer.Address.ToString());
+        await page.Locator("input[name=username]").FillAsync(who);
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
+        await page.EvaluateAsync("async () => { (await navigator.serviceWorker.ready).active.postMessage('save'); }");
+        await HoldsAsync(page, "async planting => { const kept = await caches.open('foyer-pages-v1'); for (const at of ['garden', 'jobs', 'plants', 'harvests', 'harvests/new', planting && 'plantings/' + planting]) if (at && !await kept.match('/potager/' + at)) return false; return true; }", planting);
+        return (foyer, api, page, planting);
+    }
+
+    /// <summary>WaitForFunction takes a promise itself as true.</summary>
+    private static async Task HoldsAsync(IPage page, string check, object? arg = null)
+    {
+        for (var tries = 0; !await NowAsync(); tries++)
+        {
+            Assert.True(tries < 150, "Still not true after 30 seconds: " + check);
+            await Task.Delay(200, Ct);
+        }
+
+        async Task<bool> NowAsync()
+        {
+            try { return await page.EvaluateAsync<bool>(check, arg); }
+            catch (PlaywrightException e) when (e.Message.Contains("Execution context was destroyed", StringComparison.Ordinal)) { return false; } // reloading: ask the next one
+        }
+    }
+
+    private static Task GoAsync(Arrangement foyer, IPage page, string path) => page.GotoAsync(new Uri(foyer.Address, "/potager/" + path).ToString());
+
+    private static async Task BackAsync(IPage page)
+    {
+        await page.Context.SetOfflineAsync(false);
+        await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
+        await HoldsAsync(page, "async () => JSON.parse(localStorage.getItem('foyer.outbox') ?? '[]').length === 0");
+        await Expect(page.Locator("html[data-saved]")).ToHaveCountAsync(0);
+        await Expect(page.Locator("#sync-bar")).ToBeHiddenAsync();
+    }
+
+    [Fact]
+    public async Task With_no_connection_the_garden_jobs_and_plants_still_open()
+    {
+        var (foyer, api, page, planting) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = api;
+        await page.Context.SetOfflineAsync(true);
+        foreach (var (path, has) in new[] { ("garden", "Tomatoes"), ("jobs", "Water Back fence"), ("plants", "What can go in now"), ("harvests", "Record a harvest"), ("harvests/new?planting=" + planting, "Tomatoes, Back fence"), ("plantings/new", "Plant something"), ("plantings/" + planting, "Finished with it?") })
+        {
+            await GoAsync(foyer, page, path);
+            await Expect(page.Locator("main")).ToContainTextAsync(has);
+            await Expect(page.Locator("#offline-bar")).ToContainTextAsync("You're offline. Saved");
+        }
+
+        // What can't wait says so, and another season isn't this one under its name.
+        await Expect(Button(page, "Needs a connection").First).ToBeDisabledAsync();
+        await GoAsync(foyer, page, "harvests?on=2020-01-01");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("You're offline");
+    }
+
+    [Fact]
+    public async Task A_job_ticked_offline_is_ticked_once_when_foyer_answers()
+    {
+        var (foyer, api, page, _) = await StartAsync("child-robin");
+        await using var __ = foyer;
+        using var ___ = api;
+        await page.Context.SetOfflineAsync(true);
+        await GoAsync(foyer, page, "jobs");
+        await Button(page, "Done: Water Back fence").ClickAsync();
+        await Expect(page.GetByText("Done, waiting to send")).ToBeVisibleAsync();
+        await page.ReloadAsync();
+        await Expect(page.GetByText("Done, waiting to send")).ToHaveCountAsync(1);
+        Assert.Empty((await ReadAsync(api, "jobs"))["doneToday"]!.AsArray());
+        await BackAsync(page);
+        Assert.Equal("Water Back fence", (string)Assert.Single((await ReadAsync(api, "jobs"))["doneToday"]!.AsArray())!["title"]!);
+        await Expect(Button(page, "Undo: Water Back fence")).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task A_harvest_recorded_offline_arrives_once_and_belongs_to_who_picked()
+    {
+        var (foyer, api, page, planting) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = api;
+        await page.Context.SetOfflineAsync(true);
+        // Two from the one kept form are two harvests. What's missing is asked for here, not found out later.
+        foreach (var amount in (string[])["1.5", "2"])
+        {
+            await GoAsync(foyer, page, "harvests/new?planting=" + planting);
+            await Expect(page.Locator("#what option:checked")).ToHaveTextAsync("Tomatoes, Back fence");
+            await Button(page, "Save").ClickAsync();
+            await Expect(page.Locator("#amount:invalid")).ToBeVisibleAsync();
+            await page.GetByLabel("How much").FillAsync(amount);
+            await page.GetByLabel("Kilograms").CheckAsync();
+            await Button(page, "Save").ClickAsync();
+            await Expect(page.Locator("main")).ToContainTextAsync($"Picked: Tomatoes, Back fence, {amount} kilograms");
+        }
+
+        await BackAsync(page);
+        var harvests = (await ReadAsync(api, "harvests"))["harvests"]!.AsArray();
+        Assert.Equal([1.5, 2], harvests.Select(h => (double)h!["amount"]!).Order());
+        Assert.All(harvests, h => Assert.Equal((Day(0), "alex"), ((string)h!["pickedOn"]!, (string)h["pickedBy"]!)));
+    }
+
+    [Fact]
+    public async Task Planted_and_finished_offline_shows_on_the_garden_and_is_sent()
+    {
+        var (foyer, api, page, planting) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = api;
+        await page.Context.SetOfflineAsync(true);
+        await GoAsync(foyer, page, "plantings/new");
+        await page.GetByLabel("What").SelectOptionAsync("Basil");
+        await page.GetByLabel("Where").SelectOptionAsync("Back fence");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync(new Regex("Planted: Basil\\s*waiting to send"));
+        await GoAsync(foyer, page, "plantings/" + planting);
+        await page.GetByLabel("Went well").CheckAsync();
+        await Button(page, "Finish").ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("Finished, waiting to send");
+        await BackAsync(page);
+        Assert.Equal("Basil", (string)Assert.Single((await ReadAsync(api, "plantings?growing=true"))["plantings"]!.AsArray())!["plantName"]!);
+    }
+
+    [Fact]
+    public async Task Signing_out_takes_the_saved_garden_with_it()
+    {
+        var (foyer, api, page, _) = await StartAsync();
+        await using var __ = foyer;
+        using var ___ = api;
+        await page.Locator("#me > summary").ClickAsync();
+        await Button(page, "Sign out").ClickAsync();
+        await Expect(page.Locator("input[name=username]")).ToBeVisibleAsync();
+        await page.Context.SetOfflineAsync(true);
+        await GoAsync(foyer, page, "garden");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("You're offline");
+    }
+}
