@@ -51,7 +51,7 @@ public class PlanModelTests
     private static PlanModel Ranged(PlanRange? range, DateOnly today, bool earlier = false)
     {
         var week = new Week { WeekStart = PlanModel.WeekOf(today) };
-        var days = PlanRanges.WeeksOf(range ?? PlanRange.Week, today).SelectMany(w => PlanView.DaysOf(new Week { WeekStart = PlanModel.WeekOf(w) }));
+        var days = PlanRanges.WeeksOf(range ?? PlanRange.Week, today, PlanWays.Usual).SelectMany(w => PlanView.DaysOf(new Week { WeekStart = PlanModel.WeekOf(w) }));
         return Build(week, today) with { Range = range, Earlier = earlier, Days = [.. days] };
     }
 
@@ -68,7 +68,7 @@ public class PlanModelTests
         var on = DateOnly.Parse(today, System.Globalization.CultureInfo.InvariantCulture);
         var model = Ranged(range, on);
 
-        Assert.Equal(weeks, PlanRanges.WeeksOf(range, on).Count);
+        Assert.Equal(weeks, PlanRanges.WeeksOf(range, on, PlanWays.Usual).Count);
         Assert.Equal(from, model.ShownDays[0].DateText);
         Assert.Equal(to, model.ShownDays[^1].DateText);
         Assert.InRange(model.PastDays.Count, 0, 2);

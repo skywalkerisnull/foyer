@@ -14,12 +14,9 @@ namespace Mise.Server.Cooking;
 /// Reads and guards cook sessions. Every change to a session runs in one transaction that starts with
 /// <see cref="BumpAsync"/>, whose row lock serialises concurrent cooks; reads re-plan through <see cref="CookPlanner"/>.
 /// </summary>
-public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, TimeProvider clock)
+public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, TimeProvider clock, ISettings settings)
 {
     public const string FinishedMessage = "This cook session has finished.";
-
-    /// <summary>Sessions started longer ago than this leave the list (they still open by id).</summary>
-    public static readonly TimeSpan ListedFor = TimeSpan.FromHours(24);
 
     /// <summary>A session id from a request, or NOT_FOUND.</summary>
     public static Guid ParseId(string id) => Guid.TryParse(id, out var g) ? g : throw RpcErrors.NotFound("Cook session");
@@ -72,10 +69,10 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
         return Plan(session, await SourcesAsync([session], ct), clock.GetUtcNow());
     }
 
-    /// <summary>Active sessions started in the last <see cref="ListedFor"/>, newest first.</summary>
+    /// <summary>Active sessions started lately, newest first: how lately is the home's setting. Older ones still open by id.</summary>
     public async Task<IReadOnlyList<CookSession>> ListActiveAsync(CancellationToken ct)
     {
-        var since = clock.GetUtcNow() - ListedFor;
+        var since = clock.GetUtcNow() - TimeSpan.FromHours(settings.Get(MiseSettings.CooksListed));
         var sessions = await db.CookSessions.AsNoTracking()
             .Where(s => s.State == CookSessionEntity.Active && s.CreatedAt >= since)
             .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)

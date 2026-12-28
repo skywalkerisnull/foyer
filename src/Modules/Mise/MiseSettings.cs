@@ -1,0 +1,141 @@
+using Mise.Server.Auth;
+using Mise.Server.Coles;
+
+namespace Mise.Server;
+
+/// <summary>
+/// What a home, a person, a screen or whoever runs Foyer may set of Mise (ADR-0019). Read them each time, never into a constant.
+/// Not here, as they're for safety: how long leftovers keep in the fridge, how long meat may sit out, and a roast's probe temperatures.
+/// </summary>
+public static class MiseSettings
+{
+    private const string Planning = "Planning meals", Leftovers = "Leftovers and the freezer", Recipes = "Recipes and serves", Shopping = "Shopping", Timers = "Timers and cooking", Running = "Limits";
+
+    public static readonly Setting<bool> Coles = Setting.Flag("mise.coles", ColesOptions.Section + ":" + nameof(ColesOptions.Enabled), "Coles", "Sends the shopping list to your Coles trolley, and finds products there.", on: false);
+
+    // Planning meals
+
+    /// <summary>The device's cookie is the one it had before this was a setting.</summary>
+    public static readonly Setting<string> PlanRange = Everyones(Setting.Choice("mise.plan_range", "Mise:PlanRange", "Days the plan opens on", "A rolling week moves along with today. Each screen remembers its own once somebody chooses there.",
+        "rolling", [("rolling", "Rolling week"), ("week", "This week"), ("fortnight", "Two weeks")])) with { Lowest = SettingLevel.Device, Cookie = Web.PlanRanges.CookieName, Group = Planning, Everyday = true };
+
+    public static readonly Setting<int> DaysBack = Own(Setting.Number("mise.plan_days_back", "Mise:PlanDaysBack", "Past days on the plan", "How many days before today are shown.", 2, 0, 6)) with { Measure = "days", Group = Planning };
+
+    public static readonly Setting<int> DaysShown = Own(Setting.Number("mise.plan_days_shown", "Mise:PlanDaysShown", "Days in a rolling week", "Past days, today and the days after. Today is always there.", 7, 5, 14)) with { Measure = "days", Group = Planning };
+
+    public static readonly Setting<int> WeeksToJump = Homes(Setting.Number("mise.weeks_to_jump", "Mise:WeeksToJump", "Weeks to jump to", "How many weeks ahead “Week of…” lists, on the plan and the shopping list.", 4, 1, 12)) with { Measure = "weeks", Group = Planning };
+
+    public static readonly Setting<int> WeeksAhead = Homes(Setting.Number("mise.weeks_ahead", "Mise:WeeksAhead", "Weeks one meal can be planned ahead", "How far on “Which days?” goes when a meal is planned.", 3, 1, 12)) with { Measure = "weeks", Group = Planning };
+
+    public static readonly Setting<bool> SnacksAlways = Homes(Setting.Flag("mise.snacks_always", "Mise:SnacksAlways", "Always show snacks", "Off, snacks are on the plan only once something is in them.", on: false)) with { Group = Planning };
+
+    public static readonly Setting<bool> SupperAlways = Homes(Setting.Flag("mise.supper_always", "Mise:SupperAlways", "Always show supper", "Off, supper is on the plan only once something is in it.", on: false)) with { Group = Planning };
+
+    public static readonly Setting<string> NewMealSlot = Own(Setting.Choice("mise.new_meal_slot", "Mise:NewMealSlot", "Meal to start with", "What a meal is planned for when you haven't said which.",
+        "dinner", [("breakfast", "Breakfast"), ("lunch", "Lunch"), ("snacks", "Snacks"), ("dinner", "Dinner"), ("supper", "Supper")])) with { Group = Planning };
+
+    public static readonly Setting<string> WhichDaysSlots = Homes(Setting.Choice("mise.which_days_slots", "Mise:WhichDaysSlots", "Meals under “Which days?”", "What one meal can be planned for on several days. The one you opened is always there.",
+        "lunch,dinner", [("dinner", "Dinner"), ("lunch,dinner", "Lunch and dinner"), ("breakfast,lunch,dinner", "Breakfast, lunch and dinner"), ("breakfast,lunch,snacks,dinner,supper", "Every meal")])) with { Group = Planning };
+
+    public static readonly Setting<int> MostDaysAtOnce = Homes(Setting.Number("mise.most_days_at_once", "Mise:MostDaysAtOnce", "Days one meal can be planned on at once", "The most that can be ticked under “Which days?”.", 14, 7, 28)) with { Measure = "days", Group = Planning };
+
+    public static readonly Setting<int> FreeNightReach = Homes(Setting.Number("mise.free_night_reach", "Mise:FreeNightReach", "How far to look for a free night", "When a swap would send a meal to a night that's gone, it goes to the next free one.", 14, 7, 28)) with { Measure = "days", Group = Planning };
+
+    // Leftovers and the freezer
+
+    /// <summary>It can only be made shorter. The flag after <see cref="Plans.LeftoversRules.FridgeDays"/> is food safety, and nobody's to set.</summary>
+    public static readonly Setting<int> LeftoversLatest = Homes(Setting.Number("mise.leftovers_latest", "Mise:LeftoversLatest", "Latest leftovers after a meal", "Past 3 days they're still marked to freeze some, whatever this says.", Plans.LeftoversRules.MaxDays, 1, Plans.LeftoversRules.MaxDays))
+        with { Measure = "days", Group = Leftovers };
+
+    public static readonly Setting<int> FreezerStale = Homes(Setting.Number("mise.freezer_stale", "Mise:FreezerStale", "Use frozen meals within", "Older than this, one is marked to eat soon.", 3, 1, 12)) with { Measure = "months", Group = Leftovers };
+
+    public static readonly Setting<int> FreezerOnlyPortions = Homes(Setting.Number("mise.freezer_only_portions", "Mise:FreezerOnlyPortions", "Cooking just for the freezer makes", "What “Portions to freeze” starts at.", 8, 1, 24)) with { Measure = "portions", Group = Leftovers };
+
+    // Recipes and serves
+
+    public static readonly Setting<int> ServesWhenUnknown = Homes(Setting.Number("mise.serves_when_unknown", "Mise:ServesWhenUnknown", "Serves when nobody is named", "For leftovers, takeaway and freezer meals, while nobody is listed under Who eats here.", 4, 1, 12)) with { Measure = "serves", Group = Recipes };
+
+    public static readonly Setting<int> NewRecipeServes = Homes(Setting.Number("mise.new_recipe_serves", "Mise:NewRecipeServes", "A new recipe serves", "And one brought in from a page that doesn't say.", 4, 1, 12)) with { Measure = "serves", Group = Recipes };
+
+    /// <summary>For a child added from now on. Those here keep the portion they have.</summary>
+    public static readonly Setting<string> ChildPortion = Homes(Setting.Choice("mise.child_portion", "Mise:ChildPortion", "A new child's portion", "Beside an adult's. Children already here keep theirs.", "0.75", [("0.5", "Half"), ("0.75", "Three quarters"), ("1", "The same")])) with { Group = Recipes };
+
+    public static readonly Setting<int> NewGuideOven = Homes(Setting.Number("mise.new_guide_oven", "Mise:NewGuideOven", "Oven for a new roasting guide", "What the oven starts at when you add a guide.", 180, 100, 250)) with { Measure = "°C", Group = Recipes };
+
+    // Shopping
+
+    /// <summary>The shopping list's sums alone: recipes stay as they're written.</summary>
+    public static readonly Setting<string> Measures = Setting.Choice("mise.measures", "Mise:Measures", "Spoons and cups", "For working out how many packs to buy. Recipes stay as they're written.", "20", [("20", "Australian: a tablespoon is 20 mL"), ("15", "A tablespoon is 15 mL")]) with { Group = Shopping };
+
+    /// <summary>The device's cookie is the one it had before this was a setting.</summary>
+    public static readonly Setting<string> ShoppingView = Everyones(Setting.Choice("mise.shopping_view", "Mise:ShoppingView", "Shopping list shown as", "Each screen remembers its own once somebody chooses there.", "all", [("all", "All items"), ("meal", "By meal")]))
+        with { Lowest = SettingLevel.Device, Cookie = Web.ShoppingByMeal.CookieName, Needs = null, Group = Shopping, Everyday = true };
+
+    public static readonly Setting<int> ProductsFirst = Homes(Setting.Number("mise.products_first", "Mise:ProductsFirst", "Ingredients without a product, shown first", "The most used of them. The rest are behind “Show all”.", 25, 4, 50)) with { Group = Shopping };
+
+    /// <summary>Kept as a number, and four digits when it's sent.</summary>
+    public static readonly Setting<int> ColesStore = Setting.Number("mise.coles_store", "Mise:ColesStore", "Coles store searched", "Its number, without any noughts in front. Prices and what's stocked are that store's.", 584, 1, 9999) with { Group = Shopping };
+
+    public static readonly Setting<int> ShelfResults = Homes(Setting.Number("mise.shelf_results", "Mise:ShelfResults", "Search results beside the plan", "On a wide screen, under “Add to the week”.", 12, 4, 50)) with { Group = Planning };
+
+    public static readonly Setting<int> ShelfGarden = Homes(Setting.Number("mise.shelf_garden", "Mise:ShelfGarden", "Garden recipes beside the plan", "Those that use what's ready to pick.", 4, 4, 50)) with { Group = Planning };
+
+    // Timers and cooking
+
+    public static readonly Setting<IReadOnlyList<int>> TimerPresets = Own(Setting.Numbers("mise.timer_presets", "Mise:TimerPresets", "Quick timers", "Minutes, one button each. The first eight are shown.", [1, 3, 5, 8, 10, 12, 15, 20], 1, 180))
+        with { Children = true, Measure = "minutes", Group = Timers, Everyday = true };
+
+    public static readonly Setting<int> TimerStartsAt = Homes(Setting.Number("mise.timer_starts_at", "Mise:TimerStartsAt", "A new timer starts at", "Unless the step you're on says how long.", 10, 1, 60)) with { Measure = "minutes", Group = Timers };
+
+    public static readonly Setting<int> TimersListed = Homes(Setting.Number("mise.timers_listed", "Mise:TimersListed", "Keep a done timer listed for", "Unless somebody clears it first.", 12, 1, 72)) with { Measure = "hours", Group = Timers };
+
+    public static readonly Setting<int> CooksListed = Homes(Setting.Number("mise.cooks_listed", "Mise:CooksListed", "Keep an unfinished cook listed for", "From when it was started. After that it still opens from its own link.", 24, 1, 72)) with { Measure = "hours", Group = Timers };
+
+    // Whoever runs Foyer's
+
+    public static readonly Setting<int> MostPacks = Runs(Setting.Number("mise.most_packs", "Mise:MostPacks", "Most of one product sent to Coles", "Asked for more, the trolley gets this many.", 99, 10, 99)) with { Measure = "packs" };
+
+    public static readonly Setting<int> RecipesPage = Runs(Setting.Number("mise.recipes_page", "Mise:RecipesPage", "Recipes in one answer", "When whatever asks doesn't say how many.", 50, 10, 200)) with { Measure = "recipes" };
+
+    public static readonly Setting<int> RecipesPageMost = Runs(Setting.Number("mise.recipes_page_most", "Mise:RecipesPageMost", "Most recipes in one answer", "However many are asked for.", 200, 10, 200)) with { Measure = "recipes" };
+
+    public static readonly Setting<int> ImportSize = Runs(Setting.Size("mise.import_size", "Mise:ImportSize", "Largest page a recipe is brought in from", "A bigger one is refused.", 3 << 20, 1 << 20, 10 << 20));
+
+    public static readonly Setting<int> ImportTags = Runs(Setting.Number("mise.import_tags", "Mise:ImportTags", "Most tags brought in with a recipe", "The first of them are kept.", 20, 0, 50)) with { Measure = "tags" };
+
+    public static readonly Setting<TimeSpan> ImportWait = Runs(Setting.Duration("mise.import_wait", "Mise:ImportWait", "Wait for a recipe's page", "How long another site has to answer.", TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)));
+
+    public static readonly Setting<int> SearchPage = Runs(Setting.Number("mise.coles_search_page", "Mise:ColesSearchPage", "Products asked for at a time", "In each page of a product search.", 100, 20, 100)) with { Measure = "products" };
+
+    public static readonly Setting<int> SearchPages = Runs(Setting.Number("mise.coles_search_pages", "Mise:ColesSearchPages", "Pages of a product search", "The most that are asked for.", 3, 1, 5)) with { Measure = "pages" };
+
+    public static readonly Setting<int> SearchTries = Runs(Setting.Number("mise.coles_search_tries", "Mise:ColesSearchTries", "More tries at a product search", "When the search fails for a moment.", 2, 0, 3)) with { Measure = "tries" };
+
+    public static readonly Setting<TimeSpan> SearchWait = Runs(Setting.Duration("mise.coles_search_wait", "Mise:ColesSearchWait", "Wait for a product search", "How long it has to answer each time it's asked.", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)));
+
+    public static readonly Setting<int> ProductsKept = Runs(Setting.Number("mise.products_kept", "Mise:ProductsKept", "Keep a product search for", "The same words are answered from what was found, without asking again.", 30, 1, 90)) with { Measure = "days" };
+
+    public static readonly Setting<int> NothingKept = Runs(Setting.Number("mise.nothing_kept", "Mise:NothingKept", "Keep a search that found nothing for", "Then the same words are asked for again.", 1, 1, 90)) with { Measure = "days" };
+
+    public static IReadOnlyList<Setting> All { get; } =
+    [
+        Coles, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
+        LeftoversLatest, FreezerStale, FreezerOnlyPortions, ServesWhenUnknown, NewRecipeServes, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
+        TimerPresets, TimerStartsAt, TimersListed, CooksListed,
+        MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
+    ];
+
+    /// <summary>What it is until somebody says otherwise.</summary>
+    public static T Usually<T>(this Setting<T> setting) => setting.Of(setting.Usual);
+
+    /// <summary>For whoever is asking on what they're asking with; the home's where nobody is.</summary>
+    public static T Get<T>(this ISettings settings, Setting<T> setting, HttpContext? http) => settings.Get(setting, http is null ? Whom.Home : Whom.Asking(http));
+
+    // The home's, by whoever plans the meals.
+    private static Setting<T> Homes<T>(Setting<T> setting) => setting with { Needs = MisePolicies.Plan };
+    // And an adult's own.
+    private static Setting<T> Own<T>(Setting<T> setting) => setting with { Needs = MisePolicies.Plan, Lowest = SettingLevel.Person };
+    // And a child's or a guest's.
+    private static Setting<T> Everyones<T>(Setting<T> setting) => setting with { Needs = null, Lowest = SettingLevel.Person, Children = true, Guests = true };
+    private static Setting<T> Runs<T>(Setting<T> setting) => setting with { Highest = SettingLevel.Platform, Lowest = SettingLevel.Platform, Group = Running };
+}

@@ -39,8 +39,8 @@
                 <Actions>
                     @if (Model.CanPlan)
                     {
-                        <Button Href="@Model.AddUrl(Model.Start)" Size="UiSize.Lg" Block="true" Icon="IconName.Plus"
-                                data-panel hx-get="@Model.AddFragmentUrl(Model.Start)" hx-target="#panel-host" hx-swap="innerHTML">Plan Saturday</Button>
+                        <Button Href="@Model.AddUrl(Model.Start, Model.Ways.NewMeal)" Size="UiSize.Lg" Block="true" Icon="IconName.Plus"
+                                data-panel hx-get="@Model.AddFragmentUrl(Model.Start, Model.Ways.NewMeal)" hx-target="#panel-host" hx-swap="innerHTML">Plan Saturday</Button>
                     }
                 </Actions>
             </EmptyState>

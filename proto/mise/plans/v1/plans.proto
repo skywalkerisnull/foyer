@@ -51,7 +51,7 @@ service MealPlanService {
   // A recipe cooked once: the earliest day and slot is a RECIPE meal and every later one is
   // LEFTOVERS of it, so the shopping list buys for every day once (that meal's servings plus each
   // leftovers day's, plus extra_to_freeze). Leftovers follow their usual rules: after the cooking
-  // day, at most 6 days on (INVALID_ARGUMENT otherwise), flagged leftovers_past_fridge after 3.
+  // day, at most 6 days on, or fewer by mise.leftovers_latest (INVALID_ARGUMENT otherwise), flagged leftovers_past_fridge after 3.
   // A recipe cooked each time: a RECIPE meal on every day, each bought for. Unspecified cooking
   // follows the recipe's batchable flag.
   //
@@ -153,7 +153,7 @@ service MealPlanService {
   // meal moved into a slot with open options closes that vote. Each moved meal stays on its
   // shopping list if that week was shopped, otherwise it moves to its new week's list. reason
   // records why ("Didn't happen"). Refused (FAILED_PRECONDITION) if any leftovers would end up
-  // outside 1 to 6 days after their meal.
+  // outside 1 to 6 days (or fewer, by mise.leftovers_latest) after their meal.
   rpc MoveMealEntry(MoveMealEntryRequest) returns (MoveMealEntryResponse) {
     option (google.api.http) = {
       post: "/v1/meal-entries/{id}:move"
@@ -374,7 +374,7 @@ message MealEntry {
   // always set on output.
   MealKind kind = 14;
   // The planned meal these are the leftovers of, for a LEFTOVERS meal. It must be a PLANNED
-  // RECIPE meal 1 to 6 days earlier, in any week; more than 3 days on, some portions should be
+  // RECIPE meal 1 to 6 days earlier (or fewer, by mise.leftovers_latest), in any week; more than 3 days on, some portions should be
   // frozen (see leftovers_past_fridge). A leftovers meal's servings
   // (default 4) are added to that meal's on the shopping list once the leftovers are planned.
   string leftovers_of_entry_id = 15;

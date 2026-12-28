@@ -79,7 +79,7 @@
     protected override void OnParametersSet()
     {
         weeks = [.. Model.ShownDays.Chunk(7)];
-        shown = [.. PlanView.Shown(Model.ShownDays)];
+        shown = [.. PlanView.Shown(Model.Ways, Model.ShownDays)];
     }
 
     private static string Short(DateOnly date) => date.ToString("ddd", Au);

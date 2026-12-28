@@ -1,0 +1,103 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Foyer.Tests;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Mise.Server.Data;
+
+namespace Mise.IntegrationTests;
+
+/// <summary>The API heeds Mise's settings. They're said in a server's files here, so the household the other tests share isn't changed.</summary>
+[Collection(MiseCollection.Third)]
+public class SettingsApiTests(MiseFixture fixture)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private readonly string tag = Guid.NewGuid().ToString("N")[..8];
+
+    private WebApplicationFactory<Program> With(params (string Key, string Value)[] files) => fixture.Factory.WithWebHostBuilder(b => { foreach (var (key, value) in files) b.UseSetting(key, value); });
+
+    private async Task<HttpClient> ParentAsync(params (string Key, string Value)[] files)
+    {
+        var client = With(files).CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Authorization = new("Bearer", await fixture.TokenForAsync("parent"));
+        return client;
+    }
+
+    private static async Task<JsonNode> ReadAsync(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode}: {text}");
+        return JsonNode.Parse(text)!;
+    }
+
+    private static async Task<string> MadeAsync(HttpClient parent, string what, object body) => (string)(await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/{what}", body, Ct)))["id"]!;
+
+    [Fact]
+    [Setting("mise.recipes_page")]
+    [Setting("mise.recipes_page_most")]
+    public async Task An_answer_has_as_many_recipes_as_was_chosen()
+    {
+        var parent = await ParentAsync(("Mise:RecipesPage", "10"), ("Mise:RecipesPageMost", "11"));
+        for (var i = 0; i < 12; i++) await MadeAsync(parent, "recipes", new { title = $"Pie {tag} {i}", servings = 4 });
+        async Task<int> CountAsync(string more) => (await ReadAsync(await parent.GetAsync($"/mise/v1/recipes?query={tag}{more}", Ct)))["recipes"]!.AsArray().Count;
+        Assert.Equal((10, 11, 3), (await CountAsync(""), await CountAsync("&pageSize=50"), await CountAsync("&pageSize=3")));
+    }
+
+    [Fact]
+    [Setting("mise.leftovers_latest")]
+    public async Task Leftovers_are_refused_later_than_the_home_chose()
+    {
+        var parent = await ParentAsync(("Mise:LeftoversLatest", "2"));
+        var recipe = await MadeAsync(parent, "recipes", new { title = $"Roast {tag}", servings = 4 });
+        var roast = await MadeAsync(parent, "meal-entries", new { date = "2061-01-03", slot = "MEAL_SLOT_DINNER", recipeId = recipe });
+        Task<HttpResponseMessage> LeftoversAsync(HttpClient who, string date) => who.PostAsJsonAsync("/mise/v1/meal-entries", new { date, slot = "MEAL_SLOT_LUNCH", leftoversOfEntryId = roast }, Ct);
+        await ReadAsync(await LeftoversAsync(parent, "2061-01-05"));
+        var late = await LeftoversAsync(parent, "2061-01-06");
+        Assert.Equal(HttpStatusCode.BadRequest, late.StatusCode);
+        Assert.Contains("more than 2 days", await late.Content.ReadAsStringAsync(Ct));
+        // A home that hasn't chosen still has them.
+        await ReadAsync(await LeftoversAsync(await fixture.ApiClientAsync("parent"), "2061-01-06"));
+    }
+
+    [Fact]
+    [Setting("mise.freezer_stale")]
+    public async Task A_frozen_meal_is_marked_old_when_the_home_says()
+    {
+        var parent = await ParentAsync(("Mise:FreezerStale", "1"));
+        var soup = await MadeAsync(parent, "freezer-batches", new { name = $"Soup {tag}", portions = 2, frozenOn = DateTime.UtcNow.AddDays(-45).ToString("yyyy-MM-dd") });
+        async Task<bool> StaleAsync(HttpClient who) =>
+            (bool?)(await ReadAsync(await who.GetAsync("/mise/v1/freezer-batches", Ct)))["batches"]!.AsArray().Single(b => (string)b!["id"]! == soup)!["stale"] ?? false;
+        Assert.Equal((true, false), (await StaleAsync(parent), await StaleAsync(await fixture.ApiClientAsync("parent"))));
+    }
+
+    [Fact]
+    [Setting("mise.cooks_listed")]
+    public async Task An_unfinished_cook_is_listed_as_long_as_was_chosen()
+    {
+        var parent = await ParentAsync(("Mise:CooksListed", "2"));
+        var recipe = await MadeAsync(parent, "recipes", new { title = $"Stew {tag}", servings = 4, steps = new[] { "Stir." } });
+        var cook = await MadeAsync(parent, "cook-sessions", new { recipeId = recipe });
+        using (var scope = fixture.Factory.Services.CreateScope())
+        {
+            var started = DateTimeOffset.UtcNow.AddHours(-3);
+            await scope.ServiceProvider.GetRequiredService<MiseDbContext>().CookSessions.Where(s => s.Id == Guid.Parse(cook)).ExecuteUpdateAsync(s => s.SetProperty(c => c.CreatedAt, started), Ct);
+        }
+
+        async Task<bool> ListedAsync(HttpClient who) => (await who.GetStringAsync("/mise/v1/cook-sessions", Ct)).Contains(cook, StringComparison.Ordinal);
+        Assert.Equal((false, true), (await ListedAsync(parent), await ListedAsync(await fixture.ApiClientAsync("parent"))));
+    }
+
+    [Fact]
+    [Setting("mise.products_first")]
+    public async Task The_products_page_starts_with_as_many_as_was_chosen()
+    {
+        await MadeAsync(await fixture.ApiClientAsync("parent"), "recipes", new { title = $"Salad {tag}", servings = 4, ingredients = Enumerable.Range(0, 6).Select(i => new { name = $"leaf {tag}{i}" }) });
+        var pages = await fixture.PageClientAsync("settings-parent", With(("Mise:ProductsFirst", "4")));
+        async Task<int> RowsAsync(string more) => (await pages.GetStringAsync("/mise/products?view=needs" + more, Ct)).Split("data-unlinked=").Length - 1;
+        Assert.Equal(4, await RowsAsync(""));
+        Assert.True(await RowsAsync("&all=true") >= 6);
+    }
+}

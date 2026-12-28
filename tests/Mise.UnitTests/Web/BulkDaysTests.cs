@@ -44,10 +44,10 @@ public class BulkDaysTests
     [Fact]
     public void The_picker_steps_up_to_three_weeks_ahead_and_never_back_past_the_day_opened()
     {
-        Assert.Equal(Saturday.AddDays(7), BulkDays.StepWeek(BulkDays.NextWeek, Saturday, Saturday));
-        Assert.Equal(Saturday, BulkDays.StepWeek(BulkDays.PreviousWeek, Saturday, Saturday));
-        Assert.Equal(Saturday.AddDays(21), BulkDays.StepWeek(BulkDays.NextWeek, Saturday.AddDays(21), Saturday));
-        Assert.Equal(Saturday.AddDays(7), BulkDays.Clamp(Saturday.AddDays(9), Saturday));
+        Assert.Equal(Saturday.AddDays(7), BulkDays.StepWeek(BulkDays.NextWeek, Saturday, Saturday, 3));
+        Assert.Equal(Saturday, BulkDays.StepWeek(BulkDays.PreviousWeek, Saturday, Saturday, 3));
+        Assert.Equal(Saturday.AddDays(21), BulkDays.StepWeek(BulkDays.NextWeek, Saturday.AddDays(21), Saturday, 3));
+        Assert.Equal(Saturday.AddDays(7), BulkDays.Clamp(Saturday.AddDays(9), Saturday, 3));
     }
 
     [Fact]

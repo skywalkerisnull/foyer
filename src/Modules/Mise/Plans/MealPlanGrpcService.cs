@@ -16,7 +16,7 @@ namespace Mise.Server.Plans;
 
 /// <summary>Hand-written handlers behind the generated <c>MealPlanService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IConfiguration configuration, IOptionsSnapshot<ColesOptions> coles, PersonDirectory people, MealServings servings, MealCooking cooking,
+public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IConfiguration configuration, IOptionsSnapshot<ColesOptions> coles, PersonDirectory people, MealServings servings, MealCooking cooking, ISettings settings,
     Notifications.NotificationQueue notices, Notifications.Listeners listeners) : MealPlanService.MealPlanServiceBase
 {
     private const short Planned = (short)MealEntryStatus.Planned;
@@ -182,7 +182,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         {
             // Locked so the meal can't be removed while its leftovers are being added.
             var source = await LockAsync(sourceId, ct) ?? throw RpcErrors.Invalid("leftovers_of_entry_id", NoSuchMeal);
-            if (LeftoversRules.CheckSource((MealKind)source.Kind, (MealEntryStatus)source.Status, source.Date, date) is { } problem)
+            if (LeftoversRules.CheckSource((MealKind)source.Kind, (MealEntryStatus)source.Status, source.Date, date, settings.Get(MiseSettings.LeftoversLatest)) is { } problem)
             {
                 throw RpcErrors.Invalid("leftovers_of_entry_id", problem);
             }
@@ -266,7 +266,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         }
 
         var ordered = MealBatches.Order(days);
-        if (!errors.ContainsKey("days") && MealBatches.CheckDays(ordered) is { } dayProblem) errors["days"] = dayProblem;
+        if (!errors.ContainsKey("days") && MealBatches.CheckDays(ordered, settings.Get(MiseSettings.MostDaysAtOnce)) is { } dayProblem) errors["days"] = dayProblem;
         if (request.Cooking is not (BatchCooking.Unspecified or BatchCooking.CookOnce or BatchCooking.EachTime)) errors["cooking"] = "Say whether to cook once or each time.";
         if (request.Servings is < 0 or > 100) errors["servings"] = "Servings must be between 1 and 100.";
         if (request.ExtraToFreeze is < 0 or > 100) errors["extra_to_freeze"] = "Extra to freeze must be between 0 and 100.";
@@ -306,7 +306,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
                 ?? throw RpcErrors.Invalid("recipe_id", "That recipe doesn't exist.");
             var cookOnce = request.Cooking == BatchCooking.CookOnce || (request.Cooking == BatchCooking.Unspecified && recipe.Batchable);
             cooking = cookOnce ? BatchCooking.CookOnce : BatchCooking.EachTime;
-            if (cookOnce && MealBatches.CookOnceProblem(ordered) is { } problem) throw RpcErrors.Invalid("days", problem);
+            if (cookOnce && MealBatches.CookOnceProblem(ordered, settings.Get(MiseSettings.LeftoversLatest)) is { } problem) throw RpcErrors.Invalid("days", problem);
 
             MealEntryEntity? cooked = null;
             foreach (var day in MealBatches.Plan(MealKind.Recipe, cookOnce, ordered))
@@ -497,7 +497,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
             var source = entry.LeftoversOfEntryId is { } sourceId ? await LockAsync(sourceId, context.CancellationToken) : null;
             var problem = source is null
                 ? "The meal these leftovers came from isn't on the plan any more."
-                : LeftoversRules.CheckSource((MealKind)source.Kind, (MealEntryStatus)source.Status, source.Date, entry.Date);
+                : LeftoversRules.CheckSource((MealKind)source.Kind, (MealEntryStatus)source.Status, source.Date, entry.Date, settings.Get(MiseSettings.LeftoversLatest));
             if (problem is not null) throw RpcErrors.FailedPrecondition(problem);
         }
 
@@ -640,7 +640,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
             var recipe = source.ToContract();
             return new ShoppingListBuilder.PlannedRecipe(recipe.Title, recipe.Servings, servingsToBuy[m.Id], recipe.Ingredients, m.Id.ToString(), source.Id,
                 m.Recipe is null ? null : IngredientPicking.Load(m.Picks));
-        }), products);
+        }), products, Products.ProductPacks.Tablespoon(settings.Get(MiseSettings.Measures)));
 
         var list = new ShoppingList { WeekStart = Weeks.ToText(start) };
         var me = Caller(context).Subject;
@@ -669,7 +669,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         {
             var sent = await db.ColesSends.AsNoTracking().Where(s => s.WeekStart == start).OrderBy(s => s.Name).ThenBy(s => s.Stockcode)
                 .Select(s => new ColesTrolleyLine { Stockcode = s.Stockcode, Name = s.Name, Quantity = s.Quantity }).ToListAsync(ct);
-            list.ColesTrolley = ColesTrolleyLink.Build(list.Items, sent);
+            list.ColesTrolley = ColesTrolleyLink.Build(list.Items, sent, settings.Get(MiseSettings.MostPacks, Whom.Platform));
         }
 
         return list;
@@ -746,7 +746,8 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         if (locked.WithEntryId is not null) throw RpcErrors.FailedPrecondition("It moves with the meal it's part of: move that instead.");
         var today = Weeks.Today(clock, configuration);
         var from = Min(Min(locked.Date, toDate), today).AddDays(-LeftoversRules.MaxDays);
-        var until = Max(Max(locked.Date, toDate), today).AddDays(21);
+        var (latest, nights) = (settings.Get(MiseSettings.LeftoversLatest), settings.Get(MiseSettings.FreeNightReach));
+        var until = Max(Max(locked.Date, toDate), today).AddDays(nights + 7);
         var rows = await db.MealEntries
             .Where(m => m.Date >= from && m.Date <= until && m.Status != Skipped)
             .ToListAsync(ct);
@@ -757,7 +758,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         MovePlan plan;
         try
         {
-            plan = MovePlanner.Plan(id, toDate, request.Slot, request.Swap, items, today, rows.ToDictionary(r => r.Id, r => r.Title));
+            plan = MovePlanner.Plan(id, toDate, request.Slot, request.Swap, items, today, latest, nights, rows.ToDictionary(r => r.Id, r => r.Title));
         }
         catch (MoveRefusedException refused)
         {
@@ -767,7 +768,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         // The day a move takes a meal to is another time to start it. One brought forward may still need thawing; one put off is told of again.
         var (moved, putOff) = (new List<Guid>(), new List<Guid>());
         plan = plan with { Moves = [.. plan.Moves.SelectMany(m => dishes[m.Id].Select(d => new Relocation(d.Id, m.Date, m.Slot)).Prepend(m))] };
-        CheckDishLeftovers(rows, plan.Moves);
+        CheckDishLeftovers(rows, plan.Moves, latest);
         if (plan.Moves.Count > 0)
         {
             var byId = rows.ToDictionary(r => r.Id);
@@ -818,8 +819,8 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         return new MoveMealEntryResponse { Entry = await ContractAsync(await LoadAsync(id, ct), Caller(context).Subject, ct) };
     }
 
-    /// <summary>Refuses a move that would leave a dish's leftovers (or a dish that is leftovers) outside their 1 to 6 days.</summary>
-    private static void CheckDishLeftovers(List<MealEntryEntity> rows, IReadOnlyList<Relocation> moves)
+    /// <summary>Refuses a move that would leave a dish's leftovers (or a dish that is leftovers) too long after their meal.</summary>
+    private static void CheckDishLeftovers(List<MealEntryEntity> rows, IReadOnlyList<Relocation> moves, int latest)
     {
         var byId = rows.ToDictionary(r => r.Id);
         var moved = moves.ToDictionary(m => m.Id, m => m.Date);
@@ -829,9 +830,10 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
             if (row.WithEntryId is null && source.WithEntryId is null) continue; // the planner's to check
             if (!moved.ContainsKey(row.Id) && !moved.ContainsKey(sourceId)) continue;
             if (LeftoversRules.CheckSource((MealKind)source.Kind, (MealEntryStatus)source.Status, moved.GetValueOrDefault(sourceId, source.Date),
-                    moved.GetValueOrDefault(row.Id, row.Date)) is not null)
+                    moved.GetValueOrDefault(row.Id, row.Date), LeftoversRules.OrAsFar(latest, source.Date, row.Date)) is not null)
             {
-                throw RpcErrors.FailedPrecondition($"{row.Title}: {char.ToLowerInvariant(MovePlanner.LeftoversWindow[0])}{MovePlanner.LeftoversWindow[1..]}");
+                var why = LeftoversRules.Window(latest);
+                throw RpcErrors.FailedPrecondition($"{row.Title}: {char.ToLowerInvariant(why[0])}{why[1..]}");
             }
         }
     }

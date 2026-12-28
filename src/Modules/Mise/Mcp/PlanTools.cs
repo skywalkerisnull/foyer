@@ -48,7 +48,7 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
         string? recipeId = null,
         [Description("A batch from list_freezer; its portions are taken at once.")] string? freezerBatchId = null,
         [Description("A place from list_takeaway_places.")] string? takeawayPlaceId = null,
-        [Description("A planned recipe meal 1 to 6 days earlier; the shopping list then buys enough for both.")] string? leftoversOfMealId = null,
+        [Description("A planned recipe meal 1 to 6 days earlier, or fewer if the home chose so; the shopping list then buys enough for both.")] string? leftoversOfMealId = null,
         [Description("Leave out to work it out from who's eating.")] int servings = 0,
         [Description("Extra portions of a recipe to cook and freeze.")] int extraToFreeze = 0,
         [Description("Who's eating, as person ids. Leave out for everyone home.")] string[]? eaterIds = null,

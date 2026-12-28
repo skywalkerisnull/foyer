@@ -1,5 +1,6 @@
 @inject TimeProvider Clock
 @inject IConfiguration Configuration
+@inject ISettings Settings
 
 <div id="freezer-list">
     @if (Error is not null) { <Alert Tone="AlertTone.Error">@Error</Alert> }
@@ -24,7 +25,7 @@
                         <span class="row__sub item-sources">@PlanView.Frozen(b.FrozenOn, today)@(b.Note.Length > 0 ? " · " + b.Note : "")</span>
                         @if (b.Stale && Weeks.TryParse(b.FrozenOn, out var frozen))
                         {
-                            <Chip Variant="ChipVariant.Warn" Icon="IconName.Warning" title="@($"Frozen more than {FreezerGrpcService.StaleAfterMonths} months ago: eat soon")">@PlanView.Age(frozen, today)</Chip>
+                            <Chip Variant="ChipVariant.Warn" Icon="IconName.Warning" title="@($"Frozen more than {(Settings.Get(MiseSettings.FreezerStale) is > 1 and var months ? $"{months} months" : "a month")} ago: eat soon")">@PlanView.Age(frozen, today)</Chip>
                         }
                         @if (CanEdit)
                         {
