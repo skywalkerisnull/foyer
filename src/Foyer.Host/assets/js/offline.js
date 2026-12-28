@@ -195,8 +195,8 @@
       if (!(await live('/health/live')).response.ok) return;
       for (const sender of senders) await sender.send();
       stuck = !(await sendChanges());
-      // Nothing went but what's kept: the page has no news to load again for.
-      if (!parts && !stuck && list(OUTBOX).length === before) some = false;
+      // Nothing went, so the page has no news to load again for: it would only find the same waiting, and load again.
+      if (!parts && list(OUTBOX).length === before) some = false;
       offline = false;
       bar();
       // What was sent isn't on the kept pages yet, however lately they were saved.
