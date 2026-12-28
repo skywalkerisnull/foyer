@@ -270,7 +270,7 @@ public sealed class ReportPlanTests
 
         static DateOnly Day(int number) => new DateOnly(2026, 9, 1).AddDays(number);
         static int Number(DateOnly day) => day.DayNumber - new DateOnly(2026, 9, 1).DayNumber;
-        
+
         static Dictionary<(HoldingEntryKind, DateOnly, long), int> Counted(IEnumerable<(HoldingEntryKind, DateOnly, long)> keys) => keys.GroupBy(k => k).OrderBy(g => g.Key).ToDictionary(g => g.Key, g => g.Count());
         static (HoldingEntryKind, DateOnly, long) Key(object of) => of is ReportTrade t ? (Movement.Of(t.Movement, NoAnswers)!.Value, t.Date, t.UnitsE8) : of is HoldingEntryEntity e ? (e.Kind, e.Date, e.UnitsE8) : default;
     }

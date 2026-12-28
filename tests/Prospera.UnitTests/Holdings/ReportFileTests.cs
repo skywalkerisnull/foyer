@@ -114,7 +114,8 @@ public sealed class ReportFileTests
                 // said in words
             }
 
-            if (watch.ElapsedMilliseconds > 5_000) slow.Add($"{i}: {watch.ElapsedMilliseconds} ms");
+            // One that goes on and on, not one that waits its turn on a busy machine: the slowest takes about a second by itself.
+            if (watch.ElapsedMilliseconds > 30_000) slow.Add($"{i}: {watch.ElapsedMilliseconds} ms");
         }
 
         Assert.True(slow.Count == 0, string.Join(", ", slow));
