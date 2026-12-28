@@ -7,8 +7,7 @@ using Prospera.Server.Web;
 namespace Prospera.IntegrationTests;
 
 /// <summary>The overview counts everything in the household, so each test has a database of its own.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed partial class OverviewPageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private readonly ProsperaFactory host = fixture.OnNewDatabase();
     private Household home = null!;

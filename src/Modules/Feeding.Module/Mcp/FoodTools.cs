@@ -44,7 +44,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
 
     [Rpc("ListAllergens")]
     [McpServerTool(Name = "list_allergens", Title = "Allergens", ReadOnly = true, OpenWorld = false)]
-    [Description("Each allergen, when it or anything made from it was last given, and when it's due again. Never suggest one that's FOOD_STATE_REACTED.")]
+    [Description("Each allergen, when it or anything made from it was last given, and when it's due again. Never suggest one that's FOOD_STATE_REACTED or has named_reacted.")]
     public async Task<string> Allergens(CancellationToken ct)
     {
         var all = await api.AllergensAsync(tell.Zone, ct);

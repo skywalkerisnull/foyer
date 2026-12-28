@@ -7,8 +7,7 @@ using Date = Google.Type.Date;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Money flow through the API and on its page, on Friday 25 December 2026. Each test has a database of its own.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed class FlowTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class FlowTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private ProsperaFactory host = null!;
     private Household home = null!;

@@ -13,11 +13,13 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
     <ProjectReference Include="../Foyer.StandIns/Foyer.StandIns.csproj" />
+    <ProjectReference Include="../../src/Modules/Feeding.Module/Feeding.Module.csproj" />
     <ProjectReference Include="../Foyer.Chores/Foyer.Chores.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Support/MockGateway.cs" Link="MockGateway.cs" />
   </ItemGroup>
 </Project>

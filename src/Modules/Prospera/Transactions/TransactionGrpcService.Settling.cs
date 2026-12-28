@@ -39,20 +39,26 @@ public sealed partial class TransactionGrpcService
             .OrderByDescending(p => p.Row.Date).ThenByDescending(p => p.Row.Id).ToList();
         var owing = open.Count == 0 ? Owing.Nothing : await budgets.OwingAsync(sharing, today, ct);
         var search = await settler.SearchAsync(sharing, [.. open.Take(SearchesMost)], older: false, ct);
+        void Waits(CardPaymentRow payment)
+        {
+            // They come newest first.
+            if (response.WaitingCount++ == 0) response.NewestWaitingId = payment.Row.Id.ToString();
+        }
+
         foreach (var (i, payment) in open.Index())
         {
             // All of it paid back what was owed already, so whether anything is still to be said depends on what fits.
             var explained = owing.PaidBack(payment.Row.Id) >= payment.Row.AmountCents;
             if (i >= SearchesMost || (request.CountOnly && !explained))
             {
-                if (!explained) response.WaitingCount++;
+                if (!explained) Waits(payment);
                 continue;
             }
 
             var found = search(payment);
             var fits = found.FitsOf(payment);
             if (explained && (fits.Count == 0 || fits.Sets.Any(s => s.All(c => c.AlreadyTheirs)))) continue;
-            response.WaitingCount++;
+            Waits(payment);
             if (!request.CountOnly) response.Waiting.Add(ToMessage(sharing, payment, found, fits, owing));
         }
 

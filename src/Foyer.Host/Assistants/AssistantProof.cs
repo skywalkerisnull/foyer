@@ -19,7 +19,7 @@ internal sealed class AssistantProof(IDataProtectionProvider keys, ModuleSet mod
     public const string Weather = "weather";
 
     /// <summary>What an assistant is let use of Foyer's own, each by itself. One that's new is a new row: what someone has agreed to never grows.</summary>
-    public static readonly IReadOnlyList<(string Id, string Name, string About)> Own = [(Home, "Notifications", "Their notifications"), (Weather, "Weather", "The weather at home, and which town that is")];
+    public static readonly IReadOnlyList<(string Id, string Name, string About)> Own = [(Home, "Notifications", "Their notifications, and clearing what needs a look"), (Weather, "Weather", "The weather at home, and which town that is")];
     public static bool IsOwn(string part) => Own.Any(o => o.Id == part);
 
     private static readonly TimeSpan Lasts = TimeSpan.FromSeconds(30);

@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
+using Foyer.Tests;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -51,7 +52,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await PlanUi.PlanAsync(page, fixture.BaseUrl, PlanUi.Today(), "recipe", title);
         plannedTonight.Add(title);
         await page.GotoAsync(fixture.BaseUrl + "/mise/recipes"); // neither the plan nor the list is opened: they're saved anyway
-        await UntilAsync(page,
+        await page.UntilAsync(
             """
             async ([title, week]) => {
               const cache = await caches.open('foyer-pages-v1');
@@ -62,22 +63,6 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
             }
             """, new[] { title, PlanUi.WeekOf(PlanUi.Today()) });
         return (title, mince, onion);
-    }
-
-    /// <summary>Polls an async check (WaitForFunction takes the promise itself as true).</summary>
-    private static async Task UntilAsync(IPage page, string check, object? arg = null)
-    {
-        for (var tries = 0; !await HoldsAsync(); tries++)
-        {
-            Assert.True(tries < 225, "Still not true after 45 seconds: " + check); // a full run is busy: saving the offline copy can take a while
-            await Task.Delay(200, TestContext.Current.CancellationToken);
-        }
-
-        async Task<bool> HoldsAsync()
-        {
-            try { return await page.EvaluateAsync<bool>(check, arg); }
-            catch (PlaywrightException e) when (e.Message.Contains("Execution context was destroyed", StringComparison.Ordinal)) { return false; } // the page is reloading: ask the next one
-        }
     }
 
     private async Task AwayAsync(IPage page) =>
@@ -148,6 +133,52 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await other.GotoAsync(fixture.BaseUrl + "/mise/shopping?view=all");
         await Expect(Item(other, mince)).ToHaveClassAsync(new Regex("checked"));
         await other.Context.CloseAsync();
+        await page.Context.CloseAsync();
+    }
+
+    /// <summary>Mise's records are replaced when it moves in for good. What a phone kept from the trial isn't done to the real plan, and it says so; what was done since is.</summary>
+    [Fact]
+    public async Task What_was_kept_before_mises_records_were_replaced_is_refused_and_said()
+    {
+        var page = await SignInAsync();
+        var (_, mince, onion) = await PlanTonightAsync(page);
+        await AwayAsync(page);
+        await page.GotoAsync(fixture.BaseUrl + "/mise/shopping");
+        await page.EvaluateAsync("foyer.queue('/mise/pantry', [['name', 'from the trial'], ['location', '1']], 'Add from the trial')");
+        await Item(page, mince).GetByRole(AriaRole.Checkbox).ClickAsync();
+        await Expect(Item(page, mince).GetByRole(AriaRole.Checkbox)).ToHaveAttributeAsync("aria-checked", "true");
+
+        await using var db = Npgsql.NpgsqlDataSource.Create(fixture.Database);
+        async Task SayAsync(string what)
+        {
+            await using var command = db.CreateCommand("COMMENT ON SCHEMA mise IS " + what);
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        await page.WaitForTimeoutAsync(50);
+        await SayAsync($"'Replaced {DateTimeOffset.UtcNow:yyyy-MM-ddTHH:mm:ss.fffZ}'");
+        try
+        {
+            await page.WaitForTimeoutAsync(50);
+            await Item(page, onion).GetByRole(AriaRole.Checkbox).ClickAsync();
+            await Expect(Item(page, onion).GetByRole(AriaRole.Checkbox)).ToHaveAttributeAsync("aria-checked", "true");
+            await HomeAsync(page);
+            await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
+            await Expect(page.Locator("html[data-saved]")).ToHaveCountAsync(0);
+            var said = page.Locator("#sync-bar");
+            await Expect(said).ToContainTextAsync("Couldn't save “Add from the trial”. It was done before Mise's records were replaced. If it's still wanted, do it again.");
+            await Expect(said).ToContainTextAsync($"Couldn't save “Have it: {mince}”");
+            await Expect(Item(page, onion)).ToHaveClassAsync(new Regex("checked"));
+            await Expect(Item(page, mince)).Not.ToHaveClassAsync(new Regex("checked"));
+            Assert.Equal("0 0", await page.EvaluateAsync<string>("Object.keys(JSON.parse(localStorage.getItem('mise-ticks') || '{}')).length + ' ' + foyer.waiting().length"));
+            await page.GotoAsync(fixture.BaseUrl + "/mise/pantry");
+            await Expect(page.Locator("main")).Not.ToContainTextAsync("from the trial");
+        }
+        finally
+        {
+            await SayAsync("NULL");
+        }
+
         await page.Context.CloseAsync();
     }
 
@@ -224,7 +255,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.EvaluateAsync("fetch('/mise/_assets/css/mise.css')");
 
         await page.WaitForFunctionAsync("() => window.before === undefined");
-        await UntilAsync(page, "async () => (await caches.keys()).filter(k => k.startsWith('foyer-shell-')).every(k => k.startsWith('foyer-shell-newer-'))");
+        await page.UntilAsync("async () => (await caches.keys()).filter(k => k.startsWith('foyer-shell-')).every(k => k.startsWith('foyer-shell-newer-'))");
 
         // Once, not over and over.
         await page.EvaluateAsync("window.before = true");
@@ -268,11 +299,11 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
     private static Task BackOnlineAsync(IPage page) => page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
 
     /// <summary>Everything has been sent, and the saved page has made way for the real one.</summary>
-    private static Task SentAsync(IPage page) => UntilAsync(page,
+    private static Task SentAsync(IPage page) => page.UntilAsync(
         "() => document.readyState === 'complete' && !document.documentElement.hasAttribute('data-saved') && JSON.parse(localStorage.getItem('foyer.outbox') || '[]').length === 0");
 
     /// <summary>Waits for an address to be saved on the phone (as its content is now, when <paramref name="containing"/> is given).</summary>
-    private static Task SavedAsync(IPage page, string path, string containing = "") => UntilAsync(page,
+    private static Task SavedAsync(IPage page, string path, string containing = "") => page.UntilAsync(
         "async ([path, text]) => { const s = await (await caches.open('foyer-pages-v1')).match(path); return !!s && (await s.text()).includes(text); }", new[] { path, containing });
 
     private static async Task ShotAsync(IPage page, string name)

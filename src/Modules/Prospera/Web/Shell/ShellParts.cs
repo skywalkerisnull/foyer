@@ -22,7 +22,7 @@ internal sealed class ShellAttention(Attention attention) : IAttention
     public string Module => ProsperaModule.Id;
 
     public async Task<IReadOnlyList<Foyer.AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) =>
-        ShellAsker.MayBeTold(user) ? [.. (await attention.ListAsync(ct)).Select(i => new Foyer.AttentionItem(i.Title, i.More ?? "", i.Href, i.Action))] : [];
+        ShellAsker.MayBeTold(user) ? [.. (await attention.ListAsync(ct)).Select(i => new Foyer.AttentionItem(i.Title, i.More ?? "", i.Href, i.Action, i.Occasion))] : [];
 }
 
 /// <summary>The household's own records, from Foyer's search.</summary>

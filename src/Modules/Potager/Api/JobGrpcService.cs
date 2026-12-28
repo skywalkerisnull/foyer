@@ -1,3 +1,4 @@
+using System.Globalization;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -9,13 +10,13 @@ namespace Potager.Api;
 
 /// <summary>The jobs there are today, and their ticks.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners) : JobService.JobServiceBase
+public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier) : JobService.JobServiceBase
 {
     public override async Task<ListJobsResponse> ListJobs(ListJobsRequest request, ServerCallContext context)
     {
         var (today, ct) = (clock.Today, context.CancellationToken);
         var due = await TodaysJobs.DueAsync(db, today, ct);
-        var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing)) } };
+        var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing, j.From)) } };
 
         foreach (var done in await db.JobTicks.AsNoTracking().Include(t => t.Person).Where(t => t.DoneOn == today).OrderBy(t => t.Kind).ThenBy(t => t.About).ToListAsync(ct))
         {
@@ -34,6 +35,7 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         var (key, on) = (await FindAsync(request.Id, context.CancellationToken), On(request.DoneOn));
         var who = await gardeners.WhoAsync(context.User(), context.CancellationToken);
         await db.Database.ExecuteSqlAsync($"INSERT INTO potager.job_ticks (kind, about, done_on, done_by) VALUES ({(short)key.Sort}, {key.About}, {on}, {who}) ON CONFLICT DO NOTHING", context.CancellationToken);
+        if (key.Sort == JobSort.Harvest) await notifier.WithdrawAsync(PotagerModule.Id, Notifications.ReadyNotices.About(key.About.ToString()), ct: CancellationToken.None);
         return new();
     }
 
@@ -68,6 +70,6 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
 
     /// <summary>Planted rather than sown.</summary>
 
-    private static Job ToContract(JobKey key, string title, string detail, bool pressing) =>
-        new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing };
+    private static Job ToContract(JobKey key, string title, string detail, bool pressing, DateOnly? from = null) =>
+        new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing, DueFrom = from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "" };
 }

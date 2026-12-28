@@ -1,28 +1,40 @@
 @using System.Globalization
 @* A plot in HTML, placed in per cents, so words keep their size at any width. charts.js puts what's under a finger in the readout; the table has it all. *@
-<figure class="plot" style="--c1:var(--p@(Of.Colour));--c2:var(--p@(Of.Colour % 3 + 1))">
+<figure class="plot" style="@string.Concat(Of.Colours.Select((c, n) => $"--c{n + 1}:var(--k-{c});"))">
     <figcaption><strong>@Of.Name</strong> <small>@Of.Unit</small>
-        @if (Of.Key.Count > 1)
-        {
-            <span class="key">@foreach (var (name, n) in Of.Key.Select((k, n) => (k, n + 1)))
-            {
-                <span><i class="c@(n)"></i>@name</span>
-            }</span>
-        }
     </figcaption>
     <p class="readout" role="status">@Latest</p>
-    <div class="area" aria-hidden="true">
-        @foreach (var tick in Of.Ticks)
+    <div class="@(Of.Rows > 0 ? "area rows" : "area")" style="@(Of.Rows > 0 ? $"height:{Math.Max(220, Of.Rows * (Of.Rows > 31 ? 8 : 14))}px" : null)" aria-hidden="true">
+        @foreach (var (up, words) in Of.Beside)
+        {
+            <span class="tick" style="bottom:@Of.Up(up)%"><b>@words</b></span>
+        }
+        @foreach (var tick in Of.Rows > 0 ? [] : Of.Ticks)
         {
             <span class="tick" style="bottom:@Of.Up(tick)%"><b>@tick.ToString("#,0.##", CultureInfo.InvariantCulture)</b></span>
         }
         <div class="marks">
+            @if (Of.Band is { } band)
+            {
+                <span class="usual" style="bottom:@Of.Up(band.From)%;top:@Of.Down(band.To)%"></span>
+            }
+            @foreach (var cell in Of.Cells)
+            {
+                <i class="cell c1" data-say="@cell.Say" style="left:@Plot.Percent(cell.Hour / 24d)%;bottom:@Of.Up(cell.Row)%;height:@Plot.Percent(1d / Of.Rows)%;--share:@cell.Share.ToString("0.##", CultureInfo.InvariantCulture)"></i>
+            }
             @if (Of.Slots.Count > 0)
             {
                 @foreach (var slot in Of.Slots)
                 {
-                    <span class="slot" data-say="@slot.Say"><span class="heap">
-                        @if (slot.Values is { } values)
+                    <span class="slot" data-say="@slot.Say"><span class="@(Of.Side ? "heap side" : "heap")">
+                        @if (Of.Side)
+                        {
+                            @foreach (var (value, n) in (slot.Values ?? []).Select((v, n) => (v, n + 1)))
+                            {
+                                <i class="@(value > 0 ? $"c{n}" : "none")" style="height:@Of.Up(value)%"></i>
+                            }
+                        }
+                        else if (slot.Values is { } values)
                         {
                             @for (var n = values.Count; n > 0; n--)
                             {
@@ -40,7 +52,7 @@
                 <svg viewBox="0 0 100 100" preserveAspectRatio="none">
                     @foreach (var line in Of.Lines)
                     {
-                        <polyline class="@(line.Strong ? "curve middle" : "curve")" points="@Corners(line)" />
+                        <polyline class="@(Of.Slots.Count > 0 ? "average" : line.Strong ? "curve middle" : "curve")" points="@Corners(line)" />
                     }
                     @foreach (var line in Of.Measured)
                     {
@@ -58,18 +70,19 @@
             }
             @foreach (var point in Of.Dots)
             {
-                <span class="dot" data-say="@point.Say" style="left:@Plot.Percent(point.Across)%;bottom:@Of.Up(point.Figure)%"></span>
+                <span class="@(point.Kind > 1 ? $"dot c{point.Kind}" : "dot")" data-say="@point.Say" style="left:@Plot.Percent(point.Across)%;bottom:@Of.Up(point.Figure)%@(point.Beside > 0 ? $";translate:{point.Beside * 7}px" : "")"></span>
             }
             @if (Of.Dots.Count == 0)
             {
-                @foreach (var point in Of.Measured.SelectMany(l => l.Points))
+                @foreach (var (point, alone) in Of.Measured.SelectMany(l => l.Points.Select(p => (p, l.Points.Count == 1))))
                 {
-                    <span class="dot quiet" data-say="@point.Say" style="left:@Plot.Percent(point.Across)%;bottom:@Of.Up(point.Figure)%"></span>
+                    // One alone has no line to be seen by.
+                    <span class="@(alone ? "dot" : "dot quiet")" data-say="@point.Say" style="left:@Plot.Percent(point.Across)%;bottom:@Of.Up(point.Figure)%"></span>
                 }
             }
         </div>
     </div>
-    <div class="bottom" aria-hidden="true">@foreach (var (across, words) in Of.Bottom)
+    <div class="@(Of.Rows > 0 ? "bottom rows" : "bottom")" aria-hidden="true">@foreach (var (across, words) in Of.Bottom)
     {
         <span style="left:@Plot.Percent(across)%"><b>@words</b></span>
     }</div>
@@ -77,6 +90,6 @@
 
 @code {
     [Parameter, EditorRequired] public Plot Of { get; set; } = null!;
-    private string Latest => Of.Slots.LastOrDefault(s => s.Values is not null)?.Say ?? Of.Dots.LastOrDefault()?.Say ?? Of.Measured.LastOrDefault()?.Points[^1].Say ?? "";
+    private string Latest => Of.Slots.LastOrDefault(s => s.Values is not null)?.Say ?? Of.Dots.LastOrDefault()?.Say ?? Of.Cells.LastOrDefault()?.Say ?? Of.Measured.LastOrDefault()?.Points[^1].Say ?? "";
     private string Corners(PlotLine line) => string.Join(' ', line.Points.Select(p => FormattableString.Invariant($"{p.Across * 100:0.##},{(1 - (p.Figure - Of.From) / (Of.To - Of.From)) * 100:0.##}")));
 }

@@ -1,18 +1,30 @@
 @inject Household Home
-@* Whether it may be given, in words and a shape as well as a colour. *@
-<small class="state" data-medicine="@Of.Id" data-at="@Home.ServerTime">
-    @if (Of.Status.State == Feeding.Contracts.V1.MedicineState.Safe)
-    {
-        <Icon Name="check" /><span>May be given now</span>
-    }
-    else
-    {
-        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@(IsMax ? "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM7.5 12h9" : "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2")" /></svg>
-        <span>@(IsMax ? $"{Of.Status.DosesInPeriod} given in {Of.PeriodHours}h, the most is {Of.MaxDoses}. " : "")Wait until @Home.When(Of.Status.NextDoseTime)</span>
-    }
-</small>
+@* Whether it may be given, in words and a shape as well as a colour, and what that rests on. It's asked for again as one piece
+   (live.js), and when it can't be, waits.js says when it was true and takes the rest away: an old count is never shown as now's. *@
+<span class="may" data-medicine="@Of.Id" data-at="@Home.ServerTime">
+    <small class="state">
+        @if (Of.Status.State == Feeding.Contracts.V1.MedicineState.Safe)
+        {
+            <Icon Name="check" /><span>May be given now</span>
+        }
+        else
+        {
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@(IsMax ? "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM7.5 12h9" : "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2")" /></svg>
+            <span>@(IsMax ? $"{Of.Status.DosesInPeriod} given in {Of.PeriodHours}h, the most is {Of.MaxDoses}. " : "")Wait until @Home.When(Of.Status.NextDoseTime)</span>
+        }
+    </small>
+    <small class="dosed">@Words.List(Last, IsMax || !Of.HasMaxDoses ? "" : $"{Of.Status.DosesInPeriod} of {Of.MaxDoses} in {Of.PeriodHours}h", Of.Status.NextDoseTime is { } next ? $"next in {Household.Span(Home.MinutesUntil(next))}" : "")
+        @if (Of.HasMaxDoses)
+        {
+            <span class="uses" style="@Used" aria-hidden="true"></span>
+        }
+    </small>
+</span>
 
 @code {
     [Parameter, EditorRequired] public Medicine Of { get; set; } = null!;
     private bool IsMax => Of.Status.State == Feeding.Contracts.V1.MedicineState.MaxReached;
+    private string Last => Of.Status.LastDoseTime is { } last ? $"Last {Home.When(last)}" : "No dose recorded yet";
+    /// <summary>A part for each dose there may be, as far as they can be told apart.</summary>
+    private string Used => FormattableString.Invariant($"--of:{(Of.MaxDoses is >= 1 and <= 12 ? Of.MaxDoses : 1)};--used:{Math.Min(100, 100 * Of.Status.DosesInPeriod / Math.Max(1, Of.MaxDoses))}%");
 }

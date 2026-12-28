@@ -24,7 +24,7 @@ public sealed class GoalEnvelopes
     public static async Task<GoalEnvelopes> LoadAsync(ProsperaApiClient api, DateOnly today, CancellationToken ct = default)
     {
         var budgets = await api.ListBudgetsAsync(ct);
-        return new(budgets, [.. (await Task.WhenAll(budgets.Select(async b => (await api.ListEnvelopesAsync(b.Id, includeArchived: true, ct)).Select(e => (e, b))))).SelectMany(e => e)], today);
+        return new(budgets, [.. (await api.ListEnvelopesOfEachAsync(budgets, includeArchived: true, ct)).Select(e => (e.Envelope, e.Budget))], today);
     }
 
     public Budget? Budget(string id) => budgets.FirstOrDefault(b => b.Id == id);

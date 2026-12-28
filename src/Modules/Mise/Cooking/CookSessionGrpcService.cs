@@ -8,6 +8,7 @@ using Mise.Server.Auth;
 using Mise.Server.Data;
 using Mise.Server.Household;
 using Mise.Server.Infrastructure;
+using Mise.Server.Notifications;
 using Mise.Server.Plans;
 using Npgsql;
 
@@ -19,7 +20,7 @@ namespace Mise.Server.Cooking;
 /// </summary>
 [Authorize(Policy = MisePolicies.Member)]
 public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore store, PersonDirectory people, MealServings servings,
-    MealCooking cooking, CookSessionNotifier notifier, IConfiguration configuration, TimeProvider clock) : CookSessionService.CookSessionServiceBase
+    MealCooking cooking, CookSessionNotifier notifier, Listeners listeners, IConfiguration configuration, TimeProvider clock) : CookSessionService.CookSessionServiceBase
 {
     private const int MaxCooks = 20;
     private const int MaxFreezePortions = 100;
@@ -121,6 +122,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             }));
         }
 
+        List<Guid> started = entry is null ? [] : request.OnlyThisRecipe ? [entry.Id] : await db.MealEntries.Where(m => m.Id == entry.Id || m.WithEntryId == entry.Id).Select(m => m.Id).ToListAsync(ct);
         db.CookSessions.Add(session);
         try
         {
@@ -134,6 +136,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             throw RpcErrors.FailedPrecondition($"{winner} is already cooking this: join in from the Cook tab.");
         }
 
+        await listeners.WithdrawMealsAsync(started);
         return new StartCookSessionResponse { Session = await store.ContractAsync(session.Id, ct) };
     }
 
@@ -376,16 +379,25 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         await people.EnsureCallerAsync(user, ct);
 
         long version;
+        // What people were told of and is dealt with now: a timer that was done and has been stopped or started again; everything, once the cooking's finished.
+        List<string> over;
+        bool finished;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             version = await store.BumpAsync(id, ct);
             var me = await store.JoinAsync(id, user, ct);
             await change(id, me, await store.PlanAsync(id, ct), ct);
+            over = [.. db.ChangeTracker.Entries<CookSessionTimerEntity>().Where(t => t.State is EntityState.Modified or EntityState.Deleted)
+                .Select(t => (t.Entity.Id, End: t.OriginalValues.GetValue<DateTimeOffset?>(nameof(CookSessionTimerEntity.EndsAt))))
+                .Where(t => t.End <= clock.GetUtcNow()).Select(t => CookNotices.Timer(t.Id, t.End!.Value))];
+            finished = db.ChangeTracker.Entries<CookSessionEntity>().Any(s => s.Entity.Id == id && s.Entity.State == CookSessionEntity.Finished);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
 
         await notifier.ChangedAsync(id, version);
+        if (finished) await listeners.WithdrawAsync(CookNotices.About(id));
+        else foreach (var timer in over) await listeners.WithdrawAsync(CookNotices.About(id), timer);
 
         return await store.ContractAsync(id, ct);
     }

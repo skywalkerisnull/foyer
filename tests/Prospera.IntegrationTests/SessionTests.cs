@@ -10,8 +10,7 @@ using Prospera.Server.Web;
 namespace Prospera.IntegrationTests;
 
 /// <summary>How long a browser session lasts, and what happens when it ends.</summary>
-[Collection(ProsperaCollection.Name)]
-public class SessionTests(ProsperaFixture fixture)
+public class SessionTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 

@@ -13,6 +13,7 @@ public sealed class Household(IConfiguration configuration, TimeProvider clock)
     /// <summary>Asked for each time: it can be changed in Foyer's settings, and holds from then. .NET keeps the zones it has read.</summary>
     public TimeZoneInfo Zone => TimeZoneInfo.FindSystemTimeZoneById(configuration["Home:TimeZone"] ?? "Australia/Brisbane");
     public DateTime Now => LocalTimes.ToLocal(clock.GetUtcNow().UtcDateTime, Zone);
+    public DateTime UtcNow => clock.GetUtcNow().UtcDateTime;
     public DateOnly Today => DateOnly.FromDateTime(Now);
 
     /// <summary>The server's time, for the page to count from: a phone's clock may be wrong.</summary>
@@ -20,6 +21,10 @@ public sealed class Household(IConfiguration configuration, TimeProvider clock)
 
     /// <summary>How many seconds are left of today, for the page to know when it's out of date.</summary>
     public int Left => (int)Math.Ceiling((LocalTimes.StartOf(Today.AddDays(1), Zone) - clock.GetUtcNow().UtcDateTime).TotalSeconds);
+
+    /// <summary>When something was eaten, or only its day if the time is of another.</summary>
+    public string When(string day, Timestamp at) => IsOn(day, at) ? When(at) : Day(DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture)) is { Length: > 0 } said ? said : "today";
+    public bool IsOn(string day, Timestamp at) => Local(at).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) == day;
 
     public DateTime Local(Timestamp at) => LocalTimes.ToLocal(at.ToDateTime(), Zone);
     public string Time(Timestamp at) => Local(at).ToString("HH:mm", CultureInfo.InvariantCulture);
@@ -30,7 +35,13 @@ public sealed class Household(IConfiguration configuration, TimeProvider clock)
     /// <summary>Nothing for today; "yesterday", "tomorrow", or "Sat 26 Dec".</summary>
     public string Day(DateOnly day) => (day.DayNumber - Today.DayNumber) switch { 0 => "", -1 => "yesterday", 1 => "tomorrow", _ => day.ToString(day.Year == Today.Year ? "ddd d MMM" : "dd/MM/yyyy", English) };
 
+    /// <summary>The same for a day as the API sends it, and "today" for today.</summary>
+    public string Day(string date) => Day(DateOnly.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture)) is { Length: > 0 } day ? day : "today";
+
     public int MinutesSince(Timestamp at) => Math.Max(0, (int)(clock.GetUtcNow() - at.ToDateTimeOffset()).TotalMinutes);
+
+    /// <summary>To the end of the minute: "in 5m" is never too soon.</summary>
+    public int MinutesUntil(Timestamp at) => Math.Max(0, (int)Math.Ceiling((at.ToDateTimeOffset() - clock.GetUtcNow()).TotalMinutes));
 
     /// <summary>Whether a breastfeed nobody has said the length of may still be going: after three hours it was only never timed.</summary>
     public bool StillGoing(Timestamp began) => began.ToDateTimeOffset() <= clock.GetUtcNow() && MinutesSince(began) < 180;
@@ -63,4 +74,11 @@ public sealed class Household(IConfiguration configuration, TimeProvider clock)
         errors[time] = $"The clocks went forward past {posted[time]} that day. Choose another time.";
         return null;
     }
+
+    /// <summary>
+    /// The same for something eaten, on the day it was put down for: today's app can tick a past day with the time it was then. That day is the
+    /// one shown and changed, and with neither box touched it stays exactly as it was.
+    /// </summary>
+    public Timestamp? Instant(Posted posted, string day, Timestamp was, Dictionary<string, string> errors) =>
+        posted["date"] == day && posted["time"] == Time(was) ? was : Instant(posted, "date", "time", errors, IsOn(day, was) ? was : null);
 }

@@ -80,7 +80,7 @@ services:
     networks:
       - feeding
 
-  # The one gateway to a language model, for Foyer's Lumen and, until it has moved in, Feeding's own.
+  # The one gateway to a language model, for Foyer's Lumen and what else asks one. Feeding's own Lumen is off until it has moved in.
   feeding-lumen:
     profiles: [lumen]
     image: ghcr.io/berriai/litellm@sha256:a50b02a6056095da29308310bb608f0509e08ddcd1d105bae9c21007d82b0e95

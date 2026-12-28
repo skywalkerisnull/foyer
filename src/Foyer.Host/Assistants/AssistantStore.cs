@@ -23,7 +23,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
     private const long AskLock = 0x466f7965_41736b73; // "FoyeAsks"
     /// <summary>The one kind that's Foyer's own.</summary>
     public static NotificationKind Asking { get; } = new("assistant_asks", "An assistant is asking", "When one wants to use a part, or waits for your yes. Once in five minutes at most.", Urgent: true);
-    private readonly IDataProtector protector = keys.CreateProtector("foyer.assistant-asks.v1");
+    private readonly KeptWords words = new(keys, "foyer.assistant-asks.v1");
     private readonly Dictionary<string, string> names = new(configuration.GetSection(FoyerAuthOptions.Section).Get<FoyerAuthOptions>()?.Assistants ?? [], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Those that may connect, by client id.</summary>
@@ -84,7 +84,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
             ask = new AssistantAskEntity
             {
                 Id = Guid.NewGuid(), PersonId = person, Assistant = assistant, Part = part, Change = change, Tool = tool?.Name, AskedAt = now, RunsOutAt = now + AskLasts,
-                Arguments = arguments is null ? null : protector.Protect(arguments), Says = says is null ? null : protector.Protect(says),
+                Arguments = arguments is null ? null : words.Close(arguments), Says = says is null ? null : words.Close(says),
             };
             db.AssistantAsks.Add(ask);
             await db.SaveChangesAsync(ct);
@@ -96,7 +96,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         if (tell && !await db.NotificationChoices.AnyAsync(c => c.PersonId == person && c.Kind == kind && !c.Enabled, ct))
         {
             await services.GetRequiredService<Notifier>().SendAsync(person, AssistantProof.Home, Asking,
-                new Notice($"{NameOf(assistant)} is asking", tool is null ? $"It wants to use {PartName(part)}." : $"It's waiting for your yes in {PartName(part)}.", "/assistants", "assistant-asks"), false, ct);
+                new Notice($"{NameOf(assistant)} is asking", tool is null ? $"It wants to use {PartName(part)}." : $"It's waiting for your yes in {PartName(part)}.", "/assistants", "assistant-asks"), null, false, ct);
         }
 
         return ask;
@@ -106,7 +106,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         await db.AssistantAsks.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id && a.PersonId == person && (assistant == null || a.Assistant == assistant), ct);
 
     public bool RanOut(AssistantAskEntity ask) => ask.RunsOutAt <= clock.GetUtcNow();
-    public string? SaysOf(AssistantAskEntity ask) => Open(ask.Says);
+    public string? SaysOf(AssistantAskEntity ask) => words.Open(ask.Says);
 
     public async Task AnswerAsync(Guid id, Guid person, bool yes, bool lookOnly, int? hours, CancellationToken ct)
     {
@@ -149,7 +149,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
     public Task LetGoAsync(AssistantAskEntity ask, CancellationToken ct) => db.AssistantAsks.Where(a => a.Id == ask.Id && a.State == AssistantAskEntity.Yes)
         .ExecuteUpdateAsync(a => a.SetProperty(x => x.State, AssistantAskEntity.Failed).SetProperty(x => x.Arguments, (string?)null).SetProperty(x => x.Says, (string?)null), ct);
 
-    public string? ArgumentsOf(AssistantAskEntity ask) => Open(ask.Arguments);
+    public string? ArgumentsOf(AssistantAskEntity ask) => words.Open(ask.Arguments);
 
     public async Task RemoveAsync(Guid person, string assistant, string? part, CancellationToken ct)
     {
@@ -175,21 +175,10 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         await db.AssistantActs.Where(a => a.At < acts).ExecuteDeleteAsync(ct);
         await db.AssistantAsks.Where(a => a.RunsOutAt < asks).ExecuteDeleteAsync(ct);
         await db.AssistantGrants.Where(g => g.Until < now).ExecuteDeleteAsync(ct);
-        // Lumen's: what was used on a day long past, and what a draft that waited too long would have been called with.
+        // Lumen's and the parts': what was used on a day long past, and what a draft that waited too long would have been called with.
         var day = DateOnly.FromDateTime(acts.UtcDateTime);
         await db.LumenUse.Where(u => u.Day < day).ExecuteDeleteAsync(ct);
+        await db.ModelUse.Where(u => u.Day < day).ExecuteDeleteAsync(ct);
         await db.LumenDrafts.Where(d => d.RunsOutAt < asks && d.Arguments != null).ExecuteUpdateAsync(d => d.SetProperty(x => x.Arguments, (string?)null).SetProperty(x => x.Lookups, (string?)null).SetProperty(x => x.State, x => x.State == LumenDraftEntity.Waiting ? LumenDraftEntity.OutOfDate : x.State), ct);
-    }
-
-    private string? Open(string? closed)
-    {
-        try
-        {
-            return closed is null ? null : protector.Unprotect(closed);
-        }
-        catch (CryptographicException)
-        {
-            return null;
-        }
     }
 }

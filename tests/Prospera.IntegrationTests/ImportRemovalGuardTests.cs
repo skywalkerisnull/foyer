@@ -8,8 +8,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Removing is the one thing about imports that deletes: what it takes to be let through, and what it does beside another write. The figures are invented.</summary>
-[Collection(ProsperaCollection.Name)]
-public class ImportRemovalGuardTests(ProsperaFixture fixture)
+public class ImportRemovalGuardTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private const string Header = "Date,Amount,Description\n";
     private const string First = Header + "03/02/2026,-20.00,Grocer\n04/02/2026,-12.00,Coffee\n";

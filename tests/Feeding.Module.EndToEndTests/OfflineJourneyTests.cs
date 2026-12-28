@@ -56,6 +56,40 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     }
 
     [Fact]
+    public async Task What_was_chosen_on_the_way_is_chosen_on_the_kept_form_too()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        int egg, brunch;
+        using (var api = await app.ApiAsync())
+        {
+            egg = (await api.FoodAsync("Egg", allergen: true)).Id;
+            brunch = (await api.PostAsync<Meal>("meals", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = egg } } })).Id;
+        }
+
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + $"feeding/log/solids?meal={brunch}");
+        await Expect(page.Locator($"[name=meal_ids][value='{brunch}']")).ToBeCheckedAsync();
+        await Expect(page.Locator(".tray")).ToContainTextAsync("Chosen: 1");
+        // Not on the phone's copy, so it can't be chosen, and that isn't left unsaid.
+        await page.GotoAsync(app.Address + "feeding/log/solids?food=99999");
+        await Expect(page.Locator(".sift [role=status]")).ToContainTextAsync("isn't in the list kept on this device");
+        // A reaction saved without its food would leave the food among what's due.
+        await page.GotoAsync(app.Address + $"feeding/log/reaction?food={egg}");
+        await Expect(page.Locator($"[name=food_ids][value='{egg}']")).ToBeCheckedAsync();
+        await page.GetByLabel("What you saw").FillAsync("Hives");
+        await page.GetByRole(AriaRole.Radio, new() { Name = "Mild" }).CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
+        await BackAsync(app, visit);
+        await Expect(page.Locator("#today .waits")).ToHaveCountAsync(0);
+        using var after = await app.ApiAsync();
+        Assert.Equal([egg], (await after.GetAsync<ListReactionsResponse>("reactions")).Reactions.Single().FoodIds);
+    }
+
+    [Fact]
     public async Task Two_feeds_logged_from_the_same_saved_page_are_two_feeds_at_their_own_times()
     {
         await using var app = await FeedingApp.StartAsync(Containers);

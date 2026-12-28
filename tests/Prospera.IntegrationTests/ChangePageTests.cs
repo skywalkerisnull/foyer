@@ -4,8 +4,7 @@ using Prospera.Contracts.V1;
 namespace Prospera.IntegrationTests;
 
 /// <summary>The change record in plain words.</summary>
-[Collection(ProsperaCollection.Name)]
-public partial class ChangePageTests(ProsperaFixture fixture)
+public partial class ChangePageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     [Fact]
     public async Task An_accounts_changes_read_as_sentences()

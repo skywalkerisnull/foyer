@@ -13,8 +13,7 @@ using Prospera.Tests.Excel;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Clearing all of Prospera and putting it back, each test on a database of its own.</summary>
-[Collection(DemoDataCollection.Name)]
-public sealed class StartAgainTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private const string Address = "/prospera/v1/start-again";
     private const string Phrase = "clear everything";
