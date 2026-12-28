@@ -98,6 +98,56 @@ public class ShellJourneyTests(Services services, Browser browser)
         Assert.True(Math.Abs(other.X - wrap.X) < 1 && Math.Abs(other.Width - wrap.Width) < 1, $"The page is at {other.X}, {other.Width} wide, and was at {wrap.X}, {wrap.Width} wide.");
     }
 
+    /// <summary>
+    /// The icon's shortcuts are everyone's, so one can be pressed signed out, or by someone its part is closed to. The first signs in and
+    /// goes on to that page. The second gets what any page that isn't there gives, with a way Home.
+    /// </summary>
+    [Fact]
+    public async Task A_shortcut_leads_somewhere_whoever_presses_it()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var context = await browser.Chromium.NewContextAsync();
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(foyer.Address + "alpha/plan");
+        await page.Locator("input[name=username]").FillAsync("child-sam");
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await page.WaitForURLAsync(foyer.Address + "alpha/plan");
+
+        using var parent = await foyer.ApiAsync("parent");
+        (await parent.PutAsJsonAsync("/v1/parts/alpha", new { adultsOnly = true }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        await page.GotoAsync(foyer.Address + "alpha/plan");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("There's nothing here");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Go to Home" }).ClickAsync();
+        await page.WaitForURLAsync(foyer.Address.ToString());
+
+        var nobody = await (await browser.Chromium.NewContextAsync()).NewPageAsync();
+        await nobody.GotoAsync(foyer.Address + "alpha/plan");
+        await nobody.Locator("input[name=username]").FillAsync("norole-kim");
+        await nobody.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(nobody.Locator("h1")).ToHaveTextAsync("That isn't open to you");
+    }
+
+    /// <summary>An iPhone never offers to install anything, so the menu says how. Nowhere else does.</summary>
+    [Fact]
+    public async Task On_an_iPhone_the_menu_says_how_to_put_it_on_the_home_screen()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex", new()
+        {
+            UserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1",
+            ViewportSize = new() { Width = 390, Height = 844 },
+        });
+        await page.Locator("#me > summary").ClickAsync();
+        await page.GetByText("Put Foyer on your Home Screen").ClickAsync();
+        await Expect(page.GetByText("Tap Add to Home Screen, then Add.")).ToBeVisibleAsync();
+        await Expect(page.Locator("#me")).ToHaveAttributeAsync("open", "");
+
+        var computer = await SignInAsync(foyer, "alex");
+        await computer.Locator("#me > summary").ClickAsync();
+        await Expect(computer.Locator("#install-iphone")).ToBeHiddenAsync();
+    }
+
     /// <summary>A phone somewhere new says so by itself, once; choosing a zone holds wherever the phone is.</summary>
     [Fact]
     public async Task Foyer_goes_by_where_the_device_is_until_told_otherwise()
@@ -165,7 +215,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await using var foyer = await Arrangement.StartAsync(services, split);
         var page = await SignInAsync(foyer, "alex");
         await Expect(page.Locator("a[href='/attention'] b")).ToContainTextAsync("1");
-        await page.Locator("#me summary").ClickAsync();
+        await page.Locator("#me > summary").ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Settings" }).ClickAsync();
         await page.GetByRole(AriaRole.Switch, new() { Name = "Beta on" }).ClickAsync();
         await Expect(page.Locator("#switcher nav a", new() { HasText = "Beta" })).ToHaveCountAsync(0);
@@ -300,7 +350,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Button, new() { Name = "Search" }).ClickAsync();
         await page.Locator("a.li", new() { HasText = "Roast chicken" }).ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("This week's dinners");
-        await page.Locator("#me summary").ClickAsync();
+        await page.Locator("#me > summary").ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "People" }).ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Add someone" }).ClickAsync();
         await page.GetByLabel("Name").FillAsync("Robin");
@@ -311,7 +361,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Switch, new() { Name = "Alpha on" }).UncheckAsync();
         await page.Locator("form.part", new() { HasText = "Alpha" }).GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.Locator("#switcher nav a", new() { HasText = "Alpha" })).ToHaveCountAsync(0);
-        await page.Locator("#me summary").ClickAsync();
+        await page.Locator("#me > summary").ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
         await page.GotoAsync(foyer.Address.ToString());
         await Expect(page.Locator("input[name=username]")).ToBeVisibleAsync();
@@ -412,7 +462,7 @@ public class ShellJourneyTests(Services services, Browser browser)
                 await page.EvaluateAsync("document.fonts.ready");
                 foreach (var menu in new[] { null, "#switcher", "#me" })
                 {
-                    if (menu is not null) await page.Locator(menu + " summary").ClickAsync();
+                    if (menu is not null) await page.Locator(menu + " > summary").ClickAsync();
                     // Only what can be pressed, and not links inside a sentence or a heading's row.
                     var found = await page.EvaluateAsync<string[]>("""
                         () => { const out = []; const m = document.querySelector('main');
@@ -453,7 +503,7 @@ public class ShellJourneyTests(Services services, Browser browser)
             }
             """;
         await page.EvaluateAsync(Save);
-        await page.WaitForFunctionAsync(Kept);
+        await page.UntilAsync(Kept);
 
         await foyer.StopOneAsync("alpha");
         Assert.False(await page.EvaluateAsync<bool>(Update));
@@ -478,7 +528,7 @@ public class ShellJourneyTests(Services services, Browser browser)
 
         Assert.True(renewed);
         await other.EvaluateAsync(Save);
-        await other.WaitForFunctionAsync(Kept);
+        await other.UntilAsync(Kept);
 
         // Closed to one of them, it goes from their phone and stays on the other's.
         using var api = await foyer.ApiAsync("parent");
@@ -487,7 +537,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         (await api.PatchAsync($"/v1/people/{sam}/access", new StringContent("""{"changes":{"alpha":false}}""", System.Text.Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
         await Arrangement.SettleAsync();
         await other.EvaluateAsync(Save);
-        await other.WaitForFunctionAsync("async () => !(await (await caches.open('foyer-pages-v1')).match('/alpha/plan'))");
+        await other.UntilAsync("async () => !(await (await caches.open('foyer-pages-v1')).match('/alpha/plan'))");
         await page.EvaluateAsync(Save);
         await page.WaitForTimeoutAsync(1000);
         Assert.True(await page.EvaluateAsync<bool>(Kept));
@@ -529,14 +579,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.WaitForFunctionAsync("() => !window.before && document.readyState === 'complete'");
         Assert.True(await page.EvaluateAsync<bool>("() => navigator.serviceWorker.controller === null"));
 
-        var kept = false;
-        for (var i = 0; i < 100 && !kept; i++)
-        {
-            await page.WaitForTimeoutAsync(200);
-            kept = await page.EvaluateAsync<bool>("async () => !!(await (await caches.open('foyer-pages-v1')).match('/'))");
-        }
-
-        Assert.True(kept, "Nothing was kept.");
+        await page.UntilAsync("async () => !!(await (await caches.open('foyer-pages-v1')).match('/'))");
     }
 
     /// <summary>A part can say that it keeps nothing on a device. Home shows it as ever, and the Home that is kept leaves it out, one kept before that too.</summary>

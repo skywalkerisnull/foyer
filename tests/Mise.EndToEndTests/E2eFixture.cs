@@ -35,6 +35,7 @@ public class E2eFixture : IAsyncLifetime
     /// <summary>Every push the server sent, instead of a push service.</summary>
     public RecordingPushTransport Pushes { get; } = new();
     public string BaseUrl { get; private set; } = "";
+    public string Database => postgres.GetConnectionString();
     private string issuer = "";
 
     public async ValueTask InitializeAsync()

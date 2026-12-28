@@ -234,7 +234,13 @@ internal static class HomeEndpoints
                 .Replace("__FILES__", System.Text.Json.JsonSerializer.Serialize(files), StringComparison.Ordinal), "text/javascript");
         }).AllowAnonymous();
 
-        app.MapGet("/manifest.webmanifest", (Assets assets, ModuleSet modules) => Results.Json(new
+        app.MapGet("/manifest.webmanifest", async (Assets assets, ModuleSet modules, PartsStore store, CancellationToken ct) =>
+        {
+            // The browser asks without saying who for. A part that's off has none; one closed to whoever presses it answers as its address does, and
+            // one only for those let in isn't mentioned.
+            var all = await store.AllAsync(ct);
+            object[] shortcuts = [.. modules.Known.Where(m => all.TryGetValue(m.Id, out var p) && p.On && !p.LetInOnly).SelectMany(m => m.Shortcuts ?? []).Select(s => new { name = s.Name, url = s.Path })];
+            return Results.Json(new
         {
             name = "Foyer", short_name = "Foyer", id = "/", start_url = "/", scope = "/", display = "standalone", background_color = "#f3f5f4", theme_color = "#f3f5f4",
             icons = new object[]
@@ -244,7 +250,9 @@ internal static class HomeEndpoints
                 new { src = assets.Url("/_foyer/icons/icon-maskable.png"), sizes = "512x512", type = "image/png", purpose = "maskable" },
             },
             share_target = modules.Known.FirstOrDefault(m => m.SharedTo is not null) is { SharedTo: { } to } ? new { action = to, method = "GET", @params = new { title = "title", text = "text", url = "url" } } : null,
-        }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }, contentType: "application/manifest+json")).AllowAnonymous();
+            shortcuts = shortcuts.Length > 0 ? shortcuts : null,
+        }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }, contentType: "application/manifest+json");
+        }).AllowAnonymous();
     }
 
     private sealed record Tapped(string? Key);
