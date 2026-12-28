@@ -15,11 +15,11 @@ internal static class StartAgainForms
 
     public static void MapStartAgainForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm(Clear, Page, ([FromForm] string? phrase, [FromForm(Name = "request_id")] string? request, [FromForm(Name = "latest_id")] string? latest,
-            ProsperaApiClient api, CancellationToken ct) => (Task)api.StartAgainAsync(new() { Phrase = phrase ?? "", RequestId = request ?? "", LatestId = latest ?? "" }, ct))
+        app.MapForm(Clear, Page, ([FromForm] string? phrase, [FromForm(Name = "request_id")] string? request, [FromForm(Name = "latest_id")] string? latest, [FromForm(Name = "kept_days")] int? kept,
+            ProsperaApiClient api, CancellationToken ct) => (Task)api.StartAgainAsync(new() { Phrase = phrase ?? "", RequestId = request ?? "", LatestId = latest ?? "", KeptDays = kept ?? 0 }, ct))
             .WithMetadata(new WorksForAnyoneAttribute());
-        app.MapForm(PutBack("{id}"), Page, (string id, [FromForm(Name = "request_id")] string? request, [FromForm(Name = "latest_id")] string? latest,
-            ProsperaApiClient api, CancellationToken ct) => (Task)api.PutBackAsync(new() { Id = id, RequestId = request ?? "", LatestId = latest ?? "" }, ct))
+        app.MapForm(PutBack("{id}"), Page, (string id, [FromForm(Name = "request_id")] string? request, [FromForm(Name = "latest_id")] string? latest, [FromForm(Name = "kept_days")] int? kept,
+            ProsperaApiClient api, CancellationToken ct) => (Task)api.PutBackAsync(new() { Id = id, RequestId = request ?? "", LatestId = latest ?? "", KeptDays = kept ?? 0 }, ct))
             .WithMetadata(new WorksForAnyoneAttribute());
     }
 }

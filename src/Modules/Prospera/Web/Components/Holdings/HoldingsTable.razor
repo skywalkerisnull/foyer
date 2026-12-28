@@ -1,4 +1,5 @@
 @using Prospera.Server.Infrastructure
+@inject ISettings Settings
 @* What is held, a row for each: its units and price, how the price last moved, what it is worth and its gain.
    Its dividends, and the move in dollars, show where there is room; its own page has them on a phone. *@
 <ul class="rows acc-held">
@@ -25,10 +26,11 @@
     /// <summary>Whose part of the money to show; null for all of it. Units and prices are the whole holding's.</summary>
     [Parameter] public string? PersonId { get; set; }
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
-    /// <summary>The period the gains are over, which a holding's page then opens with.</summary>
-    [Parameter] public HoldingPeriod Period { get; set; } = HoldingPeriod.All;
+    /// <summary>The period the gains are over, which a holding's page then opens with. None, and it opens as it does by itself.</summary>
+    [Parameter] public HoldingPeriod? Period { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
-    private string Link(Holding holding) => ShareText.WithPeriod(ShareText.Link(holding), Period);
+    private string Link(Holding holding) => ShareText.WithPeriod(ShareText.Link(holding), Period, ShareText.OpensOn(Settings, Context));
 
     // A person's part grew at the same rate as the whole.
     private static int? Rate(Holding holding) => holding.Figures.HasReturnBp ? holding.Figures.ReturnBp : null;

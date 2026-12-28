@@ -23,7 +23,10 @@ public sealed partial class ForecastGrpcService
         var ct = context.CancellationToken;
         var asked = request.Assumptions ?? new();
         var read = new Fields();
-        if (asked.Years is not (1 or 5 or 10 or 30)) read.Wrong("years", "Choose 1, 5, 10 or 30 years.");
+        // The one it is stays possible when it isn't offered any more, so that the rest can be changed without it.
+        var offered = Horizons.Offered(home);
+        if (!offered.Contains(asked.Years) && asked.Years != (await db.Assumptions.Select(a => (int?)a.Years).SingleOrDefaultAsync(ct) ?? new AssumptionsEntity().Years))
+            read.Wrong("years", $"Choose {Horizons.Words(offered)}.");
         Rate(read, "inflation_bp", asked.InflationBp);
         Rate(read, "wage_growth_bp", asked.WageGrowthBp);
         GrowthRate(read, "property_growth_bp", asked.PropertyGrowthBp);

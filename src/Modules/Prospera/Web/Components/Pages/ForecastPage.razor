@@ -2,6 +2,8 @@
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject ISettings Settings
+@inject HomeChoices Home
 @if (names is null) { return; } @* still loading *@
 @if (names.Accounts.All(a => a.ClosedOn is not null))
 {
@@ -23,7 +25,7 @@
     <div class="cols cols--graph">
         <div class="sheet">
             @Views
-            <div class="part"><ShapePanel Title="@(ask.Show switch { "balances" => "Account balances", "worth" => "Net worth", "debts" => "Debts", _ => "Cash flow, next 12 months" })" Lines="1" Chart="@(ask.Show switch { "" => "columns", "balances" => null, _ => "lines" })" Rows="@(ask.Show == "balances" ? 6 : 0)" /></div>
+            <div class="part"><ShapePanel Title="@(ask.Show switch { "balances" => "Account balances", "worth" => "Net worth", "debts" => "Debts", _ => "Cash flow, next 12 months" })" Lines="1" Chart="@(ask.Show switch { ProsperaSettings.Cash => "columns", "balances" => null, _ => "lines" })" Rows="@(ask.Show == "balances" ? 6 : 0)" /></div>
         </div>
         <div class="sheet"><div class="part"><div class="part-head"><h2>Worth a look</h2></div><div class="shape-rows" aria-hidden="true">@for (var i = 0; i < 6; i++) { <span class="shape shape--row"></span> }</div></div></div>
     </div>
@@ -101,7 +103,7 @@ else
     {
         var ct = Context.RequestAborted;
         var known = await HouseholdNames.LoadAsync(Api, ct);
-        ask = ForecastAsk.Of(Context.Request, known);
+        ask = ForecastAsk.Of(Context.Request, known, Settings, Home);
         years = ask.Years;
         if (known.Accounts.Any(a => a.ClosedOn is null))
         {

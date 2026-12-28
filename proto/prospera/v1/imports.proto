@@ -20,7 +20,7 @@ option csharp_namespace = "Prospera.Contracts.V1";
 // taken out of descriptions before anything is shown or saved. Nothing on a closed account can be confirmed:
 // that is FAILED_PRECONDITION.
 service ImportService {
-  // Reads a CSV, OFX or QIF file of at most 5 MB and 20,000 rows and holds it as a draft, or as one draft
+  // Reads a CSV, OFX or QIF file of at most 5 MB and 20,000 rows, unless whoever runs Prospera chose others, and holds it as a draft, or as one draft
   // for each account the file holds. INVALID_ARGUMENT on "content" when the file as a whole can't be read.
   rpc StartImport(StartImportRequest) returns (StartImportResponse) {
     option (google.api.http) = {
@@ -164,7 +164,7 @@ enum ImportAccountMatch {
 enum ImportState {
   // Not known.
   IMPORT_STATE_UNSPECIFIED = 0;
-  // Held for a day, with nothing saved to the account.
+  // Held for a day unless whoever runs Prospera chose another time, with nothing saved to the account.
   IMPORT_STATE_DRAFT = 1;
   // Its rows are in the account.
   IMPORT_STATE_CONFIRMED = 2;
@@ -227,7 +227,7 @@ message Import {
   google.type.Date first_date = 16;
   // The date of the latest.
   google.type.Date last_date = 17;
-  // How many of them have their amount on another of the account's transactions within three days, from
+  // How many of them have their amount on another of the account's transactions within three days, or as many as the household chose, from
   // somewhere else: each other one counted once.
   int32 repeat_count = 18;
   // An earlier import most of its rows may repeat; empty when there is none.
@@ -857,7 +857,7 @@ message ImportedTransaction {
   string description = 3;
   // Its amount: money in is positive.
   int64 amount_cents = 4;
-  // One it may repeat: the same amount within three days, from somewhere else. Not set when there is none.
+  // One it may repeat: the same amount within three days, or as many as the household chose, from somewhere else. Not set when there is none.
   SimilarTransaction similar = 5;
   // The id of the import that one came from; empty when it was added by hand.
   string similar_import_id = 6;

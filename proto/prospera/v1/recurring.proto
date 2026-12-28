@@ -126,9 +126,9 @@ enum OccurrenceState {
   OCCURRENCE_STATE_PAID = 1;
   // Not paid, and due today or later.
   OCCURRENCE_STATE_DUE = 2;
-  // Not paid, and up to 14 days past due. Still counted as owing.
+  // Not paid, and up to 14 days past due unless the household chose otherwise. Still counted as owing.
   OCCURRENCE_STATE_LATE = 3;
-  // Not paid, and more than 14 days past due. No longer counted.
+  // Not paid, and more days past due than one can be late. No longer counted.
   OCCURRENCE_STATE_MISSED = 4;
   // Someone said it won't happen.
   OCCURRENCE_STATE_SKIPPED = 5;
@@ -173,7 +173,7 @@ message RecurringItem {
   repeated RecurringAmount amounts = 17;
   // Whether a transaction has paid any of its dates. Its frequency, first date and accounts can't change then.
   bool has_payments = 18;
-  // The first date that is still waited for: one that is late, up to 14 days ago, otherwise the next one that isn't
+  // The first date that is still waited for: one that is late, otherwise the next one that isn't
   // paid or skipped already. Not set when there is none.
   google.type.Date next_unpaid = 19;
   // The zone its dates are in, by name ("America/New_York"); empty when nobody said. It decides only how a page words a
@@ -436,7 +436,7 @@ message RecurringSuggestion {
   int64 amount_cents = 8;
   // Whether the amounts vary by more than 5%.
   bool varies = 9;
-  // When it should come next. Up to 14 days ago when it is late.
+  // When it should come next. In the past when it is late.
   google.type.Date next_due = 10;
   // The transactions it comes from, oldest first.
   repeated SuggestionEvidence evidence = 11;

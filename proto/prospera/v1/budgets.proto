@@ -55,7 +55,7 @@ service BudgetService {
   }
 
   // Lists the everyday, savings and offset accounts that won't hold enough for the recurring money due out of them
-  // before their next top-up, or in the 35 days from today when none is planned. Whether a budget counts them makes no
+  // before their next top-up, or in the days safe to spend looks at when none is planned. Whether a budget counts them makes no
   // difference. It is an estimate: only recurring items are in it.
   rpc ListAccountShortfalls(ListAccountShortfallsRequest) returns (ListAccountShortfallsResponse) {
     option (google.api.http) = {get: "/v1/budgets/accounts:shortfalls"};
@@ -335,7 +335,7 @@ message EnvelopeLine {
   // The most it will fall short of its bills in the next 12 months, for a set aside envelope in the period that
   // holds today. Not set when it keeps up. Only in GetBudgetPeriod.
   EnvelopeShortfall shortfall = 10;
-  // Its unpaid bills due in the five weeks from today, or the next one after that when there are none. Given
+  // Its unpaid bills due in the days safe to spend looks at, or the next one after that when there are none. Given
   // when shortfall can be.
   repeated BudgetDue next_bills = 11;
 }
@@ -461,7 +461,7 @@ enum SafeToSpendBasis {
   SAFE_TO_SPEND_BASIS_UNSPECIFIED = 0;
   // The next pay is known: this much is safe to spend until then.
   SAFE_TO_SPEND_BASIS_NEXT_PAY = 1;
-  // No pay is due in the five weeks: this is what they leave spare, and isn't to be called safe to spend.
+  // No pay is due in the days it looks at: this is what they leave spare, and isn't to be called safe to spend.
   SAFE_TO_SPEND_BASIS_NO_PAY = 2;
   // No pay, nothing due and no envelopes: there is only the cash, and no figure to show.
   SAFE_TO_SPEND_BASIS_NOTHING_SET_UP = 3;
@@ -474,7 +474,7 @@ message SafeToSpend {
   int64 safe_cents = 1;
   // The day it was worked out for: today.
   google.type.Date as_at = 2;
-  // The next day a pay or a transfer from outside the budget is due, after today and within the 35 days. Not set
+  // The next day a pay or a transfer from outside the budget is due, after today and within those days. Not set
   // when there is none. One due today that isn't here yet counts from tomorrow, so this is tomorrow then.
   google.type.Date next_pay = 3;
   // Whether there is one.
@@ -491,7 +491,7 @@ message SafeToSpend {
   int64 held_cents = 9;
   // The set aside envelopes that hold it.
   repeated HeldEnvelope held = 10;
-  // What the accounts would hold at the end of each of the 35 days from today.
+  // What the accounts would hold at the end of each day it looks at: 35 from today unless the household chose otherwise.
   repeated CashDay days = 11;
   // What is still due in those days and the money out that is late, by date.
   repeated BudgetDue scheduled = 12;
@@ -501,7 +501,7 @@ message SafeToSpend {
   SafeToSpendBasis basis = 14;
   // The day from which the spending envelopes' amounts are reserved: the next pay, or tomorrow without one.
   google.type.Date reserved_from = 15;
-  // Money out that was due in the 35 days before today and is too late to count, because no transaction was found
+  // Money out that was due in the last 35 days, or as many as the household chose, and is too late to count, because no transaction was found
   // for it. The figure is too high if it was paid. By date.
   repeated BudgetDue missed = 16;
   // The next date of each item that isn't counted only because an account it uses is closed. By date.
@@ -537,7 +537,7 @@ message HeldEnvelope {
   string name = 2;
   // What is left in it this week, less its bills paid by transactions that have no category yet.
   int64 left_cents = 3;
-  // Its unpaid bills in the five weeks from today.
+  // Its unpaid bills in the days safe to spend looks at.
   int64 due_cents = 4;
   // What is left beyond those, more than zero.
   int64 held_cents = 5;
@@ -728,7 +728,7 @@ message AccountShortfall {
   google.type.Date lowest_on = 6;
   // Everything counted up to that day, in order. With what it holds today it comes to minus short_cents.
   repeated AccountDueLine counted = 7;
-  // The next money in; not set when none is planned in the 35 days.
+  // The next money in; not set when none is planned in the days looked at.
   AccountDueLine next_top_up = 8;
   // Money in that was due, or was sent, and isn't here. It isn't counted.
   repeated AccountDueLine awaited = 9;

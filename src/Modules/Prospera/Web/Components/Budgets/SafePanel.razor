@@ -2,6 +2,7 @@
 @using Prospera.Server.Web.Components.Charts
 @inject PageState State
 @inject PersonClock Clock
+@inject HomeChoices Home
 @* How much can be spent until the next pay, worked out; or what it needs before it can say. For the panel /week/safe. *@
 @if (Safe.Awaited.Count > 0) { <AwaitedMoney Due="Safe.Awaited" Names="Names" /> }
 @if (view == SafeView.NotSetUp)
@@ -17,7 +18,7 @@
 else
 {
     <div>
-        <h2 class="networth-label" id="safe">@(payday is not null ? "Safe to spend today" : Known ? $"Safe to spend until {SafeText.LongDay(Safe.NextPay.ToDay())}" : "Spare over the next five weeks")</h2>
+        <h2 class="networth-label" id="safe">@(payday is not null ? "Safe to spend today" : Known ? $"Safe to spend until {SafeText.LongDay(Safe.NextPay.ToDay())}" : $"Spare over the next {Next}")</h2>
         @if (Safe.SafeCents < 0)
         {
             <p class="big big--short"><Icon Name="alert" /> Short by @MoneyText.Format(-Safe.SafeCents)</p>
@@ -32,10 +33,10 @@ else
             @if (payday is not null) { <p>@payday</p> }
             @if (Known) { <p>That leaves enough for everything due, and for your weekly envelopes, up to @LastDay.</p> }
         }
-        @if (!Known) { <p>No pay is entered for the next five weeks, so this counts only what is in the accounts now, less everything due and your envelopes to @LastDay. <a href="/prospera/recurring">Add your pay</a> to see what is safe to spend until payday.</p> }
+        @if (!Known) { <p>No pay is entered for the next @Next, so this counts only what is in the accounts now, less everything due and your envelopes to @LastDay. <a href="/prospera/recurring">Add your pay</a> to see what is safe to spend until payday.</p> }
     </div>
     @if (HasDoubts) { @Doubts }
-    <LineChart Id="safe-days" Title="@($"What the accounts would hold each day for the next five weeks if the plan is followed. The lowest point is {MoneyText.Format(Safe.LowPointCents)} on {SafeText.LongDay(low)}.")"
+    <LineChart Id="safe-days" Title="@($"What the accounts would hold each day for the next {Next} if the plan is followed. The lowest point is {MoneyText.Format(Safe.LowPointCents)} on {SafeText.LongDay(low)}.")"
                Series="@([new ChartSeries("Accounts would hold", "s-base", [.. Safe.Days.Select(d => (d.Date.ToDay(), d.Cents))])])"
                Marks="@([new ChartMark(low, $"Lowest, {BudgetText.Day(low)}")])" Daily="true" Stepped="true">
         <Table>
@@ -82,7 +83,7 @@ else
     @if (paysBack.Count > 0) { <Notice><div>@foreach (var line in paysBack) { <p>@line</p> }</div></Notice> }
     @if (!Safe.Scheduled.Any(d => d.AmountCents < 0))
     {
-        <Notice Tone="Notice.NoticeTone.Warn"><p>No bills are known for the next five weeks, so this may be too high.</p><a class="btn" href="/prospera/recurring">Add bills</a></Notice>
+        <Notice Tone="Notice.NoticeTone.Warn"><p>No bills are known for the next @Next, so this may be too high.</p><a class="btn" href="/prospera/recurring">Add bills</a></Notice>
     }
     @if (spending.Count == 0)
     {
@@ -100,6 +101,9 @@ else
 }
 
 @code {
+    /// <summary>How far it looks, after "the next".</summary>
+    private string Next => SpanText.Next(Home.Get(ProsperaSettings.SafeWindow));
+
     private SafeView view;
     /// <summary>The spending envelopes' names, by id. The bills they pay come out of them.</summary>
     private Dictionary<string, string> spending = [];

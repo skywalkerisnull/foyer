@@ -5,20 +5,17 @@ using Prospera.Server.Infrastructure;
 namespace Prospera.Server.Imports;
 
 /// <summary>
-/// Drops drafts a day after they were uploaded. Runs at start-up and every ten minutes; what is past its day but not yet
-/// dropped is refused all the same (<see cref="Expiry"/>).
+/// Drops drafts once they were kept as long as <see cref="ProsperaSettings.DraftsKept"/> says. Runs at start-up and as often as
+/// <see cref="ProsperaSettings.DraftsLook"/> says; what is past its time but not yet dropped is refused all the same (<see cref="Expiry"/>).
 /// </summary>
-internal sealed class ImportDraftCleaner(IServiceProvider services, TimeProvider clock, ILogger<ImportDraftCleaner> logger) : BackgroundService
+internal sealed class ImportDraftCleaner(IServiceProvider services, TimeProvider clock, ISettings settings, ILogger<ImportDraftCleaner> logger) : BackgroundService
 {
-    private static readonly TimeSpan KeptFor = TimeSpan.FromHours(24);
-
-    /// <summary>A draft uploaded at or before this moment has had its day.</summary>
-    public static DateTimeOffset Expiry(TimeProvider clock) => clock.GetUtcNow() - KeptFor;
+    /// <summary>A draft uploaded at or before this moment has had its time.</summary>
+    public static DateTimeOffset Expiry(TimeProvider clock, ISettings settings) => clock.GetUtcNow() - TimeSpan.FromHours(settings.Get(ProsperaSettings.DraftsKept));
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(10), clock);
-        do
+        while (true)
         {
             try
             {
@@ -29,17 +26,18 @@ internal sealed class ImportDraftCleaner(IServiceProvider services, TimeProvider
                 // Such as the database being away. The next round tries again; the server stays up.
                 logger.LogError(ex, "Cleaning old import drafts failed.");
             }
+
+            await Task.Delay(TimeSpan.FromMinutes(settings.Get(ProsperaSettings.DraftsLook)), clock, stoppingToken);
         }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    /// <summary>Also while Prospera is turned off: people were told that an uploaded file is gone after a day.</summary>
+    /// <summary>Also while Prospera is turned off: people were told when an uploaded file is gone.</summary>
     public static Task RoundAsync(IServiceProvider services, CancellationToken ct) => Telemetry.RoundAsync(ProsperaModule.Id, "drop old drafts", () => CleanAsync(services, ct));
 
     public static async Task CleanAsync(IServiceProvider services, CancellationToken ct)
     {
         await using var scope = services.CreateAsyncScope();
-        var expiry = Expiry(scope.ServiceProvider.GetRequiredService<TimeProvider>());
+        var expiry = Expiry(scope.ServiceProvider.GetRequiredService<TimeProvider>(), scope.ServiceProvider.GetRequiredService<ISettings>());
         // One that is locked is being confirmed, discarded or deleted: waiting for it could deadlock, and the next round comes soon.
         await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().Database.ExecuteSqlAsync(
             $"""

@@ -2,6 +2,7 @@
 @using System.Globalization
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
+@inject HomeChoices Home
 @if (names is null) { return; } @* still loading *@
 <PageTitle>Behind the forecast · Prospera</PageTitle>
 <PageTop />
@@ -131,7 +132,7 @@ else
     {
         var ct = Context.RequestAborted;
         var known = await HouseholdNames.LoadAsync(Api, ct);
-        asked = EventsAsk.Of(Context.Request, known);
+        asked = EventsAsk.Of(Context.Request, known, Home);
         if (asked.Ask.ScenarioId.Length > 0) scenario = await Api.GetScenarioAsync(asked.Ask.ScenarioId, ct);
         if (!asked.HasDates) refused = "Enter the dates as day, month and year.";
         else

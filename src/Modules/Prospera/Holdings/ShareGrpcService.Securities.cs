@@ -12,8 +12,6 @@ namespace Prospera.Server.Holdings;
 
 public sealed partial class ShareGrpcService
 {
-    /// <summary>A price older than this may be far off. It outlasts Easter and Christmas.</summary>
-    internal const int FreshDays = 5;
     private const int MostPrices = 1000;
     /// <summary>What is wrong with a price that is far from the last one. The pages know it by this, to ask whether it is right.</summary>
     internal const string FarPrice = "This is more than double the last price, or less than half of it. Check it, and say so if it is right.";

@@ -92,7 +92,7 @@ service TransactionService {
     option (google.api.http) = {get: "/v1/transactions/{transaction_id}/otherHalves"};
   }
 
-  // Lists pairs that look like transfers: opposite amounts in different open accounts, at most three days
+  // Lists pairs that look like transfers: opposite amounts in different open accounts, at most three days (unless the household chose otherwise)
   // apart. Newest first. Nothing is linked until it is confirmed.
   rpc ListTransferSuggestions(ListTransferSuggestionsRequest) returns (ListTransferSuggestionsResponse) {
     option (google.api.http) = {get: "/v1/transfers:suggest"};
@@ -108,7 +108,7 @@ service TransactionService {
     };
   }
 
-  // Links every suggested pair in which neither transaction could belong to another pair.
+  // Links every suggested pair in which neither transaction could belong to another pair, and that is no further apart than usual.
   rpc LinkUnambiguousTransfers(LinkUnambiguousTransfersRequest) returns (LinkUnambiguousTransfersResponse) {
     option (google.api.http) = {
       post: "/v1/transfers:linkUnambiguous"
@@ -155,7 +155,7 @@ service TransactionService {
 
   // Marks one transaction as a transfer to or from another account, and takes its category off. That account's
   // balance doesn't change. For an account with transactions of its own, the other side is waited for: it is
-  // linked when it is there, or arrives within ten days of this one's date, unless two could be it. FAILED_PRECONDITION when this is a
+  // linked when it is there, or arrives within ten days (unless the household chose otherwise) of this one's date, unless two could be it. FAILED_PRECONDITION when this is a
   // transfer already.
   rpc MarkTransferToAccount(MarkTransferToAccountRequest) returns (MarkTransferToAccountResponse) {
     option (google.api.http) = {
@@ -177,7 +177,7 @@ service TransactionService {
   }
 
   // Lists the transfers whose other side should be here by now and isn't, newest first: the other account has records from
-  // more than three days later, or is closed, or ten days have gone by. They count as transfers, whether or not they are.
+  // more days later than a transfer takes, or is closed, or it has waited as long as one does. They count as transfers, whether or not they are.
   rpc ListMissingSides(ListMissingSidesRequest) returns (ListMissingSidesResponse) {
     option (google.api.http) = {get: "/v1/transfers:missing"};
   }
@@ -455,16 +455,18 @@ message ListTransactionsRequest {
   // Only those a rule with this text would match: their description contains it, ignoring case and repeated
   // spaces, and their account is open.
   string rule_text = 9;
-  // How many to a page, up to 1000; 50 when zero.
+  // How many to a page, up to 1000 unless whoever runs Prospera chose another; 50 when zero.
   int32 page_size = 10;
   // Only those that match a search as SearchService reads it: every word in the description or note, or an amount
   // of that size. At most 100 characters.
   string search = 11;
+  // Whether to give the oldest first. A page_token goes with the order it was given for.
+  bool oldest_first = 12;
 }
 
 // A page of transactions.
 message ListTransactionsResponse {
-  // The transactions, newest first.
+  // The transactions, newest first unless asked otherwise.
   repeated Transaction transactions = 1;
   // Asks for the next page; empty on the last one.
   string next_page_token = 2;
@@ -603,7 +605,7 @@ message TransferSuggestion {
   Transaction outgoing = 1;
   // The one that put it in.
   Transaction incoming = 2;
-  // Whether neither could belong to another pair, so LinkUnambiguousTransfers links it.
+  // Whether neither could belong to another pair and they are no further apart than usual, so LinkUnambiguousTransfers links it.
   bool unambiguous = 3;
   // Whether a person undid a link of either, so Prospera leaves it to a person.
   bool undone = 4;
@@ -897,7 +899,7 @@ message PurchaseSet {
 message GetCardPaymentRequest {
   // Its id.
   string id = 1;
-  // Whether to give purchases from 60 days before it to 3 days after, not only the 14 days up to it.
+  // Whether to give purchases from further back and from just after it, not only the days up to it that Prospera looks at.
   bool older = 2;
 }
 
