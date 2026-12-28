@@ -173,6 +173,32 @@ public sealed partial class FlowPictureTests
 
     private static Google.Type.Date Day(int day) => new() { Year = 2026, Month = 11, Day = day };
 
+    /// <summary>What one account is about: who paid it on the left as money that came in, and a card's matched purchases, which no list of the period's would show.</summary>
+    [Fact]
+    public void One_account_followed_starts_at_it_and_a_card_with_its_purchases_known_leads_to_its_own_line()
+    {
+        foreach (var name in new[] { "Sam everyday", "Joint everyday" }) Add(name, AccountKind.Transaction);
+        Add("Sam card", AccountKind.CreditCard);
+        Move(new() { Kind = FlowEndKind.OtherAccount, AccountId = accounts["Sam everyday"].AccountId, Name = "Sam everyday" }, accounts["Joint everyday"], 3_000_00);
+        Move("Joint everyday", "Sam card", 100_00);
+        Out("Sam card", "Food", 85_00);
+        Move(accounts["Sam card"], new() { Kind = FlowEndKind.NotMatched, AccountId = accounts["Sam card"].AccountId, Name = "Sam card" }, 15_00);
+        flow.Followed = new() { AccountId = accounts["Joint everyday"].AccountId, AccountIds = { accounts["Joint everyday"].AccountId, accounts["Sam card"].AccountId }, Movements = { flow.Movements } };
+        flow.Followed.Cards.Add(new CardOnTheWay { AccountId = accounts["Sam card"].AccountId, PaidCents = 100_00, MatchedCents = 85_00, Exact = true, PaidFor = { flow.Movements[2] } });
+
+        var around = FlowText.Around(flow);
+        var picture = FlowPicture.Of(around)!;
+
+        Assert.Equal(["Joint everyday", "Sam card"], around.Accounts.Select(a => a.Name));
+        Assert.Equal("Sam everyday", Assert.Single(picture.Nodes, n => n.Side == FlowSide.Source).Lines[0]);
+        Assert.Equal(["In $100.00", "Out $100.00", "All of it went on"], picture.Nodes.Single(n => n.Side == FlowSide.Box && n.Lines[0] == "Sam card").Amounts);
+        Assert.Equal(FlowPicture.CardLink(accounts["Sam card"].AccountId), picture.Bands.Single(b => b.Title.StartsWith("Sam card to Food", StringComparison.Ordinal)).Href);
+        Assert.Contains(picture.Bands, b => b.Title.StartsWith("Sam card to Not said what for: $15.00, 1 card payment", StringComparison.Ordinal));
+        Assert.Equal(["Joint everyday", "Sam card"], FlowRoute.Of(around).Select(l => l.Account.Name));
+        Assert.StartsWith("The $85.00 paid to it was for Food $85.00.", FlowText.OnTheWay(flow, accounts["Sam card"].AccountId, "Joint everyday").First(), StringComparison.Ordinal);
+        Assert.Empty(FlowText.OnTheWay(flow, accounts["Joint everyday"].AccountId, "Joint everyday"));
+    }
+
     private void Add(string name, AccountKind kind)
     {
         accounts[name] = new() { Kind = FlowEndKind.Account, AccountId = Guid.NewGuid().ToString(), Name = name };

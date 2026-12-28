@@ -31,6 +31,7 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
         if (!Enum.IsDefined(request.Period)) read.Wrong("period", "Choose a month or a pay cycle.");
         var date = read.Day("date", request.Date) ?? today;
         var payId = read.OptionalId("pay_item_id", request.PayItemId);
+        var follow = read.OptionalId("account_id", request.AccountId);
         read.ThrowIfInvalid();
         if (date > today) date = today;
 
@@ -38,6 +39,7 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
         var accounts = await db.Accounts.AsNoTracking().OrderBy(a => a.Name).ThenBy(a => a.Id).ToListAsync(ct);
         var pays = (await db.RecurringItems.AsNoTracking().Include(i => i.Account).Include(i => i.Category).Where(i => i.Kind == RecurringKind.Income).ToListAsync(ct))
             .OrderBy(i => i.Schedule.Last < today).ThenByDescending(i => i.AmountNext(today).AmountCents * i.Schedule.PerYear).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Id).ToList();
+        if (follow is not null && accounts.All(a => a.Id != follow || a.Source != BalanceSource.Transactions)) throw RpcErrors.NotFound("Account");
         if (payId is not null && pays.All(p => p.Id != payId)) throw RpcErrors.NotFound("Income");
 
         var pay = request.Period != FlowPeriod.PayCycle ? null : pays.Find(p => p.Id == payId) ?? pays.Find(p => p.PersonId is not null) ?? pays.Find(IsPay);
@@ -60,7 +62,23 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
             .Select(a => a.Id.ToString()));
         (response.UnlinkedCount, response.UnlinkedCents) = await UnlinkedAsync(dates.From, dates.To, ct);
         if (request.IncludePlanned) response.Planned = await PlannedAsync(cycle is null ? null : pay, dates, today, ct);
+        if (follow is { } one && moved.Contains(one)) response.Followed = ToMessage(one, AccountPath.Of(flow, one, await PaidToCardsAsync(dates.From, dates.To, ct), dates.From), flow);
         return response;
+    }
+
+    /// <summary>The payments from an account to a card with both sides in the period, each with the lines of the purchases it settled.</summary>
+    private async Task<IReadOnlyList<CardPaid>> PaidToCardsAsync(DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var payments = await (from t in db.Transactions.AsNoTracking()
+                              join card in db.Accounts on t.AccountId equals card.Id
+                              join p in db.Transactions on t.TransferId equals p.TransferId
+                              where t.TransferId != null && p.Id != t.Id && t.AmountCents > 0 && card.Kind == AccountKind.CreditCard && t.Date >= @from && t.Date <= to && p.Date >= @from && p.Date <= to
+                              select new { t.Id, t.AccountId, FromId = p.AccountId, t.AmountCents }).ToListAsync(ct);
+        var ids = payments.Select(p => p.Id).ToArray();
+        var bought = await CategoryLines.Query(db, db.Transactions.AsNoTracking().Where(t => t.SettledBy != null && ids.Contains(t.SettledBy.Value))).ToListAsync(ct);
+        var categories = bought.Count == 0 ? [] : await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, ct);
+        var byPayment = bought.ToLookup(l => l.SettledBy!.Value, l => new FlowLine(l.AccountId, l.Date, l.AmountCents, l.CategoryId is { } id ? categories[id] : null));
+        return [.. payments.Select(p => new CardPaid(p.AccountId, p.FromId, p.AmountCents, [.. byPayment[p.Id]]))];
     }
 
     /// <summary>Whether months can go by it: anything that comes in regularly but interest, which comes each month on its own.</summary>
@@ -164,6 +182,20 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
     {
         From = ToMessage(movement.From), To = ToMessage(movement.To), AmountCents = movement.Cents, Count = movement.Count, FirstDate = movement.First.ToProto(), LastDate = movement.Last.ToProto(),
         OneWayCents = movement.OneWayCents, CategoryId = movement.CategoryId?.ToString() ?? "",
+    };
+
+    private static FollowedAccount ToMessage(Guid account, AccountPath path, MoneyFlow flow) => new()
+    {
+        AccountId = account.ToString(),
+        AccountIds = { flow.Accounts.Where(a => path.AccountIds.Contains(a.Account.Id)).Select(a => a.Account.Id.ToString()) },
+        Movements = { path.Movements.Select(ToMessage) },
+        Cards =
+        {
+            path.Cards.Select(c => new CardOnTheWay
+            {
+                AccountId = c.CardId.ToString(), PaidCents = c.PaidCents, MatchedCents = c.MatchedCents, Exact = c.Exact, PaidFor = { c.For.Select(ToMessage) }, BoughtBeforeCents = c.BeforeCents,
+            }),
+        },
     };
 
     private static FlowLoop ToMessage(Loop loop) => new() { AmountCents = loop.Cents, AccountIds = { loop.AccountIds.Select(id => id.ToString()) } };

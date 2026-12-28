@@ -13,12 +13,13 @@ internal static class FlowText
     /// <summary>The view by category, in the page's address.</summary>
     public const string Categories = "categories";
 
-    /// <summary>The page for a day in a period; for a pay cycle, with the income it goes by.</summary>
-    public static string Url(string payItemId, Google.Type.Date? date, bool planned = false, bool categories = false)
+    /// <summary>The page for a day in a period; for a pay cycle, with the income it goes by, and for one account, with that.</summary>
+    public static string Url(string payItemId, Google.Type.Date? date, bool planned = false, bool categories = false, string account = "")
     {
         var query = new QueryBuilder();
         if (payItemId.Length > 0) query.Add("pay", payItemId);
         if (date is not null) query.Add("date", DayText.ForInput(date.ToDay()));
+        if (account.Length > 0) query.Add("account", account);
         if (planned || categories) query.Add("view", planned ? PlannedView.Name : Categories);
         return Page + query.ToQueryString();
     }
@@ -35,19 +36,58 @@ internal static class FlowText
         FlowEndKind.OnItsWay => $"On its way {(from ? "from" : "to")} {end.Name}",
         FlowEndKind.MissingSide => $"{end.Name}, {TransferText.NotInRecords}",
         FlowEndKind.Spending when from => $"Back from {end.Name}",
+        FlowEndKind.OtherMoney => $"Other money into {end.Name}",
+        FlowEndKind.NotMatched => "Not said what for",
         _ => end.Name,
     };
 
     /// <summary><c>3 transfers</c>, <c>1 card payment</c> or <c>1 transaction</c>.</summary>
     public static string Count(GetFlowResponse flow, FlowMovement movement)
     {
-        var word = IsCardPayment(flow, movement) ? "card payment" : new[] { movement.From.Kind, movement.To.Kind }.Any(k => k is FlowEndKind.Income or FlowEndKind.Spending or FlowEndKind.NotSorted) ? "transaction" : "transfer";
+        var word = IsCardPayment(flow, movement) || movement.To.Kind == FlowEndKind.NotMatched ? "card payment" : new[] { movement.From.Kind, movement.To.Kind }.Any(k => k is FlowEndKind.Income or FlowEndKind.Spending or FlowEndKind.NotSorted or FlowEndKind.OtherMoney) ? "transaction" : "transfer";
         return string.Create(CultureInfo.InvariantCulture, $"{movement.Count:N0} {word}{(movement.Count == 1 ? "" : "s")}");
     }
 
     /// <summary>Whether it pays a credit card from another account. What it pays for was counted when it was bought.</summary>
     public static bool IsCardPayment(GetFlowResponse flow, FlowMovement movement) =>
-        movement.From.Kind == FlowEndKind.Account && movement.To.Kind == FlowEndKind.Account && flow.Accounts.Any(a => a.AccountId == movement.To.AccountId && a.Kind == AccountKind.CreditCard);
+        movement.From.Kind is FlowEndKind.Account or FlowEndKind.OtherAccount && movement.To.Kind == FlowEndKind.Account && flow.Accounts.Any(a => a.AccountId == movement.To.AccountId && a.Kind == AccountKind.CreditCard);
+
+    /// <summary>The flow with only what the account followed is about, for the picture and the way it went. The flow itself when none is.</summary>
+    public static GetFlowResponse Around(GetFlowResponse flow)
+    {
+        if (flow.Followed is not { } followed) return flow;
+        var around = new GetFlowResponse { Period = flow.Period, From = flow.From, To = flow.To, Ongoing = flow.Ongoing, PayItemId = flow.PayItemId, Followed = followed, Movements = { followed.Movements } };
+        around.Accounts.AddRange(flow.Accounts.Where(a => followed.AccountIds.Contains(a.AccountId)));
+        around.Loops.AddRange(flow.Loops.Where(l => l.AccountIds.Any(followed.AccountIds.Contains)));
+        return around;
+    }
+
+    /// <summary>What to know about an account on the way from the one followed: which of what left it can be said to be from there.</summary>
+    public static IEnumerable<string> OnTheWay(GetFlowResponse flow, string accountId, string followedName)
+    {
+        if (flow.Followed is not { } followed || accountId == followed.AccountId) yield break;
+        if (followed.Cards.FirstOrDefault(c => c.AccountId == accountId) is { } card)
+        {
+            var bought = AccountText.List([.. card.PaidFor.Select(m => $"{(m.From.Kind == FlowEndKind.Account ? End(m.To, false) : End(m.From, true))} {MoneyText.Format(m.AmountCents)}")]);
+            if (card.Exact)
+            {
+                yield return $"The {MoneyText.Format(card.MatchedCents)} paid to it was for {bought}. Only that is shown on the way, on whatever day it was bought. Open the card for everything on it.";
+                if (card.PaidCents > card.MatchedCents) yield return $"Nobody has said what the other {MoneyText.Format(card.PaidCents - card.MatchedCents)} was for.";
+            }
+            else
+            {
+                yield return $"This is everything the card bought in {Named(flow)}, whoever paid for it. A payment is often for what was bought before it, so this needn't be what the {MoneyText.Format(card.PaidCents)} paid for.";
+                if (card.MatchedCents > 0) yield return $"{MoneyText.Format(card.MatchedCents)} of that is known to have been for {bought}.";
+            }
+
+            if (card.BoughtBeforeCents > 0) yield return $"{MoneyText.Format(card.BoughtBeforeCents)} of it was bought before {DayText.Short(flow.From)}.";
+        }
+
+        if (followed.Movements.FirstOrDefault(m => m.From.Kind == FlowEndKind.OtherMoney && m.From.AccountId == accountId) is { } other)
+            yield return $"{MoneyText.Format(other.AmountCents)} came into it from elsewhere too, so not all that left it was from {followedName}.";
+
+        static string Named(GetFlowResponse flow) => flow.Period == FlowPeriod.Month ? Period(flow) : "this time";
+    }
 
     /// <summary><c>28 Nov</c>, or <c>5 Nov to 19 Nov</c>.</summary>
     public static string Days(DateOnly first, DateOnly last)

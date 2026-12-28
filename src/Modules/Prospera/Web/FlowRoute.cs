@@ -42,8 +42,8 @@ public static class FlowRoute
             var outOf = moved.Where(m => m.From.Kind == FlowEndKind.Account && m.From.AccountId == account.AccountId).ToLookup(m => m.To.Kind, m => m.OneWayCents);
             lines.Add(new(account, depths[account.AccountId], [.. from.Select(m => m.From.Name)],
                 moved.Where(m => m.To.Kind == FlowEndKind.Account && m.To.AccountId == account.AccountId).Sum(m => m.OneWayCents),
-                outOf.Where(g => g.Key is not (FlowEndKind.Spending or FlowEndKind.Income or FlowEndKind.NotSorted)).Sum(g => g.Sum()),
-                outOf[FlowEndKind.Spending].Sum() + outOf[FlowEndKind.Income].Sum(), outOf[FlowEndKind.NotSorted].Sum()));
+                outOf.Where(g => g.Key is not (FlowEndKind.Spending or FlowEndKind.Income or FlowEndKind.NotSorted or FlowEndKind.NotMatched)).Sum(g => g.Sum()),
+                outOf[FlowEndKind.Spending].Sum() + outOf[FlowEndKind.Income].Sum(), outOf[FlowEndKind.NotSorted].Sum() + outOf[FlowEndKind.NotMatched].Sum()));
             foreach (var next in pays[account.AccountId].OrderByDescending(m => m.OneWayCents)) Visit(accounts[next.To.AccountId]);
         }
     }
