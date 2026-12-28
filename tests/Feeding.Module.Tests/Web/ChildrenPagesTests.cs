@@ -270,6 +270,7 @@ public class ChildrenPagesTests(Containers containers)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
         var second = await ChildrenTests.SecondAsync(api, "Jay");
         var browser = await app.SignInAsync("sam");
         List<string> failed = [];
@@ -278,6 +279,7 @@ public class ChildrenPagesTests(Containers containers)
             var baby = turn % 2 == 0 ? second : 1;
             using var got = await browser.GetAsync($"/feeding/{(turn % 3 == 0 ? "charts" : "today")}?baby={baby}", Ct);
             if (got.StatusCode != HttpStatusCode.OK) failed.Add($"{turn}: {(int)got.StatusCode}");
+            else if (Regex.Count(await got.Content.ReadAsStringAsync(Ct), "class=\"fd round\"|class=\"whose\"") != 2) failed.Add($"{turn}: without what's round it");
             else if (got.Headers.TryGetValues("Set-Cookie", out var set) is false || set.Count(c => c.StartsWith("feeding_baby=", StringComparison.Ordinal)) != 1) failed.Add($"{turn}: not remembered once");
         }
 

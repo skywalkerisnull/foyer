@@ -1,6 +1,9 @@
 using System.Globalization;
 using Feeding.Contracts.V1;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Net.Http.Headers;
 
 namespace Feeding.Module.Web;
 
@@ -38,36 +41,43 @@ public sealed class CurrentBaby(IHttpContextAccessor accessor)
 
     private async Task<int?> FindAsync(Func<Task<IReadOnlyList<Baby>>> list)
     {
-        if (accessor.HttpContext is not { } http) return null;
-        if (http.Request.HasFormContentType)
+        if (accessor.HttpContext is not { } http || http.Features.Get<IHttpRequestFeature>() is not { } sent) return null;
+        // What's round the page is drawn beside it, by another thread, and a request's Query, Cookies and Form aren't for two: the first to look keeps what it found
+        // while the other is looking. So this goes by what was sent, which nothing changes.
+        if (IsForm(sent.Headers.ContentType.ToString()))
         {
-            var form = Number((await http.Request.ReadFormAsync(http.RequestAborted))[Field]);
+            // A page's has been read by the time it's drawn.
+            var form = Number((http.Features.Get<IFormFeature>()?.Form ?? await http.Request.ReadFormAsync(http.RequestAborted))[Field]);
             // Not one a phone kept and sends later: that's nobody choosing, and they may have gone on to another child since.
-            if (form is { } theirs && !http.Request.Headers.ContainsKey("X-Foyer-Change")) Remember(http, theirs);
+            if (form is { } theirs && !sent.Headers.ContainsKey("X-Foyer-Change")) Remember(http, sent, theirs);
             return form;
         }
 
-        if (!HttpMethods.IsGet(http.Request.Method)) return null;
+        if (!HttpMethods.IsGet(sent.Method)) return null;
         var all = await AllAsync(list);
-        if (Number(http.Request.Query[Field]) is { } asked)
+        if (Number(QueryHelpers.ParseQuery(sent.QueryString).GetValueOrDefault(Field)) is { } asked)
         {
             // Not by a page that only keeps itself up to date.
-            if (all.Any(b => b.Id == asked && !b.PutAway) && !http.Request.Headers.ContainsKey("X-Foyer-Live")) Remember(http, asked);
+            if (all.Any(b => b.Id == asked && !b.PutAway) && !sent.Headers.ContainsKey("X-Foyer-Live")) Remember(http, sent, asked);
             return asked;
         }
 
-        return Number(http.Request.Cookies[Cookie]) is { } last && all.Any(b => b.Id == last && !b.PutAway) ? last : all.FirstOrDefault(b => !b.PutAway)?.Id;
+        return Number(Last(sent)) is { } last && all.Any(b => b.Id == last && !b.PutAway) ? last : all.FirstOrDefault(b => !b.PutAway)?.Id;
     }
+
+    private static bool IsForm(string type) => type.StartsWith("application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase) || type.StartsWith("multipart/form-data", StringComparison.OrdinalIgnoreCase);
+
+    private static string? Last(IHttpRequestFeature sent) => CookieHeaderValue.TryParseList(sent.Headers.Cookie, out var cookies) ? cookies.FirstOrDefault(c => c.Name == Cookie)?.Value.ToString() : null;
 
     private static int? Number(string? said) => int.TryParse(said, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;
 
     /// <summary>By the page alone. What the shell draws round it has one of these of its own and runs beside it, and two can't write a response's headers at once.</summary>
-    private void Remember(HttpContext http, int baby)
+    private void Remember(HttpContext http, IHttpRequestFeature sent, int baby)
     {
-        if (!ReferenceEquals(http.RequestServices.GetService(typeof(CurrentBaby)), this)) return;
+        if (!ReferenceEquals(http.Features.Get<IServiceProvidersFeature>()?.RequestServices.GetService(typeof(CurrentBaby)), this)) return;
         var text = baby.ToString(CultureInfo.InvariantCulture);
-        if (http.Request.Cookies[Cookie] == text || http.Response.HasStarted) return;
-        http.Response.Cookies.Append(Cookie, text, new() { HttpOnly = true, Secure = http.Request.IsHttps, SameSite = SameSiteMode.Lax, IsEssential = true, MaxAge = TimeSpan.FromDays(400), Path = "/" });
+        if (Last(sent) == text || http.Response.HasStarted) return;
+        http.Response.Cookies.Append(Cookie, text, new() { HttpOnly = true, Secure = http.Request.IsHttps, SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Lax, IsEssential = true, MaxAge = TimeSpan.FromDays(400), Path = "/" });
     }
 
     private sealed class Then(Action act) : IDisposable
