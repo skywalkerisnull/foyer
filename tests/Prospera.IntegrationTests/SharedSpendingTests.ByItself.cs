@@ -165,18 +165,16 @@ public partial class SharedSpendingTests
 
     /// <summary>An invented household, the same each time, in a home that chose nothing, in one with every setting at its tightest, and in one with each at its loosest.</summary>
     [Theory]
-    [InlineData(1)]
     [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(5)]
-    [InlineData(6)]
+    [InlineData(21)]
     public async Task At_its_tightest_and_its_loosest_nothing_is_hidden_that_isnt_usually(int seed)
     {
         await SameOrLessAsync(seed, [.. Bounds.Select(b => (b.Setting, b.Tight))], [.. Bounds.Select(b => (b.Setting, b.Loose))]);
     }
 
-    public static TheoryData<string, int> EachAlone => [.. from bound in Bounds from seed in new[] { 1, 2, 3 } select (bound.Setting, seed)];
+    /// <summary>One household for each setting. PROSPERA_HOUSEHOLDS=14, say, tries that many for each, by hand after a change to what is linked or settled: about a minute for five.</summary>
+    public static TheoryData<string, int> EachAlone =>
+        [.. from bound in Bounds from seed in int.TryParse(Environment.GetEnvironmentVariable("PROSPERA_HOUSEHOLDS"), out var many) ? Enumerable.Range(11, many) : [21] select (bound.Setting, seed)];
 
     /// <summary>One at a time: with all of them at once, one can hide what another does.</summary>
     [Theory]

@@ -108,6 +108,22 @@ public class TransferRoutesTests
 
     /// <summary>A person marked what was paid, and Prospera found its other side.</summary>
     [Fact]
+    public void What_may_usually_have_been_linked_makes_other_words_strange_too()
+    {
+        var routes = Learnt((Pay, "TO SAVINGS", Savings, 1));
+        routes.MayHaveLinked(Savings, true, "FROM PAY", Pay);
+        var paid = Row(Pay, 2, -500, "TO SAVINGS");
+
+        Assert.Single(Pairs(routes, paid, Row(Savings, 2, 500, "FROM PAY")));
+        Assert.Empty(Pairs(routes, paid, Row(Savings, 2, 500, "FROM ZOE")));
+        // Which of two is how that account writes it nobody has said.
+        routes.MayHaveLinked(Savings, true, "FROM ZOE", Pay);
+        Assert.Empty(Pairs(routes, paid, Row(Savings, 2, 500, "FROM PAY")));
+        routes.Confirmed(Savings, true, "FROM PAY", Pay, 1, Last);
+        Assert.Single(Pairs(routes, paid, Row(Savings, 2, 500, "FROM PAY")));
+    }
+
+    [Fact]
     public void What_came_for_a_mark_makes_other_words_strange_and_is_no_reason_itself()
     {
         var routes = Learnt((Pay, "TO SAVINGS", Savings, 1));

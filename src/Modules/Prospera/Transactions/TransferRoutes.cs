@@ -35,6 +35,7 @@ internal sealed class TransferRoutes
     private readonly Dictionary<Key, Seen> seen = [];
     private readonly HashSet<(Guid AccountId, bool MoneyIn, Guid Other)> ways = [], linkedWays = [];
     private readonly HashSet<(Key Key, Guid Other)> came = [];
+    private readonly Dictionary<(Guid AccountId, bool MoneyIn, Guid Other), HashSet<string>> mayBe = [];
     /// <summary>Where each way of saying it went, from whichever account. One that names a place goes to the same one from everywhere.</summary>
     private readonly Dictionary<(bool MoneyIn, string Words), HashSet<Guid>> places = [];
 
@@ -60,6 +61,13 @@ internal sealed class TransferRoutes
     {
         linkedWays.Add((accountId, moneyIn, other));
         came.Add((new(accountId, moneyIn, words), other));
+    }
+
+    /// <summary>A pair that nobody linked, and that Prospera may usually have.</summary>
+    public void MayHaveLinked(Guid accountId, bool moneyIn, string words, Guid other)
+    {
+        if (!mayBe.TryGetValue((accountId, moneyIn, other), out var said)) mayBe[(accountId, moneyIn, other)] = said = [];
+        said.Add(words);
     }
 
     /// <summary>
@@ -115,6 +123,7 @@ internal sealed class TransferRoutes
     {
         if (Find(side) is { InDoubt: false } known && known.Accounts.ContainsKey(other)) return true;
         var way = (side.AccountId, side.AmountCents > 0, other);
+        if (mayBe.GetValueOrDefault(way) is { } said && said.Any(words => words != side.Words)) return false;
         return !ways.Contains(way) && (!linkedWays.Contains(way) || came.Contains((new(side.AccountId, side.AmountCents > 0, side.Words), other)));
     }
 

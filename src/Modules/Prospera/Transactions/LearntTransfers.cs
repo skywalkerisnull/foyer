@@ -20,7 +20,17 @@ internal sealed record LearntPlan(IReadOnlyList<LearntPair> Pairs, IReadOnlyList
 }
 
 /// <summary>What people have said so far: where words went, and which part of a description is its words.</summary>
-internal sealed record Learnt(TransferWords Words, TransferRoutes Routes);
+internal sealed record Learnt(TransferWords Words, TransferRoutes Routes)
+{
+    /// <summary>What Prospera may usually have linked would have it wary of other words between the same accounts.</summary>
+    public void MayHaveLinked(LeftOpen left)
+    {
+        foreach (var (one, other) in left.Pairs.SelectMany(p => new[] { (p.Out, p.In), (p.In, p.Out) }))
+        {
+            Routes.MayHaveLinked(one.AccountId, one.AmountCents > 0, Words.Of(one.AccountId, one.AmountCents > 0, one.MatchText), other.AccountId);
+        }
+    }
+}
 
 /// <summary>Reads what is needed to say which transfers are certain from those people confirmed. Changes nothing.</summary>
 internal static class LearntTransfers
@@ -69,12 +79,15 @@ internal static class LearntTransfers
     /// <param name="only">The transactions that just came: only pairs with one of them, and only their sides alone; null for everything.</param>
     /// <param name="said">Words on an account that a person says now aren't a refund's.</param>
     public static async Task<LearntPlan> PlanAsync(
-        ProsperaDbContext db, Learnt learnt, ByItself<TransferRules> rules, IReadOnlyCollection<Guid>? only, CancellationToken ct, (Guid AccountId, string Words)? said = null)
+        ProsperaDbContext db, Learnt learnt, ByItself<TransferRules> rules, LeftOpen left, IReadOnlyCollection<Guid>? only, CancellationToken ct, (Guid AccountId, string Words)? said = null)
     {
+        learnt.MayHaveLinked(left);
         LearntPlan? agreed = null;
-        foreach (var each in rules.Each)
+        // As it is, and as if what would usually wait did.
+        LeftOpen?[] states = left.Unmarked.Count == 0 ? [null] : [null, left];
+        foreach (var (each, waits) in rules.Each.SelectMany(r => states.Select(s => (r, s))))
         {
-            var plan = await PlanAsync(db, learnt, each, only, ct, said);
+            var plan = await PlanAsync(db, learnt, each, waits, only, ct, said);
             agreed = agreed?.And(plan) ?? plan;
             if (agreed.IsEmpty) break;
         }
@@ -83,14 +96,19 @@ internal static class LearntTransfers
     }
 
     private static async Task<LearntPlan> PlanAsync(
-        ProsperaDbContext db, Learnt learnt, TransferRules rules, IReadOnlyCollection<Guid>? only, CancellationToken ct, (Guid AccountId, string Words)? said)
+        ProsperaDbContext db, Learnt learnt, TransferRules rules, LeftOpen? left, IReadOnlyCollection<Guid>? only, CancellationToken ct, (Guid AccountId, string Words)? said)
     {
         var routes = learnt.Routes;
         if (routes.IsEmpty) return LearntPlan.Nothing;
         var free = await TransferCandidates.FreeAsync(db, rules.DaysApart, ct);
         var waiting = await TransferCandidates.WaitingAsync(db, rules, ct);
+        var waits = left?.Unmarked.ToDictionary(u => u.Row.Id, u => u.Other) ?? [];
+        // One that would wait itself is nobody's other side.
+        waiting.AddRange((left?.CameFor(rules) ?? []).Where(c => !waits.ContainsKey(c.Came.Id))
+            .Select(c => c.Waits.AmountCents < 0 ? new Suggestion(c.Waits.Id, c.Came.Id, false) : new Suggestion(c.Came.Id, c.Waits.Id, false)));
         var ids = free.Select(c => c.Id).Concat(waiting.SelectMany(w => new[] { w.OutId, w.InId })).Distinct().ToArray();
         var rows = ids.Length == 0 ? [] : await SidesAsync(db.Transactions.Where(t => ids.Contains(t.Id)), learnt.Words, ct);
+        for (var i = 0; i < rows.Count; i++) if (waits.TryGetValue(rows[i].Id, out var other)) rows[i] = rows[i] with { WaitsFor = other };
         LeaveToWaiting(rows, waiting, rules.DaysApart);
         var (pairs, open) = RouteMatcher.Pair(rows, routes, rules.DaysApart);
         if (pairs.Count > 0)
@@ -100,7 +118,7 @@ internal static class LearntTransfers
             (pairs, open) = RouteMatcher.Pair(rows, routes, rules.DaysApart);
         }
 
-        var alone = await OneSidedAsync(db, learnt, rules, only, [.. open, .. pairs.SelectMany(p => new[] { p.OutId, p.InId })], said, ct);
+        var alone = await OneSidedAsync(db, learnt, rules, only, [.. open, .. waits.Keys, .. waiting.Where(_ => left is not null).SelectMany(w => new[] { w.OutId, w.InId }), .. pairs.SelectMany(p => new[] { p.OutId, p.InId })], said, ct);
         return new(only is null ? pairs : [.. pairs.Where(p => only.Contains(p.OutId) || only.Contains(p.InId))], alone);
     }
 
@@ -121,14 +139,14 @@ internal static class LearntTransfers
     }
 
     /// <summary>What can be done with those once a person says where one of them went: nothing with one that has two answers, or whose other side should be there.</summary>
-    public static async Task<LearntPlan> AlikePlanAsync(ProsperaDbContext db, TransactionEntity one, Guid other, ByItself<TransferRules> rules, CancellationToken ct)
+    public static async Task<LearntPlan> AlikePlanAsync(ProsperaDbContext db, TransactionEntity one, Guid other, ByItself<TransferRules> rules, LeftOpen left, CancellationToken ct)
     {
         var learnt = await ReadAsync(db, ct);
         var alike = (await AlikeAsync(db, one, learnt.Words, ct)).ToHashSet();
         if (alike.Count == 0) return LearntPlan.Nothing;
         var words = learnt.Words.Of(one.AccountId, one.AmountCents > 0, one.MatchText);
         learnt.Routes.Said(new(one.Id, one.AccountId, one.Date, one.AmountCents, words), other);
-        var plan = await PlanAsync(db, learnt, rules, alike, ct, (one.AccountId, words));
+        var plan = await PlanAsync(db, learnt, rules, left, alike, ct, (one.AccountId, words));
         var reason = $"someone said so of one like it, on {PaymentLinker.Day(one.Date)}";
         return new([.. plan.Pairs.Select(p => p with { Reason = reason })], [.. plan.OneSided.Select(s => s with { Reason = reason })]);
     }

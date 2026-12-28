@@ -3,6 +3,7 @@ using Prospera.Contracts.V1;
 using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Recurring;
 
 namespace Prospera.Server.Transactions;
 
@@ -31,7 +32,7 @@ public enum SettleDoubt { None, BetweenPeople, Undone, NotAllSearched, UnsureRef
 /// Finds which purchases a payment to a card was for, and says so on them. It is only a label: they then count for the budget that paid. It moves no money
 /// and changes no amount. The card's account must be locked for anything that changes one, so a purchase is never settled twice.
 /// </summary>
-public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes, BudgetLines lines, HouseholdClock clock, HomeChoices home)
+public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes, BudgetLines lines, HouseholdClock clock, HomeChoices home, RecurringOccurrences occurrences)
 {
     /// <summary>A payment of a whole number of these is more often something off the card than a sum.</summary>
     private const long RoundCents = 10_00;
@@ -57,7 +58,7 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
         var owing = new Dictionary<TransferRules, Owing>();
         // Whose cards have one that would usually be settled and is asked about: what it was for is then open, and so is what the others were for.
         var held = new HashSet<Guid>();
-        if (owedBy.Length > 1) await HoldAsync();
+        if (owedBy.Length > 1 || PaymentMatch.ByItself(home).Each.Count > 1) await HoldAsync();
         foreach (var payment in payments)
         {
             var whose = sharing.BudgetByAccount[payment.Row.AccountId];
@@ -98,6 +99,13 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
         async Task HoldAsync()
         {
             var (whose, looked) = (payments.Select(p => sharing.BudgetByAccount[p.Row.AccountId]).ToHashSet(), payments.Select(p => p.Row.Id).ToHashSet());
+            // What may usually have been linked or marked between their accounts and another budget's would have paid for something, or paid back what was owed.
+            var left = await LeftOpen.ReadAsync(db, occurrences, home, ct);
+            foreach (var (one, other, on) in left.Pairs.Select(p => (p.Out.AccountId, p.In.AccountId, p.Out.Date > p.In.Date ? p.Out.Date : p.In.Date)).Concat(left.Unmarked.Select(u => (u.Row.AccountId, u.Other, u.Row.Date))))
+            {
+                if (on >= sharing.From && sharing.BudgetByAccount.TryGetValue(one, out var a) && sharing.BudgetByAccount.TryGetValue(other, out var b) && a != b) held.UnionWith([a, b]);
+            }
+
             var theirs = sharing.BudgetByAccount.Where(a => whose.Contains(a.Value)).Select(a => a.Key).ToArray();
             var (from, to) = (first.AddDays(-rules.Wide.SettleDays), last.AddDays(rules.Wide.SettleDays));
             if (to > clock.Today()) to = clock.Today();
