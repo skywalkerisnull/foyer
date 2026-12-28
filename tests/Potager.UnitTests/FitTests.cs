@@ -37,6 +37,10 @@ public sealed class FitTests
         Assert.Null(Fit.Count(120, 60, false, false, null, 30));
         Assert.Null(Fit.Count(120, 60, false, false, 0, null));
         Assert.Null(Fit.Count(0, 0, false, false, 15, null));
+        // More than anyone counts, or a planting can say.
+        Assert.Null(Fit.Count(5000, 5000, false, false, 5, null));
+        Assert.Null(Fit.Count(5000, 5000, round: true, false, 1, null));
+        Assert.Equal(10_000, Fit.Count(1000, 1000, false, false, 10, null));
     }
 }
 

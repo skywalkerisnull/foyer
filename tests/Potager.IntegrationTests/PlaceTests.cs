@@ -68,6 +68,50 @@ public sealed partial class PlaceTests(Services services)
     }
 
     [Fact]
+    public async Task More_than_a_planting_can_say_is_left_unsaid()
+    {
+        await using var foyer = await Garden.StartAsync(services, false);
+        using var api = await foyer.ApiAsync("parent");
+        var bed = await api.BedAsync(also: new { name = "Paddock", widthCm = 5000, lengthCm = 5000 });
+        var carrots = await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync("Carrots"), bedId = bed, area = Part(0, 0, 5000, 5000), spacingCm = 5 });
+        Assert.Equal(0, (int)carrots["count"]!);
+        carrots["note"] = "Too many";
+        using var saved = await api.PutAsJsonAsync("/potager/v1/plantings/" + (string)carrots["id"]!, carrots, Ct);
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Planted_offline_where_the_bed_no_longer_reaches_its_kept_without_its_place()
+    {
+        await using var foyer = await Garden.StartAsync(services, false);
+        using var api = await foyer.ApiAsync("parent");
+        var bed = await BoxAsync(api);
+        using var alex = await foyer.SignInAsync("alex");
+        var form = Fields(await alex.GetStringAsync("/potager/plantings/new?bed=" + bed, Ct), "planting");
+        (form["Form.Plant"], form["Form.X"], form["Form.Y"], form["Form.Wide"], form["Form.Long"], form["Form.Note"]) = (await api.PlantAsync("Basil"), "1.40", "0", "1", "1.2", "By the tap");
+        // Measured again before the phone is back.
+        var now = (await api.ReadAsync("/potager/v1/beds/" + bed))["bed"]!;
+        now["widthCm"] = 120;
+        (await api.PutAsJsonAsync("/potager/v1/beds/" + bed, now, Ct)).EnsureSuccessStatusCode();
+        async Task<string> SendAsync(bool later)
+        {
+            using var ask = new HttpRequestMessage(HttpMethod.Post, "/potager/plantings/new") { Content = new FormUrlEncodedContent(form) };
+            if (later) ask.Headers.Add("X-Foyer-Change", Guid.NewGuid().ToString());
+            using var answer = await alex.SendAsync(ask, Ct);
+            return answer.StatusCode == HttpStatusCode.Redirect ? answer.Headers.Location!.ToString() : await answer.Content.ReadAsStringAsync(Ct);
+        }
+
+        // At once, there's someone to ask.
+        Assert.Contains("Keep it inside the bed.", await SendAsync(later: false), StringComparison.Ordinal);
+        Assert.Equal("/potager/garden", await SendAsync(later: true));
+        // Its answer was lost: it's the same one.
+        Assert.Equal("/potager/garden", await SendAsync(later: true));
+        var kept = Assert.Single((await api.ReadAsync("/potager/v1/plantings?growing=true")).All("plantings"))!;
+        Assert.Null(kept["area"]);
+        Assert.Equal("By the tap\nWhereabouts in the bed is left out: it didn't fit any more.", (string)kept["note"]!);
+    }
+
+    [Fact]
     public async Task An_overlap_is_said_and_allowed()
     {
         await using var foyer = await Garden.StartAsync(services, false);

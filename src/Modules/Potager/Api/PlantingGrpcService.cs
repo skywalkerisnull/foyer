@@ -171,7 +171,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
 
         var area = Area(planting, said, bed, problems, add);
         problems.Check(Enum.IsDefined(said.Layout), "layout", "Choose a block or rows.");
-        var (spacing, rows, count) = (problems.Number(said.SpacingCm, "spacing_cm", 500), problems.Number(said.RowSpacingCm, "row_spacing_cm", 500), (int?)problems.Number(said.Count, "count", 10_000));
+        var (spacing, rows, count) = (problems.Number(said.SpacingCm, "spacing_cm", 500), problems.Number(said.RowSpacingCm, "row_spacing_cm", 500), (int?)problems.Number(said.Count, "count", Fit.Most));
         problems.Check(Enum.IsDefined(said.Start), "start", "Choose how it was started.");
         var given = problems.Day(said.StartedOn, "started_on");
         var started = given ?? (add ? clock.Today : planting.StartedOn);

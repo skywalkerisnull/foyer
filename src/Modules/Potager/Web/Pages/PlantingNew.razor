@@ -132,9 +132,21 @@
     private async Task SaveAsync()
     {
         var (packet, plant, variety) = (Form!.Plant ?? "").Split(':', 4) is ["packet", var id, var of, var kind] ? (id, seeds.FirstOrDefault(x => x.Id == id)?.PlantId ?? of, kind) : ("", Form.Plant ?? "", "");
+        var planting = new Planting { Id = Form.Id ?? "", PlantId = plant, PacketId = packet, Variety = variety, PacketLeft = packet.Length > 0 ? Form.Left : SeedLeft.Unspecified, SeedsUsed = packet.Length > 0 ? Numbers.Read(Form.Used) : 0, BedId = Places.BedOf(Form.Bed), Area = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds), Layout = Form.Layout, SpacingCm = Numbers.Read(Form.Apart), RowSpacingCm = Numbers.Read(Form.Rows), Count = Numbers.Read(Form.Count), StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" };
         try
         {
-            await Api.PlantAsync(new Planting { Id = Form.Id ?? "", PlantId = plant, PacketId = packet, Variety = variety, PacketLeft = packet.Length > 0 ? Form.Left : SeedLeft.Unspecified, SeedsUsed = packet.Length > 0 ? Numbers.Read(Form.Used) : 0, BedId = Places.BedOf(Form.Bed), Area = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds), Layout = Form.Layout, SpacingCm = Numbers.Read(Form.Apart), RowSpacingCm = Numbers.Read(Form.Rows), Count = Numbers.Read(Form.Count), StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" }, Context.RequestAborted);
+            try
+            {
+                await Api.PlantAsync(planting, Context.RequestAborted);
+            }
+            catch (ApiValidationException ex) when (Later.Is(Context) && planting.Area is not null && ex.Fields.Keys.All(f => f is "area" or "id"))
+            {
+                // The bed has been measured again since. What went in is in all the same, and there's nobody here to ask where. If that has been said already, this finds it.
+                planting.Area = null;
+                var note = $"{planting.Note}\nWhereabouts in the bed is left out: it didn't fit any more.".Trim();
+                if (note.Length <= 500) planting.Note = note;
+                await Api.PlantAsync(planting, Context.RequestAborted);
+            }
         }
         catch (ApiValidationException ex)
         {
