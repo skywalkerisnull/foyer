@@ -49,7 +49,7 @@ public static class BothSides
         /// <summary>The arrivals that belong to nothing that left.</summary>
         private readonly bool[] apart = new bool[arrived.Length];
         /// <summary>The arrivals in the days each payment may take: few of them, however many there are.</summary>
-        private readonly int[][] days = [.. left.Select(o => Between(arrived, o.On.AddDays(-EarlyDays), o.On.AddDays(rules.WaitingDays)))];
+        private readonly int[][] days = [.. left.Select(o => Between(arrived, o.On.AddDays(-EarlyDays), o.On.AddDays(rules.JoinedDays)))];
         /// <summary>How much of each payment each arrival is.</summary>
         private readonly SortedDictionary<int, long>[] parts = [.. left.Select(_ => new SortedDictionary<int, long>())];
 
@@ -129,7 +129,7 @@ public static class BothSides
         }
 
         private int DaysTaken(int o, int i) => arrived[i].On.DayNumber - left[o].On.DayNumber;
-        private bool Near(int o, int i) => !apart[i] && DaysTaken(o, i) >= -EarlyDays && DaysTaken(o, i) <= rules.WaitingDays;
+        private bool Near(int o, int i) => !apart[i] && DaysTaken(o, i) >= -EarlyDays && DaysTaken(o, i) <= rules.JoinedDays;
         private bool Marked(int o, int i) => left[o].To == arrived[i].To && Near(o, i);
         private bool IsFee(int o, long cents) => cents * rules.FeePart <= left[o].Cents;
         /// <summary>Whether more than a fee of it is still to arrive. Nothing of it having arrived, all of it is.</summary>

@@ -10,6 +10,13 @@ internal sealed record LearntPlan(IReadOnlyList<LearntPair> Pairs, IReadOnlyList
 {
     public static LearntPlan Nothing { get; } = new([], []);
     public bool IsEmpty => Pairs.Count + OneSided.Count == 0;
+
+    /// <summary>What both say.</summary>
+    public LearntPlan And(LearntPlan other)
+    {
+        var (pairs, sides) = (other.Pairs.Select(p => (p.OutId, p.InId)).ToHashSet(), other.OneSided.Select(s => (s.Id, s.OtherAccountId)).ToHashSet());
+        return new([.. Pairs.Where(p => pairs.Contains((p.OutId, p.InId)))], [.. OneSided.Where(s => sides.Contains((s.Id, s.OtherAccountId)))]);
+    }
 }
 
 /// <summary>What people have said so far: where words went, and which part of a description is its words.</summary>
@@ -62,7 +69,21 @@ internal static class LearntTransfers
     /// <param name="only">The transactions that just came: only pairs with one of them, and only their sides alone; null for everything.</param>
     /// <param name="said">Words on an account that a person says now aren't a refund's.</param>
     public static async Task<LearntPlan> PlanAsync(
-        ProsperaDbContext db, Learnt learnt, TransferRules rules, IReadOnlyCollection<Guid>? only, CancellationToken ct, (Guid AccountId, string Words)? said = null)
+        ProsperaDbContext db, Learnt learnt, ByItself<TransferRules> rules, IReadOnlyCollection<Guid>? only, CancellationToken ct, (Guid AccountId, string Words)? said = null)
+    {
+        LearntPlan? agreed = null;
+        foreach (var each in rules.Each)
+        {
+            var plan = await PlanAsync(db, learnt, each, only, ct, said);
+            agreed = agreed?.And(plan) ?? plan;
+            if (agreed.IsEmpty) break;
+        }
+
+        return agreed ?? LearntPlan.Nothing;
+    }
+
+    private static async Task<LearntPlan> PlanAsync(
+        ProsperaDbContext db, Learnt learnt, TransferRules rules, IReadOnlyCollection<Guid>? only, CancellationToken ct, (Guid AccountId, string Words)? said)
     {
         var routes = learnt.Routes;
         if (routes.IsEmpty) return LearntPlan.Nothing;
@@ -100,7 +121,7 @@ internal static class LearntTransfers
     }
 
     /// <summary>What can be done with those once a person says where one of them went: nothing with one that has two answers, or whose other side should be there.</summary>
-    public static async Task<LearntPlan> AlikePlanAsync(ProsperaDbContext db, TransactionEntity one, Guid other, TransferRules rules, CancellationToken ct)
+    public static async Task<LearntPlan> AlikePlanAsync(ProsperaDbContext db, TransactionEntity one, Guid other, ByItself<TransferRules> rules, CancellationToken ct)
     {
         var learnt = await ReadAsync(db, ct);
         var alike = (await AlikeAsync(db, one, learnt.Words, ct)).ToHashSet();

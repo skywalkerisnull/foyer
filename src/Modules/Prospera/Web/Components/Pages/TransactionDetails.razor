@@ -17,7 +17,7 @@
     {
         <div class="stack stack--tight">
             <p>@(Row.AmountCents < 0 ? "To" : "From") <strong>@Names.AccountName(Row.TransferAccountId)</strong>@(IsWaiting ? $", {TransferText.NotInRecords}" : ""). It has no category, as it is neither spending nor income.</p>
-            @if (IsWaiting) { <p class="small soft">Prospera links the two when that account's file brings the same amount, dated within @SpanText.Days(Home.Get(ProsperaSettings.TransferWaits)).</p> }
+            @if (IsWaiting) { <p class="small soft">Prospera links the two when that account's file brings the same amount, dated within @SpanText.Days(Prospera.Server.Transactions.TransferRules.ByItself(Home).Tight.WaitingDays).</p> }
             @if (TransferText.ByProspera(Row) is { } why) { <p class="small soft">@why</p> }
         </div>
     }

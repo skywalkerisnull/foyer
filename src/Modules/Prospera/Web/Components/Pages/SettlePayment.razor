@@ -14,7 +14,7 @@
     {
         <section aria-labelledby="paid-for">
             <h2 id="paid-for">@(payment.How == SettledHow.None ? "It wasn't for particular purchases" : "What it paid for")</h2>
-            @if (payment.How != SettledHow.None) { <p class="soft">@SettlingText.Why(payment, Home.Get(ProsperaSettings.SettleBefore))</p> }
+            @if (payment.How != SettledHow.None) { <p class="soft">@SettlingText.Why(payment)</p> }
             <ul class="rows">@foreach (var purchase in payment.Purchases) { @Row(purchase) }</ul>
         </section>
         <div><PostButton Action="@(link + "/undo")" Label="Undo" /></div>

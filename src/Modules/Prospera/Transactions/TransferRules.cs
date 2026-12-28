@@ -13,4 +13,26 @@ public sealed record TransferRules(int DaysApart, int WaitingDays, int FeePart, 
 {
     public static TransferRules Of(HomeChoices home) => new(home.Get(ProsperaSettings.TransferApart), home.Get(ProsperaSettings.TransferWaits), home.Get(ProsperaSettings.TransferFee),
         home.Get(ProsperaSettings.SettleBefore), home.Get(ProsperaSettings.SettleOlder), home.Get(ProsperaSettings.SettleAfter));
+
+    /// <summary>What Prospera links and settles by itself goes by. Nothing else of the rules has a say in that.</summary>
+    public static ByItself<TransferRules> ByItself(HomeChoices home)
+    {
+        var chosen = Of(home);
+        var usual = chosen with { DaysApart = UsualApart, WaitingDays = UsualWaiting, SettleDays = ProsperaSettings.SettleBefore.Usually() };
+        return new(Between(Math.Min), usual, Between(Math.Max));
+
+        TransferRules Between(Func<int, int, int> which) => chosen with
+        {
+            DaysApart = which(chosen.DaysApart, usual.DaysApart), WaitingDays = which(chosen.WaitingDays, usual.WaitingDays), SettleDays = which(chosen.SettleDays, usual.SettleDays),
+        };
+    }
+
+    /// <summary>How long after a marked side the other may be to count as the same money without anyone having linked them. Never longer than usual: the next payment would be taken for this one's.</summary>
+    public int JoinedDays => Math.Min(WaitingDays, UsualWaiting);
+
+    /// <summary>In how many days another that fits makes a suggestion unclear. Never fewer than usual, so looking nearer hides none.</summary>
+    public int RivalDays => Math.Max(DaysApart, UsualApart);
+
+    private static int UsualApart => ProsperaSettings.TransferApart.Usually();
+    private static int UsualWaiting => ProsperaSettings.TransferWaits.Usually();
 }

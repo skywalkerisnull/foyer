@@ -23,10 +23,11 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
     /// The occurrences due in a period, by date then item name. Every item takes part in the matching, because two may be
     /// after the same transaction, so ask for all and leave out what isn't wanted.
     /// </summary>
-    public async Task<IReadOnlyList<ItemOccurrence>> BetweenAsync(DateOnly from, DateOnly to, CancellationToken ct)
+    /// <param name="by">What a payment must be like; null for what the home chose.</param>
+    public async Task<IReadOnlyList<ItemOccurrence>> BetweenAsync(DateOnly from, DateOnly to, CancellationToken ct, PaymentMatch? by = null)
     {
         var items = (await ItemsAsync(ct)).ToDictionary(i => i.Id);
-        var match = Match;
+        var match = by ?? Match;
         var (first, last) = (Shift(from, -match.Margin), Shift(to, match.Margin));
         var dues = items.Values.SelectMany(i => i.Schedule.Between(first, last).Select(due => ToDue(i, due))).ToList();
         if (dues.Count == 0) return [];
@@ -56,8 +57,8 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
     /// The same with what is entered already for a date the household hasn't reached, as if it had. For what is said and kept about the
     /// transactions themselves, such as which are linked, and never for a figure.
     /// </summary>
-    public async Task<IReadOnlyList<ItemOccurrence>> EnteredBetweenAsync(DateOnly from, DateOnly to, CancellationToken ct) =>
-        [.. (await BetweenAsync(from, to, ct)).Select(o => o with { Occurrence = o.Occurrence.Ahead ?? o.Occurrence })];
+    public async Task<IReadOnlyList<ItemOccurrence>> EnteredBetweenAsync(DateOnly from, DateOnly to, CancellationToken ct, PaymentMatch? by = null) =>
+        [.. (await BetweenAsync(from, to, ct, by)).Select(o => o with { Occurrence = o.Occurrence.Ahead ?? o.Occurrence })];
 
     /// <summary>The items something has paid, of those first due on a date or later. What is due in the next days may have been paid already.</summary>
     public async Task<IReadOnlySet<Guid>> PaidAsync(DateOnly firstDue, CancellationToken ct)

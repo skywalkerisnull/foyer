@@ -49,13 +49,24 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
         var payments = (await PaymentsAsync(sharing, db.Transactions.Where(t => accountIds.Contains(t.AccountId) && t.Date >= first && t.Date <= last && t.Settling == Settling.None), ct))
             .Where(p => p.Payer == BudgetEntity.JointId).OrderBy(p => p.Row.Date).ThenBy(p => p.Row.Id).ToList();
         if (payments.Count == 0) return;
-        var search = await SearchAsync(sharing, payments, older: false, ct);
+        // By the home's days and by the usual ones: a purchase that only one of them reaches may be what it was for.
+        var searches = new List<Func<CardPaymentRow, SettleSearch>>();
+        foreach (var days in TransferRules.ByItself(home).Each.Select(r => r.SettleDays).Distinct()) searches.Add(await SearchAsync(sharing, payments, days, 0, ct));
         Owing? owing = null;
+        // Whose cards have one that would usually be settled and is asked about: what it was for is then open, and so is what the later ones were for.
+        var held = new HashSet<Guid>();
         foreach (var payment in payments)
         {
-            var found = search(payment);
-            var fits = found.FitsOf(payment);
-            if (fits.Only is not { } only || DoubtOf(payment, found, fits) != SettleDoubt.None) continue;
+            var ways = searches.ConvertAll(search => (Found: search(payment), Only: Certain(payment, search(payment))));
+            if (ways.TrueForAll(w => w.Only is null)) continue;
+            var (found, only) = ways[0];
+            if (only is null || !ways.TrueForAll(w => w.Only is { } other && other.Select(f => f.Id).ToHashSet().SetEquals(only.Select(f => f.Id))))
+            {
+                if (only is not null) held.Add(sharing.BudgetByAccount[payment.Row.AccountId]);
+                continue;
+            }
+
+            if (held.Contains(sharing.BudgetByAccount[payment.Row.AccountId])) continue;
             if (!only.All(f => f.AlreadyTheirs) && PaidWhatWasOwed(sharing, payment, owing ??= await lines.OwingAsync(sharing, payments[^1].Row.Date, ct))) continue;
             var chosen = only.Select(f => f.Id).ToHashSet();
             Settle(payment, [.. found.Candidates.Where(c => chosen.Contains(c.Row.Id)).Select(c => c.Row)], Settling.Prospera);
@@ -64,6 +75,10 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
             owing = null;
         }
     }
+
+    /// <summary>The one set of purchases that a payment was for, when nothing speaks against it.</summary>
+    private static IReadOnlyList<FitCandidate>? Certain(CardPaymentRow payment, SettleSearch found) =>
+        found.FitsOf(payment) is { Only: { } only } fits && DoubtOf(payment, found, fits) == SettleDoubt.None ? only : null;
 
     /// <summary>
     /// What speaks against the one set that was found, before looking at what was owed: a wrong one settled by itself is worse than one to confirm.
@@ -113,11 +128,12 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
     /// What each of some payments could be for: what was bought or refunded on its card shortly before it, isn't settled, and nobody said was for someone else.
     /// Nothing from before shared spending started, which stays whose card it was on whatever pays it. Read at once for all of them, however many.
     /// </summary>
-    public async Task<Func<CardPaymentRow, SettleSearch>> SearchAsync(Sharing sharing, IReadOnlyCollection<CardPaymentRow> payments, bool older, CancellationToken ct)
+    public Task<Func<CardPaymentRow, SettleSearch>> SearchAsync(Sharing sharing, IReadOnlyCollection<CardPaymentRow> payments, bool older, CancellationToken ct) =>
+        TransferRules.Of(home) is var rules && older ? SearchAsync(sharing, payments, rules.OlderDays, rules.LaterDays, ct) : SearchAsync(sharing, payments, rules.SettleDays, 0, ct);
+
+    private async Task<Func<CardPaymentRow, SettleSearch>> SearchAsync(Sharing sharing, IReadOnlyCollection<CardPaymentRow> payments, int before, int after, CancellationToken ct)
     {
         if (payments.Count == 0) return _ => new([], false);
-        var rules = TransferRules.Of(home);
-        var (before, after) = older ? (rules.OlderDays, rules.LaterDays) : (rules.SettleDays, 0);
         var cards = payments.Select(p => p.Row.AccountId).Distinct().ToArray();
         var (from, to) = (payments.Min(p => p.Row.Date).AddDays(-before), payments.Max(p => p.Row.Date).AddDays(after));
         var rows = await db.Transactions.Where(t => cards.Contains(t.AccountId) && t.Date >= from && t.Date <= to && t.SettledBy == null && t.TransferId == null && t.TransferAccountId == null)
@@ -172,7 +188,7 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
     {
         foreach (var row in purchases) (row.SettledBy, row.SettledFor) = (payment.Row.Id, payment.Payer);
         payment.Row.Settling = how;
-        Record(changes, payment.Row, how == Settling.Left ? "settled_none" : "settled", purchases.Count, how == Settling.Prospera ? TransferRules.Of(home).SettleDays : null);
+        Record(changes, payment.Row, how == Settling.Left ? "settled_none" : "settled", purchases.Count, how == Settling.Prospera ? TransferRules.ByItself(home).Wide.SettleDays : null);
     }
 
     /// <summary>Takes back what a payment was for.</summary>

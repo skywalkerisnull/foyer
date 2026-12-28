@@ -28,19 +28,22 @@ public sealed record SuggestionGroup(IReadOnlySet<Guid> Outs, IReadOnlySet<Guid>
 public static class TransferMatcher
 {
     /// <summary>Every pair with opposite amounts in different accounts, at most so many days apart; the newest money out first.</summary>
-    public static IReadOnlyList<Suggestion> Suggest(IReadOnlyList<Candidate> candidates, int daysApart)
+    /// <param name="candidates">What isn't a transfer yet.</param>
+    /// <param name="daysApart">How far apart the two may be.</param>
+    /// <param name="rivalDays">In how many days another that fits makes one ambiguous, when that is more.</param>
+    public static IReadOnlyList<Suggestion> Suggest(IReadOnlyList<Candidate> candidates, int daysApart, int rivalDays = 0)
     {
         var received = candidates.Where(c => c.AmountCents > 0).ToLookup(c => c.AmountCents);
         var pairs = candidates.Where(c => c.AmountCents < 0).OrderByDescending(c => c.Date).ThenBy(c => c.Id)
             .SelectMany(o => received[-o.AmountCents]
-                .Where(i => i.AccountId != o.AccountId && Math.Abs(i.Date.DayNumber - o.Date.DayNumber) <= daysApart)
+                .Where(i => i.AccountId != o.AccountId && Math.Abs(i.Date.DayNumber - o.Date.DayNumber) <= Math.Max(daysApart, rivalDays))
                 .OrderBy(i => Math.Abs(i.Date.DayNumber - o.Date.DayNumber)).ThenBy(i => i.Id)
                 .Select(i => (Out: o, In: i)))
             .ToList();
         var uses = pairs.SelectMany(p => new[] { p.Out.Id, p.In.Id }).CountBy(id => id).ToDictionary();
         return
         [
-            .. pairs.Select(p => new Suggestion(
+            .. pairs.Where(p => Math.Abs(p.In.Date.DayNumber - p.Out.Date.DayNumber) <= daysApart).Select(p => new Suggestion(
                 p.Out.Id, p.In.Id, uses[p.Out.Id] == 1 && uses[p.In.Id] == 1 && !p.Out.Undone && !p.In.Undone, p.Out.Undone || p.In.Undone, p.Out.Sorted && p.In.Sorted)),
         ];
     }

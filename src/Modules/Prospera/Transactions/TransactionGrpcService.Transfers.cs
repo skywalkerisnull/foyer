@@ -149,11 +149,11 @@ public sealed partial class TransactionGrpcService
         var ct = context.CancellationToken;
         await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var apart = TransferRules.Of(home).DaysApart;
-        var accounts = await db.LockAccountsAsync((await TransferCandidates.FreeAsync(db, apart, ct)).Select(c => c.AccountId), ct);
+        var rules = TransferRules.Of(home);
+        var accounts = await db.LockAccountsAsync((await TransferCandidates.FreeAsync(db, rules.RivalDays, ct)).Select(c => c.AccountId), ct);
         // Asked again now that nothing in these accounts can change. An account that only came up since is left for next time.
-        var candidates = (await TransferCandidates.FreeAsync(db, apart, ct)).ToDictionary(c => c.Id);
-        var pairs = TransferMatcher.Suggest([.. candidates.Values], apart)
+        var candidates = (await TransferCandidates.FreeAsync(db, rules.RivalDays, ct)).ToDictionary(c => c.Id);
+        var pairs = TransferMatcher.Suggest([.. candidates.Values], rules.DaysApart, rules.RivalDays)
             .Where(s => s.Unambiguous && accounts.ContainsKey(candidates[s.OutId].AccountId) && accounts.ContainsKey(candidates[s.InId].AccountId)).ToList();
         var ids = pairs.SelectMany(p => new[] { p.OutId, p.InId }).ToList();
         var rows = await db.Transactions.Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);

@@ -15,13 +15,12 @@ internal static class SettlingText
         $"{names.AccountName(payment.FromAccountId)} to {names.AccountName(payment.AccountId)} on {DayText.Short(payment.Date.ToDay())}";
 
     /// <summary>Why Prospera chose these, or that a person did.</summary>
-    /// <param name="days">How many days before a payment its purchases are looked for now. Once a home has chosen another number nothing here says which one an old payment
-    /// went by, so it isn't said; the change record has it.</param>
-    public static string Why(CardPayment payment, int days) => payment.How == SettledHow.None ? "Not for particular purchases." : payment.How != SettledHow.Prospera ? "Chosen by hand."
-        : payment.Purchases.Count == 1 ? $"Settled by Prospera: the only purchase {Within(days)} of that amount."
-        : $"Settled by Prospera: the only {payment.Purchases.Count} purchases {Within(days)} that come to it.";
+    public static string Why(CardPayment payment) => payment.How == SettledHow.None ? "Not for particular purchases." : payment.How != SettledHow.Prospera ? "Chosen by hand."
+        : payment.Purchases.Count == 1 ? $"Settled by Prospera: the only purchase {InUsual} of that amount."
+        : $"Settled by Prospera: the only {payment.Purchases.Count} purchases {InUsual} that come to it.";
 
-    private static string Within(int days) => days == ProsperaSettings.SettleBefore.Usually() ? $"in {SpanText.Days(days)}" : "shortly before it";
+    /// <summary>What Prospera settled by itself was the only one in the usual days, whatever the home chose (<see cref="Transactions.ByItself{T}"/>).</summary>
+    private static string InUsual => $"in {SpanText.Days(ProsperaSettings.SettleBefore.Usually())}";
 
     /// <summary>Why Prospera asks about the one set that fits.</summary>
     public static string WhyAsk(CardPayment payment) => payment.Doubt switch

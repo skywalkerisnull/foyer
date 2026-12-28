@@ -1,4 +1,5 @@
 using System.Globalization;
+using Prospera.Server.Transactions;
 
 namespace Prospera.Server;
 
@@ -27,38 +28,44 @@ internal static partial class ProsperaSettings
     public static readonly Setting<int> RecurringAhead = Homes(Setting.Number("prospera.recurring_ahead", Section + nameof(RecurringAhead), "Bills and income shows",
         "How far ahead Bills and income lists what's due. You can always look at the next 7 days instead.", 35, 14, 92)) with { Measure = "days", Group = Recurring };
 
+    /// <summary>Said of each that also has a say in what Prospera links or settles by itself (<see cref="ByItself{T}"/>).</summary>
+    internal const string Alone = "What Prospera links or settles by itself also has to fit the usual value, so no change here makes it do more without asking.";
+
     public static readonly Setting<int> MatchBefore = Homes(Setting.Number("prospera.match_before", Section + nameof(MatchBefore), "A payment can be early by",
-        "How long before its date a payment still counts as paying a bill. A change also applies to past bills.", 4, 0, 14)) with { Measure = "days", Group = Recurring };
+        "How long before its date a payment still counts as paying a bill. A change also applies to past bills. "
+        + Alone, 4, 0, 14)) with { Measure = "days", Group = Recurring };
 
     public static readonly Setting<int> MatchLoanBefore = Homes(Setting.Number("prospera.match_loan_before", Section + nameof(MatchLoanBefore), "A loan repayment can be early by",
-        "The same for a repayment to a loan. A change also applies to past repayments.", 7, 0, 14)) with { Measure = "days", Group = Recurring };
+        "The same for a repayment to a loan. A change also applies to past repayments. " + Alone, 7, 0, 14)) with { Measure = "days", Group = Recurring };
 
     // Less than half of a fortnight: a payment midway between two dates of a fortnightly bill could be for either, and which would go by the days that are looked at.
     public static readonly Setting<int> MatchAfter = Homes(Setting.Number("prospera.match_after", Section + nameof(MatchAfter), "A payment can come after its date by",
-        "How long after its date a payment still counts as paying a bill. A change also applies to past bills.", 6, 0, 6)) with { Measure = "days", Group = Recurring };
+        "How long after its date a payment still counts as paying a bill. A change also applies to past bills. " + Alone, 6, 0, 6)) with { Measure = "days", Group = Recurring };
 
     // Never less than a payment may come after its date, so nothing is called missed while it can still be paid; and always less than MissedFor, so what's missed is warned of.
     public static readonly Setting<int> LateFor = Homes(Setting.Number("prospera.late_for", Section + nameof(LateFor), "Call a payment late for",
         "How long after its date an unpaid bill is late and still expected. After that it's missed, and Safe to spend stops keeping money for it.", 14, 7, 21)) with { Measure = "days", Group = Recurring };
 
     public static readonly Setting<int> MatchAmount = Homes(Setting.Number("prospera.match_amount", Section + nameof(MatchAmount), "An amount can differ by",
-        "How far a payment can be from a bill's amount and still pay it. Bills whose amount changes each time take any amount. A change also applies to past bills.", 5, 0, 20)) with { Measure = "%", Group = Recurring };
+        "How far a payment can be from a bill's amount and still pay it. Bills whose amount changes each time take any amount. A change also applies to past bills. "
+        + Alone, 5, 0, 20)) with { Measure = "%", Group = Recurring };
 
     // Never less than MatchAmount, or what counts as the same amount would be too different to be found.
     public static readonly Setting<int> FoundAmount = Homes(Setting.Number("prospera.recurring_found", Section + nameof(FoundAmount), "Suggest a bill when amounts are within",
         "Payments that come regularly are suggested as a bill when their amounts are this alike. Higher suggests more, such as weekly shopping.", 25, 20, 50)) with { Measure = "%", Group = Recurring };
 
     public static readonly Setting<int> TransferApart = Homes(Setting.Number("prospera.transfer_apart", Section + nameof(TransferApart), "The two sides of a transfer can be apart by",
-        "How far apart the two banks can date one transfer. It's used for suggestions, and for transfers Prospera links by itself.", 3, 2, 6)) with { Measure = "days", Group = Transfers };
+        "How far apart the two banks can date one transfer. More days suggest more. " + Alone, 3, 2, 6)) with { Measure = "days", Group = Transfers };
 
     public static readonly Setting<int> TransferWaits = Homes(Setting.Number("prospera.transfer_waits", Section + nameof(TransferWaits), "Money can take this long to arrive",
-        "When only one side of a transfer is here, how long Prospera looks for the other. With shared spending, a change can also alter what budgets owed each other in past weeks.", 10, 7, 20)) with { Measure = "days", Group = Transfers };
+        "When only one side of a transfer is here, how long Prospera looks for the other. With shared spending, fewer days than usual can also alter what budgets owed each other in past weeks. "
+        + Alone, 10, 7, 20)) with { Measure = "days", Group = Transfers };
 
     public static readonly Setting<int> TransferFee = Homes(Setting.Number("prospera.transfer_fee", Section + nameof(TransferFee), "Treat a small shortfall as a fee",
         "When a little less arrives than left, the difference is a fee if it's no more than 1 part in this many: 33 is about 3%. Any more is still on its way. With shared spending, a change can also alter past weeks.", 33, 17, 66)) with { Group = Transfers };
 
     public static readonly Setting<int> SettleBefore = Homes(Setting.Number("prospera.settle_before", Section + nameof(SettleBefore), "A card payment covers purchases from the last",
-        "How far back Prospera looks for the purchases that a payment to your card was for. Payments already settled stay as they are.", 14, 7, 28)) with { Measure = "days", Group = Transfers };
+        "How far back Prospera looks for the purchases that a payment to your card was for. Payments already settled stay as they are. " + Alone, 14, 7, 28)) with { Measure = "days", Group = Transfers };
 
     public static readonly Setting<int> SettleOlder = Homes(Setting.Number("prospera.settle_older", Section + nameof(SettleOlder), "Look further back for up to",
         "How far back it looks when you ask for older purchases.", 60, 30, 120)) with { Measure = "days", Group = Transfers };

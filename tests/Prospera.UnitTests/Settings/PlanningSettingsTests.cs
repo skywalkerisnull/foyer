@@ -148,10 +148,53 @@ public class PlanningSettingsTests
     [Fact, Setting("prospera.transfer_waits")]
     public void Money_can_take_as_long_to_arrive_as_chosen()
     {
-        MarkedSide[] sides = [Out(1, 500_00), Out(16, 500_00) with { Arrived = true }];
+        MarkedSide[] sides = [Out(1, 500_00), Out(10, 500_00) with { Arrived = true }];
 
-        Assert.Equal(2, BothSides.Join(sides, Usual.Transfers).Count);
-        Assert.Single(BothSides.Join(sides, TransferRules.Of(With(ProsperaSettings.TransferWaits, 15))));
+        Assert.Single(BothSides.Join(sides, Usual.Transfers));
+        Assert.Equal(2, BothSides.Join(sides, TransferRules.Of(With(ProsperaSettings.TransferWaits, 8))).Count);
+        Assert.Equal(20, TransferRules.Of(With(ProsperaSettings.TransferWaits, 20)).WaitingDays);
+    }
+
+    /// <summary>The 1st's never arrived, and the 15th's was only seen where it arrived. Nobody said that they are one.</summary>
+    [Fact]
+    public void Two_payments_a_fortnight_apart_stay_two_however_long_money_may_take()
+    {
+        MarkedSide[] sides = [Out(1, 500_00), Out(15, 500_00) with { Arrived = true }];
+
+        Assert.Equal(2, BothSides.Join(sides, TransferRules.Of(With(ProsperaSettings.TransferWaits, 20))).Count);
+    }
+
+    [Fact]
+    public void By_itself_it_goes_by_the_tighter_and_looks_for_rivals_in_the_wider()
+    {
+        var chosen = new Chosen().With(ProsperaSettings.TransferApart, 6).With(ProsperaSettings.TransferWaits, 7).With(ProsperaSettings.SettleBefore, 28)
+            .With(ProsperaSettings.MatchBefore, 14).With(ProsperaSettings.MatchLoanBefore, 0).With(ProsperaSettings.MatchAfter, 2).With(ProsperaSettings.MatchAmount, 20);
+        var (transfers, payments) = (TransferRules.ByItself(Usual.Of(chosen)), PaymentMatch.ByItself(Usual.Of(chosen)));
+
+        Assert.Equal((new TransferRules(3, 7, 33, 14, 60, 3), Usual.Transfers, new TransferRules(6, 10, 33, 28, 60, 3)), (transfers.Tight, transfers.Usual, transfers.Wide));
+        Assert.Equal((new PaymentMatch(4, 0, 2, 14, 5, 3), Usual.Match, new PaymentMatch(14, 7, 6, 14, 20, 6)), (payments.Tight, payments.Usual, payments.Wide));
+        // A home that chose nothing is asked once.
+        Assert.Equal(Usual.Transfers, Assert.Single(TransferRules.ByItself(Usual.Home).Each));
+        Assert.Equal(Usual.Match, Assert.Single(PaymentMatch.ByItself(Usual.Home).Each));
+    }
+
+    [Fact]
+    public void Looking_nearer_hides_no_rival_of_a_suggestion()
+    {
+        var rules = TransferRules.Of(With(ProsperaSettings.TransferApart, 2));
+        Server.Transactions.Candidate[] sides = [new(Guid.NewGuid(), Everyday, new(2026, 12, 1), -500_00), new(Guid.NewGuid(), Savings, new(2026, 12, 2), 500_00), new(Guid.NewGuid(), Savings, new(2026, 12, 4), 500_00)];
+
+        var one = Assert.Single(TransferMatcher.Suggest(sides, rules.DaysApart, rules.RivalDays));
+
+        Assert.Equal((sides[1].Id, false), (one.InId, one.Unambiguous));
+    }
+
+    [Fact]
+    public void Every_setting_with_a_say_in_what_is_linked_by_itself_says_so()
+    {
+        Setting[] with = [ProsperaSettings.MatchBefore, ProsperaSettings.MatchLoanBefore, ProsperaSettings.MatchAfter, ProsperaSettings.MatchAmount, ProsperaSettings.TransferApart, ProsperaSettings.TransferWaits, ProsperaSettings.SettleBefore];
+
+        Assert.All(with, s => Assert.EndsWith(ProsperaSettings.Alone, s.Description, StringComparison.Ordinal));
     }
 
     [Fact, Setting("prospera.transfer_fee")]

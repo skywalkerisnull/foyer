@@ -15,7 +15,7 @@ internal static partial class ProsperaSettings
     /// paid weekly would be asked about at every import. What a bank's own id decides isn't here, as either way it could drop a purchase or save it twice.
     /// </summary>
     public static readonly Setting<int> DuplicateDays = Homes(Setting.Number("prospera.duplicate_days", "Prospera:DuplicateDays", "Ask about repeats this far apart",
-        "When a file has the same amount as something already in the account, this close to it, Prospera asks before it adds it. More days ask more often.", 3, ImportPlanner.AroundDays, 6)) with { Measure = "days", Group = Importing };
+        "When a file has the same amount as something already in the account, this close to it, it may be a repeat, and is left out unless you tick it. More days ask more often.", 3, ImportPlanner.AroundDays, 6)) with { Measure = "days", Group = Importing };
 
     // Accounts and shares
 

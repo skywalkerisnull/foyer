@@ -27,7 +27,7 @@ internal static class TransferCandidates
 
     /// <summary>Every pair that looks like a transfer and isn't linked, those with a side that is waiting included.</summary>
     public static async Task<IReadOnlyList<Suggestion>> SuggestAsync(ProsperaDbContext db, TransferRules rules, CancellationToken ct) =>
-        [.. TransferMatcher.Suggest(await FreeAsync(db, rules.DaysApart, ct), rules.DaysApart), .. await WaitingAsync(db, rules, ct)];
+        [.. TransferMatcher.Suggest(await FreeAsync(db, rules.RivalDays, ct), rules.DaysApart, rules.RivalDays), .. await WaitingAsync(db, rules, ct)];
 
     /// <summary>
     /// What has arrived for a side that is waiting for it and wasn't linked by itself, for a person to confirm. Never clear. For a
