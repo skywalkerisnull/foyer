@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228143754_SettingTrials";
+    public override string LastMigrationId => "20261228212905_WeatherHoursAt";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -537,6 +537,28 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("heard_back", "home");
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.HouseholdEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.HasKey("Id");
+
+                b.ToTable("households", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -712,6 +734,42 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("PersonId", "Day");
 
                 b.ToTable("lumen_use", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.MembershipEntity", b =>
+            {
+                b.Property<Guid>("HouseholdId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<DateOnly?>("EndsOn")
+                    .HasColumnType("date")
+                    .HasColumnName("ends_on");
+
+                b.Property<short>("Kind")
+                    .HasColumnType("smallint")
+                    .HasColumnName("kind");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.HasKey("HouseholdId", "PersonId");
+
+                b.HasIndex("PersonId");
+
+                b.ToTable("memberships", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_memberships_kind", "kind IN (1, 2, 3)");
+                    });
             });
 
         modelBuilder.Entity("Foyer.Host.Data.ModelUseEntity", b =>
@@ -961,6 +1019,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<short?>("BirthYear")
+                    .HasColumnType("smallint")
+                    .HasColumnName("birth_year");
+
                 b.Property<short>("Colour")
                     .HasColumnType("smallint")
                     .HasColumnName("colour");
@@ -985,6 +1047,12 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(40)
                     .HasColumnType("character varying(40)")
                     .HasColumnName("name_key");
+
+                b.Property<bool>("NeverSignsIn")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("never_signs_in");
 
                 b.Property<short>("Role")
                     .HasColumnType("smallint")
@@ -1349,6 +1417,65 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("settings_version", "home");
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.SignInEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Issuer")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("issuer");
+
+                b.Property<DateTimeOffset>("LinkedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("linked_at");
+
+                b.Property<string>("LinkedBy")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("linked_by");
+
+                b.Property<string>("ObjectId")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("object_id");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("subject");
+
+                b.Property<bool>("Unconfirmed")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("unconfirmed");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PersonId")
+                    .IsUnique();
+
+                b.HasIndex("Issuer", "ObjectId")
+                    .IsUnique()
+                    .HasFilter("object_id IS NOT NULL");
+
+                var index = b.HasIndex("Issuer", "Subject")
+                    .IsUnique();
+
+                NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
+
+                b.ToTable("sign_ins", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.VapidKeyEntity", b =>
             {
                 b.Property<short>("Id")
@@ -1531,6 +1658,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(255)
                     .HasColumnType("character varying(255)")
                     .HasColumnName("gust_sensor");
+
+                b.Property<DateTimeOffset?>("HoursAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("hours_at");
 
                 b.Property<string>("HouseCredit")
                     .HasMaxLength(200)
@@ -1761,6 +1892,21 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.MembershipEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.HouseholdEntity", null)
+                    .WithMany()
+                    .HasForeignKey("HouseholdId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.NoticeEntity", b =>
             {
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
@@ -1838,6 +1984,15 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("PersonId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.SignInEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Foyer.Host.Data.WeatherPlaceEntity", b =>

@@ -28,7 +28,10 @@ public sealed class WeatherPlaceEntity
     public DateTimeOffset SetAt { get; set; }
     public DateTimeOffset NextFetchAt { get; set; }
     public DateTimeOffset? LastTriedAt { get; set; }
+    /// <summary>When the days were last given.</summary>
     public DateTimeOffset? LastOkAt { get; set; }
+    /// <summary>When the hours were. Null: there are none to come.</summary>
+    public DateTimeOffset? HoursAt { get; set; }
     public short Failures { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 

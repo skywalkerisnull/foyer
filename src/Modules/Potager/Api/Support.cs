@@ -129,10 +129,11 @@ internal static class Rpc
     }
 }
 
-/// <summary>Who is asking, as a person of <c>home</c>. Null for a sign-in Foyer hasn't linked to anyone yet.</summary>
-public sealed class Gardeners(PotagerDbContext db)
+/// <summary>Who is asking, and the names of those who did things here before.</summary>
+public sealed class Gardeners(IPeople people)
 {
-    public async Task<Guid?> WhoAsync(ClaimsPrincipal user, CancellationToken ct) =>
-        (user.FindFirst("sub") ?? user.FindFirst(ClaimTypes.NameIdentifier))?.Value is { Length: > 0 } subject
-            ? await db.People.Where(p => p.Subject == subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) : null;
+    /// <summary>Null for a sign-in Foyer hasn't linked to anyone yet.</summary>
+    public async Task<Guid?> WhoAsync(ClaimsPrincipal user, CancellationToken ct) => (await people.MeAsync(user, ct))?.Id;
+
+    public Task<HomePeople> EveryoneAsync(CancellationToken ct) => people.AllAsync(ct);
 }

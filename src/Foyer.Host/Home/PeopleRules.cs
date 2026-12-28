@@ -3,7 +3,10 @@ using System.Security.Claims;
 namespace Foyer.Host.Home;
 
 /// <summary>Who a sign-in is, as far as linking it to a person goes.</summary>
-public sealed record SignIn(string Subject, string FirstName, bool IsAdult);
+/// <param name="Subject">Who it is to this registration of Foyer.</param>
+/// <param name="Issuer">The provider that vouches for it.</param>
+/// <param name="ObjectId">Entra's "oid": the same whatever they sign in to. Null when the provider gives none.</param>
+public sealed record SignIn(string Subject, string FirstName, bool IsAdult, string? Issuer = null, string? ObjectId = null);
 
 public static class PeopleRules
 {
@@ -22,8 +25,15 @@ public static class PeopleRules
     public static SignIn? Read(ClaimsPrincipal user)
     {
         if ((Value(user, "sub") ?? Value(user, ClaimTypes.NameIdentifier)) is not { } subject) return null;
-        return new SignIn(subject, FirstWord(Value(user, "given_name") ?? Value(user, "name") ?? Value(user, "preferred_username") ?? subject), user.IsAdult());
+        return new SignIn(subject, FirstWord(Value(user, "given_name") ?? Value(user, "name") ?? Value(user, "preferred_username") ?? subject), user.IsAdult(), IssuerOf(user), Value(user, "oid"));
     }
+
+    /// <summary>The session's cookie keeps no "iss" claim, but each claim in it says who issued it.</summary>
+    private static string? IssuerOf(ClaimsPrincipal user) =>
+        Value(user, "iss") ?? (user.FindFirst("sub")?.Issuer is { Length: > 0 } issuer && issuer != ClaimsIdentity.DefaultIssuer ? issuer : null);
+
+    /// <summary>0 is "not said".</summary>
+    public static bool IsBirthYear(int year, int thisYear) => year == 0 || (year >= 1900 && year <= thisYear);
 
     /// <summary>A name for a new person: the first name, numbered ("Sam 2") when it's taken, cut to fit.</summary>
     public static string NewName(string firstName, IReadOnlySet<string> takenKeys)

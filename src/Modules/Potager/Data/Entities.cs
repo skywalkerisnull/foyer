@@ -51,7 +51,6 @@ public sealed class FillEntity
     /// <summary>What the estimate had left just before.</summary>
     public decimal? ExpectedLeft { get; set; }
     public Guid? FilledBy { get; set; }
-    public HomePerson? Person { get; set; }
     /// <summary>When it was first seen to need filling after this, and when it was first probably empty. They stay put while the estimate wavers a little, so what someone cleared isn't back each time.</summary>
     public DateTimeOffset? LowFrom { get; set; }
     public DateTimeOffset? EmptyFrom { get; set; }
@@ -112,7 +111,6 @@ public sealed class MapMoveEntity
     public Guid BedId { get; set; }
     public BedEntity? Bed { get; set; }
     public Guid MovedBy { get; set; }
-    public HomePerson? Person { get; set; }
     public DateTimeOffset MovedAt { get; set; }
     /// <summary>The bed was made by it.</summary>
     public bool Added { get; set; }
@@ -251,7 +249,6 @@ public sealed class SeedPacketEntity
     public PlantingEntity? Source { get; set; }
     public string Note { get; set; } = "";
     public Guid? AddedBy { get; set; }
-    public HomePerson? Person { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
@@ -263,7 +260,6 @@ public sealed class JobTickEntity
     public Guid About { get; set; }
     public DateOnly DoneOn { get; set; }
     public Guid? DoneBy { get; set; }
-    public HomePerson? Person { get; set; }
 }
 
 public sealed class HarvestEntity
@@ -278,17 +274,14 @@ public sealed class HarvestEntity
     public short Unit { get; set; }
     public string Note { get; set; } = "";
     public Guid? PickedBy { get; set; }
-    public HomePerson? Person { get; set; }
     /// <summary>Someone asked for it to go in Mise's pantry.</summary>
     public bool PantryWanted { get; set; }
     public DateTimeOffset? InPantryAt { get; set; }
     public DateTimeOffset RecordedAt { get; set; }
 }
 
-/// <summary>A row of <c>home.people</c>, which any part may point at. Only read, and only what's here.</summary>
-public sealed class HomePerson
+/// <summary>A row of <c>home.people</c>, to point at with a foreign key. Who they are comes from <see cref="IPeople"/>.</summary>
+public sealed class PersonRow
 {
     public Guid Id { get; set; }
-    public string Name { get; set; } = "";
-    public string? Subject { get; set; }
 }

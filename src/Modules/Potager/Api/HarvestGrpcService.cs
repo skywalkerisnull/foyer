@@ -18,12 +18,12 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
         var season = GardenSeason.Of(problems.Day(request.On, "on") ?? clock.Today);
         problems.Throw();
         var picked = await Whole().Where(h => h.PickedOn >= season.From && h.PickedOn <= season.To).OrderByDescending(h => h.PickedOn).ThenByDescending(h => h.Id).ToListAsync(ct);
-        var who = await gardeners.WhoAsync(user, ct);
+        var (everyone, who) = (await gardeners.EveryoneAsync(ct), await gardeners.WhoAsync(user, ct));
         var areas = await AreaNames.ReadAsync(db, ct);
         return new()
         {
             Season = new Season { Name = season.Name, From = season.From.Day(), To = season.To.Day() },
-            Harvests = { picked.Select(h => ToContract(h, MayDelete(h, who, user), areas)) },
+            Harvests = { picked.Select(h => ToContract(h, everyone, MayDelete(h, who, user), areas)) },
             Totals = { HarvestRules.Totals(picked.Select(h => new Picked(h.PlantId, h.Plant.Name, h.Amount, (Measure)h.Unit))).Select(t => new HarvestTotal { PlantId = t.PlantId.ToString(), PlantName = t.Plant, Amount = (double)t.Amount, Unit = (HarvestUnit)t.Unit }) },
             Pantry = user.May(PotagerPolicies.Harvests) ? await pantry.StateAsync(user, ct) : Pantry.Unspecified,
         };
@@ -148,20 +148,20 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
         return before;
     }
 
-    private IQueryable<HarvestEntity> Whole() => db.Harvests.AsNoTracking().Include(h => h.Plant).Include(h => h.Planting!.Bed).Include(h => h.Person);
+    private IQueryable<HarvestEntity> Whole() => db.Harvests.AsNoTracking().Include(h => h.Plant).Include(h => h.Planting!.Bed);
 
     private async Task<Harvest> AgainAsync(Guid id, ServerCallContext context)
     {
         var harvest = await Whole().FirstOrDefaultAsync(h => h.Id == id, context.CancellationToken) ?? throw Rpc.NotFound("Harvest");
-        return ToContract(harvest, MayDelete(harvest, await gardeners.WhoAsync(context.User(), context.CancellationToken), context.User()), await AreaNames.ReadAsync(db, context.CancellationToken));
+        return ToContract(harvest, await gardeners.EveryoneAsync(context.CancellationToken), MayDelete(harvest, await gardeners.WhoAsync(context.User(), context.CancellationToken), context.User()), await AreaNames.ReadAsync(db, context.CancellationToken));
     }
 
     /// <summary>Your own, or anyone's for whoever looks after the garden.</summary>
     private static bool MayDelete(HarvestEntity h, Guid? who, System.Security.Claims.ClaimsPrincipal user) => user.May(PotagerPolicies.Plan) || (user.May(PotagerPolicies.Harvests) && who is not null && h.PickedBy == who);
 
-    private Harvest ToContract(HarvestEntity h, bool mayDelete, AreaNames areas) => new()
+    private Harvest ToContract(HarvestEntity h, HomePeople everyone, bool mayDelete, AreaNames areas) => new()
     {
         Id = h.Id.ToString(), PlantId = h.PlantId.ToString(), PlantName = h.Plant.Name, PlantingId = h.PlantingId?.ToString() ?? "", BedName = h.Planting?.Bed?.Name ?? "", AreaName = areas.Of(h.Planting?.Bed), PickedOn = h.PickedOn.Day(),
-        Amount = (double)h.Amount, Unit = (HarvestUnit)h.Unit, Note = h.Note, PickedBy = h.Person?.Name ?? "", MayDelete = mayDelete, InPantry = h.InPantryAt is not null, PantryWaiting = h.PantryWanted && h.InPantryAt is null && HarvestRules.ForPantry(h.PickedOn, clock.Today), ForPantry = HarvestRules.ForPantry(h.PickedOn, clock.Today),
+        Amount = (double)h.Amount, Unit = (HarvestUnit)h.Unit, Note = h.Note, PickedBy = everyone.Find(h.PickedBy)?.Name ?? "", MayDelete = mayDelete, InPantry = h.InPantryAt is not null, PantryWaiting = h.PantryWanted && h.InPantryAt is null && HarvestRules.ForPantry(h.PickedOn, clock.Today), ForPantry = HarvestRules.ForPantry(h.PickedOn, clock.Today),
     };
 }
