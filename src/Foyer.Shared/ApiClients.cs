@@ -59,9 +59,15 @@ public sealed class AccessTokenHandler(IHttpContextAccessor accessor) : Delegati
         return await base.SendAsync(request, ct);
     }
 
+    private static readonly object Already = new();
+
+    /// <summary>For a request made in the image of another: the token that one's caller has, so that it isn't asked for again. Null when they have none.</summary>
+    public static void Keep(HttpContext context, string? token) => context.Items[Already] = token;
+
     /// <summary>The caller's own token. One that came with the request has already been checked by the time anything asks.</summary>
     public static async Task<string?> TokenAsync(HttpContext context) =>
-        AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization, out var sent) && string.Equals(sent.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase)
+        context.Items.TryGetValue(Already, out var kept) ? (string?)kept
+        : AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization, out var sent) && string.Equals(sent.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase)
             ? sent.Parameter
             : await context.GetTokenAsync(CookieAuthenticationDefaults.AuthenticationScheme, "access_token") is { Length: > 0 } token ? token : null;
 }

@@ -109,7 +109,8 @@ public interface IHasCard
 /// <summary>
 /// What a part puts round its own pages, and nobody else's: on every one of them, drawn before the page and by the part's own container. The page is
 /// drawn without one that fails or takes more than a second, so keep them quick. Links and words only, no forms. What a person may do and
-/// the features that are on are for the component to ask. It's drawn apart from the page: it has no HttpContext parameter and no NavigationManager.
+/// the features that are on are for the component to ask. It's drawn apart from the page: it has no HttpContext parameter and no NavigationManager, and what the
+/// accessor gives is a copy of the page's request, which only it reads.
 /// </summary>
 public interface IHasAround
 {
