@@ -43,7 +43,7 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         await Assertions.Expect(Card(scene.Loan).Locator(".flow-ended")).ToBeVisibleAsync();
 
         // The same money from one pay to the next.
-        var period = page.Locator("details.flow-by");
+        var period = page.Locator("details.flow-by", new() { HasText = "Period:" });
         await Assertions.Expect(period.Locator("summary")).ToHaveTextAsync("Period: calendar month");
         await period.Locator("summary").ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Employer Pay", Exact = true }).ClickAsync();
@@ -51,6 +51,15 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         await Assertions.Expect(period.Locator("summary")).ToHaveTextAsync("Period: from one pay to the next");
         await page.GetByRole(AriaRole.Link, new() { Name = "Pay before" }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "27 Nov 2026 to 10 Dec 2026" })).ToBeVisibleAsync();
+
+        // One account, followed on. The period is kept.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Latest pay" }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "11 Dec 2026 to today" })).ToBeVisibleAsync();
+        await page.Locator(".flow-by summary", new() { HasText = "Account:" }).ClickAsync();
+        await page.Locator(".flow-by").GetByRole(AriaRole.Link, new() { Name = holding.Name, Exact = true }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = $"{holding.Name}, 11 Dec 2026 to today" })).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".flow-line")).ToHaveCountAsync(2);
+        await Assertions.Expect(Card(holding).GetByRole(AriaRole.Link, new() { Name = "to Home loan" })).ToBeVisibleAsync();
 
         ILocator Card(Account account) => page.Locator("#flow-" + account.Id);
     }
