@@ -53,6 +53,8 @@ message PacketSowing {
   string planting_id = 1;
   string started_on = 2;
   string bed_name = 3;
+  // The bed's area, when there's more than one. Output only.
+  string area_name = 6;
   CameUp came_up = 4;
   Outcome outcome = 5;
 }

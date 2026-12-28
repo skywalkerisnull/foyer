@@ -12,8 +12,8 @@ using Potager.Data;
 namespace Potager.Data.Migrations;
 
 [DbContext(typeof(PotagerDbContext))]
-[Migration("20261228034812_Places")]
-partial class _20261228034812_Places
+[Migration("20261228064718_Map")]
+partial class _20261228064718_Map
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -26,6 +26,57 @@ partial class _20261228034812_Places
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+        modelBuilder.Entity("Potager.Data.AreaEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("AddedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("added_at");
+
+                b.Property<int>("LengthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("length_cm");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.Property<string>("NameKey")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name_key");
+
+                b.Property<short>("NorthDeg")
+                    .HasColumnType("smallint")
+                    .HasColumnName("north_deg");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<int>("WidthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("width_cm");
+
+                b.HasKey("Id");
+
+                b.HasIndex("NameKey")
+                    .IsUnique();
+
+                b.ToTable("areas", "potager", t =>
+                    {
+                        t.HasCheckConstraint("ck_areas_north", "north_deg BETWEEN 0 AND 359");
+
+                        t.HasCheckConstraint("ck_areas_size", "width_cm BETWEEN 100 AND 20000 AND length_cm BETWEEN 100 AND 20000");
+                    });
+            });
+
         modelBuilder.Entity("Potager.Data.BedEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -35,6 +86,10 @@ partial class _20261228034812_Places
                 b.Property<DateOnly>("AddedOn")
                     .HasColumnType("date")
                     .HasColumnName("added_on");
+
+                b.Property<Guid?>("AreaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("area_id");
 
                 b.Property<short?>("FeedEveryWeeks")
                     .HasColumnType("smallint")
@@ -108,6 +163,8 @@ partial class _20261228034812_Places
 
                 b.HasKey("Id");
 
+                b.HasIndex("AreaId");
+
                 b.HasIndex("NameKey")
                     .IsUnique();
 
@@ -119,47 +176,13 @@ partial class _20261228034812_Places
 
                         t.HasCheckConstraint("ck_beds_measured", "(width_cm IS NULL) = (length_cm IS NULL) AND width_cm BETWEEN 10 AND 5000 AND length_cm BETWEEN 10 AND 5000");
 
-                        t.HasCheckConstraint("ck_beds_placed", "num_nulls(x_cm, y_cm, turn_deg) IN (0, 3) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 345 AND turn_deg % 15 = 0");
+                        t.HasCheckConstraint("ck_beds_placed", "num_nulls(area_id, x_cm, y_cm, turn_deg) IN (0, 4) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 345 AND turn_deg % 15 = 0");
 
                         t.HasCheckConstraint("ck_beds_shape", "shape BETWEEN 1 AND 2 AND (shape = 1 OR width_cm IS NOT DISTINCT FROM length_cm)");
 
                         t.HasCheckConstraint("ck_beds_sun", "sun BETWEEN 0 AND 3");
 
                         t.HasCheckConstraint("ck_beds_water", "water_every_days BETWEEN 1 AND 60");
-                    });
-            });
-
-        modelBuilder.Entity("Potager.Data.GardenEntity", b =>
-            {
-                b.Property<short>("Id")
-                    .HasColumnType("smallint")
-                    .HasColumnName("id");
-
-                b.Property<int>("LengthCm")
-                    .HasColumnType("integer")
-                    .HasColumnName("length_cm");
-
-                b.Property<short>("NorthDeg")
-                    .HasColumnType("smallint")
-                    .HasColumnName("north_deg");
-
-                b.Property<DateTimeOffset>("UpdatedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("updated_at");
-
-                b.Property<int>("WidthCm")
-                    .HasColumnType("integer")
-                    .HasColumnName("width_cm");
-
-                b.HasKey("Id");
-
-                b.ToTable("garden", "potager", t =>
-                    {
-                        t.HasCheckConstraint("ck_garden_north", "north_deg BETWEEN 0 AND 359");
-
-                        t.HasCheckConstraint("ck_garden_one", "id = 1");
-
-                        t.HasCheckConstraint("ck_garden_size", "width_cm BETWEEN 100 AND 20000 AND length_cm BETWEEN 100 AND 20000");
                     });
             });
 
@@ -292,6 +315,10 @@ partial class _20261228034812_Places
                     .HasColumnType("boolean")
                     .HasColumnName("added");
 
+                b.Property<Guid?>("AreaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("area_id");
+
                 b.Property<Guid>("BedId")
                     .HasColumnType("uuid")
                     .HasColumnName("bed_id");
@@ -337,6 +364,8 @@ partial class _20261228034812_Places
                     .HasColumnName("y_cm");
 
                 b.HasKey("Id");
+
+                b.HasIndex("AreaId");
 
                 b.HasIndex("BedId");
 
@@ -444,22 +473,6 @@ partial class _20261228034812_Places
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
-                b.Property<int?>("AreaLengthCm")
-                    .HasColumnType("integer")
-                    .HasColumnName("area_length_cm");
-
-                b.Property<int?>("AreaWidthCm")
-                    .HasColumnType("integer")
-                    .HasColumnName("area_width_cm");
-
-                b.Property<int?>("AreaXCm")
-                    .HasColumnType("integer")
-                    .HasColumnName("area_x_cm");
-
-                b.Property<int?>("AreaYCm")
-                    .HasColumnType("integer")
-                    .HasColumnName("area_y_cm");
-
                 b.Property<Guid?>("BedId")
                     .HasColumnType("uuid")
                     .HasColumnName("bed_id");
@@ -470,19 +483,9 @@ partial class _20261228034812_Places
                     .HasDefaultValue((short)0)
                     .HasColumnName("came_up");
 
-                b.Property<int?>("Count")
-                    .HasColumnType("integer")
-                    .HasColumnName("count");
-
                 b.Property<DateOnly?>("FinishedOn")
                     .HasColumnType("date")
                     .HasColumnName("finished_on");
-
-                b.Property<short>("Layout")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("smallint")
-                    .HasDefaultValue((short)0)
-                    .HasColumnName("layout");
 
                 b.Property<string>("Note")
                     .IsRequired()
@@ -506,17 +509,9 @@ partial class _20261228034812_Places
                     .HasColumnType("date")
                     .HasColumnName("ready_on");
 
-                b.Property<short?>("RowSpacingCm")
-                    .HasColumnType("smallint")
-                    .HasColumnName("row_spacing_cm");
-
                 b.Property<int?>("SeedsUsed")
                     .HasColumnType("integer")
                     .HasColumnName("seeds_used");
-
-                b.Property<short?>("SpacingCm")
-                    .HasColumnType("smallint")
-                    .HasColumnName("spacing_cm");
 
                 b.Property<short>("Start")
                     .HasColumnType("smallint")
@@ -551,11 +546,7 @@ partial class _20261228034812_Places
 
                 b.ToTable("plantings", "potager", t =>
                     {
-                        t.HasCheckConstraint("ck_plantings_area", "num_nulls(area_x_cm, area_y_cm, area_width_cm, area_length_cm) IN (0, 4) AND area_x_cm >= 0 AND area_y_cm >= 0 AND area_width_cm > 0 AND area_length_cm > 0");
-
                         t.HasCheckConstraint("ck_plantings_came_up", "came_up BETWEEN 0 AND 3");
-
-                        t.HasCheckConstraint("ck_plantings_layout", "layout BETWEEN 0 AND 2 AND spacing_cm > 0 AND row_spacing_cm > 0 AND count > 0");
 
                         t.HasCheckConstraint("ck_plantings_outcome", "outcome BETWEEN 0 AND 3");
 
@@ -666,6 +657,14 @@ partial class _20261228034812_Places
                     });
             });
 
+        modelBuilder.Entity("Potager.Data.BedEntity", b =>
+            {
+                b.HasOne("Potager.Data.AreaEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AreaId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
         modelBuilder.Entity("Potager.Data.HarvestEntity", b =>
             {
                 b.HasOne("Potager.Data.HomePerson", "Person")
@@ -703,6 +702,11 @@ partial class _20261228034812_Places
 
         modelBuilder.Entity("Potager.Data.MapMoveEntity", b =>
             {
+                b.HasOne("Potager.Data.AreaEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AreaId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
                 b.HasOne("Potager.Data.BedEntity", "Bed")
                     .WithMany()
                     .HasForeignKey("BedId")

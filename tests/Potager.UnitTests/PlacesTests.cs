@@ -7,12 +7,12 @@ namespace Potager.UnitTests;
 public sealed class PlacesTests
 {
     private static readonly Bed Free = new() { Id = "a", Name = "Box 1", WidthCm = 240, LengthCm = 120 };
-    private static readonly Bed Part = new() { Id = "b", Name = "Box 2", WidthCm = 240, LengthCm = 120, Growing = { new Growing { PlantName = "Basil", Area = new() { WidthCm = 120, LengthCm = 120 } } } };
+    private static readonly Bed Part = new() { Id = "b", Name = "Box 2", WidthCm = 240, LengthCm = 120, Growing = { new Growing { PlantName = "Basil", Patch = new() { WidthCm = 120, LengthCm = 120 } } } };
     private static readonly Bed Somewhere = new() { Id = "c", Name = "Box 3", WidthCm = 240, LengthCm = 120, Growing = { new Growing { PlantName = "Basil" } } };
     private static readonly FreeSpace[] Spaces =
     [
-        new() { BedId = "a", Where = "all of it", Area = new() { WidthCm = 240, LengthCm = 120 } }, new() { BedId = "b", Where = "east end", Area = new() { XCm = 120, WidthCm = 120, LengthCm = 120 } },
-        new() { BedId = "c", Where = "all of it", Area = new() { WidthCm = 240, LengthCm = 120 } },
+        new() { BedId = "a", Where = "all of it", Patch = new() { WidthCm = 240, LengthCm = 120 } }, new() { BedId = "b", Where = "east end", Patch = new() { XCm = 120, WidthCm = 120, LengthCm = 120 } },
+        new() { BedId = "c", Where = "all of it", Patch = new() { WidthCm = 240, LengthCm = 120 } },
     ];
 
     [Fact]

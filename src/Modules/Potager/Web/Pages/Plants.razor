@@ -25,11 +25,11 @@
                 <h2>Free now</h2>
                 @foreach (var bed in guide.FreeBeds)
                 {
-                    <div class="li"><span class="grow"><strong>@bed.Name</strong><small>@GardenText.Bed(bed)</small></span>@if (may) { <a href="/potager/plantings/new?bed=@bed.Id" aria-label="Plant something in @bed.Name">Plant</a> }</div>
+                    <div class="li"><span class="grow"><strong>@bed.Name</strong><small>@GardenText.Among(bed)</small></span>@if (may) { <a href="/potager/plantings/new?bed=@bed.Id" aria-label="Plant something in @bed.Name">Plant</a> }</div>
                 }
                 @foreach (var space in room)
                 {
-                    <div class="li"><span class="grow"><strong>@space.BedName, @space.Where</strong><small>@GardenText.Sides(space.Area.WidthCm, space.Area.LengthCm)</small></span>@if (may) { <a href="@GardenText.PlantAt(space)" aria-label="Plant something in @space.BedName, @space.Where">Plant</a> }</div>
+                    <div class="li"><span class="grow"><strong>@JobRules.In(space.BedName, space.AreaName), @space.Where</strong><small>@GardenText.Sides(space.Patch.WidthCm, space.Patch.LengthCm)</small></span>@if (may) { <a href="@GardenText.PlantAt(space)" aria-label="Plant something in @space.BedName, @space.Where">Plant</a> }</div>
                 }
                 @if (guide.FreeBeds.Count == 0 && room.Count == 0) { <p>Every bed and pot has something in it.</p> }
             </section>

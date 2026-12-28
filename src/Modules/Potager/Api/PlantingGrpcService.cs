@@ -29,8 +29,8 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         if (to is not null) asked = asked.Where(p => p.ReadyOn <= to);
         var found = await asked.OrderByDescending(p => p.StartedOn).ThenByDescending(p => p.Id).ToListAsync(context.CancellationToken);
         var warnings = await BedPlots.WarningsAsync(db, found, context.CancellationToken);
-        var garden = await db.Garden.AsNoTracking().FirstOrDefaultAsync(context.CancellationToken);
-        return new() { Plantings = { found.Select(p => ToContract(p, clock.Today, garden, warnings[p.Id])) } };
+        var areas = await AreaNames.ReadAsync(db, context.CancellationToken);
+        return new() { Plantings = { found.Select(p => ToContract(p, clock.Today, areas, warnings[p.Id])) } };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -58,7 +58,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         return new() { Planting = await AnswerAsync(planting, ct) };
     }
 
-    private async Task<Planting> AnswerAsync(PlantingEntity planting, CancellationToken ct) => ToContract(planting, clock.Today, await db.Garden.AsNoTracking().FirstOrDefaultAsync(ct), (await BedPlots.WarningsAsync(db, [planting], ct))[planting.Id]);
+    private async Task<Planting> AnswerAsync(PlantingEntity planting, CancellationToken ct) => ToContract(planting, clock.Today, await AreaNames.ReadAsync(db, ct), (await BedPlots.WarningsAsync(db, [planting], ct))[planting.Id]);
 
     /// <summary>The same planting, sent before: its answer was lost, or a button was pressed twice. Anything else under its id is refused rather than lost.</summary>
     private async Task<PlantingEntity?> BeforeAsync(Guid id, Planting said, CancellationToken ct)
@@ -67,7 +67,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         var packetGone = before.PacketId is null && Guid.TryParse(said.PacketId, out var packet) && !await db.SeedPackets.AnyAsync(p => p.Id == packet, ct);
         var same = (said.PlantId.Length == 0 || (Guid.TryParse(said.PlantId, out var plant) && plant == before.PlantId)) && (packetGone || said.PacketId == (before.PacketId?.ToString() ?? "")) && Guid.TryParse(said.BedId, out var bed) && bed == before.BedId
             && (said.StartedOn.Length == 0 || said.StartedOn == before.StartedOn.Day()) && said.Note.Trim() == before.Note
-            && (said.Area is null || before.Area is not { } area || said.Area.Equals(BedPlots.ToContract(area)));
+            && (said.Patch is null || before.Plot is not { } plot || said.Patch.Equals(BedPlots.ToContract(plot)));
         if (!same) Problems.Throw("id", "That one's already saved. Save again to record this as well.");
         return before;
     }
@@ -169,7 +169,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
             problems.Check(bed is not null, "bed_id", Gone);
         }
 
-        var area = Area(planting, said, bed, problems, add);
+        var plot = Place(planting, said, bed, problems, add);
         problems.Check(Enum.IsDefined(said.Layout), "layout", "Choose a block or rows.");
         var (spacing, rows, count) = (problems.Number(said.SpacingCm, "spacing_cm", 500), problems.Number(said.RowSpacingCm, "row_spacing_cm", 500), (int?)problems.Number(said.Count, "count", Fit.Most));
         problems.Check(Enum.IsDefined(said.Start), "start", "Choose how it was started.");
@@ -194,13 +194,13 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         planting.UpdatedAt = Revisions.At(clock.Now);
         planting.CameUp = (short)said.CameUp;
         // A pot is one place: what goes in an empty one has all of it.
-        if (add && (area ?? (bed is { WidthCm: { } across } && bed.Round() && !await db.Plantings.AnyAsync(p => p.BedId == bed.Id && p.FinishedOn == null, ct) ? new Plot(0, 0, across, across) : null)) is { } space)
+        if (add && (plot ?? (bed is { WidthCm: { } across } && bed.Round() && !await db.Plantings.AnyAsync(p => p.BedId == bed.Id && p.FinishedOn == null, ct) ? new Plot(0, 0, across, across) : null)) is { } space)
         {
             (spacing, rows) = (spacing ?? packet?.SpacingCm ?? plant.SpacingFromCm, rows ?? packet?.RowSpacingCm);
             count ??= Fit.Count(space.Width, space.Length, bed!.Round(), said.Layout == Layout.Rows, spacing, rows);
         }
 
-        (planting.Area, planting.Layout, planting.SpacingCm, planting.RowSpacingCm, planting.Count) = (area, (short)said.Layout, spacing, rows, count);
+        (planting.Plot, planting.Layout, planting.SpacingCm, planting.RowSpacingCm, planting.Count) = (plot, (short)said.Layout, spacing, rows, count);
         if (add)
         {
             (planting.Packet, planting.PacketId, planting.SeedsUsed) = (packet, packet?.Id, used);
@@ -221,15 +221,15 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     }
 
     /// <summary>Its place in the bed. A round one is all one place. What's there already stays, though the bed has been measured again since.</summary>
-    private static Plot? Area(PlantingEntity planting, Planting said, BedEntity? bed, Problems problems, bool add)
+    private static Plot? Place(PlantingEntity planting, Planting said, BedEntity? bed, Problems problems, bool add)
     {
-        if (said.Area is not { } at || bed?.Round() == true) return null;
+        if (said.Patch is not { } at || bed?.Round() == true) return null;
         var plot = new Plot(at.XCm, at.YCm, at.WidthCm, at.LengthCm);
         if (bed is null) return null;
         // Its place in another bed isn't one in this.
-        if (!add && plot == planting.Area) return bed.Id == planting.BedId ? plot : null;
-        if (bed is not { WidthCm: { } width, LengthCm: { } length }) problems.Add("area", "The bed hasn't been measured, so its place can't be said yet.");
-        else problems.Check(plot is { X: >= 0, Y: >= 0, Width: > 0, Length: > 0 } && plot.X <= width - plot.Width && plot.Y <= length - plot.Length, "area", "Keep it inside the bed.");
+        if (!add && plot == planting.Plot) return bed.Id == planting.BedId ? plot : null;
+        if (bed is not { WidthCm: { } width, LengthCm: { } length }) problems.Add("patch", "The bed hasn't been measured, so its place can't be said yet.");
+        else problems.Check(plot is { X: >= 0, Y: >= 0, Width: > 0, Length: > 0 } && plot.X <= width - plot.Width && plot.Y <= length - plot.Length, "patch", "Keep it inside the bed.");
         return plot;
     }
 
@@ -242,11 +242,11 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         packet.UpdatedAt = Revisions.At(clock.Now);
     }
 
-    internal static Planting ToContract(PlantingEntity p, DateOnly today, GardenEntity? garden, IEnumerable<string>? warnings = null) => new()
+    internal static Planting ToContract(PlantingEntity p, DateOnly today, AreaNames areas, IEnumerable<string>? warnings = null) => new()
     {
-        Id = p.Id.ToString(), PlantId = p.PlantId.ToString(), PlantName = p.Plant.Name, BedId = p.BedId?.ToString() ?? "", BedName = p.Bed?.Name ?? "", StartedOn = p.StartedOn.Day(), Start = (Start)p.Start,
+        Id = p.Id.ToString(), PlantId = p.PlantId.ToString(), PlantName = p.Plant.Name, BedId = p.BedId?.ToString() ?? "", BedName = p.Bed?.Name ?? "", AreaName = areas.Of(p.Bed), StartedOn = p.StartedOn.Day(), Start = (Start)p.Start,
         ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today), FinishedOn = p.FinishedOn.Day(), Outcome = (Outcome)p.Outcome, Note = p.Note, Revision = Revisions.Of(p.UpdatedAt),
         PacketId = p.PacketId?.ToString() ?? "", Variety = p.Variety, CameUp = (CameUp)p.CameUp, SeedsUsed = p.SeedsUsed ?? 0,
-        Area = p.Area is { } area ? BedPlots.ToContract(area) : null, Layout = (Layout)p.Layout, SpacingCm = p.SpacingCm ?? 0, RowSpacingCm = p.RowSpacingCm ?? 0, Count = p.Count ?? 0, Where = BedPlots.Where(p, garden), Warnings = { warnings ?? [] },
+        Patch = p.Plot is { } plot ? BedPlots.ToContract(plot) : null, Layout = (Layout)p.Layout, SpacingCm = p.SpacingCm ?? 0, RowSpacingCm = p.RowSpacingCm ?? 0, Count = p.Count ?? 0, Where = BedPlots.Where(p, areas), Warnings = { warnings ?? [] },
     };
 }

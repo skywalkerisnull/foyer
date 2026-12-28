@@ -30,7 +30,7 @@ public enum PickedIn { Grams = 1, Kilograms, Each, Bunches }
 /// <summary>A place in a bed.</summary>
 public sealed record BedPart(int XCm, int YCm, int WidthCm, int LengthCm)
 {
-    internal Area ToArea() => new() { XCm = XCm, YCm = YCm, WidthCm = WidthCm, LengthCm = LengthCm };
+    internal Patch ToPatch() => new() { XCm = XCm, YCm = YCm, WidthCm = WidthCm, LengthCm = LengthCm };
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<SetOut>))]
@@ -139,7 +139,7 @@ internal sealed class GardenTools(PotagerClient api)
     public async Task<string> AddPlanting([Description(FromBeds)] string bedId, [Description(FromPlants + " Leave out with a packetId.")] string? plantId = null, [Description(SeedTools.FromSeeds + " Leave out for seedlings.")] string? packetId = null,
         [Description("What's left in the packet afterwards, when they say.")] SeedsLeft? packetLeft = null, [Description("How many seeds went in, when they're counted.")] int seedsUsed = 0, string? variety = null, [Description(Date)] string? startedOn = null, StartedAs? start = null, [Description("YYYY-MM-DD.")] string? readyOn = null, string? note = null,
         [Description(Place)] BedPart? place = null, SetOut? setOut = null, [Description("Centimetres between plants.")] int? spacingCm = null, [Description("Centimetres between rows.")] int? rowSpacingCm = null, [Description("How many plants. Leave out for as many as fit, when there's a place and the spacing's known.")] int count = 0, CancellationToken ct = default) =>
-        Of(await api.SavePlantingAsync(new Planting { Area = place?.ToArea(), Layout = (Layout)(setOut ?? 0), SpacingCm = spacingCm ?? 0, RowSpacingCm = rowSpacingCm ?? 0, Count = count, PlantId = plantId ?? "", PacketId = packetId ?? "", PacketLeft = (SeedLeft)(packetLeft ?? 0), SeedsUsed = seedsUsed, Variety = variety ?? "", BedId = bedId, StartedOn = startedOn ?? "", Start = (Start)(start ?? 0), ReadyOn = readyOn ?? "", Note = note ?? "" }, ct));
+        Of(await api.SavePlantingAsync(new Planting { Patch = place?.ToPatch(), Layout = (Layout)(setOut ?? 0), SpacingCm = spacingCm ?? 0, RowSpacingCm = rowSpacingCm ?? 0, Count = count, PlantId = plantId ?? "", PacketId = packetId ?? "", PacketLeft = (SeedLeft)(packetLeft ?? 0), SeedsUsed = seedsUsed, Variety = variety ?? "", BedId = bedId, StartedOn = startedOn ?? "", Start = (Start)(start ?? 0), ReadyOn = readyOn ?? "", Note = note ?? "" }, ct));
 
     [Rpc("ListPlantings", "UpdatePlanting")]
     [McpServerTool(Name = "update_planting", Title = "Change a planting", Destructive = true, Idempotent = true, OpenWorld = false), Description("Corrects a planting. Only what's given changes. An empty readyOn is worked out again; an empty finishedOn puts it back in the ground.")]
@@ -150,7 +150,7 @@ internal sealed class GardenTools(PotagerClient api)
         (planting.BedId, planting.StartedOn, planting.ReadyOn) = (bedId ?? planting.BedId, startedOn ?? planting.StartedOn, readyOn ?? planting.ReadyOn);
         (planting.FinishedOn, planting.Outcome, planting.Note) = (finishedOn ?? planting.FinishedOn, outcome is { } o ? (Outcome)o : planting.Outcome, note ?? planting.Note);
         (planting.CameUp, planting.Variety) = (cameUp is { } up ? (CameUp)up : planting.CameUp, variety ?? planting.Variety);
-        if (place is not null) planting.Area = place.ToArea();
+        if (place is not null) planting.Patch = place.ToPatch();
         (planting.Layout, planting.SpacingCm, planting.RowSpacingCm, planting.Count) = (setOut is { } set ? (Layout)set : planting.Layout, spacingCm ?? planting.SpacingCm, rowSpacingCm ?? planting.RowSpacingCm, count ?? planting.Count);
         return Of(await api.SavePlantingAsync(planting, ct));
     }

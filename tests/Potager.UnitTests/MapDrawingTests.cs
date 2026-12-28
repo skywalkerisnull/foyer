@@ -19,7 +19,7 @@ public sealed class MapDrawingTests
         await using var renderer = new HtmlRenderer(services, NullLoggerFactory.Instance);
         var html = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<GardenMap>(ParameterView.FromDictionary(new Dictionary<string, object?>
         {
-            [nameof(GardenMap.Garden)] = new Contracts.Garden.V1.Garden { WidthCm = 900, LengthCm = 700, NorthDeg = 90 }, [nameof(GardenMap.Beds)] = beds, [nameof(GardenMap.Edit)] = edit, [nameof(GardenMap.Chosen)] = chosen, [nameof(GardenMap.MayPlant)] = mayPlant,
+            [nameof(GardenMap.Area)] = new Area { Id = "a", Name = "Patio", WidthCm = 900, LengthCm = 700, NorthDeg = 90 }, [nameof(GardenMap.Beds)] = beds, [nameof(GardenMap.Edit)] = edit, [nameof(GardenMap.Chosen)] = chosen, [nameof(GardenMap.MayPlant)] = mayPlant,
         }))).ToHtmlString());
         return XElement.Parse(html.Replace(" hidden", " hidden=\"\"", StringComparison.Ordinal));
     }
@@ -48,7 +48,7 @@ public sealed class MapDrawingTests
     {
         var bed = Bed("1", BedKind.Bed);
         bed.Growing[0].PlantingId = "basil";
-        bed.Growing[0].Area = new() { XCm = 100, YCm = 0, WidthCm = 100, LengthCm = 100 };
+        bed.Growing[0].Patch = new() { XCm = 100, YCm = 0, WidthCm = 100, LengthCm = 100 };
         bed.Placement.TurnDeg = 90;
         string[] Links(XElement map) => [.. map.Descendants("g").Single(g => ((string?)g.Attribute("class"))?.StartsWith("b ", StringComparison.Ordinal) == true).Descendants("a").Select(a => (string)a.Attribute("href")!)];
 

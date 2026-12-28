@@ -16,7 +16,7 @@
 
     private string? chosen;
 
-    private static string Of(Bed bed) => bed.Name + (bed.Growing.Count == 0 ? " (free)" : bed.Growing.Any(g => g.Area is null) ? " (something's in here somewhere)" : "");
+    private static string Of(Bed bed) => JobRules.In(bed.Name, bed.AreaName) + (bed.Growing.Count == 0 ? " (free)" : bed.Growing.Any(g => g.Patch is null) ? " (something's in here somewhere)" : "");
 
     // A space that has gone since the page was drawn leaves the bed.
     protected override void OnParametersSet() => chosen = Beds.SelectMany(b => Places.In(b, Free, Its)).Any(p => p.Value == Chosen) ? Chosen : Places.BedOf(Chosen);

@@ -47,6 +47,8 @@ internal static class GardenEndpoints
 
         routes.MapPost("/beds/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
             RemoveAsync(() => api.RemoveBedAsync(id, ct), "/potager/garden", $"/potager/beds/{WebUtility.UrlEncode(id)}/edit")).RequireAuthorization(PotagerPolicies.Plan);
+        routes.MapPost("/areas/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+            RemoveAsync(() => api.RemoveAreaAsync(id, ct), "/potager/garden/edit", $"/potager/garden/setup?area={WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
         // Back to what it was about, in the garden being changed.
         routes.MapPost("/garden/undo", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
         {
@@ -101,7 +103,7 @@ internal static class GardenEndpoints
         catch (ApiValidationException)
         {
             // The one reason there is, in the page's own words.
-            return Results.LocalRedirect(stay + "?kept=1");
+            return Results.LocalRedirect(stay + (stay.Contains('?') ? "&" : "?") + "kept=1");
         }
     }
 }

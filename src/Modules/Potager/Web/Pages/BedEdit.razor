@@ -85,7 +85,7 @@
             await Api.SaveBedAsync(new Bed
             {
                 Id = Id?.ToString() ?? "", Name = Form!.Name ?? "", Kind = Form.Kind, Size = Form.Size ?? "", Sun = Form.Sun, Note = Form.Note ?? "",
-                WidthCm = Numbers.Cm(Form.Wide) ?? 0, LengthCm = Numbers.Cm(Form.Long) ?? 0, Revision = Form.Revision ?? "",
+                WidthCm = Numbers.Size(Form.Wide) ?? 0, LengthCm = Numbers.Size(Form.Long) ?? 0, Revision = Form.Revision ?? "",
                 ReservoirLitres = Numbers.Read(Form.Litres), WaterEveryDays = Numbers.Read(Form.Water), FeedEveryWeeks = Numbers.Read(Form.Feed),
             }, Context.RequestAborted);
         }
