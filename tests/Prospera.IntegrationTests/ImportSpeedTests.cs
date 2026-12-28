@@ -13,8 +13,8 @@ namespace Prospera.IntegrationTests;
 /// PostgreSQL knows nothing about the rows of an import just made, or only what was there before it. Checking, confirming or
 /// undoing one may not be slow because of that.
 /// </summary>
-[Collection(ProsperaCollection.Name)]
-public class ImportSpeedTests(ProsperaFixture fixture)
+[Collection(TimedCollection.Name)]
+public class ImportSpeedTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     // Confirming takes about 1 s, and the others under 0.3 s. A plan that compares every row with every other takes far longer.
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);

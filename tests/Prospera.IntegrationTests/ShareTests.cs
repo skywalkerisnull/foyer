@@ -8,8 +8,7 @@ using Date = Google.Type.Date;
 namespace Prospera.IntegrationTests;
 
 /// <summary>What shares accounts hold, through the API and on the pages, where today is Monday 28 December 2026. Each test has a database of its own.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed class ShareTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class ShareTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private const long Unit = 100_000_000, Dollar = 1_000_000;
     private static readonly DateOnly Today = new(2026, 12, 28);

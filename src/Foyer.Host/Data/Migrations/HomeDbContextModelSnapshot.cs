@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228041843_Weather";
+    public override string LastMigrationId => "20261228055404_Notices";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -318,43 +318,29 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("calendar_events", "home");
             });
 
-        modelBuilder.Entity("Foyer.Host.Data.ClimateMonthEntity", b =>
+        modelBuilder.Entity("Foyer.Host.Data.ClearedAttentionEntity", b =>
             {
-                b.Property<short>("Month")
-                    .HasColumnType("smallint")
-                    .HasColumnName("month");
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
 
-                b.Property<decimal>("FrostNights")
-                    .HasPrecision(4, 1)
-                    .HasColumnType("numeric(4,1)")
-                    .HasColumnName("frost_nights");
+                b.Property<string>("Part")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
 
-                b.Property<decimal>("MeanEt0Mm")
-                    .HasPrecision(5, 2)
-                    .HasColumnType("numeric(5,2)")
-                    .HasColumnName("mean_et0_mm");
+                b.Property<string>("Item")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("item");
 
-                b.Property<decimal>("MeanMaxC")
-                    .HasPrecision(4, 1)
-                    .HasColumnType("numeric(4,1)")
-                    .HasColumnName("mean_max_c");
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
 
-                b.Property<decimal>("MeanMinC")
-                    .HasPrecision(4, 1)
-                    .HasColumnType("numeric(4,1)")
-                    .HasColumnName("mean_min_c");
+                b.HasKey("PersonId", "Part", "Item");
 
-                b.Property<decimal>("MeanRainMm")
-                    .HasPrecision(6, 1)
-                    .HasColumnType("numeric(6,1)")
-                    .HasColumnName("mean_rain_mm");
-
-                b.HasKey("Month");
-
-                b.ToTable("climate_months", "home", t =>
-                    {
-                        t.HasCheckConstraint("ck_climate_months_month", "month BETWEEN 1 AND 12");
-                    });
+                b.ToTable("cleared_attention", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.ConnectionEntity", b =>
@@ -445,6 +431,71 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ChangedBy");
 
                 b.ToTable("feature_choices", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.HeardBackEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("About")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("about");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("Kind")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("kind");
+
+                b.Property<DateTimeOffset>("NextAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("next_at");
+
+                b.Property<string>("Occasion")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("occasion");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<int>("Tries")
+                    .HasColumnType("integer")
+                    .HasColumnName("tries");
+
+                var turn = b.Property<long>("Turn")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("turn");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(turn);
+
+                b.Property<short>("What")
+                    .HasColumnType("smallint")
+                    .HasColumnName("what");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("Part", "Turn");
+
+                b.ToTable("heard_back", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>
@@ -622,6 +673,95 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("PersonId", "Day");
 
                 b.ToTable("lumen_use", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.ModelUseEntity", b =>
+            {
+                b.Property<string>("Use")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("use");
+
+                b.Property<DateOnly>("Day")
+                    .HasColumnType("date")
+                    .HasColumnName("day");
+
+                b.Property<int>("Asked")
+                    .HasColumnType("integer")
+                    .HasColumnName("asked");
+
+                b.HasKey("Use", "Day");
+
+                b.ToTable("model_use", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.NoticeEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("About")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("about");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("Item")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("item");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("Occasion")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("occasion");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Tag")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("tag");
+
+                b.Property<DateTimeOffset>("Until")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("until");
+
+                b.Property<string>("Words")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("words");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Until");
+
+                b.HasIndex("Part", "About");
+
+                b.HasIndex("PersonId", "Part", "Tag")
+                    .IsUnique();
+
+                b.ToTable("notices", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.NotificationChoiceEntity", b =>
@@ -991,273 +1131,6 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Foyer.Host.Data.WeatherDayEntity", b =>
-            {
-                b.Property<DateOnly>("Day")
-                    .HasColumnType("date")
-                    .HasColumnName("day");
-
-                b.Property<decimal?>("Et0Mm")
-                    .HasPrecision(6, 2)
-                    .HasColumnType("numeric(6,2)")
-                    .HasColumnName("et0_mm");
-
-                b.Property<bool>("Et0Rough")
-                    .HasColumnType("boolean")
-                    .HasColumnName("et0_rough");
-
-                b.Property<bool>("Forecast")
-                    .HasColumnType("boolean")
-                    .HasColumnName("forecast");
-
-                b.Property<decimal?>("GustKmh")
-                    .HasPrecision(5, 1)
-                    .HasColumnType("numeric(5,1)")
-                    .HasColumnName("gust_kmh");
-
-                b.Property<short>("Hours")
-                    .HasColumnType("smallint")
-                    .HasColumnName("hours");
-
-                b.Property<decimal?>("MaxC")
-                    .HasPrecision(4, 1)
-                    .HasColumnType("numeric(4,1)")
-                    .HasColumnName("max_c");
-
-                b.Property<decimal?>("MinC")
-                    .HasPrecision(4, 1)
-                    .HasColumnType("numeric(4,1)")
-                    .HasColumnName("min_c");
-
-                b.Property<decimal?>("RainMm")
-                    .HasPrecision(7, 2)
-                    .HasColumnType("numeric(7,2)")
-                    .HasColumnName("rain_mm");
-
-                b.HasKey("Day");
-
-                b.ToTable("weather_days", "home");
-            });
-
-        modelBuilder.Entity("Foyer.Host.Data.WeatherHourEntity", b =>
-            {
-                b.Property<DateTimeOffset>("At")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("at");
-
-                b.Property<short?>("CloudPct")
-                    .HasColumnType("smallint")
-                    .HasColumnName("cloud_pct");
-
-                b.Property<decimal?>("DewPointC")
-                    .HasPrecision(4, 1)
-                    .HasColumnType("numeric(4,1)")
-                    .HasColumnName("dew_point_c");
-
-                b.Property<decimal?>("Et0Mm")
-                    .HasPrecision(5, 2)
-                    .HasColumnType("numeric(5,2)")
-                    .HasColumnName("et0_mm");
-
-                b.Property<bool>("Forecast")
-                    .HasColumnType("boolean")
-                    .HasColumnName("forecast");
-
-                b.Property<decimal?>("GustKmh")
-                    .HasPrecision(5, 1)
-                    .HasColumnType("numeric(5,1)")
-                    .HasColumnName("gust_kmh");
-
-                b.Property<short?>("HumidityPct")
-                    .HasColumnType("smallint")
-                    .HasColumnName("humidity_pct");
-
-                b.Property<short?>("RainChancePct")
-                    .HasColumnType("smallint")
-                    .HasColumnName("rain_chance_pct");
-
-                b.Property<decimal?>("RainMm")
-                    .HasPrecision(5, 2)
-                    .HasColumnType("numeric(5,2)")
-                    .HasColumnName("rain_mm");
-
-                b.Property<decimal?>("SoilC")
-                    .HasPrecision(4, 1)
-                    .HasColumnType("numeric(4,1)")
-                    .HasColumnName("soil_c");
-
-                b.Property<decimal?>("TemperatureC")
-                    .HasPrecision(4, 1)
-                    .HasColumnType("numeric(4,1)")
-                    .HasColumnName("temperature_c");
-
-                b.Property<short?>("WindFromDeg")
-                    .HasColumnType("smallint")
-                    .HasColumnName("wind_from_deg");
-
-                b.Property<decimal?>("WindKmh")
-                    .HasPrecision(5, 1)
-                    .HasColumnType("numeric(5,1)")
-                    .HasColumnName("wind_kmh");
-
-                b.HasKey("At");
-
-                b.ToTable("weather_hours", "home");
-            });
-
-        modelBuilder.Entity("Foyer.Host.Data.WeatherPlaceEntity", b =>
-            {
-                b.Property<short>("Id")
-                    .HasColumnType("smallint")
-                    .HasColumnName("id");
-
-                b.Property<short>("Climate")
-                    .HasColumnType("smallint")
-                    .HasColumnName("climate");
-
-                b.Property<DateOnly?>("ClimateFrom")
-                    .HasColumnType("date")
-                    .HasColumnName("climate_from");
-
-                b.Property<DateOnly?>("ClimateTo")
-                    .HasColumnType("date")
-                    .HasColumnName("climate_to");
-
-                b.Property<short?>("ElevationM")
-                    .HasColumnType("smallint")
-                    .HasColumnName("elevation_m");
-
-                b.Property<short>("Failures")
-                    .HasColumnType("smallint")
-                    .HasColumnName("failures");
-
-                b.Property<bool>("FillIn")
-                    .HasColumnType("boolean")
-                    .HasColumnName("fill_in");
-
-                b.Property<DateOnly?>("FirstFrost")
-                    .HasColumnType("date")
-                    .HasColumnName("first_frost");
-
-                b.Property<string>("GustSensor")
-                    .HasMaxLength(255)
-                    .HasColumnType("character varying(255)")
-                    .HasColumnName("gust_sensor");
-
-                b.Property<string>("HouseCredit")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
-                    .HasColumnName("house_credit");
-
-                b.Property<string>("HouseWeather")
-                    .HasMaxLength(255)
-                    .HasColumnType("character varying(255)")
-                    .HasColumnName("house_weather");
-
-                b.Property<string>("HumiditySensor")
-                    .HasMaxLength(255)
-                    .HasColumnType("character varying(255)")
-                    .HasColumnName("humidity_sensor");
-
-                b.Property<DateOnly?>("LastFrost")
-                    .HasColumnType("date")
-                    .HasColumnName("last_frost");
-
-                b.Property<DateTimeOffset?>("LastOkAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("last_ok_at");
-
-                b.Property<DateTimeOffset?>("LastTriedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("last_tried_at");
-
-                b.Property<short>("LatitudeTenths")
-                    .HasColumnType("smallint")
-                    .HasColumnName("latitude_tenths");
-
-                b.Property<short>("LongitudeTenths")
-                    .HasColumnType("smallint")
-                    .HasColumnName("longitude_tenths");
-
-                b.Property<DateTimeOffset>("NextFetchAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("next_fetch_at");
-
-                b.Property<DateOnly?>("OwnFirstFrost")
-                    .HasColumnType("date")
-                    .HasColumnName("own_first_frost");
-
-                b.Property<DateOnly?>("OwnLastFrost")
-                    .HasColumnType("date")
-                    .HasColumnName("own_last_frost");
-
-                b.Property<string>("RainSensor")
-                    .HasMaxLength(255)
-                    .HasColumnType("character varying(255)")
-                    .HasColumnName("rain_sensor");
-
-                b.Property<DateTimeOffset>("SetAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("set_at");
-
-                b.Property<Guid?>("SetBy")
-                    .HasColumnType("uuid")
-                    .HasColumnName("set_by");
-
-                b.Property<short>("Source")
-                    .HasColumnType("smallint")
-                    .HasColumnName("source");
-
-                b.Property<short>("SuggestedClimate")
-                    .HasColumnType("smallint")
-                    .HasColumnName("suggested_climate");
-
-                b.Property<string>("TemperatureSensor")
-                    .HasMaxLength(255)
-                    .HasColumnType("character varying(255)")
-                    .HasColumnName("temperature_sensor");
-
-                b.Property<string>("Town")
-                    .IsRequired()
-                    .HasMaxLength(80)
-                    .HasColumnType("character varying(80)")
-                    .HasColumnName("town");
-
-                b.Property<string>("Trouble")
-                    .IsRequired()
-                    .HasMaxLength(300)
-                    .HasColumnType("character varying(300)")
-                    .HasColumnName("trouble");
-
-                b.Property<DateTimeOffset>("UpdatedAt")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("updated_at");
-
-                b.Property<string>("WindSensor")
-                    .HasMaxLength(255)
-                    .HasColumnType("character varying(255)")
-                    .HasColumnName("wind_sensor");
-
-                b.HasKey("Id");
-
-                b.HasIndex("SetBy");
-
-                b.ToTable("weather_place", "home", t =>
-                    {
-                        t.HasCheckConstraint("ck_weather_place_climate", "climate BETWEEN 0 AND 5 AND suggested_climate BETWEEN 0 AND 5");
-
-                        t.HasCheckConstraint("ck_weather_place_height", "elevation_m BETWEEN 0 AND 5000 AND elevation_m % 50 = 0");
-
-                        t.HasCheckConstraint("ck_weather_place_one", "id = 1");
-
-                        t.HasCheckConstraint("ck_weather_place_own_frost", "(own_first_frost IS NULL) = (own_last_frost IS NULL)");
-
-                        t.HasCheckConstraint("ck_weather_place_source", "source BETWEEN 0 AND 2 AND (source = 2) = (house_weather IS NOT NULL) AND (source = 2 OR NOT fill_in)");
-
-                        t.HasCheckConstraint("ck_weather_place_where", "latitude_tenths BETWEEN -900 AND 900 AND longitude_tenths BETWEEN -1800 AND 1800");
-                    });
-            });
-
         modelBuilder.Entity("Foyer.Host.Data.AssistantActEntity", b =>
             {
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
@@ -1303,6 +1176,15 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.ClearedAttentionEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.ConnectionEntity", b =>
             {
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
@@ -1317,6 +1199,15 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("ChangedBy")
                     .OnDelete(DeleteBehavior.SetNull);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.HeardBackEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>
@@ -1347,6 +1238,15 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Foyer.Host.Data.LumenUseEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.NoticeEntity", b =>
             {
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
                     .WithMany()
@@ -1396,14 +1296,6 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
                     .WithMany()
                     .HasForeignKey("ChangedBy")
-                    .OnDelete(DeleteBehavior.SetNull);
-            });
-
-        modelBuilder.Entity("Foyer.Host.Data.WeatherPlaceEntity", b =>
-            {
-                b.HasOne("Foyer.Host.Data.PersonEntity", null)
-                    .WithMany()
-                    .HasForeignKey("SetBy")
                     .OnDelete(DeleteBehavior.SetNull);
             });
 #pragma warning restore 612, 618

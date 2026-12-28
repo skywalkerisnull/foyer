@@ -6,8 +6,7 @@ using Date = Google.Type.Date;
 namespace Prospera.IntegrationTests;
 
 /// <summary>What is still to come in a budget. Expected values are the spec's worked example, or worked out by hand beside them.</summary>
-[Collection(ProsperaCollection.Name)]
-public class SafeToSpendApiTests(ProsperaFixture fixture)
+public class SafeToSpendApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

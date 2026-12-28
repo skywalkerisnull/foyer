@@ -12,8 +12,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>When an account is a loan's offset, through the API and on the pages, on 5 December 2026.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed class OffsetDatesTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private readonly ProsperaFactory host = fixture.OnNewDatabase(new(2026, 12, 5));
     private Household home = null!;

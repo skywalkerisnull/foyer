@@ -4,8 +4,7 @@ using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
 
-[Collection(ProsperaCollection.Name)]
-public class CategoryPageTests(ProsperaFixture fixture)
+public class CategoryPageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 

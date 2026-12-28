@@ -12,8 +12,7 @@ namespace Prospera.IntegrationTests;
 /// What the What if pages say of a change, what the forecast lists for it, and what it makes of net worth, side by side. Each test
 /// has a database of its own.
 /// </summary>
-[Collection(ProsperaCollection.Name)]
-public sealed partial class WhatIfFigureTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed partial class WhatIfFigureTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private readonly ProsperaFactory host = fixture.OnNewDatabase(new DateOnly(2026, 12, 28));
     private Household home = null!;

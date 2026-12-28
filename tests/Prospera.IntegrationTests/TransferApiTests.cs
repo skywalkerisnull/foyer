@@ -4,8 +4,7 @@ using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
 
-[Collection(ProsperaCollection.Name)]
-public class TransferApiTests(ProsperaFixture fixture)
+public class TransferApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static long amounts = 7_000_000;
 

@@ -113,6 +113,11 @@ message Food {
 
   // Only sent: a yes to a new name with these foods in it, which have been reacted to, when made_from doesn't say so. As PlannedMeal's.
   repeated int32 even_if_reacted = 19;
+
+  // Read only. The allergens it's made from, by name, at any remove: deleted ones too, as deleting egg takes none out of an omelette. Not itself.
+  repeated string made_from_allergens = 20;
+  // Read only. Its name, or that of something it's made from, has something in it that's been reacted to, though made_from doesn't say so: "Egg fingers". Nothing may suggest giving it.
+  bool named_reacted = 21;
 }
 
 message FoodKind {
@@ -133,6 +138,8 @@ message Allergen {
   int32 times_this_week = 7;
   // It and everything made from it, those given lately first.
   repeated Food foods = 8;
+  // Read only. As Food's: then it's never due.
+  bool named_reacted = 9;
 }
 
 message ListFoodsRequest {

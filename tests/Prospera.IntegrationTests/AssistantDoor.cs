@@ -72,6 +72,8 @@ internal static class AssistantDoor
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
+            // The limit's timer never stops, and would keep this server for as long as the process runs by what flows into it.
+            using var _ = ExecutionContext.SuppressFlow();
             app.MapWhen(c => c.Request.Path.StartsWithSegments(McpSetup.Path), door =>
             {
                 door.UseRouting();

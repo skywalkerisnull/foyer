@@ -285,11 +285,25 @@ public class LumenTests
         Assert.Contains(new string('a', 11000), Words(words, $$"""{"note":"{{new string('a', 11000)}}"}""", out _));
     }
 
+    /// <summary>One name written two ways is one child, so what's under each is kept, and told apart.</summary>
+    [Theory]
+    [InlineData("""{"Mary":1,"MARY":2,"x":3}""", """{"mise-child-1":1,"mise-child-1 (2)":2,"x":3}""")]
+    [InlineData("""{"in":[{"Mary":{"MARY":1,"mary":2,"Mary":3}}]}""", """{"in":[{"mise-child-1":{"mise-child-1":1,"mise-child-1 (2)":2,"mise-child-1 (3)":3}}]}""")]
+    [InlineData("""{"Mary":1,"MARY":2,"Mary (2)":3,"mise-child-1":4}""", """{"mise-child-1":1,"mise-child-1 (3)":2,"mise-child-1 (2)":3,"mise-child-1 (4)":4}""")]
+    public void Two_keys_that_become_one_are_both_kept(string found, string sent)
+    {
+        var hiding = new NameHiding([("mise", new Hidden("child", ["Mary"]))]);
+        Assert.Equal(sent, Outgoing.Each(found, hiding.Out, out var json));
+        Assert.True(json);
+        Assert.Contains("Mary (2)", hiding.Back(sent));
+    }
+
     [Fact]
     public void The_gateway_is_not_the_households_to_set()
     {
-        Assert.Contains(Modules.Settings, s => s.Setting.Id == "alpha.lumen_looks" && s.Setting.Usual == "false");
-        foreach (var key in new[] { "Lumen:LiteLlm:BaseUrl", "Lumen:SentTo" })
+        Assert.Equal("alpha.chat", Modules.ChatOf("alpha")?.Id);
+        Assert.Null(Modules.ChatOf("beta"));
+        foreach (var key in new[] { "Lumen:LiteLlm:BaseUrl", "Lumen:SentTo", "Lumen:Models:0:SentTo" })
         {
             var beta = new Beta();
             var greedy = new Beta { Info = beta.Info with { Settings = [new("beta.x", key, "X", "X", SettingKind.Text, "")] } };

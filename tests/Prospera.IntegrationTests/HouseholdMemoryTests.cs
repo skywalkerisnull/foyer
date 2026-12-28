@@ -15,8 +15,7 @@ using Prospera.Server.Infrastructure;
 namespace Prospera.IntegrationTests;
 
 /// <summary>What is remembered is never shown once anything has changed, whoever changed it and however.</summary>
-[Collection(DemoDataCollection.Name)]
-public sealed class HouseholdMemoryTests(ProsperaFixture fixture)
+public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly DateOnly Today = new(2026, 12, 26);
 

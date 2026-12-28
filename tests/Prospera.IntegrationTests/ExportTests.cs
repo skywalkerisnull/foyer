@@ -12,8 +12,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>The Excel files, opened and compared with what the API says. Today is Friday 25 December 2026.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed class ExportTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class ExportTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private BudgetScene scene = null!;

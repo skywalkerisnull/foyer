@@ -77,7 +77,9 @@ public partial class SharedSpendingTests
         await bill.Month.Home.SpendAsync(bill.Month.SamCard, Day(2026, 12, 10), -7_77, "Kiosk");
         var waiting = Assert.Single((await bill.Api.ListCardPaymentsAsync(ct: Ct)).Waiting);
         Assert.Equal((1, true, SettledHow.Unspecified), (waiting.SetCount, waiting.AllSearched, waiting.How));
-        Assert.Equal(1, (await bill.Api.ListCardPaymentsAsync(countOnly: true, Ct)).WaitingCount);
+        var counted = await bill.Api.ListCardPaymentsAsync(countOnly: true, Ct);
+        // Which one it is, so that Foyer's bell knows a new one from one somebody cleared.
+        Assert.Equal((1, bill.Payment.Id), (counted.WaitingCount, counted.NewestWaitingId));
         Assert.Equal(bill.Month.Sam, (await bill.Month.Home.ReadAsync(bill.Purchases[0])).CountsForBudgetId);
 
         Assert.Equal(2, (await SettleAsync(bill, bill.Purchases[1].Id, bill.Purchases[5].Id)).Count);

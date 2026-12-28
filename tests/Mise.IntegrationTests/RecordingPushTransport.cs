@@ -13,7 +13,7 @@ public sealed class RecordingPushTransport : IPushTransport
 {
     public ConcurrentQueue<(string Endpoint, Notice Payload, bool Urgent)> Sent { get; } = new();
 
-    public Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice payload, TimeSpan timeToLive, bool urgent, CancellationToken ct)
+    public Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice payload, string? key, TimeSpan timeToLive, bool urgent, CancellationToken ct)
     {
         Sent.Enqueue((device.Endpoint, payload, urgent));
         return Task.FromResult(device.Endpoint.EndsWith("/gone", StringComparison.Ordinal) ? PushOutcome.Gone

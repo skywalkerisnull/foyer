@@ -2,6 +2,7 @@
 @inject ShellData Shell
 @inject Assets Files
 @inject IFeatures Features
+@inject Around Around
 @inject Foyer.Host.Lumen.LumenParts Lumen
 @if (areas is not null)
 {
@@ -62,6 +63,10 @@
                         <a class="row" href="/settings"><Icon Name="gear" /><span>Settings</span></a>
                     }
                     <button type="button" class="row" id="install" hidden><Icon Name="down" /><span>Install Foyer</span></button>
+                    <details id="install-iphone" hidden>
+                        <summary class="row"><Icon Name="down" /><span>Put Foyer on your Home Screen</span></summary>
+                        <ol class="install-steps"><li>In Safari, tap Share.</li><li>Tap Add to Home Screen, then Add.</li><li>Open Foyer from its new icon and sign in.</li></ol>
+                    </details>
                     <form class="themes" method="post" action="/theme" hx-boost="false">
                         <AntiforgeryToken />
                         @foreach (var (value, name) in new[] { ("", "Auto"), ("light", "Light"), ("dark", "Dark") })
@@ -79,7 +84,7 @@
         {
             <nav class="tabs" aria-label="@here.Info.Name" style="@TabColours">
                 @{
-                    var tabs = here.Info.Tabs.Where(t => (t.Needs is null || Context.User.May(t.Needs)) && (t.Feature is null || Features.On(t.Feature))).ToList();
+                    var tabs = here.Info.Tabs.Where(t => Shown(t.Needs, t.Feature)).ToList();
                     var last = tabs.LastOrDefault();
                     var stands = tabs.Count > 5 && current is { GivesWay: true };
                 }
@@ -96,6 +101,10 @@
         }
         @* Shown by js/offline.js and js/foyer.js: no connection, changes waiting to be sent, and a new build waiting for something half typed. *@
         <div class="bars">
+            @if (above is { } row)
+            {
+                <div class="above">@row</div>
+            }
             @if (Failed is null && Context.Request.Query.ContainsKey(Auth.ComeBack.Unsaved))
             {
                 <p class="notice" role="alert">You'd been signed out, so your last change wasn't saved. Please make it again.</p>
@@ -104,6 +113,22 @@
             <div id="sync-bar" class="notice" hidden></div>
             <p id="update-bar" class="notice" role="status" hidden>Foyer has been updated. <button type="button" class="words" id="update-now">Update now</button></p>
         </div>
+        @if (beside is not null || under.Count > 0)
+        {
+            @* For a wide screen (foyer.css). On a phone the tab's own page has the links. *@
+            <aside class="beside" aria-label="@($"More of {here.Info.Name}")">
+                @beside
+                @if (under.Count > 0)
+                {
+                    <nav aria-label="@current!.Name">
+                        @foreach (var one in under)
+                        {
+                            <a class="row" href="@one.Path" aria-current="@(one == at ? "page" : null)">@one.Name</a>
+                        }
+                    </nav>
+                }
+            </aside>
+        }
         @* Its own page: neither the shell's styles nor its htmx settings go into it, and its links are js/foyer.js's. *@
         <main id="main" tabindex="-1" class="@(Own ? here.Info.Id : null)" data-own="@(Own ? "" : null)" hx-disinherit="@(Own ? "*" : null)">@Body</main>
     </div>
@@ -116,11 +141,16 @@
     private Tab? current;
     private Me me = null!;
     private bool lumen;
+    private MarkupString? above, beside;
+    private IReadOnlyList<Under> under = [];
+    private Under? at;
 
     // Home's own is ink, so what's on it is the other way round.
     private string TabColours => $"--k:{here.Info.Colour}{(here.Info.Id == ShellData.HomeArea.Id ? ";--on-tile:var(--on-ink)" : "")}";
     private bool Own => here.Info.OwnStyles && Failed is null && Context.Request.Path.StartsWithSegments("/" + here.Info.Id);
     private PathString? Failed => Context.Items[Pipeline.FailedPath] as PathString?;
+
+    private bool Shown(string? needs, string? feature) => (needs is null || Context.User.May(needs)) && (feature is null || Features.On(feature));
 
     protected override async Task OnInitializedAsync()
     {
@@ -132,11 +162,18 @@
         current = here.Info.Tabs.Where(t => t.Path == "/" ? path == "/" : path.StartsWithSegments(t.Path) || t.Covers?.Any(c => path.StartsWithSegments(c)) == true).MaxBy(t => t.Path.Length);
         try
         {
-            lumen = (await Lumen.ForAsync(Context.User, Context.RequestAborted)).Count > 0;
+            lumen = (await Lumen.ForAsync(Context.User, null, Context.RequestAborted)).Count > 0;
         }
         catch (PartsUnknownException) when (Failed is not null)
         {
             // As in ShellData: the page that says something's wrong.
+        }
+
+        if (Failed is null && here.Info.Id != ShellData.HomeArea.Id)
+        {
+            under = [.. (current?.Under ?? []).Where(u => Shown(u.Needs, u.Feature))];
+            at = under.Where(u => path.StartsWithSegments(u.Path)).MaxBy(u => u.Path.Length);
+            (above, beside) = await Around.OfAsync(here.Info.Id, Context.RequestAborted);
         }
 
         areas = open;

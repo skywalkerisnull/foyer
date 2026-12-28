@@ -1,8 +1,13 @@
 @inject FeedingClient Api
 @inject Household Home
+@inject Rights Rights
 @if (medicines is { Count: 0 })
 {
     <p>There are no medicines to give yet.</p>
+    @if (Rights.Medicines)
+    {
+        <div class="btns"><a class="btn p" href="/feeding/medicines/new"><Icon Name="plus" />Add a medicine</a></div>
+    }
 }
 else if (medicines is not null)
 {

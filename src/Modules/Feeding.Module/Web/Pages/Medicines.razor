@@ -7,15 +7,24 @@
 @if (medicines is not null)
 {
     <div class="wrap narrow fd" id="medicines" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head"><h1>Medicines</h1></div>
+        <div class="head"><h1>Medicines</h1>
+            @if (Kept.Count > 0)
+            {
+                <p class="n" id="live-count" data-fresh="@(!Deleted)">@Kept.Count(m => m.Active) being given, of @Kept.Count</p>
+            }
+        </div>
         @if (said is not null)
         {
-            <div class="done" role="status"><Icon Name="@(Done == "taken" ? "bell" : "check")" /><span>@said</span>
+            <div class="done" role="status"><Icon Name="@(Done is "taken" or "rules" ? "bell" : "check")" /><span>@said</span>
                 @if (undo is { } gone)
                 {
                     @Restore(gone, "Undo")
                 }
             </div>
+        }
+        else
+        {
+            <Said Done="@Done" Back="medicines" />
         }
         @* Not redrawn while there are forms in it. *@
         <section id="live-medicines" data-fresh="@(!Deleted)">
@@ -25,7 +34,7 @@
             }
             @foreach (var m in medicines)
             {
-                <div class="li @(m.Deleted ? "was" : null)">
+                <div class="li @(m.Deleted ? "was" : null)"><span class="tile s" style="@Marks.Colour("dose")"><Icon Name="pill" /></span>
                     <span class="grow">
                         @if (m.Deleted)
                         {
@@ -34,11 +43,6 @@
                         else
                         {
                             <RowLink To="@(Rights.Medicines ? $"/feeding/medicines/{m.Id}" : null)">@m.Name</RowLink>
-                            <small>@Words.Rules(m)</small>
-                            @if (m.Notes.Length > 0)
-                            {
-                                <small class="lines">@m.Notes</small>
-                            }
                             @if (m.Active)
                             {
                                 <MedicineState Of="m" />
@@ -47,15 +51,56 @@
                             {
                                 <small class="state"><Icon Name="off" />No longer given</small>
                             }
+                            <small>@Words.Rules(m)@(m.HasMaxDoses ? "" : ", no most set")</small>
+                            @if (m.Notes.Length > 0)
+                            {
+                                <small class="lines">@m.Notes</small>
+                            }
                         }
                     </span>
                     @if (m.Deleted && Rights.Medicines)
                     {
                         @Restore(m.Id, "Restore")
                     }
+                    else if (m is { Active: true, Deleted: false })
+                    {
+                        <LogLink Kind="dose" Medicine="m.Id" Class="btn"><Icon Name="plus" />Give<span class="unseen"> @m.Name</span></LogLink>
+                    }
                 </div>
+                @if (!m.Deleted && Lately(m) is { Count: > 0 } lately)
+                {
+                    <details class="past given" id="given-@m.Id">
+                        <summary>Given lately<small>, @lately.Count in @Days days</small></summary>
+                        @foreach (var g in lately.Take(Most))
+                        {
+                            <div class="li"><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/{g.Kind}/{g.Id}?back=medicines" : null)">@Home.When(g.Time)</RowLink>
+                                @if (g.Notes.Length > 0)
+                                {
+                                    <small class="lines">@g.Notes</small>
+                                }
+                            </span></div>
+                        }
+                        @if (lately.Count > Most)
+                        {
+                            <div class="btns"><a class="btn" href="/feeding/observations?kind=medicine">Every dose in 90 days</a></div>
+                        }
+                    </details>
+                }
             }
         </section>
+        @if (Rights.Medicines && Kept.Count > 0)
+        {
+            <section>
+                <details class="past which" id="which">
+                    <summary>Stop giving one, or start again</summary>
+                    @foreach (var m in Kept)
+                    {
+                        <div class="li"><span class="grow"><strong>@m.Name</strong></span>
+                            <form method="post" action="/feeding/medicines/@m.Id/given" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="_handler" value="given-@m.Id" /><input type="hidden" name="given" value="@(m.Active ? "false" : "true")" /><button class="btn">@(m.Active ? "Stop" : "Start again")<span class="unseen"> giving @m.Name</span></button></form></div>
+                    }
+                </details>
+            </section>
+        }
         <div class="btns">
             @if (Rights.Medicines)
             {
@@ -66,23 +111,40 @@
 }
 
 @code {
+    private const int Days = 14, Most = 10;
+    private sealed record Given(string Kind, int Id, Google.Protobuf.WellKnownTypes.Timestamp Time, string Notes);
+
     [SupplyParameterFromQuery] private string? Done { get; set; }
     [SupplyParameterFromQuery(Name = "deleted")] private string? WithDeleted { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyList<Medicine>? medicines;
+    private ILookup<string, Given> given = null!;
+    private IReadOnlyList<Given> onFeeds = [];
+    private IReadOnlyCollection<int> vitaminD = [];
     private string version = "";
     private string? said;
     private int? undo;
     private bool Deleted => WithDeleted == "true";
+    private IReadOnlyList<Medicine> Kept => [.. medicines!.Where(m => !m.Deleted)];
 
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
         if (Done?.Split('-') is ["deleted", "medicine", var id] && int.TryParse(id, out var gone)) (said, undo) = ("Medicine deleted", gone);
-        else said = Done switch { "saved" => "Saved", "restored" => "Restored", "taken" => "There's another called that now, so it wasn't restored", _ => null };
-        var all = Deleted ? await Api.MedicinesWithDeletedAsync(Context.RequestAborted) : await Api.MedicinesAsync(Context.RequestAborted);
+        else said = Done switch { "saved" => "Saved", "restored" => "Restored", "stopped" => "No longer given", "started" => "Being given again", "rules" => "Not changed. Open it first: its rules need putting right", "taken" => "There's another called that now, so it wasn't restored", _ => null };
+        var ct = Context.RequestAborted;
+        var from = LocalTimes.StartOf(Home.Today.AddDays(1 - Days), Home.Zone);
+        var (doses, asked) = (Api.SinceAsync<ListDosesResponse>("doses", from, ct), Api.VitaminDAsync(Home.Zone.Id, ct));
+        var all = Deleted ? await Api.MedicinesWithDeletedAsync(ct) : await Api.MedicinesAsync(ct);
+        given = (await doses).Doses.ToLookup(d => Key(d.MedicineName), d => new Given("dose", d.Id, d.Time, d.Notes));
+        vitaminD = (await asked).MedicineIds;
+        if (vitaminD.Count > 0) onFeeds = [.. (await Api.SinceAsync<ListFeedsResponse>("feeds", from, ct)).Feeds.Where(f => f.VitaminD).Select(f => new Given("feed", f.Id, f.Time, "With a feed"))];
         medicines = [.. all.OrderBy(m => m.Deleted).ThenByDescending(m => m.Active)];
     }
+
+    /// <summary>By name, and with what was ticked on feeds, as when it may be given again is worked out.</summary>
+    private IReadOnlyList<Given> Lately(Medicine m) => [.. given[Key(m.Name)].Concat(vitaminD.Contains(m.Id) ? onFeeds : []).OrderByDescending(g => g.Time.ToDateTime())];
+    private static string Key(string name) => string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
 
     private static RenderFragment Restore(int id, string name) => @<form method="post" action="@($"/feeding/medicines/{id}/restore")"><AntiforgeryToken /><input type="hidden" name="_handler" value="undo" /><button class="btn">@name</button></form>;
 }
