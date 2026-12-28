@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging;
+using Foyer.Tests;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -27,9 +28,7 @@ public sealed class MovedJourneyTests(E2eFixture fixture) : IAsyncLifetime
     public async Task An_installed_app_shows_what_was_waiting_then_goes_to_Foyer_and_never_back_to_the_old_plan()
     {
         var page = await InstalledAsync();
-        old.Now = Answering.Away;
-        await page.GotoAsync(old.Url + "/plan");
-        await Expect(page.Locator("html")).ToHaveAttributeAsync("data-saved", new System.Text.RegularExpressions.Regex("."));
+        await OpenSavedPlanAsync(page);
         await page.GetByRole(AriaRole.Button, new() { Name = "Remove" }).ClickAsync();
         await Expect(page.Locator("#sync-bar")).ToContainTextAsync("1 change to send");
         await page.GotoAsync($"{old.Url}/shopping/{OldAddress.Week}");
@@ -78,8 +77,7 @@ public sealed class MovedJourneyTests(E2eFixture fixture) : IAsyncLifetime
         var page = await InstalledAsync();
         if (saved)
         {
-            old.Now = Answering.Away;
-            await page.GotoAsync(old.Url + "/plan");
+            await OpenSavedPlanAsync(page);
             await page.GetByRole(AriaRole.Button, new() { Name = "Remove" }).ClickAsync();
             await Expect(page.Locator("#sync-bar")).ToContainTextAsync("1 change to send");
         }
@@ -95,8 +93,8 @@ public sealed class MovedJourneyTests(E2eFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task Everything_that_can_wait_is_said_in_words()
     {
+        var page = await InstalledAsync();
         old.Now = Answering.Moved;
-        var page = await fixture.SignInAsync("alex", serviceWorker: true);
         // A page of that address with no script of its own, to put things in its storage.
         await page.GotoAsync(old.Url + "/health/live");
         await page.EvaluateAsync("""
@@ -190,18 +188,33 @@ public sealed class MovedJourneyTests(E2eFixture fixture) : IAsyncLifetime
         Assert.Equal("", await old.WrittenDownAsync());
     }
 
-    /// <summary>Signed in to Foyer, and at the old address with Mise's worker in charge and this week's pages saved.</summary>
+    /// <summary>Signed in to Foyer, and at the old address with today's Mise's own worker in charge and this week's pages saved: every one of these is checked.</summary>
     private async Task<IPage> InstalledAsync()
     {
         var page = await fixture.SignInAsync("alex", width: 390, height: 844, serviceWorker: true);
         await page.GotoAsync(old.Url + "/plan");
-        await page.WaitForFunctionAsync($"""
-            async () => navigator.serviceWorker.controller && await caches.match('/plan/{OldAddress.Week}') && await caches.match('/shopping/{OldAddress.Week}') && await caches.match('/offline/data') !== undefined
-            """, null, new() { Timeout = 30_000 });
+        await page.UntilAsync($$"""
+            async () => navigator.serviceWorker.controller?.state === 'activated' && !!await caches.match('/plan/{{OldAddress.Week}}') && !!await caches.match('/shopping/{{OldAddress.Week}}') && !!await caches.match('/offline/data')
+            """);
+        Assert.Equal([old.Url + "/sw.js", OldAddress.Shell, "Old plan", "Old shopping"], await page.EvaluateAsync<string[]>($$"""
+            async () => {
+              const saved = async path => new DOMParser().parseFromString(await (await (await caches.open('mise-pages-v1')).match(path)).text(), 'text/html').querySelector('h1').textContent;
+              return [navigator.serviceWorker.controller.scriptURL, (await caches.keys()).find(k => k.startsWith('mise-shell-')), await saved('/plan/{{OldAddress.Week}}'), await saved('/shopping/{{OldAddress.Week}}')];
+            }
+            """));
         return page;
     }
 
-    private static async Task NothingIsLeftAsync(IPage page) => await page.WaitForFunctionAsync(
+    /// <summary>With no connection, the plan the worker saved comes up. Nothing else could answer: the address itself says "Forbidden".</summary>
+    private async Task OpenSavedPlanAsync(IPage page)
+    {
+        old.Now = Answering.Away;
+        await page.GotoAsync(old.Url + "/plan");
+        await Expect(page.Locator("html")).ToHaveAttributeAsync("data-saved", new System.Text.RegularExpressions.Regex("."));
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Old plan");
+    }
+
+    private static Task NothingIsLeftAsync(IPage page) => page.UntilAsync(
         "async () => (await navigator.serviceWorker.getRegistrations()).length === 0 && !(await caches.keys()).some(k => k.startsWith('mise-shell'))");
 }
 
@@ -214,6 +227,8 @@ internal sealed class OldAddress : IAsyncDisposable
     public static string Week { get; } = PlanUi.WeekOf(PlanUi.Today());
 
     private const string Build = "aaaaaaaaaaaa";
+    /// <summary>What Mise's worker, and only this build of it, calls the files it keeps.</summary>
+    public const string Shell = "mise-shell-" + Build;
     private static readonly string Files = AppContext.BaseDirectory;
     private readonly HttpClient toMoved = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
     private readonly string conf = Path.Combine(Path.GetTempPath(), $"mise-moved-{Guid.NewGuid():N}.conf");

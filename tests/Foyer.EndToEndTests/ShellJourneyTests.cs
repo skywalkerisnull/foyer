@@ -446,7 +446,7 @@ public class ShellJourneyTests(Services services, Browser browser)
             }
             """;
         await page.EvaluateAsync(Save);
-        await page.WaitForFunctionAsync(Kept);
+        await page.UntilAsync(Kept);
 
         await foyer.StopOneAsync("alpha");
         Assert.False(await page.EvaluateAsync<bool>(Update));
@@ -464,7 +464,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Arrangement.SettleAsync();
         Assert.True(await other.EvaluateAsync<bool>(Update));
         await other.EvaluateAsync(Save);
-        await other.WaitForFunctionAsync(Kept);
+        await other.UntilAsync(Kept);
 
         // Closed to one of them, it goes from their phone and stays on the other's.
         using var api = await foyer.ApiAsync("parent");
@@ -473,7 +473,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         (await api.PatchAsync($"/v1/people/{sam}/access", new StringContent("""{"changes":{"alpha":false}}""", System.Text.Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
         await Arrangement.SettleAsync();
         await other.EvaluateAsync(Save);
-        await other.WaitForFunctionAsync("async () => !(await (await caches.open('foyer-pages-v1')).match('/alpha/plan'))");
+        await other.UntilAsync("async () => !(await (await caches.open('foyer-pages-v1')).match('/alpha/plan'))");
         await page.EvaluateAsync(Save);
         await page.WaitForTimeoutAsync(1000);
         Assert.True(await page.EvaluateAsync<bool>(Kept));
@@ -515,14 +515,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.WaitForFunctionAsync("() => !window.before && document.readyState === 'complete'");
         Assert.True(await page.EvaluateAsync<bool>("() => navigator.serviceWorker.controller === null"));
 
-        var kept = false;
-        for (var i = 0; i < 100 && !kept; i++)
-        {
-            await page.WaitForTimeoutAsync(200);
-            kept = await page.EvaluateAsync<bool>("async () => !!(await (await caches.open('foyer-pages-v1')).match('/'))");
-        }
-
-        Assert.True(kept, "Nothing was kept.");
+        await page.UntilAsync("async () => !!(await (await caches.open('foyer-pages-v1')).match('/'))");
     }
 
     /// <summary>A part can say that it keeps nothing on a device. Home shows it as ever, and the Home that is kept leaves it out, one kept before that too.</summary>
