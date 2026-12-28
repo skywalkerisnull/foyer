@@ -838,13 +838,14 @@ details.shopping-check[open] .shopping-check__edit { display: none; }
 .steplist__time { width: 72px; flex: none; }
 .steplist .rule { align-self: flex-start; }
 
-/* Cook mode screens (m-cook-step, m-cook-all, m-cook-timer-done, d-cook): CookLayout, no tab bar or sidebar. */
-.cook-mode { height: 100dvh; overflow: auto; padding: 0; display: flex; flex-direction: column; }
+/* Cook mode screens (m-cook-step, m-cook-all, m-cook-timer-done, d-cook): CookLayout, no tab bar or sidebar. There it's the page's own main, which
+   a rule in here only reaches by :scope; offline it's inside it. */
+:is(:scope, *).cook-mode { height: 100dvh; overflow: auto; padding: 0; display: flex; flex-direction: column; }
 .cook-live { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .cook-header__title { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .cook-phone, .cook-body { flex: 1; padding: 0 var(--s4) var(--s6); display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .cook-error { margin: var(--s3) var(--s4) 0; }
-.cook-mode .cook-nav { position: sticky; bottom: 0; z-index: 10; padding-bottom: max(var(--s5), var(--safe-b)); }
+:is(:scope, *).cook-mode .cook-nav { position: sticky; bottom: 0; z-index: 10; padding-bottom: max(var(--s5), var(--safe-b)); }
 .cook-nav > :first-child { justify-self: start; } .cook-nav > :last-child { justify-self: end; }
 .cook-nav--single { grid-template-columns: minmax(0, 1fr); }
 .cook-nav--single > :last-child { justify-self: stretch; }
@@ -916,7 +917,7 @@ button.ing.cook-ing:focus-visible { outline: 3px solid var(--outline); outline-o
   .cook-desk { height: 100dvh; display: flex; flex-direction: column; }
   .cook-board { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(16rem, 1fr) minmax(0, 2fr) 20rem; }
   .cook-board__col { min-height: 0; overflow-y: auto; }
-  .cook-mode .cook-header { padding: 18px 28px; }
+  :is(:scope, *).cook-mode .cook-header { padding: 18px 28px; }
   .cook-body { padding: 22px 28px; width: 100%; max-width: 48rem; margin: 0 auto; box-sizing: border-box; }
   .cook-nav--single { width: 100%; max-width: 48rem; margin: 0 auto; box-sizing: border-box; }
   .cook-live > .cook-view { padding: 22px 28px; width: 100%; max-width: 48rem; margin: 0 auto; box-sizing: border-box; }
@@ -1014,7 +1015,7 @@ a.board__day:hover { background: var(--surface); } a.board__day--today:hover { b
    the household's free-form timers, built from .timer, .timer--mini and .cook-alarm. */
 .kt-strip, .kt-panel { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .kt-strip { padding: 0 var(--s4); }
-.cook-mode .kt-strip { padding-bottom: var(--s2); }
+:is(:scope, *).cook-mode .kt-strip { padding-bottom: var(--s2); }
 .kt-chip { min-height: 44px; padding: 4px 4px 4px 12px; max-width: 100%; box-sizing: border-box; }
 .kt-chip__body { display: flex; flex-direction: column; min-width: 0; }
 .kt-chip .timer__label { color: var(--ink); font-weight: 680; overflow-wrap: anywhere; }
