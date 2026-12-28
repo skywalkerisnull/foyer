@@ -493,6 +493,41 @@ public sealed partial class WhoTests
         Assert.Equal("0", await SqlAsync(data, "SELECT count(*) FROM home.merge_requests"));
     }
 
+    /// <summary>
+    /// What they've been told and what's on their list, whole: whatever else is kept with it by then, such as that quiet hours held it back, or they'd never hear there was something.
+    /// </summary>
+    [Fact]
+    public async Task What_someone_was_told_and_is_yet_to_be_goes_with_them()
+    {
+        await using var foyer = await StartAsync(services, split: false);
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        var alex = await foyer.SignInAsync("alex");
+        await foyer.SignInAsync("gran");
+        await AddAsync(alex, "Granny", 1);
+        // The one who signs in goes, and the entry that was here before is kept.
+        var (keep, other) = (await IdAsync(data, "Granny"), await IdAsync(data, "gran"));
+        await SqlAsync(data, $"""
+            INSERT INTO home.notices (id, person_id, part, kind, tag, item, about, words, at, until) VALUES (gen_random_uuid(), '{other}', 'alpha', 'dinner', 'soup', 'i1', 'soup', '', now(), now() + interval '1 day');
+            INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at) VALUES ('{other}', 'alpha.dinner', 'soup', now(), now()), ('{other}', 'alpha.dinner', 'bread', now(), now());
+            DO $$ BEGIN
+                IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = 'home' AND table_name = 'notifications_sent' AND column_name = 'held') THEN
+                    UPDATE home.notifications_sent SET held = true, item = CASE about WHEN 'soup' THEN 'i1' END;
+                END IF;
+            END $$
+            """);
+        Task<string> OfAsync(string person) => SqlAsync(data, $"""
+            SELECT string_agg(said, E'\n' ORDER BY said) FROM (SELECT (to_jsonb(n) - 'person_id')::text AS said FROM home.notices n WHERE person_id = '{person}'
+                UNION ALL SELECT (to_jsonb(n) - 'person_id')::text FROM home.notifications_sent n WHERE person_id = '{person}') t
+            """);
+        var told = await OfAsync(other);
+        Assert.Equal(3, told.Split('\n').Length);
+
+        Assert.Equal("/people/same?done=merged", await PostAsync(alex, "/people", "/people/merge", ("keep", keep), ("other", other)));
+
+        Assert.Equal(told, await OfAsync(keep));
+        Assert.Equal("", await OfAsync(other));
+    }
+
     /// <summary>What someone chose, and what was chosen for them as one of a part's children, is the kept one's: where both chose, the kept one's holds.</summary>
     [Theory, MemberData(nameof(Both))]
     public async Task What_two_had_chosen_is_one_persons_everywhere(bool split)
