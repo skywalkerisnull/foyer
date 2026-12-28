@@ -21,8 +21,9 @@ internal static class AllPages
     /// <param name="imported">The address of a file that has gone in.</param>
     /// <param name="category">The address that a category's panels are under.</param>
     /// <param name="rule">The address that a rule's panels are under.</param>
+    /// <param name="report">The address of a shares report being checked.</param>
     /// <param name="due">The address of one date a recurring item is due, which has the item's own before it; null when there is none.</param>
-    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string goal, string change, string transaction, string imported, string category, string rule, string? due = null)
+    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string goal, string change, string transaction, string imported, string category, string rule, string report, string? due = null)
     {
         var accountId = account.Split("/prospera/accounts/")[1];
         var item = due?[..due.LastIndexOf('/')] ?? "/prospera/recurring";
@@ -76,6 +77,9 @@ internal static class AllPages
             ["/prospera/import/{id:guid}/mapping"] = draft + "/mapping",
             ["/prospera/import/{id:guid}/undo"] = imported + "/undo",
             ["/prospera/import/{id:guid}/undo-all"] = imported + "/undo-all",
+            ["/prospera/import/shares/{id:guid}"] = report,
+            ["/prospera/import/shares/{id:guid}/new-account"] = report + "/new-account",
+            ["/prospera/import/shares/{id:guid}/undo"] = report + "/undo",
             // What only some accounts have, such as days as an offset, says so here. PageCheckTests adds an address of each that has one.
             ["/prospera/accounts/{id:guid}/balance"] = account + "/balance",
             ["/prospera/accounts/{id:guid}/close"] = account + "/close",
