@@ -17,7 +17,7 @@ public class LeftoversRulesTests
     [InlineData(-1, false)]
     public void Leftovers_may_be_one_to_six_days_after(int daysAfter, bool allowed)
     {
-        var message = LeftoversRules.CheckSource(MealKind.Recipe, MealEntryStatus.Planned, Sunday, Sunday.AddDays(daysAfter));
+        var message = LeftoversRules.CheckSource(MealKind.Recipe, MealEntryStatus.Planned, Sunday, Sunday.AddDays(daysAfter), 6);
 
         Assert.Equal(allowed, message is null);
     }
@@ -26,9 +26,9 @@ public class LeftoversRulesTests
     public void The_messages_say_why()
     {
         Assert.Equal("Leftovers have to come after the meal.",
-            LeftoversRules.CheckSource(MealKind.Recipe, MealEntryStatus.Planned, Sunday, Sunday));
+            LeftoversRules.CheckSource(MealKind.Recipe, MealEntryStatus.Planned, Sunday, Sunday, 6));
         Assert.Equal("That's more than 6 days after the meal: too long, even with some frozen.",
-            LeftoversRules.CheckSource(MealKind.Recipe, MealEntryStatus.Planned, Sunday, Sunday.AddDays(7)));
+            LeftoversRules.CheckSource(MealKind.Recipe, MealEntryStatus.Planned, Sunday, Sunday.AddDays(7), 6));
     }
 
     [Theory]
@@ -48,11 +48,11 @@ public class LeftoversRulesTests
         foreach (var kind in new[] { MealKind.Freezer, MealKind.Takeaway, MealKind.Leftovers })
         {
             Assert.Equal("Leftovers come from a recipe you cooked.",
-                LeftoversRules.CheckSource(kind, MealEntryStatus.Planned, Sunday, Sunday.AddDays(1)));
+                LeftoversRules.CheckSource(kind, MealEntryStatus.Planned, Sunday, Sunday.AddDays(1), 6));
         }
 
         Assert.Equal("Pick that meal before planning its leftovers.",
-            LeftoversRules.CheckSource(MealKind.Recipe, MealEntryStatus.Candidate, Sunday, Sunday.AddDays(1)));
+            LeftoversRules.CheckSource(MealKind.Recipe, MealEntryStatus.Candidate, Sunday, Sunday.AddDays(1), 6));
     }
 
     [Fact]

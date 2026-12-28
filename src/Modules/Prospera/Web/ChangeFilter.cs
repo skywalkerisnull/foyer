@@ -29,7 +29,7 @@ internal sealed record ChangeFilter
         new("budget", "Budgets and envelopes", RecordTypes.Budget, RecordTypes.Envelope, RecordTypes.Move),
         new("bills", "Bills and income", RecordTypes.Recurring),
         new("accounts", "Accounts and balances", RecordTypes.Account),
-        new("shares", "Shares and prices", RecordTypes.Security, RecordTypes.HoldingEntry),
+        new("shares", "Shares and prices", RecordTypes.Security, RecordTypes.HoldingEntry, RecordTypes.ShareReport),
         new("goals", "Goals", RecordTypes.Goal),
         new("forecast", "Forecast and what-ifs", RecordTypes.Assumptions, RecordTypes.Scenario),
         new("transactions", "Transactions and transfers", RecordTypes.Transaction, RecordTypes.Transfer),

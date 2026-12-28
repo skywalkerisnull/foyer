@@ -40,7 +40,7 @@ public sealed class MovePlannerTests
     [Fact]
     public void A_plain_move_relocates_only_the_entry()
     {
-        var plan = MovePlanner.Plan(Bolognese, Dec(25), MealSlot.Dinner, swap: false, Week(), Monday21);
+        var plan = MovePlanner.Plan(Bolognese, Dec(25), MealSlot.Dinner, swap: false, Week(), Monday21, 6, 14);
 
         Assert.Equal([Dinner(Bolognese, Dec(25))], plan.Moves);
         Assert.Empty(plan.ClosedCandidates);
@@ -49,7 +49,7 @@ public sealed class MovePlannerTests
     [Fact]
     public void A_move_to_the_same_place_does_nothing()
     {
-        var plan = MovePlanner.Plan(Bolognese, Dec(22), MealSlot.Dinner, swap: true, Week(), Monday21);
+        var plan = MovePlanner.Plan(Bolognese, Dec(22), MealSlot.Dinner, swap: true, Week(), Monday21, 6, 14);
 
         Assert.Empty(plan.Moves);
         Assert.Empty(plan.ClosedCandidates);
@@ -58,7 +58,7 @@ public sealed class MovePlannerTests
     [Fact]
     public void Leftovers_follow_their_source_by_the_same_offset()
     {
-        var plan = MovePlanner.Plan(Roast, Dec(24), MealSlot.Dinner, swap: false, Week(), Saturday19);
+        var plan = MovePlanner.Plan(Roast, Dec(24), MealSlot.Dinner, swap: false, Week(), Saturday19, 6, 14);
 
         Assert.Equal([Dinner(Roast, Dec(24)), Dinner(Rolls, Dec(25))], plan.Moves);
     }
@@ -69,7 +69,7 @@ public sealed class MovePlannerTests
         var items = Week();
         items[1] = items[1] with { Slot = MealSlot.Lunch };
 
-        var plan = MovePlanner.Plan(Roast, Dec(22), MealSlot.Dinner, swap: false, items, Saturday19);
+        var plan = MovePlanner.Plan(Roast, Dec(22), MealSlot.Dinner, swap: false, items, Saturday19, 6, 14);
 
         Assert.Contains(new Relocation(Rolls, Dec(23), MealSlot.Lunch), plan.Moves);
     }
@@ -77,7 +77,7 @@ public sealed class MovePlannerTests
     [Fact]
     public void Swapping_with_your_own_leftovers_moves_them_along_not_back()
     {
-        var plan = MovePlanner.Plan(Roast, Dec(21), MealSlot.Dinner, swap: true, Week(), Saturday19);
+        var plan = MovePlanner.Plan(Roast, Dec(21), MealSlot.Dinner, swap: true, Week(), Saturday19, 6, 14);
 
         Assert.Equal([Dinner(Roast, Dec(21)), Dinner(Rolls, Dec(22))], plan.Moves);
     }
@@ -85,7 +85,7 @@ public sealed class MovePlannerTests
     [Fact]
     public void Swap_returns_the_others_to_the_old_night_when_it_has_not_passed()
     {
-        var plan = MovePlanner.Plan(Bolognese, Dec(23), MealSlot.Dinner, swap: true, Week(), Saturday19);
+        var plan = MovePlanner.Plan(Bolognese, Dec(23), MealSlot.Dinner, swap: true, Week(), Saturday19, 6, 14);
 
         Assert.Equal([Dinner(Bolognese, Dec(23)), Dinner(Soup, Dec(22))], plan.Moves);
     }
@@ -94,7 +94,7 @@ public sealed class MovePlannerTests
     public void Swap_from_a_past_night_sends_the_other_meals_to_the_next_free_night()
     {
         // Sunday has passed; Monday is free once the rolls move off it.
-        var plan = MovePlanner.Plan(Roast, Dec(22), MealSlot.Dinner, swap: true, Week(), Monday21);
+        var plan = MovePlanner.Plan(Roast, Dec(22), MealSlot.Dinner, swap: true, Week(), Monday21, 6, 14);
 
         Assert.Equal([Dinner(Roast, Dec(22)), Dinner(Rolls, Dec(23)), Dinner(Bolognese, Dec(21))], plan.Moves);
         Assert.Empty(plan.ClosedCandidates);
@@ -103,7 +103,7 @@ public sealed class MovePlannerTests
         var busyMonday = Week();
         busyMonday.Add(Planned(Guid.NewGuid(), Dec(21)));
 
-        plan = MovePlanner.Plan(Roast, Dec(22), MealSlot.Dinner, swap: true, busyMonday, Monday21);
+        plan = MovePlanner.Plan(Roast, Dec(22), MealSlot.Dinner, swap: true, busyMonday, Monday21, 6, 14);
 
         Assert.Equal([Dinner(Roast, Dec(22)), Dinner(Rolls, Dec(23)), Dinner(Bolognese, Dec(24))], plan.Moves);
         Assert.Equal(new[] { Tacos, Fritters }.Order(), plan.ClosedCandidates.Order());
@@ -113,14 +113,14 @@ public sealed class MovePlannerTests
     public void Swap_from_a_past_night_refuses_when_no_night_is_free()
     {
         var items = Week();
-        for (var d = Monday21; d < Monday21.AddDays(MovePlanner.FreeNightSearchDays); d = d.AddDays(1))
+        for (var d = Monday21; d < Monday21.AddDays(14); d = d.AddDays(1))
         {
             items.Add(Planned(Guid.NewGuid(), d));
         }
 
         var titles = new Dictionary<Guid, string> { [Bolognese] = "Bolognese" };
         var refused = Assert.Throws<MoveRefusedException>(() =>
-            MovePlanner.Plan(Roast, Dec(22), MealSlot.Dinner, swap: true, items, Monday21, titles));
+            MovePlanner.Plan(Roast, Dec(22), MealSlot.Dinner, swap: true, items, Monday21, 6, 14, titles));
 
         Assert.StartsWith("There's no free night in the next fortnight for ", refused.Message);
     }
@@ -131,14 +131,14 @@ public sealed class MovePlannerTests
         var items = Week().Where(i => i.Id != Bolognese).ToList();
         var other = Guid.NewGuid();
         items.Add(Planned(other, Dec(22)));
-        for (var d = Monday21; d < Monday21.AddDays(MovePlanner.FreeNightSearchDays); d = d.AddDays(1))
+        for (var d = Monday21; d < Monday21.AddDays(14); d = d.AddDays(1))
         {
             items.Add(Planned(Guid.NewGuid(), d));
         }
 
         var named = Assert.Throws<MoveRefusedException>(() => MovePlanner.Plan(Roast, Dec(22), MealSlot.Dinner, swap: true, items, Monday21,
-            new Dictionary<Guid, string> { [other] = "Bolognese" }));
-        var unnamed = Assert.Throws<MoveRefusedException>(() => MovePlanner.Plan(Roast, Dec(22), MealSlot.Dinner, swap: true, items, Monday21));
+            6, 14, new Dictionary<Guid, string> { [other] = "Bolognese" }));
+        var unnamed = Assert.Throws<MoveRefusedException>(() => MovePlanner.Plan(Roast, Dec(22), MealSlot.Dinner, swap: true, items, Monday21, 6, 14));
 
         Assert.Equal("There's no free night in the next fortnight for Bolognese.", named.Message);
         Assert.Equal("There's no free night in the next fortnight for that meal.", unnamed.Message);
@@ -147,7 +147,7 @@ public sealed class MovePlannerTests
     [Fact]
     public void A_planned_meal_closes_the_vote_it_lands_on()
     {
-        var plan = MovePlanner.Plan(Bolognese, Dec(24), MealSlot.Dinner, swap: false, Week(), Monday21);
+        var plan = MovePlanner.Plan(Bolognese, Dec(24), MealSlot.Dinner, swap: false, Week(), Monday21, 6, 14);
 
         Assert.Equal(new[] { Tacos, Fritters }.Order(), plan.ClosedCandidates.Order());
     }
@@ -158,7 +158,7 @@ public sealed class MovePlannerTests
         var items = Week();
         items.Add(Option(Guid.NewGuid(), Dec(25)));
 
-        var plan = MovePlanner.Plan(Tacos, Dec(25), MealSlot.Dinner, swap: false, items, Monday21);
+        var plan = MovePlanner.Plan(Tacos, Dec(25), MealSlot.Dinner, swap: false, items, Monday21, 6, 14);
 
         Assert.Equal([Dinner(Tacos, Dec(25))], plan.Moves);
         Assert.Empty(plan.ClosedCandidates);
@@ -168,7 +168,7 @@ public sealed class MovePlannerTests
     public void Options_cannot_swap()
     {
         var refused = Assert.Throws<MoveRefusedException>(() =>
-            MovePlanner.Plan(Tacos, Dec(25), MealSlot.Dinner, swap: true, Week(), Monday21));
+            MovePlanner.Plan(Tacos, Dec(25), MealSlot.Dinner, swap: true, Week(), Monday21, 6, 14));
 
         Assert.Equal("Only planned meals can swap.", refused.Message);
     }
@@ -177,7 +177,7 @@ public sealed class MovePlannerTests
     public void Moving_leftovers_outside_the_window_is_refused()
     {
         var refused = Assert.Throws<MoveRefusedException>(() =>
-            MovePlanner.Plan(Rolls, Dec(27), MealSlot.Dinner, swap: false, Week(), Saturday19));
+            MovePlanner.Plan(Rolls, Dec(27), MealSlot.Dinner, swap: false, Week(), Saturday19, 6, 14));
 
         Assert.Equal("Leftovers have to stay 1 to 6 days after the meal they come from.", refused.Message);
     }
@@ -190,7 +190,7 @@ public sealed class MovePlannerTests
         var bologneseLeftovers = Guid.NewGuid();
         items.Add(Planned(bologneseLeftovers, Dec(24), MealKind.Leftovers, Bolognese));
 
-        var plan = MovePlanner.Plan(Roast, Dec(22), MealSlot.Dinner, swap: true, items, Saturday19);
+        var plan = MovePlanner.Plan(Roast, Dec(22), MealSlot.Dinner, swap: true, items, Saturday19, 6, 14);
 
         Assert.Equal(
             [Dinner(Roast, Dec(22)), Dinner(Rolls, Dec(23)), Dinner(Bolognese, Dec(20)), Dinner(bologneseLeftovers, Dec(22))],
@@ -204,9 +204,9 @@ public sealed class MovePlannerTests
         items[2] = items[2] with { Status = MealEntryStatus.Skipped };
 
         var skipped = Assert.Throws<MoveRefusedException>(() =>
-            MovePlanner.Plan(Bolognese, Dec(25), MealSlot.Dinner, swap: false, items, Monday21));
+            MovePlanner.Plan(Bolognese, Dec(25), MealSlot.Dinner, swap: false, items, Monday21, 6, 14));
         var unknown = Assert.Throws<MoveRefusedException>(() =>
-            MovePlanner.Plan(Guid.NewGuid(), Dec(25), MealSlot.Dinner, swap: false, items, Monday21));
+            MovePlanner.Plan(Guid.NewGuid(), Dec(25), MealSlot.Dinner, swap: false, items, Monday21, 6, 14));
 
         Assert.Equal("Only planned meals and options can be moved.", skipped.Message);
         Assert.Equal("Only planned meals and options can be moved.", unknown.Message);

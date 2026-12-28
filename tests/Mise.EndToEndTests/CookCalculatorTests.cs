@@ -75,7 +75,13 @@ public class CookCalculatorTests(E2eFixture fixture)
         return recipe;
     }
 
-    private static IEnumerable<CookPlanInput> Cases()
+    /// <summary>As Mise has always had it, and a home that says otherwise (<see cref="MiseSettings.OvenHeats"/>): the sums on the phone are its own too.</summary>
+    public static TheoryData<int, int> Homes => new() { { HeatingUp.Usual.Oven, HeatingUp.Usual.AirFryer }, { 35, 0 }, { 5, 10 } };
+
+    /// <summary>What a phone is told of <paramref name="heats"/>, as <c>/offline/data</c> has it.</summary>
+    private static string Ways(HeatingUp heats) => (CookWays.Usual with { Heats = heats }).ToJson().ToJsonString();
+
+    private static IEnumerable<CookPlanInput> Cases(HeatingUp heats)
     {
         var recipes = new (Recipe Recipe, RoastProfile? Profile)[]
         {
@@ -99,7 +105,7 @@ public class CookCalculatorTests(E2eFixture fixture)
         foreach (var serve in new DateTimeOffset?[] { null, Now.AddHours(1), new DateTimeOffset(2026, 12, 21, 8, 30, 0, TimeSpan.Zero) })
         foreach (var picks in servings is 1 or 7 ? new[] { null, Picks(" CARROTS ", "pumpkin", "gone", "Chicken Breast", "chicken thighs"), Picks() } : [null])
         {
-            yield return new CookPlanInput(recipe, profile, servings, grams, doneness, serve, serve is null ? Now : null, Now, picks);
+            yield return new CookPlanInput(recipe, profile, servings, grams, doneness, serve, serve is null ? Now : null, Now, picks) { Heats = heats };
         }
     }
 
@@ -110,12 +116,13 @@ public class CookCalculatorTests(E2eFixture fixture)
         return picks;
     }
 
-    [Fact]
-    public async Task The_phone_works_out_what_the_server_does()
+    [Theory, MemberData(nameof(Homes))]
+    public async Task The_phone_works_out_what_the_server_does(int ovenHeats, int airFryerHeats)
     {
+        var heats = new HeatingUp(ovenHeats, airFryerHeats);
         var page = await fixture.SignInAsync("aubrey");
         await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
-        var cases = Cases().ToList();
+        var cases = Cases(heats).ToList();
         Assert.True(cases.Count > 300);
         var asked = new JsonArray([.. cases.Select(c => new JsonObject
         {
@@ -126,15 +133,16 @@ public class CookCalculatorTests(E2eFixture fixture)
         })]);
         var answered = JsonDocument.Parse(await page.EvaluateAsync<string>(
             """
-            ([asked, now]) => {
+            ([asked, now, ways]) => {
               const c = window.miseCalc;
+              c.use(JSON.parse(ways));
               return JSON.stringify(JSON.parse(asked).map((input) => {
                 const p = c.plan(input);
                 return { plan: p, rows: c.rows(p, input.profile).map((r) => `${r.time}|${r.title}|${r.sub}|${r.minutes}`), scale: c.scaleText(p), summary: c.summary(p, now),
                   late: c.lateWarning(p, now), amounts: p.ingredients.map((i) => c.amount(i)), from: p.ingredients.map((i) => c.scaledFrom(i, p.scale)) };
               }));
             }
-            """, new object[] { asked.ToJsonString(), Now.ToUnixTimeMilliseconds() })).RootElement;
+            """, new object[] { asked.ToJsonString(), Now.ToUnixTimeMilliseconds(), Ways(heats) })).RootElement;
 
         for (var i = 0; i < cases.Count; i++)
         {
@@ -155,9 +163,10 @@ public class CookCalculatorTests(E2eFixture fixture)
         await page.Context.CloseAsync();
     }
 
-    [Fact]
-    public async Task The_phone_cooks_a_whole_meal_as_the_server_does()
+    [Theory, MemberData(nameof(Homes))]
+    public async Task The_phone_cooks_a_whole_meal_as_the_server_does(int ovenHeats, int airFryerHeats)
     {
+        var heats = new HeatingUp(ovenHeats, airFryerHeats);
         var page = await fixture.SignInAsync("aubrey");
         await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
         Recipe Named(string title, Recipe recipe) { recipe.Id = recipe.Title = title; return recipe; }
@@ -166,7 +175,7 @@ public class CookCalculatorTests(E2eFixture fixture)
         var veg = Named("Vegetables", Recipe("", 0, 0, Heat(Step("In with it.", StepTimingKind.Fixed, 30), Appliance.Oven, 0), Heat(Step("Crisp.", StepTimingKind.Fixed, 30), Appliance.Oven, 200),
             Heat(Step("Zucchini.", StepTimingKind.Fixed, 15), Appliance.AirFryer, 180)));
         var pie = Named("Pie", Recipe("", 0, 0, Heat(Step("Bake.", StepTimingKind.Fixed, 70), Appliance.Oven, 190)));
-        var mains = Cases().Where(c => c.Servings is 0 or 7).ToList();
+        var mains = Cases(heats).Where(c => c.Servings is 0 or 7).ToList();
         var asked = new JsonArray([.. mains.Select(c => new JsonObject
         {
             ["recipe"] = JsonNode.Parse(Json.Format(c.Recipe)), ["profile"] = c.Profile is null ? null : JsonNode.Parse(Json.Format(c.Profile)), ["servings"] = c.Servings,
@@ -177,14 +186,15 @@ public class CookCalculatorTests(E2eFixture fixture)
         var dishes = new JsonArray([.. new[] { sauce, mash, veg, pie }.Select(r => new JsonObject { ["recipe"] = JsonNode.Parse(Json.Format(r)), ["profile"] = null, ["servings"] = 6 })]);
         var answered = JsonDocument.Parse(await page.EvaluateAsync<string>(
             """
-            ([asked, dishes]) => {
+            ([asked, dishes, ways]) => {
               const c = window.miseCalc;
+              c.use(JSON.parse(ways));
               return JSON.stringify(JSON.parse(asked).map((input) => {
                 const p = c.together(input, JSON.parse(dishes));
                 return { plan: p, rows: c.rows(p, input.profile).map((r) => `${r.time}|${r.title}|${r.sub}|${r.minutes}`), scale: c.scaleText(p), from: p.ingredients.map((i, n) => c.scaledFrom(i, c.scaleOf(p, n))), clashes: p.clashes.map((x) => c.clashText(x)) };
               }));
             }
-            """, new object[] { asked.ToJsonString(), dishes.ToJsonString() })).RootElement;
+            """, new object[] { asked.ToJsonString(), dishes.ToJsonString(), Ways(heats) })).RootElement;
         for (var i = 0; i < mains.Count; i++)
         {
             var mine = CookPlanner.Together(mains[i], [.. new[] { sauce, mash, veg, pie }.Select(r => mains[i] with { Recipe = r, Profile = null, Servings = 6, WeightGrams = 0, Doneness = Doneness.Unspecified, Picks = null })]);
@@ -199,9 +209,10 @@ public class CookCalculatorTests(E2eFixture fixture)
         await page.Context.CloseAsync();
     }
 
-    [Fact]
-    public async Task The_phone_cooks_a_meal_with_a_roast_dish_as_the_server_does()
+    [Theory, MemberData(nameof(Homes))]
+    public async Task The_phone_cooks_a_meal_with_a_roast_dish_as_the_server_does(int ovenHeats, int airFryerHeats)
     {
+        var heats = new HeatingUp(ovenHeats, airFryerHeats);
         var page = await fixture.SignInAsync("aubrey");
         await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
         Recipe Named(string title, Recipe recipe) { recipe.Id = recipe.Title = title; return recipe; }
@@ -211,7 +222,7 @@ public class CookCalculatorTests(E2eFixture fixture)
             Step("Rest.", StepTimingKind.RoastGuide, stage: RoastStage.Rest)));
         var lambProfile = Profile("beef", 30, 15, "230°C to brown", 15);
         var veg = Named("Vegetables", Recipe("", 0, 0, Heat(Step("Crisp.", StepTimingKind.Fixed, 30), Appliance.Oven, 200)));
-        var mains = Cases().Where(c => c.Servings is 0 or 7 && c.Picks is null).ToList();
+        var mains = Cases(heats).Where(c => c.Servings is 0 or 7 && c.Picks is null).ToList();
         CookPlanInput[] Dishes(CookPlanInput main) =>
         [
             main with { Recipe = sauce, Profile = null, Servings = 6, WeightGrams = 0, Doneness = Doneness.Unspecified, Picks = null },
@@ -227,14 +238,15 @@ public class CookCalculatorTests(E2eFixture fixture)
         var asked = new JsonArray([.. mains.Select(c => new JsonObject { ["main"] = Input(c), ["dishes"] = new JsonArray([.. Dishes(c).Select(Input)]) })]);
         var answered = JsonDocument.Parse(await page.EvaluateAsync<string>(
             """
-            (asked) => {
+            ([asked, ways]) => {
               const c = window.miseCalc;
+              c.use(JSON.parse(ways));
               return JSON.stringify(JSON.parse(asked).map((x) => {
                 const p = c.together(x.main, x.dishes);
                 return { plan: p, rows: c.rows(p, x.main.profile).map((r) => `${r.time}|${r.title}|${r.sub}|${r.minutes}`), clashes: p.clashes.map((y) => c.clashText(y)) };
               }));
             }
-            """, asked.ToJsonString())).RootElement;
+            """, new object[] { asked.ToJsonString(), Ways(heats) })).RootElement;
         for (var i = 0; i < mains.Count; i++)
         {
             var mine = CookPlanner.Together(mains[i], Dishes(mains[i]));
@@ -244,6 +256,31 @@ public class CookCalculatorTests(E2eFixture fixture)
             Assert.True(mine.Equals(phone), $"case {i}\nserver {mine}\nphone  {phone}");
             Assert.Equal(CookPlanText.Rows(mine, mains[i].Profile, Zone).Select(r => $"{r.Time}|{r.Title}|{r.Sub}|{r.Minutes}"), Texts(answered[i], "rows"));
             Assert.Equal(mine.Clashes.Select(x => CookPlanText.ClashText(x, Zone)), Texts(answered[i], "clashes"));
+        }
+
+        await page.Context.CloseAsync();
+    }
+
+    /// <summary>However roasts are liked, both choose the same from what a guide offers.</summary>
+    [Fact]
+    public async Task The_phone_and_the_server_like_a_roast_the_same()
+    {
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
+        RoastProfile Guide(params Doneness[] offered)
+        {
+            var guide = new RoastProfile { Id = "g" };
+            guide.Timings.AddRange(offered.Select(d => new RoastTiming { Doneness = d, MinutesPerKg = 20, TargetCoreC = 60 }));
+            return guide;
+        }
+
+        RoastProfile[] guides = [Guide(Doneness.Rare, Doneness.MediumRare, Doneness.Medium, Doneness.MediumWell, Doneness.WellDone), Guide(Doneness.Medium, Doneness.WellDone), Guide(Doneness.Rare, Doneness.Medium), Guide(Doneness.WellDone), Guide(Doneness.Rare, Doneness.WellDone)];
+        foreach (var liked in new[] { Doneness.Unspecified, Doneness.Rare, Doneness.MediumRare, Doneness.Medium, Doneness.MediumWell, Doneness.WellDone })
+        foreach (var guide in guides)
+        {
+            var theirs = await page.EvaluateAsync<string>("([ways, guide]) => { window.miseCalc.use(JSON.parse(ways)); return window.miseCalc.donenessName(window.miseCalc.defaultDoneness(JSON.parse(guide))); }",
+                new object[] { (CookWays.Usual with { Liked = liked }).ToJson().ToJsonString(), Json.Format(guide) });
+            Assert.Equal(RoastCalculator.DonenessName(RoastCalculator.DonenessOr(guide, liked)), theirs);
         }
 
         await page.Context.CloseAsync();

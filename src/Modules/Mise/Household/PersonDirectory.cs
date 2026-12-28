@@ -11,7 +11,7 @@ namespace Mise.Server.Household;
 /// Finds the caller's person, linking one first when their sign-in has none: the oldest unlinked
 /// person with the same first name, else a new person made from the sign-in (see <see cref="PersonClaims"/>).
 /// </summary>
-public sealed class PersonDirectory(MiseDbContext db, TimeProvider clock)
+public sealed class PersonDirectory(MiseDbContext db, TimeProvider clock, ISettings settings)
 {
     // Serialises claiming across requests and instances, so two first sign-ins can't take the same person.
     private const long ClaimLock = 0x4d697365_50656f70; // "MisePeop"
@@ -66,7 +66,7 @@ public sealed class PersonDirectory(MiseDbContext db, TimeProvider clock)
                 Name = name,
                 NameKey = PeopleRules.NameKey(name),
                 Role = (short)signIn.Role,
-                Portion = PeopleRules.DefaultPortion(signIn.Role),
+                Portion = PeopleRules.DefaultPortion(signIn.Role, settings),
                 AvatarColour = (short)PeopleRules.NextColour(people.Select(p => (int)p.AvatarColour)),
                 CreatedAt = now,
             };

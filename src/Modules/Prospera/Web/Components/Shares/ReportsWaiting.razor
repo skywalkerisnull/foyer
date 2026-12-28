@@ -1,0 +1,18 @@
+@* Says that a shares report waits by itself, on the pages for bank files: it may have come with them. *@
+@inject ProsperaApiClient Api
+@if (waiting.Count > 0)
+{
+    <Notice Icon="shares">
+        <p><strong>@(waiting.Count == 1 ? "A shares report waits separately." : $"{waiting.Count} shares reports wait separately.")</strong> @(waiting.Count == 1 ? "It isn’t" : "They aren’t") brought in with your bank files.</p>
+        @foreach (var report in waiting) { <a class="btn" href="@ShareReportForms.Address(report.Id)">Check @report.FileName</a> }
+    </Notice>
+}
+
+@code {
+    /// <summary>Every report, when the page has them already.</summary>
+    [Parameter] public IReadOnlyList<ShareReport>? Reports { get; set; }
+
+    private List<ShareReport> waiting = [];
+
+    protected override async Task OnParametersSetAsync() => waiting = [.. (Reports ?? await Api.ListShareReportsAsync()).Where(r => r.State == ImportState.Draft)];
+}

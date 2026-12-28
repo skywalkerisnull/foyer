@@ -79,10 +79,10 @@ internal sealed class Checks
 }
 
 /// <summary>The household's day, by the time zone in Settings as it is now.</summary>
-public sealed class HomeClock(TimeProvider clock, IConfiguration configuration)
+public sealed class HomeClock(TimeProvider clock, IZones zones)
 {
     public DateTimeOffset Now => clock.GetUtcNow();
-    public TimeZoneInfo Zone => TimeZoneInfo.FindSystemTimeZoneById(configuration["Home:TimeZone"] ?? "Australia/Brisbane");
+    public TimeZoneInfo Zone => zones.Home;
     public DateOnly Today => DayOf(Now);
     public DateOnly DayOf(DateTimeOffset moment) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(moment, Zone).DateTime);
 }

@@ -40,7 +40,7 @@ public sealed class RecipeForm
     public const string ChoiceCommand = "choice:";
 
     /// <summary>An empty form for a new recipe: one blank step row.</summary>
-    public static RecipeForm New() => new() { Steps = [new StepRow()] };
+    public static RecipeForm New(int serves) => new() { Servings = serves, Steps = [new StepRow()] };
 
     public static RecipeForm From(Recipe r)
     {

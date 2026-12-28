@@ -188,6 +188,30 @@ public sealed class FlowTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         Assert.Contains("Paying the card only moves money between your accounts.", page);
         Assert.Contains("Bought on the card", page);
         Assert.Contains("Paid to the card", page);
+
+        // From the joint account: only what it paid for, through the card between them.
+        var followed = (await FlowAsync($"?date.year=2026&date.month=11&date.day=9&accountId={everyday.Id}")).Followed;
+        Assert.True(new HashSet<string>([everyday.Id, jointCard.Id]).SetEquals(followed.AccountIds));
+        Assert.Equal((245_50, 0, false), (followed.Cards.Single().PaidCents, followed.Cards.Single().MatchedCents, followed.Cards.Single().Exact));
+        Assert.Equal(245_50, followed.Movements.Where(m => m.From.AccountId == jointCard.Id && m.To.Kind == FlowEndKind.Spending).Sum(m => m.AmountCents));
+        page = await PageAsync($"/prospera/flow?date=2026-11-09&account={everyday.Id}");
+        Assert.Contains("$3,000.00 came into Joint everyday and $245.50 left it.", Pages.Words(page));
+        Assert.Contains("This is everything the card bought in November 2026, whoever paid for it.", page);
+        Assert.DoesNotContain("Alex card", page[page.IndexOf("flow-heading", StringComparison.Ordinal)..]);
+
+        // A payment that is said to be for some of them leads to those.
+        var row = (await home.TransactionsAsync(jointCard)).Single(t => t.AmountCents == 245_50);
+        await fixture.WithDatabaseAsync(async db =>
+        {
+            var on = db.Transactions.Where(t => t.AccountId == Guid.Parse(jointCard.Id)).ToList();
+            on.Single(t => t.AmountCents > 0).Settling = Prospera.Server.Data.Settling.Person;
+            foreach (var bought in on.Where(t => t.AmountCents < -50_00)) bought.SettledBy = Guid.Parse(row.Id);
+            return await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }, host);
+        followed = (await FlowAsync($"?date.year=2026&date.month=11&date.day=9&accountId={everyday.Id}")).Followed;
+        Assert.Equal((200_00, true), (followed.Cards.Single().MatchedCents, followed.Cards.Single().Exact));
+        Assert.Equal(45_50, followed.Movements.Single(m => m.To.Kind == FlowEndKind.NotMatched).AmountCents);
+        Assert.Contains("Nobody has said what the other $45.50 was for.", await PageAsync($"/prospera/flow?date=2026-11-09&account={everyday.Id}"));
     }
 
     [Fact]
@@ -195,7 +219,8 @@ public sealed class FlowTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     {
         await home.Client.CallRawAsync(HttpMethod.Get, "/prospera/v1/flow?period=9").AssertRefusedAsync(StatusCode.InvalidArgument);
         await home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/flow?period=FLOW_PERIOD_PAY_CYCLE&payItemId={Guid.NewGuid()}").AssertRefusedAsync(StatusCode.NotFound);
-        Assert.Contains("December 2026, so far", await PageAsync("/prospera/flow?pay=nonsense&date=nonsense"));
+        await home.Client.CallRawAsync(HttpMethod.Get, $"/prospera/v1/flow?accountId={Guid.NewGuid()}").AssertRefusedAsync(StatusCode.NotFound);
+        Assert.Contains("December 2026, so far", await PageAsync("/prospera/flow?pay=nonsense&date=nonsense&account=nonsense"));
         Assert.Contains("Nothing moved through your accounts", await PageAsync("/prospera/flow?date=2030-01-01"));
     }
 

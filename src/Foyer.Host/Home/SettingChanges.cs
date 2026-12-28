@@ -90,7 +90,7 @@ internal static class SettingChanges
     private static string YesOrNo(string? value) => value is null ? "no" : "yes";
 
     private static string Words(ModuleSet modules, ModelChoices models, string id, string? value) =>
-        value is null ? "" : modules.Settings.FirstOrDefault(s => s.Setting.Id == id).Setting is { } setting ? SettingWords.Of(setting.Kind, value, setting.Choices)
+        value is null ? "" : modules.Settings.FirstOrDefault(s => s.Setting.Id == id).Setting is { } setting ? SettingWords.Of(setting, value)
         // One that's no longer offered has only the name the gateway knew it by.
         : ModelChoices.IsOne(id) ? models.Offered.FirstOrDefault(m => m.Alias == value)?.Title is { Length: > 0 } title ? title : value : value;
 }

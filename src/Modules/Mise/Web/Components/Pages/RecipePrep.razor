@@ -3,6 +3,7 @@
 @inject TimeProvider Clock
 @inject IConfiguration Configuration
 @inject NavigationManager Nav
+@inject ISettings Settings
 
 @* The start sheet's no-JS page: the recipe's header with the sheet rendered open in #panel-host (panel.js makes it
    modal). start=1 ("Start cooking") shows "Ready to start" (StartConfirm), whose POST starts the session; "Start now"
@@ -71,6 +72,8 @@
 
     private int? Start => StartText == "1" ? 1 : null;
     private bool loaded;
+    [CascadingParameter] private HttpContext? Http { get; set; }
+
     private StartCookingModel? model;
 
     protected override async Task OnInitializedAsync()
@@ -82,7 +85,7 @@
             DishesPosted = DishesPosted, Dishes = Dishes, With = With, Saved = Saved, Add = Add, Drop = Drop, WithPick = WithPick, WithPicksPosted = WithPicksPosted,
             WithKgFor = WithKgFor, WithKg = WithKg, WithDoneness = WithDoneness,
         };
-        model = await StartCookingModel.LoadAsync(Api, Id, query, Clock.GetUtcNow(), Weeks.Zone(Configuration), CancellationToken.None);
+        model = await StartCookingModel.LoadAsync(Api, Id, query, Clock.GetUtcNow(), Weeks.Zone(Configuration), CookWays.For(Settings, Http), CancellationToken.None);
 
         // "Start now": pin the moment in the address, so a reload keeps the same timeline.
         if (model is { Choices.PinStarted: not null } && Start == 1 && model.Errors.Count == 0)

@@ -2,6 +2,7 @@
 @page "/tablinum/upkeep/{Id:guid}/edit"
 @attribute [Authorize(Policy = TablinumPermissions.Upkeep)]
 @inject TablinumClient Api
+@inject ISettings Settings
 @inject NavigationManager Nav
 <PageTitle>@title</PageTitle>
 @if (Form is not null)
@@ -114,7 +115,7 @@
 
         things = [.. (await Api.ThingsAsync(ct)).Select(t => (t.Id, t.Place.Length > 0 ? $"{t.Name}, {Text.InSentence(t.Place)}" : t.Name))];
         people = [("", "Anyone's"), .. (await Api.PeopleAsync(ct)).Select(p => (p.Id, p.IsMe ? $"{p.Name} (you)" : p.Name))];
-        Form ??= job is null ? new Input { Thing = For } : From(job);
+        Form ??= job is null ? new Input { Thing = For, Count = Settings.Get(TablinumSettings.NewJobEvery).ToString(CultureInfo.InvariantCulture) } : From(job);
     }
 
     private static Input From(Job job)

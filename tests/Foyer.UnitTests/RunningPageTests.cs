@@ -23,7 +23,7 @@ public sealed partial class SettingsPageTests
 
     private static RunningSetting Running(Setting setting, string value, RunningWord? says = null, bool theirs = false) => new()
     {
-        Id = setting.Id, Title = setting.Title, Description = setting.Description, Kind = (Kind)((int)setting.Kind + 1), Value = value, WithoutHousehold = setting.Usual, BuiltIn = setting.Usual, Least = setting.Least, Most = setting.Most, Says = says, Source = SettingSource.Usual,
+        Id = setting.Id, Title = setting.Title, Measure = setting.Measure, Description = setting.Description, Kind = (Kind)((int)setting.Kind + 1), Value = value, WithoutHousehold = setting.Usual, BuiltIn = setting.Usual, Least = setting.Least, Most = setting.Most, Says = says, Source = SettingSource.Usual,
         Choices = { (setting.Choices ?? []).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }) }, YoursToChoose = theirs, SetBelow = !theirs, Takes = SettingTakes.Live,
     };
 
@@ -54,6 +54,25 @@ public sealed partial class SettingsPageTests
         Assert.Equal(posted.Choices.Count, setting.Kind is Foyer.SettingKind.Choice or Foyer.SettingKind.Weekday ? setting.Choices!.Count : 0);
         Assert.Equal(says, RunningLook.Seen(Sent(row)["seen"]));
     }
+
+    [Fact]
+    public async Task A_figure_is_said_with_what_it_counts()
+    {
+        var rate = Setting.Number("odd.r", null, "Requests", "From anyone.", 3000, 600, 12000) with { Measure = "a minute" };
+        var row = await RunningAsync(Running(rate, "900", new() { Most = 1200 }));
+        Assert.Contains("<small>900 a minute. ", row);
+        Assert.Contains("Here: at most 1200 a minute.", row);
+        Assert.Contains("What the home may choose, a minute<", row);
+        Assert.Contains("aria-labelledby=\"odd.r-title odd.r-value-unit\"", row);
+        Assert.Equal(("1 day", "3 days"), (SettingWords.Of(Foyer.SettingKind.Number, "1", null, "days"), SettingWords.Of(Foyer.SettingKind.Number, "3", null, "days")));
+    }
+
+    [Theory]
+    [InlineData("", "900 a minute", "Set to 900 a minute")]
+    [InlineData("900 a minute", "", "Put back from 900 a minute")]
+    [InlineData("", "", "Put back")]
+    [InlineData("on", "off", "From on to off")]
+    public void A_change_is_said_in_a_few_words(string was, string became, string said) => Assert.Equal(said, RunningLook.Said(new() { Was = was, Became = became }));
 
     /// <summary>The row is open, and says why just above the box, where the page then goes.</summary>
     [Fact]
@@ -155,7 +174,7 @@ public sealed partial class SettingsPageTests
         var tried = Running(Setting.Number("odd.d", null, "Seats", "D.", 4, 1, 12), "7", new() { Value = "7" }, theirs: true);
         tried.Trial = new() { Id = "one", Before = "4", Until = Timestamp.FromDateTimeOffset(new(2026, 12, 27, 7, 42, 0, TimeSpan.Zero)) };
         var row = await RunningAsync(tried);
-        Assert.Contains("Being tried until 5:42 PM. Then it goes back to 4, unless you keep it.", Plain(row));
+        Assert.Contains("Being tried until 5:42 pm. Then it goes back to 4, unless you keep it.", Plain(row));
         Assert.Contains("name=\"trial\" value=\"one\"", row);
         Assert.Contains("<details class=\"running\" id=\"odd.d\" open", row);
     }

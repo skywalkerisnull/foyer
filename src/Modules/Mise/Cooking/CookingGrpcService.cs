@@ -13,7 +13,7 @@ namespace Mise.Server.Cooking;
 
 /// <summary>Hand-written handlers behind the generated <c>CookingService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock) : CookingService.CookingServiceBase
+public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock, ISettings settings) : CookingService.CookingServiceBase
 {
     public override async Task<ListRoastProfilesResponse> ListRoastProfiles(ListRoastProfilesRequest request, ServerCallContext context)
     {
@@ -68,7 +68,8 @@ public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock) : C
 
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
         var serve = request.ServeTime is null ? (DateTimeOffset?)null : request.ServeTime.ToDateTimeOffset();
-        return new PlanRoastResponse { Plan = RoastCalculator.Plan(profile, request.WeightGrams, request.Doneness, serve) };
+        var liked = await RoastsLiked.ForAsync(db, settings, null, context.GetHttpContext(), context.CancellationToken);
+        return new PlanRoastResponse { Plan = RoastCalculator.Plan(profile, request.WeightGrams, RoastCalculator.DonenessOr(profile, request.Doneness, liked), serve, HeatingUp.Of(settings)) };
     }
 
     public override async Task<GetCookPlanResponse> GetCookPlan(GetCookPlanRequest request, ServerCallContext context)
@@ -82,18 +83,19 @@ public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock) : C
         // Picks given win; else the meal's; else the recipe's defaults.
         var picks = request.Picks ?? (request.MealEntryId.Length > 0 ? await CookPlanSource.EntryPicksAsync(db, entryId, ct) : null);
         var entry = entryId == Guid.Empty ? null : await db.MealEntries.AsNoTracking().FirstOrDefaultAsync(m => m.Id == entryId && m.RecipeId == recipeId, ct);
-        var (grams, doneness) = CookPlanSource.RoastOr(request.WeightGrams, request.Doneness, entry, recipe, profile);
+        var liked = await RoastsLiked.ForAsync(db, settings, entryId == Guid.Empty ? null : entryId, context.GetHttpContext(), ct);
+        var (grams, doneness) = CookPlanSource.RoastOr(request.WeightGrams, request.Doneness, entry, recipe, profile, liked);
         var input = new CookPlanInput(recipe, profile, request.Servings, grams, doneness,
-            request.ServeTime?.ToDateTimeOffset(), request.StartTime?.ToDateTimeOffset(), clock.GetUtcNow(), picks);
+            request.ServeTime?.ToDateTimeOffset(), request.StartTime?.ToDateTimeOffset(), clock.GetUtcNow(), picks) { Heats = HeatingUp.Of(settings) };
         var errors = CookPlanner.Validate(input);
         if (CookPlanSource.DishPicksProblem(request.DishPicks) is { } dishPicksProblem) errors["dish_picks"] = dishPicksProblem;
-        var (extra, extraProblem) = await CookPlanSource.ExtraDishesAsync(db, recipeId, request.ExtraDishes, ct);
+        var (extra, extraProblem) = await CookPlanSource.ExtraDishesAsync(db, recipeId, request.ExtraDishes, liked, ct);
         if (extraProblem is not null) errors["extra_dishes"] = extraProblem;
         if (request.DishServings is < 0 or > 100) errors["dish_servings"] = "Servings must be between 1 and 100.";
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
         if (request.MealEntryId.Length == 0 && extra.Count == 0) return new GetCookPlanResponse { Plan = CookPlanner.Plan(input) };
 
-        var (dishes, leftOut) = request.MealEntryId.Length == 0 ? ([], []) : await CookPlanSource.DishesAsync(db, entryId, ct, request.DishPicks);
+        var (dishes, leftOut) = request.MealEntryId.Length == 0 ? ([], []) : await CookPlanSource.DishesAsync(db, entryId, liked, ct, request.DishPicks);
         var each = request.DishServings > 0 ? request.DishServings : request.Servings > 0 ? request.Servings : recipe.Servings;
         var plan = CookPlanner.Together(input, [.. dishes.Concat(extra).Select(d => CookPlanSource.Input(input, d, each))]);
         plan.LeftOut.AddRange(leftOut);

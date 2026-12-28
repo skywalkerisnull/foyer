@@ -48,6 +48,12 @@ enum FlowEndKind {
   FLOW_END_KIND_ON_ITS_WAY = 6;
   // An account with transactions, given here, whose own side of the transfer isn't recorded.
   FLOW_END_KIND_MISSING_SIDE = 7;
+  // Only when one account is followed: an account that paid it, of which nothing else is shown.
+  FLOW_END_KIND_OTHER_ACCOUNT = 8;
+  // Only when one account is followed: everything that came into the account given, on the way, from anywhere else.
+  FLOW_END_KIND_OTHER_MONEY = 9;
+  // Only when one account is followed: what is left of the payments to the card given once their purchases are taken off.
+  FLOW_END_KIND_NOT_MATCHED = 10;
 }
 
 // Where a movement came from or went to.
@@ -125,6 +131,36 @@ message FlowPay {
   string name = 2;
 }
 
+// What the payments to one card were for, as far as anyone has said. They came from the account followed or one it led to.
+message CardOnTheWay {
+  // The card's account.
+  string account_id = 1;
+  // What they add up to.
+  int64 paid_cents = 2;
+  // How much of that has its purchases said.
+  int64 matched_cents = 3;
+  // Whether every payment has its purchases said. What leaves the card is then those purchases, on whatever day they were bought,
+  // and otherwise everything the card bought in the period, whoever paid for it.
+  bool exact = 4;
+  // What the payments with purchases were for, by group, the most first, with refunds off.
+  repeated FlowMovement paid_for = 5;
+  // How much of that was bought before the period.
+  int64 bought_before_cents = 6;
+}
+
+// The flow as one account sees it: what came into it, and what left it, followed on through every account it reached.
+message FollowedAccount {
+  // The account.
+  string account_id = 1;
+  // The accounts it led to, in the order of the response's accounts, itself among them.
+  repeated string account_ids = 2;
+  // The movements, largest first. An account on the way is whole, with all that left it and what else came in, because its money
+  // is mixed: nothing is shared out or scaled.
+  repeated FlowMovement movements = 3;
+  // The cards on the way.
+  repeated CardOnTheWay cards = 4;
+}
+
 // Asks what moved in one period.
 message GetFlowRequest {
   // A month or a pay cycle; a month when left out.
@@ -135,6 +171,8 @@ message GetFlowRequest {
   string pay_item_id = 3;
   // Whether to give what was planned as well.
   bool include_planned = 4;
+  // An account to follow as well, with transactions of its own. NOT_FOUND when it isn't there.
+  string account_id = 5;
 }
 
 // What moved in one period.
@@ -170,6 +208,8 @@ message GetFlowResponse {
   string pay_item_id = 14;
   // The usual route: what recurring pays, transfers and bills had due in the period. Set only when asked for.
   PlannedFlow planned = 15;
+  // The flow as one account sees it. Set only when an account was asked for and something moved through it.
+  FollowedAccount followed = 16;
 }
 
 // What was planned for a period, whether or not it happened. Only recurring items are in it, and not those skipped.
