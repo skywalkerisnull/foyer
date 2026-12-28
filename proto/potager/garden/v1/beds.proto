@@ -59,8 +59,53 @@ enum Mark {
   MARK_UNSPECIFIED = 0;
   // Its watering is due.
   MARK_NEEDS_WATER = 1;
+  // A wicking box that's low, or will be tomorrow.
+  MARK_NEEDS_FILLING = 2;
   // Something in it is ready to pick.
   MARK_READY = 3;
+}
+
+// What was left in a wicking box when it was filled.
+enum Found {
+  // Nobody looked.
+  FOUND_UNSPECIFIED = 0;
+  FOUND_EMPTY = 1;
+  FOUND_ABOUT_HALF = 2;
+  FOUND_NEARLY_FULL = 3;
+}
+
+// The water under a wicking box. How much is left is an estimate, and is to be shown as one.
+message Water {
+  string bed_id = 1;
+  string bed_name = 2;
+  int32 reservoir_litres = 3;
+  // Zero when it isn't measured.
+  double area_m2 = 4;
+  // False when nothing can be worked out: it was never filled, isn't measured, or there's no weather at all. says has why.
+  bool known = 5;
+  // 0 to 1.
+  double fraction_left = 6;
+  // "about a third left", "probably empty".
+  string about = 7;
+  // The day to have it filled by, YYYY-MM-DD, never in the past. Empty when that's months away.
+  string fill_by = 8;
+  // The day it's probably empty.
+  string empty_on = 9;
+  // A quarter or less.
+  bool low = 10;
+  bool empty = 11;
+  // RFC 3339, in UTC. Empty: never.
+  string last_filled_at = 12;
+  string last_filled_by = 13;
+  // In sentences: "Tuesday's rain probably filled it. An estimate: it learns each time you fill it."
+  string says = 14;
+  string weather_as_of = 15;
+  bool weather_stale = 16;
+  // How much more than the plain sum this box uses, 0.5 to 2.5. It starts at 1.2 and learns.
+  double factor = 17;
+  // Whom to thank for the weather, wherever this is shown.
+  string credit = 18;
+  string credit_url = 19;
 }
 
 // Part of a bed, in whole centimetres across and down from the bed's own top left corner, before it's turned.
@@ -123,10 +168,14 @@ message Bed {
   int32 length_cm = 12;
   // Absent: not on the map, which stops nothing. Taken on create, and not on update.
   Placement placement = 13;
+  // What it holds underneath, 5 to 2000, for a wicking box: a bed, raised bed or pot. Zero: it isn't one. A wicking box has no reminder to water it.
+  int32 reservoir_litres = 14;
   // Of what was read. A change drawn from an older one is refused. Empty on update: whatever is there is changed.
   string revision = 15;
   // For today. Output only, and only from GardenService.GetGarden.
   repeated Mark marks = 16;
+  // Absent unless it's a wicking box. Output only.
+  Water water = 17;
 }
 
 // One planting, as its bed shows it.

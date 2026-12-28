@@ -1,0 +1,132 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Potager.Contracts.Garden.V1;
+using Potager.Data;
+using Potager.Rules;
+
+namespace Potager.Api;
+
+/// <param name="Last">When it was last filled. Null: never, that anyone's said.</param>
+internal sealed record BoxNow(BedEntity Bed, FillEntity? Last, Level? Level);
+
+/// <param name="All">Every wicking box, by its bed.</param>
+internal sealed record BoxesNow(IReadOnlyDictionary<Guid, BoxNow> All, HomeWeather? Weather, (double? Yesterday, double? Today) Rained);
+
+/// <summary>What <see cref="Reservoir"/> works from, and the fills it learns from.</summary>
+public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weather)
+{
+    // The furthest any forecast goes.
+    private const int Forecast = 16;
+
+    private static double? Area(BedEntity bed) => bed is not { WidthCm: { } width, LengthCm: { } length } ? null : (bed.Round() ? Math.PI / 4 : 1) * width * length / 10_000;
+
+    internal async Task<BoxesNow> NowAsync(CancellationToken ct, Guid? only = null)
+    {
+        var beds = await db.Beds.AsNoTracking().Where(b => b.ReservoirLitres != null && (only == null || b.Id == only)).ToListAsync(ct);
+        Guid[] ids = [.. beds.Select(b => b.Id)];
+        var fills = beds.Count == 0 ? [] : (await db.Fills.AsNoTracking().Include(f => f.Person).Where(f => ids.Contains(f.BedId) && !db.Fills.Any(l => l.BedId == f.BedId && (l.FilledAt > f.FilledAt || (l.FilledAt == f.FilledAt && l.Id > f.Id)))).ToListAsync(ct)).ToDictionary(f => f.BedId);
+        var today = clock.Today;
+        var first = fills.Values.Select(f => clock.DayOf(f.FilledAt)).Append(today.AddDays(-7)).Min();
+        var home = await weather.GetAsync(first, today.AddDays(Forecast), ct);
+        var crops = await CropsAsync(ids, first, ct);
+        double? Rain(DateOnly day) => home?.Days.FirstOrDefault(d => d.Day == day)?.RainMm;
+        return new(beds.ToDictionary(b => b.Id, b => fills.GetValueOrDefault(b.Id) is var last && last is null ? new BoxNow(b, null, null) : new BoxNow(b, last, Estimate(b, crops[b.Id], home, last.FilledAt, clock.Now))), home, (Rain(today.AddDays(-1)), Rain(today)));
+    }
+
+    private async Task<ILookup<Guid, Crop>> CropsAsync(Guid[] beds, DateOnly since, CancellationToken ct) =>
+        (beds.Length == 0 ? [] : await db.Plantings.AsNoTracking().Where(p => p.BedId != null && beds.Contains(p.BedId.Value) && (p.FinishedOn == null || p.FinishedOn >= since)).Select(p => new { p.BedId, p.StartedOn, p.ReadyOn, p.FinishedOn }).ToListAsync(ct))
+        .ToLookup(p => p.BedId!.Value, p => new Crop(p.StartedOn, p.ReadyOn, p.FinishedOn));
+
+    private Level? Estimate(BedEntity bed, IEnumerable<Crop> crops, HomeWeather? home, DateTimeOffset filled, DateTimeOffset at)
+    {
+        if (Area(bed) is not { } area || home is null) return null;
+        DateTime AtHome(DateTimeOffset moment) => TimeZoneInfo.ConvertTime(moment, clock.Zone).DateTime;
+        return Reservoir.Estimate(new(area, bed.ReservoirLitres!.Value, (double)bed.WaterFactor), [.. crops], home.Days.Select(d => new WaterDay(d.Day, d.Et0Mm, d.RainMm, d.Forecast ? d.MaxC : null, d.Et0Rough)),
+            month => home.Usual.FirstOrDefault(m => m.Month == month)?.MeanEt0Mm, AtHome(filled), AtHome(at));
+    }
+
+    /// <summary>Records that a box was filled, and learns from what was found.</summary>
+    /// <param name="at">Null for now.</param>
+    /// <param name="day">For one only known by its day: done already if it has been filled since.</param>
+    internal async Task<FillEntity> FillAsync(Guid bedId, Found found, DateTimeOffset? at, Guid id, Guid? who, CancellationToken ct, DateOnly? day = null)
+    {
+        await using var held = await db.Database.BeginTransactionAsync(ct);
+        var bed = await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {bedId} FOR UPDATE").FirstOrDefaultAsync(ct) ?? throw Rpc.NotFound("Bed");
+        // Its answer was lost, or it was pressed twice.
+        if (await db.Fills.AsNoTracking().Include(f => f.Person).FirstOrDefaultAsync(f => f.Id == id, ct) is { } before)
+        {
+            if (before.BedId != bedId) Problems.Throw("id", "That one's already saved.");
+            return before;
+        }
+
+        if (bed.ReservoirLitres is null) Problems.Throw("bed_id", "It isn't a wicking box. Say how much water it holds first.");
+        var last = await db.Fills.AsNoTracking().Include(f => f.Person).Where(f => f.BedId == bedId).OrderByDescending(f => f.FilledAt).ThenByDescending(f => f.Id).FirstOrDefaultAsync(ct);
+        if (day is { } on)
+        {
+            if (last is not null && clock.DayOf(last.FilledAt) >= on) return last;
+            at = on == clock.Today ? null : GardenClock.At(on, new TimeOnly(12, 0), clock.Zone);
+        }
+
+        // A phone's clock may be a little ahead.
+        var filled = Revisions.At(at is { } said && said < clock.Now ? said : clock.Now);
+        if (at > clock.Now.AddMinutes(10)) Problems.Throw("filled_at", "That hasn't come yet.");
+        if (last is not null && filled < last.FilledAt) Problems.Throw("filled_at", $"{bed.Name} has been filled since.");
+        var level = last is null ? null : Estimate(bed, (await CropsAsync([bedId], clock.DayOf(last.FilledAt), ct))[bedId], await weather.GetAsync(clock.DayOf(last.FilledAt), clock.Today, ct), last.FilledAt, filled);
+        var learned = (decimal)Math.Round(Reservoir.Learn((double)bed.WaterFactor, level?.Left, (FoundLeft)found, last is null ? default : filled - last.FilledAt, level?.RainFilled is not null), 2);
+        var fill = new FillEntity { Id = id, BedId = bedId, FilledAt = filled, Found = (short)found, FactorBefore = bed.WaterFactor, FactorAfter = learned, ExpectedLeft = level is null ? null : (decimal)Math.Round(level.Left, 2), FilledBy = who };
+        db.Fills.Add(fill);
+        bed.WaterFactor = learned;
+        await db.SaveChangesAsync(ct);
+        await held.CommitAsync(ct);
+        await db.Entry(fill).Reference(f => f.Person).LoadAsync(ct);
+        return fill;
+    }
+
+    /// <summary>Removes one, and what the latest taught with it. False when it isn't this person's to remove.</summary>
+    internal async Task<bool> RemoveAsync(Guid id, Guid? who, bool anyones, CancellationToken ct)
+    {
+        await using var held = await db.Database.BeginTransactionAsync(ct);
+        var bedId = await db.Fills.Where(f => f.Id == id).Select(f => (Guid?)f.BedId).FirstOrDefaultAsync(ct) ?? throw Rpc.NotFound("Fill");
+        var bed = await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {bedId} FOR UPDATE").FirstOrDefaultAsync(ct) ?? throw Rpc.NotFound("Bed");
+        var latest = await db.Fills.AsNoTracking().Where(f => f.BedId == bedId).OrderByDescending(f => f.FilledAt).ThenByDescending(f => f.Id).Take(1).ToListAsync(ct);
+        var fill = await db.Fills.FirstOrDefaultAsync(f => f.Id == id, ct) ?? throw Rpc.NotFound("Fill");
+        if (!May(fill, who, anyones)) return false;
+        if (latest[0].Id == id) bed.WaterFactor = fill.FactorBefore;
+        db.Fills.Remove(fill);
+        await db.SaveChangesAsync(ct);
+        await held.CommitAsync(ct);
+        return true;
+    }
+
+    internal static bool May(FillEntity fill, Guid? who, bool anyones) => anyones || (who is not null && fill.FilledBy == who);
+
+    internal Water ToContract(BoxNow box, HomeWeather? home)
+    {
+        var (bed, last, level, today) = (box.Bed, box.Last, box.Level, clock.Today);
+        var area = Area(bed);
+        var water = new Water
+        {
+            BedId = bed.Id.ToString(), BedName = bed.Name, ReservoirLitres = bed.ReservoirLitres ?? 0, AreaM2 = Math.Round(area ?? 0, 2), Factor = (double)bed.WaterFactor, Known = level is not null, LastFilledAt = last is null ? "" : Moment(last.FilledAt), LastFilledBy = last?.Person?.Name ?? "",
+        };
+        if (level is null)
+        {
+            water.Says = area is null ? "Measure it, wide and long, and we can work out when it needs filling." : last is null ? "Tell us when you fill it, and we'll work out when it needs it next."
+                : "There's no weather to go by, so we can't say when it needs filling next.";
+            return water;
+        }
+
+        (water.FractionLeft, water.About, water.FillBy, water.EmptyOn) = (Math.Round(level.Left, 2), Reservoir.About(level.Left), level.FillBy.Day(), level.EmptyOn.Day());
+        (water.Low, water.Empty, water.Says) = (level.Low, level.Empty, string.Join(' ', [.. Reservoir.Says(level, today), .. home is not null && Reservoir.IsCool(today.Month, home.Latitude) ? (string[])["In cool weather it needn't be filled to the top."] : []]));
+        if (home is not null) (water.WeatherAsOf, water.WeatherStale, water.Credit, water.CreditUrl) = (home.FetchedAt is { } at ? Moment(at) : "", home.FetchedAt is not { } fetched || clock.Now - fetched >= HomeWeather.Stale, home.Credit, home.CreditUrl);
+        return water;
+    }
+
+    internal static Fill ToContract(FillEntity f, bool mayDelete)
+    {
+        var fill = new Fill { Id = f.Id.ToString(), BedId = f.BedId.ToString(), FilledAt = Moment(f.FilledAt), Found = (Found)f.Found, FilledBy = f.Person?.Name ?? "", FactorBefore = (double)f.FactorBefore, FactorAfter = (double)f.FactorAfter, MayDelete = mayDelete };
+        if (f.ExpectedLeft is { } left) fill.ExpectedLeft = (double)left;
+        return fill;
+    }
+
+    private static string Moment(DateTimeOffset at) => at.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+}

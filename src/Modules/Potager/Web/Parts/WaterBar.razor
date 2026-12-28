@@ -1,0 +1,51 @@
+@inject GardenClock Clock
+@* What's left under a wicking box, by our estimate, and one tap to say it's been filled. Each answer is a form of its own, so it can wait for a connection. *@
+<section id="water">
+    <h2>Water</h2>
+    @if (Kept) { <p class="wrong" role="alert">That couldn't be saved. This is how it is now.</p> }
+    @if (Water.Known)
+    {
+        <div class="gauge" aria-hidden="true"><span style="width:@Percent%"></span></div>
+        <p><strong>@GardenText.Level(Water, Clock.Today)</strong></p>
+    }
+    <p class="n">@Water.Says</p>
+    @if (Water.WeatherStale) { <p class="n stale">@HomeWeather.Age(Moment(Water.WeatherAsOf), Clock.Now, Clock.Zone)</p> }
+    @if (Moment(Water.LastFilledAt) is { } last) { <p class="n">Filled @When(last)@(Water.LastFilledBy.Length > 0 ? " by " + Water.LastFilledBy : "")</p> }
+    @if (MayFill)
+    {
+        <div data-fill>
+            <p id="was">I've filled it. It was:</p>
+            <div class="btns" role="group" aria-labelledby="was">
+                @foreach (var (found, name) in GardenText.Founds)
+                {
+                    <form method="post" action="/potager/beds/@Water.BedId/fill"><AntiforgeryToken /><input type="hidden" name="id" value="@Guid.CreateVersion7()" /><input type="hidden" name="at" /><input type="hidden" name="found" value="@found" /><button class="btn" aria-label="Filled @Water.BedName. It was: @name">@name</button></form>
+                }
+            </div>
+        </div>
+    }
+    @if (Fills.Count > 0)
+    {
+        <details>
+            <summary>When it was filled</summary>
+            @foreach (var fill in Fills.Take(10))
+            {
+                <div class="li">
+                    <span class="grow"><strong>@When(Moment(fill.FilledAt)!.Value)</strong><small>@string.Join(" · ", ((string[])[fill.FilledBy, fill.Found == Found.Unspecified ? "" : "it was " + GardenText.Of(GardenText.Founds, fill.Found).ToLowerInvariant()]).Where(t => t.Length > 0))</small></span>
+                    @if (fill.MayDelete) { <form method="post" action="/potager/fills/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@fill.Id" /><input type="hidden" name="bed" value="@fill.BedId" /><button class="btn" aria-label="Remove the one from @When(Moment(fill.FilledAt)!.Value)">Remove</button></form> }
+                </div>
+            }
+        </details>
+    }
+    @if (Water.Credit.Length > 0) { <p class="n credit">@if (Water.CreditUrl.Length > 0) { <a href="@Water.CreditUrl" rel="noreferrer">@Water.Credit</a> } else { @Water.Credit }</p> }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Water Water { get; set; } = new();
+    [Parameter] public IReadOnlyList<Fill> Fills { get; set; } = [];
+    [Parameter] public bool MayFill { get; set; }
+    [Parameter] public bool Kept { get; set; }
+
+    private string Percent => (Math.Clamp(Water.FractionLeft, 0, 1) * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+    private static DateTimeOffset? Moment(string at) => DateTimeOffset.TryParse(at, System.Globalization.CultureInfo.InvariantCulture, out var moment) ? moment : null;
+    private string When(DateTimeOffset at) => GardenText.On(Clock.DayOf(at), Clock.Today);
+}

@@ -9,19 +9,28 @@ namespace Potager.Api;
 
 /// <summary>The jobs there are today, and their ticks.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners) : JobService.JobServiceBase
+public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes) : JobService.JobServiceBase
 {
     public override async Task<ListJobsResponse> ListJobs(ListJobsRequest request, ServerCallContext context)
     {
         var (today, ct) = (clock.Today, context.CancellationToken);
-        var due = await TodaysJobs.DueAsync(db, today, ct);
+        var due = await TodaysJobs.DueAsync(db, await boxes.NowAsync(ct), today, ct);
         var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing)) } };
+
+        var (may, who) = (context.User().May(PotagerPolicies.Jobs), await gardeners.WhoAsync(context.User(), ct));
+        var since = GardenClock.At(today, TimeOnly.MinValue, clock.Zone);
+        foreach (var fill in (await db.Fills.AsNoTracking().Include(f => f.Bed).Include(f => f.Person).Where(f => f.FilledAt >= since).OrderBy(f => f.FilledAt).ToListAsync(ct)).GroupBy(f => f.BedId).Select(g => g.Last()))
+        {
+            var job = ToContract(new(JobSort.Fill, fill.BedId), "Fill " + fill.Bed!.Name, "", false);
+            (job.DoneBy, job.DoneOn, job.MayUndo) = (fill.Person?.Name ?? "", Rpc.Day(today), may && Boxes.May(fill, who, context.User().May(PotagerPolicies.Plan)));
+            response.DoneToday.Add(job);
+        }
 
         foreach (var done in await db.JobTicks.AsNoTracking().Include(t => t.Person).Where(t => t.DoneOn == today).OrderBy(t => t.Kind).ThenBy(t => t.About).ToListAsync(ct))
         {
             if (await TitleAsync(new((JobSort)done.Kind, done.About), ct) is not { } title) continue;
             var job = ToContract(new((JobSort)done.Kind, done.About), title, "", false);
-            (job.DoneBy, job.DoneOn) = (done.Person?.Name ?? "", Rpc.Day(done.DoneOn));
+            (job.DoneBy, job.DoneOn, job.MayUndo) = (done.Person?.Name ?? "", Rpc.Day(done.DoneOn), may);
             response.DoneToday.Add(job);
         }
 
@@ -33,6 +42,12 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
     {
         var (key, on) = (await FindAsync(request.Id, context.CancellationToken), On(request.DoneOn));
         var who = await gardeners.WhoAsync(context.User(), context.CancellationToken);
+        if (key.Sort == JobSort.Fill)
+        {
+            await boxes.FillAsync(key.About, Found.Unspecified, null, Guid.CreateVersion7(), who, context.CancellationToken, on);
+            return new();
+        }
+
         await db.Database.ExecuteSqlAsync($"INSERT INTO potager.job_ticks (kind, about, done_on, done_by) VALUES ({(short)key.Sort}, {key.About}, {on}, {who}) ON CONFLICT DO NOTHING", context.CancellationToken);
         return new();
     }
@@ -41,6 +56,15 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
     public override async Task<UndoJobResponse> UndoJob(UndoJobRequest request, ServerCallContext context)
     {
         var (key, on) = (await FindAsync(request.Id, context.CancellationToken), On(request.DoneOn));
+        if (key.Sort == JobSort.Fill)
+        {
+            var (from, to) = (GardenClock.At(on, TimeOnly.MinValue, clock.Zone), GardenClock.At(on.AddDays(1), TimeOnly.MinValue, clock.Zone));
+            // Taken back already is what was wanted.
+            if (await db.Fills.Where(f => f.BedId == key.About && f.FilledAt >= from && f.FilledAt < to).OrderByDescending(f => f.FilledAt).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(context.CancellationToken) is { } fill
+                && !await boxes.RemoveAsync(fill, await gardeners.WhoAsync(context.User(), context.CancellationToken), context.User().May(PotagerPolicies.Plan), context.CancellationToken)) throw new RpcException(new(StatusCode.PermissionDenied, "Someone else filled it."));
+            return new();
+        }
+
         await db.JobTicks.Where(t => t.Kind == (short)key.Sort && t.About == key.About && t.DoneOn == on).ExecuteDeleteAsync(context.CancellationToken);
         return new();
     }
@@ -62,11 +86,10 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
     {
         JobSort.Water => await db.Beds.Where(b => b.Id == key.About).Select(b => b.Name).FirstOrDefaultAsync(ct) is { } bed ? "Water " + bed : null,
         JobSort.Feed => await db.Beds.Where(b => b.Id == key.About).Select(b => b.Name).FirstOrDefaultAsync(ct) is { } bed ? "Feed " + bed : null,
+        JobSort.Fill => await db.Beds.Where(b => b.Id == key.About && b.ReservoirLitres != null).Select(b => b.Name).FirstOrDefaultAsync(ct) is { } box ? "Fill " + box : null,
         JobSort.Sow => await db.Plants.Where(p => p.Id == key.About).Select(p => new { p.Name, p.Start }).FirstOrDefaultAsync(ct) is { } plant ? JobRules.SowTitle(plant.Name, TodaysJobs.Whole(plant.Start)) : null,
         _ => await db.Plantings.Where(p => p.Id == key.About).Select(p => p.Plant.Name).FirstOrDefaultAsync(ct) is { } picked ? "Pick " + JobRules.Name(picked) : null,
     };
-
-    /// <summary>Planted rather than sown.</summary>
 
     private static Job ToContract(JobKey key, string title, string detail, bool pressing) =>
         new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing };

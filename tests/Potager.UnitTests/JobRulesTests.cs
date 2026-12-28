@@ -31,6 +31,28 @@ public class JobRulesTests
     }
 
     [Fact]
+    public void A_wicking_box_is_filled_and_never_watered()
+    {
+        static Level Left(double left, int by, DateOnly? hot = null) => new(left, Today.AddDays(by), Today.AddDays(by + 2), null, null, hot, false, false);
+        IReadOnlyList<DueJob> With(Level? level) => JobRules.Due([Bed(water: 1)], [], [], new Dictionary<JobKey, DateOnly>(), Today, [new(Id, "Box 1", level)]);
+        Assert.Empty(With(null));
+        Assert.Empty(With(Left(0.6, 1)));
+        var job = Assert.Single(With(Left(0.3, 0)));
+        Assert.Equal((new JobKey(JobSort.Fill, Id), "Fill Box 1", "About a third left, by our estimate", false), (job.Key, job.Title, job.Detail, job.Pressing));
+        Assert.True(Assert.Single(With(Left(0, 0))).Pressing);
+        Assert.EndsWith("Hot days coming", Assert.Single(With(Left(0.4, 0, Today.AddDays(1)))).Detail);
+    }
+
+    [Fact]
+    public void Rain_is_said_beside_watering_and_left_to_them()
+    {
+        string Detail(double? yesterday, double? today) => Assert.Single(JobRules.Due([Bed()], [], [], new Dictionary<JobKey, DateOnly>(), Today, rained: (yesterday, today))).Detail;
+        Assert.DoesNotContain("rain", Detail(1.9, null));
+        Assert.EndsWith(". It rained 8 mm yesterday", Detail(8.2, 0));
+        Assert.EndsWith(". About 5 mm of rain today", Detail(8.2, 5));
+    }
+
+    [Fact]
     public void Feeding_is_by_the_week_and_says_what_and_when()
     {
         Assert.Empty(Due(Bed(null, 2), tick: (JobSort.Feed, 13)));

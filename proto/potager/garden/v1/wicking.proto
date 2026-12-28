@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package potager.garden.v1;
+
+import "google/api/annotations.proto";
+import "potager/garden/v1/beds.proto";
+
+option csharp_namespace = "Potager.Contracts.Garden.V1";
+
+// Boxes that hold water underneath: when each was filled, and an estimate of when it next needs it, from the weather and what's growing in it.
+// Reading needs a signed-in person; saying one was filled needs "potager.jobs", which children start with. A bed becomes one when its
+// reservoir_litres is given.
+service WickingService {
+  // Lists every wicking box, the soonest to fill first.
+  rpc ListBoxes(ListBoxesRequest) returns (ListBoxesResponse) {
+    option (google.api.http) = {get: "/v1/boxes"};
+  }
+
+  // Says a box was filled to the top, as the caller. What was found in it teaches the estimate.
+  rpc RecordFill(RecordFillRequest) returns (RecordFillResponse) {
+    option (google.api.http) = {
+      post: "/v1/beds/{bed_id}:fill"
+      body: "*"
+    };
+  }
+
+  // Lists the times a box was filled, the latest first, up to 50.
+  rpc ListFills(ListFillsRequest) returns (ListFillsResponse) {
+    option (google.api.http) = {get: "/v1/beds/{bed_id}/fills"};
+  }
+
+  // Removes one recorded by mistake: the caller's own, or anyone's with "potager.plan". What the latest one taught is forgotten.
+  rpc DeleteFill(DeleteFillRequest) returns (DeleteFillResponse) {
+    option (google.api.http) = {delete: "/v1/fills/{id}"};
+  }
+}
+
+message ListBoxesRequest {}
+
+message ListBoxesResponse {
+  repeated Water boxes = 1;
+}
+
+message RecordFillRequest {
+  string bed_id = 1;
+  // What was left in it before. Unspecified: nobody looked.
+  Found found = 2;
+  // RFC 3339. Empty means now. Not in the future, and not before it was last filled.
+  string filled_at = 3;
+  // The caller's own UUID for it, so that sent twice it's recorded once. Empty: one is made.
+  string id = 4;
+}
+
+message RecordFillResponse {
+  Fill fill = 1;
+  Water water = 2;
+}
+
+message ListFillsRequest {
+  string bed_id = 1;
+}
+
+message ListFillsResponse {
+  repeated Fill fills = 1;
+}
+
+message DeleteFillRequest {
+  string id = 1;
+}
+
+message DeleteFillResponse {}
+
+message Fill {
+  string id = 1;
+  string bed_id = 2;
+  // RFC 3339, in UTC.
+  string filled_at = 3;
+  Found found = 4;
+  // Empty when they aren't known.
+  string filled_by = 5;
+  // What the estimate had left just before, 0 to 1. Absent when there was none.
+  optional double expected_left = 6;
+  // How much more than the plain sum the box was taken to use, before and after.
+  double factor_before = 7;
+  double factor_after = 8;
+  // Whether the caller may remove it.
+  bool may_delete = 9;
+}

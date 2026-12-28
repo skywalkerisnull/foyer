@@ -1,8 +1,9 @@
 // What of Potager can wait to be sent when there's no connection (the shell's js/offline.js keeps, lists and sends it): jobs ticked,
-// harvests, something planted and something finished. It also puts the day and the id right on a form that was saved earlier.
+// harvests, something planted, something finished and a wicking box filled. It also puts the day and the id right on a form that was saved earlier.
 (() => {
   'use strict';
   const JOB = /^\/potager\/jobs\/(done|undo)$/, NEW = /^\/potager\/(harvests|plantings)\/new$/, FINISH = /^\/potager\/plantings\/([0-9a-f-]{36})\?finish=1$/;
+  const FILL = /^\/potager\/beds\/[0-9a-f-]{36}\/fill$/;
   const WAITS = 'waiting to send';
   const chosen = select => (select.selectedOptions[0].dataset.name ?? select.selectedOptions[0].textContent).trim();
   const amount = form => {
@@ -27,6 +28,14 @@
         const button = form.querySelector('button');
         button.disabled = true;
         button.textContent = `${form.getAttribute('action').endsWith('undo') ? 'Undone' : 'Done'}, ${WAITS}`;
+      } },
+    { url: FILL,
+      label: form => form.querySelector('button').getAttribute('aria-label'),
+      same: (form, change) => form.getAttribute('action') === change.url,
+      show: form => {
+        // Whichever was pressed, they're all said.
+        const all = form.closest('[data-fill]'), says = Object.assign(document.createElement('p'), { role: 'status', textContent: `Filled, ${WAITS}` });
+        if (all) all.replaceChildren(says); else form.replaceWith(says);
       } },
     { url: /^\/potager\/harvests\/new$/,
       label: form => `Picked: ${chosen(form.elements['Form.What'])}, ${amount(form)}`,
@@ -55,7 +64,7 @@
       } },
   ]);
 
-  const waits = form => [JOB, NEW, FINISH].some(address => address.test(form.getAttribute('action') ?? ''));
+  const waits = form => [JOB, NEW, FINISH, FILL].some(address => address.test(form.getAttribute('action') ?? ''));
 
   // Before the shell's own listener, which takes what the form holds. What's missing is asked for now: later is too late to put it right.
   window.addEventListener('submit', event => {
@@ -69,7 +78,10 @@
 
   // A form kept earlier has the id of whatever was last recorded from it, and so has one come back to.
   function renew() {
-    for (const form of document.querySelectorAll('main form')) if (NEW.test(form.getAttribute('action') ?? '')) form.elements['Form.Id'].value = crypto.randomUUID();
+    for (const form of document.querySelectorAll('main form')) {
+      const box = NEW.test(form.getAttribute('action') ?? '') ? form.elements['Form.Id'] : FILL.test(form.getAttribute('action') ?? '') ? form.elements.id : null;
+      if (box) box.value = crypto.randomUUID();
+    }
   }
   window.addEventListener('pageshow', event => { if (event.persisted && foyer.offline()) renew(); });
 

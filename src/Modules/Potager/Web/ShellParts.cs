@@ -40,7 +40,7 @@ internal sealed class GardenDates(PotagerClient api) : IDates
     private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
 
-/// <summary>What won't wait: something ready to pick, or the last weeks to sow something on the family's list. Only what this person may do something about.</summary>
+/// <summary>What won't wait: a wicking box that's probably empty, something ready to pick, or the last weeks to sow something on the family's list. Only what this person may do something about.</summary>
 internal sealed class GardenAttention(PotagerClient api) : IAttention
 {
     public string Module => PotagerModule.Id;
@@ -49,8 +49,8 @@ internal sealed class GardenAttention(PotagerClient api) : IAttention
     public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) =>
     [
         .. from j in (await api.JobsAsync(ct)).Jobs
-           where j.Pressing && user.May(j.Kind == JobKind.Harvest ? PotagerPolicies.Harvests : PotagerPolicies.Plan)
-           select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant"),
+           where j.Pressing && user.May(j.Kind switch { JobKind.Harvest => PotagerPolicies.Harvests, JobKind.Fill => PotagerPolicies.Jobs, _ => PotagerPolicies.Plan })
+           select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind switch { JobKind.Harvest => "Pick", JobKind.Fill => "Fill", _ => "Plant" }),
     ];
 
     /// <summary>Where a job is done.</summary>
@@ -58,6 +58,7 @@ internal sealed class GardenAttention(PotagerClient api) : IAttention
     {
         JobKind.Harvest => "/potager/harvests/new?planting=" + job.AboutId,
         JobKind.Sow => "/potager/plantings/new?plant=" + job.AboutId,
+        JobKind.Fill => "/potager/beds/" + job.AboutId,
         _ => "/potager/jobs",
     };
 }

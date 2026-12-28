@@ -29,13 +29,15 @@
                 else
                 {
                     @* Bare ground goes to planting something just there, what's planted to itself, and the bed's name to its page. *@
-                    <g id="map-@bed.Id" class="b @Kind(bed)" data-bed="@bed.Id" data-wide="@N(Extent(bed).Width)" data-high="@N(Extent(bed).Length)">
+                    <g id="map-@bed.Id" class="b @Kind(bed) @(bed.ReservoirLitres > 0 ? "wicking" : null)" data-bed="@bed.Id" data-wide="@N(Extent(bed).Width)" data-high="@N(Extent(bed).Length)">
                         <g class="body" transform="@Turned(bed)">
                             @if (IsBare(bed)) { <a href="/potager/plantings/new?bed=@bed.Id" class="bare" data-across="@bed.WidthCm" data-down="@bed.LengthCm"><title>Plant something in @bed.Name</title>@Shape(bed)</a> }
                             else { <a href="@Whole(bed)" tabindex="-1" aria-hidden="true">@Shape(bed)</a> }
+                            @if (bed.ReservoirLitres > 0) { @Outline(bed) }
                             <g class="plots" transform="@Corner(bed)">
                                 @foreach (var g in Placed(bed)) { <a href="/potager/plantings/@g.PlantingId" class="plot"><title>@GardenText.Named(g.PlantName, g.Variety)</title>@Plot(g.Area)</a> }
                             </g>
+                            @if (bed.Water is { Known: true } water) { @Gauge(bed, water.FractionLeft) }
                         </g>
                         @foreach (var g in Placed(bed))
                         {
@@ -113,6 +115,16 @@
         <rect class="shape" x="@N(-bed.WidthCm / 2.0)" y="@N(-bed.LengthCm / 2.0)" width="@bed.WidthCm" height="@bed.LengthCm" rx="@N(bed.Shape == BedShape.Round ? bed.WidthCm / 2.0 : 0)" />
         @if (bed.Kind == BedKind.Tree) { <circle class="trunk" r="@N(Math.Min(bed.WidthCm / 8.0, 20))" /> }
     </g>;
+
+    /// <summary>A second line down the middle of the first makes two.</summary>
+    private static RenderFragment Outline(Bed bed) => @<rect class="split" x="@N(-bed.WidthCm / 2.0)" y="@N(-bed.LengthCm / 2.0)" width="@bed.WidthCm" height="@bed.LengthCm" rx="@N(bed.Shape == BedShape.Round ? bed.WidthCm / 2.0 : 0)" />;
+
+    /// <summary>What's left in it, along its lower edge.</summary>
+    private static RenderFragment Gauge(Bed bed, double left)
+    {
+        var (half, y) = (bed.WidthCm * (bed.Shape == BedShape.Round ? 0.3 : 0.42), bed.LengthCm / 2.0 - Math.Min(bed.LengthCm * 0.16, 16));
+        return @<g class="gauge"><path class="edge" d="M@(N(-half)) @(N(y))H@(N(half))" /><path class="inside" d="M@(N(-half)) @(N(y))H@(N(half))" />@if (left > 0) { <path class="level" d="M@(N(-half)) @(N(y))H@(N(-half + 2 * half * Math.Clamp(left, 0, 1)))" /> }</g>;
+    }
 
     private static RenderFragment Plot(Area at) => @<rect x="@at.XCm" y="@at.YCm" width="@at.WidthCm" height="@at.LengthCm" />;
 

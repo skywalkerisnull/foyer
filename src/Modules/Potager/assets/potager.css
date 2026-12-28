@@ -20,6 +20,9 @@
 .map .marks circle{fill:var(--warn-wash);stroke:var(--ink);stroke-width:1.5px}.map .marks use{fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .map a:focus-visible{outline:0}.map a:focus-visible .shape,.map .lit .shape{stroke-width:6px}.map .chosen .shape{fill:var(--warn-wash);stroke-width:4px;stroke-dasharray:none}
 .map .plots rect{fill:color-mix(in srgb,var(--good) 30%,var(--surface));stroke:var(--ink);stroke-width:1.5px;vector-effect:non-scaling-stroke}.map a.plot:focus-visible rect{stroke-width:5px}.map .its:focus-visible .name{text-decoration:underline;text-decoration-thickness:3px}
+/* A wicking box: two lines around it, and a gauge along its lower edge. */
+.map .wicking .shape{stroke-width:8px;stroke-dasharray:none}.map .split{fill:none;stroke:var(--surface);stroke-width:3px;vector-effect:non-scaling-stroke;pointer-events:none}.map .gauge{pointer-events:none}.map .gauge path{fill:none;vector-effect:non-scaling-stroke;stroke:var(--ink);stroke-width:9px}.map .gauge .inside{stroke:var(--surface);stroke-width:5px}.map .gauge .level{stroke-width:5px}
+div.gauge{height:18px;border:2.5px solid var(--ink);border-radius:9px;overflow:hidden;background:var(--sunken);margin:4px 0 10px}div.gauge span{display:block;height:100%;background:var(--ink)}#water .stale{color:var(--warn)}#water details{margin-top:12px}
 /* What's planted answers a tap through its name, and its name waits until there's room. */
 .map .of{pointer-events:none}.map .of text{font-size:12px;font-weight:640;paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}.map .of.tight{display:none}
 .map .hold .grip{fill:transparent}.map .hold .knob{fill:var(--ink)}.map .hold .sign{fill:none;stroke:var(--on-ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.map .hold path:first-child:not(.sign){stroke:var(--ink);stroke-width:2}

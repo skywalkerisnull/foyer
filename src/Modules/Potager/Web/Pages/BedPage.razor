@@ -6,6 +6,7 @@
 {
     <div class="wrap narrow">
         <div class="head"><h1>@bed.Name</h1><p class="n">@GardenText.Bed(bed)</p></div>
+        @if (bed.Water is { } water) { <WaterBar Water="water" Fills="fills" MayFill="mayFill" Kept="Kept is not null" /> }
         <section>
             @foreach (var mark in GardenText.Marks.Where(m => bed.Marks.Contains(m.Value))) { <p class="marked"><Icon Name="@mark.Icon" />@mark.Name</p> }
             @if (bed.Note.Length > 0) { <p>@bed.Note</p> }
@@ -46,12 +47,15 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private GetBedResponse? found;
     private Bed? bed;
-    private bool may;
+    [SupplyParameterFromQuery(Name = "kept")] private string? Kept { get; set; }
+    private bool may, mayFill;
+    private IReadOnlyList<Fill> fills = [];
 
     protected override async Task OnInitializedAsync()
     {
-        may = Context.User.May(PotagerPolicies.Plan);
+        (may, mayFill) = (Context.User.May(PotagerPolicies.Plan), Context.User.May(PotagerPolicies.Jobs));
         found = await Api.BedAsync(Id.ToString(), Context.RequestAborted);
         bed = found.Bed;
+        if (bed.Water is not null) fills = await Api.FillsAsync(bed.Id, Context.RequestAborted);
     }
 }

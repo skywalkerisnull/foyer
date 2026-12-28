@@ -44,6 +44,11 @@ public sealed class PotagerClient(HttpClient http) : ApiClient(http)
     public Task RemoveSeedAsync(string id, CancellationToken ct = default) => SendAsync<DeleteSeedPacketResponse>(HttpMethod.Delete, V1 + "seed-packets/" + Id(id), null, ct);
     public async Task<IReadOnlyList<SeedToBuy>> SeedsToBuyAsync(CancellationToken ct = default) => (await SendAsync<ListSeedsToBuyResponse>(HttpMethod.Get, V1 + "seeds-to-buy", null, ct)).Seeds;
 
+    public async Task<IReadOnlyList<Water>> BoxesAsync(CancellationToken ct = default) => (await SendAsync<ListBoxesResponse>(HttpMethod.Get, V1 + "boxes", null, ct)).Boxes;
+    public Task<RecordFillResponse> FillAsync(RecordFillRequest fill, CancellationToken ct = default) => SendAsync<RecordFillResponse>(HttpMethod.Post, $"{V1}beds/{Id(fill.BedId)}:fill", fill, ct);
+    public async Task<IReadOnlyList<Fill>> FillsAsync(string bedId, CancellationToken ct = default) => (await SendAsync<ListFillsResponse>(HttpMethod.Get, $"{V1}beds/{Id(bedId)}/fills", null, ct)).Fills;
+    public Task RemoveFillAsync(string id, CancellationToken ct = default) => SendAsync<DeleteFillResponse>(HttpMethod.Delete, V1 + "fills/" + Id(id), null, ct);
+
     public Task<ListJobsResponse> JobsAsync(CancellationToken ct = default) => SendAsync<ListJobsResponse>(HttpMethod.Get, V1 + "jobs", null, ct);
     public Task DoneAsync(string id, string on = "", CancellationToken ct = default) => SendAsync<MarkJobDoneResponse>(HttpMethod.Post, $"{V1}jobs/{Id(id)}:done", new MarkJobDoneRequest { DoneOn = on }, ct);
     public Task UndoAsync(string id, string on = "", CancellationToken ct = default) => SendAsync<UndoJobResponse>(HttpMethod.Post, $"{V1}jobs/{Id(id)}:undo", new UndoJobRequest { DoneOn = on }, ct);

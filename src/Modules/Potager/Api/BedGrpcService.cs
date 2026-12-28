@@ -8,13 +8,14 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners) : BedService.BedServiceBase
+public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes) : BedService.BedServiceBase
 {
     public override async Task<ListBedsResponse> ListBeds(ListBedsRequest request, ServerCallContext context)
     {
         var beds = await db.Beds.AsNoTracking().OrderBy(b => b.NameKey).ToListAsync(context.CancellationToken);
         var growing = (await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId != null).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(context.CancellationToken)).ToLookup(p => p.BedId!.Value);
-        return new() { Beds = { beds.Select(b => ToContract(b, growing[b.Id], clock.Today)) } };
+        var now = await boxes.NowAsync(context.CancellationToken);
+        return new() { Beds = { beds.Select(b => ToContract(b, growing[b.Id], clock.Today, water: now.All.TryGetValue(b.Id, out var box) ? boxes.ToContract(box, now.Weather) : null)) } };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -82,11 +83,14 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         bed.Note = problems.Text(said.Note, "note", 500);
         bed.WaterEveryDays = problems.Number(said.WaterEveryDays, "water_every_days", 60);
         bed.FeedEveryWeeks = problems.Number(said.FeedEveryWeeks, "feed_every_weeks", 52);
+        problems.Check(said.ReservoirLitres is 0 or (>= 5 and <= 2000), "reservoir_litres", "Between 5 and 2,000 litres, or leave it empty.");
+        problems.Check(said.ReservoirLitres == 0 || said.Kind != BedKind.Tree, "reservoir_litres", "A tree doesn't hold water underneath.");
+        bed.ReservoirLitres = said.ReservoirLitres is >= 5 and <= 2000 ? (short)said.ReservoirLitres : null;
     }
 
-    internal static Bed ToContract(BedEntity b, IEnumerable<PlantingEntity> growing, DateOnly today, IEnumerable<Mark>? marks = null) => new()
+    internal static Bed ToContract(BedEntity b, IEnumerable<PlantingEntity> growing, DateOnly today, IEnumerable<Mark>? marks = null, Water? water = null) => new()
     {
-        Id = b.Id.ToString(), Name = b.Name, Kind = (BedKind)b.Kind, Size = b.Size, Sun = (Sun)b.Sun, Note = b.Note, WaterEveryDays = b.WaterEveryDays ?? 0, FeedEveryWeeks = b.FeedEveryWeeks ?? 0,
+        Id = b.Id.ToString(), Name = b.Name, Kind = (BedKind)b.Kind, Size = b.Size, Sun = (Sun)b.Sun, Note = b.Note, WaterEveryDays = b.WaterEveryDays ?? 0, FeedEveryWeeks = b.FeedEveryWeeks ?? 0, ReservoirLitres = b.ReservoirLitres ?? 0, Water = water,
         Shape = (BedShape)b.Shape, WidthCm = b.WidthCm ?? 0, LengthCm = b.LengthCm ?? 0, Placement = b is { XCm: { } x, YCm: { } y, TurnDeg: { } turn } ? new() { XCm = x, YCm = y, TurnDeg = turn } : null,
         Revision = Revisions.Of(b.UpdatedAt), Marks = { marks ?? [] },
         Growing = { growing.Select(p => new Growing { PlantingId = p.Id.ToString(), PlantName = p.Plant.Name, ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today), Variety = p.Variety, Area = p.Area is { } area ? BedPlots.ToContract(area) : null, Count = p.Count ?? 0 }) },

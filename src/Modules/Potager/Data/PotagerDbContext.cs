@@ -15,6 +15,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public DbSet<SeedPacketEntity> SeedPackets => Set<SeedPacketEntity>();
     public DbSet<JobTickEntity> JobTicks => Set<JobTickEntity>();
     public DbSet<HarvestEntity> Harvests => Set<HarvestEntity>();
+    public DbSet<FillEntity> Fills => Set<FillEntity>();
+    public DbSet<FillNoticeEntity> FillNotices => Set<FillNoticeEntity>();
     public DbSet<HomePerson> People => Set<HomePerson>();
 
     protected override void OnModelCreating(ModelBuilder model)
@@ -38,6 +40,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
                 t.HasCheckConstraint("ck_beds_sun", "sun BETWEEN 0 AND 3");
                 t.HasCheckConstraint("ck_beds_water", "water_every_days BETWEEN 1 AND 60");
                 t.HasCheckConstraint("ck_beds_feed", "feed_every_weeks BETWEEN 1 AND 52");
+                t.HasCheckConstraint("ck_beds_reservoir", "reservoir_litres BETWEEN 5 AND 2000 AND water_factor BETWEEN 0.5 AND 2.5");
             });
             e.Property(b => b.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(b => b.Name).HasColumnName("name").HasMaxLength(60);
@@ -56,8 +59,39 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(b => b.YCm).HasColumnName("y_cm");
             e.Property(b => b.TurnDeg).HasColumnName("turn_deg");
             e.Ignore(b => b.Place);
+            e.Property(b => b.ReservoirLitres).HasColumnName("reservoir_litres");
+            e.Property(b => b.WaterFactor).HasColumnName("water_factor").HasPrecision(4, 2).HasDefaultValue(1.20m);
             e.Property(b => b.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(b => b.NameKey).IsUnique();
+        });
+        model.Entity<FillEntity>(e =>
+        {
+            e.ToTable("fills", t =>
+            {
+                t.HasCheckConstraint("ck_fills_found", "found BETWEEN 0 AND 3");
+                t.HasCheckConstraint("ck_fills_factor", "factor_before BETWEEN 0.5 AND 2.5 AND factor_after BETWEEN 0.5 AND 2.5");
+                t.HasCheckConstraint("ck_fills_expected", "expected_left BETWEEN 0 AND 1");
+            });
+            e.Property(f => f.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(f => f.BedId).HasColumnName("bed_id");
+            e.Property(f => f.FilledAt).HasColumnName("filled_at");
+            e.Property(f => f.Found).HasColumnName("found");
+            e.Property(f => f.FactorBefore).HasColumnName("factor_before").HasPrecision(4, 2);
+            e.Property(f => f.FactorAfter).HasColumnName("factor_after").HasPrecision(4, 2);
+            e.Property(f => f.ExpectedLeft).HasColumnName("expected_left").HasPrecision(4, 2);
+            e.Property(f => f.FilledBy).HasColumnName("filled_by");
+            e.HasOne(f => f.Bed).WithMany().HasForeignKey(f => f.BedId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(f => f.Person).WithMany().HasForeignKey(f => f.FilledBy).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(f => new { f.BedId, f.FilledAt });
+        });
+        model.Entity<FillNoticeEntity>(e =>
+        {
+            e.ToTable("fill_notices");
+            e.HasKey(n => new { n.FillId, n.Subject, n.Empty });
+            e.Property(n => n.FillId).HasColumnName("fill_id");
+            e.Property(n => n.Subject).HasColumnName("subject");
+            e.Property(n => n.Empty).HasColumnName("empty");
+            e.HasOne<FillEntity>().WithMany().HasForeignKey(n => n.FillId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<GardenEntity>(e =>
         {

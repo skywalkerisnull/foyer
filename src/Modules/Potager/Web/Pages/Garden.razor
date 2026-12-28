@@ -42,6 +42,7 @@
             <section id="bed-@bed.Id" data-bed="@bed.Id">
                 <div class="sh"><h2><a href="/potager/beds/@bed.Id">@bed.Name</a></h2></div>
                 <p class="n">@GardenText.Bed(bed)</p>
+                @if (bed.Water is { Known: true } water) { <p class="n">@GardenText.Level(water, Clock.Today) It's an estimate.</p> }
                 @foreach (var mark in GardenText.Marks.Where(m => bed.Marks.Contains(m.Value))) { <p class="marked"><Icon Name="@mark.Icon" />@mark.Name</p> }
                 @if (bed.Note.Length > 0) { <p>@bed.Note</p> }
                 @foreach (var g in bed.Growing)

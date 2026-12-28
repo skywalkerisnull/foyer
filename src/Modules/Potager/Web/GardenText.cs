@@ -37,19 +37,29 @@ internal static class GardenText
     public static string Sides(int width, int length) => (width < 100) == (length < 100) ? $"{Length(width).Split(' ')[0]} × {Length(length)}" : $"{Length(width)} × {Length(length)}";
 
     /// <summary>What the map marks, in words.</summary>
-    public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.Ready, "Ready to pick", "check")];
+    public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.NeedsFilling, "Needs filling", "drop"), (Mark.Ready, "Ready to pick", "check")];
+
+    public static (Found Value, string Name)[] Founds { get; } = [(Found.Empty, "Empty"), (Found.AboutHalf, "About half"), (Found.NearlyFull, "Nearly full"), (Found.Unspecified, "Didn't look")];
+
+    /// <summary>"About a third left. Fill it by Thu 1 January."</summary>
+    public static string Level(Water water, DateOnly today) => $"{char.ToUpper(water.About[0], Here)}{water.About[1..]}.{(Day(water.FillBy) is { } by ? $" Fill it {(by == today ? "today" : "by " + JobRules.Day(by, today))}." : "")}";
+
+    /// <summary>"today", "yesterday", "on Sat 20 December".</summary>
+    public static string On(DateOnly day, DateOnly today) => (today.DayNumber - day.DayNumber) switch { 0 => "today", 1 => "yesterday", _ => "on " + JobRules.Day(day, today) };
 
     /// <summary>All of a bed the map shows, for someone who can't see it: "Box 1, raised bed, 2 × 1 m. Lettuce. Needs water."</summary>
     public static string Says(Bed bed) => string.Concat(((string[])
     [
-        string.Join(", ", ((string[])[bed.Name, JobRules.Name(Of(Kinds, bed.Kind)), Size(bed)]).Where(t => t.Length > 0)), string.Join(", ", bed.Growing.Select(g => g.PlantName).Distinct()),
-        .. Marks.Where(m => bed.Marks.Contains(m.Value)).Select(m => m.Name),
+        string.Join(", ", ((string[])[bed.Name, Kind(bed).ToLowerInvariant(), Size(bed)]).Where(t => t.Length > 0)), string.Join(", ", bed.Growing.Select(g => g.PlantName).Distinct()),
+        .. Marks.Where(m => bed.Marks.Contains(m.Value)).Select(m => m.Name), bed.Water is { Known: true } water ? "Water: " + water.About : "",
     ]).Where(t => t.Length > 0).Select(t => t + ". ")).TrimEnd();
 
     /// <summary>Which way is north on the map, in words.</summary>
     public static string North(int bearing) => bearing switch { 0 => "north is up", 90 => "north is to the left", 180 => "north is down", 270 => "north is to the right", _ => $"north is {360 - bearing}° clockwise from up" };
 
-    public static string Bed(Bed bed) => string.Join(" · ", ((string[])[Of(Kinds, bed.Kind), Size(bed), bed.Sun == Sun.Unspecified ? "" : Of(Suns, bed.Sun)]).Where(t => t.Length > 0));
+    private static string Kind(Bed bed) => bed.ReservoirLitres > 0 ? "Wicking box" : Of(Kinds, bed.Kind);
+
+    public static string Bed(Bed bed) => string.Join(" · ", ((string[])[Kind(bed), Size(bed), bed.Sun == Sun.Unspecified ? "" : Of(Suns, bed.Sun)]).Where(t => t.Length > 0));
 
     public static (Layout Value, string Name)[] Layouts { get; } = [(Layout.Unspecified, "Not said"), (Layout.Block, "A block"), (Layout.Rows, "Rows")];
 

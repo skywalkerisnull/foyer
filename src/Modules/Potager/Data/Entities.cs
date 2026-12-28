@@ -21,6 +21,9 @@ public sealed class BedEntity
     public int? XCm { get; set; }
     public int? YCm { get; set; }
     public short? TurnDeg { get; set; }
+    /// <summary>What it holds underneath. Null when it isn't a wicking box.</summary>
+    public short? ReservoirLitres { get; set; }
+    public decimal WaterFactor { get; set; } = (decimal)Rules.Reservoir.StartingFactor;
     public DateTimeOffset UpdatedAt { get; set; }
 
     public BedPlace Place
@@ -28,6 +31,31 @@ public sealed class BedEntity
         get => new(Shape, WidthCm, LengthCm, XCm, YCm, TurnDeg);
         set => (Shape, WidthCm, LengthCm, XCm, YCm, TurnDeg) = value;
     }
+}
+
+/// <summary>A time a wicking box was filled.</summary>
+public sealed class FillEntity
+{
+    public Guid Id { get; set; }
+    public Guid BedId { get; set; }
+    public BedEntity? Bed { get; set; }
+    public DateTimeOffset FilledAt { get; set; }
+    public short Found { get; set; }
+    public decimal FactorBefore { get; set; }
+    public decimal FactorAfter { get; set; }
+    /// <summary>What the estimate had left just before.</summary>
+    public decimal? ExpectedLeft { get; set; }
+    public Guid? FilledBy { get; set; }
+    public HomePerson? Person { get; set; }
+}
+
+/// <summary>Someone was told that a box needs filling, since it was last filled.</summary>
+public sealed class FillNoticeEntity
+{
+    public Guid FillId { get; set; }
+    public string Subject { get; set; } = "";
+    /// <summary>That it's probably empty, rather than low.</summary>
+    public bool Empty { get; set; }
 }
 
 /// <summary>What a change to the map changes about a bed.</summary>

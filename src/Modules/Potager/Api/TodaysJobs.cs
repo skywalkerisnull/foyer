@@ -11,7 +11,7 @@ internal static class TodaysJobs
     /// <summary>It goes in as a plant rather than as seed.</summary>
     public static bool Whole(short start) => start is (short)Start.Cutting or (short)Start.Seedling;
 
-    public static async Task<IReadOnlyList<DueJob>> DueAsync(PotagerDbContext db, DateOnly today, CancellationToken ct)
+    public static async Task<IReadOnlyList<DueJob>> DueAsync(PotagerDbContext db, BoxesNow boxes, DateOnly today, CancellationToken ct)
     {
         var beds = await db.Beds.AsNoTracking().OrderBy(b => b.NameKey).ToListAsync(ct);
         var growing = await db.Plantings.AsNoTracking().Where(p => p.FinishedOn == null).OrderBy(p => p.ReadyOn).ThenBy(p => p.Id)
@@ -26,6 +26,6 @@ internal static class TodaysJobs
                 b.Kind == (short)BedKind.Tree ? b.AddedOn : inBed[b.Id].Select(p => (DateOnly?)p.StartedOn).Min())),
             plants.Select(p => new PlantToSow(p.Id, p.Name, Whole(p.Start), SowingWindow.Of(p.SowFrom, p.SowTo), p.Last)),
             growing.Select(p => new PlantToPick(p.Id, p.Name, p.Bed, p.ReadyOn, p.Picked)),
-            ticked.ToDictionary(t => new JobKey((JobSort)t.Kind, t.About), t => t.On), today);
+            ticked.ToDictionary(t => new JobKey((JobSort)t.Kind, t.About), t => t.On), today, [.. boxes.All.Values.OrderBy(b => b.Bed.NameKey, StringComparer.Ordinal).Select(b => new BoxToFill(b.Bed.Id, b.Bed.Name, b.Level))], boxes.Rained);
     }
 }

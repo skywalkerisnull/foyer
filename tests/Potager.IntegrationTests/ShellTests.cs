@@ -137,6 +137,72 @@ public partial class ShellTests(Services services)
         }
     }
 
+    /// <summary>Two boxes and one phone, at a time just gone by the clock at home. 4.8 mm evaporates a day and no rain falls.</summary>
+    private async Task<(Arrangement Foyer, HttpClient Api, string[] Boxes)> WithBoxesAsync(bool split, params double[] filledDaysAgo)
+    {
+        var foyer = await Garden.StartAsync(services, split);
+        foyer.Weather.Rain = 0;
+        var api = await foyer.ApiAsync("parent");
+        (await api.PostAsJsonAsync("/v1/push-devices", new { endpoint = "https://web.push.apple.com/" + Guid.NewGuid().ToString("N"), p256dh = Base64Url.EncodeToString([0x04, .. RandomNumberGenerator.GetBytes(64)]), auth = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) }, Ct)).EnsureSuccessStatusCode();
+        var time = DateTime.UtcNow.AddHours(10).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        (await api.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "potager.fill", enabled = true, lead = new { daysBefore = 0, time } } } }, Ct)).EnsureSuccessStatusCode();
+        (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow" }, Ct)).EnsureSuccessStatusCode();
+        for (var i = 0; i < 150 && ((string?)(await api.ReadAsync("/potager/v1/garden"))["weatherLine"] ?? "").Length == 0; i++) await Task.Delay(100, Ct);
+        var boxes = new List<string>();
+        foreach (var (days, i) in filledDaysAgo.Select((d, i) => (d, i)))
+        {
+            boxes.Add(await api.BedAsync(also: new { name = $"Box {i + 1}", widthCm = 240, lengthCm = 120, reservoirLitres = 100 }));
+            await api.PlantingAsync("Tomatoes", boxes[i], 100, 0);
+            await api.AddAsync($"/potager/v1/beds/{boxes[i]}:fill", new { filledAt = DateTimeOffset.UtcNow.AddDays(-days).ToString("O", System.Globalization.CultureInfo.InvariantCulture) });
+        }
+
+        return (foyer, api, [.. boxes]);
+    }
+
+    private static async Task<int> RemindAsync(Arrangement foyer, string before = "SELECT 1")
+    {
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using var command = data.CreateCommand(before);
+        await command.ExecuteNonQueryAsync(Ct);
+        await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<FillNotices>().RunOnceAsync(Ct);
+    }
+
+    private const string NextMorning = "DELETE FROM home.notifications_sent";
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Filling_is_said_once_a_morning_and_again_only_when_empty(bool split)
+    {
+        // Low, low, and nowhere near it.
+        var (foyer, api, boxes) = await WithBoxesAsync(split, 4.5, 4.5, 0.5);
+        await using var _ = foyer;
+        using var __ = api;
+        Assert.Equal(1, await RemindAsync(foyer));
+        var sent = Assert.Single(foyer.Pushes.Sent).Notice;
+        Assert.Equal(("Fill Box 1 and Box 2", "/potager/jobs"), (sent.Title, sent.Path));
+        Assert.Equal(0, await RemindAsync(foyer));
+        // Said already, and no worse.
+        Assert.Equal(0, await RemindAsync(foyer, NextMorning));
+        // One has run out since.
+        Assert.Equal(1, await RemindAsync(foyer, $"UPDATE potager.fills SET filled_at = filled_at - interval '10 days' WHERE bed_id = '{boxes[0]}'"));
+        Assert.Contains("Box 1: probably empty", foyer.Pushes.Sent.Last().Notice.Body, StringComparison.Ordinal);
+        Assert.Equal(0, await RemindAsync(foyer, NextMorning));
+    }
+
+    [Fact]
+    public async Task A_fill_ends_the_reminder()
+    {
+        var (foyer, api, boxes) = await WithBoxesAsync(split: false, 12);
+        await using var _ = foyer;
+        using var __ = api;
+        await api.AddAsync($"/potager/v1/beds/{boxes[0]}:fill", new { found = "FOUND_EMPTY" });
+        Assert.Equal(0, await RemindAsync(foyer));
+        Assert.Empty(foyer.Pushes.Sent);
+        // And the next time it's empty is said as if it were the first.
+        Assert.Equal(1, await RemindAsync(foyer, "UPDATE potager.fills SET filled_at = filled_at - interval '12 days'"));
+        Assert.Equal(("Fill Box 1", "/potager/beds/" + boxes[0]), (foyer.Pushes.Sent.Single().Notice.Title, foyer.Pushes.Sent.Single().Notice.Path));
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task An_assistant_looks_changes_and_asks_before_it_deletes(bool split)
     {

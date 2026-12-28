@@ -37,34 +37,3 @@ public sealed class ReadyNotices(PotagerDbContext db, INotifier notifier, Garden
         return sent;
     }
 }
-
-/// <summary>Looks every minute: people choose the time to the minute.</summary>
-internal sealed class ReadyWorker(IServiceScopeFactory scopes, TimeProvider clock, IConfiguration configuration, ILogger<ReadyWorker> log) : BackgroundService
-{
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        if (!configuration.GetValue("Push:Enabled", true)) return;
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                try
-                {
-                    await Telemetry.RoundAsync(PotagerModule.Id, "ready notices", async () =>
-                    {
-                        await using var scope = scopes.CreateAsyncScope();
-                        await scope.ServiceProvider.GetRequiredService<ReadyNotices>().RunOnceAsync(stoppingToken);
-                    });
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    log.LogWarning(e, "Working out what's ready failed; trying again next time.");
-                }
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-        }
-    }
-}

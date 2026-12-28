@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Potager.Rules;
 
 /// <summary>Kept in the database: only ever added to.</summary>
-public enum JobSort : short { Water = 1, Feed = 2, Sow = 3, Harvest = 4 }
+public enum JobSort : short { Water = 1, Feed = 2, Sow = 3, Harvest = 4, Fill = 5 }
 
 /// <summary>The same job has the same key each time it comes round: "water-018f…".</summary>
 public readonly record struct JobKey(JobSort Sort, Guid About)
@@ -18,6 +18,9 @@ public readonly record struct JobKey(JobSort Sort, Guid About)
 /// <param name="Growing">The names of what's in it.</param>
 /// <param name="Since">When there was first something to look after: its oldest planting, or the day a tree was added. Null when there's nothing.</param>
 public sealed record BedToTend(Guid Id, string Name, IReadOnlyList<string> Growing, int? WaterEveryDays, int? FeedEveryWeeks, DateOnly? Since);
+
+/// <param name="Level">Null when nothing can be worked out, and then there's no job.</param>
+public sealed record BoxToFill(Guid Id, string Name, Level? Level);
 
 /// <param name="Whole">It goes in as a seedling, a clove or a cutting rather than as seed.</param>
 /// <param name="LastStarted">The latest any of it went in.</param>
@@ -36,19 +39,31 @@ public static class JobRules
     private static readonly CultureInfo Here = CultureInfo.GetCultureInfo("en-AU");
 
     /// <param name="ticked">The last day each job was ticked off.</param>
-    public static IReadOnlyList<DueJob> Due(IEnumerable<BedToTend> beds, IEnumerable<PlantToSow> plants, IEnumerable<PlantToPick> plantings, IReadOnlyDictionary<JobKey, DateOnly> ticked, DateOnly today)
+    /// <param name="boxes">Wicking boxes, which aren't watered every so many days.</param>
+    /// <param name="rained">What fell yesterday and today, in millimetres, where that's known.</param>
+    public static IReadOnlyList<DueJob> Due(IEnumerable<BedToTend> beds, IEnumerable<PlantToSow> plants, IEnumerable<PlantToPick> plantings, IReadOnlyDictionary<JobKey, DateOnly> ticked, DateOnly today,
+        IReadOnlyCollection<BoxToFill>? boxes = null, (double? Yesterday, double? Today) rained = default)
     {
         ArgumentNullException.ThrowIfNull(ticked);
         DateOnly? Last(JobKey key) => ticked.TryGetValue(key, out var on) ? on : null;
-        var jobs = plantings.Select(p => Pick(p, Last(new(JobSort.Harvest, p.PlantingId)), today))
+        var wicking = (boxes ?? []).Select(b => b.Id).ToHashSet();
+        var jobs = (boxes ?? []).Select(b => Fill(b, today)).Concat(plantings.Select(p => Pick(p, Last(new(JobSort.Harvest, p.PlantingId)), today)))
             .Concat(plants.Select(p => Sow(p, Last(new(JobSort.Sow, p.Id)), today)))
             .Concat(beds.SelectMany(b => (DueJob?[])
             [
-                Tend(b, JobSort.Water, "Water", b.WaterEveryDays, b.WaterEveryDays, "day", Last(new(JobSort.Water, b.Id)), today),
+                wicking.Contains(b.Id) ? null : Rained(Tend(b, JobSort.Water, "Water", b.WaterEveryDays, b.WaterEveryDays, "day", Last(new(JobSort.Water, b.Id)), today), rained),
                 Tend(b, JobSort.Feed, "Feed", b.FeedEveryWeeks * 7, b.FeedEveryWeeks, "week", Last(new(JobSort.Feed, b.Id)), today),
             ]));
         return [.. jobs.OfType<DueJob>().OrderByDescending(j => j.Pressing)];
     }
+
+    /// <summary>From the day before it's low, or before a hot day it wouldn't see out.</summary>
+    private static DueJob? Fill(BoxToFill box, DateOnly today) => box.Level is { FillBy: { } by } level && by <= today
+        ? new(new(JobSort.Fill, box.Id), $"Fill {box.Name}", $"{Capital(Reservoir.About(level.Left))}, by our estimate{(level.Hot is null ? "" : ". Hot days coming")}", level.Empty) : null;
+
+    /// <summary>Said, and left to them: a shower isn't always enough.</summary>
+    private static DueJob? Rained(DueJob? job, (double? Yesterday, double? Today) rained) =>
+        job is null ? null : rained.Today >= Reservoir.RainThatCounts ? job with { Detail = $"{job.Detail}. About {rained.Today:0} mm of rain today" } : rained.Yesterday >= Reservoir.RainThatCounts ? job with { Detail = $"{job.Detail}. It rained {rained.Yesterday:0} mm yesterday" } : job;
 
     private static DueJob? Pick(PlantToPick p, DateOnly? ticked, DateOnly today)
     {
@@ -95,6 +110,8 @@ public static class JobRules
         -1 => "yesterday",
         _ => day.ToString(day.Year == today.Year || Math.Abs(day.DayNumber - today.DayNumber) < 180 ? "dddd d MMMM" : "d MMMM yyyy", Here),
     };
+
+    private static string Capital(string words) => char.ToUpper(words[0], Here) + words[1..];
 
     /// <summary>In a sentence: "tomatoes" and "snow peas". A name with another capital in it is left as it is: "Thai Basil".</summary>
     public static string Name(string plant, bool first = false) => first || plant.Length < 2 || plant.Skip(1).Any(char.IsUpper) ? plant : char.ToLower(plant[0], Here) + plant[1..];

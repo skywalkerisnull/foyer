@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Potager.Contracts.Garden.V1;
 using Potager.Rules;
 
 namespace Potager.Web;
@@ -20,6 +21,10 @@ internal static class Later
     public static string Day(HttpContext http, string? at, GardenClock clock) =>
         Is(http) && DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var pressed) && pressed < clock.Now ? Api.Rpc.Day(clock.DayOf(pressed)) : "";
 
+    /// <summary>The moment, for what has one. Empty is now, as <see cref="Day"/> has it.</summary>
+    public static string Moment(HttpContext http, string? at, GardenClock clock) =>
+        Is(http) && DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var pressed) && pressed < clock.Now ? pressed.UtcDateTime.ToString("O", CultureInfo.InvariantCulture) : "";
+
     /// <summary>The beds, what's growing and the seed there is, each with a stamp that changes when its page would.</summary>
     public static async Task<IResult> KeepAsync(HttpContext http, PotagerClient api, GardenClock clock, BuildId build, CancellationToken ct)
     {
@@ -28,7 +33,9 @@ internal static class Later
         var everywhere = string.Join('\n', [build.Value, Api.Rpc.Day(clock.Today), clock.Zone.Id, http.Request.Cookies["foyer.theme"], .. PotagerPolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id), .. beds.Select(b => b.Id + b.Name)]);
         var (all, seeds) = (await api.PlantingsAsync(ct: ct), await api.SeedsAsync(ct: ct));
         // A planting's page has every bed's clear spaces.
-        var spaces = string.Concat(beds);
+        var spaces = string.Concat(beds.Select(b => { var its = b.Clone(); its.Water = null; its.Marks.Clear(); return its; }));
+        // A fresh forecast isn't a new page while it says the same.
+        foreach (var water in beds.Select(b => b.Water).OfType<Water>().Where(w => !w.WeatherStale)) water.WeatherAsOf = "";
         // A packet's page has what was sown from it, and every plant to choose from.
         var (sown, plants) = (all.ToLookup(p => p.PacketId), string.Concat(seeds.Count == 0 ? [] : (await api.PlantsAsync(ct)).Select(p => p.Id + p.Name)));
         var saves = all.Where(p => p.FinishedOn.Length == 0).Select(p => new { url = "/potager/plantings/" + p.Id, stamp = Stamp(p + spaces) })

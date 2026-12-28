@@ -39,6 +39,8 @@ enum JobKind {
   JOB_KIND_SOW = 3;
   // Something ready to pick, or about to be.
   JOB_KIND_HARVEST = 4;
+  // A wicking box that's low, or will be tomorrow. Ticking it records a fill, as RecordFill does when nobody looked.
+  JOB_KIND_FILL = 5;
 }
 
 message Job {
@@ -49,7 +51,7 @@ message Job {
   string title = 3;
   // "Every 2 days, last done on Thursday".
   string detail = 4;
-  // The bed, plant or planting it's about, by kind: a bed to water or feed, a plant to sow, a planting to pick.
+  // The bed, plant or planting it's about, by kind: a bed to water, feed or fill, a plant to sow, a planting to pick.
   string about_id = 5;
   // It won't wait: something is ready now, or these are the last weeks to sow it.
   bool pressing = 6;
@@ -57,6 +59,8 @@ message Job {
   string done_by = 7;
   // The day it was ticked off, to give UndoJob. Empty for one still to do.
   string done_on = 8;
+  // Whether the caller may take back the tick. A fill is taken back by whoever recorded it, or with "potager.plan".
+  bool may_undo = 9;
 }
 
 message ListJobsRequest {}
