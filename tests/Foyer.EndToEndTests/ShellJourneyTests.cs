@@ -62,7 +62,10 @@ public class ShellJourneyTests(Services services, Browser browser)
         var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = width, Height = 844 }, ColorScheme = width == 390 ? ColorScheme.Dark : ColorScheme.Light });
         async Task PictureAsync(string name)
         {
-            if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is { Length: > 0 } folder) await page.ScreenshotAsync(new() { Path = Path.Combine(folder, $"around-{name}-{width}.png") });
+            if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is not { Length: > 0 } folder) return;
+            // Until one page has faded into the next, a picture is of the one before.
+            await page.WaitForFunctionAsync("() => !document.getAnimations().some(a => a.effect?.pseudoElement?.startsWith('::view-transition'))");
+            await page.ScreenshotAsync(new() { Path = Path.Combine(folder, $"around-{name}-{width}.png") });
         }
 
         await page.GotoAsync(foyer.Address + "alpha/plan");
@@ -451,8 +454,15 @@ public class ShellJourneyTests(Services services, Browser browser)
         await other.WaitForTimeoutAsync(500);
         Assert.False(await other.EvaluateAsync<bool>(Kept));
         await foyer.StartOneAsync("alpha");
-        await Arrangement.SettleAsync();
-        Assert.True(await other.EvaluateAsync<bool>(Update));
+        // Until the front has heard from Alpha the worker is as it was, so it's asked for again, as the next opening would.
+        var renewed = false;
+        for (var until = DateTime.UtcNow.AddSeconds(15); !renewed && DateTime.UtcNow < until;)
+        {
+            renewed = await other.EvaluateAsync<bool>(Update);
+            if (!renewed) await Task.Delay(300, TestContext.Current.CancellationToken);
+        }
+
+        Assert.True(renewed);
         await other.EvaluateAsync(Save);
         await other.WaitForFunctionAsync(Kept);
 

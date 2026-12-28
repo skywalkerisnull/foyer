@@ -114,6 +114,33 @@ public class PartsMatrixTests(Services services)
         await CheckAsync(await foyer.SignInAsync("child-robin"), false, only == "alpha" ? "on" : "off", only == "beta" ? "on" : "off", $"split {split}, {only} alone");
     }
 
+    /// <summary>The refused page has no more of the part round it than in it.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Someone_not_let_in_gets_nothing_a_part_puts_round_its_pages(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var (alex, robin, api) = (await foyer.SignInAsync("alex"), await foyer.SignInAsync("child-robin"), await foyer.ApiAsync("parent"));
+        string[] round = ["class=\"above\"", "Dinner at six", "class=\"beside\"", "The kitchen", "href=\"/alpha/soon\""];
+        async Task<(HttpStatusCode Status, string[] Has)> GetAsync(HttpClient who, string path)
+        {
+            using var page = await who.GetAsync(path, TestContext.Current.CancellationToken);
+            var text = await page.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+            return (page.StatusCode, [.. round.Where(text.Contains)]);
+        }
+
+        Assert.Equal(round, (await GetAsync(robin, "/alpha/plan")).Has);
+        (await api.PutAsJsonAsync("/v1/parts/alpha", new { on = true, adultsOnly = true }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        foreach (var path in new[] { "/alpha/plan", "/alpha/soon", "/alpha/plan/menu", "/alpha/nothing-like-this" })
+        {
+            var (status, has) = await GetAsync(robin, path);
+            Assert.Equal(HttpStatusCode.NotFound, status);
+            Assert.Empty(has);
+        }
+
+        Assert.Equal(round, (await GetAsync(alex, "/alpha/plan")).Has);
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task What_a_part_puts_round_its_pages_cant_take_them_down(bool split)
     {
