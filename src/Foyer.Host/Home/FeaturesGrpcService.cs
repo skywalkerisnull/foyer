@@ -69,7 +69,7 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsRe
         var contract = new Contract
         {
             Id = feature.Id, Part = part, Title = feature.Title, Description = feature.Description, On = on, UsuallyOn = usual, ForEach = feature.ForEach,
-            ChangedBy = row.ChangedBy ?? "", ChangedAt = row.ChangedAt?.ToTimestamp(),
+            ChangedBy = row.ChangedBy ?? "", ChangedAt = row.ChangedAt?.ToTimestamp(), Fixed = reader.Work(setting, Whom.Home).Locked is not null,
         };
         if (!feature.ForEach) return contract;
         (contract.Noun, contract.SubjectsUnavailable) = (subjects?.Noun ?? "", subjects is null);

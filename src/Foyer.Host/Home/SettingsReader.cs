@@ -71,6 +71,9 @@ internal sealed class SettingsReader : ISettings
             : Work(from, declared[setting.Id], person, whom.Subject ?? "", null, whom.IsPlatform);
     }
 
+    /// <summary>The home's as it would be if Foyer started now.</summary>
+    public Worked WorkNext(Setting setting) => Work(kept, Declared(setting.Id), null, "", null, false);
+
     /// <summary>For someone who isn't here, by who they are.</summary>
     public Worked Work(Setting setting, Guid person) => Work(InUse(Declared(setting.Id)), declared[setting.Id], person, "", null, false);
 
