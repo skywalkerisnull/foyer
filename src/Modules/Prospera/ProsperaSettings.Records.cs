@@ -68,8 +68,8 @@ internal static partial class ProsperaSettings
     // Assistants
 
     /// <summary>What someone agreed to has its end written down with it, so no change reaches it.</summary>
-    public static readonly Setting<int> AgreementLasts = Homes(Setting.Number("prospera.agreement_lasts", "Prospera:AgreementLasts", "Leave for AI assistants lasts",
-        "Then each person is asked again. Leave somebody has given already ends when they were told it would.", 90, 1, 365)) with { Measure = "days", Group = Assistants };
+    public static readonly Setting<int> AgreementLasts = Homes(Setting.Number("prospera.agreement_lasts", "Prospera:AgreementLasts", "Ask again about AI assistants after",
+        "Each person's yes to them lasts this long. One that's been given already ends when that person was told it would.", 90, 1, 365)) with { Measure = "days", Group = Assistants };
 
     // Starting again
 
