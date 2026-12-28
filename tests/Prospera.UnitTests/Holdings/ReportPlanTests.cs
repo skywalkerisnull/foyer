@@ -187,8 +187,12 @@ public sealed class ReportPlanTests
         Assert.Equal((0L, true, true), (share.Plan.OutByE8, share.CanComeIn, share.NeedsYes));
         Assert.Equal(typed.Id, Assert.Single(share.Plan.NotInReport).Id);
 
-        // Not one from before the report's trades, nor what another report brought, nor units that another account here got or sent.
-        Assert.Empty(Only(110, Entry(HoldingEntryKind.Buy, new(2026, 12, 4), 10, 500_00)).Plan.NotInReport);
+        // Before the report's trades too, when it is within a week of one just like it.
+        Assert.Single(Only(110, Entry(HoldingEntryKind.Buy, new(2026, 12, 4), 10, 500_00)).Plan.NotInReport);
+
+        // Not another from before them, nor what another report brought, nor units that another account here got or sent.
+        Assert.Empty(Only(110, Entry(HoldingEntryKind.Buy, new(2026, 12, 4), 11, 500_00)).Plan.NotInReport);
+        Assert.Empty(Only(110, Entry(HoldingEntryKind.Buy, new(2026, 12, 2), 10, 500_00)).Plan.NotInReport);
         Assert.Empty(Only(110, Entry(HoldingEntryKind.Buy, new(2026, 12, 12), 10, 500_00, report: Report)).Plan.NotInReport);
         Assert.Empty(Only(110, Entry(HoldingEntryKind.TransferOut, new(2026, 12, 12), 10, 0, other: Other)).Plan.NotInReport);
         // Nothing new comes in, so there is nothing to ask.
@@ -247,8 +251,8 @@ public sealed class ReportPlanTests
                     var code = share.Plan.Code;
                     if (!typed && turn == 0) Assert.True(share is { CanComeIn: true, NeedsYes: false }, $"round {round}: {share.Plan.OutByE8}, {share.Plan.Problem}");
                     if (share.Plan.NotInReport.Count > 0) asked++;
-                    // One that slipped out of the report's time can't be told from one that it has no reason to have.
-                    if (slips.Exists(s => s.Trade.Code == code && (Number(s.Entry.Date) > to != Number(s.Trade.Date) > to || (shown.Contains(s.Trade) && (s.Entry.Date < shown[0].Date || s.Entry.Date > report.LastDay)))))
+                    // One the report doesn't have, that slipped over its last day: nothing here could tell.
+                    if (slips.Exists(s => s.Trade.Code == code && Number(s.Entry.Date) > to != Number(s.Trade.Date) > to && !shown.Contains(s.Trade)))
                     {
                         good[code] = false;
                         continue;

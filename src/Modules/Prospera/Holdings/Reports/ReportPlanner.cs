@@ -40,6 +40,9 @@ internal sealed record SecurityPlan(
 /// <summary>Works out what a report adds to what is here, one security at a time. Changes nothing.</summary>
 internal static class ReportPlanner
 {
+    /// <summary>How far off a day somebody typed may be and still be asked about, outside the report's own time.</summary>
+    private const int DaysOff = 7;
+
     /// <param name="held">What the report has of it; null when its holdings sheet doesn't.</param>
     /// <param name="hasHoldings">Whether the report has a sheet of holdings, so that one that isn't on it is held no more.</param>
     /// <param name="here">Every entry of the security in this account.</param>
@@ -97,9 +100,12 @@ internal static class ReportPlanner
         {
             Repeats = repeats, OwnedLater = entries.Count == 0 ? null : here.Where(e => e.Kind == HoldingEntryKind.AlreadyOwn && e.Date > entries[0].Date).Select(e => (DateOnly?)e.Date).Min(),
             // What is still left stands for no row, and isn't like one either.
-            NotInReport = entries.Count == 0 || typed is null ? [] : [.. left.Where(e => typed.Contains(e.Id) && Movement.Choices.Contains(e.Kind) && e.Date >= firstTrade && e.Date <= asAt)],
+            NotInReport = entries.Count == 0 || typed is null ? [] : [.. left.Where(e => typed.Contains(e.Id) && Movement.Choices.Contains(e.Kind) && ((e.Date >= firstTrade && e.Date <= asAt) || entries.Exists(n => IsNear(n, e))))],
             ChangesNewer = newest > asAt && entries.Sum(Change) != 0,
         };
+
+        // Outside the report's time it has no reason to have one, unless one much like it comes in.
+        static bool IsNear(HoldingEntryEntity one, HoldingEntryEntity other) => one.Kind == other.Kind && one.UnitsE8 == other.UnitsE8 && Math.Abs(one.Date.DayNumber - other.Date.DayNumber) <= DaysOff;
 
         void Pair(Func<HoldingEntryEntity, HoldingEntryEntity?> find, Action<HoldingEntryEntity, HoldingEntryEntity> found)
         {
