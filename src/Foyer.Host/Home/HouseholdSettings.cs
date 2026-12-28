@@ -261,7 +261,8 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         while (await read.ReadAsync(ct)) said[read.GetString(0)] = new(read.IsDBNull(1) ? null : read.GetString(1), null, read.IsDBNull(2) ? null : read.GetString(2), read.IsDBNull(3) ? null : read.GetFieldValue<DateTimeOffset>(3));
         foreach (var setting in modules.Settings.Select(s => s.Setting))
         {
-            if (reader.Files(setting.Id) is not null) said[setting.Id] = (said.GetValueOrDefault(setting.Id) ?? new(null, null, null, null)) with { Usual = UsualOf(setting) };
+            // One without a key is in no file, so nothing is written down for it that would say its part has started.
+            if (setting.Key is null || reader.Files(setting.Id) is not null) said[setting.Id] = (said.GetValueOrDefault(setting.Id) ?? new(null, null, null, null)) with { Usual = UsualOf(setting) };
         }
 
         return said;

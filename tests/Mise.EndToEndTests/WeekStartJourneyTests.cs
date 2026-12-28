@@ -90,8 +90,8 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
     private static ILocator Item(IPage page, string name) => page.Locator("#shopping-items .shopping-item", new() { HasText = name });
 
-    /// <summary>The plan's last tile is the last day of its week.</summary>
-    private static Task WeekEndsAsync(IPage page, DateOnly start) => Expect(page.Locator(".week-tiles .tile").Last).ToHaveAttributeAsync("data-date", Text(start.AddDays(6)));
+    // By the board, which has all seven days and is in the page at any width: a phone's tiles leave out today.
+    private static Task WeekEndsAsync(IPage page, DateOnly start) => Expect(page.Locator(".board [data-date]").Last).ToHaveAttributeAsync("data-date", Text(start.AddDays(6)));
 
     /// <summary>As it is in light and in dark: nothing runs off the side, and a picture of each.</summary>
     private static async Task LooksRightAsync(IPage page, string name)
@@ -155,7 +155,7 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await LooksRightAsync(page, "changed" + shot);
         await page.GotoAsync(fixture.BaseUrl + "/mise/plan");
         await WeekEndsAsync(page, thisMonday);
-        await Expect(PlanUi.Tile(page, PlanUi.Today())).ToContainTextAsync(title);
+        await TonightIsAsync(page, title);
         await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(monday)}?view=all");
         await Expect(Item(page, onion)).ToHaveClassAsync(new Regex("checked")); // the list moved whole, with its tick
         await page.GotoAsync(fixture.BaseUrl + "/settings");
@@ -221,13 +221,15 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await phone.GotoAsync(fixture.BaseUrl + "/mise/plan");
         await Expect(phone.Locator("#offline-bar")).ToContainTextAsync("You're offline.");
         await WeekEndsAsync(phone, thisMonday);
-        await Expect(PlanUi.Tile(phone, PlanUi.Today())).ToContainTextAsync(title);
+        await TonightIsAsync(phone, title);
         await PlanUi.ShotAsync(phone, "week-offline-plan");
         // Any day of the week finds its list, whichever day an old link names.
         await phone.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(monday.AddDays(4))}");
         await Expect(Item(phone, mince).GetByRole(AriaRole.Checkbox)).ToHaveAttributeAsync("aria-checked", "true");
         await PlanUi.ShotAsync(phone, "week-offline-list");
     }
+
+    private static Task TonightIsAsync(IPage page, string title) => Expect(page.Locator($".board [data-date='{PlanUi.Today()}']", new() { HasText = title })).ToHaveCountAsync(1);
 
     private Task AwayAsync(IPage page) => page.Context.AddCookiesAsync([new() { Name = "test-away", Value = "1", Url = fixture.BaseUrl }]);
 

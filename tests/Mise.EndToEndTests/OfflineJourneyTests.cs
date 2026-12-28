@@ -312,7 +312,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
         await StorageGoesAsync(page, storage);
 
-        foreach (var (path, title) in new[] { ("/mise/recipes", "Recipes"), ("/mise/pantry", "Pantry"), ("/mise/recipes", "Recipes") })
+        foreach (var (path, title) in new[] { ("/mise/recipes", "Recipes"), ("/mise/pantry", "What we have"), ("/mise/recipes", "Recipes") })
         {
             var answer = await page.GotoAsync(fixture.BaseUrl + path, new() { Timeout = 10_000 });
             Assert.True(answer!.FromServiceWorker);
@@ -332,9 +332,9 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
     {
         var page = await SignInAsync();
         await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
-        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes");
-        // Kept under its whole address and no other.
-        var script = (await page.Locator("script[src*='/cook-live.js?v=']").GetAttributeAsync("src"))!;
+        await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
+        // Kept as this page asked for it: it isn't one of those the worker fetches by its plain name.
+        var script = (await page.Locator("script[src*='/signalr.min.js?v=']").GetAttributeAsync("src"))!;
         await page.WaitForFunctionAsync("async (file) => !!(await caches.match(file))", script);
         await StorageGoesAsync(page, storage);
 
