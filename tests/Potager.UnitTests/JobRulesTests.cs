@@ -49,7 +49,7 @@ public class JobRulesTests
     [Fact]
     public void Boxes_to_fill_are_one_thing_that_changes_only_when_one_joins_or_runs_out()
     {
-        static Job Box(int n, int low, int? empty = null) => new() { Kind = JobKind.Fill, Title = $"Fill Box {n}", Detail = "Low", AboutId = $"{n}", Pressing = empty is not null, DueFrom = Today.AddDays(low).ToString("yyyy-MM-dd", null), WorseFrom = empty is { } e ? Today.AddDays(e).ToString("yyyy-MM-dd", null) : "" };
+        static Job Box(int n, int low, int? empty = null) => new() { Kind = JobKind.Fill, Title = $"Fill Box {n}", Detail = "Low", AboutId = $"{n}", Pressing = empty is not null, DueFrom = Today.AddDays(low).ToString("yyyy-MM-dd", null), WorseFrom = empty is { } e ? $"2030-01-1{e}T02:00:00Z" : "" };
         static AttentionItem Of(params Job[] jobs) => Potager.Web.GardenAttention.Fill(jobs);
         var one = Of(Box(1, -2));
         Assert.Equal(("Fill Box 1", "Low", "/potager/beds/1", "boxes"), (one.Title, one.Detail, one.Path, one.About));
@@ -64,9 +64,10 @@ public class JobRulesTests
 
         // Its first day is kept, and is today until it has been.
         Level level = new(0, Today, Today, null, null, null, false, false);
-        DueJob Due(DateOnly? low, DateOnly? empty) => Assert.Single(JobRules.Due([], [], [], new Dictionary<JobKey, DateOnly>(), Today, [new(Id, "Box 1", level, LowFrom: low, EmptyFrom: empty)]));
-        Assert.Equal((Today, Today), (Due(null, null).From, Due(null, null).WorseFrom));
-        Assert.Equal((Today.AddDays(-3), Today.AddDays(-1)), (Due(Today.AddDays(-3), Today.AddDays(-1)).From, Due(Today.AddDays(-3), Today.AddDays(-1)).WorseFrom));
+        DueJob Due(DateOnly? low, DateTimeOffset? empty) => Assert.Single(JobRules.Due([], [], [], new Dictionary<JobKey, DateOnly>(), Today, [new(Id, "Box 1", level, LowFrom: low, EmptyFrom: empty)]));
+        Assert.Equal((Today, null), (Due(null, null).From, Due(null, null).WorseFrom));
+        var ran = new DateTimeOffset(2030, 1, 9, 2, 0, 0, TimeSpan.Zero);
+        Assert.Equal((Today.AddDays(-3), ran), (Due(Today.AddDays(-3), ran).From, Due(Today.AddDays(-3), ran).WorseFrom));
     }
 
     [Fact]

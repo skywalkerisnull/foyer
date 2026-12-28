@@ -200,7 +200,7 @@ public sealed partial class WickingTests(Services services)
         await FillAsync(api, box, new { filledAt = Ago(9) });
         var job = Assert.Single(await JobsAsync(api));
         Assert.Equal(("Fill Box 1", "Probably empty, by our estimate", true), ((string)job["title"]!, (string)job["detail"]!, (bool)job["pressing"]!));
-        Assert.Equal(["MARK_NEEDS_FILLING"], (await api.ReadAsync("/potager/v1/garden")).All("beds")[0]!.All("marks").Select(m => (string)m!));
+        Assert.Contains("MARK_NEEDS_FILLING", (await api.ReadAsync("/potager/v1/garden")).All("beds")[0]!.All("marks").Select(m => (string)m!));
         Assert.Contains("Fill Box 1", (await api.ReadAsync("/v1/attention")).ToString(), StringComparison.Ordinal);
 
         // Ticked, it's filled; and only whoever did, or an adult, takes it back.

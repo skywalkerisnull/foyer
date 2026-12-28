@@ -145,7 +145,7 @@ public class GardenApiTests(Services services)
         foreach (var (method, path) in new[]
         {
             (HttpMethod.Post, "beds"), (HttpMethod.Put, "beds/" + bed), (HttpMethod.Delete, "beds/" + bed), (HttpMethod.Post, "plants"), (HttpMethod.Put, "plants/" + plant), (HttpMethod.Delete, "plants/" + plant),
-            (HttpMethod.Post, "plantings"), (HttpMethod.Put, "plantings/" + bed), (HttpMethod.Delete, "plantings/" + bed), (HttpMethod.Post, $"plantings/{bed}:finish"), (HttpMethod.Put, "garden"), (HttpMethod.Post, $"beds/{bed}:place"), (HttpMethod.Post, $"garden/moves/{bed}:undo"),
+            (HttpMethod.Post, "plantings"), (HttpMethod.Put, "plantings/" + bed), (HttpMethod.Delete, "plantings/" + bed), (HttpMethod.Post, $"plantings/{bed}:finish"), (HttpMethod.Post, "areas"), (HttpMethod.Put, "areas/" + bed), (HttpMethod.Delete, "areas/" + bed), (HttpMethod.Post, $"beds/{bed}:place"), (HttpMethod.Post, $"garden/moves/{bed}:undo"),
         })
         {
             using var ask = new HttpRequestMessage(method, "/potager/v1/" + path) { Content = method == HttpMethod.Delete ? null : JsonContent.Create(new { name = "x" }) };

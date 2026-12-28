@@ -66,7 +66,7 @@ message Job {
   string done_on = 9;
   // Whether the caller may take back the tick. A fill is taken back by whoever recorded it, or with "potager.plan".
   bool may_undo = 10;
-  // For a box to fill: the day it was first probably empty. The same for as long as it waits, and empty while it's only low.
+  // For a box to fill: when it was first seen to be probably empty, RFC 3339 in UTC. The same for as long as it waits, and empty while it's only low.
   string worse_from = 11;
 }
 

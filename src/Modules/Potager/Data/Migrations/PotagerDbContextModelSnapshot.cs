@@ -217,8 +217,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("bed_id");
 
-                b.Property<DateOnly?>("EmptyFrom")
-                    .HasColumnType("date")
+                b.Property<DateTimeOffset?>("EmptyFrom")
+                    .HasColumnType("timestamp with time zone")
                     .HasColumnName("empty_from");
 
                 b.Property<decimal?>("ExpectedLeft")

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -102,6 +103,6 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         _ => await db.Plantings.Where(p => p.Id == key.About).Select(p => p.Plant.Name).FirstOrDefaultAsync(ct) is { } picked ? "Pick " + JobRules.Name(picked) : null,
     };
 
-    private static Job ToContract(JobKey key, string title, string detail, bool pressing, DateOnly? from = null, DateOnly? worse = null) =>
-        new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing, DueFrom = from.Day(), WorseFrom = worse.Day() };
+    private static Job ToContract(JobKey key, string title, string detail, bool pressing, DateOnly? from = null, DateTimeOffset? worse = null) =>
+        new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing, DueFrom = from.Day(), WorseFrom = worse?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture) ?? "" };
 }

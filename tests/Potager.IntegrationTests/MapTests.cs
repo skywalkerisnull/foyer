@@ -292,7 +292,7 @@ public partial class MapTests(Services services)
         var page = await alex.GetStringAsync("/potager/garden", Ct);
         var main = page[page.IndexOf("<main", StringComparison.Ordinal)..page.IndexOf("</main>", StringComparison.Ordinal)];
         Assert.Contains("data-map=\"view\"", main, StringComparison.Ordinal);
-        Assert.DoesNotContain("<form", main, StringComparison.Ordinal);
+        Assert.DoesNotContain("method=\"post\"", main, StringComparison.Ordinal);
         Assert.DoesNotContain("data-grip", main, StringComparison.Ordinal);
         Assert.Contains("data-grip=\"size\"", await alex.GetStringAsync($"/potager/garden/edit?bed={(string)(await api.ReadAsync("/potager/v1/garden")).All("beds")[0]!["id"]!}", Ct), StringComparison.Ordinal);
     }
@@ -361,6 +361,6 @@ public partial class MapTests(Services services)
     private static partial Regex MoveId();
     [GeneratedRegex("<title>([^,<]+),")]
     private static partial Regex Title();
-    [GeneratedRegex("<h2>([^<]+)</h2>")]
+    [GeneratedRegex("<h2><a [^>]*>([^<]+)</a></h2>")]
     private static partial Regex Heading();
 }

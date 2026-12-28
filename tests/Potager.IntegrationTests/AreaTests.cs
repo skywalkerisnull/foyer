@@ -107,10 +107,10 @@ public partial class AreaTests(Services services)
         using (var kept = new HttpRequestMessage(HttpMethod.Get, "/potager/garden/" + patio) { Headers = { { "Sec-Fetch-Dest", "empty" } } }) (await alex.SendAsync(kept, Ct)).EnsureSuccessStatusCode();
         Assert.Equal("Back yard", await ShownAsync("garden"));
         var page = await alex.GetStringAsync("/potager/garden/" + patio, Ct);
-        Assert.Contains(">Box 2</h2>", page, StringComparison.Ordinal);
-        Assert.DoesNotContain(">Box 1</h2>", page, StringComparison.Ordinal);
+        Assert.Contains(">Box 2</a></h2>", page, StringComparison.Ordinal);
+        Assert.DoesNotContain(">Box 1</a></h2>", page, StringComparison.Ordinal);
         // What isn't on a map can go on any.
-        Assert.Contains(">Trough</h2>", page, StringComparison.Ordinal);
+        Assert.Contains(">Trough</a></h2>", page, StringComparison.Ordinal);
         Assert.Equal("Patio", await ShownAsync("garden"));
         Assert.Equal("Patio", await ShownAsync("garden/edit"));
         Assert.Equal(["/potager/garden/" + yard, "/potager/garden/" + patio], (await alex.ReadAsync("/potager/offline/data")).All("saves").Select(s => (string)s!["url"]!).Where(u => u.Contains("/garden/", StringComparison.Ordinal)));

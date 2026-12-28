@@ -46,13 +46,13 @@ public sealed class GardenInUseTests(Services services)
         Assert.Equal(0, (int?)bed["reservoirLitres"] ?? 0);
         var beans = (await api.ReadAsync("/potager/v1/plantings")).All("plantings").Single(p => (string)p!["id"]! == growing.ToString())!;
         Assert.Equal(("Back fence", "North end"), ((string)beans["bedName"]!, (string)beans["note"]!));
-        var was = Assert.Single((await api.ReadAsync("/potager/v1/harvests")).All("harvests"))!;
+        var was = Assert.Single((await api.ReadAsync("/potager/v1/harvests?on=" + Garden.Day(-90))).All("harvests"))!;
         Assert.Equal((2.5, "Sam"), ((double)was["amount"]!, (string)was["pickedBy"]!));
         // Watered yesterday, every two days; the pot has nothing in it.
         Assert.Equal(["JOB_KIND_HARVEST"], (await api.ReadAsync("/potager/v1/jobs")).All("jobs").Where(j => (string)j!["kind"]! != "JOB_KIND_SOW").Select(j => (string)j!["kind"]!));
 
         using var alex = await foyer.SignInAsync("alex");
-        foreach (var path in (string[])["garden", "garden/edit", "jobs", "seeds", "plants", "harvests", "beds/" + fence, "beds/" + pot, "beds/" + lemon, "plantings/" + growing, "plantings/" + gone])
+        foreach (var path in (string[])["garden", "garden/setup", "jobs", "seeds", "plants", "harvests", "beds/" + fence, "beds/" + pot, "beds/" + lemon, "plantings/" + growing, "plantings/" + gone])
             Assert.Equal((path, HttpStatusCode.OK), (path, (await alex.GetAsync("/potager/" + path, ct)).StatusCode));
 
         // And it goes on: a box now, with the season it has had.

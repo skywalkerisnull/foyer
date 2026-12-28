@@ -14,7 +14,7 @@ public sealed partial class PlaceTests(Services services)
     private static object Part(int x, int y, int wide, int @long) => new { xCm = x, yCm = y, widthCm = wide, lengthCm = @long };
     private static Task<string> BoxAsync(HttpClient api, string name = "Box 1") => api.BedAsync(also: new { name, kind = "BED_KIND_RAISED", widthCm = 240, lengthCm = 120 });
     private static async Task<JsonNode> PlantAsync(HttpClient api, string bed, string plant, object? area = null, int count = 0) =>
-        await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync(plant), bedId = bed, area, count });
+        await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync(plant), bedId = bed, patch = area, count });
     [GeneratedRegex("<form.*?</form>", RegexOptions.Singleline)] private static partial Regex Forms();
     [GeneratedRegex("<input[^>]*>|<select[^>]*>.*?</select>|<textarea[^>]*>[^<]*", RegexOptions.Singleline)] private static partial Regex Boxes();
     [GeneratedRegex(" name=\"([^\"]*)\"")] private static partial Regex Name();
@@ -73,7 +73,7 @@ public sealed partial class PlaceTests(Services services)
         await using var foyer = await Garden.StartAsync(services, false);
         using var api = await foyer.ApiAsync("parent");
         var bed = await api.BedAsync(also: new { name = "Paddock", widthCm = 5000, lengthCm = 5000 });
-        var carrots = await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync("Carrots"), bedId = bed, area = Part(0, 0, 5000, 5000), spacingCm = 5 });
+        var carrots = await api.AddAsync("/potager/v1/plantings", new { plantId = await api.PlantAsync("Carrots"), bedId = bed, patch = Part(0, 0, 5000, 5000), spacingCm = 5 });
         Assert.Equal(0, (int)carrots["count"]!);
         carrots["note"] = "Too many";
         using var saved = await api.PutAsJsonAsync("/potager/v1/plantings/" + (string)carrots["id"]!, carrots, Ct);
@@ -98,7 +98,7 @@ public sealed partial class PlaceTests(Services services)
             using var ask = new HttpRequestMessage(HttpMethod.Post, "/potager/plantings/new") { Content = new FormUrlEncodedContent(form) };
             if (later) ask.Headers.Add("X-Foyer-Change", Guid.NewGuid().ToString());
             using var answer = await alex.SendAsync(ask, Ct);
-            return answer.StatusCode == HttpStatusCode.Redirect ? answer.Headers.Location!.ToString() : await answer.Content.ReadAsStringAsync(Ct);
+            return answer.StatusCode == HttpStatusCode.Redirect ? new Uri(foyer.Address, answer.Headers.Location!).AbsolutePath : await answer.Content.ReadAsStringAsync(Ct);
         }
 
         // At once, there's someone to ask.
@@ -185,10 +185,10 @@ public sealed partial class PlaceTests(Services services)
         var bed = await BoxAsync(api);
         var packet = (string)(await api.AddAsync("/potager/v1/seed-packets:add", new { packets = new[] { new { plantName = "Basil", spacingCm = 40, rowSpacingCm = 60 } } })).All("packets")[0]!["id"]!;
         async Task<(int Count, int Apart)> SowAsync(object planting) => await api.AddAsync("/potager/v1/plantings", planting) is var p ? ((int?)p["count"] ?? 0, (int?)p["spacingCm"] ?? 0) : default;
-        Assert.Equal((18, 40), await SowAsync(new { packetId = packet, bedId = bed, area = Part(0, 0, 240, 120) }));
-        Assert.Equal((12, 40), await SowAsync(new { packetId = packet, bedId = bed, area = Part(0, 0, 240, 120), layout = "LAYOUT_ROWS" }));
+        Assert.Equal((18, 40), await SowAsync(new { packetId = packet, bedId = bed, patch = Part(0, 0, 240, 120) }));
+        Assert.Equal((12, 40), await SowAsync(new { packetId = packet, bedId = bed, patch = Part(0, 0, 240, 120), layout = "LAYOUT_ROWS" }));
         // What someone says is right, and with no place there's nothing to work it out from.
-        Assert.Equal((5, 30), await SowAsync(new { packetId = packet, bedId = bed, area = Part(0, 0, 240, 120), count = 5, spacingCm = 30 }));
+        Assert.Equal((5, 30), await SowAsync(new { packetId = packet, bedId = bed, patch = Part(0, 0, 240, 120), count = 5, spacingCm = 30 }));
         Assert.Equal((0, 0), await SowAsync(new { packetId = packet, bedId = bed }));
         // All of a round pot is one place.
         var pot = await api.BedAsync(also: new { name = "Pot", kind = "BED_KIND_POT", widthCm = 80 });

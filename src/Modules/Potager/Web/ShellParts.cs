@@ -69,7 +69,7 @@ internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IA
         var (names, empty) = (Names(jobs), Names(jobs.Where(j => j.Pressing)));
         return new(FillNotices.Title(names),
             jobs.Count == 1 ? jobs[0].Detail : empty.Count > 0 ? $"{JobRules.List(empty)} {(empty.Count == 1 ? "is" : "are")} probably empty, by our estimate" : $"{JobRules.List(names)}, by our estimate",
-            jobs.Count == 1 ? Do(jobs[0]) : "/potager/jobs", "Fill", FillNotices.Occasion(jobs.Select(j => (Day(j.DueFrom), j.WorseFrom.Length == 0 ? (DateOnly?)null : Day(j.WorseFrom)))), FillNotices.About);
+            jobs.Count == 1 ? Do(jobs[0]) : "/potager/jobs", "Fill", FillNotices.Occasion(jobs.Select(j => (Day(j.DueFrom), j.WorseFrom.Length == 0 ? (DateTimeOffset?)null : DateTimeOffset.Parse(j.WorseFrom, CultureInfo.InvariantCulture)))), FillNotices.About);
     }
 
     /// <summary>What's ready is worse left. What's to sow is only here in its last weeks: it's late already.</summary>

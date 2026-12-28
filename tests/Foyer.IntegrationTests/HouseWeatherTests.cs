@@ -217,7 +217,7 @@ public sealed class HouseWeatherTests(Services services)
         await FetchAsync(foyer, "failures = 1");
         var weather = await ReadAsync(alex);
         Assert.Equal("weather.home's forecast isn't for now: it may have stopped.", weather.GetProperty("trouble").GetString());
-        Assert.DoesNotContain(weather.GetProperty("hours").EnumerateArray(), h => h.GetProperty("temperatureC") is { ValueKind: JsonValueKind.Number } t && t.GetDouble() == 40);
+        Assert.DoesNotContain(weather.GetProperty("hours").EnumerateArray(), h => h.TryGetProperty("temperatureC", out var t) && t.GetDouble() == 40);
     }
 
     [Fact]

@@ -23,7 +23,8 @@ public partial class TogetherTests(Services services)
     {
         var page = await browser.GetStringAsync(path, Ct);
         var form = Forms().Matches(page).Select(m => m.Value).Single(f => f.Contains($"value=\"{handler}\"", StringComparison.Ordinal));
-        return Inputs().Matches(form).Select(i => (Name: Name().Match(i.Value).Groups[1].Value, Value: WebUtility.HtmlDecode(Value().Match(i.Value).Groups[1].Value)))
+        // A box that isn't ticked isn't sent.
+        return Inputs().Matches(form).Where(i => !i.Value.Contains("type=\"checkbox\"", StringComparison.Ordinal) || i.Value.Contains(" checked", StringComparison.Ordinal)).Select(i => (Name: Name().Match(i.Value).Groups[1].Value, Value: WebUtility.HtmlDecode(Value().Match(i.Value).Groups[1].Value)))
             .Where(i => i.Name.Length > 0).GroupBy(i => i.Name).ToDictionary(g => g.Key, g => g.First().Value);
     }
 

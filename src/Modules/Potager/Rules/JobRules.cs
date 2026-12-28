@@ -23,7 +23,7 @@ public sealed record BedToTend(Guid Id, string Name, IReadOnlyList<string> Growi
 /// <param name="Level">Null when nothing can be worked out, and then there's no job.</param>
 /// <param name="LowFrom">When it was first seen to need filling; null when it hasn't been until now.</param>
 /// <param name="EmptyFrom">When it was first probably empty.</param>
-public sealed record BoxToFill(Guid Id, string Name, Level? Level, string Area = "", bool NeverFilled = false, DateOnly? LowFrom = null, DateOnly? EmptyFrom = null);
+public sealed record BoxToFill(Guid Id, string Name, Level? Level, string Area = "", bool NeverFilled = false, DateOnly? LowFrom = null, DateTimeOffset? EmptyFrom = null);
 
 /// <param name="Whole">It goes in as a seedling, a clove or a cutting rather than as seed.</param>
 /// <param name="LastStarted">The latest any of it went in.</param>
@@ -32,8 +32,8 @@ public sealed record PlantToSow(Guid Id, string Name, bool Whole, SowingWindow? 
 public sealed record PlantToPick(Guid PlantingId, string Name, string? Bed, DateOnly? ReadyOn, DateOnly? LastPicked, string Area = "");
 
 /// <param name="From">The first day of this time round. It stays while the job waits, and is another when it comes round again.</param>
-/// <param name="WorseFrom">For a box to fill, the first day it was probably empty.</param>
-public sealed record DueJob(JobKey Key, string Title, string Detail, bool Pressing, DateOnly From, DateOnly? WorseFrom = null);
+/// <param name="WorseFrom">For a box to fill, when it was first seen to be probably empty.</param>
+public sealed record DueJob(JobKey Key, string Title, string Detail, bool Pressing, DateOnly From, DateTimeOffset? WorseFrom = null);
 
 /// <summary>
 /// What there is to do today, worked out from the garden each time it's asked for. Nothing is stored but the ticks, so a job can't be left over
@@ -70,7 +70,7 @@ public static class JobRules
 
     /// <summary>From the day before it's low, or before a hot day it wouldn't see out.</summary>
     private static DueJob? Fill(BoxToFill box, DateOnly today) => box.Level is { FillBy: { } by } level && by <= today
-        ? new(new(JobSort.Fill, box.Id), Fills + box.Name, $"{(box.Area.Length == 0 ? "" : box.Area + ". ")}{Capital(Reservoir.About(level.Left))}, by our estimate{(level.Hot is null ? "" : ". Hot days coming")}", level.Empty, box.LowFrom ?? today, box.EmptyFrom ?? (level.Empty ? today : null)) : null;
+        ? new(new(JobSort.Fill, box.Id), Fills + box.Name, $"{(box.Area.Length == 0 ? "" : box.Area + ". ")}{Capital(Reservoir.About(level.Left))}, by our estimate{(level.Hot is null ? "" : ". Hot days coming")}", level.Empty, box.LowFrom ?? today, box.EmptyFrom) : null;
 
     /// <summary>Said, and left to them: a shower isn't always enough.</summary>
     private static DueJob? Rained(DueJob? job, (double? Yesterday, double? Today) rained) =>

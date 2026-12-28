@@ -17,10 +17,10 @@ public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenC
     public const string About = "boxes";
 
     /// <summary>Another when one more needs filling and when one more is probably empty, so whoever cleared it sees it again then, and not each day.</summary>
-    public static string Occasion(IEnumerable<(DateOnly From, DateOnly? WorseFrom)> boxes)
+    public static string Occasion(IEnumerable<(DateOnly From, DateTimeOffset? WorseFrom)> boxes)
     {
         var all = boxes.ToList();
-        return all.Max(b => b.From).Day() + (all.Max(b => b.WorseFrom) is { } empty ? $" empty {empty.Day()}" : "");
+        return all.Max(b => b.From).Day() + (all.Max(b => b.WorseFrom) is { } empty ? $" empty {empty.ToUnixTimeMilliseconds()}" : "");
     }
 
     public static string Title(IReadOnlyList<string> names) => JobRules.Fills + (names.Count > 3 ? $"{names.Count} wicking boxes" : JobRules.List(names));
@@ -76,7 +76,7 @@ public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenC
         return sent;
     }
 
-    /// <summary>Keeps the day each was first low and first empty, for as long as it isn't well again. True when one is.</summary>
+    /// <summary>Keeps when each was first low and first empty, for as long as it isn't well again. True when one is.</summary>
     private async Task<bool> MarkAsync(IReadOnlyList<BoxNow> all, DateOnly today, CancellationToken ct)
     {
         var better = false;
@@ -84,7 +84,8 @@ public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenC
         {
             var (began, level) = (b.Began!, b.Level!);
             var well = began.LowFrom is not null && Reservoir.IsWell(level, 0, today);
-            DateOnly? low = well ? null : began.LowFrom ?? (level.FillBy <= today ? today : null), empty = well ? null : began.EmptyFrom ?? (level.Empty ? today : null);
+            DateOnly? low = well ? null : began.LowFrom ?? (level.FillBy <= today ? today : null);
+            var empty = well ? null : began.EmptyFrom ?? (level.Empty ? Revisions.At(clock.Now) : null);
             if ((low, empty) == (began.LowFrom, began.EmptyFrom)) continue;
             await db.Fills.Where(f => f.Id == began.Id).ExecuteUpdateAsync(s => s.SetProperty(f => f.LowFrom, low).SetProperty(f => f.EmptyFrom, empty), ct);
             (began.LowFrom, began.EmptyFrom) = (low, empty);

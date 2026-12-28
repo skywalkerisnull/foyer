@@ -178,7 +178,7 @@ public partial class ShellTests(Services services)
     }
 
     private static async Task<(string Title, string Key)[]> ListedAsync(HttpClient api) =>
-        [.. (await api.ReadAsync("/v1/attention")).All("items").Where(i => (string)i!["part"]! == "potager").Select(i => ((string)i!["title"]!, (string)i["key"]!))];
+        [.. (await api.ReadAsync("/v1/attention")).All("items").Where(i => ((string)i!["title"]!).StartsWith("Fill ", StringComparison.Ordinal)).Select(i => ((string)i!["title"]!, (string)i["key"]!))];
 
     private static async Task ClearAsync(HttpClient api) => (await api.PostAsJsonAsync("/v1/attention:clear", new { keys = (await ListedAsync(api)).Select(i => i.Key) }, Ct)).EnsureSuccessStatusCode();
 
